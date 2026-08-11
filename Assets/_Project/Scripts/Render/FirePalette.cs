@@ -1,0 +1,216 @@
+using System;
+using UnityEngine;
+using Bushfire.Sim;
+
+namespace Bushfire.Render
+{
+    /// <summary>연료 타입 하나에 대응하는 디버그 색.</summary>
+    [Serializable]
+    public class FuelDebugColor
+    {
+        public FuelType fuel;
+        public Color color = Color.magenta;
+    }
+
+    /// <summary>
+    /// 격자 색상 전부. 코드에는 색 리터럴을 두지 않고 여기서만 읽는다.
+    /// 색맹 대응 팔레트는 이 애셋을 하나 더 만들어 갈아끼우면 된다.
+    /// </summary>
+    [CreateAssetMenu(fileName = "FirePalette", menuName = "Bushfire/Fire Palette")]
+    public class FirePalette : ScriptableObject
+    {
+        // 미착화 셀은 연료 타입 색을 그대로 쓴다(아래 Fuel Colors).
+        // 초록 하나에 음영만 달리하던 방식은 조명 명암과 섞여 연료 구분이 불가능했다.
+        [Header("화재 상태 색")]
+        [SerializeField] private Color igniting = new Color(1.00f, 0.75f, 0.20f);
+        [SerializeField] private Color burning = new Color(0.95f, 0.42f, 0.08f);
+        [SerializeField] private Color burnt = new Color(0.08f, 0.07f, 0.07f);
+
+        [Tooltip("연소중 셀을 진행도에 따라 소진 색 쪽으로 섞는 정도.\n" +
+                 "열 출력이 실제로 감쇠하므로 색도 같이 죽여야 활성 화선이 눈에 보인다. " +
+                 "0이면 연소중 전체가 같은 주황(예전 동작).")]
+        [Range(0f, 1f)]
+        [SerializeField] private float burningFadeStrength = 0.85f;
+
+        [Header("일반 모드 연료 색 (자연스러운 식생)")]
+        [Tooltip("일반 모드에서 쓰는 실제 식생 색. 명도 차이를 은은하게 두어 조명 명암과 자연스럽게 섞이게 한다.\n" +
+                 "정확한 연료 판별은 분석 모드 연료 레이어가 담당한다.\n" +
+                 "나중에 나무 스프라이트가 얹힐 바탕이므로 튀지 않아야 한다.\n" +
+                 "비어 있으면 아래 디버그 색으로 대체된다.")]
+        [SerializeField] private FuelDebugColor[] naturalFuelColors = Array.Empty<FuelDebugColor>();
+
+        [Header("분석 모드 연료 레이어 색 (판별용 고대비)")]
+        [Tooltip("연료 타입별 판별 색. 비어 있으면 Setup Prototype Scene이 기본값을 채운다.")]
+        [SerializeField] private FuelDebugColor[] debugFuelColors = Array.Empty<FuelDebugColor>();
+
+        [Tooltip("매핑이 없는 연료의 색. 실수를 바로 알아채도록 튀는 색이어야 한다.")]
+        [SerializeField] private Color debugUnmappedFuel = Color.magenta;
+
+        [Tooltip("하천. 도로와 연료 타입이 같아 이 색으로 따로 구분한다.")]
+        [SerializeField] private Color water = new Color(0.16f, 0.38f, 0.72f);
+
+        [Tooltip("대원이 판 방화선. 맨흙.")]
+        [SerializeField] private Color firebreak = new Color(0.42f, 0.33f, 0.24f);
+
+        // 음영기복은 코드로 계산하지 않는다. 지형 메시 노멀에 Directional Light가 걸린다.
+        // 광원 각도·강도는 씬의 Sun 오브젝트(SunController)에서 조절할 것.
+
+        [Header("등고선")]
+        // 씬 컴포넌트가 아니라 애셋에 둔다. 씬에 직렬화하면 코드 기본값을 바꿔도
+        // 이미 만들어진 씬에는 안 먹고, Play 중 조절한 값도 Play를 끄면 사라진다.
+        [Tooltip("등고선 간격(m). 게임 중 [ · ] 키로 조절한다.")]
+        [Min(1f)]
+        [SerializeField] private float contourIntervalMeters = 250f;
+
+        [Tooltip("[ · ] 한 번에 움직이는 폭(m).")]
+        [SerializeField] private float contourIntervalStep = 50f;
+
+        [SerializeField] private float contourIntervalMin = 25f;
+        [SerializeField] private float contourIntervalMax = 1000f;
+
+        public float ContourIntervalMeters => Mathf.Max(1f, contourIntervalMeters);
+
+        /// <summary>등고선 간격을 한 단계 옮기고 결과를 돌려준다. direction은 -1 또는 +1.</summary>
+        public float StepContourInterval(float direction)
+        {
+            contourIntervalMeters = Mathf.Clamp(
+                contourIntervalMeters + direction * contourIntervalStep,
+                contourIntervalMin, contourIntervalMax);
+            return contourIntervalMeters;
+        }
+
+        [Header("분석 모드 — 블루프린트")]
+        [SerializeField] private Color blueprintBackground = new Color(0.04f, 0.11f, 0.13f);
+        [SerializeField] private Color blueprintTerrain = new Color(0.09f, 0.24f, 0.27f);
+        [SerializeField] private Color blueprintContour = new Color(0.85f, 0.95f, 0.95f);
+        [SerializeField] private Color blueprintLinearFeature = new Color(0.30f, 0.85f, 0.85f);
+
+        [Tooltip("분석 모드에서 불·유닛을 배경 쪽으로 얼마나 죽일지. 1이면 완전히 사라진다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float analysisFade = 0.45f;
+
+        [Tooltip("분석 모드의 자체 발광 세기. 조명은 그대로 받되 그늘이 뭉개지지 않게 바닥을 들어올린다.\n" +
+                 "0이면 조명에 100% 맡기고(골짜기가 어두움), 1이면 조명 영향이 거의 사라진다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float analysisEmission = 0.45f;
+
+        public float AnalysisEmission => analysisEmission;
+
+        [Header("분석 모드 — 바람 레이어")]
+        [SerializeField] private Color windWeak = new Color(0.35f, 0.85f, 0.35f);
+        [SerializeField] private Color windModerate = new Color(0.95f, 0.90f, 0.25f);
+        [SerializeField] private Color windStrong = new Color(0.95f, 0.30f, 0.20f);
+        [SerializeField] private Color windExtreme = new Color(0.05f, 0.05f, 0.06f);
+
+        [Tooltip("이 풍속부터 각각 중간·강함·매우강함 색으로 바뀐다.")]
+        [SerializeField] private float windModerateSpeed = 25f;
+        [SerializeField] private float windStrongSpeed = 55f;
+        [SerializeField] private float windExtremeSpeed = 85f;
+
+        [Header("분석 모드 — 화재 강도 레이어")]
+        [SerializeField] private Color intensityLow = new Color(0.20f, 0.25f, 0.60f);
+        [SerializeField] private Color intensityMid = new Color(0.95f, 0.75f, 0.20f);
+        [SerializeField] private Color intensityHigh = new Color(1.00f, 0.20f, 0.10f);
+
+        public Color32 BlueprintBackgroundColor => blueprintBackground;
+        public Color32 BlueprintTerrainColor => blueprintTerrain;
+        public Color32 BlueprintContourColor => blueprintContour;
+        public Color32 BlueprintLinearFeatureColor => blueprintLinearFeature;
+
+        /// <summary>분석 모드에서 불·유닛 색을 배경 쪽으로 눌러 데이터 레이어를 살린다.</summary>
+        public Color32 Fade(Color32 source) =>
+            Color32.Lerp(source, blueprintBackground, analysisFade);
+
+        /// <summary>풍속 구간별 색. 약함 → 중간 → 강함 → 매우강함.</summary>
+        public Color32 WindColorForSpeed(float speed)
+        {
+            if (speed >= windExtremeSpeed) return windExtreme;
+            if (speed >= windStrongSpeed) return windStrong;
+            if (speed >= windModerateSpeed) return windModerate;
+            return windWeak;
+        }
+
+        /// <summary>화재 강도 0~1을 히트맵 색으로.</summary>
+        public Color32 IntensityColor(float normalized)
+        {
+            normalized = Mathf.Clamp01(normalized);
+            return normalized < 0.5f
+                ? Color.Lerp(intensityLow, intensityMid, normalized * 2f)
+                : Color.Lerp(intensityMid, intensityHigh, (normalized - 0.5f) * 2f);
+        }
+
+
+        [Header("유닛")]
+        [SerializeField] private Color fireTruck = new Color(0.90f, 0.15f, 0.15f);
+        [SerializeField] private Color crewSquad = new Color(1.00f, 0.90f, 0.25f);
+        [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
+        [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
+        [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
+
+        [Tooltip("아직 파지 않은 방화선 계획 경로.")]
+        [SerializeField] private Color firebreakPlan = new Color(0.75f, 0.60f, 0.35f);
+
+        [Tooltip("선택된 유닛의 작업 가능 범위 테두리.")]
+        [SerializeField] private Color rangeRing = new Color(0.55f, 0.85f, 1.00f);
+
+        [Tooltip("소방차의 남은 이동 경로.")]
+        [SerializeField] private Color movePath = new Color(0.45f, 0.80f, 0.55f);
+
+        public Color32 FireTruckColor => fireTruck;
+        public Color32 CrewSquadColor => crewSquad;
+        public Color32 WaterPointColor => waterPoint;
+        public Color32 SelectionColor => selection;
+        public Color32 OrderMarkerColor => orderMarker;
+        public Color32 FirebreakPlanColor => firebreakPlan;
+        public Color32 RangeRingColor => rangeRing;
+        public Color32 MovePathColor => movePath;
+
+        /// <summary>분석 모드 연료 레이어용 색. 매핑에 없는 연료는 눈에 띄는 색으로 돌려준다.</summary>
+        public Color32 DebugColorFor(FuelType fuel) => LookUp(debugFuelColors, fuel, debugUnmappedFuel);
+
+        /// <summary>일반 모드용 자연 식생 색. 아직 안 채웠으면 디버그 색으로 대체한다.</summary>
+        public Color32 NaturalColorFor(FuelType fuel)
+        {
+            if (naturalFuelColors != null && naturalFuelColors.Length > 0)
+                return LookUp(naturalFuelColors, fuel, debugUnmappedFuel);
+            return DebugColorFor(fuel);
+        }
+
+        private static Color32 LookUp(FuelDebugColor[] table, FuelType fuel, Color fallback)
+        {
+            if (fuel != null && table != null)
+            {
+                foreach (FuelDebugColor entry in table)
+                    if (entry.fuel == fuel) return entry.color;
+            }
+            return fallback;
+        }
+
+        /// <summary>
+        /// 셀 하나의 표시색. 미착화 셀은 연료 타입 색을 그대로 쓴다.
+        /// 초록 한 가지로 음영만 달리하면 조명 명암과 섞여 연료를 구분할 수 없다.
+        /// </summary>
+        public Color32 ColorFor(in Cell cell)
+        {
+            switch (cell.state)
+            {
+                case CellState.Igniting: return igniting;
+                case CellState.Burnt: return burnt;
+
+                case CellState.Burning:
+                    // 오래 탄 셀일수록 검게. 앞머리만 밝아서 화선이 링으로 보인다.
+                    float progress = cell.fuel != null
+                        ? 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds)
+                        : 0f;
+                    return Color.Lerp(burning, burnt, progress * burningFadeStrength);
+            }
+
+            if (cell.isWater) return water;
+
+            // 연료 타입은 그대로인데 연료량만 0이면 대원이 판 방화선이다.
+            if (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f) return firebreak;
+
+            return NaturalColorFor(cell.fuel);
+        }
+    }
+}

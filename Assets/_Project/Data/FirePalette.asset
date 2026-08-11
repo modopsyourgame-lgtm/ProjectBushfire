@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7ef31eb7c30f13b41ad6d4079d9d11bd, type: 3}
+  m_Name: FirePalette
+  m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Render.FirePalette
+  unburnt: {r: 0.25, g: 0.55, b: 0.2, a: 1}
+  igniting: {r: 1, g: 0.75, b: 0.2, a: 1}
+  burning: {r: 0.95, g: 0.42, b: 0.08, a: 1}
+  burnt: {r: 0.08, g: 0.07, b: 0.07, a: 1}
+  nonFlammable: {r: 0.32, g: 0.34, b: 0.38, a: 1}
+  fuelShadeStrength: 0.35
+  shadeReferenceIntensity: 1.5
+  naturalFuelColors:
+  - fuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
+    color: {r: 0.58, g: 0.58, b: 0.37, a: 1}
+  - fuel: {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}
+    color: {r: 0.42, g: 0.47, b: 0.3, a: 1}
+  - fuel: {fileID: 11400000, guid: 3d939f70d956ded48bd458f6b8738bbd, type: 2}
+    color: {r: 0.27, g: 0.35, b: 0.26, a: 1}
+  - fuel: {fileID: 11400000, guid: d5c22fd2569102a4d934e9966c7a607c, type: 2}
+    color: {r: 0.64, g: 0.6, b: 0.42, a: 1}
+  - fuel: {fileID: 11400000, guid: 56bc494746613464eac5303f7be5a2ec, type: 2}
+    color: {r: 0.48, g: 0.47, b: 0.45, a: 1}
+  - fuel: {fileID: 11400000, guid: 50b0f78fd6f322d4787257607f937d60, type: 2}
+    color: {r: 0.52, g: 0.45, b: 0.41, a: 1}
+  debugFuelColors:
+  - fuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
+    color: {r: 0.84, g: 0.85, b: 0.45, a: 1}
+  - fuel: {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}
+    color: {r: 0.5, g: 0.51, b: 0.19, a: 1}
+  - fuel: {fileID: 11400000, guid: 3d939f70d956ded48bd458f6b8738bbd, type: 2}
+    color: {r: 0.035, g: 0.11, b: 0.075, a: 1}
+  - fuel: {fileID: 11400000, guid: d5c22fd2569102a4d934e9966c7a607c, type: 2}
+    color: {r: 0.89, g: 0.8, b: 0.59, a: 1}
+  - fuel: {fileID: 11400000, guid: 56bc494746613464eac5303f7be5a2ec, type: 2}
+    color: {r: 0.48, g: 0.47, b: 0.45, a: 1}
+  - fuel: {fileID: 11400000, guid: 50b0f78fd6f322d4787257607f937d60, type: 2}
+    color: {r: 0.62, g: 0.36, b: 0.33, a: 1}
+  debugUnmappedFuel: {r: 1, g: 0, b: 1, a: 1}
+  water: {r: 0.16, g: 0.38, b: 0.72, a: 1}
+  firebreak: {r: 0.42, g: 0.33, b: 0.24, a: 1}

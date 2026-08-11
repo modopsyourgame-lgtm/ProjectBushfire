@@ -1,0 +1,38 @@
+namespace Bushfire.Sim
+{
+    /// <summary>
+    /// 격자 한 칸의 데이터. 40,000개가 배열에 연속 배치되므로 struct.
+    /// </summary>
+    public struct Cell
+    {
+        /// <summary>연료 종류. 착화 임계·연소 시간·강도 계수의 출처.</summary>
+        public FuelType fuel;
+
+        /// <summary>남은 연료량. 연소중일 때 시간에 비례해 줄어든다.</summary>
+        public float fuelAmount;
+
+        /// <summary>수분 0~100. 높을수록 열이 덜 먹힌다.</summary>
+        public float moisture;
+
+        /// <summary>고도(m). 등고선과 경사 계산의 원본.</summary>
+        public float elevation;
+
+        /// <summary>
+        /// 하천 셀. 도로와 연료 타입은 같지만 화면에서는 구분돼야 하고,
+        /// 차량 속도 보너스도 도로에만 준다.
+        /// </summary>
+        public bool isWater;
+
+        /// <summary>경사각(도). 고도에서 계산한다. 아직 확산식에는 반영하지 않는다(표시 전용).</summary>
+        public float slope;
+
+        /// <summary>현재 상태.</summary>
+        public CellState state;
+
+        /// <summary>열축적. 착화 임계를 넘으면 착화한다.</summary>
+        public float heat;
+
+        /// <summary>연소 잔여 시간(초). 0 이하가 되면 소진.</summary>
+        public float burnTimer;
+    }
+}

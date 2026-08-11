@@ -1,0 +1,806 @@
+using UnityEngine;
+
+namespace Bushfire.Sim
+{
+    /// <summary>
+    /// 확산 시뮬레이션 본체. 렌더링·3D·GameObject를 전혀 모른다.
+    /// 1단계: 바람·경사 없이 기본 열전달만.
+    /// </summary>
+    public class FireGrid
+    {
+        private readonly SimConfig config;
+        private readonly Cell[] cells;
+        private bool dirty;
+
+        private int originX, originY;
+
+        // 이웃 8방향의 바람 배율. 셀마다 다시 계산할 필요가 없으므로 틱당 한 번만 채운다.
+        // 인덱스 = (oy + 1) * 3 + (ox + 1)
+        private readonly float[] windFactors = new float[9];
+        private Vector2 windDirection = Vector2.up;
+
+        // 셀×방향별 경사 배율. 고도는 지형 생성 때만 바뀌므로 미리 구워 둔다.
+        // 매 틱 exp()를 32만 번 부르는 것보다 1.4MB를 쓰는 편이 훨씬 싸다.
+        private float[] slopeFactors;
+        private float cachedSlopeCoefficient = float.NaN;
+        private float cachedSlopeMin, cachedSlopeMax;
+
+        // 착화점의 오르막 방향. 경사 확산 측정의 기준축이다.
+        private Vector2 uphillDirection = Vector2.up;
+
+        // 최고 고도 셀이 착화점에서 얼마나 떨어져 있는지(제곱). 능선 넘음 판정에 쓴다.
+        private float peakDistanceSqr;
+
+        public int Width { get; }
+        public int Height { get; }
+
+        // ── 측정용 통계. 매 틱 AdvanceStates에서 갱신된다 ──────────────
+        /// <summary>착화 + 연소중 셀 수.</summary>
+        public int BurningCount { get; private set; }
+
+        /// <summary>소진 셀 수.</summary>
+        public int BurntCount { get; private set; }
+
+        /// <summary>불이 손댄 셀 총계.</summary>
+        public int AffectedCount => BurningCount + BurntCount;
+
+        /// <summary>최초 착화점에서 가장 멀리 번진 거리(셀).</summary>
+        public float MaxRadiusCells { get; private set; }
+
+        /// <summary>풍하 방향으로 가장 멀리 도달한 거리(셀).</summary>
+        public float MaxDownwindCells { get; private set; }
+
+        /// <summary>풍상 방향으로 가장 멀리 도달한 거리(셀).</summary>
+        public float MaxUpwindCells { get; private set; }
+
+        /// <summary>착화점의 오르막 방향으로 가장 멀리 도달한 거리(셀).</summary>
+        public float MaxUphillCells { get; private set; }
+
+        /// <summary>착화점의 내리막 방향으로 가장 멀리 도달한 거리(셀).</summary>
+        public float MaxDownhillCells { get; private set; }
+
+        /// <summary>착화점의 고도(m). 부호 검증용.</summary>
+        public float OriginElevation { get; private set; }
+
+        /// <summary>오르막 방향 최원거리 셀의 고도(m). 착화점보다 높아야 정상이다.</summary>
+        public float UphillFrontElevation { get; private set; }
+
+        /// <summary>내리막 방향 최원거리 셀의 고도(m). 착화점보다 낮아야 정상이다.</summary>
+        public float DownhillFrontElevation { get; private set; }
+
+        /// <summary>불이 닿은 가장 높은 고도(m).</summary>
+        public float MaxElevationReached { get; private set; }
+
+        /// <summary>불이 닿은 가장 낮은 고도(m).</summary>
+        public float MinElevationReached { get; private set; }
+
+        /// <summary>착화점에서 최고점까지의 고도 상승량(m).</summary>
+        public float ElevationGain => MaxElevationReached - OriginElevation;
+
+        /// <summary>
+        /// 최고점보다 착화점에서 더 먼 셀들의 최저 고도와 최고점의 낙차(m).
+        /// 0에 가까우면 능선을 못 넘고 한 사면에 갇혀 있다는 뜻이다.
+        /// </summary>
+        public float DescentBeyondPeak { get; private set; }
+
+        /// <summary>오르막:내리막 도달 비. 평지면 1에 가깝고, 경사가 먹으면 커진다.</summary>
+        public float SlopeSpreadRatio
+        {
+            get
+            {
+                if (MaxUphillCells < 1f) return 1f;
+                return MaxUphillCells / Mathf.Max(1f, MaxDownhillCells);
+            }
+        }
+
+        /// <summary>풍향 기준 왼쪽으로 도달한 거리(셀).</summary>
+        public float LateralLeftCells { get; private set; }
+
+        /// <summary>풍향 기준 오른쪽으로 도달한 거리(셀).</summary>
+        public float LateralRightCells { get; private set; }
+
+        /// <summary>
+        /// 단축. 좌우를 각각 재서 더한다.
+        /// 한쪽만 재서 2배 하면 지형으로 좌우가 비대칭일 때 폭이 과대평가되고,
+        /// 그러면 바람이 없어도 LBR이 1 미만으로 찍힌다.
+        /// </summary>
+        public float BreadthCells => LateralLeftCells + LateralRightCells;
+
+        /// <summary>장축. 풍하와 풍상을 각각 재서 더한다.</summary>
+        public float LengthCells => MaxDownwindCells + MaxUpwindCells;
+
+        /// <summary>
+        /// 장축:단축 비(LBR). 실제 산불은 강풍에서 5:1~8:1.
+        /// 장축·단축 모두 '양쪽 합'이라 바람이 없으면 정확히 1.0(원)이 나온다.
+        /// </summary>
+        public float LengthToBreadthRatio
+        {
+            get
+            {
+                if (LengthCells < 1f) return 1f;   // 아직 번지지 않았다
+                return LengthCells / Mathf.Max(1f, BreadthCells);
+            }
+        }
+
+        /// <summary>최초 착화가 일어났는지. 측정 타이머의 시작 조건.</summary>
+        public bool HasOrigin { get; private set; }
+
+        public FireGrid(SimConfig config)
+        {
+            this.config = config;
+            Width = config.GridWidth;
+            Height = config.GridHeight;
+            cells = new Cell[Width * Height];
+
+            Generate();
+            dirty = true;
+        }
+
+        public Cell GetCell(int x, int y) => cells[y * Width + x];
+
+        public bool InBounds(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
+
+        /// <summary>
+        /// 착화 가능 여부. 연료량 0이면 불가 — 방화선이 이 규칙을 쓴다.
+        /// 렌더러도 같은 판정을 써야 방화선이 화면에 반영된다.
+        /// </summary>
+        public static bool IsCellFlammable(in Cell cell) =>
+            cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount > 0f;
+
+        /// <summary>살수. 수분을 올리고 쌓인 열을 깎는다.</summary>
+        public bool ApplyWater(int x, int y, float moistureGain, float heatReduction)
+        {
+            if (!InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            cells[i].moisture = Mathf.Clamp(cells[i].moisture + moistureGain, 0f, 100f);
+            cells[i].heat = Mathf.Max(0f, cells[i].heat - heatReduction);
+            dirty = true;
+            return true;
+        }
+
+        /// <summary>방화선 구축. 연료량을 0으로 만들어 영구히 착화 불가로 바꾼다.</summary>
+        public bool BuildFirebreak(int x, int y)
+        {
+            if (!InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            // 이미 타고 있는 셀은 깎아봐야 소용없다.
+            if (cells[i].state != CellState.Unburnt) return false;
+
+            cells[i].fuelAmount = 0f;
+            cells[i].heat = 0f;
+            dirty = true;
+            return true;
+        }
+
+        /// <summary>차량 이동 속도 배율. 도로에서만 빠르다. 하천은 보너스가 없다.</summary>
+        public float VehicleSpeedMultiplierAt(int x, int y)
+        {
+            if (!InBounds(x, y)) return 1f;
+
+            int i = y * Width + x;
+            return cells[i].fuel == config.LinearFeatureFuel && !cells[i].isWater
+                ? config.RoadSpeedMultiplier
+                : 1f;
+        }
+
+        /// <summary>해당 셀이 도로·하천인지. 급수 지점 배치에 쓴다.</summary>
+        public bool IsLinearFeature(int x, int y) =>
+            InBounds(x, y) && cells[y * Width + x].fuel == config.LinearFeatureFuel;
+
+        /// <summary>마지막 조회 이후 격자가 바뀌었으면 true를 반환하고 플래그를 내린다.</summary>
+        public bool ConsumeDirty()
+        {
+            if (!dirty) return false;
+            dirty = false;
+            return true;
+        }
+
+        /// <summary>같은 시드로 지형을 다시 만들고 불과 통계를 전부 지운다.</summary>
+        public void Reset()
+        {
+            Generate();
+            HasOrigin = false;
+            BurningCount = 0;
+            BurntCount = 0;
+            MaxRadiusCells = 0f;
+            MaxDownwindCells = 0f;
+            MaxUpwindCells = 0f;
+            MaxUphillCells = 0f;
+            MaxDownhillCells = 0f;
+            OriginElevation = 0f;
+            UphillFrontElevation = 0f;
+            DownhillFrontElevation = 0f;
+            MaxElevationReached = 0f;
+            MinElevationReached = 0f;
+            DescentBeyondPeak = 0f;
+            peakDistanceSqr = 0f;
+            cachedSlopeCoefficient = float.NaN;   // 지형이 새로 생겼으니 경사 배율을 다시 굽는다
+            LateralLeftCells = 0f;
+            LateralRightCells = 0f;
+            dirty = true;
+        }
+
+        /// <summary>확산 한 틱. dt는 이 틱이 대표하는 시간(초).</summary>
+        public void Tick(float dt)
+        {
+            EnsureSlopeFactors();  // 계수가 바뀌었을 때만 다시 굽는다
+            UpdateWindFactors();   // 매 틱 다시 읽으므로 Play 중 인스펙터 변경이 바로 먹는다
+            AccumulateHeat(dt);
+            AdvanceStates(dt);
+            dirty = true;
+        }
+
+        /// <summary>
+        /// 셀마다 8방향의 경사 배율을 구워 둔다. 배율 = exp(k × 이웃까지의 경사각).
+        /// 오르막이면 각도가 양수라 배율이 1을 넘고, 내리막이면 1 미만이 된다.
+        /// </summary>
+        private void EnsureSlopeFactors()
+        {
+            float coefficient = config.SlopeCoefficient;
+            float min = config.SlopeMultiplierMin;
+            float max = config.SlopeMultiplierMax;
+
+            if (slopeFactors != null &&
+                Mathf.Approximately(coefficient, cachedSlopeCoefficient) &&
+                Mathf.Approximately(min, cachedSlopeMin) &&
+                Mathf.Approximately(max, cachedSlopeMax)) return;
+
+            cachedSlopeCoefficient = coefficient;
+            cachedSlopeMin = min;
+            cachedSlopeMax = max;
+            slopeFactors ??= new float[Width * Height * 9];
+
+            float cellSize = config.CellSizeMeters;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int i = y * Width + x;
+                    float here = cells[i].elevation;
+
+                    for (int oy = -1; oy <= 1; oy++)
+                    {
+                        for (int ox = -1; ox <= 1; ox++)
+                        {
+                            int slot = i * 9 + (oy + 1) * 3 + (ox + 1);
+                            int nx = x + ox, ny = y + oy;
+
+                            if ((ox == 0 && oy == 0) || !InBounds(nx, ny))
+                            {
+                                slopeFactors[slot] = 1f;
+                                continue;
+                            }
+
+                            float rise = cells[ny * Width + nx].elevation - here;
+                            float run = ((ox != 0 && oy != 0) ? 1.41421f : 1f) * cellSize;
+                            float degrees = Mathf.Atan2(rise, run) * Mathf.Rad2Deg;
+
+                            slopeFactors[slot] =
+                                Mathf.Clamp(Mathf.Exp(coefficient * degrees), min, max);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>해당 셀에서 가장 가파르게 올라가는 방향(단위 벡터).</summary>
+        private Vector2 UphillDirectionAt(int x, int y)
+        {
+            float left = cells[Mathf.Max(0, x - 1) + y * Width].elevation;
+            float right = cells[Mathf.Min(Width - 1, x + 1) + y * Width].elevation;
+            float down = cells[x + Mathf.Max(0, y - 1) * Width].elevation;
+            float up = cells[x + Mathf.Min(Height - 1, y + 1) * Width].elevation;
+
+            var gradient = new Vector2(right - left, up - down);
+            return gradient.sqrMagnitude < 0.0001f ? Vector2.up : gradient.normalized;
+        }
+
+        /// <summary>
+        /// 이웃 8방향 각각의 바람 배율을 계산한다.
+        ///
+        /// 배율은 타원의 극좌표 반지름이다:  r(θ) = 1 / √( (cosθ/a)² + (sinθ/b)² )
+        /// a = 풍하(또는 풍상) 배율, b = 측면 배율, θ = 풍향과 이웃 방향의 각.
+        /// 풍하 쪽과 풍상 쪽에 서로 다른 장축을 쓰므로 반타원 두 개를 이어붙인 달걀 모양이 된다.
+        ///
+        /// 내적을 지수로 감쇠시키는 방법도 검토했지만, 8이웃 격자에서 대각선 이웃을
+        /// 충분히 죽이려면 지수가 8 이상 필요했고 그러면 풍향이 22.5° 같은 각도일 때
+        /// 확산 속도가 뚝 떨어지는 각도 의존 아티팩트가 생긴다.
+        /// 타원식은 대각선 감쇠가 자연스럽게 나오면서 모든 각도에서 매끄럽다.
+        /// </summary>
+        private void UpdateWindFactors()
+        {
+            windDirection = config.WindDirection;
+            float anisotropy = config.WindAnisotropy01;
+            float downwind = Mathf.Max(0.0001f, config.WindDownwindMultiplier);
+            float crosswind = Mathf.Max(0.0001f, config.WindCrosswindMultiplier);
+            float upwind = Mathf.Max(0.0001f, config.WindUpwindMultiplier);
+
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    int index = (oy + 1) * 3 + (ox + 1);
+                    if (ox == 0 && oy == 0) { windFactors[index] = 0f; continue; }
+
+                    Vector2 direction = new Vector2(ox, oy).normalized;
+
+                    // 풍향축 성분(along)과 그에 수직인 성분(across). 단위벡터라 along²+across²=1.
+                    float along = Vector2.Dot(direction, windDirection);
+                    float across = direction.x * -windDirection.y + direction.y * windDirection.x;
+
+                    float lengthAxis = along >= 0f ? downwind : upwind;
+                    float a = along / lengthAxis;
+                    float b = across / crosswind;
+                    float factor = 1f / Mathf.Sqrt(a * a + b * b);
+
+                    // 세기 0이면 배율 1.0 — 바람 없던 때와 완전히 동일한 대칭 확산.
+                    // 배율은 곱셈 값이므로 선형이 아니라 거듭제곱으로 보간해야
+                    // 풍하/측면 '비율'이 세기에 따라 매끄럽게 자란다.
+                    windFactors[index] = Mathf.Pow(factor, anisotropy);
+                }
+            }
+        }
+
+        /// <summary>플레이어의 강제 착화. 착화 불가·이미 탄 셀이면 false.</summary>
+        public bool TryIgnite(int x, int y)
+        {
+            if (!InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            if (cells[i].state != CellState.Unburnt) return false;
+            if (!IsCellFlammable(cells[i])) return false;
+
+            cells[i].heat = cells[i].fuel.IgnitionThreshold;
+            cells[i].state = CellState.Igniting;
+
+            if (!HasOrigin)
+            {
+                originX = x;
+                originY = y;
+                uphillDirection = UphillDirectionAt(x, y);
+                OriginElevation = cells[i].elevation;
+                UphillFrontElevation = OriginElevation;
+                DownhillFrontElevation = OriginElevation;
+                MaxElevationReached = OriginElevation;
+                MinElevationReached = OriginElevation;
+                peakDistanceSqr = 0f;
+                DescentBeyondPeak = 0f;
+                HasOrigin = true;
+            }
+
+            dirty = true;
+            return true;
+        }
+
+        // ── 패스 1: 연소중인 셀이 이웃 8칸에 열을 전달 ──────────────────
+        // 상태는 읽기만 하고 열만 쓰므로 순회 순서에 따른 편향이 없다.
+        private void AccumulateHeat(float dt)
+        {
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int i = y * Width + x;
+                    if (cells[i].state != CellState.Burning) continue;
+
+                    // 열전달량 = 기본계수 × 강도곡선 × 바람계수 × 경사계수 × 연료계수 × (1 - 수분/100)
+                    // 강도곡선: 착화 직후가 최대. 오래 탄 셀은 열원 역할이 거의 없어져
+                    // 활성 화선이 얇아진다.
+                    float progress = 1f - Mathf.Clamp01(cells[i].burnTimer / cells[i].fuel.BurnSeconds);
+                    float output = config.BurnIntensityAt(progress);
+                    float emitted = config.BaseHeatTransfer * cells[i].fuel.Intensity * output * dt;
+
+                    for (int oy = -1; oy <= 1; oy++)
+                    {
+                        int ny = y + oy;
+                        if (ny < 0 || ny >= Height) continue;
+
+                        for (int ox = -1; ox <= 1; ox++)
+                        {
+                            if (ox == 0 && oy == 0) continue;
+                            int nx = x + ox;
+                            if (nx < 0 || nx >= Width) continue;
+
+                            int n = ny * Width + nx;
+                            if (cells[n].state != CellState.Unburnt) continue;
+                            if (!IsCellFlammable(cells[n])) continue;
+
+                            int direction = (oy + 1) * 3 + (ox + 1);
+                            float distance = (ox != 0 && oy != 0) ? config.DiagonalFactor : 1f;
+                            float wind = windFactors[direction];
+                            float slope = slopeFactors[i * 9 + direction];
+                            float moisture = Mathf.Clamp01(1f - cells[n].moisture * 0.01f);
+                            cells[n].heat += emitted * distance * wind * slope * moisture;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 패스 2: 상태 전이 (한 틱에 한 단계씩만) + 통계 집계 ──────────
+        private void AdvanceStates(float dt)
+        {
+            int burning = 0;
+            int burnt = 0;
+            float maxRadiusSqr = 0f;
+            float maxDownwind = 0f;
+            float maxUpwind = 0f;
+            float maxUphill = 0f;
+            float maxDownhill = 0f;
+            float uphillFrontElevation = OriginElevation;
+            float downhillFrontElevation = OriginElevation;
+
+            float maxElevation = OriginElevation;
+            float minElevation = OriginElevation;
+            float minBeyondPeak = float.MaxValue;
+            float newPeakDistanceSqr = 0f;
+            float maxLateralLeft = 0f;
+            float maxLateralRight = 0f;
+            float dissipation = config.HeatDissipationRate;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int i = y * Width + x;
+                    FuelType fuel = cells[i].fuel;
+                    if (fuel == null) continue;
+
+                    switch (cells[i].state)
+                    {
+                        case CellState.Unburnt:
+                            // 뉴턴 냉각. 이게 없으면 아무리 느린 유입도 결국 임계치에 닿아
+                            // 옆구리가 계속 번지고 화선이 두꺼워진다.
+                            if (dissipation > 0f && cells[i].heat > 0f)
+                                cells[i].heat -= cells[i].heat * dissipation * dt;
+
+                            if (IsCellFlammable(cells[i]) && cells[i].heat >= fuel.IgnitionThreshold)
+                                cells[i].state = CellState.Igniting;
+                            break;
+
+                        case CellState.Igniting:
+                            cells[i].state = CellState.Burning;
+                            cells[i].burnTimer = fuel.BurnSeconds;
+                            break;
+
+                        case CellState.Burning:
+                            cells[i].burnTimer -= dt;
+                            cells[i].fuelAmount = Mathf.Max(
+                                0f, cells[i].fuelAmount - fuel.FuelAmount * dt / fuel.BurnSeconds);
+
+                            if (cells[i].burnTimer <= 0f)
+                            {
+                                cells[i].state = CellState.Burnt;
+                                cells[i].fuelAmount = 0f;
+                            }
+                            break;
+                    }
+
+                    // 전이 후 상태로 집계한다.
+                    switch (cells[i].state)
+                    {
+                        case CellState.Igniting:
+                        case CellState.Burning: burning++; break;
+                        case CellState.Burnt: burnt++; break;
+                        default: continue;   // 미착화는 반경 계산 대상이 아니다
+                    }
+
+                    if (!HasOrigin) continue;
+                    float dx = x - originX;
+                    float dy = y - originY;
+
+                    float radiusSqr = dx * dx + dy * dy;
+                    if (radiusSqr > maxRadiusSqr) maxRadiusSqr = radiusSqr;
+
+                    // 착화점에서의 변위를 풍향축에 투영한다. 양수면 풍하, 음수면 풍상.
+                    float along = dx * windDirection.x + dy * windDirection.y;
+                    if (along > maxDownwind) maxDownwind = along;
+                    if (-along > maxUpwind) maxUpwind = -along;
+
+                    // 풍향에 수직인 성분. 좌우를 따로 재야 폭이 정확하다.
+                    float across = dx * -windDirection.y + dy * windDirection.x;
+                    if (across > maxLateralRight) maxLateralRight = across;
+                    if (-across > maxLateralLeft) maxLateralLeft = -across;
+
+                    // 고도 지표. 비율만 보면 "내리막이 0이라 비율이 커진" 경우를 구분할 수 없다.
+                    float elevation = cells[i].elevation;
+                    if (elevation > maxElevation)
+                    {
+                        maxElevation = elevation;
+                        newPeakDistanceSqr = radiusSqr;
+                    }
+                    if (elevation < minElevation) minElevation = elevation;
+
+                    // 최고점보다 멀리 간 셀이 낮으면 능선을 넘어 반대 사면으로 내려간 것이다.
+                    // 최고점 거리는 직전 틱 값을 쓴다 — 매 틱 갱신되므로 곧 수렴한다.
+                    if (radiusSqr > peakDistanceSqr && elevation < minBeyondPeak)
+                        minBeyondPeak = elevation;
+
+                    // 착화점 기준 오르막축 투영. 바람과 같은 방식이다.
+                    // 최원거리 셀의 고도도 같이 잡아 둔다 — 부호가 뒤집혔는지 숫자로 보려는 것.
+                    float alongSlope = dx * uphillDirection.x + dy * uphillDirection.y;
+                    if (alongSlope > maxUphill)
+                    {
+                        maxUphill = alongSlope;
+                        uphillFrontElevation = cells[i].elevation;
+                    }
+                    if (-alongSlope > maxDownhill)
+                    {
+                        maxDownhill = -alongSlope;
+                        downhillFrontElevation = cells[i].elevation;
+                    }
+                }
+            }
+
+            BurningCount = burning;
+            BurntCount = burnt;
+            MaxRadiusCells = Mathf.Sqrt(maxRadiusSqr);   // 제곱근은 틱당 한 번만
+            MaxDownwindCells = maxDownwind;
+            MaxUpwindCells = maxUpwind;
+            MaxUphillCells = maxUphill;
+            MaxDownhillCells = maxDownhill;
+            UphillFrontElevation = uphillFrontElevation;
+            DownhillFrontElevation = downhillFrontElevation;
+
+            MaxElevationReached = maxElevation;
+            MinElevationReached = minElevation;
+            peakDistanceSqr = newPeakDistanceSqr;
+            DescentBeyondPeak = minBeyondPeak < float.MaxValue
+                ? Mathf.Max(0f, maxElevation - minBeyondPeak)
+                : 0f;
+            LateralLeftCells = maxLateralLeft;
+            LateralRightCells = maxLateralRight;
+        }
+
+        // ── 초기 지형 생성 ──────────────────────────────────────────
+        // 순서가 곧 우선순위다. 나중에 찍는 것이 앞의 것을 덮어쓴다.
+        //   기본 연료 → 숲 덩어리 → 하천 → 도로
+        // 도로를 마지막에 두어 숲과 하천을 가로지르게 한다(다리 취급).
+        private void Generate()
+        {
+            var rng = new System.Random(config.Seed);
+
+            if (!GenerateBaseFuel(rng)) return;   // 셀을 초기화하므로 고도보다 먼저다
+            GenerateElevation(rng);
+            ComputeSlopes();
+            StampForestPatches(rng);
+            StampRiver(rng);
+            StampRoads(rng);
+        }
+
+        private bool GenerateBaseFuel(System.Random rng)
+        {
+            FuelBand[] bands = config.FuelBands;
+            if (bands == null || bands.Length == 0)
+            {
+                Debug.LogError("[FireGrid] SimConfig의 Fuel Bands가 비어 있다. 맵을 만들 수 없다.");
+                return false;
+            }
+
+            // 가중치 누적 테이블. 노이즈 값 0~1을 이 구간에 떨어뜨려 연료를 고른다.
+            float[] cumulative = new float[bands.Length];
+            float total = 0f;
+            for (int b = 0; b < bands.Length; b++)
+            {
+                total += Mathf.Max(0f, bands[b].weight);
+                cumulative[b] = total;
+            }
+            if (total <= 0f)
+            {
+                Debug.LogError("[FireGrid] Fuel Bands의 가중치 합이 0이다.");
+                return false;
+            }
+
+            float offsetX = (float)rng.NextDouble() * 10000f;
+            float offsetY = (float)rng.NextDouble() * 10000f;
+            float scale = config.TerrainNoiseScale;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    float noise = Mathf.Clamp01(
+                        Mathf.PerlinNoise(offsetX + x * scale, offsetY + y * scale));
+
+                    FuelType picked = bands[bands.Length - 1].fuel;
+                    float target = noise * total;
+                    for (int b = 0; b < bands.Length; b++)
+                    {
+                        if (target <= cumulative[b]) { picked = bands[b].fuel; break; }
+                    }
+
+                    int i = y * Width + x;
+                    cells[i] = default;                 // 이전 화재 흔적까지 한 번에 지운다
+                    cells[i].fuel = picked;
+                    cells[i].fuelAmount = picked != null ? picked.FuelAmount : 0f;
+                    cells[i].moisture = config.DefaultMoisture;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 고도장. 여러 옥타브를 겹쳐서 큰 산세 위에 잔주름을 얹는다.
+        /// 능선형 옵션을 켜면 마루가 날카로워져 완만한 구릉 대신 능선-계곡 구조가 나온다.
+        /// </summary>
+        private void GenerateElevation(System.Random rng)
+        {
+            float offsetX = (float)rng.NextDouble() * 10000f;
+            float offsetY = (float)rng.NextDouble() * 10000f;
+            float scale = config.ElevationNoiseScale;
+
+            float min = float.MaxValue, max = float.MinValue;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    float raw = FractalNoise(offsetX + x * scale, offsetY + y * scale);
+                    cells[y * Width + x].elevation = raw;
+
+                    if (raw < min) min = raw;
+                    if (raw > max) max = raw;
+                }
+            }
+
+            // 실제 분포에 맞춰 정규화한다. 능선형 노이즈는 값이 한쪽에 몰려서
+            // 그냥 곱하면 설정한 기복이 나오지 않는다.
+            float span = Mathf.Max(0.0001f, max - min);
+            float maxHeight = config.ElevationMaxMeters;
+
+            for (int i = 0; i < cells.Length; i++)
+                cells[i].elevation = (cells[i].elevation - min) / span * maxHeight;
+        }
+
+        private float FractalNoise(float x, float y)
+        {
+            int octaves = config.ElevationOctaves;
+            float persistence = config.ElevationPersistence;
+            float lacunarity = config.ElevationLacunarity;
+            bool ridged = config.ElevationRidged;
+
+            float sum = 0f, amplitude = 1f, frequency = 1f, total = 0f;
+
+            for (int octave = 0; octave < octaves; octave++)
+            {
+                float noise = Mathf.PerlinNoise(x * frequency, y * frequency);
+
+                // |2n-1|을 뒤집으면 n=0.5 지점이 마루가 되어 능선이 선명해진다.
+                if (ridged) noise = 1f - Mathf.Abs(noise * 2f - 1f);
+
+                sum += noise * amplitude;
+                total += amplitude;
+                amplitude *= persistence;
+                frequency *= lacunarity;
+            }
+
+            return sum / total;
+        }
+
+        /// <summary>이웃 고도차로 경사각을 낸다. 가장자리는 자기 자신을 이웃으로 쓴다.</summary>
+        private void ComputeSlopes()
+        {
+            float cellSize = config.CellSizeMeters;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    float left = cells[Mathf.Max(0, x - 1) + y * Width].elevation;
+                    float right = cells[Mathf.Min(Width - 1, x + 1) + y * Width].elevation;
+                    float down = cells[x + Mathf.Max(0, y - 1) * Width].elevation;
+                    float up = cells[x + Mathf.Min(Height - 1, y + 1) * Width].elevation;
+
+                    float gradientX = (right - left) / (2f * cellSize);
+                    float gradientY = (up - down) / (2f * cellSize);
+                    float gradient = Mathf.Sqrt(gradientX * gradientX + gradientY * gradientY);
+
+                    cells[y * Width + x].slope = Mathf.Atan(gradient) * Mathf.Rad2Deg;
+                }
+            }
+        }
+
+        /// <summary>별도의 굵은 노이즈로 숲을 큰 덩어리로 덮어쓴다. "위험 구역"을 눈에 띄게 하려는 것.</summary>
+        private void StampForestPatches(System.Random rng)
+        {
+            FuelType forest = config.ForestFuel;
+            if (forest == null) return;
+
+            float offsetX = (float)rng.NextDouble() * 10000f;
+            float offsetY = (float)rng.NextDouble() * 10000f;
+            float scale = config.ForestPatchScale;
+            float threshold = config.ForestPatchThreshold;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    float noise = Mathf.PerlinNoise(offsetX + x * scale, offsetY + y * scale);
+                    if (noise >= threshold) SetFuel(x, y, forest);
+                }
+            }
+        }
+
+        /// <summary>사인파 + 랜덤 워크로 구불구불한 하천을 세로로 흘린다.</summary>
+        private void StampRiver(System.Random rng)
+        {
+            FuelType water = config.LinearFeatureFuel;
+            if (!config.GenerateRiver || water == null) return;
+
+            int width = config.RiverWidth;
+            int left = (width - 1) / 2;
+            int right = width / 2;
+
+            float baseX = Width * (0.3f + (float)rng.NextDouble() * 0.4f);
+            float phase = (float)rng.NextDouble() * Mathf.PI * 2f;
+            float wander = 0f;
+            int previousCenter = -1;
+
+            for (int y = 0; y < Height; y++)
+            {
+                wander += ((float)rng.NextDouble() - 0.5f) * 2f * config.RiverWanderPerRow;
+                wander = Mathf.Clamp(wander, -config.RiverAmplitudeCells, config.RiverAmplitudeCells);
+
+                float sine = Mathf.Sin(phase + y * config.RiverWaviness) * config.RiverAmplitudeCells;
+                int center = Mathf.RoundToInt(baseX + sine + wander);
+
+                // 굽이가 가파른 구간에서 줄이 끊기지 않도록 이전 행과의 간격을 메운다.
+                int from = previousCenter < 0 ? center : Mathf.Min(previousCenter, center);
+                int to = previousCenter < 0 ? center : Mathf.Max(previousCenter, center);
+                previousCenter = center;
+
+                for (int x = from - left; x <= to + right; x++)
+                {
+                    if (!SetFuel(x, y, water)) continue;
+                    cells[y * Width + x].isWater = true;
+                }
+            }
+        }
+
+        /// <summary>도로를 가로·세로 번갈아 관통시킨다. 몰리면 방화선 역할을 못 하므로 균등 배치한다.</summary>
+        private void StampRoads(System.Random rng)
+        {
+            FuelType road = config.LinearFeatureFuel;
+            int count = config.RoadCount;
+            if (count <= 0 || road == null) return;
+
+            for (int r = 0; r < count; r++)
+            {
+                bool horizontal = (r % 2) == 0;
+                int span = horizontal ? Height : Width;     // 도로가 놓일 축의 길이
+                int length = horizontal ? Width : Height;   // 도로가 뻗는 축의 길이
+                int width = rng.Next(config.RoadWidthMin, config.RoadWidthMax + 1);
+
+                int jitterRange = Mathf.Max(1, span / 12);
+                int line = span * (r + 1) / (count + 1) + rng.Next(-jitterRange, jitterRange + 1);
+                line = Mathf.Clamp(line, 0, span - width);
+
+                for (int offset = 0; offset < width; offset++)
+                {
+                    for (int i = 0; i < length; i++)
+                    {
+                        int x = horizontal ? i : line + offset;
+                        int y = horizontal ? line + offset : i;
+                        SetFuel(x, y, road);
+                    }
+                }
+            }
+        }
+
+        /// <summary>연료를 덮어쓴다. 범위 밖이면 조용히 무시 — 선형 지형지물이 맵 밖으로 삐져나가도 된다.</summary>
+        private bool SetFuel(int x, int y, FuelType fuel)
+        {
+            if (fuel == null || !InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            cells[i].fuel = fuel;
+            cells[i].fuelAmount = fuel.FuelAmount;
+            cells[i].isWater = false;   // 도로가 하천을 가로지르면 다리가 된다
+            return true;
+        }
+    }
+}

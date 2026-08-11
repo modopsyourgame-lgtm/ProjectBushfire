@@ -1,0 +1,161 @@
+using System.Collections.Generic;
+using UnityEngine;
+using Bushfire.Sim;
+
+namespace Bushfire.Units
+{
+    /// <summary>
+    /// 대원 분대 1개. 물이 없고 전술 B(방화선 구축)만 담당한다.
+    /// 우드래그로 받은 셀 목록을 순서대로 걸어가며 한 셀씩 판다.
+    /// </summary>
+    public class CrewSquad : Unit
+    {
+        private enum CrewState { Idle, Moving, WalkingToWorkCell, Digging, WalkingToBoard }
+
+        private CrewState state = CrewState.Idle;
+        private Vector2Int moveTarget;
+        private FireTruck carrier;
+
+        private readonly List<Vector2Int> plannedCells = new();
+        private int planIndex;
+        private float digElapsed;
+
+        /// <summary>아직 파지 않은 방화선 계획 셀. 렌더러가 미리보기로 그린다.</summary>
+        public IReadOnlyList<Vector2Int> PlannedCells => plannedCells;
+        public int PlanIndex => planIndex;
+
+        /// <summary>소방차에 타고 있는지. 기본은 탑승 상태로 시작한다.</summary>
+        public bool IsAboard { get; private set; }
+
+        public CrewSquad(Vector2 startPosition, FireTruck startCarrier)
+        {
+            Name = "대원 분대";
+            Position = startPosition;
+            carrier = startCarrier;
+            IsAboard = startCarrier != null;
+        }
+
+        public override bool HasOrderTarget => !IsAboard && state != CrewState.Idle;
+
+        public override Vector2Int OrderTarget => state switch
+        {
+            CrewState.Moving => moveTarget,
+            CrewState.WalkingToBoard when carrier != null => carrier.CurrentCell,
+            _ => CurrentWorkCell,
+        };
+
+        private Vector2Int CurrentWorkCell =>
+            planIndex < plannedCells.Count ? plannedCells[planIndex] : CurrentCell;
+
+        public override string StatusText
+        {
+            get
+            {
+                if (IsAboard) return "소방차 탑승 중";
+
+                return state switch
+                {
+                    CrewState.Moving => $"도보 이동 → ({moveTarget.x},{moveTarget.y})",
+                    CrewState.WalkingToBoard => "소방차로 복귀 중",
+                    CrewState.WalkingToWorkCell => $"방화선 이동 ({planIndex + 1}/{plannedCells.Count})",
+                    CrewState.Digging =>
+                        $"방화선 구축 {planIndex + 1}/{plannedCells.Count} ({digElapsed:F1}초)",
+                    _ => "하차 대기",
+                };
+            }
+        }
+
+        /// <summary>셀 우클릭 = 그 자리에서 하차 후 도보 이동.</summary>
+        public void OrderMove(Vector2Int cell)
+        {
+            Dismount();
+            moveTarget = cell;
+            plannedCells.Clear();
+            planIndex = 0;
+            state = CrewState.Moving;
+        }
+
+        /// <summary>소방차 우클릭 = 재탑승. 걸어가서 붙으면 탄다.</summary>
+        public void OrderBoard(FireTruck truck)
+        {
+            carrier = truck;
+            if (IsAboard) return;
+
+            plannedCells.Clear();
+            planIndex = 0;
+            state = CrewState.WalkingToBoard;
+        }
+
+        /// <summary>드래그로 그은 선을 방화선 작업 목록으로 받는다. 타고 있으면 먼저 내린다.</summary>
+        public void OrderFirebreak(IReadOnlyList<Vector2Int> cells)
+        {
+            Dismount();
+            plannedCells.Clear();
+            plannedCells.AddRange(cells);
+            planIndex = 0;
+            digElapsed = 0f;
+            state = plannedCells.Count > 0 ? CrewState.WalkingToWorkCell : CrewState.Idle;
+        }
+
+        private void Dismount()
+        {
+            if (!IsAboard) return;
+            IsAboard = false;
+            Debug.Log("[대원] 하차.");
+        }
+
+        public override void Tick(float dt, FireGrid grid, SimConfig config)
+        {
+            // 탑승 중에는 소방차 위치를 그대로 따라간다.
+            // 유닛 목록에서 소방차가 먼저 갱신되므로 이번 프레임 위치가 바로 반영된다.
+            if (IsAboard)
+            {
+                if (carrier != null) Position = carrier.Position;
+                return;
+            }
+
+            switch (state)
+            {
+                case CrewState.WalkingToBoard:
+                    if (carrier == null) { state = CrewState.Idle; break; }
+                    if (Vector2.Distance(Position, carrier.Position) <= config.BoardingRadiusCells)
+                    {
+                        IsAboard = true;
+                        state = CrewState.Idle;
+                        Debug.Log("[대원] 탑승 완료.");
+                        break;
+                    }
+                    MoveToward(carrier.Position, config.CrewSpeedCellsPerSecond, dt, grid, config, false);
+                    break;
+
+                case CrewState.Moving:
+                    if (MoveToward(CellCenter(moveTarget), config.CrewSpeedCellsPerSecond,
+                                   dt, grid, config, false))
+                        state = CrewState.Idle;
+                    break;
+
+                case CrewState.WalkingToWorkCell:
+                    if (planIndex >= plannedCells.Count) { state = CrewState.Idle; break; }
+                    if (MoveToward(CellCenter(plannedCells[planIndex]), config.CrewSpeedCellsPerSecond,
+                                   dt, grid, config, false))
+                    {
+                        state = CrewState.Digging;
+                        digElapsed = 0f;
+                    }
+                    break;
+
+                case CrewState.Digging:
+                    digElapsed += dt;
+                    if (digElapsed < config.FirebreakSecondsPerCell) break;
+
+                    Vector2Int cell = plannedCells[planIndex];
+                    grid.BuildFirebreak(cell.x, cell.y);   // 이미 타는 셀이면 무시된다
+
+                    planIndex++;
+                    digElapsed = 0f;
+                    state = planIndex < plannedCells.Count ? CrewState.WalkingToWorkCell : CrewState.Idle;
+                    break;
+            }
+        }
+    }
+}

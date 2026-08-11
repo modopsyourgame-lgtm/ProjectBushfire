@@ -1,0 +1,952 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using System.Collections.Generic;
+using Bushfire.Render;
+using Bushfire.Sim;
+using Bushfire.Units;
+
+namespace Bushfire
+{
+    /// <summary>
+    /// 시뮬과 렌더를 잇는 유일한 지점. 틱을 돌리고 마우스 입력을 셀 좌표로 바꾼다.
+    /// </summary>
+    public class FireSimRunner : MonoBehaviour
+    {
+        [SerializeField] private SimConfig config;
+        [SerializeField] private FireGridRenderer gridRenderer;
+        [SerializeField] private Camera viewCamera;
+
+        [Tooltip("한 프레임에 몰아서 처리할 확산 틱의 상한. 렉이 걸려도 여기서 끊는다.")]
+        [SerializeField] private int maxTicksPerFrame = 8;
+
+        [Header("카메라")]
+        [Tooltip("켜면 시작할 때 격자 전체가 들어오도록 카메라를 다시 맞춘다. Game 뷰 비율이 바뀌어도 안전하다.")]
+        [SerializeField] private bool fitCameraOnStart = true;
+
+        [Tooltip("격자 바깥 여백 배율.")]
+        [SerializeField] private float cameraMargin = 1.02f;
+
+        [Header("디버그")]
+        [Tooltip("시작할 때 Quad bounds와 카메라 시야 범위를 로그로 찍는다.")]
+        [SerializeField] private bool logDiagnostics = true;
+
+        [Header("측정")]
+        [Tooltip("좌상단에 확산 통계를 표시한다.")]
+        [SerializeField] private bool showStats = true;
+
+        [Tooltip("마우스를 올린 셀의 정보를 커서 옆에 표시한다.")]
+        [SerializeField] private bool showCellTooltip = true;
+
+        [Tooltip("착화 후 이 시점(초)마다 Console에 한 줄씩 기록한다.")]
+        [SerializeField] private float[] milestoneSeconds = { 30f, 60f, 120f };
+
+
+        [Header("배속")]
+        [Tooltip("숫자키 1~4에 대응하는 배속.")]
+        [SerializeField] private float[] timeScaleOptions = { 1f, 2f, 4f, 8f };
+
+        [Tooltip("같은 버튼을 이 시간(초) 안에 두 번 누르면 더블클릭으로 본다.")]
+        [SerializeField] private float doubleClickSeconds = 0.35f;
+
+        [Tooltip("클릭과 드래그를 가르는 화면 거리(픽셀).\n" +
+                 "셀 단위로 재면 확대 상태에서 손을 조금만 떨어도 드래그로 잡힌다.")]
+        [SerializeField] private float dragThresholdPixels = 8f;
+
+        [Tooltip("유닛 클릭 선택 판정 반경(셀).")]
+        [SerializeField] private float unitPickRadiusCells = 5f;
+
+        private FireGrid grid;
+        private UnitManager unitManager;
+        private float accumulator;
+
+        // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=항상 패닝.
+        private bool leftDragging, rightDragging, middleDragging;
+        private bool rightDragBuildsFirebreak;
+        private Vector2 leftDragStart, rightDragStart;
+        private Vector2 leftDragScreenStart, rightDragScreenStart, lastPanScreen;
+
+        // 마우스가 올라간 셀. OnGUI가 쓰므로 Update에서 갱신해 둔다.
+        private Vector2Int hoveredCell;
+        private bool hasHoveredCell;
+        private Vector2 hoveredScreenPosition;
+
+        private int timeScaleIndex;
+        private bool paused;
+        private float lastRightClickTime = -99f;
+
+        /// <summary>확산과 유닛에 똑같이 곱해지는 배속. 일시정지면 0.</summary>
+        private float CurrentTimeScale
+        {
+            get
+            {
+                if (paused || timeScaleOptions == null || timeScaleOptions.Length == 0) return 0f;
+                return timeScaleOptions[Mathf.Clamp(timeScaleIndex, 0, timeScaleOptions.Length - 1)];
+            }
+        }
+
+        // 측정은 실시간이 아니라 시뮬 시간으로 잰다. 프레임이 밀려 틱을 버려도
+        // 숫자가 흔들리지 않아야 확산 속도를 비교할 수 있다.
+        private bool measuring;
+        private float simTime;
+        private int nextMilestone;
+
+        private void Awake()
+        {
+            ResolveMissingReferences();
+
+            if (config == null || gridRenderer == null)
+            {
+                Debug.LogError("[FireSimRunner] SimConfig 또는 GridRenderer를 끝내 찾지 못했다. " +
+                               "Tools > ProjectBushfire > Setup Prototype Scene 을 다시 실행할 것.", this);
+                enabled = false;
+                return;
+            }
+
+            grid = new FireGrid(config);
+            unitManager = new UnitManager(grid, config);
+
+            gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
+            gridRenderer.BindUnits(unitManager);
+            gridRenderer.Refresh();
+
+            if (fitCameraOnStart) FitCameraToGrid();
+            ApplyBackgroundColor();
+            if (logDiagnostics) LogViewDiagnostics();
+            if (logDiagnostics) LogRenderPathDiagnostics();
+
+            Debug.Log("[조작] 좌클릭: 유닛 선택 / 좌드래그: 박스 선택 / " +
+                      "우클릭: 이동·살수 / 우드래그: 방화선(대원) / " +
+                      "Shift+좌클릭: 강제 착화 / F: 연료 뷰 / R: 리셋");
+        }
+
+        /// <summary>
+        /// 비어 있는 참조를 씬·프로젝트에서 자동으로 찾아 붙인다.
+        /// 여기 걸리면 씬 생성이 잘못된 것이므로 경고를 남긴다.
+        /// </summary>
+        private void ResolveMissingReferences()
+        {
+            if (gridRenderer == null)
+            {
+                gridRenderer = FindFirstObjectByType<FireGridRenderer>();
+                if (gridRenderer != null)
+                    Debug.LogWarning("[FireSimRunner] gridRenderer가 비어 있어 씬에서 찾아 붙였다.", this);
+            }
+
+            if (viewCamera == null) viewCamera = Camera.main;
+
+            if (config == null)
+            {
+                config = AssetFallback.Find<SimConfig>();
+                if (config != null)
+                    Debug.LogWarning($"[FireSimRunner] config가 비어 있어 '{config.name}' 애셋을 찾아 붙였다. " +
+                                     "인스펙터에 직접 연결할 것.", this);
+            }
+        }
+
+        /// <summary>
+        /// 격자 전체가 화면에 들어오도록 카메라를 맞춘다.
+        /// orthographicSize는 세로 반높이라, 가로가 잘리지 않으려면 aspect로 나눈 값과 비교해야 한다.
+        /// </summary>
+        private void FitCameraToGrid()
+        {
+            if (viewCamera == null)
+            {
+                Debug.LogError("[FireSimRunner] 카메라가 없어 화면을 맞출 수 없다.", this);
+                return;
+            }
+
+            float worldWidth = config.GridWidth * config.CellSizeMeters;
+            float worldHeight = config.GridHeight * config.CellSizeMeters;
+            Vector3 center = gridRenderer.transform.position;
+            float aspect = Mathf.Max(0.01f, viewCamera.aspect);
+
+            viewCamera.orthographic = true;
+            viewCamera.orthographicSize =
+                Mathf.Max(worldHeight * 0.5f, worldWidth * 0.5f / aspect) * cameraMargin;
+
+            float lift = Mathf.Max(worldWidth, worldHeight);
+            viewCamera.transform.SetPositionAndRotation(
+                center + Vector3.up * lift, Quaternion.Euler(90f, 0f, 0f));
+            viewCamera.nearClipPlane = 0.3f;
+            viewCamera.farClipPlane = lift * 2f;
+        }
+
+        /// <summary>
+        /// 화면이 평면으로 보일 때 원인을 좁히는 덤프.
+        /// 씬에 실제로 뭐가 그려지고 있는지, 셰이더가 조명을 받는 종류인지,
+        /// 메시 정점이 정말 고도를 갖는지를 런타임 값으로 확인한다.
+        /// </summary>
+        private void LogRenderPathDiagnostics()
+        {
+            // 한 번의 Debug.Log로 묶으면 Console 목록이 앞 두 줄만 보여줘서 나머지가 가려진다.
+            // 한 항목당 한 줄씩 따로 찍는다.
+            try
+            {
+                // 1. 씬의 모든 Renderer — 예전 Quad가 남아 가리고 있는지 포함
+                var renderers = FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+                Debug.Log($"[렌더진단] 씬의 Renderer {renderers.Length}개");
+
+                foreach (Renderer renderer in renderers)
+                {
+                    var filter = renderer.GetComponent<MeshFilter>();
+                    Mesh mesh = filter != null ? filter.sharedMesh : null;
+                    Material material = renderer.sharedMaterial;
+                    string shaderName = material != null && material.shader != null
+                        ? material.shader.name : "머티리얼 없음";
+
+                    Debug.Log($"[렌더진단] '{renderer.name}' enabled={renderer.enabled} " +
+                              $"active={renderer.gameObject.activeInHierarchy} 셰이더='{shaderName}'");
+                    Debug.Log($"[렌더진단] '{renderer.name}' MeshFilter.sharedMesh=" +
+                              (mesh != null
+                                  ? $"{mesh.name} 정점 {mesh.vertexCount} 삼각형 {mesh.triangles.Length / 3} " +
+                                    $"서브메시 {mesh.subMeshCount} 포맷 {mesh.indexFormat}"
+                                  : "null ← 메시가 안 붙었다"));
+                }
+
+                // 2. 조명
+                var lights = FindObjectsByType<Light>(FindObjectsSortMode.None);
+                Debug.Log($"[렌더진단] 씬의 Light {lights.Length}개");
+                foreach (Light light in lights)
+                    Debug.Log($"[렌더진단] '{light.name}' type={light.type} enabled={light.enabled} " +
+                              $"active={light.gameObject.activeInHierarchy} 강도={light.intensity} " +
+                              $"그림자={light.shadows} 회전={light.transform.eulerAngles}");
+
+                // 3. 런타임 머티리얼 인스턴스의 셰이더 — 애셋이 아니라 실제로 그리는 것
+                var meshRenderer = gridRenderer.GetComponent<MeshRenderer>();
+                Material runtime = meshRenderer != null ? meshRenderer.material : null;
+                if (runtime == null || runtime.shader == null)
+                {
+                    Debug.LogError("[렌더진단] 런타임 머티리얼이 null이다 ← 아무것도 안 그려지는 원인");
+                }
+                else
+                {
+                    bool lit = runtime.shader.name.Contains("Lit") && !runtime.shader.name.Contains("Unlit");
+                    Debug.Log($"[렌더진단] 런타임 셰이더='{runtime.shader.name}' → 조명 받음: {lit}");
+                }
+
+                // 4. 메시 정점이 실제로 고도를 갖는지 + 삼각형이 실제로 있는지
+                LogTerrainMeshDetail();
+
+                // 5. 환경광이 너무 세면 방향성 명암이 묻힌다
+                Debug.Log($"[렌더진단] 환경광 mode={RenderSettings.ambientMode} " +
+                          $"intensity={RenderSettings.ambientIntensity} " +
+                          $"color={RenderSettings.ambientLight}");
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogError($"[렌더진단] 진단 도중 예외: {exception}");
+            }
+        }
+
+        private void LogTerrainMeshDetail()
+        {
+            Mesh terrain = gridRenderer.TerrainMeshInstance;
+            if (terrain == null)
+            {
+                Debug.LogError("[렌더진단] 지형 메시가 null이다 — RebuildTerrain이 실행되지 않았다.");
+                return;
+            }
+
+            Vector3[] vertices = terrain.vertices;
+            int[] triangles = terrain.triangles;
+            Vector3[] normals = terrain.normals;
+
+            Debug.Log($"[렌더진단] 지형 메시 정점 {vertices.Length} 삼각형 {triangles.Length / 3} " +
+                      $"노멀 {normals.Length} 포맷 {terrain.indexFormat} bounds={terrain.bounds}");
+
+            if (triangles.Length == 0)
+                Debug.LogError("[렌더진단] 삼각형이 0개다 ← 이것이 안 보이는 직접 원인. " +
+                               "bounds는 정점만으로 계산되므로 정상으로 보인다.");
+
+            // 맵 전역에서 고루 뽑아야 의미가 있다. 앞쪽 5개는 전부 가장자리라 쓸모없다.
+            int[] samples =
+            {
+                vertices.Length / 7, vertices.Length / 3, vertices.Length / 2,
+                vertices.Length * 2 / 3, vertices.Length * 6 / 7,
+            };
+
+            foreach (int index in samples)
+            {
+                if (index < 0 || index >= vertices.Length) continue;
+                Vector3 normal = index < normals.Length ? normals[index] : Vector3.zero;
+                Debug.Log($"[렌더진단] v[{index}] pos={vertices[index]} 노멀={normal}");
+            }
+
+            float minY = float.MaxValue, maxY = float.MinValue;
+            foreach (Vector3 vertex in vertices)
+            {
+                if (vertex.y < minY) minY = vertex.y;
+                if (vertex.y > maxY) maxY = vertex.y;
+            }
+
+            Debug.Log($"[렌더진단] 정점 Y 범위 {minY:F1}~{maxY:F1}m" +
+                      (maxY - minY < 1f ? "  ← 고도가 메시에 안 들어갔다!" : ""));
+        }
+
+        /// <summary>지형이 실제로 카메라 시야 안에 있는지, 파이프라인 설정까지 숫자로 찍는다.</summary>
+        private void LogViewDiagnostics()
+        {
+            var meshRenderer = gridRenderer.GetComponent<MeshRenderer>();
+            Bounds bounds = meshRenderer.bounds;
+
+            float halfHeight = viewCamera.orthographicSize;
+            float halfWidth = halfHeight * viewCamera.aspect;
+            Vector3 camPos = viewCamera.transform.position;
+
+            // 탑다운 고정이므로 화면에 보이는 영역은 XZ 평면의 사각형이다.
+            float viewMinX = camPos.x - halfWidth, viewMaxX = camPos.x + halfWidth;
+            float viewMinZ = camPos.z - halfHeight, viewMaxZ = camPos.z + halfHeight;
+            bool covered = bounds.min.x >= viewMinX && bounds.max.x <= viewMaxX
+                        && bounds.min.z >= viewMinZ && bounds.max.z <= viewMaxZ;
+
+            float depth = Vector3.Dot(bounds.center - camPos, viewCamera.transform.forward);
+            bool depthOk = depth > viewCamera.nearClipPlane && depth < viewCamera.farClipPlane;
+
+            // 1. cullingMask ∋ 지형 layer
+            int quadLayer = gridRenderer.gameObject.layer;
+            bool inCullingMask = (viewCamera.cullingMask & (1 << quadLayer)) != 0;
+
+            // 4. URP 카메라 데이터 유무와 렌더 타입 (Overlay면 단독으로 안 나온다)
+            var urpCamData = viewCamera.GetComponent<UniversalAdditionalCameraData>();
+            string urpCamInfo = urpCamData != null
+                ? $"있음 renderType={urpCamData.renderType} postProcessing={urpCamData.renderPostProcessing}"
+                : "없음!! ← URP에서 렌더링되지 않는 원인";
+
+            // 3·5. 활성 파이프라인과 씬의 Volume 개수
+            var pipeline = GraphicsSettings.currentRenderPipeline;
+            int volumeCount = FindObjectsByType<Volume>(FindObjectsSortMode.None).Length;
+
+            // 7. 스케일에 0·음수 성분이 있으면 뒤집히거나 사라진다
+            Vector3 scale = gridRenderer.transform.localScale;
+            bool scaleOk = scale.x > 0f && scale.y > 0f && scale.z > 0f;
+
+            Debug.Log(
+                $"[진단] 지형 bounds  center={bounds.center} size={bounds.size}\n" +
+                $"[진단]              X[{bounds.min.x:F0}~{bounds.max.x:F0}] Z[{bounds.min.z:F0}~{bounds.max.z:F0}]\n" +
+                $"[진단] Camera       pos={camPos} ortho={viewCamera.orthographic} " +
+                $"size={halfHeight:F0} aspect={viewCamera.aspect:F3} near={viewCamera.nearClipPlane} far={viewCamera.farClipPlane}\n" +
+                $"[진단] 시야 XZ 범위  X[{viewMinX:F0}~{viewMaxX:F0}] Z[{viewMinZ:F0}~{viewMaxZ:F0}] → 격자 전체 포함: {covered}\n" +
+                $"[진단] 카메라→격자 거리={depth:F0} (near~far 안: {depthOk})\n" +
+                $"[진단] cullingMask에 지형 layer({quadLayer}) 포함: {inCullingMask}\n" +
+                $"[진단] clearFlags={viewCamera.clearFlags} bg={viewCamera.backgroundColor}\n" +
+                $"[진단] URP 카메라 데이터: {urpCamInfo}\n" +
+                $"[진단] 활성 파이프라인={(pipeline != null ? pipeline.name : "없음(빌트인)")} 씬 Volume 개수={volumeCount}\n" +
+                $"[진단] 지형 scale={scale} (전 성분 양수: {scaleOk})\n" +
+                gridRenderer.DescribeRenderState(), this);
+        }
+
+        private void Update()
+        {
+            HandleKeys();
+            HandleMouse();
+
+            float step = config.TickInterval;
+            float scale = CurrentTimeScale;
+
+            // 배속은 '틱을 더 많이 돌리는' 방식이다. 스텝 크기를 키우면 확산 수치가
+            // 달라지지만, 틱 수를 늘리면 확산과 유닛이 똑같이 빨라져 밸런스가 유지된다.
+            accumulator += Time.deltaTime * scale;
+
+            int tickCap = maxTicksPerFrame * Mathf.Max(1, Mathf.CeilToInt(scale));
+            int ticks = 0;
+            while (accumulator >= step && ticks < tickCap)
+            {
+                accumulator -= step;
+                grid.Tick(step);
+                unitManager.Tick(step, grid);   // 유닛도 같은 스텝으로 돌려야 재현된다
+                ticks++;
+
+                if (measuring)
+                {
+                    simTime += step;
+                    ReportMilestones();
+                }
+            }
+            if (ticks >= tickCap) accumulator = 0f;   // 밀린 시간은 버린다
+
+            // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
+            grid.ConsumeDirty();
+            gridRenderer.Refresh();
+        }
+
+        /// <summary>지정 시점을 지날 때마다 Console에 한 줄 기록한다.</summary>
+        private void ReportMilestones()
+        {
+            while (nextMilestone < milestoneSeconds.Length && simTime >= milestoneSeconds[nextMilestone])
+            {
+                // 모양은 LBR로 본다. 풍하/풍상 비가 커도 옆구리가 퍼지면 원에 가깝다.
+                Debug.Log($"[측정] {milestoneSeconds[nextMilestone]:F0}초 " +
+                          $"({WindConvention.DescribeShort(config.WindDirectionDegrees, config.WindSpeed)}) - " +
+                          $"LBR {grid.LengthToBreadthRatio:F2}:1 " +
+                          $"(장축 {grid.LengthCells:F1} / 단축 {grid.BreadthCells:F1}), " +
+                          $"풍하 {grid.MaxDownwindCells:F1} / 풍상 {grid.MaxUpwindCells:F1} / " +
+                          $"측면 좌 {grid.LateralLeftCells:F1} 우 {grid.LateralRightCells:F1}셀, " +
+                          $"경사비 {grid.SlopeSpreadRatio:F2}:1 " +
+                          $"(오르막 {grid.MaxUphillCells:F1} / 내리막 {grid.MaxDownhillCells:F1}), " +
+                          SlopeElevationReport() + ", " +
+                          $"반경 {grid.MaxRadiusCells:F1}셀, " +
+                          $"연소중 {grid.BurningCount}, 소진 {grid.BurntCount}, " +
+                          $"영향 총계 {grid.AffectedCount}");
+                nextMilestone++;
+            }
+        }
+
+        /// <summary>
+        /// 경사 부호 검증용. 오르막 선단이 착화점보다 높고 내리막 선단이 낮으면 정상이다.
+        /// 반대로 나오면 고도 부호나 좌표계가 뒤집힌 것이다.
+        /// </summary>
+        private string SlopeElevationReport()
+        {
+            float cellSize = config.CellSizeMeters;
+
+            // 비율은 모양 지표다. 내리막이 0이면 오르막 거리가 그대로 비율이 되어
+            // 실제로는 작은 불인데 숫자만 커진다. 절대 거리를 함께 봐야 한다.
+            string ratioNote = grid.MaxDownhillCells < 1f
+                ? " ← 내리막 0이라 비율이 부풀려짐"
+                : "";
+
+            return $"오르막 {grid.MaxUphillCells * cellSize:F0}m / " +
+                   $"내리막 {grid.MaxDownhillCells * cellSize:F0}m{ratioNote}, " +
+                   $"고도 착화 {grid.OriginElevation:F0}m → 최고 {grid.MaxElevationReached:F0}m " +
+                   $"(상승 {grid.ElevationGain:F0}m) / 최저 {grid.MinElevationReached:F0}m, " +
+                   $"능선넘어 하강 {grid.DescentBeyondPeak:F0}m";
+        }
+
+        private void StartMeasuring()
+        {
+            measuring = true;
+            simTime = 0f;
+            nextMilestone = 0;
+            Debug.Log("[측정] 타이머 시작. 바람 " +
+                      WindConvention.Describe(config.WindDirectionDegrees, config.WindSpeed) +
+                      $" / 착화점 고도 {grid.OriginElevation:F0}m");
+        }
+
+        private void ResetMap()
+        {
+            grid.Reset();
+
+            // 유닛도 새로 배치한다. 물 잔량·명령이 남아 있으면 측정이 오염된다.
+            unitManager = new UnitManager(grid, config);
+            gridRenderer.BindUnits(unitManager);
+            gridRenderer.RebuildTerrain();   // 지형이 새로 생겼으므로 메시와 등고선을 다시 만든다
+            gridRenderer.Refresh();
+
+            measuring = false;
+            simTime = 0f;
+            nextMilestone = 0;
+            accumulator = 0f;
+            Debug.Log("[측정] 리셋 — 지형은 같은 시드로 재생성, 타이머 0.");
+        }
+
+        private void OnGUI()
+        {
+            if (grid == null) return;
+
+            // 툴팁은 통계 패널과 독립이다. 분석 모드에서도 그대로 뜬다.
+            DrawCellTooltip();
+
+            if (!showStats) return;
+
+            GUILayout.BeginArea(new Rect(10f, 10f, 280f, 400f), GUI.skin.box);
+            GUILayout.Label(paused ? "배속   ▮▮ 일시정지" : $"배속   {CurrentTimeScale:F0}x");
+            GUILayout.Label(measuring ? $"경과   {simTime:F1}초" : "경과   —  (Shift+좌클릭 착화)");
+            GUILayout.Label($"연소중 {grid.BurningCount}");
+            GUILayout.Label($"소진   {grid.BurntCount}");
+            GUILayout.Label($"영향   {grid.AffectedCount}");
+            GUILayout.Label($"반경   {grid.MaxRadiusCells:F1}셀");
+            GUILayout.Label($"풍하   {grid.MaxDownwindCells:F1}셀 / 풍상 {grid.MaxUpwindCells:F1}셀");
+            GUILayout.Label($"측면   좌 {grid.LateralLeftCells:F1} / 우 {grid.LateralRightCells:F1}셀");
+            GUILayout.Label($"장축   {grid.LengthCells:F1} / 단축 {grid.BreadthCells:F1}셀");
+            GUILayout.Label($"LBR    {grid.LengthToBreadthRatio:F2} : 1");
+            GUILayout.Label($"오르막 {grid.MaxUphillCells:F1} / 내리막 {grid.MaxDownhillCells:F1}셀");
+            GUILayout.Label($"경사비 {grid.SlopeSpreadRatio:F2} : 1");
+            GUILayout.Label($"오르막 {grid.MaxUphillCells * config.CellSizeMeters:F0}m " +
+                            $"/ 내리막 {grid.MaxDownhillCells * config.CellSizeMeters:F0}m");
+            GUILayout.Label($"고도   {grid.OriginElevation:F0} → {grid.MaxElevationReached:F0}m " +
+                            $"(상승 {grid.ElevationGain:F0}m)");
+            GUILayout.Label($"능선넘음 하강 {grid.DescentBeyondPeak:F0}m");
+            GUILayout.Label($"바람   {WindConvention.DescribeShort(config.WindDirectionDegrees, config.WindSpeed)}");
+            GUILayout.Label($"       {WindConvention.DescribeAngles(config.WindDirectionDegrees)}");
+            GUILayout.Label($"뷰     {gridRenderer.ViewName}");
+            GUILayout.Label($"등고선 {(gridRenderer.Palette != null ? gridRenderer.Palette.ContourIntervalMeters : 0f):F0}m" +
+                            "   [ 좁게 / ] 넓게");
+            GUILayout.EndArea();
+
+            DrawUnitPanel();
+        }
+
+        /// <summary>
+        /// 커서가 올라간 셀의 정보. 화면 밖으로 나가지 않게 위치를 접어 준다.
+        /// GUI 좌표는 y가 위에서부터라 Input System 좌표를 뒤집어야 한다.
+        /// </summary>
+        private void DrawCellTooltip()
+        {
+            if (!showCellTooltip || !hasHoveredCell) return;
+
+            // HUD 패널 위에서는 가린다. 패널을 읽는 중에 툴팁이 겹치면 방해만 된다.
+            float guiY = Screen.height - hoveredScreenPosition.y;
+            if (showStats && hoveredScreenPosition.x < 300f && guiY < 700f) return;
+
+            Cell cell = grid.GetCell(hoveredCell.x, hoveredCell.y);
+
+            const float width = 210f;
+            const float height = 132f;
+            float x = Mathf.Min(hoveredScreenPosition.x + 18f, Screen.width - width - 4f);
+            float y = Mathf.Min(guiY + 18f, Screen.height - height - 4f);
+
+            GUILayout.BeginArea(new Rect(x, y, width, height), GUI.skin.box);
+
+            string fuelName = cell.isWater
+                ? "하천"
+                : cell.fuel != null ? cell.fuel.DisplayName : "없음";
+
+            GUILayout.Label($"({hoveredCell.x}, {hoveredCell.y})  {fuelName}");
+            GUILayout.Label($"고도 {cell.elevation:F0}m   경사 {cell.slope:F1}°");
+            GUILayout.Label($"상태 {StateName(cell)}");
+            GUILayout.Label($"수분 {cell.moisture:F0}   연료 {cell.fuelAmount:F1}");
+
+            if (cell.state == CellState.Burning || cell.state == CellState.Igniting)
+            {
+                float progress = cell.fuel != null
+                    ? 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds)
+                    : 0f;
+                float intensity = (cell.fuel != null ? cell.fuel.Intensity : 0f)
+                                  * config.BurnIntensityAt(progress);
+
+                GUILayout.Label($"화재 강도 {intensity:F2}");
+                GUILayout.Label($"잔여 연소 {cell.burnTimer:F0}초");
+            }
+            else
+            {
+                GUILayout.Label($"열축적 {cell.heat:F0}" +
+                                (cell.fuel != null ? $" / {cell.fuel.IgnitionThreshold:F0}" : ""));
+            }
+
+            GUILayout.EndArea();
+        }
+
+        private static string StateName(in Cell cell)
+        {
+            switch (cell.state)
+            {
+                case CellState.Igniting: return "착화";
+                case CellState.Burning: return "연소중";
+                case CellState.Burnt: return "소진";
+                default:
+                    if (cell.isWater) return "수면 (착화 불가)";
+                    if (!FireGrid.IsCellFlammable(cell)) return "미착화 (착화 불가)";
+                    return "미착화";
+            }
+        }
+
+        /// <summary>선택된 유닛과 조작키. 통계 패널 아래에 붙인다.</summary>
+        private void DrawUnitPanel()
+        {
+            if (unitManager == null) return;
+
+            GUILayout.BeginArea(new Rect(10f, 420f, 280f, 265f), GUI.skin.box);
+
+            if (unitManager.Selected.Count == 0)
+            {
+                GUILayout.Label("선택 없음 — 유닛을 좌클릭");
+                GUILayout.Label($"대원: {(unitManager.Crew.IsAboard ? "탑승 중" : "하차 상태")}");
+            }
+            else
+            {
+                foreach (Unit unit in unitManager.Selected)
+                {
+                    GUILayout.Label($"▶ {unit.Name}");
+                    if (unit is FireTruck truck)
+                        GUILayout.Label($"   물 {truck.Water:F0} / {truck.WaterCapacity:F0} L");
+                    if (unit is CrewSquad crew)
+                        GUILayout.Label($"   {(crew.IsAboard ? "탑승 중" : "하차 상태")}");
+                    GUILayout.Label($"   {unit.StatusText}");
+                }
+            }
+
+            GUILayout.Space(6f);
+            GUILayout.Label("좌클릭 선택(겹치면 순환) / 좌드래그 박스");
+            GUILayout.Label("우클릭 도로 우선 이동·살수");
+            GUILayout.Label("더블 우클릭 직선 이동");
+            GUILayout.Label(unitManager.HasCrewSelected
+                ? "우드래그 ▶ 방화선 (대원 선택 중)"
+                : "우드래그 ▶ 화면 이동");
+            GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
+            GUILayout.Label("휠 줌  Space 정지  1~4 배속");
+            GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
+            GUILayout.Label("Shift+좌클릭 착화  [R] 리셋");
+            GUILayout.EndArea();
+        }
+
+
+        /// <summary>F: 연료 디버그 뷰 토글.</summary>
+        private void HandleKeys()
+        {
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null) return;
+
+            if (keyboard.tabKey.wasPressedThisFrame)
+            {
+                gridRenderer.CycleView();
+                ApplyBackgroundColor();
+                Debug.Log($"[뷰] {gridRenderer.ViewName}");
+            }
+
+            if (keyboard.qKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame)
+            {
+                gridRenderer.StepLayer(keyboard.eKey.wasPressedThisFrame ? 1 : -1);
+                ApplyBackgroundColor();
+                Debug.Log($"[뷰] {gridRenderer.ViewName}");
+            }
+
+            if (keyboard.leftBracketKey.wasPressedThisFrame)
+                Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(-1f):F0}m");
+            if (keyboard.rightBracketKey.wasPressedThisFrame)
+                Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(1f):F0}m");
+
+            if (keyboard.rKey.wasPressedThisFrame) ResetMap();
+
+            if (keyboard.spaceKey.wasPressedThisFrame)
+            {
+                paused = !paused;
+                Debug.Log(paused ? "[배속] 일시정지" : $"[배속] 재개 {CurrentTimeScale:F0}x");
+            }
+
+            // 숫자키는 모드와 무관하게 항상 배속. 같은 키가 상황에 따라 다른 일을 하면
+            // 뷰를 바꿀 때마다 손이 헷갈린다.
+            HandleSpeedKey(keyboard.digit1Key, 0);
+            HandleSpeedKey(keyboard.digit2Key, 1);
+            HandleSpeedKey(keyboard.digit3Key, 2);
+            HandleSpeedKey(keyboard.digit4Key, 3);
+
+            HandleKeyboardPan(keyboard);
+        }
+
+        private void HandleSpeedKey(UnityEngine.InputSystem.Controls.KeyControl key, int index)
+        {
+            if (key == null || !key.wasPressedThisFrame) return;
+            if (timeScaleOptions == null || index >= timeScaleOptions.Length) return;
+
+            timeScaleIndex = index;
+            paused = false;
+            Debug.Log($"[배속] {timeScaleOptions[index]:F0}x");
+        }
+
+        /// <summary>분석 모드에서는 카메라 배경도 설계도 색으로 바꾼다.</summary>
+        private void ApplyBackgroundColor()
+        {
+            if (viewCamera == null || gridRenderer.Palette == null) return;
+
+            viewCamera.backgroundColor = gridRenderer.AnalysisMode
+                ? gridRenderer.Palette.BlueprintBackgroundColor
+                : Color.black;
+        }
+
+        /// <summary>
+        /// 좌 = 선택(클릭/박스), 우 = 명령. 우드래그는 대원이 선택됐을 때만 방화선이고
+        /// 그 외에는 화면 패닝이다. 중클릭 드래그는 선택 상태와 무관하게 항상 패닝.
+        /// 착화는 디버그 기능이라 Shift+좌클릭으로 비켜 놨다.
+        /// </summary>
+        private void HandleMouse()
+        {
+            Mouse mouse = Mouse.current;
+            if (mouse == null || viewCamera == null) return;
+
+            HandleZoom(mouse);
+            HandleMiddleDragPan(mouse);
+            HandleEdgeScroll(mouse);
+
+            Vector2 screen = mouse.position.ReadValue();
+            hoveredScreenPosition = screen;
+
+            if (!TryGetGridPoint(screen, out Vector2 point))
+            {
+                hasHoveredCell = false;
+                return;
+            }
+
+            hoveredCell = ToCell(point);
+            hasHoveredCell = grid.InBounds(hoveredCell.x, hoveredCell.y);
+
+            bool shiftHeld = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+
+            // ── 좌버튼: 선택 ──
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                if (shiftHeld)
+                {
+                    ForceIgnite(point);
+                }
+                else
+                {
+                    leftDragging = true;
+                    leftDragStart = point;
+                    leftDragScreenStart = screen;
+                }
+            }
+            else if (leftDragging && mouse.leftButton.wasReleasedThisFrame)
+            {
+                leftDragging = false;
+                gridRenderer.SelectionBox = null;
+
+                if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
+                    unitManager.SelectAt(point, unitPickRadiusCells);
+                else
+                    unitManager.SelectInBox(leftDragStart, point);
+            }
+            else if (leftDragging)
+            {
+                gridRenderer.SelectionBox = (leftDragStart, point);
+            }
+
+            // ── 우버튼: 명령, 또는 대원 미선택 시 패닝 ──
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                rightDragging = true;
+                rightDragStart = point;
+                rightDragScreenStart = screen;
+                lastPanScreen = screen;
+
+                // 누른 순간의 선택 상태로 고정한다. 드래그 도중 의도가 뒤집히지 않는 편이
+                // 예측 가능하다.
+                rightDragBuildsFirebreak = unitManager.HasCrewSelected;
+            }
+            else if (rightDragging && mouse.rightButton.wasReleasedThisFrame)
+            {
+                rightDragging = false;
+                gridRenderer.FirebreakPreview = null;
+
+                bool wasDrag = Vector2.Distance(rightDragScreenStart, screen) >= dragThresholdPixels;
+                string message = null;
+
+                if (!wasDrag)
+                {
+                    // 더블 우클릭이면 도로를 무시하고 직선으로 간다.
+                    bool useRoads = Time.unscaledTime - lastRightClickTime > doubleClickSeconds;
+                    lastRightClickTime = Time.unscaledTime;
+                    message = unitManager.CommandAt(grid, ToCell(point), useRoads);
+                }
+                else if (rightDragBuildsFirebreak)
+                {
+                    message = unitManager.CommandFirebreak(
+                        LineCells(ToCell(rightDragStart), ToCell(point)));
+                }
+                // 대원 미선택 상태의 우드래그는 패닝이었으므로 명령을 내리지 않는다.
+
+                if (!string.IsNullOrEmpty(message)) Debug.Log($"[명령] {message}");
+            }
+            else if (rightDragging)
+            {
+                if (rightDragBuildsFirebreak)
+                {
+                    gridRenderer.FirebreakPreview =
+                        Vector2.Distance(rightDragScreenStart, screen) < dragThresholdPixels
+                            ? null
+                            : LineCells(ToCell(rightDragStart), ToCell(point));
+                }
+                else
+                {
+                    DragPan(screen);
+                }
+            }
+        }
+
+        /// <summary>중클릭 드래그. 선택 상태와 무관하게 항상 패닝이다.</summary>
+        private void HandleMiddleDragPan(Mouse mouse)
+        {
+            if (mouse.middleButton.wasPressedThisFrame)
+            {
+                middleDragging = true;
+                lastPanScreen = mouse.position.ReadValue();
+            }
+            else if (mouse.middleButton.wasReleasedThisFrame)
+            {
+                middleDragging = false;
+            }
+            else if (middleDragging)
+            {
+                DragPan(mouse.position.ReadValue());
+            }
+        }
+
+        /// <summary>
+        /// 손으로 지도를 끄는 방식. 잡은 지점이 커서를 따라오도록 카메라를 반대로 민다.
+        /// 픽셀→월드 환산에 orthographicSize가 들어가므로 확대할수록 같은 픽셀이 덜 움직인다.
+        /// </summary>
+        private void DragPan(Vector2 screen)
+        {
+            Vector2 deltaPixels = screen - lastPanScreen;
+            lastPanScreen = screen;
+
+            float worldPerPixel = viewCamera.orthographicSize * 2f / Mathf.Max(1, Screen.height);
+            MoveCamera(new Vector3(-deltaPixels.x * worldPerPixel, 0f,
+                                   -deltaPixels.y * worldPerPixel));
+        }
+
+        /// <summary>마우스를 화면 가장자리에 대면 스크롤.</summary>
+        private void HandleEdgeScroll(Mouse mouse)
+        {
+            float margin = config.EdgeScrollPixels;
+            if (margin <= 0f || middleDragging || rightDragging || leftDragging) return;
+
+            Vector2 screen = mouse.position.ReadValue();
+            if (screen.x < 0f || screen.y < 0f ||
+                screen.x > Screen.width || screen.y > Screen.height) return;   // 창 밖
+
+            var direction = Vector2.zero;
+            if (screen.x <= margin) direction.x = -1f;
+            else if (screen.x >= Screen.width - margin) direction.x = 1f;
+            if (screen.y <= margin) direction.y = -1f;
+            else if (screen.y >= Screen.height - margin) direction.y = 1f;
+
+            PanByDirection(direction);
+        }
+
+        /// <summary>WASD·방향키 스크롤.</summary>
+        private void HandleKeyboardPan(Keyboard keyboard)
+        {
+            var direction = Vector2.zero;
+            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) direction.x -= 1f;
+            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) direction.x += 1f;
+            if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) direction.y -= 1f;
+            if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) direction.y += 1f;
+
+            PanByDirection(direction);
+        }
+
+        /// <summary>
+        /// 방향 스크롤. 속도를 orthographicSize에 비례시켜서
+        /// 확대 배율이 달라져도 "초당 화면 몇 개" 체감이 같게 만든다.
+        /// </summary>
+        private void PanByDirection(Vector2 direction)
+        {
+            if (direction.sqrMagnitude < 0.01f || viewCamera == null) return;
+
+            // 일시정지 중에도 화면은 움직여야 하므로 unscaled를 쓴다.
+            float worldPerSecond = viewCamera.orthographicSize * 2f * config.PanScreenHeightsPerSecond;
+            Vector2 step = direction.normalized * worldPerSecond * Time.unscaledDeltaTime;
+            MoveCamera(new Vector3(step.x, 0f, step.y));
+        }
+
+        private void MoveCamera(Vector3 offset)
+        {
+            viewCamera.transform.position += offset;
+            ClampCameraToMap();
+        }
+
+        /// <summary>
+        /// 휠 줌. 커서 아래 지점이 제자리에 남도록 카메라를 함께 옮긴다.
+        /// 화면 중앙 기준으로만 줌하면 확대했을 때 가장자리로 갈 방법이 없다.
+        /// </summary>
+        private void HandleZoom(Mouse mouse)
+        {
+            float scroll = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) < 0.01f || viewCamera == null) return;
+            if (!TryGetGridPoint(mouse.position.ReadValue(), out Vector2 before)) return;
+
+            float cellSize = config.CellSizeMeters;
+            float visibleCells = viewCamera.orthographicSize * 2f / cellSize;
+            float factor = scroll > 0f ? 1f - config.ZoomStepPerNotch : 1f + config.ZoomStepPerNotch;
+
+            visibleCells = Mathf.Clamp(visibleCells * factor,
+                                       config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible);
+            viewCamera.orthographicSize = visibleCells * cellSize * 0.5f;
+
+            if (!TryGetGridPoint(mouse.position.ReadValue(), out Vector2 after)) return;
+
+            // 격자 +x는 월드 +X, 격자 +y는 월드 +Z에 대응한다.
+            Vector2 drift = before - after;
+            viewCamera.transform.position +=
+                new Vector3(drift.x * cellSize, 0f, drift.y * cellSize);
+            ClampCameraToMap();
+        }
+
+        /// <summary>
+        /// 시야가 격자 밖으로 나가지 않게 카메라 중심을 제한한다.
+        /// 시야가 격자보다 크면 제한할 게 아니라 가운데 고정이 맞다.
+        /// </summary>
+        private void ClampCameraToMap()
+        {
+            float worldWidth = config.GridWidth * config.CellSizeMeters;
+            float worldHeight = config.GridHeight * config.CellSizeMeters;
+            float halfHeight = viewCamera.orthographicSize;
+            float halfWidth = halfHeight * viewCamera.aspect;
+
+            Vector3 position = viewCamera.transform.position;
+
+            position.x = halfWidth * 2f >= worldWidth
+                ? worldWidth * 0.5f
+                : Mathf.Clamp(position.x, halfWidth, worldWidth - halfWidth);
+
+            position.z = halfHeight * 2f >= worldHeight
+                ? worldHeight * 0.5f
+                : Mathf.Clamp(position.z, halfHeight, worldHeight - halfHeight);
+
+            viewCamera.transform.position = position;
+        }
+
+        private void ForceIgnite(Vector2 point)
+        {
+            Vector2Int cell = ToCell(point);
+            // 타이머는 첫 착화에서만 시작한다. 이후 추가 착화는 같은 측정 안에 포함된다.
+            if (grid.TryIgnite(cell.x, cell.y) && !measuring) StartMeasuring();
+        }
+
+        /// <summary>화면 좌표 → 소수 격자 좌표.</summary>
+        private bool TryGetGridPoint(Vector2 screenPosition, out Vector2 point)
+        {
+            point = Vector2.zero;
+            Ray ray = viewCamera.ScreenPointToRay(screenPosition);
+
+            // 지형 바닥면(y=0)과 교차시킨다. 탑다운 직교 카메라는 광선이 모두 수직이라
+            // 어느 높이에서 자르든 XZ가 같아서, 고도가 있어도 셀 판정이 어긋나지 않는다.
+            var plane = new Plane(Vector3.up, gridRenderer.transform.position);
+            if (!plane.Raycast(ray, out float distance)) return false;
+
+            return gridRenderer.TryWorldToGridPoint(ray.GetPoint(distance), out point);
+        }
+
+        private static Vector2Int ToCell(Vector2 point) =>
+            new Vector2Int(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
+
+        /// <summary>두 셀을 잇는 직선 위의 셀 목록(브레젠험). 방화선 경로에 쓴다.</summary>
+        private static List<Vector2Int> LineCells(Vector2Int from, Vector2Int to)
+        {
+            var cells = new List<Vector2Int>();
+            int dx = Mathf.Abs(to.x - from.x);
+            int dy = Mathf.Abs(to.y - from.y);
+            int stepX = from.x < to.x ? 1 : -1;
+            int stepY = from.y < to.y ? 1 : -1;
+            int error = dx - dy;
+            int x = from.x, y = from.y;
+
+            while (true)
+            {
+                cells.Add(new Vector2Int(x, y));
+                if (x == to.x && y == to.y) break;
+
+                int doubled = error * 2;
+                if (doubled > -dy) { error -= dy; x += stepX; }
+                if (doubled < dx) { error += dx; y += stepY; }
+            }
+
+            return cells;
+        }
+
+#if UNITY_EDITOR
+        /// <summary>씬 생성 전용. SerializedProperty를 거치지 않고 필드에 직접 대입한다.</summary>
+        public void EditorWire(SimConfig simConfig, FireGridRenderer renderer, Camera cam)
+        {
+            config = simConfig;
+            gridRenderer = renderer;
+            viewCamera = cam;
+        }
+
+        /// <summary>씬 생성 후 검증용.</summary>
+        public bool IsFullyWired => config != null && gridRenderer != null && viewCamera != null;
+#endif
+    }
+}

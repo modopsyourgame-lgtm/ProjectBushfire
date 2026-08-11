@@ -1,0 +1,86 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 55f7641e686772649b51787ec7274c36, type: 3}
+  m_Name: SimConfig
+  m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Sim.SimConfig
+  gridWidth: 200
+  gridHeight: 200
+  cellSizeMeters: 20
+  tickInterval: 0.1
+  baseHeatTransfer: 5
+  diagonalFactor: 0.707
+  burnIntensityFalloff: 2
+  heatDissipationRate: 0.02
+  slopeCoefficient: 0.069
+  slopeMultiplierMin: 0.45
+  slopeMultiplierMax: 5
+  windDirectionDegrees: 90
+  windSpeed: 0
+  windSpeedReference: 100
+  windResponseExponent: 0.4
+  windDownwindMultiplier: 2.5
+  windCrosswindMultiplier: 0.1
+  windUpwindMultiplier: 0.1
+  defaultMoisture: 8
+  terrainNoiseScale: 0.03
+  seed: 12345
+  elevationNoiseScale: 0.007
+  elevationMaxMeters: 1000
+  elevationOctaves: 3
+  elevationPersistence: 0.35
+  elevationLacunarity: 1.9
+  elevationRidged: 1
+  fuelBands:
+  - fuel: {fileID: 11400000, guid: 56bc494746613464eac5303f7be5a2ec, type: 2}
+    weight: 0.6
+  - fuel: {fileID: 11400000, guid: d5c22fd2569102a4d934e9966c7a607c, type: 2}
+    weight: 1.5
+  - fuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
+    weight: 3
+  - fuel: {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}
+    weight: 2.5
+  - fuel: {fileID: 11400000, guid: 3d939f70d956ded48bd458f6b8738bbd, type: 2}
+    weight: 2
+  - fuel: {fileID: 11400000, guid: 50b0f78fd6f322d4787257607f937d60, type: 2}
+    weight: 0.4
+  forestFuel: {fileID: 11400000, guid: 3d939f70d956ded48bd458f6b8738bbd, type: 2}
+  forestPatchScale: 0.006
+  forestPatchThreshold: 0.46
+  linearFeatureFuel: {fileID: 11400000, guid: 56bc494746613464eac5303f7be5a2ec, type: 2}
+  roadCount: 3
+  roadWidthMin: 1
+  roadWidthMax: 2
+  generateRiver: 1
+  riverWidth: 3
+  riverAmplitudeCells: 18
+  riverWaviness: 0.045
+  riverWanderPerRow: 0.6
+  truckWaterCapacity: 3000
+  truckSpeedCellsPerSecond: 2.5
+  roadSpeedMultiplier: 2.5
+  sprayRangeCells: 3
+  sprayWaterPerCell: 200
+  sprayDurationSeconds: 3
+  sprayMoistureGain: 40
+  sprayHeatReduction: 30
+  boardingRadiusCells: 3
+  crewSpeedCellsPerSecond: 1.2
+  firebreakSecondsPerCell: 4
+  crewWorkRadiusCells: 1.5
+  edgeScrollPixels: 14
+  panScreenHeightsPerSecond: 0.9
+  zoomMinCellsVisible: 25
+  zoomMaxCellsVisible: 220
+  zoomStepPerNotch: 0.15
+  waterPointCount: 3
+  waterPointRadiusCells: 4
+  waterPointRefillPerSecond: 300

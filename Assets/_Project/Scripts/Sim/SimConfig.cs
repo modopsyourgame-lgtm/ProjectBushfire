@@ -1,0 +1,334 @@
+using System;
+using UnityEngine;
+
+namespace Bushfire.Sim
+{
+    /// <summary>맵 생성 시 이 연료가 뽑힐 상대 가중치.</summary>
+    [Serializable]
+    public class FuelBand
+    {
+        public FuelType fuel;
+        [Min(0f)] public float weight = 1f;
+    }
+
+    /// <summary>
+    /// 격자 크기·확산 계수·지형 생성 규칙. 전부 인스펙터에서 조정한다.
+    /// </summary>
+    [CreateAssetMenu(fileName = "SimConfig", menuName = "Bushfire/Sim Config")]
+    public class SimConfig : ScriptableObject
+    {
+        [Header("격자")]
+        [SerializeField] private int gridWidth = 200;
+        [SerializeField] private int gridHeight = 200;
+
+        [Tooltip("셀 한 변의 실제 크기(m). 200셀 × 20m = 4km")]
+        [SerializeField] private float cellSizeMeters = 20f;
+
+        [Header("시간")]
+        [Tooltip("확산 틱 간격(초).")]
+        [SerializeField] private float tickInterval = 0.1f;
+
+        [Header("확산")]
+        [Tooltip("열전달 기본계수. 확산 속도 전체를 좌우한다.")]
+        [SerializeField] private float baseHeatTransfer = 5f;
+
+        [Tooltip("대각선 이웃에 적용할 거리 감쇠. 1/√2 ≈ 0.707")]
+        [SerializeField] private float diagonalFactor = 0.707f;
+
+        [Tooltip("연소 강도 감쇠 지수. 착화 직후가 최대이고 소진에 가까울수록 0에 수렴한다.\n" +
+                 "0이면 연소 내내 일정(예전 동작). 총 방출량은 자동 보정되므로 " +
+                 "값을 올려도 전체 확산 속도는 유지되고 출력만 앞쪽으로 몰린다.")]
+        [Min(0f)]
+        [SerializeField] private float burnIntensityFalloff = 2f;
+
+        [Tooltip("미착화 셀의 열축적이 초당 빠져나가는 비율(뉴턴 냉각).\n" +
+                 "0이면 한 번 쌓인 열이 영원히 남아 느린 유입도 결국 착화한다.\n" +
+                 "올릴수록 옆구리·꼬리처럼 유입이 느린 방향이 아예 착화하지 못해 화선이 얇아진다.")]
+        [Min(0f)]
+        [SerializeField] private float heatDissipationRate = 0.02f;
+
+        [Header("경사")]
+        [Tooltip("경사 계수 k. 배율 = exp(k × 경사각). 0.069면 10도마다 약 2배.\n" +
+                 "0이면 경사를 무시한다(예전 동작).")]
+        [SerializeField] private float slopeCoefficient = 0.069f;
+
+        [Tooltip("내리막 배율의 하한. 너무 낮으면 불이 능선을 넘지 못하고 한 골짜기에 갇힌다.\n" +
+                 "0.2에서는 초지 착화까지 29초가 걸려 연소 시간 30초와 거의 같아 사실상 멈춘다.")]
+        [SerializeField] private float slopeMultiplierMin = 0.45f;
+
+        [Tooltip("오르막 배율의 상한. exp는 급경사에서 폭주하므로 반드시 막아야 한다.")]
+        [SerializeField] private float slopeMultiplierMax = 5f;
+
+        [Header("바람")]
+        [Tooltip("내부 규약: 바람이 불어'가는' 방향. 0°=격자 위쪽(+y), 시계방향. 90°=오른쪽(+x).\n" +
+                 "기상학 규약(불어오는 방향)과는 180° 차이다. 예: 북풍 = 내부 180°.\n" +
+                 "사람이 읽는 표기는 WindConvention을 거칠 것.")]
+        [Range(0f, 360f)]
+        [SerializeField] private float windDirectionDegrees = 90f;
+
+        [Tooltip("풍속. 0이면 바람 효과가 완전히 꺼져 대칭 확산이 된다.")]
+        [Range(0f, 100f)]
+        [SerializeField] private float windSpeed = 40f;
+
+        [Tooltip("이 풍속에서 아래 배율이 100% 적용된다.")]
+        [SerializeField] private float windSpeedReference = 100f;
+
+        [Tooltip("풍속→이방성 응답 곡선의 지수. 1이면 선형.\n" +
+                 "1보다 작으면 중간 풍속에서 이미 길쭉해진다. LBR을 풍속 50에서 3, 100에서 5로 " +
+                 "맞추려면 0.45 근처가 필요하다.")]
+        [SerializeField] private float windResponseExponent = 0.40f;
+
+        [Tooltip("풍하(바람 가는 쪽) 열전달 배율. 확산 타원의 장축.")]
+        [SerializeField] private float windDownwindMultiplier = 2.5f;
+
+        [Tooltip("측면 열전달 배율. 확산 타원의 단축.\n" +
+                 "주의: 옆구리 셀은 직접 측면 이웃 1개 + 대각선 2개에서 동시에 열을 받으므로 " +
+                 "실효 측면 배율은 이 값의 약 2.4배가 된다. LBR을 볼 때는 그 합산값으로 판단할 것.")]
+        [SerializeField] private float windCrosswindMultiplier = 0.10f;
+
+        [Tooltip("풍상(바람 오는 쪽) 열전달 배율. 꼬리 길이.")]
+        [SerializeField] private float windUpwindMultiplier = 0.1f;
+
+        [Header("지형 — 기본 연료 분포")]
+        [Tooltip("셀 기본 수분 0~100.")]
+        [Range(0f, 100f)]
+        [SerializeField] private float defaultMoisture = 8f;
+
+        [Tooltip("연료 분포 노이즈의 세밀도. 낮출수록 덩어리가 커진다.")]
+        [SerializeField] private float terrainNoiseScale = 0.03f;
+
+        [SerializeField] private int seed = 12345;
+
+        [Tooltip("고도 노이즈의 세밀도. 낮출수록 산괴가 커진다.")]
+        [SerializeField] private float elevationNoiseScale = 0.007f;
+
+        [Tooltip("최저~최고 고도차(m). 생성 후 이 폭에 정확히 맞춰 정규화한다.")]
+        [SerializeField] private float elevationMaxMeters = 1000f;
+
+        [Tooltip("겹칠 노이즈 층 수. 늘리면 잔주름이 많아져 능선-골짜기가 촘촘히 교대한다.\n" +
+                 "큰 산괴 몇 개를 원하면 3 정도로 낮출 것.")]
+        [Range(1, 8)]
+        [SerializeField] private int elevationOctaves = 3;
+
+        [Tooltip("층마다 진폭이 줄어드는 비율. 낮출수록 큰 산세가 지배한다.")]
+        [Range(0.1f, 0.9f)]
+        [SerializeField] private float elevationPersistence = 0.35f;
+
+        [Tooltip("층마다 주파수가 커지는 배율.")]
+        [Range(1.5f, 4f)]
+        [SerializeField] private float elevationLacunarity = 1.9f;
+
+        [Tooltip("켜면 능선형(ridged) 노이즈. 완만한 구릉 대신 날카로운 능선과 계곡이 나온다.")]
+        [SerializeField] private bool elevationRidged = true;
+
+        [Tooltip("맵에 뿌릴 연료와 가중치. 배열 순서가 곧 지형 띠 순서다.")]
+        [SerializeField] private FuelBand[] fuelBands = Array.Empty<FuelBand>();
+
+        [Header("지형 — 유칼립투스림 덩어리 (위험 구역)")]
+        [Tooltip("덩어리로 심을 연료. 보통 유칼립투스림.")]
+        [SerializeField] private FuelType forestFuel;
+
+        [Tooltip("숲 덩어리 노이즈의 세밀도. 낮출수록 덩어리가 커진다.")]
+        [SerializeField] private float forestPatchScale = 0.006f;
+
+        [Tooltip("이 값보다 노이즈가 높은 곳이 숲이 된다. 낮출수록 숲이 넓어진다. " +
+                 "Perlin은 대개 0.3~0.7 사이에 몰려 있으므로 0.45~0.6이 실용 범위.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float forestPatchThreshold = 0.46f;
+
+        [Header("지형 — 선형 지형지물 (도로·하천)")]
+        [Tooltip("도로와 하천에 쓸 연료. 착화 불가 타입이어야 방화선 역할을 한다.")]
+        [SerializeField] private FuelType linearFeatureFuel;
+
+        [Tooltip("도로 개수. 가로·세로를 번갈아 관통한다. 0이면 도로 없음.")]
+        [Min(0)]
+        [SerializeField] private int roadCount = 3;
+
+        [Min(1)]
+        [SerializeField] private int roadWidthMin = 1;
+
+        [Min(1)]
+        [SerializeField] private int roadWidthMax = 2;
+
+        [Tooltip("하천 생성 여부.")]
+        [SerializeField] private bool generateRiver = true;
+
+        [Tooltip("하천 폭(셀).")]
+        [Min(1)]
+        [SerializeField] private int riverWidth = 3;
+
+        [Tooltip("하천이 좌우로 흔들리는 최대 폭(셀).")]
+        [SerializeField] private float riverAmplitudeCells = 18f;
+
+        [Tooltip("사인파 주기. 클수록 자주 굽이친다.")]
+        [SerializeField] private float riverWaviness = 0.045f;
+
+        [Tooltip("한 행마다 추가되는 무작위 흔들림. 0이면 매끈한 사인파.")]
+        [SerializeField] private float riverWanderPerRow = 0.6f;
+
+        [Header("유닛 — 소방차")]
+        [Tooltip("물 용량(L).")]
+        [SerializeField] private float truckWaterCapacity = 3000f;
+
+        [Tooltip("오프로드 기준 이동 속도(셀/초).")]
+        [SerializeField] private float truckSpeedCellsPerSecond = 2.5f;
+
+        [Tooltip("도로·하천 위에서의 속도 배율.")]
+        [SerializeField] private float roadSpeedMultiplier = 2.5f;
+
+        [Tooltip("살수 사거리(셀). 이 안에 들어와야 뿌릴 수 있다.")]
+        [SerializeField] private float sprayRangeCells = 3f;
+
+        [Tooltip("한 셀 살수에 드는 물(L).")]
+        [SerializeField] private float sprayWaterPerCell = 200f;
+
+        [Tooltip("한 셀 살수에 걸리는 시간(초).")]
+        [SerializeField] private float sprayDurationSeconds = 3f;
+
+        [Tooltip("살수 완료 시 수분 증가량.")]
+        [SerializeField] private float sprayMoistureGain = 40f;
+
+        [Tooltip("살수 완료 시 열축적 감소량.")]
+        [SerializeField] private float sprayHeatReduction = 30f;
+
+        [Tooltip("이 거리(셀) 안에서 대원이 소방차에 타고 내린다.")]
+        [SerializeField] private float boardingRadiusCells = 3f;
+
+        [Header("유닛 — 대원")]
+        [Tooltip("도보 이동 속도(셀/초). 도로 보너스를 받지 않는다. 탑승이 기본이므로 느리게 둔다.")]
+        [SerializeField] private float crewSpeedCellsPerSecond = 1.2f;
+
+        [Tooltip("방화선 한 셀을 파는 데 걸리는 시간(초).")]
+        [SerializeField] private float firebreakSecondsPerCell = 4f;
+
+        [Tooltip("대원 작업 반경(셀). 표시용 원의 크기.")]
+        [SerializeField] private float crewWorkRadiusCells = 1.5f;
+
+        [Header("카메라")]
+        [Tooltip("마우스가 화면 가장자리 이 픽셀 안에 들어오면 스크롤한다. 0이면 끔.")]
+        [SerializeField] private float edgeScrollPixels = 14f;
+
+        [Tooltip("키보드·가장자리 스크롤 속도. 초당 화면 세로 몇 개만큼 움직일지.\n" +
+                 "화면 기준이라 확대 배율이 바뀌어도 체감 속도가 같다.")]
+        [SerializeField] private float panScreenHeightsPerSecond = 0.9f;
+
+        [Tooltip("가장 확대했을 때 화면 세로에 보이는 셀 수.")]
+        [SerializeField] private float zoomMinCellsVisible = 25f;
+
+        [Tooltip("가장 축소했을 때 화면 세로에 보이는 셀 수.")]
+        [SerializeField] private float zoomMaxCellsVisible = 220f;
+
+        [Tooltip("휠 한 칸당 확대/축소 비율.")]
+        [Range(0.02f, 0.5f)]
+        [SerializeField] private float zoomStepPerNotch = 0.15f;
+
+        [Header("급수 지점")]
+        [Min(0)]
+        [SerializeField] private int waterPointCount = 3;
+
+        [Tooltip("이 거리(셀) 안에 들어오면 급수가 시작된다.")]
+        [SerializeField] private float waterPointRadiusCells = 4f;
+
+        [Tooltip("초당 급수량(L).")]
+        [SerializeField] private float waterPointRefillPerSecond = 300f;
+
+        public float TruckWaterCapacity => truckWaterCapacity;
+        public float TruckSpeedCellsPerSecond => truckSpeedCellsPerSecond;
+        public float RoadSpeedMultiplier => roadSpeedMultiplier;
+        public float SprayRangeCells => sprayRangeCells;
+        public float SprayWaterPerCell => sprayWaterPerCell;
+        public float SprayDurationSeconds => Mathf.Max(0.01f, sprayDurationSeconds);
+        public float SprayMoistureGain => sprayMoistureGain;
+        public float SprayHeatReduction => sprayHeatReduction;
+
+        public float BoardingRadiusCells => boardingRadiusCells;
+        public float CrewSpeedCellsPerSecond => crewSpeedCellsPerSecond;
+        public float FirebreakSecondsPerCell => Mathf.Max(0.01f, firebreakSecondsPerCell);
+        public float CrewWorkRadiusCells => crewWorkRadiusCells;
+
+        public float ZoomMinCellsVisible => Mathf.Max(2f, zoomMinCellsVisible);
+        public float ZoomMaxCellsVisible => Mathf.Max(ZoomMinCellsVisible, zoomMaxCellsVisible);
+        public float ZoomStepPerNotch => zoomStepPerNotch;
+        public float EdgeScrollPixels => edgeScrollPixels;
+        public float PanScreenHeightsPerSecond => panScreenHeightsPerSecond;
+
+        public int WaterPointCount => Mathf.Max(0, waterPointCount);
+        public float WaterPointRadiusCells => waterPointRadiusCells;
+        public float WaterPointRefillPerSecond => waterPointRefillPerSecond;
+
+        public int GridWidth => Mathf.Max(1, gridWidth);
+        public int GridHeight => Mathf.Max(1, gridHeight);
+        public float CellSizeMeters => Mathf.Max(0.01f, cellSizeMeters);
+        public float TickInterval => Mathf.Max(0.001f, tickInterval);
+        public float BaseHeatTransfer => baseHeatTransfer;
+        public float DiagonalFactor => diagonalFactor;
+        public float HeatDissipationRate => heatDissipationRate;
+        public float SlopeCoefficient => slopeCoefficient;
+        public float SlopeMultiplierMin => slopeMultiplierMin;
+        public float SlopeMultiplierMax => Mathf.Max(slopeMultiplierMin, slopeMultiplierMax);
+
+        /// <summary>
+        /// 연소 진행도(0=착화 직후, 1=소진)에 대한 열 출력 배율.
+        /// ∫(1-p)^k dp = 1/(k+1) 이므로 (1+k)를 곱해 총 방출량을 1로 보존한다.
+        /// 덕분에 지수를 올려도 전체 확산 속도는 그대로이고 출력 분포만 앞으로 쏠린다.
+        /// </summary>
+        public float BurnIntensityAt(float progress01)
+        {
+            float falloff = Mathf.Max(0f, burnIntensityFalloff);
+            if (falloff <= 0f) return 1f;
+            return (1f + falloff) * Mathf.Pow(1f - Mathf.Clamp01(progress01), falloff);
+        }
+
+        public float WindDirectionDegrees => windDirectionDegrees;
+        public float WindSpeed => windSpeed;
+        public float WindDownwindMultiplier => windDownwindMultiplier;
+        public float WindCrosswindMultiplier => windCrosswindMultiplier;
+        public float WindUpwindMultiplier => windUpwindMultiplier;
+
+        /// <summary>바람이 불어가는 방향의 단위 벡터. 격자 좌표계(x=+동, y=+북) 기준.</summary>
+        public Vector2 WindDirection
+        {
+            get
+            {
+                float radians = windDirectionDegrees * Mathf.Deg2Rad;
+                return new Vector2(Mathf.Sin(radians), Mathf.Cos(radians));
+            }
+        }
+
+        /// <summary>0~1로 정규화한 raw 풍속.</summary>
+        public float WindStrength01 =>
+            Mathf.Clamp01(windSpeed / Mathf.Max(0.01f, windSpeedReference));
+
+        /// <summary>
+        /// 실제 이방성에 적용되는 세기. 0이면 배율이 전부 1.0이 되어 완전한 원이 된다.
+        /// 응답 지수로 중간 풍속의 길쭉함을 조절한다.
+        /// </summary>
+        public float WindAnisotropy01 =>
+            Mathf.Pow(WindStrength01, Mathf.Max(0.01f, windResponseExponent));
+
+        public float DefaultMoisture => defaultMoisture;
+        public float TerrainNoiseScale => terrainNoiseScale;
+        public int Seed => seed;
+        public FuelBand[] FuelBands => fuelBands;
+        public float ElevationNoiseScale => elevationNoiseScale;
+        public float ElevationMaxMeters => elevationMaxMeters;
+        public int ElevationOctaves => Mathf.Max(1, elevationOctaves);
+        public float ElevationPersistence => elevationPersistence;
+        public float ElevationLacunarity => elevationLacunarity;
+        public bool ElevationRidged => elevationRidged;
+
+        public FuelType ForestFuel => forestFuel;
+        public float ForestPatchScale => forestPatchScale;
+        public float ForestPatchThreshold => forestPatchThreshold;
+
+        public FuelType LinearFeatureFuel => linearFeatureFuel;
+        public int RoadCount => Mathf.Max(0, roadCount);
+        public int RoadWidthMin => Mathf.Max(1, roadWidthMin);
+        public int RoadWidthMax => Mathf.Max(RoadWidthMin, roadWidthMax);
+        public bool GenerateRiver => generateRiver;
+        public int RiverWidth => Mathf.Max(1, riverWidth);
+        public float RiverAmplitudeCells => riverAmplitudeCells;
+        public float RiverWaviness => riverWaviness;
+        public float RiverWanderPerRow => riverWanderPerRow;
+    }
+}
