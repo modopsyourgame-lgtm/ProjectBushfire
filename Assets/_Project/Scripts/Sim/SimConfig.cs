@@ -59,6 +59,95 @@ namespace Bushfire.Sim
         [Tooltip("오르막 배율의 상한. exp는 급경사에서 폭주하므로 반드시 막아야 한다.")]
         [SerializeField] private float slopeMultiplierMax = 5f;
 
+        [Header("화재 강도 (Byram)")]
+        [Tooltip("시뮬 1초가 실제 화재 몇 초에 해당하는지. 확산 속도를 실제 단위로 환산할 때 쓴다.\n" +
+                 "기획서의 '게임 1시간 = 실시간 1분'이면 60이다.")]
+        [SerializeField] private float fireTimeScale = 60f;
+
+        [Tooltip("연료 발열량 H (kJ/kg). 식생은 대체로 18,600 근처다.")]
+        [SerializeField] private float heatYieldKjPerKg = 18600f;
+
+        [Tooltip("연료량 1단위당 실제 질량 (kg/m²). 초지 4단위 → 1.4kg/m².")]
+        [SerializeField] private float fuelLoadKgPerUnit = 0.35f;
+
+        [Tooltip("플레이어가 직접 놓은 불처럼 이웃이 없을 때 쓸 확산 속도(m/s).")]
+        [SerializeField] private float defaultSpreadRate = 0.05f;
+
+        [Tooltip("강도 등급 경계 (kW/m). 낮음 | 중간 | 높음 | 극한")]
+        [SerializeField] private float intensityModerateThreshold = 500f;
+        [SerializeField] private float intensityHighThreshold = 3000f;
+        [SerializeField] private float intensityExtremeThreshold = 7000f;
+
+        [Header("강도 게이트 — 진화 효율")]
+        [Tooltip("등급별 살수 효율. 직접공격은 낮음 등급에서만 제대로 먹힌다.")]
+        [Range(0f, 1f)] [SerializeField] private float suppressionAtLow = 1.0f;
+        [Range(0f, 1f)] [SerializeField] private float suppressionAtModerate = 0.35f;
+        [Range(0f, 1f)] [SerializeField] private float suppressionAtHigh = 0.10f;
+        [Range(0f, 1f)] [SerializeField] private float suppressionAtExtreme = 0f;
+
+        [Header("유닛 위험도 — 강도별 위험 반경")]
+        // 복사열은 화염 높이의 약 4배까지 미친다. 강도가 셀수록 접근 금지 거리가 급격히 늘어난다.
+        [Tooltip("낮음 등급 불의 위험 반경(셀). 20m 셀 기준 1.5셀 = 30m")]
+        [SerializeField] private float dangerRadiusLow = 1.5f;
+
+        [Tooltip("중간 등급 위험 반경(셀). 3셀 = 60m")]
+        [SerializeField] private float dangerRadiusModerate = 3f;
+
+        [Tooltip("높음 등급 위험 반경(셀). 6셀 = 120m")]
+        [SerializeField] private float dangerRadiusHigh = 6f;
+
+        [Tooltip("극한 등급 위험 반경(셀). 10셀 = 200m")]
+        [SerializeField] private float dangerRadiusExtreme = 10f;
+
+        [Tooltip("위험도 상승 속도의 기준 강도(kW/m). 이 강도에서 아래 상승 속도가 그대로 적용된다.")]
+        [SerializeField] private float unitDangerIntensityThreshold = 3000f;
+
+        [Tooltip("임계 강도에서 초당 오르는 위험도. 강도가 배수면 그만큼 빨리 오른다.")]
+        [SerializeField] private float unitDangerRisePerSecond = 8f;
+
+        [Tooltip("안전할 때 초당 내려가는 위험도.")]
+        [SerializeField] private float unitDangerFallPerSecond = 12f;
+
+        [Tooltip("이 위험도부터 '위험' 단계(붉은 경고 + 깜빡임).")]
+        [Range(0f, 100f)] [SerializeField] private float unitDangerWarnLevel = 50f;
+
+        [Tooltip("이 위험도부터 '긴급' 단계.")]
+        [Range(0f, 100f)] [SerializeField] private float unitDangerCriticalLevel = 80f;
+
+        [Header("간접공격 (예방 살수)")]
+        [Tooltip("미착화 셀에 뿌릴 때의 사거리(셀). 직접공격보다 길다.")]
+        [SerializeField] private float indirectRangeCells = 8f;
+
+        [Tooltip("예방 살수의 수분 증가량.")]
+        [SerializeField] private float indirectMoistureGain = 25f;
+
+        [Tooltip("올라간 수분이 기본값으로 돌아가는 속도(초당).")]
+        [SerializeField] private float wetMoistureDecayPerSecond = 0.35f;
+
+        [Header("스팟 파이어 (비화)")]
+        [SerializeField] private bool spotFireEnabled = true;
+
+        [Tooltip("이 강도(kW/m) 이상인 셀만 불티를 날린다.")]
+        [SerializeField] private float spotFireMinIntensity = 3000f;
+
+        [Tooltip("이 풍속 미만이면 비화가 일어나지 않는다.")]
+        [SerializeField] private float spotFireMinWindSpeed = 20f;
+
+        [Tooltip("셀 하나가 초당 불티를 날릴 확률. 연소 셀이 많으면 전체 빈도는 그만큼 올라간다.")]
+        [SerializeField] private float spotFireChancePerSecond = 0.0006f;
+
+        [Tooltip("기준 비화 거리(셀). 강도와 풍속에 비례해 늘어난다.")]
+        [SerializeField] private float spotFireBaseDistanceCells = 12f;
+
+        [Tooltip("풍속 최대일 때 거리에 곱해지는 추가 배율.")]
+        [SerializeField] private float spotFireWindFactor = 3f;
+
+        [Tooltip("비화 거리 상한(셀).")]
+        [SerializeField] private float spotFireMaxDistanceCells = 120f;
+
+        [Tooltip("풍하 방향 기준 좌우 산포각(도).")]
+        [SerializeField] private float spotFireSpreadDegrees = 25f;
+
         [Header("바람")]
         [Tooltip("내부 규약: 바람이 불어'가는' 방향. 0°=격자 위쪽(+y), 시계방향. 90°=오른쪽(+x).\n" +
                  "기상학 규약(불어오는 방향)과는 180° 차이다. 예: 북풍 = 내부 180°.\n" +
@@ -263,6 +352,69 @@ namespace Bushfire.Sim
         public float BaseHeatTransfer => baseHeatTransfer;
         public float DiagonalFactor => diagonalFactor;
         public float HeatDissipationRate => heatDissipationRate;
+
+        public float FireTimeScale => Mathf.Max(0.01f, fireTimeScale);
+        public float HeatYieldKjPerKg => heatYieldKjPerKg;
+        public float FuelLoadKgPerUnit => fuelLoadKgPerUnit;
+        public float DefaultSpreadRate => defaultSpreadRate;
+
+        public float UnitDangerIntensityThreshold => Mathf.Max(1f, unitDangerIntensityThreshold);
+        public float UnitDangerRisePerSecond => unitDangerRisePerSecond;
+        public float UnitDangerFallPerSecond => unitDangerFallPerSecond;
+        public float UnitDangerWarnLevel => unitDangerWarnLevel;
+        public float UnitDangerCriticalLevel => unitDangerCriticalLevel;
+
+        /// <summary>해당 강도 등급의 불이 위험을 미치는 반경(셀).</summary>
+        public float DangerRadiusFor(FireIntensityGrade grade) => grade switch
+        {
+            FireIntensityGrade.Low => dangerRadiusLow,
+            FireIntensityGrade.Moderate => dangerRadiusModerate,
+            FireIntensityGrade.High => dangerRadiusHigh,
+            _ => dangerRadiusExtreme,
+        };
+
+        /// <summary>위험 판정 시 훑어야 할 최대 반경. 극한 등급 반경이 상한이다.</summary>
+        public float MaxDangerRadiusCells =>
+            Mathf.Max(Mathf.Max(dangerRadiusLow, dangerRadiusModerate),
+                      Mathf.Max(dangerRadiusHigh, dangerRadiusExtreme));
+
+        public float IndirectRangeCells => indirectRangeCells;
+        public float IndirectMoistureGain => indirectMoistureGain;
+        public float WetMoistureDecayPerSecond => wetMoistureDecayPerSecond;
+
+        public bool SpotFireEnabled => spotFireEnabled;
+        public float SpotFireMinIntensity => Mathf.Max(1f, spotFireMinIntensity);
+        public float SpotFireMinWindSpeed => spotFireMinWindSpeed;
+        public float SpotFireChancePerSecond => spotFireChancePerSecond;
+        public float SpotFireBaseDistanceCells => spotFireBaseDistanceCells;
+        public float SpotFireWindFactor => spotFireWindFactor;
+        public float SpotFireMaxDistanceCells => spotFireMaxDistanceCells;
+        public float SpotFireSpreadDegrees => spotFireSpreadDegrees;
+
+        /// <summary>화재선 강도(kW/m)를 등급으로 나눈다.</summary>
+        public FireIntensityGrade GradeOf(float kilowattsPerMeter)
+        {
+            if (kilowattsPerMeter >= intensityExtremeThreshold) return FireIntensityGrade.Extreme;
+            if (kilowattsPerMeter >= intensityHighThreshold) return FireIntensityGrade.High;
+            if (kilowattsPerMeter >= intensityModerateThreshold) return FireIntensityGrade.Moderate;
+            return FireIntensityGrade.Low;
+        }
+
+        /// <summary>등급별 살수 효율. 강도가 높을수록 물이 닿아도 소용이 없다.</summary>
+        public float SuppressionEffectiveness(FireIntensityGrade grade) => grade switch
+        {
+            FireIntensityGrade.Low => suppressionAtLow,
+            FireIntensityGrade.Moderate => suppressionAtModerate,
+            FireIntensityGrade.High => suppressionAtHigh,
+            _ => suppressionAtExtreme,
+        };
+
+        /// <summary>
+        /// 연소 진행도에 따른 출력 비율(1 → 0). 총량 보정을 뺀 값이라
+        /// 착화 직후가 정확히 1이 되어 강도 표시에 쓰기 좋다.
+        /// </summary>
+        public float BurnOutputFraction(float progress01) =>
+            Mathf.Pow(1f - Mathf.Clamp01(progress01), Mathf.Max(0f, burnIntensityFalloff));
         public float SlopeCoefficient => slopeCoefficient;
         public float SlopeMultiplierMin => slopeMultiplierMin;
         public float SlopeMultiplierMax => Mathf.Max(slopeMultiplierMin, slopeMultiplierMax);

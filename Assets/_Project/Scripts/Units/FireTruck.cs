@@ -17,6 +17,7 @@ namespace Bushfire.Units
         private Vector2Int targetCell;
         private WaterPoint refillPoint;
         private float sprayElapsed;
+        private bool warnedIneffective;
 
         private readonly List<Vector2Int> path = new();
         private int pathIndex;
@@ -28,12 +29,23 @@ namespace Bushfire.Units
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
 
-        public FireTruck(Vector2 startPosition, SimConfig config)
+        /// <summary>이번 살수가 간접공격(미착화 셀 예방 살수)인지.</summary>
+        public bool IndirectMode { get; private set; }
+
+        public FireTruck(Vector2 startPosition, SimConfig config, System.Random rng)
         {
-            Name = "소방차";
+            Name = AussieNames.NextTanker(rng);
             Position = startPosition;
             WaterCapacity = config.TruckWaterCapacity;
             Water = WaterCapacity;
+        }
+
+        /// <summary>차량이 불에 갇히면 소실된다.</summary>
+        protected override void OnCasualty(SimConfig config)
+        {
+            Lost = true;
+            state = TruckState.Idle;
+            Debug.LogError($"[소실] {Name} 화재에 갇혀 소실.");
         }
 
         public override bool HasOrderTarget =>
@@ -43,10 +55,12 @@ namespace Bushfire.Units
         public override Vector2Int OrderTarget =>
             state == TruckState.GoingToWater && refillPoint != null ? refillPoint.Cell : targetCell;
 
-        public override string StatusText => state switch
+        public override string StatusText => Lost ? "소실됨" : state switch
         {
             TruckState.ApproachTarget => $"이동 중 → ({targetCell.x},{targetCell.y})",
-            TruckState.Spraying => $"살수 중 ({targetCell.x},{targetCell.y})",
+            TruckState.Spraying => IndirectMode
+                ? $"예방 살수 ({targetCell.x},{targetCell.y})"
+                : $"직접공격 ({targetCell.x},{targetCell.y})",
             TruckState.GoingToWater => "급수 지점으로 이동 중",
             TruckState.Refilling => "급수 중",
             _ => Water <= 0f ? "대기 (물 없음 — 급수 필요)" : "대기",
@@ -58,6 +72,7 @@ namespace Bushfire.Units
             targetCell = cell;
             refillPoint = null;
             sprayElapsed = 0f;
+            warnedIneffective = false;
             SetPath(route);
             state = TruckState.ApproachTarget;
         }
@@ -80,10 +95,18 @@ namespace Bushfire.Units
 
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
+            if (Lost) return;
+            UpdateDanger(dt, grid, config);
+
+            // 목표가 아직 안 붙었으면 예방 살수다. 사거리가 길어 화선에서 떨어져 작업할 수 있다.
+            IndirectMode = grid.InBounds(targetCell.x, targetCell.y) &&
+                           grid.GetCell(targetCell.x, targetCell.y).state == CellState.Unburnt;
+            float range = IndirectMode ? config.IndirectRangeCells : config.SprayRangeCells;
+
             switch (state)
             {
                 case TruckState.ApproachTarget:
-                    if (Vector2.Distance(Position, CellCenter(targetCell)) <= config.SprayRangeCells)
+                    if (Vector2.Distance(Position, CellCenter(targetCell)) <= range)
                     {
                         path.Clear();
                         state = TruckState.Spraying;
@@ -152,9 +175,29 @@ namespace Bushfire.Units
             float waterUsed = Mathf.Min(Water, config.SprayWaterPerCell * fraction);
             Water -= waterUsed;
 
-            grid.ApplyWater(targetCell.x, targetCell.y,
-                            config.SprayMoistureGain * fraction,
-                            config.SprayHeatReduction * fraction);
+            if (IndirectMode)
+            {
+                // 예방 살수: 열은 못 깎지만 수분을 올려 착화를 늦춘다.
+                grid.ApplyWater(targetCell.x, targetCell.y,
+                                config.IndirectMoistureGain * fraction, 0f);
+            }
+            else
+            {
+                // 직접공격: 강도가 높으면 물이 닿아도 소용이 없다.
+                FireIntensityGrade grade = grid.GradeAt(targetCell.x, targetCell.y);
+                float effectiveness = config.SuppressionEffectiveness(grade);
+
+                grid.ApplyWater(targetCell.x, targetCell.y,
+                                config.SprayMoistureGain * fraction * effectiveness,
+                                config.SprayHeatReduction * fraction * effectiveness);
+
+                if (effectiveness <= 0.15f && !warnedIneffective)
+                {
+                    warnedIneffective = true;
+                    Debug.LogWarning($"[{Name}] 강도 {FireIntensityNames.Of(grade)} — " +
+                                     "직접공격이 거의 통하지 않는다. 물러나서 방화선이나 예방 살수로 전환할 것.");
+                }
+            }
 
             sprayElapsed += slice;
             if (sprayElapsed >= duration) state = TruckState.Idle;

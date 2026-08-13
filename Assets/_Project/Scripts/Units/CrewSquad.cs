@@ -27,12 +27,54 @@ namespace Bushfire.Units
         /// <summary>소방차에 타고 있는지. 기본은 탑승 상태로 시작한다.</summary>
         public bool IsAboard { get; private set; }
 
-        public CrewSquad(Vector2 startPosition, FireTruck startCarrier)
+        private readonly List<string> members = new();
+        private readonly List<string> injured = new();
+
+        /// <summary>생존 대원 이름. 사망하면 목록에서 빠진다.</summary>
+        public IReadOnlyList<string> Members => members;
+        public IReadOnlyList<string> Injured => injured;
+        public int Deaths { get; private set; }
+
+        public CrewSquad(Vector2 startPosition, FireTruck startCarrier, int memberCount, System.Random rng)
         {
             Name = "대원 분대";
             Position = startPosition;
             carrier = startCarrier;
             IsAboard = startCarrier != null;
+
+            for (int i = 0; i < memberCount; i++) members.Add(AussieNames.Next(rng));
+        }
+
+        /// <summary>
+        /// 위험도가 한계에 닿으면 부상자가 나오고, 이미 부상자가 있으면 사망한다.
+        /// 이름을 찍어야 숫자가 아니라 사건으로 읽힌다.
+        /// </summary>
+        protected override void OnCasualty(SimConfig config)
+        {
+            if (members.Count == 0) return;
+
+            string victim = members[members.Count - 1];
+
+            if (!injured.Contains(victim))
+            {
+                injured.Add(victim);
+                Debug.LogWarning($"[사상] {victim} 부상 — 즉시 후퇴할 것.");
+            }
+            else
+            {
+                members.RemoveAt(members.Count - 1);
+                injured.Remove(victim);
+                Deaths++;
+                Debug.LogError($"[사망] {victim} 순직.");
+
+                if (members.Count == 0)
+                {
+                    Lost = true;
+                    Debug.LogError("[사망] 분대 전멸.");
+                }
+            }
+
+            ResetDangerAfterCasualty();
         }
 
         public override bool HasOrderTarget => !IsAboard && state != CrewState.Idle;
@@ -51,6 +93,7 @@ namespace Bushfire.Units
         {
             get
             {
+                if (Lost) return "전멸";
                 if (IsAboard) return "소방차 탑승 중";
 
                 return state switch
@@ -106,6 +149,11 @@ namespace Bushfire.Units
 
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
+            if (Lost) return;
+
+            // 차 안에 있으면 상대적으로 안전하다. 내려서 작업할 때만 위험도가 찬다.
+            if (!IsAboard) UpdateDanger(dt, grid, config);
+
             // 탑승 중에는 소방차 위치를 그대로 따라간다.
             // 유닛 목록에서 소방차가 먼저 갱신되므로 이번 프레임 위치가 바로 반영된다.
             if (IsAboard)

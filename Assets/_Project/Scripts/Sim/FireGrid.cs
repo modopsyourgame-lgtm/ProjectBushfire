@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Bushfire.Sim
@@ -30,6 +31,138 @@ namespace Bushfire.Sim
 
         // 최고 고도 셀이 착화점에서 얼마나 떨어져 있는지(제곱). 능선 넘음 판정에 쓴다.
         private float peakDistanceSqr;
+
+        // 비화 판정용 난수. 지형 생성용과 분리해야 리셋해도 지형이 같게 나온다.
+        private readonly System.Random spotRng = new(9137);
+        private readonly List<SpotFireEvent> pendingSpotFires = new();
+
+        /// <summary>시뮬 경과 시간(초). 확산 속도 계산의 기준 시계.</summary>
+        public float SimClock { get; private set; }
+
+        /// <summary>등급별 연소중 셀 수. 인덱스는 FireIntensityGrade.</summary>
+        private readonly int[] gradeCounts = new int[4];
+
+        public int GradeCount(FireIntensityGrade grade) => gradeCounts[(int)grade];
+
+        /// <summary>지금까지 발생한 비화 횟수.</summary>
+        public int SpotFireCount { get; private set; }
+
+        /// <summary>가장 멀리 날아간 불티 거리(셀).</summary>
+        public float MaxSpotDistanceCells { get; private set; }
+
+        /// <summary>비화 알림. HUD가 하나씩 꺼내 간다.</summary>
+        public struct SpotFireEvent
+        {
+            public Vector2Int cell;
+            public float distanceCells;
+            public float simTime;
+        }
+
+        public bool TryDequeueSpotFire(out SpotFireEvent spotFire)
+        {
+            if (pendingSpotFires.Count == 0) { spotFire = default; return false; }
+            spotFire = pendingSpotFires[0];
+            pendingSpotFires.RemoveAt(0);
+            return true;
+        }
+
+        /// <summary>현재 화재선 강도(kW/m). 연소중이 아니면 0.</summary>
+        public float CurrentIntensity(in Cell cell)
+        {
+            if (cell.state != CellState.Burning && cell.state != CellState.Igniting) return 0f;
+            if (cell.fuel == null) return 0f;
+
+            float progress = 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds);
+            return cell.peakIntensity * config.BurnOutputFraction(progress);
+        }
+
+        public float IntensityAt(int x, int y) =>
+            InBounds(x, y) ? CurrentIntensity(cells[y * Width + x]) : 0f;
+
+        public FireIntensityGrade GradeAt(int x, int y) => config.GradeOf(IntensityAt(x, y));
+
+        /// <summary>
+        /// 지점이 받는 위협을 잰다. 셀마다 자기 강도 등급에 맞는 위험 반경을 갖고,
+        /// 그 반경 안이면 가까울수록 노출도가 1에 가까워진다.
+        /// </summary>
+        /// <param name="intensity">가장 위협적인 셀의 강도(kW/m).</param>
+        /// <param name="exposure">0=반경 밖, 1=바로 그 셀 위.</param>
+        public void SampleThreat(Vector2 gridPoint, out float intensity, out float exposure)
+        {
+            intensity = 0f;
+            exposure = 0f;
+
+            float scan = config.MaxDangerRadiusCells;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(gridPoint.x - scan));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(gridPoint.x + scan));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(gridPoint.y - scan));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(gridPoint.y + scan));
+
+            float worstThreat = 0f;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float cellIntensity = CurrentIntensity(cells[y * Width + x]);
+                    if (cellIntensity <= 0f) continue;
+
+                    float radius = config.DangerRadiusFor(config.GradeOf(cellIntensity));
+                    if (radius <= 0f) continue;
+
+                    float dx = x + 0.5f - gridPoint.x;
+                    float dy = y + 0.5f - gridPoint.y;
+                    float distance = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (distance > radius) continue;
+
+                    float cellExposure = 1f - distance / radius;
+                    float threat = cellIntensity * cellExposure;
+                    if (threat <= worstThreat) continue;
+
+                    worstThreat = threat;
+                    intensity = cellIntensity;
+                    exposure = cellExposure;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 위험 구역 마스크를 채운다. 연소 셀마다 등급에 맞는 반경만큼 찍는다.
+        /// 렌더러가 붉은 오버레이로 쓰지만 마스크 자체는 순수 데이터다.
+        /// </summary>
+        public void FillDangerMask(bool[] mask)
+        {
+            System.Array.Clear(mask, 0, mask.Length);
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    float intensity = CurrentIntensity(cells[y * Width + x]);
+                    if (intensity <= 0f) continue;
+
+                    float radius = config.DangerRadiusFor(config.GradeOf(intensity));
+                    if (radius <= 0f) continue;
+
+                    int span = Mathf.CeilToInt(radius);
+                    float radiusSqr = radius * radius;
+
+                    for (int oy = -span; oy <= span; oy++)
+                    {
+                        int ny = y + oy;
+                        if (ny < 0 || ny >= Height) continue;
+
+                        for (int ox = -span; ox <= span; ox++)
+                        {
+                            if (ox * ox + oy * oy > radiusSqr) continue;
+                            int nx = x + ox;
+                            if (nx < 0 || nx >= Width) continue;
+                            mask[ny * Width + nx] = true;
+                        }
+                    }
+                }
+            }
+        }
 
         public int Width { get; }
         public int Height { get; }
@@ -147,6 +280,96 @@ namespace Bushfire.Sim
         public static bool IsCellFlammable(in Cell cell) =>
             cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount > 0f;
 
+        /// <summary>
+        /// 착화 순간의 확산 속도와 Byram 강도를 기록한다.
+        ///   강도 I = 발열량 H × 소모 연료량 w × 확산속도 r  (kW/m)
+        /// 확산속도는 "나를 붙인 이웃이 언제 붙었는지"로 실측한다.
+        /// </summary>
+        private void RecordIgnition(int x, int y, int i)
+        {
+            cells[i].ignitionTime = SimClock;
+            cells[i].spreadRate = EstimateSpreadRate(x, y);
+
+            FuelType fuel = cells[i].fuel;
+            float load = fuel != null ? fuel.FuelAmount * config.FuelLoadKgPerUnit : 0f;
+            cells[i].peakIntensity = config.HeatYieldKjPerKg * load * cells[i].spreadRate;
+        }
+
+        /// <summary>가장 최근에 붙은 이웃과의 시간차로 국소 확산 속도를 낸다(m/s, 실제 화재 기준).</summary>
+        private float EstimateSpreadRate(int x, int y)
+        {
+            float cellSize = config.CellSizeMeters;
+            float latest = -1f;
+            float distance = cellSize;
+
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                int ny = y + oy;
+                if (ny < 0 || ny >= Height) continue;
+
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    if (ox == 0 && oy == 0) continue;
+                    int nx = x + ox;
+                    if (nx < 0 || nx >= Width) continue;
+
+                    int n = ny * Width + nx;
+                    if (cells[n].state == CellState.Unburnt) continue;
+                    if (cells[n].ignitionTime <= latest) continue;
+
+                    latest = cells[n].ignitionTime;
+                    distance = ((ox != 0 && oy != 0) ? 1.41421f : 1f) * cellSize;
+                }
+            }
+
+            // 이웃이 없으면 플레이어가 직접 놓은 불이다.
+            if (latest < 0f) return config.DefaultSpreadRate;
+
+            float elapsed = Mathf.Max(0.05f, SimClock - latest);
+            return distance / elapsed / config.FireTimeScale;
+        }
+
+        /// <summary>
+        /// 강한 불이 풍하로 불티를 날린다. 거리는 강도와 풍속에 비례한다.
+        /// 방화선 너머로 불이 건너뛰는 순간이라 알림이 반드시 필요하다.
+        /// </summary>
+        private void TrySpotFire(int x, int y, int i, float dt)
+        {
+            if (!config.SpotFireEnabled) return;
+            if (config.WindSpeed < config.SpotFireMinWindSpeed) return;
+
+            float intensity = CurrentIntensity(cells[i]);
+            if (intensity < config.SpotFireMinIntensity) return;
+            if (spotRng.NextDouble() > config.SpotFireChancePerSecond * dt) return;
+
+            float intensityFactor = intensity / config.SpotFireMinIntensity;
+            float windFactor = 1f + config.WindStrength01 * config.SpotFireWindFactor;
+            float distance = Mathf.Min(
+                config.SpotFireBaseDistanceCells * intensityFactor * windFactor
+                    * (0.5f + (float)spotRng.NextDouble()),
+                config.SpotFireMaxDistanceCells);
+
+            float spread = ((float)spotRng.NextDouble() - 0.5f) * 2f * config.SpotFireSpreadDegrees;
+            float radians = spread * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(radians), sin = Mathf.Sin(radians);
+            var direction = new Vector2(
+                windDirection.x * cos - windDirection.y * sin,
+                windDirection.x * sin + windDirection.y * cos);
+
+            int targetX = Mathf.RoundToInt(x + direction.x * distance);
+            int targetY = Mathf.RoundToInt(y + direction.y * distance);
+            if (!TryIgnite(targetX, targetY)) return;
+
+            SpotFireCount++;
+            if (distance > MaxSpotDistanceCells) MaxSpotDistanceCells = distance;
+            pendingSpotFires.Add(new SpotFireEvent
+            {
+                cell = new Vector2Int(targetX, targetY),
+                distanceCells = distance,
+                simTime = SimClock,
+            });
+        }
+
         /// <summary>살수. 수분을 올리고 쌓인 열을 깎는다.</summary>
         public bool ApplyWater(int x, int y, float moistureGain, float heatReduction)
         {
@@ -207,6 +430,12 @@ namespace Bushfire.Sim
             MaxRadiusCells = 0f;
             MaxDownwindCells = 0f;
             MaxUpwindCells = 0f;
+            SimClock = 0f;
+            SpotFireCount = 0;
+            MaxSpotDistanceCells = 0f;
+            pendingSpotFires.Clear();
+            System.Array.Clear(gradeCounts, 0, gradeCounts.Length);
+
             MaxUphillCells = 0f;
             MaxDownhillCells = 0f;
             OriginElevation = 0f;
@@ -225,6 +454,7 @@ namespace Bushfire.Sim
         /// <summary>확산 한 틱. dt는 이 틱이 대표하는 시간(초).</summary>
         public void Tick(float dt)
         {
+            SimClock += dt;
             EnsureSlopeFactors();  // 계수가 바뀌었을 때만 다시 굽는다
             UpdateWindFactors();   // 매 틱 다시 읽으므로 Play 중 인스펙터 변경이 바로 먹는다
             AccumulateHeat(dt);
@@ -355,6 +585,7 @@ namespace Bushfire.Sim
 
             cells[i].heat = cells[i].fuel.IgnitionThreshold;
             cells[i].state = CellState.Igniting;
+            RecordIgnition(x, y, i);
 
             if (!HasOrigin)
             {
@@ -440,6 +671,10 @@ namespace Bushfire.Sim
             float maxLateralLeft = 0f;
             float maxLateralRight = 0f;
             float dissipation = config.HeatDissipationRate;
+            float baseMoisture = config.DefaultMoisture;
+            float moistureDecay = config.WetMoistureDecayPerSecond;
+
+            System.Array.Clear(gradeCounts, 0, gradeCounts.Length);
 
             for (int y = 0; y < Height; y++)
             {
@@ -457,8 +692,16 @@ namespace Bushfire.Sim
                             if (dissipation > 0f && cells[i].heat > 0f)
                                 cells[i].heat -= cells[i].heat * dissipation * dt;
 
+                            // 예방 살수로 올라간 수분은 시간이 지나면 마른다.
+                            if (cells[i].moisture > baseMoisture)
+                                cells[i].moisture = Mathf.Max(
+                                    baseMoisture, cells[i].moisture - moistureDecay * dt);
+
                             if (IsCellFlammable(cells[i]) && cells[i].heat >= fuel.IgnitionThreshold)
+                            {
                                 cells[i].state = CellState.Igniting;
+                                RecordIgnition(x, y, i);
+                            }
                             break;
 
                         case CellState.Igniting:
@@ -483,7 +726,11 @@ namespace Bushfire.Sim
                     switch (cells[i].state)
                     {
                         case CellState.Igniting:
-                        case CellState.Burning: burning++; break;
+                        case CellState.Burning:
+                            burning++;
+                            gradeCounts[(int)config.GradeOf(CurrentIntensity(cells[i]))]++;
+                            TrySpotFire(x, y, i, dt);
+                            break;
                         case CellState.Burnt: burnt++; break;
                         default: continue;   // 미착화는 반경 계산 대상이 아니다
                     }

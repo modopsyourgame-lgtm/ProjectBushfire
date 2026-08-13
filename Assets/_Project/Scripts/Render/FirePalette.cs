@@ -150,8 +150,18 @@ namespace Bushfire.Render
         [Tooltip("아직 파지 않은 방화선 계획 경로.")]
         [SerializeField] private Color firebreakPlan = new Color(0.75f, 0.60f, 0.35f);
 
-        [Tooltip("선택된 유닛의 작업 가능 범위 테두리.")]
+        [Tooltip("선택된 유닛의 작업 가능 범위 테두리(살수 사거리 등).")]
         [SerializeField] private Color rangeRing = new Color(0.55f, 0.85f, 1.00f);
+
+        [Tooltip("주변 화재로부터의 위험 구역. 사거리 원과 확실히 구분되는 붉은 계열이어야 한다.")]
+        [SerializeField] private Color dangerZone = new Color(1.00f, 0.15f, 0.10f);
+
+        [Tooltip("위험 구역을 바탕에 섞는 정도. 지형이 비쳐 보여야 어디인지 읽힌다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float dangerZoneOpacity = 0.35f;
+
+        public Color32 DangerZoneColor => dangerZone;
+        public float DangerZoneOpacity => dangerZoneOpacity;
 
         [Tooltip("소방차의 남은 이동 경로.")]
         [SerializeField] private Color movePath = new Color(0.45f, 0.80f, 0.55f);

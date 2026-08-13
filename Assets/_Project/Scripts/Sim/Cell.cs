@@ -34,5 +34,14 @@ namespace Bushfire.Sim
 
         /// <summary>연소 잔여 시간(초). 0 이하가 되면 소진.</summary>
         public float burnTimer;
+
+        /// <summary>착화된 시뮬 시각(초). 이웃과 비교해 확산 속도를 낸다.</summary>
+        public float ignitionTime;
+
+        /// <summary>착화 시점의 국소 확산 속도(m/s, 실제 화재 기준).</summary>
+        public float spreadRate;
+
+        /// <summary>착화 시점의 Byram 화재선 강도(kW/m). 연소가 진행되면 곡선으로 감쇠한다.</summary>
+        public float peakIntensity;
     }
 }

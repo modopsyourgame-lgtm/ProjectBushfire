@@ -3,6 +3,27 @@ using Bushfire.Sim;
 
 namespace Bushfire.Units
 {
+    /// <summary>유닛 경고 단계.</summary>
+    public enum DangerLevel
+    {
+        Safe = 0,
+        /// <summary>위험 구역에 들어섰다. 아직 위험도는 낮다.</summary>
+        Caution = 1,
+        Warning = 2,
+        Emergency = 3,
+    }
+
+    public static class DangerLevelNames
+    {
+        public static string Of(DangerLevel level) => level switch
+        {
+            DangerLevel.Caution => "주의",
+            DangerLevel.Warning => "위험",
+            DangerLevel.Emergency => "긴급",
+            _ => "안전",
+        };
+    }
+
     /// <summary>
     /// 유닛 공통. 위치는 격자 좌표(셀 단위, 소수 허용)로 들고 있고 월드 좌표를 모른다.
     /// 렌더 레이어가 격자 좌표를 화면으로 옮긴다.
@@ -24,7 +45,60 @@ namespace Bushfire.Units
         public Vector2Int CurrentCell =>
             new Vector2Int(Mathf.FloorToInt(Position.x), Mathf.FloorToInt(Position.y));
 
+        /// <summary>0~100. 주변 화재 강도에 따라 오르고, 안전해지면 내려간다.</summary>
+        public float Danger { get; private set; }
+
+        /// <summary>지금 위험 구역 안에 서 있는지. 위험도가 아직 낮아도 참일 수 있다.</summary>
+        public bool InDangerZone { get; private set; }
+
+        /// <summary>가장 가까운 위협의 강도(kW/m). HUD 표시용.</summary>
+        public float ThreatIntensity { get; private set; }
+
+        /// <summary>전멸·파괴된 유닛. 더 이상 명령을 받지 않는다.</summary>
+        public bool Lost { get; protected set; }
+
         public abstract void Tick(float dt, FireGrid grid, SimConfig config);
+
+        /// <summary>
+        /// 위험도 갱신. 버튼을 잠그는 대신 여기서 결과로 가르친다 —
+        /// 강한 불 옆에 머무르면 위험도가 차오르고, 임계를 넘으면 사상자가 난다.
+        /// </summary>
+        protected void UpdateDanger(float dt, FireGrid grid, SimConfig config)
+        {
+            grid.SampleThreat(Position, out float intensity, out float exposure);
+
+            InDangerZone = exposure > 0f;
+            ThreatIntensity = intensity;
+
+            if (exposure > 0f)
+            {
+                // 강도가 셀수록, 그리고 가까울수록(exposure가 1에 가까울수록) 빨리 찬다.
+                float severity = intensity / config.UnitDangerIntensityThreshold;
+                Danger = Mathf.Min(
+                    100f, Danger + config.UnitDangerRisePerSecond * severity * exposure * dt);
+            }
+            else
+            {
+                Danger = Mathf.Max(0f, Danger - config.UnitDangerFallPerSecond * dt);
+            }
+
+            if (Danger >= 100f) OnCasualty(config);
+        }
+
+        /// <summary>경고 단계. 부상 직전에야 알게 되면 늦으므로 구역 진입부터 알린다.</summary>
+        public DangerLevel LevelOf(SimConfig config)
+        {
+            if (Lost) return DangerLevel.Safe;
+            if (Danger >= config.UnitDangerCriticalLevel) return DangerLevel.Emergency;
+            if (Danger >= config.UnitDangerWarnLevel) return DangerLevel.Warning;
+            return InDangerZone ? DangerLevel.Caution : DangerLevel.Safe;
+        }
+
+        /// <summary>위험도가 한계에 닿았을 때. 유닛 종류마다 다르게 처리한다.</summary>
+        protected virtual void OnCasualty(SimConfig config) { }
+
+        /// <summary>사상자 처리 후 위험도를 되돌린다. 한 번에 연속으로 죽지 않게.</summary>
+        protected void ResetDangerAfterCasualty() => Danger = 55f;
 
         /// <summary>목표로 한 걸음 이동한다. 도착했으면 true.</summary>
         protected bool MoveToward(Vector2 target, float speedCellsPerSecond, float dt,

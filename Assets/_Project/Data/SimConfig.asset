@@ -23,8 +23,36 @@ MonoBehaviour:
   slopeCoefficient: 0.069
   slopeMultiplierMin: 0.45
   slopeMultiplierMax: 5
+  fireTimeScale: 60
+  heatYieldKjPerKg: 18600
+  fuelLoadKgPerUnit: 0.35
+  defaultSpreadRate: 0.05
+  intensityModerateThreshold: 500
+  intensityHighThreshold: 3000
+  intensityExtremeThreshold: 7000
+  suppressionAtLow: 1
+  suppressionAtModerate: 0.35
+  suppressionAtHigh: 0.1
+  suppressionAtExtreme: 0
+  unitDangerRadiusCells: 2.5
+  unitDangerIntensityThreshold: 3000
+  unitDangerRisePerSecond: 8
+  unitDangerFallPerSecond: 12
+  unitDangerWarn: 45
+  unitDangerInjury: 80
+  indirectRangeCells: 8
+  indirectMoistureGain: 25
+  wetMoistureDecayPerSecond: 0.35
+  spotFireEnabled: 1
+  spotFireMinIntensity: 3000
+  spotFireMinWindSpeed: 20
+  spotFireChancePerSecond: 0.0006
+  spotFireBaseDistanceCells: 12
+  spotFireWindFactor: 3
+  spotFireMaxDistanceCells: 120
+  spotFireSpreadDegrees: 25
   windDirectionDegrees: 90
-  windSpeed: 0
+  windSpeed: 60
   windSpeedReference: 100
   windResponseExponent: 0.4
   windDownwindMultiplier: 2.5

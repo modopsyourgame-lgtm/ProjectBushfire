@@ -32,6 +32,9 @@ namespace Bushfire.Render
         [Range(1f, 4f)]
         [SerializeField] private float terrainVerticalExaggeration = 1.6f;
 
+        [Tooltip("강도 히트맵이 최고색에 도달하는 강도(kW/m).")]
+        [SerializeField] private float intensityColorReference = 8000f;
+
         [Tooltip("바람 흐름선 씨앗 간격(셀). 좁을수록 선이 촘촘해진다.")]
         [SerializeField] private int windSeedSpacingCells = 16;
 
@@ -54,6 +57,7 @@ namespace Bushfire.Render
         // 음영은 코드로 계산하지 않는다 — 지형 메시 노멀에 Unity 조명이 걸린다.
         private bool[] contourMask;
         private float bakedContourInterval = -1f;
+        private bool[] dangerMask;
         private Mesh terrainMesh;
         private Texture2D texture;
         private Color32[] buffer;
@@ -258,12 +262,13 @@ namespace Bushfire.Render
                     return palette.DebugColorFor(cell.fuel);
 
                 case AnalysisLayer.FireIntensity:
-                    // 아직 별도의 강도 값이 없어 연료 강도계수 × 연소 진행도로 근사한다.
+                    // 실제 Byram 강도(kW/m)를 등급 경계로 정규화해 히트맵에 태운다.
                     if (cell.state != CellState.Igniting && cell.state != CellState.Burning)
                         return palette.BlueprintTerrainColor;
+                    if (grid == null || simConfig == null) return palette.BlueprintTerrainColor;
 
-                    float output = simConfig != null ? simConfig.BurnIntensityAt(BurnProgress(cell)) : 1f;
-                    return palette.IntensityColor(FuelIntensity(cell) * output * 0.5f);
+                    float intensity = grid.CurrentIntensity(cell);
+                    return palette.IntensityColor(intensity / intensityColorReference);
 
                 default:
                     return palette.BlueprintTerrainColor;
@@ -433,6 +438,9 @@ namespace Bushfire.Render
         {
             if (units == null) return;
 
+            // 위험 구역은 유닛을 고른 순간에만 보여준다. 항상 켜두면 화면이 붉게 뒤덮인다.
+            if (units.Selected.Count > 0) DrawDangerZone();
+
             foreach (WaterPoint point in units.WaterPoints)
                 FillSquare(point.Cell, waterPointMarkerSize, Tint(palette.WaterPointColor));
 
@@ -498,6 +506,24 @@ namespace Bushfire.Render
                 SetPixel(minX, y, palette.SelectionColor);
                 SetPixel(maxX, y, palette.SelectionColor);
             }
+        }
+
+        /// <summary>
+        /// 주변 화재로부터의 위험 구역을 붉게 덮는다.
+        /// "여기 세워도 되나"를 유닛을 옮기기 전에 판단할 수 있어야 한다.
+        /// </summary>
+        private void DrawDangerZone()
+        {
+            if (dangerMask == null || dangerMask.Length != buffer.Length)
+                dangerMask = new bool[buffer.Length];
+
+            grid.FillDangerMask(dangerMask);
+
+            Color32 zone = palette.DangerZoneColor;
+            float opacity = palette.DangerZoneOpacity;
+
+            for (int i = 0; i < dangerMask.Length; i++)
+                if (dangerMask[i]) buffer[i] = Color32.Lerp(buffer[i], zone, opacity);
         }
 
         /// <summary>격자 좌표계의 원 테두리. 매개변수 방식이라 반지름이 커도 비용이 일정하다.</summary>

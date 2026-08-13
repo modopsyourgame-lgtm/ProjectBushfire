@@ -39,6 +39,9 @@ namespace Bushfire
         [Tooltip("마우스를 올린 셀의 정보를 커서 옆에 표시한다.")]
         [SerializeField] private bool showCellTooltip = true;
 
+        [Tooltip("비화 알림이 화면에 떠 있는 시간(초).")]
+        [SerializeField] private float spotFireAlertSeconds = 6f;
+
         [Tooltip("착화 후 이 시점(초)마다 Console에 한 줄씩 기록한다.")]
         [SerializeField] private float[] milestoneSeconds = { 30f, 60f, 120f };
 
@@ -71,6 +74,9 @@ namespace Bushfire
         private Vector2Int hoveredCell;
         private bool hasHoveredCell;
         private Vector2 hoveredScreenPosition;
+
+        private string lastSpotFireMessage;
+        private float lastSpotFireTime = -99f;
 
         private int timeScaleIndex;
         private bool paused;
@@ -366,9 +372,27 @@ namespace Bushfire
             }
             if (ticks >= tickCap) accumulator = 0f;   // 밀린 시간은 버린다
 
+            DrainSpotFireAlerts();
+
             // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
             grid.ConsumeDirty();
             gridRenderer.Refresh();
+        }
+
+        /// <summary>
+        /// 비화 알림. 방화선 너머로 불이 건너뛰는 순간이라 놓치면 판이 뒤집힌다.
+        /// 화면에도 잠시 띄우고 Console에도 남긴다.
+        /// </summary>
+        private void DrainSpotFireAlerts()
+        {
+            while (grid.TryDequeueSpotFire(out FireGrid.SpotFireEvent spotFire))
+            {
+                float meters = spotFire.distanceCells * config.CellSizeMeters;
+                lastSpotFireMessage = $"비화 발생 — ({spotFire.cell.x},{spotFire.cell.y}) " +
+                                      $"{meters:F0}m 앞";
+                lastSpotFireTime = Time.unscaledTime;
+                Debug.LogWarning($"[비화] {lastSpotFireMessage}");
+            }
         }
 
         /// <summary>지정 시점을 지날 때마다 Console에 한 줄 기록한다.</summary>
@@ -388,7 +412,13 @@ namespace Bushfire
                           SlopeElevationReport() + ", " +
                           $"반경 {grid.MaxRadiusCells:F1}셀, " +
                           $"연소중 {grid.BurningCount}, 소진 {grid.BurntCount}, " +
-                          $"영향 총계 {grid.AffectedCount}");
+                          $"영향 총계 {grid.AffectedCount}, " +
+                          $"강도 낮음 {grid.GradeCount(FireIntensityGrade.Low)} / " +
+                          $"중간 {grid.GradeCount(FireIntensityGrade.Moderate)} / " +
+                          $"높음 {grid.GradeCount(FireIntensityGrade.High)} / " +
+                          $"극한 {grid.GradeCount(FireIntensityGrade.Extreme)}, " +
+                          $"비화 {grid.SpotFireCount}회 최대 " +
+                          $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
                 nextMilestone++;
             }
         }
@@ -453,7 +483,13 @@ namespace Bushfire
             GUILayout.BeginArea(new Rect(10f, 10f, 280f, 400f), GUI.skin.box);
             GUILayout.Label(paused ? "배속   ▮▮ 일시정지" : $"배속   {CurrentTimeScale:F0}x");
             GUILayout.Label(measuring ? $"경과   {simTime:F1}초" : "경과   —  (Shift+좌클릭 착화)");
-            GUILayout.Label($"연소중 {grid.BurningCount}");
+            GUILayout.Label($"연소중 {grid.BurningCount}  " +
+                            $"({grid.GradeCount(FireIntensityGrade.Low)}/" +
+                            $"{grid.GradeCount(FireIntensityGrade.Moderate)}/" +
+                            $"{grid.GradeCount(FireIntensityGrade.High)}/" +
+                            $"{grid.GradeCount(FireIntensityGrade.Extreme)})");
+            GUILayout.Label($"비화   {grid.SpotFireCount}회 / 최대 " +
+                            $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
             GUILayout.Label($"소진   {grid.BurntCount}");
             GUILayout.Label($"영향   {grid.AffectedCount}");
             GUILayout.Label($"반경   {grid.MaxRadiusCells:F1}셀");
@@ -476,6 +512,57 @@ namespace Bushfire
             GUILayout.EndArea();
 
             DrawUnitPanel();
+            DrawAlerts();
+        }
+
+        /// <summary>화면 상단 중앙 경고. 위험도와 비화는 놓치면 안 되므로 HUD 밖에 따로 띄운다.</summary>
+        private void DrawAlerts()
+        {
+            List<Unit> endangered = unitManager.EndangeredUnits();
+            bool hasSpotFire = Time.unscaledTime - lastSpotFireTime < spotFireAlertSeconds
+                               && lastSpotFireMessage != null;
+
+            if (endangered.Count == 0 && !hasSpotFire) return;
+
+            // 위험·긴급 단계는 깜빡여서 시선을 끈다. 주의 단계는 조용히 띄운다.
+            DangerLevel worst = DangerLevel.Safe;
+            foreach (Unit unit in endangered)
+            {
+                DangerLevel level = unit.LevelOf(config);
+                if (level > worst) worst = level;
+            }
+
+            Color savedColor = GUI.color;
+            if (worst >= DangerLevel.Warning)
+            {
+                float blink = worst == DangerLevel.Emergency ? 6f : 3f;
+                float alpha = Mathf.Lerp(0.45f, 1f, Mathf.PingPong(Time.unscaledTime * blink, 1f));
+                GUI.color = new Color(savedColor.r, savedColor.g, savedColor.b, alpha);
+            }
+
+            float width = 520f;
+            float height = 26f * (endangered.Count + (hasSpotFire ? 1 : 0)) + 14f;
+            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, 12f, width, height),
+                                GUI.skin.box);
+
+            foreach (Unit unit in endangered)
+            {
+                DangerLevel level = unit.LevelOf(config);
+                string action = level switch
+                {
+                    DangerLevel.Emergency => "즉시 대피",
+                    DangerLevel.Warning => "후퇴할 것",
+                    _ => "위험 구역 진입",
+                };
+
+                GUILayout.Label($"[{DangerLevelNames.Of(level)}] {unit.Name}  " +
+                                $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:F0} kW/m — {action}");
+            }
+
+            if (hasSpotFire) GUILayout.Label($"[비화] {lastSpotFireMessage}");
+
+            GUILayout.EndArea();
+            GUI.color = savedColor;
         }
 
         /// <summary>
@@ -510,14 +597,11 @@ namespace Bushfire
 
             if (cell.state == CellState.Burning || cell.state == CellState.Igniting)
             {
-                float progress = cell.fuel != null
-                    ? 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds)
-                    : 0f;
-                float intensity = (cell.fuel != null ? cell.fuel.Intensity : 0f)
-                                  * config.BurnIntensityAt(progress);
+                float intensity = grid.CurrentIntensity(cell);
+                FireIntensityGrade grade = config.GradeOf(intensity);
 
-                GUILayout.Label($"화재 강도 {intensity:F2}");
-                GUILayout.Label($"잔여 연소 {cell.burnTimer:F0}초");
+                GUILayout.Label($"강도 {intensity:F0} kW/m  [{FireIntensityNames.Of(grade)}]");
+                GUILayout.Label($"확산 {cell.spreadRate:F3} m/s   잔여 {cell.burnTimer:F0}초");
             }
             else
             {
@@ -558,11 +642,15 @@ namespace Bushfire
             {
                 foreach (Unit unit in unitManager.Selected)
                 {
-                    GUILayout.Label($"▶ {unit.Name}");
+                    GUILayout.Label($"▶ {unit.Name}   위험도 {unit.Danger:F0}");
                     if (unit is FireTruck truck)
                         GUILayout.Label($"   물 {truck.Water:F0} / {truck.WaterCapacity:F0} L");
                     if (unit is CrewSquad crew)
-                        GUILayout.Label($"   {(crew.IsAboard ? "탑승 중" : "하차 상태")}");
+                    {
+                        GUILayout.Label($"   {(crew.IsAboard ? "탑승 중" : "하차")} " +
+                                        $"대원 {crew.Members.Count}명 (순직 {crew.Deaths})");
+                        GUILayout.Label($"   {string.Join(", ", crew.Members)}");
+                    }
                     GUILayout.Label($"   {unit.StatusText}");
                 }
             }

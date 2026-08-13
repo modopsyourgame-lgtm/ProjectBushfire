@@ -37,6 +37,17 @@ namespace Bushfire.Units
 
         public bool IsSelected(Unit unit) => selected.Contains(unit);
 
+        /// <summary>위험 구역에 있거나 위험도가 오른 유닛 전부. 위험한 순서로.</summary>
+        public List<Unit> EndangeredUnits()
+        {
+            var result = new List<Unit>();
+            foreach (Unit unit in units)
+                if (unit.LevelOf(config) != DangerLevel.Safe) result.Add(unit);
+
+            result.Sort((a, b) => b.Danger.CompareTo(a.Danger));
+            return result;
+        }
+
         /// <summary>대원이 선택돼 있는지. 우드래그를 방화선으로 볼지 패닝으로 볼지 가른다.</summary>
         public bool HasCrewSelected
         {
@@ -174,8 +185,9 @@ namespace Bushfire.Units
                 ? waterPoints[0].Center
                 : new Vector2(grid.Width * 0.5f, grid.Height * 0.5f);
 
-            Truck = new FireTruck(start, config);
-            Crew = new CrewSquad(start, Truck);   // 대원은 탑승 상태로 시작
+            var rng = new System.Random(config.Seed ^ 0x5EED);
+            Truck = new FireTruck(start, config, rng);
+            Crew = new CrewSquad(start, Truck, 4, rng);   // 대원은 탑승 상태로 시작
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.
             units.Add(Truck);
