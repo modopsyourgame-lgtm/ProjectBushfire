@@ -16,7 +16,7 @@ MonoBehaviour:
   gridHeight: 200
   cellSizeMeters: 20
   tickInterval: 0.1
-  baseHeatTransfer: 5
+  baseHeatTransfer: 50
   diagonalFactor: 0.707
   burnIntensityFalloff: 2
   heatDissipationRate: 0.02
@@ -99,7 +99,7 @@ MonoBehaviour:
   sprayWaterPerCell: 200
   sprayDurationSeconds: 3
   sprayMoistureGain: 40
-  sprayHeatReduction: 30
+  sprayHeatReduction: 300
   boardingRadiusCells: 3
   crewSpeedCellsPerSecond: 1.2
   firebreakSecondsPerCell: 4

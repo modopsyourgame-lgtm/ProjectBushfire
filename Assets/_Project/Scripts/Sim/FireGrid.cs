@@ -39,6 +39,8 @@ namespace Bushfire.Sim
         /// <summary>시뮬 경과 시간(초). 확산 속도 계산의 기준 시계.</summary>
         public float SimClock { get; private set; }
 
+        private int intensitySamplesLogged;
+
         /// <summary>등급별 연소중 셀 수. 인덱스는 FireIntensityGrade.</summary>
         private readonly int[] gradeCounts = new int[4];
 
@@ -288,19 +290,43 @@ namespace Bushfire.Sim
         private void RecordIgnition(int x, int y, int i)
         {
             cells[i].ignitionTime = SimClock;
-            cells[i].spreadRate = EstimateSpreadRate(x, y);
+            cells[i].spreadRate = EstimateSpreadRate(x, y, out float distance, out float elapsed);
 
             FuelType fuel = cells[i].fuel;
             float load = fuel != null ? fuel.FuelAmount * config.FuelLoadKgPerUnit : 0f;
             cells[i].peakIntensity = config.HeatYieldKjPerKg * load * cells[i].spreadRate;
+
+            if (intensitySamplesLogged < config.IntensitySampleLogCount)
+            {
+                intensitySamplesLogged++;
+                float simRate = elapsed > 0f ? distance / elapsed : 0f;
+                Debug.Log(
+                    $"[강도샘플 {intensitySamplesLogged}] ({x},{y}) {fuel?.DisplayName}\n" +
+                    $"  부모까지 {distance:F1}m, 시간차 {elapsed:F2} 시뮬초 → 시뮬 확산 {simRate:F1} m/시뮬초\n" +
+                    $"  ÷ FireTimeScale {config.FireTimeScale:F0} → r = {cells[i].spreadRate:F4} m/s " +
+                    $"({cells[i].spreadRate * 3600f / 1000f:F2} km/h)\n" +
+                    $"  H = {config.HeatYieldKjPerKg:F0} kJ/kg, " +
+                    $"w = {fuel?.FuelAmount:F0}단위 × {config.FuelLoadKgPerUnit:F2} = {load:F2} kg/m²\n" +
+                    $"  I = H × w × r = {cells[i].peakIntensity:F0} kW/m " +
+                    $"[{FireIntensityNames.Of(config.GradeOf(cells[i].peakIntensity))}]");
+            }
         }
 
-        /// <summary>가장 최근에 붙은 이웃과의 시간차로 국소 확산 속도를 낸다(m/s, 실제 화재 기준).</summary>
-        private float EstimateSpreadRate(int x, int y)
+        /// <summary>
+        /// 국소 확산 속도(m/s, 실제 화재 기준).
+        ///
+        /// 이웃 중 "가장 최근에 붙은 것"을 부모로 잡으면 안 된다. 화선이 전진할 때
+        /// 옆으로 나란히 붙는 셀은 나와 거의 동시에 착화하므로 시간차가 0에 수렴하고
+        /// 속도가 무한대로 튄다. 실제로 나를 붙인 셀은 화선 법선 뒤쪽에 있고,
+        /// 그 방향이 곧 '거리÷시간차'가 최소가 되는 방향이다.
+        /// </summary>
+        private float EstimateSpreadRate(int x, int y, out float bestDistance, out float bestElapsed)
         {
             float cellSize = config.CellSizeMeters;
-            float latest = -1f;
-            float distance = cellSize;
+            float slowestRate = float.MaxValue;
+
+            bestDistance = cellSize;
+            bestElapsed = 0f;
 
             for (int oy = -1; oy <= 1; oy++)
             {
@@ -315,18 +341,24 @@ namespace Bushfire.Sim
 
                     int n = ny * Width + nx;
                     if (cells[n].state == CellState.Unburnt) continue;
-                    if (cells[n].ignitionTime <= latest) continue;
 
-                    latest = cells[n].ignitionTime;
-                    distance = ((ox != 0 && oy != 0) ? 1.41421f : 1f) * cellSize;
+                    float elapsed = SimClock - cells[n].ignitionTime;
+                    if (elapsed <= 0f) continue;   // 같은 틱에 붙은 셀은 부모가 아니다
+
+                    float distance = ((ox != 0 && oy != 0) ? 1.41421f : 1f) * cellSize;
+                    float rate = distance / elapsed;
+                    if (rate >= slowestRate) continue;
+
+                    slowestRate = rate;
+                    bestDistance = distance;
+                    bestElapsed = elapsed;
                 }
             }
 
-            // 이웃이 없으면 플레이어가 직접 놓은 불이다.
-            if (latest < 0f) return config.DefaultSpreadRate;
+            // 이웃이 없으면 플레이어가 직접 놓은 불이거나 비화 착지점이다.
+            if (slowestRate >= float.MaxValue) return config.DefaultSpreadRate;
 
-            float elapsed = Mathf.Max(0.05f, SimClock - latest);
-            return distance / elapsed / config.FireTimeScale;
+            return Mathf.Min(slowestRate / config.FireTimeScale, config.MaxSpreadRate);
         }
 
         /// <summary>
@@ -583,7 +615,7 @@ namespace Bushfire.Sim
             if (cells[i].state != CellState.Unburnt) return false;
             if (!IsCellFlammable(cells[i])) return false;
 
-            cells[i].heat = cells[i].fuel.IgnitionThreshold;
+            cells[i].heat = cells[i].fuel.IgnitionEnergy;
             cells[i].state = CellState.Igniting;
             RecordIgnition(x, y, i);
 
@@ -697,7 +729,7 @@ namespace Bushfire.Sim
                                 cells[i].moisture = Mathf.Max(
                                     baseMoisture, cells[i].moisture - moistureDecay * dt);
 
-                            if (IsCellFlammable(cells[i]) && cells[i].heat >= fuel.IgnitionThreshold)
+                            if (IsCellFlammable(cells[i]) && cells[i].heat >= fuel.IgnitionEnergy)
                             {
                                 cells[i].state = CellState.Igniting;
                                 RecordIgnition(x, y, i);

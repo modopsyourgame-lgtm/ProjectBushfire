@@ -29,8 +29,9 @@ namespace Bushfire.Sim
         [SerializeField] private float tickInterval = 0.1f;
 
         [Header("확산")]
-        [Tooltip("열전달 기본계수. 확산 속도 전체를 좌우한다.")]
-        [SerializeField] private float baseHeatTransfer = 5f;
+        [Tooltip("열전달 기본계수 (kJ/㎡·초). 연소 셀이 이웃에 붓는 에너지 유량이다.\n" +
+                 "확산 속도 전체를 좌우한다.")]
+        [SerializeField] private float baseHeatTransfer = 50f;
 
         [Tooltip("대각선 이웃에 적용할 거리 감쇠. 1/√2 ≈ 0.707")]
         [SerializeField] private float diagonalFactor = 0.707f;
@@ -72,6 +73,12 @@ namespace Bushfire.Sim
 
         [Tooltip("플레이어가 직접 놓은 불처럼 이웃이 없을 때 쓸 확산 속도(m/s).")]
         [SerializeField] private float defaultSpreadRate = 0.05f;
+
+        [Tooltip("확산 속도 상한(m/s). 3 m/s면 시속 10.8km로, 극한 산불 화두의 실측 상한 근처다.")]
+        [SerializeField] private float maxSpreadRate = 3f;
+
+        [Tooltip("Play 시작 후 이 개수만큼 착화 계산 과정을 Console에 찍는다. 0이면 끔.")]
+        [SerializeField] private int intensitySampleLogCount = 5;
 
         [Tooltip("강도 등급 경계 (kW/m). 낮음 | 중간 | 높음 | 극한")]
         [SerializeField] private float intensityModerateThreshold = 500f;
@@ -277,8 +284,8 @@ namespace Bushfire.Sim
         [Tooltip("살수 완료 시 수분 증가량.")]
         [SerializeField] private float sprayMoistureGain = 40f;
 
-        [Tooltip("살수 완료 시 열축적 감소량.")]
-        [SerializeField] private float sprayHeatReduction = 30f;
+        [Tooltip("살수 완료 시 축적 에너지 감소량 (kJ/㎡).")]
+        [SerializeField] private float sprayHeatReduction = 300f;
 
         [Tooltip("이 거리(셀) 안에서 대원이 소방차에 타고 내린다.")]
         [SerializeField] private float boardingRadiusCells = 3f;
@@ -357,6 +364,8 @@ namespace Bushfire.Sim
         public float HeatYieldKjPerKg => heatYieldKjPerKg;
         public float FuelLoadKgPerUnit => fuelLoadKgPerUnit;
         public float DefaultSpreadRate => defaultSpreadRate;
+        public float MaxSpreadRate => Mathf.Max(0.001f, maxSpreadRate);
+        public int IntensitySampleLogCount => intensitySampleLogCount;
 
         public float UnitDangerIntensityThreshold => Mathf.Max(1f, unitDangerIntensityThreshold);
         public float UnitDangerRisePerSecond => unitDangerRisePerSecond;

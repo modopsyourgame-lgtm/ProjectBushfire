@@ -29,7 +29,7 @@ namespace Bushfire.Sim
         /// <summary>현재 상태.</summary>
         public CellState state;
 
-        /// <summary>열축적. 착화 임계를 넘으면 착화한다.</summary>
+        /// <summary>축적 에너지 (kJ/㎡). 연료의 발화 필요 에너지를 넘으면 착화한다.</summary>
         public float heat;
 
         /// <summary>연소 잔여 시간(초). 0 이하가 되면 소진.</summary>

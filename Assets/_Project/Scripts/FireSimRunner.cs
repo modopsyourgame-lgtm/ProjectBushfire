@@ -595,18 +595,18 @@ namespace Bushfire
             GUILayout.Label($"상태 {StateName(cell)}");
             GUILayout.Label($"수분 {cell.moisture:F0}   연료 {cell.fuelAmount:F1}");
 
+            // 축적 에너지는 모든 셀에 같은 자로 찍는다. 미착화 셀끼리, 그리고
+            // 불붙은 셀과 나란히 비교돼야 "다음에 어디가 붙겠구나"가 읽힌다.
+            float needed = cell.fuel != null ? cell.fuel.IgnitionEnergy : 0f;
+            GUILayout.Label($"에너지 {cell.heat:N0} / {needed:N0} kJ/㎡");
+
             if (cell.state == CellState.Burning || cell.state == CellState.Igniting)
             {
                 float intensity = grid.CurrentIntensity(cell);
                 FireIntensityGrade grade = config.GradeOf(intensity);
 
-                GUILayout.Label($"강도 {intensity:F0} kW/m  [{FireIntensityNames.Of(grade)}]");
+                GUILayout.Label($"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
                 GUILayout.Label($"확산 {cell.spreadRate:F3} m/s   잔여 {cell.burnTimer:F0}초");
-            }
-            else
-            {
-                GUILayout.Label($"열축적 {cell.heat:F0}" +
-                                (cell.fuel != null ? $" / {cell.fuel.IgnitionThreshold:F0}" : ""));
             }
 
             GUILayout.EndArea();

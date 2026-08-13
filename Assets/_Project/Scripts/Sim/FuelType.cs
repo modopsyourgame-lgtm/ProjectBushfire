@@ -16,8 +16,10 @@ namespace Bushfire.Sim
         [Tooltip("연료량. 연소중 시간에 비례해 소모된다.")]
         [SerializeField] private float fuelAmount = 4f;
 
-        [Tooltip("착화 임계. 열축적이 이 값을 넘으면 착화.")]
-        [SerializeField] private float ignitionThreshold = 20f;
+        [Tooltip("발화에 필요한 축적 에너지 (kJ/㎡).\n" +
+                 "면적당 값이라 셀 크기를 바꿔도 의미가 유지된다.\n" +
+                 "참고: 마른 풀 100~300, 유칼립투스 낙엽층 500~1500")]
+        [SerializeField] private float ignitionEnergyKjPerSqm = 200f;
 
         [Tooltip("연소 시간(초). 이 시간이 지나면 소진.")]
         [SerializeField] private float burnSeconds = 30f;
@@ -28,7 +30,8 @@ namespace Bushfire.Sim
         public string DisplayName => displayName;
         public bool Flammable => flammable;
         public float FuelAmount => fuelAmount;
-        public float IgnitionThreshold => ignitionThreshold;
+        /// <summary>발화 필요 에너지 (kJ/㎡).</summary>
+        public float IgnitionEnergy => ignitionEnergyKjPerSqm;
         public float BurnSeconds => Mathf.Max(0.01f, burnSeconds);
         public float Intensity => intensity;
     }
