@@ -71,11 +71,18 @@ namespace Bushfire.Sim
         /// <summary>현재 화재선 강도(kW/m). 연소중이 아니면 0.</summary>
         public float CurrentIntensity(in Cell cell)
         {
-            if (cell.state != CellState.Burning && cell.state != CellState.Igniting) return 0f;
             if (cell.fuel == null) return 0f;
 
+            float scale = cell.state switch
+            {
+                CellState.Burning or CellState.Igniting => 1f,
+                CellState.Smouldering => config.SmoulderHeatFraction,
+                _ => 0f,
+            };
+            if (scale <= 0f) return 0f;
+
             float progress = 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds);
-            return cell.peakIntensity * config.BurnOutputFraction(progress);
+            return cell.peakIntensity * config.BurnOutputFraction(progress) * scale;
         }
 
         public float IntensityAt(int x, int y) =>
@@ -175,6 +182,12 @@ namespace Bushfire.Sim
 
         /// <summary>소진 셀 수.</summary>
         public int BurntCount { get; private set; }
+
+        /// <summary>완전히 진화한 셀 수. 플레이어가 실제로 이겨낸 양이다.</summary>
+        public int SuppressedCount { get; private set; }
+
+        /// <summary>잔불로 남은 셀 수. 방치하면 되살아난다.</summary>
+        public int SmoulderingCount { get; private set; }
 
         /// <summary>불이 손댄 셀 총계.</summary>
         public int AffectedCount => BurningCount + BurntCount;
@@ -400,6 +413,46 @@ namespace Bushfire.Sim
                 distanceCells = distance,
                 simTime = SimClock,
             });
+        }
+
+        /// <summary>
+        /// 연소중·잔불 셀에 물을 부어 진화 진행도를 올린다.
+        ///   진행도 1.0  → 진화됨 (연료 침수, 영구히 재발화 없음)
+        ///   임계값 이상 → 잔불 (불길은 잡혔지만 방치하면 되살아난다)
+        /// 극한 등급은 필요 물량이 0으로 정의되어 진행도가 오르지 않는다 — 물이 증발한다.
+        /// </summary>
+        /// <returns>진행도가 실제로 올랐으면 true. false면 물만 버린 것이다.</returns>
+        public bool ApplySuppressionWater(int x, int y, float liters)
+        {
+            if (!InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            CellState state = cells[i].state;
+            if (state != CellState.Burning && state != CellState.Igniting &&
+                state != CellState.Smouldering) return false;
+
+            float required = config.SuppressionWaterFor(config.GradeOf(CurrentIntensity(cells[i])));
+            if (required <= 0f) return false;   // 극한 — 진화 불가
+
+            cells[i].suppression += liters / required;
+            dirty = true;
+
+            if (cells[i].suppression >= 1f)
+            {
+                cells[i].state = CellState.Suppressed;
+                cells[i].fuelAmount = 0f;      // 침수된 연료는 다시 안 붙는다
+                cells[i].heat = 0f;
+                cells[i].peakIntensity = 0f;
+                return true;
+            }
+
+            if (cells[i].suppression >= config.SmoulderThreshold && state != CellState.Smouldering)
+            {
+                cells[i].state = CellState.Smouldering;
+                cells[i].reigniteTimer = config.SmoulderReigniteSeconds;
+            }
+
+            return true;
         }
 
         /// <summary>살수. 수분을 올리고 쌓인 열을 깎는다.</summary>
@@ -647,14 +700,19 @@ namespace Bushfire.Sim
                 for (int x = 0; x < Width; x++)
                 {
                     int i = y * Width + x;
-                    if (cells[i].state != CellState.Burning) continue;
+                    bool smouldering = cells[i].state == CellState.Smouldering;
+                    if (cells[i].state != CellState.Burning && !smouldering) continue;
+
+                    // 잔불은 열을 거의 안 뿜는다. 그래서 옆으로 잘 안 번진다.
+                    float outputScale = smouldering ? config.SmoulderHeatFraction : 1f;
 
                     // 열전달량 = 기본계수 × 강도곡선 × 바람계수 × 경사계수 × 연료계수 × (1 - 수분/100)
                     // 강도곡선: 착화 직후가 최대. 오래 탄 셀은 열원 역할이 거의 없어져
                     // 활성 화선이 얇아진다.
                     float progress = 1f - Mathf.Clamp01(cells[i].burnTimer / cells[i].fuel.BurnSeconds);
                     float output = config.BurnIntensityAt(progress);
-                    float emitted = config.BaseHeatTransfer * cells[i].fuel.Intensity * output * dt;
+                    float emitted =
+                        config.BaseHeatTransfer * cells[i].fuel.Intensity * output * outputScale * dt;
 
                     for (int oy = -1; oy <= 1; oy++)
                     {
@@ -688,6 +746,8 @@ namespace Bushfire.Sim
         {
             int burning = 0;
             int burnt = 0;
+            int suppressed = 0;
+            int smouldering = 0;
             float maxRadiusSqr = 0f;
             float maxDownwind = 0f;
             float maxUpwind = 0f;
@@ -752,6 +812,25 @@ namespace Bushfire.Sim
                                 cells[i].fuelAmount = 0f;
                             }
                             break;
+
+                        case CellState.Smouldering:
+                            // 잔불도 연료를 갉아먹는다. 다 타면 그냥 소진.
+                            cells[i].burnTimer -= dt * config.SmoulderHeatFraction;
+                            if (cells[i].burnTimer <= 0f)
+                            {
+                                cells[i].state = CellState.Burnt;
+                                cells[i].fuelAmount = 0f;
+                                break;
+                            }
+
+                            // 방치하면 되살아난다. 진행도를 잃으므로 처음부터 다시 꺼야 한다.
+                            cells[i].reigniteTimer -= dt;
+                            if (cells[i].reigniteTimer <= 0f)
+                            {
+                                cells[i].state = CellState.Burning;
+                                cells[i].suppression = 0f;
+                            }
+                            break;
                     }
 
                     // 전이 후 상태로 집계한다.
@@ -763,6 +842,8 @@ namespace Bushfire.Sim
                             gradeCounts[(int)config.GradeOf(CurrentIntensity(cells[i]))]++;
                             TrySpotFire(x, y, i, dt);
                             break;
+                        case CellState.Smouldering: smouldering++; break;
+                        case CellState.Suppressed: suppressed++; break;
                         case CellState.Burnt: burnt++; break;
                         default: continue;   // 미착화는 반경 계산 대상이 아니다
                     }
@@ -816,6 +897,8 @@ namespace Bushfire.Sim
 
             BurningCount = burning;
             BurntCount = burnt;
+            SuppressedCount = suppressed;
+            SmoulderingCount = smouldering;
             MaxRadiusCells = Mathf.Sqrt(maxRadiusSqr);   // 제곱근은 틱당 한 번만
             MaxDownwindCells = maxDownwind;
             MaxUpwindCells = maxUpwind;

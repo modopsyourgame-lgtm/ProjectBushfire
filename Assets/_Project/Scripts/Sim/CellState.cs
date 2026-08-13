@@ -14,5 +14,17 @@ namespace Bushfire.Sim
 
         /// <summary>소진. 연료가 다 탔다. 다시 타지 않는다.</summary>
         Burnt = 3,
+
+        /// <summary>
+        /// 진화됨. 물로 완전히 껐다. 연료가 침수되어 다시 붙지 않는다.
+        /// 플레이어의 승리 단위다.
+        /// </summary>
+        Suppressed = 4,
+
+        /// <summary>
+        /// 잔불. 불길은 잡았지만 완전히 끄지 못했다.
+        /// 열은 거의 안 뿜지만 방치하면 재발화한다. 추가 살수로 완전히 끌 수 있다.
+        /// </summary>
+        Smouldering = 5,
     }
 }

@@ -35,6 +35,12 @@ namespace Bushfire.Sim
         /// <summary>연소 잔여 시간(초). 0 이하가 되면 소진.</summary>
         public float burnTimer;
 
+        /// <summary>진화 진행도 0~1. 1이 되면 완전 진화, 중간에 멈추면 잔불로 남는다.</summary>
+        public float suppression;
+
+        /// <summary>잔불이 재발화하기까지 남은 시간(초).</summary>
+        public float reigniteTimer;
+
         /// <summary>착화된 시뮬 시각(초). 이웃과 비교해 확산 속도를 낸다.</summary>
         public float ignitionTime;
 

@@ -151,8 +151,22 @@ namespace Bushfire.Units
         {
             if (Lost) return;
 
-            // 차 안에 있으면 상대적으로 안전하다. 내려서 작업할 때만 위험도가 찬다.
-            if (!IsAboard) UpdateDanger(dt, grid, config);
+            // 차 안이 더 안전하되 무적은 아니다. 완전 면제로 두면 경고가 아예 안 뜬다.
+            UpdateDanger(dt, grid, config, IsAboard ? config.AboardDangerMultiplier : 1f);
+
+            // 차가 소실되면 타고 있던 대원도 함께 잃는다.
+            if (IsAboard && carrier != null && carrier.Lost)
+            {
+                IsAboard = false;
+                while (members.Count > 0)
+                {
+                    Debug.LogError($"[사망] {members[members.Count - 1]} — 차량 소실과 함께 순직.");
+                    members.RemoveAt(members.Count - 1);
+                    Deaths++;
+                }
+                Lost = true;
+                return;
+            }
 
             // 탑승 중에는 소방차 위치를 그대로 따라간다.
             // 유닛 목록에서 소방차가 먼저 갱신되므로 이번 프레임 위치가 바로 반영된다.

@@ -63,7 +63,14 @@ namespace Bushfire.Units
         /// 위험도 갱신. 버튼을 잠그는 대신 여기서 결과로 가르친다 —
         /// 강한 불 옆에 머무르면 위험도가 차오르고, 임계를 넘으면 사상자가 난다.
         /// </summary>
-        protected void UpdateDanger(float dt, FireGrid grid, SimConfig config)
+        /// <summary>현재 초당 위험도 상승치. 0이면 안전해지는 중이다.</summary>
+        public float DangerRisePerSecond { get; private set; }
+
+        /// <summary>이 속도라면 사상까지 남은 시뮬 시간(초). 안전하면 무한대.</summary>
+        public float SecondsToCasualty =>
+            DangerRisePerSecond > 0.01f ? (100f - Danger) / DangerRisePerSecond : float.PositiveInfinity;
+
+        protected void UpdateDanger(float dt, FireGrid grid, SimConfig config, float shelter = 1f)
         {
             grid.SampleThreat(Position, out float intensity, out float exposure);
 
@@ -74,15 +81,32 @@ namespace Bushfire.Units
             {
                 // 강도가 셀수록, 그리고 가까울수록(exposure가 1에 가까울수록) 빨리 찬다.
                 float severity = intensity / config.UnitDangerIntensityThreshold;
-                Danger = Mathf.Min(
-                    100f, Danger + config.UnitDangerRisePerSecond * severity * exposure * dt);
+                DangerRisePerSecond = config.UnitDangerRisePerSecond * severity * exposure * shelter;
+                Danger = Mathf.Min(100f, Danger + DangerRisePerSecond * dt);
             }
             else
             {
+                DangerRisePerSecond = 0f;
                 Danger = Mathf.Max(0f, Danger - config.UnitDangerFallPerSecond * dt);
             }
 
+            LogLevelChange(config);
             if (Danger >= 100f) OnCasualty(config);
+        }
+
+        private DangerLevel loggedLevel = DangerLevel.Safe;
+
+        /// <summary>단계가 바뀔 때만 찍는다. 매 틱 찍으면 로그가 도배된다.</summary>
+        private void LogLevelChange(SimConfig config)
+        {
+            DangerLevel level = LevelOf(config);
+            if (level == loggedLevel) return;
+
+            if (level > loggedLevel)
+                Debug.LogWarning($"[위험] {Name} → {DangerLevelNames.Of(level)} " +
+                                 $"(위험도 {Danger:F0}, 주변 {ThreatIntensity:F0} kW/m, " +
+                                 $"초당 +{DangerRisePerSecond:F1})");
+            loggedLevel = level;
         }
 
         /// <summary>경고 단계. 부상 직전에야 알게 되면 늦으므로 구역 진입부터 알린다.</summary>

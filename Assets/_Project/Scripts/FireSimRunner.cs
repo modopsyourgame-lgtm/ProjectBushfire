@@ -78,6 +78,9 @@ namespace Bushfire
         private string lastSpotFireMessage;
         private float lastSpotFireTime = -99f;
 
+        // 살수 조준 모드. 물은 되돌릴 수 없는 자원이라 명시적으로 켜야만 나간다.
+        private bool sprayAimMode;
+
         private int timeScaleIndex;
         private bool paused;
         private float lastRightClickTime = -99f;
@@ -376,6 +379,7 @@ namespace Bushfire
 
             // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
             grid.ConsumeDirty();
+            gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             gridRenderer.Refresh();
         }
 
@@ -411,7 +415,8 @@ namespace Bushfire
                           $"(오르막 {grid.MaxUphillCells:F1} / 내리막 {grid.MaxDownhillCells:F1}), " +
                           SlopeElevationReport() + ", " +
                           $"반경 {grid.MaxRadiusCells:F1}셀, " +
-                          $"연소중 {grid.BurningCount}, 소진 {grid.BurntCount}, " +
+                          $"연소중 {grid.BurningCount}, 진화 {grid.SuppressedCount}, " +
+                          $"잔불 {grid.SmoulderingCount}, 소진 {grid.BurntCount}, " +
                           $"영향 총계 {grid.AffectedCount}, " +
                           $"강도 낮음 {grid.GradeCount(FireIntensityGrade.Low)} / " +
                           $"중간 {grid.GradeCount(FireIntensityGrade.Moderate)} / " +
@@ -490,6 +495,7 @@ namespace Bushfire
                             $"{grid.GradeCount(FireIntensityGrade.Extreme)})");
             GUILayout.Label($"비화   {grid.SpotFireCount}회 / 최대 " +
                             $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
+            GUILayout.Label($"진화   {grid.SuppressedCount}  잔불 {grid.SmoulderingCount}");
             GUILayout.Label($"소진   {grid.BurntCount}");
             GUILayout.Label($"영향   {grid.AffectedCount}");
             GUILayout.Label($"반경   {grid.MaxRadiusCells:F1}셀");
@@ -518,6 +524,37 @@ namespace Bushfire
         /// <summary>화면 상단 중앙 경고. 위험도와 비화는 놓치면 안 되므로 HUD 밖에 따로 띄운다.</summary>
         private void DrawAlerts()
         {
+            // 살수 조준 중임을 화면에서 반드시 알 수 있어야 한다.
+            if (sprayAimMode)
+            {
+                // 조준 대상의 강도와 필요 물량을 미리 보여준다. 극한이면 헛수고라는 걸
+                // 물을 쓰기 전에 알아야 한다.
+                string target = "목표 셀을 좌클릭";
+                if (hasHoveredCell)
+                {
+                    Cell cell = grid.GetCell(hoveredCell.x, hoveredCell.y);
+                    FireIntensityGrade grade = config.GradeOf(grid.CurrentIntensity(cell));
+
+                    if (cell.state == CellState.Unburnt)
+                    {
+                        target = "예방 살수 — 미착화 셀에 수분 보강";
+                    }
+                    else if (cell.state == CellState.Burning || cell.state == CellState.Igniting ||
+                             cell.state == CellState.Smouldering)
+                    {
+                        float required = config.SuppressionWaterFor(grade);
+                        target = required > 0f
+                            ? $"[{FireIntensityNames.Of(grade)}] 남은 물량 " +
+                              $"{required * (1f - cell.suppression):N0}L"
+                            : $"[{FireIntensityNames.Of(grade)}] 진화 불가 — 앞을 막을 것";
+                    }
+                }
+
+                const float aimWidth = 560f;
+                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, Screen.height - 64f, aimWidth, 30f),
+                        $"◎ 살수 조준 — {target}   (우클릭/Esc 취소)");
+            }
+
             List<Unit> endangered = unitManager.EndangeredUnits();
             bool hasSpotFire = Time.unscaledTime - lastSpotFireTime < spotFireAlertSeconds
                                && lastSpotFireMessage != null;
@@ -555,8 +592,13 @@ namespace Bushfire
                     _ => "위험 구역 진입",
                 };
 
+                string margin = float.IsInfinity(unit.SecondsToCasualty)
+                    ? "안전해지는 중"
+                    : $"탈출 여유 {unit.SecondsToCasualty:F0}초";
+
                 GUILayout.Label($"[{DangerLevelNames.Of(level)}] {unit.Name}  " +
-                                $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:F0} kW/m — {action}");
+                                $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:N0} kW/m  — " +
+                                $"{action} ({margin})");
             }
 
             if (hasSpotFire) GUILayout.Label($"[비화] {lastSpotFireMessage}");
@@ -600,13 +642,20 @@ namespace Bushfire
             float needed = cell.fuel != null ? cell.fuel.IgnitionEnergy : 0f;
             GUILayout.Label($"에너지 {cell.heat:N0} / {needed:N0} kJ/㎡");
 
-            if (cell.state == CellState.Burning || cell.state == CellState.Igniting)
+            if (cell.state == CellState.Burning || cell.state == CellState.Igniting ||
+                cell.state == CellState.Smouldering)
             {
                 float intensity = grid.CurrentIntensity(cell);
                 FireIntensityGrade grade = config.GradeOf(intensity);
+                float required = config.SuppressionWaterFor(grade);
 
                 GUILayout.Label($"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
-                GUILayout.Label($"확산 {cell.spreadRate:F3} m/s   잔여 {cell.burnTimer:F0}초");
+                GUILayout.Label(required > 0f
+                    ? $"진화 {cell.suppression * 100f:F0}%  (총 {required:N0}L 필요)"
+                    : "진화 불가 — 물이 증발한다");
+
+                if (cell.state == CellState.Smouldering)
+                    GUILayout.Label($"잔불 — {cell.reigniteTimer:F0}초 후 재발화");
             }
 
             GUILayout.EndArea();
@@ -657,7 +706,8 @@ namespace Bushfire
 
             GUILayout.Space(6f);
             GUILayout.Label("좌클릭 선택(겹치면 순환) / 좌드래그 박스");
-            GUILayout.Label("우클릭 도로 우선 이동·살수");
+            GUILayout.Label("우클릭 이동 (물 안 씀)");
+            GUILayout.Label(sprayAimMode ? "▶ [A] 살수 조준 중 — 좌클릭" : "[A] 살수 조준 → 좌클릭");
             GUILayout.Label("더블 우클릭 직선 이동");
             GUILayout.Label(unitManager.HasCrewSelected
                 ? "우드래그 ▶ 방화선 (대원 선택 중)"
@@ -689,6 +739,19 @@ namespace Bushfire
                 ApplyBackgroundColor();
                 Debug.Log($"[뷰] {gridRenderer.ViewName}");
             }
+
+            // A = 살수 조준. 소방차가 선택돼 있어야 하고, 목표를 좌클릭해야 실제로 나간다.
+            if (keyboard.aKey.wasPressedThisFrame && !AnyPanKeyHeld(keyboard))
+            {
+                sprayAimMode = !sprayAimMode;
+                if (sprayAimMode && !unitManager.HasTruckSelected)
+                {
+                    sprayAimMode = false;
+                    Debug.LogWarning("[명령] 살수하려면 먼저 소방차를 선택할 것.");
+                }
+            }
+
+            if (keyboard.escapeKey.wasPressedThisFrame) sprayAimMode = false;
 
             if (keyboard.leftBracketKey.wasPressedThisFrame)
                 Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(-1f):F0}m");
@@ -761,10 +824,16 @@ namespace Bushfire
 
             bool shiftHeld = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
 
-            // ── 좌버튼: 선택 ──
+            // ── 좌버튼: 선택, 또는 조준 모드일 때 살수 ──
             if (mouse.leftButton.wasPressedThisFrame)
             {
-                if (shiftHeld)
+                if (sprayAimMode)
+                {
+                    string result = unitManager.CommandSpray(grid, ToCell(point));
+                    Debug.Log($"[명령] {result}");
+                    sprayAimMode = false;
+                }
+                else if (shiftHeld)
                 {
                     ForceIgnite(point);
                 }
@@ -793,6 +862,8 @@ namespace Bushfire
             // ── 우버튼: 명령, 또는 대원 미선택 시 패닝 ──
             if (mouse.rightButton.wasPressedThisFrame)
             {
+                if (sprayAimMode) { sprayAimMode = false; return; }   // 조준 취소
+
                 rightDragging = true;
                 rightDragStart = point;
                 rightDragScreenStart = screen;
@@ -892,6 +963,10 @@ namespace Bushfire
 
             PanByDirection(direction);
         }
+
+        /// <summary>A가 살수 조준과 겹치므로, 화면 이동 중인지 구분한다.</summary>
+        private static bool AnyPanKeyHeld(Keyboard keyboard) =>
+            keyboard.wKey.isPressed || keyboard.sKey.isPressed || keyboard.dKey.isPressed;
 
         /// <summary>WASD·방향키 스크롤.</summary>
         private void HandleKeyboardPan(Keyboard keyboard)

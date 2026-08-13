@@ -48,6 +48,17 @@ namespace Bushfire.Units
             return result;
         }
 
+        /// <summary>소방차가 선택돼 있는지. 살수 조준 진입 조건.</summary>
+        public bool HasTruckSelected
+        {
+            get
+            {
+                foreach (Unit unit in selected)
+                    if (unit is FireTruck { Lost: false }) return true;
+                return false;
+            }
+        }
+
         /// <summary>대원이 선택돼 있는지. 우드래그를 방화선으로 볼지 패닝으로 볼지 가른다.</summary>
         public bool HasCrewSelected
         {
@@ -126,9 +137,10 @@ namespace Bushfire.Units
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 
+                    // 우클릭은 언제나 이동이다. 살수는 CommandSpray로만 나간다.
                     case FireTruck truck:
-                        truck.OrderSpray(cell, Route(grid, truck.CurrentCell, cell, useRoads));
-                        messages.Add($"소방차: ({cell.x},{cell.y}) 살수{(useRoads ? "" : " — 직선")}");
+                        truck.OrderMove(cell, Route(grid, truck.CurrentCell, cell, useRoads));
+                        messages.Add($"소방차: ({cell.x},{cell.y})로 이동{(useRoads ? "" : " — 직선")}");
                         break;
 
                     // 소방차를 찍었으면 이동이 아니라 재탑승이다.
@@ -145,6 +157,27 @@ namespace Bushfire.Units
             }
 
             return messages.Count > 0 ? string.Join(" / ", messages) : null;
+        }
+
+        /// <summary>
+        /// 명시적 살수 명령. 물을 쓰는 유일한 경로다.
+        /// 대상 셀이 미착화면 예방 살수, 불붙었으면 직접공격으로 자동 갈린다.
+        /// </summary>
+        public string CommandSpray(FireGrid grid, Vector2Int cell)
+        {
+            foreach (Unit unit in selected)
+            {
+                if (unit is not FireTruck truck || truck.Lost) continue;
+
+                truck.OrderSpray(cell, Route(grid, truck.CurrentCell, cell, true));
+
+                bool preventive = grid.InBounds(cell.x, cell.y) &&
+                                  grid.GetCell(cell.x, cell.y).state == CellState.Unburnt;
+                return $"{truck.Name}: ({cell.x},{cell.y}) " +
+                       (preventive ? "예방 살수" : "직접공격");
+            }
+
+            return "살수는 소방차를 선택해야 한다.";
         }
 
         /// <summary>도로 우선 경로. 직선 모드면 경로 없이 목표만 준다.</summary>

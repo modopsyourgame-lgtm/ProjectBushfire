@@ -11,7 +11,7 @@ namespace Bushfire.Units
     /// </summary>
     public class FireTruck : Unit
     {
-        private enum TruckState { Idle, ApproachTarget, Spraying, GoingToWater, Refilling }
+        private enum TruckState { Idle, MovingTo, ApproachTarget, Spraying, GoingToWater, Refilling }
 
         private TruckState state = TruckState.Idle;
         private Vector2Int targetCell;
@@ -48,16 +48,15 @@ namespace Bushfire.Units
             Debug.LogError($"[소실] {Name} 화재에 갇혀 소실.");
         }
 
-        public override bool HasOrderTarget =>
-            state == TruckState.ApproachTarget || state == TruckState.Spraying ||
-            state == TruckState.GoingToWater;
+        public override bool HasOrderTarget => state != TruckState.Idle;
 
         public override Vector2Int OrderTarget =>
             state == TruckState.GoingToWater && refillPoint != null ? refillPoint.Cell : targetCell;
 
         public override string StatusText => Lost ? "소실됨" : state switch
         {
-            TruckState.ApproachTarget => $"이동 중 → ({targetCell.x},{targetCell.y})",
+            TruckState.MovingTo => $"이동 중 → ({targetCell.x},{targetCell.y})",
+            TruckState.ApproachTarget => $"살수 위치로 접근 → ({targetCell.x},{targetCell.y})",
             TruckState.Spraying => IndirectMode
                 ? $"예방 살수 ({targetCell.x},{targetCell.y})"
                 : $"직접공격 ({targetCell.x},{targetCell.y})",
@@ -65,6 +64,18 @@ namespace Bushfire.Units
             TruckState.Refilling => "급수 중",
             _ => Water <= 0f ? "대기 (물 없음 — 급수 필요)" : "대기",
         };
+
+        /// <summary>
+        /// 순수 이동. 물을 쓰지 않는다.
+        /// 우클릭은 항상 이 명령이어야 한다 — 되돌릴 수 없는 자원이 실수로 나가면 안 된다.
+        /// </summary>
+        public void OrderMove(Vector2Int cell, IReadOnlyList<Vector2Int> route)
+        {
+            targetCell = cell;
+            refillPoint = null;
+            SetPath(route);
+            state = TruckState.MovingTo;
+        }
 
         /// <summary>살수 명령. path가 비어 있으면 직선으로 접근한다.</summary>
         public void OrderSpray(Vector2Int cell, IReadOnlyList<Vector2Int> route)
@@ -105,6 +116,16 @@ namespace Bushfire.Units
 
             switch (state)
             {
+                case TruckState.MovingTo:
+                    if (Vector2.Distance(Position, CellCenter(targetCell)) <= 0.6f)
+                    {
+                        path.Clear();
+                        state = TruckState.Idle;
+                        break;
+                    }
+                    FollowRoute(CellCenter(targetCell), dt, grid, config);
+                    break;
+
                 case TruckState.ApproachTarget:
                     if (Vector2.Distance(Position, CellCenter(targetCell)) <= range)
                     {
@@ -183,19 +204,21 @@ namespace Bushfire.Units
             }
             else
             {
-                // 직접공격: 강도가 높으면 물이 닿아도 소용이 없다.
+                // 직접공격: 부은 물이 진화 진행도로 쌓인다. 강도가 높을수록 더 많이 필요하고,
+                // 극한이면 아예 오르지 않는다 — 물이 닿기 전에 증발한다.
                 FireIntensityGrade grade = grid.GradeAt(targetCell.x, targetCell.y);
-                float effectiveness = config.SuppressionEffectiveness(grade);
+                bool progressed = grid.ApplySuppressionWater(targetCell.x, targetCell.y, waterUsed);
 
                 grid.ApplyWater(targetCell.x, targetCell.y,
-                                config.SprayMoistureGain * fraction * effectiveness,
-                                config.SprayHeatReduction * fraction * effectiveness);
+                                config.SprayMoistureGain * fraction,
+                                config.SprayHeatReduction * fraction
+                                    * config.SuppressionEffectiveness(grade));
 
-                if (effectiveness <= 0.15f && !warnedIneffective)
+                if (!progressed && !warnedIneffective)
                 {
                     warnedIneffective = true;
                     Debug.LogWarning($"[{Name}] 강도 {FireIntensityNames.Of(grade)} — " +
-                                     "직접공격이 거의 통하지 않는다. 물러나서 방화선이나 예방 살수로 전환할 것.");
+                                     "진화 불가. 물이 증발한다. 물러나서 앞을 막을 것.");
                 }
             }
 

@@ -85,6 +85,32 @@ namespace Bushfire.Sim
         [SerializeField] private float intensityHighThreshold = 3000f;
         [SerializeField] private float intensityExtremeThreshold = 7000f;
 
+        [Header("진화 — 필요 물량")]
+        // 한 셀을 완전히 끄는 데 드는 물 = Spray Water Per Cell × 아래 배수.
+        // 0이면 그 등급은 진화 불가다(물이 닿기 전에 증발).
+        [Tooltip("낮음 등급: 1이면 200L 한 번으로 진화.")]
+        [SerializeField] private float suppressionWaterLow = 1f;
+
+        [Tooltip("중간 등급: 2.5면 약 3회.")]
+        [SerializeField] private float suppressionWaterModerate = 2.5f;
+
+        [Tooltip("높음 등급: 5면 5회 이상. 사실상 비효율.")]
+        [SerializeField] private float suppressionWaterHigh = 5f;
+
+        [Tooltip("극한 등급: 0이면 진화 불가. 앞을 막는 수밖에 없다.")]
+        [SerializeField] private float suppressionWaterExtreme = 0f;
+
+        [Tooltip("진화 진행도가 이 값을 넘으면 불길이 잡혀 잔불이 된다.")]
+        [Range(0.1f, 0.95f)]
+        [SerializeField] private float smoulderThreshold = 0.5f;
+
+        [Tooltip("잔불의 열 출력 비율. 낮을수록 이웃으로 잘 안 번진다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float smoulderHeatFraction = 0.12f;
+
+        [Tooltip("잔불을 방치했을 때 재발화까지 걸리는 시간(초).")]
+        [SerializeField] private float smoulderReigniteSeconds = 45f;
+
         [Header("강도 게이트 — 진화 효율")]
         [Tooltip("등급별 살수 효율. 직접공격은 낮음 등급에서만 제대로 먹힌다.")]
         [Range(0f, 1f)] [SerializeField] private float suppressionAtLow = 1.0f;
@@ -115,6 +141,11 @@ namespace Bushfire.Sim
         [Tooltip("안전할 때 초당 내려가는 위험도.")]
         [SerializeField] private float unitDangerFallPerSecond = 12f;
 
+        [Tooltip("소방차에 탄 대원의 위험도 배율. 0이면 완전 면제라 경고가 아예 안 뜬다.\n" +
+                 "차 안이 더 안전하되 무적은 아니어야 한다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float aboardDangerMultiplier = 0.3f;
+
         [Tooltip("이 위험도부터 '위험' 단계(붉은 경고 + 깜빡임).")]
         [Range(0f, 100f)] [SerializeField] private float unitDangerWarnLevel = 50f;
 
@@ -122,8 +153,8 @@ namespace Bushfire.Sim
         [Range(0f, 100f)] [SerializeField] private float unitDangerCriticalLevel = 80f;
 
         [Header("간접공격 (예방 살수)")]
-        [Tooltip("미착화 셀에 뿌릴 때의 사거리(셀). 직접공격보다 길다.")]
-        [SerializeField] private float indirectRangeCells = 8f;
+        [Tooltip("미착화 셀에 뿌릴 때의 사거리(셀). 직접공격보다 길다. 10셀 = 200m")]
+        [SerializeField] private float indirectRangeCells = 10f;
 
         [Tooltip("예방 살수의 수분 증가량.")]
         [SerializeField] private float indirectMoistureGain = 25f;
@@ -266,14 +297,16 @@ namespace Bushfire.Sim
         [Tooltip("물 용량(L).")]
         [SerializeField] private float truckWaterCapacity = 3000f;
 
-        [Tooltip("오프로드 기준 이동 속도(셀/초).")]
-        [SerializeField] private float truckSpeedCellsPerSecond = 2.5f;
+        [Tooltip("오프로드 기준 이동 속도(셀/시뮬초).\n" +
+                 "Fire Time Scale 60 기준, 10셀/초 = 실제 약 12 km/h. 불의 화두보다 50배쯤 빨라야 " +
+                 "위험 구역에서 빠져나올 여유가 생긴다.")]
+        [SerializeField] private float truckSpeedCellsPerSecond = 10f;
 
         [Tooltip("도로·하천 위에서의 속도 배율.")]
         [SerializeField] private float roadSpeedMultiplier = 2.5f;
 
-        [Tooltip("살수 사거리(셀). 이 안에 들어와야 뿌릴 수 있다.")]
-        [SerializeField] private float sprayRangeCells = 3f;
+        [Tooltip("직접공격 사거리(셀). 실제 소방차는 모니터로 30~60m 밖에서 쏜다. 6셀 = 120m")]
+        [SerializeField] private float sprayRangeCells = 6f;
 
         [Tooltip("한 셀 살수에 드는 물(L).")]
         [SerializeField] private float sprayWaterPerCell = 200f;
@@ -370,6 +403,7 @@ namespace Bushfire.Sim
         public float UnitDangerIntensityThreshold => Mathf.Max(1f, unitDangerIntensityThreshold);
         public float UnitDangerRisePerSecond => unitDangerRisePerSecond;
         public float UnitDangerFallPerSecond => unitDangerFallPerSecond;
+        public float AboardDangerMultiplier => aboardDangerMultiplier;
         public float UnitDangerWarnLevel => unitDangerWarnLevel;
         public float UnitDangerCriticalLevel => unitDangerCriticalLevel;
 
@@ -407,6 +441,24 @@ namespace Bushfire.Sim
             if (kilowattsPerMeter >= intensityHighThreshold) return FireIntensityGrade.High;
             if (kilowattsPerMeter >= intensityModerateThreshold) return FireIntensityGrade.Moderate;
             return FireIntensityGrade.Low;
+        }
+
+        public float SmoulderThreshold => smoulderThreshold;
+        public float SmoulderHeatFraction => smoulderHeatFraction;
+        public float SmoulderReigniteSeconds => smoulderReigniteSeconds;
+
+        /// <summary>한 셀 완전 진화에 필요한 물(L). 0을 반환하면 진화 불가.</summary>
+        public float SuppressionWaterFor(FireIntensityGrade grade)
+        {
+            float multiplier = grade switch
+            {
+                FireIntensityGrade.Low => suppressionWaterLow,
+                FireIntensityGrade.Moderate => suppressionWaterModerate,
+                FireIntensityGrade.High => suppressionWaterHigh,
+                _ => suppressionWaterExtreme,
+            };
+
+            return multiplier <= 0f ? 0f : SprayWaterPerCell * multiplier;
         }
 
         /// <summary>등급별 살수 효율. 강도가 높을수록 물이 닿아도 소용이 없다.</summary>

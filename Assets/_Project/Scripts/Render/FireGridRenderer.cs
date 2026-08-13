@@ -425,6 +425,9 @@ namespace Bushfire.Render
         /// <summary>유닛을 붙인다. 없으면 격자만 그린다.</summary>
         public void BindUnits(UnitManager unitManager) => units = unitManager;
 
+        /// <summary>살수 조준처럼 선택 여부와 무관하게 위험 구역을 띄워야 할 때.</summary>
+        public bool ForceDangerZone { get; set; }
+
         /// <summary>박스 선택 드래그 중인 사각형(격자 좌표). 없으면 null.</summary>
         public (Vector2 from, Vector2 to)? SelectionBox { get; set; }
 
@@ -438,8 +441,9 @@ namespace Bushfire.Render
         {
             if (units == null) return;
 
-            // 위험 구역은 유닛을 고른 순간에만 보여준다. 항상 켜두면 화면이 붉게 뒤덮인다.
-            if (units.Selected.Count > 0) DrawDangerZone();
+            // 위험 구역은 유닛을 고른 순간이나 살수를 조준할 때만 보여준다.
+            // 항상 켜두면 화면이 붉게 뒤덮여 정보가 못 된다.
+            if (units.Selected.Count > 0 || ForceDangerZone) DrawDangerZone();
 
             foreach (WaterPoint point in units.WaterPoints)
                 FillSquare(point.Cell, waterPointMarkerSize, Tint(palette.WaterPointColor));

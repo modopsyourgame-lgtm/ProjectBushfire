@@ -26,6 +26,12 @@ namespace Bushfire.Render
         [SerializeField] private Color burning = new Color(0.95f, 0.42f, 0.08f);
         [SerializeField] private Color burnt = new Color(0.08f, 0.07f, 0.07f);
 
+        [Tooltip("완전 진화한 셀. 플레이어가 지켜낸 땅이라 한눈에 보여야 한다.")]
+        [SerializeField] private Color suppressed = new Color(0.42f, 0.52f, 0.58f);
+
+        [Tooltip("잔불. 아직 안 끝났다는 게 읽혀야 한다.")]
+        [SerializeField] private Color smouldering = new Color(0.45f, 0.22f, 0.12f);
+
         [Tooltip("연소중 셀을 진행도에 따라 소진 색 쪽으로 섞는 정도.\n" +
                  "열 출력이 실제로 감쇠하므로 색도 같이 죽여야 활성 화선이 눈에 보인다. " +
                  "0이면 연소중 전체가 같은 주황(예전 동작).")]
@@ -206,6 +212,8 @@ namespace Bushfire.Render
             {
                 case CellState.Igniting: return igniting;
                 case CellState.Burnt: return burnt;
+                case CellState.Suppressed: return suppressed;
+                case CellState.Smouldering: return smouldering;
 
                 case CellState.Burning:
                     // 오래 탄 셀일수록 검게. 앞머리만 밝아서 화선이 링으로 보인다.
