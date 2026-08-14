@@ -20,6 +20,12 @@ namespace Bushfire.Units
         public IReadOnlyList<WaterPoint> WaterPoints => waterPoints;
         public IReadOnlyList<Unit> Selected => selected;
 
+        private readonly List<FireTruck> trucks = new();
+
+        /// <summary>출동한 소방차 전부.</summary>
+        public IReadOnlyList<FireTruck> Trucks => trucks;
+
+        /// <summary>대원을 태우는 선두 차량.</summary>
         public FireTruck Truck { get; private set; }
         public CrewSquad Crew { get; private set; }
 
@@ -105,6 +111,11 @@ namespace Bushfire.Units
 
             foreach (Unit unit in units)
             {
+                // 탑승 중인 대원은 박스로 잡지 않는다. 같이 잡히면 소방차 이동 명령이
+                // 대원에게는 하차 명령으로 해석되어 의도치 않게 내려버린다.
+                // 하차시키려면 소방차를 두 번 클릭해 대원을 명시적으로 고를 것.
+                if (unit is CrewSquad { IsAboard: true }) continue;
+
                 if (unit.Position.x < min.x || unit.Position.x > max.x) continue;
                 if (unit.Position.y < min.y || unit.Position.y > max.y) continue;
                 selected.Add(unit);
@@ -137,10 +148,10 @@ namespace Bushfire.Units
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 
-                    // 우클릭은 언제나 이동이다. 살수는 CommandSpray로만 나간다.
+                    // 불붙은 셀을 찍으면 진화 임무, 빈 땅이면 단순 이동이다.
+                    // 물을 쓰는 쪽은 명확히 "불"을 찍었을 때만 발동한다.
                     case FireTruck truck:
-                        truck.OrderMove(cell, Route(grid, truck.CurrentCell, cell, useRoads));
-                        messages.Add($"소방차: ({cell.x},{cell.y})로 이동{(useRoads ? "" : " — 직선")}");
+                        messages.Add(OrderTruck(grid, truck, cell, useRoads));
                         break;
 
                     // 소방차를 찍었으면 이동이 아니라 재탑승이다.
@@ -160,6 +171,31 @@ namespace Bushfire.Units
         }
 
         /// <summary>
+        /// 우클릭 한 번으로 갈린다. 연소중이면 진화 임무, 아니면 이동.
+        /// 극한 등급은 물이 증발하므로 임무를 받지 않고 경고만 낸다.
+        /// </summary>
+        private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell, bool useRoads)
+        {
+            CellState state = grid.InBounds(cell.x, cell.y)
+                ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
+            bool onFire = state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
+
+            // 불을 찍었으면 사거리만큼 떨어진 자리에 세운다. 불 위로 몰고 들어가면 죽는다.
+            // 도착하면 소방차가 알아서 자동 살수로 넘어가므로 별도 진화 명령이 필요 없다.
+            float standoff = onFire ? config.SprayRangeCells * 0.9f : 0.6f;
+            truck.OrderMove(cell, Route(grid, truck.CurrentCell, cell, useRoads), standoff);
+
+            if (!onFire) return $"{truck.Name}: ({cell.x},{cell.y})로 이동";
+
+            FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
+            return config.SuppressionWaterFor(grade) <= 0f
+                ? $"{truck.Name}: ({cell.x},{cell.y}) 배치 — 단 강도 {FireIntensityNames.Of(grade)}는 " +
+                  "진화 불가라 건너뛴다. 주변에 끌 수 있는 불이 있으면 그걸 잡는다."
+                : $"{truck.Name}: ({cell.x},{cell.y}) 사거리 배치 — 도착 후 자동 살수 " +
+                  $"[{FireIntensityNames.Of(grade)}, 필요 {config.SuppressionWaterFor(grade):N0}L]";
+        }
+
+        /// <summary>
         /// 명시적 살수 명령. 물을 쓰는 유일한 경로다.
         /// 대상 셀이 미착화면 예방 살수, 불붙었으면 직접공격으로 자동 갈린다.
         /// </summary>
@@ -169,7 +205,7 @@ namespace Bushfire.Units
             {
                 if (unit is not FireTruck truck || truck.Lost) continue;
 
-                truck.OrderSpray(cell, Route(grid, truck.CurrentCell, cell, true));
+                truck.OrderPreventiveSpray(cell, Route(grid, truck.CurrentCell, cell, true));
 
                 bool preventive = grid.InBounds(cell.x, cell.y) &&
                                   grid.GetCell(cell.x, cell.y).state == CellState.Unburnt;
@@ -219,11 +255,20 @@ namespace Bushfire.Units
                 : new Vector2(grid.Width * 0.5f, grid.Height * 0.5f);
 
             var rng = new System.Random(config.Seed ^ 0x5EED);
-            Truck = new FireTruck(start, config, rng);
-            Crew = new CrewSquad(start, Truck, 4, rng);   // 대원은 탑승 상태로 시작
+
+            // 여러 대를 같은 자리에 겹쳐 놓으면 클릭으로 못 고른다. 조금씩 벌려 놓는다.
+            for (int i = 0; i < config.TruckCount; i++)
+            {
+                var offset = new Vector2((i % 3) * 4f - 4f, (i / 3) * 4f);
+                var truck = new FireTruck(start + offset, config, rng, waterPoints, pathfinder);
+                trucks.Add(truck);
+                units.Add(truck);
+            }
+
+            Truck = trucks[0];
+            Crew = new CrewSquad(Truck.Position, Truck, 4, rng);   // 대원은 선두 차에 탑승
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.
-            units.Add(Truck);
             units.Add(Crew);
         }
 
@@ -240,10 +285,16 @@ namespace Bushfire.Units
                     if (grid.IsLinearFeature(x, y)) candidates.Add(new Vector2Int(x, y));
             }
 
+            // 도로도 하천도 없는 맵(측정용 균질 지형 등)에서도 급수는 가능해야 한다.
+            // 급수 지점이 하나도 없으면 소방차가 물을 채울 수 없어 시뮬 자체가 성립하지 않는다.
             if (candidates.Count == 0)
             {
-                Debug.LogWarning("[UnitManager] 도로·하천을 찾지 못해 급수 지점을 놓지 못했다.");
-                return;
+                int span = Mathf.Max(1, config.WaterPointCount);
+                for (int i = 0; i < span; i++)
+                {
+                    int x = Mathf.RoundToInt(grid.Width * (i + 0.5f) / span);
+                    candidates.Add(new Vector2Int(Mathf.Clamp(x, 1, grid.Width - 2), grid.Height / 2));
+                }
             }
 
             int count = Mathf.Min(config.WaterPointCount, candidates.Count);

@@ -459,11 +459,11 @@ namespace Bushfire.Render
                 foreach (Vector2Int cell in FirebreakPreview)
                     SetCell(cell, palette.FirebreakPlanColor);
 
-            // 소방차의 남은 이동 경로
-            if (units.Truck != null)
+            // 소방차마다 남은 이동 경로
+            foreach (FireTruck truck in units.Trucks)
             {
-                for (int i = units.Truck.PathIndex; i < units.Truck.Path.Count; i++)
-                    SetCell(units.Truck.Path[i], palette.MovePathColor);
+                for (int i = truck.PathIndex; i < truck.Path.Count; i++)
+                    SetCell(truck.Path[i], palette.MovePathColor);
             }
 
             foreach (Unit unit in units.Units)

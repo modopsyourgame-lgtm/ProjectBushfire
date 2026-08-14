@@ -39,16 +39,26 @@ namespace Bushfire
         [Tooltip("마우스를 올린 셀의 정보를 커서 옆에 표시한다.")]
         [SerializeField] private bool showCellTooltip = true;
 
+        [Tooltip("화선 둘레가 이 값 이하면 아직 직접공격으로 잡을 수 있다고 본다.\n" +
+                 "손익분기: 소방차 대수 × 대당 진화속도 ÷ (셀당 전진 시간 분의 1).\n" +
+                 "3대 기준 약 5~12셀이다. 실측 후 조정할 것.")]
+        [SerializeField] private int containablePerimeterCells = 12;
+
         [Tooltip("비화 알림이 화면에 떠 있는 시간(초).")]
         [SerializeField] private float spotFireAlertSeconds = 6f;
 
-        [Tooltip("착화 후 이 시점(초)마다 Console에 한 줄씩 기록한다.")]
-        [SerializeField] private float[] milestoneSeconds = { 30f, 60f, 120f };
+        [Tooltip("착화 후 이 게임 시간(분)마다 Console에 한 줄씩 기록한다.\n" +
+                 "시뮬 초가 아니라 게임 분 기준이라, Fire Time Scale을 바꿔도 같은 시점을 잰다.")]
+        [SerializeField] private float[] milestoneGameMinutes = { 30f, 60f, 120f };
 
 
         [Header("배속")]
         [Tooltip("숫자키 1~4에 대응하는 배속.")]
         [SerializeField] private float[] timeScaleOptions = { 1f, 2f, 4f, 8f };
+
+        [Tooltip("이 배속 이상에서 명령을 내리면 자동으로 1x로 떨어진다. 0이면 끔.\n" +
+                 "8배속에서는 소방차가 초당 80셀을 움직여 조준할 틈이 없다.")]
+        [SerializeField] private float slowDownAboveScale = 4f;
 
         [Tooltip("같은 버튼을 이 시간(초) 안에 두 번 누르면 더블클릭으로 본다.")]
         [SerializeField] private float doubleClickSeconds = 0.35f;
@@ -74,6 +84,18 @@ namespace Bushfire
         private Vector2Int hoveredCell;
         private bool hasHoveredCell;
         private Vector2 hoveredScreenPosition;
+
+        // 이길 수 있는 싸움인지 판별하는 지표. 진화 속도가 착화 속도보다 느리면
+        // 아무리 잘 조작해도 수학적으로 진다.
+        private float rateSampleSimTime;
+        private int rateSampleIgnitions, rateSampleSuppressed;
+        private float ignitionsPerMinute, suppressionsPerMinute;
+
+        /// <summary>
+        /// 착화 후 경과한 게임 시간(분).
+        /// 시뮬 1초가 실제 화재 Fire Time Scale 초에 해당하므로 그만큼 곱해 환산한다.
+        /// </summary>
+        private float GameMinutes => simTime * config.FireTimeScale / 60f;
 
         private string lastSpotFireMessage;
         private float lastSpotFireTime = -99f;
@@ -376,11 +398,30 @@ namespace Bushfire
             if (ticks >= tickCap) accumulator = 0f;   // 밀린 시간은 버린다
 
             DrainSpotFireAlerts();
+            UpdateRates();
 
             // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
             grid.ConsumeDirty();
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             gridRenderer.Refresh();
+        }
+
+        /// <summary>
+        /// 분당 착화 셀 수와 진화 셀 수를 잰다. 두 값의 비가 이 판의 승산이다.
+        /// 진화가 착화보다 느리면 조작을 아무리 잘해도 이길 수 없다.
+        /// </summary>
+        private void UpdateRates()
+        {
+            const float window = 10f;   // 시뮬 10초마다 갱신
+            float elapsed = grid.SimClock - rateSampleSimTime;
+            if (elapsed < window) return;
+
+            ignitionsPerMinute = (grid.TotalIgnitions - rateSampleIgnitions) / elapsed * 60f;
+            suppressionsPerMinute = (grid.SuppressedCount - rateSampleSuppressed) / elapsed * 60f;
+
+            rateSampleSimTime = grid.SimClock;
+            rateSampleIgnitions = grid.TotalIgnitions;
+            rateSampleSuppressed = grid.SuppressedCount;
         }
 
         /// <summary>
@@ -402,10 +443,11 @@ namespace Bushfire
         /// <summary>지정 시점을 지날 때마다 Console에 한 줄 기록한다.</summary>
         private void ReportMilestones()
         {
-            while (nextMilestone < milestoneSeconds.Length && simTime >= milestoneSeconds[nextMilestone])
+            while (nextMilestone < milestoneGameMinutes.Length &&
+                   GameMinutes >= milestoneGameMinutes[nextMilestone])
             {
                 // 모양은 LBR로 본다. 풍하/풍상 비가 커도 옆구리가 퍼지면 원에 가깝다.
-                Debug.Log($"[측정] {milestoneSeconds[nextMilestone]:F0}초 " +
+                Debug.Log($"[측정] 게임 {milestoneGameMinutes[nextMilestone]:F0}분 " +
                           $"({WindConvention.DescribeShort(config.WindDirectionDegrees, config.WindSpeed)}) - " +
                           $"LBR {grid.LengthToBreadthRatio:F2}:1 " +
                           $"(장축 {grid.LengthCells:F1} / 단축 {grid.BreadthCells:F1}), " +
@@ -414,6 +456,8 @@ namespace Bushfire
                           $"경사비 {grid.SlopeSpreadRatio:F2}:1 " +
                           $"(오르막 {grid.MaxUphillCells:F1} / 내리막 {grid.MaxDownhillCells:F1}), " +
                           SlopeElevationReport() + ", " +
+                          $"거시확산 {grid.MacroSpreadSimPerSecond:F2} m/시뮬초 " +
+                          $"(평활 {grid.SmoothedSimSpreadRate:F2}), " +
                           $"반경 {grid.MaxRadiusCells:F1}셀, " +
                           $"연소중 {grid.BurningCount}, 진화 {grid.SuppressedCount}, " +
                           $"잔불 {grid.SmoulderingCount}, 소진 {grid.BurntCount}, " +
@@ -486,8 +530,12 @@ namespace Bushfire
             if (!showStats) return;
 
             GUILayout.BeginArea(new Rect(10f, 10f, 280f, 400f), GUI.skin.box);
-            GUILayout.Label(paused ? "배속   ▮▮ 일시정지" : $"배속   {CurrentTimeScale:F0}x");
-            GUILayout.Label(measuring ? $"경과   {simTime:F1}초" : "경과   —  (Shift+좌클릭 착화)");
+            GUILayout.Label(paused
+                ? "배속   ▮▮ 일시정지 — 명령 가능"
+                : $"배속   {CurrentTimeScale:F0}x");
+            GUILayout.Label(measuring
+                ? $"경과   게임 {GameMinutes:F0}분  (실시간 {simTime:F0}초)"
+                : "경과   —  (Shift+좌클릭 착화)");
             GUILayout.Label($"연소중 {grid.BurningCount}  " +
                             $"({grid.GradeCount(FireIntensityGrade.Low)}/" +
                             $"{grid.GradeCount(FireIntensityGrade.Moderate)}/" +
@@ -496,6 +544,15 @@ namespace Bushfire
             GUILayout.Label($"비화   {grid.SpotFireCount}회 / 최대 " +
                             $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
             GUILayout.Label($"진화   {grid.SuppressedCount}  잔불 {grid.SmoulderingCount}");
+            GUILayout.Label($"속도   진화 {suppressionsPerMinute:F0}/분  vs  착화 {ignitionsPerMinute:F0}/분" +
+                            (suppressionsPerMinute < ignitionsPerMinute ? "  ← 지는 중" : "  ← 이기는 중"));
+            GUILayout.Label($"화선   둘레 {grid.PerimeterCells}셀 " +
+                            $"({grid.PerimeterCells * config.CellSizeMeters:N0}m)");
+            GUILayout.Label($"확산   순간 {grid.InstantSpreadSimPerSecond:F2} m/시뮬초  (목표 0.94)" +
+                            (grid.MeasurementMode ? "  ※측정모드" : ""));
+            GUILayout.Label($"       누적 {grid.MacroSpreadSimPerSecond:F2} · " +
+                            $"국소 {grid.SmoothedSimSpreadRate:F2} → " +
+                            $"r {grid.SmoothedSimSpreadRate / config.FireTimeScale:F4} m/s");
             GUILayout.Label($"소진   {grid.BurntCount}");
             GUILayout.Label($"영향   {grid.AffectedCount}");
             GUILayout.Label($"반경   {grid.MaxRadiusCells:F1}셀");
@@ -518,7 +575,54 @@ namespace Bushfire
             GUILayout.EndArea();
 
             DrawUnitPanel();
+            DrawScorePanel();
+            DrawFireClock();
             DrawAlerts();
+        }
+
+        /// <summary>
+        /// 화재 경과 시간과 현재 최고 등급을 크게 띄운다.
+        /// "지금 가면 잡는다 / 이미 늦었다"가 한눈에 읽혀야 한다.
+        /// </summary>
+        private void DrawFireClock()
+        {
+            if (!measuring) return;
+
+            FireIntensityGrade worst = FireIntensityGrade.Low;
+            for (int i = 3; i >= 0; i--)
+            {
+                if (grid.GradeCount((FireIntensityGrade)i) <= 0) continue;
+                worst = (FireIntensityGrade)i;
+                break;
+            }
+
+            // 둘레가 진압 가능 한계를 넘었는지가 실질적인 판단 기준이다.
+            bool containable = suppressionsPerMinute >= ignitionsPerMinute
+                               || grid.PerimeterCells <= containablePerimeterCells;
+
+            const float width = 430f;
+            GUI.Box(new Rect(Screen.width - width - 12f, 12f, width, 54f),
+                    $"화재 경과 게임 {GameMinutes:F0}분   최고 등급 [{FireIntensityNames.Of(worst)}]\n" +
+                    $"화선 {grid.PerimeterCells}셀   " +
+                    (containable ? "▶ 아직 잡을 수 있다" : "▶ 직접공격으로는 이미 늦었다 — 앞을 막을 것"));
+        }
+
+        /// <summary>다 못 껐어도 성과가 보여야 한다. 기획서의 부분 점수제.</summary>
+        private void DrawScorePanel()
+        {
+            int crewTotal = unitManager.Crew.Members.Count + unitManager.Crew.Deaths;
+            int trucksLost = 0;
+            foreach (FireTruck truck in unitManager.Trucks) if (truck.Lost) trucksLost++;
+
+            const float width = 250f;
+            GUILayout.BeginArea(new Rect(Screen.width - width - 12f, 78f, width, 132f), GUI.skin.box);
+            GUILayout.Label("── 성과 ──");
+            GUILayout.Label($"진화한 셀     {grid.SuppressedCount}");
+            GUILayout.Label($"방화선        {grid.FirebreakCount}셀");
+            GUILayout.Label($"지켜낸 가연지 {grid.UnburntFlammableCount:N0}");
+            GUILayout.Label($"대원 생환     {unitManager.Crew.Members.Count} / {crewTotal}");
+            GUILayout.Label($"차량 소실     {trucksLost} / {unitManager.Trucks.Count}");
+            GUILayout.EndArea();
         }
 
         /// <summary>화면 상단 중앙 경고. 위험도와 비화는 놓치면 안 되므로 HUD 밖에 따로 띄운다.</summary>
@@ -550,9 +654,9 @@ namespace Bushfire
                     }
                 }
 
-                const float aimWidth = 560f;
+                const float aimWidth = 620f;
                 GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, Screen.height - 64f, aimWidth, 30f),
-                        $"◎ 살수 조준 — {target}   (우클릭/Esc 취소)");
+                        $"◎ 살수 조준 (유지) — {target}   좌클릭 연속 살수 · 우클릭/Esc 해제");
             }
 
             List<Unit> endangered = unitManager.EndangeredUnits();
@@ -675,6 +779,15 @@ namespace Bushfire
             }
         }
 
+        private static string ActivityName(TruckActivity activity) => activity switch
+        {
+            TruckActivity.Suppressing => "진화 중",
+            TruckActivity.Moving => "이동 중",
+            TruckActivity.Refilling => "급수 중",
+            TruckActivity.Retreating => "후퇴 중",
+            _ => "대기",
+        };
+
         /// <summary>선택된 유닛과 조작키. 통계 패널 아래에 붙인다.</summary>
         private void DrawUnitPanel()
         {
@@ -693,7 +806,12 @@ namespace Bushfire
                 {
                     GUILayout.Label($"▶ {unit.Name}   위험도 {unit.Danger:F0}");
                     if (unit is FireTruck truck)
+                    {
                         GUILayout.Label($"   물 {truck.Water:F0} / {truck.WaterCapacity:F0} L");
+                        GUILayout.Label($"   상태 {ActivityName(truck.Activity)}" +
+                                        (truck.Activity == TruckActivity.Idle
+                                            ? $" — {truck.IdleReason}" : ""));
+                    }
                     if (unit is CrewSquad crew)
                     {
                         GUILayout.Label($"   {(crew.IsAboard ? "탑승 중" : "하차")} " +
@@ -706,8 +824,11 @@ namespace Bushfire
 
             GUILayout.Space(6f);
             GUILayout.Label("좌클릭 선택(겹치면 순환) / 좌드래그 박스");
-            GUILayout.Label("우클릭 이동 (물 안 씀)");
-            GUILayout.Label(sprayAimMode ? "▶ [A] 살수 조준 중 — 좌클릭" : "[A] 살수 조준 → 좌클릭");
+            GUILayout.Label("우클릭 빈땅 = 이동 (물 안 씀)");
+            GUILayout.Label("우클릭 = 배치. 사거리 안 불은 자동 살수");
+            GUILayout.Label(sprayAimMode
+                ? "▶ 예방 살수 조준 — 좌클릭 연속, 우클릭 해제"
+                : "[T] 예방 살수 조준 (Space 중에도 명령 가능)");
             GUILayout.Label("더블 우클릭 직선 이동");
             GUILayout.Label(unitManager.HasCrewSelected
                 ? "우드래그 ▶ 방화선 (대원 선택 중)"
@@ -715,7 +836,7 @@ namespace Bushfire
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
             GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
-            GUILayout.Label("Shift+좌클릭 착화  [R] 리셋");
+            GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
             GUILayout.EndArea();
         }
 
@@ -740,8 +861,9 @@ namespace Bushfire
                 Debug.Log($"[뷰] {gridRenderer.ViewName}");
             }
 
-            // A = 살수 조준. 소방차가 선택돼 있어야 하고, 목표를 좌클릭해야 실제로 나간다.
-            if (keyboard.aKey.wasPressedThisFrame && !AnyPanKeyHeld(keyboard))
+            // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
+            // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
+            if (keyboard.tKey.wasPressedThisFrame)
             {
                 sprayAimMode = !sprayAimMode;
                 if (sprayAimMode && !unitManager.HasTruckSelected)
@@ -752,6 +874,22 @@ namespace Bushfire
             }
 
             if (keyboard.escapeKey.wasPressedThisFrame) sprayAimMode = false;
+
+            // M = 측정 모드. 바람 0 · 비화 끔 · 평지 · 단일 연료로 지형을 다시 만든다.
+            if (keyboard.mKey.wasPressedThisFrame)
+            {
+                grid.SetMeasurementMode(!grid.MeasurementMode);
+                unitManager = new UnitManager(grid, config);
+                gridRenderer.BindUnits(unitManager);
+                gridRenderer.RebuildTerrain();
+                measuring = false;
+                simTime = 0f;
+                nextMilestone = 0;
+
+                Debug.Log(grid.MeasurementMode
+                    ? "[측정모드] ON — 바람 0 · 비화 끔 · 평지 · 단일 연료. Shift+좌클릭으로 착화할 것."
+                    : "[측정모드] OFF — 일반 지형으로 복귀.");
+            }
 
             if (keyboard.leftBracketKey.wasPressedThisFrame)
                 Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(-1f):F0}m");
@@ -824,16 +962,27 @@ namespace Bushfire
 
             bool shiftHeld = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
 
-            // ── 좌버튼: 선택, 또는 조준 모드일 때 살수 ──
+            // ── 조준 모드: 좌클릭은 오직 살수다. 선택·드래그를 통째로 막는다 ──
+            if (sprayAimMode)
+            {
+                leftDragging = false;
+                gridRenderer.SelectionBox = null;
+
+                if (mouse.leftButton.wasPressedThisFrame)
+                {
+                    Debug.Log($"[명령] {unitManager.CommandSpray(grid, ToCell(point))}");
+                    NotifyCommandIssued();
+                    // 조준은 유지된다. 연속 살수를 하려고 A를 다시 누르지 않아도 된다.
+                }
+
+                if (mouse.rightButton.wasPressedThisFrame) sprayAimMode = false;
+                return;
+            }
+
+            // ── 좌버튼: 선택 ──
             if (mouse.leftButton.wasPressedThisFrame)
             {
-                if (sprayAimMode)
-                {
-                    string result = unitManager.CommandSpray(grid, ToCell(point));
-                    Debug.Log($"[명령] {result}");
-                    sprayAimMode = false;
-                }
-                else if (shiftHeld)
+                if (shiftHeld)
                 {
                     ForceIgnite(point);
                 }
@@ -862,8 +1011,6 @@ namespace Bushfire
             // ── 우버튼: 명령, 또는 대원 미선택 시 패닝 ──
             if (mouse.rightButton.wasPressedThisFrame)
             {
-                if (sprayAimMode) { sprayAimMode = false; return; }   // 조준 취소
-
                 rightDragging = true;
                 rightDragStart = point;
                 rightDragScreenStart = screen;
@@ -895,7 +1042,11 @@ namespace Bushfire
                 }
                 // 대원 미선택 상태의 우드래그는 패닝이었으므로 명령을 내리지 않는다.
 
-                if (!string.IsNullOrEmpty(message)) Debug.Log($"[명령] {message}");
+                if (!string.IsNullOrEmpty(message))
+                {
+                    Debug.Log($"[명령] {message}");
+                    NotifyCommandIssued();
+                }
             }
             else if (rightDragging)
             {
@@ -963,10 +1114,6 @@ namespace Bushfire
 
             PanByDirection(direction);
         }
-
-        /// <summary>A가 살수 조준과 겹치므로, 화면 이동 중인지 구분한다.</summary>
-        private static bool AnyPanKeyHeld(Keyboard keyboard) =>
-            keyboard.wKey.isPressed || keyboard.sKey.isPressed || keyboard.dKey.isPressed;
 
         /// <summary>WASD·방향키 스크롤.</summary>
         private void HandleKeyboardPan(Keyboard keyboard)
@@ -1049,6 +1196,20 @@ namespace Bushfire
                 : Mathf.Clamp(position.z, halfHeight, worldHeight - halfHeight);
 
             viewCamera.transform.position = position;
+        }
+
+        /// <summary>
+        /// 고배속에서 명령을 내리면 1x로 떨어뜨린다.
+        /// 확산과 유닛은 같은 틱으로 돌려야 하므로 유닛만 느리게 만들 수는 없다 —
+        /// 그러면 배속마다 밸런스가 달라지고 측정값도 못 쓰게 된다. 시간 자체를 늦춘다.
+        /// </summary>
+        private void NotifyCommandIssued()
+        {
+            if (slowDownAboveScale <= 0f || paused) return;
+            if (CurrentTimeScale < slowDownAboveScale) return;
+
+            timeScaleIndex = 0;
+            Debug.Log($"[배속] 명령 입력 — {CurrentTimeScale:F0}x로 감속");
         }
 
         private void ForceIgnite(Vector2 point)

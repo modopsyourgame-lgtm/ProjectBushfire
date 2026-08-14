@@ -41,6 +41,12 @@ namespace Bushfire.Sim
         /// <summary>잔불이 재발화하기까지 남은 시간(초).</summary>
         public float reigniteTimer;
 
+        /// <summary>
+        /// 비화로 시작됐거나 그 계보에서 번져온 셀.
+        /// 불티는 확산 속도와 무관하게 수백 셀을 건너뛰므로 반경 측정에서 빼야 한다.
+        /// </summary>
+        public bool fromSpotFire;
+
         /// <summary>착화된 시뮬 시각(초). 이웃과 비교해 확산 속도를 낸다.</summary>
         public float ignitionTime;
 

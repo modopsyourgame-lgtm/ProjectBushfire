@@ -72,12 +72,12 @@ namespace Bushfire.EditorTools
 
             // 연료 6종. 발화 에너지는 kJ/㎡ (마른 풀 100~300, 유칼립투스 낙엽층 500~1500).
             //          파일명                 표시명       가연  연료량 발화kJ/㎡ 연소초 강도
-            Fuel("Fuel_RoadWater", "도로·수면", false, 0f, 0f, 1f, 0f);
-            Fuel("Fuel_Farmland", "농지", true, 3f, 250f, 25f, 0.3f);
-            Fuel("Fuel_Grassland", "초지", true, 4f, 200f, 30f, 0.4f);
-            Fuel("Fuel_Shrub", "관목", true, 10f, 400f, 90f, 0.8f);
-            Fuel("Fuel_EucalyptForest", "유칼립투스림", true, 18f, 600f, 240f, 1.5f);
-            Fuel("Fuel_Building", "건물", true, 12f, 500f, 180f, 1.0f);
+            Fuel("Fuel_RoadWater", "도로·수면", false, 0f, 0f, 5f, 0f);
+            Fuel("Fuel_Farmland", "농지", true, 3f, 250f, 125f, 0.3f);
+            Fuel("Fuel_Grassland", "초지", true, 4f, 200f, 150f, 0.4f);
+            Fuel("Fuel_Shrub", "관목", true, 10f, 400f, 450f, 0.8f);
+            Fuel("Fuel_EucalyptForest", "유칼립투스림", true, 18f, 600f, 1200f, 1.5f);
+            Fuel("Fuel_Building", "건물", true, 12f, 500f, 900f, 1.0f);
 
             var palette = LoadOrCreate<FirePalette>(PalettePath, out _);
             EnsureDebugFuelColors(palette);
@@ -272,6 +272,7 @@ namespace Bushfire.EditorTools
             bool changed = false;
 
             changed |= FillIfEmpty(so, "forestFuel", LoadFuel("Fuel_EucalyptForest"));
+            changed |= FillIfEmpty(so, "measurementFuel", LoadFuel("Fuel_Shrub"));
             changed |= FillIfEmpty(so, "linearFeatureFuel", LoadFuel("Fuel_RoadWater"));
 
             if (!changed) return;

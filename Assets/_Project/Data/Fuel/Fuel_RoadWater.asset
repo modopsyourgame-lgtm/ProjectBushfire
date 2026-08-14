@@ -16,5 +16,5 @@ MonoBehaviour:
   flammable: 0
   fuelAmount: 0
   ignitionEnergyKjPerSqm: 0
-  burnSeconds: 1
+  burnSeconds: 5
   intensity: 0

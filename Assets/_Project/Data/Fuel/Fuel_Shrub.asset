@@ -16,5 +16,5 @@ MonoBehaviour:
   flammable: 1
   fuelAmount: 10
   ignitionEnergyKjPerSqm: 400
-  burnSeconds: 90
+  burnSeconds: 450
   intensity: 0.8

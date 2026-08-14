@@ -31,7 +31,7 @@ namespace Bushfire.Sim
         [Header("확산")]
         [Tooltip("열전달 기본계수 (kJ/㎡·초). 연소 셀이 이웃에 붓는 에너지 유량이다.\n" +
                  "확산 속도 전체를 좌우한다.")]
-        [SerializeField] private float baseHeatTransfer = 50f;
+        [SerializeField] private float baseHeatTransfer = 10f;
 
         [Tooltip("대각선 이웃에 적용할 거리 감쇠. 1/√2 ≈ 0.707")]
         [SerializeField] private float diagonalFactor = 0.707f;
@@ -45,8 +45,10 @@ namespace Bushfire.Sim
         [Tooltip("미착화 셀의 열축적이 초당 빠져나가는 비율(뉴턴 냉각).\n" +
                  "0이면 한 번 쌓인 열이 영원히 남아 느린 유입도 결국 착화한다.\n" +
                  "올릴수록 옆구리·꼬리처럼 유입이 느린 방향이 아예 착화하지 못해 화선이 얇아진다.")]
+        // 확산 속도를 바꾸면 이 값도 같은 배수로 움직여야 한다. 축적률과 소산률의 '비'가
+        // 화선 모양(LBR)을 정하므로, 한쪽만 바꾸면 옆구리 확산이 통째로 달라진다.
         [Min(0f)]
-        [SerializeField] private float heatDissipationRate = 0.02f;
+        [SerializeField] private float heatDissipationRate = 0.004f;
 
         [Header("경사")]
         [Tooltip("경사 계수 k. 배율 = exp(k × 경사각). 0.069면 10도마다 약 2배.\n" +
@@ -63,7 +65,7 @@ namespace Bushfire.Sim
         [Header("화재 강도 (Byram)")]
         [Tooltip("시뮬 1초가 실제 화재 몇 초에 해당하는지. 확산 속도를 실제 단위로 환산할 때 쓴다.\n" +
                  "기획서의 '게임 1시간 = 실시간 1분'이면 60이다.")]
-        [SerializeField] private float fireTimeScale = 60f;
+        [SerializeField] private float fireTimeScale = 12f;
 
         [Tooltip("연료 발열량 H (kJ/kg). 식생은 대체로 18,600 근처다.")]
         [SerializeField] private float heatYieldKjPerKg = 18600f;
@@ -80,6 +82,16 @@ namespace Bushfire.Sim
         [Tooltip("Play 시작 후 이 개수만큼 착화 계산 과정을 Console에 찍는다. 0이면 끔.")]
         [SerializeField] private int intensitySampleLogCount = 5;
 
+        [Tooltip("확산 속도를 이 간격(시뮬초)마다 무조건 찍는다. 0이면 끔.\n" +
+                 "튜닝의 유일한 기준이므로 조건 없이 나와야 한다.")]
+        [SerializeField] private float macroSpreadLogInterval = 5f;
+
+        [Tooltip("순간 확산 속도를 재는 창의 길이(시뮬초). 짧으면 튀고 길면 둔해진다.")]
+        [SerializeField] private float spreadWindowSeconds = 10f;
+
+        [Tooltip("측정 모드에서 맵 전체를 채울 연료. 보통 관목.")]
+        [SerializeField] private FuelType measurementFuel;
+
         [Tooltip("강도 등급 경계 (kW/m). 낮음 | 중간 | 높음 | 극한")]
         [SerializeField] private float intensityModerateThreshold = 500f;
         [SerializeField] private float intensityHighThreshold = 3000f;
@@ -88,14 +100,14 @@ namespace Bushfire.Sim
         [Header("진화 — 필요 물량")]
         // 한 셀을 완전히 끄는 데 드는 물 = Spray Water Per Cell × 아래 배수.
         // 0이면 그 등급은 진화 불가다(물이 닿기 전에 증발).
-        [Tooltip("낮음 등급: 1이면 200L 한 번으로 진화.")]
-        [SerializeField] private float suppressionWaterLow = 1f;
+        [Tooltip("낮음 등급: 1.25면 250L.")]
+        [SerializeField] private float suppressionWaterLow = 1.25f;
 
-        [Tooltip("중간 등급: 2.5면 약 3회.")]
+        [Tooltip("중간 등급: 2.5면 500L. 초지·관목이 너무 쉽게 꺼지지 않도록.")]
         [SerializeField] private float suppressionWaterModerate = 2.5f;
 
-        [Tooltip("높음 등급: 5면 5회 이상. 사실상 비효율.")]
-        [SerializeField] private float suppressionWaterHigh = 5f;
+        [Tooltip("높음 등급: 6이면 1200L. 여러 대가 붙어야 감당된다.")]
+        [SerializeField] private float suppressionWaterHigh = 6f;
 
         [Tooltip("극한 등급: 0이면 진화 불가. 앞을 막는 수밖에 없다.")]
         [SerializeField] private float suppressionWaterExtreme = 0f;
@@ -109,7 +121,7 @@ namespace Bushfire.Sim
         [SerializeField] private float smoulderHeatFraction = 0.12f;
 
         [Tooltip("잔불을 방치했을 때 재발화까지 걸리는 시간(초).")]
-        [SerializeField] private float smoulderReigniteSeconds = 45f;
+        [SerializeField] private float smoulderReigniteSeconds = 225f;
 
         [Header("강도 게이트 — 진화 효율")]
         [Tooltip("등급별 살수 효율. 직접공격은 낮음 등급에서만 제대로 먹힌다.")]
@@ -153,14 +165,14 @@ namespace Bushfire.Sim
         [Range(0f, 100f)] [SerializeField] private float unitDangerCriticalLevel = 80f;
 
         [Header("간접공격 (예방 살수)")]
-        [Tooltip("미착화 셀에 뿌릴 때의 사거리(셀). 직접공격보다 길다. 10셀 = 200m")]
-        [SerializeField] private float indirectRangeCells = 10f;
+        [Tooltip("미착화 셀에 뿌릴 때의 사거리(셀). 직접공격보다 길다. 15셀 = 300m")]
+        [SerializeField] private float indirectRangeCells = 15f;
 
         [Tooltip("예방 살수의 수분 증가량.")]
         [SerializeField] private float indirectMoistureGain = 25f;
 
         [Tooltip("올라간 수분이 기본값으로 돌아가는 속도(초당).")]
-        [SerializeField] private float wetMoistureDecayPerSecond = 0.35f;
+        [SerializeField] private float wetMoistureDecayPerSecond = 0.07f;
 
         [Header("스팟 파이어 (비화)")]
         [SerializeField] private bool spotFireEnabled = true;
@@ -172,7 +184,8 @@ namespace Bushfire.Sim
         [SerializeField] private float spotFireMinWindSpeed = 20f;
 
         [Tooltip("셀 하나가 초당 불티를 날릴 확률. 연소 셀이 많으면 전체 빈도는 그만큼 올라간다.")]
-        [SerializeField] private float spotFireChancePerSecond = 0.0006f;
+        // 셀이 5배 오래 타므로 초당 확률도 1/5로 낮춰야 화재당 비화 횟수가 유지된다.
+        [SerializeField] private float spotFireChancePerSecond = 0.00012f;
 
         [Tooltip("기준 비화 거리(셀). 강도와 풍속에 비례해 늘어난다.")]
         [SerializeField] private float spotFireBaseDistanceCells = 12f;
@@ -294,8 +307,12 @@ namespace Bushfire.Sim
         [SerializeField] private float riverWanderPerRow = 0.6f;
 
         [Header("유닛 — 소방차")]
+        [Tooltip("출동 대수. 다수 운용을 실제로 시험하려면 3~5대가 필요하다.")]
+        [Min(1)]
+        [SerializeField] private int truckCount = 3;
+
         [Tooltip("물 용량(L).")]
-        [SerializeField] private float truckWaterCapacity = 3000f;
+        [SerializeField] private float truckWaterCapacity = 4000f;
 
         [Tooltip("오프로드 기준 이동 속도(셀/시뮬초).\n" +
                  "Fire Time Scale 60 기준, 10셀/초 = 실제 약 12 km/h. 불의 화두보다 50배쯤 빨라야 " +
@@ -305,20 +322,41 @@ namespace Bushfire.Sim
         [Tooltip("도로·하천 위에서의 속도 배율.")]
         [SerializeField] private float roadSpeedMultiplier = 2.5f;
 
-        [Tooltip("직접공격 사거리(셀). 실제 소방차는 모니터로 30~60m 밖에서 쏜다. 6셀 = 120m")]
-        [SerializeField] private float sprayRangeCells = 6f;
+        [Tooltip("직접공격 사거리(셀). 10셀 = 200m. 실제 모니터보다 길지만 게임성을 우선한다.\n" +
+                 "극한 화재의 위험 반경이 10셀이라, 이보다 짧으면 접근 자체가 불가능해진다.")]
+        [SerializeField] private float sprayRangeCells = 10f;
 
         [Tooltip("한 셀 살수에 드는 물(L).")]
         [SerializeField] private float sprayWaterPerCell = 200f;
 
-        [Tooltip("한 셀 살수에 걸리는 시간(초).")]
-        [SerializeField] private float sprayDurationSeconds = 3f;
+        [Tooltip("한 셀분(Spray Water Per Cell)을 뿌리는 데 걸리는 시간(초).\n" +
+                 "= 방수 속도. 낮출수록 초기 진압이 쉬워진다.")]
+        [SerializeField] private float sprayDurationSeconds = 0.8f;
 
         [Tooltip("살수 완료 시 수분 증가량.")]
         [SerializeField] private float sprayMoistureGain = 40f;
 
         [Tooltip("살수 완료 시 축적 에너지 감소량 (kJ/㎡).")]
         [SerializeField] private float sprayHeatReduction = 300f;
+
+        [Header("소방차 자동 진화")]
+        [Tooltip("사거리의 몇 배까지 스스로 다가가서 불을 잡을지.\n" +
+                 "이 반경 밖의 불은 플레이어가 명령해야만 간다.")]
+        [SerializeField] private float chaseRangeMultiplier = 1.5f;
+
+        [Tooltip("한 셀을 끈 뒤 다음 불을 찾는 반경(셀). 넘어가면 임무를 끝내고 대기한다.")]
+        [SerializeField] private float suppressionSearchRadiusCells = 14f;
+
+        [Tooltip("위험도가 이 값을 넘으면 자동으로 후퇴한다. 자동화 때문에 죽으면 안 된다.")]
+        [Range(0f, 100f)]
+        [SerializeField] private float truckRetreatDanger = 50f;
+
+        [Tooltip("위험 반경 밖으로 이만큼 더 물러난다(셀). 급수 지점까지 가지 않고 이만큼만 뺀다.")]
+        [SerializeField] private float retreatMarginCells = 3f;
+
+        [Tooltip("후퇴 후 위험도가 이 값 아래로 내려가면 임무를 재개한다.")]
+        [Range(0f, 100f)]
+        [SerializeField] private float truckResumeDanger = 20f;
 
         [Tooltip("이 거리(셀) 안에서 대원이 소방차에 타고 내린다.")]
         [SerializeField] private float boardingRadiusCells = 3f;
@@ -358,9 +396,10 @@ namespace Bushfire.Sim
         [Tooltip("이 거리(셀) 안에 들어오면 급수가 시작된다.")]
         [SerializeField] private float waterPointRadiusCells = 4f;
 
-        [Tooltip("초당 급수량(L).")]
-        [SerializeField] private float waterPointRefillPerSecond = 300f;
+        [Tooltip("초당 급수량(L). 왕복 시간이 진압 능력을 좌우하므로 넉넉해야 한다.")]
+        [SerializeField] private float waterPointRefillPerSecond = 800f;
 
+        public int TruckCount => Mathf.Max(1, truckCount);
         public float TruckWaterCapacity => truckWaterCapacity;
         public float TruckSpeedCellsPerSecond => truckSpeedCellsPerSecond;
         public float RoadSpeedMultiplier => roadSpeedMultiplier;
@@ -370,6 +409,11 @@ namespace Bushfire.Sim
         public float SprayMoistureGain => sprayMoistureGain;
         public float SprayHeatReduction => sprayHeatReduction;
 
+        public float ChaseRangeMultiplier => Mathf.Max(1f, chaseRangeMultiplier);
+        public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
+        public float TruckRetreatDanger => truckRetreatDanger;
+        public float RetreatMarginCells => retreatMarginCells;
+        public float TruckResumeDanger => truckResumeDanger;
         public float BoardingRadiusCells => boardingRadiusCells;
         public float CrewSpeedCellsPerSecond => crewSpeedCellsPerSecond;
         public float FirebreakSecondsPerCell => Mathf.Max(0.01f, firebreakSecondsPerCell);
@@ -399,6 +443,9 @@ namespace Bushfire.Sim
         public float DefaultSpreadRate => defaultSpreadRate;
         public float MaxSpreadRate => Mathf.Max(0.001f, maxSpreadRate);
         public int IntensitySampleLogCount => intensitySampleLogCount;
+        public float MacroSpreadLogInterval => macroSpreadLogInterval;
+        public float SpreadWindowSeconds => Mathf.Max(1f, spreadWindowSeconds);
+        public FuelType MeasurementFuel => measurementFuel;
 
         public float UnitDangerIntensityThreshold => Mathf.Max(1f, unitDangerIntensityThreshold);
         public float UnitDangerRisePerSecond => unitDangerRisePerSecond;

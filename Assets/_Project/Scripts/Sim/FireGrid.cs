@@ -41,6 +41,46 @@ namespace Bushfire.Sim
 
         private int intensitySamplesLogged;
 
+        // 셀 단위 확산 추정은 이웃 열원이 1개냐 4개냐에 따라 4배씩 튄다.
+        // 강도에는 지수이동평균을 쓴다 — 같은 화재 안에서 강도가 8배씩 요동치면 못 쓴다.
+        private float smoothedSimSpreadRate;
+        private float lastMacroLogTime;
+        private float windowStartTime, windowStartRadius;
+        private const float spreadRateSmoothing = 0.05f;
+
+        /// <summary>
+        /// 누적 평균 확산 속도(m/시뮬초). 초기값이 계속 끌고 다니므로 참고용이다.
+        /// 튜닝 기준으로는 InstantSpreadSimPerSecond를 쓸 것.
+        /// </summary>
+        public float MacroSpreadSimPerSecond =>
+            HasOrigin && SimClock > 0.5f
+                ? MaxRadiusCells * config.CellSizeMeters / SimClock
+                : 0f;
+
+        /// <summary>
+        /// 최근 구간의 순간 확산 속도(m/시뮬초). 반경 변화 ÷ 시간 변화라
+        /// 과거값에 묶이지 않는다. 이게 튜닝 기준이다.
+        /// </summary>
+        public float InstantSpreadSimPerSecond { get; private set; }
+
+        /// <summary>
+        /// 측정 모드. 바람·경사·비화를 끄고 단일 연료 평지에서 확산만 잰다.
+        /// 조건이 매번 달라지면 값을 비교할 수 없다.
+        /// </summary>
+        public bool MeasurementMode { get; private set; }
+
+        public void SetMeasurementMode(bool on)
+        {
+            MeasurementMode = on;
+            Reset();   // 지형을 조건에 맞게 다시 만든다
+        }
+
+        /// <summary>평활된 국소 확산 속도(m/시뮬초). 강도 계산에 실제로 쓰이는 값.</summary>
+        public float SmoothedSimSpreadRate => smoothedSimSpreadRate;
+
+        /// <summary>샘플 사이에 건너뛸 착화 수. 화재 전 구간을 고르게 뽑기 위함.</summary>
+        private const int intensitySampleStride = 60;
+
         /// <summary>등급별 연소중 셀 수. 인덱스는 FireIntensityGrade.</summary>
         private readonly int[] gradeCounts = new int[4];
 
@@ -96,10 +136,18 @@ namespace Bushfire.Sim
         /// </summary>
         /// <param name="intensity">가장 위협적인 셀의 강도(kW/m).</param>
         /// <param name="exposure">0=반경 밖, 1=바로 그 셀 위.</param>
-        public void SampleThreat(Vector2 gridPoint, out float intensity, out float exposure)
+        public void SampleThreat(Vector2 gridPoint, out float intensity, out float exposure) =>
+            SampleThreat(gridPoint, out intensity, out exposure, out _, out _);
+
+        /// <param name="source">가장 위협적인 셀의 중심. 후퇴 방향을 정하는 데 쓴다.</param>
+        /// <param name="dangerRadius">그 셀의 위험 반경(셀). 얼마나 물러나야 하는지 알려준다.</param>
+        public void SampleThreat(Vector2 gridPoint, out float intensity, out float exposure,
+                                 out Vector2 source, out float dangerRadius)
         {
             intensity = 0f;
             exposure = 0f;
+            source = gridPoint;
+            dangerRadius = 0f;
 
             float scan = config.MaxDangerRadiusCells;
             int minX = Mathf.Max(0, Mathf.FloorToInt(gridPoint.x - scan));
@@ -131,6 +179,8 @@ namespace Bushfire.Sim
                     worstThreat = threat;
                     intensity = cellIntensity;
                     exposure = cellExposure;
+                    source = new Vector2(x + 0.5f, y + 0.5f);
+                    dangerRadius = radius;
                 }
             }
         }
@@ -185,6 +235,91 @@ namespace Bushfire.Sim
 
         /// <summary>완전히 진화한 셀 수. 플레이어가 실제로 이겨낸 양이다.</summary>
         public int SuppressedCount { get; private set; }
+
+        /// <summary>누적 착화 횟수. 진화 속도와 비교해 이길 수 있는 싸움인지 판별한다.</summary>
+        public int TotalIgnitions { get; private set; }
+
+        /// <summary>
+        /// 활성 화선 길이(셀). 미착화 가연 셀과 맞닿은 연소 셀의 수다.
+        /// 이 값이 곧 "매 순간 새로 붙을 수 있는 자리"라 진압 가능 여부를 좌우한다.
+        /// </summary>
+        public int PerimeterCells { get; private set; }
+
+        /// <summary>대원이 파낸 방화선 셀 수.</summary>
+        public int FirebreakCount { get; private set; }
+
+        /// <summary>아직 타지 않은 가연 셀 수. 지켜낸 땅이다.</summary>
+        public int UnburntFlammableCount { get; private set; }
+
+        /// <summary>
+        /// 등급을 가리지 않고 반경 안에 불이 있는지. "불이 없다"와 "극한뿐이라 못 끈다"를
+        /// 구분해서 대기 이유를 알려주기 위함이다.
+        /// </summary>
+        public bool HasAnyFireWithin(Vector2 from, float radiusCells)
+        {
+            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
+            float radiusSqr = radiusCells * radiusCells;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    CellState state = cells[y * Width + x].state;
+                    if (state != CellState.Burning && state != CellState.Igniting &&
+                        state != CellState.Smouldering) continue;
+
+                    float dx = x + 0.5f - from.x;
+                    float dy = y + 0.5f - from.y;
+                    if (dx * dx + dy * dy <= radiusSqr) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 진화 가능한 가장 가까운 불을 찾는다. 극한 등급은 물이 증발하므로 제외한다.
+        /// 소방차가 한 셀을 끄고 다음 불로 스스로 옮겨갈 때 쓴다.
+        /// </summary>
+        public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found)
+        {
+            found = default;
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
+
+            float bestDistanceSqr = radiusCells * radiusCells;
+            bool any = false;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    CellState state = cells[y * Width + x].state;
+                    if (state != CellState.Burning && state != CellState.Igniting &&
+                        state != CellState.Smouldering) continue;
+
+                    // 극한은 진화 불가라 목표로 삼으면 안 된다. 물만 버린다.
+                    if (config.SuppressionWaterFor(GradeAt(x, y)) <= 0f) continue;
+
+                    float dx = x + 0.5f - from.x;
+                    float dy = y + 0.5f - from.y;
+                    float distanceSqr = dx * dx + dy * dy;
+                    if (distanceSqr >= bestDistanceSqr) continue;
+
+                    bestDistanceSqr = distanceSqr;
+                    found = new Vector2Int(x, y);
+                    any = true;
+                }
+            }
+
+            return any;
+        }
 
         /// <summary>잔불로 남은 셀 수. 방치하면 되살아난다.</summary>
         public int SmoulderingCount { get; private set; }
@@ -300,28 +435,91 @@ namespace Bushfire.Sim
         ///   강도 I = 발열량 H × 소모 연료량 w × 확산속도 r  (kW/m)
         /// 확산속도는 "나를 붙인 이웃이 언제 붙었는지"로 실측한다.
         /// </summary>
+        /// <summary>
+        /// 거시 확산 속도를 주기적으로, 조건 없이 찍는다.
+        /// 착화 샘플링에 얹으면 조건이 안 걸릴 때 아무것도 안 나온다.
+        /// </summary>
+        /// <summary>최근 창(window) 동안의 반경 증가율. 창이 닫힐 때만 갱신한다.</summary>
+        private void UpdateInstantSpread()
+        {
+            if (!HasOrigin) return;
+
+            float window = config.SpreadWindowSeconds;
+            float elapsed = SimClock - windowStartTime;
+            if (elapsed < window) return;
+
+            InstantSpreadSimPerSecond =
+                (MaxRadiusCells - windowStartRadius) * config.CellSizeMeters / elapsed;
+
+            windowStartTime = SimClock;
+            windowStartRadius = MaxRadiusCells;
+        }
+
+        private void LogMacroSpread()
+        {
+            float interval = config.MacroSpreadLogInterval;
+            if (interval <= 0f || !HasOrigin) return;
+            if (SimClock - lastMacroLogTime < interval) return;
+
+            lastMacroLogTime = SimClock;
+            Debug.Log($"[확산]{(MeasurementMode ? " ※측정모드" : "")} " +
+                      $"순간 {InstantSpreadSimPerSecond:F2} m/시뮬초 (목표 0.94)  " +
+                      $"| 누적 {MacroSpreadSimPerSecond:F2} · 국소평활 {smoothedSimSpreadRate:F2}\n" +
+                      $"        반경 {MaxRadiusCells:F0}셀 · 경과 {SimClock:F0}시뮬초 · " +
+                      $"r {smoothedSimSpreadRate / config.FireTimeScale:F4} m/s · " +
+                      $"연소 {BurningCount} 비화 {SpotFireCount}");
+        }
+
         private void RecordIgnition(int x, int y, int i)
         {
+            TotalIgnitions++;
             cells[i].ignitionTime = SimClock;
-            cells[i].spreadRate = EstimateSpreadRate(x, y, out float distance, out float elapsed);
+
+            float rawRate = EstimateSpreadRate(x, y, out float distance, out float elapsed,
+                                               out int parentIndex);
+
+            // 비화 계보는 자식에게 물려준다. 불티가 떨어진 곳에서 번진 불도 반경 측정에서 뺀다.
+            if (parentIndex >= 0) cells[i].fromSpotFire = cells[parentIndex].fromSpotFire;
+
+            // 첫 표본은 그대로 받고 이후로는 천천히 따라간다.
+            smoothedSimSpreadRate = smoothedSimSpreadRate <= 0f
+                ? rawRate
+                : Mathf.Lerp(smoothedSimSpreadRate, rawRate, spreadRateSmoothing);
+
+            cells[i].spreadRate = Mathf.Min(smoothedSimSpreadRate / config.FireTimeScale,
+                                            config.MaxSpreadRate);
 
             FuelType fuel = cells[i].fuel;
             float load = fuel != null ? fuel.FuelAmount * config.FuelLoadKgPerUnit : 0f;
             cells[i].peakIntensity = config.HeatYieldKjPerKg * load * cells[i].spreadRate;
 
-            if (intensitySamplesLogged < config.IntensitySampleLogCount)
+            // 앞 몇 개만 찍으면 전부 착화점 바로 옆이라 대표성이 없다.
+            // 착화 횟수를 띄엄띄엄 건너뛰며 화재 전 구간을 표본으로 잡는다.
+            bool sampleThis = intensitySamplesLogged < config.IntensitySampleLogCount &&
+                              TotalIgnitions >= intensitySamplesLogged * intensitySampleStride + 1;
+
+            if (!sampleThis) return;
+
+            intensitySamplesLogged++;
+
+            // 로그 문자열에서 예외가 나면 확산 계산까지 조용히 죽는다. 계측이 시뮬을 멈추면 안 된다.
+            try
             {
-                intensitySamplesLogged++;
                 float simRate = elapsed > 0f ? distance / elapsed : 0f;
                 Debug.Log(
-                    $"[강도샘플 {intensitySamplesLogged}] ({x},{y}) {fuel?.DisplayName}\n" +
-                    $"  부모까지 {distance:F1}m, 시간차 {elapsed:F2} 시뮬초 → 시뮬 확산 {simRate:F1} m/시뮬초\n" +
-                    $"  ÷ FireTimeScale {config.FireTimeScale:F0} → r = {cells[i].spreadRate:F4} m/s " +
-                    $"({cells[i].spreadRate * 3600f / 1000f:F2} km/h)\n" +
-                    $"  H = {config.HeatYieldKjPerKg:F0} kJ/kg, " +
-                    $"w = {fuel?.FuelAmount:F0}단위 × {config.FuelLoadKgPerUnit:F2} = {load:F2} kg/m²\n" +
-                    $"  I = H × w × r = {cells[i].peakIntensity:F0} kW/m " +
+                    $"[강도샘플 {intensitySamplesLogged}] ({x},{y}) {fuel?.DisplayName}  " +
+                    $"이웃열원 {CountBurningNeighbours(x, y)}개\n" +
+                    $"  국소: 부모까지 {distance:F1}m / {elapsed:F2}시뮬초 = {simRate:F2} m/시뮬초 (기하에 따라 요동)\n" +
+                    $"  평활: {smoothedSimSpreadRate:F2} m/시뮬초   ← 강도 계산에 쓰는 값\n" +
+                    $"  거시: {MacroSpreadSimPerSecond:F2} m/시뮬초   ← 보정 기준 (최대반경 ÷ 경과시간)\n" +
+                    $"  ÷ FireTimeScale {config.FireTimeScale:F0} → r = {cells[i].spreadRate:F4} m/s\n" +
+                    $"  I = H {config.HeatYieldKjPerKg:F0} × w {load:F2} × r = " +
+                    $"{cells[i].peakIntensity:F0} kW/m " +
                     $"[{FireIntensityNames.Of(config.GradeOf(cells[i].peakIntensity))}]");
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogError($"[강도샘플] 로그 출력 실패: {exception.Message}");
             }
         }
 
@@ -333,13 +531,60 @@ namespace Bushfire.Sim
         /// 속도가 무한대로 튄다. 실제로 나를 붙인 셀은 화선 법선 뒤쪽에 있고,
         /// 그 방향이 곧 '거리÷시간차'가 최소가 되는 방향이다.
         /// </summary>
-        private float EstimateSpreadRate(int x, int y, out float bestDistance, out float bestElapsed)
+        /// <summary>이웃 열원 수. 확산 추정이 왜 튀는지 진단하는 데 쓴다.</summary>
+        private int CountBurningNeighbours(int x, int y)
+        {
+            int count = 0;
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                int ny = y + oy;
+                if (ny < 0 || ny >= Height) continue;
+
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    if (ox == 0 && oy == 0) continue;
+                    int nx = x + ox;
+                    if (nx < 0 || nx >= Width) continue;
+
+                    CellState state = cells[ny * Width + nx].state;
+                    if (state is CellState.Burning or CellState.Igniting) count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>미착화 가연 이웃이 하나라도 있으면 활성 화선이다.</summary>
+        private bool HasUnburntNeighbour(int x, int y)
+        {
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                int ny = y + oy;
+                if (ny < 0 || ny >= Height) continue;
+
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    if (ox == 0 && oy == 0) continue;
+                    int nx = x + ox;
+                    if (nx < 0 || nx >= Width) continue;
+
+                    int n = ny * Width + nx;
+                    if (cells[n].state == CellState.Unburnt && IsCellFlammable(cells[n])) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>시뮬 초당 확산 거리(m). FireTimeScale로 나누기 전의 원시 값이다.</summary>
+        private float EstimateSpreadRate(int x, int y, out float bestDistance, out float bestElapsed,
+                                         out int parentIndex)
         {
             float cellSize = config.CellSizeMeters;
             float slowestRate = float.MaxValue;
 
             bestDistance = cellSize;
             bestElapsed = 0f;
+            parentIndex = -1;
 
             for (int oy = -1; oy <= 1; oy++)
             {
@@ -365,13 +610,15 @@ namespace Bushfire.Sim
                     slowestRate = rate;
                     bestDistance = distance;
                     bestElapsed = elapsed;
+                    parentIndex = n;
                 }
             }
 
             // 이웃이 없으면 플레이어가 직접 놓은 불이거나 비화 착지점이다.
-            if (slowestRate >= float.MaxValue) return config.DefaultSpreadRate;
+            if (slowestRate >= float.MaxValue)
+                return config.DefaultSpreadRate * config.FireTimeScale;
 
-            return Mathf.Min(slowestRate / config.FireTimeScale, config.MaxSpreadRate);
+            return slowestRate;
         }
 
         /// <summary>
@@ -380,6 +627,7 @@ namespace Bushfire.Sim
         /// </summary>
         private void TrySpotFire(int x, int y, int i, float dt)
         {
+            if (MeasurementMode) return;   // 비화는 반경을 오염시킨다
             if (!config.SpotFireEnabled) return;
             if (config.WindSpeed < config.SpotFireMinWindSpeed) return;
 
@@ -405,6 +653,7 @@ namespace Bushfire.Sim
             int targetY = Mathf.RoundToInt(y + direction.y * distance);
             if (!TryIgnite(targetX, targetY)) return;
 
+            cells[targetY * Width + targetX].fromSpotFire = true;
             SpotFireCount++;
             if (distance > MaxSpotDistanceCells) MaxSpotDistanceCells = distance;
             pendingSpotFires.Add(new SpotFireEvent
@@ -478,6 +727,7 @@ namespace Bushfire.Sim
 
             cells[i].fuelAmount = 0f;
             cells[i].heat = 0f;
+            FirebreakCount++;
             dirty = true;
             return true;
         }
@@ -516,6 +766,15 @@ namespace Bushfire.Sim
             MaxDownwindCells = 0f;
             MaxUpwindCells = 0f;
             SimClock = 0f;
+            TotalIgnitions = 0;
+            PerimeterCells = 0;
+            FirebreakCount = 0;
+            smoothedSimSpreadRate = 0f;
+            lastMacroLogTime = 0f;
+            InstantSpreadSimPerSecond = 0f;
+            windowStartTime = 0f;
+            windowStartRadius = 0f;
+            intensitySamplesLogged = 0;
             SpotFireCount = 0;
             MaxSpotDistanceCells = 0f;
             pendingSpotFires.Clear();
@@ -540,6 +799,8 @@ namespace Bushfire.Sim
         public void Tick(float dt)
         {
             SimClock += dt;
+            UpdateInstantSpread();
+            LogMacroSpread();
             EnsureSlopeFactors();  // 계수가 바뀌었을 때만 다시 굽는다
             UpdateWindFactors();   // 매 틱 다시 읽으므로 Play 중 인스펙터 변경이 바로 먹는다
             AccumulateHeat(dt);
@@ -553,7 +814,8 @@ namespace Bushfire.Sim
         /// </summary>
         private void EnsureSlopeFactors()
         {
-            float coefficient = config.SlopeCoefficient;
+            // 측정 모드는 평지 취급. 고도가 0이라 어차피 1이지만 명시해 둔다.
+            float coefficient = MeasurementMode ? 0f : config.SlopeCoefficient;
             float min = config.SlopeMultiplierMin;
             float max = config.SlopeMultiplierMax;
 
@@ -628,7 +890,9 @@ namespace Bushfire.Sim
         private void UpdateWindFactors()
         {
             windDirection = config.WindDirection;
-            float anisotropy = config.WindAnisotropy01;
+
+            // 측정 모드에서는 바람을 끈다. 방향마다 속도가 다르면 단일 숫자로 비교할 수 없다.
+            float anisotropy = MeasurementMode ? 0f : config.WindAnisotropy01;
             float downwind = Mathf.Max(0.0001f, config.WindDownwindMultiplier);
             float crosswind = Mathf.Max(0.0001f, config.WindCrosswindMultiplier);
             float upwind = Mathf.Max(0.0001f, config.WindUpwindMultiplier);
@@ -748,6 +1012,8 @@ namespace Bushfire.Sim
             int burnt = 0;
             int suppressed = 0;
             int smouldering = 0;
+            int perimeter = 0;
+            int unburntFlammable = 0;
             float maxRadiusSqr = 0f;
             float maxDownwind = 0f;
             float maxUpwind = 0f;
@@ -840,20 +1106,25 @@ namespace Bushfire.Sim
                         case CellState.Burning:
                             burning++;
                             gradeCounts[(int)config.GradeOf(CurrentIntensity(cells[i]))]++;
+                            if (HasUnburntNeighbour(x, y)) perimeter++;
                             TrySpotFire(x, y, i, dt);
                             break;
                         case CellState.Smouldering: smouldering++; break;
                         case CellState.Suppressed: suppressed++; break;
                         case CellState.Burnt: burnt++; break;
-                        default: continue;   // 미착화는 반경 계산 대상이 아니다
+                        default:
+                            // 미착화. 지켜낸 땅으로 세고, 반경 계산 대상에서는 뺀다.
+                            if (IsCellFlammable(cells[i])) unburntFlammable++;
+                            continue;
                     }
 
                     if (!HasOrigin) continue;
                     float dx = x - originX;
                     float dy = y - originY;
 
+                    // 비화 계보는 확산 속도와 무관하므로 반경에서 제외한다.
                     float radiusSqr = dx * dx + dy * dy;
-                    if (radiusSqr > maxRadiusSqr) maxRadiusSqr = radiusSqr;
+                    if (!cells[i].fromSpotFire && radiusSqr > maxRadiusSqr) maxRadiusSqr = radiusSqr;
 
                     // 착화점에서의 변위를 풍향축에 투영한다. 양수면 풍하, 음수면 풍상.
                     float along = dx * windDirection.x + dy * windDirection.y;
@@ -899,6 +1170,8 @@ namespace Bushfire.Sim
             BurntCount = burnt;
             SuppressedCount = suppressed;
             SmoulderingCount = smouldering;
+            PerimeterCells = perimeter;
+            UnburntFlammableCount = unburntFlammable;
             MaxRadiusCells = Mathf.Sqrt(maxRadiusSqr);   // 제곱근은 틱당 한 번만
             MaxDownwindCells = maxDownwind;
             MaxUpwindCells = maxUpwind;
@@ -925,12 +1198,34 @@ namespace Bushfire.Sim
         {
             var rng = new System.Random(config.Seed);
 
+            // 측정 모드는 단일 연료 평지다. 지형이 매번 다르면 값을 비교할 수 없다.
+            if (MeasurementMode) { GenerateUniformField(); return; }
+
             if (!GenerateBaseFuel(rng)) return;   // 셀을 초기화하므로 고도보다 먼저다
             GenerateElevation(rng);
             ComputeSlopes();
             StampForestPatches(rng);
             StampRiver(rng);
             StampRoads(rng);
+        }
+
+        /// <summary>측정용 균질 지형. 연료 하나, 고도 0, 도로·하천 없음.</summary>
+        private void GenerateUniformField()
+        {
+            FuelType fuel = config.MeasurementFuel;
+            if (fuel == null)
+            {
+                Debug.LogError("[FireGrid] SimConfig의 Measurement Fuel이 비어 있다.");
+                return;
+            }
+
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cells[i] = default;
+                cells[i].fuel = fuel;
+                cells[i].fuelAmount = fuel.FuelAmount;
+                cells[i].moisture = config.DefaultMoisture;
+            }
         }
 
         private bool GenerateBaseFuel(System.Random rng)

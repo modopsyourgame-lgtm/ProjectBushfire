@@ -54,6 +54,12 @@ namespace Bushfire.Units
         /// <summary>가장 가까운 위협의 강도(kW/m). HUD 표시용.</summary>
         public float ThreatIntensity { get; private set; }
 
+        /// <summary>위협을 내는 셀의 중심(격자 좌표). 후퇴 방향의 기준.</summary>
+        public Vector2 ThreatSource { get; private set; }
+
+        /// <summary>그 위협의 위험 반경(셀). 이만큼만 벗어나면 안전하다.</summary>
+        public float ThreatRadius { get; private set; }
+
         /// <summary>전멸·파괴된 유닛. 더 이상 명령을 받지 않는다.</summary>
         public bool Lost { get; protected set; }
 
@@ -72,10 +78,13 @@ namespace Bushfire.Units
 
         protected void UpdateDanger(float dt, FireGrid grid, SimConfig config, float shelter = 1f)
         {
-            grid.SampleThreat(Position, out float intensity, out float exposure);
+            grid.SampleThreat(Position, out float intensity, out float exposure,
+                              out Vector2 source, out float radius);
 
             InDangerZone = exposure > 0f;
             ThreatIntensity = intensity;
+            ThreatSource = source;
+            ThreatRadius = radius;
 
             if (exposure > 0f)
             {
