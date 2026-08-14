@@ -448,6 +448,13 @@ namespace Bushfire.Render
             foreach (WaterPoint point in units.WaterPoints)
                 FillSquare(point.Cell, waterPointMarkerSize, Tint(palette.WaterPointColor));
 
+            if (units.Station != null)
+            {
+                FillSquare(units.Station.Cell, waterPointMarkerSize + 2, Tint(palette.FireStationColor));
+                DrawSquareOutline(units.Station.Cell, waterPointMarkerSize + 4,
+                                  Tint(palette.FireTruckColor));
+            }
+
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
             if (units.Crew != null)
             {

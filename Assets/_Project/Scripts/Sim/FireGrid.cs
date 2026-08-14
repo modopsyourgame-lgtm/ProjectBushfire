@@ -252,6 +252,106 @@ namespace Bushfire.Sim
         public int UnburntFlammableCount { get; private set; }
 
         /// <summary>
+        /// 연료 가중치와 경사에 따라 자연 발화 지점을 고른다.
+        /// 가파른 곳일수록 조금 더 잘 붙는다 — 마른 사면이 위험하다는 통념과 맞다.
+        /// </summary>
+        public bool TryPickNaturalIgnition(System.Random rng, out Vector2Int cell)
+        {
+            cell = default;
+
+            // 후보를 훑으며 가중치 누적. 한 번의 순회로 뽑는 저수지 표집이다.
+            float total = 0f;
+            bool found = false;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int i = y * Width + x;
+                    if (cells[i].state != CellState.Unburnt || !IsCellFlammable(cells[i])) continue;
+
+                    float weight = cells[i].fuel.NaturalIgnitionWeight;
+                    if (weight <= 0f) continue;
+                    weight *= 1f + cells[i].slope / 45f;
+
+                    total += weight;
+                    if (rng.NextDouble() * total > weight) continue;
+
+                    cell = new Vector2Int(x, y);
+                    found = true;
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>반경 안에서 아직 타지 않은 가연 셀 수. 지켜낸 면적 채점에 쓴다.</summary>
+        public int CountUnburntWithin(Vector2 center, float radiusCells)
+        {
+            int minX = Mathf.Max(0, Mathf.FloorToInt(center.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(center.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(center.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(center.y + radiusCells));
+            float radiusSqr = radiusCells * radiusCells;
+            int count = 0;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    int i = y * Width + x;
+                    if (cells[i].state != CellState.Unburnt || !IsCellFlammable(cells[i])) continue;
+
+                    float dx = x + 0.5f - center.x;
+                    float dy = y + 0.5f - center.y;
+                    if (dx * dx + dy * dy <= radiusSqr) count++;
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>반경 안 연료의 평균 강도 계수와 평균 경사. 잠재 규모·지형 난이도 산출용.</summary>
+        public void SampleTerrain(Vector2Int center, int radius,
+                                  out float meanFuelIntensity, out float meanSlope)
+        {
+            float fuelSum = 0f, slopeSum = 0f;
+            int count = 0;
+
+            for (int y = Mathf.Max(0, center.y - radius); y <= Mathf.Min(Height - 1, center.y + radius); y++)
+            {
+                for (int x = Mathf.Max(0, center.x - radius); x <= Mathf.Min(Width - 1, center.x + radius); x++)
+                {
+                    int i = y * Width + x;
+                    fuelSum += cells[i].fuel != null ? cells[i].fuel.Intensity : 0f;
+                    slopeSum += cells[i].slope;
+                    count++;
+                }
+            }
+
+            meanFuelIntensity = count > 0 ? fuelSum / count : 0f;
+            meanSlope = count > 0 ? slopeSum / count : 0f;
+        }
+
+        /// <summary>가장 가까운 도로·하천까지의 거리(셀). 접근성 난이도에 쓴다.</summary>
+        public float DistanceToNearestLinearFeature(Vector2Int from, int maxRadius)
+        {
+            for (int r = 1; r <= maxRadius; r++)
+            {
+                for (int oy = -r; oy <= r; oy++)
+                {
+                    for (int ox = -r; ox <= r; ox++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(ox), Mathf.Abs(oy)) != r) continue;
+                        if (IsLinearFeature(from.x + ox, from.y + oy)) return r;
+                    }
+                }
+            }
+
+            return maxRadius;
+        }
+
+        /// <summary>
         /// 등급을 가리지 않고 반경 안에 불이 있는지. "불이 없다"와 "극한뿐이라 못 끈다"를
         /// 구분해서 대기 이유를 알려주기 위함이다.
         /// </summary>

@@ -62,6 +62,42 @@ namespace Bushfire.Sim
         [Tooltip("오르막 배율의 상한. exp는 급경사에서 폭주하므로 반드시 막아야 한다.")]
         [SerializeField] private float slopeMultiplierMax = 5f;
 
+        [Header("게임 루프")]
+        [Tooltip("대기 상태에서 다음 화재가 나기까지의 게임 시간(분). 프로토타입은 짧게.")]
+        [SerializeField] private float ignitionIntervalGameMinutes = 2f;
+
+        [Tooltip("이 게임 시간(시간)이 지나면 진압 실패로 종료한다.")]
+        [SerializeField] private float missionLimitGameHours = 24f;
+
+        [Header("포인트 — 성과")]
+        [Tooltip("진화한 셀 하나당 점수.")]
+        [SerializeField] private float pointsPerSuppressedCell = 10f;
+
+        [Tooltip("화재 영향권 안에서 안 탄 가연 셀 하나당 점수.")]
+        [SerializeField] private float pointsPerProtectedCell = 2f;
+
+        [Tooltip("최초 도달 보너스의 최대치. 즉시 도달하면 이 값, 늦을수록 0에 수렴.")]
+        [SerializeField] private float arrivalBonusMax = 600f;
+
+        [Tooltip("도달 보너스가 0이 되는 시각(게임 분).")]
+        [SerializeField] private float arrivalBonusZeroAtGameMinutes = 30f;
+
+        [Tooltip("대원 전원 생환 보너스.")]
+        [SerializeField] private float allCrewSurvivedBonus = 400f;
+
+        [Tooltip("물 1L당 차감 점수.")]
+        [SerializeField] private float waterCostPerLitre = 0.02f;
+
+        [Header("포인트 — 난이도 배율")]
+        [Tooltip("조건 항목 하나당 배율 가산치.")]
+        [SerializeField] private float conditionStep = 0.15f;
+
+        [Tooltip("강풍으로 치는 풍속 기준.")]
+        [SerializeField] private float strongWindThreshold = 55f;
+
+        [Tooltip("이 거리(셀)보다 급수원이 멀면 조건 난이도가 하나 붙는다.")]
+        [SerializeField] private float noWaterNearbyCells = 40f;
+
         [Header("화재 강도 (Byram)")]
         [Tooltip("시뮬 1초가 실제 화재 몇 초에 해당하는지. 확산 속도를 실제 단위로 환산할 때 쓴다.\n" +
                  "기획서의 '게임 1시간 = 실시간 1분'이면 60이다.")]
@@ -436,6 +472,20 @@ namespace Bushfire.Sim
         public float BaseHeatTransfer => baseHeatTransfer;
         public float DiagonalFactor => diagonalFactor;
         public float HeatDissipationRate => heatDissipationRate;
+
+        public float IgnitionIntervalGameMinutes => ignitionIntervalGameMinutes;
+        public float MissionLimitGameHours => missionLimitGameHours;
+
+        public float PointsPerSuppressedCell => pointsPerSuppressedCell;
+        public float PointsPerProtectedCell => pointsPerProtectedCell;
+        public float ArrivalBonusMax => arrivalBonusMax;
+        public float ArrivalBonusZeroAtGameMinutes => Mathf.Max(1f, arrivalBonusZeroAtGameMinutes);
+        public float AllCrewSurvivedBonus => allCrewSurvivedBonus;
+        public float WaterCostPerLitre => waterCostPerLitre;
+
+        public float ConditionStep => conditionStep;
+        public float StrongWindThreshold => strongWindThreshold;
+        public float NoWaterNearbyCells => noWaterNearbyCells;
 
         public float FireTimeScale => Mathf.Max(0.01f, fireTimeScale);
         public float HeatYieldKjPerKg => heatYieldKjPerKg;

@@ -18,3 +18,4 @@ MonoBehaviour:
   ignitionEnergyKjPerSqm: 500
   burnSeconds: 900
   intensity: 1
+  naturalIgnitionWeight: 0.2

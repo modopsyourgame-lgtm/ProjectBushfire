@@ -27,6 +27,10 @@ namespace Bushfire.Sim
         [Tooltip("강도 계수. 이웃에 주는 열의 배율.")]
         [SerializeField] private float intensity = 0.4f;
 
+        [Tooltip("자연 발화 상대 확률. 0이면 이 연료에서는 저절로 불이 나지 않는다.")]
+        [Min(0f)]
+        [SerializeField] private float naturalIgnitionWeight = 1f;
+
         public string DisplayName => displayName;
         public bool Flammable => flammable;
         public float FuelAmount => fuelAmount;
@@ -34,5 +38,6 @@ namespace Bushfire.Sim
         public float IgnitionEnergy => ignitionEnergyKjPerSqm;
         public float BurnSeconds => Mathf.Max(0.01f, burnSeconds);
         public float Intensity => intensity;
+        public float NaturalIgnitionWeight => naturalIgnitionWeight;
     }
 }

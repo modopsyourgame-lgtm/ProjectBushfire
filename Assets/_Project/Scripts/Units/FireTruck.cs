@@ -36,6 +36,9 @@ namespace Bushfire.Units
         public float Water { get; private set; }
         public float WaterCapacity { get; private set; }
 
+        /// <summary>이번 판에 실제로 뿌린 물(L). 정산에서 비용으로 차감된다.</summary>
+        public float TotalWaterUsed { get; private set; }
+
         /// <summary>HUD 표시용 현재 활동.</summary>
         public TruckActivity Activity { get; private set; } = TruckActivity.Idle;
 
@@ -302,6 +305,7 @@ namespace Bushfire.Units
             float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds;
             float used = Mathf.Min(Water, perSecond * dt);
             Water -= used;
+            TotalWaterUsed += used;
 
             float fraction = used / Mathf.Max(0.01f, config.SprayWaterPerCell);
 

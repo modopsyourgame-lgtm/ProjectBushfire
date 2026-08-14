@@ -113,7 +113,11 @@ namespace Bushfire.EditorTools
 
             var grid = new FireGrid(config);
             var units = new Units.UnitManager(grid, config);
-            grid.TryIgnite(config.GridWidth / 2, config.GridHeight / 2);
+
+            // 소방서와 발화점을 떼어 놓아야 출동 이동 시간이 시나리오에 포함된다.
+            // 붙여 두면 소방차가 불 위에서 시작해 즉시 진압으로 측정된다.
+            var fire = new Vector2Int(config.GridWidth / 2 + 40, config.GridHeight / 2);
+            grid.TryIgnite(fire.x, fire.y);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;

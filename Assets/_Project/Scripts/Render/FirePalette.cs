@@ -52,6 +52,9 @@ namespace Bushfire.Render
         [Tooltip("매핑이 없는 연료의 색. 실수를 바로 알아채도록 튀는 색이어야 한다.")]
         [SerializeField] private Color debugUnmappedFuel = Color.magenta;
 
+        [Tooltip("소방서. 출동 기점이라 한눈에 보여야 한다.")]
+        [SerializeField] private Color fireStation = new Color(0.95f, 0.95f, 0.98f);
+
         [Tooltip("하천. 도로와 연료 타입이 같아 이 색으로 따로 구분한다.")]
         [SerializeField] private Color water = new Color(0.16f, 0.38f, 0.72f);
 
@@ -175,6 +178,7 @@ namespace Bushfire.Render
         public Color32 FireTruckColor => fireTruck;
         public Color32 CrewSquadColor => crewSquad;
         public Color32 WaterPointColor => waterPoint;
+        public Color32 FireStationColor => fireStation;
         public Color32 SelectionColor => selection;
         public Color32 OrderMarkerColor => orderMarker;
         public Color32 FirebreakPlanColor => firebreakPlan;

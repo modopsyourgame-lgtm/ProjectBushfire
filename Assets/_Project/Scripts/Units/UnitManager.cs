@@ -25,6 +25,9 @@ namespace Bushfire.Units
         /// <summary>출동한 소방차 전부.</summary>
         public IReadOnlyList<FireTruck> Trucks => trucks;
 
+        /// <summary>소방차가 대기하는 고정 지점.</summary>
+        public Game.FireStation Station { get; private set; }
+
         /// <summary>대원을 태우는 선두 차량.</summary>
         public FireTruck Truck { get; private set; }
         public CrewSquad Crew { get; private set; }
@@ -249,10 +252,9 @@ namespace Bushfire.Units
         {
             PlaceWaterPoints(grid);
 
-            // 소방차는 급수 지점 위에서, 대원은 그 옆에서 시작한다.
-            Vector2 start = waterPoints.Count > 0
-                ? waterPoints[0].Center
-                : new Vector2(grid.Width * 0.5f, grid.Height * 0.5f);
+            // 소방차는 소방서에서 대기한다. 출동 명령을 받아야 움직인다.
+            Station = new Game.FireStation(grid);
+            Vector2 start = Station.Center;
 
             var rng = new System.Random(config.Seed ^ 0x5EED);
 

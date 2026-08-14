@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using System.Collections.Generic;
+using Bushfire.Game;
 using Bushfire.Render;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -44,6 +45,9 @@ namespace Bushfire
                  "3대 기준 약 5~12셀이다. 실측 후 조정할 것.")]
         [SerializeField] private int containablePerimeterCells = 12;
 
+        [Tooltip("발화 알림이 떠 있는 게임 시간(분).")]
+        [SerializeField] private float ignitionAlertGameMinutes = 10f;
+
         [Tooltip("비화 알림이 화면에 떠 있는 시간(초).")]
         [SerializeField] private float spotFireAlertSeconds = 6f;
 
@@ -72,6 +76,7 @@ namespace Bushfire
 
         private FireGrid grid;
         private UnitManager unitManager;
+        private Mission mission;
         private float accumulator;
 
         // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=항상 패닝.
@@ -137,6 +142,7 @@ namespace Bushfire
 
             grid = new FireGrid(config);
             unitManager = new UnitManager(grid, config);
+            mission = new Mission(config, config.Seed);
 
             gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
             gridRenderer.BindUnits(unitManager);
@@ -387,6 +393,7 @@ namespace Bushfire
                 accumulator -= step;
                 grid.Tick(step);
                 unitManager.Tick(step, grid);   // 유닛도 같은 스텝으로 돌려야 재현된다
+                mission.Tick(step, grid, unitManager, unitManager.Station);
                 ticks++;
 
                 if (measuring)
@@ -533,6 +540,13 @@ namespace Bushfire
             GUILayout.Label(paused
                 ? "배속   ▮▮ 일시정지 — 명령 가능"
                 : $"배속   {CurrentTimeScale:F0}x");
+            GUILayout.Label(mission.Phase switch
+            {
+                MissionPhase.Standby => "상태   대기 — 다음 화재 발생 전",
+                MissionPhase.Active => $"상태   출동 · 화재 경과 {mission.ElapsedGameMinutes:F0}분",
+                _ => "상태   정산",
+            });
+            GUILayout.Label($"누적   {mission.TotalPoints:N0}점");
             GUILayout.Label(measuring
                 ? $"경과   게임 {GameMinutes:F0}분  (실시간 {simTime:F0}초)"
                 : "경과   —  (Shift+좌클릭 착화)");
@@ -578,6 +592,90 @@ namespace Bushfire
             DrawScorePanel();
             DrawFireClock();
             DrawAlerts();
+            DrawIgnitionAlert();
+            DrawReport();
+        }
+
+        /// <summary>
+        /// 발화 알림. 클릭하면 그 지점으로 카메라가 간다.
+        /// 발화를 놓치면 출동이 늦어지고, 출동 지연이 이 게임의 핵심 변수다.
+        /// </summary>
+        private void DrawIgnitionAlert()
+        {
+            if (mission.Phase != MissionPhase.Active) return;
+            if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes) return;
+
+            const float width = 380f;
+            var rect = new Rect((Screen.width - width) * 0.5f, 92f, width, 52f);
+
+            string label = $"🔥 신규 발화 ({mission.IgnitionCell.x},{mission.IgnitionCell.y})\n" +
+                           $"경과 {mission.ElapsedGameMinutes:F0}분 · 잠재 규모 {mission.PotentialScale:F2} · " +
+                           $"난이도 ×{mission.DifficultyMultiplier:F2}  — 클릭하면 이동";
+
+            if (!GUI.Button(rect, label)) return;
+
+            mission.ConsumeAlert();
+            CenterCameraOn(mission.IgnitionCell);
+        }
+
+        private void CenterCameraOn(Vector2Int cell)
+        {
+            if (viewCamera == null) return;
+
+            float cellSize = config.CellSizeMeters;
+            Vector3 position = viewCamera.transform.position;
+            position.x = (cell.x + 0.5f) * cellSize;
+            position.z = (cell.y + 0.5f) * cellSize;
+            viewCamera.transform.position = position;
+            ClampCameraToMap();
+        }
+
+        /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
+        private void DrawReport()
+        {
+            if (mission.Phase != MissionPhase.Report) return;
+
+            MissionScore s = mission.Score;
+            const float width = 420f, height = 340f;
+            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
+                                         width, height), GUI.skin.box);
+
+            GUILayout.Label(mission.Contained ? "── 진압 완료 ──" : "── 진압 실패 (시간 초과) ──");
+            GUILayout.Space(6f);
+
+            GUILayout.Label($"진화한 셀      {s.SuppressedCells,6}   {s.SuppressedPoints,8:N0}");
+            GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}");
+            GUILayout.Label($"도달 보너스    {(mission.ArrivalGameMinutes >= 0f ? $"{mission.ArrivalGameMinutes,4:F1}분" : "  미도달")}   {s.ArrivalBonus,8:N0}");
+            GUILayout.Label($"대원 생환      {s.CrewAlive,3}/{s.CrewTotal}     {s.SurvivalBonus,8:N0}");
+            GUILayout.Space(6f);
+
+            GUILayout.Label($"성과 합계               {s.RawScore,8:N0}");
+            GUILayout.Label($"난이도 배율             ×{s.Multiplier,7:F2}   [{mission.DifficultyBreakdown}]");
+            GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L        −{s.WaterCost,7:N0}");
+            if (s.TrucksLost > 0) GUILayout.Label($"차량 소실 {s.TrucksLost}대");
+            GUILayout.Space(6f);
+
+            GUILayout.Label($"최종 포인트             {s.Total,8:N0}");
+            GUILayout.Label($"누적 포인트             {mission.TotalPoints,8:N0}");
+            GUILayout.Space(10f);
+
+            if (GUILayout.Button("다음 화재로", GUILayout.Height(30f))) StartNextFire();
+            GUILayout.EndArea();
+        }
+
+        private void StartNextFire()
+        {
+            grid.Reset();
+            unitManager = new UnitManager(grid, config);
+            gridRenderer.BindUnits(unitManager);
+            gridRenderer.RebuildTerrain();
+            gridRenderer.Refresh();
+
+            mission.BeginNextFire();
+            measuring = false;
+            simTime = 0f;
+            nextMilestone = 0;
+            accumulator = 0f;
         }
 
         /// <summary>
