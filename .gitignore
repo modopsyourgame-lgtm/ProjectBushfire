@@ -49,3 +49,6 @@ Thumbs.db
 # Unity 크래시 리포트
 sysinfo.txt
 crashlytics-build.properties
+
+# 벤치 산출물
+*.csv
