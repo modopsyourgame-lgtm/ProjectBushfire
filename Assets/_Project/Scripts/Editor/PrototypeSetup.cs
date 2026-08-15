@@ -5,6 +5,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using Bushfire.Game;
 using Bushfire.Render;
 using Bushfire.Sim;
 
@@ -30,6 +31,7 @@ namespace Bushfire.EditorTools
 
         private const string ConfigPath = DataDir + "/SimConfig.asset";
         private const string PalettePath = DataDir + "/FirePalette.asset";
+        private const string ShopPath = DataDir + "/ShopCatalog.asset";
         private const string MaterialPath = MaterialDir + "/FireGrid.mat";
         private const string ScenePath = SceneDir + "/FirePrototype.unity";
 
@@ -79,6 +81,11 @@ namespace Bushfire.EditorTools
             Fuel("Fuel_EucalyptForest", "유칼립투스림", true, 18f, 600f, 1200f, 1.5f);
             Fuel("Fuel_Building", "건물", true, 12f, 500f, 900f, 1.0f);
 
+            // 건물이 타면 마을이 사라진 것이다. 소진 감점이 초지의 몇 배여야 한다.
+            // 이미 손댄 값은 건드리지 않도록 기본값(1)일 때만 채운다.
+            EnsureLossPenalty("Fuel_Building", 5f);
+            EnsureLossPenalty("Fuel_RoadWater", 0f);
+
             var palette = LoadOrCreate<FirePalette>(PalettePath, out _);
             EnsureDebugFuelColors(palette);
 
@@ -98,6 +105,11 @@ namespace Bushfire.EditorTools
                 });
             }
 
+            // 상점 판매 목록. 이미 있으면 조정한 가격을 그대로 둔다.
+            var shop = LoadOrCreate<ShopCatalog>(ShopPath, out _);
+            shop.EditorFillIfEmpty();
+            EditorUtility.SetDirty(shop);
+
             EnsureGridMaterial();
         }
 
@@ -111,11 +123,13 @@ namespace Bushfire.EditorTools
             var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
             var palette = AssetDatabase.LoadAssetAtPath<FirePalette>(PalettePath);
             var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
+            var shop = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
 
-            if (config == null || palette == null || material == null)
+            if (config == null || palette == null || material == null || shop == null)
             {
                 Debug.LogError("[ProjectBushfire] 애셋 로드 실패 — " +
-                               $"config:{config != null} palette:{palette != null} material:{material != null}. " +
+                               $"config:{config != null} palette:{palette != null} " +
+                               $"material:{material != null} shop:{shop != null}. " +
                                "씬을 만들지 않고 중단한다.");
                 return;
             }
@@ -163,7 +177,7 @@ namespace Bushfire.EditorTools
 
             // SerializedProperty를 쓰지 않고 필드에 직접 대입한다.
             gridRenderer.EditorWire(palette);
-            runner.EditorWire(config, gridRenderer, camera);
+            runner.EditorWire(config, gridRenderer, camera, shop);
             EditorUtility.SetDirty(gridRenderer);
             EditorUtility.SetDirty(runner);
 
@@ -223,6 +237,21 @@ namespace Bushfire.EditorTools
             AssetDatabase.CreateAsset(asset, path);
             created = true;
             return asset;
+        }
+
+        /// <summary>소진 감점 배수를 채운다. 기본값 1에서 손대지 않은 애셋만 바꾼다.</summary>
+        private static void EnsureLossPenalty(string fileName, float multiplier)
+        {
+            FuelType asset = LoadFuel(fileName);
+            if (asset == null) return;
+
+            var so = new SerializedObject(asset);
+            SerializedProperty property = so.FindProperty("lossPenaltyMultiplier");
+            if (property == null || !Mathf.Approximately(property.floatValue, 1f)) return;
+
+            property.floatValue = multiplier;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(asset);
         }
 
         private static FuelType LoadFuel(string fileName) =>

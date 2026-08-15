@@ -11,6 +11,7 @@ namespace Bushfire.Units
     public class UnitManager
     {
         private readonly SimConfig config;
+        private readonly Game.PlayerProfile profile;
         private readonly RoadPathfinder pathfinder;
         private readonly List<Unit> units = new();
         private readonly List<WaterPoint> waterPoints = new();
@@ -30,11 +31,44 @@ namespace Bushfire.Units
 
         /// <summary>대원을 태우는 선두 차량.</summary>
         public FireTruck Truck { get; private set; }
-        public CrewSquad Crew { get; private set; }
 
-        public UnitManager(FireGrid grid, SimConfig config)
+        private readonly List<CrewSquad> crews = new();
+
+        /// <summary>출동한 대원 분대 전부.</summary>
+        public IReadOnlyList<CrewSquad> Crews => crews;
+
+        /// <summary>선두 분대. 분대가 하나뿐일 때의 편의 접근자.</summary>
+        public CrewSquad Crew => crews.Count > 0 ? crews[0] : null;
+
+        /// <summary>전 분대 생존 대원 수.</summary>
+        public int CrewAlive
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.Members.Count;
+                return total;
+            }
+        }
+
+        /// <summary>전 분대 순직자 수.</summary>
+        public int CrewDeaths
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.Deaths;
+                return total;
+            }
+        }
+
+        /// <summary>출동한 전 분대 인원(생존 + 순직).</summary>
+        public int CrewTotal => CrewAlive + CrewDeaths;
+
+        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null)
         {
             this.config = config;
+            this.profile = profile;
             pathfinder = new RoadPathfinder(grid);
             Spawn(grid);
         }
@@ -136,9 +170,10 @@ namespace Bushfire.Units
             if (selected.Count == 0) return null;
 
             WaterPoint point = FindWaterPointNear(cell);
-            bool clickedTruck = Truck != null &&
-                Vector2.Distance(Truck.Position, new Vector2(cell.x + 0.5f, cell.y + 0.5f))
-                    <= config.BoardingRadiusCells;
+
+            // 차가 여러 대면 "찍은 그 차"에 타야 한다. 선두 차만 보면 옆 차를 찍었을 때
+            // 이동 명령으로 해석돼 대원이 엉뚱한 데로 걸어간다.
+            FireTruck clickedTruck = FindTruckNear(cell);
 
             var messages = new List<string>();
 
@@ -158,14 +193,16 @@ namespace Bushfire.Units
                         break;
 
                     // 소방차를 찍었으면 이동이 아니라 재탑승이다.
-                    case CrewSquad crew when clickedTruck:
-                        crew.OrderBoard(Truck);
-                        messages.Add(crew.IsAboard ? "대원: 이미 탑승 중" : "대원: 소방차로 복귀");
+                    case CrewSquad crew when clickedTruck != null:
+                        crew.OrderBoard(clickedTruck);
+                        messages.Add(crew.IsAboard
+                            ? $"{crew.Name}: 이미 탑승 중"
+                            : $"{crew.Name}: {clickedTruck.Name}(으)로 복귀");
                         break;
 
                     case CrewSquad crew:
                         crew.OrderMove(cell);
-                        messages.Add($"대원: 하차 후 ({cell.x},{cell.y})로 도보 이동");
+                        messages.Add($"{crew.Name}: 하차 후 ({cell.x},{cell.y})로 도보 이동");
                         break;
                 }
             }
@@ -233,9 +270,28 @@ namespace Bushfire.Units
             {
                 if (unit is not CrewSquad crew) continue;
                 crew.OrderFirebreak(path);
-                return $"대원: 방화선 {path.Count}셀 구축 시작";
+                return $"{crew.Name}: 방화선 {path.Count}셀 구축 시작";
             }
             return "방화선은 대원 분대를 선택해야 한다.";
+        }
+
+        /// <summary>탑승 반경 안의 가장 가까운 소방차. 없으면 null.</summary>
+        private FireTruck FindTruckNear(Vector2Int cell)
+        {
+            var point = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+            FireTruck best = null;
+            float bestDistance = config.BoardingRadiusCells;
+
+            foreach (FireTruck truck in trucks)
+            {
+                if (truck.Lost) continue;
+                float distance = Vector2.Distance(truck.Position, point);
+                if (distance > bestDistance) continue;
+                bestDistance = distance;
+                best = truck;
+            }
+
+            return best;
         }
 
         private WaterPoint FindWaterPointNear(Vector2Int cell)
@@ -258,20 +314,31 @@ namespace Bushfire.Units
 
             var rng = new System.Random(config.Seed ^ 0x5EED);
 
+            // 상점에서 산 만큼 대수가 늘어난다. 프로필이 없으면(측정 도구 등) SimConfig 값 그대로.
+            int truckCount = profile != null ? profile.TruckCountFor(config) : config.TruckCount;
+            int crewCount = profile != null ? profile.CrewSquadCount : 1;
+
             // 여러 대를 같은 자리에 겹쳐 놓으면 클릭으로 못 고른다. 조금씩 벌려 놓는다.
-            for (int i = 0; i < config.TruckCount; i++)
+            for (int i = 0; i < truckCount; i++)
             {
                 var offset = new Vector2((i % 3) * 4f - 4f, (i / 3) * 4f);
-                var truck = new FireTruck(start + offset, config, rng, waterPoints, pathfinder);
+                var truck = new FireTruck(start + offset, config, rng, waterPoints, pathfinder, profile);
                 trucks.Add(truck);
                 units.Add(truck);
             }
 
             Truck = trucks[0];
-            Crew = new CrewSquad(Truck.Position, Truck, 4, rng);   // 대원은 선두 차에 탑승
+
+            // 분대는 차에 나눠 태운다. 한 차에 몰아 태우면 그 차가 소실될 때 전원을 잃는다.
+            for (int i = 0; i < crewCount; i++)
+            {
+                FireTruck carrier = trucks[i % trucks.Count];
+                string label = crewCount > 1 ? $"대원 분대 {i + 1}" : "대원 분대";
+                crews.Add(new CrewSquad(carrier.Position, carrier, 4, rng, profile, label));
+            }
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.
-            units.Add(Crew);
+            foreach (CrewSquad crew in crews) units.Add(crew);
         }
 
         /// <summary>

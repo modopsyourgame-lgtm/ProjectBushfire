@@ -21,10 +21,15 @@ namespace Bushfire.Game
     public class Mission
     {
         private readonly SimConfig config;
+        private readonly PlayerProfile profile;
         private readonly System.Random rng;
 
         private float phaseClock;          // 현재 단계에 머문 시뮬 시간
         private bool arrived;
+
+        // 발화 허가. 플레이어가 "다음 화재로"를 누르기 전까지는 불이 나지 않는다.
+        // 상점을 둘러보는 동안 뒤에서 불이 붙으면 결과 화면이 의미를 잃는다.
+        private bool armed = true;
 
         public MissionPhase Phase { get; private set; } = MissionPhase.Standby;
 
@@ -37,22 +42,42 @@ namespace Bushfire.Game
         /// <summary>최초 도달까지 걸린 게임 분. 아직이면 -1.</summary>
         public float ArrivalGameMinutes { get; private set; } = -1f;
 
-        /// <summary>발화 시점에 고정한 잠재 규모(0~1.5). 늦게 가서 키워도 오르지 않는다.</summary>
-        public float PotentialScale { get; private set; }
+        /// <summary>발화 시점에 고정한 난이도. 늦게 가서 불을 키워도 오르지 않는다.</summary>
+        public MissionDifficulty Difficulty { get; private set; }
 
-        public float DifficultyMultiplier { get; private set; } = 1f;
-        public string DifficultyBreakdown { get; private set; } = "";
+        /// <summary>발화 시점에 고정한 잠재 규모(0~1).</summary>
+        public float PotentialScale => Difficulty.PotentialScale;
+
+        public float DifficultyMultiplier => Mathf.Max(1f, Difficulty.Multiplier);
+        public string DifficultyBreakdown => Difficulty.Breakdown;
 
         public bool Contained { get; private set; }
         public MissionScore Score { get; private set; }
-        public float TotalPoints { get; private set; }
+
+        /// <summary>지금까지 번 포인트 총합. 실제 잔액은 PlayerProfile이 들고 있다.</summary>
+        public float TotalPoints => profile != null ? profile.LifetimePoints : 0f;
+
+        /// <summary>발화 허가가 났는지. 대기 화면에서 "곧 발화"인지 "대기 중"인지 가른다.</summary>
+        public bool IsArmed => armed;
+
+        /// <summary>발화까지 남은 게임 분. 허가 전이면 -1.</summary>
+        public float MinutesUntilIgnition
+        {
+            get
+            {
+                if (!armed || Phase != MissionPhase.Standby) return -1f;
+                float waitSeconds = config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
+                return Mathf.Max(0f, waitSeconds - phaseClock) * config.FireTimeScale / 60f;
+            }
+        }
 
         /// <summary>새 발화가 방금 일어났는지. 알림을 띄우는 쪽에서 소비한다.</summary>
         public bool HasFreshAlert { get; private set; }
 
-        public Mission(SimConfig config, int seed)
+        public Mission(SimConfig config, int seed, PlayerProfile profile = null)
         {
             this.config = config;
+            this.profile = profile;
             rng = new System.Random(seed);
         }
 
@@ -71,6 +96,8 @@ namespace Bushfire.Game
 
         private void TickStandby(FireGrid grid, UnitManager units, FireStation station)
         {
+            if (!armed) return;   // 플레이어가 다음 화재를 시작하기 전이다
+
             float waitSeconds = config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
             if (phaseClock < waitSeconds) return;
 
@@ -78,7 +105,7 @@ namespace Bushfire.Game
             if (!grid.TryIgnite(cell.x, cell.y)) return;
 
             IgnitionCell = cell;
-            EvaluateDifficulty(grid, units, station, cell);
+            Difficulty = MissionDifficulty.Evaluate(config, grid, units, station, cell);
 
             Phase = MissionPhase.Active;
             phaseClock = 0f;
@@ -99,17 +126,26 @@ namespace Bushfire.Game
                 Debug.Log($"[도달] 최초 방수까지 게임 {ArrivalGameMinutes:F1}분");
             }
 
-            bool out_ = grid.BurningCount == 0 && grid.SmoulderingCount == 0;
+            // 종료 판정은 '완전 소화'가 아니라 '화선 통제'다.
+            // 다 꺼질 때까지 기다리면 유칼립투스림 한 셀이 1200 시뮬초를 타므로
+            // 남은 불이 번질 곳이 없어진 뒤에도 판이 몇 시간씩 이어진다(실측 655게임분).
+            // 번질 자리가 없어진 순간 작전은 끝난 것이다.
+            bool contained = grid.ActiveFrontCells == 0;
             bool timeout = ElapsedGameMinutes >= config.MissionLimitGameHours * 60f;
-            if (!out_ && !timeout) return;
+            if (!contained && !timeout) return;
 
-            Contained = out_;
+            Contained = contained;
             Score = MissionScore.Evaluate(config, grid, units, this);
-            TotalPoints += Score.Total;
+            profile?.Earn(Score.Total);
 
             Phase = MissionPhase.Report;
             phaseClock = 0f;
-            Debug.Log($"[종료] {(Contained ? "진압 완료" : "진압 실패")} · {Score.Total:N0}점");
+            armed = false;   // 결과 화면·상점을 보는 동안은 발화하지 않는다
+            Debug.Log($"[종료] {(Contained ? "통제 완료" : "통제 실패")} · {Score.Total:N0}점 " +
+                      // 점수에 쓰이는 소실은 반경 제한을 거친 Score.LostCells다.
+                      // grid.LostCount(맵 전체)를 찍으면 감점과 안 맞아 보인다.
+                      $"(진화 {grid.SuppressedCount} · 잃은 땅 {Score.LostCells:N0} · " +
+                      $"감점 {Score.LossPenalty:N0})");
         }
 
         /// <summary>소방차 중 하나라도 실제로 불에 물을 대기 시작했는지.</summary>
@@ -120,48 +156,10 @@ namespace Bushfire.Game
             return false;
         }
 
-        /// <summary>
-        /// 난이도 배율 = 1.0 + 거리 + 잠재규모 + 지형 + 조건, 상한 4.5.
-        /// 전부 발화 시점에 고정한다. 늦게 가서 불을 키운다고 배율이 오르면 어뷰징이 된다.
-        /// </summary>
-        private void EvaluateDifficulty(FireGrid grid, UnitManager units,
-                                        FireStation station, Vector2Int cell)
-        {
-            float diagonal = Mathf.Sqrt(grid.Width * grid.Width + grid.Height * grid.Height);
-            float distance = Vector2.Distance(cell, station.Cell) / diagonal;
-            float distanceScore = Mathf.Clamp01(distance * 1.6f);
-
-            grid.SampleTerrain(cell, 12, out float meanFuel, out float meanSlope);
-            PotentialScale = Mathf.Clamp(meanFuel / 1.5f * 1.5f, 0f, 1.5f);
-
-            float slopeScore = Mathf.Clamp01(meanSlope / 25f);
-            float access = Mathf.Clamp01(grid.DistanceToNearestLinearFeature(cell, 40) / 30f);
-            float terrainScore = Mathf.Clamp01(slopeScore * 0.6f + access * 0.4f);
-
-            int conditions = 0;
-            if (config.WindSpeed >= config.StrongWindThreshold) conditions++;
-            if (NearestWaterDistance(units, cell) > config.NoWaterNearbyCells) conditions++;
-            if (PotentialScale >= 1.2f) conditions++;
-            float conditionScore = Mathf.Min(1f, conditions * config.ConditionStep);
-
-            DifficultyMultiplier = Mathf.Min(
-                4.5f, 1f + distanceScore + PotentialScale + terrainScore + conditionScore);
-
-            DifficultyBreakdown = $"거리 {distanceScore:F2} · 잠재 {PotentialScale:F2} · " +
-                                  $"지형 {terrainScore:F2} · 조건 {conditionScore:F2}";
-        }
-
-        private static float NearestWaterDistance(UnitManager units, Vector2Int cell)
-        {
-            float best = float.MaxValue;
-            foreach (WaterPoint point in units.WaterPoints)
-                best = Mathf.Min(best, Vector2.Distance(point.Center, cell));
-            return best;
-        }
-
-        /// <summary>결과 화면에서 다음 화재로 넘어간다.</summary>
+        /// <summary>결과 화면에서 다음 화재로 넘어간다. 여기서만 발화 허가가 난다.</summary>
         public void BeginNextFire()
         {
+            armed = true;
             Phase = MissionPhase.Standby;
             phaseClock = 0f;
             Contained = false;

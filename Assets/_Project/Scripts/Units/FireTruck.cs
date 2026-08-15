@@ -33,6 +33,11 @@ namespace Bushfire.Units
         private bool returningToAnchor;
         private Vector2 retreatTarget, retreatOrigin;
 
+        // 상점 업그레이드는 생성 시점에 한 번만 읽어 박아 둔다. 매 틱 조회하지 않는 이유는
+        // 화재 도중 능력치가 바뀌면 안 되기 때문 — 구매 효과는 다음 화재부터다.
+        private readonly float speedMultiplier;
+        private readonly float sprayRateMultiplier;
+
         public float Water { get; private set; }
         public float WaterCapacity { get; private set; }
 
@@ -52,17 +57,27 @@ namespace Bushfire.Units
         public int PathIndex => pathIndex;
 
         public FireTruck(Vector2 startPosition, SimConfig config, System.Random rng,
-                         IReadOnlyList<WaterPoint> waterPoints, RoadPathfinder pathfinder)
+                         IReadOnlyList<WaterPoint> waterPoints, RoadPathfinder pathfinder,
+                         Game.PlayerProfile profile = null)
         {
             Name = AussieNames.NextTanker(rng);
             Position = startPosition;
             autoAnchor = startPosition;
-            WaterCapacity = config.TruckWaterCapacity;
+
+            speedMultiplier = profile != null ? profile.MoveSpeedMultiplier : 1f;
+            sprayRateMultiplier = profile != null ? profile.SprayRateMultiplier : 1f;
+
+            WaterCapacity = config.TruckWaterCapacity +
+                            (profile != null ? profile.WaterCapacityBonus : 0f);
             Water = WaterCapacity;
 
             this.waterPoints = waterPoints;
             this.pathfinder = pathfinder;
         }
+
+        /// <summary>업그레이드가 반영된 실제 이동 속도(셀/시뮬초).</summary>
+        private float SpeedOf(SimConfig config) =>
+            config.TruckSpeedCellsPerSecond * speedMultiplier;
 
         public override bool HasOrderTarget => Activity != TruckActivity.Idle;
         public override Vector2Int OrderTarget => targetCell;
@@ -212,7 +227,7 @@ namespace Bushfire.Units
             {
                 // 사거리를 조금 벗어났다 — 딱 사거리에 들어갈 만큼만 다가간다.
                 Activity = TruckActivity.Moving;
-                MoveToward(CellCenter(fire), config.TruckSpeedCellsPerSecond, dt, grid, config, true);
+                MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
                 autoAnchor = Position;
                 return;
             }
@@ -302,7 +317,10 @@ namespace Bushfire.Units
 
         private void SprayAt(Vector2Int cell, float dt, FireGrid grid, SimConfig config, bool preventive)
         {
-            float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds;
+            // 살수 속도 개선은 '유량'을 올린다. 셀당 필요 물량은 그대로이므로
+            // 걸리는 시간만 줄고 물이 싸지지는 않는다.
+            float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds
+                              * sprayRateMultiplier;
             float used = Mathf.Min(Water, perSecond * dt);
             Water -= used;
             TotalWaterUsed += used;
@@ -333,7 +351,7 @@ namespace Bushfire.Units
 
             if (Vector2.Distance(Position, retreatTarget) > 1f && InDangerZone)
             {
-                MoveToward(retreatTarget, config.TruckSpeedCellsPerSecond, dt, grid, config, true);
+                MoveToward(retreatTarget, SpeedOf(config), dt, grid, config, true);
                 return;
             }
 
@@ -369,13 +387,13 @@ namespace Bushfire.Units
         {
             if (pathIndex < path.Count)
             {
-                if (MoveToward(CellCenter(path[pathIndex]), config.TruckSpeedCellsPerSecond,
+                if (MoveToward(CellCenter(path[pathIndex]), SpeedOf(config),
                                dt, grid, config, true))
                     pathIndex++;
                 return;
             }
 
-            MoveToward(finalTarget, config.TruckSpeedCellsPerSecond, dt, grid, config, true);
+            MoveToward(finalTarget, SpeedOf(config), dt, grid, config, true);
         }
     }
 }

@@ -16,6 +16,7 @@ namespace Bushfire
     public class FireSimRunner : MonoBehaviour
     {
         [SerializeField] private SimConfig config;
+        [SerializeField] private ShopCatalog shopCatalog;
         [SerializeField] private FireGridRenderer gridRenderer;
         [SerializeField] private Camera viewCamera;
 
@@ -77,7 +78,13 @@ namespace Bushfire
         private FireGrid grid;
         private UnitManager unitManager;
         private Mission mission;
+        private PlayerProfile profile;
         private float accumulator;
+
+        // 상점. 결과 화면에서만 연다.
+        private bool shopOpen;
+        private string shopMessage = "";
+        private Vector2 shopScroll;
 
         // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=항상 패닝.
         private bool leftDragging, rightDragging, middleDragging;
@@ -141,8 +148,9 @@ namespace Bushfire
             }
 
             grid = new FireGrid(config);
-            unitManager = new UnitManager(grid, config);
-            mission = new Mission(config, config.Seed);
+            profile = new PlayerProfile(shopCatalog);
+            unitManager = new UnitManager(grid, config, profile);
+            mission = new Mission(config, config.Seed, profile);
 
             gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
             gridRenderer.BindUnits(unitManager);
@@ -179,6 +187,14 @@ namespace Bushfire
                 if (config != null)
                     Debug.LogWarning($"[FireSimRunner] config가 비어 있어 '{config.name}' 애셋을 찾아 붙였다. " +
                                      "인스펙터에 직접 연결할 것.", this);
+            }
+
+            if (shopCatalog == null)
+            {
+                shopCatalog = AssetFallback.Find<ShopCatalog>();
+                if (shopCatalog == null)
+                    Debug.LogWarning("[FireSimRunner] ShopCatalog 애셋이 없다. 상점이 비어 보인다. " +
+                                     "Tools > ProjectBushfire > Setup Prototype Scene 을 실행할 것.", this);
             }
         }
 
@@ -515,7 +531,7 @@ namespace Bushfire
             grid.Reset();
 
             // 유닛도 새로 배치한다. 물 잔량·명령이 남아 있으면 측정이 오염된다.
-            unitManager = new UnitManager(grid, config);
+            unitManager = new UnitManager(grid, config, profile);
             gridRenderer.BindUnits(unitManager);
             gridRenderer.RebuildTerrain();   // 지형이 새로 생겼으므로 메시와 등고선을 다시 만든다
             gridRenderer.Refresh();
@@ -542,11 +558,13 @@ namespace Bushfire
                 : $"배속   {CurrentTimeScale:F0}x");
             GUILayout.Label(mission.Phase switch
             {
-                MissionPhase.Standby => "상태   대기 — 다음 화재 발생 전",
+                MissionPhase.Standby when mission.IsArmed =>
+                    $"상태   대기 — {mission.MinutesUntilIgnition:F0}분 후 발화",
+                MissionPhase.Standby => "상태   대기 — 다음 화재를 시작하기 전",
                 MissionPhase.Active => $"상태   출동 · 화재 경과 {mission.ElapsedGameMinutes:F0}분",
-                _ => "상태   정산",
+                _ => "상태   정산 — 결과 화면에서 상점 이용 가능",
             });
-            GUILayout.Label($"누적   {mission.TotalPoints:N0}점");
+            GUILayout.Label($"포인트 보유 {profile.Points:N0}  (누적 {profile.LifetimePoints:N0})");
             GUILayout.Label(measuring
                 ? $"경과   게임 {GameMinutes:F0}분  (실시간 {simTime:F0}초)"
                 : "경과   —  (Shift+좌클릭 착화)");
@@ -562,6 +580,7 @@ namespace Bushfire
                             (suppressionsPerMinute < ignitionsPerMinute ? "  ← 지는 중" : "  ← 이기는 중"));
             GUILayout.Label($"화선   둘레 {grid.PerimeterCells}셀 " +
                             $"({grid.PerimeterCells * config.CellSizeMeters:N0}m)");
+            GUILayout.Label($"번질자리 {grid.ActiveFrontCells}  ← 0이 되면 통제 완료");
             GUILayout.Label($"확산   순간 {grid.InstantSpreadSimPerSecond:F2} m/시뮬초  (목표 0.94)" +
                             (grid.MeasurementMode ? "  ※측정모드" : ""));
             GUILayout.Label($"       누적 {grid.MacroSpreadSimPerSecond:F2} · " +
@@ -635,42 +654,141 @@ namespace Bushfire
         {
             if (mission.Phase != MissionPhase.Report) return;
 
+            // 상점은 결과 화면을 덮는다. 나란히 띄우면 좁은 화면에서 서로 겹친다.
+            if (shopOpen) { DrawShop(); return; }
+
             MissionScore s = mission.Score;
-            const float width = 420f, height = 340f;
+            const float width = 420f, height = 400f;
             GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
                                          width, height), GUI.skin.box);
 
-            GUILayout.Label(mission.Contained ? "── 진압 완료 ──" : "── 진압 실패 (시간 초과) ──");
+            GUILayout.Label(mission.Contained ? "── 통제 완료 ──" : "── 통제 실패 (시간 초과) ──");
             GUILayout.Space(6f);
 
             GUILayout.Label($"진화한 셀      {s.SuppressedCells,6}   {s.SuppressedPoints,8:N0}");
-            GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}");
+            GUILayout.Label($"  └ 통제 비율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
+                            $"   (진화 {s.SuppressedCells} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
+            GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}" +
+                            $"   (화선 {config.ProtectedBandCells}셀 이내)");
             GUILayout.Label($"도달 보너스    {(mission.ArrivalGameMinutes >= 0f ? $"{mission.ArrivalGameMinutes,4:F1}분" : "  미도달")}   {s.ArrivalBonus,8:N0}");
-            GUILayout.Label($"대원 생환      {s.CrewAlive,3}/{s.CrewTotal}     {s.SurvivalBonus,8:N0}");
             GUILayout.Space(6f);
 
             GUILayout.Label($"성과 합계               {s.RawScore,8:N0}");
             GUILayout.Label($"난이도 배율             ×{s.Multiplier,7:F2}   [{mission.DifficultyBreakdown}]");
-            GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L        −{s.WaterCost,7:N0}");
-            if (s.TrucksLost > 0) GUILayout.Label($"차량 소실 {s.TrucksLost}대");
+            GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L      (−{s.WaterCost,6:N0})");
+            GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     (−{s.LostPenaltyBeforeCap,6:N0})" +
+                            (s.LostLossWeight > s.LostCells + 0.5f ? "  건물 포함" : ""));
+            GUILayout.Label($"화재 규모 비용 합계       −{s.ScaleCost,7:N0}" +
+                            (s.ScaleCostCapped ? $"  ※성과의 {config.LostPenaltyCapFraction:P0} 상한" : ""));
+            if (s.CrewDeaths > 0)
+                GUILayout.Label($"대원 순직 {s.CrewDeaths}명           −{s.CrewDeathPenalty,7:N0}");
+            if (s.TrucksLost > 0)
+                GUILayout.Label($"차량 소실 {s.TrucksLost}대           −{s.TruckLossPenalty,7:N0}");
+            GUILayout.Label($"대원 생환      {s.CrewAlive,3}/{s.CrewTotal}");
             GUILayout.Space(6f);
 
             GUILayout.Label($"최종 포인트             {s.Total,8:N0}");
-            GUILayout.Label($"누적 포인트             {mission.TotalPoints,8:N0}");
+            GUILayout.Label($"보유 포인트             {profile.Points,8:N0}   " +
+                            $"(누적 {profile.LifetimePoints:N0})");
             GUILayout.Space(10f);
 
+            GUILayout.BeginHorizontal();
             if (GUILayout.Button("다음 화재로", GUILayout.Height(30f))) StartNextFire();
+            if (GUILayout.Button("상점", GUILayout.Height(30f), GUILayout.Width(120f)))
+            {
+                shopOpen = true;
+                shopMessage = "";
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Label("※ '다음 화재로'를 누를 때까지 발화하지 않는다.");
             GUILayout.EndArea();
+        }
+
+        /// <summary>
+        /// 상점. 결과 화면에서만 연다.
+        /// 구매한 것은 다음 화재에서 유닛이 새로 배치될 때 반영된다 — 이번 판에 소급되지 않는다.
+        /// </summary>
+        private void DrawShop()
+        {
+            const float width = 560f, height = 460f;
+            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
+                                         width, height), GUI.skin.box);
+
+            GUILayout.Label($"── 상점 ──      보유 포인트 {profile.Points:N0}");
+            GUILayout.Label("구매한 업그레이드는 다음 화재부터 적용된다.");
+            GUILayout.Space(6f);
+
+            IReadOnlyList<ShopItem> items = shopCatalog != null
+                ? shopCatalog.Items : System.Array.Empty<ShopItem>();
+
+            if (items.Count == 0)
+                GUILayout.Label("판매 목록이 비어 있다. ShopCatalog 애셋을 확인할 것.");
+
+            shopScroll = GUILayout.BeginScrollView(shopScroll, GUILayout.Height(300f));
+            foreach (ShopItem item in items)
+            {
+                if (item == null || item.maxLevel <= 0) continue;
+                DrawShopRow(item);
+            }
+            GUILayout.EndScrollView();
+
+            GUILayout.Space(4f);
+            GUILayout.Label(string.IsNullOrEmpty(shopMessage) ? " " : shopMessage);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("닫기", GUILayout.Height(30f))) shopOpen = false;
+            if (GUILayout.Button("다음 화재로", GUILayout.Height(30f), GUILayout.Width(160f)))
+            {
+                shopOpen = false;
+                StartNextFire();
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+        }
+
+        /// <summary>품목 한 줄. 살 수 없으면 버튼을 잠그되 이유는 가격으로 보여준다.</summary>
+        private void DrawShopRow(ShopItem item)
+        {
+            int level = profile.LevelOf(item.kind);
+            int price = profile.PriceOf(item.kind);
+            bool maxed = price < 0;
+            bool affordable = !maxed && profile.Points >= price;
+
+            GUILayout.BeginVertical(GUI.skin.box);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"{item.displayName}   Lv {level}/{item.maxLevel}",
+                            GUILayout.Width(230f));
+            GUILayout.Label($"현재 {profile.CurrentEffectText(item.kind, config)}",
+                            GUILayout.Width(150f));
+
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = affordable;
+            string label = maxed ? "최대" : $"{price:N0}점";
+            if (GUILayout.Button(label, GUILayout.Width(90f), GUILayout.Height(24f)))
+            {
+                profile.TryBuy(item.kind, out shopMessage);
+                Debug.Log($"[상점] {shopMessage}");
+            }
+            GUI.enabled = wasEnabled;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Label($"   {item.description}");
+            GUILayout.EndVertical();
         }
 
         private void StartNextFire()
         {
             grid.Reset();
-            unitManager = new UnitManager(grid, config);
+
+            // 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
+            unitManager = new UnitManager(grid, config, profile);
             gridRenderer.BindUnits(unitManager);
             gridRenderer.RebuildTerrain();
             gridRenderer.Refresh();
 
+            shopOpen = false;
             mission.BeginNextFire();
             measuring = false;
             simTime = 0f;
@@ -701,14 +819,13 @@ namespace Bushfire
             const float width = 430f;
             GUI.Box(new Rect(Screen.width - width - 12f, 12f, width, 54f),
                     $"화재 경과 게임 {GameMinutes:F0}분   최고 등급 [{FireIntensityNames.Of(worst)}]\n" +
-                    $"화선 {grid.PerimeterCells}셀   " +
+                    $"화선 {grid.PerimeterCells}셀 · 번질자리 {grid.ActiveFrontCells}   " +
                     (containable ? "▶ 아직 잡을 수 있다" : "▶ 직접공격으로는 이미 늦었다 — 앞을 막을 것"));
         }
 
         /// <summary>다 못 껐어도 성과가 보여야 한다. 기획서의 부분 점수제.</summary>
         private void DrawScorePanel()
         {
-            int crewTotal = unitManager.Crew.Members.Count + unitManager.Crew.Deaths;
             int trucksLost = 0;
             foreach (FireTruck truck in unitManager.Trucks) if (truck.Lost) trucksLost++;
 
@@ -718,7 +835,8 @@ namespace Bushfire
             GUILayout.Label($"진화한 셀     {grid.SuppressedCount}");
             GUILayout.Label($"방화선        {grid.FirebreakCount}셀");
             GUILayout.Label($"지켜낸 가연지 {grid.UnburntFlammableCount:N0}");
-            GUILayout.Label($"대원 생환     {unitManager.Crew.Members.Count} / {crewTotal}");
+            GUILayout.Label($"대원 생환     {unitManager.CrewAlive} / {unitManager.CrewTotal}" +
+                            (unitManager.Crews.Count > 1 ? $"  ({unitManager.Crews.Count}개 분대)" : ""));
             GUILayout.Label($"차량 소실     {trucksLost} / {unitManager.Trucks.Count}");
             GUILayout.EndArea();
         }
@@ -891,12 +1009,13 @@ namespace Bushfire
         {
             if (unitManager == null) return;
 
-            GUILayout.BeginArea(new Rect(10f, 420f, 280f, 265f), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(10f, 420f, 280f, 300f), GUI.skin.box);
 
             if (unitManager.Selected.Count == 0)
             {
                 GUILayout.Label("선택 없음 — 유닛을 좌클릭");
-                GUILayout.Label($"대원: {(unitManager.Crew.IsAboard ? "탑승 중" : "하차 상태")}");
+                foreach (CrewSquad squad in unitManager.Crews)
+                    GUILayout.Label($"{squad.Name}: {(squad.IsAboard ? "탑승 중" : "하차 상태")}");
             }
             else
             {
@@ -977,7 +1096,7 @@ namespace Bushfire
             if (keyboard.mKey.wasPressedThisFrame)
             {
                 grid.SetMeasurementMode(!grid.MeasurementMode);
-                unitManager = new UnitManager(grid, config);
+                unitManager = new UnitManager(grid, config, profile);
                 gridRenderer.BindUnits(unitManager);
                 gridRenderer.RebuildTerrain();
                 measuring = false;
@@ -1041,6 +1160,17 @@ namespace Bushfire
         {
             Mouse mouse = Mouse.current;
             if (mouse == null || viewCamera == null) return;
+
+            // 결과 화면·상점이 떠 있는 동안은 지도 입력을 막는다. 안 막으면 버튼을 누른
+            // 같은 클릭이 뒤쪽 지도에서 선택 박스로도 해석된다.
+            if (mission.Phase == MissionPhase.Report)
+            {
+                leftDragging = rightDragging = false;
+                gridRenderer.SelectionBox = null;
+                gridRenderer.FirebreakPreview = null;
+                hasHoveredCell = false;
+                return;
+            }
 
             HandleZoom(mouse);
             HandleMiddleDragPan(mouse);
@@ -1360,15 +1490,18 @@ namespace Bushfire
 
 #if UNITY_EDITOR
         /// <summary>씬 생성 전용. SerializedProperty를 거치지 않고 필드에 직접 대입한다.</summary>
-        public void EditorWire(SimConfig simConfig, FireGridRenderer renderer, Camera cam)
+        public void EditorWire(SimConfig simConfig, FireGridRenderer renderer, Camera cam,
+                              ShopCatalog catalog)
         {
             config = simConfig;
             gridRenderer = renderer;
             viewCamera = cam;
+            shopCatalog = catalog;
         }
 
         /// <summary>씬 생성 후 검증용.</summary>
-        public bool IsFullyWired => config != null && gridRenderer != null && viewCamera != null;
+        public bool IsFullyWired =>
+            config != null && gridRenderer != null && viewCamera != null && shopCatalog != null;
 #endif
     }
 }

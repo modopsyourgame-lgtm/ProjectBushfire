@@ -1,0 +1,134 @@
+using System.Collections.Generic;
+using UnityEngine;
+using Bushfire.Sim;
+
+namespace Bushfire.Game
+{
+    /// <summary>
+    /// 화재를 넘어 유지되는 플레이어 상태 — 보유 포인트와 구매한 업그레이드.
+    ///
+    /// SimConfig와 분리해 둔 이유: SimConfig는 "이 게임의 밸런스는 이렇다"는 설계값이고
+    /// 여기는 "이 플레이어가 지금까지 뭘 샀다"는 진행 상태다. 세이브 대상은 이쪽뿐이고,
+    /// 밸런스 패치로 SimConfig가 바뀌어도 플레이어 데이터는 그대로 살아남아야 한다.
+    /// </summary>
+    public class PlayerProfile
+    {
+        private readonly ShopCatalog catalog;
+        private readonly Dictionary<UpgradeKind, int> levels = new();
+
+        /// <summary>지금 쓸 수 있는 포인트.</summary>
+        public float Points { get; private set; }
+
+        /// <summary>지금까지 번 포인트 총합. 쓴 만큼 줄지 않는다.</summary>
+        public float LifetimePoints { get; private set; }
+
+        /// <summary>상점에서 쓴 포인트 총합.</summary>
+        public float SpentPoints { get; private set; }
+
+        public ShopCatalog Catalog => catalog;
+
+        public PlayerProfile(ShopCatalog catalog)
+        {
+            this.catalog = catalog;
+        }
+
+        /// <summary>정산에서 받은 포인트를 적립한다.</summary>
+        public void Earn(float points)
+        {
+            if (points <= 0f) return;
+            Points += points;
+            LifetimePoints += points;
+        }
+
+        public int LevelOf(UpgradeKind kind) => levels.TryGetValue(kind, out int level) ? level : 0;
+
+        public int MaxLevelOf(UpgradeKind kind)
+        {
+            ShopItem item = catalog != null ? catalog.Find(kind) : null;
+            return item != null ? item.maxLevel : 0;
+        }
+
+        public bool IsMaxed(UpgradeKind kind) => LevelOf(kind) >= MaxLevelOf(kind);
+
+        /// <summary>다음 하나를 살 때의 가격. 만렙이거나 판매하지 않으면 -1.</summary>
+        public int PriceOf(UpgradeKind kind)
+        {
+            ShopItem item = catalog != null ? catalog.Find(kind) : null;
+            if (item == null || LevelOf(kind) >= item.maxLevel) return -1;
+            return ShopCatalog.PriceAt(item, LevelOf(kind));
+        }
+
+        /// <summary>구매. 실패해도 이유를 문자열로 돌려준다 — 버튼을 잠그는 대신 이유를 보여준다.</summary>
+        public bool TryBuy(UpgradeKind kind, out string message)
+        {
+            ShopItem item = catalog != null ? catalog.Find(kind) : null;
+            if (item == null)
+            {
+                message = "판매하지 않는 품목이다.";
+                return false;
+            }
+
+            int level = LevelOf(kind);
+            if (level >= item.maxLevel)
+            {
+                message = $"{item.displayName}: 이미 최대 단계다.";
+                return false;
+            }
+
+            int price = ShopCatalog.PriceAt(item, level);
+            if (Points < price)
+            {
+                message = $"{item.displayName}: 포인트가 {price - Points:N0} 모자란다.";
+                return false;
+            }
+
+            Points -= price;
+            SpentPoints += price;
+            levels[kind] = level + 1;
+
+            message = $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} " +
+                      "(다음 화재부터 적용)";
+            return true;
+        }
+
+        // ── 파생 능력치. 유닛 생성 시점에 한 번 읽어 간다 ──────────
+        /// <summary>이번 화재에 출동할 소방차 대수.</summary>
+        public int TruckCountFor(SimConfig config) =>
+            config.TruckCount + Mathf.RoundToInt(TotalEffect(UpgradeKind.ExtraTruck));
+
+        /// <summary>출동할 대원 분대 수. 기본 1개.</summary>
+        public int CrewSquadCount => 1 + Mathf.RoundToInt(TotalEffect(UpgradeKind.ExtraCrew));
+
+        /// <summary>소방차 1대당 추가 탱크 용량(L).</summary>
+        public float WaterCapacityBonus => TotalEffect(UpgradeKind.TankCapacity);
+
+        /// <summary>방수 유량 배율. 1.25면 셀당 진화 시간이 80%가 된다.</summary>
+        public float SprayRateMultiplier => 1f + TotalEffect(UpgradeKind.SprayRate);
+
+        public float MoveSpeedMultiplier => 1f + TotalEffect(UpgradeKind.MoveSpeed);
+
+        public float FirebreakSpeedMultiplier => 1f + TotalEffect(UpgradeKind.FirebreakSpeed);
+
+        private float TotalEffect(UpgradeKind kind)
+        {
+            ShopItem item = catalog != null ? catalog.Find(kind) : null;
+            return item == null ? 0f : LevelOf(kind) * item.effectPerLevel;
+        }
+
+        /// <summary>상점 목록에 찍을 "지금 이 수치가 얼마인지" 한 줄.</summary>
+        public string CurrentEffectText(UpgradeKind kind, SimConfig config) => kind switch
+        {
+            UpgradeKind.ExtraTruck => $"소방차 {TruckCountFor(config)}대",
+            UpgradeKind.ExtraCrew => $"대원 분대 {CrewSquadCount}개",
+            UpgradeKind.TankCapacity =>
+                $"탱크 {config.TruckWaterCapacity + WaterCapacityBonus:N0}L",
+            UpgradeKind.SprayRate =>
+                $"셀당 {config.SprayDurationSeconds / SprayRateMultiplier:F2}초",
+            UpgradeKind.MoveSpeed =>
+                $"소방차 {config.TruckSpeedCellsPerSecond * MoveSpeedMultiplier:F1}셀/초",
+            UpgradeKind.FirebreakSpeed =>
+                $"셀당 {config.FirebreakSecondsPerCell / FirebreakSpeedMultiplier:F1}초",
+            _ => "",
+        };
+    }
+}

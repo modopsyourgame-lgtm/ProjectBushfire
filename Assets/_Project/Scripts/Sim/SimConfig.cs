@@ -66,37 +66,129 @@ namespace Bushfire.Sim
         [Tooltip("대기 상태에서 다음 화재가 나기까지의 게임 시간(분). 프로토타입은 짧게.")]
         [SerializeField] private float ignitionIntervalGameMinutes = 2f;
 
-        [Tooltip("이 게임 시간(시간)이 지나면 진압 실패로 종료한다.")]
-        [SerializeField] private float missionLimitGameHours = 24f;
+        [Tooltip("이 게임 시간(시간)이 지나면 진압 실패로 종료한다.\n" +
+                 "Fire Time Scale 24 기준 8시간 = 실시간 20분(1배속). 배속을 쓰면 더 짧다.")]
+        [SerializeField] private float missionLimitGameHours = 8f;
 
         [Header("포인트 — 성과")]
-        [Tooltip("진화한 셀 하나당 점수.")]
-        [SerializeField] private float pointsPerSuppressedCell = 10f;
+        [Tooltip("진화한 셀 하나당 점수. 이 게임의 주된 점수원이다.")]
+        [SerializeField] private float pointsPerSuppressedCell = 6f;
 
-        [Tooltip("화재 영향권 안에서 안 탄 가연 셀 하나당 점수.")]
-        [SerializeField] private float pointsPerProtectedCell = 2f;
+        [Tooltip("진화 점수에 곱할 통제 비율의 지수. 비율 = 진화 ÷ (진화 + 소실).\n" +
+                 "0이면 비율을 무시한다(절대 셀 수). 1이면 비율을 그대로 곱한다.\n" +
+                 "0.5(제곱근)면 완만해져 큰 불을 일부만 막아도 성과가 남는다.\n\n" +
+                 "이게 없으면 늦게 도착할수록 끌 셀이 많아져 점수원 자체가 커진다 —\n" +
+                 "감점으로 누르면 부분 점수제가 무너지고, 풀면 늦게 가는 게 최적이 된다.\n" +
+                 "비율로 바꾸면 '얼마나 많이 껐나'가 아니라 '불의 몇 %를 막았나'가 성과가 되어\n" +
+                 "그 딜레마 자체가 사라진다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float containmentRatioExponent = 0.5f;
 
-        [Tooltip("최초 도달 보너스의 최대치. 즉시 도달하면 이 값, 늦을수록 0에 수렴.")]
-        [SerializeField] private float arrivalBonusMax = 600f;
+        [Tooltip("불 가장자리에서 이 걸음 수 안에 있는 미착화 가연지를 '지킨 땅'으로 센다.\n" +
+                 "화재 반경에 비례시키면 큰 불에서 맵 전체가 잡혀 점수를 지배한다.")]
+        [Min(0)]
+        [SerializeField] private int protectedBandCells = 15;
+
+        [Tooltip("지킨 가연 셀 하나당 점수. 띠 면적이 수천 셀이라 단가는 낮아야 보조로 남는다.")]
+        [SerializeField] private float pointsPerProtectedCell = 0.3f;
+
+        [Tooltip("최초 도달 보너스의 최대치. 즉시 도달하면 이 값, 늦을수록 0에 수렴.\n" +
+                 "불을 5셀일 때 잡으면 끌 셀 자체가 없다 — 그때의 성과는 속도 그 자체다.\n" +
+                 "이 값이 작으면 늦게 가서 크게 키운 판이 항상 이긴다.")]
+        [SerializeField] private float arrivalBonusMax = 1000f;
 
         [Tooltip("도달 보너스가 0이 되는 시각(게임 분).")]
         [SerializeField] private float arrivalBonusZeroAtGameMinutes = 30f;
 
-        [Tooltip("대원 전원 생환 보너스.")]
-        [SerializeField] private float allCrewSurvivedBonus = 400f;
+        // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
+        // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
+        // 순직했을 때 감점만 치른다.
 
         [Tooltip("물 1L당 차감 점수.")]
         [SerializeField] private float waterCostPerLitre = 0.02f;
 
+        [Header("포인트 — 손실 감점")]
+        [Tooltip("잃은 셀 하나당 감점(연료의 감점 배수를 곱한 값 기준).\n" +
+                 "소진뿐 아니라 아직 타는 중인 셀도 포함한다 — 이미 잃은 땅이다.\n" +
+                 "이게 없으면 불을 키울수록 끌 셀이 늘어 늦게 갈수록 점수가 높아진다.")]
+        [SerializeField] private float lostCellPenalty = 5f;
+
+        [Tooltip("물 비용 + 소실 감점이 성과(합계×배율)에서 가져갈 수 있는 최대 비율.\n" +
+                 "0.55면 아무리 크게 태워도 성과의 45%는 남는다 — 부분 점수제의 바닥이다.\n" +
+                 "이 상한이 없으면 대형 화재에서 감점이 성과를 통째로 지워 0점이 된다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float lostPenaltyCapFraction = 0.55f;
+
+        [Tooltip("발화점에서 이 반경(셀) 안의 소실만 감점한다.\n" +
+                 "3대로 맵 전체를 방어할 수는 없다 — 맵 반대편이 탄 것은 지형 규모의 재난이지\n" +
+                 "진화 작전의 실패가 아니다. 60셀 = 1.2km.")]
+        [SerializeField] private float lostAssessRadiusCells = 60f;
+        // 감점은 난이도 배율을 곱하지 않는다. 어려운 불이었다고 순직이 덜 무거워지지 않는다.
+        // 이 둘은 규모가 아니라 실책이므로 화재 규모 비용 상한 밖에서 따로 뺀다.
+        // 실측 기준 한 판이 1,500~2,400점이다. 순직 1명이 판의 절반을 날리는 무게로 잡았다.
+        // 도달 보너스와 진화 단가를 낮추면 성과 규모가 줄므로 이 둘도 같이 내려야 한다 —
+        // 안 그러면 감점이 성과보다 커져 통제 실패가 전부 0점이 된다.
+        [Tooltip("대원 1명 순직당 감점. 기획서상 가장 무거운 손실이므로 차량보다 커야 한다.")]
+        [SerializeField] private float crewDeathPenalty = 1000f;
+
+        [Tooltip("소방차 1대 소실당 감점. 대원 순직보다는 가볍게 둔다.")]
+        [SerializeField] private float truckLossPenalty = 700f;
+
         [Header("포인트 — 난이도 배율")]
-        [Tooltip("조건 항목 하나당 배율 가산치.")]
-        [SerializeField] private float conditionStep = 0.15f;
+        // 배율 = 1 + Σ(가중치 × 항목점수). 항목점수는 전부 0~1로 정규화한다.
+        // 가중치 합이 곧 최대 가산치다(1.0 + 3.0 = 4.0).
+        //
+        // 정규화 구간(lo~hi)은 실측 분포에서 뽑았다. Run Difficulty Bench 참조.
+        // lo 이하면 0점, hi 이상이면 1점. 중앙값이 0.33 근처에 오도록 잡아야
+        // 배율 중앙값이 2.0이 된다.
+        [Tooltip("소방서에서 먼 정도. 가중치.")]
+        [SerializeField] private float difficultyDistanceWeight = 1.0f;
+
+        [Tooltip("주변 연료가 센 정도(잠재 규모). 가중치.")]
+        [SerializeField] private float difficultyFuelWeight = 0.9f;
+
+        [Tooltip("경사와 접근성. 가중치.")]
+        [SerializeField] private float difficultyTerrainWeight = 0.8f;
+
+        [Tooltip("강풍·급수원 거리 등 조건. 가중치.\n" +
+                 "풍속이 고정값인 동안에는 판마다 거의 변하지 않으므로 작게 둔다.")]
+        [SerializeField] private float difficultyConditionWeight = 0.3f;
+
+        [Tooltip("발화점~소방서 거리(셀)의 정규화 구간.")]
+        [SerializeField] private float distanceLoCells = 71f;
+        [SerializeField] private float distanceHiCells = 122f;
+
+        [Tooltip("주변 평균 연료 강도 계수의 정규화 구간. 초지 0.4 / 관목 0.8 / 유칼립투스 1.5")]
+        [SerializeField] private float fuelLoIntensity = 0.68f;
+        [SerializeField] private float fuelHiIntensity = 1.5f;
+
+        [Tooltip("주변 평균 경사(도)의 정규화 구간.")]
+        [SerializeField] private float slopeLoDegrees = 25f;
+        [SerializeField] private float slopeHiDegrees = 42f;
+
+        [Tooltip("가장 가까운 도로·하천까지 거리(셀)의 정규화 구간. 멀수록 접근이 어렵다.")]
+        [SerializeField] private float accessLoCells = 6.8f;
+        [SerializeField] private float accessHiCells = 40f;
+
+        [Tooltip("지형 점수에서 경사가 차지하는 비중. 나머지는 접근성.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float slopeShareOfTerrain = 0.6f;
+
+        [Tooltip("배율의 하한과 상한.")]
+        [SerializeField] private float difficultyMultiplierMin = 1.0f;
+        [SerializeField] private float difficultyMultiplierMax = 4.0f;
+
+        [Tooltip("조건 항목 하나당 조건 점수 가산치. 항목 3개라 0.34면 전부 걸릴 때 1.0이다.")]
+        [SerializeField] private float conditionStep = 0.34f;
 
         [Tooltip("강풍으로 치는 풍속 기준.")]
         [SerializeField] private float strongWindThreshold = 55f;
 
         [Tooltip("이 거리(셀)보다 급수원이 멀면 조건 난이도가 하나 붙는다.")]
         [SerializeField] private float noWaterNearbyCells = 40f;
+
+        [Tooltip("이 잠재 규모(0~1) 이상이면 조건 난이도가 하나 붙는다.")]
+        [SerializeField] private float highPotentialThreshold = 0.75f;
 
         [Header("화재 강도 (Byram)")]
         [Tooltip("시뮬 1초가 실제 화재 몇 초에 해당하는지. 확산 속도를 실제 단위로 환산할 때 쓴다.\n" +
@@ -477,15 +569,51 @@ namespace Bushfire.Sim
         public float MissionLimitGameHours => missionLimitGameHours;
 
         public float PointsPerSuppressedCell => pointsPerSuppressedCell;
+        public float ContainmentRatioExponent => Mathf.Clamp01(containmentRatioExponent);
+
+        /// <summary>통제 비율에 곱해질 완화 계수. 지수 0이면 항상 1(비율 무시).</summary>
+        public float ContainmentFactor(float ratio01)
+        {
+            float exponent = ContainmentRatioExponent;
+            if (exponent <= 0f) return 1f;
+            return Mathf.Pow(Mathf.Clamp01(ratio01), exponent);
+        }
+        public int ProtectedBandCells => Mathf.Max(0, protectedBandCells);
         public float PointsPerProtectedCell => pointsPerProtectedCell;
+        public float CrewDeathPenalty => crewDeathPenalty;
+        public float TruckLossPenalty => truckLossPenalty;
         public float ArrivalBonusMax => arrivalBonusMax;
         public float ArrivalBonusZeroAtGameMinutes => Mathf.Max(1f, arrivalBonusZeroAtGameMinutes);
-        public float AllCrewSurvivedBonus => allCrewSurvivedBonus;
         public float WaterCostPerLitre => waterCostPerLitre;
+        public float LostCellPenalty => lostCellPenalty;
+        public float LostPenaltyCapFraction => Mathf.Clamp01(lostPenaltyCapFraction);
+        public float LostAssessRadiusCells => Mathf.Max(1f, lostAssessRadiusCells);
+
+        public float DifficultyDistanceWeight => difficultyDistanceWeight;
+        public float DifficultyFuelWeight => difficultyFuelWeight;
+        public float DifficultyTerrainWeight => difficultyTerrainWeight;
+        public float DifficultyConditionWeight => difficultyConditionWeight;
+
+        public float DistanceLoCells => distanceLoCells;
+        public float DistanceHiCells => distanceHiCells;
+        public float FuelLoIntensity => fuelLoIntensity;
+        public float FuelHiIntensity => fuelHiIntensity;
+        public float SlopeLoDegrees => slopeLoDegrees;
+        public float SlopeHiDegrees => slopeHiDegrees;
+        public float AccessLoCells => accessLoCells;
+        public float AccessHiCells => accessHiCells;
+        public float SlopeShareOfTerrain => slopeShareOfTerrain;
+        public float DifficultyMultiplierMin => difficultyMultiplierMin;
+        public float DifficultyMultiplierMax => Mathf.Max(difficultyMultiplierMin, difficultyMultiplierMax);
 
         public float ConditionStep => conditionStep;
         public float StrongWindThreshold => strongWindThreshold;
         public float NoWaterNearbyCells => noWaterNearbyCells;
+        public float HighPotentialThreshold => highPotentialThreshold;
+
+        /// <summary>lo~hi 구간을 0~1로 편다. hi 이상은 1, lo 이하는 0.</summary>
+        public static float Normalize(float value, float lo, float hi) =>
+            Mathf.Clamp01((value - lo) / Mathf.Max(0.0001f, hi - lo));
 
         public float FireTimeScale => Mathf.Max(0.01f, fireTimeScale);
         public float HeatYieldKjPerKg => heatYieldKjPerKg;

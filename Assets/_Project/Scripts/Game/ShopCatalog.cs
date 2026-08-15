@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Bushfire.Game
+{
+    /// <summary>상점 판매 품목. 값은 전부 ShopCatalog 애셋에서 조정한다.</summary>
+    public enum UpgradeKind
+    {
+        /// <summary>소방차 추가 1대.</summary>
+        ExtraTruck,
+        /// <summary>대원 분대 추가 1개.</summary>
+        ExtraCrew,
+        /// <summary>물탱크 증설. 대당 용량 +N L.</summary>
+        TankCapacity,
+        /// <summary>살수 속도 개선. 셀당 진화 시간이 줄어든다(물 총량은 그대로).</summary>
+        SprayRate,
+        /// <summary>이동 속도 개선. 소방차·대원 모두.</summary>
+        MoveSpeed,
+        /// <summary>방화선 작업 속도 개선.</summary>
+        FirebreakSpeed,
+    }
+
+    /// <summary>품목 하나의 가격 곡선과 효과량.</summary>
+    [Serializable]
+    public class ShopItem
+    {
+        public UpgradeKind kind;
+
+        public string displayName = "";
+
+        [TextArea(1, 3)]
+        public string description = "";
+
+        [Tooltip("첫 구매 가격.")]
+        [Min(0)]
+        public int basePrice = 1000;
+
+        [Tooltip("레벨이 오를 때마다 가격에 곱해지는 배율. 1이면 계속 같은 가격.")]
+        [Min(1f)]
+        public float priceGrowth = 1.6f;
+
+        [Tooltip("최대 구매 횟수. 0이면 판매하지 않는다.")]
+        [Min(0)]
+        public int maxLevel = 3;
+
+        [Tooltip("레벨 1당 효과량. 의미는 품목마다 다르다 — 대수(1), 용량(L), 배율 가산치.")]
+        public float effectPerLevel = 1f;
+    }
+
+    /// <summary>
+    /// 상점 판매 목록. 가격·효과량을 코드에서 분리한다.
+    ///
+    /// 가격 기준: 화재 3~5판을 잘 처리하면 소방차 1대를 살 수 있는 정도.
+    ///
+    /// 점수 벤치(Tools > ProjectBushfire > Run Score Bench)의 '빠른 완전진압' 중앙값이
+    /// 기준이다. 소실 감점과 생환 보너스 삭제가 들어간 뒤로 잘 처리한 판이 약 1,670점이므로
+    /// 소방차 7,000점 ≈ 4판. 나머지는 그 비율에 맞춰 잡았다.
+    /// 밸런스가 바뀌면 벤치를 다시 돌리고 basePrice만 고칠 것 — 코드는 안 건드려도 된다.
+    /// </summary>
+    [CreateAssetMenu(fileName = "ShopCatalog", menuName = "Bushfire/Shop Catalog")]
+    public class ShopCatalog : ScriptableObject
+    {
+        [Tooltip("판매 목록. 배열 순서가 곧 상점에 표시되는 순서다.")]
+        [SerializeField] private ShopItem[] items = DefaultItems();
+
+        public IReadOnlyList<ShopItem> Items => items;
+
+        public ShopItem Find(UpgradeKind kind)
+        {
+            if (items == null) return null;
+            foreach (ShopItem item in items)
+                if (item != null && item.kind == kind) return item;
+            return null;
+        }
+
+        /// <summary>레벨 level(0부터)에서 다음 하나를 살 때의 가격.</summary>
+        public static int PriceAt(ShopItem item, int level)
+        {
+            if (item == null) return -1;
+            float growth = Mathf.Max(1f, item.priceGrowth);
+            return Mathf.RoundToInt(item.basePrice * Mathf.Pow(growth, Mathf.Max(0, level)));
+        }
+
+        /// <summary>
+        /// 기본 판매 목록. 새 애셋을 만들 때의 시작값이다.
+        /// 여기 숫자는 어디까지나 출발점 — 실측 후 애셋에서 조정한다.
+        /// </summary>
+        public static ShopItem[] DefaultItems() => new[]
+        {
+            new ShopItem
+            {
+                kind = UpgradeKind.ExtraTruck,
+                displayName = "소방차 추가",
+                description = "출동 대수가 1대 늘어난다. 전선을 둘로 나눌 수 있게 되는 가장 큰 변화.",
+                basePrice = 7000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.ExtraCrew,
+                displayName = "대원 분대 추가",
+                description = "방화선을 두 곳에서 동시에 팔 수 있다. 물을 쓰지 않는 전력.",
+                basePrice = 3500, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.TankCapacity,
+                displayName = "물탱크 증설",
+                description = "소방차 1대당 탱크 용량 +1000L. 급수 왕복 횟수가 줄어든다.",
+                basePrice = 2000, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.SprayRate,
+                displayName = "살수 속도 개선",
+                description = "방수 유량이 늘어 셀당 진화 시간이 줄어든다. 쓰는 물의 총량은 그대로.",
+                basePrice = 2400, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.MoveSpeed,
+                displayName = "이동 속도 개선",
+                description = "소방차와 대원 모두 빨라진다. 출동 지연과 급수 왕복이 함께 줄어든다.",
+                basePrice = 2200, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.FirebreakSpeed,
+                displayName = "방화선 작업 속도 개선",
+                description = "대원이 셀 하나를 파는 시간이 줄어든다. 앞을 막는 전술의 성패를 가른다.",
+                basePrice = 2000, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
+            },
+        };
+
+#if UNITY_EDITOR
+        /// <summary>애셋 생성 직후 기본 목록을 채운다. 이미 있으면 건드리지 않는다.</summary>
+        public void EditorFillIfEmpty()
+        {
+            if (items != null && items.Length > 0) return;
+            items = DefaultItems();
+        }
+#endif
+    }
+}

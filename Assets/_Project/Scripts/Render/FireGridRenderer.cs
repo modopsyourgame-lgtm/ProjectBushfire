@@ -456,10 +456,10 @@ namespace Bushfire.Render
             }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
-            if (units.Crew != null)
+            foreach (CrewSquad crew in units.Crews)
             {
-                for (int i = units.Crew.PlanIndex; i < units.Crew.PlannedCells.Count; i++)
-                    SetCell(units.Crew.PlannedCells[i], palette.FirebreakPlanColor);
+                for (int i = crew.PlanIndex; i < crew.PlannedCells.Count; i++)
+                    SetCell(crew.PlannedCells[i], palette.FirebreakPlanColor);
             }
 
             if (FirebreakPreview != null)

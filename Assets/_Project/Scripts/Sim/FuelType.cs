@@ -31,6 +31,11 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float naturalIgnitionWeight = 1f;
 
+        [Tooltip("이 셀이 타 없어졌을 때의 감점 배수. 1이 기본, 건물은 마을 소실이므로 크게.\n" +
+                 "0이면 타도 감점하지 않는다(도로·수면).")]
+        [Min(0f)]
+        [SerializeField] private float lossPenaltyMultiplier = 1f;
+
         public string DisplayName => displayName;
         public bool Flammable => flammable;
         public float FuelAmount => fuelAmount;
@@ -39,5 +44,8 @@ namespace Bushfire.Sim
         public float BurnSeconds => Mathf.Max(0.01f, burnSeconds);
         public float Intensity => intensity;
         public float NaturalIgnitionWeight => naturalIgnitionWeight;
+
+        /// <summary>소진 감점 배수. 건물처럼 잃으면 안 되는 것일수록 크다.</summary>
+        public float LossPenaltyMultiplier => lossPenaltyMultiplier;
     }
 }

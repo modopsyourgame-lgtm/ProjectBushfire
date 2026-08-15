@@ -11,6 +11,9 @@ namespace Bushfire.Sim
     {
         private readonly SimConfig config;
         private readonly Cell[] cells;
+
+        /// <summary>지킨 면적 BFS의 작업 버퍼. 정산 때만 쓰므로 재사용한다.</summary>
+        private int[] bandDistance;
         private bool dirty;
 
         private int originX, originY;
@@ -245,11 +248,32 @@ namespace Bushfire.Sim
         /// </summary>
         public int PerimeterCells { get; private set; }
 
+        /// <summary>
+        /// 아직 번질 수 있는 자리의 총수 = 화선 + 미착화 가연지에 맞닿은 잔불.
+        /// 0이면 불이 더 나아갈 곳이 없다 — 이것이 '통제 완료'의 정의다.
+        /// 다 꺼질 때까지 기다리면 유칼립투스림 한 셀이 1200 시뮬초를 타므로
+        /// 판이 끝나지 않는다. 진화 작전의 종료는 완전 소화가 아니라 화선 통제다.
+        /// </summary>
+        public int ActiveFrontCells { get; private set; }
+
         /// <summary>대원이 파낸 방화선 셀 수.</summary>
         public int FirebreakCount { get; private set; }
 
         /// <summary>아직 타지 않은 가연 셀 수. 지켜낸 땅이다.</summary>
         public int UnburntFlammableCount { get; private set; }
+
+        /// <summary>
+        /// 잃은 셀 수 = 불이 손댔고 진화되지 않은 셀. 소진 + 연소중 + 착화 + 잔불.
+        /// 소진(Burnt)만 세면 안 된다 — 통제가 끝난 시점에도 대부분의 셀은 아직 타는 중이고
+        /// (유칼립투스림은 한 셀이 1200초 탄다) 그 셀들도 이미 잃은 땅이다.
+        /// </summary>
+        public int LostCount { get; private set; }
+
+        /// <summary>
+        /// 잃은 셀의 감점 가중치 합. 건물처럼 잃으면 안 되는 연료는 셀 하나가 여러 몫이다.
+        /// 셀 수가 아니라 가중치로 세야 "초지 100셀"과 "마을 10셀"이 구분된다.
+        /// </summary>
+        public float LostLossWeight { get; private set; }
 
         /// <summary>
         /// 연료 가중치와 경사에 따라 자연 발화 지점을 고른다.
@@ -285,7 +309,116 @@ namespace Bushfire.Sim
             return found;
         }
 
-        /// <summary>반경 안에서 아직 타지 않은 가연 셀 수. 지켜낸 면적 채점에 쓴다.</summary>
+        /// <summary>
+        /// 불이 손댄 자리에서 bandCells 걸음 이내에 있는, 아직 안 탄 가연 셀 수.
+        /// 지켜낸 면적 채점에 쓴다.
+        ///
+        /// 착화점 기준 원으로 재면 안 된다 — 반경 212셀짜리 불에 ×1.5를 하면
+        /// 판정 원이 318셀이 되어 200×200 맵을 통째로 덮고, 아무것도 안 한 땅까지
+        /// 전부 '지킨 것'으로 계산된다. 실제로 지킨 것은 화선 바로 앞에서 멈춘 땅이므로
+        /// 불의 가장자리에서 일정 폭의 띠만 센다. 띠 넓이는 화재 둘레에만 비례하므로
+        /// 면적처럼 제곱으로 폭발하지 않는다.
+        ///
+        /// 거리는 8방향 걸음 수(체비셰프)다. 정확한 유클리드 거리보다 값이 조금 후하지만
+        /// 판당 한 번만 도는 계산이라 이 편이 싸고 결과도 안정적이다.
+        /// </summary>
+        public int CountUnburntNearFire(int bandCells)
+        {
+            if (bandCells <= 0) return 0;
+
+            if (bandDistance == null || bandDistance.Length != cells.Length)
+                bandDistance = new int[cells.Length];
+            System.Array.Fill(bandDistance, -1);
+
+            // 다중 시작점 BFS. 불이 손댄 셀 전부에서 동시에 퍼져 나간다.
+            var queue = new Queue<int>();
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i].state == CellState.Unburnt) continue;
+                bandDistance[i] = 0;
+                queue.Enqueue(i);
+            }
+
+            int count = 0;
+            while (queue.Count > 0)
+            {
+                int i = queue.Dequeue();
+                int step = bandDistance[i] + 1;
+                if (step > bandCells) continue;
+
+                int x = i % Width;
+                int y = i / Width;
+
+                for (int oy = -1; oy <= 1; oy++)
+                {
+                    int ny = y + oy;
+                    if (ny < 0 || ny >= Height) continue;
+
+                    for (int ox = -1; ox <= 1; ox++)
+                    {
+                        if (ox == 0 && oy == 0) continue;
+                        int nx = x + ox;
+                        if (nx < 0 || nx >= Width) continue;
+
+                        int n = ny * Width + nx;
+                        if (bandDistance[n] >= 0) continue;          // 이미 더 가까이서 닿았다
+                        if (cells[n].state != CellState.Unburnt) continue;
+
+                        bandDistance[n] = step;
+
+                        // 도로·수면은 애초에 탈 수 없으므로 지킨 것이 아니다.
+                        if (IsCellFlammable(cells[n])) count++;
+
+                        queue.Enqueue(n);
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// 발화점에서 반경 안에 있는, 잃은 셀의 수와 감점 가중치.
+        ///
+        /// 맵 반대편까지 번진 불은 더 이상 진화 작전의 실패가 아니라 지형 규모의 재난이다.
+        /// 3대로 4km를 방어할 수 없으므로, 애초에 막을 수 있었던 범위 안에서만 책임을 묻는다.
+        /// 지킨 면적을 화선 주변 띠로 한정한 것과 같은 이유다.
+        /// </summary>
+        public void CountLostWithin(Vector2 center, float radiusCells,
+                                    out int count, out float weight)
+        {
+            count = 0;
+            weight = 0f;
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(center.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(center.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(center.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(center.y + radiusCells));
+            float radiusSqr = radiusCells * radiusCells;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    int i = y * Width + x;
+                    if (!IsLostState(cells[i].state)) continue;
+
+                    float dx = x + 0.5f - center.x;
+                    float dy = y + 0.5f - center.y;
+                    if (dx * dx + dy * dy > radiusSqr) continue;
+
+                    count++;
+                    if (cells[i].fuel != null) weight += cells[i].fuel.LossPenaltyMultiplier;
+                }
+            }
+        }
+
+        /// <summary>불이 손댔고 구하지 못한 상태인지. 진화(Suppressed)와 미착화는 제외.</summary>
+        private static bool IsLostState(CellState state) =>
+            state is CellState.Igniting or CellState.Burning
+                  or CellState.Smouldering or CellState.Burnt;
+
+        /// <summary>반경 안에서 아직 타지 않은 가연 셀 수.</summary>
         public int CountUnburntWithin(Vector2 center, float radiusCells)
         {
             int minX = Mathf.Max(0, Mathf.FloorToInt(center.x - radiusCells));
@@ -654,6 +787,14 @@ namespace Bushfire.Sim
         }
 
         /// <summary>미착화 가연 이웃이 하나라도 있으면 활성 화선이다.</summary>
+        /// <summary>불이 손댔고 구하지 못한 셀 하나를 손실에 더한다.
+        /// 연료 참조는 소진 후에도 남는다(연료량만 0이 된다).</summary>
+        private void AddLoss(int i, ref int lost, ref float weight)
+        {
+            lost++;
+            if (cells[i].fuel != null) weight += cells[i].fuel.LossPenaltyMultiplier;
+        }
+
         private bool HasUnburntNeighbour(int x, int y)
         {
             for (int oy = -1; oy <= 1; oy++)
@@ -868,6 +1009,9 @@ namespace Bushfire.Sim
             SimClock = 0f;
             TotalIgnitions = 0;
             PerimeterCells = 0;
+            ActiveFrontCells = 0;
+            LostCount = 0;
+            LostLossWeight = 0f;
             FirebreakCount = 0;
             smoothedSimSpreadRate = 0f;
             lastMacroLogTime = 0f;
@@ -1113,7 +1257,10 @@ namespace Bushfire.Sim
             int suppressed = 0;
             int smouldering = 0;
             int perimeter = 0;
+            int front = 0;
             int unburntFlammable = 0;
+            int lost = 0;
+            float lostLossWeight = 0f;
             float maxRadiusSqr = 0f;
             float maxDownwind = 0f;
             float maxUpwind = 0f;
@@ -1206,12 +1353,22 @@ namespace Bushfire.Sim
                         case CellState.Burning:
                             burning++;
                             gradeCounts[(int)config.GradeOf(CurrentIntensity(cells[i]))]++;
-                            if (HasUnburntNeighbour(x, y)) perimeter++;
+                            if (HasUnburntNeighbour(x, y)) { perimeter++; front++; }
                             TrySpotFire(x, y, i, dt);
+                            AddLoss(i, ref lost, ref lostLossWeight);
                             break;
-                        case CellState.Smouldering: smouldering++; break;
+                        case CellState.Smouldering:
+                            smouldering++;
+                            // 잔불도 미착화 가연지에 닿아 있으면 되살아나 번질 수 있다.
+                            // 화선에는 넣지 않는다 — 지금 번지는 중은 아니므로.
+                            if (HasUnburntNeighbour(x, y)) front++;
+                            AddLoss(i, ref lost, ref lostLossWeight);
+                            break;
                         case CellState.Suppressed: suppressed++; break;
-                        case CellState.Burnt: burnt++; break;
+                        case CellState.Burnt:
+                            burnt++;
+                            AddLoss(i, ref lost, ref lostLossWeight);
+                            break;
                         default:
                             // 미착화. 지켜낸 땅으로 세고, 반경 계산 대상에서는 뺀다.
                             if (IsCellFlammable(cells[i])) unburntFlammable++;
@@ -1271,7 +1428,10 @@ namespace Bushfire.Sim
             SuppressedCount = suppressed;
             SmoulderingCount = smouldering;
             PerimeterCells = perimeter;
+            ActiveFrontCells = front;
             UnburntFlammableCount = unburntFlammable;
+            LostCount = lost;
+            LostLossWeight = lostLossWeight;
             MaxRadiusCells = Mathf.Sqrt(maxRadiusSqr);   // 제곱근은 틱당 한 번만
             MaxDownwindCells = maxDownwind;
             MaxUpwindCells = maxUpwind;

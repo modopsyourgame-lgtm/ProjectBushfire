@@ -20,6 +20,10 @@ namespace Bushfire.Units
         private int planIndex;
         private float digElapsed;
 
+        // 상점 업그레이드. 생성 시점에 한 번 읽어 박아 둔다 — 화재 도중에는 바뀌지 않는다.
+        private readonly float speedMultiplier;
+        private readonly float digSpeedMultiplier;
+
         /// <summary>아직 파지 않은 방화선 계획 셀. 렌더러가 미리보기로 그린다.</summary>
         public IReadOnlyList<Vector2Int> PlannedCells => plannedCells;
         public int PlanIndex => planIndex;
@@ -35,15 +39,27 @@ namespace Bushfire.Units
         public IReadOnlyList<string> Injured => injured;
         public int Deaths { get; private set; }
 
-        public CrewSquad(Vector2 startPosition, FireTruck startCarrier, int memberCount, System.Random rng)
+        public CrewSquad(Vector2 startPosition, FireTruck startCarrier, int memberCount,
+                         System.Random rng, Game.PlayerProfile profile = null, string label = null)
         {
-            Name = "대원 분대";
+            Name = string.IsNullOrEmpty(label) ? "대원 분대" : label;
             Position = startPosition;
             carrier = startCarrier;
             IsAboard = startCarrier != null;
 
+            speedMultiplier = profile != null ? profile.MoveSpeedMultiplier : 1f;
+            digSpeedMultiplier = profile != null ? profile.FirebreakSpeedMultiplier : 1f;
+
             for (int i = 0; i < memberCount; i++) members.Add(AussieNames.Next(rng));
         }
+
+        /// <summary>업그레이드가 반영된 도보 속도(셀/초).</summary>
+        private float SpeedOf(SimConfig config) =>
+            config.CrewSpeedCellsPerSecond * speedMultiplier;
+
+        /// <summary>업그레이드가 반영된 방화선 셀당 작업 시간(초).</summary>
+        private float DigSecondsOf(SimConfig config) =>
+            config.FirebreakSecondsPerCell / Mathf.Max(0.01f, digSpeedMultiplier);
 
         /// <summary>
         /// 위험도가 한계에 닿으면 부상자가 나오고, 이미 부상자가 있으면 사망한다.
@@ -58,7 +74,7 @@ namespace Bushfire.Units
             if (!injured.Contains(victim))
             {
                 injured.Add(victim);
-                Debug.LogWarning($"[사상] {victim} 부상 — 즉시 후퇴할 것.");
+                Debug.LogWarning($"[사상] {Name} · {victim} 부상 — 즉시 후퇴할 것.");
             }
             else
             {
@@ -70,7 +86,7 @@ namespace Bushfire.Units
                 if (members.Count == 0)
                 {
                     Lost = true;
-                    Debug.LogError("[사망] 분대 전멸.");
+                    Debug.LogError($"[사망] {Name} 전멸.");
                 }
             }
 
@@ -187,18 +203,18 @@ namespace Bushfire.Units
                         Debug.Log("[대원] 탑승 완료.");
                         break;
                     }
-                    MoveToward(carrier.Position, config.CrewSpeedCellsPerSecond, dt, grid, config, false);
+                    MoveToward(carrier.Position, SpeedOf(config), dt, grid, config, false);
                     break;
 
                 case CrewState.Moving:
-                    if (MoveToward(CellCenter(moveTarget), config.CrewSpeedCellsPerSecond,
+                    if (MoveToward(CellCenter(moveTarget), SpeedOf(config),
                                    dt, grid, config, false))
                         state = CrewState.Idle;
                     break;
 
                 case CrewState.WalkingToWorkCell:
                     if (planIndex >= plannedCells.Count) { state = CrewState.Idle; break; }
-                    if (MoveToward(CellCenter(plannedCells[planIndex]), config.CrewSpeedCellsPerSecond,
+                    if (MoveToward(CellCenter(plannedCells[planIndex]), SpeedOf(config),
                                    dt, grid, config, false))
                     {
                         state = CrewState.Digging;
@@ -208,7 +224,7 @@ namespace Bushfire.Units
 
                 case CrewState.Digging:
                     digElapsed += dt;
-                    if (digElapsed < config.FirebreakSecondsPerCell) break;
+                    if (digElapsed < DigSecondsOf(config)) break;
 
                     Vector2Int cell = plannedCells[planIndex];
                     grid.BuildFirebreak(cell.x, cell.y);   // 이미 타는 셀이면 무시된다
