@@ -100,6 +100,28 @@ namespace Bushfire.Sim
         [Tooltip("도달 보너스가 0이 되는 시각(게임 분).")]
         [SerializeField] private float arrivalBonusZeroAtGameMinutes = 30f;
 
+        // ── 억제 보너스 ───────────────────────────────────────────
+        // 통제 비율이 "얼마나 잡았나"라면 이쪽은 "얼마나 안 키웠나"다. 서로 다른 성과다.
+        // 10셀에서 막은 판은 통제 비율 100%인데도 절대 셀 수가 적어 점수가 안 나온다.
+        // 그 공백을 메우는 항목이고, 기획서의 "초기에 닿아 작게 막는 것이 최대 성과"와 맞는다.
+        //
+        //   억제율 = 1 - (실제 최종 규모 / 잠재 최대 규모)
+        //
+        // 잠재 규모는 발화 시점에 고정된 난이도의 잠재 규모(0~1)로 정한다.
+        // 늦게 가서 불을 키워도 분모가 커지지 않으므로 어뷰징이 되지 않는다.
+        [Tooltip("억제율이 1일 때(불을 거의 키우지 않았을 때) 받는 보너스의 최대치.")]
+        [SerializeField] private float containmentBonusMax = 500f;
+
+        [Tooltip("잠재 규모 0에서의 최대 화재 크기(셀). 연료가 약한 곳은 저절로 작게 끝난다.\n" +
+                 "실측 화재 크기가 5~4,256셀이라 하한이 낮으면 억제율이 0/1로만 갈려\n" +
+                 "보너스가 켜짐/꺼짐이 된다. 중간 규모 판이 중간값을 받도록 잡을 것.")]
+        [Min(1f)]
+        [SerializeField] private float potentialSizeMinCells = 600f;
+
+        [Tooltip("잠재 규모 1에서의 최대 화재 크기(셀). 유칼립투스림·강풍이면 여기까지 간다.")]
+        [Min(1f)]
+        [SerializeField] private float potentialSizeMaxCells = 5000f;
+
         // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
         // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
         // 순직했을 때 감점만 치른다.
@@ -612,6 +634,12 @@ namespace Bushfire.Sim
         public float TruckLossPenalty => truckLossPenalty;
         public float ArrivalBonusMax => arrivalBonusMax;
         public float ArrivalBonusZeroAtGameMinutes => Mathf.Max(1f, arrivalBonusZeroAtGameMinutes);
+        public float ContainmentBonusMax => containmentBonusMax;
+
+        /// <summary>발화 시점의 잠재 규모(0~1)를 셀 수로 옮긴다. 억제율의 분모다.</summary>
+        public float PotentialSizeCells(float potentialScale01) =>
+            Mathf.Lerp(potentialSizeMinCells, potentialSizeMaxCells,
+                       Mathf.Clamp01(potentialScale01));
         public float WaterCostPerLitre => waterCostPerLitre;
         public float LostCellPenalty => lostCellPenalty;
         public float LostPenaltyCapFraction => Mathf.Clamp01(lostPenaltyCapFraction);

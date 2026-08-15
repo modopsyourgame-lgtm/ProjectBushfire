@@ -21,6 +21,10 @@ namespace Bushfire.Game
     /// 전원 생환 보너스는 없다. 대원이 사는 것은 기본값이지 성과가 아니므로
     /// 죽었을 때 감점만 치른다.
     ///
+    /// 억제 보너스는 통제 비율과 다른 성과를 잰다. 비율은 "얼마나 잡았나"이고
+    /// 억제는 "얼마나 안 키웠나"다. 10셀에서 막은 판은 비율이 100%여도 끌 셀이 없어
+    /// 점수가 안 나오는데, 그게 사실은 최고의 결과다. 그 공백을 메우는 항목이다.
+    ///
     /// 감점에는 난이도 배율을 곱하지 않는다. 어려운 불이었다고 순직이 덜 무거워지지 않는다.
     /// 배율을 곱하면 오히려 어려운 판에서 손실이 상대적으로 가벼워진다.
     /// </summary>
@@ -28,7 +32,16 @@ namespace Bushfire.Game
     {
         public readonly int SuppressedCells, ProtectedCells, CrewAlive, CrewTotal;
         public readonly int CrewDeaths, TrucksLost;
-        public readonly float SuppressedPoints, ProtectedPoints, ArrivalBonus;
+        public readonly float SuppressedPoints, ProtectedPoints, ArrivalBonus, ContainmentBonus;
+
+        /// <summary>발화 시점 잠재 규모를 셀 수로 옮긴 값. 억제율의 분모다.</summary>
+        public readonly float PotentialCells;
+
+        /// <summary>실제 최종 규모(손댄 셀) = 진화 + 소실.</summary>
+        public readonly float ActualCells;
+
+        /// <summary>억제율 = 1 − 실제/잠재. 불을 얼마나 안 키웠는가.</summary>
+        public readonly float SuppressionRate;
         public readonly float RawScore, Multiplier, WaterUsedLitres, WaterCost;
         public readonly float LostCells, LostLossWeight, LostPenaltyBeforeCap;
 
@@ -65,6 +78,8 @@ namespace Bushfire.Game
                              float containmentRatio, float containmentFactor,
                              float suppressedPoints,
                              float protectedPoints, float arrivalBonus,
+                             float containmentBonus, float potentialCells, float actualCells,
+                             float suppressionRate,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
                              float scaleCost, float scaleCostBeforeCap,
@@ -83,8 +98,12 @@ namespace Bushfire.Game
             SuppressedPoints = suppressedPoints;
             ProtectedPoints = protectedPoints;
             ArrivalBonus = arrivalBonus;
+            ContainmentBonus = containmentBonus;
+            PotentialCells = potentialCells;
+            ActualCells = actualCells;
+            SuppressionRate = suppressionRate;
 
-            RawScore = suppressedPoints + protectedPoints + arrivalBonus;
+            RawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus;
             Multiplier = multiplier;
             WaterUsedLitres = waterUsed;
             WaterCost = waterCost;
@@ -148,7 +167,16 @@ namespace Bushfire.Game
 
             int crewDeaths = units.CrewDeaths;
 
-            float rawScore = suppressedPoints + protectedPoints + arrivalBonus;
+            // 억제 보너스: 잠재 규모 대비 실제로 얼마나 작게 막았는가.
+            // 통제 비율(얼마나 잡았나)과는 다른 성과다 — 10셀에서 막은 판은 비율이 100%여도
+            // 끌 셀이 없어 점수가 안 나온다. 그게 사실은 최고의 결과인데도.
+            // 분모는 발화 시점에 고정된 잠재 규모라 늦게 가서 키워도 커지지 않는다.
+            float potentialCells = config.PotentialSizeCells(mission.Difficulty.PotentialScale);
+            float actualCells = grid.SuppressedCount + lostCells;
+            float suppressionRate = Mathf.Clamp01(1f - actualCells / Mathf.Max(1f, potentialCells));
+            float containmentBonus = config.ContainmentBonusMax * suppressionRate;
+
+            float rawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus;
             float earned = rawScore * mission.DifficultyMultiplier;
 
             // 그리고 상한을 건다. 아무리 크게 태워도 성과의 일정 비율은 남아야
@@ -163,6 +191,7 @@ namespace Bushfire.Game
                 grid.SuppressedCount, protectedCells, crewAlive, crewTotal, crewDeaths, trucksLost,
                 containmentRatio, containmentFactor,
                 suppressedPoints, protectedPoints, arrivalBonus,
+                containmentBonus, potentialCells, actualCells, suppressionRate,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, lostPenaltyRaw, scaleCost, scaleCostRaw,
                 crewDeaths * config.CrewDeathPenalty, trucksLost * config.TruckLossPenalty);

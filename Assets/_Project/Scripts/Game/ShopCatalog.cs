@@ -54,8 +54,8 @@ namespace Bushfire.Game
     /// 가격 기준: 화재 3~5판을 잘 처리하면 소방차 1대를 살 수 있는 정도.
     ///
     /// 점수 벤치(Tools > ProjectBushfire > Run Score Bench)의 '빠른 완전진압' 중앙값이
-    /// 기준이다. 소실 감점과 생환 보너스 삭제가 들어간 뒤로 잘 처리한 판이 약 1,670점이므로
-    /// 소방차 7,000점 ≈ 4판. 나머지는 그 비율에 맞춰 잡았다.
+    /// 기준이다. 소실 감점과 생환 보너스 삭제가 들어간 뒤로 잘 처리한 판이 약 2,960점이므로
+    /// 소방차 12,000점 ≈ 4판. 나머지는 그 비율에 맞춰 잡았다.
     /// 밸런스가 바뀌면 벤치를 다시 돌리고 basePrice만 고칠 것 — 코드는 안 건드려도 된다.
     /// </summary>
     [CreateAssetMenu(fileName = "ShopCatalog", menuName = "Bushfire/Shop Catalog")]
@@ -93,42 +93,42 @@ namespace Bushfire.Game
                 kind = UpgradeKind.ExtraTruck,
                 displayName = "소방차 추가",
                 description = "출동 대수가 1대 늘어난다. 전선을 둘로 나눌 수 있게 되는 가장 큰 변화.",
-                basePrice = 7000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                basePrice = 12000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.ExtraCrew,
                 displayName = "대원 분대 추가",
                 description = "방화선을 두 곳에서 동시에 팔 수 있다. 물을 쓰지 않는 전력.",
-                basePrice = 3500, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                basePrice = 6000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.TankCapacity,
                 displayName = "물탱크 증설",
                 description = "소방차 1대당 탱크 용량 +1000L. 급수 왕복 횟수가 줄어든다.",
-                basePrice = 2000, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
+                basePrice = 3400, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.SprayRate,
                 displayName = "살수 속도 개선",
                 description = "방수 유량이 늘어 셀당 진화 시간이 줄어든다. 쓰는 물의 총량은 그대로.",
-                basePrice = 2400, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
+                basePrice = 4100, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.MoveSpeed,
                 displayName = "이동 속도 개선",
                 description = "소방차와 대원 모두 빨라진다. 출동 지연과 급수 왕복이 함께 줄어든다.",
-                basePrice = 2200, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
+                basePrice = 3800, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.FirebreakSpeed,
                 displayName = "방화선 작업 속도 개선",
                 description = "대원이 셀 하나를 파는 시간이 줄어든다. 앞을 막는 전술의 성패를 가른다.",
-                basePrice = 2000, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
+                basePrice = 3400, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
             },
         };
 

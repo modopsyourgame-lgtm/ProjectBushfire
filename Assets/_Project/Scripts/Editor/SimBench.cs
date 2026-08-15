@@ -108,7 +108,7 @@ namespace Bushfire.EditorTools
             var rows = new List<string>
             {
                 "lostCellPenalty,scenario,seed,contained,gameMin,suppressed,burnt,protected,crewAlive,crewDead," +
-                "trucksLost,suppressedPts,protectedPts,arrivalPts,raw,mult,waterL," +
+                "trucksLost,suppressedPts,protectedPts,arrivalPts,containBonus,suppRate,potCells,raw,mult,waterL," +
                 "waterCost,scaleCost,scaleCostRaw,capped,crewPenalty,truckPenalty,ratio,factor,total",
             };
 
@@ -392,11 +392,12 @@ namespace Bushfire.EditorTools
             Game.MissionScore s = r.score;
             return string.Format(CultureInfo.InvariantCulture,
                 "{0},{1},{2},{3:F1},{4},{5},{6},{7},{8},{9},{10:F0},{11:F0},{12:F0}," +
-                "{13:F0},{14:F2},{15:F0},{16:F0},{17:F0},{18:F0},{19},{20:F0},{21:F0}," +
-                "{22:F3},{23:F3},{24:F0}",
+                "{13:F0},{14:F3},{15:F0},{16:F0},{17:F2},{18:F0},{19:F0},{20:F0},{21:F0}," +
+                "{22},{23:F0},{24:F0},{25:F3},{26:F3},{27:F0}",
                 ScenarioName(scenario), seed, r.contained ? 1 : 0, r.gameMinutes,
                 r.suppressed, r.score.LostCells, r.protectedCells, r.crewAlive, r.crewDead, r.trucksLost,
                 s.SuppressedPoints, s.ProtectedPoints, s.ArrivalBonus,
+                s.ContainmentBonus, s.SuppressionRate, s.PotentialCells,
                 s.RawScore, s.Multiplier, s.WaterUsedLitres, s.WaterCost,
                 s.ScaleCost, s.ScaleCostBeforeCap, s.ScaleCostCapped ? 1 : 0,
                 s.CrewDeathPenalty, s.TruckLossPenalty,
