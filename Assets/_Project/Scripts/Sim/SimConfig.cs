@@ -475,9 +475,32 @@ namespace Bushfire.Sim
         [Tooltip("한 셀을 끈 뒤 다음 불을 찾는 반경(셀). 넘어가면 임무를 끝내고 대기한다.")]
         [SerializeField] private float suppressionSearchRadiusCells = 14f;
 
-        [Tooltip("위험도가 이 값을 넘으면 자동으로 후퇴한다. 자동화 때문에 죽으면 안 된다.")]
+        [Tooltip("위험도가 이 값을 넘으면 자동으로 후퇴한다. 마지막 안전장치다 —\n" +
+                 "극한 화재에서는 초당 100 넘게 차올라 이 시점엔 이미 늦으므로,\n" +
+                 "아래 예측 발동이 먼저 걸려야 한다.")]
         [Range(0f, 100f)]
         [SerializeField] private float truckRetreatDanger = 50f;
+
+        [Tooltip("현재 상승률로 이 시간(초) 안에 사상이 예측되면 후퇴한다.\n" +
+                 "위험도 절대값으로 발동하면 상승이 빠른 극한 화재에서 남은 시간이\n" +
+                 "0.5초뿐이라 빠져나갈 수 없다. 남은 시간으로 재야 강도와 무관하게 통한다.")]
+        [SerializeField] private float retreatLeadSeconds = 10f;
+
+        [Tooltip("이 등급 이상의 불이 극한 위험 반경 안에 들어오면 위험도와 무관하게 즉시 후퇴.\n" +
+                 "극한은 진화도 불가능하므로 머무를 이유가 없다.")]
+        [SerializeField] private FireIntensityGrade retreatOnGradeWithinRadius =
+            FireIntensityGrade.Extreme;
+
+        [Tooltip("후퇴 중 이동 속도 배율. 긴급 이탈이므로 평상시보다 빠르다.")]
+        [Min(1f)]
+        [SerializeField] private float retreatSpeedMultiplier = 1.8f;
+
+        [Tooltip("후퇴 방향 후보 수. 정면 후퇴가 막혔을 때 옆으로 빠지는 길을 찾는다.")]
+        [Min(1)]
+        [SerializeField] private int retreatDirectionSamples = 16;
+
+        [Tooltip("후퇴 목표를 다시 고르는 간격(초). 불이 쫓아오면 목표가 낡는다.")]
+        [SerializeField] private float retreatRetargetSeconds = 0.5f;
 
         [Tooltip("위험 반경 밖으로 이만큼 더 물러난다(셀). 급수 지점까지 가지 않고 이만큼만 뺀다.")]
         [SerializeField] private float retreatMarginCells = 3f;
@@ -540,6 +563,11 @@ namespace Bushfire.Sim
         public float ChaseRangeMultiplier => Mathf.Max(1f, chaseRangeMultiplier);
         public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
         public float TruckRetreatDanger => truckRetreatDanger;
+        public float RetreatLeadSeconds => Mathf.Max(0f, retreatLeadSeconds);
+        public FireIntensityGrade RetreatOnGradeWithinRadius => retreatOnGradeWithinRadius;
+        public float RetreatSpeedMultiplier => Mathf.Max(1f, retreatSpeedMultiplier);
+        public int RetreatDirectionSamples => Mathf.Max(1, retreatDirectionSamples);
+        public float RetreatRetargetSeconds => Mathf.Max(0.05f, retreatRetargetSeconds);
         public float RetreatMarginCells => retreatMarginCells;
         public float TruckResumeDanger => truckResumeDanger;
         public float BoardingRadiusCells => boardingRadiusCells;

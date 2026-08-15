@@ -484,6 +484,57 @@ namespace Bushfire.Sim
             return maxRadius;
         }
 
+        /// <summary>반경 안에서 가장 센 화재 강도(kW/m). 없으면 0.</summary>
+        public float MaxIntensityWithin(Vector2 from, float radiusCells)
+        {
+            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
+            float radiusSqr = radiusCells * radiusCells;
+            float worst = 0f;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float dx = x + 0.5f - from.x;
+                    float dy = y + 0.5f - from.y;
+                    if (dx * dx + dy * dy > radiusSqr) continue;
+
+                    float intensity = CurrentIntensity(cells[y * Width + x]);
+                    if (intensity > worst) worst = intensity;
+                }
+            }
+
+            return worst;
+        }
+
+        /// <summary>
+        /// 두 점을 잇는 직선이 타는 셀을 지나지 않는지. 후퇴 경로 판정용이다.
+        /// 목표가 안전해도 가는 길이 불을 관통하면 도착하기 전에 죽는다.
+        /// </summary>
+        public bool IsPathClearOfFire(Vector2 from, Vector2 to)
+        {
+            Vector2 delta = to - from;
+            int steps = Mathf.CeilToInt(delta.magnitude);
+            if (steps <= 0) return true;
+
+            for (int i = 1; i <= steps; i++)
+            {
+                Vector2 point = from + delta * (i / (float)steps);
+                int x = Mathf.FloorToInt(point.x);
+                int y = Mathf.FloorToInt(point.y);
+                if (!InBounds(x, y)) return false;
+
+                CellState state = cells[y * Width + x].state;
+                if (state is CellState.Igniting or CellState.Burning or CellState.Smouldering)
+                    return false;
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// 등급을 가리지 않고 반경 안에 불이 있는지. "불이 없다"와 "극한뿐이라 못 끈다"를
         /// 구분해서 대기 이유를 알려주기 위함이다.

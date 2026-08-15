@@ -32,6 +32,7 @@ namespace Bushfire.Units
         private Vector2 autoAnchor;
         private bool returningToAnchor;
         private Vector2 retreatTarget, retreatOrigin;
+        private float retargetTimer;
 
         // 상점 업그레이드는 생성 시점에 한 번만 읽어 박아 둔다. 매 틱 조회하지 않는 이유는
         // 화재 도중 능력치가 바뀌면 안 되기 때문 — 구매 효과는 다음 화재부터다.
@@ -156,19 +157,15 @@ namespace Bushfire.Units
             UpdateDanger(dt, grid, config);
 
             // 안전장치는 명령보다도 우선한다. 자동화 때문에 죽으면 안 된다.
-            if (mode != Mode.Retreating && Danger >= config.TruckRetreatDanger)
+            if (mode != Mode.Retreating && ShouldRetreat(grid, config, out string reason))
             {
-                // 위험 구역만 벗어나면 된다. 급수 지점까지 물러나면 전선에서 완전히 이탈한다.
-                Vector2 away = Position - ThreatSource;
-                if (away.sqrMagnitude < 0.01f) away = Vector2.up;
-
-                retreatTarget = ThreatSource +
-                                away.normalized * (ThreatRadius + config.RetreatMarginCells);
                 retreatOrigin = Position;   // 안전해지면 돌아올 자리
+                retreatTarget = ChooseEscapeTarget(grid, config);
+                retargetTimer = config.RetreatRetargetSeconds;
                 path.Clear();
                 mode = Mode.Retreating;
-                Debug.LogWarning($"[{Name}] 위험도 {Danger:F0} — " +
-                                 $"위험 구역 밖 {ThreatRadius + config.RetreatMarginCells:F0}셀 지점으로 후퇴.");
+                Debug.LogWarning($"[{Name}] {reason} — " +
+                                 $"({retreatTarget.x:F0},{retreatTarget.y:F0})로 긴급 이탈.");
             }
 
             switch (mode)
@@ -342,6 +339,88 @@ namespace Bushfire.Units
         }
 
         /// <summary>
+        /// 후퇴 발동 판정. 위험도 절대값만 보면 극한 화재에서 늦는다 —
+        /// 강도 40,000 kW/m에서는 초당 100 넘게 차올라 위험도 50 시점에 남은 시간이
+        /// 0.5초뿐이고, 그 사이 갈 수 있는 거리는 5셀인데 위험 반경은 10셀이다.
+        /// 그래서 '남은 시간'과 '극한 근접'을 함께 본다.
+        /// </summary>
+        private bool ShouldRetreat(FireGrid grid, SimConfig config, out string reason)
+        {
+            // 극한은 진화도 불가능하다. 사거리 안에 들어온 순간 머무를 이유가 없다.
+            float extremeRadius = config.DangerRadiusFor(FireIntensityGrade.Extreme);
+            float worst = grid.MaxIntensityWithin(Position, extremeRadius);
+            if (worst > 0f && config.GradeOf(worst) >= config.RetreatOnGradeWithinRadius)
+            {
+                reason = $"{FireIntensityNames.Of(config.GradeOf(worst))} 화재 {extremeRadius:F0}셀 내 접근";
+                return true;
+            }
+
+            // 지금 상승률이면 몇 초 뒤에 죽는가. 강도와 무관하게 같은 자로 잰다.
+            if (SecondsToCasualty <= config.RetreatLeadSeconds)
+            {
+                reason = $"사상까지 {SecondsToCasualty:F1}초 (위험도 {Danger:F0}, " +
+                         $"초당 +{DangerRisePerSecond:F0})";
+                return true;
+            }
+
+            // 마지막 안전장치. 위 두 조건이 놓친 느린 축적을 잡는다.
+            if (Danger >= config.TruckRetreatDanger)
+            {
+                reason = $"위험도 {Danger:F0}";
+                return true;
+            }
+
+            reason = null;
+            return false;
+        }
+
+        /// <summary>
+        /// 이탈 지점을 고른다. 목표가 안전해도 가는 길이 불을 관통하면 소용이 없으므로
+        /// 도착점의 안전과 경로의 안전을 함께 본다.
+        ///
+        /// 위협 반대 방향부터 좌우로 벌려 가며 훑는다. 정면이 막혀 있어도
+        /// 옆으로 빠지는 길이 있으면 그쪽을 쓴다.
+        /// </summary>
+        private Vector2 ChooseEscapeTarget(FireGrid grid, SimConfig config)
+        {
+            Vector2 away = Position - ThreatSource;
+            if (away.sqrMagnitude < 0.01f) away = Vector2.up;
+            away.Normalize();
+
+            float needed = Mathf.Max(ThreatRadius, config.DangerRadiusFor(FireIntensityGrade.Extreme))
+                           + config.RetreatMarginCells;
+
+            int samples = config.RetreatDirectionSamples;
+            Vector2 fallback = Position + away * needed;
+
+            // 거리를 늘려 가며, 각 거리에서 방향을 벌려 가며 찾는다.
+            for (float distance = needed; distance <= needed * 2f; distance += needed * 0.5f)
+            {
+                for (int i = 0; i < samples; i++)
+                {
+                    // 0, +1, -1, +2, -2 … 순으로 정면에서 좌우로 벌린다.
+                    int step = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
+                    float angle = step * (360f / samples) * Mathf.Deg2Rad;
+
+                    var direction = new Vector2(
+                        away.x * Mathf.Cos(angle) - away.y * Mathf.Sin(angle),
+                        away.x * Mathf.Sin(angle) + away.y * Mathf.Cos(angle));
+
+                    Vector2 candidate = Position + direction * distance;
+                    if (!grid.InBounds((int)candidate.x, (int)candidate.y)) continue;
+
+                    grid.SampleThreat(candidate, out _, out float exposure);
+                    if (exposure > 0f) continue;                       // 아직 위험 구역 안
+                    if (!grid.IsPathClearOfFire(Position, candidate)) continue;
+
+                    return candidate;
+                }
+            }
+
+            return fallback;   // 사방이 막혔다. 그래도 위협 반대쪽으로 최대한 뺀다.
+        }
+
+        /// <summary>
         /// 위험 구역 밖으로만 물러난다. 물이 남아 있으면 급수 지점으로 가지 않는다 —
         /// 전선에서 이탈하면 위험이 사라진 뒤 복귀하는 데 시간이 다 든다.
         /// </summary>
@@ -349,9 +428,20 @@ namespace Bushfire.Units
         {
             Activity = TruckActivity.Retreating;
 
-            if (Vector2.Distance(Position, retreatTarget) > 1f && InDangerZone)
+            // 불이 쫓아오면 목표가 낡는다. 위험 구역 안이면 주기적으로 다시 고른다.
+            retargetTimer -= dt;
+            if (InDangerZone && retargetTimer <= 0f)
             {
-                MoveToward(retreatTarget, SpeedOf(config), dt, grid, config, true);
+                retreatTarget = ChooseEscapeTarget(grid, config);
+                retargetTimer = config.RetreatRetargetSeconds;
+            }
+
+            // InDangerZone을 조건에 걸면 노출이 잠깐 0이 된 순간 멈춰 서서 다시 휩쓸린다.
+            // 고른 목표는 안전한 자리이므로 도착까지 간다.
+            if (Vector2.Distance(Position, retreatTarget) > 1f)
+            {
+                MoveToward(retreatTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                           dt, grid, config, true);
                 return;
             }
 
