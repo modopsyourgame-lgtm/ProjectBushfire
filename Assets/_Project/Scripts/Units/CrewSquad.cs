@@ -57,9 +57,21 @@ namespace Bushfire.Units
         private float SpeedOf(SimConfig config) =>
             config.CrewSpeedCellsPerSecond * speedMultiplier;
 
-        /// <summary>업그레이드가 반영된 방화선 셀당 작업 시간(초).</summary>
+        /// <summary>
+        /// 업그레이드가 반영된 계획 셀 하나당 작업 시간(초).
+        /// 폭만큼 곱한다 — 손도구는 한 셀씩 파므로 폭이 곧 작업량이다.
+        /// </summary>
         private float DigSecondsOf(SimConfig config) =>
-            config.FirebreakSecondsPerCell / Mathf.Max(0.01f, digSpeedMultiplier);
+            config.FirebreakSecondsPerCell * config.CrewFirebreakWidthCells
+            / Mathf.Max(0.01f, digSpeedMultiplier);
+
+        /// <summary>계획 목록에서 현재 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
+        private Vector2 PlanDirection()
+        {
+            if (plannedCells.Count < 2) return Vector2.zero;
+            int a = Mathf.Min(planIndex, plannedCells.Count - 2);
+            return plannedCells[a + 1] - plannedCells[a];
+        }
 
         /// <summary>
         /// 위험도가 한계에 닿으면 부상자가 나오고, 이미 부상자가 있으면 사망한다.
@@ -227,7 +239,9 @@ namespace Bushfire.Units
                     if (digElapsed < DigSecondsOf(config)) break;
 
                     Vector2Int cell = plannedCells[planIndex];
-                    grid.BuildFirebreak(cell.x, cell.y);   // 이미 타는 셀이면 무시된다
+                    // 이미 타는 셀이면 무시된다.
+                    grid.BuildFirebreak(cell.x, cell.y,
+                                        config.CrewFirebreakWidthCells, PlanDirection());
 
                     planIndex++;
                     digElapsed = 0f;

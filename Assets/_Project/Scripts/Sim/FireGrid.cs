@@ -72,6 +72,43 @@ namespace Bushfire.Sim
         /// </summary>
         public bool MeasurementMode { get; private set; }
 
+        /// <summary>
+        /// 이번 화재의 규모 계수(1.0 = 첫 화재). 미션이 진행될수록 오른다.
+        /// 연료량과 바람에 곱해져 같은 지형에서도 화재가 커진다 —
+        /// 기획서의 시즌 진행(1시즌 소형 → 3시즌+ 대형)을 옮긴 것이다.
+        /// </summary>
+        public float FireScale { get; private set; } = 1f;
+
+        /// <summary>규모가 반영된 실효 풍속. 확산·비화가 config 대신 이 값을 본다.</summary>
+        public float EffectiveWindSpeed =>
+            config.WindSpeed + (FireScale - 1f) * config.FireScaleWindGain;
+
+        private float EffectiveWindStrength01 =>
+            Mathf.Clamp01(EffectiveWindSpeed / 100f);
+
+        private float EffectiveWindAnisotropy01 =>
+            Mathf.Pow(EffectiveWindStrength01, 0.40f);
+
+        /// <summary>
+        /// 규모 계수를 적용한다. 발화 전에 불러야 한다 — 연료를 바꾸는 것이라
+        /// 이미 타는 중에 부르면 진행 중인 화재의 조건이 바뀐다.
+        /// </summary>
+        public void SetFireScale(float scale)
+        {
+            FireScale = Mathf.Max(1f, scale);
+
+            float fuelMultiplier = 1f + (FireScale - 1f) * config.FireScaleFuelGain;
+            if (Mathf.Approximately(fuelMultiplier, 1f)) return;
+
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i].state != CellState.Unburnt || !IsCellFlammable(cells[i])) continue;
+                cells[i].fuelAmount *= fuelMultiplier;
+            }
+
+            dirty = true;
+        }
+
         public void SetMeasurementMode(bool on)
         {
             MeasurementMode = on;
@@ -256,6 +293,23 @@ namespace Bushfire.Sim
         /// </summary>
         public int ActiveFrontCells { get; private set; }
 
+        /// <summary>
+        /// 화재 둘레 전체(셀). 불이 손댄 셀 중 미착화 셀과 맞닿은 것의 수다.
+        /// 통제율의 분모 — 이 중 몇 %가 더 나아갈 수 없게 됐는지를 잰다.
+        /// </summary>
+        public int PerimeterTotalCells { get; private set; }
+
+        /// <summary>
+        /// 통제율(0~1) = 1 − 활성 화선 ÷ 둘레 전체.
+        /// 실제 소방이 쓰는 "50% contained"와 같은 척도다. 방화선·도로·하천·진화로
+        /// 막힌 둘레가 늘수록 오른다. 완전 통제는 이 값이 1이 된 상태일 뿐,
+        /// 그 전까지도 막은 만큼은 성과다.
+        /// </summary>
+        public float ContainmentFraction =>
+            PerimeterTotalCells > 0
+                ? 1f - ActiveFrontCells / (float)PerimeterTotalCells
+                : 1f;
+
         /// <summary>대원이 파낸 방화선 셀 수.</summary>
         public int FirebreakCount { get; private set; }
 
@@ -279,6 +333,36 @@ namespace Bushfire.Sim
         /// 연료 가중치와 경사에 따라 자연 발화 지점을 고른다.
         /// 가파른 곳일수록 조금 더 잘 붙는다 — 마른 사면이 위험하다는 통념과 맞다.
         /// </summary>
+        /// <summary>
+        /// 발화점에서 바람 방향으로 맵 경계까지 남은 거리(셀).
+        ///
+        /// 이 값이 작으면 불이 곧장 맵 밖으로 나가 방어 폭 자체가 안 나온다.
+        /// 실측에서 x=162에 발화한 판은 풍하 여유가 37셀뿐이라 방화선을 그을 자리가
+        /// 없었다 — 어떤 전술로도 손쓸 수 없는 판이 뽑히는 것은 밸런스가 아니라
+        /// 불공정한 맵 생성이다.
+        /// </summary>
+        public float DownwindHeadroom(int x, int y)
+        {
+            Vector2 wind = config.WindDirection;
+            if (wind.sqrMagnitude < 0.0001f) return float.MaxValue;
+            wind.Normalize();
+
+            float headroom = float.MaxValue;
+
+            if (Mathf.Abs(wind.x) > 0.01f)
+            {
+                float edge = wind.x > 0f ? Width - 1 - x : x;
+                headroom = Mathf.Min(headroom, edge / Mathf.Abs(wind.x));
+            }
+            if (Mathf.Abs(wind.y) > 0.01f)
+            {
+                float edge = wind.y > 0f ? Height - 1 - y : y;
+                headroom = Mathf.Min(headroom, edge / Mathf.Abs(wind.y));
+            }
+
+            return headroom;
+        }
+
         public bool TryPickNaturalIgnition(System.Random rng, out Vector2Int cell)
         {
             cell = default;
@@ -296,6 +380,7 @@ namespace Bushfire.Sim
 
                     float weight = cells[i].fuel.NaturalIgnitionWeight;
                     if (weight <= 0f) continue;
+                    if (DownwindHeadroom(x, y) < config.MinIgnitionHeadroomCells) continue;
                     weight *= 1f + cells[i].slope / 45f;
 
                     total += weight;
@@ -846,6 +931,30 @@ namespace Bushfire.Sim
             if (cells[i].fuel != null) weight += cells[i].fuel.LossPenaltyMultiplier;
         }
 
+        /// <summary>
+        /// 가연 여부를 가리지 않고 미착화 이웃이 있는지. 둘레 판정용이다.
+        /// 도로·하천과 맞닿은 자리도 둘레이되, 그쪽은 더 나아갈 수 없으므로 '막힌 둘레'가 된다.
+        /// </summary>
+        private bool HasUnburntNeighbourAny(int x, int y)
+        {
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                int ny = y + oy;
+                if (ny < 0 || ny >= Height) continue;
+
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    if (ox == 0 && oy == 0) continue;
+                    int nx = x + ox;
+                    if (nx < 0 || nx >= Width) continue;
+
+                    if (cells[ny * Width + nx].state == CellState.Unburnt) return true;
+                }
+            }
+
+            return false;
+        }
+
         private bool HasUnburntNeighbour(int x, int y)
         {
             for (int oy = -1; oy <= 1; oy++)
@@ -921,14 +1030,14 @@ namespace Bushfire.Sim
         {
             if (MeasurementMode) return;   // 비화는 반경을 오염시킨다
             if (!config.SpotFireEnabled) return;
-            if (config.WindSpeed < config.SpotFireMinWindSpeed) return;
+            if (EffectiveWindSpeed < config.SpotFireMinWindSpeed) return;
 
             float intensity = CurrentIntensity(cells[i]);
             if (intensity < config.SpotFireMinIntensity) return;
             if (spotRng.NextDouble() > config.SpotFireChancePerSecond * dt) return;
 
             float intensityFactor = intensity / config.SpotFireMinIntensity;
-            float windFactor = 1f + config.WindStrength01 * config.SpotFireWindFactor;
+            float windFactor = 1f + EffectiveWindStrength01 * config.SpotFireWindFactor;
             float distance = Mathf.Min(
                 config.SpotFireBaseDistanceCells * intensityFactor * windFactor
                     * (0.5f + (float)spotRng.NextDouble()),
@@ -1008,7 +1117,7 @@ namespace Bushfire.Sim
             return true;
         }
 
-        /// <summary>방화선 구축. 연료량을 0으로 만들어 영구히 착화 불가로 바꾼다.</summary>
+        /// <summary>방화선 한 셀 구축. 연료량을 0으로 만들어 영구히 착화 불가로 바꾼다.</summary>
         public bool BuildFirebreak(int x, int y)
         {
             if (!InBounds(x, y)) return false;
@@ -1022,6 +1131,38 @@ namespace Bushfire.Sim
             FirebreakCount++;
             dirty = true;
             return true;
+        }
+
+        /// <summary>
+        /// 폭이 있는 방화선 구축. 진행 방향의 직각으로 width만큼 깎는다.
+        ///
+        /// 1셀 폭은 실측에서 불을 못 막았다 — 61셀을 완주해도 통제 실패였다.
+        /// 실제로도 방화선은 폭이 있어야 복사열이 건너오지 못한다.
+        /// </summary>
+        /// <param name="along">선이 뻗어 가는 방향. 이것의 직각으로 폭을 준다.</param>
+        /// <returns>실제로 깎인 셀 수.</returns>
+        public int BuildFirebreak(int x, int y, int width, Vector2 along)
+        {
+            width = Mathf.Max(1, width);
+
+            // 진행 방향이 없으면(단일 셀 계획) 세로로 깎는다. 방향은 임의여도
+            // 폭이 생기는 것 자체가 목적이다.
+            if (along.sqrMagnitude < 0.01f) along = Vector2.right;
+            along.Normalize();
+
+            var perpendicular = new Vector2(-along.y, along.x);
+            int carved = 0;
+
+            // 폭 3이면 -1, 0, +1. 짝수면 한쪽으로 한 칸 치우친다.
+            int from = -(width - 1) / 2;
+            for (int step = from; step < from + width; step++)
+            {
+                int cx = x + Mathf.RoundToInt(perpendicular.x * step);
+                int cy = y + Mathf.RoundToInt(perpendicular.y * step);
+                if (BuildFirebreak(cx, cy)) carved++;
+            }
+
+            return carved;
         }
 
         /// <summary>차량 이동 속도 배율. 도로에서만 빠르다. 하천은 보너스가 없다.</summary>
@@ -1061,6 +1202,7 @@ namespace Bushfire.Sim
             TotalIgnitions = 0;
             PerimeterCells = 0;
             ActiveFrontCells = 0;
+            PerimeterTotalCells = 0;
             LostCount = 0;
             LostLossWeight = 0f;
             FirebreakCount = 0;
@@ -1187,7 +1329,7 @@ namespace Bushfire.Sim
             windDirection = config.WindDirection;
 
             // 측정 모드에서는 바람을 끈다. 방향마다 속도가 다르면 단일 숫자로 비교할 수 없다.
-            float anisotropy = MeasurementMode ? 0f : config.WindAnisotropy01;
+            float anisotropy = MeasurementMode ? 0f : EffectiveWindAnisotropy01;
             float downwind = Mathf.Max(0.0001f, config.WindDownwindMultiplier);
             float crosswind = Mathf.Max(0.0001f, config.WindCrosswindMultiplier);
             float upwind = Mathf.Max(0.0001f, config.WindUpwindMultiplier);
@@ -1309,6 +1451,7 @@ namespace Bushfire.Sim
             int smouldering = 0;
             int perimeter = 0;
             int front = 0;
+            int boundary = 0;
             int unburntFlammable = 0;
             int lost = 0;
             float lostLossWeight = 0f;
@@ -1426,6 +1569,8 @@ namespace Bushfire.Sim
                             continue;
                     }
 
+                    if (HasUnburntNeighbourAny(x, y)) boundary++;
+
                     if (!HasOrigin) continue;
                     float dx = x - originX;
                     float dy = y - originY;
@@ -1480,6 +1625,7 @@ namespace Bushfire.Sim
             SmoulderingCount = smouldering;
             PerimeterCells = perimeter;
             ActiveFrontCells = front;
+            PerimeterTotalCells = boundary;
             UnburntFlammableCount = unburntFlammable;
             LostCount = lost;
             LostLossWeight = lostLossWeight;

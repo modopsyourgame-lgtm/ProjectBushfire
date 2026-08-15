@@ -66,9 +66,38 @@ namespace Bushfire.Sim
         [Tooltip("대기 상태에서 다음 화재가 나기까지의 게임 시간(분). 프로토타입은 짧게.")]
         [SerializeField] private float ignitionIntervalGameMinutes = 2f;
 
+        [Tooltip("발화점의 바람 방향 여유가 이 값(셀) 미만이면 그 자리는 뽑지 않는다.\n" +
+                 "여유가 없으면 불이 곧장 맵 밖으로 나가 방화선을 그을 자리가 없다 —\n" +
+                 "실측 x=162 발화는 여유 37셀뿐이라 어떤 전술도 성립하지 않았다.\n" +
+                 "밸런스가 아니라 불공정한 맵 생성을 막는 값이다.")]
+        [SerializeField] private float minIgnitionHeadroomCells = 100f;
+
         [Tooltip("이 게임 시간(시간)이 지나면 진압 실패로 종료한다.\n" +
                  "Fire Time Scale 24 기준 8시간 = 실시간 20분(1배속). 배속을 쓰면 더 짧다.")]
         [SerializeField] private float missionLimitGameHours = 8f;
+
+        [Header("게임 루프 — 화재 규모 스케일링")]
+        // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
+        // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
+        // 중간이 없으니 상점에 물건이 있어도 살 이유가 생기지 않는다 —
+        // 불도저는 원래 후반 도구인데 후반이 존재하지 않는 상태였다.
+        [Tooltip("미션이 한 번 끝날 때마다 규모 계수에 더해지는 값.\n" +
+                 "0이면 스케일링을 끈다(모든 화재가 같은 분포).")]
+        [SerializeField] private float fireScaleStepPerMission = 0.18f;
+
+        [Tooltip("규모 계수의 상한. 1.0이 첫 화재, 2.5면 연료·바람이 그만큼 세진다.")]
+        [Min(1f)]
+        [SerializeField] private float fireScaleMax = 2.5f;
+
+        [Tooltip("규모 계수 1 상승당 발화 주변 연료량에 곱해지는 배율의 증가분.")]
+        [SerializeField] private float fireScaleFuelGain = 0.6f;
+
+        [Tooltip("규모 계수 1 상승당 풍속에 더해지는 값. 바람이 세지면 화선이 길어진다.")]
+        [SerializeField] private float fireScaleWindGain = 18f;
+
+        [Tooltip("규모 계수가 이 값만큼 오를 때마다 동시 발화가 한 건씩 늘어난다.\n" +
+                 "기획서의 '2시즌 동시 2건, 3시즌+ 동시 4건'에 해당한다.")]
+        [SerializeField] private float fireScalePerExtraIgnition = 0.7f;
 
         [Header("포인트 — 성과")]
         [Tooltip("진화한 셀 하나당 점수. 이 게임의 주된 점수원이다.")]
@@ -121,6 +150,13 @@ namespace Bushfire.Sim
         [Tooltip("잠재 규모 1에서의 최대 화재 크기(셀). 유칼립투스림·강풍이면 여기까지 간다.")]
         [Min(1f)]
         [SerializeField] private float potentialSizeMaxCells = 5000f;
+
+        // ── 통제 보너스 ───────────────────────────────────────────
+        // 실제 소방은 "50% contained"로 진척을 잰다. 완전 통제는 그 끝일 뿐이다.
+        // 이게 없으면 99%를 막아도 0%와 같은 취급이 되어, 방화선으로 머리를 막은
+        // 성과가 점수에 전혀 남지 않는다. 부분 점수제를 둘레에도 적용하는 항목이다.
+        [Tooltip("통제율 100%일 때 받는 보너스. 통제율에 비례해 지급된다.")]
+        [SerializeField] private float containmentFractionBonusMax = 400f;
 
         // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
         // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
@@ -538,11 +574,41 @@ namespace Bushfire.Sim
         [Tooltip("도보 이동 속도(셀/초). 도로 보너스를 받지 않는다. 탑승이 기본이므로 느리게 둔다.")]
         [SerializeField] private float crewSpeedCellsPerSecond = 1.2f;
 
-        [Tooltip("방화선 한 셀을 파는 데 걸리는 시간(초).")]
-        [SerializeField] private float firebreakSecondsPerCell = 4f;
+        [Tooltip("대원이 방화선 한 셀을 파는 데 걸리는 시간(초).\n" +
+                 "대원은 보조 수단이다 — 짧은 구간과 마무리용. 긴 방화선은 불도저 몫이다.\n" +
+                 "불도저가 없던 동안 4초로 임시 조정해 두었던 값을 되돌린 것이다.")]
+        [SerializeField] private float firebreakSecondsPerCell = 12f;
 
         [Tooltip("대원 작업 반경(셀). 표시용 원의 크기.")]
         [SerializeField] private float crewWorkRadiusCells = 1.5f;
+
+        [Tooltip("대원이 내는 방화선 폭(셀). 손도구라 한 줄이 한계다.")]
+        [Min(1)]
+        [SerializeField] private int crewFirebreakWidthCells = 1;
+
+        [Header("유닛 — 불도저")]
+        // 방화선 전용 중장비. 물이 없어 진화를 못 한다.
+        // 파는 속도는 대원의 10배지만 이동이 대원보다도 느려서, 불이 닿기 한참 전에
+        // 어디로 보낼지 정해야 한다. 이 유닛의 재미는 파는 속도가 아니라 그 판단에 있다.
+        [Tooltip("불도저가 방화선 한 셀을 파는 데 걸리는 시간(초).\n" +
+                 "대원의 10배 속도가 되도록 대원 값의 1/10로 잡는다.")]
+        [SerializeField] private float dozerFirebreakSecondsPerCell = 1.2f;
+
+        [Tooltip("불도저 이동 속도(셀/시뮬초). 궤도라 도로 보너스를 받지 않고 오프로드로 간다.\n" +
+                 "대원(1.2)보다 느려야 '미리 보내는' 판단이 생긴다. 다만 너무 느리면 판단이\n" +
+                 "아니라 아예 못 쓰는 유닛이 된다 — 0.6에서는 배치 지점까지 80게임분이 걸려\n" +
+                 "5판 중 4판에서 한 셀도 못 팠다. 0.9면 100셀을 약 45게임분에 간다.")]
+        [SerializeField] private float dozerSpeedCellsPerSecond = 0.9f;
+
+        [Tooltip("불도저 1대를 한 게임 시간 굴리는 비용(점수). 놀려도 나가므로\n" +
+                 "필요 이상으로 사 두면 손해다. 화재 규모 비용 상한 아래 묶인다.")]
+        [SerializeField] private float dozerHireCostPerGameHour = 220f;
+
+        [Tooltip("불도저가 내는 방화선 폭(셀). 블레이드가 넓어 한 번에 이만큼 밀어낸다.\n" +
+                 "1셀 폭은 실측에서 61셀을 완주해도 불을 못 막았다 — 폭이 있어야 의미가 있다.\n" +
+                 "작업 시간은 폭에 비례한다(셀당 시간 × 폭).")]
+        [Min(1)]
+        [SerializeField] private int dozerFirebreakWidthCells = 3;
 
         [Header("카메라")]
         [Tooltip("마우스가 화면 가장자리 이 픽셀 안에 들어오면 스크롤한다. 0이면 끔.")]
@@ -596,6 +662,12 @@ namespace Bushfire.Sim
         public float CrewSpeedCellsPerSecond => crewSpeedCellsPerSecond;
         public float FirebreakSecondsPerCell => Mathf.Max(0.01f, firebreakSecondsPerCell);
         public float CrewWorkRadiusCells => crewWorkRadiusCells;
+        public int CrewFirebreakWidthCells => Mathf.Max(1, crewFirebreakWidthCells);
+
+        public float DozerFirebreakSecondsPerCell => Mathf.Max(0.01f, dozerFirebreakSecondsPerCell);
+        public float DozerSpeedCellsPerSecond => Mathf.Max(0.01f, dozerSpeedCellsPerSecond);
+        public float DozerHireCostPerGameHour => Mathf.Max(0f, dozerHireCostPerGameHour);
+        public int DozerFirebreakWidthCells => Mathf.Max(1, dozerFirebreakWidthCells);
 
         public float ZoomMinCellsVisible => Mathf.Max(2f, zoomMinCellsVisible);
         public float ZoomMaxCellsVisible => Mathf.Max(ZoomMinCellsVisible, zoomMaxCellsVisible);
@@ -616,7 +688,24 @@ namespace Bushfire.Sim
         public float HeatDissipationRate => heatDissipationRate;
 
         public float IgnitionIntervalGameMinutes => ignitionIntervalGameMinutes;
+        public float MinIgnitionHeadroomCells => minIgnitionHeadroomCells;
         public float MissionLimitGameHours => missionLimitGameHours;
+
+        public float FireScaleStepPerMission => Mathf.Max(0f, fireScaleStepPerMission);
+        public float FireScaleMax => Mathf.Max(1f, fireScaleMax);
+        public float FireScaleFuelGain => fireScaleFuelGain;
+        public float FireScaleWindGain => fireScaleWindGain;
+
+        /// <summary>미션 번호(0부터)에 해당하는 화재 규모 계수. 1.0이 첫 화재다.</summary>
+        public float FireScaleAt(int missionIndex) =>
+            Mathf.Min(FireScaleMax, 1f + Mathf.Max(0, missionIndex) * FireScaleStepPerMission);
+
+        /// <summary>그 규모에서 동시에 붙는 발화 건수. 최소 1건.</summary>
+        public int SimultaneousIgnitionsAt(float fireScale)
+        {
+            if (fireScalePerExtraIgnition <= 0f) return 1;
+            return 1 + Mathf.FloorToInt((fireScale - 1f) / fireScalePerExtraIgnition);
+        }
 
         public float PointsPerSuppressedCell => pointsPerSuppressedCell;
         public float ContainmentRatioExponent => Mathf.Clamp01(containmentRatioExponent);
@@ -635,6 +724,7 @@ namespace Bushfire.Sim
         public float ArrivalBonusMax => arrivalBonusMax;
         public float ArrivalBonusZeroAtGameMinutes => Mathf.Max(1f, arrivalBonusZeroAtGameMinutes);
         public float ContainmentBonusMax => containmentBonusMax;
+        public float ContainmentFractionBonusMax => containmentFractionBonusMax;
 
         /// <summary>발화 시점의 잠재 규모(0~1)를 셀 수로 옮긴다. 억제율의 분모다.</summary>
         public float PotentialSizeCells(float potentialScale01) =>

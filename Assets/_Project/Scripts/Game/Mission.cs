@@ -31,6 +31,15 @@ namespace Bushfire.Game
         // 상점을 둘러보는 동안 뒤에서 불이 붙으면 결과 화면이 의미를 잃는다.
         private bool armed = true;
 
+        /// <summary>몇 번째 화재인지(0부터). 화재 규모 스케일링의 기준이다.</summary>
+        public int MissionIndex { get; private set; }
+
+        /// <summary>이번 화재의 규모 계수. 발화 시점에 고정된다.</summary>
+        public float FireScale { get; private set; } = 1f;
+
+        /// <summary>이번 화재에서 실제로 붙은 발화 지점 수.</summary>
+        public int IgnitionCount { get; private set; }
+
         public MissionPhase Phase { get; private set; } = MissionPhase.Standby;
 
         /// <summary>발화 지점. 알림 클릭으로 카메라가 이동할 목표.</summary>
@@ -52,6 +61,13 @@ namespace Bushfire.Game
         public string DifficultyBreakdown => Difficulty.Breakdown;
 
         public bool Contained { get; private set; }
+
+        /// <summary>정산 시점의 경과 게임 분. Report로 넘어가며 phaseClock이 0이 되므로
+        /// 여기 붙들어 둔다. 불도저 대여료처럼 판 길이에 비례하는 비용이 쓴다.</summary>
+        public float ReportGameMinutes { get; private set; }
+
+        /// <summary>정산 시점의 통제율(0~1). 종료 후 격자가 계속 도므로 여기 붙들어 둔다.</summary>
+        public float ReportContainmentFraction { get; private set; }
         public MissionScore Score { get; private set; }
 
         /// <summary>지금까지 번 포인트 총합. 실제 잔액은 PlayerProfile이 들고 있다.</summary>
@@ -102,7 +118,24 @@ namespace Bushfire.Game
             if (phaseClock < waitSeconds) return;
 
             if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) return;
+
+            // 규모는 발화 '전에' 적용해야 한다 — 연료를 바꾸는 일이라
+            // 불이 붙은 뒤에 부르면 진행 중인 화재의 조건이 바뀐다.
+            FireScale = config.FireScaleAt(MissionIndex);
+            grid.SetFireScale(FireScale);
+
             if (!grid.TryIgnite(cell.x, cell.y)) return;
+            IgnitionCount = 1;
+
+            // 규모가 오르면 동시 발화가 늘어난다(기획서: 2시즌 동시 2건, 3시즌+ 4건).
+            // 첫 지점에서 충분히 떨어진 곳에만 붙여야 한 덩어리로 합쳐지지 않는다.
+            int wanted = config.SimultaneousIgnitionsAt(FireScale);
+            for (int attempt = 0; attempt < 60 && IgnitionCount < wanted; attempt++)
+            {
+                if (!grid.TryPickNaturalIgnition(rng, out Vector2Int extra)) break;
+                if (Vector2.Distance(extra, cell) < 40f) continue;
+                if (grid.TryIgnite(extra.x, extra.y)) IgnitionCount++;
+            }
 
             IgnitionCell = cell;
             Difficulty = MissionDifficulty.Evaluate(config, grid, units, station, cell);
@@ -113,8 +146,10 @@ namespace Bushfire.Game
             ArrivalGameMinutes = -1f;
             HasFreshAlert = true;
 
-            Debug.Log($"[발화] ({cell.x},{cell.y}) · 잠재 규모 {PotentialScale:F2} · " +
-                      $"난이도 ×{DifficultyMultiplier:F2}  [{DifficultyBreakdown}]");
+            Debug.Log($"[발화 {MissionIndex + 1}번째] ({cell.x},{cell.y}) · " +
+                      $"규모 ×{FireScale:F2} · 동시 {IgnitionCount}건 · " +
+                      $"잠재 {PotentialScale:F2} · 난이도 ×{DifficultyMultiplier:F2}  " +
+                      $"[{DifficultyBreakdown}]");
         }
 
         private void TickActive(FireGrid grid, UnitManager units)
@@ -135,6 +170,8 @@ namespace Bushfire.Game
             if (!contained && !timeout) return;
 
             Contained = contained;
+            ReportGameMinutes = ElapsedGameMinutes;
+            ReportContainmentFraction = grid.ContainmentFraction;
             Score = MissionScore.Evaluate(config, grid, units, this);
             profile?.Earn(Score.Total);
 
@@ -144,7 +181,8 @@ namespace Bushfire.Game
             Debug.Log($"[종료] {(Contained ? "통제 완료" : "통제 실패")} · {Score.Total:N0}점 " +
                       // 점수에 쓰이는 소실은 반경 제한을 거친 Score.LostCells다.
                       // grid.LostCount(맵 전체)를 찍으면 감점과 안 맞아 보인다.
-                      $"(진화 {grid.SuppressedCount} · 잃은 땅 {Score.LostCells:N0} · " +
+                      $"(통제율 {ReportContainmentFraction:P0} · 진화 {grid.SuppressedCount} · " +
+                      $"잃은 땅 {Score.LostCells:N0} · " +
                       $"감점 {Score.LossPenalty:N0})");
         }
 
@@ -159,6 +197,7 @@ namespace Bushfire.Game
         /// <summary>결과 화면에서 다음 화재로 넘어간다. 여기서만 발화 허가가 난다.</summary>
         public void BeginNextFire()
         {
+            MissionIndex++;
             armed = true;
             Phase = MissionPhase.Standby;
             phaseClock = 0f;

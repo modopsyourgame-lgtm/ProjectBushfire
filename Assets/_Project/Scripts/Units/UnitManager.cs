@@ -33,9 +33,24 @@ namespace Bushfire.Units
         public FireTruck Truck { get; private set; }
 
         private readonly List<CrewSquad> crews = new();
+        private readonly List<Bulldozer> dozers = new();
 
         /// <summary>출동한 대원 분대 전부.</summary>
         public IReadOnlyList<CrewSquad> Crews => crews;
+
+        /// <summary>출동한 불도저 전부. 상점에서 사야 생긴다.</summary>
+        public IReadOnlyList<Bulldozer> Dozers => dozers;
+
+        /// <summary>불도저가 이번 판에 판 방화선 셀 수.</summary>
+        public int DozerCellsCut
+        {
+            get
+            {
+                int total = 0;
+                foreach (Bulldozer dozer in dozers) total += dozer.CellsCut;
+                return total;
+            }
+        }
 
         /// <summary>선두 분대. 분대가 하나뿐일 때의 편의 접근자.</summary>
         public CrewSquad Crew => crews.Count > 0 ? crews[0] : null;
@@ -102,13 +117,16 @@ namespace Bushfire.Units
             }
         }
 
-        /// <summary>대원이 선택돼 있는지. 우드래그를 방화선으로 볼지 패닝으로 볼지 가른다.</summary>
+        /// <summary>
+        /// 방화선을 팔 수 있는 유닛이 선택돼 있는지.
+        /// 우드래그를 방화선으로 볼지 패닝으로 볼지 가른다.
+        /// </summary>
         public bool HasCrewSelected
         {
             get
             {
                 foreach (Unit unit in selected)
-                    if (unit is CrewSquad) return true;
+                    if (unit is CrewSquad or Bulldozer) return true;
                 return false;
             }
         }
@@ -204,6 +222,12 @@ namespace Bushfire.Units
                         crew.OrderMove(cell);
                         messages.Add($"{crew.Name}: 하차 후 ({cell.x},{cell.y})로 도보 이동");
                         break;
+
+                    case Bulldozer dozer:
+                        dozer.OrderMove(cell);
+                        messages.Add($"{dozer.Name}: ({cell.x},{cell.y})로 이동 " +
+                                     $"(느리다 — 불이 오기 전에 도착할지 계산할 것)");
+                        break;
                 }
             }
 
@@ -263,16 +287,28 @@ namespace Bushfire.Units
             return pathfinder.FindPath(grid, config, from, to);
         }
 
-        /// <summary>우드래그. 대원이 선택돼 있으면 그 경로를 방화선으로 판다.</summary>
+        /// <summary>
+        /// 우드래그. 선택된 유닛에게 그 경로를 방화선으로 파게 한다.
+        /// 불도저가 섞여 있으면 불도저를 우선한다 — 10배 빠르므로 대원에게 시키면 낭비다.
+        /// </summary>
         public string CommandFirebreak(IReadOnlyList<Vector2Int> path)
         {
+            foreach (Unit unit in selected)
+            {
+                if (unit is not Bulldozer dozer || dozer.Lost) continue;
+                dozer.OrderFirebreak(path);
+                return $"{dozer.Name}: 방화선 {path.Count}셀 구축 시작 " +
+                       $"(작업 {dozer.RemainingWorkSeconds(config):F0}초 + 이동)";
+            }
+
             foreach (Unit unit in selected)
             {
                 if (unit is not CrewSquad crew) continue;
                 crew.OrderFirebreak(path);
                 return $"{crew.Name}: 방화선 {path.Count}셀 구축 시작";
             }
-            return "방화선은 대원 분대를 선택해야 한다.";
+
+            return "방화선은 대원 분대나 불도저를 선택해야 한다.";
         }
 
         /// <summary>탑승 반경 안의 가장 가까운 소방차. 없으면 null.</summary>
@@ -339,6 +375,17 @@ namespace Bushfire.Units
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.
             foreach (CrewSquad crew in crews) units.Add(crew);
+
+            // 불도저는 사야만 생긴다. 소방서 옆에서 대기한다.
+            int dozerCount = profile != null ? profile.DozerCount : 0;
+            for (int i = 0; i < dozerCount; i++)
+            {
+                var offset = new Vector2(-6f, i * 3f - 3f);
+                string label = dozerCount > 1 ? $"불도저 {i + 1}" : "불도저";
+                var dozer = new Bulldozer(start + offset, rng, profile, label);
+                dozers.Add(dozer);
+                units.Add(dozer);
+            }
         }
 
         /// <summary>

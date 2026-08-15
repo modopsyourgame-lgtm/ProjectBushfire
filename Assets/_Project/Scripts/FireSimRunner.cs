@@ -580,6 +580,9 @@ namespace Bushfire
                             (suppressionsPerMinute < ignitionsPerMinute ? "  ← 지는 중" : "  ← 이기는 중"));
             GUILayout.Label($"화선   둘레 {grid.PerimeterCells}셀 " +
                             $"({grid.PerimeterCells * config.CellSizeMeters:N0}m)");
+            GUILayout.Label($"통제율 {grid.ContainmentFraction,6:P0}  " +
+                            $"(막힌 둘레 {grid.PerimeterTotalCells - grid.ActiveFrontCells}" +
+                            $" / {grid.PerimeterTotalCells})");
             GUILayout.Label($"번질자리 {grid.ActiveFrontCells}  ← 0이 되면 통제 완료");
             GUILayout.Label($"확산   순간 {grid.InstantSpreadSimPerSecond:F2} m/시뮬초  (목표 0.94)" +
                             (grid.MeasurementMode ? "  ※측정모드" : ""));
@@ -666,7 +669,8 @@ namespace Bushfire
             GUILayout.Space(6f);
 
             GUILayout.Label($"진화한 셀      {s.SuppressedCells,6}   {s.SuppressedPoints,8:N0}");
-            GUILayout.Label($"  └ 통제 비율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
+            GUILayout.Label($"통제율(둘레)  {s.ContainmentFraction,6:P0}   {s.ContainmentFractionBonus,8:N0}");
+            GUILayout.Label($"  └ 진화 비율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
                             $"   (진화 {s.SuppressedCells} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
             GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}" +
                             $"   (화선 {config.ProtectedBandCells}셀 이내)");
@@ -678,6 +682,8 @@ namespace Bushfire
             GUILayout.Label($"성과 합계               {s.RawScore,8:N0}");
             GUILayout.Label($"난이도 배율             ×{s.Multiplier,7:F2}   [{mission.DifficultyBreakdown}]");
             GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L      (−{s.WaterCost,6:N0})");
+            if (s.DozerHireCost > 0f)
+                GUILayout.Label($"불도저 {s.DozerCellsCut,5:N0}셀 절단   (−{s.DozerHireCost,6:N0})");
             GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     (−{s.LostPenaltyBeforeCap,6:N0})" +
                             (s.LostLossWeight > s.LostCells + 0.5f ? "  건물 포함" : ""));
             GUILayout.Label($"화재 규모 비용 합계       −{s.ScaleCost,7:N0}" +
@@ -821,7 +827,7 @@ namespace Bushfire
             const float width = 430f;
             GUI.Box(new Rect(Screen.width - width - 12f, 12f, width, 54f),
                     $"화재 경과 게임 {GameMinutes:F0}분   최고 등급 [{FireIntensityNames.Of(worst)}]\n" +
-                    $"화선 {grid.PerimeterCells}셀 · 번질자리 {grid.ActiveFrontCells}   " +
+                    $"화선 {grid.PerimeterCells}셀 · 통제율 {grid.ContainmentFraction:P0}   " +
                     (containable ? "▶ 아직 잡을 수 있다" : "▶ 직접공격으로는 이미 늦었다 — 앞을 막을 것"));
         }
 
@@ -835,7 +841,9 @@ namespace Bushfire
             GUILayout.BeginArea(new Rect(Screen.width - width - 12f, 78f, width, 132f), GUI.skin.box);
             GUILayout.Label("── 성과 ──");
             GUILayout.Label($"진화한 셀     {grid.SuppressedCount}");
-            GUILayout.Label($"방화선        {grid.FirebreakCount}셀");
+            GUILayout.Label($"방화선        {grid.FirebreakCount}셀" +
+                            (unitManager.Dozers.Count > 0
+                                ? $"  (불도저 {unitManager.DozerCellsCut})" : ""));
             GUILayout.Label($"지켜낸 가연지 {grid.UnburntFlammableCount:N0}");
             GUILayout.Label($"대원 생환     {unitManager.CrewAlive} / {unitManager.CrewTotal}" +
                             (unitManager.Crews.Count > 1 ? $"  ({unitManager.Crews.Count}개 분대)" : ""));
@@ -1030,6 +1038,12 @@ namespace Bushfire
                         GUILayout.Label($"   상태 {ActivityName(truck.Activity)}" +
                                         (truck.Activity == TruckActivity.Idle
                                             ? $" — {truck.IdleReason}" : ""));
+                    }
+                    if (unit is Bulldozer dozer)
+                    {
+                        GUILayout.Label($"   방화선 {dozer.CellsCut}셀 완료");
+                        float work = dozer.RemainingWorkSeconds(config);
+                        if (work > 0f) GUILayout.Label($"   남은 작업 {work:F0}초 (+이동)");
                     }
                     if (unit is CrewSquad crew)
                     {

@@ -42,6 +42,10 @@ namespace Bushfire.Game
 
         /// <summary>억제율 = 1 − 실제/잠재. 불을 얼마나 안 키웠는가.</summary>
         public readonly float SuppressionRate;
+
+        /// <summary>둘레 기준 통제율(0~1). 실제 소방의 "% contained"와 같은 척도다.</summary>
+        public readonly float ContainmentFraction;
+        public readonly float ContainmentFractionBonus;
         public readonly float RawScore, Multiplier, WaterUsedLitres, WaterCost;
         public readonly float LostCells, LostLossWeight, LostPenaltyBeforeCap;
 
@@ -58,6 +62,12 @@ namespace Bushfire.Game
         /// 순직·차량은 규모가 아니라 실책이므로 이 상한 밖에서 따로 뺀다.
         /// </summary>
         public readonly float ScaleCost, ScaleCostBeforeCap;
+
+        /// <summary>불도저 시간당 대여료. 놀려도 나가므로 필요 이상 사 두면 손해다.</summary>
+        public readonly float DozerHireCost;
+
+        /// <summary>불도저가 판 방화선 셀 수. 방화선 전술의 성과 표시용.</summary>
+        public readonly int DozerCellsCut;
 
         /// <summary>상한이 실제로 개입했는지. 결과 화면에서 이유를 보여주기 위함이다.</summary>
         public bool ScaleCostCapped => ScaleCostBeforeCap > ScaleCost + 0.5f;
@@ -80,9 +90,11 @@ namespace Bushfire.Game
                              float protectedPoints, float arrivalBonus,
                              float containmentBonus, float potentialCells, float actualCells,
                              float suppressionRate,
+                             float containmentFraction, float containmentFractionBonus,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
                              float scaleCost, float scaleCostBeforeCap,
+                             float dozerHireCost, int dozerCellsCut,
                              float crewDeathPenalty, float truckLossPenalty)
         {
             SuppressedCells = suppressedCells;
@@ -102,8 +114,11 @@ namespace Bushfire.Game
             PotentialCells = potentialCells;
             ActualCells = actualCells;
             SuppressionRate = suppressionRate;
+            ContainmentFraction = containmentFraction;
+            ContainmentFractionBonus = containmentFractionBonus;
 
-            RawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus;
+            RawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus
+                       + containmentFractionBonus;
             Multiplier = multiplier;
             WaterUsedLitres = waterUsed;
             WaterCost = waterCost;
@@ -112,6 +127,8 @@ namespace Bushfire.Game
             LostPenaltyBeforeCap = lostPenaltyBeforeCap;
             ScaleCost = scaleCost;
             ScaleCostBeforeCap = scaleCostBeforeCap;
+            DozerHireCost = dozerHireCost;
+            DozerCellsCut = dozerCellsCut;
             CrewDeathPenalty = crewDeathPenalty;
             TruckLossPenalty = truckLossPenalty;
 
@@ -176,14 +193,26 @@ namespace Bushfire.Game
             float suppressionRate = Mathf.Clamp01(1f - actualCells / Mathf.Max(1f, potentialCells));
             float containmentBonus = config.ContainmentBonusMax * suppressionRate;
 
-            float rawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus;
+            // 통제율 보너스: 둘레의 몇 %를 막았는가. 99%를 막아도 0%와 같은 취급이 되면
+            // 방화선으로 머리를 막은 성과가 점수에 전혀 남지 않는다.
+            float containmentFraction = mission.ReportContainmentFraction;
+            float containmentFractionBonus =
+                config.ContainmentFractionBonusMax * Mathf.Clamp01(containmentFraction);
+
+            float rawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus
+                             + containmentFractionBonus;
             float earned = rawScore * mission.DifficultyMultiplier;
 
             // 그리고 상한을 건다. 아무리 크게 태워도 성과의 일정 비율은 남아야
             // "졌지만 지켰다"가 성과로 남는다 — 부분 점수제의 목적이다.
             float lostPenaltyRaw = lostWeight * config.LostCellPenalty;
             float waterCost = waterUsed * config.WaterCostPerLitre;
-            float scaleCostRaw = waterCost + lostPenaltyRaw;
+            // 불도저 대여료도 화재 규모 비용이다 — 판이 길어질수록 늘어난다.
+            // 상한 아래 묶어야 긴 실패 판에서 대여료가 혼자 성과를 지우지 않는다.
+            float dozerHireCost = units.Dozers.Count * config.DozerHireCostPerGameHour
+                                  * (mission.ReportGameMinutes / 60f);
+
+            float scaleCostRaw = waterCost + lostPenaltyRaw + dozerHireCost;
             float scaleCost = Mathf.Min(
                 scaleCostRaw, Mathf.Max(0f, earned) * config.LostPenaltyCapFraction);
 
@@ -192,8 +221,10 @@ namespace Bushfire.Game
                 containmentRatio, containmentFactor,
                 suppressedPoints, protectedPoints, arrivalBonus,
                 containmentBonus, potentialCells, actualCells, suppressionRate,
+                containmentFraction, containmentFractionBonus,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, lostPenaltyRaw, scaleCost, scaleCostRaw,
+                dozerHireCost, units.DozerCellsCut,
                 crewDeaths * config.CrewDeathPenalty, trucksLost * config.TruckLossPenalty);
         }
     }

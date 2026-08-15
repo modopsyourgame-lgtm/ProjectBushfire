@@ -109,7 +109,7 @@ namespace Bushfire.EditorTools
             {
                 "lostCellPenalty,scenario,seed,contained,gameMin,suppressed,burnt,protected,crewAlive,crewDead," +
                 "trucksLost,suppressedPts,protectedPts,arrivalPts,containBonus,suppRate,potCells,raw,mult,waterL," +
-                "waterCost,scaleCost,scaleCostRaw,capped,crewPenalty,truckPenalty,ratio,factor,total",
+                "waterCost,scaleCost,scaleCostRaw,capped,crewPenalty,truckPenalty,ratio,factor,dozerCells,dozerCutMin,dozerCost,total",
             };
 
             var lines = new StringBuilder();
@@ -130,7 +130,8 @@ namespace Bushfire.EditorTools
                 foreach (int seed in new[] { 12345, 20260814, 4242, 555, 31337 })
                 {
                     foreach (Scenario scenario in new[]
-                             { Scenario.FastContain, Scenario.LateArrival, Scenario.CrewLost })
+                             { Scenario.FastContain, Scenario.LateArrival, Scenario.CrewLost,
+                           Scenario.DozerLine })
                     {
                         ScoreResult r = MeasureScore(scenario, seed, lostPenalty);
                         rows.Add($"{lostPenalty:F0}," + FormatCsv(scenario, seed, r));
@@ -143,6 +144,516 @@ namespace Bushfire.EditorTools
             File.WriteAllText(path, string.Join("\n", rows));
             Debug.Log(lines.ToString());
             Debug.Log($"[점수벤치] CSV 저장: {path}");
+        }
+
+        // ── 불도저 배치 벤치 ───────────────────────────────────────
+        /// <summary>
+        /// 방화선을 풍하 몇 셀 앞에 그어야 성립하는지 잰다.
+        ///
+        /// 점수 벤치에서 불도저가 72번 후퇴하며 61셀 중 21셀만 판 일이 있었는데,
+        /// 원인은 메커니즘이 아니라 배치였다 — 선분 끝점을 각각 클램프한 탓에
+        /// 발화점 x=162에서 방화선이 x=168에 놓여 풍하 6셀 앞이 됐다. 불 위였다.
+        ///
+        /// 여기서는 발화점에서 바람 방향으로 실제 확보 가능한 여유를 먼저 재고,
+        /// 요청한 거리와 그 여유 중 작은 쪽에 선을 놓는다. 그래야 "70셀은 가까웠고
+        /// 120셀은 됐다" 같은 판단이 가능해진다.
+        ///
+        ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunDozerBench
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Run Dozer Bench")]
+        public static void RunDozerBench()
+        {
+            var rows = new List<string>
+            {
+                "seed,askedOffset,actualOffset,headroom,lineCells,arriveGameMin," +
+                "fireDistAtArrive,firstRetreatGameMin,retreats,cellsCut,contained,containFrac,gameMin,total",
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine("[불도저벤치] 방화선 배치 거리별 결과");
+            report.AppendLine("시드      요청  실제  여유  계획  도착분  도착시화선거리  첫후퇴  후퇴  절단  통제율  통제   최종");
+
+            // 풍하로 그을 자리가 있는 시드만 쓴다. 200셀 맵에서 발화점이 동쪽이면
+            // 여유가 수십 셀뿐이라 요청 거리가 전부 같은 자리로 수렴한다(555: 37셀).
+            List<int> seeds = PickSeedsWithHeadroom(130f, 3);
+            report.AppendLine($"여유 130셀 이상인 시드: {string.Join(", ", seeds)}");
+
+            foreach (int seed in seeds)
+            {
+                foreach (float asked in new[] { 70f, 120f, 200f })
+                {
+                    DozerResult r = MeasureDozer(seed, asked);
+                    rows.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0},{1:F0},{2:F0},{3:F0},{4},{5:F1},{6:F1},{7:F1},{8},{9},{10},{11:F3},{12:F0},{13:F0}",
+                        seed, asked, r.actualOffset, r.headroom, r.lineCells, r.arriveGameMin,
+                        r.fireDistAtArrive, r.firstRetreatGameMin, r.retreats, r.cellsCut,
+                        r.contained ? 1 : 0, r.containFrac, r.gameMinutes, r.total));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-9} {1,4:F0} {2,5:F0} {3,5:F0} {4,5} {5,7:F1} {6,14:F1} {7,7:F1} {8,5} {9,5} {10,7:P0} {11,5} {12,6:F0}",
+                        seed, asked, r.actualOffset, r.headroom, r.lineCells, r.arriveGameMin,
+                        r.fireDistAtArrive, r.firstRetreatGameMin, r.retreats, r.cellsCut,
+                        r.containFrac, r.contained ? "성공" : "실패", r.total));
+                }
+            }
+
+            string path = Path.Combine(Directory.GetCurrentDirectory(), "dozer.csv");
+            File.WriteAllText(path, string.Join("\n", rows));
+            Debug.Log(report.ToString());
+            Debug.Log($"[불도저벤치] CSV 저장: {path}");
+        }
+
+        /// <summary>
+        /// 발화점에서 바람 방향으로 여유가 충분한 시드를 고른다.
+        /// 발화까지만 돌리면 되므로 전체 시뮬보다 훨씬 싸다.
+        /// </summary>
+        private static List<int> PickSeedsWithHeadroom(float minHeadroom, int want)
+        {
+            var picked = new List<int>();
+
+            for (int seed = 1; seed <= 400 && picked.Count < want; seed++)
+            {
+                SimConfig config = BuildScoringConfig(seed);
+                if (config == null) return picked;
+
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, seed);
+
+                float step = config.TickInterval;
+                for (int i = 0; i < 400; i++)
+                {
+                    grid.Tick(step);
+                    mission.Tick(step, grid, units, units.Station);
+                    if (mission.Phase == Game.MissionPhase.Active) break;
+                }
+
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                Vector2 wind = config.WindDirection.normalized;
+                Vector2Int ignition = mission.IgnitionCell;
+                float headroom = float.MaxValue;
+
+                if (Mathf.Abs(wind.x) > 0.01f)
+                {
+                    float edge = wind.x > 0f ? grid.Width - 1 - ignition.x : ignition.x;
+                    headroom = Mathf.Min(headroom, edge / Mathf.Abs(wind.x));
+                }
+                if (Mathf.Abs(wind.y) > 0.01f)
+                {
+                    float edge = wind.y > 0f ? grid.Height - 1 - ignition.y : ignition.y;
+                    headroom = Mathf.Min(headroom, edge / Mathf.Abs(wind.y));
+                }
+
+                if (headroom >= minHeadroom) picked.Add(seed);
+            }
+
+            return picked;
+        }
+
+        private struct DozerResult
+        {
+            public float actualOffset, headroom, arriveGameMin, fireDistAtArrive;
+            public float firstRetreatGameMin, gameMinutes, total;
+            public int lineCells, retreats, cellsCut;
+            public float containFrac;
+            public bool contained;
+        }
+
+        private static DozerResult MeasureDozer(int seed, float askedOffset)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var catalog = ScriptableObject.CreateInstance<Game.ShopCatalog>();
+            var profile = new Game.PlayerProfile(catalog);
+            profile.Earn(1000000f);
+            profile.TryBuy(Game.UpgradeKind.ExtraDozer, out _);
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config, profile);
+            var mission = new Game.Mission(config, seed);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 60f) / toGameMin;
+
+            var result = new DozerResult
+            {
+                arriveGameMin = -1f, fireDistAtArrive = -1f, firstRetreatGameMin = -1f,
+            };
+
+            bool dispatched = false, dozerSent = false;
+            float lastActive = 0f;
+            Vector2 lineCentre = Vector2.zero;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+                lastActive = mission.ElapsedGameMinutes;
+
+                // 소방차를 10분에 보내면 16분에 진압해 버려 불도저가 도착할 판이 없다.
+                // 불도저가 의미를 갖는 것은 불이 달아나는 판이므로 그 조건을 만든다.
+                if (!dispatched && mission.ElapsedGameMinutes >= 45f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                if (!dozerSent && units.Dozers.Count > 0 && mission.ElapsedGameMinutes >= 2f)
+                {
+                    dozerSent = true;
+                    lineCentre = PlaceDozerLine(grid, units, config, mission.IgnitionCell,
+                                                askedOffset, ref result);
+                }
+
+                // 첫 절단 시각과 그때의 화선 거리 — "도착했을 때 불이 얼마나 가까웠나"
+                if (result.arriveGameMin < 0f && units.DozerCellsCut > 0)
+                {
+                    result.arriveGameMin = mission.ElapsedGameMinutes;
+                    result.fireDistAtArrive = NearestFireDistance(grid, lineCentre);
+                }
+
+                if (result.firstRetreatGameMin < 0f && units.Dozers.Count > 0 &&
+                    units.Dozers[0].RetreatCount > 0)
+                    result.firstRetreatGameMin = mission.ElapsedGameMinutes;
+            }
+
+            result.retreats = units.Dozers.Count > 0 ? units.Dozers[0].RetreatCount : 0;
+            result.cellsCut = units.DozerCellsCut;
+            result.contained = mission.Contained;
+            result.containFrac = mission.ReportContainmentFraction;
+            result.gameMinutes = lastActive;
+            result.total = mission.Score.Total;
+            return result;
+        }
+
+        /// <summary>
+        /// 요청 거리와 실제 확보 가능한 여유 중 작은 쪽에 방화선을 놓는다.
+        /// 여유는 발화점에서 바람 방향으로 맵 밖까지의 거리다 — 200셀 맵에서
+        /// 발화점이 동쪽에 있으면 풍하로 그을 자리가 애초에 없다.
+        /// </summary>
+        private static Vector2 PlaceDozerLine(FireGrid grid, Units.UnitManager units,
+                                              SimConfig config, Vector2Int ignition,
+                                              float askedOffset, ref DozerResult result)
+        {
+            // 61셀(±30) 선은 폭 3셀로 183셀을 깎고도 통제에 실패했다. 화선보다 짧아
+            // 불이 양 끝을 돌아간다는 가설을 확인하려고 150셀(±75)로 늘린다.
+            const float half = 75f;
+            Vector2 wind = config.WindDirection.normalized;
+            var across = new Vector2(-wind.y, wind.x);
+
+            // 바람 방향으로 맵 경계까지 남은 거리.
+            float headroom = float.MaxValue;
+            if (Mathf.Abs(wind.x) > 0.01f)
+            {
+                float edge = wind.x > 0f ? grid.Width - 1 - ignition.x : ignition.x;
+                headroom = Mathf.Min(headroom, edge / Mathf.Abs(wind.x));
+            }
+            if (Mathf.Abs(wind.y) > 0.01f)
+            {
+                float edge = wind.y > 0f ? grid.Height - 1 - ignition.y : ignition.y;
+                headroom = Mathf.Min(headroom, edge / Mathf.Abs(wind.y));
+            }
+
+            float actual = Mathf.Min(askedOffset, Mathf.Max(0f, headroom - 4f));
+            Vector2 centre = ignition + wind * actual;
+
+            // 선 전체가 맵 안에 들어오도록 중심을 당긴다(끝점을 각각 클램프하면 선이 눌린다).
+            centre.x = Mathf.Clamp(centre.x, half + 2f, grid.Width - half - 2f);
+            centre.y = Mathf.Clamp(centre.y, half + 2f, grid.Height - half - 2f);
+
+            var line = LineCells(ToCell(centre - across * half, grid),
+                                 ToCell(centre + across * half, grid));
+            units.Dozers[0].OrderFirebreak(line);
+
+            result.headroom = headroom == float.MaxValue ? grid.Width : headroom;
+            result.actualOffset = Vector2.Distance(centre, ignition);
+            result.lineCells = line.Count;
+            return centre;
+        }
+
+        /// <summary>한 점에서 가장 가까운 연소 셀까지의 거리(셀). 없으면 -1.</summary>
+        private static float NearestFireDistance(FireGrid grid, Vector2 point)
+        {
+            float best = float.MaxValue;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    CellState state = grid.GetCell(x, y).state;
+                    if (state is not (CellState.Igniting or CellState.Burning
+                                      or CellState.Smouldering)) continue;
+
+                    float dx = x + 0.5f - point.x;
+                    float dy = y + 0.5f - point.y;
+                    best = Mathf.Min(best, dx * dx + dy * dy);
+                }
+            }
+
+            return best == float.MaxValue ? -1f : Mathf.Sqrt(best);
+        }
+
+        // ── 앵커 벤치 ──────────────────────────────────────────────
+        /// <summary>
+        /// 기획서(DESIGN.md:226)의 앵커 포인트 규칙을 실측한다.
+        ///
+        ///   "방화선은 도로·하천 등 기존 지형지물에서 시작해야 함(실제 교리).
+        ///    허공에서 시작한 선은 우회당함"
+        ///
+        /// 앵커가 중요한 이유는 끝이 뚫려서가 아니라 둘레가 닫히지 않아서다.
+        /// 통제는 둘레 전체가 막혀야 성립하는데, 허공에 뜬 선은 도로·하천과
+        /// 이어지지 않아 아무리 길어도 닫힌 둘레를 만들지 못한다.
+        ///
+        /// 세 갈래를 같은 시드에서 비교한다.
+        ///   A 소방차만 (불도저 없음)      — 기준선
+        ///   B 불도저 + 허공에 뜬 선
+        ///   C 불도저 + 양 끝이 도로·하천에 닿은 선
+        ///
+        ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunAnchorBench
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Run Anchor Bench")]
+        public static void RunAnchorBench()
+        {
+            var report = new StringBuilder();
+
+            // 1. 앵커가 가능한 발화점이 얼마나 되는지부터 센다.
+            //    도로 3개·하천 1개로 닫힌 둘레를 만들 수 있는 자리가 드물면
+            //    규칙이 있어도 쓸 자리가 없다는 뜻이라 지형 생성부터 봐야 한다.
+            CountAnchorFeasibility(report, samples: 120);
+
+            var rows = new List<string>
+            {
+                "seed,missionIndex,fireScale,ignitions,arm,anchored,lineCells,cellsCut," +
+                "suppressed,lost,containFrac,contained,gameMin,total",
+            };
+
+            report.AppendLine();
+            report.AppendLine("시드      미션 규모 동시 갈래         앵커 계획  절단  진화  소실  통제율  통제   최종");
+
+            // 미션 9~11번째 = 규모 계수 2.4~2.5. 불도저가 필요해지는 후반 조건이다.
+            foreach (int seed in PickSeedsWithHeadroom(130f, 2))
+            foreach (int missionIndex in new[] { 8, 10 })
+            {
+                foreach (AnchorArm arm in new[]
+                         { AnchorArm.TrucksOnly, AnchorArm.Floating, AnchorArm.Anchored })
+                {
+                    AnchorResult r = MeasureAnchor(seed, arm, missionIndex);
+
+                    rows.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0},{1},{2:F2},{3},{4},{5},{6},{7},{8},{9},{10:F3},{11},{12:F0},{13:F0}",
+                        seed, missionIndex, r.fireScale, r.ignitions, ArmName(arm),
+                        r.anchored ? 1 : 0, r.lineCells, r.cellsCut,
+                        r.suppressed, r.lost, r.containFrac, r.contained ? 1 : 0,
+                        r.gameMinutes, r.total));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-9} {1,4} {2,5:F2} {3,4} {4,-12} {5,-4} {6,5} {7,5} {8,5} {9,6} {10,6:P0} {11,5} {12,7:F0}",
+                        seed, missionIndex + 1, r.fireScale, r.ignitions, ArmName(arm),
+                        r.anchored ? "예" : "—", r.lineCells, r.cellsCut,
+                        r.suppressed, r.lost, r.containFrac,
+                        r.contained ? "성공" : "실패", r.total));
+                }
+            }
+
+            string path = Path.Combine(Directory.GetCurrentDirectory(), "anchor.csv");
+            File.WriteAllText(path, string.Join("\n", rows));
+            Debug.Log(report.ToString());
+            Debug.Log($"[앵커벤치] CSV 저장: {path}");
+        }
+
+        private enum AnchorArm { TrucksOnly, Floating, Anchored }
+
+        private static string ArmName(AnchorArm arm) => arm switch
+        {
+            AnchorArm.TrucksOnly => "소방차만",
+            AnchorArm.Floating => "허공선",
+            _ => "앵커선",
+        };
+
+        private struct AnchorResult
+        {
+            public bool anchored, contained;
+            public int lineCells, cellsCut, suppressed, lost;
+            public float containFrac, gameMinutes, total, fireScale;
+            public int ignitions;
+        }
+
+        /// <summary>
+        /// 발화점을 대량으로 뽑아, 풍하 쪽에서 양 끝이 도로·하천에 닿는 선을
+        /// 그을 수 있는 비율을 센다. 시뮬을 돌리지 않으므로 싸다.
+        /// </summary>
+        private static void CountAnchorFeasibility(StringBuilder report, int samples)
+        {
+            SimConfig config = BuildScoringConfig(12345);
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+            var rng = new System.Random(0x0A0C);
+
+            int feasible = 0, counted = 0;
+            var halfLengths = new List<int>();
+
+            for (int i = 0; i < samples; i++)
+            {
+                if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) continue;
+                counted++;
+
+                if (TryFindAnchoredLine(grid, config, cell, 70f, 90, out List<Vector2Int> line))
+                {
+                    feasible++;
+                    halfLengths.Add(line.Count);
+                }
+            }
+
+            halfLengths.Sort();
+            string median = halfLengths.Count > 0
+                ? halfLengths[halfLengths.Count / 2].ToString() : "—";
+
+            report.AppendLine("[앵커벤치] 앵커 가능성");
+            report.AppendLine($"  발화점 {counted}개 중 {feasible}개에서 앵커선 가능 " +
+                              $"({(counted > 0 ? 100f * feasible / counted : 0f):F0}%), " +
+                              $"선 길이 중앙값 {median}셀");
+        }
+
+        /// <summary>
+        /// 풍하 offset 지점에서 바람을 가로지르는 선을 긋되, 양 끝이 도로·하천에
+        /// 닿을 때까지 늘린다. maxHalf 안에 양쪽 다 닿지 않으면 앵커 실패.
+        /// </summary>
+        private static bool TryFindAnchoredLine(FireGrid grid, SimConfig config, Vector2Int ignition,
+                                                float offset, int maxHalf, out List<Vector2Int> line)
+        {
+            line = null;
+
+            Vector2 wind = config.WindDirection.normalized;
+            var across = new Vector2(-wind.y, wind.x);
+            Vector2 centre = ignition + wind * offset;
+
+            if (!grid.InBounds((int)centre.x, (int)centre.y)) return false;
+
+            if (!WalkToFeature(grid, centre, across, maxHalf, out Vector2Int endA)) return false;
+            if (!WalkToFeature(grid, centre, -across, maxHalf, out Vector2Int endB)) return false;
+
+            line = LineCells(endA, endB);
+            return true;
+        }
+
+        /// <summary>중심에서 한 방향으로 걸어가며 도로·하천을 만나면 그 자리를 돌려준다.</summary>
+        private static bool WalkToFeature(FireGrid grid, Vector2 from, Vector2 direction,
+                                          int maxSteps, out Vector2Int hit)
+        {
+            hit = default;
+
+            for (int step = 1; step <= maxSteps; step++)
+            {
+                Vector2 point = from + direction * step;
+                int x = Mathf.FloorToInt(point.x);
+                int y = Mathf.FloorToInt(point.y);
+                if (!grid.InBounds(x, y)) return false;
+
+                if (grid.IsLinearFeature(x, y))
+                {
+                    hit = new Vector2Int(x, y);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static AnchorResult MeasureAnchor(int seed, AnchorArm arm, int missionIndex)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            Game.PlayerProfile profile = null;
+            if (arm != AnchorArm.TrucksOnly)
+            {
+                var catalog = ScriptableObject.CreateInstance<Game.ShopCatalog>();
+                profile = new Game.PlayerProfile(catalog);
+                profile.Earn(1000000f);
+                profile.TryBuy(Game.UpgradeKind.ExtraDozer, out _);
+            }
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config, profile);
+            var mission = new Game.Mission(config, seed);
+
+            // 미션 카운터를 올려 후반 조건을 만든다. 소방차는 3대 그대로 —
+            // 1대는 게임에 존재하지 않는 상태라 그걸로 재면 답이 틀린다.
+            // 불도저가 필요해지는 지점은 '전력이 적을 때'가 아니라 '불이 커졌을 때'다.
+            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 60f) / toGameMin;
+
+            var result = new AnchorResult();
+            bool dispatched = false, dozerSent = false;
+            float lastActive = 0f;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+                lastActive = mission.ElapsedGameMinutes;
+
+                // 실제 플레이대로 소방차도 같이 쓴다. 방화선이 머리를 막고
+                // 소방차가 옆구리·꼬리를 맡는 조합이 기획서의 전술 구성이다.
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                if (!dozerSent && units.Dozers.Count > 0 && mission.ElapsedGameMinutes >= 2f)
+                {
+                    dozerSent = true;
+                    List<Vector2Int> line = null;
+
+                    if (arm == AnchorArm.Anchored)
+                        result.anchored = TryFindAnchoredLine(
+                            grid, config, mission.IgnitionCell, 70f, 90, out line);
+
+                    if (line == null)
+                    {
+                        // 허공선: 앵커를 찾지 않고 고정 길이로 긋는다.
+                        const float half = 75f;
+                        Vector2 wind = config.WindDirection.normalized;
+                        var across = new Vector2(-wind.y, wind.x);
+                        Vector2 centre = mission.IgnitionCell + wind * 70f;
+                        centre.x = Mathf.Clamp(centre.x, half + 2f, grid.Width - half - 2f);
+                        centre.y = Mathf.Clamp(centre.y, half + 2f, grid.Height - half - 2f);
+
+                        line = LineCells(ToCell(centre - across * half, grid),
+                                         ToCell(centre + across * half, grid));
+                    }
+
+                    result.lineCells = line.Count;
+                    units.Dozers[0].OrderFirebreak(line);
+                }
+            }
+
+            result.cellsCut = units.DozerCellsCut;
+            result.suppressed = grid.SuppressedCount;
+            result.lost = grid.LostCount;
+            result.containFrac = mission.ReportContainmentFraction;
+            result.contained = mission.Contained;
+            result.gameMinutes = lastActive;
+            result.fireScale = mission.FireScale;
+            result.ignitions = mission.IgnitionCount;
+            result.total = mission.Score.Total;
+            return result;
         }
 
         // ── 난이도 분포 벤치 ───────────────────────────────────────
@@ -239,6 +750,8 @@ namespace Bushfire.EditorTools
             LateArrival,
             /// <summary>빠르게 출동하되 대원을 불 속으로 밀어 넣는다.</summary>
             CrewLost,
+            /// <summary>불도저 1대를 사서 발화 직후 풍하 쪽에 방화선을 긋는다.</summary>
+            DozerLine,
         }
 
         private struct ScoreResult
@@ -246,6 +759,8 @@ namespace Bushfire.EditorTools
             public bool contained;
             public float gameMinutes;
             public int suppressed, burnt, protectedCells, crewAlive, crewDead, trucksLost;
+            public int dozerCells;
+            public float dozerFirstCutGameMin;
             public Game.MissionScore score;
         }
 
@@ -261,8 +776,18 @@ namespace Bushfire.EditorTools
             configSo.FindProperty("lostCellPenalty").floatValue = lostPenalty;
             configSo.ApplyModifiedPropertiesWithoutUndo();
 
+            // 불도저 시나리오만 프로필을 만들어 1대를 사 둔다. 나머지는 기존과 같은 조건.
+            Game.PlayerProfile profile = null;
+            if (scenario == Scenario.DozerLine)
+            {
+                var catalog = ScriptableObject.CreateInstance<Game.ShopCatalog>();
+                profile = new Game.PlayerProfile(catalog);
+                profile.Earn(1000000f);
+                profile.TryBuy(Game.UpgradeKind.ExtraDozer, out _);
+            }
+
             var grid = new FireGrid(config);
-            var units = new Units.UnitManager(grid, config);
+            var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
             float step = config.TickInterval;
@@ -277,7 +802,10 @@ namespace Bushfire.EditorTools
             // 대원 손실은 늦은 도착과 같은 조건에서 잰다. 빠른 진압 조건은 판이 17게임분에
             // 끝나 대원이 불에 닿기도 전에 정산이 나온다. 조건을 맞춰야 '감점만큼의 차이'가
             // 그대로 읽힌다.
-            float dispatchGameMin = scenario == Scenario.FastContain ? 10f : 45f;
+            float dispatchGameMin =
+                scenario is Scenario.FastContain or Scenario.DozerLine ? 10f : 45f;
+            bool dozerSent = false;
+            float dozerFirstCut = -1f;
             bool dispatched = false;
             float nextCrewOrder = dispatchGameMin;
             float nextCrewCheck = 0f;
@@ -302,6 +830,16 @@ namespace Bushfire.EditorTools
                     dispatched = true;
                     Dispatch(grid, units, config);
                 }
+
+                // 불도저는 발화를 알아채는 즉시 보낸다. 느리므로 늦으면 의미가 없다.
+                if (!dozerSent && units.Dozers.Count > 0 && mission.ElapsedGameMinutes >= 2f)
+                {
+                    dozerSent = true;
+                    SendDozersDownwind(grid, units, config, mission.IgnitionCell);
+                }
+
+                if (dozerFirstCut < 0f && units.DozerCellsCut > 0)
+                    dozerFirstCut = mission.ElapsedGameMinutes;
 
                 // 위험해진 대원을 빼는 조작. 소방차는 FireTruck.Tick 안에서 위험도 50에
                 // 스스로 후퇴하지만 대원에게는 그런 로직이 아예 없다 — 게임에서도 플레이어가
@@ -340,6 +878,8 @@ namespace Bushfire.EditorTools
                 crewAlive = units.CrewAlive,
                 crewDead = units.CrewDeaths,
                 trucksLost = mission.Score.TrucksLost,
+                dozerCells = units.DozerCellsCut,
+                dozerFirstCutGameMin = dozerFirstCut,
                 score = mission.Score,
             };
         }
@@ -371,6 +911,7 @@ namespace Bushfire.EditorTools
         {
             Scenario.FastContain => "빠른 완전진압",
             Scenario.LateArrival => "늦은 도착·일부방어",
+            Scenario.DozerLine => "불도저 방화선",
             _ => "대원 잃고 진압",
         };
 
@@ -393,7 +934,7 @@ namespace Bushfire.EditorTools
             return string.Format(CultureInfo.InvariantCulture,
                 "{0},{1},{2},{3:F1},{4},{5},{6},{7},{8},{9},{10:F0},{11:F0},{12:F0}," +
                 "{13:F0},{14:F3},{15:F0},{16:F0},{17:F2},{18:F0},{19:F0},{20:F0},{21:F0}," +
-                "{22},{23:F0},{24:F0},{25:F3},{26:F3},{27:F0}",
+                "{22},{23:F0},{24:F0},{25:F3},{26:F3},{27},{28:F1},{29:F0},{30:F0}",
                 ScenarioName(scenario), seed, r.contained ? 1 : 0, r.gameMinutes,
                 r.suppressed, r.score.LostCells, r.protectedCells, r.crewAlive, r.crewDead, r.trucksLost,
                 s.SuppressedPoints, s.ProtectedPoints, s.ArrivalBonus,
@@ -401,7 +942,8 @@ namespace Bushfire.EditorTools
                 s.RawScore, s.Multiplier, s.WaterUsedLitres, s.WaterCost,
                 s.ScaleCost, s.ScaleCostBeforeCap, s.ScaleCostCapped ? 1 : 0,
                 s.CrewDeathPenalty, s.TruckLossPenalty,
-                s.ContainmentRatio, s.ContainmentFactor, s.Total);
+                s.ContainmentRatio, s.ContainmentFactor,
+                r.dozerCells, r.dozerFirstCutGameMin, s.DozerHireCost, s.Total);
         }
 
         private static UnitResult MeasureSuppression(float moderateMult, float tank,
@@ -489,6 +1031,62 @@ namespace Bushfire.EditorTools
                     Mathf.Clamp(Mathf.FloorToInt(target.x), 0, grid.Width - 1),
                     Mathf.Clamp(Mathf.FloorToInt(target.y), 0, grid.Height - 1)));
             }
+        }
+
+        /// <summary>
+        /// 불도저를 발화점 풍하 쪽으로 보내 바람을 가로지르는 방화선을 긋게 한다.
+        /// 불이 가는 길목을 미리 끊는 것이 이 유닛의 용법이다.
+        /// </summary>
+        private static void SendDozersDownwind(FireGrid grid, Units.UnitManager units,
+                                               SimConfig config, Vector2Int ignition)
+        {
+            Vector2 wind = config.WindDirection.normalized;
+            var across = new Vector2(-wind.y, wind.x);
+            // 선분 양 끝을 각각 클램프하면 맵 밖으로 나갈 때 선이 가장자리로 눌려버린다.
+            // 풍하 40셀이든 70셀이든 같은 선이 되어 배치 거리를 바꿔도 결과가 안 변했다.
+            // 중심을 먼저 안쪽으로 당겨서 선 전체가 맵 안에 들어오게 한다.
+            const float half = 30f;
+            Vector2 centre = ignition + wind * 70f;
+            centre.x = Mathf.Clamp(centre.x, half + 2f, grid.Width - half - 2f);
+            centre.y = Mathf.Clamp(centre.y, half + 2f, grid.Height - half - 2f);
+
+            for (int d = 0; d < units.Dozers.Count; d++)
+            {
+                Vector2 mid = centre + wind * (d * 10f);
+                Vector2 from = mid - across * half;
+                Vector2 to = mid + across * half;
+
+                var line = LineCells(ToCell(from, grid), ToCell(to, grid));
+                units.Dozers[d].OrderFirebreak(line);
+
+                Debug.Log($"[불도저벤치] 발화({ignition.x},{ignition.y}) → 방화선 " +
+                          $"({line[0].x},{line[0].y})~({line[^1].x},{line[^1].y}) {line.Count}셀, " +
+                          $"불도저 위치 ({units.Dozers[d].Position.x:F0},{units.Dozers[d].Position.y:F0})");
+            }
+        }
+
+        private static Vector2Int ToCell(Vector2 point, FireGrid grid) =>
+            new Vector2Int(Mathf.Clamp((int)point.x, 0, grid.Width - 1),
+                           Mathf.Clamp((int)point.y, 0, grid.Height - 1));
+
+        /// <summary>두 셀을 잇는 직선 위의 셀 목록(브레젠험).</summary>
+        private static List<Vector2Int> LineCells(Vector2Int from, Vector2Int to)
+        {
+            var cells = new List<Vector2Int>();
+            int dx = Mathf.Abs(to.x - from.x), dy = Mathf.Abs(to.y - from.y);
+            int stepX = from.x < to.x ? 1 : -1, stepY = from.y < to.y ? 1 : -1;
+            int error = dx - dy, x = from.x, y = from.y;
+
+            while (true)
+            {
+                cells.Add(new Vector2Int(x, y));
+                if (x == to.x && y == to.y) break;
+                int doubled = error * 2;
+                if (doubled > -dy) { error -= dy; x += stepX; }
+                if (doubled < dx) { error += dx; y += stepY; }
+            }
+
+            return cells;
         }
 
         /// <summary>도착 시점에 전 차량을 화선으로 보낸다. 이후는 자동 살수가 처리한다.</summary>

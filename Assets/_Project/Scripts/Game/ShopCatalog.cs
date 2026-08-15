@@ -11,6 +11,8 @@ namespace Bushfire.Game
         ExtraTruck,
         /// <summary>대원 분대 추가 1개.</summary>
         ExtraCrew,
+        /// <summary>불도저 추가 1대. 방화선 전용.</summary>
+        ExtraDozer,
         /// <summary>물탱크 증설. 대당 용량 +N L.</summary>
         TankCapacity,
         /// <summary>살수 속도 개선. 셀당 진화 시간이 줄어든다(물 총량은 그대로).</summary>
@@ -101,6 +103,14 @@ namespace Bushfire.Game
                 displayName = "대원 분대 추가",
                 description = "방화선을 두 곳에서 동시에 팔 수 있다. 물을 쓰지 않는 전력.",
                 basePrice = 6000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.ExtraDozer,
+                displayName = "불도저 추가",
+                description = "방화선을 대원의 10배 속도로 판다. 대신 이동이 대원보다도 느려 " +
+                              "불이 닿기 한참 전에 보내야 한다. 진화는 못 하고, 놀려도 시간당 비용이 나간다.",
+                basePrice = 9000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
             },
             new ShopItem
             {

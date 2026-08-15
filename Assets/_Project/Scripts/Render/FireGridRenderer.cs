@@ -462,6 +462,12 @@ namespace Bushfire.Render
                     SetCell(crew.PlannedCells[i], palette.FirebreakPlanColor);
             }
 
+            foreach (Bulldozer dozer in units.Dozers)
+            {
+                for (int i = dozer.PlanIndex; i < dozer.PlannedCells.Count; i++)
+                    SetCell(dozer.PlannedCells[i], palette.FirebreakPlanColor);
+            }
+
             if (FirebreakPreview != null)
                 foreach (Vector2Int cell in FirebreakPreview)
                     SetCell(cell, palette.FirebreakPlanColor);
@@ -490,7 +496,14 @@ namespace Bushfire.Render
                 // 탑승한 대원은 소방차와 겹치므로 따로 그리지 않는다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
 
-                Color32 color = unit is FireTruck ? palette.FireTruckColor : palette.CrewSquadColor;
+                // 불도저는 방화선 색으로 그린다. 하는 일이 방화선이라 그 편이 읽기 쉽고,
+                // 팔레트에 항목을 새로 추가하지 않아도 된다.
+                Color32 color = unit switch
+                {
+                    FireTruck => palette.FireTruckColor,
+                    Bulldozer => palette.FirebreakPlanColor,
+                    _ => palette.CrewSquadColor,
+                };
                 FillSquare(unit.CurrentCell, unitMarkerSize, Tint(color));
 
                 if (units.IsSelected(unit))
