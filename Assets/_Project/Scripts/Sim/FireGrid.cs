@@ -305,6 +305,57 @@ namespace Bushfire.Sim
         /// 막힌 둘레가 늘수록 오른다. 완전 통제는 이 값이 1이 된 상태일 뿐,
         /// 그 전까지도 막은 만큼은 성과다.
         /// </summary>
+        /// <summary>연소 중인 셀의 무게중심(격자 좌표). 불의 '머리'가 어디 있는지.</summary>
+        public Vector2 BurningCentroid { get; private set; }
+
+        /// <summary>불이 손댄 셀 전체의 무게중심. 몸통의 위치다.</summary>
+        public Vector2 AffectedCentroid { get; private set; }
+
+        /// <summary>
+        /// 불이 나아가는 방향(단위 벡터). 몸통에서 머리로 향하는 벡터다.
+        /// 바람만 보면 지형이 불을 꺾는 경우를 놓치므로 실제 분포에서 뽑는다.
+        /// </summary>
+        public Vector2 SpreadDirection { get; private set; } = Vector2.right;
+
+        /// <summary>현재 확산 속도(셀/시뮬초). 도달 시각 예측에 쓴다.</summary>
+        public float SpreadCellsPerSimSecond =>
+            Mathf.Max(0.0001f, SmoothedSimSpreadRate / config.CellSizeMeters);
+
+        /// <summary>
+        /// 방화선 양 끝을 걸 수 있는 셀인지. 도로·하천 같은 지형지물이거나
+        /// 이미 판 방화선이면 앵커가 된다(DESIGN.md:227 — 있는 길을 넓히는 편이 빠르다).
+        /// </summary>
+        public bool IsAnchorCell(int x, int y)
+        {
+            if (!InBounds(x, y)) return false;
+            if (IsLinearFeature(x, y)) return true;
+
+            int i = y * Width + x;
+            return cells[i].state == CellState.Unburnt && !IsCellFlammable(cells[i]);
+        }
+
+        /// <summary>한 점에서 가장 가까운 연소 셀까지의 거리(셀). 불이 없으면 -1.</summary>
+        public float NearestFireDistanceCells(Vector2 point)
+        {
+            float best = float.MaxValue;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    CellState state = cells[y * Width + x].state;
+                    if (state is not (CellState.Igniting or CellState.Burning
+                                      or CellState.Smouldering)) continue;
+
+                    float dx = x + 0.5f - point.x;
+                    float dy = y + 0.5f - point.y;
+                    best = Mathf.Min(best, dx * dx + dy * dy);
+                }
+            }
+
+            return best == float.MaxValue ? -1f : Mathf.Sqrt(best);
+        }
+
         public float ContainmentFraction =>
             PerimeterTotalCells > 0
                 ? 1f - ActiveFrontCells / (float)PerimeterTotalCells
@@ -1452,6 +1503,8 @@ namespace Bushfire.Sim
             int perimeter = 0;
             int front = 0;
             int boundary = 0;
+            float burningSumX = 0f, burningSumY = 0f; int burningSamples = 0;
+            float touchedSumX = 0f, touchedSumY = 0f; int touchedSamples = 0;
             int unburntFlammable = 0;
             int lost = 0;
             float lostLossWeight = 0f;
@@ -1571,6 +1624,12 @@ namespace Bushfire.Sim
 
                     if (HasUnburntNeighbourAny(x, y)) boundary++;
 
+                    touchedSumX += x; touchedSumY += y; touchedSamples++;
+                    if (cells[i].state is CellState.Igniting or CellState.Burning)
+                    {
+                        burningSumX += x; burningSumY += y; burningSamples++;
+                    }
+
                     if (!HasOrigin) continue;
                     float dx = x - originX;
                     float dy = y - originY;
@@ -1626,6 +1685,19 @@ namespace Bushfire.Sim
             PerimeterCells = perimeter;
             ActiveFrontCells = front;
             PerimeterTotalCells = boundary;
+
+            if (burningSamples > 0)
+                BurningCentroid = new Vector2(burningSumX / burningSamples,
+                                              burningSumY / burningSamples);
+            if (touchedSamples > 0)
+                AffectedCentroid = new Vector2(touchedSumX / touchedSamples,
+                                               touchedSumY / touchedSamples);
+
+            Vector2 heading = BurningCentroid - AffectedCentroid;
+            // 초기에는 몸통과 머리가 겹쳐 방향이 흔들린다. 그때는 바람을 쓴다.
+            SpreadDirection = heading.sqrMagnitude > 0.25f
+                ? heading.normalized
+                : config.WindDirection.normalized;
             UnburntFlammableCount = unburntFlammable;
             LostCount = lost;
             LostLossWeight = lostLossWeight;

@@ -75,6 +75,13 @@ namespace Bushfire
         [Tooltip("유닛 클릭 선택 판정 반경(셀).")]
         [SerializeField] private float unitPickRadiusCells = 5f;
 
+        [Header("방화선 판단 보조")]
+        [Tooltip("예상 도달선을 몇 게임분 뒤로 그릴지. 0이면 끔.")]
+        [SerializeField] private float predictedFrontGameMinutes = 30f;
+
+        [Tooltip("작업 완료가 불 도달보다 이만큼(게임분) 빨라야 '여유'로 본다.")]
+        [SerializeField] private float firebreakComfortableMarginGameMinutes = 15f;
+
         private FireGrid grid;
         private UnitManager unitManager;
         private Mission mission;
@@ -114,6 +121,9 @@ namespace Bushfire
 
         // 살수 조준 모드. 물은 되돌릴 수 없는 자원이라 명시적으로 켜야만 나간다.
         private bool sprayAimMode;
+
+        // 드래그 중인 방화선의 판단 정보. 없으면 드래그 중이 아니다.
+        private FirebreakPlan? firebreakPlan;
 
         private int timeScaleIndex;
         private bool paused;
@@ -426,6 +436,7 @@ namespace Bushfire
             // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
             grid.ConsumeDirty();
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
+            gridRenderer.PredictedFrontCells = BuildPredictedFront();
             gridRenderer.Refresh();
         }
 
@@ -613,6 +624,7 @@ namespace Bushfire
             DrawUnitPanel();
             DrawScorePanel();
             DrawFireClock();
+            DrawFirebreakPlan();
             DrawAlerts();
             DrawIgnitionAlert();
             DrawReport();
@@ -851,6 +863,150 @@ namespace Bushfire
             GUILayout.EndArea();
         }
 
+        /// <summary>
+        /// 드래그 중인 방화선의 판단 재료.
+        ///
+        /// 방화선의 성패는 "다 파기 전에 불이 오느냐"로 갈린다. 그런데 작업 시간도
+        /// 도달 시각도 화면에 없으면 플레이어는 감으로 그을 수밖에 없다.
+        /// 기획서가 재미로 꼽은 '맵 읽기'가 성립하려면 읽을 숫자가 있어야 한다.
+        /// </summary>
+        private readonly struct FirebreakPlan
+        {
+            public readonly int Cells;
+            public readonly bool Anchored;
+            public readonly string Worker;
+
+            /// <summary>이동 + 굴착에 걸리는 게임 분. 일꾼이 없으면 -1.</summary>
+            public readonly float WorkGameMinutes;
+
+            /// <summary>불이 이 선에 닿기까지 남은 게임 분. 불이 없으면 -1.</summary>
+            public readonly float FireArrivalGameMinutes;
+
+            public FirebreakPlan(int cells, bool anchored, string worker,
+                                 float workGameMinutes, float fireArrivalGameMinutes)
+            {
+                Cells = cells;
+                Anchored = anchored;
+                Worker = worker;
+                WorkGameMinutes = workGameMinutes;
+                FireArrivalGameMinutes = fireArrivalGameMinutes;
+            }
+
+            /// <summary>남는 시간(게임분). 양수면 다 파고도 여유가 있다.</summary>
+            public float SlackGameMinutes => FireArrivalGameMinutes < 0f || WorkGameMinutes < 0f
+                ? float.NaN
+                : FireArrivalGameMinutes - WorkGameMinutes;
+        }
+
+        /// <summary>드래그 중인 선의 작업 시간·도달 시각·앵커 여부를 갱신한다.</summary>
+        private void UpdateFirebreakPlan(IReadOnlyList<Vector2Int> line)
+        {
+            if (line == null || line.Count == 0)
+            {
+                firebreakPlan = null;
+                gridRenderer.FirebreakPreviewAnchored = false;
+                return;
+            }
+
+            // 양 끝이 도로·하천·기존 방화선에 걸렸는지. 금지가 아니라 경고다 —
+            // 허공에 뜬 선은 둘레를 닫지 못해 우회당한다(DESIGN.md:226).
+            bool anchored = grid.IsAnchorCell(line[0].x, line[0].y) &&
+                            grid.IsAnchorCell(line[^1].x, line[^1].y);
+            gridRenderer.FirebreakPreviewAnchored = anchored;
+
+            // 실제로 이 일을 맡을 유닛을 찾는다. 불도저가 있으면 불도저가 우선이다.
+            float toGameMin = config.FireTimeScale / 60f;
+            float work = -1f;
+            string worker = "일꾼 미선택";
+
+            foreach (Unit unit in unitManager.Selected)
+            {
+                if (unit is Bulldozer { Lost: false } dozer)
+                {
+                    float travel = Vector2.Distance(dozer.Position, line[0]) /
+                                   config.DozerSpeedCellsPerSecond;
+                    float dig = line.Count * config.DozerFirebreakSecondsPerCell
+                                * config.DozerFirebreakWidthCells;
+                    work = (travel + dig) * toGameMin;
+                    worker = dozer.Name;
+                    break;
+                }
+            }
+
+            if (work < 0f)
+            {
+                foreach (Unit unit in unitManager.Selected)
+                {
+                    if (unit is not CrewSquad { Lost: false } crew) continue;
+
+                    float travel = Vector2.Distance(crew.Position, line[0]) /
+                                   config.CrewSpeedCellsPerSecond;
+                    float dig = line.Count * config.FirebreakSecondsPerCell
+                                * config.CrewFirebreakWidthCells;
+                    work = (travel + dig) * toGameMin;
+                    worker = crew.Name;
+                    break;
+                }
+            }
+
+            // 불이 선까지 오는 시간. 선 위에서 불에 가장 가까운 지점이 먼저 뚫린다.
+            float arrival = -1f;
+            float nearest = float.MaxValue;
+            foreach (Vector2Int cell in line)
+            {
+                float distance = grid.NearestFireDistanceCells(cell + new Vector2(0.5f, 0.5f));
+                if (distance >= 0f) nearest = Mathf.Min(nearest, distance);
+            }
+
+            if (nearest < float.MaxValue)
+                arrival = nearest / grid.SpreadCellsPerSimSecond * toGameMin;
+
+            firebreakPlan = new FirebreakPlan(line.Count, anchored, worker, work, arrival);
+        }
+
+        /// <summary>방화선 드래그 중 판단 정보. 커서 근처가 아니라 화면 하단에 고정한다.</summary>
+        private void DrawFirebreakPlan()
+        {
+            if (firebreakPlan == null) return;
+            FirebreakPlan plan = firebreakPlan.Value;
+
+            const float width = 660f;
+            var rect = new Rect((Screen.width - width) * 0.5f, Screen.height - 108f, width, 68f);
+
+            string timing;
+            float slack = plan.SlackGameMinutes;
+
+            if (float.IsNaN(slack))
+            {
+                timing = plan.WorkGameMinutes < 0f ? "일꾼을 먼저 선택할 것" : "불 없음 — 예방 구축";
+            }
+            else if (slack < 0f)
+            {
+                timing = $"늦음 — 완성 전에 불이 {-slack:F0}분 먼저 닿는다";
+            }
+            else if (slack < firebreakComfortableMarginGameMinutes)
+            {
+                timing = $"빠듯 — 여유 {slack:F0}분";
+            }
+            else
+            {
+                timing = $"여유 {slack:F0}분";
+            }
+
+            string anchorText = plan.Anchored
+                ? "앵커 ○ 양 끝이 지형지물에 걸림"
+                : "앵커 ✕ 허공에 뜬 선 — 우회당한다";
+
+            GUI.Box(rect,
+                $"방화선 {plan.Cells}셀 · {plan.Worker}\n" +
+                (plan.WorkGameMinutes >= 0f
+                    ? $"작업 {plan.WorkGameMinutes:F0}분 (이동+굴착)   불 도달 " +
+                      (plan.FireArrivalGameMinutes >= 0f
+                          ? $"{plan.FireArrivalGameMinutes:F0}분" : "—")
+                    : "작업 시간 —") +
+                $"   ▶ {timing}\n{anchorText}");
+        }
+
         /// <summary>화면 상단 중앙 경고. 위험도와 비화는 놓치면 안 되므로 HUD 밖에 따로 띄운다.</summary>
         private void DrawAlerts()
         {
@@ -1064,8 +1220,9 @@ namespace Bushfire
                 : "[T] 예방 살수 조준 (Space 중에도 명령 가능)");
             GUILayout.Label("더블 우클릭 직선 이동");
             GUILayout.Label(unitManager.HasCrewSelected
-                ? "우드래그 ▶ 방화선 (대원 선택 중)"
+                ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
                 : "우드래그 ▶ 화면 이동");
+            GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
             GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
@@ -1268,6 +1425,7 @@ namespace Bushfire
             {
                 rightDragging = false;
                 gridRenderer.FirebreakPreview = null;
+                firebreakPlan = null;
 
                 bool wasDrag = Vector2.Distance(rightDragScreenStart, screen) >= dragThresholdPixels;
                 string message = null;
@@ -1300,6 +1458,8 @@ namespace Bushfire
                         Vector2.Distance(rightDragScreenStart, screen) < dragThresholdPixels
                             ? null
                             : LineCells(ToCell(rightDragStart), ToCell(point));
+
+                    UpdateFirebreakPlan(gridRenderer.FirebreakPreview);
                 }
                 else
                 {
@@ -1461,6 +1621,36 @@ namespace Bushfire
             Vector2Int cell = ToCell(point);
             // 타이머는 첫 착화에서만 시작한다. 이후 추가 착화는 같은 측정 안에 포함된다.
             if (grid.TryIgnite(cell.x, cell.y) && !measuring) StartMeasuring();
+        }
+
+        /// <summary>
+        /// N분 뒤 불이 닿을 것으로 보이는 선. 현재 확산 속도와 진행 방향으로 외삽한다.
+        /// 정밀 예측이 아니라 "이쯤 온다"는 감을 주는 용도다 — 플레이어가 방화선을
+        /// 어디에 그을지 판단하려면 기준선이 하나는 있어야 한다.
+        /// </summary>
+        private List<Vector2Int> BuildPredictedFront()
+        {
+            if (predictedFrontGameMinutes <= 0f || grid.BurningCount == 0) return null;
+
+            float simSeconds = predictedFrontGameMinutes * 60f / config.FireTimeScale;
+            float reach = grid.SpreadCellsPerSimSecond * simSeconds;
+            if (reach < 2f) return null;
+
+            Vector2 heading = grid.SpreadDirection;
+            Vector2 centre = grid.BurningCentroid + heading * reach;
+            var across = new Vector2(-heading.y, heading.x);
+
+            // 화선 폭만큼 그린다. 너무 짧으면 어디를 막아야 할지 안 보인다.
+            float half = Mathf.Max(20f, grid.BreadthCells * 0.6f);
+
+            var from = new Vector2Int(
+                Mathf.Clamp(Mathf.FloorToInt(centre.x - across.x * half), 0, grid.Width - 1),
+                Mathf.Clamp(Mathf.FloorToInt(centre.y - across.y * half), 0, grid.Height - 1));
+            var to = new Vector2Int(
+                Mathf.Clamp(Mathf.FloorToInt(centre.x + across.x * half), 0, grid.Width - 1),
+                Mathf.Clamp(Mathf.FloorToInt(centre.y + across.y * half), 0, grid.Height - 1));
+
+            return LineCells(from, to);
         }
 
         /// <summary>화면 좌표 → 소수 격자 좌표.</summary>

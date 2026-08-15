@@ -434,6 +434,12 @@ namespace Bushfire.Render
         /// <summary>방화선 드래그 미리보기 경로. 없으면 null.</summary>
         public IReadOnlyList<Vector2Int> FirebreakPreview { get; set; }
 
+        /// <summary>미리보기 선의 양 끝이 도로·하천에 걸렸는지. 색으로 알린다.</summary>
+        public bool FirebreakPreviewAnchored { get; set; }
+
+        /// <summary>N분 뒤 불이 도달할 것으로 보이는 선. 점선으로 그린다.</summary>
+        public IReadOnlyList<Vector2Int> PredictedFrontCells { get; set; }
+
         // ── 오버레이 ────────────────────────────────────────────────
         // 격자를 다 찍은 뒤 그 위에 덮어쓴다. 유닛은 GameObject가 아니라
         // 같은 텍스처의 픽셀이라 드로우콜이 늘지 않는다.
@@ -468,9 +474,25 @@ namespace Bushfire.Render
                     SetCell(dozer.PlannedCells[i], palette.FirebreakPlanColor);
             }
 
+            // 예상 도달선을 먼저 깔아 미리보기가 그 위에 오게 한다.
+            if (PredictedFrontCells != null)
+            {
+                // 점선으로 그린다. 실선으로 그리면 방화선과 헷갈린다.
+                for (int i = 0; i < PredictedFrontCells.Count; i += 3)
+                    SetCell(PredictedFrontCells[i], palette.WindColorForSpeed(100f));
+            }
+
             if (FirebreakPreview != null)
+            {
+                // 앵커가 걸리면 계획 색, 아니면 위험 구역 색으로 경고한다.
+                // 금지가 아니라 경고이므로 그릴 수는 있다.
+                Color32 previewColor = FirebreakPreviewAnchored
+                    ? palette.FirebreakPlanColor
+                    : palette.DangerZoneColor;
+
                 foreach (Vector2Int cell in FirebreakPreview)
-                    SetCell(cell, palette.FirebreakPlanColor);
+                    SetCell(cell, previewColor);
+            }
 
             // 소방차마다 남은 이동 경로
             foreach (FireTruck truck in units.Trucks)
