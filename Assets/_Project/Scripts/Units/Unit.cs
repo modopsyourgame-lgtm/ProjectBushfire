@@ -103,6 +103,92 @@ namespace Bushfire.Units
             if (Danger >= 100f) OnCasualty(config);
         }
 
+        /// <summary>
+        /// 지금 자리에서 위험 구역을 벗어나는 데 걸리는 시간(초).
+        ///
+        /// 고정 리드 타임은 유닛마다 결과가 달라진다 — 같은 5초에 소방차는 빠져나오지만
+        /// 불도저(0.9셀/s)는 1/3도 못 간다. 실측에서 대형 화재 12판 중 5판이 유닛을
+        /// 잃었는데, 위험을 감지 못 한 게 아니라 감지하고도 물리적으로 못 빠져나온 것이었다.
+        /// </summary>
+        protected float EscapeSeconds(SimConfig config, float retreatSpeed)
+        {
+            if (!InDangerZone || retreatSpeed <= 0.01f) return 0f;
+
+            // 실제 위협의 반경만 본다. 여기에 극한 반경을 하한으로 깔면 관목 화재에서도
+            // 이탈 거리가 부풀어 접근 자체가 막힌다 — 예전에 고쳤던 문제로 되돌아간다.
+            float needed = ThreatRadius + config.RetreatMarginCells;
+            float distanceOut = needed - Vector2.Distance(Position, ThreatSource);
+            return Mathf.Max(0f, distanceOut) / retreatSpeed;
+        }
+
+        /// <summary>
+        /// 지금 물러나야 하는가. 사상까지 남은 시간이 이탈에 드는 시간보다 짧아지면 늦은 것이다.
+        /// 안전한 자리에서는 상승률이 0이라 걸리지 않는다.
+        /// </summary>
+        protected bool NeedsRetreat(SimConfig config, float retreatSpeed, out string reason)
+        {
+            if (DangerRisePerSecond > 0.01f)
+            {
+                float escape = EscapeSeconds(config, retreatSpeed);
+                float lead = Mathf.Max(config.RetreatLeadSeconds,
+                                       escape + config.RetreatMarginSeconds);
+
+                if (SecondsToCasualty <= lead)
+                {
+                    reason = $"사상까지 {SecondsToCasualty:F1}초 · 이탈에 {escape:F1}초 필요";
+                    return true;
+                }
+            }
+
+            reason = null;
+            return false;
+        }
+
+        /// <summary>
+        /// 이탈 지점을 고른다. 목표가 안전해도 가는 길이 불을 관통하면 소용이 없으므로
+        /// 도착점의 안전과 경로의 안전을 함께 본다.
+        ///
+        /// 위협 반대 방향부터 좌우로 벌려 가며 훑는다. 정면이 막혀 있어도
+        /// 옆으로 빠지는 길이 있으면 그쪽을 쓴다.
+        /// </summary>
+        protected Vector2 ChooseEscapeTarget(FireGrid grid, SimConfig config)
+        {
+            Vector2 away = Position - ThreatSource;
+            if (away.sqrMagnitude < 0.01f) away = Vector2.up;
+            away.Normalize();
+
+            float needed = Mathf.Max(ThreatRadius, config.DangerRadiusFor(FireIntensityGrade.Extreme))
+                           + config.RetreatMarginCells;
+
+            int samples = config.RetreatDirectionSamples;
+
+            // 거리를 늘려 가며, 각 거리에서 방향을 벌려 가며 찾는다.
+            for (float distance = needed; distance <= needed * 2f; distance += needed * 0.5f)
+            {
+                for (int i = 0; i < samples; i++)
+                {
+                    // 0, +1, -1, +2, -2 … 순으로 정면에서 좌우로 벌린다.
+                    int step = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
+                    float angle = step * (360f / samples) * Mathf.Deg2Rad;
+
+                    var direction = new Vector2(
+                        away.x * Mathf.Cos(angle) - away.y * Mathf.Sin(angle),
+                        away.x * Mathf.Sin(angle) + away.y * Mathf.Cos(angle));
+
+                    Vector2 candidate = Position + direction * distance;
+                    if (!grid.InBounds((int)candidate.x, (int)candidate.y)) continue;
+
+                    grid.SampleThreat(candidate, out _, out float exposure);
+                    if (exposure > 0f) continue;                       // 아직 위험 구역 안
+                    if (!grid.IsPathClearOfFire(Position, candidate)) continue;
+
+                    return candidate;
+                }
+            }
+
+            return Position + away * needed;   // 사방이 막혔다. 그래도 최대한 뺀다.
+        }
+
         private DangerLevel loggedLevel = DangerLevel.Safe;
 
         /// <summary>단계가 바뀔 때만 찍는다. 매 틱 찍으면 로그가 도배된다.</summary>

@@ -749,6 +749,75 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 후퇴 판정 검증. 대형 화재 12시드에서 유닛을 잃는지, 그리고 후퇴를
+        /// 조인 대가로 일을 못 하게 되지는 않았는지를 같이 본다.
+        ///
+        /// 후퇴를 조이면 접근이 막히는 것이 이 프로젝트에서 반복된 실패 방식이다.
+        /// 순직만 보고 통과시키면 "아무도 안 죽었지만 아무도 일 안 함"을 놓친다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Run Retreat Bench")]
+        public static void RunRetreatBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[후퇴벤치] 대형 화재 12시드 (미션 11 조건)");
+            report.AppendLine("시드      진화    소실   순직  차량   최종점수");
+
+            var suppressed = new List<float>();
+            var lost = new List<float>();
+            var totals = new List<float>();
+            int seedsWithDeaths = 0, seedsWithTruckLoss = 0;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                ProgressionResult r = MeasureProgression(seed, 10,
+                    config.RedeployRangeCells, config.IndirectWetTargetMoisture);
+
+                suppressed.Add(r.suppressed);
+                lost.Add(r.lost);
+                totals.Add(r.score.Total);
+                if (r.score.CrewDeaths > 0) seedsWithDeaths++;
+                if (r.score.TrucksLost > 0) seedsWithTruckLoss++;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-8} {1,5} {2,7} {3,5} {4,5} {5,10:F0}",
+                    seed, r.suppressed, r.lost, r.score.CrewDeaths, r.score.TrucksLost,
+                    r.score.Total));
+            }
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "중앙값   진화 {0:F0} · 소실 {1:F0} · 점수 {2:F0}",
+                Median(suppressed), Median(lost), Median(totals)));
+            report.AppendLine($"순직 발생 시드 {seedsWithDeaths}/{LargeFireSeeds.Length}, " +
+                              $"차량 소실 시드 {seedsWithTruckLoss}/{LargeFireSeeds.Length}");
+
+            // ── 접근 확인 ──
+            // 후퇴를 조인 뒤에도 약한 불에는 붙을 수 있어야 한다. 관목 정도의 화재에서
+            // 소방차가 진화를 전혀 못 하면 후퇴가 과하게 걸린 것이다.
+            report.AppendLine();
+            report.AppendLine("── 접근 확인: 초반 미션(약한 불)에서 진화하는가 ──");
+            report.AppendLine("시드      미션  진화   소실   대기사유");
+
+            foreach (int seed in new[] { 12345, 4242, 555, 90210, 777 })
+            {
+                foreach (int missionIndex in new[] { 0, 2 })
+                {
+                    ProgressionResult r = MeasureProgression(seed, missionIndex,
+                        config.RedeployRangeCells, config.IndirectWetTargetMoisture);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-8} {1,4} {2,6} {3,6}   {4}",
+                        seed, missionIndex + 1, r.suppressed, r.lost, r.truckStates));
+                }
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 대형 화재가 나는 시드를 싸게 골라낸다.
         ///
         /// 규모 계수는 미션 번호로 올라가지만 실제 화재가 커지는지는 시드가 정한다 —

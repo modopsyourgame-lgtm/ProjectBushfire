@@ -16,7 +16,11 @@ namespace Bushfire.Units
     /// </summary>
     public class FireTruck : Unit
     {
-        private enum Mode { Auto, PlayerMove, PlayerRefill, PreventiveSpray, Retreating }
+        // AutoRefill이 PlayerRefill과 따로 있는 이유: 급수 절차는 같지만 후퇴 판정이
+        // 다르다. 플레이어가 직접 보낸 급수는 명령이 우선이라 자동 후퇴에 끼어들지
+        // 않지만, 물이 떨어져 스스로 가는 급수는 자동 행동이므로 후퇴가 걸려야 한다.
+        // 둘을 한 모드로 묶었더니 소방차 소실 10건이 전부 급수 이동 중에 났다.
+        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Retreating }
 
         private readonly IReadOnlyList<WaterPoint> waterPoints;
         private readonly RoadPathfinder pathfinder;
@@ -106,8 +110,13 @@ namespace Bushfire.Units
         protected override void OnCasualty(SimConfig config)
         {
             Lost = true;
+            // 어느 상태에서 죽었는지가 원인을 가른다. 플레이어 명령 중이면 후퇴 판정이
+            // 아예 걸리지 않는 구간이고(Mode.Auto일 때만 본다), Retreating이면
+            // 도망은 쳤는데 못 빠져나온 것이다. 둘은 고칠 곳이 완전히 다르다.
+            Debug.LogError($"[소실] {Name} 화재에 갇혀 소실. " +
+                           $"모드={mode} 활동={Activity} 위험도={Danger:F0} " +
+                           $"위협반경={ThreatRadius:F1} 물={Water:F0}L");
             Activity = TruckActivity.Idle;
-            Debug.LogError($"[소실] {Name} 화재에 갇혀 소실.");
         }
 
         // ── 플레이어 명령 (절대 우선) ──────────────────────────────
@@ -164,7 +173,10 @@ namespace Bushfire.Units
             // 플레이어가 위험을 감수하고 보내겠다면 그 판단을 존중한다 —
             // 기획서 원칙대로 UI가 막는 게 아니라 결과가 가르친다.
             // 경고는 HUD에 그대로 뜨므로 위험은 계속 보인다.
-            if (mode == Mode.Auto && ShouldRetreat(grid, config, out string reason))
+            // 자동 급수도 자동 행동이다. 여기서 빼면 물 떨어진 소방차가 후퇴 판정
+            // 없이 불 속을 가로질러 급수하러 간다 — 실측 소실 10건이 전부 이 경로였다.
+            bool autoControlled = mode == Mode.Auto || mode == Mode.AutoRefill;
+            if (autoControlled && ShouldRetreat(grid, config, out string reason))
             {
                 retreatOrigin = Position;   // 안전해지면 돌아올 자리
                 retreatTarget = ChooseEscapeTarget(grid, config);
@@ -179,7 +191,8 @@ namespace Bushfire.Units
             {
                 case Mode.Retreating: TickRetreat(dt, grid, config); break;
                 case Mode.PlayerMove: TickPlayerMove(dt, grid, config); break;
-                case Mode.PlayerRefill: TickPlayerRefill(dt, grid, config); break;
+                case Mode.PlayerRefill:
+                case Mode.AutoRefill: TickPlayerRefill(dt, grid, config); break;
                 case Mode.PreventiveSpray: TickPreventive(dt, grid, config); break;
                 default: TickAuto(dt, grid, config); break;
             }
@@ -296,7 +309,7 @@ namespace Bushfire.Units
             autoAnchor = Position;          // 채우고 여기로 돌아온다
             returningToAnchor = true;
             SetPath(pathfinder.FindPath(grid, config, CurrentCell, refillPoint.Cell));
-            mode = Mode.PlayerRefill;       // 급수 절차는 동일, 끝나면 Auto로 복귀
+            mode = Mode.AutoRefill;         // 급수 절차는 동일하되 후퇴 판정은 받는다
             Activity = TruckActivity.Refilling;
         }
 
@@ -397,15 +410,9 @@ namespace Bushfire.Units
         {
             // "극한이 반경 안에 있으면 즉시 후퇴"는 뺐다. 접근을 원천 차단해서
             // 진화가 아예 불가능해졌다. 강도가 아니라 위험이 실제로 차오르는지로 본다.
-            //
-            // 위험도가 오르는 중일 때만 예측을 신뢰한다. 안전한 자리에 서 있으면
-            // 상승률이 0이라 SecondsToCasualty가 무한대이므로 자연히 걸리지 않는다.
-            if (DangerRisePerSecond > 0.01f && SecondsToCasualty <= config.RetreatLeadSeconds)
-            {
-                reason = $"사상까지 {SecondsToCasualty:F1}초 (위험도 {Danger:F0}, " +
-                         $"초당 +{DangerRisePerSecond:F0})";
+            if (NeedsRetreat(config, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                             out reason))
                 return true;
-            }
 
             // 마지막 안전장치. 위 두 조건이 놓친 느린 축적을 잡는다.
             if (Danger >= config.TruckRetreatDanger)
@@ -416,52 +423,6 @@ namespace Bushfire.Units
 
             reason = null;
             return false;
-        }
-
-        /// <summary>
-        /// 이탈 지점을 고른다. 목표가 안전해도 가는 길이 불을 관통하면 소용이 없으므로
-        /// 도착점의 안전과 경로의 안전을 함께 본다.
-        ///
-        /// 위협 반대 방향부터 좌우로 벌려 가며 훑는다. 정면이 막혀 있어도
-        /// 옆으로 빠지는 길이 있으면 그쪽을 쓴다.
-        /// </summary>
-        private Vector2 ChooseEscapeTarget(FireGrid grid, SimConfig config)
-        {
-            Vector2 away = Position - ThreatSource;
-            if (away.sqrMagnitude < 0.01f) away = Vector2.up;
-            away.Normalize();
-
-            float needed = Mathf.Max(ThreatRadius, config.DangerRadiusFor(FireIntensityGrade.Extreme))
-                           + config.RetreatMarginCells;
-
-            int samples = config.RetreatDirectionSamples;
-            Vector2 fallback = Position + away * needed;
-
-            // 거리를 늘려 가며, 각 거리에서 방향을 벌려 가며 찾는다.
-            for (float distance = needed; distance <= needed * 2f; distance += needed * 0.5f)
-            {
-                for (int i = 0; i < samples; i++)
-                {
-                    // 0, +1, -1, +2, -2 … 순으로 정면에서 좌우로 벌린다.
-                    int step = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
-                    float angle = step * (360f / samples) * Mathf.Deg2Rad;
-
-                    var direction = new Vector2(
-                        away.x * Mathf.Cos(angle) - away.y * Mathf.Sin(angle),
-                        away.x * Mathf.Sin(angle) + away.y * Mathf.Cos(angle));
-
-                    Vector2 candidate = Position + direction * distance;
-                    if (!grid.InBounds((int)candidate.x, (int)candidate.y)) continue;
-
-                    grid.SampleThreat(candidate, out _, out float exposure);
-                    if (exposure > 0f) continue;                       // 아직 위험 구역 안
-                    if (!grid.IsPathClearOfFire(Position, candidate)) continue;
-
-                    return candidate;
-                }
-            }
-
-            return fallback;   // 사방이 막혔다. 그래도 위협 반대쪽으로 최대한 뺀다.
         }
 
         /// <summary>
@@ -492,6 +453,11 @@ namespace Bushfire.Units
             if (Danger > config.TruckResumeDanger) return;
 
             // 안전해졌다. 물이 없으면 급수부터, 있으면 원래 자리로.
+            //
+            // "원래 자리가 위험하면 제자리에서 재교전"으로 바꿔 봤으나 더 나빠졌다 —
+            // 순직 시드 4/12 → 7/12, 점수 중앙값 3,670 → 0. 후퇴 횟수는 7,138 → 1,488로
+            // 줄었으니 왕복 자체는 사라졌는데 사망은 늘었다. 물러났다 돌아가기를 반복하는
+            // 편이 화선 앞에 남아 있는 것보다 안전했다는 뜻이다. 되돌린다.
             autoAnchor = retreatOrigin;
             if (Water <= 0f) { BeginAutoRefill(grid, config); return; }
 

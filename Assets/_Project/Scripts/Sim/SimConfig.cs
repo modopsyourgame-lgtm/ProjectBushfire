@@ -585,6 +585,12 @@ namespace Bushfire.Sim
         [Tooltip("위험 반경 밖으로 이만큼 더 물러난다(셀). 급수 지점까지 가지 않고 이만큼만 뺀다.")]
         [SerializeField] private float retreatMarginCells = 3f;
 
+        [Tooltip("이탈에 드는 시간 위에 더 얹는 여유(초).\n" +
+                 "직선 거리로 계산하므로 불을 돌아가야 하면 실제로는 더 걸린다.\n" +
+                 "올리면 안전해지지만 불에 붙기 전에 물러나 일을 못 한다.")]
+        [Min(0f)]
+        [SerializeField] private float retreatMarginSeconds = 4f;
+
         [Tooltip("후퇴 후 위험도가 이 값 아래로 내려가면 임무를 재개한다.")]
         [Range(0f, 100f)]
         [SerializeField] private float truckResumeDanger = 20f;
@@ -678,6 +684,8 @@ namespace Bushfire.Sim
         public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
         public float TruckRetreatDanger => truckRetreatDanger;
         public float RetreatLeadSeconds => Mathf.Max(0f, retreatLeadSeconds);
+
+        public float RetreatMarginSeconds => Mathf.Max(0f, retreatMarginSeconds);
         public float RetreatSpeedMultiplier => Mathf.Max(1f, retreatSpeedMultiplier);
         public int RetreatDirectionSamples => Mathf.Max(1, retreatDirectionSamples);
         public float RetreatRetargetSeconds => Mathf.Max(0.05f, retreatRetargetSeconds);

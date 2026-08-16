@@ -187,14 +187,11 @@ namespace Bushfire.Units
         // ── 안전장치 (소방차와 같은 규칙) ───────────────────────────
         private bool ShouldRetreat(FireGrid grid, SimConfig config, out string reason)
         {
-            // 소방차와 같은 규칙. "극한이 반경 안에 있으면 즉시 후퇴"는 뺐다 —
-            // 접근을 원천 차단해 작업 자체가 불가능해졌다.
-            // 위험이 실제로 차오르는 중일 때만 예측을 신뢰한다.
-            if (DangerRisePerSecond > 0.01f && SecondsToCasualty <= config.RetreatLeadSeconds)
-            {
-                reason = $"사상까지 {SecondsToCasualty:F1}초";
+            // 소방차와 같은 규칙. 다만 불도저는 훨씬 느려서 같은 상황에서도
+            // 훨씬 일찍 움직여야 한다 — 그 차이는 EscapeSeconds가 속도로 알아서 낸다.
+            if (NeedsRetreat(config, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                             out reason))
                 return true;
-            }
 
             if (Danger >= config.TruckRetreatDanger)
             {
@@ -206,41 +203,6 @@ namespace Bushfire.Units
             return false;
         }
 
-        private Vector2 ChooseEscapeTarget(FireGrid grid, SimConfig config)
-        {
-            Vector2 away = Position - ThreatSource;
-            if (away.sqrMagnitude < 0.01f) away = Vector2.up;
-            away.Normalize();
-
-            float needed = Mathf.Max(ThreatRadius, config.DangerRadiusFor(FireIntensityGrade.Extreme))
-                           + config.RetreatMarginCells;
-
-            int samples = config.RetreatDirectionSamples;
-
-            for (float distance = needed; distance <= needed * 2f; distance += needed * 0.5f)
-            {
-                for (int i = 0; i < samples; i++)
-                {
-                    int step = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
-                    float angle = step * (360f / samples) * Mathf.Deg2Rad;
-
-                    var direction = new Vector2(
-                        away.x * Mathf.Cos(angle) - away.y * Mathf.Sin(angle),
-                        away.x * Mathf.Sin(angle) + away.y * Mathf.Cos(angle));
-
-                    Vector2 candidate = Position + direction * distance;
-                    if (!grid.InBounds((int)candidate.x, (int)candidate.y)) continue;
-
-                    grid.SampleThreat(candidate, out _, out float exposure);
-                    if (exposure > 0f) continue;
-                    if (!grid.IsPathClearOfFire(Position, candidate)) continue;
-
-                    return candidate;
-                }
-            }
-
-            return Position + away * needed;
-        }
 
         private void TickRetreat(float dt, FireGrid grid, SimConfig config)
         {
