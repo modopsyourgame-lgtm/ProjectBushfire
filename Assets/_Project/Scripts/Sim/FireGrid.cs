@@ -317,6 +317,26 @@ namespace Bushfire.Sim
         /// </summary>
         public Vector2 SpreadDirection { get; private set; } = Vector2.right;
 
+        /// <summary>
+        /// 불 머리가 실제로 전진한 속도(셀/시뮬초).
+        /// 발화점에서 연소 무게중심까지의 거리를 경과 시간으로 나눈 값이다.
+        ///
+        /// SpreadCellsPerSimSecond(국소 순간 속도)로 외삽하면 30게임분에 3셀밖에
+        /// 안 나와 예상 도달선이 불에 붙어 버린다. 그쪽은 화선 한 점의 속도이고,
+        /// 머리가 앞으로 나아간 거리는 그보다 훨씬 크다.
+        /// </summary>
+        public float HeadCellsPerSimSecond
+        {
+            get
+            {
+                if (!HasOrigin || SimClock < 1f) return SpreadCellsPerSimSecond;
+
+                var origin = new Vector2(originX + 0.5f, originY + 0.5f);
+                float advanced = Vector2.Distance(BurningCentroid, origin);
+                return Mathf.Max(SpreadCellsPerSimSecond, advanced / SimClock);
+            }
+        }
+
         /// <summary>현재 확산 속도(셀/시뮬초). 도달 시각 예측에 쓴다.</summary>
         public float SpreadCellsPerSimSecond =>
             Mathf.Max(0.0001f, SmoothedSimSpreadRate / config.CellSizeMeters);

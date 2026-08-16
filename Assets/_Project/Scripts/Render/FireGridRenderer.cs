@@ -478,8 +478,12 @@ namespace Bushfire.Render
             if (PredictedFrontCells != null)
             {
                 // 점선으로 그린다. 실선으로 그리면 방화선과 헷갈린다.
-                for (int i = 0; i < PredictedFrontCells.Count; i += 3)
-                    SetCell(PredictedFrontCells[i], palette.WindColorForSpeed(100f));
+                // 바람 색(강풍)은 거의 검정이라 지형 위에서 안 읽혀 명령 표식 색을 쓴다.
+                for (int i = 0; i < PredictedFrontCells.Count; i++)
+                {
+                    if (i % 3 == 2) continue;   // 두 칸 찍고 한 칸 비운다
+                    SetCell(PredictedFrontCells[i], palette.OrderMarkerColor);
+                }
             }
 
             if (FirebreakPreview != null)

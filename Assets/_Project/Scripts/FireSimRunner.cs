@@ -79,6 +79,10 @@ namespace Bushfire
         [Tooltip("예상 도달선을 몇 게임분 뒤로 그릴지. 0이면 끔.")]
         [SerializeField] private float predictedFrontGameMinutes = 30f;
 
+        [Tooltip("예상 도달선이 실제와 얼마나 어긋나는지 Console에 찍는다.\n" +
+                 "눈으로만 보면 그럴듯하지만 틀린 선을 걸러낼 수 없다.")]
+        [SerializeField] private bool verifyPredictedFront = true;
+
         [Tooltip("작업 완료가 불 도달보다 이만큼(게임분) 빨라야 '여유'로 본다.")]
         [SerializeField] private float firebreakComfortableMarginGameMinutes = 15f;
 
@@ -90,6 +94,7 @@ namespace Bushfire
 
         // 상점. 결과 화면에서만 연다.
         private bool shopOpen;
+        private Vector2 reportScroll;
         private string shopMessage = "";
         private Vector2 shopScroll;
 
@@ -431,6 +436,7 @@ namespace Bushfire
             if (ticks >= tickCap) accumulator = 0f;   // 밀린 시간은 버린다
 
             DrainSpotFireAlerts();
+            DrainFrontPredictions();
             UpdateRates();
 
             // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
@@ -673,16 +679,25 @@ namespace Bushfire
             if (shopOpen) { DrawShop(); return; }
 
             MissionScore s = mission.Score;
-            const float width = 420f, height = 400f;
-            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
+
+            // 항목이 늘면서 창이 화면을 넘어 버튼이 잘렸다. 화면 높이에 맞춰 줄이고
+            // 내역만 스크롤시킨다. 버튼은 스크롤 밖 하단에 고정해 항상 보이게 한다.
+            const float width = 440f;
+            float height = Mathf.Min(560f, Screen.height - 60f);
+            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f,
+                                         (Screen.height - height) * 0.5f,
                                          width, height), GUI.skin.box);
 
             GUILayout.Label(mission.Contained ? "── 통제 완료 ──" : "── 통제 실패 (시간 초과) ──");
-            GUILayout.Space(6f);
+            GUILayout.Space(4f);
+
+            // 버튼 두 줄과 안내 한 줄을 뺀 나머지가 내역 영역이다.
+            reportScroll = GUILayout.BeginScrollView(reportScroll,
+                                                    GUILayout.Height(height - 108f));
 
             GUILayout.Label($"진화한 셀      {s.SuppressedCells,6}   {s.SuppressedPoints,8:N0}");
             GUILayout.Label($"통제율(둘레)  {s.ContainmentFraction,6:P0}   {s.ContainmentFractionBonus,8:N0}");
-            GUILayout.Label($"  └ 진화 비율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
+            GUILayout.Label($"  └ 구제율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
                             $"   (진화 {s.SuppressedCells} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
             GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}" +
                             $"   (화선 {config.ProtectedBandCells}셀 이내)");
@@ -710,7 +725,9 @@ namespace Bushfire
             GUILayout.Label($"최종 포인트             {s.Total,8:N0}");
             GUILayout.Label($"보유 포인트             {profile.Points,8:N0}   " +
                             $"(누적 {profile.LifetimePoints:N0})");
-            GUILayout.Space(10f);
+
+            GUILayout.EndScrollView();
+            GUILayout.Space(4f);
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("다음 화재로", GUILayout.Height(30f))) StartNextFire();
@@ -1632,8 +1649,12 @@ namespace Bushfire
         {
             if (predictedFrontGameMinutes <= 0f || grid.BurningCount == 0) return null;
 
+            // 국소 확산 속도(SpreadCellsPerSimSecond)로 외삽하면 30게임분에 3셀밖에
+            // 안 나온다. 그건 화선 한 점의 순간 속도라 머리가 실제로 전진한 거리와 다르다.
+            // 발화점에서 연소 무게중심까지의 거리를 경과 시간으로 나눈 값이 머리의 실속도다.
             float simSeconds = predictedFrontGameMinutes * 60f / config.FireTimeScale;
-            float reach = grid.SpreadCellsPerSimSecond * simSeconds;
+            float headSpeed = grid.HeadCellsPerSimSecond;
+            float reach = headSpeed * simSeconds;
             if (reach < 2f) return null;
 
             Vector2 heading = grid.SpreadDirection;
@@ -1650,7 +1671,53 @@ namespace Bushfire
                 Mathf.Clamp(Mathf.FloorToInt(centre.x + across.x * half), 0, grid.Width - 1),
                 Mathf.Clamp(Mathf.FloorToInt(centre.y + across.y * half), 0, grid.Height - 1));
 
+            RecordFrontPrediction(centre);
             return LineCells(from, to);
+        }
+
+        // 예측 검증용. (검증 시각, 그때 머리가 있을 것으로 본 위치)
+        private readonly List<(float atGameMinute, Vector2 centre)> frontPredictions = new();
+        private float lastFrontPredictionLog = -99f;
+
+        /// <summary>
+        /// 예상 도달선이 실제로 맞는지 스스로 확인한다.
+        /// 지금 예측을 기록해 두었다가 그 시각이 오면 실제 연소 무게중심과 비교해 찍는다.
+        /// 눈으로만 보면 "그럴듯한데 틀린" 선을 못 걸러낸다.
+        /// </summary>
+        private void RecordFrontPrediction(Vector2 centre)
+        {
+            if (!verifyPredictedFront) return;
+
+            // 너무 자주 쌓으면 로그가 도배된다. 예측 주기의 3분의 1 간격으로만.
+            float now = mission.ElapsedGameMinutes;
+            if (now - lastFrontPredictionLog < predictedFrontGameMinutes / 3f) return;
+            lastFrontPredictionLog = now;
+
+            frontPredictions.Add((now + predictedFrontGameMinutes, centre));
+        }
+
+        /// <summary>기록해 둔 예측의 검증 시각이 지났으면 실제와 비교해 찍는다.</summary>
+        private void DrainFrontPredictions()
+        {
+            if (!verifyPredictedFront || mission.Phase != MissionPhase.Active) return;
+
+            float now = mission.ElapsedGameMinutes;
+
+            for (int i = frontPredictions.Count - 1; i >= 0; i--)
+            {
+                if (now < frontPredictions[i].atGameMinute) continue;
+
+                Vector2 predicted = frontPredictions[i].centre;
+                Vector2 actual = grid.BurningCentroid;
+                float error = Vector2.Distance(predicted, actual);
+
+                Debug.Log($"[도달선 검증] {predictedFrontGameMinutes:F0}분 예측 " +
+                          $"({predicted.x:F0},{predicted.y:F0}) vs 실제 " +
+                          $"({actual.x:F0},{actual.y:F0}) — 오차 {error:F1}셀 " +
+                          $"({error * config.CellSizeMeters:F0}m)");
+
+                frontPredictions.RemoveAt(i);
+            }
         }
 
         /// <summary>화면 좌표 → 소수 격자 좌표.</summary>
