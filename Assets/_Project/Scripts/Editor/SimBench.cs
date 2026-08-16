@@ -19,6 +19,21 @@ namespace Bushfire.EditorTools
     public static class SimBench
     {
         private const string ConfigPath = "Assets/_Project/Data/SimConfig.asset";
+
+        /// <summary>
+        /// 대형 화재가 실제로 나는 시드. 미션 11 조건에서 완주 시 소실 5,000셀 이상이다.
+        ///
+        /// 규모 계수는 미션 번호로 올라가지만 화재가 실제로 커지는지는 시드가 정한다 —
+        /// 무작위 5개를 뽑으면 3개는 규모 2.5에서도 소실 0으로 끝난다. 그런 시드로
+        /// 방화선·불도저·항공기를 검증하면 도구가 나쁜 것인지 불이 안 큰 것인지 못 가린다.
+        ///
+        /// 대형 화재는 판간 편차가 커서(소실 9,600~27,800) 한두 개로 비교하면 결론이
+        /// 뒤집힌다. 최소 5개를 쓰고 중앙값으로 읽을 것.
+        ///
+        /// RunSeedScreenBench로 다시 뽑을 수 있다. 확산 파라미터를 건드리면 다시 뽑아야 한다.
+        /// </summary>
+        private static readonly int[] LargeFireSeeds =
+            { 555, 5, 42, 49, 41, 19, 20, 33, 52, 17, 56, 57 };
         private const string FuelDir = "Assets/_Project/Data/Fuel";
 
         /// <summary>한 번의 측정 결과.</summary>
@@ -731,6 +746,171 @@ namespace Bushfire.EditorTools
             File.WriteAllText(path, string.Join("\n", rows));
             Debug.Log(report.ToString());
             Debug.Log($"[진행벤치] CSV 저장: {path}");
+        }
+
+        /// <summary>
+        /// 대형 화재가 나는 시드를 싸게 골라낸다.
+        ///
+        /// 규모 계수는 미션 번호로 올라가지만 실제 화재가 커지는지는 시드가 정한다 —
+        /// 5개 중 3개는 규모 2.5에서도 소실 0으로 끝났다. 그런 시드로 방화선·불도저를
+        /// 검증하면 도구가 나쁜 것인지 불이 안 큰 것인지 구분이 안 된다.
+        ///
+        /// 판을 끝까지 돌리지 않고 게임 60분까지만 본다. 대형으로 갈 화재는 그 시점에
+        /// 이미 커져 있어서, 선별 비용이 완주 대비 1/8 수준으로 떨어진다.
+        ///
+        /// 결과는 large_fire_seeds.txt로 저장한다. 항공기·맞불 검증에도 그대로 쓴다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Screen Large Fire Seeds")]
+        public static void RunSeedScreenBench()
+        {
+            const int missionIndex = 10;          // 미션 11 조건 — 규모 상한에 닿는 판
+            const float probeGameMinutes = 90f;   // 1차: 판 전체(480분)의 1/5만 돌린다
+            const int shortlistCount = 12;
+            const int largeThreshold = 5000;      // 2차: 완주 후 소실이 이만큼이면 대형
+
+            var report = new StringBuilder();
+            report.AppendLine($"[시드선별] 미션 {missionIndex + 1} 조건");
+            report.AppendLine();
+            report.AppendLine($"── 1차: 게임 {probeGameMinutes:F0}분 시점 규모로 후보 추리기 ──");
+
+            // 알려진 시드를 섞어 넣어 1차 지표가 최종 규모와 실제로 상관하는지 확인한다.
+            var candidates = new List<int> { 12345, 4242, 555, 90210, 777 };
+            for (int seed = 1; seed <= 60; seed++) candidates.Add(seed);
+
+            var probe = new List<(int seed, int lost)>();
+            foreach (int seed in candidates)
+                probe.Add((seed, ProbeFireSize(seed, missionIndex, probeGameMinutes)));
+
+            probe.Sort((a, b) => b.lost.CompareTo(a.lost));
+
+            report.AppendLine("순위  시드      90분 소실");
+            for (int i = 0; i < Mathf.Min(shortlistCount, probe.Count); i++)
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4}  {1,-8} {2,9}", i + 1, probe[i].seed, probe[i].lost));
+
+            // 2차: 후보만 완주시켜 최종 규모를 확인한다. 1차는 순위를 매기는 용도일 뿐,
+            // 실제로 대형까지 가는지는 끝까지 돌려봐야 안다.
+            report.AppendLine();
+            report.AppendLine($"── 2차: 후보 {shortlistCount}개 완주 ──");
+            report.AppendLine("시드      90분 소실   최종 소실   진화   순직  차량  최종점수");
+
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var picked = new List<int>();
+            for (int i = 0; i < Mathf.Min(shortlistCount, probe.Count); i++)
+            {
+                int seed = probe[i].seed;
+                ProgressionResult r = MeasureProgression(seed, missionIndex,
+                    config.RedeployRangeCells, config.IndirectWetTargetMoisture);
+
+                bool large = r.lost >= largeThreshold;
+                if (large) picked.Add(seed);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-8} {1,9} {2,11} {3,6} {4,5} {5,5} {6,9:F0}  {7}",
+                    seed, probe[i].lost, r.lost, r.suppressed,
+                    r.score.CrewDeaths, r.score.TrucksLost, r.score.Total,
+                    large ? "대형" : ""));
+            }
+
+            report.AppendLine();
+            report.AppendLine($"대형({largeThreshold:N0}셀 이상): {picked.Count}개");
+            report.AppendLine($"시드 목록: {string.Join(", ", picked)}");
+
+            string path = Path.Combine(Directory.GetCurrentDirectory(), "large_fire_seeds.txt");
+            File.WriteAllText(path, string.Join(",", picked));
+            Debug.Log(report.ToString());
+            Debug.Log($"[시드선별] 저장: {path}");
+        }
+
+        /// <summary>
+        /// 판을 일정 시점까지만 돌려 그때의 소실 규모를 잰다. 완주 대비 1/5 비용으로
+        /// 대형으로 갈 화재의 순위를 매기는 용도다. 절대값은 최종 규모와 다르다 —
+        /// 최종 16,000셀짜리도 90분에는 1,000셀대다.
+        /// </summary>
+        private static int ProbeFireSize(int seed, int missionIndex, float untilGameMinutes)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return 0;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = untilGameMinutes / toGameMin;
+            bool dispatched = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                // 선별에도 정상 대응을 넣는다. 아무도 안 가면 모든 시드가 크게 타서
+                // 변별이 안 된다 — 재려는 것은 "제대로 붙어도 커지는 불"이다.
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+            }
+
+            return grid.LostCount;
+        }
+
+        /// <summary>
+        /// 한 판의 감점 내역을 전부 펼친다. 0점이 나왔을 때 어느 감점이
+        /// 상한을 안 타고 성과를 지웠는지 보려는 것이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Explain Zero Score")]
+        public static void RunScoreBreakdown()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[내역] 0점 판 감점 분해");
+
+            (int seed, int missionIndex)[] cases = { (555, 4), (555, 8), (12345, 8) };
+
+            foreach ((int seed, int missionIndex) c in cases)
+            {
+                ProgressionResult r = MeasureProgression(c.seed, c.missionIndex,
+                    config.RedeployRangeCells, config.IndirectWetTargetMoisture);
+                Game.MissionScore s = r.score;
+
+                report.AppendLine();
+                report.AppendLine($"── 시드 {c.seed} 미션 {c.missionIndex + 1} ──");
+                report.AppendLine($"  성과 합계(raw)      {s.RawScore,10:N0}");
+                report.AppendLine($"    진화             {s.SuppressedPoints,10:N0}  ({s.SuppressedCells}셀)");
+                report.AppendLine($"    지킨 땅          {s.ProtectedPoints,10:N0}");
+                report.AppendLine($"    도달             {s.ArrivalBonus,10:N0}");
+                report.AppendLine($"    통제             {s.ContainmentFractionBonus,10:N0}");
+                report.AppendLine($"  난이도 배율         {s.Multiplier,10:F2}");
+                report.AppendLine($"  감점 전 획득        {s.EarnedBeforeLosses + s.WaterCost,10:N0}");
+                report.AppendLine();
+                report.AppendLine($"  규모 비용(상한 전)  {s.ScaleCostBeforeCap,10:N0}");
+                report.AppendLine($"    물               {s.WaterCost,10:N0}  ({s.WaterUsedLitres:N0}L)");
+                report.AppendLine($"    소실             {s.LostPenaltyBeforeCap,10:N0}  ({s.LostCells}셀)");
+                report.AppendLine($"    불도저 대여       {s.DozerHireCost,10:N0}");
+                report.AppendLine($"  규모 비용(상한 후)  {s.ScaleCost,10:N0}  상한개입 {s.ScaleCostCapped}");
+                report.AppendLine();
+                report.AppendLine($"  ★ 상한 밖 감점");
+                report.AppendLine($"    순직             {s.CrewDeathPenalty,10:N0}  ({s.CrewDeaths}명 / {s.CrewTotal}명)");
+                report.AppendLine($"    차량 소실         {s.TruckLossPenalty,10:N0}  ({s.TrucksLost}대)");
+                report.AppendLine();
+                report.AppendLine($"  최종               {s.Total,10:N0}");
+            }
+
+            Debug.Log(report.ToString());
         }
 
         /// <summary>
