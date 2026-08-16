@@ -742,7 +742,8 @@ namespace Bushfire.Sim
         /// 열 축적이 착화 임계에 가장 가까운 셀을 고른다. 거기가 다음에 붙을 자리이므로
         /// 수분을 넣어 가장 크게 벌 수 있는 지점이다.
         /// </summary>
-        public bool TryFindPreIgnitionCell(Vector2 from, float radiusCells, out Vector2Int found)
+        public bool TryFindPreIgnitionCell(Vector2 from, float radiusCells,
+                                           float wetTargetMoisture, out Vector2Int found)
         {
             found = default;
 
@@ -774,8 +775,11 @@ namespace Bushfire.Sim
                     // 아직 데워지지도 않은 셀에 뿌리는 것은 물 낭비다.
                     if (readiness < 0.15f) continue;
 
-                    // 이미 흠뻑 젖은 셀은 더 뿌려도 얻는 게 없다.
-                    if (cells[i].moisture >= 90f) continue;
+                    // 목표 수분에 닿은 셀은 후보에서 뺀다. 이게 없으면 소방차가
+                    // 가장 뜨거운 셀 하나에 고착돼 같은 자리에만 물을 붓는다 —
+                    // 불이 다가올수록 readiness가 계속 올라 영원히 1등이기 때문이다.
+                    // 빼주면 자연히 다음으로 뜨거운 옆 셀로 옮겨가며 화선을 따라 적신다.
+                    if (cells[i].moisture >= wetTargetMoisture) continue;
 
                     if (readiness <= bestReadiness) continue;
 

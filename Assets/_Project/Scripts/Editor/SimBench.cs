@@ -672,47 +672,89 @@ namespace Bushfire.EditorTools
         {
             var rows = new List<string>
             {
-                "seed,missionIndex,fireScale,ignitions,suppressed,lost,firebreak,contribGate," +
-                "containFrac,containBonus,arrival,protected,raw,mult,total",
+                "seed,missionIndex,fireScale,ignitions,suppressed,lost,wetted,waterUsed," +
+                "contribGate,containFrac,raw,total",
             };
+
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
 
             var report = new StringBuilder();
             report.AppendLine("[진행벤치] 미션 번호별 판당 획득 (소방차 3대, 제때 출동)");
             report.AppendLine(
-                "시드      미션  규모  동시  진화  소실   적심  기여도  통제율  통제BN  도달  지킨땅  성과   최종");
+                "시드       규모    진화    소실   적심    물(L)  기여도  통제율   성과    최종");
 
-            foreach (int seed in new[] { 12345, 4242 })
+            // 대형 화재는 같은 조건에서도 소실이 12,000~17,500 사이를 순서 없이 오간다.
+            // 단일 시드로 비교하면 결론이 그대로 뒤집히므로 시드 여러 개의 중앙값으로 읽는다.
+            // 평균이 아니라 중앙값인 것은, 한 판이 통째로 무너지면(0점) 평균이 끌려가기 때문이다.
+            int[] seeds = { 12345, 4242, 555, 90210, 777 };
+            int[] missions = { 0, 4, 8, 10 };
+
+            foreach (int missionIndex in missions)
             {
-                foreach (int missionIndex in new[] { 0, 2, 4, 6, 8, 10 })
+                report.AppendLine();
+                report.AppendLine($"── 미션 {missionIndex + 1} ──");
+
+                var lostSamples = new List<float>();
+                var totalSamples = new List<float>();
+                var suppressedSamples = new List<float>();
+
+                foreach (int seed in seeds)
                 {
-                    ProgressionResult r = MeasureProgression(seed, missionIndex);
+                    ProgressionResult r = MeasureProgression(seed, missionIndex,
+                        config.RedeployRangeCells, config.IndirectWetTargetMoisture);
+
+                    lostSamples.Add(r.lost);
+                    totalSamples.Add(r.score.Total);
+                    suppressedSamples.Add(r.suppressed);
 
                     rows.Add(string.Format(CultureInfo.InvariantCulture,
-                        "{0},{1},{2:F2},{3},{4},{5},{6},{7:F3},{8:F3},{9:F0}," +
-                        "{10:F0},{11:F0},{12:F0},{13:F2},{14:F0}",
-                        seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
-                        r.firebreak, r.score.ContributionGate, r.score.ContainmentFraction,
-                        r.score.ContainmentFractionBonus,
-                        r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
-                        r.score.Multiplier, r.score.Total));
+                        "{0},{1},{2:F2},{3},{4},{5},{6},{7:F0},{8:F3},{9:F3},{10:F0},{11:F0}",
+                        seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed,
+                        r.lost, r.wetted, r.waterUsed, r.score.ContributionGate,
+                        r.score.ContainmentFraction, r.score.RawScore, r.score.Total));
 
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "{0,-9} {1,4} {2,5:F2} {3,5} {4,5} {5,6} {6,6} {7,7:P0} {8,7:P0} " +
-                        "{9,7:F0} {10,5:F0} {11,7:F0} {12,6:F0} {13,6:F0}",
-                        seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
-                        r.wetted, r.score.ContributionGate, r.score.ContainmentFraction,
-                        r.score.ContainmentFractionBonus,
-                        r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
-                        r.score.Total));
-
-                    report.AppendLine($"          └ 소방차: {r.truckStates}");
+                        "{0,-9} {1,5:F2} {2,6} {3,7} {4,6} {5,8:F0} {6,7:P0} {7,7:P0} {8,7:F0} {9,7:F0}",
+                        seed, r.fireScale, r.suppressed, r.lost, r.wetted, r.waterUsed,
+                        r.score.ContributionGate, r.score.ContainmentFraction,
+                        r.score.RawScore, r.score.Total));
                 }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-9} {1,5} {2,6:F0} {3,7:F0} {4,6} {5,8} {6,7} {7,7} {8,7} {9,7:F0}",
+                    "중앙값", "", Median(suppressedSamples), Median(lostSamples),
+                    "", "", "", "", "", Median(totalSamples)));
             }
 
             string path = Path.Combine(Directory.GetCurrentDirectory(), "progression.csv");
             File.WriteAllText(path, string.Join("\n", rows));
             Debug.Log(report.ToString());
             Debug.Log($"[진행벤치] CSV 저장: {path}");
+        }
+
+        /// <summary>
+        /// 표본의 중앙값. 대형 화재는 판간 편차가 커서 단일 시드로는 비교가 안 된다.
+        /// 평균을 쓰지 않는 것은 한 판이 0점으로 무너지면 평균이 통째로 끌려가기 때문이다.
+        /// </summary>
+        private static float Median(List<float> samples)
+        {
+            if (samples.Count == 0) return 0f;
+
+            var sorted = new List<float>(samples);
+            sorted.Sort();
+            int mid = sorted.Count / 2;
+            return sorted.Count % 2 == 1
+                ? sorted[mid]
+                : (sorted[mid - 1] + sorted[mid]) * 0.5f;
+        }
+
+        /// <summary>소방차들이 쓴 물의 총량(L). 적심 셀당 물을 얼마나 쓰는지 보려는 것이다.</summary>
+        private static float WaterUsedBy(Units.UnitManager units)
+        {
+            float used = 0f;
+            foreach (Units.FireTruck truck in units.Trucks) used += truck.TotalWaterUsed;
+            return used;
         }
 
         /// <summary>판이 끝난 시점의 소방차 상태. 왜 일을 안 했는지 좁히는 용도다.</summary>
@@ -729,13 +771,20 @@ namespace Bushfire.EditorTools
             public float fireScale;
             public int ignitions, suppressed, lost, firebreak, wetted;
             public string truckStates;
+            public float waterUsed;
             public Game.MissionScore score;
         }
 
-        private static ProgressionResult MeasureProgression(int seed, int missionIndex)
+        private static ProgressionResult MeasureProgression(int seed, int missionIndex,
+                                                           float redeployRange, float wetTarget)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
+
+            var tune = new SerializedObject(config);
+            tune.FindProperty("redeployRangeCells").floatValue = redeployRange;
+            tune.FindProperty("indirectWetTargetMoisture").floatValue = wetTarget;
+            tune.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);
             var units = new Units.UnitManager(grid, config);
@@ -775,6 +824,7 @@ namespace Bushfire.EditorTools
                 firebreak = grid.FirebreakCount,
                 wetted = grid.WettedCount,
                 truckStates = DescribeTrucks(units),
+                waterUsed = WaterUsedBy(units),
                 score = mission.Score,
             };
         }

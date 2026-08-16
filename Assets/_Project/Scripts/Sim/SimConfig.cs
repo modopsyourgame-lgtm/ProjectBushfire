@@ -154,12 +154,22 @@ namespace Bushfire.Sim
         [Min(1f)]
         [SerializeField] private float contributionReferenceCells = 150f;
 
+        // 0인 이유는 측정 결과다. 추격 60 고정으로 확산 억제만 켜고 껐을 때
+        // 소실 차이가 12345 m9 −0.3%, m11 +1.0%로 부호조차 섞였다. 소방차 3대
+        // 5,000L로는 화선 폭만큼 연속된 젖은 띠를 못 만들어 불이 그냥 옆으로 돈다.
+        // 넓은 선을 긋는 것은 방화선·불도저의 몫이다.
+        //
+        // 확산 억제 '행동'은 남겼다 — 극한 화선 앞에서 소방차에게 갈 곳을 주는 것이
+        // 방치를 푼 장치다. 다만 소실을 못 줄이는 행동에 점수를 붙이면
+        // "성과는 실제로 한 일에 붙는다"는 원칙이 깨지므로 크레딧만 뗐다.
+        //
+        // 플레이어가 젖은 띠를 의도적으로 긋는 전술이 쓸모 있다고 나오면 되살린다.
+        // 위 측정은 자동 소방차만 본 것이라 그 경우는 검증하지 않았다.
         [Tooltip("확산 억제(예방 살수)로 적신 셀을 기여도에 얼마로 칠지.\n" +
-                 "진화·방화선은 영구적이지만 수분은 시간이 지나면 빠지므로 가볍게 친다.\n" +
-                 "0이면 확산 억제를 기여로 인정하지 않는다 — 그러면 극한 화재에서\n" +
-                 "계속 일한 판도 기여도 0이 되어 보너스를 전혀 못 받는다.")]
+                 "0이면 인정하지 않는다. 자동 소방차 기준으로는 소실 감소가\n" +
+                 "측정되지 않아 0이다 — 올리기 전에 벤치로 효과부터 확인할 것.")]
         [Range(0f, 1f)]
-        [SerializeField] private float contributionWetWeight = 0.4f;
+        [SerializeField] private float contributionWetWeight = 0f;
 
         // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
         // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
@@ -539,6 +549,12 @@ namespace Bushfire.Sim
                  "플레이어 명령은 이 값과 무관하게 어디로든 보낼 수 있다.")]
         [SerializeField] private float redeployRangeCells = 60f;
 
+        [Tooltip("확산 억제로 셀을 얼마나 적시고 다음 셀로 넘어갈지(수분).\n" +
+                 "높으면 한 셀은 확실히 막지만 물과 시간을 다 쓰고 화선 폭을\n" +
+                 "감당하지 못한다. 낮으면 넓게 적시지만 각각은 얕게 막는다.")]
+        [Range(20f, 95f)]
+        [SerializeField] private float indirectWetTargetMoisture = 55f;
+
         [Tooltip("한 셀을 끈 뒤 다음 불을 찾는 반경(셀). 넘어가면 임무를 끝내고 대기한다.")]
         [SerializeField] private float suppressionSearchRadiusCells = 14f;
 
@@ -657,6 +673,8 @@ namespace Bushfire.Sim
         public float ChaseRangeMultiplier => Mathf.Max(1f, chaseRangeMultiplier);
 
         public float RedeployRangeCells => Mathf.Max(0f, redeployRangeCells);
+
+        public float IndirectWetTargetMoisture => indirectWetTargetMoisture;
         public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
         public float TruckRetreatDanger => truckRetreatDanger;
         public float RetreatLeadSeconds => Mathf.Max(0f, retreatLeadSeconds);

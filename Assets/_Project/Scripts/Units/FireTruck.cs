@@ -256,7 +256,8 @@ namespace Bushfire.Units
             // 화선 바로 앞이므로, 그쪽으로 붙이면 직접공격도 사거리에 들어오는 순간 재개된다.
             float searchRange = Mathf.Max(config.IndirectRangeCells, config.RedeployRangeCells);
 
-            if (!grid.TryFindPreIgnitionCell(Position, searchRange, out Vector2Int ahead))
+            if (!grid.TryFindPreIgnitionCell(Position, searchRange,
+                                             config.IndirectWetTargetMoisture, out Vector2Int ahead))
             {
                 Activity = TruckActivity.Idle;
                 IdleReason = grid.HasAnyFireWithin(Position, searchRange)
