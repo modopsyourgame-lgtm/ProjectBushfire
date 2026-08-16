@@ -305,7 +305,10 @@ namespace Bushfire.Sim
         /// 막힌 둘레가 늘수록 오른다. 완전 통제는 이 값이 1이 된 상태일 뿐,
         /// 그 전까지도 막은 만큼은 성과다.
         /// </summary>
-        /// <summary>연소 중인 셀의 무게중심(격자 좌표). 불의 '머리'가 어디 있는지.</summary>
+        /// <summary>발화점(격자 좌표). 머리 위치를 재는 기준이다.</summary>
+        public Vector2 FireOrigin => new Vector2(originX + 0.5f, originY + 0.5f);
+
+        /// <summary>연소 중인 셀의 무게중심(격자 좌표). 불의 몸통 한가운데다.</summary>
         public Vector2 BurningCentroid { get; private set; }
 
         /// <summary>불이 손댄 셀 전체의 무게중심. 몸통의 위치다.</summary>
@@ -331,9 +334,9 @@ namespace Bushfire.Sim
             {
                 if (!HasOrigin || SimClock < 1f) return SpreadCellsPerSimSecond;
 
-                var origin = new Vector2(originX + 0.5f, originY + 0.5f);
-                float advanced = Vector2.Distance(BurningCentroid, origin);
-                return Mathf.Max(SpreadCellsPerSimSecond, advanced / SimClock);
+                // 무게중심까지의 거리로 재면 몸통 기준이라 머리보다 한참 느리게 나온다.
+                // 풍하 최대 전진 거리가 곧 머리가 실제로 간 거리다.
+                return Mathf.Max(SpreadCellsPerSimSecond, MaxDownwindCells / SimClock);
             }
         }
 

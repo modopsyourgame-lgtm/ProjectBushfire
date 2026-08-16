@@ -188,16 +188,21 @@ namespace Bushfire.Game
             // 통제 비율(얼마나 잡았나)과는 다른 성과다 — 10셀에서 막은 판은 비율이 100%여도
             // 끌 셀이 없어 점수가 안 나온다. 그게 사실은 최고의 결과인데도.
             // 분모는 발화 시점에 고정된 잠재 규모라 늦게 가서 키워도 커지지 않는다.
-            float potentialCells = config.PotentialSizeCells(mission.Difficulty.PotentialScale);
+            float potentialCells =
+                config.PotentialSizeCells(mission.Difficulty.PotentialScale, mission.FireScale);
             float actualCells = grid.SuppressedCount + lostCells;
             float suppressionRate = Mathf.Clamp01(1f - actualCells / Mathf.Max(1f, potentialCells));
-            float containmentBonus = config.ContainmentBonusMax * suppressionRate;
+
+            // 잠재 규모에 비례시킨다. 작은 불은 만점을 받아도 총액이 작아야
+            // "큰 불을 막아냈을 때 비로소 큰 점수"가 성립한다.
+            float bonusScale = config.BonusPotentialScale(potentialCells);
+            float containmentBonus = config.ContainmentBonusMax * suppressionRate * bonusScale;
 
             // 통제율 보너스: 둘레의 몇 %를 막았는가. 99%를 막아도 0%와 같은 취급이 되면
             // 방화선으로 머리를 막은 성과가 점수에 전혀 남지 않는다.
             float containmentFraction = mission.ReportContainmentFraction;
             float containmentFractionBonus =
-                config.ContainmentFractionBonusMax * Mathf.Clamp01(containmentFraction);
+                config.ContainmentFractionBonusMax * Mathf.Clamp01(containmentFraction) * bonusScale;
 
             float rawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus
                              + containmentFractionBonus;

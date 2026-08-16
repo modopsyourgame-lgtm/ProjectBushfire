@@ -77,7 +77,8 @@ namespace Bushfire
 
         [Header("방화선 판단 보조")]
         [Tooltip("예상 도달선을 몇 게임분 뒤로 그릴지. 0이면 끔.")]
-        [SerializeField] private float predictedFrontGameMinutes = 30f;
+        // 30분에서는 머리가 몇 셀밖에 못 나가 선이 불에 붙어 보였다.
+        [SerializeField] private float predictedFrontGameMinutes = 60f;
 
         [Tooltip("예상 도달선이 실제와 얼마나 어긋나는지 Console에 찍는다.\n" +
                  "눈으로만 보면 그럴듯하지만 틀린 선을 걸러낼 수 없다.")]
@@ -207,9 +208,17 @@ namespace Bushfire
             if (shopCatalog == null)
             {
                 shopCatalog = AssetFallback.Find<ShopCatalog>();
+
+                // 애셋이 없으면 기본 목록을 메모리에 만들어 쓴다. 상점이 통째로 비면
+                // 포인트를 쓸 데가 없어져 게임 루프가 끊긴다 — 가격 조정은 못 해도
+                // 동작은 해야 한다. 씬을 다시 만들면 애셋이 생긴다.
                 if (shopCatalog == null)
-                    Debug.LogWarning("[FireSimRunner] ShopCatalog 애셋이 없다. 상점이 비어 보인다. " +
+                {
+                    shopCatalog = ScriptableObject.CreateInstance<ShopCatalog>();
+                    Debug.LogWarning("[FireSimRunner] ShopCatalog 애셋을 찾지 못해 기본 목록으로 " +
+                                     "대체했다. 가격을 조정하려면 " +
                                      "Tools > ProjectBushfire > Setup Prototype Scene 을 실행할 것.", this);
+                }
             }
         }
 
@@ -1657,8 +1666,14 @@ namespace Bushfire
             float reach = headSpeed * simSeconds;
             if (reach < 2f) return null;
 
+            // 무게중심에서 내밀면 선이 불에 붙는다. 무게중심은 몸통 한가운데이고
+            // 머리는 이미 그보다 한참 앞에 나가 있기 때문이다.
+            // 현재 머리 위치(발화점 + 최대 전진 거리)를 기준으로 삼는다.
             Vector2 heading = grid.SpreadDirection;
-            Vector2 centre = grid.BurningCentroid + heading * reach;
+            Vector2 head = grid.FireOrigin + heading * grid.MaxDownwindCells;
+            Vector2 centre = head + heading * reach;
+
+            LogFrontPrediction(headSpeed, reach, head, centre);
             var across = new Vector2(-heading.y, heading.x);
 
             // 화선 폭만큼 그린다. 너무 짧으면 어디를 막아야 할지 안 보인다.
@@ -1673,6 +1688,22 @@ namespace Bushfire
 
             RecordFrontPrediction(centre);
             return LineCells(from, to);
+        }
+
+        private float lastFrontCalcLog = -99f;
+
+        /// <summary>예측이 어떤 숫자에서 나왔는지 찍는다. 선이 이상할 때 원인을 좁히는 용도다.</summary>
+        private void LogFrontPrediction(float headSpeed, float reach, Vector2 head, Vector2 centre)
+        {
+            if (!verifyPredictedFront) return;
+            if (Time.unscaledTime - lastFrontCalcLog < 5f) return;
+            lastFrontCalcLog = Time.unscaledTime;
+
+            Debug.Log($"[도달선 계산] 머리속도 {headSpeed:F3}셀/시뮬초 " +
+                      $"(국소 {grid.SpreadCellsPerSimSecond:F3}) · " +
+                      $"현재 머리 ({head.x:F0},{head.y:F0}) 전진 {grid.MaxDownwindCells:F0}셀 · " +
+                      $"{predictedFrontGameMinutes:F0}분 뒤 +{reach:F0}셀 " +
+                      $"({reach * config.CellSizeMeters:F0}m) → ({centre.x:F0},{centre.y:F0})");
         }
 
         // 예측 검증용. (검증 시각, 그때 머리가 있을 것으로 본 위치)

@@ -656,6 +656,115 @@ namespace Bushfire.EditorTools
             return result;
         }
 
+        // ── 진행 벤치 ──────────────────────────────────────────────
+        /// <summary>
+        /// 미션 번호가 오를 때 판당 획득이 실제로 커지는지 잰다.
+        ///
+        /// 상점이 성립하려면 "초반에는 못 사고 후반에 살 수 있다"가 되어야 한다.
+        /// 그러려면 판당 획득이 미션 번호를 따라 확실히 커져야 하는데,
+        /// 보너스가 잠재 규모와 무관하면 1초 만에 끝난 작은 불도 만점을 받아
+        /// 초반과 후반의 차이가 사라진다.
+        ///
+        ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunProgressionBench
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Run Progression Bench")]
+        public static void RunProgressionBench()
+        {
+            var rows = new List<string>
+            {
+                "seed,missionIndex,fireScale,ignitions,suppressed,lost,potCells,bonusScale," +
+                "containFrac,containBonus,supprBonus,arrival,protected,raw,mult,total",
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine("[진행벤치] 미션 번호별 판당 획득 (소방차 3대, 제때 출동)");
+            report.AppendLine(
+                "시드      미션  규모  동시  진화  소실  잠재   통제율  통제BN  억제BN  도달  지킨땅  성과   최종");
+
+            foreach (int seed in new[] { 12345, 4242 })
+            {
+                foreach (int missionIndex in new[] { 0, 2, 4, 6, 8, 10 })
+                {
+                    ProgressionResult r = MeasureProgression(seed, missionIndex);
+
+                    rows.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0},{1},{2:F2},{3},{4},{5},{6:F0},{7:F2},{8:F3},{9:F0},{10:F0}," +
+                        "{11:F0},{12:F0},{13:F0},{14:F2},{15:F0}",
+                        seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
+                        r.score.PotentialCells, r.bonusScale, r.score.ContainmentFraction,
+                        r.score.ContainmentFractionBonus, r.score.ContainmentBonus,
+                        r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
+                        r.score.Multiplier, r.score.Total));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-9} {1,4} {2,5:F2} {3,5} {4,5} {5,5} {6,6:F0} {7,7:P0} {8,7:F0} " +
+                        "{9,7:F0} {10,5:F0} {11,7:F0} {12,6:F0} {13,6:F0}",
+                        seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
+                        r.score.PotentialCells, r.score.ContainmentFraction,
+                        r.score.ContainmentFractionBonus, r.score.ContainmentBonus,
+                        r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
+                        r.score.Total));
+                }
+            }
+
+            string path = Path.Combine(Directory.GetCurrentDirectory(), "progression.csv");
+            File.WriteAllText(path, string.Join("\n", rows));
+            Debug.Log(report.ToString());
+            Debug.Log($"[진행벤치] CSV 저장: {path}");
+        }
+
+        private struct ProgressionResult
+        {
+            public float fireScale, bonusScale;
+            public int ignitions, suppressed, lost;
+            public Game.MissionScore score;
+        }
+
+        private static ProgressionResult MeasureProgression(int seed, int missionIndex)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 60f) / toGameMin;
+
+            bool dispatched = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                // 제때 출동한 정상 플레이를 가정한다. 상점 경제는 이 판에서 나온다.
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+            }
+
+            return new ProgressionResult
+            {
+                fireScale = mission.FireScale,
+                ignitions = mission.IgnitionCount,
+                suppressed = grid.SuppressedCount,
+                lost = grid.LostCount,
+                bonusScale = config.BonusPotentialScale(mission.Score.PotentialCells),
+                score = mission.Score,
+            };
+        }
+
         // ── 난이도 분포 벤치 ───────────────────────────────────────
         /// <summary>
         /// 자연 발화 지점을 대량으로 뽑아 난이도 항목의 실제 분포를 잰다.

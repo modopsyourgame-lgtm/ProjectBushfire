@@ -158,6 +158,18 @@ namespace Bushfire.Sim
         [Tooltip("통제율 100%일 때 받는 보너스. 통제율에 비례해 지급된다.")]
         [SerializeField] private float containmentFractionBonusMax = 400f;
 
+        // 두 보너스 모두 잠재 규모에 비례시킨다.
+        // 비례가 없으면 잠재 600셀짜리를 17셀에서 막은 판과 잠재 5,000셀짜리를
+        // 500셀에서 막은 판이 똑같이 만점을 받는다. 실측에서 1초 만에 끝난 판이
+        // 보너스만으로 886점을 가져갔다 — 작은 불은 만점이어도 총액이 작아야 한다.
+        [Tooltip("보너스 배수가 1.0이 되는 기준 잠재 규모(셀).")]
+        [Min(1f)]
+        [SerializeField] private float bonusPotentialReferenceCells = 1500f;
+
+        [Tooltip("보너스 배수의 하한과 상한. 작은 불도 0이 되지는 않게, 큰 불도 폭주하지 않게.")]
+        [SerializeField] private float bonusPotentialScaleMin = 0.3f;
+        [SerializeField] private float bonusPotentialScaleMax = 3f;
+
         // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
         // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
         // 순직했을 때 감점만 치른다.
@@ -726,10 +738,24 @@ namespace Bushfire.Sim
         public float ContainmentBonusMax => containmentBonusMax;
         public float ContainmentFractionBonusMax => containmentFractionBonusMax;
 
-        /// <summary>발화 시점의 잠재 규모(0~1)를 셀 수로 옮긴다. 억제율의 분모다.</summary>
-        public float PotentialSizeCells(float potentialScale01) =>
+        /// <summary>
+        /// 잠재 규모에 따른 보너스 배수. 큰 불을 막아야 큰 점수가 나오게 한다.
+        /// </summary>
+        public float BonusPotentialScale(float potentialCells) => Mathf.Clamp(
+            potentialCells / Mathf.Max(1f, bonusPotentialReferenceCells),
+            bonusPotentialScaleMin, bonusPotentialScaleMax);
+
+        /// <summary>
+        /// 발화 시점의 잠재 규모(0~1)를 셀 수로 옮긴다. 억제율의 분모이자 보너스 배수의 기준.
+        ///
+        /// 화재 규모 계수를 곱한다. 잠재 규모는 발화점 주변 연료 '강도 계수'로 정해지는데
+        /// 규모 스케일링은 연료 '량'만 올리므로, 곱하지 않으면 미션이 진행돼도 잠재가
+        /// 고정된다. 실측에서 미션 1번과 11번의 잠재가 똑같이 600셀이었고,
+        /// 그래서 보너스가 미션 진행에 전혀 반응하지 않았다.
+        /// </summary>
+        public float PotentialSizeCells(float potentialScale01, float fireScale = 1f) =>
             Mathf.Lerp(potentialSizeMinCells, potentialSizeMaxCells,
-                       Mathf.Clamp01(potentialScale01));
+                       Mathf.Clamp01(potentialScale01)) * Mathf.Max(1f, fireScale);
         public float WaterCostPerLitre => waterCostPerLitre;
         public float LostCellPenalty => lostCellPenalty;
         public float LostPenaltyCapFraction => Mathf.Clamp01(lostPenaltyCapFraction);
