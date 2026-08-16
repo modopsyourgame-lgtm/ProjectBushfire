@@ -5,7 +5,7 @@ using Bushfire.Sim;
 namespace Bushfire.Units
 {
     /// <summary>HUD에 그대로 찍히는 소방차 활동 상태.</summary>
-    public enum TruckActivity { Idle, Suppressing, Moving, Refilling, Retreating }
+    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Retreating }
 
     /// <summary>
     /// 소방차 1대. 대원의 이동 수단이자 진화 전력.
@@ -94,6 +94,7 @@ namespace Bushfire.Units
                     TruckActivity.Suppressing => IndirectMode
                         ? $"예방 살수 ({targetCell.x},{targetCell.y})"
                         : $"진화 중 ({targetCell.x},{targetCell.y})",
+                    TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
                     TruckActivity.Retreating => "후퇴 중 (위험)",
@@ -214,12 +215,16 @@ namespace Bushfire.Units
             float sprayRange = config.SprayRangeCells;
             float chaseRange = sprayRange * config.ChaseRangeMultiplier;
 
+            // 자동 살수의 우선순위:
+            //   1. 진화 가능한 연소 셀 (직접공격)
+            //   2. 없으면 곧 착화될 미착화 셀 (간접공격 — 확산 억제)
+            //   3. 둘 다 없으면 대기
+            //
+            // 2번이 없으면 극한 화재 앞에서 아무것도 안 하고 서 있게 된다.
+            // 극한 화선은 못 끄지만 앞쪽에 물을 뿌려 착화를 늦출 수는 있다.
             if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire))
             {
-                Activity = TruckActivity.Idle;
-                IdleReason = grid.HasAnyFireWithin(Position, chaseRange)
-                    ? "극한이라 불가"
-                    : "불 없음";
+                TickSlowSpread(dt, grid, config);
                 return;
             }
 
@@ -238,6 +243,43 @@ namespace Bushfire.Units
             Activity = TruckActivity.Suppressing;
             path.Clear();
             SprayAt(fire, dt, grid, config, false);
+        }
+
+        /// <summary>
+        /// 확산 억제. 진화할 수 있는 불이 없을 때 앞쪽 미착화 셀에 물을 뿌려
+        /// 착화를 늦춘다. 기획서의 간접공격이다.
+        /// </summary>
+        private void TickSlowSpread(float dt, FireGrid grid, SimConfig config)
+        {
+            // 사거리보다 훨씬 넓게 찾는다. 화선이 풍하로 달아나면 소방차가 뒤에 남는데,
+            // 여기서 사거리만 보면 "불 없음"으로 놀게 된다. 착화 직전 셀은 정의상
+            // 화선 바로 앞이므로, 그쪽으로 붙이면 직접공격도 사거리에 들어오는 순간 재개된다.
+            float searchRange = Mathf.Max(config.IndirectRangeCells, config.RedeployRangeCells);
+
+            if (!grid.TryFindPreIgnitionCell(Position, searchRange, out Vector2Int ahead))
+            {
+                Activity = TruckActivity.Idle;
+                IdleReason = grid.HasAnyFireWithin(Position, searchRange)
+                    ? "극한 — 억제할 자리 없음"
+                    : "불 없음";
+                return;
+            }
+
+            targetCell = ahead;
+            float distance = Vector2.Distance(Position, CellCenter(ahead));
+
+            if (distance > config.IndirectRangeCells)
+            {
+                Activity = TruckActivity.Moving;
+                MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
+                autoAnchor = Position;
+                return;
+            }
+
+            Activity = TruckActivity.Slowing;
+            IndirectMode = true;
+            path.Clear();
+            SprayAt(ahead, dt, grid, config, true);
         }
 
         private void BeginAutoRefill(FireGrid grid, SimConfig config)

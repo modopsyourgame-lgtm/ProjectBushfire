@@ -39,7 +39,7 @@ namespace Bushfire.Game
         public readonly float SuppressedPoints, ProtectedPoints, ArrivalBonus;
 
         /// <summary>플레이어가 실제로 한 일(진화 셀 + 방화선 셀).</summary>
-        public readonly int ContributionCells;
+        public readonly float ContributionCells;
 
         /// <summary>그 작업량으로 결과 기반 보너스를 깎는 계수(0~1).</summary>
         public readonly float ContributionGate;
@@ -89,7 +89,7 @@ namespace Bushfire.Game
                              float containmentRatio, float containmentFactor,
                              float suppressedPoints,
                              float protectedPoints, float arrivalBonus,
-                             int contributionCells, float contributionGate,
+                             float contributionCells, float contributionGate,
                              float containmentFraction, float containmentFractionBonus,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
@@ -160,7 +160,11 @@ namespace Bushfire.Game
 
             // 통제율과 지킨 땅은 '결과' 지표다. 그 결과가 플레이어 덕인지 운인지
             // 구분하지 않으므로, 실제로 한 일의 양을 곱해 걸러낸다.
-            int contributionCells = grid.SuppressedCount + grid.FirebreakCount;
+            // 확산 억제(예방 살수)도 기여로 친다. 극한 화선은 못 끄지만 앞쪽을 적셔
+            // 착화를 늦추는 것도 일이다 — 안 세면 그런 판의 기여도가 0이 된다.
+            // 다만 수분은 시간이 지나면 빠지므로 진화·방화선보다 가볍게 친다.
+            float contributionCells = grid.SuppressedCount + grid.FirebreakCount
+                                      + grid.WettedCount * config.ContributionWetWeight;
             float contributionGate = config.ContributionGate(contributionCells);
 
             float protectedPoints =

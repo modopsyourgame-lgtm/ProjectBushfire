@@ -14,6 +14,10 @@ namespace Bushfire.Sim
 
         /// <summary>지킨 면적 BFS의 작업 버퍼. 정산 때만 쓰므로 재사용한다.</summary>
         private int[] bandDistance;
+
+        /// <summary>예방 살수를 한 번이라도 받은 셀. 수분은 시간이 지나면 빠지므로
+        /// 현재 수분으로 세면 뒤늦게 정산할 때 작업 이력이 사라진다.</summary>
+        private bool[] wettedOnce;
         private bool dirty;
 
         private int originX, originY;
@@ -727,6 +731,63 @@ namespace Bushfire.Sim
         /// 진화 가능한 가장 가까운 불을 찾는다. 극한 등급은 물이 증발하므로 제외한다.
         /// 소방차가 한 셀을 끄고 다음 불로 스스로 옮겨갈 때 쓴다.
         /// </summary>
+        /// <summary>
+        /// 사거리 안에서 '곧 착화될' 미착화 셀을 찾는다. 간접공격(확산 억제) 목표다.
+        ///
+        /// 극한 화선은 물을 부어도 증발해서 못 끈다. 그럴 때 실제 소방은 불을 끄는 대신
+        /// 앞쪽 미착화 지역에 물을 뿌려 착화를 늦춘다. 진화가 불가능하다고 손 놓고
+        /// 있으면 안 된다 — 실측에서 소방차가 "극한이라 불가"로 대기만 하며
+        /// 진화 3셀에 멈춰 있었다.
+        ///
+        /// 열 축적이 착화 임계에 가장 가까운 셀을 고른다. 거기가 다음에 붙을 자리이므로
+        /// 수분을 넣어 가장 크게 벌 수 있는 지점이다.
+        /// </summary>
+        public bool TryFindPreIgnitionCell(Vector2 from, float radiusCells, out Vector2Int found)
+        {
+            found = default;
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
+
+            float radiusSqr = radiusCells * radiusCells;
+            float bestReadiness = 0f;
+            bool any = false;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    int i = y * Width + x;
+                    if (cells[i].state != CellState.Unburnt || !IsCellFlammable(cells[i])) continue;
+
+                    float dx = x + 0.5f - from.x;
+                    float dy = y + 0.5f - from.y;
+                    if (dx * dx + dy * dy > radiusSqr) continue;
+
+                    // 착화까지 얼마나 남았나. 1에 가까울수록 곧 붙는다.
+                    float needed = cells[i].fuel.IgnitionEnergy;
+                    if (needed <= 0f) continue;
+                    float readiness = cells[i].heat / needed;
+
+                    // 아직 데워지지도 않은 셀에 뿌리는 것은 물 낭비다.
+                    if (readiness < 0.15f) continue;
+
+                    // 이미 흠뻑 젖은 셀은 더 뿌려도 얻는 게 없다.
+                    if (cells[i].moisture >= 90f) continue;
+
+                    if (readiness <= bestReadiness) continue;
+
+                    bestReadiness = readiness;
+                    found = new Vector2Int(x, y);
+                    any = true;
+                }
+            }
+
+            return any;
+        }
+
         public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found)
         {
             found = default;
@@ -1179,12 +1240,28 @@ namespace Bushfire.Sim
             return true;
         }
 
+        /// <summary>
+        /// 예방 살수를 받은 적 있는 미착화 셀 수. 확산 억제 작업량의 지표다.
+        /// 극한 화선은 못 끄지만 앞쪽을 적셔 착화를 늦추는 것도 엄연한 일이므로,
+        /// 이걸 세지 않으면 그 판의 기여도가 0이 된다.
+        /// </summary>
+        public int WettedCount { get; private set; }
+
         /// <summary>살수. 수분을 올리고 쌓인 열을 깎는다.</summary>
         public bool ApplyWater(int x, int y, float moistureGain, float heatReduction)
         {
             if (!InBounds(x, y)) return false;
 
             int i = y * Width + x;
+
+            // 착화 전 셀을 처음 적신 순간만 센다. 같은 셀에 계속 뿌린다고
+            // 작업량이 늘어나는 것은 아니다.
+            if (moistureGain > 0f && cells[i].state == CellState.Unburnt &&
+                IsCellFlammable(cells[i]))
+            {
+                wettedOnce ??= new bool[cells.Length];
+                if (!wettedOnce[i]) { wettedOnce[i] = true; WettedCount++; }
+            }
             cells[i].moisture = Mathf.Clamp(cells[i].moisture + moistureGain, 0f, 100f);
             cells[i].heat = Mathf.Max(0f, cells[i].heat - heatReduction);
             dirty = true;
@@ -1279,6 +1356,8 @@ namespace Bushfire.Sim
             PerimeterTotalCells = 0;
             LostCount = 0;
             LostLossWeight = 0f;
+            WettedCount = 0;
+            if (wettedOnce != null) System.Array.Clear(wettedOnce, 0, wettedOnce.Length);
             FirebreakCount = 0;
             smoothedSimSpreadRate = 0f;
             lastMacroLogTime = 0f;

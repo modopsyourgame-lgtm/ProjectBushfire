@@ -679,7 +679,7 @@ namespace Bushfire.EditorTools
             var report = new StringBuilder();
             report.AppendLine("[진행벤치] 미션 번호별 판당 획득 (소방차 3대, 제때 출동)");
             report.AppendLine(
-                "시드      미션  규모  동시  진화  소실  방화선  기여도  통제율  통제BN  도달  지킨땅  성과   최종");
+                "시드      미션  규모  동시  진화  소실   적심  기여도  통제율  통제BN  도달  지킨땅  성과   최종");
 
             foreach (int seed in new[] { 12345, 4242 })
             {
@@ -700,10 +700,12 @@ namespace Bushfire.EditorTools
                         "{0,-9} {1,4} {2,5:F2} {3,5} {4,5} {5,6} {6,6} {7,7:P0} {8,7:P0} " +
                         "{9,7:F0} {10,5:F0} {11,7:F0} {12,6:F0} {13,6:F0}",
                         seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
-                        r.firebreak, r.score.ContributionGate, r.score.ContainmentFraction,
+                        r.wetted, r.score.ContributionGate, r.score.ContainmentFraction,
                         r.score.ContainmentFractionBonus,
                         r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
                         r.score.Total));
+
+                    report.AppendLine($"          └ 소방차: {r.truckStates}");
                 }
             }
 
@@ -713,10 +715,20 @@ namespace Bushfire.EditorTools
             Debug.Log($"[진행벤치] CSV 저장: {path}");
         }
 
+        /// <summary>판이 끝난 시점의 소방차 상태. 왜 일을 안 했는지 좁히는 용도다.</summary>
+        private static string DescribeTrucks(Units.UnitManager units)
+        {
+            var parts = new List<string>();
+            foreach (Units.FireTruck truck in units.Trucks)
+                parts.Add(truck.Lost ? "소실" : $"{truck.Activity}({truck.IdleReason})/{truck.Water:F0}L");
+            return string.Join(" ", parts);
+        }
+
         private struct ProgressionResult
         {
             public float fireScale;
-            public int ignitions, suppressed, lost, firebreak;
+            public int ignitions, suppressed, lost, firebreak, wetted;
+            public string truckStates;
             public Game.MissionScore score;
         }
 
@@ -761,6 +773,8 @@ namespace Bushfire.EditorTools
                 suppressed = grid.SuppressedCount,
                 lost = grid.LostCount,
                 firebreak = grid.FirebreakCount,
+                wetted = grid.WettedCount,
+                truckStates = DescribeTrucks(units),
                 score = mission.Score,
             };
         }

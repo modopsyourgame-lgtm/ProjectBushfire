@@ -1,0 +1,78 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c7ba1fd3381f16d4eb4dff583f9ce74b, type: 3}
+  m_Name: ShopCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Game.ShopCatalog
+  items:
+  - kind: 0
+    displayName: "\uC18C\uBC29\uCC28 \uCD94\uAC00"
+    description: "\uCD9C\uB3D9 \uB300\uC218\uAC00 1\uB300 \uB298\uC5B4\uB09C\uB2E4.
+      \uC804\uC120\uC744 \uB458\uB85C \uB098\uB20C \uC218 \uC788\uAC8C \uB418\uB294
+      \uAC00\uC7A5 \uD070 \uBCC0\uD654."
+    basePrice: 6000
+    priceGrowth: 1.6
+    maxLevel: 3
+    effectPerLevel: 1
+  - kind: 1
+    displayName: "\uB300\uC6D0 \uBD84\uB300 \uCD94\uAC00"
+    description: "\uBC29\uD654\uC120\uC744 \uB450 \uACF3\uC5D0\uC11C \uB3D9\uC2DC\uC5D0
+      \uD314 \uC218 \uC788\uB2E4. \uBB3C\uC744 \uC4F0\uC9C0 \uC54A\uB294 \uC804\uB825."
+    basePrice: 3000
+    priceGrowth: 1.6
+    maxLevel: 3
+    effectPerLevel: 1
+  - kind: 2
+    displayName: "\uBD88\uB3C4\uC800 \uCD94\uAC00"
+    description: "\uBC29\uD654\uC120\uC744 \uB300\uC6D0\uC758 10\uBC30 \uC18D\uB3C4\uB85C
+      \uD310\uB2E4. \uB300\uC2E0 \uC774\uB3D9\uC774 \uB300\uC6D0\uBCF4\uB2E4\uB3C4
+      \uB290\uB824 \uBD88\uC774 \uB2FF\uAE30 \uD55C\uCC38 \uC804\uC5D0 \uBCF4\uB0B4\uC57C
+      \uD55C\uB2E4. \uC9C4\uD654\uB294 \uBABB \uD558\uACE0, \uB180\uB824\uB3C4 \uC2DC\uAC04\uB2F9
+      \uBE44\uC6A9\uC774 \uB098\uAC04\uB2E4."
+    basePrice: 4500
+    priceGrowth: 1.6
+    maxLevel: 3
+    effectPerLevel: 1
+  - kind: 3
+    displayName: "\uBB3C\uD0F1\uD06C \uC99D\uC124"
+    description: "\uC18C\uBC29\uCC28 1\uB300\uB2F9 \uD0F1\uD06C \uC6A9\uB7C9 +1000L.
+      \uAE09\uC218 \uC655\uBCF5 \uD69F\uC218\uAC00 \uC904\uC5B4\uB4E0\uB2E4."
+    basePrice: 1700
+    priceGrowth: 1.5
+    maxLevel: 5
+    effectPerLevel: 1000
+  - kind: 4
+    displayName: "\uC0B4\uC218 \uC18D\uB3C4 \uAC1C\uC120"
+    description: "\uBC29\uC218 \uC720\uB7C9\uC774 \uB298\uC5B4 \uC140\uB2F9 \uC9C4\uD654
+      \uC2DC\uAC04\uC774 \uC904\uC5B4\uB4E0\uB2E4. \uC4F0\uB294 \uBB3C\uC758 \uCD1D\uB7C9\uC740
+      \uADF8\uB300\uB85C."
+    basePrice: 2000
+    priceGrowth: 1.6
+    maxLevel: 4
+    effectPerLevel: 0.25
+  - kind: 5
+    displayName: "\uC774\uB3D9 \uC18D\uB3C4 \uAC1C\uC120"
+    description: "\uC18C\uBC29\uCC28\uC640 \uB300\uC6D0 \uBAA8\uB450 \uBE68\uB77C\uC9C4\uB2E4.
+      \uCD9C\uB3D9 \uC9C0\uC5F0\uACFC \uAE09\uC218 \uC655\uBCF5\uC774 \uD568\uAED8
+      \uC904\uC5B4\uB4E0\uB2E4."
+    basePrice: 1900
+    priceGrowth: 1.6
+    maxLevel: 4
+    effectPerLevel: 0.15
+  - kind: 6
+    displayName: "\uBC29\uD654\uC120 \uC791\uC5C5 \uC18D\uB3C4 \uAC1C\uC120"
+    description: "\uB300\uC6D0\uC774 \uC140 \uD558\uB098\uB97C \uD30C\uB294 \uC2DC\uAC04\uC774
+      \uC904\uC5B4\uB4E0\uB2E4. \uC55E\uC744 \uB9C9\uB294 \uC804\uC220\uC758 \uC131\uD328\uB97C
+      \uAC00\uB978\uB2E4."
+    basePrice: 1700
+    priceGrowth: 1.6
+    maxLevel: 4
+    effectPerLevel: 0.2

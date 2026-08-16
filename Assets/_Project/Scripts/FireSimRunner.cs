@@ -1190,6 +1190,7 @@ namespace Bushfire
         private static string ActivityName(TruckActivity activity) => activity switch
         {
             TruckActivity.Suppressing => "진화 중",
+            TruckActivity.Slowing => "확산 억제 중",
             TruckActivity.Moving => "이동 중",
             TruckActivity.Refilling => "급수 중",
             TruckActivity.Retreating => "후퇴 중",

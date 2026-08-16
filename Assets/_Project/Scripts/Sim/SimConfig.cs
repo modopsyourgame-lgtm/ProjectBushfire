@@ -154,6 +154,13 @@ namespace Bushfire.Sim
         [Min(1f)]
         [SerializeField] private float contributionReferenceCells = 150f;
 
+        [Tooltip("확산 억제(예방 살수)로 적신 셀을 기여도에 얼마로 칠지.\n" +
+                 "진화·방화선은 영구적이지만 수분은 시간이 지나면 빠지므로 가볍게 친다.\n" +
+                 "0이면 확산 억제를 기여로 인정하지 않는다 — 그러면 극한 화재에서\n" +
+                 "계속 일한 판도 기여도 0이 되어 보너스를 전혀 못 받는다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float contributionWetWeight = 0.4f;
+
         // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
         // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
         // 순직했을 때 감점만 치른다.
@@ -526,6 +533,12 @@ namespace Bushfire.Sim
                  "이 반경 밖의 불은 플레이어가 명령해야만 간다.")]
         [SerializeField] private float chaseRangeMultiplier = 1.5f;
 
+        [Tooltip("자동 소방차가 불을 따라 이동할 최대 거리(셀).\n" +
+                 "화선이 풍하로 달아나면 사거리 밖으로 벗어나는데, 이 값이 작으면\n" +
+                 "소방차가 초반 몇 셀만 끄고 그 자리에 방치된다.\n" +
+                 "플레이어 명령은 이 값과 무관하게 어디로든 보낼 수 있다.")]
+        [SerializeField] private float redeployRangeCells = 60f;
+
         [Tooltip("한 셀을 끈 뒤 다음 불을 찾는 반경(셀). 넘어가면 임무를 끝내고 대기한다.")]
         [SerializeField] private float suppressionSearchRadiusCells = 14f;
 
@@ -642,6 +655,8 @@ namespace Bushfire.Sim
         public float SprayHeatReduction => sprayHeatReduction;
 
         public float ChaseRangeMultiplier => Mathf.Max(1f, chaseRangeMultiplier);
+
+        public float RedeployRangeCells => Mathf.Max(0f, redeployRangeCells);
         public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
         public float TruckRetreatDanger => truckRetreatDanger;
         public float RetreatLeadSeconds => Mathf.Max(0f, retreatLeadSeconds);
@@ -721,8 +736,10 @@ namespace Bushfire.Sim
         /// 플레이어가 실제로 한 일의 양으로 결과 기반 보너스를 깎는 계수(0~1).
         /// 아무것도 안 한 판은 결과가 좋아도 0에 수렴한다.
         /// </summary>
-        public float ContributionGate(int contributionCells) =>
+        public float ContributionGate(float contributionCells) =>
             Mathf.Clamp01(contributionCells / Mathf.Max(1f, contributionReferenceCells));
+
+        public float ContributionWetWeight => contributionWetWeight;
 
 
         public float WaterCostPerLitre => waterCostPerLitre;

@@ -1,4 +1,4 @@
-﻿%YAML 1.1
+%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!114 &11400000
 MonoBehaviour:
@@ -19,3 +19,4 @@ MonoBehaviour:
   burnSeconds: 5
   intensity: 0
   naturalIgnitionWeight: 0
+  lossPenaltyMultiplier: 0

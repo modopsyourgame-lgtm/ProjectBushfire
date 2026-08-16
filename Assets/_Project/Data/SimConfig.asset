@@ -1,4 +1,4 @@
-﻿%YAML 1.1
+%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!114 &11400000
 MonoBehaviour:
@@ -23,23 +23,80 @@ MonoBehaviour:
   slopeCoefficient: 0.069
   slopeMultiplierMin: 0.45
   slopeMultiplierMax: 5
+  ignitionIntervalGameMinutes: 2
+  minIgnitionHeadroomCells: 100
+  missionLimitGameHours: 8
+  fireScaleStepPerMission: 0.18
+  fireScaleMax: 2.5
+  fireScaleFuelGain: 0.6
+  fireScaleWindGain: 18
+  fireScalePerExtraIgnition: 0.7
+  pointsPerSuppressedCell: 6
+  containmentRatioExponent: 0.5
+  protectedBandCells: 15
+  pointsPerProtectedCell: 0.3
+  arrivalBonusMax: 1000
+  arrivalBonusZeroAtGameMinutes: 30
+  containmentFractionBonusMax: 400
+  contributionReferenceCells: 150
+  waterCostPerLitre: 0.02
+  lostCellPenalty: 5
+  lostPenaltyCapFraction: 0.55
+  lostAssessRadiusCells: 60
+  crewDeathPenalty: 1000
+  truckLossPenalty: 700
+  difficultyDistanceWeight: 1
+  difficultyFuelWeight: 0.9
+  difficultyTerrainWeight: 0.8
+  difficultyConditionWeight: 0.3
+  distanceLoCells: 71
+  distanceHiCells: 122
+  fuelLoIntensity: 0.68
+  fuelHiIntensity: 1.5
+  slopeLoDegrees: 25
+  slopeHiDegrees: 42
+  accessLoCells: 6.8
+  accessHiCells: 40
+  slopeShareOfTerrain: 0.6
+  difficultyMultiplierMin: 1
+  difficultyMultiplierMax: 4
+  conditionStep: 0.34
+  strongWindThreshold: 55
+  noWaterNearbyCells: 40
+  highPotentialThreshold: 0.75
   fireTimeScale: 24
   heatYieldKjPerKg: 18600
   fuelLoadKgPerUnit: 0.35
   defaultSpreadRate: 0.05
+  maxSpreadRate: 3
+  intensitySampleLogCount: 5
+  macroSpreadLogInterval: 5
+  spreadWindowSeconds: 10
+  measurementFuel: {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}
   intensityModerateThreshold: 500
   intensityHighThreshold: 3000
   intensityExtremeThreshold: 7000
+  suppressionWaterLow: 1.25
+  suppressionWaterModerate: 2.5
+  suppressionWaterHigh: 6
+  suppressionWaterExtreme: 0
+  smoulderThreshold: 0.5
+  smoulderHeatFraction: 0.12
+  smoulderReigniteSeconds: 225
   suppressionAtLow: 1
   suppressionAtModerate: 0.35
   suppressionAtHigh: 0.1
   suppressionAtExtreme: 0
-  unitDangerRadiusCells: 2.5
+  dangerRadiusLow: 1.5
+  dangerRadiusModerate: 3
+  dangerRadiusHigh: 6
+  dangerRadiusExtreme: 10
   unitDangerIntensityThreshold: 3000
   unitDangerRisePerSecond: 8
   unitDangerFallPerSecond: 12
-  unitDangerWarn: 45
-  unitDangerInjury: 80
+  aboardDangerMultiplier: 0.3
+  unitDangerWarnLevel: 50
+  unitDangerCriticalLevel: 80
   indirectRangeCells: 15
   indirectMoistureGain: 25
   wetMoistureDecayPerSecond: 0.07
@@ -101,10 +158,25 @@ MonoBehaviour:
   sprayDurationSeconds: 1
   sprayMoistureGain: 40
   sprayHeatReduction: 300
+  chaseRangeMultiplier: 1.5
+  suppressionSearchRadiusCells: 14
+  truckRetreatDanger: 50
+  retreatLeadSeconds: 10
+  retreatOnGradeWithinRadius: 3
+  retreatSpeedMultiplier: 1.8
+  retreatDirectionSamples: 16
+  retreatRetargetSeconds: 0.5
+  retreatMarginCells: 3
+  truckResumeDanger: 20
   boardingRadiusCells: 3
   crewSpeedCellsPerSecond: 1.2
   firebreakSecondsPerCell: 4
   crewWorkRadiusCells: 1.5
+  crewFirebreakWidthCells: 1
+  dozerFirebreakSecondsPerCell: 1.2
+  dozerSpeedCellsPerSecond: 0.9
+  dozerHireCostPerGameHour: 220
+  dozerFirebreakWidthCells: 3
   edgeScrollPixels: 14
   panScreenHeightsPerSecond: 0.9
   zoomMinCellsVisible: 25
