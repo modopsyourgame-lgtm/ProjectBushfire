@@ -21,9 +21,13 @@ namespace Bushfire.Game
     /// 전원 생환 보너스는 없다. 대원이 사는 것은 기본값이지 성과가 아니므로
     /// 죽었을 때 감점만 치른다.
     ///
-    /// 억제 보너스는 통제 비율과 다른 성과를 잰다. 비율은 "얼마나 잡았나"이고
-    /// 억제는 "얼마나 안 키웠나"다. 10셀에서 막은 판은 비율이 100%여도 끌 셀이 없어
-    /// 점수가 안 나오는데, 그게 사실은 최고의 결과다. 그 공백을 메우는 항목이다.
+    /// 결과 기반 항목(통제 보너스, 지킨 땅)에는 기여도 게이트를 곱한다.
+    /// 통제율과 지킨 땅은 결과 지표라 그 결과가 플레이어 덕인지 운인지 구분하지 못한다 —
+    /// 불이 3셀에서 저절로 잦아든 판도 통제율 100%다. 실제로 한 일의 양을 곱해야
+    /// "결과만 좋고 한 일이 없으면 점수도 없다"가 성립한다.
+    ///
+    /// 비율(진화 ÷ 손댄)로는 이 문제가 안 잡힌다. 3셀을 다 진화하면 비율도 100%다.
+    /// 잡아야 하는 것은 비율이 아니라 절대 작업량이다.
     ///
     /// 감점에는 난이도 배율을 곱하지 않는다. 어려운 불이었다고 순직이 덜 무거워지지 않는다.
     /// 배율을 곱하면 오히려 어려운 판에서 손실이 상대적으로 가벼워진다.
@@ -32,16 +36,13 @@ namespace Bushfire.Game
     {
         public readonly int SuppressedCells, ProtectedCells, CrewAlive, CrewTotal;
         public readonly int CrewDeaths, TrucksLost;
-        public readonly float SuppressedPoints, ProtectedPoints, ArrivalBonus, ContainmentBonus;
+        public readonly float SuppressedPoints, ProtectedPoints, ArrivalBonus;
 
-        /// <summary>발화 시점 잠재 규모를 셀 수로 옮긴 값. 억제율의 분모다.</summary>
-        public readonly float PotentialCells;
+        /// <summary>플레이어가 실제로 한 일(진화 셀 + 방화선 셀).</summary>
+        public readonly int ContributionCells;
 
-        /// <summary>실제 최종 규모(손댄 셀) = 진화 + 소실.</summary>
-        public readonly float ActualCells;
-
-        /// <summary>억제율 = 1 − 실제/잠재. 불을 얼마나 안 키웠는가.</summary>
-        public readonly float SuppressionRate;
+        /// <summary>그 작업량으로 결과 기반 보너스를 깎는 계수(0~1).</summary>
+        public readonly float ContributionGate;
 
         /// <summary>둘레 기준 통제율(0~1). 실제 소방의 "% contained"와 같은 척도다.</summary>
         public readonly float ContainmentFraction;
@@ -88,8 +89,7 @@ namespace Bushfire.Game
                              float containmentRatio, float containmentFactor,
                              float suppressedPoints,
                              float protectedPoints, float arrivalBonus,
-                             float containmentBonus, float potentialCells, float actualCells,
-                             float suppressionRate,
+                             int contributionCells, float contributionGate,
                              float containmentFraction, float containmentFractionBonus,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
@@ -110,14 +110,12 @@ namespace Bushfire.Game
             SuppressedPoints = suppressedPoints;
             ProtectedPoints = protectedPoints;
             ArrivalBonus = arrivalBonus;
-            ContainmentBonus = containmentBonus;
-            PotentialCells = potentialCells;
-            ActualCells = actualCells;
-            SuppressionRate = suppressionRate;
+            ContributionCells = contributionCells;
+            ContributionGate = contributionGate;
             ContainmentFraction = containmentFraction;
             ContainmentFractionBonus = containmentFractionBonus;
 
-            RawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus
+            RawScore = suppressedPoints + protectedPoints + arrivalBonus
                        + containmentFractionBonus;
             Multiplier = multiplier;
             WaterUsedLitres = waterUsed;
@@ -159,7 +157,14 @@ namespace Bushfire.Game
 
             float suppressedPoints =
                 grid.SuppressedCount * config.PointsPerSuppressedCell * containmentFactor;
-            float protectedPoints = protectedCells * config.PointsPerProtectedCell;
+
+            // 통제율과 지킨 땅은 '결과' 지표다. 그 결과가 플레이어 덕인지 운인지
+            // 구분하지 않으므로, 실제로 한 일의 양을 곱해 걸러낸다.
+            int contributionCells = grid.SuppressedCount + grid.FirebreakCount;
+            float contributionGate = config.ContributionGate(contributionCells);
+
+            float protectedPoints =
+                protectedCells * config.PointsPerProtectedCell * contributionGate;
 
             // 도달 보너스: 즉시 도달이면 최대, 기준 시각에 0으로 선형 감소.
             float arrivalBonus = 0f;
@@ -184,27 +189,14 @@ namespace Bushfire.Game
 
             int crewDeaths = units.CrewDeaths;
 
-            // 억제 보너스: 잠재 규모 대비 실제로 얼마나 작게 막았는가.
-            // 통제 비율(얼마나 잡았나)과는 다른 성과다 — 10셀에서 막은 판은 비율이 100%여도
-            // 끌 셀이 없어 점수가 안 나온다. 그게 사실은 최고의 결과인데도.
-            // 분모는 발화 시점에 고정된 잠재 규모라 늦게 가서 키워도 커지지 않는다.
-            float potentialCells =
-                config.PotentialSizeCells(mission.Difficulty.PotentialScale, mission.FireScale);
-            float actualCells = grid.SuppressedCount + lostCells;
-            float suppressionRate = Mathf.Clamp01(1f - actualCells / Mathf.Max(1f, potentialCells));
-
-            // 잠재 규모에 비례시킨다. 작은 불은 만점을 받아도 총액이 작아야
-            // "큰 불을 막아냈을 때 비로소 큰 점수"가 성립한다.
-            float bonusScale = config.BonusPotentialScale(potentialCells);
-            float containmentBonus = config.ContainmentBonusMax * suppressionRate * bonusScale;
-
             // 통제율 보너스: 둘레의 몇 %를 막았는가. 99%를 막아도 0%와 같은 취급이 되면
             // 방화선으로 머리를 막은 성과가 점수에 전혀 남지 않는다.
             float containmentFraction = mission.ReportContainmentFraction;
-            float containmentFractionBonus =
-                config.ContainmentFractionBonusMax * Mathf.Clamp01(containmentFraction) * bonusScale;
+            float containmentFractionBonus = config.ContainmentFractionBonusMax
+                                             * Mathf.Clamp01(containmentFraction)
+                                             * contributionGate;
 
-            float rawScore = suppressedPoints + protectedPoints + arrivalBonus + containmentBonus
+            float rawScore = suppressedPoints + protectedPoints + arrivalBonus
                              + containmentFractionBonus;
             float earned = rawScore * mission.DifficultyMultiplier;
 
@@ -225,7 +217,7 @@ namespace Bushfire.Game
                 grid.SuppressedCount, protectedCells, crewAlive, crewTotal, crewDeaths, trucksLost,
                 containmentRatio, containmentFactor,
                 suppressedPoints, protectedPoints, arrivalBonus,
-                containmentBonus, potentialCells, actualCells, suppressionRate,
+                contributionCells, contributionGate,
                 containmentFraction, containmentFractionBonus,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, lostPenaltyRaw, scaleCost, scaleCostRaw,

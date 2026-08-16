@@ -108,7 +108,7 @@ namespace Bushfire.EditorTools
             var rows = new List<string>
             {
                 "lostCellPenalty,scenario,seed,contained,gameMin,suppressed,burnt,protected,crewAlive,crewDead," +
-                "trucksLost,suppressedPts,protectedPts,arrivalPts,containBonus,suppRate,potCells,raw,mult,waterL," +
+                "trucksLost,suppressedPts,protectedPts,arrivalPts,containBonus,contribGate,contribCells,raw,mult,waterL," +
                 "waterCost,scaleCost,scaleCostRaw,capped,crewPenalty,truckPenalty,ratio,factor,dozerCells,dozerCutMin,dozerCost,total",
             };
 
@@ -672,14 +672,14 @@ namespace Bushfire.EditorTools
         {
             var rows = new List<string>
             {
-                "seed,missionIndex,fireScale,ignitions,suppressed,lost,potCells,bonusScale," +
-                "containFrac,containBonus,supprBonus,arrival,protected,raw,mult,total",
+                "seed,missionIndex,fireScale,ignitions,suppressed,lost,firebreak,contribGate," +
+                "containFrac,containBonus,arrival,protected,raw,mult,total",
             };
 
             var report = new StringBuilder();
             report.AppendLine("[진행벤치] 미션 번호별 판당 획득 (소방차 3대, 제때 출동)");
             report.AppendLine(
-                "시드      미션  규모  동시  진화  소실  잠재   통제율  통제BN  억제BN  도달  지킨땅  성과   최종");
+                "시드      미션  규모  동시  진화  소실  방화선  기여도  통제율  통제BN  도달  지킨땅  성과   최종");
 
             foreach (int seed in new[] { 12345, 4242 })
             {
@@ -688,20 +688,20 @@ namespace Bushfire.EditorTools
                     ProgressionResult r = MeasureProgression(seed, missionIndex);
 
                     rows.Add(string.Format(CultureInfo.InvariantCulture,
-                        "{0},{1},{2:F2},{3},{4},{5},{6:F0},{7:F2},{8:F3},{9:F0},{10:F0}," +
-                        "{11:F0},{12:F0},{13:F0},{14:F2},{15:F0}",
+                        "{0},{1},{2:F2},{3},{4},{5},{6},{7:F3},{8:F3},{9:F0}," +
+                        "{10:F0},{11:F0},{12:F0},{13:F2},{14:F0}",
                         seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
-                        r.score.PotentialCells, r.bonusScale, r.score.ContainmentFraction,
-                        r.score.ContainmentFractionBonus, r.score.ContainmentBonus,
+                        r.firebreak, r.score.ContributionGate, r.score.ContainmentFraction,
+                        r.score.ContainmentFractionBonus,
                         r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
                         r.score.Multiplier, r.score.Total));
 
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "{0,-9} {1,4} {2,5:F2} {3,5} {4,5} {5,5} {6,6:F0} {7,7:P0} {8,7:F0} " +
+                        "{0,-9} {1,4} {2,5:F2} {3,5} {4,5} {5,6} {6,6} {7,7:P0} {8,7:P0} " +
                         "{9,7:F0} {10,5:F0} {11,7:F0} {12,6:F0} {13,6:F0}",
                         seed, missionIndex + 1, r.fireScale, r.ignitions, r.suppressed, r.lost,
-                        r.score.PotentialCells, r.score.ContainmentFraction,
-                        r.score.ContainmentFractionBonus, r.score.ContainmentBonus,
+                        r.firebreak, r.score.ContributionGate, r.score.ContainmentFraction,
+                        r.score.ContainmentFractionBonus,
                         r.score.ArrivalBonus, r.score.ProtectedPoints, r.score.RawScore,
                         r.score.Total));
                 }
@@ -715,8 +715,8 @@ namespace Bushfire.EditorTools
 
         private struct ProgressionResult
         {
-            public float fireScale, bonusScale;
-            public int ignitions, suppressed, lost;
+            public float fireScale;
+            public int ignitions, suppressed, lost, firebreak;
             public Game.MissionScore score;
         }
 
@@ -760,7 +760,7 @@ namespace Bushfire.EditorTools
                 ignitions = mission.IgnitionCount,
                 suppressed = grid.SuppressedCount,
                 lost = grid.LostCount,
-                bonusScale = config.BonusPotentialScale(mission.Score.PotentialCells),
+                firebreak = grid.FirebreakCount,
                 score = mission.Score,
             };
         }
@@ -1047,7 +1047,7 @@ namespace Bushfire.EditorTools
                 ScenarioName(scenario), seed, r.contained ? 1 : 0, r.gameMinutes,
                 r.suppressed, r.score.LostCells, r.protectedCells, r.crewAlive, r.crewDead, r.trucksLost,
                 s.SuppressedPoints, s.ProtectedPoints, s.ArrivalBonus,
-                s.ContainmentBonus, s.SuppressionRate, s.PotentialCells,
+                s.ContainmentFractionBonus, s.ContributionGate, s.ContributionCells,
                 s.RawScore, s.Multiplier, s.WaterUsedLitres, s.WaterCost,
                 s.ScaleCost, s.ScaleCostBeforeCap, s.ScaleCostCapped ? 1 : 0,
                 s.CrewDeathPenalty, s.TruckLossPenalty,

@@ -709,10 +709,10 @@ namespace Bushfire
             GUILayout.Label($"  └ 구제율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
                             $"   (진화 {s.SuppressedCells} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
             GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}" +
-                            $"   (화선 {config.ProtectedBandCells}셀 이내)");
+                            $"   (화선 {config.ProtectedBandCells}셀 이내 × 기여도)");
             GUILayout.Label($"도달 보너스    {(mission.ArrivalGameMinutes >= 0f ? $"{mission.ArrivalGameMinutes,4:F1}분" : "  미도달")}   {s.ArrivalBonus,8:N0}");
-            GUILayout.Label($"억제 보너스   {s.SuppressionRate,6:P0}   {s.ContainmentBonus,8:N0}" +
-                            $"   ({s.ActualCells:N0} / 잠재 {s.PotentialCells:N0}셀)");
+            GUILayout.Label($"  └ 기여도 {s.ContributionGate,6:P0}" +
+                            $"   (진화 {s.SuppressedCells} + 방화선 {grid.FirebreakCount}셀)");
             GUILayout.Space(6f);
 
             GUILayout.Label($"성과 합계               {s.RawScore,8:N0}");

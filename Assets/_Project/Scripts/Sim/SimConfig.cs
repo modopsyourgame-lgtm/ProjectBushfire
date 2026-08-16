@@ -129,46 +129,30 @@ namespace Bushfire.Sim
         [Tooltip("도달 보너스가 0이 되는 시각(게임 분).")]
         [SerializeField] private float arrivalBonusZeroAtGameMinutes = 30f;
 
-        // ── 억제 보너스 ───────────────────────────────────────────
-        // 통제 비율이 "얼마나 잡았나"라면 이쪽은 "얼마나 안 키웠나"다. 서로 다른 성과다.
-        // 10셀에서 막은 판은 통제 비율 100%인데도 절대 셀 수가 적어 점수가 안 나온다.
-        // 그 공백을 메우는 항목이고, 기획서의 "초기에 닿아 작게 막는 것이 최대 성과"와 맞는다.
-        //
-        //   억제율 = 1 - (실제 최종 규모 / 잠재 최대 규모)
-        //
-        // 잠재 규모는 발화 시점에 고정된 난이도의 잠재 규모(0~1)로 정한다.
-        // 늦게 가서 불을 키워도 분모가 커지지 않으므로 어뷰징이 되지 않는다.
-        [Tooltip("억제율이 1일 때(불을 거의 키우지 않았을 때) 받는 보너스의 최대치.")]
-        [SerializeField] private float containmentBonusMax = 500f;
-
-        [Tooltip("잠재 규모 0에서의 최대 화재 크기(셀). 연료가 약한 곳은 저절로 작게 끝난다.\n" +
-                 "실측 화재 크기가 5~4,256셀이라 하한이 낮으면 억제율이 0/1로만 갈려\n" +
-                 "보너스가 켜짐/꺼짐이 된다. 중간 규모 판이 중간값을 받도록 잡을 것.")]
-        [Min(1f)]
-        [SerializeField] private float potentialSizeMinCells = 600f;
-
-        [Tooltip("잠재 규모 1에서의 최대 화재 크기(셀). 유칼립투스림·강풍이면 여기까지 간다.")]
-        [Min(1f)]
-        [SerializeField] private float potentialSizeMaxCells = 5000f;
-
         // ── 통제 보너스 ───────────────────────────────────────────
         // 실제 소방은 "50% contained"로 진척을 잰다. 완전 통제는 그 끝일 뿐이다.
-        // 이게 없으면 99%를 막아도 0%와 같은 취급이 되어, 방화선으로 머리를 막은
-        // 성과가 점수에 전혀 남지 않는다. 부분 점수제를 둘레에도 적용하는 항목이다.
+        // 부분 점수제를 둘레에도 적용하는 항목이다.
+        //
+        // 억제 보너스(잠재 규모 대비 얼마나 안 키웠나)는 제거했다. 잠재 규모는
+        // 발화점 반경 12셀의 평균 연료 강도로 '추정'한 값이라, 도로·하천·수분처럼
+        // 실제로 불을 제약하는 것들을 못 본다. 그 추정 오차가 그대로 점수가 됐다 —
+        // 진화 3셀·소실 0인 판이 잠재 5,000셀로 잡혀 보너스만 2,699점을 가져갔다.
+        // 같은 이유로 보너스에 잠재 규모를 곱하던 배수도 없앴다.
+        // 남은 항목은 전부 실측값이다.
         [Tooltip("통제율 100%일 때 받는 보너스. 통제율에 비례해 지급된다.")]
         [SerializeField] private float containmentFractionBonusMax = 400f;
 
-        // 두 보너스 모두 잠재 규모에 비례시킨다.
-        // 비례가 없으면 잠재 600셀짜리를 17셀에서 막은 판과 잠재 5,000셀짜리를
-        // 500셀에서 막은 판이 똑같이 만점을 받는다. 실측에서 1초 만에 끝난 판이
-        // 보너스만으로 886점을 가져갔다 — 작은 불은 만점이어도 총액이 작아야 한다.
-        [Tooltip("보너스 배수가 1.0이 되는 기준 잠재 규모(셀).")]
+        // ── 기여도 게이트 ─────────────────────────────────────────
+        // 통제율과 지킨 땅은 '결과' 지표라, 그 결과가 플레이어 덕인지 운인지
+        // 구분하지 않는다. 불이 3셀에서 저절로 잦아든 판도 통제율 100%다.
+        //
+        // 그래서 결과 기반 항목에 '실제로 한 일'의 양을 곱한다.
+        // 비율(진화 ÷ 손댄)로는 이 문제가 안 잡힌다 — 3셀을 다 진화하면 비율도 100%다.
+        // 잡아야 하는 것은 비율이 아니라 절대량이다.
+        [Tooltip("기여도 게이트가 1.0에 도달하는 작업량(진화 셀 + 방화선 셀).\n" +
+                 "이보다 적게 일한 판은 결과 기반 보너스를 비례해서만 받는다.")]
         [Min(1f)]
-        [SerializeField] private float bonusPotentialReferenceCells = 1500f;
-
-        [Tooltip("보너스 배수의 하한과 상한. 작은 불도 0이 되지는 않게, 큰 불도 폭주하지 않게.")]
-        [SerializeField] private float bonusPotentialScaleMin = 0.3f;
-        [SerializeField] private float bonusPotentialScaleMax = 3f;
+        [SerializeField] private float contributionReferenceCells = 150f;
 
         // 전원 생환 보너스는 없앴다. 대원이 사는 것은 기본값이지 성과가 아니다 —
         // 보너스와 감점이 이중으로 걸리면 작은 판에서 보너스가 성과의 대부분을 차지한다.
@@ -735,27 +719,16 @@ namespace Bushfire.Sim
         public float TruckLossPenalty => truckLossPenalty;
         public float ArrivalBonusMax => arrivalBonusMax;
         public float ArrivalBonusZeroAtGameMinutes => Mathf.Max(1f, arrivalBonusZeroAtGameMinutes);
-        public float ContainmentBonusMax => containmentBonusMax;
         public float ContainmentFractionBonusMax => containmentFractionBonusMax;
 
         /// <summary>
-        /// 잠재 규모에 따른 보너스 배수. 큰 불을 막아야 큰 점수가 나오게 한다.
+        /// 플레이어가 실제로 한 일의 양으로 결과 기반 보너스를 깎는 계수(0~1).
+        /// 아무것도 안 한 판은 결과가 좋아도 0에 수렴한다.
         /// </summary>
-        public float BonusPotentialScale(float potentialCells) => Mathf.Clamp(
-            potentialCells / Mathf.Max(1f, bonusPotentialReferenceCells),
-            bonusPotentialScaleMin, bonusPotentialScaleMax);
+        public float ContributionGate(int contributionCells) =>
+            Mathf.Clamp01(contributionCells / Mathf.Max(1f, contributionReferenceCells));
 
-        /// <summary>
-        /// 발화 시점의 잠재 규모(0~1)를 셀 수로 옮긴다. 억제율의 분모이자 보너스 배수의 기준.
-        ///
-        /// 화재 규모 계수를 곱한다. 잠재 규모는 발화점 주변 연료 '강도 계수'로 정해지는데
-        /// 규모 스케일링은 연료 '량'만 올리므로, 곱하지 않으면 미션이 진행돼도 잠재가
-        /// 고정된다. 실측에서 미션 1번과 11번의 잠재가 똑같이 600셀이었고,
-        /// 그래서 보너스가 미션 진행에 전혀 반응하지 않았다.
-        /// </summary>
-        public float PotentialSizeCells(float potentialScale01, float fireScale = 1f) =>
-            Mathf.Lerp(potentialSizeMinCells, potentialSizeMaxCells,
-                       Mathf.Clamp01(potentialScale01)) * Mathf.Max(1f, fireScale);
+
         public float WaterCostPerLitre => waterCostPerLitre;
         public float LostCellPenalty => lostCellPenalty;
         public float LostPenaltyCapFraction => Mathf.Clamp01(lostPenaltyCapFraction);
