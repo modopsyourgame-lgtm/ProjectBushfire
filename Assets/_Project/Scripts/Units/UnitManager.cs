@@ -247,7 +247,15 @@ namespace Bushfire.Units
             // 불을 찍었으면 사거리만큼 떨어진 자리에 세운다. 불 위로 몰고 들어가면 죽는다.
             // 도착하면 소방차가 알아서 자동 살수로 넘어가므로 별도 진화 명령이 필요 없다.
             float standoff = onFire ? config.SprayRangeCells * 0.9f : 0.6f;
-            truck.OrderMove(cell, Route(grid, truck.CurrentCell, cell, useRoads), standoff);
+
+            // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
+            // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.
+            IReadOnlyList<Vector2Int> route = Route(grid, truck.CurrentCell, cell, useRoads);
+            Vector2 destination = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+            if (route == null && !grid.IsPathClearOfFire(truck.Position, destination))
+                return $"{truck.Name}: 그 직선 경로가 불을 통과한다 — 우회하거나 도로로 갈 것";
+
+            truck.OrderMove(cell, route, standoff);
 
             if (!onFire) return $"{truck.Name}: ({cell.x},{cell.y})로 이동";
 

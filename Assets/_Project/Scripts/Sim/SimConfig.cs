@@ -537,13 +537,10 @@ namespace Bushfire.Sim
 
         [Tooltip("현재 상승률로 이 시간(초) 안에 사상이 예측되면 후퇴한다.\n" +
                  "위험도 절대값으로 발동하면 상승이 빠른 극한 화재에서 남은 시간이\n" +
-                 "0.5초뿐이라 빠져나갈 수 없다. 남은 시간으로 재야 강도와 무관하게 통한다.")]
-        [SerializeField] private float retreatLeadSeconds = 10f;
-
-        [Tooltip("이 등급 이상의 불이 극한 위험 반경 안에 들어오면 위험도와 무관하게 즉시 후퇴.\n" +
-                 "극한은 진화도 불가능하므로 머무를 이유가 없다.")]
-        [SerializeField] private FireIntensityGrade retreatOnGradeWithinRadius =
-            FireIntensityGrade.Extreme;
+                 "0.5초뿐이라 빠져나갈 수 없다. 남은 시간으로 재야 강도와 무관하게 통한다.\n\n" +
+                 "10초에서는 접근 자체가 막혔다 — 관목 화재에 다가가는 도중 계속 발동해\n" +
+                 "살수를 시작할 수 없었다. 안전 장치가 게임을 막으면 안 된다.")]
+        [SerializeField] private float retreatLeadSeconds = 5f;
 
         [Tooltip("후퇴 중 이동 속도 배율. 긴급 이탈이므로 평상시보다 빠르다.")]
         [Min(1f)]
@@ -648,7 +645,6 @@ namespace Bushfire.Sim
         public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
         public float TruckRetreatDanger => truckRetreatDanger;
         public float RetreatLeadSeconds => Mathf.Max(0f, retreatLeadSeconds);
-        public FireIntensityGrade RetreatOnGradeWithinRadius => retreatOnGradeWithinRadius;
         public float RetreatSpeedMultiplier => Mathf.Max(1f, retreatSpeedMultiplier);
         public int RetreatDirectionSamples => Mathf.Max(1, retreatDirectionSamples);
         public float RetreatRetargetSeconds => Mathf.Max(0.05f, retreatRetargetSeconds);

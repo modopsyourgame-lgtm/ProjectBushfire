@@ -156,8 +156,14 @@ namespace Bushfire.Units
             if (Lost) return;
             UpdateDanger(dt, grid, config);
 
-            // 안전장치는 명령보다도 우선한다. 자동화 때문에 죽으면 안 된다.
-            if (mode != Mode.Retreating && ShouldRetreat(grid, config, out string reason))
+            // 자동 후퇴는 스스로 일하는 중(Auto)일 때만 건다.
+            //
+            // 예전에는 명령보다도 우선했는데, 그러면 관목 화재에 접근하는 도중
+            // 계속 발동해 살수를 시작조차 못 한다. 안전 장치가 게임을 막는 셈이다.
+            // 플레이어가 위험을 감수하고 보내겠다면 그 판단을 존중한다 —
+            // 기획서 원칙대로 UI가 막는 게 아니라 결과가 가르친다.
+            // 경고는 HUD에 그대로 뜨므로 위험은 계속 보인다.
+            if (mode == Mode.Auto && ShouldRetreat(grid, config, out string reason))
             {
                 retreatOrigin = Position;   // 안전해지면 돌아올 자리
                 retreatTarget = ChooseEscapeTarget(grid, config);
@@ -346,17 +352,12 @@ namespace Bushfire.Units
         /// </summary>
         private bool ShouldRetreat(FireGrid grid, SimConfig config, out string reason)
         {
-            // 극한은 진화도 불가능하다. 사거리 안에 들어온 순간 머무를 이유가 없다.
-            float extremeRadius = config.DangerRadiusFor(FireIntensityGrade.Extreme);
-            float worst = grid.MaxIntensityWithin(Position, extremeRadius);
-            if (worst > 0f && config.GradeOf(worst) >= config.RetreatOnGradeWithinRadius)
-            {
-                reason = $"{FireIntensityNames.Of(config.GradeOf(worst))} 화재 {extremeRadius:F0}셀 내 접근";
-                return true;
-            }
-
-            // 지금 상승률이면 몇 초 뒤에 죽는가. 강도와 무관하게 같은 자로 잰다.
-            if (SecondsToCasualty <= config.RetreatLeadSeconds)
+            // "극한이 반경 안에 있으면 즉시 후퇴"는 뺐다. 접근을 원천 차단해서
+            // 진화가 아예 불가능해졌다. 강도가 아니라 위험이 실제로 차오르는지로 본다.
+            //
+            // 위험도가 오르는 중일 때만 예측을 신뢰한다. 안전한 자리에 서 있으면
+            // 상승률이 0이라 SecondsToCasualty가 무한대이므로 자연히 걸리지 않는다.
+            if (DangerRisePerSecond > 0.01f && SecondsToCasualty <= config.RetreatLeadSeconds)
             {
                 reason = $"사상까지 {SecondsToCasualty:F1}초 (위험도 {Danger:F0}, " +
                          $"초당 +{DangerRisePerSecond:F0})";

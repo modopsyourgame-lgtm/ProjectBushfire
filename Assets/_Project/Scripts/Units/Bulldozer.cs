@@ -135,8 +135,12 @@ namespace Bushfire.Units
             if (Lost) return;
             UpdateDanger(dt, grid, config);
 
-            // 소방차와 같은 안전장치. 느린 만큼 더 일찍 빠져야 하므로 예측 발동이 특히 중요하다.
-            if (state != DozerState.Retreating && ShouldRetreat(grid, config, out string reason))
+            // 방화선 작업 중에는 후퇴하지 않는다. 플레이어가 그으라고 지시한 선이므로
+            // 위험을 감수할지는 플레이어가 정한다 — 소방차의 명령 우선과 같은 원칙이다.
+            // 이동 중이거나 대기 중일 때만 스스로 뺀다.
+            bool working = state is DozerState.Digging or DozerState.MovingToWorkCell;
+            if (state != DozerState.Retreating && !working &&
+                ShouldRetreat(grid, config, out string reason))
             {
                 retreatTarget = ChooseEscapeTarget(grid, config);
                 retargetTimer = config.RetreatRetargetSeconds;
@@ -183,15 +187,10 @@ namespace Bushfire.Units
         // ── 안전장치 (소방차와 같은 규칙) ───────────────────────────
         private bool ShouldRetreat(FireGrid grid, SimConfig config, out string reason)
         {
-            float extremeRadius = config.DangerRadiusFor(FireIntensityGrade.Extreme);
-            float worst = grid.MaxIntensityWithin(Position, extremeRadius);
-            if (worst > 0f && config.GradeOf(worst) >= config.RetreatOnGradeWithinRadius)
-            {
-                reason = $"{FireIntensityNames.Of(config.GradeOf(worst))} 화재 근접";
-                return true;
-            }
-
-            if (SecondsToCasualty <= config.RetreatLeadSeconds)
+            // 소방차와 같은 규칙. "극한이 반경 안에 있으면 즉시 후퇴"는 뺐다 —
+            // 접근을 원천 차단해 작업 자체가 불가능해졌다.
+            // 위험이 실제로 차오르는 중일 때만 예측을 신뢰한다.
+            if (DangerRisePerSecond > 0.01f && SecondsToCasualty <= config.RetreatLeadSeconds)
             {
                 reason = $"사상까지 {SecondsToCasualty:F1}초";
                 return true;
