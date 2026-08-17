@@ -763,6 +763,13 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine("[후퇴벤치] 대형 화재 12시드 (미션 11 조건)");
+
+            // 추격 거리는 한 번에 하나만 바꿔서 비교한다. 접근 규칙과 함께 바꿨더니
+            // 어느 쪽이 무너뜨렸는지 가릴 수 없었다.
+            foreach (float redeploy in new[] { 20f, 40f, 60f })
+            {
+            report.AppendLine();
+            report.AppendLine($"── 추격 {redeploy:F0}셀 ──");
             report.AppendLine("시드      진화    소실   순직  차량   최종점수");
 
             var suppressed = new List<float>();
@@ -773,7 +780,7 @@ namespace Bushfire.EditorTools
             foreach (int seed in LargeFireSeeds)
             {
                 ProgressionResult r = MeasureProgression(seed, 10,
-                    config.RedeployRangeCells, config.IndirectWetTargetMoisture);
+                    redeploy, config.IndirectWetTargetMoisture);
 
                 suppressed.Add(r.suppressed);
                 lost.Add(r.lost);
@@ -793,6 +800,7 @@ namespace Bushfire.EditorTools
                 Median(suppressed), Median(lost), Median(totals)));
             report.AppendLine($"순직 발생 시드 {seedsWithDeaths}/{LargeFireSeeds.Length}, " +
                               $"차량 소실 시드 {seedsWithTruckLoss}/{LargeFireSeeds.Length}");
+            }
 
             // ── 접근 확인 ──
             // 후퇴를 조인 뒤에도 약한 불에는 붙을 수 있어야 한다. 관목 정도의 화재에서

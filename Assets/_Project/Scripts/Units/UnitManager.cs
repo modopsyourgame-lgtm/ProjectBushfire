@@ -244,9 +244,20 @@ namespace Bushfire.Units
                 ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
             bool onFire = state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
 
-            // 불을 찍었으면 사거리만큼 떨어진 자리에 세운다. 불 위로 몰고 들어가면 죽는다.
+            // 불을 찍었으면 위험 반경 밖에 세운다. 불 위로 몰고 들어가면 죽는다.
             // 도착하면 소방차가 알아서 자동 살수로 넘어가므로 별도 진화 명령이 필요 없다.
-            float standoff = onFire ? config.SprayRangeCells * 0.9f : 0.6f;
+            //
+            // 사거리 × 0.9(9셀) 고정이던 것을 주변 위험 반경 기준으로 바꿨다. 극한 반경이
+            // 10셀이라 9셀은 위험 구역 안이었고, 도착하자마자 후퇴가 걸려 다가갔다
+            // 물러나기를 반복했다. 상한은 사거리 — 그보다 멀면 물이 닿지 않는다.
+            float standoff = 0.6f;
+            if (onFire)
+            {
+                Vector2 target = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+                float dangerRadius = grid.MaxDangerRadiusWithin(target, config.SprayRangeCells);
+                standoff = Mathf.Clamp(dangerRadius + config.ApproachMarginCells,
+                                       config.MinApproachCells, config.SprayRangeCells);
+            }
 
             // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
             // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.

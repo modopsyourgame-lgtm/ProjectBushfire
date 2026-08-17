@@ -33,6 +33,19 @@ namespace Bushfire.Units
         private float stopDistance = 0.6f;
 
         // 자동 급수를 떠나기 전 서 있던 자리. 채우고 나면 여기로 돌아온다.
+        // autoAnchor는 "급수 갔다 돌아올 자리"라 소방차가 움직일 때마다 갱신된다.
+        // 그걸 추격 기준점으로 쓰면 60셀 이동 → 거기서 다시 60셀 → 또 60셀로 누적되어
+        // 맵 끝까지 흘러간다. 배치가 무의미해지고, 화면에서는 소방차가 제멋대로
+        // 돌아다니는 것으로 보인다.
+        //
+        // commandAnchor는 플레이어가 세운 자리다. 자동 행동으로는 갱신되지 않는다.
+        // 소방차는 이 지점에서 추격 반경 안에서만 움직인다 — 다른 구역의 불에 가려면
+        // 플레이어가 다시 배치해야 한다. 여러 대를 나눠 배치하는 것이 그래야 의미를 갖는다.
+        private Vector2 commandAnchor;
+
+        // 구역에 불이 없는 채로 흐른 시간. 일정 시간을 넘기면 자유 추격으로 푼다.
+        // 안 그러면 수동적으로 플레이할 때 소방차가 빈 구역을 지키며 판이 그냥 진다.
+        private float zoneIdleSeconds;
         private Vector2 autoAnchor;
         private bool returningToAnchor;
         private Vector2 retreatTarget, retreatOrigin;
@@ -58,6 +71,12 @@ namespace Bushfire.Units
         /// <summary>지금 뿌리는 대상이 미착화 셀(예방 살수)인지.</summary>
         public bool IndirectMode { get; private set; }
 
+        /// <summary>
+        /// 배치 구역을 벗어나 자유롭게 불을 찾는 중인지. 구역이 오래 비어 있을 때만 참이다.
+        /// HUD에서 "구역 대기"와 "자유 추격 중"을 가르는 값이다.
+        /// </summary>
+        public bool FreeChasing { get; private set; }
+
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
 
@@ -68,6 +87,7 @@ namespace Bushfire.Units
             Name = AussieNames.NextTanker(rng);
             Position = startPosition;
             autoAnchor = startPosition;
+            commandAnchor = startPosition;
 
             speedMultiplier = profile != null ? profile.MoveSpeedMultiplier : 1f;
             sprayRateMultiplier = profile != null ? profile.SprayRateMultiplier : 1f;
@@ -98,11 +118,13 @@ namespace Bushfire.Units
                     TruckActivity.Suppressing => IndirectMode
                         ? $"예방 살수 ({targetCell.x},{targetCell.y})"
                         : $"진화 중 ({targetCell.x},{targetCell.y})",
-                    TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
+                    TruckActivity.Slowing => FreeChasing
+                        ? $"확산 억제 중 · 자유 추격 ({targetCell.x},{targetCell.y})"
+                        : $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
                     TruckActivity.Retreating => "후퇴 중 (위험)",
-                    _ => $"대기 — {IdleReason}",
+                    _ => FreeChasing ? $"자유 추격 중 — {IdleReason}" : $"구역 대기 — {IdleReason}",
                 };
             }
         }
@@ -126,6 +148,8 @@ namespace Bushfire.Units
         /// </summary>
         public void OrderMove(Vector2Int cell, IReadOnlyList<Vector2Int> route, float standoff)
         {
+            // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
+            commandAnchor = CellCenter(cell);
             targetCell = cell;
             stopDistance = standoff;
             refillPoint = null;
@@ -205,6 +229,7 @@ namespace Bushfire.Units
         private void TickAuto(float dt, FireGrid grid, SimConfig config)
         {
             IndirectMode = false;
+            UpdateZoneMode(dt, grid, config);
 
             if (Water <= 0f)
             {
@@ -235,7 +260,8 @@ namespace Bushfire.Units
             //
             // 2번이 없으면 극한 화재 앞에서 아무것도 안 하고 서 있게 된다.
             // 극한 화선은 못 끄지만 앞쪽에 물을 뿌려 착화를 늦출 수는 있다.
-            if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire))
+            if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire) ||
+                !InAssignedZone(CellCenter(fire), config))
             {
                 TickSlowSpread(dt, grid, config);
                 return;
@@ -244,18 +270,57 @@ namespace Bushfire.Units
             targetCell = fire;
             float distance = Vector2.Distance(Position, CellCenter(fire));
 
-            if (distance > sprayRange)
+            // 사거리 안이면 선 자리가 어디든 뿌린다. 위험하면 후퇴 판정이 따로 뺀다.
+            if (distance <= sprayRange)
             {
-                // 사거리를 조금 벗어났다 — 딱 사거리에 들어갈 만큼만 다가간다.
-                Activity = TruckActivity.Moving;
-                MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
-                autoAnchor = Position;
+                Activity = TruckActivity.Suppressing;
+                path.Clear();
+                SprayAt(fire, dt, grid, config, false);
                 return;
             }
 
-            Activity = TruckActivity.Suppressing;
-            path.Clear();
-            SprayAt(fire, dt, grid, config, false);
+            // 아직 멀다. 다만 이미 위험 구역 안이라면 더 들어가지 않는다 —
+            // 목표 셀은 높음이어도 바로 옆 극한 셀의 반경(10셀) 안으로 들어가게 되고,
+            // 그러면 위험도가 차올라 후퇴 → 복귀를 반복하며 물을 한 방울도 못 뿌린다.
+            //
+            // 전면 차단(주변에 극한이 있으면 아예 접근 금지)으로 해 봤다가 되돌렸다.
+            // 대형 화재에는 15셀 안에 극한이 거의 항상 있어서 진화 중앙값이 426 → 83으로
+            // 무너졌다. 막아야 하는 것은 '접근' 자체가 아니라 '위험 구역 안으로의 전진'이다.
+            if (InDangerZone)
+            {
+                TickSlowSpread(dt, grid, config);
+                return;
+            }
+
+            Activity = TruckActivity.Moving;
+            MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
+            autoAnchor = Position;
+            return;
+        }
+
+        /// <summary>
+        /// 배치 지점에서 추격 반경 안인가. 자기 구역 밖의 불은 쫓지 않는다.
+        /// </summary>
+        private bool InAssignedZone(Vector2 point, SimConfig config) =>
+            FreeChasing ||
+            Vector2.Distance(point, commandAnchor) <= config.RedeployRangeCells;
+
+        /// <summary>
+        /// 구역이 비어 있는 시간을 세어 자유 추격 여부를 정한다.
+        /// 구역에 불이 다시 생기면 즉시 구역 모드로 돌아온다 — 플레이어가 세운
+        /// 자리를 지키는 것이 기본이고, 자유 추격은 방치됐을 때의 예외다.
+        /// </summary>
+        private void UpdateZoneMode(float dt, FireGrid grid, SimConfig config)
+        {
+            if (grid.HasAnyFireWithin(commandAnchor, config.RedeployRangeCells))
+            {
+                zoneIdleSeconds = 0f;
+                FreeChasing = false;
+                return;
+            }
+
+            zoneIdleSeconds += dt;
+            if (zoneIdleSeconds >= config.ZoneFreeChaseAfterSeconds) FreeChasing = true;
         }
 
         /// <summary>
@@ -267,9 +332,12 @@ namespace Bushfire.Units
             // 사거리보다 훨씬 넓게 찾는다. 화선이 풍하로 달아나면 소방차가 뒤에 남는데,
             // 여기서 사거리만 보면 "불 없음"으로 놀게 된다. 착화 직전 셀은 정의상
             // 화선 바로 앞이므로, 그쪽으로 붙이면 직접공격도 사거리에 들어오는 순간 재개된다.
+            // 배치 지점 기준이므로 반경이 곧 담당 구역의 크기다.
             float searchRange = Mathf.Max(config.IndirectRangeCells, config.RedeployRangeCells);
 
-            if (!grid.TryFindPreIgnitionCell(Position, searchRange,
+            Vector2 searchOrigin = FreeChasing ? Position : commandAnchor;
+
+            if (!grid.TryFindPreIgnitionCell(searchOrigin, searchRange,
                                              config.IndirectWetTargetMoisture, out Vector2Int ahead))
             {
                 Activity = TruckActivity.Idle;

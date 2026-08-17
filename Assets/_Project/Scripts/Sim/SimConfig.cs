@@ -543,6 +543,25 @@ namespace Bushfire.Sim
                  "이 반경 밖의 불은 플레이어가 명령해야만 간다.")]
         [SerializeField] private float chaseRangeMultiplier = 1.5f;
 
+        [Tooltip("설 자리를 위험 반경에서 이만큼 더 띄운다(셀).\n" +
+                 "0이면 위험 구역 경계에 딱 붙어 서서 조금만 번져도 다시 후퇴한다.\n" +
+                 "올리면 안전하지만 사거리를 넘으면 설 자리가 아예 없어진다.")]
+        [Min(0f)]
+        [SerializeField] private float approachMarginCells = 2f;
+
+        [Tooltip("불에 이보다 가까이는 붙지 않는다(셀). 약한 불이라 위험 반경이\n" +
+                 "거의 없을 때도 차를 불 위에 올려 두지 않기 위한 하한이다.")]
+        [Min(0f)]
+        [SerializeField] private float minApproachCells = 3f;
+
+        [Tooltip("배치 구역 안에 불이 전혀 없는 상태가 이만큼(시뮬 초) 지속되면\n" +
+                 "구역을 벗어나 자유롭게 불을 찾아간다. 구역에 새 불이 생기면 복귀한다.\n" +
+                 "적극적으로 조작하면 소방차가 세운 자리를 지키고, 방치해도\n" +
+                 "아무것도 안 하지는 않게 하는 값이다.\n" +
+                 "짧으면 배치가 무의미해지고, 길면 방치했을 때 판이 그냥 진다.")]
+        [Min(0f)]
+        [SerializeField] private float zoneFreeChaseAfterSeconds = 30f;
+
         [Tooltip("자동 소방차가 불을 따라 이동할 최대 거리(셀).\n" +
                  "화선이 풍하로 달아나면 사거리 밖으로 벗어나는데, 이 값이 작으면\n" +
                  "소방차가 초반 몇 셀만 끄고 그 자리에 방치된다.\n" +
@@ -679,6 +698,12 @@ namespace Bushfire.Sim
         public float ChaseRangeMultiplier => Mathf.Max(1f, chaseRangeMultiplier);
 
         public float RedeployRangeCells => Mathf.Max(0f, redeployRangeCells);
+
+        public float ApproachMarginCells => Mathf.Max(0f, approachMarginCells);
+
+        public float MinApproachCells => Mathf.Max(0f, minApproachCells);
+
+        public float ZoneFreeChaseAfterSeconds => Mathf.Max(0f, zoneFreeChaseAfterSeconds);
 
         public float IndirectWetTargetMoisture => indirectWetTargetMoisture;
         public float SuppressionSearchRadiusCells => suppressionSearchRadiusCells;
