@@ -100,8 +100,17 @@ namespace Bushfire.Sim
         [SerializeField] private float fireScalePerExtraIgnition = 0.7f;
 
         [Header("포인트 — 성과")]
-        [Tooltip("진화한 셀 하나당 점수. 이 게임의 주된 점수원이다.")]
-        [SerializeField] private float pointsPerSuppressedCell = 6f;
+        // 6 → 18. 목표가 활성 화선으로 한정되면서 진화 셀 하나가 통제율 +1셀을 정확히
+        // 의미하게 됐다. 셀의 의미가 커졌으므로 단가도 올린다.
+        //
+        // 45까지 올리면 미션 11이 3,046으로 예전 규모에 정확히 닿지만 쓰지 않는다.
+        // 소형 화재는 통제 비율이 높아(제곱근 0.69) 단가 인상이 눌리지 않기 때문에
+        // 미션 3이 2,967로 부풀어 대형과 같아진다 — 규모 격차가 1.03배로 사라진다.
+        // 18에서는 미션 3 1,731 / 미션 11 2,625로 격차가 1.52배이고, 조정 전 1.38배보다
+        // 오히려 선명하다.
+        [Tooltip("진화한 셀 하나당 점수. 이 게임의 주된 점수원이다.\n" +
+                 "올릴 때는 소형 화재를 함께 볼 것 — 통제 비율이 높아 인상이 그대로 실린다.")]
+        [SerializeField] private float pointsPerSuppressedCell = 18f;
 
         [Tooltip("진화 점수에 곱할 통제 비율의 지수. 비율 = 진화 ÷ (진화 + 소실).\n" +
                  "0이면 비율을 무시한다(절대 셀 수). 1이면 비율을 그대로 곱한다.\n" +
@@ -149,10 +158,15 @@ namespace Bushfire.Sim
         // 그래서 결과 기반 항목에 '실제로 한 일'의 양을 곱한다.
         // 비율(진화 ÷ 손댄)로는 이 문제가 안 잡힌다 — 3셀을 다 진화하면 비율도 100%다.
         // 잡아야 하는 것은 비율이 아니라 절대량이다.
+        // 150 → 80. 목표를 활성 화선으로 한정하면서 "제대로 일한 판"의 진화 셀 수가
+        // 미션 11 중앙값 328 → 93으로 줄었다. 꼬리 셀을 끄던 허수가 빠진 것이라 소실은
+        // 그대로다(19,109 → 19,009). 기준선 150은 그 허수를 세던 시절의 값이므로 같이
+        // 내려야 한다 — 안 내리면 제대로 일한 판이 게이트 0.62만 받는다.
         [Tooltip("기여도 게이트가 1.0에 도달하는 작업량(진화 셀 + 방화선 셀).\n" +
-                 "이보다 적게 일한 판은 결과 기반 보너스를 비례해서만 받는다.")]
+                 "이보다 적게 일한 판은 결과 기반 보너스를 비례해서만 받는다.\n" +
+                 "목표 선택 규칙을 바꾸면 이 값도 함께 재야 한다.")]
         [Min(1f)]
-        [SerializeField] private float contributionReferenceCells = 150f;
+        [SerializeField] private float contributionReferenceCells = 80f;
 
         // 0인 이유는 측정 결과다. 추격 60 고정으로 확산 억제만 켜고 껐을 때
         // 소실 차이가 12345 m9 −0.3%, m11 +1.0%로 부호조차 섞였다. 소방차 3대
@@ -308,8 +322,14 @@ namespace Bushfire.Sim
         [Tooltip("높음 등급: 6이면 1200L. 여러 대가 붙어야 감당된다.")]
         [SerializeField] private float suppressionWaterHigh = 6f;
 
-        [Tooltip("극한 등급: 0이면 진화 불가. 앞을 막는 수밖에 없다.")]
-        [SerializeField] private float suppressionWaterExtreme = 0f;
+        // 0(진화 불가)이었으나 되돌렸다. 극한 셀에서 비화가 계속 일어나 판이 영원히
+        // 끝나지 않았다 — 어떤 전술로도 진화가 불가능한 상태였다.
+        //
+        // 대신 물량으로 막는다. 시간 압박은 그대로다: 초반에 발견해 바로 붙으면
+        // 진화가 되고, 키워버리면 물량이 감당 안 되는 구조다.
+        [Tooltip("극한 등급. 높음(6=1200L)의 2~3배가 기준이다.\n" +
+                 "0으로 두면 진화 자체가 불가능해져 극한 셀이 남는 판이 끝나지 않는다.")]
+        [SerializeField] private float suppressionWaterExtreme = 15f;
 
         [Tooltip("진화 진행도가 이 값을 넘으면 불길이 잡혀 잔불이 된다.")]
         [Range(0.1f, 0.95f)]
@@ -554,6 +574,22 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float minApproachCells = 3f;
 
+        // 셀마다 필요 물량이 12배까지 벌어지므로(250L ~ 3,000L) 거리만으로 목표를
+        // 고르면 안 된다. 실측: 극한을 진화 가능하게 하자 소방차가 3,000L짜리에
+        // 물을 쏟느라 값싼 셀을 놓쳐 진화가 202 → 108셀로 떨어졌다.
+        // "싼 불부터 끄고 비싼 불은 나중에"가 실제 소방 판단이기도 하다.
+        [Tooltip("목표 선택에서 필요 물량을 얼마나 무겁게 볼지.\n" +
+                 "0이면 물량을 무시하고 가장 가까운 셀을 고른다(예전 동작).\n" +
+                 "1이면 물량에 비례해 후순위가 된다. 올리면 비싼 셀을 더 피한다.")]
+        [Min(0f)]
+        [SerializeField] private float targetWaterWeight = 1f;
+
+        [Tooltip("목표 선택에서 거리를 얼마나 무겁게 볼지.\n" +
+                 "0이면 거리를 무시해 멀어도 싼 셀만 쫓는다 — 이동에 시간을 다 쓴다.\n" +
+                 "1이면 거리에 비례한다.")]
+        [Min(0f)]
+        [SerializeField] private float targetDistanceWeight = 1f;
+
         [Tooltip("배치 구역 안에 불이 전혀 없는 상태가 이만큼(시뮬 초) 지속되면\n" +
                  "구역을 벗어나 자유롭게 불을 찾아간다. 구역에 새 불이 생기면 복귀한다.\n" +
                  "적극적으로 조작하면 소방차가 세운 자리를 지키고, 방치해도\n" +
@@ -702,6 +738,10 @@ namespace Bushfire.Sim
         public float ApproachMarginCells => Mathf.Max(0f, approachMarginCells);
 
         public float MinApproachCells => Mathf.Max(0f, minApproachCells);
+
+        public float TargetWaterWeight => Mathf.Max(0f, targetWaterWeight);
+
+        public float TargetDistanceWeight => Mathf.Max(0f, targetDistanceWeight);
 
         public float ZoneFreeChaseAfterSeconds => Mathf.Max(0f, zoneFreeChaseAfterSeconds);
 

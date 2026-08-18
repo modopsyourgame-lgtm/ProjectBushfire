@@ -749,6 +749,112 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 진화 셀 단가를 맞춘다.
+        ///
+        /// 목표를 활성 화선으로 한정하면서 진화 셀 수가 미션 11에서 328 → 93으로 줄었다.
+        /// 꼬리 셀을 끄던 허수가 빠진 것이라 결과(소실)는 그대로지만, 셀 하나가
+        /// 통제율 +1셀을 정확히 의미하게 됐으므로 단가도 그만큼 올라야 한다.
+        /// 상점 가격은 그대로 두고 단가만 맞춘다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Tune Suppressed Cell Points")]
+        public static void RunPointsBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[단가] 미션 11 · 대형 화재 12시드 · 목표 점수 중앙값 3,000");
+            report.AppendLine("기준/단가 진화중앙  소실중앙  점수중앙");
+
+            foreach (int missionIndex in new[] { 2, 10 })
+            foreach ((float reference, float price) in new[] {
+                (150f, 6f), (80f, 18f), (60f, 45f) })
+            {
+                var suppressed = new List<float>();
+                var lost = new List<float>();
+                var totals = new List<float>();
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    ProgressionResult r = MeasureProgression(seed, missionIndex,
+                        config.RedeployRangeCells, config.IndirectWetTargetMoisture,
+                        -1f, price, reference);
+                    suppressed.Add(r.suppressed);
+                    lost.Add(r.lost);
+                    totals.Add(r.score.Total);
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-6} {1,8:F0} {2,9:F0} {3,9:F0}",
+                    $"m{missionIndex + 1} {reference:F0}/{price:F0}", Median(suppressed), Median(lost), Median(totals)));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 극한 등급 진화 물량을 맞춘다.
+        ///
+        /// 0(진화 불가)이면 극한 셀에서 비화가 계속 일어나 판이 끝나지 않는다.
+        /// 물량으로 막되, 초반에 붙으면 되고 키우면 감당 안 되는 값을 찾는 것이 목표다.
+        /// 판이 제한 시간에 걸리는지(timedOut)가 가장 중요한 지표다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Tune Extreme Suppression")]
+        public static void RunExtremeWaterBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[극한물량] 대형 화재 12시드 (미션 11 조건)");
+            report.AppendLine("배수 6 = 1,200L(높음과 동일), 15 = 3,000L");
+
+            // 미션 11은 어떤 조건에서도 8시간 제한까지 가서 종료 여부를 가릴 수 없다.
+            // 원래 진압이 성립하는 중간 규모에서 재야 "판이 안 끝난다"가 보인다.
+            // 목표 선택이 비용 기준으로 바뀌면 적정 배수도 달라진다. 넓게 훑는다.
+            // 미션 3은 원래 진압이 성립하는 규모라 종료 여부가 갈리고,
+            // 미션 11은 대형에서 손해가 없는지 확인용이다.
+            foreach (int missionIndex in new[] { 2, 10 })
+            foreach (float extreme in new[] { 0f, 15f, 30f })
+            {
+                report.AppendLine();
+                report.AppendLine($"── 미션 {missionIndex + 1} · 극한 배수 {extreme:F0} ({extreme * 200f:N0}L) ──");
+                report.AppendLine("시드      진화    소실   미종료  게임분   물(L)   최종점수");
+
+                var suppressed = new List<float>();
+                var lost = new List<float>();
+                var totals = new List<float>();
+                var minutes = new List<float>();
+                int timedOut = 0;
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    ProgressionResult r = MeasureProgression(seed, missionIndex,
+                        config.RedeployRangeCells, config.IndirectWetTargetMoisture, extreme);
+
+                    suppressed.Add(r.suppressed);
+                    lost.Add(r.lost);
+                    totals.Add(r.score.Total);
+                    minutes.Add(r.gameMinutes);
+                    // 제한 시간에 걸린 판도 Report로 넘어가므로 Phase로는 못 가른다.
+                    // 실제로 진압이 끝났는지는 게임 시간이 제한에 닿았는지로 본다.
+                    if (r.gameMinutes >= config.MissionLimitGameHours * 60f - 1f) timedOut++;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-8} {1,5} {2,7} {3,7} {4,7:F0} {5,8:F0} {6,10:F0}",
+                        seed, r.suppressed, r.lost, r.timedOut ? "O" : "", r.gameMinutes,
+                        r.waterUsed, r.score.Total));
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "중앙값   진화 {0:F0} · 소실 {1:F0} · 게임분 {2:F0} · 점수 {3:F0} · 시간초과 {4}/12",
+                    Median(suppressed), Median(lost), Median(minutes), Median(totals), timedOut));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 후퇴 판정 검증. 대형 화재 12시드에서 유닛을 잃는지, 그리고 후퇴를
         /// 조인 대가로 일을 못 하게 되지는 않았는지를 같이 본다.
         ///
@@ -1028,12 +1134,17 @@ namespace Bushfire.EditorTools
             public float fireScale;
             public int ignitions, suppressed, lost, firebreak, wetted;
             public string truckStates;
+            public bool timedOut;
+            public float gameMinutes;
             public float waterUsed;
             public Game.MissionScore score;
         }
 
         private static ProgressionResult MeasureProgression(int seed, int missionIndex,
-                                                           float redeployRange, float wetTarget)
+                                                           float redeployRange, float wetTarget,
+                                                           float extremeWater = -1f,
+                                                           float pointsPerCell = -1f,
+                                                           float contribReference = -1f)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
@@ -1041,6 +1152,12 @@ namespace Bushfire.EditorTools
             var tune = new SerializedObject(config);
             tune.FindProperty("redeployRangeCells").floatValue = redeployRange;
             tune.FindProperty("indirectWetTargetMoisture").floatValue = wetTarget;
+            if (extremeWater >= 0f)
+                tune.FindProperty("suppressionWaterExtreme").floatValue = extremeWater;
+            if (pointsPerCell >= 0f)
+                tune.FindProperty("pointsPerSuppressedCell").floatValue = pointsPerCell;
+            if (contribReference >= 0f)
+                tune.FindProperty("contributionReferenceCells").floatValue = contribReference;
             tune.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);
@@ -1081,6 +1198,8 @@ namespace Bushfire.EditorTools
                 firebreak = grid.FirebreakCount,
                 wetted = grid.WettedCount,
                 truckStates = DescribeTrucks(units),
+                timedOut = mission.Phase != Game.MissionPhase.Report,
+                gameMinutes = mission.ReportGameMinutes,
                 waterUsed = WaterUsedBy(units),
                 score = mission.Score,
             };

@@ -829,6 +829,24 @@ namespace Bushfire.Sim
             return any;
         }
 
+        /// <summary>
+        /// 진화할 셀을 고른다. 가까운 순이 아니라 '비용 대비 효과' 순이다.
+        ///
+        /// 셀마다 필요 물량이 250L ~ 3,000L로 12배 벌어지므로 거리만으로 고르면
+        /// 소방차가 탱크를 비싼 셀 하나에 쏟아붓고 값싼 셀을 놓친다. 실측에서 극한을
+        /// 진화 가능하게 하자 진화가 202 → 108셀로 떨어진 것이 그 결과였다.
+        ///
+        /// 비용 = 필요물량^물량가중 × 거리^거리가중 을 최소화한다.
+        /// 물량가중 0이면 예전처럼 가장 가까운 셀을 고른다.
+        ///
+        /// 후보는 활성 화선(미착화 가연지에 맞닿은 셀)으로 한정한다. 통제율이
+        /// 1 − 활성화선 ÷ 둘레전체이므로, 이 한정이 목표 선택을 승리 조건과 일치시킨다 —
+        /// 꺼도 통제율이 오르지 않는 셀은 애초에 목표가 되지 않는다.
+        ///
+        /// 한정이 없으면 "가장 싼 셀"이 대개 화재 꼬리(저강도·잔불)가 된다. 물량이 가장
+        /// 적게 드는 자리이기 때문이다. 그쪽을 끄는 동안 머리는 달아난다 — 실측에서
+        /// 미션 3의 소실이 0 → 4,432셀, 판 길이가 76 → 302분으로 늘어난 원인이었다.
+        /// </summary>
         public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found)
         {
             found = default;
@@ -838,7 +856,11 @@ namespace Bushfire.Sim
             int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
             int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
 
-            float bestDistanceSqr = radiusCells * radiusCells;
+            float radiusSqr = radiusCells * radiusCells;
+            float waterWeight = config.TargetWaterWeight;
+            float distanceWeight = config.TargetDistanceWeight;
+
+            float bestCost = float.MaxValue;
             bool any = false;
 
             for (int y = minY; y <= maxY; y++)
@@ -849,15 +871,27 @@ namespace Bushfire.Sim
                     if (state != CellState.Burning && state != CellState.Igniting &&
                         state != CellState.Smouldering) continue;
 
-                    // 극한은 진화 불가라 목표로 삼으면 안 된다. 물만 버린다.
-                    if (config.SuppressionWaterFor(GradeAt(x, y)) <= 0f) continue;
+                    // 활성 화선만 목표로 삼는다. 통제율 계산과 같은 술어를 쓴다.
+                    if (!HasUnburntNeighbour(x, y)) continue;
+
+                    // 물량이 0이면 진화 자체가 불가능한 등급이다. 물만 버린다.
+                    float water = config.SuppressionWaterFor(GradeAt(x, y));
+                    if (water <= 0f) continue;
 
                     float dx = x + 0.5f - from.x;
                     float dy = y + 0.5f - from.y;
                     float distanceSqr = dx * dx + dy * dy;
-                    if (distanceSqr >= bestDistanceSqr) continue;
+                    if (distanceSqr > radiusSqr) continue;
 
-                    bestDistanceSqr = distanceSqr;
+                    // 사거리 안은 이동이 필요 없으므로 거리 차이를 1로 눌러 둔다.
+                    // 안 그러면 사거리 안에서도 반 셀 차이로 목표가 흔들린다.
+                    float distance = Mathf.Max(1f, Mathf.Sqrt(distanceSqr));
+
+                    float cost = Mathf.Pow(water, waterWeight) *
+                                 Mathf.Pow(distance, distanceWeight);
+                    if (cost >= bestCost) continue;
+
+                    bestCost = cost;
                     found = new Vector2Int(x, y);
                     any = true;
                 }

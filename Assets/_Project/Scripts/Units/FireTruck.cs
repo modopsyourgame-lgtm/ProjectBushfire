@@ -32,22 +32,15 @@ namespace Bushfire.Units
         private int pathIndex;
         private float stopDistance = 0.6f;
 
-        // 자동 급수를 떠나기 전 서 있던 자리. 채우고 나면 여기로 돌아온다.
-        // autoAnchor는 "급수 갔다 돌아올 자리"라 소방차가 움직일 때마다 갱신된다.
-        // 그걸 추격 기준점으로 쓰면 60셀 이동 → 거기서 다시 60셀 → 또 60셀로 누적되어
-        // 맵 끝까지 흘러간다. 배치가 무의미해지고, 화면에서는 소방차가 제멋대로
-        // 돌아다니는 것으로 보인다.
-        //
         // commandAnchor는 플레이어가 세운 자리다. 자동 행동으로는 갱신되지 않는다.
         // 소방차는 이 지점에서 추격 반경 안에서만 움직인다 — 다른 구역의 불에 가려면
         // 플레이어가 다시 배치해야 한다. 여러 대를 나눠 배치하는 것이 그래야 의미를 갖는다.
+        //
+        // 자동으로 돌아오는 "복귀 지점"은 따로 두지 않는다. 진화하러 움직였으면 그 자리가
+        // 새 위치다. 구역 판정만 이 기준점을 쓴다 — 기준점이 따라 움직이면 60셀씩
+        // 누적되는 드리프트가 그대로 돌아온다.
         private Vector2 commandAnchor;
 
-        // 구역에 불이 없는 채로 흐른 시간. 일정 시간을 넘기면 자유 추격으로 푼다.
-        // 안 그러면 수동적으로 플레이할 때 소방차가 빈 구역을 지키며 판이 그냥 진다.
-        private float zoneIdleSeconds;
-        private Vector2 autoAnchor;
-        private bool returningToAnchor;
         private Vector2 retreatTarget, retreatOrigin;
         private float retargetTimer;
 
@@ -71,12 +64,6 @@ namespace Bushfire.Units
         /// <summary>지금 뿌리는 대상이 미착화 셀(예방 살수)인지.</summary>
         public bool IndirectMode { get; private set; }
 
-        /// <summary>
-        /// 배치 구역을 벗어나 자유롭게 불을 찾는 중인지. 구역이 오래 비어 있을 때만 참이다.
-        /// HUD에서 "구역 대기"와 "자유 추격 중"을 가르는 값이다.
-        /// </summary>
-        public bool FreeChasing { get; private set; }
-
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
 
@@ -86,7 +73,6 @@ namespace Bushfire.Units
         {
             Name = AussieNames.NextTanker(rng);
             Position = startPosition;
-            autoAnchor = startPosition;
             commandAnchor = startPosition;
 
             speedMultiplier = profile != null ? profile.MoveSpeedMultiplier : 1f;
@@ -118,13 +104,11 @@ namespace Bushfire.Units
                     TruckActivity.Suppressing => IndirectMode
                         ? $"예방 살수 ({targetCell.x},{targetCell.y})"
                         : $"진화 중 ({targetCell.x},{targetCell.y})",
-                    TruckActivity.Slowing => FreeChasing
-                        ? $"확산 억제 중 · 자유 추격 ({targetCell.x},{targetCell.y})"
-                        : $"확산 억제 중 ({targetCell.x},{targetCell.y})",
+                    TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
                     TruckActivity.Retreating => "후퇴 중 (위험)",
-                    _ => FreeChasing ? $"자유 추격 중 — {IdleReason}" : $"구역 대기 — {IdleReason}",
+                    _ => $"구역 대기 — {IdleReason}",
                 };
             }
         }
@@ -153,7 +137,6 @@ namespace Bushfire.Units
             targetCell = cell;
             stopDistance = standoff;
             refillPoint = null;
-            returningToAnchor = false;
             SetPath(route);
             mode = Mode.PlayerMove;
         }
@@ -163,7 +146,6 @@ namespace Bushfire.Units
         {
             targetCell = cell;
             refillPoint = null;
-            returningToAnchor = false;
             SetPath(route);
             mode = Mode.PreventiveSpray;
         }
@@ -172,7 +154,6 @@ namespace Bushfire.Units
         {
             refillPoint = point;
             targetCell = point.Cell;
-            returningToAnchor = false;
             SetPath(route);
             mode = Mode.PlayerRefill;
         }
@@ -229,25 +210,11 @@ namespace Bushfire.Units
         private void TickAuto(float dt, FireGrid grid, SimConfig config)
         {
             IndirectMode = false;
-            UpdateZoneMode(dt, grid, config);
 
             if (Water <= 0f)
             {
                 BeginAutoRefill(grid, config);
                 return;
-            }
-
-            // 급수를 마치고 원래 자리로 돌아오는 중.
-            if (returningToAnchor)
-            {
-                Activity = TruckActivity.Moving;
-                if (Vector2.Distance(Position, autoAnchor) > 0.6f)
-                {
-                    FollowRoute(autoAnchor, dt, grid, config);
-                    return;
-                }
-                returningToAnchor = false;
-                path.Clear();
             }
 
             float sprayRange = config.SprayRangeCells;
@@ -294,34 +261,18 @@ namespace Bushfire.Units
 
             Activity = TruckActivity.Moving;
             MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
-            autoAnchor = Position;
             return;
         }
 
         /// <summary>
         /// 배치 지점에서 추격 반경 안인가. 자기 구역 밖의 불은 쫓지 않는다.
         /// </summary>
-        private bool InAssignedZone(Vector2 point, SimConfig config) =>
-            FreeChasing ||
-            Vector2.Distance(point, commandAnchor) <= config.RedeployRangeCells;
-
         /// <summary>
-        /// 구역이 비어 있는 시간을 세어 자유 추격 여부를 정한다.
-        /// 구역에 불이 다시 생기면 즉시 구역 모드로 돌아온다 — 플레이어가 세운
-        /// 자리를 지키는 것이 기본이고, 자유 추격은 방치됐을 때의 예외다.
+        /// 배치 구역 안인가. 구역이 비어 있어도 벗어나지 않는다 — 그냥 대기한다.
+        /// 다른 구역의 불은 플레이어가 명령해야만 간다.
         /// </summary>
-        private void UpdateZoneMode(float dt, FireGrid grid, SimConfig config)
-        {
-            if (grid.HasAnyFireWithin(commandAnchor, config.RedeployRangeCells))
-            {
-                zoneIdleSeconds = 0f;
-                FreeChasing = false;
-                return;
-            }
-
-            zoneIdleSeconds += dt;
-            if (zoneIdleSeconds >= config.ZoneFreeChaseAfterSeconds) FreeChasing = true;
-        }
+        private bool InAssignedZone(Vector2 point, SimConfig config) =>
+            Vector2.Distance(point, commandAnchor) <= config.RedeployRangeCells;
 
         /// <summary>
         /// 확산 억제. 진화할 수 있는 불이 없을 때 앞쪽 미착화 셀에 물을 뿌려
@@ -335,9 +286,7 @@ namespace Bushfire.Units
             // 배치 지점 기준이므로 반경이 곧 담당 구역의 크기다.
             float searchRange = Mathf.Max(config.IndirectRangeCells, config.RedeployRangeCells);
 
-            Vector2 searchOrigin = FreeChasing ? Position : commandAnchor;
-
-            if (!grid.TryFindPreIgnitionCell(searchOrigin, searchRange,
+            if (!grid.TryFindPreIgnitionCell(commandAnchor, searchRange,
                                              config.IndirectWetTargetMoisture, out Vector2Int ahead))
             {
                 Activity = TruckActivity.Idle;
@@ -354,7 +303,6 @@ namespace Bushfire.Units
             {
                 Activity = TruckActivity.Moving;
                 MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
-                autoAnchor = Position;
                 return;
             }
 
@@ -374,8 +322,6 @@ namespace Bushfire.Units
                 return;
             }
 
-            autoAnchor = Position;          // 채우고 여기로 돌아온다
-            returningToAnchor = true;
             SetPath(pathfinder.FindPath(grid, config, CurrentCell, refillPoint.Cell));
             mode = Mode.AutoRefill;         // 급수 절차는 동일하되 후퇴 판정은 받는다
             Activity = TruckActivity.Refilling;
@@ -388,7 +334,6 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, CellCenter(targetCell)) <= stopDistance)
             {
                 path.Clear();
-                autoAnchor = Position;
                 mode = Mode.Auto;           // 도착하면 다시 자동 살수 태세
                 return;
             }
@@ -412,8 +357,9 @@ namespace Bushfire.Units
             Water = Mathf.Min(WaterCapacity, Water + config.WaterPointRefillPerSecond * dt);
             if (Water < WaterCapacity) return;
 
-            SetPath(pathfinder.FindPath(grid, config,
-                                        CurrentCell, new Vector2Int((int)autoAnchor.x, (int)autoAnchor.y)));
+            // 급수를 마치면 자동 태세로 돌아갈 뿐 어디로도 복귀하지 않는다.
+            // 담당 구역 안에 불이 있으면 추격이 알아서 데려가고, 없으면 여기서 대기한다.
+            path.Clear();
             mode = Mode.Auto;
         }
 
@@ -437,7 +383,6 @@ namespace Bushfire.Units
             // 충분히 적셨으면 자동 태세로 돌아간다.
             if (grid.GetCell(targetCell.x, targetCell.y).moisture >= 95f)
             {
-                autoAnchor = Position;
                 mode = Mode.Auto;
             }
         }
@@ -520,18 +465,16 @@ namespace Bushfire.Units
 
             if (Danger > config.TruckResumeDanger) return;
 
-            // 안전해졌다. 물이 없으면 급수부터, 있으면 원래 자리로.
+            // 안전해졌다. 물이 없으면 급수부터, 있으면 물러나기 전 자리로.
             //
-            // "원래 자리가 위험하면 제자리에서 재교전"으로 바꿔 봤으나 더 나빠졌다 —
-            // 순직 시드 4/12 → 7/12, 점수 중앙값 3,670 → 0. 후퇴 횟수는 7,138 → 1,488로
-            // 줄었으니 왕복 자체는 사라졌는데 사망은 늘었다. 물러났다 돌아가기를 반복하는
-            // 편이 화선 앞에 남아 있는 것보다 안전했다는 뜻이다. 되돌린다.
-            autoAnchor = retreatOrigin;
+            // 이 복귀는 "진화 후 그 자리 대기"와 다른 사안이다. 후퇴는 불에 쫓겨 물러난
+            // 것이므로 위험이 지나면 전선으로 돌아가야 한다. 제자리에서 재교전하도록
+            // 바꿔 봤다가 되돌렸다 — 순직 시드 4/12 → 7/12, 점수 중앙값 3,670 → 0이었다.
+            // 물러났다 돌아가기를 반복하는 편이 화선 앞에 남아 있는 것보다 안전했다.
             if (Water <= 0f) { BeginAutoRefill(grid, config); return; }
 
             SetPath(pathfinder.FindPath(grid, config, CurrentCell,
                                         new Vector2Int((int)retreatOrigin.x, (int)retreatOrigin.y)));
-            returningToAnchor = true;
             mode = Mode.Auto;
         }
 

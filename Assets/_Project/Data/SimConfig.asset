@@ -39,6 +39,7 @@ MonoBehaviour:
   arrivalBonusZeroAtGameMinutes: 30
   containmentFractionBonusMax: 400
   contributionReferenceCells: 150
+  contributionWetWeight: 0
   waterCostPerLitre: 0.02
   lostCellPenalty: 5
   lostPenaltyCapFraction: 0.55
@@ -159,14 +160,19 @@ MonoBehaviour:
   sprayMoistureGain: 40
   sprayHeatReduction: 300
   chaseRangeMultiplier: 1.5
+  approachMarginCells: 2
+  minApproachCells: 3
+  zoneFreeChaseAfterSeconds: 30
+  redeployRangeCells: 30
+  indirectWetTargetMoisture: 55
   suppressionSearchRadiusCells: 14
   truckRetreatDanger: 50
   retreatLeadSeconds: 10
-  retreatOnGradeWithinRadius: 3
   retreatSpeedMultiplier: 1.8
   retreatDirectionSamples: 16
   retreatRetargetSeconds: 0.5
   retreatMarginCells: 3
+  retreatMarginSeconds: 4
   truckResumeDanger: 20
   boardingRadiusCells: 3
   crewSpeedCellsPerSecond: 1.2
