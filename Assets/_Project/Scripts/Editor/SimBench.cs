@@ -1457,6 +1457,21 @@ namespace Bushfire.EditorTools
         /// 변화가 수만 번 일어나면 로그가 36MB까지 불어난다. 실측에서 15분이면 끝날
         /// 벤치가 1시간 넘게 돌았고, 시간의 대부분이 시뮬이 아니라 로그 쓰기였다.
         /// </summary>
+        private static bool balanceLogged;
+
+        /// <summary>
+        /// 벤치가 실제로 쓰는 밸런스 값을 한 번 찍는다. 벤치와 게임이 다른 값으로
+        /// 돌면 측정이 무의미하므로, 게임과 같은 DescribeBalance를 써서 두 로그를
+        /// 눈으로 대조할 수 있게 한다.
+        /// </summary>
+        private static void LogBalanceOnce(SimConfig config)
+        {
+            if (balanceLogged || config == null) return;
+            balanceLogged = true;
+            Debug.Log("[벤치] 아래 값으로 측정한다. 게임 로그와 다르면 측정이 무의미하다."
+                      + System.Environment.NewLine + config.DescribeBalance());
+        }
+
         private static void QuietLogs()
         {
             Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
@@ -1480,6 +1495,7 @@ namespace Bushfire.EditorTools
             so.FindProperty("macroSpreadLogInterval").floatValue = 0f;
             if (mapSeed >= 0) so.FindProperty("seed").intValue = mapSeed;
             so.ApplyModifiedPropertiesWithoutUndo();
+            LogBalanceOnce(config);
             return config;
         }
 

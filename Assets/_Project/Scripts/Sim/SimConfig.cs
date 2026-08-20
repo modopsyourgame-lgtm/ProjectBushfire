@@ -873,6 +873,59 @@ namespace Bushfire.Sim
         public float WaterCostPerLitre => waterCostPerLitre;
         public float LostCellPenalty => lostCellPenalty;
         public float LostPenaltyCapFraction => Mathf.Clamp01(lostPenaltyCapFraction);
+
+        /// <summary>기여도 게이트가 1.0에 닿는 작업량. 덤프·툴팁 표시용.</summary>
+        public float ContributionReferenceCells => contributionReferenceCells;
+
+        /// <summary>극한 등급 진화 물량 배수. 0이면 진화 불가.</summary>
+        public float SuppressionWaterExtremeMultiplier => suppressionWaterExtreme;
+
+        /// <summary>
+        /// 지금 실제로 쓰이는 밸런스 값을 한 블록으로 만든다.
+        ///
+        /// 코드 기본값이 아니라 이 인스턴스가 들고 있는 값 — 즉 애셋에서 읽힌 값 — 을 찍는다.
+        /// 애셋에 이미 직렬화된 필드는 C# 기본값을 바꿔도 애셋이 이기는데, 이걸 네 번
+        /// 놓쳤다(씬 참조 / 태양 각도 / 등고선 간격 / 점수 단가). 매번 "고쳤는데 안 먹는다"로
+        /// 한참을 썼다. 한 줄만 보면 바로 갈리도록 게임 시작과 벤치 시작에서 찍는다.
+        ///
+        /// 자주 만지는 값 위주다. 여기 없는 값을 반복해서 만지게 되면 그때 추가할 것.
+        /// </summary>
+        public string DescribeBalance()
+        {
+            var sb = new System.Text.StringBuilder();
+
+            sb.AppendLine($"[밸런스] 확산: baseHeat {BaseHeatTransfer:G} / " +
+                          $"dissipation {HeatDissipationRate:G} / " +
+                          $"fireTimeScale {FireTimeScale:G} / " +
+                          $"판제한 {MissionLimitGameHours:G}시간");
+
+            sb.AppendLine($"[밸런스] 규모: 미션당 +{FireScaleStepPerMission:G} / " +
+                          $"상한 {FireScaleMax:G}");
+
+            sb.AppendLine($"[밸런스] 진화: 단가 {PointsPerSuppressedCell:G} / " +
+                          $"기여도기준 {ContributionReferenceCells:G} / " +
+                          $"극한배수 {SuppressionWaterExtremeMultiplier:G}" +
+                          (SuppressionWaterExtremeMultiplier <= 0f ? " (극한 진화 불가)" : ""));
+
+            sb.AppendLine($"[밸런스] 유닛: 추격 {RedeployRangeCells:G} / " +
+                          $"살수사거리 {SprayRangeCells:G} / " +
+                          $"트럭속도 {TruckSpeedCellsPerSecond:G} / " +
+                          $"물탱크 {TruckWaterCapacity:G}L");
+
+            sb.AppendLine($"[밸런스] 후퇴: 위험임계 {TruckRetreatDanger:G} / " +
+                          $"복귀 {TruckResumeDanger:G} / " +
+                          $"상승 {UnitDangerRisePerSecond:G}/s / " +
+                          $"쿨다운 {RetreatCooldownSeconds:G}s" +
+                          (RetreatCooldownSeconds <= 0f ? " (끔)" : ""));
+
+            sb.Append($"[밸런스] 점수: 도달 {ArrivalBonusMax:G} / " +
+                      $"통제 {ContainmentFractionBonusMax:G} / " +
+                      $"소실감점 {LostCellPenalty:G} / " +
+                      $"감점상한 {LostPenaltyCapFraction:P0} / " +
+                      $"순직 {CrewDeathPenalty:G}");
+
+            return sb.ToString();
+        }
         public float LostAssessRadiusCells => Mathf.Max(1f, lostAssessRadiusCells);
 
         public float DifficultyDistanceWeight => difficultyDistanceWeight;

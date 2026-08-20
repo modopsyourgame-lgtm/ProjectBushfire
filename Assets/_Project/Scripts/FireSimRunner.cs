@@ -163,6 +163,11 @@ namespace Bushfire
                 return;
             }
 
+            // 지금 실제로 적용되는 밸런스 값을 먼저 찍는다. 애셋에 직렬화된 필드는
+            // 코드 기본값을 바꿔도 애셋이 이기는데, 이걸 네 번 놓쳐 매번 "고쳤는데
+            // 안 먹는다"로 시간을 크게 썼다. 한 블록만 보면 바로 갈린다.
+            Debug.Log(config.DescribeBalance(), config);
+
             grid = new FireGrid(config);
             profile = new PlayerProfile(shopCatalog);
             unitManager = new UnitManager(grid, config, profile);
