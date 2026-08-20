@@ -24,6 +24,11 @@ namespace Bushfire.Render
         [Tooltip("유닛 사각형의 한 변 길이(셀).")]
         [SerializeField] private int unitMarkerSize = 3;
 
+        [Tooltip("선택된 소방차의 목표 후보를 전부 흐리게 칠한다.\n" +
+                 "화선 전체가 띠로 덮여 지저분하므로 기본은 끔.\n" +
+                 "\"왜 저기로 갔지?\"를 따질 때만 켠다 — 목표 셀까지의 선은 항상 그린다.")]
+        [SerializeField] private bool showTargetCandidates;
+
         [Tooltip("급수 지점 사각형의 한 변 길이(셀).")]
         [SerializeField] private int waterPointMarkerSize = 5;
 
@@ -508,21 +513,24 @@ namespace Bushfire.Render
                     SetCell(truck.Path[i], palette.MovePathColor);
             }
 
-            // 선택된 소방차의 목표 선택을 눈으로 확인할 수 있게 한다.
-            // 후보를 흐리게 깔고, 그중 고른 하나까지 선을 긋는다.
+            // 선택된 소방차에서 목표 셀까지 선을 긋는다. 어디를 무는지 한눈에 보인다.
+            // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
             foreach (FireTruck truck in units.Trucks)
             {
                 if (truck.Lost || !units.IsSelected(truck) || simConfig == null || grid == null)
                     continue;
 
-                grid.CollectTargetCandidates(
-                    truck.Position,
-                    simConfig.SprayRangeCells * simConfig.ChaseRangeMultiplier,
-                    truck.CommandAnchor, simConfig.RedeployRangeCells,
-                    targetCandidateBuffer);
+                if (showTargetCandidates)
+                {
+                    grid.CollectTargetCandidates(
+                        truck.Position,
+                        simConfig.SprayRangeCells * simConfig.ChaseRangeMultiplier,
+                        truck.CommandAnchor, simConfig.RedeployRangeCells,
+                        targetCandidateBuffer);
 
-                Color32 faded = palette.Fade(palette.OrderMarkerColor);
-                foreach (Vector2Int cell in targetCandidateBuffer) SetCell(cell, faded);
+                    Color32 faded = palette.Fade(palette.OrderMarkerColor);
+                    foreach (Vector2Int cell in targetCandidateBuffer) SetCell(cell, faded);
+                }
 
                 if (truck.HasOrderTarget)
                     DrawLine(truck.Position,
