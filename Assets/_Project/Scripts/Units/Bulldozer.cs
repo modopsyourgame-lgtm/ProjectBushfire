@@ -15,7 +15,7 @@ namespace Bushfire.Units
     /// </summary>
     public class Bulldozer : Unit
     {
-        private enum DozerState { Idle, Moving, MovingToWorkCell, Digging, Retreating }
+        private enum DozerState { Idle, Moving, MovingToWorkCell, Digging }
 
         private DozerState state = DozerState.Idle;
         private Vector2Int moveTarget;
@@ -24,7 +24,6 @@ namespace Bushfire.Units
         private int planIndex;
         private float digElapsed;
 
-        private Vector2 retreatTarget;
         private float retargetTimer;
 
         private readonly float speedMultiplier;
@@ -56,7 +55,6 @@ namespace Bushfire.Units
         public override Vector2Int OrderTarget => state switch
         {
             DozerState.Moving => moveTarget,
-            DozerState.Retreating => new Vector2Int((int)retreatTarget.x, (int)retreatTarget.y),
             _ => CurrentWorkCell,
         };
 
@@ -76,7 +74,6 @@ namespace Bushfire.Units
                         $"방화선 이동 ({planIndex + 1}/{plannedCells.Count})",
                     DozerState.Digging =>
                         $"방화선 구축 {planIndex + 1}/{plannedCells.Count} ({digElapsed:F1}초)",
-                    DozerState.Retreating => "후퇴 중 (위험)",
                     _ => "대기",
                 };
             }
@@ -135,24 +132,11 @@ namespace Bushfire.Units
             if (Lost) return;
             UpdateDanger(dt, grid, config);
 
-            // 방화선 작업 중에는 후퇴하지 않는다. 플레이어가 그으라고 지시한 선이므로
-            // 위험을 감수할지는 플레이어가 정한다 — 소방차의 명령 우선과 같은 원칙이다.
-            // 이동 중이거나 대기 중일 때만 스스로 뺀다.
-            bool working = state is DozerState.Digging or DozerState.MovingToWorkCell;
-            if (state != DozerState.Retreating && !working &&
-                ShouldRetreat(grid, config, out string reason))
-            {
-                retreatTarget = ChooseEscapeTarget(grid, config);
-                retargetTimer = config.RetreatRetargetSeconds;
-                state = DozerState.Retreating;
-                RetreatCount++;
-                Debug.LogWarning($"[{Name}] {reason} — 긴급 이탈. 방화선 작업 중단.");
-            }
+            // 자동 후퇴는 없다. 소방차와 같은 규칙이다 — 위험을 감수할지는 플레이어가
+            // 정하고, 위험도가 100에 닿으면 그대로 소실된다.
 
             switch (state)
             {
-                case DozerState.Retreating: TickRetreat(dt, grid, config); break;
-
                 case DozerState.Moving:
                     if (MoveToward(CellCenter(moveTarget), SpeedOf(config), dt, grid, config, false))
                         state = DozerState.Idle;
@@ -184,47 +168,5 @@ namespace Bushfire.Units
             }
         }
 
-        // ── 안전장치 (소방차와 같은 규칙) ───────────────────────────
-        private bool ShouldRetreat(FireGrid grid, SimConfig config, out string reason)
-        {
-            // 소방차와 같은 규칙. 다만 불도저는 훨씬 느려서 같은 상황에서도
-            // 훨씬 일찍 움직여야 한다 — 그 차이는 EscapeSeconds가 속도로 알아서 낸다.
-            if (NeedsRetreat(config, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                             out reason))
-                return true;
-
-            if (Danger >= config.TruckRetreatDanger)
-            {
-                reason = $"위험도 {Danger:F0}";
-                return true;
-            }
-
-            reason = null;
-            return false;
-        }
-
-
-        private void TickRetreat(float dt, FireGrid grid, SimConfig config)
-        {
-            retargetTimer -= dt;
-            if (InDangerZone && retargetTimer <= 0f)
-            {
-                retreatTarget = ChooseEscapeTarget(grid, config);
-                retargetTimer = config.RetreatRetargetSeconds;
-            }
-
-            if (Vector2.Distance(Position, retreatTarget) > 1f)
-            {
-                MoveToward(retreatTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                           dt, grid, config, false);
-                return;
-            }
-
-            if (Danger > config.TruckResumeDanger) return;
-
-            // 안전해졌다. 남은 계획이 있으면 이어서 판다.
-            BeginRetreatCooldown(config);
-            state = planIndex < plannedCells.Count ? DozerState.MovingToWorkCell : DozerState.Idle;
-        }
     }
 }

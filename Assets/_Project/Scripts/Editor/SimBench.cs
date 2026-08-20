@@ -881,11 +881,12 @@ namespace Bushfire.EditorTools
             {
             report.AppendLine();
             report.AppendLine($"── {label} ──");
-            report.AppendLine("시드      진화    소실   순직  차량   최종점수");
+            report.AppendLine("시드      진화    소실   순직  차량   게임분   최종점수");
 
             var suppressed = new List<float>();
             var lost = new List<float>();
             var totals = new List<float>();
+            var minutes = new List<float>();
             int seedsWithDeaths = 0, seedsWithTruckLoss = 0;
 
             foreach (int seed in LargeFireSeeds)
@@ -897,19 +898,20 @@ namespace Bushfire.EditorTools
                 suppressed.Add(r.suppressed);
                 lost.Add(r.lost);
                 totals.Add(r.score.Total);
+                minutes.Add(r.gameMinutes);
                 if (r.score.CrewDeaths > 0) seedsWithDeaths++;
                 if (r.score.TrucksLost > 0) seedsWithTruckLoss++;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "{0,-8} {1,5} {2,7} {3,5} {4,5} {5,10:F0}",
+                    "{0,-8} {1,5} {2,7} {3,5} {4,5} {5,8:F0} {6,10:F0}",
                     seed, r.suppressed, r.lost, r.score.CrewDeaths, r.score.TrucksLost,
-                    r.score.Total));
+                    r.gameMinutes, r.score.Total));
             }
 
             report.AppendLine();
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "중앙값   진화 {0:F0} · 소실 {1:F0} · 점수 {2:F0}",
-                Median(suppressed), Median(lost), Median(totals)));
+                "중앙값   진화 {0:F0} · 소실 {1:F0} · 게임분 {2:F0} · 점수 {3:F0}",
+                Median(suppressed), Median(lost), Median(minutes), Median(totals)));
             report.AppendLine($"순직 발생 시드 {seedsWithDeaths}/{LargeFireSeeds.Length}, " +
                               $"차량 소실 시드 {seedsWithTruckLoss}/{LargeFireSeeds.Length}");
             }

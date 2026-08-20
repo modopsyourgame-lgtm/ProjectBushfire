@@ -10,7 +10,7 @@ namespace Bushfire.Units
     /// </summary>
     public class CrewSquad : Unit
     {
-        private enum CrewState { Idle, Moving, WalkingToWorkCell, Digging, WalkingToBoard, Retreating }
+        private enum CrewState { Idle, Moving, WalkingToWorkCell, Digging, WalkingToBoard }
 
         private CrewState state = CrewState.Idle;
         private Vector2Int moveTarget;
@@ -20,10 +20,6 @@ namespace Bushfire.Units
         private int planIndex;
         private float digElapsed;
 
-        // 후퇴 상태. 대원은 걸어서 빠져나오므로 소방차보다 훨씬 일찍 움직여야 한다.
-        private Vector2 retreatTarget;
-        private float retargetTimer;
-        private CrewState stateBeforeRetreat = CrewState.Idle;
 
         // 상점 업그레이드. 생성 시점에 한 번 읽어 박아 둔다 — 화재 도중에는 바뀌지 않는다.
         private readonly float speedMultiplier;
@@ -209,25 +205,8 @@ namespace Bushfire.Units
                 return;
             }
 
-            // 대원에게는 후퇴가 아예 없었다. 소방차·불도저만 안전장치를 갖고 있어서
-            // 대형 화재 12판 중 4판이 대원 4명 전원 순직으로 끝났다.
-            //
-            // 플레이어가 직접 이동을 지시한 중에는 끼어들지 않는다(Moving). 소방차의
-            // "플레이어 명령이 자동 후퇴보다 우선" 규칙과 같다. 탑승하러 가는 중이면
-            // 그 자체가 대피이므로 역시 두지 않는다.
-            bool playerSteering = state == CrewState.Moving || state == CrewState.WalkingToBoard;
-
-            if (state != CrewState.Retreating && !playerSteering &&
-                NeedsRetreat(config, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                             out string retreatReason))
-            {
-                stateBeforeRetreat = state;
-                retreatTarget = ChooseEscapeTarget(grid, config);
-                retargetTimer = config.RetreatRetargetSeconds;
-                state = CrewState.Retreating;
-                Debug.LogWarning($"[대원] {retreatReason} — " +
-                                 $"({retreatTarget.x:F0},{retreatTarget.y:F0})로 긴급 이탈.");
-            }
+            // 자동 후퇴는 없다. 소방차·불도저와 같은 규칙이다 — 위험을 감수할지는
+            // 플레이어가 정하고, 위험도가 100에 닿으면 대원을 잃는다.
 
             switch (state)
             {
@@ -241,33 +220,6 @@ namespace Bushfire.Units
                         break;
                     }
                     MoveToward(carrier.Position, SpeedOf(config), dt, grid, config, false);
-                    break;
-
-                case CrewState.Retreating:
-                    // 불이 쫓아오면 목표가 낡는다. 위험 구역 안이면 주기적으로 다시 고른다.
-                    retargetTimer -= dt;
-                    if (InDangerZone && retargetTimer <= 0f)
-                    {
-                        retreatTarget = ChooseEscapeTarget(grid, config);
-                        retargetTimer = config.RetreatRetargetSeconds;
-                    }
-
-                    if (Vector2.Distance(Position, retreatTarget) > 1f)
-                    {
-                        MoveToward(retreatTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                                   dt, grid, config, false);
-                        break;
-                    }
-
-                    if (Danger > config.TruckResumeDanger) break;
-
-                    // 안전해졌다. 하던 작업으로 돌아간다 — 불이 지나갔으면 방화선을 마저 판다.
-                    // 아직 위험하면 다음 틱에 후퇴 판정이 다시 걸리므로 무한히 되돌아가지 않는다.
-                    BeginRetreatCooldown(config);
-                    state = stateBeforeRetreat == CrewState.Digging
-                        ? CrewState.WalkingToWorkCell
-                        : stateBeforeRetreat;
-                    digElapsed = 0f;
                     break;
 
                 case CrewState.Moving:

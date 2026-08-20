@@ -5,7 +5,7 @@ using Bushfire.Sim;
 namespace Bushfire.Units
 {
     /// <summary>HUD에 그대로 찍히는 소방차 활동 상태.</summary>
-    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Retreating }
+    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling }
 
     /// <summary>
     /// 소방차 1대. 대원의 이동 수단이자 진화 전력.
@@ -20,7 +20,7 @@ namespace Bushfire.Units
         // 다르다. 플레이어가 직접 보낸 급수는 명령이 우선이라 자동 후퇴에 끼어들지
         // 않지만, 물이 떨어져 스스로 가는 급수는 자동 행동이므로 후퇴가 걸려야 한다.
         // 둘을 한 모드로 묶었더니 소방차 소실 10건이 전부 급수 이동 중에 났다.
-        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Retreating }
+        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray }
 
         private readonly IReadOnlyList<WaterPoint> waterPoints;
         private readonly RoadPathfinder pathfinder;
@@ -41,8 +41,6 @@ namespace Bushfire.Units
         // 누적되는 드리프트가 그대로 돌아온다.
         private Vector2 commandAnchor;
 
-        private Vector2 retreatTarget, retreatOrigin;
-        private float retargetTimer;
 
         // 상점 업그레이드는 생성 시점에 한 번만 읽어 박아 둔다. 매 틱 조회하지 않는 이유는
         // 화재 도중 능력치가 바뀌면 안 되기 때문 — 구매 효과는 다음 화재부터다.
@@ -107,7 +105,6 @@ namespace Bushfire.Units
                     TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
-                    TruckActivity.Retreating => "후퇴 중 (위험)",
                     _ => $"구역 대기 — {IdleReason}",
                 };
             }
@@ -116,9 +113,9 @@ namespace Bushfire.Units
         protected override void OnCasualty(SimConfig config)
         {
             Lost = true;
-            // 어느 상태에서 죽었는지가 원인을 가른다. 플레이어 명령 중이면 후퇴 판정이
-            // 아예 걸리지 않는 구간이고(Mode.Auto일 때만 본다), Retreating이면
-            // 도망은 쳤는데 못 빠져나온 것이다. 둘은 고칠 곳이 완전히 다르다.
+            // 자동 후퇴가 없으므로 소방차는 뺄 때까지 그 자리에 있다. 어느 상태에서
+            // 죽었는지는 여전히 원인을 가르는 단서다 — 급수 왕복 중이면 배치가 아니라
+            // 급수 지점 위치가 문제다.
             Debug.LogError($"[소실] {Name} 화재에 갇혀 소실. " +
                            $"모드={mode} 활동={Activity} 위험도={Danger:F0} " +
                            $"위협반경={ThreatRadius:F1} 물={Water:F0}L");
@@ -171,30 +168,16 @@ namespace Bushfire.Units
             if (Lost) return;
             UpdateDanger(dt, grid, config);
 
-            // 자동 후퇴는 스스로 일하는 중(Auto)일 때만 건다.
+            // 자동 후퇴는 없다. 소방차는 명령받은 자리에서 계속 일한다.
             //
-            // 예전에는 명령보다도 우선했는데, 그러면 관목 화재에 접근하는 도중
-            // 계속 발동해 살수를 시작조차 못 한다. 안전 장치가 게임을 막는 셈이다.
-            // 플레이어가 위험을 감수하고 보내겠다면 그 판단을 존중한다 —
-            // 기획서 원칙대로 UI가 막는 게 아니라 결과가 가르친다.
-            // 경고는 HUD에 그대로 뜨므로 위험은 계속 보인다.
-            // 자동 급수도 자동 행동이다. 여기서 빼면 물 떨어진 소방차가 후퇴 판정
-            // 없이 불 속을 가로질러 급수하러 간다 — 실측 소실 10건이 전부 이 경로였다.
-            bool autoControlled = mode == Mode.Auto || mode == Mode.AutoRefill;
-            if (autoControlled && ShouldRetreat(grid, config, out string reason))
-            {
-                retreatOrigin = Position;   // 안전해지면 돌아올 자리
-                retreatTarget = ChooseEscapeTarget(grid, config);
-                retargetTimer = config.RetreatRetargetSeconds;
-                path.Clear();
-                mode = Mode.Retreating;
-                Debug.LogWarning($"[{Name}] {reason} — " +
-                                 $"({retreatTarget.x:F0},{retreatTarget.y:F0})로 긴급 이탈.");
-            }
+            // 여러 번 손봤지만 매번 같은 결론이었다 — 안전장치가 게임을 막는다.
+            // 후퇴가 걸리면 살수를 시작조차 못 하고, 완화하면 이번엔 못 빠져나와 죽는다.
+            // 위험을 감수할지는 플레이어가 정한다. 기획서 원칙대로 UI가 막는 게 아니라
+            // 결과가 가르친다 — 위험도가 100에 닿으면 소방차는 그대로 소실된다.
+            // 경고(HUD 깜빡임, 탈출 여유 N초)는 그대로 뜨므로 위험은 계속 보인다.
 
             switch (mode)
             {
-                case Mode.Retreating: TickRetreat(dt, grid, config); break;
                 case Mode.PlayerMove: TickPlayerMove(dt, grid, config); break;
                 case Mode.PlayerRefill:
                 case Mode.AutoRefill: TickPlayerRefill(dt, grid, config); break;
@@ -246,19 +229,10 @@ namespace Bushfire.Units
                 return;
             }
 
-            // 아직 멀다. 다만 이미 위험 구역 안이라면 더 들어가지 않는다 —
-            // 목표 셀은 높음이어도 바로 옆 극한 셀의 반경(10셀) 안으로 들어가게 되고,
-            // 그러면 위험도가 차올라 후퇴 → 복귀를 반복하며 물을 한 방울도 못 뿌린다.
-            //
-            // 전면 차단(주변에 극한이 있으면 아예 접근 금지)으로 해 봤다가 되돌렸다.
-            // 대형 화재에는 15셀 안에 극한이 거의 항상 있어서 진화 중앙값이 426 → 83으로
-            // 무너졌다. 막아야 하는 것은 '접근' 자체가 아니라 '위험 구역 안으로의 전진'이다.
-            if (InDangerZone)
-            {
-                TickSlowSpread(dt, grid, config);
-                return;
-            }
-
+            // 위험 구역 안이라도 계속 다가간다. 자동 후퇴가 없으니 서 있어도 되고,
+            // 막으면 극한 셀에는 영원히 못 붙는다 — 극한 위험 반경 10셀과 살수 사거리
+            // 10셀이 같아서, 위험 구역 밖에 서면 사거리에 절대 안 들어온다.
+            // 극한 옆에 서면 위험도가 빠르게 차고 결국 죽는다. 그게 플레이어가 치를 대가다.
             Activity = TruckActivity.Moving;
             MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
             return;
@@ -411,72 +385,6 @@ namespace Bushfire.Units
                             config.SprayMoistureGain * fraction,
                             config.SprayHeatReduction * fraction
                                 * config.SuppressionEffectiveness(grade));
-        }
-
-        /// <summary>
-        /// 후퇴 발동 판정. 위험도 절대값만 보면 극한 화재에서 늦는다 —
-        /// 강도 40,000 kW/m에서는 초당 100 넘게 차올라 위험도 50 시점에 남은 시간이
-        /// 0.5초뿐이고, 그 사이 갈 수 있는 거리는 5셀인데 위험 반경은 10셀이다.
-        /// 그래서 '남은 시간'과 '극한 근접'을 함께 본다.
-        /// </summary>
-        private bool ShouldRetreat(FireGrid grid, SimConfig config, out string reason)
-        {
-            // "극한이 반경 안에 있으면 즉시 후퇴"는 뺐다. 접근을 원천 차단해서
-            // 진화가 아예 불가능해졌다. 강도가 아니라 위험이 실제로 차오르는지로 본다.
-            if (NeedsRetreat(config, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                             out reason))
-                return true;
-
-            // 마지막 안전장치. 위 두 조건이 놓친 느린 축적을 잡는다.
-            if (Danger >= config.TruckRetreatDanger)
-            {
-                reason = $"위험도 {Danger:F0}";
-                return true;
-            }
-
-            reason = null;
-            return false;
-        }
-
-        /// <summary>
-        /// 위험 구역 밖으로만 물러난다. 물이 남아 있으면 급수 지점으로 가지 않는다 —
-        /// 전선에서 이탈하면 위험이 사라진 뒤 복귀하는 데 시간이 다 든다.
-        /// </summary>
-        private void TickRetreat(float dt, FireGrid grid, SimConfig config)
-        {
-            Activity = TruckActivity.Retreating;
-
-            // 불이 쫓아오면 목표가 낡는다. 위험 구역 안이면 주기적으로 다시 고른다.
-            retargetTimer -= dt;
-            if (InDangerZone && retargetTimer <= 0f)
-            {
-                retreatTarget = ChooseEscapeTarget(grid, config);
-                retargetTimer = config.RetreatRetargetSeconds;
-            }
-
-            // InDangerZone을 조건에 걸면 노출이 잠깐 0이 된 순간 멈춰 서서 다시 휩쓸린다.
-            // 고른 목표는 안전한 자리이므로 도착까지 간다.
-            if (Vector2.Distance(Position, retreatTarget) > 1f)
-            {
-                MoveToward(retreatTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                           dt, grid, config, true);
-                return;
-            }
-
-            if (Danger > config.TruckResumeDanger) return;
-
-            // 안전해졌다. 물이 없으면 급수부터, 있으면 물러나기 전 자리로.
-            //
-            // 이 복귀는 "진화 후 그 자리 대기"와 다른 사안이다. 후퇴는 불에 쫓겨 물러난
-            // 것이므로 위험이 지나면 전선으로 돌아가야 한다. 제자리에서 재교전하도록
-            // 바꿔 봤다가 되돌렸다 — 순직 시드 4/12 → 7/12, 점수 중앙값 3,670 → 0이었다.
-            // 물러났다 돌아가기를 반복하는 편이 화선 앞에 남아 있는 것보다 안전했다.
-            BeginRetreatCooldown(config);
-            if (Water <= 0f) { BeginAutoRefill(grid, config); return; }
-
-            SetPath(pathfinder.FindPath(grid, config, CurrentCell,
-                                        new Vector2Int((int)retreatOrigin.x, (int)retreatOrigin.y)));
-            mode = Mode.Auto;
         }
 
         private WaterPoint NearestWaterPoint()

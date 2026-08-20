@@ -605,7 +605,7 @@ namespace Bushfire.Sim
                  "화선이 풍하로 달아나면 사거리 밖으로 벗어나는데, 이 값이 작으면\n" +
                  "소방차가 초반 몇 셀만 끄고 그 자리에 방치된다.\n" +
                  "플레이어 명령은 이 값과 무관하게 어디로든 보낼 수 있다.")]
-        [SerializeField] private float redeployRangeCells = 60f;
+        [SerializeField] private float redeployRangeCells = 15f;
 
         [Tooltip("확산 억제로 셀을 얼마나 적시고 다음 셀로 넘어갈지(수분).\n" +
                  "높으면 한 셀은 확실히 막지만 물과 시간을 다 쓰고 화선 폭을\n" +

@@ -163,7 +163,7 @@ MonoBehaviour:
   approachMarginCells: 2
   minApproachCells: 3
   zoneFreeChaseAfterSeconds: 30
-  redeployRangeCells: 30
+  redeployRangeCells: 15
   indirectWetTargetMoisture: 55
   suppressionSearchRadiusCells: 14
   truckRetreatDanger: 50
