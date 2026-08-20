@@ -473,6 +473,18 @@ namespace Bushfire.Units
             // 걸리는 시간만 줄고 물이 싸지지는 않는다.
             float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds
                               * sprayRateMultiplier;
+
+            // 위험 구역 안에서는 유량이 낮아진다. 같은 물줄기를 차체 보호와 화선 쪽으로
+            // 나눠 쓰기 때문이다 — 방어용 물을 따로 빼지 않는 것과 짝을 이룬다.
+            // 못 끄는 등급(화선 유지)도 같은 유량을 쓴다. 진화 진행도가 안 쌓이므로
+            // 전력으로 뿌릴 이유가 없다.
+            //
+            // 이 값이 "마을 앞을 몇 초 지키나"를 정한다. 진화용 유량(약 180L/s)을 그대로
+            // 쓰면 5,000L가 45초에 바닥나 버티는 플레이가 성립하지 않는다.
+            bool holding = !preventive &&
+                           config.SuppressionWaterFor(grid.GradeAt(cell.x, cell.y)) <= 0f;
+            if (holding || InDangerZone)
+                perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
             float used = Mathf.Min(Water, perSecond * dt);
             Water -= used;
             TotalWaterUsed += used;

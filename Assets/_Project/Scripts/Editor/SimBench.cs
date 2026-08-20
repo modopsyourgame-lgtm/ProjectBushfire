@@ -31,6 +31,16 @@ namespace Bushfire.EditorTools
         /// 뒤집힌다. 최소 5개를 쓰고 중앙값으로 읽을 것.
         ///
         /// RunSeedScreenBench로 다시 뽑을 수 있다. 확산 파라미터를 건드리면 다시 뽑아야 한다.
+        ///
+        /// [A/B 비교 주의] 비화는 연소 셀마다 난수를 뽑으므로, 한쪽 조건이 셀 하나만
+        /// 바꿔도 난수 흐름이 갈라져 화재 전개가 통째로 달라진다. 화선 유지 벤치 첫
+        /// 측정에서 소방차가 있는 쪽이 오히려 16% 나쁘게 나온 것이 그 때문이었다 —
+        /// 감쇠 효과가 아니라 난수 차이를 재고 있었다.
+        ///
+        /// 유닛 행동을 바꾸는 조건을 비교하려면 둘 중 하나를 해야 한다:
+        ///   통제 실험이면 비화를 끈다(RunHoldBench가 그렇게 한다).
+        ///   판 전체를 돌린다면 이 시드 목록의 중앙값으로 읽는다(진행벤치·후퇴벤치).
+        /// 점수 계수만 바꾸는 비교(단가·기여도 기준)는 시뮬에 영향이 없어 안전하다.
         /// </summary>
         private static readonly int[] LargeFireSeeds =
             { 555, 5, 42, 49, 41, 19, 20, 33, 52, 17, 56, 57 };
@@ -959,7 +969,8 @@ namespace Bushfire.EditorTools
             report.AppendLine("[생존] 극한 화선 옆 소방차 생존 시간");
             report.AppendLine(config.DescribeBalance());
             report.AppendLine();
-            report.AppendLine("조건            생존(시뮬초)  최종 물(L)  최대 상승률");
+            report.AppendLine("조건            생존(시뮬초)  쓴 물(L)  살수(초)  화선유지(초)  최대상승률");
+            report.AppendLine("(가장 뜨거운 셀에서 3칸 떨어진 자리에 고정)");
 
             foreach ((bool withWater, string label) in new[] {
                 (true, "물 가득 5,000L"), (false, "물 없음 0L") })
@@ -974,17 +985,38 @@ namespace Bushfire.EditorTools
                         grid.TryIgnite(cx + dx, cy + dy);
 
                 float step = config.TickInterval;
-                for (float t = 0f; t < 60f; t += step) grid.Tick(step);
+                // 극한 등급이 나올 만큼 키운다. 60초로는 높음까지밖에 안 올라가,
+                // 소방차가 진화 가능한 셀을 끄고 있어 "극한 앞 생존"이 아니게 된다.
+                for (float t = 0f; t < 180f; t += step) grid.Tick(step);
 
+                // 가장 뜨거운 셀을 찾아 그 옆에 세운다. 착화점 기준으로 고정하면
+                // 불이 바깥으로 번져 나간 뒤 다 타버린 자리에 서게 되어, 살수도 못 하고
+                // 위험도도 안 오른다 — 실측에서 600초를 그냥 서 있었다.
+                Vector2Int hottest = new(cx, cy);
+                float peak = 0f;
+                for (int y = 0; y < config.GridHeight; y++)
+                {
+                    for (int x = 0; x < config.GridWidth; x++)
+                    {
+                        float intensity = grid.IntensityAt(x, y);
+                        if (intensity <= peak) continue;
+                        peak = intensity;
+                        hottest = new Vector2Int(x, y);
+                    }
+                }
+
+                var post = new Vector2(hottest.x + 3.5f, hottest.y + 0.5f);
                 Units.FireTruck truck = units.Trucks[0];
-                truck.TeleportForTest(new Vector2(cx + 3.5f, cy + 3.5f));
-                truck.SetAnchorForTest(new Vector2(cx + 3.5f, cy + 3.5f));
+                truck.TeleportForTest(post);
+                truck.SetAnchorForTest(post);
                 if (!withWater) truck.DrainForTest();
                 else truck.RefillForTest();
 
                 float survived = 0f;
                 float maxRise = 0f;
-                var post = new Vector2(cx + 3.5f, cy + 3.5f);
+                float sprayingSeconds = 0f;
+                float holdingSeconds = 0f;
+                float startWater = truck.Water;
                 for (float t = 0f; t < 600f; t += step)
                 {
                     grid.Tick(step);
@@ -995,13 +1027,19 @@ namespace Bushfire.EditorTools
                     truck.Tick(step, grid, config);
                     truck.TeleportForTest(post);
                     if (truck.DangerRisePerSecond > maxRise) maxRise = truck.DangerRisePerSecond;
+
+                    // 실제로 살수를 하고 있는지 센다. 가만히 서서 버틴 시간과
+                    // 화선을 붙잡으며 버틴 시간은 전혀 다른 값이다.
+                    if (truck.Activity == Units.TruckActivity.Suppressing) sprayingSeconds += step;
+                    if (truck.HoldingLine) holdingSeconds += step;
                     if (truck.Lost) break;
                     survived += step;
                 }
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "{0,-16} {1,10:F1} {2,11:F0} {3,12:F1}{4}",
-                    label, survived, truck.Water, maxRise,
+                    "{0,-16} {1,10:F1} {2,9:F0} {3,9:F1} {4,12:F1} {5,10:F1}{6}",
+                    label, survived, startWater - truck.Water, sprayingSeconds,
+                    holdingSeconds, maxRise,
                     truck.Lost ? "" : "  (600초까지 생존)"));
             }
 

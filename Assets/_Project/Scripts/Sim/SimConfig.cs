@@ -403,8 +403,21 @@ namespace Bushfire.Sim
         [SerializeField] private float defensiveSprayDangerMultiplier = 0.2f;
 
         // 극한 화선은 못 끄지만 붙잡아 둘 수는 있다. 살수 중인 셀이 이웃에 전달하는
-        // 열을 줄여 확산을 늦춘다. 이것이 "진압이 아니라 방어"의 실제 내용이다 —
-        // 그 전까지 극한 앞에서의 방어 살수는 물만 쓰고 불에는 아무 영향이 없었다.
+        // 열을 줄여 확산을 늦춘다.
+        //
+        // [기대치를 낮게 잡을 것] 실측에서 이 감쇠의 기여는 1%p 남짓이다:
+        //   소방차 없음            소실 1,722
+        //   소방차 · 감쇠 없음      소실 1,388  (-19%)
+        //   소방차 · 감쇠 0.4 반경 2 소실 1,362  (-21%)
+        // 계수를 0.4에서 0.05까지 내려도 결과가 같았다. 셀 몇 개를 누르는 것은
+        // 수백 셀짜리 화선에서 거의 의미가 없다.
+        //
+        // 극한 앞 소방차가 실제로 값을 하게 만든 것은 이 감쇠가 아니라 "극한 셀을
+        // 목표 후보에 포함시킨 것"이다(TryFindSuppressibleCell의 차선책 분기).
+        // 그 전에는 극한 앞에 세워도 예방 살수만 하고 화선 자체를 건드리지 않았다.
+        //
+        // 정리 후보: 파라미터를 셋(계수·반경·갱신)이나 쓰면서 효과가 1%p라면 지우는
+        // 편이 나을 수 있다. 지우기 전에 반경을 크게 키운 값으로 다시 재 볼 것.
         [Tooltip("살수 중인 연소 셀의 열 출력에 곱하는 값.\n" +
                  "0.4면 이웃으로 가는 열이 60% 줄어 확산이 그만큼 늦어진다.\n" +
                  "1이면 효과 없음. 낮출수록 붙잡는 힘이 세진다.")]
@@ -424,6 +437,17 @@ namespace Bushfire.Sim
                  "올리면 붙잡는 폭이 넓어지지만 소방차 한 대가 너무 강해진다.")]
         [Min(0f)]
         [SerializeField] private float sprayDampRadiusCells = 2f;
+
+        // 못 끄는 등급에 뿌릴 때는 유량을 낮춘다. 진화 진행도를 쌓는 것이 아니라
+        // 물커튼을 유지하는 것이므로 같은 유량을 쓸 이유가 없다.
+        //
+        // 이 값이 곧 "마을 앞을 몇 초 지킬 수 있나"를 정한다. 실측에서 진화용 유량
+        // (약 180L/s)을 그대로 쓰자 5,000L가 36초에 바닥났다.
+        [Tooltip("위험 구역 안에서 쓰는 물(L/초). 화선 유지와 위험 구역 내 진화 모두.\n" +
+                 "물탱크 나누기 이 값이 버틸 수 있는 시간이다 — 5,000L에 60이면 83초.\n" +
+                 "낮추면 오래 지키고, 높이면 금방 물이 떨어진다.")]
+        [Min(1f)]
+        [SerializeField] private float holdingSprayLitresPerSecond = 60f;
 
         [Tooltip("안전할 때 초당 내려가는 위험도.")]
         [SerializeField] private float unitDangerFallPerSecond = 12f;
@@ -1035,6 +1059,8 @@ namespace Bushfire.Sim
         public float SprayDampRefreshSeconds => Mathf.Max(0.05f, sprayDampRefreshSeconds);
 
         public float SprayDampRadiusCells => Mathf.Max(0f, sprayDampRadiusCells);
+
+        public float HoldingSprayLitresPerSecond => Mathf.Max(1f, holdingSprayLitresPerSecond);
         public float UnitDangerFallPerSecond => unitDangerFallPerSecond;
         public float AboardDangerMultiplier => aboardDangerMultiplier;
         public float UnitDangerWarnLevel => unitDangerWarnLevel;
