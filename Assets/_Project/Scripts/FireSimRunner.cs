@@ -1113,6 +1113,12 @@ namespace Bushfire
                     ? "안전해지는 중"
                     : $"탈출 여유 {unit.SecondsToCasualty:F0}초";
 
+                // 방어 살수 중이면 물이 곧 생존 시간이다. 남은 물과 지속 시간을 같이
+                // 보여줘야 "물이 바닥나기 전에 뺀다"는 판단이 선다.
+                if (unit is Units.FireTruck { DefensiveSpray: true } defended)
+                    margin += $" · 방어 살수 중 물 {defended.Water:N0}L " +
+                              $"(약 {defended.DefensiveSecondsLeft:F0}초)";
+
                 // 라벨이 아니라 버튼이다. 위험한 유닛을 화면에서 찾아 헤매지 않도록
                 // 클릭하면 그 유닛을 선택하고 카메라를 옮긴다. 자동 후퇴가 없으니
                 // 경고에서 대응까지의 거리가 짧아야 한다 — 클릭 후 X면 이탈이다.

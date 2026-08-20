@@ -65,6 +65,12 @@ namespace Bushfire.Units
         /// <summary>지금 뿌리는 대상이 미착화 셀(예방 살수)인지.</summary>
         public bool IndirectMode { get; private set; }
 
+        /// <summary>차체를 적셔 화염을 견디는 중인지. 위험 구역 안에서 물이 있을 때만.</summary>
+        public bool DefensiveSpray { get; private set; }
+
+        /// <summary>지금 물로 버틸 수 있는 남은 시간(시뮬 초). 방어 살수 중이 아니면 0.</summary>
+        public float DefensiveSecondsLeft { get; private set; }
+
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
 
@@ -86,6 +92,15 @@ namespace Bushfire.Units
             this.waterPoints = waterPoints;
             this.pathfinder = pathfinder;
         }
+
+        /// <summary>벤치 전용. 생존 시간을 통제된 조건에서 재기 위해 위치를 강제한다.</summary>
+        public void TeleportForTest(Vector2 position) => Position = position;
+
+        /// <summary>벤치 전용. 탱크를 가득 채운다.</summary>
+        public void RefillForTest() => Water = WaterCapacity;
+
+        /// <summary>벤치 전용. 물이 없을 때의 생존 시간을 재기 위해 탱크를 비운다.</summary>
+        public void DrainForTest() => Water = 0f;
 
         /// <summary>업그레이드가 반영된 실제 이동 속도(셀/시뮬초).</summary>
         private float SpeedOf(SimConfig config) =>
@@ -203,7 +218,29 @@ namespace Bushfire.Units
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
             if (Lost) return;
-            UpdateDanger(dt, grid, config);
+
+            // 자체 방어 살수. 위험 구역 안이면 물을 써서 위험도 상승을 늦춘다.
+            // InDangerZone은 직전 틱 값이지만 틱이 0.1초라 판정에 영향이 없다.
+            //
+            // 물탱크가 곧 생존 시간이다. 물이 떨어지면 보호가 사라지고 정상 속도로
+            // 차오르므로, "물이 바닥나기 전에 빼야 한다"는 판단이 생긴다.
+            float shelter = 1f;
+            DefensiveSpray = false;
+            DefensiveSecondsLeft = 0f;
+
+            float drainPerSecond = config.DefensiveSprayLitresPerSecond;
+            if (InDangerZone && Water > 0f && drainPerSecond > 0f)
+            {
+                float used = Mathf.Min(Water, drainPerSecond * dt);
+                Water -= used;
+                TotalWaterUsed += used;
+
+                shelter = config.DefensiveSprayDangerMultiplier;
+                DefensiveSpray = true;
+                DefensiveSecondsLeft = Water / drainPerSecond;
+            }
+
+            UpdateDanger(dt, grid, config, shelter);
 
             // 자동 후퇴는 없다. 소방차는 명령받은 자리에서 계속 일한다.
             //
@@ -296,6 +333,16 @@ namespace Bushfire.Units
             // 여기서 사거리만 보면 "불 없음"으로 놀게 된다. 착화 직전 셀은 정의상
             // 화선 바로 앞이므로, 그쪽으로 붙이면 직접공격도 사거리에 들어오는 순간 재개된다.
             // 배치 지점 기준이므로 반경이 곧 담당 구역의 크기다.
+            // 방어 살수 중이면 확산 억제를 하지 않는다. 물을 둘로 나눠 쓰면 어느 쪽도
+            // 못 한다 — 실측에서 5,000L가 31초에 바닥나 버티지 못했다. 게다가 확산
+            // 억제는 소실을 줄이는 효과가 측정되지 않았다. 물은 생존에 몰아준다.
+            if (DefensiveSpray)
+            {
+                Activity = TruckActivity.Idle;
+                IdleReason = $"방어 살수 중 (약 {DefensiveSecondsLeft:F0}초)";
+                return;
+            }
+
             float searchRange = Mathf.Max(config.IndirectRangeCells, config.RedeployRangeCells);
 
             if (!grid.TryFindPreIgnitionCell(commandAnchor, searchRange,

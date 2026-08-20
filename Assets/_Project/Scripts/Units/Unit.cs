@@ -99,7 +99,11 @@ namespace Bushfire.Units
             {
                 // 강도가 셀수록, 그리고 가까울수록(exposure가 1에 가까울수록) 빨리 찬다.
                 float severity = intensity / config.UnitDangerIntensityThreshold;
-                DangerRisePerSecond = config.UnitDangerRisePerSecond * severity * exposure * shelter;
+                float raw = config.UnitDangerRisePerSecond * severity * exposure;
+
+                // 상한을 먼저 걸고 그다음 보호 계수를 곱한다. 순서를 바꾸면 보호가
+                // 상한에 먹혀 방어 살수가 극한에서 아무 효과가 없어진다.
+                DangerRisePerSecond = Mathf.Min(raw, config.MaxDangerRisePerSecond) * shelter;
                 Danger = Mathf.Min(100f, Danger + DangerRisePerSecond * dt);
             }
             else

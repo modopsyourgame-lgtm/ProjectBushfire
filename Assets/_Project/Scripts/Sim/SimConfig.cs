@@ -375,6 +375,33 @@ namespace Bushfire.Sim
         // 머물다가, 극한 화선이 닿는 순간 강도계수가 곱해져 한꺼번에 죽는다.
         [SerializeField] private float unitDangerRisePerSecond = 8f;
 
+        // 상승률은 강도에 정비례한다. 상한이 없으면 극한 화선(40,000 kW/m)에서
+        // 8 x (40000/3000) = 초당 107이 되어 위험도 0 → 100이 1초다. 8배속에서는
+        // 실시간 0.125초라 사람이 반응할 수 없고, 진화는커녕 버티는 것도 불가능하다.
+        //
+        // 상한을 두면 최소 생존 시간이 보장된다. 6이면 100/6 = 약 17초다.
+        [Tooltip("위험도 초당 상승치의 상한.\n" +
+                 "이 값으로 최소 생존 시간이 정해진다 — 100 나누기 이 값(초).\n" +
+                 "낮추면 오래 버티고, 높이면 극한 화선이 더 치명적이 된다.")]
+        [Min(0.01f)]
+        [SerializeField] private float maxDangerRisePerSecond = 6f;
+
+        // ── 자체 방어 살수 ────────────────────────────────────────
+        // 실제 소방차는 차체에 물을 뿌려 화염을 견딘다. 그걸 메커니즘으로 만든 것이다.
+        // 물탱크가 "얼마나 버틸 수 있나"를 정하게 되어, 대형 화재에서 화선 앞을
+        // 지키며 버티는 플레이가 성립한다 — 기획서의 "대형 화재는 진압이 아니라 방어"다.
+        [Tooltip("위험 구역 안에서 자체 방어에 쓰는 물(L/초).\n" +
+                 "물이 떨어지면 보호가 사라지고 위험도가 정상 속도로 오른다.\n" +
+                 "0이면 방어 살수를 끈다.")]
+        [Min(0f)]
+        [SerializeField] private float defensiveSprayLitresPerSecond = 40f;
+
+        [Tooltip("방어 살수 중일 때 위험도 상승률에 곱하는 값.\n" +
+                 "0.3이면 상한 6 기준 초당 1.8 — 약 55초를 버틴다.\n" +
+                 "낮출수록 오래 버티지만 물만 있으면 안 죽는 상태가 된다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float defensiveSprayDangerMultiplier = 0.2f;
+
         [Tooltip("안전할 때 초당 내려가는 위험도.")]
         [SerializeField] private float unitDangerFallPerSecond = 12f;
 
@@ -969,6 +996,13 @@ namespace Bushfire.Sim
 
         public float UnitDangerIntensityThreshold => Mathf.Max(1f, unitDangerIntensityThreshold);
         public float UnitDangerRisePerSecond => unitDangerRisePerSecond;
+
+        public float MaxDangerRisePerSecond => Mathf.Max(0.01f, maxDangerRisePerSecond);
+
+        public float DefensiveSprayLitresPerSecond => Mathf.Max(0f, defensiveSprayLitresPerSecond);
+
+        public float DefensiveSprayDangerMultiplier =>
+            Mathf.Clamp01(defensiveSprayDangerMultiplier);
         public float UnitDangerFallPerSecond => unitDangerFallPerSecond;
         public float AboardDangerMultiplier => aboardDangerMultiplier;
         public float UnitDangerWarnLevel => unitDangerWarnLevel;

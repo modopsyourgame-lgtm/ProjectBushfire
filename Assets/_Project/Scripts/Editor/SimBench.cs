@@ -855,6 +855,71 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 극한 화선 옆에서 소방차가 몇 초를 버티는지 직접 잰다.
+        ///
+        /// 대형 화재 벤치는 판 전체를 돌려 간접적으로만 보여준다. 생존 시간은
+        /// 단일 값이므로 통제된 조건에서 재는 편이 훨씬 명확하다.
+        /// 물이 있을 때와 없을 때를 나눠 재서 방어 살수의 효과를 분리한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Truck Survival")]
+        public static void RunSurvivalBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[생존] 극한 화선 옆 소방차 생존 시간");
+            report.AppendLine(config.DescribeBalance());
+            report.AppendLine();
+            report.AppendLine("조건            생존(시뮬초)  최종 물(L)  최대 상승률");
+
+            foreach ((bool withWater, string label) in new[] {
+                (true, "물 가득 5,000L"), (false, "물 없음 0L") })
+            {
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+
+                // 맵 한가운데에 불을 놓고 충분히 키워 극한 등급을 만든다.
+                int cx = config.GridWidth / 2, cy = config.GridHeight / 2;
+                for (int dx = -6; dx <= 6; dx++)
+                    for (int dy = -6; dy <= 6; dy++)
+                        grid.TryIgnite(cx + dx, cy + dy);
+
+                float step = config.TickInterval;
+                for (float t = 0f; t < 60f; t += step) grid.Tick(step);
+
+                Units.FireTruck truck = units.Trucks[0];
+                truck.TeleportForTest(new Vector2(cx + 3.5f, cy + 3.5f));
+                if (!withWater) truck.DrainForTest();
+                else truck.RefillForTest();
+
+                float survived = 0f;
+                float maxRise = 0f;
+                var post = new Vector2(cx + 3.5f, cy + 3.5f);
+                for (float t = 0f; t < 600f; t += step)
+                {
+                    grid.Tick(step);
+
+                    // 자리를 지키게 강제한다. 안 그러면 자동 행동으로 급수하러 떠나
+                    // "극한 옆에서 몇 초 버티나"가 아니라 "언제 도망가나"를 재게 된다.
+                    truck.TeleportForTest(post);
+                    truck.Tick(step, grid, config);
+                    truck.TeleportForTest(post);
+                    if (truck.DangerRisePerSecond > maxRise) maxRise = truck.DangerRisePerSecond;
+                    if (truck.Lost) break;
+                    survived += step;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-16} {1,10:F1} {2,11:F0} {3,12:F1}{4}",
+                    label, survived, truck.Water, maxRise,
+                    truck.Lost ? "" : "  (600초까지 생존)"));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 후퇴 판정 검증. 대형 화재 12시드에서 유닛을 잃는지, 그리고 후퇴를
         /// 조인 대가로 일을 못 하게 되지는 않았는지를 같이 본다.
         ///
