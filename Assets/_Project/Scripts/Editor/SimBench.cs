@@ -883,6 +883,8 @@ namespace Bushfire.EditorTools
                         "{0,-8} {1,5} {2,7} {3,7} {4,7:F0} {5,8:F0} {6,10:F0}",
                         seed, r.suppressed, r.lost, r.timedOut ? "O" : "", r.gameMinutes,
                         r.waterUsed, r.score.Total));
+
+                    report.AppendLine($"          └ {r.truckStates}");
                 }
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,

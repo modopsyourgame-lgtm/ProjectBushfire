@@ -62,6 +62,12 @@ namespace Bushfire.Game
 
         public bool Contained { get; private set; }
 
+        /// <summary>통제 완료(활성 화선 0) 시각. 아직이면 -1.</summary>
+        public float ContainedGameMinutes { get; private set; } = -1f;
+
+        /// <summary>통제 완료 후 잔불정리 단계인지. 소방차 목표 선택이 여기서 갈린다.</summary>
+        public bool MoppingUp => Phase == MissionPhase.Active && Contained;
+
         /// <summary>정산 시점의 경과 게임 분. Report로 넘어가며 phaseClock이 0이 되므로
         /// 여기 붙들어 둔다. 불도저 대여료처럼 판 길이에 비례하는 비용이 쓴다.</summary>
         public float ReportGameMinutes { get; private set; }
@@ -161,15 +167,30 @@ namespace Bushfire.Game
                 Debug.Log($"[도달] 최초 방수까지 게임 {ArrivalGameMinutes:F1}분");
             }
 
-            // 종료 판정은 '완전 소화'가 아니라 '화선 통제'다.
-            // 다 꺼질 때까지 기다리면 유칼립투스림 한 셀이 1200 시뮬초를 타므로
-            // 남은 불이 번질 곳이 없어진 뒤에도 판이 몇 시간씩 이어진다(실측 655게임분).
-            // 번질 자리가 없어진 순간 작전은 끝난 것이다.
-            bool contained = grid.ActiveFrontCells == 0;
-            bool timeout = ElapsedGameMinutes >= config.MissionLimitGameHours * 60f;
-            if (!contained && !timeout) return;
+            // 종료는 두 단계다.
+            //
+            //   1단계 통제 완료 — 활성 화선 0. 더 번질 곳이 없다. 알림만 뜨고 계속한다.
+            //   2단계 진압 완료 — 연소중·잔불 0. 이때 판이 끝난다.
+            //
+            // 통제만으로 끝내면 안이 아직 타는데 완료가 떠서 어색하다. 그리고 잔불은
+            // 방치하면 SmoulderReigniteSeconds(225초) 뒤 되살아나므로, 통제 상태로
+            // 끝내는 것은 실제로 다시 붙을 수 있는 판을 남기고 끝내는 셈이다.
+            //
+            // 예전에 655게임분까지 늘어졌던 것은 유칼립투스림 한 셀이 1200 시뮬초를
+            // 타는 동안 플레이어가 손댈 방법이 없어 그냥 기다렸기 때문이다. 지금은
+            // 소방차가 통제 후 잔불정리로 넘어가 직접 끈다.
+            if (!Contained && grid.ActiveFrontCells == 0)
+            {
+                Contained = true;
+                ContainedGameMinutes = ElapsedGameMinutes;
+                Debug.Log($"[통제 완료] 게임 {ContainedGameMinutes:F1}분 · " +
+                          $"남은 연소 {grid.BurningCount} · 잔불 {grid.SmoulderingCount} — " +
+                          "잔불정리로 넘어간다.");
+            }
 
-            Contained = contained;
+            bool extinguished = grid.BurningCount == 0 && grid.SmoulderingCount == 0;
+            bool timeout = ElapsedGameMinutes >= config.MissionLimitGameHours * 60f;
+            if (!extinguished && !timeout) return;
             ReportGameMinutes = ElapsedGameMinutes;
             ReportContainmentFraction = grid.ContainmentFraction;
             Score = MissionScore.Evaluate(config, grid, units, this);
@@ -178,7 +199,7 @@ namespace Bushfire.Game
             Phase = MissionPhase.Report;
             phaseClock = 0f;
             armed = false;   // 결과 화면·상점을 보는 동안은 발화하지 않는다
-            Debug.Log($"[종료] {(Contained ? "통제 완료" : "통제 실패")} · {Score.Total:N0}점 " +
+            Debug.Log($"[종료] {(Contained ? "진압 완료" : "통제 실패")} · {Score.Total:N0}점 " +
                       // 점수에 쓰이는 소실은 반경 제한을 거친 Score.LostCells다.
                       // grid.LostCount(맵 전체)를 찍으면 감점과 안 맞아 보인다.
                       $"(통제율 {ReportContainmentFraction:P0} · 진화 {grid.SuppressedCount} · " +
@@ -202,6 +223,7 @@ namespace Bushfire.Game
             Phase = MissionPhase.Standby;
             phaseClock = 0f;
             Contained = false;
+            ContainedGameMinutes = -1f;
             arrived = false;
             ArrivalGameMinutes = -1f;
         }

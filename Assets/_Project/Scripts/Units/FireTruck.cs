@@ -85,6 +85,9 @@ namespace Bushfire.Units
         /// <summary>못 끄는 등급에 뿌려 확산만 늦추는 중인지. HUD 문구를 가른다.</summary>
         public bool HoldingLine { get; private set; }
 
+        /// <summary>통제 후 잔불정리 중인지. 화면에 "진화 중"과 구분해 적는다.</summary>
+        public bool MoppingUp { get; private set; }
+
         /// <summary>담당 구역의 중심. 화면에 후보를 그릴 때 같은 조건을 쓰기 위함이다.</summary>
         public Vector2 CommandAnchor => commandAnchor;
 
@@ -148,7 +151,9 @@ namespace Bushfire.Units
                         : HoldingLine
                             ? $"화선 유지 중 — 확산 억제 ({targetCell.x},{targetCell.y})" +
                               (DefensiveSpray ? $" · 약 {DefensiveSecondsLeft:F0}초" : "")
-                            : $"진화 중 ({targetCell.x},{targetCell.y})",
+                            : MoppingUp
+                                ? $"잔불정리 중 ({targetCell.x},{targetCell.y})"
+                                : $"진화 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
@@ -313,6 +318,7 @@ namespace Bushfire.Units
         {
             IndirectMode = false;
             HoldingLine = false;
+            MoppingUp = false;
 
             if (Water <= 0f)
             {
@@ -342,8 +348,15 @@ namespace Bushfire.Units
             // 하나가 구역 안 셀 전부를 가려 소방차가 놀게 된다.
             //
             // 화선에 닿는 불이 없으면 확산 억제로 넘어간다 — 그것도 없으면 대기다.
+            //
+            // 활성 화선이 0이면 통제가 끝난 것이다. 그때부터는 활성 화선 한정을 풀고
+            // 안쪽에 남은 연소·잔불을 정리한다. 미션 단계를 물어볼 필요 없이 격자
+            // 상태만으로 갈리므로, 소방차가 Mission을 알 필요가 없다.
+            bool moppingUp = grid.ActiveFrontCells == 0;
+
             if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire,
-                                              commandAnchor, config.RedeployRangeCells))
+                                              commandAnchor, config.RedeployRangeCells,
+                                              moppingUp))
             {
                 TickSlowSpread(dt, grid, config);
                 return;
@@ -356,6 +369,7 @@ namespace Bushfire.Units
             if (distance <= sprayRange)
             {
                 Activity = TruckActivity.Suppressing;
+                MoppingUp = moppingUp;
 
                 // 등급은 여기서만 쓴다 — 끌 수 있으면 진화, 없으면 화선 유지다.
                 HoldingLine = config.SuppressionWaterFor(grid.GradeAt(fire.x, fire.y)) <= 0f;

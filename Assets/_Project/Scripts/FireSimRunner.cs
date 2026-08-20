@@ -1240,7 +1240,6 @@ namespace Bushfire
             float panelHeight = Mathf.Max(120f, Screen.height - panelTop - 12f);
 
             GUILayout.BeginArea(new Rect(10f, panelTop, 280f, panelHeight), GUI.skin.box);
-            hudScroll = GUILayout.BeginScrollView(hudScroll);
 
             if (unitManager.Selected.Count == 0)
             {
@@ -1300,10 +1299,13 @@ namespace Bushfire
             if (!showKeyHelp)
             {
                 GUILayout.Label("[H] 조작키 보기");
-                GUILayout.EndScrollView();
                 GUILayout.EndArea();
                 return;
             }
+
+            // 유닛 정보와 진단 줄은 스크롤 밖에 둔다. 안에 넣으면 조작키를 펼쳤을 때
+            // 스크롤이 걸려 정작 계속 봐야 하는 줄이 위로 밀려 사라진다.
+            hudScroll = GUILayout.BeginScrollView(hudScroll);
 
             GUILayout.Label("── 조작 ──");
             GUILayout.Label("좌클릭 선택(겹치면 순환) / 좌드래그 박스");

@@ -911,8 +911,14 @@ namespace Bushfire.Sim
         /// <summary>직전 TryFindSuppressibleCell 호출의 내역.</summary>
         public TargetPick LastTargetPick { get; private set; }
 
+        /// <param name="moppingUp">
+        /// 참이면 활성 화선 한정을 풀고 남은 연소·잔불 셀 전부를 목표로 삼는다.
+        /// 통제가 끝나면 더 번질 곳이 없으므로 "번질 셀만 끈다"는 기준이 의미를 잃는다.
+        /// 그때부터는 안쪽에 남은 불을 정리하는 것이 일이다.
+        /// </param>
         public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found,
-                                            Vector2 zoneCenter = default, float zoneRadius = -1f)
+                                            Vector2 zoneCenter = default, float zoneRadius = -1f,
+                                            bool moppingUp = false)
         {
             found = default;
             var pick = new TargetPick { nearestDistance = float.MaxValue };
@@ -938,7 +944,8 @@ namespace Bushfire.Sim
                         state != CellState.Smouldering) continue;
 
                     // 활성 화선만 목표로 삼는다. 통제율 계산과 같은 술어를 쓴다.
-                    if (!HasUnburntNeighbour(x, y)) continue;
+                    // 잔불정리 단계에서는 이 한정을 푼다 — 번질 곳이 이미 없다.
+                    if (!moppingUp && !HasUnburntNeighbour(x, y)) continue;
 
                     // 등급은 목표 선택에 관여하지 않는다. 도착해서 무엇을 하느냐만 정한다 —
                     // 끌 수 있으면 진화, 없으면 화선 유지다.
