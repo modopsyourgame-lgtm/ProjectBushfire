@@ -893,10 +893,29 @@ namespace Bushfire.Sim
             }
         }
 
+        /// <summary>
+        /// 직전 목표 선택의 내역. "왜 저기로 갔지?"를 로그로 확인하기 위한 것이다.
+        /// 구역 밖까지 포함한 최근접 셀과 실제로 고른 셀을 함께 들고 있는다 —
+        /// 둘이 다르면 담당 구역 필터가 가까운 후보를 걸러낸 것이다.
+        /// </summary>
+        public struct TargetPick
+        {
+            public Vector2Int chosen;
+            public float chosenDistance;
+            public Vector2Int nearestAnywhere;
+            public float nearestDistance;
+            public int candidatesInZone;
+            public int candidatesTotal;
+        }
+
+        /// <summary>직전 TryFindSuppressibleCell 호출의 내역.</summary>
+        public TargetPick LastTargetPick { get; private set; }
+
         public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found,
                                             Vector2 zoneCenter = default, float zoneRadius = -1f)
         {
             found = default;
+            var pick = new TargetPick { nearestDistance = float.MaxValue };
 
             int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
             int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
@@ -932,6 +951,15 @@ namespace Bushfire.Sim
                     float distanceSqr = dx * dx + dy * dy;
                     if (distanceSqr > radiusSqr) continue;
 
+                    // 구역과 무관한 최근접도 같이 재 둔다. 진단용이다.
+                    pick.candidatesTotal++;
+                    float rawDistance = Mathf.Sqrt(distanceSqr);
+                    if (rawDistance < pick.nearestDistance)
+                    {
+                        pick.nearestDistance = rawDistance;
+                        pick.nearestAnywhere = new Vector2Int(x, y);
+                    }
+
                     // 담당 구역 밖은 애초에 후보가 아니다. 여기서 거르지 않고 바깥에서
                     // 판정하면, 더 가까운 구역 밖 셀 하나가 구역 안 셀 전부를 가린다.
                     if (zoneRadius >= 0f)
@@ -940,6 +968,8 @@ namespace Bushfire.Sim
                         float zy = y + 0.5f - zoneCenter.y;
                         if (zx * zx + zy * zy > zoneRadius * zoneRadius) continue;
                     }
+
+                    pick.candidatesInZone++;
 
                     float water = config.SuppressionWaterFor(GradeAt(x, y));
 
@@ -957,6 +987,14 @@ namespace Bushfire.Sim
                     any = true;
                 }
             }
+
+            if (any)
+            {
+                pick.chosen = found;
+                pick.chosenDistance =
+                    Vector2.Distance(from, new Vector2(found.x + 0.5f, found.y + 0.5f));
+            }
+            LastTargetPick = pick;
 
             return any;
         }

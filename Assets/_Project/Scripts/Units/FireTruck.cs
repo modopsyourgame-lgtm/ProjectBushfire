@@ -44,6 +44,14 @@ namespace Bushfire.Units
         /// <summary>긴급 이탈 목표. 플레이어가 명령했을 때만 쓰인다.</summary>
         private Vector2 evacTarget;
 
+        // 급수하러 떠나기 전 서 있던 자리. 채우고 나면 여기로 돌아온다.
+        //
+        // "진화하며 이동한 자리는 새 위치"와는 성격이 다르다. 급수는 잠깐 자리를
+        // 비우는 것이지 재배치가 아니다. 돌아오지 않으면 급수 지점 근처에서 다시
+        // 붙을 불을 찾게 되어, 플레이어가 세운 자리가 매번 무너진다.
+        private Vector2 refillReturnPoint;
+        private bool returningFromRefill;
+
 
         // 상점 업그레이드는 생성 시점에 한 번만 읽어 박아 둔다. 매 틱 조회하지 않는 이유는
         // 화재 도중 능력치가 바뀌면 안 되기 때문 — 구매 효과는 다음 화재부터다.
@@ -171,6 +179,7 @@ namespace Bushfire.Units
         {
             // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
             commandAnchor = CellCenter(cell);
+            returningFromRefill = false;
             targetCell = cell;
             stopDistance = standoff;
             refillPoint = null;
@@ -188,6 +197,7 @@ namespace Bushfire.Units
             if (Lost) return;
 
             evacTarget = ChooseEscapeTarget(grid, config);
+            returningFromRefill = false;
             commandAnchor = evacTarget;
             refillPoint = null;
             path.Clear();
@@ -310,6 +320,20 @@ namespace Bushfire.Units
                 return;
             }
 
+            // 급수를 마치고 원래 자리로 돌아오는 중. 도착하면 평소대로 불을 찾는다.
+            if (returningFromRefill)
+            {
+                if (Vector2.Distance(Position, refillReturnPoint) > 0.6f)
+                {
+                    Activity = TruckActivity.Moving;
+                    FollowRoute(refillReturnPoint, dt, grid, config);
+                    return;
+                }
+
+                returningFromRefill = false;
+                path.Clear();
+            }
+
             float sprayRange = config.SprayRangeCells;
             float chaseRange = sprayRange * config.ChaseRangeMultiplier;
 
@@ -408,6 +432,7 @@ namespace Bushfire.Units
                 return;
             }
 
+            refillReturnPoint = Position;   // 채우고 돌아올 자리
             SetPath(pathfinder.FindPath(grid, config, CurrentCell, refillPoint.Cell));
             mode = Mode.AutoRefill;         // 급수 절차는 동일하되 후퇴 판정은 받는다
             Activity = TruckActivity.Refilling;
@@ -443,9 +468,33 @@ namespace Bushfire.Units
             Water = Mathf.Min(WaterCapacity, Water + config.WaterPointRefillPerSecond * dt);
             if (Water < WaterCapacity) return;
 
-            // 급수를 마치면 자동 태세로 돌아갈 뿐 어디로도 복귀하지 않는다.
-            // 담당 구역 안에 불이 있으면 추격이 알아서 데려가고, 없으면 여기서 대기한다.
-            path.Clear();
+            // 자동 급수였다면 떠나기 전 자리로 돌아간다. 플레이어가 직접 보낸 급수는
+            // 그 자리에 있으라는 뜻이므로 복귀하지 않는다.
+            if (mode == Mode.AutoRefill)
+            {
+                // 떠나기 전 자리가 그새 불에 잠겼을 수 있다. 그대로 돌아가면 급수하러
+                // 갔다가 불 속으로 되돌아가 타 죽는다.
+                // 위험하면 급수 지점에 남아 평소대로 불을 찾는다. 여기는 안전한 자리다.
+                grid.SampleThreat(refillReturnPoint, out _, out float exposure);
+                bool safeToReturn = exposure <= 0f &&
+                                    grid.IsPathClearOfFire(Position, refillReturnPoint);
+
+                if (safeToReturn)
+                {
+                    SetPath(pathfinder.FindPath(grid, config, CurrentCell,
+                        new Vector2Int((int)refillReturnPoint.x, (int)refillReturnPoint.y)));
+                    returningFromRefill = true;
+                }
+                else
+                {
+                    path.Clear();
+                }
+            }
+            else
+            {
+                path.Clear();
+            }
+
             mode = Mode.Auto;
         }
 

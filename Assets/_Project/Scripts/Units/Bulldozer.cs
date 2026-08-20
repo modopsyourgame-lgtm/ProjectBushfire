@@ -84,12 +84,16 @@ namespace Bushfire.Units
             config.DozerSpeedCellsPerSecond * speedMultiplier;
 
         /// <summary>
-        /// 계획 셀 하나당 작업 시간(초). 폭만큼 곱한다 — 폭이 넓을수록 작업량이 는다.
-        /// 깎는 셀 하나당으로 환산하면 대원의 10배 속도가 유지된다.
+        /// 계획 셀 하나당 작업 시간(초).
+        ///
+        /// 이동 속도에 비례시킨다 — 작업 진행이 이동의 몇 분의 몇이냐로 잡는 편이
+        /// 초 단위 상수보다 감이 온다. 0.5면 이동 3.5셀/초의 절반인 1.75셀/초로 판다.
+        /// 폭은 곱하지 않는다. 폭을 넓혀도 진행 속도는 같고 깎이는 면적만 는다.
         /// </summary>
         private float DigSecondsOf(SimConfig config) =>
-            config.DozerFirebreakSecondsPerCell * config.DozerFirebreakWidthCells
-            / Mathf.Max(0.01f, digSpeedMultiplier);
+            1f / Mathf.Max(0.01f,
+                config.DozerSpeedCellsPerSecond * config.DozerWorkSpeedFraction
+                * digSpeedMultiplier);
 
         /// <summary>계획 목록에서 현재 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
         private Vector2 PlanDirection()

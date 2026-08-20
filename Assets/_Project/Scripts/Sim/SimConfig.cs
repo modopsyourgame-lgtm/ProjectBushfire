@@ -808,6 +808,12 @@ namespace Bushfire.Sim
         [Min(1f)]
         [SerializeField] private float dozerRoadSpeedMultiplier = 1.6f;
 
+        [Tooltip("불도저의 방화선 진행 속도를 이동 속도의 몇 배로 볼지.\n" +
+                 "0.5면 이동 3.5셀/초의 절반인 1.75셀/초 — 계획 셀당 약 0.57초.\n" +
+                 "낮추면 '언제 시작할지' 판단이 무거워지고, 높이면 아무 때나 그어도 된다.")]
+        [Range(0.05f, 2f)]
+        [SerializeField] private float dozerWorkSpeedFraction = 0.5f;
+
         [Tooltip("불도저 1대를 한 게임 시간 굴리는 비용(점수). 놀려도 나가므로\n" +
                  "필요 이상으로 사 두면 손해다. 화재 규모 비용 상한 아래 묶인다.")]
         [SerializeField] private float dozerHireCostPerGameHour = 220f;
@@ -895,6 +901,8 @@ namespace Bushfire.Sim
         public float DozerSpeedCellsPerSecond => Mathf.Max(0.01f, dozerSpeedCellsPerSecond);
 
         public float DozerRoadSpeedMultiplier => Mathf.Max(1f, dozerRoadSpeedMultiplier);
+
+        public float DozerWorkSpeedFraction => Mathf.Max(0.05f, dozerWorkSpeedFraction);
         public float DozerHireCostPerGameHour => Mathf.Max(0f, dozerHireCostPerGameHour);
         public int DozerFirebreakWidthCells => Mathf.Max(1, dozerFirebreakWidthCells);
 

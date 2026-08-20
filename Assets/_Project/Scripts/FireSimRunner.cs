@@ -1272,6 +1272,20 @@ namespace Bushfire
             GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
+            // 목표 선택 진단. "왜 저기로 갔지?"를 숫자로 확인한다 —
+            // 구역 밖 최근접과 실제로 고른 셀이 다르면 담당 구역 필터가 거른 것이다.
+            if (unitManager.Selected.Count == 1 &&
+                unitManager.Selected[0] is Units.FireTruck { Lost: false })
+            {
+                Sim.FireGrid.TargetPick pick = grid.LastTargetPick;
+                if (pick.candidatesTotal > 0)
+                    GUILayout.Label(
+                        $"목표 {pick.chosen.x},{pick.chosen.y} {pick.chosenDistance:F1}셀  " +
+                        $"최근접 {pick.nearestAnywhere.x},{pick.nearestAnywhere.y} " +
+                        $"{pick.nearestDistance:F1}셀  " +
+                        $"후보 구역내 {pick.candidatesInZone}/{pick.candidatesTotal}");
+            }
+
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
             GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
