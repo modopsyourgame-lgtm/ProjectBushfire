@@ -794,7 +794,19 @@ namespace Bushfire.Sim
                  "대원(1.2)보다 느려야 '미리 보내는' 판단이 생긴다. 다만 너무 느리면 판단이\n" +
                  "아니라 아예 못 쓰는 유닛이 된다 — 0.6에서는 배치 지점까지 80게임분이 걸려\n" +
                  "5판 중 4판에서 한 셀도 못 팠다. 0.9면 100셀을 약 45게임분에 간다.")]
-        [SerializeField] private float dozerSpeedCellsPerSecond = 0.9f;
+        // 0.9 → 3.5. 0.9는 소방차(10)의 11분의 1이라 현장 도착에만 40분이 걸렸다.
+        // 그동안 플레이어는 그냥 기다린다 — 판단할 게 없는 시간이다.
+        //
+        // 불도저를 "미리 보내야 하는 유닛"으로 만드는 것은 이동이 아니라 작업이어야 한다.
+        // 방화선 1.2초/셀 × 폭 3 = 계획 셀당 3.6초, 60셀 선이면 216초(게임 3.6시간)다.
+        // 그게 "불이 오기 전에 시작해야 한다"는 압박의 근거다.
+        // 이동이 느리면 기다리게 되고, 작업이 느리면 언제 시작할지 판단하게 된다.
+        [SerializeField] private float dozerSpeedCellsPerSecond = 3.5f;
+
+        [Tooltip("불도저의 도로 위 이동 배율. 트레일러로 운반하는 개념이다.\n" +
+                 "소방차(Road Speed Multiplier)보다 낮게 둔다 — 싣고 내리는 시간이 있다.")]
+        [Min(1f)]
+        [SerializeField] private float dozerRoadSpeedMultiplier = 1.6f;
 
         [Tooltip("불도저 1대를 한 게임 시간 굴리는 비용(점수). 놀려도 나가므로\n" +
                  "필요 이상으로 사 두면 손해다. 화재 규모 비용 상한 아래 묶인다.")]
@@ -881,6 +893,8 @@ namespace Bushfire.Sim
 
         public float DozerFirebreakSecondsPerCell => Mathf.Max(0.01f, dozerFirebreakSecondsPerCell);
         public float DozerSpeedCellsPerSecond => Mathf.Max(0.01f, dozerSpeedCellsPerSecond);
+
+        public float DozerRoadSpeedMultiplier => Mathf.Max(1f, dozerRoadSpeedMultiplier);
         public float DozerHireCostPerGameHour => Mathf.Max(0f, dozerHireCostPerGameHour);
         public int DozerFirebreakWidthCells => Mathf.Max(1, dozerFirebreakWidthCells);
 
@@ -994,6 +1008,10 @@ namespace Bushfire.Sim
                           $" / 거리가중 {TargetDistanceWeight:G}" +
                           $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +
                           $" / 위험구역 유량 {HoldingSprayLitresPerSecond:G}L/s");
+
+            sb.AppendLine($"[밸런스] 불도저: 속도 {DozerSpeedCellsPerSecond:G} / " +
+                          $"도로배율 {DozerRoadSpeedMultiplier:G} / " +
+                          $"방화선 {CrewFirebreakWidthCells:G}폭");
 
             sb.AppendLine($"[밸런스] 유닛: 추격 {RedeployRangeCells:G} / " +
                           $"살수사거리 {SprayRangeCells:G} / " +

@@ -203,15 +203,27 @@ namespace Bushfire.Units
         protected void ResetDangerAfterCasualty() => Danger = 55f;
 
         /// <summary>목표로 한 걸음 이동한다. 도착했으면 true.</summary>
+        /// <param name="roadMultiplier">
+        /// 도로 위 배율을 유닛마다 다르게 줄 때 쓴다. 0 이하면 격자 기본값(소방차 기준).
+        /// 불도저는 트레일러로 운반하는 개념이라 소방차보다 낮은 값을 넘긴다.
+        /// </param>
         protected bool MoveToward(Vector2 target, float speedCellsPerSecond, float dt,
-                                  FireGrid grid, SimConfig config, bool useRoads)
+                                  FireGrid grid, SimConfig config, bool useRoads,
+                                  float roadMultiplier = 0f)
         {
             Vector2 delta = target - Position;
             float distance = delta.magnitude;
             if (distance < 0.01f) return true;
 
             Vector2Int cell = CurrentCell;
-            float terrain = useRoads ? grid.VehicleSpeedMultiplierAt(cell.x, cell.y) : 1f;
+
+            float terrain = 1f;
+            if (useRoads)
+            {
+                float onRoad = grid.VehicleSpeedMultiplierAt(cell.x, cell.y);
+                // 도로가 아니면 보너스가 없다. 도로면 유닛별 배율을 우선한다.
+                if (onRoad > 1f) terrain = roadMultiplier > 0f ? roadMultiplier : onRoad;
+            }
             float step = speedCellsPerSecond * terrain * dt;
 
             if (step >= distance) { Position = target; return true; }

@@ -151,7 +151,7 @@ namespace Bushfire.Units
                     if (Vector2.Distance(Position, evacTarget) > 1f)
                     {
                         MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                                   dt, grid, config, false);
+                                   dt, grid, config, true, config.DozerRoadSpeedMultiplier);
                         break;
                     }
                     // 도착했다. 방화선 계획은 버린다 — 뺀 자리에서 이어서 파면 안 된다.
@@ -161,14 +161,17 @@ namespace Bushfire.Units
                     break;
 
                 case DozerState.Moving:
-                    if (MoveToward(CellCenter(moveTarget), SpeedOf(config), dt, grid, config, false))
+                    // 도로를 만나면 빨라진다. 다만 경로 탐색은 하지 않으므로 우연히
+                    // 도로를 지날 때만 보너스가 붙는다 — 길을 따라가려면 플레이어가 찍는다.
+                    if (MoveToward(CellCenter(moveTarget), SpeedOf(config), dt, grid, config,
+                                   true, config.DozerRoadSpeedMultiplier))
                         state = DozerState.Idle;
                     break;
 
                 case DozerState.MovingToWorkCell:
                     if (planIndex >= plannedCells.Count) { state = DozerState.Idle; break; }
                     if (MoveToward(CellCenter(plannedCells[planIndex]), SpeedOf(config),
-                                   dt, grid, config, false))
+                                   dt, grid, config, true, config.DozerRoadSpeedMultiplier))
                     {
                         state = DozerState.Digging;
                         digElapsed = 0f;
