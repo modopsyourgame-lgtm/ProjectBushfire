@@ -180,8 +180,30 @@ namespace Bushfire.EditorTools
         /// 발화점 x=162에서 방화선이 x=168에 놓여 풍하 6셀 앞이 됐다. 불 위였다.
         ///
         /// 여기서는 발화점에서 바람 방향으로 실제 확보 가능한 여유를 먼저 재고,
-        /// 요청한 거리와 그 여유 중 작은 쪽에 선을 놓는다. 그래야 "70셀은 가까웠고
-        /// 120셀은 됐다" 같은 판단이 가능해진다.
+        /// 요청한 거리와 그 여유 중 작은 쪽에 선을 놓는다.
+        ///
+        /// ─────────────────────────────────────────────────────────────────
+        /// [무효] 2026-08-21 이전에 이 벤치로 낸 "배치 거리" 결론은 쓰지 말 것.
+        ///
+        /// 절단 셀이 계획보다 적게 나온 판들의 원인은 배치가 아니라 불도저가 타 죽은
+        /// 것이었다. 자동 후퇴를 제거한 뒤로 불도저는 불이 와도 그 자리에서 계속 파고,
+        /// 화선에 잡히면 소실되며 절단이 거기서 멈춘다. 그런데 이 벤치는 소실을 찍지
+        /// 않아서, 표만 보면 "그 거리에서는 선이 안 그어진다"로 읽혔다.
+        ///
+        /// 실측(작업 속도만 올려 소실을 없앤 조건):
+        ///   시드 4 / 요청 70   절단 255 → 453   (소실 있었음 → 없음)
+        ///   시드 4 / 요청 120  절단 153 → 456
+        /// 배치는 그대로인데 절단이 완주로 바뀌었다. 거리가 원인이 아니었다.
+        ///
+        /// "더 멀리 그었는데 덜 팠다"도 같은 이유다 — 요청 120은 여유 제한에 걸려
+        /// 실제 85셀에 놓이는데, 그 자리가 불의 진로에 더 가까웠을 뿐이다.
+        ///
+        /// 이제 소실 열을 찍는다. 절단이 계획보다 적으면 소실부터 볼 것.
+        /// ─────────────────────────────────────────────────────────────────
+        ///
+        /// 그리고 이 벤치는 고정 기하 규칙(발화점에서 풍하 N셀)으로 선을 긋는다.
+        /// 지형과 바람을 읽어 긋는 것이 아니므로 "어디에 그을까"는 재지 못한다.
+        /// 배치 판단은 플레이로 확인한다.
         ///
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunDozerBench
         /// </summary>
@@ -191,12 +213,13 @@ namespace Bushfire.EditorTools
             var rows = new List<string>
             {
                 "seed,askedOffset,actualOffset,headroom,lineCells,arriveGameMin," +
-                "fireDistAtArrive,firstRetreatGameMin,retreats,cellsCut,contained,containFrac,gameMin,total",
+                "fireDistAtArrive,firstRetreatGameMin,retreats,dozerLost,cellsCut," +
+                "contained,containFrac,gameMin,total",
             };
 
             var report = new StringBuilder();
             report.AppendLine("[불도저벤치] 방화선 배치 거리별 결과");
-            report.AppendLine("시드      요청  실제  여유  계획  도착분  도착시화선거리  첫후퇴  후퇴  절단  통제율  통제   최종");
+            report.AppendLine("시드      요청  실제  여유  계획  도착분  도착시화선거리  첫후퇴  후퇴  소실  절단  통제율  통제   최종");
 
             // 풍하로 그을 자리가 있는 시드만 쓴다. 200셀 맵에서 발화점이 동쪽이면
             // 여유가 수십 셀뿐이라 요청 거리가 전부 같은 자리로 수렴한다(555: 37셀).
@@ -209,15 +232,17 @@ namespace Bushfire.EditorTools
                 {
                     DozerResult r = MeasureDozer(seed, asked);
                     rows.Add(string.Format(CultureInfo.InvariantCulture,
-                        "{0},{1:F0},{2:F0},{3:F0},{4},{5:F1},{6:F1},{7:F1},{8},{9},{10},{11:F3},{12:F0},{13:F0}",
+                        "{0},{1:F0},{2:F0},{3:F0},{4},{5:F1},{6:F1},{7:F1},{8},{9},{10},{11},{12:F3},{13:F0},{14:F0}",
                         seed, asked, r.actualOffset, r.headroom, r.lineCells, r.arriveGameMin,
-                        r.fireDistAtArrive, r.firstRetreatGameMin, r.retreats, r.cellsCut,
+                        r.fireDistAtArrive, r.firstRetreatGameMin, r.retreats,
+                        r.dozerLost ? 1 : 0, r.cellsCut,
                         r.contained ? 1 : 0, r.containFrac, r.gameMinutes, r.total));
 
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "{0,-9} {1,4:F0} {2,5:F0} {3,5:F0} {4,5} {5,7:F1} {6,14:F1} {7,7:F1} {8,5} {9,5} {10,7:P0} {11,5} {12,6:F0}",
+                        "{0,-9} {1,4:F0} {2,5:F0} {3,5:F0} {4,5} {5,7:F1} {6,14:F1} {7,7:F1} {8,5} {9,5} {10,5} {11,7:P0} {12,5} {13,6:F0}",
                         seed, asked, r.actualOffset, r.headroom, r.lineCells, r.arriveGameMin,
-                        r.fireDistAtArrive, r.firstRetreatGameMin, r.retreats, r.cellsCut,
+                        r.fireDistAtArrive, r.firstRetreatGameMin, r.retreats,
+                        r.dozerLost ? "O" : "", r.cellsCut,
                         r.containFrac, r.contained ? "성공" : "실패", r.total));
                 }
             }
@@ -281,6 +306,9 @@ namespace Bushfire.EditorTools
             public float actualOffset, headroom, arriveGameMin, fireDistAtArrive;
             public float firstRetreatGameMin, gameMinutes, total;
             public int lineCells, retreats, cellsCut;
+
+            /// <summary>불도저를 잃었는지. 절단이 계획보다 적을 때 가장 먼저 볼 값이다.</summary>
+            public bool dozerLost;
             public float containFrac;
             public bool contained;
         }
@@ -351,6 +379,7 @@ namespace Bushfire.EditorTools
 
             result.retreats = units.Dozers.Count > 0 ? units.Dozers[0].RetreatCount : 0;
             result.cellsCut = units.DozerCellsCut;
+            result.dozerLost = units.Dozers.Count > 0 && units.Dozers[0].Lost;
             result.contained = mission.Contained;
             result.containFrac = mission.ReportContainmentFraction;
             result.gameMinutes = lastActive;
