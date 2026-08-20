@@ -872,10 +872,15 @@ namespace Bushfire.EditorTools
 
             // 추격 거리는 한 번에 하나만 바꿔서 비교한다. 접근 규칙과 함께 바꿨더니
             // 어느 쪽이 무너뜨렸는지 가릴 수 없었다.
-            foreach (float redeploy in new[] { 20f, 40f, 60f })
+            // 진동 억제의 두 레버를 따로 잰다. 같이 넣으면 어느 쪽이 순직을 되살렸는지
+            // 가릴 수 없다 — 이번에 실제로 그랬다.
+            foreach ((float rise, float cooldown, string label) in new[] {
+                // 기본값 한 조건만 돈다. 값을 훑을 때만 목록을 늘릴 것 —
+                // 조건 하나가 12판이라 4개면 48판이고 30분이 걸린다.
+                (-1f, -1f, "기본 설정") })
             {
             report.AppendLine();
-            report.AppendLine($"── 추격 {redeploy:F0}셀 ──");
+            report.AppendLine($"── {label} ──");
             report.AppendLine("시드      진화    소실   순직  차량   최종점수");
 
             var suppressed = new List<float>();
@@ -886,7 +891,8 @@ namespace Bushfire.EditorTools
             foreach (int seed in LargeFireSeeds)
             {
                 ProgressionResult r = MeasureProgression(seed, 10,
-                    redeploy, config.IndirectWetTargetMoisture);
+                    config.RedeployRangeCells, config.IndirectWetTargetMoisture,
+                    -1f, -1f, -1f, rise, cooldown);
 
                 suppressed.Add(r.suppressed);
                 lost.Add(r.lost);
@@ -1144,7 +1150,9 @@ namespace Bushfire.EditorTools
                                                            float redeployRange, float wetTarget,
                                                            float extremeWater = -1f,
                                                            float pointsPerCell = -1f,
-                                                           float contribReference = -1f)
+                                                           float contribReference = -1f,
+                                                           float dangerRise = -1f,
+                                                           float retreatCooldown = -1f)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
@@ -1158,6 +1166,10 @@ namespace Bushfire.EditorTools
                 tune.FindProperty("pointsPerSuppressedCell").floatValue = pointsPerCell;
             if (contribReference >= 0f)
                 tune.FindProperty("contributionReferenceCells").floatValue = contribReference;
+            if (dangerRise >= 0f)
+                tune.FindProperty("unitDangerRisePerSecond").floatValue = dangerRise;
+            if (retreatCooldown >= 0f)
+                tune.FindProperty("retreatCooldownSeconds").floatValue = retreatCooldown;
             tune.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);
@@ -1438,8 +1450,23 @@ namespace Bushfire.EditorTools
         /// 점수는 실제 조건에서 나오는 값이어야 한다. 로그만 끈다.
         /// </summary>
         /// <param name="mapSeed">-1이면 애셋의 시드를 그대로 쓴다.</param>
+        /// <summary>
+        /// 벤치 실행 중 로그 스택 트레이스를 끈다.
+        ///
+        /// 유닛 위험 단계 경고 하나에 스택 트레이스 10줄이 붙는데, 후퇴 진동으로 단계
+        /// 변화가 수만 번 일어나면 로그가 36MB까지 불어난다. 실측에서 15분이면 끝날
+        /// 벤치가 1시간 넘게 돌았고, 시간의 대부분이 시뮬이 아니라 로그 쓰기였다.
+        /// </summary>
+        private static void QuietLogs()
+        {
+            Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+            Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
+            Application.SetStackTraceLogType(LogType.Error, StackTraceLogType.None);
+        }
+
         private static SimConfig BuildScoringConfig(int mapSeed = -1)
         {
+            QuietLogs();
             var source = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
             if (source == null)
             {

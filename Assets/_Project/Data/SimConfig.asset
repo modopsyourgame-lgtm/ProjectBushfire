@@ -31,14 +31,14 @@ MonoBehaviour:
   fireScaleFuelGain: 0.6
   fireScaleWindGain: 18
   fireScalePerExtraIgnition: 0.7
-  pointsPerSuppressedCell: 6
+  pointsPerSuppressedCell: 18
   containmentRatioExponent: 0.5
   protectedBandCells: 15
   pointsPerProtectedCell: 0.3
   arrivalBonusMax: 1000
   arrivalBonusZeroAtGameMinutes: 30
   containmentFractionBonusMax: 400
-  contributionReferenceCells: 150
+  contributionReferenceCells: 80
   contributionWetWeight: 0
   waterCostPerLitre: 0.02
   lostCellPenalty: 5
@@ -80,7 +80,7 @@ MonoBehaviour:
   suppressionWaterLow: 1.25
   suppressionWaterModerate: 2.5
   suppressionWaterHigh: 6
-  suppressionWaterExtreme: 0
+  suppressionWaterExtreme: 15
   smoulderThreshold: 0.5
   smoulderHeatFraction: 0.12
   smoulderReigniteSeconds: 225

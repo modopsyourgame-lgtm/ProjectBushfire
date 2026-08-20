@@ -263,6 +263,7 @@ namespace Bushfire.Units
 
                     // 안전해졌다. 하던 작업으로 돌아간다 — 불이 지나갔으면 방화선을 마저 판다.
                     // 아직 위험하면 다음 틱에 후퇴 판정이 다시 걸리므로 무한히 되돌아가지 않는다.
+                    BeginRetreatCooldown(config);
                     state = stateBeforeRetreat == CrewState.Digging
                         ? CrewState.WalkingToWorkCell
                         : stateBeforeRetreat;

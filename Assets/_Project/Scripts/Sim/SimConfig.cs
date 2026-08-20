@@ -367,6 +367,9 @@ namespace Bushfire.Sim
         [SerializeField] private float unitDangerIntensityThreshold = 3000f;
 
         [Tooltip("임계 강도에서 초당 오르는 위험도. 강도가 배수면 그만큼 빨리 오른다.")]
+        // 8 → 5로 낮춰 봤다가 되돌렸다. 진동은 줄었지만 순직 시드가 0/12 → 1/12,
+        // 차량 소실이 0/12 → 3/12로 늘었다. 위험이 천천히 차오르면 유닛이 더 오래
+        // 머물다가, 극한 화선이 닿는 순간 강도계수가 곱해져 한꺼번에 죽는다.
         [SerializeField] private float unitDangerRisePerSecond = 8f;
 
         [Tooltip("안전할 때 초당 내려가는 위험도.")]
@@ -646,6 +649,36 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float retreatMarginSeconds = 4f;
 
+        // 예측 트리거(사상까지 N초)에는 히스테리시스가 없어서, 복귀하자마자 같은
+        // 조건이 다시 성립하면 곧바로 또 물러난다. 실측에서 판당 후퇴가 717회까지
+        // 나왔고, 소방차가 다가갔다 물러나기만 반복하며 물을 못 뿌렸다.
+        //
+        // 기본값 0 = 끔. 이 시간 동안 예측 트리거를 쉬게 하면 진동은 줄지만
+        // 유닛이 죽는다. 위험도 임계(50) 후퇴만으로는 늦기 때문이다 — 실제 상승률은
+        // 기본값 × 강도계수 × 노출이라 극한 화선에서 초당 16까지 오르고,
+        // 임계에서 사상까지 3초다. 위협 반경 10셀을 3초에 벗어날 수 없다.
+        //
+        // 사상이 코앞이면 쿨다운을 무시하는 임박 예외(RetreatHardFloorSeconds)를
+        // 넣어 봤으나 부족했다. 대형 화재 12시드 측정:
+        //   쿨다운 0    순직 1/12  차량 1/12  점수 2,538
+        //   쿨다운 5초  순직 3/12  차량 6/12  점수 2,073
+        //   쿨다운 8초  순직 3/12  차량 4/12  점수 2,467
+        //   쿨다운 12초 순직 4/12  차량 5/12  점수 1,584
+        // 진화 이득은 94 → 98로 미미한데 유닛 손실은 확실히 늘었다. 채택하지 않는다.
+        //
+        // 진동을 다시 다룬다면 이 레버가 아니라 상승률이 변하는 상황을 예측이 못
+        // 따라가는 문제(초당 6.8과 16.4가 같은 "10초 전"으로 잡힌다)를 봐야 한다.
+        [Tooltip("후퇴에서 복귀한 뒤 예측 트리거를 쉬는 시간(시뮬 초).\n" +
+                 "0이면 끈다. 올리면 진동은 줄지만 유닛이 죽는다 — 위 주석의 측정 참조.")]
+        [Min(0f)]
+        [SerializeField] private float retreatCooldownSeconds = 0f;
+
+        [Tooltip("쿨다운 중이라도 사상까지 이 시간 미만이면 즉시 후퇴한다(시뮬 초).\n" +
+                 "쿨다운이 안전망까지 가리면 유닛이 죽는다 — 실측에서 순직 시드가\n" +
+                 "0/12에서 5/12로 늘었다. 진동을 없애되 목숨은 지키는 하한이다.")]
+        [Min(0f)]
+        [SerializeField] private float retreatHardFloorSeconds = 3f;
+
         [Tooltip("후퇴 후 위험도가 이 값 아래로 내려가면 임무를 재개한다.")]
         [Range(0f, 100f)]
         [SerializeField] private float truckResumeDanger = 20f;
@@ -751,6 +784,10 @@ namespace Bushfire.Sim
         public float RetreatLeadSeconds => Mathf.Max(0f, retreatLeadSeconds);
 
         public float RetreatMarginSeconds => Mathf.Max(0f, retreatMarginSeconds);
+
+        public float RetreatCooldownSeconds => Mathf.Max(0f, retreatCooldownSeconds);
+
+        public float RetreatHardFloorSeconds => Mathf.Max(0f, retreatHardFloorSeconds);
         public float RetreatSpeedMultiplier => Mathf.Max(1f, retreatSpeedMultiplier);
         public int RetreatDirectionSamples => Mathf.Max(1, retreatDirectionSamples);
         public float RetreatRetargetSeconds => Mathf.Max(0.05f, retreatRetargetSeconds);

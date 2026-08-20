@@ -76,8 +76,17 @@ namespace Bushfire.Units
         public float SecondsToCasualty =>
             DangerRisePerSecond > 0.01f ? (100f - Danger) / DangerRisePerSecond : float.PositiveInfinity;
 
+        /// <summary>복귀 직후 예측 트리거를 쉬는 남은 시간(시뮬 초).</summary>
+        private float retreatCooldown;
+
+        /// <summary>후퇴에서 복귀할 때 부른다. 곧바로 또 물러나는 진동을 막는다.</summary>
+        protected void BeginRetreatCooldown(SimConfig config) =>
+            retreatCooldown = config.RetreatCooldownSeconds;
+
         protected void UpdateDanger(float dt, FireGrid grid, SimConfig config, float shelter = 1f)
         {
+            if (retreatCooldown > 0f) retreatCooldown -= dt;
+
             grid.SampleThreat(Position, out float intensity, out float exposure,
                               out Vector2 source, out float radius);
 
@@ -127,7 +136,16 @@ namespace Bushfire.Units
         /// </summary>
         protected bool NeedsRetreat(SimConfig config, float retreatSpeed, out string reason)
         {
-            if (DangerRisePerSecond > 0.01f)
+            // 복귀 직후에는 예측 트리거를 쉬어 다가갔다 물러나기의 진동을 막는다.
+            //
+            // 다만 쿨다운이 안전망까지 가리면 안 된다. 위험도 임계(50) 후퇴만 남기면
+            // 늦는다 — 실제 상승률은 기본값 × 강도계수 × 노출이라 극한 화선에서는
+            // 초당 수십까지 오르고, 임계에서 사상까지 2초도 안 걸린다.
+            // 실측에서 쿨다운만 넣었을 때 순직 시드가 0/12 → 5/12로 늘었다.
+            // 그래서 사상이 코앞이면 쿨다운을 무시하고 즉시 뺀다.
+            bool imminent = SecondsToCasualty <= config.RetreatHardFloorSeconds;
+
+            if ((retreatCooldown <= 0f || imminent) && DangerRisePerSecond > 0.01f)
             {
                 float escape = EscapeSeconds(config, retreatSpeed);
                 float lead = Mathf.Max(config.RetreatLeadSeconds,
@@ -197,7 +215,9 @@ namespace Bushfire.Units
             DangerLevel level = LevelOf(config);
             if (level == loggedLevel) return;
 
-            if (level > loggedLevel)
+            // 위험도가 0인데 단계만 바뀐 경우는 찍지 않는다. 실제로 차오르는 중일 때만
+            // 경고할 값어치가 있고, 안 그러면 진동할 때마다 로그가 폭주한다.
+            if (level > loggedLevel && Danger > 0.5f)
                 Debug.LogWarning($"[위험] {Name} → {DangerLevelNames.Of(level)} " +
                                  $"(위험도 {Danger:F0}, 주변 {ThreatIntensity:F0} kW/m, " +
                                  $"초당 +{DangerRisePerSecond:F1})");

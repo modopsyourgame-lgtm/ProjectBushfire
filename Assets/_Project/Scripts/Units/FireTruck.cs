@@ -471,6 +471,7 @@ namespace Bushfire.Units
             // 것이므로 위험이 지나면 전선으로 돌아가야 한다. 제자리에서 재교전하도록
             // 바꿔 봤다가 되돌렸다 — 순직 시드 4/12 → 7/12, 점수 중앙값 3,670 → 0이었다.
             // 물러났다 돌아가기를 반복하는 편이 화선 앞에 남아 있는 것보다 안전했다.
+            BeginRetreatCooldown(config);
             if (Water <= 0f) { BeginAutoRefill(grid, config); return; }
 
             SetPath(pathfinder.FindPath(grid, config, CurrentCell,

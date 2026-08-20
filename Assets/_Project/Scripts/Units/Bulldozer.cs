@@ -223,6 +223,7 @@ namespace Bushfire.Units
             if (Danger > config.TruckResumeDanger) return;
 
             // 안전해졌다. 남은 계획이 있으면 이어서 판다.
+            BeginRetreatCooldown(config);
             state = planIndex < plannedCells.Count ? DozerState.MovingToWorkCell : DozerState.Idle;
         }
     }
