@@ -673,6 +673,22 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float targetDistanceWeight = 1f;
 
+        // "가장 가까운 불부터"가 세 번 요청됐다. 활성 화선 한정 때문에 소방차가
+        // 눈앞의 안쪽 불을 지나쳐 테두리를 따라가는 것이 화면에서 어색하기 때문이다.
+        // 다만 안쪽 불은 꺼도 통제율이 오르지 않으므로, 한정을 풀면 화선이 달아나
+        // 통제가 늦어질 수 있다. 세 모드를 벤치로 비교해 정한다.
+        [Tooltip("살수 목표의 자격.\n" +
+                 "0 = 활성 화선만. 통제율과 정확히 일치한다(현재).\n" +
+                 "1 = 모든 연소·잔불 셀. 가장 가까운 불부터.\n" +
+                 "2 = 절충. 화선 우선하되 안쪽 불이 훨씬 가까우면 그쪽부터.")]
+        [Range(0, 2)]
+        [SerializeField] private int targetSelectionMode = 0;
+
+        [Tooltip("절충(2)에서 안쪽 불이 화선 후보 거리의 몇 배 이내면 우선할지.\n" +
+                 "0.5면 절반 거리 이내일 때만 안쪽부터 끈다.")]
+        [Range(0.1f, 1f)]
+        [SerializeField] private float innerTargetRatio = 0.5f;
+
         [Tooltip("배치 구역 안에 불이 전혀 없는 상태가 이만큼(시뮬 초) 지속되면\n" +
                  "구역을 벗어나 자유롭게 불을 찾아간다. 구역에 새 불이 생기면 복귀한다.\n" +
                  "적극적으로 조작하면 소방차가 세운 자리를 지키고, 방치해도\n" +
@@ -874,6 +890,10 @@ namespace Bushfire.Sim
 
         public float TargetDistanceWeight => Mathf.Max(0f, targetDistanceWeight);
 
+        public int TargetSelectionMode => Mathf.Clamp(targetSelectionMode, 0, 2);
+
+        public float InnerTargetRatio => Mathf.Clamp(innerTargetRatio, 0.1f, 1f);
+
         public float ZoneFreeChaseAfterSeconds => Mathf.Max(0f, zoneFreeChaseAfterSeconds);
 
         public float IndirectWetTargetMoisture => indirectWetTargetMoisture;
@@ -1011,7 +1031,12 @@ namespace Bushfire.Sim
 
             // 목표 선택은 "왜 저기로 갔지?"가 가장 자주 나오는 곳이다. 값이 안 먹는
             // 함정에 네 번 걸렸으므로 적용값을 직접 찍는다.
-            sb.AppendLine($"[밸런스] 목표: 물량가중 {TargetWaterWeight:G}" +
+            string targetModeName = TargetSelectionMode switch
+            {
+                0 => "화선만", 1 => "모든 불", _ => "절충",
+            };
+            sb.AppendLine($"[밸런스] 목표: 모드 {TargetSelectionMode}({targetModeName})" +
+                          $" / 물량가중 {TargetWaterWeight:G}" +
                           (TargetWaterWeight <= 0f ? " (거리만)" : " (비용 기반)") +
                           $" / 거리가중 {TargetDistanceWeight:G}" +
                           $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +

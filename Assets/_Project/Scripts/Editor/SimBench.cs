@@ -845,8 +845,8 @@ namespace Bushfire.EditorTools
             if (config == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[극한물량] 대형 화재 12시드 (미션 11 조건)");
-            report.AppendLine("배수 6 = 1,200L(높음과 동일), 15 = 3,000L");
+            report.AppendLine("[목표선택] 화선만 vs 모든 불 vs 절충 — 대형 화재 12시드");
+            report.AppendLine("절충 = 화선 우선, 안쪽 불이 화선 후보의 0.5배 거리 이내면 그쪽부터");
 
             // 미션 11은 어떤 조건에서도 8시간 제한까지 가서 종료 여부를 가릴 수 없다.
             // 원래 진압이 성립하는 중간 규모에서 재야 "판이 안 끝난다"가 보인다.
@@ -854,10 +854,11 @@ namespace Bushfire.EditorTools
             // 미션 3은 원래 진압이 성립하는 규모라 종료 여부가 갈리고,
             // 미션 11은 대형에서 손해가 없는지 확인용이다.
             foreach (int missionIndex in new[] { 2, 10 })
-            foreach (float extreme in new[] { 0f })
+            foreach ((int mode, string label) in new[]
+                     { (0, "화선만(현재)"), (1, "모든 불"), (2, "절충 0.5") })
             {
                 report.AppendLine();
-                report.AppendLine($"── 미션 {missionIndex + 1} · 극한 배수 {extreme:F0} ({extreme * 200f:N0}L) ──");
+                report.AppendLine($"── 미션 {missionIndex + 1} · {label} ──");
                 report.AppendLine("시드      진화    소실   미종료  게임분   물(L)   최종점수");
 
                 var suppressed = new List<float>();
@@ -869,7 +870,8 @@ namespace Bushfire.EditorTools
                 foreach (int seed in LargeFireSeeds)
                 {
                     ProgressionResult r = MeasureProgression(seed, missionIndex,
-                        config.RedeployRangeCells, config.IndirectWetTargetMoisture, extreme);
+                        config.RedeployRangeCells, config.IndirectWetTargetMoisture,
+                        targetMode: mode);
 
                     suppressed.Add(r.suppressed);
                     lost.Add(r.lost);
@@ -1363,10 +1365,15 @@ namespace Bushfire.EditorTools
                 // 목표 선택 내역까지 찍는다. 화면에 안 뜰 때 코드가 실제로 값을
                 // 채우는지 여기서 먼저 갈린다.
                 Sim.FireGrid.TargetPick pick = truck.LastPick;
-                parts.Add($"{truck.Activity}/{truck.Water:F0}L " +
-                          $"[목표 {pick.chosen.x},{pick.chosen.y} {pick.chosenDistance:F1} · " +
-                          $"최근접 {pick.nearestDistance:F1} · " +
-                          $"후보 {pick.candidatesInZone}/{pick.candidatesTotal}]");
+                parts.Add(pick.candidatesTotal == 0
+                    ? $"{truck.Activity}/{truck.Water:F0}L [후보 0" +
+                      (pick.nearestFireDistance < float.MaxValue
+                          ? $" · 불최근접 {pick.nearestFireDistance:F1}]" : " · 불 없음]")
+                    : $"{truck.Activity}/{truck.Water:F0}L " +
+                      $"[목표 {pick.chosen.x},{pick.chosen.y} {pick.chosenDistance:F1} · " +
+                      $"자격최근접 {pick.nearestDistance:F1} · " +
+                      $"불최근접 {pick.nearestFireDistance:F1} · " +
+                      $"후보 {pick.candidatesInZone}/{pick.candidatesTotal}]");
             }
             return string.Join(" ", parts);
         }
@@ -1394,7 +1401,8 @@ namespace Bushfire.EditorTools
                                                            float pointsPerCell = -1f,
                                                            float contribReference = -1f,
                                                            float dangerRise = -1f,
-                                                           float retreatCooldown = -1f)
+                                                           float retreatCooldown = -1f,
+                                                           int targetMode = -1)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
@@ -1412,6 +1420,8 @@ namespace Bushfire.EditorTools
                 tune.FindProperty("unitDangerRisePerSecond").floatValue = dangerRise;
             if (retreatCooldown >= 0f)
                 tune.FindProperty("retreatCooldownSeconds").floatValue = retreatCooldown;
+            if (targetMode >= 0)
+                tune.FindProperty("targetSelectionMode").intValue = targetMode;
             tune.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);

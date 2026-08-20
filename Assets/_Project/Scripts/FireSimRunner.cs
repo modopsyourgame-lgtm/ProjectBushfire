@@ -1239,7 +1239,9 @@ namespace Bushfire
                           $"        후보 {pick.candidatesInZone}/{pick.candidatesTotal} · " +
                           $"목표 ({pick.chosen.x},{pick.chosen.y}) {pick.chosenDistance:F1}셀 · " +
                           $"최근접 ({pick.nearestAnywhere.x},{pick.nearestAnywhere.y}) " +
-                          $"{pick.nearestDistance:F1}셀 · 활동 {truck.Activity}");
+                          $"{pick.nearestDistance:F1}셀 · " +
+                          $"불최근접 ({pick.nearestFire.x},{pick.nearestFire.y}) {pick.nearestFireDistance:F1}셀 · " +
+                          $"활동 {truck.Activity}");
             }
 
             if (printed == 0) Debug.Log("[목표] 선택된 소방차가 없다.");
@@ -1324,6 +1326,14 @@ namespace Bushfire
                     $"최근접 ({pick.nearestAnywhere.x},{pick.nearestAnywhere.y}) " +
                     $"{pick.nearestDistance:F1}셀");
                 GUILayout.Label($"후보 구역내 {pick.candidatesInZone}/{pick.candidatesTotal}");
+
+                // 진단의 사각지대를 막는 줄. 최근접은 '자격 있는 후보' 중에서만 재므로,
+                // 자격 없는 안쪽 불이 더 가까우면 여기서만 보인다 — 그게 사용자가
+                // 화면에서 보는 "가까운 불을 지나친다"다.
+                if (pick.nearestFireDistance < pick.chosenDistance - 0.5f)
+                    GUILayout.Label(
+                        $"! 더 가까운 불 ({pick.nearestFire.x},{pick.nearestFire.y}) " +
+                        $"{pick.nearestFireDistance:F1}셀 — 화선 밖이라 제외");
             }
 
             GUILayout.Space(6f);
