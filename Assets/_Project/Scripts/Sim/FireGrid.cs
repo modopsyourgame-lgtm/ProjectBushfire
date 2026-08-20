@@ -837,7 +837,7 @@ namespace Bushfire.Sim
         /// 진화 가능하게 하자 진화가 202 → 108셀로 떨어진 것이 그 결과였다.
         ///
         /// 비용 = 필요물량^물량가중 × 거리^거리가중 을 최소화한다.
-        /// 물량가중 0이면 예전처럼 가장 가까운 셀을 고른다.
+        /// 기본값은 물량가중 0 — 즉 활성 화선 중 가장 가까운 셀이다.
         ///
         /// 후보는 활성 화선(미착화 가연지에 맞닿은 셀)으로 한정한다. 통제율이
         /// 1 − 활성화선 ÷ 둘레전체이므로, 이 한정이 목표 선택을 승리 조건과 일치시킨다 —
@@ -883,9 +883,9 @@ namespace Bushfire.Sim
                     float distanceSqr = dx * dx + dy * dy;
                     if (distanceSqr > radiusSqr) continue;
 
-                    // 사거리 안은 이동이 필요 없으므로 거리 차이를 1로 눌러 둔다.
-                    // 안 그러면 사거리 안에서도 반 셀 차이로 목표가 흔들린다.
-                    float distance = Mathf.Max(1f, Mathf.Sqrt(distanceSqr));
+                    // 실제 거리로 비교한다. 하한으로 눌러 두면 그 안의 셀이 전부 동등해져
+                    // 목표가 흔들리고, 무엇보다 "가장 가까운 불부터"가 성립하지 않는다.
+                    float distance = Mathf.Sqrt(distanceSqr);
 
                     float cost = Mathf.Pow(water, waterWeight) *
                                  Mathf.Pow(distance, distanceWeight);

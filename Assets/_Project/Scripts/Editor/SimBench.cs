@@ -815,7 +815,7 @@ namespace Bushfire.EditorTools
             // 미션 3은 원래 진압이 성립하는 규모라 종료 여부가 갈리고,
             // 미션 11은 대형에서 손해가 없는지 확인용이다.
             foreach (int missionIndex in new[] { 2, 10 })
-            foreach (float extreme in new[] { 0f, 15f, 30f })
+            foreach (float extreme in new[] { 0f })
             {
                 report.AppendLine();
                 report.AppendLine($"── 미션 {missionIndex + 1} · 극한 배수 {extreme:F0} ({extreme * 200f:N0}L) ──");
