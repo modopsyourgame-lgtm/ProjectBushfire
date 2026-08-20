@@ -55,5 +55,12 @@ namespace Bushfire.Sim
 
         /// <summary>착화 시점의 Byram 화재선 강도(kW/m). 연소가 진행되면 곡선으로 감쇠한다.</summary>
         public float peakIntensity;
+
+        /// <summary>
+        /// 살수로 열 출력이 눌려 있는 남은 시간(시뮬 초).
+        /// 매 틱 갱신되므로 물을 끊으면 곧바로 0이 되어 원래 출력으로 돌아간다.
+        /// 진화가 불가능한 극한 셀도 이 값으로 확산만은 늦출 수 있다.
+        /// </summary>
+        public float sprayDampSeconds;
     }
 }

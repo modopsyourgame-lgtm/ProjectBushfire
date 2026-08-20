@@ -855,6 +855,94 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 화선 유지의 효과를 잰다 — 극한 화선 앞에 소방차를 세운 경우와 안 세운 경우의
+        /// 소실 셀을 비교한다.
+        ///
+        /// 판 전체를 돌리면 유닛 배치·급수·죽음이 뒤섞여 감쇠 효과만 떼어낼 수 없다.
+        /// 같은 씨앗 불에서 소방차만 넣고 빼서 직접 비교한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Line Holding")]
+        public static void RunHoldBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[화선유지] 극한 화선 앞 소방차 유무별 소실");
+            report.AppendLine($"갱신 {config.SprayDampRefreshSeconds:G}초 · 비화 끔");
+            report.AppendLine();
+            report.AppendLine("조건                  소실   연소중   손댄셀");
+
+            // 비화를 끈다. 비화는 연소 셀 수마다 난수를 뽑으므로, 소방차가 셀 하나만
+            // 바꿔도 난수 흐름이 갈라져 화재 전개가 통째로 달라진다. 그러면 감쇠 효과가
+            // 아니라 난수 차이를 재게 된다 — 첫 시도에서 소방차 있는 쪽이 오히려
+            // 16% 나쁘게 나온 것이 그 때문이었다.
+            var quiet = new SerializedObject(config);
+            quiet.FindProperty("spotFireEnabled").boolValue = false;
+            quiet.ApplyModifiedPropertiesWithoutUndo();
+
+            foreach ((bool withTruck, float damp, float radius, string label) in new[] {
+                (false, 1f,   0f, "소방차 없음"),
+                (true,  1f,   0f, "감쇠 없음"),
+                (true,  0.4f, 0f, "감쇠 0.4 · 반경 0"),
+                (true,  0.4f, 2f, "감쇠 0.4 · 반경 2"),
+                (true,  0.4f, 4f, "감쇠 0.4 · 반경 4"),
+                (true,  0.15f, 4f, "감쇠 0.15 · 반경 4") })
+            {
+                var tune = new SerializedObject(config);
+                tune.FindProperty("sprayHeatDampFactor").floatValue = damp;
+                tune.FindProperty("sprayDampRadiusCells").floatValue = radius;
+                tune.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+
+                int cx = config.GridWidth / 2, cy = config.GridHeight / 2;
+                for (int dx = -6; dx <= 6; dx++)
+                    for (int dy = -6; dy <= 6; dy++)
+                        grid.TryIgnite(cx + dx, cy + dy);
+
+                float step = config.TickInterval;
+                for (float t = 0f; t < 60f; t += step) grid.Tick(step);
+
+                // 소방차를 화선 바로 앞에 세우고 그 자리를 지키게 한다.
+                var posts = new Vector2[]
+                {
+                    new(cx + 8.5f, cy + 0.5f),
+                    new(cx + 8.5f, cy + 4.5f),
+                    new(cx + 8.5f, cy - 3.5f),
+                };
+
+                for (float t = 0f; t < 300f; t += step)
+                {
+                    grid.Tick(step);
+
+                    if (!withTruck) continue;
+
+                    for (int i = 0; i < posts.Length && i < units.Trucks.Count; i++)
+                    {
+                        Units.FireTruck truck = units.Trucks[i];
+                        if (truck.Lost) continue;
+
+                        // 물이 떨어지면 감쇠가 사라져 대조가 흐려진다. 여기서 재는 것은
+                        // "물을 대는 동안 붙잡히는가"이므로 탱크를 계속 채워 둔다.
+                        truck.RefillForTest();
+                        truck.SetAnchorForTest(posts[i]);
+                        truck.TeleportForTest(posts[i]);
+                        truck.Tick(step, grid, config);
+                        truck.TeleportForTest(posts[i]);
+                    }
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-20} {1,6} {2,7} {3,8}",
+                    label, grid.LostCount, grid.BurningCount, grid.AffectedCount));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 극한 화선 옆에서 소방차가 몇 초를 버티는지 직접 잰다.
         ///
         /// 대형 화재 벤치는 판 전체를 돌려 간접적으로만 보여준다. 생존 시간은
@@ -890,6 +978,7 @@ namespace Bushfire.EditorTools
 
                 Units.FireTruck truck = units.Trucks[0];
                 truck.TeleportForTest(new Vector2(cx + 3.5f, cy + 3.5f));
+                truck.SetAnchorForTest(new Vector2(cx + 3.5f, cy + 3.5f));
                 if (!withWater) truck.DrainForTest();
                 else truck.RefillForTest();
 

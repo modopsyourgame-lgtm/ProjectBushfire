@@ -850,6 +850,9 @@ namespace Bushfire.Sim
         public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found)
         {
             found = default;
+            var fallback = new Vector2Int();
+            float bestFallbackCost = float.MaxValue;
+            bool anyFallback = false;
 
             int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
             int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
@@ -874,14 +877,26 @@ namespace Bushfire.Sim
                     // 활성 화선만 목표로 삼는다. 통제율 계산과 같은 술어를 쓴다.
                     if (!HasUnburntNeighbour(x, y)) continue;
 
-                    // 물량이 0이면 진화 자체가 불가능한 등급이다. 물만 버린다.
                     float water = config.SuppressionWaterFor(GradeAt(x, y));
-                    if (water <= 0f) continue;
 
                     float dx = x + 0.5f - from.x;
                     float dy = y + 0.5f - from.y;
                     float distanceSqr = dx * dx + dy * dy;
                     if (distanceSqr > radiusSqr) continue;
+
+                    // 물량이 0이면 못 끄는 등급이다. 그래도 살수하면 열 출력이 줄어
+                    // 확산은 늦출 수 있으므로 차선책으로 들고 있는다.
+                    // 끌 수 있는 불이 하나라도 있으면 그쪽이 우선이다.
+                    if (water <= 0f)
+                    {
+                        if (distanceSqr < bestFallbackCost)
+                        {
+                            bestFallbackCost = distanceSqr;
+                            fallback = new Vector2Int(x, y);
+                            anyFallback = true;
+                        }
+                        continue;
+                    }
 
                     // 실제 거리로 비교한다. 하한으로 눌러 두면 그 안의 셀이 전부 동등해져
                     // 목표가 흔들리고, 무엇보다 "가장 가까운 불부터"가 성립하지 않는다.
@@ -897,7 +912,11 @@ namespace Bushfire.Sim
                 }
             }
 
-            return any;
+            if (any) return true;
+
+            // 끌 수 있는 불이 없다. 못 끄는 불이라도 붙잡는다.
+            found = fallback;
+            return anyFallback;
         }
 
         /// <summary>잔불로 남은 셀 수. 방치하면 되살아난다.</summary>
@@ -1322,6 +1341,30 @@ namespace Bushfire.Sim
         /// </summary>
         public int WettedCount { get; private set; }
 
+        /// <summary>
+        /// 살수 중인 셀의 열 출력을 일정 시간 눌러 둔다. 진화 진행도와는 별개다 —
+        /// 못 끄는 극한 셀도 이걸로 확산만은 늦출 수 있다.
+        /// </summary>
+        public void ApplySprayDamping(int x, int y, float seconds, float radiusCells)
+        {
+            int r = Mathf.CeilToInt(radiusCells);
+            float radiusSqr = radiusCells * radiusCells;
+
+            for (int oy = -r; oy <= r; oy++)
+            {
+                for (int ox = -r; ox <= r; ox++)
+                {
+                    if (ox * ox + oy * oy > radiusSqr) continue;
+
+                    int nx = x + ox, ny = y + oy;
+                    if (!InBounds(nx, ny)) continue;
+
+                    int i = ny * Width + nx;
+                    if (cells[i].sprayDampSeconds < seconds) cells[i].sprayDampSeconds = seconds;
+                }
+            }
+        }
+
         /// <summary>살수. 수분을 올리고 쌓인 열을 깎는다.</summary>
         public bool ApplyWater(int x, int y, float moistureGain, float heatReduction)
         {
@@ -1634,6 +1677,15 @@ namespace Bushfire.Sim
 
                     // 잔불은 열을 거의 안 뿜는다. 그래서 옆으로 잘 안 번진다.
                     float outputScale = smouldering ? config.SmoulderHeatFraction : 1f;
+
+                    // 살수 중이면 이웃으로 가는 열이 줄어든다. 진화 진행도와는 별개라
+                    // 극한 셀처럼 못 끄는 불도 확산만은 늦출 수 있다.
+                    // 타이머는 매 틱 갱신되므로 물을 끊으면 곧바로 원래 출력으로 돌아간다.
+                    if (cells[i].sprayDampSeconds > 0f)
+                    {
+                        cells[i].sprayDampSeconds -= dt;
+                        outputScale *= config.SprayHeatDampFactor;
+                    }
 
                     // 열전달량 = 기본계수 × 강도곡선 × 바람계수 × 경사계수 × 연료계수 × (1 - 수분/100)
                     // 강도곡선: 착화 직후가 최대. 오래 탄 셀은 열원 역할이 거의 없어져

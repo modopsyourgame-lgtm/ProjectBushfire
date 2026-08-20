@@ -71,6 +71,12 @@ namespace Bushfire.Units
         /// <summary>지금 물로 버틸 수 있는 남은 시간(시뮬 초). 방어 살수 중이 아니면 0.</summary>
         public float DefensiveSecondsLeft { get; private set; }
 
+        /// <summary>이번 틱에 불에 물을 뿌렸는지. 방어 살수와 물을 공유하는지 가른다.</summary>
+        private bool sprayedThisTick;
+
+        /// <summary>못 끄는 등급에 뿌려 확산만 늦추는 중인지. HUD 문구를 가른다.</summary>
+        public bool HoldingLine { get; private set; }
+
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
 
@@ -96,6 +102,13 @@ namespace Bushfire.Units
         /// <summary>벤치 전용. 생존 시간을 통제된 조건에서 재기 위해 위치를 강제한다.</summary>
         public void TeleportForTest(Vector2 position) => Position = position;
 
+        /// <summary>
+        /// 벤치 전용. 담당 구역 기준점을 옮긴다.
+        /// TeleportForTest로 위치만 바꾸면 기준점은 소방서에 남아 InAssignedZone이
+        /// 실패하고, 소방차가 눈앞의 불을 목표로 삼지 못한다.
+        /// </summary>
+        public void SetAnchorForTest(Vector2 anchor) => commandAnchor = anchor;
+
         /// <summary>벤치 전용. 탱크를 가득 채운다.</summary>
         public void RefillForTest() => Water = WaterCapacity;
 
@@ -117,9 +130,14 @@ namespace Bushfire.Units
 
                 return Activity switch
                 {
+                    // 못 끄는 등급에 뿌리는 중이면 "진화"가 아니다. 열 출력을 눌러
+                    // 확산을 늦추는 것이므로 화면에도 그렇게 적는다.
                     TruckActivity.Suppressing => IndirectMode
                         ? $"예방 살수 ({targetCell.x},{targetCell.y})"
-                        : $"진화 중 ({targetCell.x},{targetCell.y})",
+                        : HoldingLine
+                            ? $"화선 유지 중 — 확산 억제 ({targetCell.x},{targetCell.y})" +
+                              (DefensiveSpray ? $" · 약 {DefensiveSecondsLeft:F0}초" : "")
+                            : $"진화 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
@@ -228,18 +246,31 @@ namespace Bushfire.Units
             DefensiveSpray = false;
             DefensiveSecondsLeft = 0f;
 
+            // 같은 물줄기가 두 가지를 동시에 한다 — 차체를 적셔 스스로를 지키고,
+            // 앞 셀의 열 출력을 눌러 확산을 늦춘다. 이미 살수 중이면 추가로 물을 더
+            // 쓰지 않는다. 둘로 나눠 쓰면 어느 쪽도 못 한다.
+            //
+            // sprayedThisTick은 직전 틱 값이지만 틱이 0.1초라 판정에 영향이 없다.
             float drainPerSecond = config.DefensiveSprayLitresPerSecond;
-            if (InDangerZone && Water > 0f && drainPerSecond > 0f)
+            if (InDangerZone && Water > 0f)
             {
-                float used = Mathf.Min(Water, drainPerSecond * dt);
-                Water -= used;
-                TotalWaterUsed += used;
+                if (!sprayedThisTick && drainPerSecond > 0f)
+                {
+                    float used = Mathf.Min(Water, drainPerSecond * dt);
+                    Water -= used;
+                    TotalWaterUsed += used;
+                }
 
                 shelter = config.DefensiveSprayDangerMultiplier;
                 DefensiveSpray = true;
-                DefensiveSecondsLeft = Water / drainPerSecond;
+
+                float burn = sprayedThisTick
+                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier
+                    : drainPerSecond;
+                DefensiveSecondsLeft = Water / Mathf.Max(1f, burn);
             }
 
+            sprayedThisTick = false;
             UpdateDanger(dt, grid, config, shelter);
 
             // 자동 후퇴는 없다. 소방차는 명령받은 자리에서 계속 일한다.
@@ -333,16 +364,6 @@ namespace Bushfire.Units
             // 여기서 사거리만 보면 "불 없음"으로 놀게 된다. 착화 직전 셀은 정의상
             // 화선 바로 앞이므로, 그쪽으로 붙이면 직접공격도 사거리에 들어오는 순간 재개된다.
             // 배치 지점 기준이므로 반경이 곧 담당 구역의 크기다.
-            // 방어 살수 중이면 확산 억제를 하지 않는다. 물을 둘로 나눠 쓰면 어느 쪽도
-            // 못 한다 — 실측에서 5,000L가 31초에 바닥나 버티지 못했다. 게다가 확산
-            // 억제는 소실을 줄이는 효과가 측정되지 않았다. 물은 생존에 몰아준다.
-            if (DefensiveSpray)
-            {
-                Activity = TruckActivity.Idle;
-                IdleReason = $"방어 살수 중 (약 {DefensiveSecondsLeft:F0}초)";
-                return;
-            }
-
             float searchRange = Mathf.Max(config.IndirectRangeCells, config.RedeployRangeCells);
 
             if (!grid.TryFindPreIgnitionCell(commandAnchor, searchRange,
@@ -470,6 +491,13 @@ namespace Bushfire.Units
                             config.SprayMoistureGain * fraction,
                             config.SprayHeatReduction * fraction
                                 * config.SuppressionEffectiveness(grade));
+
+            // 진화가 되든 안 되든 살수 중인 셀은 이웃으로 열을 덜 보낸다.
+            // 극한 셀은 진화 진행도가 전혀 안 쌓이지만 이 감쇠만은 걸린다 —
+            // 못 끄는 불을 붙잡아 두는 것이 대형 화재에서 소방차가 하는 일이다.
+            grid.ApplySprayDamping(cell.x, cell.y, config.SprayDampRefreshSeconds,
+                                   config.SprayDampRadiusCells);
+            sprayedThisTick = true;
         }
 
         private WaterPoint NearestWaterPoint()

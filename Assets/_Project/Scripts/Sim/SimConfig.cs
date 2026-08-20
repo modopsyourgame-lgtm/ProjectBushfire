@@ -402,6 +402,29 @@ namespace Bushfire.Sim
         [Range(0f, 1f)]
         [SerializeField] private float defensiveSprayDangerMultiplier = 0.2f;
 
+        // 극한 화선은 못 끄지만 붙잡아 둘 수는 있다. 살수 중인 셀이 이웃에 전달하는
+        // 열을 줄여 확산을 늦춘다. 이것이 "진압이 아니라 방어"의 실제 내용이다 —
+        // 그 전까지 극한 앞에서의 방어 살수는 물만 쓰고 불에는 아무 영향이 없었다.
+        [Tooltip("살수 중인 연소 셀의 열 출력에 곱하는 값.\n" +
+                 "0.4면 이웃으로 가는 열이 60% 줄어 확산이 그만큼 늦어진다.\n" +
+                 "1이면 효과 없음. 낮출수록 붙잡는 힘이 세진다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float sprayHeatDampFactor = 0.4f;
+
+        [Tooltip("살수 한 번이 열 출력을 눌러 두는 시간(시뮬 초).\n" +
+                 "짧게 잡아야 물을 끊었을 때 즉시 원래대로 돌아간다.")]
+        [Min(0.05f)]
+        [SerializeField] private float sprayDampRefreshSeconds = 0.5f;
+
+        // 셀 하나만 누르면 화선 전체에서는 없는 것과 같다. 실측: 3대가 셀 3개를
+        // 눌러 봐야 소실이 1%밖에 안 줄었고, 계수를 0.4에서 0.05까지 내려도 같았다.
+        // 실제 소방차도 한 점이 아니라 일정 폭에 물커튼을 친다.
+        [Tooltip("살수가 열 출력을 누르는 반경(셀). 목표 셀 주변까지 함께 눌린다.\n" +
+                 "0이면 목표 셀 하나뿐 — 화선 전체에서는 효과가 없는 것과 같다.\n" +
+                 "올리면 붙잡는 폭이 넓어지지만 소방차 한 대가 너무 강해진다.")]
+        [Min(0f)]
+        [SerializeField] private float sprayDampRadiusCells = 2f;
+
         [Tooltip("안전할 때 초당 내려가는 위험도.")]
         [SerializeField] private float unitDangerFallPerSecond = 12f;
 
@@ -1006,6 +1029,12 @@ namespace Bushfire.Sim
 
         public float DefensiveSprayDangerMultiplier =>
             Mathf.Clamp01(defensiveSprayDangerMultiplier);
+
+        public float SprayHeatDampFactor => Mathf.Clamp01(sprayHeatDampFactor);
+
+        public float SprayDampRefreshSeconds => Mathf.Max(0.05f, sprayDampRefreshSeconds);
+
+        public float SprayDampRadiusCells => Mathf.Max(0f, sprayDampRadiusCells);
         public float UnitDangerFallPerSecond => unitDangerFallPerSecond;
         public float AboardDangerMultiplier => aboardDangerMultiplier;
         public float UnitDangerWarnLevel => unitDangerWarnLevel;
