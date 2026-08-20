@@ -843,16 +843,60 @@ namespace Bushfire.Sim
         /// 1 − 활성화선 ÷ 둘레전체이므로, 이 한정이 목표 선택을 승리 조건과 일치시킨다 —
         /// 꺼도 통제율이 오르지 않는 셀은 애초에 목표가 되지 않는다.
         ///
+        /// 등급(진화 가능 여부)은 선택에 관여하지 않는다. 도착해서 무엇을 하느냐만 정한다.
+        ///
         /// 한정이 없으면 "가장 싼 셀"이 대개 화재 꼬리(저강도·잔불)가 된다. 물량이 가장
         /// 적게 드는 자리이기 때문이다. 그쪽을 끄는 동안 머리는 달아난다 — 실측에서
         /// 미션 3의 소실이 0 → 4,432셀, 판 길이가 76 → 302분으로 늘어난 원인이었다.
         /// </summary>
-        public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found)
+        /// <summary>
+        /// 목표가 될 수 있는 셀을 전부 모은다. 화면에 후보를 보여주기 위한 것이다 —
+        /// "왜 저기로 갔지?"를 눈으로 확인할 수 있어야 물어보는 왕복이 사라진다.
+        /// 판정 조건은 TryFindSuppressibleCell과 같아야 한다.
+        /// </summary>
+        public void CollectTargetCandidates(Vector2 from, float radiusCells,
+                                            Vector2 zoneCenter, float zoneRadius,
+                                            List<Vector2Int> into)
+        {
+            into.Clear();
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
+
+            float radiusSqr = radiusCells * radiusCells;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    CellState state = cells[y * Width + x].state;
+                    if (state != CellState.Burning && state != CellState.Igniting &&
+                        state != CellState.Smouldering) continue;
+
+                    if (!HasUnburntNeighbour(x, y)) continue;
+
+                    float dx = x + 0.5f - from.x;
+                    float dy = y + 0.5f - from.y;
+                    if (dx * dx + dy * dy > radiusSqr) continue;
+
+                    if (zoneRadius >= 0f)
+                    {
+                        float zx = x + 0.5f - zoneCenter.x;
+                        float zy = y + 0.5f - zoneCenter.y;
+                        if (zx * zx + zy * zy > zoneRadius * zoneRadius) continue;
+                    }
+
+                    into.Add(new Vector2Int(x, y));
+                }
+            }
+        }
+
+        public bool TryFindSuppressibleCell(Vector2 from, float radiusCells, out Vector2Int found,
+                                            Vector2 zoneCenter = default, float zoneRadius = -1f)
         {
             found = default;
-            var fallback = new Vector2Int();
-            float bestFallbackCost = float.MaxValue;
-            bool anyFallback = false;
 
             int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
             int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
@@ -877,32 +921,34 @@ namespace Bushfire.Sim
                     // 활성 화선만 목표로 삼는다. 통제율 계산과 같은 술어를 쓴다.
                     if (!HasUnburntNeighbour(x, y)) continue;
 
-                    float water = config.SuppressionWaterFor(GradeAt(x, y));
-
+                    // 등급은 목표 선택에 관여하지 않는다. 도착해서 무엇을 하느냐만 정한다 —
+                    // 끌 수 있으면 진화, 없으면 화선 유지다.
+                    //
+                    // 예전에는 "진화 가능한 셀 우선, 없으면 못 끄는 셀"이라는 2단계 규칙이
+                    // 있었다. 그러면 가까운 유칼립투스림(강도가 높아 진화 불가)을 두고
+                    // 멀리 있는 관목림으로 간다. 화면에서 명백히 어색하다.
                     float dx = x + 0.5f - from.x;
                     float dy = y + 0.5f - from.y;
                     float distanceSqr = dx * dx + dy * dy;
                     if (distanceSqr > radiusSqr) continue;
 
-                    // 물량이 0이면 못 끄는 등급이다. 그래도 살수하면 열 출력이 줄어
-                    // 확산은 늦출 수 있으므로 차선책으로 들고 있는다.
-                    // 끌 수 있는 불이 하나라도 있으면 그쪽이 우선이다.
-                    if (water <= 0f)
+                    // 담당 구역 밖은 애초에 후보가 아니다. 여기서 거르지 않고 바깥에서
+                    // 판정하면, 더 가까운 구역 밖 셀 하나가 구역 안 셀 전부를 가린다.
+                    if (zoneRadius >= 0f)
                     {
-                        if (distanceSqr < bestFallbackCost)
-                        {
-                            bestFallbackCost = distanceSqr;
-                            fallback = new Vector2Int(x, y);
-                            anyFallback = true;
-                        }
-                        continue;
+                        float zx = x + 0.5f - zoneCenter.x;
+                        float zy = y + 0.5f - zoneCenter.y;
+                        if (zx * zx + zy * zy > zoneRadius * zoneRadius) continue;
                     }
+
+                    float water = config.SuppressionWaterFor(GradeAt(x, y));
 
                     // 실제 거리로 비교한다. 하한으로 눌러 두면 그 안의 셀이 전부 동등해져
                     // 목표가 흔들리고, 무엇보다 "가장 가까운 불부터"가 성립하지 않는다.
                     float distance = Mathf.Sqrt(distanceSqr);
 
-                    float cost = Mathf.Pow(water, waterWeight) *
+                    // 물량가중 0이면 물량 항이 1이 되어 순수 거리 비교가 된다(기본값).
+                    float cost = Mathf.Pow(Mathf.Max(1f, water), waterWeight) *
                                  Mathf.Pow(distance, distanceWeight);
                     if (cost >= bestCost) continue;
 
@@ -912,11 +958,7 @@ namespace Bushfire.Sim
                 }
             }
 
-            if (any) return true;
-
-            // 끌 수 있는 불이 없다. 못 끄는 불이라도 붙잡는다.
-            found = fallback;
-            return anyFallback;
+            return any;
         }
 
         /// <summary>잔불로 남은 셀 수. 방치하면 되살아난다.</summary>

@@ -406,6 +406,9 @@ namespace Bushfire.Render
             }
         }
 
+        /// <summary>목표 후보 수집용 버퍼. 매 프레임 새로 할당하지 않는다.</summary>
+        private readonly List<Vector2Int> targetCandidateBuffer = new();
+
         private void DrawLine(Vector2 from, Vector2 to, Color32 color)
         {
             int steps = Mathf.CeilToInt(Vector2.Distance(from, to)) + 1;
@@ -503,6 +506,28 @@ namespace Bushfire.Render
             {
                 for (int i = truck.PathIndex; i < truck.Path.Count; i++)
                     SetCell(truck.Path[i], palette.MovePathColor);
+            }
+
+            // 선택된 소방차의 목표 선택을 눈으로 확인할 수 있게 한다.
+            // 후보를 흐리게 깔고, 그중 고른 하나까지 선을 긋는다.
+            foreach (FireTruck truck in units.Trucks)
+            {
+                if (truck.Lost || !units.IsSelected(truck) || simConfig == null || grid == null)
+                    continue;
+
+                grid.CollectTargetCandidates(
+                    truck.Position,
+                    simConfig.SprayRangeCells * simConfig.ChaseRangeMultiplier,
+                    truck.CommandAnchor, simConfig.RedeployRangeCells,
+                    targetCandidateBuffer);
+
+                Color32 faded = palette.Fade(palette.OrderMarkerColor);
+                foreach (Vector2Int cell in targetCandidateBuffer) SetCell(cell, faded);
+
+                if (truck.HasOrderTarget)
+                    DrawLine(truck.Position,
+                             new Vector2(truck.OrderTarget.x + 0.5f, truck.OrderTarget.y + 0.5f),
+                             palette.OrderMarkerColor);
             }
 
             foreach (Unit unit in units.Units)

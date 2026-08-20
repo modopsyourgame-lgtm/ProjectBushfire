@@ -77,6 +77,9 @@ namespace Bushfire.Units
         /// <summary>못 끄는 등급에 뿌려 확산만 늦추는 중인지. HUD 문구를 가른다.</summary>
         public bool HoldingLine { get; private set; }
 
+        /// <summary>담당 구역의 중심. 화면에 후보를 그릴 때 같은 조건을 쓰기 위함이다.</summary>
+        public Vector2 CommandAnchor => commandAnchor;
+
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
 
@@ -299,6 +302,7 @@ namespace Bushfire.Units
         private void TickAuto(float dt, FireGrid grid, SimConfig config)
         {
             IndirectMode = false;
+            HoldingLine = false;
 
             if (Water <= 0f)
             {
@@ -309,15 +313,13 @@ namespace Bushfire.Units
             float sprayRange = config.SprayRangeCells;
             float chaseRange = sprayRange * config.ChaseRangeMultiplier;
 
-            // 자동 살수의 우선순위:
-            //   1. 진화 가능한 연소 셀 (직접공격)
-            //   2. 없으면 곧 착화될 미착화 셀 (간접공격 — 확산 억제)
-            //   3. 둘 다 없으면 대기
+            // 목표는 담당 구역 안의 활성 화선 중 가장 가까운 셀 하나다. 등급은 보지 않는다.
+            // 구역 조건을 검색에 넘기는 이유: 바깥에서 판정하면 더 가까운 구역 밖 셀
+            // 하나가 구역 안 셀 전부를 가려 소방차가 놀게 된다.
             //
-            // 2번이 없으면 극한 화재 앞에서 아무것도 안 하고 서 있게 된다.
-            // 극한 화선은 못 끄지만 앞쪽에 물을 뿌려 착화를 늦출 수는 있다.
-            if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire) ||
-                !InAssignedZone(CellCenter(fire), config))
+            // 화선에 닿는 불이 없으면 확산 억제로 넘어간다 — 그것도 없으면 대기다.
+            if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire,
+                                              commandAnchor, config.RedeployRangeCells))
             {
                 TickSlowSpread(dt, grid, config);
                 return;
@@ -330,6 +332,10 @@ namespace Bushfire.Units
             if (distance <= sprayRange)
             {
                 Activity = TruckActivity.Suppressing;
+
+                // 등급은 여기서만 쓴다 — 끌 수 있으면 진화, 없으면 화선 유지다.
+                HoldingLine = config.SuppressionWaterFor(grid.GradeAt(fire.x, fire.y)) <= 0f;
+
                 path.Clear();
                 SprayAt(fire, dt, grid, config, false);
                 return;

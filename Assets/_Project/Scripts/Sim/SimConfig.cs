@@ -987,6 +987,14 @@ namespace Bushfire.Sim
                           $"극한배수 {SuppressionWaterExtremeMultiplier:G}" +
                           (SuppressionWaterExtremeMultiplier <= 0f ? " (극한 진화 불가)" : ""));
 
+            // 목표 선택은 "왜 저기로 갔지?"가 가장 자주 나오는 곳이다. 값이 안 먹는
+            // 함정에 네 번 걸렸으므로 적용값을 직접 찍는다.
+            sb.AppendLine($"[밸런스] 목표: 물량가중 {TargetWaterWeight:G}" +
+                          (TargetWaterWeight <= 0f ? " (거리만)" : " (비용 기반)") +
+                          $" / 거리가중 {TargetDistanceWeight:G}" +
+                          $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +
+                          $" / 위험구역 유량 {HoldingSprayLitresPerSecond:G}L/s");
+
             sb.AppendLine($"[밸런스] 유닛: 추격 {RedeployRangeCells:G} / " +
                           $"살수사거리 {SprayRangeCells:G} / " +
                           $"트럭속도 {TruckSpeedCellsPerSecond:G} / " +
