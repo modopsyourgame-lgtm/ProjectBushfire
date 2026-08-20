@@ -156,6 +156,47 @@ namespace Bushfire.Units
             selected.Add(hits[pick]);
         }
 
+        /// <summary>이 유닛 하나만 선택. 경고에서 바로 짚어 들어갈 때 쓴다.</summary>
+        public void SelectOnly(Unit unit)
+        {
+            selected.Clear();
+            if (unit != null && !unit.Lost) selected.Add(unit);
+        }
+
+        /// <summary>살아 있는 유닛 전부 선택. 긴급 이탈을 한 번에 내리기 위한 것이다.</summary>
+        public void SelectAll()
+        {
+            selected.Clear();
+            foreach (Unit unit in units)
+            {
+                if (unit.Lost) continue;
+                // 탑승 중인 대원은 소방차와 함께 움직이므로 따로 잡지 않는다.
+                if (unit is CrewSquad { IsAboard: true }) continue;
+                selected.Add(unit);
+            }
+        }
+
+        /// <summary>
+        /// 선택된 유닛 전부를 안전 지점으로 뺀다.
+        ///
+        /// 자동 후퇴를 없앤 대신 두는 수단이다. 판단은 플레이어가 하되 조작은 한 번으로
+        /// 끝나야 한다 — 소방서가 여러 곳이 되고 유닛이 수십 대가 되면 손으로 하나씩
+        /// 빼는 것은 불가능하다.
+        /// </summary>
+        public string OrderEmergencyRetreat(FireGrid grid)
+        {
+            int moved = 0;
+            foreach (Unit unit in selected)
+            {
+                if (unit.Lost) continue;
+                unit.OrderEmergencyRetreat(grid, config);
+                moved++;
+            }
+
+            if (moved == 0) return "긴급 이탈: 뺄 유닛이 없다.";
+            return $"긴급 이탈 — {moved}개 유닛이 안전 지점으로 빠진다.";
+        }
+
         /// <summary>박스 선택.</summary>
         public void SelectInBox(Vector2 corner1, Vector2 corner2)
         {

@@ -112,11 +112,59 @@ namespace Bushfire.Units
             if (Danger >= 100f) OnCasualty(config);
         }
 
-        // EscapeSeconds / NeedsRetreat / ChooseEscapeTarget은 제거했다.
-        // 자동 후퇴를 없앴으므로 쓰는 곳이 없다.
-        //
-        // 위험 표시에 쓰이는 값은 그대로 남는다 — Danger, DangerRisePerSecond,
-        // SecondsToCasualty, LevelOf. HUD가 깜빡임과 "탈출 여유 N초"를 그린다.
+        // 자동 후퇴 판정(NeedsRetreat / EscapeSeconds)은 제거했다. 유닛은 스스로
+        // 물러나지 않는다. 아래 ChooseEscapeTarget은 플레이어가 긴급 이탈을 명령했을 때
+        // 어디로 뺄지 고르는 용도로만 남는다 — 판단은 사람이 하고 경로만 자동이다.
+
+        /// <summary>
+        /// 이탈 지점을 고른다. 목표가 안전해도 가는 길이 불을 관통하면 소용이 없으므로
+        /// 도착점의 안전과 경로의 안전을 함께 본다.
+        ///
+        /// 위협 반대 방향부터 좌우로 벌려 가며 훑는다. 정면이 막혀 있어도
+        /// 옆으로 빠지는 길이 있으면 그쪽을 쓴다.
+        /// </summary>
+        protected Vector2 ChooseEscapeTarget(FireGrid grid, SimConfig config)
+        {
+            Vector2 away = Position - ThreatSource;
+            if (away.sqrMagnitude < 0.01f) away = Vector2.up;
+            away.Normalize();
+
+            float needed = Mathf.Max(ThreatRadius, config.DangerRadiusFor(FireIntensityGrade.Extreme))
+                           + config.RetreatMarginCells;
+
+            int samples = config.RetreatDirectionSamples;
+
+            for (float distance = needed; distance <= needed * 2f; distance += needed * 0.5f)
+            {
+                for (int i = 0; i < samples; i++)
+                {
+                    // 0, +1, -1, +2, -2 … 순으로 정면에서 좌우로 벌린다.
+                    int step = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
+                    float angle = step * (360f / samples) * Mathf.Deg2Rad;
+
+                    var direction = new Vector2(
+                        away.x * Mathf.Cos(angle) - away.y * Mathf.Sin(angle),
+                        away.x * Mathf.Sin(angle) + away.y * Mathf.Cos(angle));
+
+                    Vector2 candidate = Position + direction * distance;
+                    if (!grid.InBounds((int)candidate.x, (int)candidate.y)) continue;
+
+                    grid.SampleThreat(candidate, out _, out float exposure);
+                    if (exposure > 0f) continue;                       // 아직 위험 구역 안
+                    if (!grid.IsPathClearOfFire(Position, candidate)) continue;
+
+                    return candidate;
+                }
+            }
+
+            return Position + away * needed;   // 사방이 막혔다. 그래도 최대한 뺀다.
+        }
+
+        /// <summary>
+        /// 플레이어의 긴급 이탈 명령. 하던 일을 중단하고 안전 지점으로 뺀다.
+        /// 도착하면 그 자리에서 대기한다 — 자동 복귀는 없다.
+        /// </summary>
+        public abstract void OrderEmergencyRetreat(FireGrid grid, SimConfig config);
 
         private DangerLevel loggedLevel = DangerLevel.Safe;
 

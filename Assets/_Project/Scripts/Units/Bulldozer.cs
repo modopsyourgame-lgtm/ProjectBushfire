@@ -15,7 +15,7 @@ namespace Bushfire.Units
     /// </summary>
     public class Bulldozer : Unit
     {
-        private enum DozerState { Idle, Moving, MovingToWorkCell, Digging }
+        private enum DozerState { Idle, Moving, MovingToWorkCell, Digging, Evacuating }
 
         private DozerState state = DozerState.Idle;
         private Vector2Int moveTarget;
@@ -25,6 +25,7 @@ namespace Bushfire.Units
         private float digElapsed;
 
         private float retargetTimer;
+        private Vector2 evacTarget;
 
         private readonly float speedMultiplier;
         private readonly float digSpeedMultiplier;
@@ -109,6 +110,15 @@ namespace Bushfire.Units
             Debug.LogError($"[소실] {Name} 화재에 갇혀 소실.");
         }
 
+        /// <summary>긴급 이탈. 방화선 작업을 버리고 안전 지점으로 뺀다.</summary>
+        public override void OrderEmergencyRetreat(FireGrid grid, SimConfig config)
+        {
+            if (Lost) return;
+
+            evacTarget = ChooseEscapeTarget(grid, config);
+            state = DozerState.Evacuating;
+        }
+
         public void OrderMove(Vector2Int cell)
         {
             moveTarget = cell;
@@ -137,6 +147,19 @@ namespace Bushfire.Units
 
             switch (state)
             {
+                case DozerState.Evacuating:
+                    if (Vector2.Distance(Position, evacTarget) > 1f)
+                    {
+                        MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                                   dt, grid, config, false);
+                        break;
+                    }
+                    // 도착했다. 방화선 계획은 버린다 — 뺀 자리에서 이어서 파면 안 된다.
+                    plannedCells.Clear();
+                    planIndex = 0;
+                    state = DozerState.Idle;
+                    break;
+
                 case DozerState.Moving:
                     if (MoveToward(CellCenter(moveTarget), SpeedOf(config), dt, grid, config, false))
                         state = DozerState.Idle;

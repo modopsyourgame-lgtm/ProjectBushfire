@@ -10,7 +10,7 @@ namespace Bushfire.Units
     /// </summary>
     public class CrewSquad : Unit
     {
-        private enum CrewState { Idle, Moving, WalkingToWorkCell, Digging, WalkingToBoard }
+        private enum CrewState { Idle, Moving, WalkingToWorkCell, Digging, WalkingToBoard, Evacuating }
 
         private CrewState state = CrewState.Idle;
         private Vector2Int moveTarget;
@@ -19,6 +19,7 @@ namespace Bushfire.Units
         private readonly List<Vector2Int> plannedCells = new();
         private int planIndex;
         private float digElapsed;
+        private Vector2 evacTarget;
 
 
         // 상점 업그레이드. 생성 시점에 한 번 읽어 박아 둔다 — 화재 도중에는 바뀌지 않는다.
@@ -138,6 +139,20 @@ namespace Bushfire.Units
         }
 
         /// <summary>셀 우클릭 = 그 자리에서 하차 후 도보 이동.</summary>
+        /// <summary>
+        /// 긴급 이탈. 탑승 중이면 차가 알아서 빼므로 대원은 명령을 무시한다 —
+        /// 내려서 걸어가면 오히려 느리고 위험하다.
+        /// </summary>
+        public override void OrderEmergencyRetreat(FireGrid grid, SimConfig config)
+        {
+            if (Lost || IsAboard) return;
+
+            plannedCells.Clear();
+            planIndex = 0;
+            evacTarget = ChooseEscapeTarget(grid, config);
+            state = CrewState.Evacuating;
+        }
+
         public void OrderMove(Vector2Int cell)
         {
             Dismount();
@@ -220,6 +235,16 @@ namespace Bushfire.Units
                         break;
                     }
                     MoveToward(carrier.Position, SpeedOf(config), dt, grid, config, false);
+                    break;
+
+                case CrewState.Evacuating:
+                    if (Vector2.Distance(Position, evacTarget) > 1f)
+                    {
+                        MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                                   dt, grid, config, false);
+                        break;
+                    }
+                    state = CrewState.Idle;
                     break;
 
                 case CrewState.Moving:

@@ -5,7 +5,7 @@ using Bushfire.Sim;
 namespace Bushfire.Units
 {
     /// <summary>HUD에 그대로 찍히는 소방차 활동 상태.</summary>
-    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling }
+    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Evacuating }
 
     /// <summary>
     /// 소방차 1대. 대원의 이동 수단이자 진화 전력.
@@ -20,7 +20,7 @@ namespace Bushfire.Units
         // 다르다. 플레이어가 직접 보낸 급수는 명령이 우선이라 자동 후퇴에 끼어들지
         // 않지만, 물이 떨어져 스스로 가는 급수는 자동 행동이므로 후퇴가 걸려야 한다.
         // 둘을 한 모드로 묶었더니 소방차 소실 10건이 전부 급수 이동 중에 났다.
-        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray }
+        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating }
 
         private readonly IReadOnlyList<WaterPoint> waterPoints;
         private readonly RoadPathfinder pathfinder;
@@ -40,6 +40,9 @@ namespace Bushfire.Units
         // 새 위치다. 구역 판정만 이 기준점을 쓴다 — 기준점이 따라 움직이면 60셀씩
         // 누적되는 드리프트가 그대로 돌아온다.
         private Vector2 commandAnchor;
+
+        /// <summary>긴급 이탈 목표. 플레이어가 명령했을 때만 쓰인다.</summary>
+        private Vector2 evacTarget;
 
 
         // 상점 업그레이드는 생성 시점에 한 번만 읽어 박아 둔다. 매 틱 조회하지 않는 이유는
@@ -105,6 +108,7 @@ namespace Bushfire.Units
                     TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
+                    TruckActivity.Evacuating => "긴급 이탈 중",
                     _ => $"구역 대기 — {IdleReason}",
                 };
             }
@@ -136,6 +140,39 @@ namespace Bushfire.Units
             refillPoint = null;
             SetPath(route);
             mode = Mode.PlayerMove;
+        }
+
+        /// <summary>
+        /// 긴급 이탈. 하던 일을 즉시 중단하고 안전 지점으로 뺀다.
+        /// 도착하면 그 자리가 새 담당 구역이 된다 — 불 쪽으로 저절로 돌아가면
+        /// 뺀 의미가 없다.
+        /// </summary>
+        public override void OrderEmergencyRetreat(FireGrid grid, SimConfig config)
+        {
+            if (Lost) return;
+
+            evacTarget = ChooseEscapeTarget(grid, config);
+            commandAnchor = evacTarget;
+            refillPoint = null;
+            path.Clear();
+            mode = Mode.Evacuating;
+            Activity = TruckActivity.Evacuating;
+        }
+
+        private void TickEvacuate(float dt, FireGrid grid, SimConfig config)
+        {
+            Activity = TruckActivity.Evacuating;
+
+            if (Vector2.Distance(Position, evacTarget) > 1f)
+            {
+                MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                           dt, grid, config, true);
+                return;
+            }
+
+            // 도착했다. 그 자리에서 대기한다 — 자동 복귀는 없다.
+            path.Clear();
+            mode = Mode.Auto;
         }
 
         /// <summary>명시적 예방 살수. 미착화 셀에 수분을 넣는다.</summary>
@@ -178,6 +215,7 @@ namespace Bushfire.Units
 
             switch (mode)
             {
+                case Mode.Evacuating: TickEvacuate(dt, grid, config); break;
                 case Mode.PlayerMove: TickPlayerMove(dt, grid, config); break;
                 case Mode.PlayerRefill:
                 case Mode.AutoRefill: TickPlayerRefill(dt, grid, config); break;

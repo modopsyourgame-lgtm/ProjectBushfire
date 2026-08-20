@@ -1113,9 +1113,16 @@ namespace Bushfire
                     ? "안전해지는 중"
                     : $"탈출 여유 {unit.SecondsToCasualty:F0}초";
 
-                GUILayout.Label($"[{DangerLevelNames.Of(level)}] {unit.Name}  " +
-                                $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:N0} kW/m  — " +
-                                $"{action} ({margin})");
+                // 라벨이 아니라 버튼이다. 위험한 유닛을 화면에서 찾아 헤매지 않도록
+                // 클릭하면 그 유닛을 선택하고 카메라를 옮긴다. 자동 후퇴가 없으니
+                // 경고에서 대응까지의 거리가 짧아야 한다 — 클릭 후 X면 이탈이다.
+                if (GUILayout.Button($"[{DangerLevelNames.Of(level)}] {unit.Name}  " +
+                                     $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:N0} kW/m  — " +
+                                     $"{action} ({margin})  ▶ 클릭해 이동"))
+                {
+                    unitManager.SelectOnly(unit);
+                    CenterCameraOn(unit.CurrentCell);
+                }
             }
 
             if (hasSpotFire) GUILayout.Label($"[비화] {lastSpotFireMessage}");
@@ -1256,6 +1263,7 @@ namespace Bushfire
             GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
+            GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
             GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
             GUILayout.EndArea();
@@ -1316,6 +1324,17 @@ namespace Bushfire
                 Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(-1f):F0}m");
             if (keyboard.rightBracketKey.wasPressedThisFrame)
                 Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(1f):F0}m");
+
+            // 긴급 이탈. 자동 후퇴가 없으므로 이게 유일한 대피 수단이다.
+            // Ctrl+A로 전체를 잡고 X를 누르면 전 유닛이 한 번에 빠진다.
+            if (keyboard.xKey.wasPressedThisFrame)
+                Debug.Log($"[명령] {unitManager.OrderEmergencyRetreat(grid)}");
+
+            if (keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
+            {
+                unitManager.SelectAll();
+                Debug.Log($"[명령] 전체 선택 — {unitManager.Selected.Count}개 유닛");
+            }
 
             if (keyboard.rKey.wasPressedThisFrame) ResetMap();
 
