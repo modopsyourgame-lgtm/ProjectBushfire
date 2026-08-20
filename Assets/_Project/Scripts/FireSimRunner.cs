@@ -1220,6 +1220,31 @@ namespace Bushfire
             }
         }
 
+        /// <summary>선택된 소방차의 목표 선택 내역을 Console에 찍는다(G).</summary>
+        private void LogTargetPicks()
+        {
+            if (unitManager == null) return;
+
+            int printed = 0;
+            foreach (Unit unit in unitManager.Selected)
+            {
+                if (unit is not FireTruck truck) continue;
+
+                printed++;
+                Sim.FireGrid.TargetPick pick = truck.LastPick;
+                Debug.Log($"[목표] {truck.Name} 위치 ({truck.Position.x:F1},{truck.Position.y:F1}) " +
+                          $"기준점 ({truck.CommandAnchor.x:F1},{truck.CommandAnchor.y:F1}) " +
+                          $"구역반경 {config.RedeployRangeCells:F0} " +
+                          $"탐색반경 {config.SprayRangeCells * config.ChaseRangeMultiplier:F0}\n" +
+                          $"        후보 {pick.candidatesInZone}/{pick.candidatesTotal} · " +
+                          $"목표 ({pick.chosen.x},{pick.chosen.y}) {pick.chosenDistance:F1}셀 · " +
+                          $"최근접 ({pick.nearestAnywhere.x},{pick.nearestAnywhere.y}) " +
+                          $"{pick.nearestDistance:F1}셀 · 활동 {truck.Activity}");
+            }
+
+            if (printed == 0) Debug.Log("[목표] 선택된 소방차가 없다.");
+        }
+
         private static string ActivityName(TruckActivity activity) => activity switch
         {
             TruckActivity.Suppressing => "진화 중",
@@ -1278,20 +1303,27 @@ namespace Bushfire
             // 목표 선택 진단. "왜 저기로 갔지?"를 숫자로 확인한다 —
             // 구역 밖 최근접과 실제로 고른 셀이 다르면 담당 구역 필터가 거른 것이다.
             // 유닛 정보 바로 아래에 둔다. 조작키 안내 뒤로 밀리면 접었을 때 안 보인다.
-            if (unitManager.Selected.Count == 1 &&
-                unitManager.Selected[0] is FireTruck { Lost: false })
+            // 조건이 안 맞아 통째로 건너뛰면 "안 돌아가는 코드를 기다리는" 상태가 된다.
+            // 왜 안 나오는지도 화면에 적어 둔다.
+            foreach (Unit selected in unitManager.Selected)
             {
-                Sim.FireGrid.TargetPick pick = grid.LastTargetPick;
-                if (pick.candidatesTotal > 0)
+                if (selected is not FireTruck { Lost: false } inspected) continue;
+
+                GUILayout.Space(4f);
+
+                Sim.FireGrid.TargetPick pick = inspected.LastPick;
+                if (pick.candidatesTotal <= 0)
                 {
-                    GUILayout.Space(4f);
-                    GUILayout.Label(
-                        $"목표 ({pick.chosen.x},{pick.chosen.y}) {pick.chosenDistance:F1}셀");
-                    GUILayout.Label(
-                        $"최근접 ({pick.nearestAnywhere.x},{pick.nearestAnywhere.y}) " +
-                        $"{pick.nearestDistance:F1}셀");
-                    GUILayout.Label($"후보 구역내 {pick.candidatesInZone}/{pick.candidatesTotal}");
+                    GUILayout.Label("목표 후보 없음 (사거리·구역 안에 활성 화선 0)");
+                    continue;
                 }
+
+                GUILayout.Label(
+                    $"목표 ({pick.chosen.x},{pick.chosen.y}) {pick.chosenDistance:F1}셀");
+                GUILayout.Label(
+                    $"최근접 ({pick.nearestAnywhere.x},{pick.nearestAnywhere.y}) " +
+                    $"{pick.nearestDistance:F1}셀");
+                GUILayout.Label($"후보 구역내 {pick.candidatesInZone}/{pick.candidatesTotal}");
             }
 
             GUILayout.Space(6f);
@@ -1319,6 +1351,7 @@ namespace Bushfire
                 ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
                 : "우드래그 ▶ 화면 이동");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
+            GUILayout.Label("[G] 목표 선택 내역을 Console에");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
 
@@ -1402,6 +1435,10 @@ namespace Bushfire
             }
 
             if (keyboard.hKey.wasPressedThisFrame) showKeyHelp = !showKeyHelp;
+
+            // 화면이 안 되면 로그로라도 확인할 수 있어야 한다. G를 누르면 선택된
+            // 소방차의 목표 선택 내역을 Console에 찍는다.
+            if (keyboard.gKey.wasPressedThisFrame) LogTargetPicks();
 
             if (keyboard.rKey.wasPressedThisFrame) ResetMap();
 

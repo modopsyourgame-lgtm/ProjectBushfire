@@ -884,7 +884,8 @@ namespace Bushfire.EditorTools
                         seed, r.suppressed, r.lost, r.timedOut ? "O" : "", r.gameMinutes,
                         r.waterUsed, r.score.Total));
 
-                    report.AppendLine($"          └ {r.truckStates}");
+                    report.AppendLine($"          └ 종료 {r.truckStates}");
+                    report.AppendLine($"          └ 첫살수 {r.firstSprayStates ?? "(살수 없음)"}");
                 }
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
@@ -1356,7 +1357,17 @@ namespace Bushfire.EditorTools
         {
             var parts = new List<string>();
             foreach (Units.FireTruck truck in units.Trucks)
-                parts.Add(truck.Lost ? "소실" : $"{truck.Activity}({truck.IdleReason})/{truck.Water:F0}L");
+            {
+                if (truck.Lost) { parts.Add("소실"); continue; }
+
+                // 목표 선택 내역까지 찍는다. 화면에 안 뜰 때 코드가 실제로 값을
+                // 채우는지 여기서 먼저 갈린다.
+                Sim.FireGrid.TargetPick pick = truck.LastPick;
+                parts.Add($"{truck.Activity}/{truck.Water:F0}L " +
+                          $"[목표 {pick.chosen.x},{pick.chosen.y} {pick.chosenDistance:F1} · " +
+                          $"최근접 {pick.nearestDistance:F1} · " +
+                          $"후보 {pick.candidatesInZone}/{pick.candidatesTotal}]");
+            }
             return string.Join(" ", parts);
         }
 
@@ -1365,6 +1376,12 @@ namespace Bushfire.EditorTools
             public float fireScale;
             public int ignitions, suppressed, lost, firebreak, wetted;
             public string truckStates;
+
+            /// <summary>
+            /// 소방차가 처음 살수를 시작한 순간의 상태. 판 종료 시점만 찍으면 불이 이미
+            /// 꺼져 후보가 0으로 나와, 목표 선택 코드가 도는지 아닌지 갈리지 않는다.
+            /// </summary>
+            public string firstSprayStates;
             public bool timedOut;
             public float gameMinutes;
             public float waterUsed;
@@ -1408,12 +1425,25 @@ namespace Bushfire.EditorTools
             float maxSim = (config.MissionLimitGameHours * 60f + 60f) / toGameMin;
 
             bool dispatched = false;
+            string firstSpray = null;
 
             for (float t = 0f; t < maxSim; t += step)
             {
                 grid.Tick(step);
                 units.Tick(step, grid);
                 mission.Tick(step, grid, units, units.Station);
+
+                // 살수를 시작한 첫 순간을 붙잡는다. 이때의 목표 선택 내역이 있어야
+                // "코드가 도는가"와 "어느 필터가 걸렀는가"를 볼 수 있다.
+                if (firstSpray == null)
+                {
+                    foreach (Units.FireTruck truck in units.Trucks)
+                    {
+                        if (truck.Lost || truck.Activity != Units.TruckActivity.Suppressing) continue;
+                        firstSpray = DescribeTrucks(units);
+                        break;
+                    }
+                }
 
                 if (mission.Phase == Game.MissionPhase.Report) break;
                 if (mission.Phase != Game.MissionPhase.Active) continue;
@@ -1435,6 +1465,7 @@ namespace Bushfire.EditorTools
                 firebreak = grid.FirebreakCount,
                 wetted = grid.WettedCount,
                 truckStates = DescribeTrucks(units),
+                firstSprayStates = firstSpray,
                 timedOut = mission.Phase != Game.MissionPhase.Report,
                 gameMinutes = mission.ReportGameMinutes,
                 waterUsed = WaterUsedBy(units),

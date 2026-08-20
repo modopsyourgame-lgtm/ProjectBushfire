@@ -88,6 +88,12 @@ namespace Bushfire.Units
         /// <summary>통제 후 잔불정리 중인지. 화면에 "진화 중"과 구분해 적는다.</summary>
         public bool MoppingUp { get; private set; }
 
+        /// <summary>
+        /// 이 소방차의 직전 목표 선택 내역. 격자에 하나만 두면 소방차 3대가 매 틱
+        /// 서로 덮어써서, 화면에 남의 값이 뜨거나 빈 값이 뜬다. 유닛마다 들고 있어야 한다.
+        /// </summary>
+        public FireGrid.TargetPick LastPick { get; private set; }
+
         /// <summary>담당 구역의 중심. 화면에 후보를 그릴 때 같은 조건을 쓰기 위함이다.</summary>
         public Vector2 CommandAnchor => commandAnchor;
 
@@ -354,9 +360,14 @@ namespace Bushfire.Units
             // 상태만으로 갈리므로, 소방차가 Mission을 알 필요가 없다.
             bool moppingUp = grid.ActiveFrontCells == 0;
 
-            if (!grid.TryFindSuppressibleCell(Position, chaseRange, out Vector2Int fire,
-                                              commandAnchor, config.RedeployRangeCells,
-                                              moppingUp))
+            bool foundFire = grid.TryFindSuppressibleCell(
+                Position, chaseRange, out Vector2Int fire,
+                commandAnchor, config.RedeployRangeCells, moppingUp);
+
+            // 내 호출 직후에 읽어 둔다. 다음 소방차가 Tick하면 격자 값은 덮인다.
+            LastPick = grid.LastTargetPick;
+
+            if (!foundFire)
             {
                 TickSlowSpread(dt, grid, config);
                 return;
