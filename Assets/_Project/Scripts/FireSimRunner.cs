@@ -97,6 +97,18 @@ namespace Bushfire
         private bool shopOpen;
         private Vector2 reportScroll;
         private string shopMessage = "";
+
+        /// <summary>조작키 안내를 펼칠지. 목록이 길어 화면을 넘기므로 기본은 접어 둔다.</summary>
+        private bool showKeyHelp;
+
+        /// <summary>왼쪽 패널 스크롤 위치. 항목이 늘어도 잘리지 않게 한다.</summary>
+        private Vector2 hudScroll;
+
+        /// <summary>
+        /// 위쪽 통계 패널의 높이. 화면이 낮으면 절반까지만 쓴다 —
+        /// 아래 패널이 이 값에 맞춰 내려오므로 둘이 겹치지 않는다.
+        /// </summary>
+        private static float StatsPanelHeight => Mathf.Min(400f, Screen.height * 0.5f);
         private Vector2 shopScroll;
 
         // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=항상 패닝.
@@ -583,7 +595,7 @@ namespace Bushfire
 
             if (!showStats) return;
 
-            GUILayout.BeginArea(new Rect(10f, 10f, 280f, 400f), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(10f, 10f, 280f, StatsPanelHeight), GUI.skin.box);
             GUILayout.Label(paused
                 ? "배속   ▮▮ 일시정지 — 명령 가능"
                 : $"배속   {CurrentTimeScale:F0}x");
@@ -1222,7 +1234,13 @@ namespace Bushfire
         {
             if (unitManager == null) return;
 
-            GUILayout.BeginArea(new Rect(10f, 420f, 280f, 300f), GUI.skin.box);
+            // 화면 아래로 넘치면 조작키도 진단 줄도 안 보인다. 남은 높이에 맞춘다.
+            // 시작 위치를 위 패널에 연동해야 화면이 낮을 때 겹치지 않는다.
+            float panelTop = 10f + StatsPanelHeight + 10f;
+            float panelHeight = Mathf.Max(120f, Screen.height - panelTop - 12f);
+
+            GUILayout.BeginArea(new Rect(10f, panelTop, 280f, panelHeight), GUI.skin.box);
+            hudScroll = GUILayout.BeginScrollView(hudScroll);
 
             if (unitManager.Selected.Count == 0)
             {
@@ -1258,7 +1276,36 @@ namespace Bushfire
                 }
             }
 
+            // 목표 선택 진단. "왜 저기로 갔지?"를 숫자로 확인한다 —
+            // 구역 밖 최근접과 실제로 고른 셀이 다르면 담당 구역 필터가 거른 것이다.
+            // 유닛 정보 바로 아래에 둔다. 조작키 안내 뒤로 밀리면 접었을 때 안 보인다.
+            if (unitManager.Selected.Count == 1 &&
+                unitManager.Selected[0] is FireTruck { Lost: false })
+            {
+                Sim.FireGrid.TargetPick pick = grid.LastTargetPick;
+                if (pick.candidatesTotal > 0)
+                {
+                    GUILayout.Space(4f);
+                    GUILayout.Label(
+                        $"목표 ({pick.chosen.x},{pick.chosen.y}) {pick.chosenDistance:F1}셀");
+                    GUILayout.Label(
+                        $"최근접 ({pick.nearestAnywhere.x},{pick.nearestAnywhere.y}) " +
+                        $"{pick.nearestDistance:F1}셀");
+                    GUILayout.Label($"후보 구역내 {pick.candidatesInZone}/{pick.candidatesTotal}");
+                }
+            }
+
             GUILayout.Space(6f);
+
+            if (!showKeyHelp)
+            {
+                GUILayout.Label("[H] 조작키 보기");
+                GUILayout.EndScrollView();
+                GUILayout.EndArea();
+                return;
+            }
+
+            GUILayout.Label("── 조작 ──");
             GUILayout.Label("좌클릭 선택(겹치면 순환) / 좌드래그 박스");
             GUILayout.Label("우클릭 빈땅 = 이동 (물 안 씀)");
             GUILayout.Label("우클릭 = 배치. 사거리 안 불은 자동 살수");
@@ -1269,26 +1316,19 @@ namespace Bushfire
             GUILayout.Label(unitManager.HasCrewSelected
                 ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
                 : "우드래그 ▶ 화면 이동");
-            GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
+            GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
-            // 목표 선택 진단. "왜 저기로 갔지?"를 숫자로 확인한다 —
-            // 구역 밖 최근접과 실제로 고른 셀이 다르면 담당 구역 필터가 거른 것이다.
-            if (unitManager.Selected.Count == 1 &&
-                unitManager.Selected[0] is Units.FireTruck { Lost: false })
-            {
-                Sim.FireGrid.TargetPick pick = grid.LastTargetPick;
-                if (pick.candidatesTotal > 0)
-                    GUILayout.Label(
-                        $"목표 {pick.chosen.x},{pick.chosen.y} {pick.chosenDistance:F1}셀  " +
-                        $"최근접 {pick.nearestAnywhere.x},{pick.nearestAnywhere.y} " +
-                        $"{pick.nearestDistance:F1}셀  " +
-                        $"후보 구역내 {pick.candidatesInZone}/{pick.candidatesTotal}");
-            }
 
-            GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
+            // 플레이 조작과 측정·디버그를 나눈다. 섞어 두면 목록이 길어져
+            // 정작 자주 쓰는 줄이 묻힌다.
+            GUILayout.Space(6f);
+            GUILayout.Label("── 측정 ──");
+            GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
             GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
             GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
+
+            GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
 
@@ -1358,6 +1398,8 @@ namespace Bushfire
                 unitManager.SelectAll();
                 Debug.Log($"[명령] 전체 선택 — {unitManager.Selected.Count}개 유닛");
             }
+
+            if (keyboard.hKey.wasPressedThisFrame) showKeyHelp = !showKeyHelp;
 
             if (keyboard.rKey.wasPressedThisFrame) ResetMap();
 
