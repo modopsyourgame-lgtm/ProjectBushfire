@@ -445,6 +445,9 @@ namespace Bushfire.Render
         /// <summary>미리보기 선의 양 끝이 도로·하천에 걸렸는지. 색으로 알린다.</summary>
         public bool FirebreakPreviewAnchored { get; set; }
 
+        /// <summary>SEAT 지연제 살포 드래그 미리보기. 방화선과 색이 달라야 헷갈리지 않는다.</summary>
+        public IReadOnlyList<Vector2Int> RetardantPreview { get; set; }
+
         /// <summary>N분 뒤 불이 도달할 것으로 보이는 선. 점선으로 그린다.</summary>
         public IReadOnlyList<Vector2Int> PredictedFrontCells { get; set; }
 
@@ -482,6 +485,14 @@ namespace Bushfire.Render
                     SetCell(dozer.PlannedCells[i], palette.FirebreakPlanColor);
             }
 
+            // SEAT가 아직 안 뿌린 구간. 어디까지 그을 수 있는지가 곧 적재량이라
+            // 남은 계획이 보여야 판단이 선다.
+            foreach (Aircraft craft in units.Aircraft)
+            {
+                for (int i = craft.PlanIndex; i < craft.PlannedLine.Count; i++)
+                    SetCell(craft.PlannedLine[i], palette.Fade(palette.RetardantColor));
+            }
+
             // 예상 도달선을 먼저 깔아 미리보기가 그 위에 오게 한다.
             if (PredictedFrontCells != null)
             {
@@ -492,6 +503,12 @@ namespace Bushfire.Render
                     if (i % 3 == 2) continue;   // 두 칸 찍고 한 칸 비운다
                     SetCell(PredictedFrontCells[i], palette.OrderMarkerColor);
                 }
+            }
+
+            if (RetardantPreview != null)
+            {
+                foreach (Vector2Int cell in RetardantPreview)
+                    SetCell(cell, palette.RetardantColor);
             }
 
             if (FirebreakPreview != null)
@@ -546,9 +563,12 @@ namespace Bushfire.Render
                 // 선택된 유닛의 작업 범위. 사거리 안에 들어왔는지 눈으로 봐야 판단이 된다.
                 if (units.IsSelected(unit) && simConfig != null)
                 {
-                    float radius = unit is FireTruck
-                        ? simConfig.SprayRangeCells
-                        : simConfig.CrewWorkRadiusCells;
+                    float radius = unit switch
+                    {
+                        FireTruck => simConfig.SprayRangeCells,
+                        Aircraft => simConfig.AerialDropRadiusCells,
+                        _ => simConfig.CrewWorkRadiusCells,
+                    };
                     DrawCircleOutline(unit.Position, radius, palette.RangeRingColor);
                 }
 
@@ -561,6 +581,7 @@ namespace Bushfire.Render
                 {
                     FireTruck => palette.FireTruckColor,
                     Bulldozer => palette.FirebreakPlanColor,
+                    Aircraft => palette.AircraftColor,
                     _ => palette.CrewSquadColor,
                 };
                 FillSquare(unit.CurrentCell, unitMarkerSize, Tint(color));

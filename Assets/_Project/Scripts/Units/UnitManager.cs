@@ -34,9 +34,24 @@ namespace Bushfire.Units
 
         private readonly List<CrewSquad> crews = new();
         private readonly List<Bulldozer> dozers = new();
+        private readonly List<Aircraft> aircraft = new();
 
         /// <summary>출동한 대원 분대 전부.</summary>
         public IReadOnlyList<CrewSquad> Crews => crews;
+
+        /// <summary>출동한 항공기 전부. 상점에서 사야 생긴다.</summary>
+        public IReadOnlyList<Aircraft> Aircraft => aircraft;
+
+        /// <summary>이번 판의 총 출격 횟수. 정산에서 출격료가 된다.</summary>
+        public int TotalSorties
+        {
+            get
+            {
+                int total = 0;
+                foreach (Aircraft craft in aircraft) total += craft.Sorties;
+                return total;
+            }
+        }
 
         /// <summary>출동한 불도저 전부. 상점에서 사야 생긴다.</summary>
         public IReadOnlyList<Bulldozer> Dozers => dozers;
@@ -228,6 +243,19 @@ namespace Bushfire.Units
         {
             if (selected.Count == 0) return null;
 
+            // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
+            // 방식은 기체가 여러 대가 되는 순간 조작이 불가능해진다.
+            var heliMessages = new List<string>();
+            foreach (Unit unit in selected)
+            {
+                if (unit is not Aircraft { Lost: false, CarriesRetardant: false } heli) continue;
+
+                heli.OrderDrop(cell);
+                heliMessages.Add($"{heli.Name}: ({cell.x},{cell.y}) 물 투하");
+            }
+
+            if (heliMessages.Count > 0) return string.Join(" / ", heliMessages);
+
             WaterPoint point = FindWaterPointNear(cell);
 
             // 차가 여러 대면 "찍은 그 차"에 타야 한다. 선두 차만 보면 옆 차를 찍었을 때
@@ -348,6 +376,39 @@ namespace Bushfire.Units
         }
 
         /// <summary>
+        /// <summary>
+        /// SEAT가 선택돼 있는지. 우드래그를 지연제 살포로 볼지 가른다.
+        /// </summary>
+        public bool HasSeatSelected
+        {
+            get
+            {
+                foreach (Unit unit in selected)
+                    if (unit is Aircraft { Lost: false, CarriesRetardant: true }) return true;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 우드래그로 그은 경로를 SEAT 살포 선으로 넘긴다.
+        /// 방화선과 달리 미착화 지대에 뿌리는 것이라, 불 위를 지나도 거부하지 않는다 —
+        /// 타는 셀은 ApplyRetardant가 알아서 건너뛴다.
+        /// </summary>
+        public string CommandRetardantLine(IReadOnlyList<Vector2Int> cells)
+        {
+            var messages = new List<string>();
+
+            foreach (Unit unit in selected)
+            {
+                if (unit is not Aircraft { Lost: false, CarriesRetardant: true } seat) continue;
+
+                seat.OrderRetardantLine(cells);
+                messages.Add($"{seat.Name}: {cells.Count}셀 지연제 살포");
+            }
+
+            return messages.Count > 0 ? string.Join(" / ", messages) : null;
+        }
+
         /// 우드래그. 선택된 유닛에게 그 경로를 방화선으로 파게 한다.
         /// 불도저가 섞여 있으면 불도저를 우선한다 — 10배 빠르므로 대원에게 시키면 낭비다.
         /// </summary>
@@ -446,7 +507,47 @@ namespace Bushfire.Units
                 dozers.Add(dozer);
                 units.Add(dozer);
             }
+
+            SpawnAircraft(start);
         }
+
+        /// <summary>
+        /// 항공기는 헬리패드·격납고에서 뜬다. 프로토타입에서는 소방서를 그 자리로 쓴다.
+        /// 기지에서 적재하고 왕복하므로, 기지 위치가 곧 왕복 시간이다.
+        /// </summary>
+        private void SpawnAircraft(Vector2 basePosition)
+        {
+            if (profile == null) return;
+
+            AddAircraft(AircraftKind.LightHeli, profile.LightHeliCount, basePosition);
+            AddAircraft(AircraftKind.MediumHeli, profile.MediumHeliCount, basePosition);
+            AddAircraft(AircraftKind.Seat, profile.SeatCount, basePosition);
+        }
+
+        private void AddAircraft(AircraftKind kind, int count, Vector2 basePosition)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                // 기지에서 조금씩 벌려 놓아야 화면에서 겹치지 않는다.
+                var offset = new Vector2(6f, i * 3f - 3f);
+                string baseName = kind switch
+                {
+                    AircraftKind.LightHeli => "경헬기",
+                    AircraftKind.MediumHeli => "중형 헬기",
+                    _ => "SEAT",
+                };
+                string label = count > 1 ? $"{baseName} {i + 1}" : baseName;
+
+                var craft = new Aircraft(kind, basePosition + offset, config, label);
+
+                aircraft.Add(craft);
+                units.Add(craft);
+            }
+        }
+
+        /// <summary>벤치 전용. 항공기를 강제로 배치해 유무 대조를 만든다.</summary>
+        public void SpawnAircraftForTest(AircraftKind kind, int count, Vector2 basePosition) =>
+            AddAircraft(kind, count, basePosition);
 
         /// <summary>
         /// 도로·하천 위에 급수 지점을 흩뿌린다.

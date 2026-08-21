@@ -952,6 +952,637 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 항공 유닛이 실제로 값을 하는지 잰다 — 있을 때와 없을 때의 소실 차이.
+        ///
+        /// 480분 기준이다. 항공기는 왕복이 제약이라 짧게 자르면 한두 번밖에 못 뜬다.
+        /// 120분으로 재면 "출격 대기 중"인 상태를 결과로 보고하게 된다.
+        ///
+        /// 지연제는 따로 잰다. 물 투하는 지금 타는 불을 끄고 지연제는 안 탄 곳을
+        /// 못 타게 하므로, 섞어서 재면 어느 쪽이 들었는지 갈리지 않는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Aircraft")]
+        public static void RunAircraftBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[항공] 대형 화재 12시드 · 미션 11 · 판 제한 480분");
+            report.AppendLine(config.DescribeBalance());
+            report.AppendLine();
+            report.AppendLine("조건                소실중앙  진화중앙  출격  출격료  점수중앙  깐셀  막아낸셀");
+
+            foreach ((Units.AircraftKind kind, int count, float damp, float block, string label) in new[]
+                     {
+                         (Units.AircraftKind.LightHeli,  0, 0f,   0f,   "항공 없음"),
+                         (Units.AircraftKind.LightHeli,  2, 0f,   0f,   "경헬기 2기"),
+                         (Units.AircraftKind.MediumHeli, 2, 0f,   0f,   "중형 헬기 2기"),
+                         (Units.AircraftKind.Seat,       1, 0f,   0f,   "SEAT · 임계만"),
+                         (Units.AircraftKind.Seat,       1, 0.6f, 0.3f, "SEAT · 감쇠+차단"),
+                         (Units.AircraftKind.MediumHeli, 2, 0.6f, 0.3f, "중형 2 + SEAT 1"),
+                     })
+            {
+                var lost = new List<float>();
+                var suppressed = new List<float>();
+                var totals = new List<float>();
+                int sorties = 0, retardant = 0, grounded = 0;
+                float sortieCost = 0f;
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    AirProbe probe = MeasureAircraft(seed, kind, count, damp, block,
+                                                     label.StartsWith("중형 2 +"));
+                    lost.Add(probe.lost);
+                    suppressed.Add(probe.suppressed);
+                    totals.Add(probe.total);
+                    sorties += probe.sorties;
+                    sortieCost += probe.sortieCost;
+                    retardant += probe.retardantCells;
+                    grounded += probe.groundedSeeds;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-18} {1,9:F0} {2,9:F0} {3,5} {4,7:F0} {5,9:F0} {6,7} {7,9}",
+                    label, Median(lost), Median(suppressed), sorties, sortieCost,
+                    Median(totals), retardant, grounded));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 항공기가 실제로 뜨는지만 1시드로 빠르게 본다.
+        /// 본 벤치는 25분이 걸리므로, 다 돌린 뒤에 "한 번도 안 떴다"를 보는 것은
+        /// 이번 작업에서 이미 한 번 겪었다. 먼저 이걸로 확인하고 본 벤치를 돌린다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Aircraft (Probe)")]
+        public static void RunAircraftProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.FindProperty("aircraftMaxWindSpeed").floatValue = 9999f;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed: LargeFireSeeds[0]);
+
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
+            units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
+
+            var report = new StringBuilder();
+            report.AppendLine($"[항공 프로브] 유효풍속 {grid.EffectiveWindSpeed:F0} · " +
+                              $"이륙한계 {config.AircraftMaxWindSpeed:G} · 기체 {units.Aircraft.Count}기");
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            bool dispatched = false;
+            float nextAirOrder = 0f, nextSample = 0f;
+
+            for (float t = 0f; t < 120f / toGameMin; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderAircraft(grid, units, config);
+                }
+
+                if (mission.ElapsedGameMinutes >= nextSample)
+                {
+                    nextSample = mission.ElapsedGameMinutes + 20f;
+                    foreach (Units.Aircraft craft in units.Aircraft)
+                        report.AppendLine($"  {mission.ElapsedGameMinutes,5:F0}분 {craft.Name,-8} " +
+                                          $"{craft.Activity,-9} 적재 {craft.Load,6:F0}L " +
+                                          $"출격 {craft.Sorties} · {craft.StatusText}");
+                }
+            }
+
+            report.AppendLine($"[화선] 중심 ({grid.BurningCentroid.x:F0},{grid.BurningCentroid.y:F0}) · " +
+                              $"확산방향 ({grid.SpreadDirection.x:F2},{grid.SpreadDirection.y:F2}) · " +
+                              $"최대반경 {grid.MaxRadiusCells:F0}셀");
+            report.AppendLine($"[결과] 출격 {units.TotalSorties}회 · " +
+                              $"지연제 누계 {grid.RetardantCellsApplied}셀 · 막아낸 {grid.RetardantHeldCells}셀 · " +
+                              $"소실 {grid.LostCount} · 진화 {grid.SuppressedCount}");
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 지연제의 지속 시간과 효과 강도를 맞춘다.
+        ///
+        /// 소실 셀만 보면 화재 전개의 난수에 묻혀 몇 %p가 의미를 잃는다.
+        /// 그래서 "지연제가 없었으면 붙었을 셀"을 직접 세는 열을 같이 본다 —
+        /// 띠가 일을 했는지와 그 결과 땅이 덜 탔는지는 다른 질문이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Retardant")]
+        public static void RunRetardantBench()
+        {
+            SimConfig probe = BuildScoringConfig();
+            if (probe == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[지연제] 대형 화재 5시드 · 미션 11 · 판 제한 480분 · SEAT 1기");
+            report.AppendLine(probe.DescribeBalance());
+            report.AppendLine();
+            report.AppendLine("설정              소실중앙  깐셀   막아낸셀  진화중앙");
+
+            foreach ((float mult, float hours, string label) in new[]
+                     {
+                         (1f,  6f,  "SEAT 없음"),
+                         (3f,  6f,  "x3 · 6시간"),
+                         (6f,  6f,  "x6 · 6시간"),
+                         (3f,  12f, "x3 · 12시간"),
+                         (6f,  12f, "x6 · 12시간"),
+                         (12f, 8f,  "x12 · 8시간"),
+                     })
+            {
+                var lost = new List<float>();
+                var suppressed = new List<float>();
+                int applied = 0, held = 0;
+
+                for (int i = 0; i < 5; i++)
+                {
+                    AirProbe r = MeasureRetardant(LargeFireSeeds[i], mult, hours, mult > 1f);
+                    lost.Add(r.lost);
+                    suppressed.Add(r.suppressed);
+                    applied += r.retardantCells;
+                    held += r.groundedSeeds;      // 이 벤치에서는 막아낸 셀 수로 쓴다
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-16} {1,9:F0} {2,7} {3,9} {4,9:F0}",
+                    label, Median(lost), applied, held, Median(suppressed)));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 지연제 기구 자체를 잰다 — 조준 로직을 빼고, 불의 진로를 가로질러
+        /// 띠를 직접 깔아 놓고 불이 넘는지만 본다.
+        ///
+        /// SEAT를 띄워서 재면 "띠가 약한 것"과 "띠를 엉뚱한 데 그은 것"이 안 갈린다.
+        /// 지속·강도를 맞추려면 먼저 기구가 어느 세기에서 버티는지를 알아야 한다.
+        ///
+        /// 판정은 풍하 최대 확산 거리로 한다. 띠를 40셀 앞에 두었으므로
+        /// 그 근처에 멈추면 막은 것이고, 한참 넘어가면 뚫린 것이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Retardant Belt")]
+        public static void RunRetardantBeltBench()
+        {
+            SimConfig probe = BuildScoringConfig();
+            if (probe == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[지연제 띠] 대형 화재 5시드 · 미션 11 · 480분 · 발화점 40셀 풍하에 띠");
+            report.AppendLine(probe.DescribeBalance());
+            report.AppendLine();
+            report.AppendLine("모델                      소실중앙  띠너머중앙  막아낸셀");
+
+            foreach ((float mult, float damp, float block, int width, string label) in new[]
+                     {
+                         (1f,  0f,   0f,   0,  "띠 없음"),
+                         (3f,  0f,   0f,   6,  "임계 x3만"),
+                         (12f, 0f,   0f,   6,  "임계 x12만"),
+                         (3f,  0.6f, 0f,   6,  "x3 + 열감쇠 0.6"),
+                         (3f,  0.9f, 0f,   6,  "x3 + 열감쇠 0.9"),
+                         (3f,  0.6f, 0.3f, 6,  "x3 + 감쇠 + 차단"),
+                         (3f,  0.6f, 0.3f, 3,  "위와 같음 · 3폭"),
+                     })
+            {
+                var beyond = new List<float>();
+                var lost = new List<float>();
+                int held = 0;
+
+                for (int i = 0; i < 5; i++)
+                {
+                    (float b2, int h, int l) = MeasureBelt(
+                        LargeFireSeeds[i], mult, damp, block, width);
+                    beyond.Add(b2);
+                    lost.Add(l);
+                    held += h;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-24} {1,9:F0} {2,11:F0} {3,9}",
+                    label, Median(lost), Median(beyond), held));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 띠 벤치가 무엇을 재고 있는지 한 시드로 펼쳐 본다.
+        ///
+        /// 소실이 전 조건에서 같고 "띠 너머"가 띠 없는 조건에서도 0이면
+        /// 두 지표가 서로 모순이다. 그럴 때는 값을 더 돌리지 말고
+        /// 시간대별로 찍어서 무엇이 어디로 가는지부터 봐야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Retardant Belt (Probe)")]
+        public static void RunBeltProbe()
+        {
+            int seed = LargeFireSeeds[0];
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.FindProperty("twoIgnitionMission").intValue = 99;
+            tweak.FindProperty("threeIgnitionMission").intValue = 99;
+            tweak.FindProperty("retardantBlockConcentration").floatValue = 0.3f;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+            var report = new StringBuilder();
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool laid = false;
+            float nextSample = 0f;
+            Vector2 layDirection = Vector2.right;
+            Vector2Int origin = Vector2Int.zero;
+            int applied = 0;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (!laid)
+                {
+                    laid = true;
+                    origin = mission.IgnitionCell;
+                    layDirection = BeltAxis(config);
+                    applied = LayBeltCounted(grid, config, origin, 6);
+                    report.AppendLine($"[띠] 발화점 ({origin.x},{origin.y}) · " +
+                                      $"확산방향 ({layDirection.x:F2},{layDirection.y:F2}) · " +
+                                      $"실제로 깐 셀 {applied}");
+                }
+
+                if (mission.ElapsedGameMinutes >= nextSample)
+                {
+                    nextSample = mission.ElapsedGameMinutes + 60f;
+                    report.AppendLine($"  {mission.ElapsedGameMinutes,5:F0}분 " +
+                                      $"연소 {grid.BurningCount,5} 소실 {grid.LostCount,6} " +
+                                      $"최대반경 {grid.MaxRadiusCells,5:F0} " +
+                                      $"중심 ({grid.BurningCentroid.x:F0},{grid.BurningCentroid.y:F0}) " +
+                                      $"띠너머 {BurntBeyondBelt(grid, config, origin):F0} " +
+                                      $"막아낸 {grid.RetardantHeldCells} " +
+                                      $"지연제남음 {grid.RetardantCells}");
+                }
+            }
+
+            report.AppendLine($"[끝] 소실 {grid.LostCount} · 연소 {grid.BurningCount} · " +
+                              $"소진 {grid.BurntCount} · 막아낸 {grid.RetardantHeldCells} · " +
+                              $"종료 {mission.Phase}");
+            Debug.Log(report.ToString());
+        }
+
+        private static int LayBeltCounted(FireGrid grid, SimConfig config,
+                                          Vector2Int ignition, int width)
+        {
+            Vector2 wind = BeltAxis(config);
+
+            Vector2 centre = new Vector2(ignition.x, ignition.y) + wind * BeltDistanceCells;
+            var across = new Vector2(-wind.y, wind.x);
+            int span = Mathf.Max(grid.Width, grid.Height);
+            int applied = 0;
+
+            for (int w = 0; w < width; w++)
+            {
+                Vector2 line = centre + wind * w;
+                for (int i = -span; i <= span; i++)
+                {
+                    Vector2 point = line + across * i;
+                    if (grid.ApplyRetardant(Mathf.RoundToInt(point.x), Mathf.RoundToInt(point.y)))
+                        applied++;
+                }
+            }
+            return applied;
+        }
+
+        private static (float beyond, int held, int lost) MeasureBelt(
+            int seed, float mult, float damp, float block, int width)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+
+            // 동시 발화를 1건으로 고정한다. 서로 떨어진 불이 여럿이면 "띠 너머"도
+            // "발화점에서 몇 셀"도 정의되지 않아, 띠가 아니라 배치 운을 재게 된다.
+            // 규모 계수는 건드리지 않으므로 미션 11의 불 세기는 그대로다.
+            tweak.FindProperty("twoIgnitionMission").intValue = 99;
+            tweak.FindProperty("threeIgnitionMission").intValue = 99;
+
+            tweak.FindProperty("retardantIgnitionMultiplier").floatValue = mult;
+            tweak.FindProperty("retardantHeatDampFactor").floatValue = damp;
+            tweak.FindProperty("retardantBlockConcentration").floatValue = block;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool laid = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                // 불이 붙자마자 진로를 가로질러 깐다. 소방차는 부르지 않는다 —
+                // 띠만 남겨야 띠의 값이 나온다.
+                if (!laid && width > 0)
+                {
+                    laid = true;
+                    LayBelt(grid, config, mission.IgnitionCell, width);
+                }
+            }
+
+            // 띠 너머로 얼마나 갔는지가 판정이다. 풍하 최대 거리는 맵 가장자리에
+            // 걸려 포화되므로 조건을 갈라내지 못한다 — 실제로 전 조건 69로 같았다.
+            return (BurntBeyondBelt(grid, config, mission.IgnitionCell),
+                    grid.RetardantHeldCells, grid.LostCount);
+        }
+
+        /// <summary>띠 너머에서 탄 셀의 수. 띠를 넘었는지가 이 벤치의 판정이다.</summary>
+        private static float BurntBeyondBelt(FireGrid grid, SimConfig config, Vector2Int ignition)
+        {
+            Vector2 wind = BeltAxis(config);
+
+            int count = 0;
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Sim.CellState state = grid.GetCell(x, y).state;
+                    if (state != Sim.CellState.Burnt && state != Sim.CellState.Burning &&
+                        state != Sim.CellState.Smouldering) continue;
+
+                    float along = Vector2.Dot(new Vector2(x - ignition.x, y - ignition.y), wind);
+                    if (along > BeltDistanceCells) count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// 띠를 그을 축. 바람 방향을 직접 쓴다.
+        ///
+        /// FireGrid.SpreadDirection은 연소 무게중심에서 뽑으므로 동시 발화가
+        /// 여러 건이면 아무 데도 아닌 평균점을 가리킨다 — 실제로 불은 북으로 가는데
+        /// 방향은 동이라고 나와 띠를 엉뚱한 축에 그었다.
+        /// </summary>
+        /// <summary>띠를 발화점에서 몇 셀 앞에 그을지. 미션 11의 불 하나는 480분에
+        /// 반경 42셀까지만 간다 — 그보다 멀리 두면 불이 닿지도 않아 시험이 안 된다.</summary>
+        private const float BeltDistanceCells = 20f;
+
+        private static Vector2 BeltAxis(SimConfig config)
+        {
+            Vector2 wind = config.WindDirection;
+            return wind.sqrMagnitude < 0.01f ? Vector2.right : wind.normalized;
+        }
+
+        /// <summary>발화점에서 풍하로 40셀 앞에, 바람에 직각으로 맵을 가로지르는 띠.</summary>
+        private static void LayBelt(FireGrid grid, SimConfig config,
+                                    Vector2Int ignition, int width)
+        {
+            Vector2 wind = BeltAxis(config);
+
+            Vector2 centre = new Vector2(ignition.x, ignition.y) + wind * BeltDistanceCells;
+            var across = new Vector2(-wind.y, wind.x);
+            int span = Mathf.Max(grid.Width, grid.Height);
+
+            for (int w = 0; w < width; w++)
+            {
+                Vector2 line = centre + wind * w;
+                for (int i = -span; i <= span; i++)
+                {
+                    Vector2 point = line + across * i;
+                    grid.ApplyRetardant(Mathf.RoundToInt(point.x), Mathf.RoundToInt(point.y));
+                }
+            }
+        }
+
+        private static AirProbe MeasureRetardant(int seed, float mult, float hours, bool withSeat)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.FindProperty("aircraftMaxWindSpeed").floatValue = 9999f;
+            tweak.FindProperty("retardantIgnitionMultiplier").floatValue = mult;
+            tweak.FindProperty("retardantGameHours").floatValue = hours;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            if (withSeat) units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool dispatched = false;
+            float nextAirOrder = 0f;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderAircraft(grid, units, config);
+                }
+            }
+
+            return new AirProbe
+            {
+                lost = grid.LostCount,
+                suppressed = grid.SuppressedCount,
+                retardantCells = grid.RetardantCellsApplied,
+                groundedSeeds = grid.RetardantHeldCells,
+                total = mission.Score.Total,
+            };
+        }
+
+        private struct AirProbe
+        {
+            public int lost, suppressed, sorties, retardantCells, groundedSeeds;
+            public float total, sortieCost;
+        }
+
+        /// <summary>항공기를 강제로 배치해 한 판을 돌린다. 상점을 거치지 않는다.</summary>
+        private static AirProbe MeasureAircraft(int seed, Units.AircraftKind kind, int count,
+                                                float damp = 0f, float block = 0f,
+                                                bool addSeat = false)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            // 비화를 끄지 않으면 항공기가 낀 쪽만 난수 흐름이 갈라져, 항공 효과가
+            // 아니라 난수 차이를 재게 된다. 이 함정에는 이미 한 번 걸린 적이 있다.
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+
+            // 강풍 이륙 제한을 벤치에서만 푼다.
+            // 실제 값(75)으로는 미션 5 이상에서 유효풍속이 항상 그 위라 기체가
+            // 판 내내 못 뜬다 — 그러면 "항공기가 값을 하는가"가 아니라
+            // "이륙 금지가 걸렸는가"를 재게 된다. 임계 자체는 따로 판단할 문제다.
+            tweak.FindProperty("aircraftMaxWindSpeed").floatValue = 9999f;
+            tweak.FindProperty("retardantHeatDampFactor").floatValue = damp;
+            tweak.FindProperty("retardantBlockConcentration").floatValue = block;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+            if (count > 0)
+                units.SpawnAircraftForTest(kind, count, units.Station.Center);
+            if (addSeat)
+                units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool dispatched = false;
+            float nextAirOrder = 0f;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                // 항공기는 명령이 있어야 뜬다. 벤치에는 플레이어가 없으므로
+                // 주기적으로 목표를 새로 준다 — 그게 "제때 부르는 플레이어"다.
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderAircraft(grid, units, config);
+                }
+            }
+
+            return new AirProbe
+            {
+                groundedSeeds = grid.RetardantHeldCells,
+                lost = grid.LostCount,
+                suppressed = grid.SuppressedCount,
+                sorties = units.TotalSorties,
+                sortieCost = mission.Score.SortieCost,
+                retardantCells = grid.RetardantCellsApplied,
+                total = mission.Score.Total,
+            };
+        }
+
+        /// <summary>
+        /// 대기 중인 항공기에 목표를 준다.
+        /// 헬기는 화선의 연소 셀로, SEAT는 풍하 앞쪽에 가로지르는 선으로 보낸다 —
+        /// 지연제는 불 앞을 막는 것이므로 불이 붙은 자리에 뿌리면 의미가 없다.
+        /// </summary>
+        private static void OrderAircraft(FireGrid grid, Units.UnitManager units, SimConfig config)
+        {
+            foreach (Units.Aircraft craft in units.Aircraft)
+            {
+                if (craft.Lost || craft.Activity != Units.AircraftActivity.Idle) continue;
+                if (craft.Load <= 0f) continue;
+
+                if (!craft.CarriesRetardant)
+                {
+                    if (grid.TryFindSuppressibleCell(grid.BurningCentroid, 400f, out Vector2Int fire))
+                        craft.OrderDrop(fire);
+                    continue;
+                }
+
+                // 불의 머리에서 풍하로 조금 앞선 자리에, 바람에 직각으로 선을 긋는다.
+                Vector2 head = grid.BurningCentroid;
+                Vector2 wind = grid.SpreadDirection;
+                if (wind.sqrMagnitude < 0.01f) wind = Vector2.right;
+                wind.Normalize();
+
+                Vector2 centre = head + wind * BeltDistanceCells;
+                var across = new Vector2(-wind.y, wind.x);
+
+                var line = new List<Vector2Int>();
+                for (int i = -40; i <= 40; i++)
+                {
+                    Vector2 p = centre + across * i;
+                    var cell = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y));
+                    if (grid.InBounds(cell.x, cell.y)) line.Add(cell);
+                }
+
+                if (line.Count > 0) craft.OrderRetardantLine(line);
+            }
+        }
+
+        /// <summary>
         /// 성장 곡선을 잰다 — 미션이 오를수록 소방차가 못 막게 되는가.
         ///
         /// 세 값을 함께 찍어야 "화재가 커진 것"과 "소방차가 못 막게 된 것"이 갈린다.

@@ -805,7 +805,7 @@ namespace Bushfire.Sim
                     if (dx * dx + dy * dy > radiusSqr) continue;
 
                     // 착화까지 얼마나 남았나. 1에 가까울수록 곧 붙는다.
-                    float needed = cells[i].fuel.IgnitionEnergy;
+                    float needed = IgnitionEnergyOf(cells[i]);
                     if (needed <= 0f) continue;
                     float readiness = cells[i].heat / needed;
 
@@ -1475,6 +1475,113 @@ namespace Bushfire.Sim
         public int WettedCount { get; private set; }
 
         /// <summary>
+        /// 지연제를 반영한 실제 착화 임계. 지연제가 남아 있으면 그만큼 안 붙는다.
+        /// 물(수분)과 다른 축이다 — 수분은 열전달량을 깎고, 지연제는 임계 자체를 올린다.
+        /// </summary>
+        public float IgnitionEnergyOf(in Cell cell)
+        {
+            if (cell.fuel == null) return float.MaxValue;
+
+            float baseEnergy = cell.fuel.IgnitionEnergy;
+            if (cell.retardant <= 0f) return baseEnergy;
+
+            float gain = (config.RetardantIgnitionMultiplier - 1f) * Mathf.Clamp01(cell.retardant);
+            return baseEnergy * (1f + gain);
+        }
+
+        /// <summary>지연제가 남은 셀 수. 화면·벤치 표시용.</summary>
+        public int RetardantCells { get; private set; }
+
+        /// <summary>
+        /// 이번 판에 지연제를 얹은 셀의 누계. 지연제는 몇 시간이면 사라지므로
+        /// 판이 끝난 시점의 남은 수로는 "띠를 긋기는 했는가"를 알 수 없다.
+        /// </summary>
+        public int RetardantCellsApplied { get; private set; }
+
+        /// <summary>
+        /// 지연제가 없었으면 붙었을 셀의 수 — 띠가 실제로 막아낸 양이다.
+        ///
+        /// 소실 셀로 재면 화재 전개의 난수에 묻혀 몇 %p 차이가 의미를 잃는다.
+        /// "열이 원래 임계는 넘었는데 올라간 임계는 못 넘은" 셀을 직접 세면
+        /// 띠가 일을 했는지가 난수와 무관하게 나온다.
+        /// </summary>
+        public int RetardantHeldCells { get; private set; }
+
+        private bool[] retardantHeldOnce;
+
+        /// <summary>확산 패스에서 셀마다 읽으면 비싸므로 틱 시작에 한 번 담아 둔다.</summary>
+        private float retardantDamp;
+
+        /// <summary>
+        /// 지연제 살포. 미착화 셀에만 얹는다 — 이미 타는 곳에 뿌려야 소용이 없다.
+        /// 하늘에서 방화선을 긋는 것이라, 실제로는 선 형태로 여러 셀에 이어 뿌린다.
+        /// </summary>
+        public bool ApplyRetardant(int x, int y)
+        {
+            if (!InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            if (cells[i].state != CellState.Unburnt) return false;
+            if (!IsCellFlammable(cells[i])) return false;
+
+            // 이미 깔린 자리에 덧뿌린 것은 새로 그은 띠가 아니다.
+            if (cells[i].retardant <= 0f) RetardantCellsApplied++;
+
+            cells[i].retardant = 1f;
+            dirty = true;
+            return true;
+        }
+
+        /// <summary>
+        /// 항공 물 투하. 반경 안의 연소 셀에 진화 진행도를 한꺼번에 붓는다.
+        /// 지상 살수와 달리 한 번에 끝나고 지속되지 않는다 — 왕복이 곧 제약이다.
+        /// </summary>
+        public int DropWater(Vector2 center, float radiusCells, float litres)
+        {
+            int r = Mathf.CeilToInt(radiusCells);
+            float radiusSqr = radiusCells * radiusCells;
+
+            // 반경 안 연소 셀을 먼저 세어 물을 고르게 나눈다. 한 셀에 다 부으면
+            // 남는 물이 낭비되고, 나누면 넓게 진행도가 오른다.
+            var targets = new List<int>();
+            int cx = Mathf.FloorToInt(center.x), cy = Mathf.FloorToInt(center.y);
+
+            for (int oy = -r; oy <= r; oy++)
+            {
+                for (int ox = -r; ox <= r; ox++)
+                {
+                    if (ox * ox + oy * oy > radiusSqr) continue;
+
+                    int nx = cx + ox, ny = cy + oy;
+                    if (!InBounds(nx, ny)) continue;
+
+                    int i = ny * Width + nx;
+                    CellState st = cells[i].state;
+                    if (st != CellState.Burning && st != CellState.Igniting &&
+                        st != CellState.Smouldering) continue;
+
+                    targets.Add(i);
+                }
+            }
+
+            if (targets.Count == 0) return 0;
+
+            float perCell = litres / targets.Count;
+            int extinguished = 0;
+
+            foreach (int i in targets)
+            {
+                int x = i % Width, y = i / Width;
+                if (ApplySuppressionWater(x, y, perCell)) extinguished++;
+
+                // 투하는 수분도 함께 올린다. 젖은 셀은 열을 덜 받는다.
+                ApplyWater(x, y, config.SprayMoistureGain, config.SprayHeatReduction);
+            }
+
+            return extinguished;
+        }
+
+        /// <summary>
         /// 살수 중인 셀의 열 출력을 일정 시간 눌러 둔다. 진화 진행도와는 별개다 —
         /// 못 끄는 극한 셀도 이걸로 확산만은 늦출 수 있다.
         /// </summary>
@@ -1667,6 +1774,13 @@ namespace Bushfire.Sim
             PerimeterTotalCells = 0;
             LostCount = 0;
             LostLossWeight = 0f;
+            RetardantCells = 0;
+            RetardantCellsApplied = 0;
+            RetardantHeldCells = 0;
+            if (retardantHeldOnce == null || retardantHeldOnce.Length != cells.Length)
+                retardantHeldOnce = new bool[cells.Length];
+            else
+                System.Array.Clear(retardantHeldOnce, 0, retardantHeldOnce.Length);
             WettedCount = 0;
             if (wettedOnce != null) System.Array.Clear(wettedOnce, 0, wettedOnce.Length);
             FirebreakCount = 0;
@@ -1704,6 +1818,7 @@ namespace Bushfire.Sim
             LogMacroSpread();
             EnsureSlopeFactors();  // 계수가 바뀌었을 때만 다시 굽는다
             UpdateWindFactors();   // 매 틱 다시 읽으므로 Play 중 인스펙터 변경이 바로 먹는다
+            retardantDamp = config.RetardantHeatDampFactor;  // 확산 패스에서 셀마다 읽지 않게
             AccumulateHeat(dt);
             AdvanceStates(dt);
             dirty = true;
@@ -1908,7 +2023,14 @@ namespace Bushfire.Sim
                             float wind = windFactors[direction];
                             float slope = slopeFactors[i * 9 + direction];
                             float moisture = Mathf.Clamp01(1f - cells[n].moisture * 0.01f);
-                            cells[n].heat += emitted * distance * wind * slope * moisture;
+
+                            // 지연제는 코팅이라 들어오는 열을 함께 깎는다.
+                            // 임계만 올리면 시간이 해결해 버려 띠가 지연에 그친다.
+                            float coat = cells[n].retardant > 0f
+                                ? Mathf.Clamp01(1f - retardantDamp * cells[n].retardant)
+                                : 1f;
+
+                            cells[n].heat += emitted * distance * wind * slope * moisture * coat;
                         }
                     }
                 }
@@ -1918,6 +2040,9 @@ namespace Bushfire.Sim
         // ── 패스 2: 상태 전이 (한 틱에 한 단계씩만) + 통계 집계 ──────────
         private void AdvanceStates(float dt)
         {
+            float blockConcentration = config.RetardantBlockConcentration;
+            int retardantCount = 0;
+            int heldCount = 0;
             int burning = 0;
             int burnt = 0;
             int suppressed = 0;
@@ -1971,10 +2096,29 @@ namespace Bushfire.Sim
                                 cells[i].moisture = Mathf.Max(
                                     baseMoisture, cells[i].moisture - moistureDecay * dt);
 
-                            if (IsCellFlammable(cells[i]) && cells[i].heat >= fuel.IgnitionEnergy)
+                            // 농도가 충분하면 아예 안 붙는다 — 하늘에서 그은 방화선.
+                            bool sealed_ = blockConcentration > 0f
+                                           && cells[i].retardant >= blockConcentration;
+
+                            if (!sealed_ && IsCellFlammable(cells[i])
+                                && cells[i].heat >= IgnitionEnergyOf(cells[i]))
                             {
                                 cells[i].state = CellState.Igniting;
                                 RecordIgnition(x, y, i);
+                            }
+                            else if (cells[i].retardant > 0f && cells[i].fuel != null
+                                     && IsCellFlammable(cells[i])
+                                     && cells[i].heat >= cells[i].fuel.IgnitionEnergy)
+                            {
+                                // 지연제가 아니었으면 지금 붙었을 셀이다.
+                                // 할당은 여기서 한다 — Reset()에만 두면 벤치처럼
+                                // 새로 만들기만 하는 경로에서 배열이 없어 계기가 죽는다.
+                                retardantHeldOnce ??= new bool[cells.Length];
+                                if (!retardantHeldOnce[i])
+                                {
+                                    retardantHeldOnce[i] = true;
+                                    heldCount++;
+                                }
                             }
                             break;
 
@@ -2013,6 +2157,14 @@ namespace Bushfire.Sim
                                 cells[i].suppression = 0f;
                             }
                             break;
+                    }
+
+                    // 지연제는 시간이 지나며 약해진다. 물이 마르는 것과 같다.
+                    if (cells[i].retardant > 0f)
+                    {
+                        cells[i].retardant -= dt / config.RetardantSimSeconds;
+                        if (cells[i].retardant <= 0f) cells[i].retardant = 0f;
+                        else retardantCount++;
                     }
 
                     // 전이 후 상태로 집계한다.
@@ -2106,6 +2258,8 @@ namespace Bushfire.Sim
             SmoulderingCount = smouldering;
             PerimeterCells = perimeter;
             ActiveFrontCells = front;
+            RetardantCells = retardantCount;
+            RetardantHeldCells += heldCount;
             PerimeterTotalCells = boundary;
 
             if (burningSamples > 0)

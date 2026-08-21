@@ -114,6 +114,7 @@ namespace Bushfire
         // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=항상 패닝.
         private bool leftDragging, rightDragging, middleDragging;
         private bool rightDragBuildsFirebreak;
+        private bool rightDragSpraysRetardant;
         private Vector2 leftDragStart, rightDragStart;
         private Vector2 leftDragScreenStart, rightDragScreenStart, lastPanScreen;
 
@@ -195,7 +196,8 @@ namespace Bushfire
             if (logDiagnostics) LogRenderPathDiagnostics();
 
             Debug.Log("[조작] 좌클릭: 유닛 선택 / 좌드래그: 박스 선택 / " +
-                      "우클릭: 이동·살수 / 우드래그: 방화선(대원) / " +
+                      "우클릭: 이동·살수·헬기 투하 / " +
+                      "우드래그: 방화선(대원)·지연제 살포(SEAT) / " +
                       "Shift+좌클릭: 강제 착화 / F: 연료 뷰 / R: 리셋");
         }
 
@@ -1357,9 +1359,13 @@ namespace Bushfire
                 ? "▶ 예방 살수 조준 — 좌클릭 연속, 우클릭 해제"
                 : "[T] 예방 살수 조준 (Space 중에도 명령 가능)");
             GUILayout.Label("더블 우클릭 직선 이동");
-            GUILayout.Label(unitManager.HasCrewSelected
-                ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
-                : "우드래그 ▶ 화면 이동");
+            // SEAT가 섞이면 살포가 우선이다. 실제 판정 순서와 같은 순서로 보여 준다.
+            GUILayout.Label(unitManager.HasSeatSelected
+                ? "우드래그 ▶ 지연제 살포 선 (SEAT 선택 중)"
+                : unitManager.HasCrewSelected
+                    ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
+                    : "우드래그 ▶ 화면 이동");
+            GUILayout.Label("헬기: 우클릭 목표 → 자동 왕복");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             GUILayout.Label("[G] 목표 선택 내역을 Console에");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
@@ -1583,12 +1589,16 @@ namespace Bushfire
 
                 // 누른 순간의 선택 상태로 고정한다. 드래그 도중 의도가 뒤집히지 않는 편이
                 // 예측 가능하다.
-                rightDragBuildsFirebreak = unitManager.HasCrewSelected;
+                // SEAT가 섞여 있으면 살포가 우선이다. 항공기를 고른 채 드래그하는
+                // 의도는 방화선일 수가 없다.
+                rightDragSpraysRetardant = unitManager.HasSeatSelected;
+                rightDragBuildsFirebreak = !rightDragSpraysRetardant && unitManager.HasCrewSelected;
             }
             else if (rightDragging && mouse.rightButton.wasReleasedThisFrame)
             {
                 rightDragging = false;
                 gridRenderer.FirebreakPreview = null;
+                gridRenderer.RetardantPreview = null;
                 firebreakPlan = null;
 
                 bool wasDrag = Vector2.Distance(rightDragScreenStart, screen) >= dragThresholdPixels;
@@ -1600,6 +1610,11 @@ namespace Bushfire
                     bool useRoads = Time.unscaledTime - lastRightClickTime > doubleClickSeconds;
                     lastRightClickTime = Time.unscaledTime;
                     message = unitManager.CommandAt(grid, ToCell(point), useRoads);
+                }
+                else if (rightDragSpraysRetardant)
+                {
+                    message = unitManager.CommandRetardantLine(
+                        LineCells(ToCell(rightDragStart), ToCell(point)));
                 }
                 else if (rightDragBuildsFirebreak)
                 {
@@ -1616,7 +1631,14 @@ namespace Bushfire
             }
             else if (rightDragging)
             {
-                if (rightDragBuildsFirebreak)
+                if (rightDragSpraysRetardant)
+                {
+                    gridRenderer.RetardantPreview =
+                        Vector2.Distance(rightDragScreenStart, screen) < dragThresholdPixels
+                            ? null
+                            : LineCells(ToCell(rightDragStart), ToCell(point));
+                }
+                else if (rightDragBuildsFirebreak)
                 {
                     gridRenderer.FirebreakPreview =
                         Vector2.Distance(rightDragScreenStart, screen) < dragThresholdPixels

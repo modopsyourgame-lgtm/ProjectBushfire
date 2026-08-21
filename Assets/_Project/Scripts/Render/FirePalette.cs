@@ -175,6 +175,16 @@ namespace Bushfire.Render
         [Tooltip("소방차의 남은 이동 경로.")]
         [SerializeField] private Color movePath = new Color(0.45f, 0.80f, 0.55f);
 
+        [Tooltip("항공기 표식. 지상 유닛과 확실히 구분되는 색이어야 한다.")]
+        [SerializeField] private Color aircraft = new Color(0.85f, 0.55f, 1.00f);
+
+        [Tooltip("지연제가 깔린 셀. 실제 살포제도 붉은 계열이라 그대로 간다.")]
+        [SerializeField] private Color retardant = new Color(0.85f, 0.30f, 0.35f);
+
+        [Tooltip("지연제를 바탕에 섞는 정도. 어떤 지형에 깔렸는지 비쳐 보여야 한다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float retardantOpacity = 0.55f;
+
         public Color32 FireTruckColor => fireTruck;
         public Color32 CrewSquadColor => crewSquad;
         public Color32 WaterPointColor => waterPoint;
@@ -184,6 +194,8 @@ namespace Bushfire.Render
         public Color32 FirebreakPlanColor => firebreakPlan;
         public Color32 RangeRingColor => rangeRing;
         public Color32 MovePathColor => movePath;
+        public Color32 AircraftColor => aircraft;
+        public Color32 RetardantColor => retardant;
 
         /// <summary>분석 모드 연료 레이어용 색. 매핑에 없는 연료는 눈에 띄는 색으로 돌려준다.</summary>
         public Color32 DebugColorFor(FuelType fuel) => LookUp(debugFuelColors, fuel, debugUnmappedFuel);
@@ -228,6 +240,17 @@ namespace Bushfire.Render
             }
 
             if (cell.isWater) return water;
+
+            // 지연제가 깔린 셀은 바탕 위에 섞어 표시한다. 덮어쓰지 않는 이유는
+            // 어떤 연료 위에 뿌렸는지가 판단 재료이기 때문이다.
+            if (cell.retardant > 0f)
+            {
+                Color baseColor = cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f
+                    ? firebreak
+                    : (Color)NaturalColorFor(cell.fuel);
+                return Color.Lerp(baseColor, retardant,
+                                  retardantOpacity * Mathf.Clamp01(cell.retardant));
+            }
 
             // 연료 타입은 그대로인데 연료량만 0이면 대원이 판 방화선이다.
             if (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f) return firebreak;

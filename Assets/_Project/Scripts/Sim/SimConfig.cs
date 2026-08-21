@@ -130,6 +130,83 @@ namespace Bushfire.Sim
         // 감당된다"는 학습 구간이 세 판에 걸친다.
         [SerializeField] private int ignitionRampMissions = 4;
 
+        [Header("항공")]
+        // 헬기는 물, 고정익 SEAT는 지연제만 싣는다. 기체가 곧 전술이다(기획서 4장).
+        // 물은 지금 타는 불을 끄고, 지연제는 아직 안 탄 곳을 못 타게 한다 — 사고방식이 반대다.
+        [Tooltip("경헬기 물탱크(L).")]
+        [SerializeField] private float lightHeliWater = 900f;
+
+        [Tooltip("중형 헬기 물탱크(L).")]
+        [SerializeField] private float mediumHeliWater = 3000f;
+
+        [Tooltip("고정익 SEAT 지연제 탑재량(L).")]
+        [SerializeField] private float seatRetardant = 3000f;
+
+        [Tooltip("항공기 이동 속도(셀/시뮬초). 지상 유닛보다 훨씬 빠르다.")]
+        [SerializeField] private float aircraftSpeedCellsPerSecond = 22f;
+
+        [Tooltip("헬기 물 투하 한 번이 올리는 진화 진행도(L 기준).\n" +
+                 "탱크를 한 번에 비운다 — 왕복 대기가 실제 제약이다.")]
+        [SerializeField] private float aerialDropRadiusCells = 2f;
+
+        [Tooltip("재급수·재적재에 걸리는 시간(시뮬초). 왕복 대기의 핵심이다.")]
+        [SerializeField] private float aircraftReloadSeconds = 12f;
+
+        // 기획서 6장: 지연제 = 미착화 셀 착화임계 ×3, 6시간 지속.
+        [Tooltip("지연제가 착화 임계에 곱하는 배율. 3이면 세 배로 안 붙는다.")]
+        [Min(1f)]
+        [SerializeField] private float retardantIgnitionMultiplier = 3f;
+
+        [Tooltip("지연제가 완전히 사라지기까지의 게임 시간(시간). 기획서 기준 6시간.")]
+        [Min(0.1f)]
+        [SerializeField] private float retardantGameHours = 6f;
+
+        [Tooltip("SEAT 한 번 살포로 덮는 선의 폭(셀).")]
+        [Min(1)]
+        [SerializeField] private int retardantLineWidth = 3;
+
+        // 임계만 올리는 모델로는 띠가 불을 세우지 못한다(실측: x12에서도 소실 3.6% 감소).
+        // 열이 계속 쌓이므로 임계를 몇 배로 올리든 결국 넘기 때문이다.
+        // 그래서 들어오는 열 자체를 깎는 축을 따로 둔다 — 수분과 같은 자리에 곱해진다.
+        // 실측(12시드·미션11·480분): 임계 x3만으로는 소실 -10%에 그친다.
+        // 붙잡기는 하지만(막아낸 6,988셀) 놓아 준다 — 열이 계속 쌓이므로
+        // 임계를 x12까지 올려도 결과가 안 바뀐다. 강도가 아니라 모델의 문제였다.
+        // 감쇠 0.6 + 차단 0.3으로 바꾸면 같은 조건에서 소실 -39%가 된다.
+        [Tooltip("지연제가 들어오는 열을 깎는 비율. 1이면 열이 전혀 안 쌓인다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float retardantHeatDampFactor = 0.6f;
+
+        [Tooltip("지연제가 남아 있는 동안 아예 착화 불가로 볼 농도. 0이면 이 규칙을 안 쓴다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float retardantBlockConcentration = 0.3f;
+
+        [Tooltip("지연제를 뿌린 셀 하나에 드는 양(L).")]
+        [Min(0.01f)]
+        [SerializeField] private float retardantLitresPerCell = 25f;
+
+        // 출격 1회당 과금이다. 왕복마다 붙으므로 "몇 번 부를까"가 판단이 된다.
+        // 물 비용·소실 감점과 같은 상한 아래 묶는다 — 규모가 커서 생긴 비용이기 때문이다.
+        //
+        // 값의 근거(실측): 480분 판에서 기체 하나가 47회 왕복한다. 재적재 12초와
+        // 왕복 시간이 그렇게 만든다. 판 점수가 3,000~4,000 규모이므로,
+        // 처음 넣었던 120/300/600으로는 판당 출격료가 11,000~28,000이 되어
+        // 언제나 감점 상한(55%)에 붙어 버렸다. 상한에 붙은 비용은 몇 번을 부르든
+        // 결과가 같아서 비용이 아니다 — 오히려 스팸이 최적이 된다.
+        //
+        // 지금 값이면 8시간 내내 굴릴 때 점수의 70% 가까이가 날아가고,
+        // 스무 번쯤 부르면 남는다. 그래야 "몇 번 부를까"가 계산이 된다.
+        [Tooltip("경헬기 출격 1회 비용(점수).")]
+        [SerializeField] private float lightHeliSortieCost = 12f;
+
+        [Tooltip("중형 헬기 출격 1회 비용(점수).")]
+        [SerializeField] private float mediumHeliSortieCost = 30f;
+
+        [Tooltip("고정익 SEAT 출격 1회 비용(점수). 가장 비싸다.")]
+        [SerializeField] private float seatSortieCost = 60f;
+
+        [Tooltip("이 풍속을 넘으면 항공기가 못 뜬다.")]
+        [SerializeField] private float aircraftMaxWindSpeed = 75f;
+
         [Header("포인트 — 성과")]
         // 6 → 18. 목표가 활성 화선으로 한정되면서 진화 셀 하나가 통제율 +1셀을 정확히
         // 의미하게 됐다. 셀의 의미가 커졌으므로 단가도 올린다.
@@ -997,6 +1074,44 @@ namespace Bushfire.Sim
         public float FireScaleStepPerMission => Mathf.Max(0f, fireScaleStepPerMission);
         public float FireScaleMax => Mathf.Max(1f, fireScaleMax);
 
+        public float LightHeliWater => Mathf.Max(1f, lightHeliWater);
+
+        public float MediumHeliWater => Mathf.Max(1f, mediumHeliWater);
+
+        public float SeatRetardant => Mathf.Max(1f, seatRetardant);
+
+        public float AircraftSpeedCellsPerSecond => Mathf.Max(0.1f, aircraftSpeedCellsPerSecond);
+
+        public float AerialDropRadiusCells => Mathf.Max(0f, aerialDropRadiusCells);
+
+        public float AircraftReloadSeconds => Mathf.Max(0f, aircraftReloadSeconds);
+
+        public float RetardantIgnitionMultiplier => Mathf.Max(1f, retardantIgnitionMultiplier);
+
+        /// <summary>지연제가 사라지기까지의 시뮬 초. 게임 시간을 시뮬 시간으로 환산한다.</summary>
+        public float RetardantSimSeconds =>
+            Mathf.Max(1f, retardantGameHours * 3600f / FireTimeScale);
+
+        public int RetardantLineWidth => Mathf.Max(1, retardantLineWidth);
+
+        public float RetardantLitresPerCell => Mathf.Max(0.01f, retardantLitresPerCell);
+        public float RetardantHeatDampFactor => Mathf.Clamp01(retardantHeatDampFactor);
+        public float RetardantBlockConcentration => Mathf.Clamp01(retardantBlockConcentration);
+
+        public float AircraftMaxWindSpeed => aircraftMaxWindSpeed;
+
+        public float LightHeliSortieCost => lightHeliSortieCost;
+        public float MediumHeliSortieCost => mediumHeliSortieCost;
+        public float SeatSortieCost => seatSortieCost;
+
+        /// <summary>기체 종류별 출격 1회 비용.</summary>
+        public float SortieCostFor(Units.AircraftKind kind) => kind switch
+        {
+            Units.AircraftKind.LightHeli => lightHeliSortieCost,
+            Units.AircraftKind.MediumHeli => mediumHeliSortieCost,
+            _ => seatSortieCost,
+        };
+
         public int TwoIgnitionMission => Mathf.Max(1, twoIgnitionMission);
 
         public int ThreeIgnitionMission => Mathf.Max(1, threeIgnitionMission);
@@ -1127,6 +1242,20 @@ namespace Bushfire.Sim
                           $" / 거리가중 {TargetDistanceWeight:G}" +
                           $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +
                           $" / 위험구역 유량 {HoldingSprayLitresPerSecond:G}L/s");
+
+            sb.AppendLine($"[밸런스] 항공: 경헬기 {LightHeliWater:G}L / " +
+                          $"중형 {MediumHeliWater:G}L / SEAT 지연제 {SeatRetardant:G}L / " +
+                          $"투하반경 {AerialDropRadiusCells:G} / 재적재 {AircraftReloadSeconds:G}초 / " +
+                          $"속도 {AircraftSpeedCellsPerSecond:G}");
+
+            sb.AppendLine($"[밸런스] 지연제모델: 열감쇠 {RetardantHeatDampFactor:G} / " +
+                          $"차단농도 {RetardantBlockConcentration:G}" +
+                          (RetardantBlockConcentration <= 0f ? " (임계만)" : " (띠 안에서 착화 불가)"));
+
+            sb.AppendLine($"[밸런스] 지연제: 임계배수 x{RetardantIgnitionMultiplier:G} / " +
+                          $"지속 {retardantGameHours:G}게임시간 / 폭 {RetardantLineWidth}셀 / " +
+                          $"셀당 {RetardantLitresPerCell:G}L / " +
+                          $"출격료 {LightHeliSortieCost:G}·{MediumHeliSortieCost:G}·{SeatSortieCost:G}");
 
             sb.AppendLine($"[밸런스] 불도저: 속도 {DozerSpeedCellsPerSecond:G} / " +
                           $"도로배율 {DozerRoadSpeedMultiplier:G} / " +

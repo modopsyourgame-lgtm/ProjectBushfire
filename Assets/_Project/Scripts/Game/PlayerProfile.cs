@@ -102,6 +102,12 @@ namespace Bushfire.Game
         /// <summary>보유 불도저 수. 기본 0대 — 사야만 생긴다.</summary>
         public int DozerCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.ExtraDozer));
 
+        public int LightHeliCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.LightHeli));
+
+        public int MediumHeliCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.MediumHeli));
+
+        public int SeatCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.Seat));
+
         /// <summary>소방차 1대당 추가 탱크 용량(L).</summary>
         public float WaterCapacityBonus => TotalEffect(UpgradeKind.TankCapacity);
 
@@ -124,6 +130,9 @@ namespace Bushfire.Game
             UpgradeKind.ExtraTruck => $"소방차 {TruckCountFor(config)}대",
             UpgradeKind.ExtraCrew => $"대원 분대 {CrewSquadCount}개",
             UpgradeKind.ExtraDozer => $"불도저 {DozerCount}대",
+            UpgradeKind.LightHeli => $"경헬기 {LightHeliCount}기",
+            UpgradeKind.MediumHeli => $"중형 헬기 {MediumHeliCount}기",
+            UpgradeKind.Seat => $"SEAT {SeatCount}기",
             UpgradeKind.TankCapacity =>
                 $"탱크 {config.TruckWaterCapacity + WaterCapacityBonus:N0}L",
             UpgradeKind.SprayRate =>

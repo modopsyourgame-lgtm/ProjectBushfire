@@ -62,5 +62,12 @@ namespace Bushfire.Sim
         /// 진화가 불가능한 극한 셀도 이 값으로 확산만은 늦출 수 있다.
         /// </summary>
         public float sprayDampSeconds;
+
+        /// <summary>
+        /// 남은 지연제 효력(0~1). 착화 임계를 끌어올린다.
+        /// 물과는 다른 것이다 — 물은 지금 타는 불을 끄고, 지연제는 아직 안 탄 곳을
+        /// 못 타게 만든다. 시간이 지나며 약해지고, 한 번 타 버린 셀에는 의미가 없다.
+        /// </summary>
+        public float retardant;
     }
 }

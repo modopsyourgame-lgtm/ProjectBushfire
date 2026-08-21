@@ -67,6 +67,12 @@ namespace Bushfire.Game
         /// <summary>불도저 시간당 대여료. 놀려도 나가므로 필요 이상 사 두면 손해다.</summary>
         public readonly float DozerHireCost;
 
+        /// <summary>항공 출격료 합계. 왕복마다 붙으므로 몇 번 부를지가 판단이 된다.</summary>
+        public readonly float SortieCost;
+
+        /// <summary>이번 판의 총 출격 횟수.</summary>
+        public readonly int Sorties;
+
         /// <summary>불도저가 판 방화선 셀 수. 방화선 전술의 성과 표시용.</summary>
         public readonly int DozerCellsCut;
 
@@ -95,6 +101,7 @@ namespace Bushfire.Game
                              float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
                              float scaleCost, float scaleCostBeforeCap,
                              float dozerHireCost, int dozerCellsCut,
+                             float sortieCost, int sorties,
                              float crewDeathPenalty, float truckLossPenalty)
         {
             SuppressedCells = suppressedCells;
@@ -127,6 +134,8 @@ namespace Bushfire.Game
             ScaleCostBeforeCap = scaleCostBeforeCap;
             DozerHireCost = dozerHireCost;
             DozerCellsCut = dozerCellsCut;
+            SortieCost = sortieCost;
+            Sorties = sorties;
             CrewDeathPenalty = crewDeathPenalty;
             TruckLossPenalty = truckLossPenalty;
 
@@ -213,7 +222,17 @@ namespace Bushfire.Game
             float dozerHireCost = units.Dozers.Count * config.DozerHireCostPerGameHour
                                   * (mission.ReportGameMinutes / 60f);
 
-            float scaleCostRaw = waterCost + lostPenaltyRaw + dozerHireCost;
+            // 항공 출격료. 왕복 한 번이 한 건이고 기체마다 단가가 다르다.
+            // 규모 비용 상한 아래 묶는다 — 불이 커서 여러 번 부른 것이지 실책이 아니다.
+            float sortieCost = 0f;
+            int sorties = 0;
+            foreach (Units.Aircraft craft in units.Aircraft)
+            {
+                sortieCost += craft.Sorties * config.SortieCostFor(craft.Kind);
+                sorties += craft.Sorties;
+            }
+
+            float scaleCostRaw = waterCost + lostPenaltyRaw + dozerHireCost + sortieCost;
             float scaleCost = Mathf.Min(
                 scaleCostRaw, Mathf.Max(0f, earned) * config.LostPenaltyCapFraction);
 
@@ -226,6 +245,7 @@ namespace Bushfire.Game
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, lostPenaltyRaw, scaleCost, scaleCostRaw,
                 dozerHireCost, units.DozerCellsCut,
+                sortieCost, sorties,
                 crewDeaths * config.CrewDeathPenalty, trucksLost * config.TruckLossPenalty);
         }
     }
