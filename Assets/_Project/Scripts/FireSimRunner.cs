@@ -650,6 +650,7 @@ namespace Bushfire
             GUILayout.Label($"능선넘음 하강 {grid.DescentBeyondPeak:F0}m");
             GUILayout.Label($"바람   {WindConvention.DescribeShort(config.WindDirectionDegrees, config.WindSpeed)}");
             GUILayout.Label($"       {WindConvention.DescribeAngles(config.WindDirectionDegrees)}");
+            GUILayout.Label(DescribeWindNow());
             GUILayout.Label($"뷰     {gridRenderer.ViewName}");
             GUILayout.Label($"등고선 {(gridRenderer.Palette != null ? gridRenderer.Palette.ContourIntervalMeters : 0f):F0}m" +
                             "   [ 좁게 / ] 넓게");
@@ -886,6 +887,33 @@ namespace Bushfire
                     $"화재 경과 게임 {GameMinutes:F0}분   최고 등급 [{FireIntensityNames.Of(worst)}]\n" +
                     $"화선 {grid.PerimeterCells}셀 · 통제율 {grid.ContainmentFraction:P0}   " +
                     (containable ? "▶ 아직 잡을 수 있다" : "▶ 직접공격으로는 이미 늦었다 — 앞을 막을 것"));
+        }
+
+        /// <summary>
+        /// 지금 시각과 실효 풍속, 그리고 항공기가 뜰 수 있는지.
+        ///
+        /// 바람이 시간대에 따라 오르내리므로 "언제 부를까"가 판단이 된다.
+        /// 그 판단을 하려면 지금이 오르는 중인지 내리는 중인지가 보여야 한다.
+        /// </summary>
+        private string DescribeWindNow()
+        {
+            float hour = grid.HourOfDay;
+            float wind = grid.EffectiveWindSpeed;
+            float limit = config.AircraftMaxWindSpeed;
+
+            // 한 시간 뒤와 비교해 오름세인지 내림세인지 알린다.
+            float ahead = (config.WindSpeed + (grid.FireScale - 1f) * config.FireScaleWindGain)
+                          * config.WindDiurnalFactorAt(Mathf.Repeat(hour + 1f, 24f));
+            string trend = ahead > wind + 0.5f ? "↑" : ahead < wind - 0.5f ? "↓" : "→";
+
+            string air = unitManager.Aircraft.Count == 0
+                ? ""
+                : wind <= limit
+                    ? $"  ✈ 이륙 가능 (한계 {limit:F0})"
+                    : $"  ✈ 이륙 불가 — 강풍 (한계 {limit:F0})";
+
+            return $"시각   {Mathf.FloorToInt(hour):00}:{Mathf.FloorToInt(hour % 1f * 60f):00}  " +
+                   $"실효 {wind:F0} {trend}{air}";
         }
 
         /// <summary>다 못 껐어도 성과가 보여야 한다. 기획서의 부분 점수제.</summary>

@@ -204,8 +204,35 @@ namespace Bushfire.Sim
         [Tooltip("고정익 SEAT 출격 1회 비용(점수). 가장 비싸다.")]
         [SerializeField] private float seatSortieCost = 60f;
 
-        [Tooltip("이 풍속을 넘으면 항공기가 못 뜬다.")]
-        [SerializeField] private float aircraftMaxWindSpeed = 75f;
+        // 바람 일변화. 기획서의 "아침 약함 → 오후 2~4시 최고조 → 야간 하락"을
+        // 풍속에 곱하는 곡선으로 옮긴 것이다.
+        //
+        // 이게 있어야 "강풍 시 이륙 불가"가 판단이 된다. 바람이 판 내내 상수이면
+        // 임계를 넘는 순간 그 판은 항공기가 통째로 없는 것과 같아서, 고를 것이 없다.
+        [Tooltip("화재 발생 시각(0~24). 판 안에서 어느 시간대를 지나는지를 정한다.")]
+        [Range(0f, 24f)]
+        [SerializeField] private float missionStartHour = 10f;
+
+        [Tooltip("바람이 가장 센 시각(0~24). 실제 산불도 오후 2~4시가 최고조다.")]
+        [Range(0f, 24f)]
+        [SerializeField] private float windPeakHour = 15f;
+
+        // 진폭은 "바람이 얼마나 극적으로 오르내리는가"만 담당한다.
+        // 이륙 가능 시간은 진폭이 아니라 aircraftMaxWindSpeed로 조절한다 —
+        // 판 평균으로 정규화해 두어서, 임계가 판 평균과 같으면 이륙 가능 비율이
+        // 곡선의 모양만으로 정해지고 진폭과 무관해진다(실측: 0.35/0.5/0.65 전부 39%).
+        [Tooltip("일변화 진폭. 0이면 예전처럼 판 내내 상수다.")]
+        [Range(0f, 0.9f)]
+        [SerializeField] private float windDiurnalAmplitude = 0.5f;
+
+        // 마지막 미션의 판 평균 풍속(105)에 맞췄다. 그래야 그 미션에서 판의 39%가
+        // 이륙 가능해진다 — 아침 2.6시간과 저녁 0.6시간이고, 오후 피크에는 못 뜬다.
+        // 초반 미션은 기본 풍속이 낮아 제약을 거의 안 받는다(미션 7까지 100%).
+        //
+        // 75로 두면 미션 5부터 판 내내 못 뜬다. 그때는 "언제 부를까"가 아니라
+        // "이 판은 항공기가 없다"가 되어 고를 것이 없어진다.
+        [Tooltip("이 풍속을 넘으면 항공기가 못 뜬다. 판 평균 풍속 근처여야 판단이 생긴다.")]
+        [SerializeField] private float aircraftMaxWindSpeed = 105f;
 
         [Header("포인트 — 성과")]
         // 6 → 18. 목표가 활성 화선으로 한정되면서 진화 셀 하나가 통제율 +1셀을 정확히
@@ -1099,6 +1126,38 @@ namespace Bushfire.Sim
         public float RetardantBlockConcentration => Mathf.Clamp01(retardantBlockConcentration);
 
         public float AircraftMaxWindSpeed => aircraftMaxWindSpeed;
+        public float MissionStartHour => missionStartHour;
+        public float WindPeakHour => windPeakHour;
+        public float WindDiurnalAmplitude => Mathf.Clamp(windDiurnalAmplitude, 0f, 0.9f);
+
+        /// <summary>
+        /// 하루 중 시각에 따른 풍속 배율.
+        ///
+        /// 판 구간의 평균이 정확히 1이 되도록 맞춘다. 그냥 코사인을 곱하면
+        /// 판(8시간)이 오후 피크를 물고 있어 판 평균이 1.3배가 되고, 그러면
+        /// 시간대 변화가 아니라 확산 밸런스 전체를 올리는 변경이 돼 버린다.
+        /// 목적은 "시간대별로 갈리되 전체 세기는 그대로"다.
+        /// </summary>
+        public float WindDiurnalFactorAt(float hourOfDay)
+        {
+            float amplitude = WindDiurnalAmplitude;
+            if (amplitude <= 0f) return 1f;
+
+            return 1f + amplitude * (CosPhase(hourOfDay) - WindowMeanCos());
+        }
+
+        private float CosPhase(float hourOfDay) =>
+            Mathf.Cos((hourOfDay - windPeakHour) / 24f * 2f * Mathf.PI);
+
+        /// <summary>판 구간에서 코사인의 평균. 적분해서 닫힌 식으로 구한다.</summary>
+        private float WindowMeanCos()
+        {
+            float length = Mathf.Max(0.01f, MissionLimitGameHours);
+            float w = 2f * Mathf.PI / 24f;
+            float from = (missionStartHour - windPeakHour) * w;
+            float to = (missionStartHour + length - windPeakHour) * w;
+            return (Mathf.Sin(to) - Mathf.Sin(from)) / (w * length);
+        }
 
         public float LightHeliSortieCost => lightHeliSortieCost;
         public float MediumHeliSortieCost => mediumHeliSortieCost;
@@ -1242,6 +1301,11 @@ namespace Bushfire.Sim
                           $" / 거리가중 {TargetDistanceWeight:G}" +
                           $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +
                           $" / 위험구역 유량 {HoldingSprayLitresPerSecond:G}L/s");
+
+            sb.AppendLine($"[밸런스] 바람: 기본 {WindSpeed:G} / 규모이득 {FireScaleWindGain:G} / " +
+                          $"발생 {MissionStartHour:G}시 · 피크 {WindPeakHour:G}시 · " +
+                          $"진폭 {WindDiurnalAmplitude:G}" +
+                          (WindDiurnalAmplitude <= 0f ? " (일변화 없음)" : ""));
 
             sb.AppendLine($"[밸런스] 항공: 경헬기 {LightHeliWater:G}L / " +
                           $"중형 {MediumHeliWater:G}L / SEAT 지연제 {SeatRetardant:G}L / " +

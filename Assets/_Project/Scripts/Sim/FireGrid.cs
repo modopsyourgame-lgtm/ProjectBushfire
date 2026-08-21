@@ -83,9 +83,26 @@ namespace Bushfire.Sim
         /// </summary>
         public float FireScale { get; private set; } = 1f;
 
-        /// <summary>규모가 반영된 실효 풍속. 확산·비화가 config 대신 이 값을 본다.</summary>
+        /// <summary>
+        /// 지금 하루 중 몇 시인지(0~24). 화재 발생 시각에서 시뮬 시계를 더한 값이다.
+        /// 시뮬 레이어가 자기 시계로 계산하므로 Mission을 알 필요가 없다.
+        /// </summary>
+        public float HourOfDay
+        {
+            get
+            {
+                float hours = config.MissionStartHour + SimClock * config.FireTimeScale / 3600f;
+                return Mathf.Repeat(hours, 24f);
+            }
+        }
+
+        /// <summary>
+        /// 규모와 시간대가 반영된 실효 풍속. 확산·비화·항공기가 config 대신 이 값을 본다.
+        /// 아침·저녁에는 내려가고 오후에 올라간다 — 같은 불도 시간대에 따라 다르다.
+        /// </summary>
         public float EffectiveWindSpeed =>
-            config.WindSpeed + (FireScale - 1f) * config.FireScaleWindGain;
+            (config.WindSpeed + (FireScale - 1f) * config.FireScaleWindGain)
+            * config.WindDiurnalFactorAt(HourOfDay);
 
         private float EffectiveWindStrength01 =>
             Mathf.Clamp01(EffectiveWindSpeed / 100f);

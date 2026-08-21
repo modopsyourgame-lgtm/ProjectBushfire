@@ -952,6 +952,215 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 바람 일변화가 항공기를 띄우되 확산 밸런스는 안 흔드는지 잰다.
+        ///
+        /// 세 가지를 같이 본다. 따로 재면 "뜨긴 뜨는데 불이 두 배로 커졌다"를
+        /// 놓친다.
+        ///   1. 판 중 이륙 가능한 시간의 비율 (목표 30~50%)
+        ///   2. 판 평균 풍속이 일변화 없을 때와 같은지 (확산 밸런스 보존)
+        ///   3. 같은 시드에서 소실이 흔들리지 않는지
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Wind Diurnal")]
+        public static void RunWindDiurnalBench()
+        {
+            SimConfig probe = BuildScoringConfig();
+            if (probe == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[일변화] 대형 화재 5시드 · 판 제한 480분");
+            report.AppendLine(probe.DescribeBalance());
+            report.AppendLine();
+            // ── 1부: 풍속 추이는 시드·화재와 무관하다 ────────────────
+            // 미션 번호(규모)와 진폭만으로 정해지므로 시뮬을 돌릴 필요가 없다.
+            // 임계도 마찬가지다 — 같은 추이에서 여러 임계를 한 번에 읽을 수 있다.
+            report.AppendLine("── 이륙 가능 시간 (판 8시간 중) ──");
+            report.AppendLine("미션  진폭   평균  최저  최고   임계75  임계90  임계105  임계120");
+
+            foreach (int mission in new[] { 5, 7, 9, 11 })
+            {
+                foreach (float amplitude in new[] { 0f, 0.35f, 0.5f, 0.65f })
+                {
+                    WindTrace t = TraceWind(mission, amplitude);
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,4} {1,5:F2} {2,6:F0} {3,5:F0} {4,5:F0} {5,8:P0} {6,7:P0} {7,8:P0} {8,8:P0}",
+                        mission, amplitude, t.mean, t.min, t.max,
+                        t.Flyable(75f), t.Flyable(90f), t.Flyable(105f), t.Flyable(120f)));
+                }
+                report.AppendLine();
+            }
+
+            // ── 2부: 확산 밸런스가 흔들리는지 ────────────────────────
+            // 판 평균이 같아도 안이 갈리면 결과가 달라질 수 있다. 비선형이기 때문이다.
+            report.AppendLine("── 확산 밸런스 (5시드 중앙값) ──");
+            report.AppendLine("미션   일변화없음   진폭0.5   차이");
+
+            foreach (int mission in new[] { 5, 7, 9, 11 })
+            {
+                var flat = new List<float>();
+                var varying = new List<float>();
+
+                for (int i = 0; i < 5; i++)
+                {
+                    flat.Add(MeasureWind(LargeFireSeeds[i], mission, 0f).lost);
+                    varying.Add(MeasureWind(LargeFireSeeds[i], mission, 0.5f).lost);
+                }
+
+                float a2 = Median(flat), b2 = Median(varying);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4} {1,12:F0} {2,9:F0} {3,6:P0}",
+                    mission, a2, b2, a2 > 0f ? (b2 - a2) / a2 : 0f));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 바람 곡선만 본다. 풍속 추이는 시드·화재와 무관하게 미션 번호와 진폭으로
+        /// 정해지므로 시뮬을 돌릴 필요가 없다 — 즉시 끝난다.
+        /// 임계도 추이에서 읽으므로 여러 값을 한 번에 비교할 수 있다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Wind Curve")]
+        public static void RunWindCurveBench()
+        {
+            SimConfig probe = BuildScoringConfig();
+            if (probe == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[바람곡선] 판 8시간 중 이륙 가능한 시간의 비율");
+            report.AppendLine(probe.DescribeBalance());
+            report.AppendLine();
+            report.AppendLine("미션  진폭   평균  최저  최고   임계75  임계90  임계105  임계120");
+
+            foreach (int mission in new[] { 1, 3, 5, 7, 9, 11 })
+            {
+                foreach (float amplitude in new[] { 0f, 0.35f, 0.5f, 0.65f })
+                {
+                    WindTrace t = TraceWind(mission, amplitude);
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,4} {1,5:F2} {2,6:F0} {3,5:F0} {4,5:F0} {5,8:P0} {6,7:P0} {7,8:P0} {8,8:P0}",
+                        mission, amplitude, t.mean, t.min, t.max,
+                        t.Flyable(75f), t.Flyable(90f), t.Flyable(105f), t.Flyable(120f)));
+                }
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>판 8시간 동안의 풍속 추이. 시뮬 없이 곡선에서 바로 뽑는다.</summary>
+        private struct WindTrace
+        {
+            public float mean, min, max;
+            public float[] samples;
+
+            /// <summary>이 임계 아래인 시간의 비율.</summary>
+            public float Flyable(float threshold)
+            {
+                if (samples == null || samples.Length == 0) return 0f;
+                int under = 0;
+                foreach (float wind in samples) if (wind <= threshold) under++;
+                return under / (float)samples.Length;
+            }
+        }
+
+        private static WindTrace TraceWind(int missionNumber, float amplitude)
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("windDiurnalAmplitude").floatValue = amplitude;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            // 규모 계수는 config에서 직접 받는다. 격자를 만들어 FireScale을 읽으려 했더니
+            // BeginNextFire()만으로는 격자에 규모가 안 걸려서 전 미션이 60으로 같게 나왔다.
+            float scale = config.FireScaleAt(missionNumber - 1);
+            float baseWind = config.WindSpeed + (scale - 1f) * config.FireScaleWindGain;
+            int steps = 96;                       // 5분 간격
+            var samples = new float[steps];
+            float sum = 0f, min = float.MaxValue, max = 0f;
+
+            for (int i = 0; i < steps; i++)
+            {
+                float hour = config.MissionStartHour
+                             + config.MissionLimitGameHours * i / (float)steps;
+                float wind = baseWind * config.WindDiurnalFactorAt(hour);
+                samples[i] = wind;
+                sum += wind;
+                if (wind < min) min = wind;
+                if (wind > max) max = wind;
+            }
+
+            return new WindTrace
+            {
+                mean = sum / steps, min = min, max = max, samples = samples,
+            };
+        }
+
+        private struct WindProbe
+        {
+            public float meanWind, minWind, maxWind, flyableFraction;
+            public int lost;
+        }
+
+        private static WindProbe MeasureWind(int seed, int missionNumber, float amplitude)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.FindProperty("windDiurnalAmplitude").floatValue = amplitude;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            float sum = 0f, min = float.MaxValue, max = 0f;
+            int samples = 0, flyable = 0;
+            bool dispatched = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                float wind = grid.EffectiveWindSpeed;
+                sum += wind;
+                if (wind < min) min = wind;
+                if (wind > max) max = wind;
+                if (wind <= config.AircraftMaxWindSpeed) flyable++;
+                samples++;
+            }
+
+            return new WindProbe
+            {
+                meanWind = samples > 0 ? sum / samples : 0f,
+                minWind = min == float.MaxValue ? 0f : min,
+                maxWind = max,
+                flyableFraction = samples > 0 ? flyable / (float)samples : 0f,
+                lost = grid.LostCount,
+            };
+        }
+
+        /// <summary>
         /// 항공 유닛이 실제로 값을 하는지 잰다 — 있을 때와 없을 때의 소실 차이.
         ///
         /// 480분 기준이다. 항공기는 왕복이 제약이라 짧게 자르면 한두 번밖에 못 뜬다.
@@ -1023,7 +1232,6 @@ namespace Bushfire.EditorTools
 
             var tweak = new SerializedObject(config);
             tweak.FindProperty("spotFireEnabled").boolValue = false;
-            tweak.FindProperty("aircraftMaxWindSpeed").floatValue = 9999f;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);
@@ -1068,7 +1276,8 @@ namespace Bushfire.EditorTools
                 {
                     nextSample = mission.ElapsedGameMinutes + 20f;
                     foreach (Units.Aircraft craft in units.Aircraft)
-                        report.AppendLine($"  {mission.ElapsedGameMinutes,5:F0}분 {craft.Name,-8} " +
+                        report.AppendLine($"  {grid.HourOfDay,5:F1}시 풍속 {grid.EffectiveWindSpeed,4:F0} " +
+                                          $"{craft.Name,-8} " +
                                           $"{craft.Activity,-9} 적재 {craft.Load,6:F0}L " +
                                           $"출격 {craft.Sorties} · {craft.StatusText}");
                 }
@@ -1479,11 +1688,8 @@ namespace Bushfire.EditorTools
             var tweak = new SerializedObject(config);
             tweak.FindProperty("spotFireEnabled").boolValue = false;
 
-            // 강풍 이륙 제한을 벤치에서만 푼다.
-            // 실제 값(75)으로는 미션 5 이상에서 유효풍속이 항상 그 위라 기체가
-            // 판 내내 못 뜬다 — 그러면 "항공기가 값을 하는가"가 아니라
-            // "이륙 금지가 걸렸는가"를 재게 된다. 임계 자체는 따로 판단할 문제다.
-            tweak.FindProperty("aircraftMaxWindSpeed").floatValue = 9999f;
+            // 강풍 이륙 제한은 이제 풀지 않는다. 바람 일변화가 들어와 판 안에서
+            // 뜨는 시간과 못 뜨는 시간이 갈리므로, 그 제약까지 포함한 것이 실제 성능이다.
             tweak.FindProperty("retardantHeatDampFactor").floatValue = damp;
             tweak.FindProperty("retardantBlockConcentration").floatValue = block;
             tweak.ApplyModifiedPropertiesWithoutUndo();
