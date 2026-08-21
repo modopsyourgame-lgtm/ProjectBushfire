@@ -1567,6 +1567,66 @@ namespace Bushfire.Sim
             return carved;
         }
 
+        /// <summary>
+        /// 한 지점 주변 지형의 요약. "이 시드는 왜 안 커지나"를 지형 탓으로 돌리기 전에
+        /// 숫자로 확인하기 위한 것이다.
+        /// </summary>
+        public struct TerrainSample
+        {
+            public float flammableShare;   // 가연 셀 비율
+            public float meanIntensity;    // 연료 강도 평균(가연 셀만)
+            public float meanIgnition;     // 착화 임계 평균(가연 셀만)
+            public float meanFuelAmount;   // 연료량 평균(가연 셀만) — 규모 계수가 곱하는 값
+            public float meanMoisture;     // 수분 평균(가연 셀만)
+            public int cells;
+        }
+
+        public TerrainSample SampleTerrain(Vector2 from, float radiusCells)
+        {
+            var result = new TerrainSample();
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
+            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
+            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
+
+            float radiusSqr = radiusCells * radiusCells;
+            int total = 0, flammable = 0;
+            float intensity = 0f, ignition = 0f, amount = 0f, moisture = 0f;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float dx = x + 0.5f - from.x;
+                    float dy = y + 0.5f - from.y;
+                    if (dx * dx + dy * dy > radiusSqr) continue;
+
+                    int i = y * Width + x;
+                    total++;
+                    if (!IsCellFlammable(cells[i])) continue;
+
+                    flammable++;
+                    intensity += cells[i].fuel.Intensity;
+                    ignition += cells[i].fuel.IgnitionEnergy;
+                    amount += cells[i].fuelAmount;
+                    moisture += cells[i].moisture;
+                }
+            }
+
+            result.cells = total;
+            if (total > 0) result.flammableShare = flammable / (float)total;
+            if (flammable > 0)
+            {
+                result.meanIntensity = intensity / flammable;
+                result.meanIgnition = ignition / flammable;
+                result.meanFuelAmount = amount / flammable;
+                result.meanMoisture = moisture / flammable;
+            }
+
+            return result;
+        }
+
         /// <summary>차량 이동 속도 배율. 도로에서만 빠르다. 하천은 보너스가 없다.</summary>
         public float VehicleSpeedMultiplierAt(int x, int y)
         {

@@ -30,7 +30,7 @@ MonoBehaviour:
   fireScaleMax: 2.5
   fireScaleFuelGain: 0.6
   fireScaleWindGain: 18
-  fireScalePerExtraIgnition: 0.7
+  fireScalePerExtraIgnition: 1
   pointsPerSuppressedCell: 18
   containmentRatioExponent: 0.5
   protectedBandCells: 15

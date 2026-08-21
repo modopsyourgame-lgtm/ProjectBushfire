@@ -899,6 +899,183 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 미션 5의 절벽이 동시 발화 때문인지 화재 크기 때문인지 가른다.
+        ///
+        /// 같은 미션 5를 동시 발화 임계만 바꿔 두 번 돌린다. 발화가 1건으로 묶였을 때
+        /// 막은 비율이 100% 근처로 돌아오면 원인은 동시 발화다. 38% 근처에 머물면
+        /// 화재 크기가 원인이고 다른 손잡이를 봐야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Mission 5 Cliff")]
+        public static void RunIgnitionProbeBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[절벽진단] 미션 5 · 동시 발화 임계만 바꿔 비교");
+            report.AppendLine("규모 계수가 임계만큼 오를 때마다 동시 발화가 한 건씩 는다");
+            report.AppendLine();
+
+            int[] seeds = { 12345, 4242, 90210, 777, 555 };
+
+            foreach ((float threshold, string label) in new[]
+                     { (-1f, "현재 (0.7 · 2건)"), (5f, "임계 5.0 (1건 강제)") })
+            {
+                report.AppendLine($"── {label} ──");
+                report.AppendLine("시드      무유닛소실   3대소실   막은비율");
+
+                var blocked = new List<float>();
+                var bares = new List<float>();
+                var withs = new List<float>();
+
+                foreach (int seed in seeds)
+                {
+                    int bare = MeasureScale(seed, 4, false, out _, threshold);
+                    int withTrucks = MeasureScale(seed, 4, true, out _, threshold);
+                    float rate = bare > 0 ? 1f - withTrucks / (float)bare : 0f;
+
+                    bares.Add(bare);
+                    withs.Add(withTrucks);
+                    if (bare > 0) blocked.Add(rate);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-8} {1,11} {2,9} {3,9:P0}", seed, bare, withTrucks, rate));
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "중앙값   무유닛 {0:F0} · 3대 {1:F0} · 막은비율 {2:P0}",
+                    Median(bares), Median(withs), Median(blocked)));
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 성장 곡선을 잰다 — 미션이 오를수록 소방차가 못 막게 되는가.
+        ///
+        /// 세 값을 함께 찍어야 "화재가 커진 것"과 "소방차가 못 막게 된 것"이 갈린다.
+        ///   무유닛 소실  화재 자체의 크기. 스케일링이 듣는지.
+        ///   3대 소실     실제 결과.
+        ///   막은 비율    1 - 3대/무유닛. 소방차의 방어 효율.
+        ///
+        /// 판 제한을 120게임분으로 줄인다. "커지는가 / 막는가"는 그 안에 갈리고,
+        /// 480분을 다 돌리면 같은 답에 네 배를 쓴다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Diagnose Growth Curve")]
+        public static void RunScaleDiagBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[성장곡선] 시드 5개 · 미션 1/3/5/7/9/11 · 판 제한 120게임분");
+            report.AppendLine();
+
+            int[] seeds = { 12345, 4242, 90210, 777, 555 };
+            int[] missions = { 0, 2, 4, 6, 8, 10 };
+
+            var rows = new List<string> { "seed,mission,fireScale,bareLost,truckLost,blocked" };
+
+            foreach (int missionIndex in missions)
+            {
+                report.AppendLine($"── 미션 {missionIndex + 1} ──");
+                report.AppendLine("시드      규모   무유닛소실   3대소실   막은비율");
+
+                var blockedRates = new List<float>();
+                var bareLosses = new List<float>();
+                var truckLosses = new List<float>();
+                int perfect = 0;
+
+                foreach (int seed in seeds)
+                {
+                    int bare = MeasureScale(seed, missionIndex, false, out float fireScale);
+                    int withTrucks = MeasureScale(seed, missionIndex, true, out _);
+
+                    // 무유닛이 0이면 비율이 무의미하다. 화재 자체가 안 난 판이다.
+                    float blocked = bare > 0 ? 1f - withTrucks / (float)bare : 0f;
+                    if (bare > 0 && withTrucks == 0) perfect++;
+
+                    bareLosses.Add(bare);
+                    truckLosses.Add(withTrucks);
+                    if (bare > 0) blockedRates.Add(blocked);
+
+                    rows.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0},{1},{2:F2},{3},{4},{5:F3}",
+                        seed, missionIndex + 1, fireScale, bare, withTrucks, blocked));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-8} {1,5:F2} {2,11} {3,9} {4,9:P0}{5}",
+                        seed, fireScale, bare, withTrucks, blocked,
+                        bare > 0 && withTrucks == 0 ? "  완승" : ""));
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "중앙값   무유닛 {0:F0} · 3대 {1:F0} · 막은비율 {2:P0} · 완승 {3}/5",
+                    Median(bareLosses), Median(truckLosses), Median(blockedRates), perfect));
+                report.AppendLine();
+            }
+
+            string path = Path.Combine(Directory.GetCurrentDirectory(), "growth.csv");
+            File.WriteAllText(path, string.Join("\n", rows));
+            Debug.Log(report.ToString());
+            Debug.Log($"[성장곡선] CSV 저장: {path}");
+        }
+
+        /// <summary>한 시드·미션을 판 제한 120게임분으로 돌려 소실 셀만 뽑는다.</summary>
+        private static int MeasureScale(int seed, int missionIndex, bool withTrucks,
+                                        out float fireScale, float perExtraIgnition = -1f,
+                                        int ignitionCountOut = 0)
+        {
+            fireScale = 0f;
+
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return 0;
+
+            // 진단용으로 판을 짧게 자른다. 커지는지·막는지는 이 안에 갈린다.
+            var shorten = new SerializedObject(config);
+            shorten.FindProperty("missionLimitGameHours").floatValue = 2f;
+
+            // 동시 발화 임계를 올리면 같은 규모에서 발화가 1건으로 묶인다.
+            // "절벽이 화재 크기 때문인가, 동시 발화 때문인가"를 가르는 손잡이다.
+            if (perExtraIgnition > 0f)
+                shorten.FindProperty("fireScalePerExtraIgnition").floatValue = perExtraIgnition;
+
+            shorten.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+            bool dispatched = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                if (withTrucks) units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (fireScale <= 0f) fireScale = mission.FireScale;
+
+                if (withTrucks && !dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+            }
+
+            return grid.LostCount;
+        }
+
+        /// <summary>
         /// 화선 유지의 효과를 잰다 — 극한 화선 앞에 소방차를 세운 경우와 안 세운 경우의
         /// 소실 셀을 비교한다.
         ///
