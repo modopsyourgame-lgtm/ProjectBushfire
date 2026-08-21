@@ -81,13 +81,21 @@ namespace Bushfire.Sim
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
         // 중간이 없으니 상점에 물건이 있어도 살 이유가 생기지 않는다 —
         // 불도저는 원래 후반 도구인데 후반이 존재하지 않는 상태였다.
+        // 0.18 → 0.25. 동시 발화 임계를 1.0으로 늦추자 미션 1~5가 전부 "1건 작은 불"로
+        // 같아져 배울 것이 없었다. 완승도 미션 5까지 이어졌다.
+        //
+        // 크기를 가파르게 하면 2건이 오기 전에 물 관리와 배치를 배우는 구간이 생긴다.
+        // 0.25면 미션 5에서 규모 2.0, 미션 9에서 상한 2.5에 닿는다(0.18은 미션 9에서 2.44).
         [Tooltip("미션이 한 번 끝날 때마다 규모 계수에 더해지는 값.\n" +
-                 "0이면 스케일링을 끈다(모든 화재가 같은 분포).")]
-        [SerializeField] private float fireScaleStepPerMission = 0.18f;
+                 "0이면 스케일링을 끈다(모든 화재가 같은 분포).\n" +
+                 "올리면 1건 구간 안에서도 난이도가 오른다 — 동시 발화 전까지의 학습 구간.")]
+        [SerializeField] private float fireScaleStepPerMission = 0.25f;
 
         [Tooltip("규모 계수의 상한. 1.0이 첫 화재, 2.5면 연료·바람이 그만큼 세진다.")]
         [Min(1f)]
-        [SerializeField] private float fireScaleMax = 2.5f;
+        // 2.5 → 3.5. 단계 0.25에서는 미션 7에 2.5로 상한에 닿아 7·9·11이 같은 화재가
+        // 됐다(실측 무유닛 소실 1103으로 동일). 후반 다양성을 위해 올린다.
+        [SerializeField] private float fireScaleMax = 3.5f;
 
         [Tooltip("규모 계수 1 상승당 발화 주변 연료량에 곱해지는 배율의 증가분.")]
         [SerializeField] private float fireScaleFuelGain = 0.6f;
@@ -95,24 +103,32 @@ namespace Bushfire.Sim
         [Tooltip("규모 계수 1 상승당 풍속에 더해지는 값. 바람이 세지면 화선이 길어진다.")]
         [SerializeField] private float fireScaleWindGain = 18f;
 
-        // 0.7 → 1.0. 0.7이면 규모 1.72(미션 5)에서 동시 2건이 되는데, 거기가 절벽이었다.
+        // ── 동시 발화는 규모와 독립이다 ──────────────────────────────
+        // 예전에는 동시 발화 = 1 + floor((규모 - 1) / 임계)로 규모에서 파생시켰다.
+        // 그러면 두 축이 묶여 크기를 만질 때마다 발화 건수가 따라 움직인다 —
+        // 실측에서 단계를 0.18 → 0.25로 올리자 2건 전환이 미션 7 → 5로 앞당겨져
+        // 절벽을 밀어낸 효과가 그대로 상쇄됐다.
         //
-        // 실측(시드 5개 중앙값, 판 제한 120게임분):
-        //   미션 1  막은비율 100%   완승 4/5
-        //   미션 3  막은비율 100%   완승 4/5
-        //   미션 5  막은비율  38%   완승 0/5   ← 한 구간에 62%p 급락
-        //   미션 7  막은비율  27%
-        //
-        // 미션 5를 동시 발화 1건으로 강제해 다시 재니 막은비율이 100%로 돌아왔다.
-        // 절벽의 정체는 화재 크기가 아니라 "1건 → 2건" 전환이다. 소방차 3대가
-        // 담당 구역 반경 15셀에 묶여 있어 발화점이 둘이면 한쪽이 방치된다.
-        //
-        // 1.0이면 2건이 규모 2.0(미션 7 근처)부터 나온다. 미션 5·7에서 화재 크기만
-        // 커지는 구간을 먼저 겪고, 분산 대응은 그다음에 배우는 순서가 된다.
-        [Tooltip("규모 계수가 이 값만큼 오를 때마다 동시 발화가 한 건씩 늘어난다.\n" +
-                 "기획서의 '2시즌 동시 2건, 3시즌+ 동시 4건'에 해당한다.\n" +
-                 "낮추면 동시 발화가 일찍 나와 성장 곡선에 절벽이 생긴다.")]
-        [SerializeField] private float fireScalePerExtraIgnition = 1f;
+        // 이제 미션 번호로 직접 정한다. 크기와 분산을 따로 튜닝할 수 있다.
+        [Tooltip("동시 발화가 2건이 되는 미션 번호(1부터). 이 미션부터 확실히 2건이다.")]
+        [Min(1)]
+        [SerializeField] private int twoIgnitionMission = 7;
+
+        [Tooltip("동시 발화가 3건이 되는 미션 번호(1부터).")]
+        [Min(1)]
+        [SerializeField] private int threeIgnitionMission = 11;
+
+        // 계단을 경사로로 만든다. 전환 미션 직전부터 확률이 0에서 100%로 오른다.
+        // "가끔 두 곳에서 나는데 아직 감당된다"는 구간이 생기고, 그 경험이
+        // 소방차를 더 사야겠다는 판단으로 이어진다.
+        [Tooltip("전환 미션 몇 판 전부터 확률적으로 늘어날지.\n" +
+                 "2면 전환 2판 전 0%, 1판 전 50%, 전환 미션 100%다.\n" +
+                 "0이면 계단(전환 미션에서 갑자기 100%).")]
+        [Min(0)]
+        // 2 → 4. 램프 2면 확률 구간이 미션 6 하나뿐이라 사실상 계단이다.
+        // 4면 미션 4(25%) · 5(50%) · 6(75%)로 퍼져 "가끔 두 곳에서 나는데 아직
+        // 감당된다"는 학습 구간이 세 판에 걸친다.
+        [SerializeField] private int ignitionRampMissions = 4;
 
         [Header("포인트 — 성과")]
         // 6 → 18. 목표가 활성 화선으로 한정되면서 진화 셀 하나가 통제율 +1셀을 정확히
@@ -980,6 +996,12 @@ namespace Bushfire.Sim
 
         public float FireScaleStepPerMission => Mathf.Max(0f, fireScaleStepPerMission);
         public float FireScaleMax => Mathf.Max(1f, fireScaleMax);
+
+        public int TwoIgnitionMission => Mathf.Max(1, twoIgnitionMission);
+
+        public int ThreeIgnitionMission => Mathf.Max(1, threeIgnitionMission);
+
+        public int IgnitionRampMissions => Mathf.Max(0, ignitionRampMissions);
         public float FireScaleFuelGain => fireScaleFuelGain;
         public float FireScaleWindGain => fireScaleWindGain;
 
@@ -987,11 +1009,43 @@ namespace Bushfire.Sim
         public float FireScaleAt(int missionIndex) =>
             Mathf.Min(FireScaleMax, 1f + Mathf.Max(0, missionIndex) * FireScaleStepPerMission);
 
-        /// <summary>그 규모에서 동시에 붙는 발화 건수. 최소 1건.</summary>
-        public int SimultaneousIgnitionsAt(float fireScale)
+        /// <summary>
+        /// 그 미션에서 동시에 붙는 발화 건수. 규모 계수와 무관하다.
+        ///
+        /// 전환 미션 직전 구간은 확률적이다 — 계단이 아니라 경사로여야
+        /// "가끔 두 곳에서 나는데 아직 감당된다"는 학습 구간이 생긴다.
+        /// rng를 넘기지 않으면 확률 구간을 올림해 최대치를 돌려준다(벤치·표시용).
+        /// </summary>
+        public int SimultaneousIgnitionsAt(int missionIndex, System.Random rng = null)
         {
-            if (fireScalePerExtraIgnition <= 0f) return 1;
-            return 1 + Mathf.FloorToInt((fireScale - 1f) / fireScalePerExtraIgnition);
+            int mission = Mathf.Max(0, missionIndex) + 1;   // 표시용 1부터
+            int count = 1;
+
+            if (RollIgnitionStep(mission, twoIgnitionMission, rng)) count++;
+            if (RollIgnitionStep(mission, threeIgnitionMission, rng)) count++;
+
+            return count;
+        }
+
+        /// <summary>
+        /// 전환 미션에 도달했는지. 램프 구간 안이면 확률로 정한다.
+        /// 램프 2판이면 전환 2판 전 0%, 1판 전 50%, 전환 미션 100%다.
+        /// </summary>
+        private bool RollIgnitionStep(int mission, int stepMission, System.Random rng)
+        {
+            if (mission >= stepMission) return true;
+
+            int ramp = Mathf.Max(0, ignitionRampMissions);
+            if (ramp == 0) return false;
+
+            int before = stepMission - mission;      // 전환까지 남은 판 수
+            if (before > ramp) return false;
+
+            float chance = 1f - before / (float)ramp;
+            if (chance <= 0f) return false;
+
+            // rng가 없으면 표시·벤치 목적이므로 확률 구간을 "일어난다"로 본다.
+            return rng == null || rng.NextDouble() < chance;
         }
 
         public float PointsPerSuppressedCell => pointsPerSuppressedCell;
@@ -1052,7 +1106,9 @@ namespace Bushfire.Sim
                           $"판제한 {MissionLimitGameHours:G}시간");
 
             sb.AppendLine($"[밸런스] 규모: 미션당 +{FireScaleStepPerMission:G} / " +
-                          $"상한 {FireScaleMax:G}");
+                          $"상한 {FireScaleMax:G} / " +
+                          $"2건 미션 {TwoIgnitionMission} · 3건 미션 {ThreeIgnitionMission} · " +
+                          $"램프 {IgnitionRampMissions}판");
 
             sb.AppendLine($"[밸런스] 진화: 단가 {PointsPerSuppressedCell:G} / " +
                           $"기여도기준 {ContributionReferenceCells:G} / " +

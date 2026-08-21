@@ -26,11 +26,13 @@ MonoBehaviour:
   ignitionIntervalGameMinutes: 2
   minIgnitionHeadroomCells: 100
   missionLimitGameHours: 8
-  fireScaleStepPerMission: 0.18
-  fireScaleMax: 2.5
+  fireScaleStepPerMission: 0.25
+  twoIgnitionMission: 7
+  threeIgnitionMission: 11
+  ignitionRampMissions: 4
+  fireScaleMax: 3.5
   fireScaleFuelGain: 0.6
   fireScaleWindGain: 18
-  fireScalePerExtraIgnition: 1
   pointsPerSuppressedCell: 18
   containmentRatioExponent: 0.5
   protectedBandCells: 15

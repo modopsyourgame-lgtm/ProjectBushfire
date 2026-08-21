@@ -135,7 +135,9 @@ namespace Bushfire.Game
 
             // 규모가 오르면 동시 발화가 늘어난다(기획서: 2시즌 동시 2건, 3시즌+ 4건).
             // 첫 지점에서 충분히 떨어진 곳에만 붙여야 한 덩어리로 합쳐지지 않는다.
-            int wanted = config.SimultaneousIgnitionsAt(FireScale);
+            // 동시 발화는 미션 번호로 정한다. 규모 계수와 독립이라, 크기를 튜닝해도
+            // 발화 건수가 따라 움직이지 않는다. rng를 넘겨 램프 구간을 확률로 굴린다.
+            int wanted = config.SimultaneousIgnitionsAt(MissionIndex, rng);
             for (int attempt = 0; attempt < 60 && IgnitionCount < wanted; attempt++)
             {
                 if (!grid.TryPickNaturalIgnition(rng, out Vector2Int extra)) break;

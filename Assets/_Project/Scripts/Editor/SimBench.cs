@@ -959,8 +959,26 @@ namespace Bushfire.EditorTools
         ///   3대 소실     실제 결과.
         ///   막은 비율    1 - 3대/무유닛. 소방차의 방어 효율.
         ///
-        /// 판 제한을 120게임분으로 줄인다. "커지는가 / 막는가"는 그 안에 갈리고,
-        /// 480분을 다 돌리면 같은 답에 네 배를 쓴다.
+        /// ── 판 제한 120분과 480분을 나눠 쓸 것 ──────────────────────────
+        /// 이 벤치는 기본 120게임분으로 자른다. 8배 빠르고 조건 간 순위가 보존되므로
+        /// 손잡이를 어느 방향으로 돌릴지 정하는 데는 충분하다.
+        ///
+        /// 그러나 120분 값으로 최종 판정을 내리면 안 된다. 불이 크기 전에 잘리기 때문에
+        /// 무유닛 소실을 8~9배 과소 측정한다. 실측(시드 5개 중앙값):
+        ///
+        ///   미션 5   120분  무유닛 1,225 · 막은비율 85%
+        ///            480분  무유닛 9,946 · 막은비율 62%
+        ///   미션 7   120분  무유닛 1,103 · 막은비율 17%
+        ///            480분  무유닛 10,173 · 막은비율 11%
+        ///
+        /// 방향은 같지만 절대값이 다르다. "미션 5에서 60~80%" 같은 기준을 120분 값으로
+        /// 재면 85%(범위 밖)로 나오는데 480분에서는 62%(범위 안)다.
+        ///
+        ///   곡선 모양·손잡이 방향 확인 → 120분
+        ///   최종 값 확정             → 480분
+        ///
+        /// 이 벤치 끝에 두 제한을 나란히 재는 구간이 있다. 값을 확정하기 전에 그것을 볼 것.
+        /// ────────────────────────────────────────────────────────────────
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Diagnose Growth Curve")]
         public static void RunScaleDiagBench()
@@ -973,7 +991,9 @@ namespace Bushfire.EditorTools
             report.AppendLine();
 
             int[] seeds = { 12345, 4242, 90210, 777, 555 };
-            int[] missions = { 0, 2, 4, 6, 8, 10 };
+            // 미션 6을 넣는다. 동시 발화 램프가 실제로 확률적으로 걸리는 구간인데
+            // 1/3/5/7/9/11만 재면 그 판을 통째로 건너뛴다.
+            int[] missions = { 0, 2, 4, 5, 6, 8, 10 };
 
             var rows = new List<string> { "seed,mission,fireScale,bareLost,truckLost,blocked" };
 
@@ -1016,6 +1036,38 @@ namespace Bushfire.EditorTools
                 report.AppendLine();
             }
 
+            // ── 판 제한이 결과를 왜곡하는지 확인 ──
+            // 120분으로 자르면 불이 크기 전에 측정이 끝나 "완승"이 과장될 수 있다.
+            // 미션 5와 7을 480분으로 한 번씩 더 돌려 대조한다.
+            report.AppendLine("── 판 제한 120분 vs 480분 ──");
+            report.AppendLine("미션  제한   무유닛소실   3대소실   막은비율");
+
+            foreach (int missionIndex in new[] { 4, 6 })
+            {
+                foreach (float hours in new[] { 2f, 8f })
+                {
+                    var bares = new List<float>();
+                    var withs = new List<float>();
+                    var blocked = new List<float>();
+
+                    foreach (int seed in seeds)
+                    {
+                        int bare = MeasureScale(seed, missionIndex, false, out _, -1f, hours);
+                        int withTrucks = MeasureScale(seed, missionIndex, true, out _, -1f, hours);
+
+                        bares.Add(bare);
+                        withs.Add(withTrucks);
+                        if (bare > 0) blocked.Add(1f - withTrucks / (float)bare);
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,4} {1,5:F0}분 {2,11:F0} {3,9:F0} {4,9:P0}",
+                        missionIndex + 1, hours * 60f,
+                        Median(bares), Median(withs), Median(blocked)));
+                }
+            }
+            report.AppendLine();
+
             string path = Path.Combine(Directory.GetCurrentDirectory(), "growth.csv");
             File.WriteAllText(path, string.Join("\n", rows));
             Debug.Log(report.ToString());
@@ -1025,7 +1077,7 @@ namespace Bushfire.EditorTools
         /// <summary>한 시드·미션을 판 제한 120게임분으로 돌려 소실 셀만 뽑는다.</summary>
         private static int MeasureScale(int seed, int missionIndex, bool withTrucks,
                                         out float fireScale, float perExtraIgnition = -1f,
-                                        int ignitionCountOut = 0)
+                                        float limitHours = 2f)
         {
             fireScale = 0f;
 
@@ -1034,13 +1086,10 @@ namespace Bushfire.EditorTools
 
             // 진단용으로 판을 짧게 자른다. 커지는지·막는지는 이 안에 갈린다.
             var shorten = new SerializedObject(config);
-            shorten.FindProperty("missionLimitGameHours").floatValue = 2f;
+            shorten.FindProperty("missionLimitGameHours").floatValue = limitHours;
 
             // 동시 발화 임계를 올리면 같은 규모에서 발화가 1건으로 묶인다.
             // "절벽이 화재 크기 때문인가, 동시 발화 때문인가"를 가르는 손잡이다.
-            if (perExtraIgnition > 0f)
-                shorten.FindProperty("fireScalePerExtraIgnition").floatValue = perExtraIgnition;
-
             shorten.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);
