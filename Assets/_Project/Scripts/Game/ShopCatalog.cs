@@ -13,9 +13,6 @@ namespace Bushfire.Game
         ExtraCrew,
         /// <summary>불도저 추가 1대. 방화선 전용.</summary>
         ExtraDozer,
-        LightHeli,
-        MediumHeli,
-        Seat,
         /// <summary>물탱크 증설. 대당 용량 +N L.</summary>
         TankCapacity,
         /// <summary>살수 속도 개선. 셀당 진화 시간이 줄어든다(물 총량은 그대로).</summary>
@@ -24,6 +21,14 @@ namespace Bushfire.Game
         MoveSpeed,
         /// <summary>방화선 작업 속도 개선.</summary>
         FirebreakSpeed,
+
+        // ── 새 항목은 반드시 여기, 끝에 붙일 것 ──────────────────
+        // 애셋은 이 열거형을 정수로 저장한다. 중간에 끼워 넣으면 그 뒤 품목이
+        // 전부 한 칸씩 밀려 다른 것으로 읽힌다. 실제로 항공기를 가운데 넣었다가
+        // 물탱크 증설이 경헬기로 읽혀 헬기 1,000대가 생기는 상태가 됐다.
+        LightHeli,
+        MediumHeli,
+        Seat,
     }
 
     /// <summary>품목 하나의 가격 곡선과 효과량.</summary>
@@ -72,6 +77,34 @@ namespace Bushfire.Game
     {
         [Tooltip("판매 목록. 배열 순서가 곧 상점에 표시되는 순서다.")]
         [SerializeField] private ShopItem[] items = DefaultItems();
+
+        /// <summary>
+        /// 코드가 아는 품목 중 애셋에 없는 것을 알린다.
+        ///
+        /// 애셋은 열거형을 정수로 저장하므로, 코드에 항목을 추가해도 애셋에 줄이
+        /// 없으면 그 품목은 상점에 아예 안 뜬다. 항공기를 넣고도 살 수가 없었던
+        /// 것이 이 경우다 — 코드는 다 돌아가는데 살 방법이 없으니 "안 만들어졌다"와
+        /// 구분이 안 됐다. 조용히 비는 대신 시작할 때 한 줄 남긴다.
+        /// </summary>
+        public void WarnMissingItems()
+        {
+            var missing = new List<string>();
+
+            foreach (UpgradeKind kind in Enum.GetValues(typeof(UpgradeKind)))
+            {
+                bool found = false;
+                foreach (ShopItem item in Items)
+                    if (item != null && item.kind == kind) { found = true; break; }
+
+                if (!found) missing.Add(kind.ToString());
+            }
+
+            if (missing.Count == 0) return;
+
+            Debug.LogWarning($"[상점] 애셋에 없는 품목: {string.Join(", ", missing)}. " +
+                             "코드에는 있지만 상점에 안 뜨므로 살 수 없다. " +
+                             "ShopCatalog.asset에 줄을 추가할 것.", this);
+        }
 
         public IReadOnlyList<ShopItem> Items => items;
 

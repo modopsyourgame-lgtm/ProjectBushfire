@@ -250,8 +250,13 @@ namespace Bushfire.Units
             {
                 if (unit is not Aircraft { Lost: false, CarriesRetardant: false } heli) continue;
 
+                bool waiting = heli.Activity == AircraftActivity.Loading;
                 heli.OrderDrop(cell);
-                heliMessages.Add($"{heli.Name}: ({cell.x},{cell.y}) 물 투하");
+
+                heliMessages.Add(waiting
+                    ? $"{heli.Name}: ({cell.x},{cell.y}) 예약 — " +
+                      $"{heli.ReadyInGameMinutes:F0}분 뒤 출격"
+                    : $"{heli.Name}: ({cell.x},{cell.y}) 물 투하");
             }
 
             if (heliMessages.Count > 0) return string.Join(" / ", heliMessages);
@@ -402,8 +407,12 @@ namespace Bushfire.Units
             {
                 if (unit is not Aircraft { Lost: false, CarriesRetardant: true } seat) continue;
 
+                bool waiting = seat.Activity == AircraftActivity.Loading;
                 seat.OrderRetardantLine(cells);
-                messages.Add($"{seat.Name}: {cells.Count}셀 지연제 살포");
+
+                messages.Add(waiting
+                    ? $"{seat.Name}: {cells.Count}셀 예약 — {seat.ReadyInGameMinutes:F0}분 뒤 출격"
+                    : $"{seat.Name}: {cells.Count}셀 지연제 살포");
             }
 
             return messages.Count > 0 ? string.Join(" / ", messages) : null;

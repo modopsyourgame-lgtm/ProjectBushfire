@@ -194,6 +194,7 @@ namespace Bushfire
             Debug.Log(config.DescribeBalance(), config);
 
             grid = new FireGrid(config);
+            if (shopCatalog != null) shopCatalog.WarnMissingItems();
             profile = new PlayerProfile(shopCatalog);
             unitManager = new UnitManager(grid, config, profile);
             mission = new Mission(config, config.Seed, profile);
@@ -847,18 +848,29 @@ namespace Bushfire
             if (GUILayout.Button("0", GUILayout.Width(40f))) startPointsText = "0";
             GUILayout.EndHorizontal();
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("시작 미션", GUILayout.Width(110f));
-            startMissionText = GUILayout.TextField(startMissionText, GUILayout.Width(60f));
-            if (GUILayout.Button("−", GUILayout.Width(30f)))
-                startMissionText = Mathf.Max(1, ParseOr(startMissionText, 1) - 1).ToString();
-            if (GUILayout.Button("+", GUILayout.Width(30f)))
-                startMissionText = (ParseOr(startMissionText, 1) + 1).ToString();
+            GUILayout.Space(4f);
 
             int missionNumber = Mathf.Max(1, ParseOr(startMissionText, 1));
-            GUILayout.Label($"규모 ×{config.FireScaleAt(missionNumber - 1):F2} · " +
-                            $"동시 발화 {config.SimultaneousIgnitionsAt(missionNumber - 1)}건");
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("시작 미션 번호", GUILayout.Width(110f));
+            if (GUILayout.Button("−", GUILayout.Width(34f), GUILayout.Height(24f)))
+                startMissionText = Mathf.Max(1, missionNumber - 1).ToString();
+            startMissionText = GUILayout.TextField(startMissionText,
+                                                   GUILayout.Width(60f), GUILayout.Height(24f));
+            if (GUILayout.Button("+", GUILayout.Width(34f), GUILayout.Height(24f)))
+                startMissionText = (missionNumber + 1).ToString();
+
+            foreach (int preset in new[] { 1, 5, 7, 9, 11 })
+                if (GUILayout.Button(preset.ToString(), GUILayout.Width(30f),
+                                     GUILayout.Height(24f)))
+                    startMissionText = preset.ToString();
             GUILayout.EndHorizontal();
+
+            // 미션 번호가 무엇을 뜻하는지 옆에 붙여 준다. 숫자만 보면 고를 수 없다.
+            GUILayout.Label($"      → 미션 {missionNumber} · 화재 규모 " +
+                            $"×{config.FireScaleAt(missionNumber - 1):F2} · " +
+                            $"동시 발화 {config.SimultaneousIgnitionsAt(missionNumber - 1)}건");
 
             GUILayout.Space(6f);
             GUILayout.BeginHorizontal();

@@ -113,8 +113,10 @@ namespace Bushfire.Units
                         ? $"지연제 살포 중 ({OrderTarget.x},{OrderTarget.y}) · {load}"
                         : $"물 투하 ({OrderTarget.x},{OrderTarget.y})",
                     AircraftActivity.Returning => $"기지 복귀 중 · {load}",
-                    AircraftActivity.Loading =>
-                        $"재정비 중 — 다음 출격까지 {ReadyInGameMinutes:F0}분",
+                    AircraftActivity.Loading => hasTarget
+                        ? $"재정비 중 — {ReadyInGameMinutes:F0}분 뒤 " +
+                          $"({OrderTarget.x},{OrderTarget.y})로 출격"
+                        : $"재정비 중 — 다음 출격까지 {ReadyInGameMinutes:F0}분",
                     _ => $"대기 — {IdleReason} · {load}",
                 };
             }
@@ -128,7 +130,13 @@ namespace Bushfire.Units
         }
 
         // ── 명령 ────────────────────────────────────────────────────
-        /// <summary>헬기 물 투하 목표. 한 지점에 붓고 돌아간다.</summary>
+        /// <summary>
+        /// 헬기 물 투하 목표. 한 지점에 붓고 돌아간다.
+        ///
+        /// 재정비 중이면 목표만 받아 두고 끝나는 대로 뜬다. 바로 Outbound로 바꾸면
+        /// 빈 탱크로 나갔다가 즉시 돌아와 재정비가 처음부터 다시 돌아, 정비 중인
+        /// 기체를 클릭한 것만으로 대기 시간이 초기화된다.
+        /// </summary>
         public void OrderDrop(Vector2Int cell)
         {
             if (Lost || CarriesRetardant) return;
@@ -137,7 +145,7 @@ namespace Bushfire.Units
             planIndex = 0;
             dropTarget = cell;
             hasTarget = true;
-            Activity = AircraftActivity.Outbound;
+            if (Activity != AircraftActivity.Loading) Activity = AircraftActivity.Outbound;
         }
 
         /// <summary>
@@ -152,7 +160,10 @@ namespace Bushfire.Units
             plannedLine.AddRange(cells);
             planIndex = 0;
             hasTarget = plannedLine.Count > 0;
-            Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
+
+            // 재정비 중이면 예약만 해 둔다. 이유는 OrderDrop 주석 참조.
+            if (Activity != AircraftActivity.Loading)
+                Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
         }
 
         /// <summary>플레이어의 긴급 이탈. 항공기는 기지로 돌아간다.</summary>
@@ -282,8 +293,10 @@ namespace Bushfire.Units
 
             Load = Capacity;
             Sorties++;                     // 왕복 한 번이 출격 한 번이다
-            Activity = AircraftActivity.Idle;
-            IdleReason = "명령 없음";
+
+            // 정비 중에 받아 둔 목표가 있으면 바로 나간다.
+            Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
+            IdleReason = hasTarget ? "" : "명령 없음";
         }
     }
 }
