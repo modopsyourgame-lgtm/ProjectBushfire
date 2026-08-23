@@ -1555,6 +1555,12 @@ namespace Bushfire.Sim
         /// <summary>지연제가 남은 셀 수. 화면·벤치 표시용.</summary>
         public int RetardantCells { get; private set; }
 
+        /// <summary>물 띠가 아직 안 마른 셀 수.</summary>
+        public int WetBlockCells { get; private set; }
+
+        /// <summary>이번 판에 물 띠를 깐 셀의 누계. 마르므로 끝값으로는 못 잰다.</summary>
+        public int WetBlockCellsApplied { get; private set; }
+
         /// <summary>
         /// 이번 판에 지연제를 얹은 셀의 누계. 지연제는 몇 시간이면 사라지므로
         /// 판이 끝난 시점의 남은 수로는 "띠를 긋기는 했는가"를 알 수 없다.
@@ -1642,6 +1648,135 @@ namespace Bushfire.Sim
             }
 
             return extinguished;
+        }
+
+        /// <summary>
+        /// 라인 살수. 경로를 따라가며 폭만큼 물을 뿌린다.
+        ///
+        /// 대형 고정익(LAT)이 하는 일이다. 반경 투하와 달리 <b>길게</b> 적신다 —
+        /// 실제 LAT 드롭도 불을 끄는 것이 아니라 1~2km 띠를 적셔 화선을 눌러 놓는다.
+        /// 그래서 연소 셀에는 진화 진행도를, 미착화 셀에는 수분을 준다.
+        /// </summary>
+        /// <returns>물이 닿은 셀 수.</returns>
+        public int DropWaterLine(IReadOnlyList<Vector2Int> path, int width,
+                                 float litresPerCell, float moistureGain,
+                                 float wetBlockSeconds = 0f)
+        {
+            if (path == null || path.Count == 0) return 0;
+
+            int half = Mathf.Max(0, width / 2);
+            int touched = 0;
+
+            for (int step = 0; step < path.Count; step++)
+            {
+                Vector2Int cell = path[step];
+
+                // 진행 방향의 직각으로 폭을 준다. 마지막 칸은 앞 칸 방향을 그대로 쓴다.
+                int previous = Mathf.Max(0, step - 1);
+                Vector2 along = step > 0
+                    ? (Vector2)(cell - path[previous])
+                    : (path.Count > 1 ? (Vector2)(path[1] - path[0]) : Vector2.right);
+                if (along.sqrMagnitude < 0.01f) along = Vector2.right;
+                along.Normalize();
+                var across = new Vector2(-along.y, along.x);
+
+                float perCell = litresPerCell / Mathf.Max(1, width);
+
+                for (int w = -half; w <= half; w++)
+                {
+                    int nx = cell.x + Mathf.RoundToInt(across.x * w);
+                    int ny = cell.y + Mathf.RoundToInt(across.y * w);
+                    if (!InBounds(nx, ny)) continue;
+
+                    int i = ny * Width + nx;
+                    if (!IsCellFlammable(cells[i])) continue;
+
+                    CellState st = cells[i].state;
+                    bool burning = st == CellState.Burning || st == CellState.Igniting ||
+                                   st == CellState.Smouldering;
+
+                    if (burning) ApplySuppressionWater(nx, ny, perCell);
+                    if (burning || st == CellState.Unburnt)
+                    {
+                        ApplyWater(nx, ny, moistureGain, config.SprayHeatReduction);
+                        touched++;
+                    }
+
+                    // 안 탄 셀에만 띠를 깐다. 이미 타는 셀은 물로 눌러야지
+                    // 막는다고 될 일이 아니다.
+                    if (wetBlockSeconds > 0f && st == CellState.Unburnt)
+                    {
+                        if (cells[i].wetBlockSeconds <= 0f) WetBlockCellsApplied++;
+                        cells[i].wetBlockSeconds = Mathf.Max(cells[i].wetBlockSeconds,
+                                                             wetBlockSeconds);
+                    }
+                }
+            }
+
+            dirty = true;
+            return touched;
+        }
+
+        /// <summary>
+        /// 가장 가까운 물. 헬기가 퍼 올릴 자리다.
+        /// 없으면 false — 그때는 기지(헬리패드)로 돌아가야 한다.
+        /// </summary>
+        public bool TryFindNearestWater(Vector2 from, out Vector2Int found)
+        {
+            found = default;
+            float best = float.MaxValue;
+
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    if (!cells[y * Width + x].isWater) continue;
+
+                    float dx = x + 0.5f - from.x, dy = y + 0.5f - from.y;
+                    float distance = dx * dx + dy * dy;
+                    if (distance >= best) continue;
+
+                    best = distance;
+                    found = new Vector2Int(x, y);
+                }
+            }
+
+            return best < float.MaxValue;
+        }
+
+        /// <summary>
+        /// 주변에서 가장 가까운 연소 셀. 도착했더니 불이 옮겨간 경우에 다시 겨눈다.
+        /// 물을 실은 채 빈 자리에 붓고 돌아오는 것을 막는다.
+        /// </summary>
+        public bool TryFindBurningNear(Vector2 from, float radiusCells, out Vector2Int found)
+        {
+            found = default;
+            int r = Mathf.CeilToInt(radiusCells);
+            int cx = Mathf.FloorToInt(from.x), cy = Mathf.FloorToInt(from.y);
+            float best = radiusCells * radiusCells;
+            bool any = false;
+
+            for (int oy = -r; oy <= r; oy++)
+            {
+                for (int ox = -r; ox <= r; ox++)
+                {
+                    int nx = cx + ox, ny = cy + oy;
+                    if (!InBounds(nx, ny)) continue;
+
+                    CellState st = cells[ny * Width + nx].state;
+                    if (st != CellState.Burning && st != CellState.Igniting &&
+                        st != CellState.Smouldering) continue;
+
+                    float distance = ox * ox + oy * oy;
+                    if (distance > best) continue;
+
+                    best = distance;
+                    found = new Vector2Int(nx, ny);
+                    any = true;
+                }
+            }
+
+            return any;
         }
 
         /// <summary>
@@ -1839,6 +1974,8 @@ namespace Bushfire.Sim
             LostLossWeight = 0f;
             RetardantCells = 0;
             RetardantCellsApplied = 0;
+            WetBlockCells = 0;
+            WetBlockCellsApplied = 0;
             RetardantHeldCells = 0;
             if (retardantHeldOnce == null || retardantHeldOnce.Length != cells.Length)
                 retardantHeldOnce = new bool[cells.Length];
@@ -2105,6 +2242,7 @@ namespace Bushfire.Sim
         {
             float blockConcentration = config.RetardantBlockConcentration;
             int retardantCount = 0;
+            int wetBlockCount = 0;
             int heldCount = 0;
             int burning = 0;
             int burnt = 0;
@@ -2160,8 +2298,10 @@ namespace Bushfire.Sim
                                     baseMoisture, cells[i].moisture - moistureDecay * dt);
 
                             // 농도가 충분하면 아예 안 붙는다 — 하늘에서 그은 방화선.
-                            bool sealed_ = blockConcentration > 0f
-                                           && cells[i].retardant >= blockConcentration;
+                            // 물 띠(LAT)도 같은 축이다. 마르기 전까지만 막는다.
+                            bool sealed_ = (blockConcentration > 0f
+                                            && cells[i].retardant >= blockConcentration)
+                                           || cells[i].wetBlockSeconds > 0f;
 
                             if (!sealed_ && IsCellFlammable(cells[i])
                                 && cells[i].heat >= IgnitionEnergyOf(cells[i]))
@@ -2220,6 +2360,14 @@ namespace Bushfire.Sim
                                 cells[i].suppression = 0f;
                             }
                             break;
+                    }
+
+                    // 물 띠는 마른다. 지연제와 달리 몇십 분이면 끝난다.
+                    if (cells[i].wetBlockSeconds > 0f)
+                    {
+                        cells[i].wetBlockSeconds -= dt;
+                        if (cells[i].wetBlockSeconds < 0f) cells[i].wetBlockSeconds = 0f;
+                        else wetBlockCount++;
                     }
 
                     // 지연제는 시간이 지나며 약해진다. 물이 마르는 것과 같다.
@@ -2322,6 +2470,7 @@ namespace Bushfire.Sim
             PerimeterCells = perimeter;
             ActiveFrontCells = front;
             RetardantCells = retardantCount;
+            WetBlockCells = wetBlockCount;
             RetardantHeldCells += heldCount;
             PerimeterTotalCells = boundary;
 

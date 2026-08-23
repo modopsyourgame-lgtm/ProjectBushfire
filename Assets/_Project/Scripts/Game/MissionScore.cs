@@ -226,9 +226,13 @@ namespace Bushfire.Game
             // 규모 비용 상한 아래 묶는다 — 불이 커서 여러 번 부른 것이지 실책이 아니다.
             float sortieCost = 0f;
             int sorties = 0;
+            float hours = mission.ReportGameMinutes / 60f;
+
             foreach (Units.Aircraft craft in units.Aircraft)
             {
+                // 헬기는 시간당 임차, 고정익은 출격당이다. 둘 중 하나만 0이 아니다.
                 sortieCost += craft.Sorties * config.SortieCostFor(craft.Kind);
+                sortieCost += config.HireCostPerGameHourFor(craft.Kind) * hours;
                 sorties += craft.Sorties;
             }
 

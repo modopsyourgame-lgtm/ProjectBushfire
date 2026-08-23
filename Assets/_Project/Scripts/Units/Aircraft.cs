@@ -4,28 +4,35 @@ using Bushfire.Sim;
 
 namespace Bushfire.Units
 {
-    /// <summary>기체가 곧 전술이다. 헬기는 물만, 고정익 SEAT는 지연제만 싣는다.</summary>
-    public enum AircraftKind { LightHeli, MediumHeli, Seat }
+    /// <summary>
+    /// 기체가 곧 전술이다.
+    ///
+    ///   헬기(경·중형) — 물. 가까운 수면에서 퍼 올려 계속 왕복한다. 지속 유닛.
+    ///   SEAT          — 지연제. 선으로 뿌려 안 탄 곳을 못 타게 한다.
+    ///   LAT           — 물. 선으로 대량 살수해 화선을 적신다. 판당 두세 번의 결정타.
+    ///
+    /// 새 기종은 반드시 끝에 추가할 것.
+    /// </summary>
+    public enum AircraftKind { LightHeli, MediumHeli, Seat, Lat }
 
     /// <summary>HUD에 그대로 찍히는 항공기 상태.</summary>
-    public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading }
+    public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading, Scooping }
 
     /// <summary>
     /// 항공 유닛 1기.
     ///
-    /// 지상 유닛과 결정적으로 다른 점은 <b>왕복</b>이다. 탱크를 한 번에 비우고 돌아가
-    /// 다시 채운다. 화력이 아니라 재적재 시간이 실제 제약이고, 출격 1회당 비용이 붙으므로
-    /// "언제 부를까"가 판단이 된다.
+    /// 헬기와 고정익은 제약의 종류가 다르다.
+    ///   헬기   — 재출격 대기가 없다. 수면에서 퍼 올려 바로 되돌아가므로
+    ///            <b>왕복 거리</b>가 유일한 제약이고, 명령을 한 번 주면 계속 일한다.
+    ///   고정익 — 기지로 돌아가 재적재해야 한다. <b>재출격 대기</b>가 제약이라
+    ///            "언제 쓸 것인가"가 판단이 된다.
     ///
-    /// 물과 지연제는 다른 것이다(기획서 4장).
-    ///   헬기  — 지금 타는 불에 붓는다. 즉시 효과, 지속 없음.
-    ///   SEAT  — 아직 안 탄 곳에 뿌린다. 착화 임계를 올리고 몇 시간 지속.
-    /// 그래서 헬기는 점 목표, SEAT는 선 목표를 받는다.
+    /// 그래서 헬기는 점 목표, 고정익은 선 목표를 받는다.
     /// </summary>
     public class Aircraft : Unit
     {
         private readonly AircraftKind kind;
-        private readonly Vector2 basePosition;   // 헬리패드·격납고. 여기서 채운다.
+        private readonly Vector2 basePosition;   // 헬리패드·격납고. 고정익은 여기서 채운다.
 
         private readonly List<Vector2Int> plannedLine = new();
         private int planIndex;
@@ -34,17 +41,22 @@ namespace Bushfire.Units
         private bool hasTarget;
         private float reloadTimer;
 
+        // 헬기는 명령을 한 번 받으면 물을 채워 가며 계속 그 자리를 때린다.
+        // 플레이어가 새 목표를 주거나 그 일대에 불이 없어질 때까지 유지된다.
+        private bool standingOrder;
+        private Vector2Int waterTarget;
+
         /// <summary>남은 적재량(L). 물이거나 지연제다.</summary>
         public float Load { get; private set; }
 
         public float Capacity { get; }
 
-        /// <summary>이번 판의 출격 횟수. 왕복마다 는다 — 정산에서 비용이 된다.</summary>
+        /// <summary>이번 판의 출격 횟수. 정산에서 비용이 된다.</summary>
         public int Sorties { get; private set; }
 
         public AircraftActivity Activity { get; private set; } = AircraftActivity.Idle;
 
-        /// <summary>지금 강풍으로 이륙이 막혀 있는지. 정비는 그대로 진행된다.</summary>
+        /// <summary>지금 강풍으로 이륙이 막혀 있는지. 정비·급수는 그대로 진행된다.</summary>
         public bool WindGrounded { get; private set; }
 
         /// <summary>대기 중이라면 그 이유.</summary>
@@ -58,8 +70,14 @@ namespace Bushfire.Units
         /// </summary>
         public float ReadyInGameMinutes { get; private set; }
 
-        /// <summary>지연제를 싣는 기체인지. 물 투하와 살포는 목표 형태부터 다르다.</summary>
+        /// <summary>지연제를 싣는 기체인지. 물과는 효과 축이 다르다.</summary>
         public bool CarriesRetardant => kind == AircraftKind.Seat;
+
+        /// <summary>선으로 뿌리는 기체인지. 우드래그를 받는 쪽이다.</summary>
+        public bool UsesLine => kind is AircraftKind.Seat or AircraftKind.Lat;
+
+        /// <summary>수면에서 퍼 올리는 기체인지. 기지로 안 돌아간다.</summary>
+        public bool ScoopsWater => kind is AircraftKind.LightHeli or AircraftKind.MediumHeli;
 
         public Aircraft(AircraftKind kind, Vector2 basePosition, SimConfig config,
                         string label = null)
@@ -72,6 +90,7 @@ namespace Bushfire.Units
             {
                 AircraftKind.LightHeli => config.LightHeliWater,
                 AircraftKind.MediumHeli => config.MediumHeliWater,
+                AircraftKind.Lat => config.LatWater,
                 _ => config.SeatRetardant,
             };
             Load = Capacity;
@@ -80,6 +99,7 @@ namespace Bushfire.Units
             {
                 AircraftKind.LightHeli => "경헬기",
                 AircraftKind.MediumHeli => "중형 헬기",
+                AircraftKind.Lat => "LAT",
                 _ => "SEAT",
             };
         }
@@ -111,7 +131,10 @@ namespace Bushfire.Units
                     AircraftActivity.Outbound => $"출격 중 → ({OrderTarget.x},{OrderTarget.y}) · {load}",
                     AircraftActivity.Dropping => CarriesRetardant
                         ? $"지연제 살포 중 ({OrderTarget.x},{OrderTarget.y}) · {load}"
-                        : $"물 투하 ({OrderTarget.x},{OrderTarget.y})",
+                        : UsesLine
+                            ? $"라인 살수 중 ({OrderTarget.x},{OrderTarget.y}) · {load}"
+                            : $"물 투하 ({OrderTarget.x},{OrderTarget.y})",
+                    AircraftActivity.Scooping => $"급수 중 ({waterTarget.x},{waterTarget.y}) · {load}",
                     AircraftActivity.Returning => $"기지 복귀 중 · {load}",
                     AircraftActivity.Loading => hasTarget
                         ? $"재정비 중 — {ReadyInGameMinutes:F0}분 뒤 " +
@@ -131,30 +154,30 @@ namespace Bushfire.Units
 
         // ── 명령 ────────────────────────────────────────────────────
         /// <summary>
-        /// 헬기 물 투하 목표. 한 지점에 붓고 돌아간다.
+        /// 헬기 물 투하 목표. 한 번 주면 물을 채워 가며 계속 그 일대를 때린다.
         ///
         /// 재정비 중이면 목표만 받아 두고 끝나는 대로 뜬다. 바로 Outbound로 바꾸면
-        /// 빈 탱크로 나갔다가 즉시 돌아와 재정비가 처음부터 다시 돌아, 정비 중인
-        /// 기체를 클릭한 것만으로 대기 시간이 초기화된다.
+        /// 빈 탱크로 나갔다가 즉시 돌아와 재정비가 처음부터 다시 돈다.
         /// </summary>
         public void OrderDrop(Vector2Int cell)
         {
-            if (Lost || CarriesRetardant) return;
+            if (Lost || UsesLine) return;
 
             plannedLine.Clear();
             planIndex = 0;
             dropTarget = cell;
             hasTarget = true;
+            standingOrder = true;
             if (Activity != AircraftActivity.Loading) Activity = AircraftActivity.Outbound;
         }
 
         /// <summary>
-        /// SEAT 살포 선. 하늘에서 방화선을 긋는 것이므로 점이 아니라 경로를 받는다.
+        /// 고정익 살포 선. 점이 아니라 경로를 받는다.
         /// 적재량이 모자라면 앞쪽부터 뿌리다 떨어진다 — 어디까지 그을지가 판단이다.
         /// </summary>
-        public void OrderRetardantLine(IReadOnlyList<Vector2Int> cells)
+        public void OrderLine(IReadOnlyList<Vector2Int> cells)
         {
-            if (Lost || !CarriesRetardant) return;
+            if (Lost || !UsesLine) return;
 
             plannedLine.Clear();
             plannedLine.AddRange(cells);
@@ -174,6 +197,7 @@ namespace Bushfire.Units
             plannedLine.Clear();
             planIndex = 0;
             hasTarget = false;
+            standingOrder = false;
             Activity = AircraftActivity.Returning;
         }
 
@@ -183,15 +207,15 @@ namespace Bushfire.Units
             if (Lost) return;
 
             // 강풍은 이륙을 막는 것이지 지상 정비를 멈추는 게 아니다.
-            // 예전에는 여기서 통째로 return해 재적재 상태가 지워졌고, 바람이 잦아들면
-            // 탱크가 빈 채로 대기 상태가 돼 그 판 내내 못 쓰는 기체가 됐다.
-            // 그래서 아래 Outbound 분기에서 "아직 기지에 있을 때"만 붙잡는다.
+            // 여기서 통째로 return하면 재적재 상태가 지워져, 바람이 잦아들 때
+            // 탱크가 빈 채로 대기 상태가 된다. 그래서 Outbound에서만 붙잡는다.
             WindGrounded = grid.EffectiveWindSpeed > config.AircraftMaxWindSpeed;
 
             switch (Activity)
             {
                 case AircraftActivity.Outbound: TickOutbound(dt, grid, config); break;
                 case AircraftActivity.Dropping: TickDrop(dt, grid, config); break;
+                case AircraftActivity.Scooping: TickScoop(dt, grid, config); break;
                 case AircraftActivity.Returning: TickReturn(dt, grid, config); break;
                 case AircraftActivity.Loading: TickLoad(dt, config); break;
                 default:
@@ -209,7 +233,7 @@ namespace Bushfire.Units
             if (!hasTarget) { Activity = AircraftActivity.Idle; return; }
 
             // 적재가 없으면 가 봐야 소용이 없다. 채우고 다시 나간다.
-            if (Load <= 0f) { Activity = AircraftActivity.Returning; return; }
+            if (Load <= 0f) { BeginRefill(grid, config); return; }
 
             // 아직 안 떴는데 강풍이면 못 뜬다. 이미 떠 있으면 임무를 마치고 온다 —
             // 공중에서 멈춰 세우면 그림도 이상하고 판단할 것도 없다.
@@ -226,16 +250,39 @@ namespace Bushfire.Units
 
         private void TickDrop(float dt, FireGrid grid, SimConfig config)
         {
-            if (CarriesRetardant) { TickSpray(dt, grid, config); return; }
+            if (UsesLine) { TickLineSpray(dt, grid, config); return; }
 
-            // 헬기는 탱크를 한 번에 비운다. 나눠 뿌리면 어느 셀도 못 끈다.
-            grid.DropWater(Position, config.AerialDropRadiusCells, Load);
+            // 도착했는데 불이 옮겨갔으면 근처를 다시 겨눈다. 예전에는 그대로 부어
+            // 탱크만 비우고 돌아왔다 — 나갔다가 그냥 오는 것처럼 보인 원인이다.
+            int wetted = grid.DropWater(Position, config.AerialDropRadiusCells, Load);
+
+            if (wetted == 0)
+            {
+                if (grid.TryFindBurningNear(Position, config.AircraftRetargetRadiusCells,
+                                            out Vector2Int again))
+                {
+                    dropTarget = again;
+                    Activity = AircraftActivity.Outbound;
+                    return;
+                }
+
+                // 이 일대에 불이 없다. 물을 안 버리고 대기한다.
+                hasTarget = false;
+                standingOrder = false;
+                Activity = AircraftActivity.Idle;
+                IdleReason = "목표 일대에 불이 없다";
+                return;
+            }
+
             Load = 0f;
-            hasTarget = false;
-            Activity = AircraftActivity.Returning;
+            Sorties++;                     // 한 번 붓는 것이 출격 한 번이다
+
+            // 지속 명령이면 물을 채워 같은 자리로 돌아간다. 소방차와 같은 방식이다.
+            if (standingOrder) BeginRefill(grid, config);
+            else { hasTarget = false; Activity = AircraftActivity.Returning; }
         }
 
-        private void TickSpray(float dt, FireGrid grid, SimConfig config)
+        private void TickLineSpray(float dt, FireGrid grid, SimConfig config)
         {
             if (planIndex >= plannedLine.Count || Load <= 0f)
             {
@@ -244,25 +291,41 @@ namespace Bushfire.Units
                 return;
             }
 
-            // 선을 따라가며 폭만큼 뿌린다. 한 셀당 정해진 양을 쓰므로 적재량이
+            // 선을 따라가며 폭만큼 뿌린다. 한 칸당 정해진 양을 쓰므로 적재량이
             // 곧 그을 수 있는 선의 길이다.
             Vector2Int cell = plannedLine[planIndex];
             if (!MoveToward(CellCenter(cell), SpeedOf(config), dt, grid, config, false)) return;
 
-            Vector2 along = PlanDirection();
-            var across = new Vector2(-along.y, along.x);
-            int half = config.RetardantLineWidth / 2;
-
-            for (int w = -half; w <= half; w++)
+            if (CarriesRetardant)
             {
-                int nx = cell.x + Mathf.RoundToInt(across.x * w);
-                int ny = cell.y + Mathf.RoundToInt(across.y * w);
-                grid.ApplyRetardant(nx, ny);
+                Vector2 along = PlanDirection();
+                var across = new Vector2(-along.y, along.x);
+                int half = config.RetardantLineWidth / 2;
+
+                for (int w = -half; w <= half; w++)
+                {
+                    int nx = cell.x + Mathf.RoundToInt(across.x * w);
+                    int ny = cell.y + Mathf.RoundToInt(across.y * w);
+                    grid.ApplyRetardant(nx, ny);
+                }
+
+                Load = Mathf.Max(0f, Load - config.RetardantLitresPerCell);
+            }
+            else
+            {
+                // LAT는 물이다. 지금 타는 셀에는 진화 진행도를, 안 탄 셀에는 수분을 준다.
+                oneCell[0] = cell;
+                grid.DropWaterLine(oneCell, config.LatLineWidth,
+                                   config.LatLitresPerCell, config.LatMoistureGain,
+                                   config.LatWetBlockSeconds);
+                Load = Mathf.Max(0f, Load - config.LatLitresPerCell);
             }
 
-            Load = Mathf.Max(0f, Load - config.RetardantLitresPerCell);
             planIndex++;
         }
+
+        // 한 칸씩 뿌리므로 매 틱 리스트를 새로 만들지 않는다.
+        private readonly Vector2Int[] oneCell = new Vector2Int[1];
 
         /// <summary>계획 목록에서 지금 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
         private Vector2 PlanDirection()
@@ -272,6 +335,36 @@ namespace Bushfire.Units
             int a = Mathf.Clamp(planIndex, 0, plannedLine.Count - 2);
             Vector2 d = plannedLine[a + 1] - plannedLine[a];
             return d.sqrMagnitude < 0.01f ? Vector2.right : d.normalized;
+        }
+
+        /// <summary>물을 채우러 간다. 헬기는 가까운 수면, 고정익은 기지다.</summary>
+        private void BeginRefill(FireGrid grid, SimConfig config)
+        {
+            if (ScoopsWater && grid.TryFindNearestWater(Position, out Vector2Int water))
+            {
+                waterTarget = water;
+                Activity = AircraftActivity.Scooping;
+                return;
+            }
+
+            Activity = AircraftActivity.Returning;
+        }
+
+        private void TickScoop(float dt, FireGrid grid, SimConfig config)
+        {
+            // 수면까지 날아가서 퍼 올린다. 이 왕복이 헬기의 유일한 제약이다.
+            if (!MoveToward(CellCenter(waterTarget), SpeedOf(config), dt, grid, config, false))
+                return;
+
+            reloadTimer -= dt;
+            ReadyInGameMinutes = Mathf.Max(0f, reloadTimer) * config.FireTimeScale / 60f;
+            if (reloadTimer > 0f) return;
+
+            Load = Capacity;
+            reloadTimer = config.HeliScoopSeconds;
+
+            Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
+            IdleReason = hasTarget ? "" : "명령 없음";
         }
 
         private void TickReturn(float dt, FireGrid grid, SimConfig config)
@@ -292,7 +385,7 @@ namespace Bushfire.Units
             if (reloadTimer > 0f) return;
 
             Load = Capacity;
-            Sorties++;                     // 왕복 한 번이 출격 한 번이다
+            if (UsesLine) Sorties++;       // 고정익은 한 번 나갔다 오는 것이 출격이다
 
             // 정비 중에 받아 둔 목표가 있으면 바로 나간다.
             Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;

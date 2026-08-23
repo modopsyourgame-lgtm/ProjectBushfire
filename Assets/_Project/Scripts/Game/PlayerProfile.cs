@@ -108,6 +108,9 @@ namespace Bushfire.Game
 
         public int SeatCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.Seat));
 
+        /// <summary>대형 고정익(LAT) 대수. 후반 해금이라 대개 0이다.</summary>
+        public int LatCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.Lat));
+
         /// <summary>소방차 1대당 추가 탱크 용량(L).</summary>
         public float WaterCapacityBonus => TotalEffect(UpgradeKind.TankCapacity);
 

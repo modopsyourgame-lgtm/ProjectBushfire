@@ -114,7 +114,7 @@ namespace Bushfire
         // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=항상 패닝.
         private bool leftDragging, rightDragging, middleDragging;
         private bool rightDragBuildsFirebreak;
-        private bool rightDragSpraysRetardant;
+        private bool rightDragSpraysAerial;
         private Vector2 leftDragStart, rightDragStart;
         private Vector2 leftDragScreenStart, rightDragScreenStart, lastPanScreen;
 
@@ -1574,8 +1574,8 @@ namespace Bushfire
                 : "[T] 예방 살수 조준 (Space 중에도 명령 가능)");
             GUILayout.Label("더블 우클릭 직선 이동");
             // SEAT가 섞이면 살포가 우선이다. 실제 판정 순서와 같은 순서로 보여 준다.
-            GUILayout.Label(unitManager.HasSeatSelected
-                ? "우드래그 ▶ 지연제 살포 선 (SEAT 선택 중)"
+            GUILayout.Label(unitManager.HasLineAircraftSelected
+                ? "우드래그 ▶ 항공 살포 선 (SEAT·LAT 선택 중)"
                 : unitManager.HasCrewSelected
                     ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
                     : "우드래그 ▶ 화면 이동");
@@ -1806,8 +1806,8 @@ namespace Bushfire
                 // 예측 가능하다.
                 // SEAT가 섞여 있으면 살포가 우선이다. 항공기를 고른 채 드래그하는
                 // 의도는 방화선일 수가 없다.
-                rightDragSpraysRetardant = unitManager.HasSeatSelected;
-                rightDragBuildsFirebreak = !rightDragSpraysRetardant && unitManager.HasCrewSelected;
+                rightDragSpraysAerial = unitManager.HasLineAircraftSelected;
+                rightDragBuildsFirebreak = !rightDragSpraysAerial && unitManager.HasCrewSelected;
             }
             else if (rightDragging && mouse.rightButton.wasReleasedThisFrame)
             {
@@ -1826,9 +1826,9 @@ namespace Bushfire
                     lastRightClickTime = Time.unscaledTime;
                     message = unitManager.CommandAt(grid, ToCell(point), useRoads);
                 }
-                else if (rightDragSpraysRetardant)
+                else if (rightDragSpraysAerial)
                 {
-                    message = unitManager.CommandRetardantLine(
+                    message = unitManager.CommandAerialLine(
                         LineCells(ToCell(rightDragStart), ToCell(point)));
                 }
                 else if (rightDragBuildsFirebreak)
@@ -1846,7 +1846,7 @@ namespace Bushfire
             }
             else if (rightDragging)
             {
-                if (rightDragSpraysRetardant)
+                if (rightDragSpraysAerial)
                 {
                     gridRenderer.RetardantPreview =
                         Vector2.Distance(rightDragScreenStart, screen) < dragThresholdPixels

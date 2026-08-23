@@ -69,5 +69,12 @@ namespace Bushfire.Sim
         /// 못 타게 만든다. 시간이 지나며 약해지고, 한 번 타 버린 셀에는 의미가 없다.
         /// </summary>
         public float retardant;
+
+        /// <summary>
+        /// 흠뻑 젖어 착화가 막힌 남은 시간(시뮬 초).
+        /// LAT 라인 살수가 깔아 놓는 물 띠다. 지연제와 축은 같고 지속만 짧다 —
+        /// 물은 마르고 지연제는 남는다.
+        /// </summary>
+        public float wetBlockSeconds;
     }
 }

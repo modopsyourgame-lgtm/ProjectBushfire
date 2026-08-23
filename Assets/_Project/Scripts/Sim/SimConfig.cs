@@ -195,14 +195,21 @@ namespace Bushfire.Sim
         //
         // 지금 값이면 8시간 내내 굴릴 때 점수의 70% 가까이가 날아가고,
         // 스무 번쯤 부르면 남는다. 그래야 "몇 번 부를까"가 계산이 된다.
-        [Tooltip("경헬기 출격 1회 비용(점수).")]
-        [SerializeField] private float lightHeliSortieCost = 12f;
+        // 헬기는 급수 왕복으로 계속 일하므로 "출격 횟수"가 왕복 한 번이 아니라
+        // 물 한 번 붓는 것이 됐다. 회당 과금하면 열심히 쓸수록 손해가 되어
+        // 세워 두는 것이 최적이 된다. 그래서 불도저와 같은 시간당 임차로 바꾼다.
+        // 실제 운용도 헬기는 시간당, 고정익은 드롭당 과금이다.
+        [Tooltip("경헬기 시간당 임차료(점수). 놀려도 나간다.")]
+        [SerializeField] private float lightHeliHireCostPerGameHour = 60f;
 
-        [Tooltip("중형 헬기 출격 1회 비용(점수).")]
-        [SerializeField] private float mediumHeliSortieCost = 30f;
+        [Tooltip("중형 헬기 시간당 임차료(점수).")]
+        [SerializeField] private float mediumHeliHireCostPerGameHour = 140f;
 
-        [Tooltip("고정익 SEAT 출격 1회 비용(점수). 가장 비싸다.")]
+        [Tooltip("고정익 SEAT 출격 1회 비용(점수).")]
         [SerializeField] private float seatSortieCost = 60f;
+
+        [Tooltip("LAT 출격 1회 비용(점수). 가장 비싸다.")]
+        [SerializeField] private float latSortieCost = 150f;
 
         // 바람 일변화. 기획서의 "아침 약함 → 오후 2~4시 최고조 → 야간 하락"을
         // 풍속에 곱하는 곡선으로 옮긴 것이다.
@@ -225,6 +232,40 @@ namespace Bushfire.Sim
         [Range(0f, 0.9f)]
         [SerializeField] private float windDiurnalAmplitude = 0.5f;
 
+        [Tooltip("LAT(대형 고정익) 물 탑재량(L). 실제 B737·C-130 개조 기종이 15,000L급이다.")]
+        [Min(1f)]
+        [SerializeField] private float latWater = 15000f;
+
+        [Tooltip("LAT 살포 폭(셀).")]
+        [Min(1)]
+        [SerializeField] private int latLineWidth = 3;
+
+        [Tooltip("LAT가 선 한 칸을 지나며 쓰는 물(L). 탑재량 나누기 이 값이 선의 길이다.")]
+        [Min(1f)]
+        [SerializeField] private float latLitresPerCell = 250f;
+
+        // LAT가 물량으로 결정타가 될 수는 없다(실측: 셀당 물을 10배로 올려도
+        // 소실이 안 움직였다). 헬기 2기가 판당 18만L를 붓는데 LAT는 3만L다.
+        // 그래서 효과의 종류를 바꾼다 — 흠뻑 적신 띠는 잠시 불을 못 넘게 한다.
+        // 지연제와 같은 축이고 지속만 짧다. 물은 마르고 지연제는 남는다.
+        [Tooltip("LAT 물 띠가 착화를 막는 시간(게임 분). 0이면 이 효과를 안 쓴다.")]
+        [Min(0f)]
+        [SerializeField] private float latWetBlockGameMinutes = 45f;
+
+        [Tooltip("LAT 라인 살수의 수분 상승량. 적셔서 못 붙게 하는 것이 주 효과다.")]
+        [Min(0f)]
+        [SerializeField] private float latMoistureGain = 60f;
+
+        // 헬기는 기지로 안 돌아온다. 가까운 물에서 퍼 올려 바로 되돌아간다.
+        // 그래서 왕복 거리가 유일한 제약이고, 계속 일하는 유닛이 된다.
+        [Tooltip("헬기가 수면에서 물을 퍼 올리는 데 걸리는 시간(게임 분).")]
+        [Min(0f)]
+        [SerializeField] private float heliScoopGameMinutes = 3f;
+
+        [Tooltip("도착했더니 불이 옮겨갔을 때 다시 겨눌 반경(셀).")]
+        [Min(0f)]
+        [SerializeField] private float aircraftRetargetRadiusCells = 25f;
+
         // 재출격 대기. 한 번 투하하고 나면 정비·급유·재적재로 한동안 못 뜬다.
         // 이게 항공기의 주 제약이다 — 바람은 외부 상태라 플레이어가 고를 수 없어
         // "지금 못 쓴다"가 판단이 아니라 기다림이 된다. 대기 시간은 내가 부른
@@ -243,6 +284,10 @@ namespace Bushfire.Sim
         [Tooltip("고정익 SEAT 재출격 대기(게임 분). 지연제 재적재가 가장 오래 걸린다.")]
         [Min(0f)]
         [SerializeField] private float seatTurnaroundGameMinutes = 120f;
+
+        [Tooltip("LAT 재출격 대기(게임 분). 판당 2~3회만 쓰는 결정타여야 한다.")]
+        [Min(0f)]
+        [SerializeField] private float latTurnaroundGameMinutes = 170f;
 
         // 강풍 금지는 남기되 가끔 오는 사건이어야 한다.
         // 115면 미션 11에서만, 판의 14%가 묶인다(나머지 미션은 0%).
@@ -1160,6 +1205,7 @@ namespace Bushfire.Sim
             {
                 Units.AircraftKind.LightHeli => lightHeliTurnaroundGameMinutes,
                 Units.AircraftKind.MediumHeli => mediumHeliTurnaroundGameMinutes,
+                Units.AircraftKind.Lat => latTurnaroundGameMinutes,
                 _ => seatTurnaroundGameMinutes,
             };
             return Mathf.Max(0f, gameMinutes) * 60f / FireTimeScale;
@@ -1168,6 +1214,20 @@ namespace Bushfire.Sim
         public float LightHeliTurnaroundGameMinutes => lightHeliTurnaroundGameMinutes;
         public float MediumHeliTurnaroundGameMinutes => mediumHeliTurnaroundGameMinutes;
         public float SeatTurnaroundGameMinutes => seatTurnaroundGameMinutes;
+        public float LatTurnaroundGameMinutes => latTurnaroundGameMinutes;
+        public float LatWater => Mathf.Max(1f, latWater);
+        public int LatLineWidth => Mathf.Max(1, latLineWidth);
+        public float LatLitresPerCell => Mathf.Max(1f, latLitresPerCell);
+        public float LatMoistureGain => Mathf.Max(0f, latMoistureGain);
+
+        /// <summary>LAT 물 띠가 착화를 막는 시간(시뮬 초).</summary>
+        public float LatWetBlockSeconds =>
+            Mathf.Max(0f, latWetBlockGameMinutes) * 60f / FireTimeScale;
+        public float AircraftRetargetRadiusCells => Mathf.Max(0f, aircraftRetargetRadiusCells);
+
+        /// <summary>헬기가 수면에서 물을 퍼 올리는 시간(시뮬 초).</summary>
+        public float HeliScoopSeconds =>
+            Mathf.Max(0f, heliScoopGameMinutes) * 60f / FireTimeScale;
         public float MissionStartHour => missionStartHour;
         public float WindPeakHour => windPeakHour;
         public float WindDiurnalAmplitude => Mathf.Clamp(windDiurnalAmplitude, 0f, 0.9f);
@@ -1201,16 +1261,26 @@ namespace Bushfire.Sim
             return (Mathf.Sin(to) - Mathf.Sin(from)) / (w * length);
         }
 
-        public float LightHeliSortieCost => lightHeliSortieCost;
-        public float MediumHeliSortieCost => mediumHeliSortieCost;
+        public float LightHeliHireCostPerGameHour => lightHeliHireCostPerGameHour;
+        public float MediumHeliHireCostPerGameHour => mediumHeliHireCostPerGameHour;
         public float SeatSortieCost => seatSortieCost;
+        public float LatSortieCost => latSortieCost;
 
         /// <summary>기체 종류별 출격 1회 비용.</summary>
+        /// <summary>고정익의 출격 1회 비용. 헬기는 시간당이라 0이다.</summary>
         public float SortieCostFor(Units.AircraftKind kind) => kind switch
         {
-            Units.AircraftKind.LightHeli => lightHeliSortieCost,
-            Units.AircraftKind.MediumHeli => mediumHeliSortieCost,
-            _ => seatSortieCost,
+            Units.AircraftKind.Lat => latSortieCost,
+            Units.AircraftKind.Seat => seatSortieCost,
+            _ => 0f,
+        };
+
+        /// <summary>헬기의 시간당 임차료. 고정익은 출격당이라 0이다.</summary>
+        public float HireCostPerGameHourFor(Units.AircraftKind kind) => kind switch
+        {
+            Units.AircraftKind.LightHeli => lightHeliHireCostPerGameHour,
+            Units.AircraftKind.MediumHeli => mediumHeliHireCostPerGameHour,
+            _ => 0f,
         };
 
         public int TwoIgnitionMission => Mathf.Max(1, twoIgnitionMission);
@@ -1352,9 +1422,13 @@ namespace Bushfire.Sim
             sb.AppendLine($"[밸런스] 항공: 경헬기 {LightHeliWater:G}L / " +
                           $"중형 {MediumHeliWater:G}L / SEAT 지연제 {SeatRetardant:G}L / " +
                           $"투하반경 {AerialDropRadiusCells:G} / 속도 {AircraftSpeedCellsPerSecond:G} / " +
-                          $"재출격 대기 {LightHeliTurnaroundGameMinutes:G}·" +
-                          $"{MediumHeliTurnaroundGameMinutes:G}·{SeatTurnaroundGameMinutes:G}분 / " +
                           $"이륙한계 {AircraftMaxWindSpeed:G}");
+
+            sb.AppendLine($"[밸런스] 항공 운용: 헬기 급수 {heliScoopGameMinutes:G}분(왕복형) / " +
+                          $"SEAT 대기 {SeatTurnaroundGameMinutes:G}분 / " +
+                          $"LAT {LatWater:G}L·폭{LatLineWidth}·셀당{LatLitresPerCell:G}L·" +
+                          $"대기 {LatTurnaroundGameMinutes:G}분·물띠 {latWetBlockGameMinutes:G}분 / " +
+                          $"재조준 반경 {AircraftRetargetRadiusCells:G}");
 
             sb.AppendLine($"[밸런스] 지연제모델: 열감쇠 {RetardantHeatDampFactor:G} / " +
                           $"차단농도 {RetardantBlockConcentration:G}" +
@@ -1363,7 +1437,9 @@ namespace Bushfire.Sim
             sb.AppendLine($"[밸런스] 지연제: 임계배수 x{RetardantIgnitionMultiplier:G} / " +
                           $"지속 {retardantGameHours:G}게임시간 / 폭 {RetardantLineWidth}셀 / " +
                           $"셀당 {RetardantLitresPerCell:G}L / " +
-                          $"출격료 {LightHeliSortieCost:G}·{MediumHeliSortieCost:G}·{SeatSortieCost:G}");
+                          $"헬기 시간당 {LightHeliHireCostPerGameHour:G}·" +
+                          $"{MediumHeliHireCostPerGameHour:G} / " +
+                          $"고정익 출격당 {SeatSortieCost:G}·{LatSortieCost:G}");
 
             sb.AppendLine($"[밸런스] 불도저: 속도 {DozerSpeedCellsPerSecond:G} / " +
                           $"도로배율 {DozerRoadSpeedMultiplier:G} / " +

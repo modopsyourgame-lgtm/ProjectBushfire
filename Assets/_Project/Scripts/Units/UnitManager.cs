@@ -248,7 +248,7 @@ namespace Bushfire.Units
             var heliMessages = new List<string>();
             foreach (Unit unit in selected)
             {
-                if (unit is not Aircraft { Lost: false, CarriesRetardant: false } heli) continue;
+                if (unit is not Aircraft { Lost: false, UsesLine: false } heli) continue;
 
                 bool waiting = heli.Activity == AircraftActivity.Loading;
                 heli.OrderDrop(cell);
@@ -382,37 +382,40 @@ namespace Bushfire.Units
 
         /// <summary>
         /// <summary>
-        /// SEAT가 선택돼 있는지. 우드래그를 지연제 살포로 볼지 가른다.
+        /// 선으로 뿌리는 기체(SEAT·LAT)가 선택돼 있는지. 우드래그의 의미를 가른다.
         /// </summary>
-        public bool HasSeatSelected
+        public bool HasLineAircraftSelected
         {
             get
             {
                 foreach (Unit unit in selected)
-                    if (unit is Aircraft { Lost: false, CarriesRetardant: true }) return true;
+                    if (unit is Aircraft { Lost: false, UsesLine: true }) return true;
                 return false;
             }
         }
 
         /// <summary>
-        /// 우드래그로 그은 경로를 SEAT 살포 선으로 넘긴다.
-        /// 방화선과 달리 미착화 지대에 뿌리는 것이라, 불 위를 지나도 거부하지 않는다 —
-        /// 타는 셀은 ApplyRetardant가 알아서 건너뛴다.
+        /// 우드래그로 그은 경로를 고정익 살포 선으로 넘긴다.
+        ///
+        /// 같은 드래그지만 싣는 것이 다르다 — SEAT는 지연제라 안 탄 곳을 못 타게 하고,
+        /// LAT는 물이라 지금 타는 화선을 적신다. 그래서 어디에 긋느냐도 달라진다.
+        /// 방화선과 달리 불 위를 지나도 거부하지 않는다.
         /// </summary>
-        public string CommandRetardantLine(IReadOnlyList<Vector2Int> cells)
+        public string CommandAerialLine(IReadOnlyList<Vector2Int> cells)
         {
             var messages = new List<string>();
 
             foreach (Unit unit in selected)
             {
-                if (unit is not Aircraft { Lost: false, CarriesRetardant: true } seat) continue;
+                if (unit is not Aircraft { Lost: false, UsesLine: true } craft) continue;
 
-                bool waiting = seat.Activity == AircraftActivity.Loading;
-                seat.OrderRetardantLine(cells);
+                bool waiting = craft.Activity == AircraftActivity.Loading;
+                craft.OrderLine(cells);
 
+                string what = craft.CarriesRetardant ? "지연제 살포" : "라인 살수";
                 messages.Add(waiting
-                    ? $"{seat.Name}: {cells.Count}셀 예약 — {seat.ReadyInGameMinutes:F0}분 뒤 출격"
-                    : $"{seat.Name}: {cells.Count}셀 지연제 살포");
+                    ? $"{craft.Name}: {cells.Count}셀 예약 — {craft.ReadyInGameMinutes:F0}분 뒤 출격"
+                    : $"{craft.Name}: {cells.Count}셀 {what}");
             }
 
             return messages.Count > 0 ? string.Join(" / ", messages) : null;
@@ -531,6 +534,7 @@ namespace Bushfire.Units
             AddAircraft(AircraftKind.LightHeli, profile.LightHeliCount, basePosition);
             AddAircraft(AircraftKind.MediumHeli, profile.MediumHeliCount, basePosition);
             AddAircraft(AircraftKind.Seat, profile.SeatCount, basePosition);
+            AddAircraft(AircraftKind.Lat, profile.LatCount, basePosition);
         }
 
         private void AddAircraft(AircraftKind kind, int count, Vector2 basePosition)
@@ -543,6 +547,7 @@ namespace Bushfire.Units
                 {
                     AircraftKind.LightHeli => "경헬기",
                     AircraftKind.MediumHeli => "중형 헬기",
+                    AircraftKind.Lat => "LAT",
                     _ => "SEAT",
                 };
                 string label = count > 1 ? $"{baseName} {i + 1}" : baseName;

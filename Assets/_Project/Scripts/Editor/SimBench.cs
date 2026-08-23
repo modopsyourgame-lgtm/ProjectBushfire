@@ -1215,7 +1215,8 @@ namespace Bushfire.EditorTools
                          (Units.AircraftKind.MediumHeli, 2, 0f,   0f,   "중형 헬기 2기"),
                          (Units.AircraftKind.Seat,       1, 0f,   0f,   "SEAT · 임계만"),
                          (Units.AircraftKind.Seat,       1, 0.6f, 0.3f, "SEAT · 감쇠+차단"),
-                         (Units.AircraftKind.MediumHeli, 2, 0.6f, 0.3f, "중형 2 + SEAT 1"),
+                         (Units.AircraftKind.Lat,        1, 0.6f, 0.3f, "LAT 1기"),
+                          (Units.AircraftKind.MediumHeli, 2, 0.6f, 0.3f, "중형 2 + LAT 1"),
                      })
             {
                 var lost = new List<float>();
@@ -1227,7 +1228,8 @@ namespace Bushfire.EditorTools
                 foreach (int seed in LargeFireSeeds)
                 {
                     AirProbe probe = MeasureAircraft(seed, kind, count, damp, block,
-                                                     label.StartsWith("중형 2 +"));
+                                                     label.StartsWith("중형 2 +"),
+                                                     Units.AircraftKind.Lat);
                     lost.Add(probe.lost);
                     suppressed.Add(probe.suppressed);
                     totals.Add(probe.total);
@@ -1267,7 +1269,7 @@ namespace Bushfire.EditorTools
 
             for (int i = 0; i < 10; i++) mission.BeginNextFire();
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
-            units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
+            units.SpawnAircraftForTest(Units.AircraftKind.Lat, 1, units.Station.Center);
 
             var report = new StringBuilder();
             report.AppendLine($"[항공 프로브] 유효풍속 {grid.EffectiveWindSpeed:F0} · " +
@@ -1314,7 +1316,7 @@ namespace Bushfire.EditorTools
                               $"확산방향 ({grid.SpreadDirection.x:F2},{grid.SpreadDirection.y:F2}) · " +
                               $"최대반경 {grid.MaxRadiusCells:F0}셀");
             report.AppendLine($"[결과] 출격 {units.TotalSorties}회 · " +
-                              $"지연제 누계 {grid.RetardantCellsApplied}셀 · 막아낸 {grid.RetardantHeldCells}셀 · " +
+                              $"지연제 {grid.RetardantCellsApplied} · 막아낸 {grid.RetardantHeldCells} · 물띠 {grid.WetBlockCellsApplied} · " +
                               $"소실 {grid.LostCount} · 진화 {grid.SuppressedCount}");
             Debug.Log(report.ToString());
         }
@@ -1696,6 +1698,121 @@ namespace Bushfire.EditorTools
             };
         }
 
+        /// <summary>
+        /// LAT 라인 살수가 화선을 끊는지, 끊으려면 셀당 물이 얼마여야 하는지 잰다.
+        ///
+        /// 헬기와 함께 돌린다. LAT만 두면 판이 통제되지 않아 소실이 포화되어
+        /// 차이가 안 보인다 — 지상·헬기가 일하는 판에서 LAT가 무엇을 더하는지가
+        /// 실제 질문이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure LAT")]
+        public static void RunLatBench()
+        {
+            SimConfig probe = BuildScoringConfig();
+            if (probe == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[LAT] 대형 화재 5시드 · 480분 · 중형 헬기 2기 동반");
+            report.AppendLine(probe.DescribeBalance());
+            report.AppendLine();
+            // 미션 11만 보면 LAT에 불공정하다. 규모 x3.5에 동시 발화 3건이라
+            // 60셀짜리 띠는 화선의 일부일 뿐이다. 중간 규모에서 상대적 크기가
+            // 어떻게 달라지는지가 실제 질문이다.
+            report.AppendLine("미션  조건        소실중앙  진화중앙  LAT출격  물띠셀");
+
+            foreach (int mission in new[] { 5, 7, 9, 11 })
+            {
+                foreach ((bool withLat, string label) in new[]
+                         {
+                             (false, "LAT 없음"),
+                             (true,  "LAT 1기"),
+                         })
+                {
+                    var lost = new List<float>();
+                    var suppressed = new List<float>();
+                    int sorties = 0, wetCells = 0;
+
+                    for (int i = 0; i < 5; i++)
+                    {
+                        AirProbe r = MeasureLat(LargeFireSeeds[i], withLat, mission);
+                        lost.Add(r.lost);
+                        suppressed.Add(r.suppressed);
+                        sorties += r.sorties;
+                        wetCells += r.retardantCells;
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,4}  {1,-10} {2,8:F0} {3,9:F0} {4,8} {5,7}",
+                        mission, label, Median(lost), Median(suppressed), sorties, wetCells));
+                }
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        private static AirProbe MeasureLat(int seed, bool withLat, int missionNumber)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
+            if (withLat) units.SpawnAircraftForTest(Units.AircraftKind.Lat, 1, units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool dispatched = false;
+            float nextAirOrder = 0f;
+            int latSorties = 0;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderAircraft(grid, units, config);
+                }
+            }
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+                if (craft.Kind == Units.AircraftKind.Lat) latSorties += craft.Sorties;
+
+            return new AirProbe
+            {
+                lost = grid.LostCount,
+                suppressed = grid.SuppressedCount,
+                sorties = latSorties,
+                retardantCells = grid.WetBlockCellsApplied,
+                total = mission.Score.Total,
+            };
+        }
+
         private struct AirProbe
         {
             public int lost, suppressed, sorties, retardantCells, groundedSeeds;
@@ -1705,7 +1822,8 @@ namespace Bushfire.EditorTools
         /// <summary>항공기를 강제로 배치해 한 판을 돌린다. 상점을 거치지 않는다.</summary>
         private static AirProbe MeasureAircraft(int seed, Units.AircraftKind kind, int count,
                                                 float damp = 0f, float block = 0f,
-                                                bool addSeat = false)
+                                                bool addExtra = false,
+                                                Units.AircraftKind extraKind = Units.AircraftKind.Seat)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
@@ -1729,8 +1847,8 @@ namespace Bushfire.EditorTools
 
             if (count > 0)
                 units.SpawnAircraftForTest(kind, count, units.Station.Center);
-            if (addSeat)
-                units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
+            if (addExtra)
+                units.SpawnAircraftForTest(extraKind, 1, units.Station.Center);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
@@ -1785,33 +1903,45 @@ namespace Bushfire.EditorTools
             foreach (Units.Aircraft craft in units.Aircraft)
             {
                 if (craft.Lost || craft.Activity != Units.AircraftActivity.Idle) continue;
-                if (craft.Load <= 0f) continue;
 
-                if (!craft.CarriesRetardant)
+                // 헬기는 지속 명령이라 대기 중일 때만 새로 준다. 물이 없으면 알아서
+                // 퍼 오므로 적재량으로 거르지 않는다.
+                if (!craft.UsesLine)
                 {
                     if (grid.TryFindSuppressibleCell(grid.BurningCentroid, 400f, out Vector2Int fire))
                         craft.OrderDrop(fire);
                     continue;
                 }
 
-                // 불의 머리에서 풍하로 조금 앞선 자리에, 바람에 직각으로 선을 긋는다.
-                Vector2 head = grid.BurningCentroid;
-                Vector2 wind = grid.SpreadDirection;
-                if (wind.sqrMagnitude < 0.01f) wind = Vector2.right;
-                wind.Normalize();
+                if (craft.Load <= 0f) continue;
 
-                Vector2 centre = head + wind * BeltDistanceCells;
+                Vector2 wind = config.WindDirection;
+                wind = wind.sqrMagnitude < 0.01f ? Vector2.right : wind.normalized;
                 var across = new Vector2(-wind.y, wind.x);
+                if (grid.BurningCount == 0) continue;   // 불이 없으면 선을 그을 자리도 없다
 
+                // 실제로 타고 있는 셀을 기준으로 긋는다. BurningCentroid는 동시 발화가
+                // 여러 건이면 세 불의 평균점이라 아무 데도 아닌 자리를 가리킨다 —
+                // 지연제 띠를 엉뚱한 축에 그었던 것과 같은 함정이다.
+                if (!grid.TryFindSuppressibleCell(units.Station.Center, 400f,
+                                                  out Vector2Int anchor)) continue;
+                Vector2 head = new Vector2(anchor.x, anchor.y);
+
+                // SEAT는 지연제라 불 앞(풍하)에 미리 긋는다.
+                // LAT는 물이라 지금 타는 화선 위를 지나야 값을 한다.
+                float ahead = craft.CarriesRetardant ? 20f : 0f;
+                Vector2 centre = head + wind * ahead;
+
+                int half = craft.CarriesRetardant ? 40 : 30;
                 var line = new List<Vector2Int>();
-                for (int i = -40; i <= 40; i++)
+                for (int i = -half; i <= half; i++)
                 {
-                    Vector2 p = centre + across * i;
-                    var cell = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y));
+                    Vector2 point = centre + across * i;
+                    var cell = new Vector2Int(Mathf.RoundToInt(point.x), Mathf.RoundToInt(point.y));
                     if (grid.InBounds(cell.x, cell.y)) line.Add(cell);
                 }
 
-                if (line.Count > 0) craft.OrderRetardantLine(line);
+                if (line.Count > 0) craft.OrderLine(line);
             }
         }
 
