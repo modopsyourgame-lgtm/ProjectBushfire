@@ -168,6 +168,7 @@ namespace Bushfire
         private string startPointsText = "0";
         private string startMissionText = "1";
         private bool startShopOpen;
+        private float startPointsGranted;
 
         // 측정은 실시간이 아니라 시뮬 시간으로 잰다. 프레임이 밀려 틱을 버려도
         // 숫자가 흔들리지 않아야 확산 속도를 비교할 수 있다.
@@ -450,6 +451,11 @@ namespace Bushfire
         {
             HandleKeys();
             HandleMouse();
+
+            // 시작 화면이 떠 있는 동안은 시뮬을 돌리지 않는다.
+            // Mission은 armed 상태로 시작하므로, 안 막으면 "게임 시작"을 누르기 전에
+            // 화면 뒤에서 이미 불이 붙어 판이 진행된다.
+            if (startScreenOpen) return;
 
             float step = config.TickInterval;
             float scale = CurrentTimeScale;
@@ -882,24 +888,33 @@ namespace Bushfire
         private static int ParseOr(string text, int fallback) =>
             int.TryParse(text, out int value) ? value : fallback;
 
-        /// <summary>입력한 소지금을 프로필에 맞춘다. 여러 번 눌러도 늘어나지 않는다.</summary>
+        /// <summary>
+        /// 입력한 소지금을 지급한다. 이미 준 만큼을 빼고 차액만 준다.
+        ///
+        /// 보유액에 맞추는 방식으로 하면 상점에서 쓴 돈이 되돌아온다 —
+        /// 5만을 넣고 2만을 쓴 뒤 시작을 누르면 다시 5만이 되어 구매가 공짜가 된다.
+        /// </summary>
         private void ApplyStartPoints()
         {
             float wanted = Mathf.Max(0, ParseOr(startPointsText, 0));
-            float delta = wanted - profile.Points;
-            if (delta > 0f) profile.Earn(delta);
+            float delta = wanted - startPointsGranted;
+            if (delta <= 0f) return;
+
+            profile.Earn(delta);
+            startPointsGranted = wanted;
         }
 
         /// <summary>지정한 미션 번호부터 시작한다.</summary>
         private void BeginFromStartScreen(int missionNumber)
         {
-            // BeginNextFire는 번호만 올리고 불은 틱에서 붙으므로 여러 번 불러도 된다.
-            // StartNextFire가 마지막 한 번을 부르니 여기서는 그 앞까지만 올린다.
+            // MissionIndex는 0에서 시작하고 화면에는 +1로 보인다. 미션 1이면 올릴
+            // 것이 없고, 7이면 여섯 번 올린다. BeginNextFire는 번호만 올리고 불은
+            // 틱에서 붙으므로 여러 번 불러도 화재가 겹치지 않는다.
             for (int i = 1; i < missionNumber; i++) mission.BeginNextFire();
 
             startScreenOpen = false;
             startShopOpen = false;
-            StartNextFire();
+            RebuildForNewFire();
 
             Debug.Log($"[시작] 미션 {missionNumber} · 소지금 {profile.Points:N0} · " +
                       $"소방차 {profile.TruckCountFor(config)} · 대원 {profile.CrewSquadCount} · " +
@@ -968,6 +983,19 @@ namespace Bushfire
 
         private void StartNextFire()
         {
+            mission.BeginNextFire();
+            RebuildForNewFire();
+        }
+
+        /// <summary>
+        /// 판을 새로 세운다. 미션 번호는 건드리지 않는다.
+        ///
+        /// 첫 화재는 Mission이 armed 상태로 시작하므로 BeginNextFire 없이 붙는다.
+        /// 그래서 번호를 올리는 일과 판을 세우는 일을 나눠 둔다 — 붙여 두면
+        /// 시작 화면에서 미션 1을 골라도 2로 시작한다.
+        /// </summary>
+        private void RebuildForNewFire()
+        {
             grid.Reset();
 
             // 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
@@ -977,7 +1005,6 @@ namespace Bushfire
             gridRenderer.Refresh();
 
             shopOpen = false;
-            mission.BeginNextFire();
             measuring = false;
             simTime = 0f;
             nextMilestone = 0;
