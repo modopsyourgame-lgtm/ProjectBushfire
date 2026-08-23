@@ -225,14 +225,40 @@ namespace Bushfire.Sim
         [Range(0f, 0.9f)]
         [SerializeField] private float windDiurnalAmplitude = 0.5f;
 
-        // 마지막 미션의 판 평균 풍속(105)에 맞췄다. 그래야 그 미션에서 판의 39%가
+        // 재출격 대기. 한 번 투하하고 나면 정비·급유·재적재로 한동안 못 뜬다.
+        // 이게 항공기의 주 제약이다 — 바람은 외부 상태라 플레이어가 고를 수 없어
+        // "지금 못 쓴다"가 판단이 아니라 기다림이 된다. 대기 시간은 내가 부른
+        // 결과이므로 "지금 쓸까 아껴둘까"가 된다.
+        //
+        // 판 8시간(480게임분) 기준 기체당 3~5회가 목표다. 왕복이 10분쯤 걸리므로
+        // 480 / (10 + 대기) 가 출격 횟수가 된다.
+        [Tooltip("경헬기 재출격 대기(게임 분). 가장 짧다.")]
+        [Min(0f)]
+        [SerializeField] private float lightHeliTurnaroundGameMinutes = 90f;
+
+        [Tooltip("중형 헬기 재출격 대기(게임 분).")]
+        [Min(0f)]
+        [SerializeField] private float mediumHeliTurnaroundGameMinutes = 110f;
+
+        [Tooltip("고정익 SEAT 재출격 대기(게임 분). 지연제 재적재가 가장 오래 걸린다.")]
+        [Min(0f)]
+        [SerializeField] private float seatTurnaroundGameMinutes = 120f;
+
+        // 강풍 금지는 남기되 가끔 오는 사건이어야 한다.
+        // 115면 미션 11에서만, 판의 14%가 묶인다(나머지 미션은 0%).
+        // 105로 두면 61%가 묶여 주 제약이 돼 버린다 — 그건 재출격 대기의 몫이다.
+        //
+        // 주의: 이 값은 진폭에 민감하다. 임계가 곡선의 꼭대기 근처라서,
+        // 미션 11에서 진폭 0.35면 0% · 0.5면 14% · 0.65면 32%가 된다.
+        // 임계가 판 평균에 있을 때(105)와 반대다 — 그쪽은 진폭과 무관했다.
+        // 진폭을 바꾸면 이 값도 같이 다시 잡을 것. 그래야 그 미션에서 판의 39%가
         // 이륙 가능해진다 — 아침 2.6시간과 저녁 0.6시간이고, 오후 피크에는 못 뜬다.
         // 초반 미션은 기본 풍속이 낮아 제약을 거의 안 받는다(미션 7까지 100%).
         //
         // 75로 두면 미션 5부터 판 내내 못 뜬다. 그때는 "언제 부를까"가 아니라
         // "이 판은 항공기가 없다"가 되어 고를 것이 없어진다.
         [Tooltip("이 풍속을 넘으면 항공기가 못 뜬다. 판 평균 풍속 근처여야 판단이 생긴다.")]
-        [SerializeField] private float aircraftMaxWindSpeed = 105f;
+        [SerializeField] private float aircraftMaxWindSpeed = 115f;
 
         [Header("포인트 — 성과")]
         // 6 → 18. 목표가 활성 화선으로 한정되면서 진화 셀 하나가 통제율 +1셀을 정확히
@@ -1126,6 +1152,22 @@ namespace Bushfire.Sim
         public float RetardantBlockConcentration => Mathf.Clamp01(retardantBlockConcentration);
 
         public float AircraftMaxWindSpeed => aircraftMaxWindSpeed;
+
+        /// <summary>기체 종류별 재출격 대기(시뮬 초).</summary>
+        public float TurnaroundSecondsFor(Units.AircraftKind kind)
+        {
+            float gameMinutes = kind switch
+            {
+                Units.AircraftKind.LightHeli => lightHeliTurnaroundGameMinutes,
+                Units.AircraftKind.MediumHeli => mediumHeliTurnaroundGameMinutes,
+                _ => seatTurnaroundGameMinutes,
+            };
+            return Mathf.Max(0f, gameMinutes) * 60f / FireTimeScale;
+        }
+
+        public float LightHeliTurnaroundGameMinutes => lightHeliTurnaroundGameMinutes;
+        public float MediumHeliTurnaroundGameMinutes => mediumHeliTurnaroundGameMinutes;
+        public float SeatTurnaroundGameMinutes => seatTurnaroundGameMinutes;
         public float MissionStartHour => missionStartHour;
         public float WindPeakHour => windPeakHour;
         public float WindDiurnalAmplitude => Mathf.Clamp(windDiurnalAmplitude, 0f, 0.9f);
@@ -1309,8 +1351,10 @@ namespace Bushfire.Sim
 
             sb.AppendLine($"[밸런스] 항공: 경헬기 {LightHeliWater:G}L / " +
                           $"중형 {MediumHeliWater:G}L / SEAT 지연제 {SeatRetardant:G}L / " +
-                          $"투하반경 {AerialDropRadiusCells:G} / 재적재 {AircraftReloadSeconds:G}초 / " +
-                          $"속도 {AircraftSpeedCellsPerSecond:G}");
+                          $"투하반경 {AerialDropRadiusCells:G} / 속도 {AircraftSpeedCellsPerSecond:G} / " +
+                          $"재출격 대기 {LightHeliTurnaroundGameMinutes:G}·" +
+                          $"{MediumHeliTurnaroundGameMinutes:G}·{SeatTurnaroundGameMinutes:G}분 / " +
+                          $"이륙한계 {AircraftMaxWindSpeed:G}");
 
             sb.AppendLine($"[밸런스] 지연제모델: 열감쇠 {RetardantHeatDampFactor:G} / " +
                           $"차단농도 {RetardantBlockConcentration:G}" +

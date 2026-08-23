@@ -158,6 +158,17 @@ namespace Bushfire
             }
         }
 
+        // 시작 화면. 테스트용이다 — 항공기를 살 때까지 미션을 반복하지 않고
+        // 소지금·시작 미션을 지정해 바로 그 상황부터 볼 수 있어야 한다.
+        [Header("시작 화면")]
+        [Tooltip("켜면 게임 시작 전에 소지금·상점·시작 미션을 정하는 화면이 뜬다.")]
+        [SerializeField] private bool showStartScreen = true;
+
+        private bool startScreenOpen;
+        private string startPointsText = "0";
+        private string startMissionText = "1";
+        private bool startShopOpen;
+
         // 측정은 실시간이 아니라 시뮬 시간으로 잰다. 프레임이 밀려 틱을 버려도
         // 숫자가 흔들리지 않아야 확산 속도를 비교할 수 있다.
         private bool measuring;
@@ -189,6 +200,8 @@ namespace Bushfire
             gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
             gridRenderer.BindUnits(unitManager);
             gridRenderer.Refresh();
+
+            startScreenOpen = showStartScreen;
 
             if (fitCameraOnStart) FitCameraToGrid();
             ApplyBackgroundColor();
@@ -592,6 +605,10 @@ namespace Bushfire
         {
             if (grid == null) return;
 
+            // 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야 하는지
+            // 헷갈리고, 어차피 판이 시작되기 전이라 볼 것도 없다.
+            if (startScreenOpen) { DrawStartScreen(); return; }
+
             // 툴팁은 통계 패널과 독립이다. 분석 모드에서도 그대로 뜬다.
             DrawCellTooltip();
 
@@ -651,6 +668,9 @@ namespace Bushfire
             GUILayout.Label($"바람   {WindConvention.DescribeShort(config.WindDirectionDegrees, config.WindSpeed)}");
             GUILayout.Label($"       {WindConvention.DescribeAngles(config.WindDirectionDegrees)}");
             GUILayout.Label(DescribeWindNow());
+
+            string forecast = DescribeWindForecast();
+            if (forecast != null) GUILayout.Label(forecast);
             GUILayout.Label($"뷰     {gridRenderer.ViewName}");
             GUILayout.Label($"등고선 {(gridRenderer.Palette != null ? gridRenderer.Palette.ContourIntervalMeters : 0f):F0}m" +
                             "   [ 좁게 / ] 넓게");
@@ -781,26 +801,7 @@ namespace Bushfire
             GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
                                          width, height), GUI.skin.box);
 
-            GUILayout.Label($"── 상점 ──      보유 포인트 {profile.Points:N0}");
-            GUILayout.Label("구매한 업그레이드는 다음 화재부터 적용된다.");
-            GUILayout.Space(6f);
-
-            IReadOnlyList<ShopItem> items = shopCatalog != null
-                ? shopCatalog.Items : System.Array.Empty<ShopItem>();
-
-            if (items.Count == 0)
-                GUILayout.Label("판매 목록이 비어 있다. ShopCatalog 애셋을 확인할 것.");
-
-            shopScroll = GUILayout.BeginScrollView(shopScroll, GUILayout.Height(300f));
-            foreach (ShopItem item in items)
-            {
-                if (item == null || item.maxLevel <= 0) continue;
-                DrawShopRow(item);
-            }
-            GUILayout.EndScrollView();
-
-            GUILayout.Space(4f);
-            GUILayout.Label(string.IsNullOrEmpty(shopMessage) ? " " : shopMessage);
+            DrawShopBody(300f);
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("닫기", GUILayout.Height(30f))) shopOpen = false;
@@ -811,6 +812,127 @@ namespace Bushfire
             }
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
+        }
+
+        /// <summary>
+        /// 시작 화면. 테스트 편의용이다.
+        ///
+        /// 항공기를 살 수 있게 되기까지 미션을 여러 판 반복해야 하는데, 그 반복은
+        /// 확인하려는 것과 무관한 시간이다. 소지금과 시작 미션을 지정해 원하는
+        /// 상황부터 바로 볼 수 있게 한다. 화려할 필요는 없다.
+        /// </summary>
+        private void DrawStartScreen()
+        {
+            const float width = 600f, height = 560f;
+            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f,
+                                         (Screen.height - height) * 0.5f, width, height),
+                                GUI.skin.box);
+
+            GUILayout.Label("── ProjectBushfire ──   테스트 시작 설정");
+            GUILayout.Space(8f);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("초기 소지금", GUILayout.Width(110f));
+            startPointsText = GUILayout.TextField(startPointsText, GUILayout.Width(120f));
+            if (GUILayout.Button("+10,000", GUILayout.Width(80f)))
+                startPointsText = (ParseOr(startPointsText, 0) + 10000).ToString();
+            if (GUILayout.Button("+50,000", GUILayout.Width(80f)))
+                startPointsText = (ParseOr(startPointsText, 0) + 50000).ToString();
+            if (GUILayout.Button("0", GUILayout.Width(40f))) startPointsText = "0";
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("시작 미션", GUILayout.Width(110f));
+            startMissionText = GUILayout.TextField(startMissionText, GUILayout.Width(60f));
+            if (GUILayout.Button("−", GUILayout.Width(30f)))
+                startMissionText = Mathf.Max(1, ParseOr(startMissionText, 1) - 1).ToString();
+            if (GUILayout.Button("+", GUILayout.Width(30f)))
+                startMissionText = (ParseOr(startMissionText, 1) + 1).ToString();
+
+            int missionNumber = Mathf.Max(1, ParseOr(startMissionText, 1));
+            GUILayout.Label($"규모 ×{config.FireScaleAt(missionNumber - 1):F2} · " +
+                            $"동시 발화 {config.SimultaneousIgnitionsAt(missionNumber - 1)}건");
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(startShopOpen ? "상점 닫기" : "상점 열기",
+                                 GUILayout.Width(120f), GUILayout.Height(26f)))
+            {
+                // 소지금을 먼저 반영해야 상점에서 살 수 있다.
+                ApplyStartPoints();
+                startShopOpen = !startShopOpen;
+            }
+            GUILayout.Label(startShopOpen ? "" : "  ← 미리 사 두려면 열 것");
+            GUILayout.EndHorizontal();
+
+            if (startShopOpen) DrawShopBody(280f);
+            else GUILayout.Space(280f);
+
+            GUILayout.Space(6f);
+            if (GUILayout.Button("게임 시작", GUILayout.Height(34f)))
+            {
+                ApplyStartPoints();
+                BeginFromStartScreen(missionNumber);
+            }
+
+            GUILayout.EndArea();
+        }
+
+        private static int ParseOr(string text, int fallback) =>
+            int.TryParse(text, out int value) ? value : fallback;
+
+        /// <summary>입력한 소지금을 프로필에 맞춘다. 여러 번 눌러도 늘어나지 않는다.</summary>
+        private void ApplyStartPoints()
+        {
+            float wanted = Mathf.Max(0, ParseOr(startPointsText, 0));
+            float delta = wanted - profile.Points;
+            if (delta > 0f) profile.Earn(delta);
+        }
+
+        /// <summary>지정한 미션 번호부터 시작한다.</summary>
+        private void BeginFromStartScreen(int missionNumber)
+        {
+            // BeginNextFire는 번호만 올리고 불은 틱에서 붙으므로 여러 번 불러도 된다.
+            // StartNextFire가 마지막 한 번을 부르니 여기서는 그 앞까지만 올린다.
+            for (int i = 1; i < missionNumber; i++) mission.BeginNextFire();
+
+            startScreenOpen = false;
+            startShopOpen = false;
+            StartNextFire();
+
+            Debug.Log($"[시작] 미션 {missionNumber} · 소지금 {profile.Points:N0} · " +
+                      $"소방차 {profile.TruckCountFor(config)} · 대원 {profile.CrewSquadCount} · " +
+                      $"불도저 {profile.DozerCount} · 경헬기 {profile.LightHeliCount} · " +
+                      $"중형 {profile.MediumHeliCount} · SEAT {profile.SeatCount}");
+        }
+
+        /// <summary>
+        /// 상점 목록. 결과 화면과 시작 화면이 같이 쓴다 —
+        /// 테스트용 시작 화면을 위해 UI를 따로 만들 이유가 없다.
+        /// </summary>
+        private void DrawShopBody(float listHeight)
+        {
+            GUILayout.Label($"── 상점 ──      보유 포인트 {profile.Points:N0}");
+            GUILayout.Label("구매한 업그레이드는 다음 화재부터 적용된다.");
+            GUILayout.Space(6f);
+
+            IReadOnlyList<ShopItem> items = shopCatalog != null
+                ? shopCatalog.Items : System.Array.Empty<ShopItem>();
+
+            if (items.Count == 0)
+                GUILayout.Label("판매 목록이 비어 있다. ShopCatalog 애셋을 확인할 것.");
+
+            shopScroll = GUILayout.BeginScrollView(shopScroll, GUILayout.Height(listHeight));
+            foreach (ShopItem item in items)
+            {
+                if (item == null || item.maxLevel <= 0) continue;
+                DrawShopRow(item);
+            }
+            GUILayout.EndScrollView();
+
+            GUILayout.Space(4f);
+            GUILayout.Label(string.IsNullOrEmpty(shopMessage) ? " " : shopMessage);
         }
 
         /// <summary>품목 한 줄. 살 수 없으면 버튼을 잠그되 이유는 가격으로 보여준다.</summary>
@@ -899,22 +1021,37 @@ namespace Bushfire
         {
             float hour = grid.HourOfDay;
             float wind = grid.EffectiveWindSpeed;
-            float limit = config.AircraftMaxWindSpeed;
 
             // 한 시간 뒤와 비교해 오름세인지 내림세인지 알린다.
             float ahead = (config.WindSpeed + (grid.FireScale - 1f) * config.FireScaleWindGain)
                           * config.WindDiurnalFactorAt(Mathf.Repeat(hour + 1f, 24f));
             string trend = ahead > wind + 0.5f ? "↑" : ahead < wind - 0.5f ? "↓" : "→";
 
-            string air = unitManager.Aircraft.Count == 0
-                ? ""
-                : wind <= limit
-                    ? $"  ✈ 이륙 가능 (한계 {limit:F0})"
-                    : $"  ✈ 이륙 불가 — 강풍 (한계 {limit:F0})";
-
             return $"시각   {Mathf.FloorToInt(hour):00}:{Mathf.FloorToInt(hour % 1f * 60f):00}  " +
-                   $"실효 {wind:F0} {trend}{air}";
+                   $"실효 {wind:F0} {trend}";
         }
+
+        /// <summary>
+        /// 강풍 예보. 갑자기 못 뜨면 사고지만 미리 알면 판단이 된다 —
+        /// "2시 전에 한 번 더 부르자"가 나오려면 언제부터인지 보여야 한다.
+        /// </summary>
+        private string DescribeWindForecast()
+        {
+            if (unitManager.Aircraft.Count == 0) return null;
+
+            float limit = config.AircraftMaxWindSpeed;
+            bool grounded = grid.WindGroundsAircraft(limit);
+
+            if (!grid.TryFindWindWindow(limit, out float from, out float until))
+                return grounded ? "예보   강풍 — 항공 불가" : null;
+
+            return grounded
+                ? $"예보   강풍 — 항공 불가, {FormatHour(until)} 해제"
+                : $"예보   {FormatHour(from)}부터 강풍, 항공 불가";
+        }
+
+        private static string FormatHour(float hour) =>
+            $"{Mathf.FloorToInt(hour):00}:{Mathf.FloorToInt(hour % 1f * 60f):00}";
 
         /// <summary>다 못 껐어도 성과가 보여야 한다. 기획서의 부분 점수제.</summary>
         private void DrawScorePanel()
@@ -1329,6 +1466,16 @@ namespace Bushfire
                         GUILayout.Label($"   {string.Join(", ", crew.Members)}");
                     }
                     GUILayout.Label($"   {unit.StatusText}");
+
+                    // 항공기는 "지금 부를 수 있나"가 가장 자주 묻는 것이다.
+                    if (unit is Aircraft { Lost: false } craft)
+                        GUILayout.Label(craft.WindGrounded
+                            ? "     ⛔ 강풍 — 이륙 불가"
+                            : craft.Activity == AircraftActivity.Idle
+                                ? "     ▶ 출격 가능 — 우클릭 목표 지정"
+                                : craft.Activity == AircraftActivity.Loading
+                                    ? $"     ⏳ 다음 출격까지 {craft.ReadyInGameMinutes:F0}분"
+                                    : "     … 임무 중");
                 }
             }
 
@@ -1534,11 +1681,12 @@ namespace Bushfire
 
             // 결과 화면·상점이 떠 있는 동안은 지도 입력을 막는다. 안 막으면 버튼을 누른
             // 같은 클릭이 뒤쪽 지도에서 선택 박스로도 해석된다.
-            if (mission.Phase == MissionPhase.Report)
+            if (startScreenOpen || mission.Phase == MissionPhase.Report)
             {
                 leftDragging = rightDragging = false;
                 gridRenderer.SelectionBox = null;
                 gridRenderer.FirebreakPreview = null;
+                gridRenderer.RetardantPreview = null;
                 hasHoveredCell = false;
                 return;
             }

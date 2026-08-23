@@ -8,7 +8,7 @@ namespace Bushfire.Units
     public enum AircraftKind { LightHeli, MediumHeli, Seat }
 
     /// <summary>HUD에 그대로 찍히는 항공기 상태.</summary>
-    public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading, Grounded }
+    public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading }
 
     /// <summary>
     /// 항공 유닛 1기.
@@ -44,10 +44,19 @@ namespace Bushfire.Units
 
         public AircraftActivity Activity { get; private set; } = AircraftActivity.Idle;
 
+        /// <summary>지금 강풍으로 이륙이 막혀 있는지. 정비는 그대로 진행된다.</summary>
+        public bool WindGrounded { get; private set; }
+
         /// <summary>대기 중이라면 그 이유.</summary>
         public string IdleReason { get; private set; } = "명령 없음";
 
         public AircraftKind Kind => kind;
+
+        /// <summary>
+        /// 다음 출격까지 남은 게임 분. 0이면 지금 부를 수 있다.
+        /// "지금 쓸까 아껴둘까"를 고르려면 이 숫자가 보여야 한다.
+        /// </summary>
+        public float ReadyInGameMinutes { get; private set; }
 
         /// <summary>지연제를 싣는 기체인지. 물 투하와 살포는 목표 형태부터 다르다.</summary>
         public bool CarriesRetardant => kind == AircraftKind.Seat;
@@ -94,6 +103,9 @@ namespace Bushfire.Units
                 string load = CarriesRetardant
                     ? $"지연제 {Load:F0}L" : $"물 {Load:F0}L";
 
+                if (WindGrounded && Activity is AircraftActivity.Idle or AircraftActivity.Outbound)
+                    return $"이륙 불가 — {IdleReason} · {load}";
+
                 return Activity switch
                 {
                     AircraftActivity.Outbound => $"출격 중 → ({OrderTarget.x},{OrderTarget.y}) · {load}",
@@ -101,8 +113,8 @@ namespace Bushfire.Units
                         ? $"지연제 살포 중 ({OrderTarget.x},{OrderTarget.y}) · {load}"
                         : $"물 투하 ({OrderTarget.x},{OrderTarget.y})",
                     AircraftActivity.Returning => $"기지 복귀 중 · {load}",
-                    AircraftActivity.Loading => $"재적재 중 · {load}",
-                    AircraftActivity.Grounded => $"이륙 불가 — {IdleReason}",
+                    AircraftActivity.Loading =>
+                        $"재정비 중 — 다음 출격까지 {ReadyInGameMinutes:F0}분",
                     _ => $"대기 — {IdleReason} · {load}",
                 };
             }
@@ -159,14 +171,11 @@ namespace Bushfire.Units
         {
             if (Lost) return;
 
-            // 상공에 있으므로 지상 위험도는 쌓이지 않는다. 대신 못 뜨는 조건이 있다.
-            if (grid.EffectiveWindSpeed > config.AircraftMaxWindSpeed)
-            {
-                Activity = AircraftActivity.Grounded;
-                IdleReason = $"강풍 {grid.EffectiveWindSpeed:F0}";
-                Position = basePosition;
-                return;
-            }
+            // 강풍은 이륙을 막는 것이지 지상 정비를 멈추는 게 아니다.
+            // 예전에는 여기서 통째로 return해 재적재 상태가 지워졌고, 바람이 잦아들면
+            // 탱크가 빈 채로 대기 상태가 돼 그 판 내내 못 쓰는 기체가 됐다.
+            // 그래서 아래 Outbound 분기에서 "아직 기지에 있을 때"만 붙잡는다.
+            WindGrounded = grid.EffectiveWindSpeed > config.AircraftMaxWindSpeed;
 
             switch (Activity)
             {
@@ -176,7 +185,8 @@ namespace Bushfire.Units
                 case AircraftActivity.Loading: TickLoad(dt, config); break;
                 default:
                     Activity = AircraftActivity.Idle;
-                    IdleReason = hasTarget ? "" : "명령 없음";
+                    IdleReason = WindGrounded ? $"강풍 {grid.EffectiveWindSpeed:F0}"
+                                              : hasTarget ? "" : "명령 없음";
                     break;
             }
         }
@@ -189,6 +199,14 @@ namespace Bushfire.Units
 
             // 적재가 없으면 가 봐야 소용이 없다. 채우고 다시 나간다.
             if (Load <= 0f) { Activity = AircraftActivity.Returning; return; }
+
+            // 아직 안 떴는데 강풍이면 못 뜬다. 이미 떠 있으면 임무를 마치고 온다 —
+            // 공중에서 멈춰 세우면 그림도 이상하고 판단할 것도 없다.
+            if (WindGrounded && Vector2.Distance(Position, basePosition) < 1f)
+            {
+                IdleReason = $"강풍 {grid.EffectiveWindSpeed:F0}";
+                return;
+            }
 
             Vector2 target = CellCenter(OrderTarget);
             if (MoveToward(target, SpeedOf(config), dt, grid, config, false))
@@ -250,13 +268,16 @@ namespace Bushfire.Units
             if (MoveToward(basePosition, SpeedOf(config), dt, grid, config, false))
             {
                 Activity = AircraftActivity.Loading;
-                reloadTimer = config.AircraftReloadSeconds;
+                reloadTimer = config.TurnaroundSecondsFor(kind);
             }
         }
 
         private void TickLoad(float dt, SimConfig config)
         {
             reloadTimer -= dt;
+
+            // 남은 시간을 게임 분으로 환산해 둔다. HUD가 그대로 읽는다.
+            ReadyInGameMinutes = Mathf.Max(0f, reloadTimer) * config.FireTimeScale / 60f;
             if (reloadTimer > 0f) return;
 
             Load = Capacity;

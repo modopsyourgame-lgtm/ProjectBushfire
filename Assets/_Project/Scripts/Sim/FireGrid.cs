@@ -97,6 +97,52 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
+        /// 이 시각의 실효 풍속. 예보를 뽑을 때 미래 시각을 넣어 본다.
+        /// </summary>
+        public float WindSpeedAtHour(float hourOfDay) =>
+            (config.WindSpeed + (FireScale - 1f) * config.FireScaleWindGain)
+            * config.WindDiurnalFactorAt(hourOfDay);
+
+        /// <summary>
+        /// 강풍으로 항공기가 묶이는 구간을 앞으로 훑어 찾는다.
+        ///
+        /// 갑자기 못 뜨면 사고지만 미리 알면 판단이다 — "2시 전에 한 번 더 부르자"가
+        /// 나오려면 언제부터인지 보여야 한다.
+        /// </summary>
+        public bool TryFindWindWindow(float limit, out float startHour, out float endHour)
+        {
+            startHour = endHour = 0f;
+
+            float now = HourOfDay;
+            bool overNow = WindSpeedAtHour(now) > limit;
+            bool found = false;
+
+            // 5분 간격으로 하루를 훑는다. 곡선이 매끄러워 이 정도면 충분하다.
+            for (int i = 1; i <= 288; i++)
+            {
+                float hour = Mathf.Repeat(now + i / 12f, 24f);
+                bool over = WindSpeedAtHour(hour) > limit;
+
+                if (!found && over != overNow)
+                {
+                    // 지금 부는 중이면 해제 시각을, 아니면 시작 시각을 잡는다.
+                    startHour = overNow ? now : hour;
+                    found = true;
+                    overNow = over;
+                    if (!over) { endHour = hour; return true; }
+                    continue;
+                }
+
+                if (found && !over) { endHour = hour; return true; }
+            }
+
+            return false;
+        }
+
+        /// <summary>지금 강풍으로 묶여 있는지.</summary>
+        public bool WindGroundsAircraft(float limit) => EffectiveWindSpeed > limit;
+
+        /// <summary>
         /// 규모와 시간대가 반영된 실효 풍속. 확산·비화·항공기가 config 대신 이 값을 본다.
         /// 아침·저녁에는 내려가고 오후에 올라간다 — 같은 불도 시간대에 따라 다르다.
         /// </summary>

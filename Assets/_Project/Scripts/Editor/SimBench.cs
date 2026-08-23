@@ -1026,23 +1026,47 @@ namespace Bushfire.EditorTools
             if (probe == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[바람곡선] 판 8시간 중 이륙 가능한 시간의 비율");
+            report.AppendLine("[바람곡선] 강풍 금지 임계 찾기 · 판 8시간 기준");
             report.AppendLine(probe.DescribeBalance());
             report.AppendLine();
-            report.AppendLine("미션  진폭   평균  최저  최고   임계75  임계90  임계105  임계120");
+            // 강풍 금지는 "가끔 오는 사건"이어야 한다. 판 시간의 몇 %가 묶이는지를
+            // 임계별로 본다 — 목표는 10~15%다.
+            report.AppendLine("미션  평균  최저  최고 | 강풍 금지 시간 비율");
+            report.AppendLine("                        105   108   110   112   115   118   120");
 
-            foreach (int mission in new[] { 1, 3, 5, 7, 9, 11 })
+            foreach (int mission in new[] { 5, 7, 9, 11 })
             {
-                foreach (float amplitude in new[] { 0f, 0.35f, 0.5f, 0.65f })
-                {
-                    WindTrace t = TraceWind(mission, amplitude);
-                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "{0,4} {1,5:F2} {2,6:F0} {3,5:F0} {4,5:F0} {5,8:P0} {6,7:P0} {7,8:P0} {8,8:P0}",
-                        mission, amplitude, t.mean, t.min, t.max,
-                        t.Flyable(75f), t.Flyable(90f), t.Flyable(105f), t.Flyable(120f)));
-                }
-                report.AppendLine();
+                WindTrace t = TraceWind(mission, 0.5f);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4} {1,5:F0} {2,5:F0} {3,5:F0} | {4,5:P0} {5,5:P0} {6,5:P0} " +
+                    "{7,5:P0} {8,5:P0} {9,5:P0} {10,5:P0}",
+                    mission, t.mean, t.min, t.max,
+                    t.Grounded(105f), t.Grounded(108f), t.Grounded(110f), t.Grounded(112f),
+                    t.Grounded(115f), t.Grounded(118f), t.Grounded(120f)));
             }
+
+            report.AppendLine();
+            report.AppendLine("── 진폭을 바꾸면 (미션 11) ──");
+            report.AppendLine("진폭  평균  최저  최고 | 105   110   115   120");
+
+            foreach (float amplitude in new[] { 0.35f, 0.5f, 0.65f })
+            {
+                WindTrace t = TraceWind(11, amplitude);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4:F2} {1,5:F0} {2,5:F0} {3,5:F0} | {4,5:P0} {5,5:P0} {6,5:P0} {7,5:P0}",
+                    amplitude, t.mean, t.min, t.max,
+                    t.Grounded(105f), t.Grounded(110f), t.Grounded(115f), t.Grounded(120f)));
+            }
+
+            // 대기 시간이 출격 횟수로 얼마가 되는지. 왕복이 10게임분쯤 걸린다.
+            report.AppendLine();
+            report.AppendLine("── 재출격 대기 → 판당 출격 횟수 (왕복 10분 가정) ──");
+            report.AppendLine("대기(분)   60    80   100   110   120   150   180");
+            report.Append("출격 횟수");
+            foreach (float wait in new[] { 60f, 80f, 100f, 110f, 120f, 150f, 180f })
+                report.Append(string.Format(CultureInfo.InvariantCulture,
+                    "{0,6:F1}", probe.MissionLimitGameHours * 60f / (10f + wait)));
+            report.AppendLine();
 
             Debug.Log(report.ToString());
         }
@@ -1052,6 +1076,9 @@ namespace Bushfire.EditorTools
         {
             public float mean, min, max;
             public float[] samples;
+
+            /// <summary>이 임계를 넘어 항공기가 묶이는 시간의 비율.</summary>
+            public float Grounded(float threshold) => 1f - Flyable(threshold);
 
             /// <summary>이 임계 아래인 시간의 비율.</summary>
             public float Flyable(float threshold)
@@ -1251,7 +1278,7 @@ namespace Bushfire.EditorTools
             bool dispatched = false;
             float nextAirOrder = 0f, nextSample = 0f;
 
-            for (float t = 0f; t < 120f / toGameMin; t += step)
+            for (float t = 0f; t < (config.MissionLimitGameHours * 60f + 30f) / toGameMin; t += step)
             {
                 grid.Tick(step);
                 units.Tick(step, grid);
@@ -1274,7 +1301,7 @@ namespace Bushfire.EditorTools
 
                 if (mission.ElapsedGameMinutes >= nextSample)
                 {
-                    nextSample = mission.ElapsedGameMinutes + 20f;
+                    nextSample = mission.ElapsedGameMinutes + 60f;
                     foreach (Units.Aircraft craft in units.Aircraft)
                         report.AppendLine($"  {grid.HourOfDay,5:F1}시 풍속 {grid.EffectiveWindSpeed,4:F0} " +
                                           $"{craft.Name,-8} " +
