@@ -67,9 +67,13 @@ namespace Bushfire.Render
         [Header("등고선")]
         // 씬 컴포넌트가 아니라 애셋에 둔다. 씬에 직렬화하면 코드 기본값을 바꿔도
         // 이미 만들어진 씬에는 안 먹고, Play 중 조절한 값도 Play를 끄면 사라진다.
+        // 250m에서 100m으로 내렸다. 250m이면 고도 0~1000m 지도에 띠가 4개뿐이라
+        // 완경사에서 선 사이가 29셀이 된다. 화면 세로가 48셀이니 화면에 선이
+        // 한두 줄밖에 안 들어오고, 그러면 "간격이 좁다/넓다"를 견줄 대상이 없어
+        // 경사를 못 읽는다. 등고선은 선 자체가 아니라 선의 조밀함이 정보다.
         [Tooltip("등고선 간격(m). 게임 중 [ · ] 키로 조절한다.")]
         [Min(1f)]
-        [SerializeField] private float contourIntervalMeters = 250f;
+        [SerializeField] private float contourIntervalMeters = 100f;
 
         [Tooltip("[ · ] 한 번에 움직이는 폭(m).")]
         [SerializeField] private float contourIntervalStep = 50f;
@@ -87,6 +91,22 @@ namespace Bushfire.Render
                 contourIntervalMin, contourIntervalMax);
             return contourIntervalMeters;
         }
+
+        // 일반 화면에도 등고선을 그린다. 표시 과장을 0.5로 내리면서 화면에서
+        // 경사가 거의 안 보이게 됐는데, 경사는 확산 3대 변수 중 하나라 분석 뷰에
+        // 들어가야만 읽을 수 있으면 곤란하다.
+        //
+        // 다만 아주 옅게 얹는다. 지형색(연료 종류)이 일반 화면의 주 정보이고
+        // 등고선은 그 위에 얹히는 보조선이다. 진하게 그리면 연료 판별을 방해한다.
+        [Tooltip("일반 화면 등고선 색. 분석 뷰와 따로 둔다.")]
+        [SerializeField] private Color normalContour = new Color(0.16f, 0.13f, 0.10f);
+
+        // 0으로 꺼 뒀다. 플레이에서 눈에 안 띄는데 프레임에 0.85ms를 더했다.
+        // 과장 0.5에서도 지형 자체로 기울기 판단이 된다는 판정이라 켤 이유가 없다.
+        // 기능은 남겨 둔다 — 나중에 필요하면 이 값만 올리면 된다.
+        [Tooltip("일반 화면 등고선 농도. 0이면 안 그리고 1이면 색을 통째로 덮는다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float normalContourStrength = 0f;
 
         [Header("분석 모드 — 블루프린트")]
         [SerializeField] private Color blueprintBackground = new Color(0.04f, 0.11f, 0.13f);
@@ -124,6 +144,27 @@ namespace Bushfire.Render
         public Color32 BlueprintBackgroundColor => blueprintBackground;
         public Color32 BlueprintTerrainColor => blueprintTerrain;
         public Color32 BlueprintContourColor => blueprintContour;
+
+        /// <summary>일반 화면에서 등고선을 그릴 만큼의 농도가 있는지.</summary>
+        public bool DrawsNormalContour => normalContourStrength > 0.001f;
+
+        /// <summary>
+        /// 지형색 위에 일반 화면용 등고선을 옅게 섞는다.
+        ///
+        /// 색과 농도를 둘 다 여기서 꺼내 쓴다 — 렌더러가 색을 만들면 팔레트를
+        /// 갈아 끼워도 그 색만 남는다. 색맹 대응 팔레트를 파일 하나로 붙이려면
+        /// 색이 전부 이 애셋 안에 있어야 한다.
+        /// </summary>
+        public Color32 BlendNormalContour(Color32 ground)
+        {
+            float t = Mathf.Clamp01(normalContourStrength);
+
+            return new Color32(
+                (byte)Mathf.RoundToInt(Mathf.Lerp(ground.r, normalContour.r * 255f, t)),
+                (byte)Mathf.RoundToInt(Mathf.Lerp(ground.g, normalContour.g * 255f, t)),
+                (byte)Mathf.RoundToInt(Mathf.Lerp(ground.b, normalContour.b * 255f, t)),
+                ground.a);
+        }
         public Color32 BlueprintLinearFeatureColor => blueprintLinearFeature;
 
         /// <summary>분석 모드에서 불·유닛 색을 배경 쪽으로 눌러 데이터 레이어를 살린다.</summary>

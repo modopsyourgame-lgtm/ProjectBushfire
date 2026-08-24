@@ -384,12 +384,35 @@ namespace Bushfire.Render
         // 이 텍스처는 albedo로만 쓴다. 명암은 지형 메시 노멀에 걸리는 Unity 조명이 만든다.
         private void DrawNormalBase()
         {
+            // 등고선이 꺼져 있으면 루프를 통째로 가른다. 셀마다 bool 하나를 보는
+            // 것도 40,000번이면 공짜가 아니고, 무엇보다 "값만 0이고 계산은 계속
+            // 도는" 구조를 남기지 않기 위해서다.
+            if (!palette.DrawsNormalContour || contourMask == null)
+            {
+                for (int i = 0; i < buffer.Length; i++)
+                    buffer[i] = palette.ColorFor(grid.GetCell(i % grid.Width, i / grid.Width));
+
+                return;
+            }
+
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
                 {
+                    int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
-                    buffer[y * grid.Width + x] = palette.ColorFor(cell);
+                    Color32 color = palette.ColorFor(cell);
+
+                    // 등고선은 아직 안 탄 땅에만 얹는다.
+                    //
+                    // 불이 지나간 셀에까지 섞으면 연소중·진화됨·잔불의 색이 미세하게
+                    // 흐려진다. 그 색들은 플레이어가 판을 읽는 주 정보라 보조선이
+                    // 건드리면 안 된다. 등고선은 "어디를 지킬까"를 고를 때 보는 것이고
+                    // 그건 아직 안 탄 땅에서 하는 판단이다.
+                    if (cell.state == CellState.Unburnt && contourMask[index])
+                        color = palette.BlendNormalContour(color);
+
+                    buffer[index] = color;
                 }
             }
         }
