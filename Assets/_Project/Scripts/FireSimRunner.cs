@@ -226,8 +226,7 @@ namespace Bushfire
 
             // 시점은 고정이므로 시작할 때 한 번만 찍는다. 화면이 이상해 보일 때
             // 각도·시야각·담기는 범위를 눈으로 대조할 수 있어야 한다.
-            Debug.Log($"[카메라] 고정 원근 — 기울기 {config.CameraTiltDegrees:F0}도 · " +
-                      $"시야각 {config.CameraFieldOfView:F0}도 · {DescribeFraming()}");
+            Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()}");
             ApplyBackgroundColor();
             if (logDiagnostics) LogViewDiagnostics();
             if (logDiagnostics) LogRenderPathDiagnostics();
@@ -1601,6 +1600,12 @@ namespace Bushfire
             ApplyCamera();
         }
 
+        /// <summary>시점 세 값. HUD와 로그가 같은 문장을 쓴다.</summary>
+        private string DescribeView() =>
+            $"기울기 {config.CameraTiltDegrees:F0}° · " +
+            $"시야각 {config.CameraFieldOfView:F0}° · " +
+            $"과장 {config.TerrainExaggeration:F1}배";
+
         /// <summary>지금 화면에 담기는 지면 범위. 시작 진단에 한 번 찍는다.</summary>
         private string DescribeFraming()
         {
@@ -1723,6 +1728,10 @@ namespace Bushfire
 
             GUILayout.Space(6f);
 
+            // 시점 세 값과 지금 그루 수. 조합을 바꿀 때마다 나무 비용이 크게
+            // 달라지므로 같이 보여야 보면서 정할 수 있다.
+            GUILayout.Label($"시점  {DescribeView()}  나무 {gridRenderer.Trees.DrawnTrees:N0}그루");
+
             if (treeBenchmark.Running) GUILayout.Label(treeBenchmark.Status);
 
             if (!showKeyHelp)
@@ -1755,7 +1764,7 @@ namespace Bushfire
             GUILayout.Label("[G] 목표 선택 내역을 Console에");
             GUILayout.Label("[F] 나무 켜기/끄기 (프레임 비용을 Console에)");
             GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 Console에)");
-            GUILayout.Label($"[, .] 지형 과장 {config.TerrainExaggeration:F1}배 (표시 전용)");
+            GUILayout.Label("[; '] 기울기  [- =] 시야각  [, .] 지형 과장");
             GUILayout.Label($"시점 고정 — 기울기 {config.CameraTiltDegrees:F0}도 · " +
                             $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
@@ -1824,9 +1833,22 @@ namespace Bushfire
                     : "[측정모드] OFF — 일반 지형으로 복귀.");
             }
 
-            // 카메라 각도는 고정이다. 눈으로 맞춘 뒤 확정했으므로 조절 키를 뒀다가
-            // 실수로 돌리면 화면 좌표 변환·나무 비용이 같이 흔들린다.
-            // 값은 SimConfig의 cameraTiltDegrees / cameraFieldOfView 하나뿐이다.
+            // 시점 세 손잡이. 서로 얽혀 있어 따로 고르면 조합을 못 고르므로
+            // HUD에 셋과 현재 그루 수를 같이 띄운다.
+            //   ; '  기울기      - =  시야각      , .  지형 과장
+            if (keyboard.semicolonKey.wasPressedThisFrame || keyboard.quoteKey.wasPressedThisFrame)
+            {
+                config.StepCameraTilt(keyboard.quoteKey.wasPressedThisFrame ? 1f : -1f);
+                ApplyCamera();
+                Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()}");
+            }
+
+            if (keyboard.minusKey.wasPressedThisFrame || keyboard.equalsKey.wasPressedThisFrame)
+            {
+                config.StepCameraFov(keyboard.equalsKey.wasPressedThisFrame ? 1f : -1f);
+                ApplyCamera();
+                Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()}");
+            }
 
             // , . = 지형 높이 표시 과장. 표시 전용이라 시뮬에는 영향이 없다.
             if (keyboard.commaKey.wasPressedThisFrame || keyboard.periodKey.wasPressedThisFrame)
@@ -1839,8 +1861,8 @@ namespace Bushfire
                 gridRenderer.RefreshExaggerationIfChanged();
                 ApplyCamera();
 
-                Debug.Log($"[지형] 높이 표시 과장 {exaggeration:F1}배 " +
-                          "(표시 전용 — 확산·이동·경로탐색은 원래 고도를 쓴다)");
+                Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()} " +
+                          "(과장은 표시 전용 — 확산·이동·경로탐색은 원래 고도를 쓴다)");
             }
 
             if (keyboard.leftBracketKey.wasPressedThisFrame)

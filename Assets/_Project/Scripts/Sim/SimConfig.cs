@@ -1110,20 +1110,27 @@ namespace Bushfire.Sim
         //
         // 탑다운일 때는 높이가 안 보여 1.6배여도 티가 안 났는데, 기울인 카메라로
         // 바꾸니 경사가 과하게 드러났다. 눈으로 정하라고 키에 걸어 뒀다.
-        // 1.6에서 0.5로 내렸다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
+        // 1.6에서 0.4로 내렸다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
         // 경사를 읽는 일은 등고선(분석 뷰)이 맡는다 — 등고선은 원래 고도를 쓰므로
         // 과장을 낮춰도 읽히는 정보가 줄지 않는다.
         [Tooltip("지형 높이 표시 과장. 표시 전용이라 시뮬 결과에 영향이 없다.")]
         [Range(0.2f, 3f)]
-        [SerializeField] private float terrainExaggeration = 0.5f;
+        [SerializeField] private float terrainExaggeration = 0.4f;
 
-        [Tooltip("수평 기준 내려다보는 각도(도). 90이면 완전 탑다운이다. 게임 중 고정.")]
+        // 35도에서 75도로. 과장을 0.4로 낮추면서 낮은 각도의 인상이 달라졌다.
+        // 75도면 완전 탑다운(90)에 가깝지만 원근은 그대로 남아 입체감이 있고,
+        // 담기는 지면 범위가 좁아 나무 비용도 낮은 각도보다 유리하다.
+        [Tooltip("수평 기준 내려다보는 각도(도). 90이면 완전 탑다운이다.")]
         [Range(15f, 90f)]
-        [SerializeField] private float cameraTiltDegrees = 35f;
+        [SerializeField] private float cameraTiltDegrees = 75f;
 
         [Tooltip("세로 시야각(도). 클수록 원근이 과장된다.")]
         [Range(20f, 80f)]
         [SerializeField] private float cameraFieldOfView = 45f;
+
+        [Tooltip("키 한 번에 움직이는 폭(도). 기울기와 시야각에 함께 쓴다.")]
+        [Min(0.5f)]
+        [SerializeField] private float cameraAngleStep = 2.5f;
 
 
         // 나무는 확대했을 때만 선다. 멀리서는 지형 색이 정보이고, 나무를 그리면
@@ -1259,10 +1266,28 @@ namespace Bushfire.Sim
             return terrainExaggeration;
         }
 
-        // 게임 중에 바꾸지 않는다. 눈으로 맞춘 뒤 확정한 값이고, 돌리면 화면 좌표
-        // 변환과 나무 그리는 범위가 같이 흔들린다. 조절이 필요하면 애셋에서 고친다.
+        // 한 번 고정했다가 조절을 되살렸다. 과장을 0.5로 낮추면서 각도 인상이
+        // 달라져 다시 눈으로 맞춰야 하기 때문이다. 세 값(기울기·시야각·과장)은
+        // 서로 얽혀 있어 따로 고르면 조합을 못 고른다 — HUD에 셋을 같이 띄운다.
         public float CameraTiltDegrees => Mathf.Clamp(cameraTiltDegrees, 15f, 90f);
         public float CameraFieldOfView => Mathf.Clamp(cameraFieldOfView, 20f, 80f);
+        public float CameraAngleStep => Mathf.Max(0.5f, cameraAngleStep);
+
+        /// <summary>기울기를 한 단계 옮기고 결과를 돌려준다. direction은 -1 또는 +1.</summary>
+        public float StepCameraTilt(float direction)
+        {
+            cameraTiltDegrees = Mathf.Clamp(cameraTiltDegrees + direction * CameraAngleStep,
+                                            15f, 90f);
+            return cameraTiltDegrees;
+        }
+
+        /// <summary>시야각을 한 단계 옮기고 결과를 돌려준다.</summary>
+        public float StepCameraFov(float direction)
+        {
+            cameraFieldOfView = Mathf.Clamp(cameraFieldOfView + direction * CameraAngleStep,
+                                            20f, 80f);
+            return cameraFieldOfView;
+        }
 
         /// <summary>
         /// 원근으로 바꾸면서 "화면 세로 몇 셀"의 뜻을 다시 정해야 했다.
