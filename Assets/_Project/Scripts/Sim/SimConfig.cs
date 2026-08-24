@@ -1116,12 +1116,14 @@ namespace Bushfire.Sim
         //
         // 탑다운일 때는 높이가 안 보여 1.6배여도 티가 안 났는데, 기울인 카메라로
         // 바꾸니 경사가 과하게 드러났다. 눈으로 정하라고 키에 걸어 뒀다.
-        // 1.6에서 0.4로 내렸다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
+        // 1.6 → 0.4 → 0.1로 내렸다. 거의 완전히 평평하다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
         // 경사를 읽는 일은 등고선(분석 뷰)이 맡는다 — 등고선은 원래 고도를 쓰므로
         // 과장을 낮춰도 읽히는 정보가 줄지 않는다.
+        // 하한을 0.2에서 0.05로 내렸다. 0.1로 낮추려는데 Range와 Clamp가 둘 다
+        // 0.2에서 막고 있어 애셋에 0.1을 적어도 0.2로 조용히 올라갔다.
         [Tooltip("지형 높이 표시 과장. 표시 전용이라 시뮬 결과에 영향이 없다.")]
-        [Range(0.2f, 3f)]
-        [SerializeField] private float terrainExaggeration = 0.4f;
+        [Range(0.05f, 3f)]
+        [SerializeField] private float terrainExaggeration = 0.1f;
 
         // 35도에서 75도로. 과장을 0.4로 낮추면서 낮은 각도의 인상이 달라졌다.
         // 75도면 완전 탑다운(90)에 가깝지만 원근은 그대로 남아 입체감이 있고,
@@ -1289,12 +1291,12 @@ namespace Bushfire.Sim
         public float ZoomStepPerNotch => zoomStepPerNotch;
 
         /// <summary>지형 높이 표시 과장. 표시 전용이다.</summary>
-        public float TerrainExaggeration => Mathf.Clamp(terrainExaggeration, 0.2f, 3f);
+        public float TerrainExaggeration => Mathf.Clamp(terrainExaggeration, 0.05f, 3f);
 
         /// <summary>표시 과장을 한 단계 옮기고 결과를 돌려준다.</summary>
         public float StepTerrainExaggeration(float direction)
         {
-            terrainExaggeration = Mathf.Clamp(terrainExaggeration + direction * 0.1f, 0.2f, 3f);
+            terrainExaggeration = Mathf.Clamp(terrainExaggeration + direction * 0.1f, 0.05f, 3f);
             return terrainExaggeration;
         }
 

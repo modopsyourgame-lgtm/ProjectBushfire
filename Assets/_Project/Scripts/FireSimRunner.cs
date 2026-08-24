@@ -117,6 +117,11 @@ namespace Bushfire
         private Vector3 cameraFocus;
         private float zoomVisibleCells = 60f;
 
+        // 카메라가 따라가는 유닛. 헬기가 빨라 눈으로 쫓기가 벅차서 넣었다.
+        // 화면을 직접 밀면 풀린다 — 줌은 풀지 않는다(따라가면서 당겨 보는 것은
+        // 자연스러운 동작이고, 줌으로 풀리면 매번 다시 잡아야 한다).
+        private Unit followTarget;
+
         /// <summary>왼쪽 패널 스크롤 위치. 항목이 늘어도 잘리지 않게 한다.</summary>
         private Vector2 hudScroll;
 
@@ -531,6 +536,7 @@ namespace Bushfire
 
             HandleKeys();
             HandleMouse();
+            UpdateFollow();
 
             // 시작 화면이 떠 있는 동안은 시뮬을 돌리지 않는다.
             // Mission은 armed 상태로 시작하므로, 안 막으면 "게임 시작"을 누르기 전에
@@ -1427,6 +1433,7 @@ namespace Bushfire
                                      $"{action} ({margin})  ▶ 클릭해 이동"))
                 {
                     unitManager.SelectOnly(unit);
+                    FollowSelection();   // 클릭한 유닛을 카메라가 따라간다
                     CenterCameraOn(unit.CurrentCell);
                 }
             }
@@ -1740,6 +1747,11 @@ namespace Bushfire
             // 달라지므로 같이 보여야 보면서 정할 수 있다.
             GUILayout.Label($"시점  {DescribeView()}  나무 {gridRenderer.Trees.DrawnTrees:N0}그루");
 
+            // 추적 중이면 무엇을 따라가는지 한 줄로. 새 연출을 만들지 않고
+            // 다른 상태 표시와 같은 라벨 방식을 쓴다.
+            if (followTarget != null)
+                GUILayout.Label($"▶ 추적 중 — {followTarget.Name} (화면을 밀면 풀린다)");
+
             if (treeBenchmark.Running) GUILayout.Label(treeBenchmark.Status);
 
             if (!showKeyHelp)
@@ -2032,6 +2044,7 @@ namespace Bushfire
                     unitManager.SelectAt(point, unitPickRadiusCells);
                 else
                     unitManager.SelectInBox(leftDragStart, point);
+                    FollowSelection();
             }
             else if (leftDragging)
             {
@@ -2200,8 +2213,60 @@ namespace Bushfire
             MoveCamera(new Vector3(step.x, 0f, step.y));
         }
 
+        /// <summary>
+        /// 따라갈 유닛을 잡는다. 여럿이면 화면 밖으로 가장 먼저 벗어날 것을 고른다 —
+        /// 지금 화면 중심에서 가장 먼 유닛이다. 헬기가 빠르니 대개 헬기가 잡히고,
+        /// 그게 쫓기 힘든 쪽이라 목적과도 맞는다.
+        /// </summary>
+        private void FollowSelection()
+        {
+            followTarget = null;
+
+            float cellSize = config.CellSizeMeters;
+            Vector2 centre = new(cameraFocus.x / cellSize, cameraFocus.z / cellSize);
+            float worst = -1f;
+
+            foreach (Unit unit in unitManager.Selected)
+            {
+                if (unit.Lost) continue;
+
+                float distance = Vector2.Distance(unit.Position, centre);
+                if (distance <= worst) continue;
+
+                worst = distance;
+                followTarget = unit;
+            }
+        }
+
+        /// <summary>
+        /// 따라가는 유닛 쪽으로 초점을 당긴다.
+        ///
+        /// 순간이동시키지 않고 남은 거리의 일정 비율씩 좁힌다. 그대로 붙이면
+        /// 유닛이 셀 단위로 튈 때 화면이 같이 덜컥거린다.
+        /// </summary>
+        private void UpdateFollow()
+        {
+            if (followTarget == null) return;
+
+            if (followTarget.Lost) { followTarget = null; return; }
+
+            float cellSize = config.CellSizeMeters;
+            Vector3 wanted = gridRenderer.transform.position +
+                             new Vector3(followTarget.Position.x * cellSize, 0f,
+                                         followTarget.Position.y * cellSize);
+
+            float ease = 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime);
+            cameraFocus = Vector3.Lerp(cameraFocus, wanted, ease);
+
+            ClampCameraToMap();
+            ApplyCamera();
+        }
+
         private void MoveCamera(Vector3 offset)
         {
+            // 화면을 직접 밀면 추적이 풀린다. 줌은 MoveCamera를 안 지나므로
+            // 여기에 두면 "패닝만 푼다"가 저절로 성립한다.
+            followTarget = null;
             cameraFocus += offset;
             ClampCameraToMap();
             ApplyCamera();
@@ -2228,9 +2293,17 @@ namespace Bushfire
             if (!TryGetGroundPoint(mouse.position.ReadValue(), out Vector2 after)) return;
 
             // 격자 +x는 월드 +X, 격자 +y는 월드 +Z에 대응한다.
+            //
+            // 줌은 추적을 풀지 않는다. MoveCamera가 추적을 푸는 자리라 여기서는
+            // 잡아 뒀다가 되돌린다 — 커서 밑을 붙잡는 보정이지 사용자가 화면을
+            // 민 것이 아니다.
+            Unit followed = followTarget;
+
             float cellSize = config.CellSizeMeters;
             Vector2 drift = before - after;
             MoveCamera(new Vector3(drift.x * cellSize, 0f, drift.y * cellSize));
+
+            followTarget = followed;
         }
 
         /// <summary>
