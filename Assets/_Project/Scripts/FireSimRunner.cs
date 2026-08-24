@@ -13,7 +13,7 @@ namespace Bushfire
     /// <summary>
     /// 시뮬과 렌더를 잇는 유일한 지점. 틱을 돌리고 마우스 입력을 셀 좌표로 바꾼다.
     /// </summary>
-    public class FireSimRunner : MonoBehaviour
+    public class FireSimRunner : MonoBehaviour, ITreeBenchHost
     {
         [SerializeField] private SimConfig config;
         [SerializeField] private ShopCatalog shopCatalog;
@@ -100,6 +100,22 @@ namespace Bushfire
 
         /// <summary>조작키 안내를 펼칠지. 목록이 길어 화면을 넘기므로 기본은 접어 둔다.</summary>
         private bool showKeyHelp;
+
+        // 나무 켜기/끄기의 프레임 비용을 재기 위한 표본. 토글할 때마다 직전 구간의
+        // 평균을 찍고 창을 비운다 — 최대 확대에서 F를 두 번 누르면 양쪽 값이 다 나온다.
+        private float frameSampleSeconds;
+        private int frameSampleCount;
+
+        // 나무 비용 자동 측정. 손으로 재다 세 번 연속 실패해서 만들었다.
+        private readonly TreeBenchmark treeBenchmark = new();
+        private Vector3 savedFocus;
+        private float savedZoomCells;
+
+        // 카메라는 이제 위치가 아니라 "지면의 어디를 보는가(초점) + 얼마나 확대했나"로
+        // 들고 있는다. 기울어진 원근 카메라는 위치·회전이 그 둘에서 유도되므로,
+        // 위치를 직접 만지면 기울기를 바꿀 때마다 초점이 어긋난다.
+        private Vector3 cameraFocus;
+        private float zoomVisibleCells = 60f;
 
         /// <summary>왼쪽 패널 스크롤 위치. 항목이 늘어도 잘리지 않게 한다.</summary>
         private Vector2 hudScroll;
@@ -199,6 +215,7 @@ namespace Bushfire
             unitManager = new UnitManager(grid, config, profile);
             mission = new Mission(config, config.Seed, profile);
 
+            gridRenderer.ViewCamera = viewCamera;   // 나무를 보이는 범위만 그리려면 필요하다
             gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
             gridRenderer.BindUnits(unitManager);
             gridRenderer.Refresh();
@@ -206,6 +223,11 @@ namespace Bushfire
             startScreenOpen = showStartScreen;
 
             if (fitCameraOnStart) FitCameraToGrid();
+
+            // 시점은 고정이므로 시작할 때 한 번만 찍는다. 화면이 이상해 보일 때
+            // 각도·시야각·담기는 범위를 눈으로 대조할 수 있어야 한다.
+            Debug.Log($"[카메라] 고정 원근 — 기울기 {config.CameraTiltDegrees:F0}도 · " +
+                      $"시야각 {config.CameraFieldOfView:F0}도 · {DescribeFraming()}");
             ApplyBackgroundColor();
             if (logDiagnostics) LogViewDiagnostics();
             if (logDiagnostics) LogRenderPathDiagnostics();
@@ -213,7 +235,7 @@ namespace Bushfire
             Debug.Log("[조작] 좌클릭: 유닛 선택 / 좌드래그: 박스 선택 / " +
                       "우클릭: 이동·살수·헬기 투하 / " +
                       "우드래그: 방화선(대원)·지연제 살포(SEAT) / " +
-                      "Shift+좌클릭: 강제 착화 / F: 연료 뷰 / R: 리셋");
+                      "Shift+좌클릭: 강제 착화 / F: 나무 켜기·끄기 / R: 리셋");
         }
 
         /// <summary>
@@ -258,7 +280,7 @@ namespace Bushfire
 
         /// <summary>
         /// 격자 전체가 화면에 들어오도록 카메라를 맞춘다.
-        /// orthographicSize는 세로 반높이라, 가로가 잘리지 않으려면 aspect로 나눈 값과 비교해야 한다.
+        /// 초점을 격자 한가운데에 두고 가장 축소한 상태로 시작한다.
         /// </summary>
         private void FitCameraToGrid()
         {
@@ -270,18 +292,57 @@ namespace Bushfire
 
             float worldWidth = config.GridWidth * config.CellSizeMeters;
             float worldHeight = config.GridHeight * config.CellSizeMeters;
-            Vector3 center = gridRenderer.transform.position;
-            float aspect = Mathf.Max(0.01f, viewCamera.aspect);
 
-            viewCamera.orthographic = true;
-            viewCamera.orthographicSize =
-                Mathf.Max(worldHeight * 0.5f, worldWidth * 0.5f / aspect) * cameraMargin;
+            cameraFocus = gridRenderer.transform.position +
+                          new Vector3(worldWidth * 0.5f, 0f, worldHeight * 0.5f);
+            zoomVisibleCells = config.ZoomMaxCellsVisible * cameraMargin;
 
-            float lift = Mathf.Max(worldWidth, worldHeight);
+            ApplyCamera();
+        }
+
+        /// <summary>
+        /// 초점과 줌에서 카메라 위치·회전을 만든다. 카메라를 만지는 곳은 여기뿐이다.
+        ///
+        /// 기울기 θ만 준다. 방위각(좌우 회전)은 없다 — 격자 +x가 월드 +X,
+        /// 격자 +y가 월드 +Z에 그대로 대응한다는 전제가 코드 곳곳에 깔려 있고,
+        /// 그 전제는 방위각이 0일 때만 성립한다.
+        ///
+        /// 회전 Euler(θ,0,0)의 forward는 (0, -sinθ, cosθ)다. θ=90이면 (0,-1,0)으로
+        /// 예전의 완전 탑다운과 같아진다 — 기울기를 90으로 올리면 옛 시점이 된다.
+        /// </summary>
+        private void ApplyCamera()
+        {
+            if (viewCamera == null || config == null) return;
+
+            float tilt = config.CameraTiltDegrees;
+            float height = config.CameraHeightForVisibleCells(zoomVisibleCells);
+            float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+
+            // 높이는 기준 지면(y=0)이 아니라 '보고 있는 지점의 지표'에서 잰다.
+            // 이 지도는 고도가 990m까지 올라가고 표시 과장 1.6배가 걸려 지표가
+            // 1,580m에 닿는다. y=0에서 재면 최대 확대(높이 209m)에서 카메라가
+            // 산속에 들어가고, 화면 좌표를 지형에 떨구는 계산이 통째로 어긋난다.
+            // 실측에서 산 위 클릭 오차가 무한대로 튀었다.
+            float focusSurface = gridRenderer != null
+                ? gridRenderer.SurfaceHeightAtGrid(cameraFocus.x / config.CellSizeMeters,
+                                                   cameraFocus.z / config.CellSizeMeters)
+                : 0f;
+
+            // 나무 표시 판정이 이 값을 쓴다. 카메라에서 되돌려 내면 지형 고도가 섞인다.
+            gridRenderer.ViewZoomCells = zoomVisibleCells;
+
+            viewCamera.orthographic = false;                 // 직교였다. 입체감이 원근에서 나온다
+            viewCamera.fieldOfView = config.CameraFieldOfView;
             viewCamera.transform.SetPositionAndRotation(
-                center + Vector3.up * lift, Quaternion.Euler(90f, 0f, 0f));
-            viewCamera.nearClipPlane = 0.3f;
-            viewCamera.farClipPlane = lift * 2f;
+                cameraFocus + new Vector3(0f, focusSurface + height, -back),
+                Quaternion.Euler(tilt, 0f, 0f));
+
+            // 기울기가 낮으면 화면 위 끝 광선이 아주 멀리까지 나간다. far를 넉넉히
+            // 잡지 않으면 먼 지형이 통째로 잘려 나가 지평선에 구멍이 뚫린다.
+            float worldSpan = Mathf.Max(config.GridWidth, config.GridHeight) *
+                              config.CellSizeMeters;
+            viewCamera.nearClipPlane = Mathf.Max(0.3f, height * 0.02f);
+            viewCamera.farClipPlane = height * 60f + worldSpan * 2f;
         }
 
         /// <summary>
@@ -402,7 +463,7 @@ namespace Bushfire
             var meshRenderer = gridRenderer.GetComponent<MeshRenderer>();
             Bounds bounds = meshRenderer.bounds;
 
-            float halfHeight = viewCamera.orthographicSize;
+            float halfHeight = config.CameraHeightForVisibleCells(zoomVisibleCells) * 0.5f;
             float halfWidth = halfHeight * viewCamera.aspect;
             Vector3 camPos = viewCamera.transform.position;
 
@@ -450,6 +511,21 @@ namespace Bushfire
 
         private void Update()
         {
+            // 배속·일시정지와 무관한 실제 프레임 시간을 모은다.
+            frameSampleSeconds += Time.unscaledDeltaTime;
+            frameSampleCount++;
+
+            if (treeBenchmark.Running)
+            {
+                treeBenchmark.Tick(Time.unscaledDeltaTime * 1000f);
+
+                // 측정 중에는 조작을 막는다. 손이 닿으면 그 프레임이 오염된다.
+                if (treeBenchmark.Running) return;
+
+                Debug.Log(treeBenchmark.Report);
+                return;
+            }
+
             HandleKeys();
             HandleMouse();
 
@@ -1453,6 +1529,91 @@ namespace Bushfire
             if (printed == 0) Debug.Log("[목표] 선택된 소방차가 없다.");
         }
 
+        /// <summary>
+        /// 직전 구간의 프레임 평균과 나무 수를 찍는다.
+        /// 최대 확대에서 F를 두 번 누르면 켠 값과 끈 값이 나란히 남는다.
+        /// </summary>
+        private void LogTreeFrameCost(string state)
+        {
+            float ms = frameSampleCount > 0
+                ? frameSampleSeconds / frameSampleCount * 1000f : 0f;
+
+            float visibleCells = viewCamera != null
+                ? zoomVisibleCells : 0f;
+
+            TreeScatter trees = gridRenderer.Trees;
+
+            Debug.Log($"[나무] {state} · 직전 {frameSampleCount}프레임 평균 {ms:F2}ms " +
+                      $"({(ms > 0.01f ? 1000f / ms : 0f):F0}fps) · " +
+                      $"그루 {trees.DrawnTrees:N0} · 훑은 셀 {trees.ScannedCells:N0} · " +
+                      $"화면 세로 {visibleCells:F0}셀 · " +
+                      $"확대도 {config.ZoomLevelAt(visibleCells):F0} " +
+                      $"(켜짐 {config.TreeShowZoomLevel:G} / 꺼짐 {config.TreeHideZoomLevel:G}) · " +
+                      $"표시중 {trees.Active}");
+
+            frameSampleSeconds = 0f;
+            frameSampleCount = 0;
+        }
+
+        // ── 자동 측정 호스트 ────────────────────────────────────────
+        TreeScatter ITreeBenchHost.Trees => gridRenderer.Trees;
+
+        Vector2 ITreeBenchHost.MapCells => new(config.GridWidth, config.GridHeight);
+
+        /// <summary>불이 번지는 곳. 없으면 지도 한가운데.</summary>
+        Vector2 ITreeBenchHost.FireFrontCell
+        {
+            get
+            {
+                if (grid == null || grid.BurningCount <= 0)
+                    return new Vector2(config.GridWidth * 0.5f, config.GridHeight * 0.5f);
+
+                // 무게중심은 이미 다 타서 나무가 없다. 확산 방향으로 조금 앞이 화선이다.
+                Vector2 front = grid.BurningCentroid + grid.SpreadDirection * 25f;
+                return new Vector2(Mathf.Clamp(front.x, 10f, config.GridWidth - 10f),
+                                   Mathf.Clamp(front.y, 10f, config.GridHeight - 10f));
+            }
+        }
+
+        void ITreeBenchHost.ApplyView(Vector2 focusCell, float zoomLevel)
+        {
+            float cellSize = config.CellSizeMeters;
+            cameraFocus = gridRenderer.transform.position +
+                          new Vector3(focusCell.x * cellSize, 0f, focusCell.y * cellSize);
+            zoomVisibleCells = config.VisibleCellsAtZoomLevel(zoomLevel);
+
+            ClampCameraToMap();
+            ApplyCamera();
+        }
+
+        void ITreeBenchHost.SaveView()
+        {
+            savedFocus = cameraFocus;
+            savedZoomCells = zoomVisibleCells;
+        }
+
+        void ITreeBenchHost.RestoreView()
+        {
+            cameraFocus = savedFocus;
+            zoomVisibleCells = savedZoomCells;
+
+            ClampCameraToMap();
+            ApplyCamera();
+        }
+
+        /// <summary>지금 화면에 담기는 지면 범위. 시작 진단에 한 번 찍는다.</summary>
+        private string DescribeFraming()
+        {
+            float height = config.CameraHeightForVisibleCells(zoomVisibleCells);
+            config.GroundSpanAt(height, out float near, out float far);
+
+            float cellSize = config.CellSizeMeters;
+            string farText = float.IsInfinity(far) ? "지평선" : $"{far / cellSize:F0}셀";
+
+            return $"기준 세로 {zoomVisibleCells:F0}셀 · 높이 {height:F0}m · " +
+                   $"지면 {near / cellSize:F0}~{farText}";
+        }
+
         private static string ActivityName(TruckActivity activity) => activity switch
         {
             TruckActivity.Suppressing => "진화 중",
@@ -1562,6 +1723,8 @@ namespace Bushfire
 
             GUILayout.Space(6f);
 
+            if (treeBenchmark.Running) GUILayout.Label(treeBenchmark.Status);
+
             if (!showKeyHelp)
             {
                 GUILayout.Label("[H] 조작키 보기");
@@ -1590,6 +1753,11 @@ namespace Bushfire
             GUILayout.Label("헬기: 우클릭 목표 → 자동 왕복");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             GUILayout.Label("[G] 목표 선택 내역을 Console에");
+            GUILayout.Label("[F] 나무 켜기/끄기 (프레임 비용을 Console에)");
+            GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 Console에)");
+            GUILayout.Label($"[, .] 지형 과장 {config.TerrainExaggeration:F1}배 (표시 전용)");
+            GUILayout.Label($"시점 고정 — 기울기 {config.CameraTiltDegrees:F0}도 · " +
+                            $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
             GUILayout.Label("휠 줌  Space 정지  1~4 배속");
 
@@ -1656,6 +1824,25 @@ namespace Bushfire
                     : "[측정모드] OFF — 일반 지형으로 복귀.");
             }
 
+            // 카메라 각도는 고정이다. 눈으로 맞춘 뒤 확정했으므로 조절 키를 뒀다가
+            // 실수로 돌리면 화면 좌표 변환·나무 비용이 같이 흔들린다.
+            // 값은 SimConfig의 cameraTiltDegrees / cameraFieldOfView 하나뿐이다.
+
+            // , . = 지형 높이 표시 과장. 표시 전용이라 시뮬에는 영향이 없다.
+            if (keyboard.commaKey.wasPressedThisFrame || keyboard.periodKey.wasPressedThisFrame)
+            {
+                float exaggeration = config.StepTerrainExaggeration(
+                    keyboard.periodKey.wasPressedThisFrame ? 1f : -1f);
+
+                // 메시·나무 높이·광선 기준을 한꺼번에 다시 맞추고 카메라도 다시 세운다.
+                // 카메라 높이를 지표에서 재므로 과장이 바뀌면 카메라도 따라가야 한다.
+                gridRenderer.RefreshExaggerationIfChanged();
+                ApplyCamera();
+
+                Debug.Log($"[지형] 높이 표시 과장 {exaggeration:F1}배 " +
+                          "(표시 전용 — 확산·이동·경로탐색은 원래 고도를 쓴다)");
+            }
+
             if (keyboard.leftBracketKey.wasPressedThisFrame)
                 Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(-1f):F0}m");
             if (keyboard.rightBracketKey.wasPressedThisFrame)
@@ -1672,7 +1859,26 @@ namespace Bushfire
                 Debug.Log($"[명령] 전체 선택 — {unitManager.Selected.Count}개 유닛");
             }
 
+            // B = 나무 비용 자동 측정. 정지 5곳 · 이동 · 화재 · 확대도 40 세 곳을
+            // 차례로 돌며 각 구간마다 켠 값과 끈 값을 300프레임씩 잰다.
+            // 측정 중에는 히스테리시스를 무시하고 강제로 켜고, 끝나면 되돌린다.
+            if (keyboard.bKey.wasPressedThisFrame && !treeBenchmark.Running)
+            {
+                Debug.Log("[나무 측정] 시작 — 2분쯤 걸린다. 끝나면 표가 한 번에 찍힌다. " +
+                          "그동안 조작은 막힌다.");
+                treeBenchmark.Begin(this);
+            }
+
             if (keyboard.hKey.wasPressedThisFrame) showKeyHelp = !showKeyHelp;
+
+            // F = 나무 켜기/끄기. 끄면 지형 색만 남는다. 누를 때마다 직전 구간의
+            // 프레임 평균과 그루 수를 Console에 찍는다 — 나무가 프레임을 얼마나
+            // 먹는지는 재 봐야 알지 짐작할 것이 아니다.
+            if (keyboard.fKey.wasPressedThisFrame)
+            {
+                LogTreeFrameCost(gridRenderer.Trees.Enabled ? "켬" : "끔");
+                gridRenderer.Trees.Enabled = !gridRenderer.Trees.Enabled;
+            }
 
             // 화면이 안 되면 로그로라도 확인할 수 있어야 한다. G를 누르면 선택된
             // 소방차의 목표 선택 내역을 Console에 찍는다.
@@ -1897,16 +2103,25 @@ namespace Bushfire
 
         /// <summary>
         /// 손으로 지도를 끄는 방식. 잡은 지점이 커서를 따라오도록 카메라를 반대로 민다.
-        /// 픽셀→월드 환산에 orthographicSize가 들어가므로 확대할수록 같은 픽셀이 덜 움직인다.
+        /// 원근이라 픽셀당 거리가 화면 위치마다 달라, 지면 교차로 푼다.
         /// </summary>
         private void DragPan(Vector2 screen)
         {
-            Vector2 deltaPixels = screen - lastPanScreen;
+            // 원근에서는 픽셀 하나가 화면 위치에 따라 다른 거리를 뜻한다. 픽셀 수에
+            // 상수를 곱하던 방식(직교의 orthographicSize)은 더 못 쓴다.
+            // 잡은 지점과 지금 지점을 각각 지면에 떨궈 그 차이만큼 민다.
+            if (!TryGetGroundPoint(lastPanScreen, out Vector2 from) ||
+                !TryGetGroundPoint(screen, out Vector2 to))
+            {
+                lastPanScreen = screen;
+                return;
+            }
+
             lastPanScreen = screen;
 
-            float worldPerPixel = viewCamera.orthographicSize * 2f / Mathf.Max(1, Screen.height);
-            MoveCamera(new Vector3(-deltaPixels.x * worldPerPixel, 0f,
-                                   -deltaPixels.y * worldPerPixel));
+            float cellSize = config.CellSizeMeters;
+            Vector2 drift = from - to;
+            MoveCamera(new Vector3(drift.x * cellSize, 0f, drift.y * cellSize));
         }
 
         /// <summary>마우스를 화면 가장자리에 대면 스크롤.</summary>
@@ -1941,7 +2156,7 @@ namespace Bushfire
         }
 
         /// <summary>
-        /// 방향 스크롤. 속도를 orthographicSize에 비례시켜서
+        /// 방향 스크롤. 속도를 지금 보고 있는 폭에 비례시켜서
         /// 확대 배율이 달라져도 "초당 화면 몇 개" 체감이 같게 만든다.
         /// </summary>
         private void PanByDirection(Vector2 direction)
@@ -1949,15 +2164,17 @@ namespace Bushfire
             if (direction.sqrMagnitude < 0.01f || viewCamera == null) return;
 
             // 일시정지 중에도 화면은 움직여야 하므로 unscaled를 쓴다.
-            float worldPerSecond = viewCamera.orthographicSize * 2f * config.PanScreenHeightsPerSecond;
+            float worldPerSecond = zoomVisibleCells * config.CellSizeMeters *
+                                  config.PanScreenHeightsPerSecond;
             Vector2 step = direction.normalized * worldPerSecond * Time.unscaledDeltaTime;
             MoveCamera(new Vector3(step.x, 0f, step.y));
         }
 
         private void MoveCamera(Vector3 offset)
         {
-            viewCamera.transform.position += offset;
+            cameraFocus += offset;
             ClampCameraToMap();
+            ApplyCamera();
         }
 
         /// <summary>
@@ -1968,47 +2185,42 @@ namespace Bushfire
         {
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) < 0.01f || viewCamera == null) return;
-            if (!TryGetGridPoint(mouse.position.ReadValue(), out Vector2 before)) return;
+            if (!TryGetGroundPoint(mouse.position.ReadValue(), out Vector2 before)) return;
 
-            float cellSize = config.CellSizeMeters;
-            float visibleCells = viewCamera.orthographicSize * 2f / cellSize;
             float factor = scroll > 0f ? 1f - config.ZoomStepPerNotch : 1f + config.ZoomStepPerNotch;
+            zoomVisibleCells = Mathf.Clamp(zoomVisibleCells * factor,
+                                           config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible);
+            ApplyCamera();
 
-            visibleCells = Mathf.Clamp(visibleCells * factor,
-                                       config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible);
-            viewCamera.orthographicSize = visibleCells * cellSize * 0.5f;
-
-            if (!TryGetGridPoint(mouse.position.ReadValue(), out Vector2 after)) return;
+            // 커서 아래 지점이 제자리에 남도록 초점을 되민다.
+            // 지형이 아니라 기준 지면(y=0)으로 잡는다 — 지형으로 잡으면 커서 밑
+            // 고도가 줌에 따라 바뀌면서 화면이 미끄러진다.
+            if (!TryGetGroundPoint(mouse.position.ReadValue(), out Vector2 after)) return;
 
             // 격자 +x는 월드 +X, 격자 +y는 월드 +Z에 대응한다.
+            float cellSize = config.CellSizeMeters;
             Vector2 drift = before - after;
-            viewCamera.transform.position +=
-                new Vector3(drift.x * cellSize, 0f, drift.y * cellSize);
-            ClampCameraToMap();
+            MoveCamera(new Vector3(drift.x * cellSize, 0f, drift.y * cellSize));
         }
 
         /// <summary>
-        /// 시야가 격자 밖으로 나가지 않게 카메라 중심을 제한한다.
-        /// 시야가 격자보다 크면 제한할 게 아니라 가운데 고정이 맞다.
+        /// 초점이 격자 밖으로 나가지 않게 묶는다.
+        ///
+        /// 예전에는 "시야 사각형이 격자를 벗어나지 않게" 카메라 위치를 묶었다.
+        /// 기울인 원근에서는 시야가 사각형이 아니라 사다리꼴이고, 화면 위쪽은
+        /// 어차피 격자 너머 먼 곳을 본다 — 지평선 쪽을 격자 안에 가두는 것은
+        /// 불가능하다. 그래서 "보고 있는 지점"만 격자 안에 있으면 되는 것으로 바꿨다.
+        /// 가장자리에서 격자 밖 배경이 조금 보이는 것은 이 시점의 대가다.
         /// </summary>
         private void ClampCameraToMap()
         {
             float worldWidth = config.GridWidth * config.CellSizeMeters;
             float worldHeight = config.GridHeight * config.CellSizeMeters;
-            float halfHeight = viewCamera.orthographicSize;
-            float halfWidth = halfHeight * viewCamera.aspect;
+            Vector3 origin = gridRenderer != null ? gridRenderer.transform.position : Vector3.zero;
 
-            Vector3 position = viewCamera.transform.position;
-
-            position.x = halfWidth * 2f >= worldWidth
-                ? worldWidth * 0.5f
-                : Mathf.Clamp(position.x, halfWidth, worldWidth - halfWidth);
-
-            position.z = halfHeight * 2f >= worldHeight
-                ? worldHeight * 0.5f
-                : Mathf.Clamp(position.z, halfHeight, worldHeight - halfHeight);
-
-            viewCamera.transform.position = position;
+            cameraFocus.x = Mathf.Clamp(cameraFocus.x, origin.x, origin.x + worldWidth);
+            cameraFocus.z = Mathf.Clamp(cameraFocus.z, origin.z, origin.z + worldHeight);
+            cameraFocus.y = origin.y;
         }
 
         /// <summary>
@@ -2134,14 +2346,40 @@ namespace Bushfire
             }
         }
 
-        /// <summary>화면 좌표 → 소수 격자 좌표.</summary>
+        /// <summary>
+        /// 화면 좌표 → 소수 격자 좌표. <b>지형 표면</b>과의 교차로 푼다.
+        ///
+        /// 예전에는 기준 지면(y=0) 평면 하나와 잘랐다. 탑다운 직교에서는 광선이
+        /// 전부 수직이라 어느 높이에서 자르든 XZ가 같아서 그래도 맞았다.
+        /// 기울인 원근에서는 광선이 비스듬해서, 산 위를 찍으면 평면 교차점이
+        /// 실제로 찍힌 봉우리보다 훨씬 안쪽(카메라에서 먼 쪽)으로 밀린다.
+        /// 고도차가 클수록 어긋나므로 반드시 지형 높이를 따라가며 풀어야 한다.
+        ///
+        /// 플레이어 입력이 격자 좌표로 바뀌는 곳은 전부 이 함수를 지난다 —
+        /// 우클릭 명령·박스 선택·방화선 드래그·항공 살포 선·마우스 오버 정보.
+        /// </summary>
         private bool TryGetGridPoint(Vector2 screenPosition, out Vector2 point)
         {
             point = Vector2.zero;
-            Ray ray = viewCamera.ScreenPointToRay(screenPosition);
+            if (viewCamera == null || gridRenderer == null) return false;
 
-            // 지형 바닥면(y=0)과 교차시킨다. 탑다운 직교 카메라는 광선이 모두 수직이라
-            // 어느 높이에서 자르든 XZ가 같아서, 고도가 있어도 셀 판정이 어긋나지 않는다.
+            return gridRenderer.TryRayToGridPoint(viewCamera.ScreenPointToRay(screenPosition),
+                                                  out point);
+        }
+
+        /// <summary>
+        /// 화면 좌표 → 기준 지면(y=0) 위의 격자 좌표. 지형 높이를 무시한다.
+        ///
+        /// 화면을 미는 동작(패닝·줌)은 이쪽을 쓴다. 지형 표면으로 잡으면 커서 밑
+        /// 고도가 바뀔 때마다 잡은 지점이 튀어 화면이 미끄러진다 — 손으로 지도를
+        /// 끄는 느낌이 아니라 지형을 타고 흐르는 느낌이 된다.
+        /// </summary>
+        private bool TryGetGroundPoint(Vector2 screenPosition, out Vector2 point)
+        {
+            point = Vector2.zero;
+            if (viewCamera == null || gridRenderer == null) return false;
+
+            Ray ray = viewCamera.ScreenPointToRay(screenPosition);
             var plane = new Plane(Vector3.up, gridRenderer.transform.position);
             if (!plane.Raycast(ray, out float distance)) return false;
 

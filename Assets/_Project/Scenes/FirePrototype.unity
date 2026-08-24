@@ -393,9 +393,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Render.FireGridRenderer
   palette: {fileID: 11400000, guid: 3854b198a1d48cb4cb9e8ae2f0b1ffa0, type: 2}
+  treeLibrary: {fileID: 11400000, guid: dd421f05831bf064a9451f0094da7265, type: 2}
   unitMarkerSize: 3
   waterPointMarkerSize: 5
-  terrainVerticalExaggeration: 1.6
   intensityColorReference: 8000
   windSeedSpacingCells: 16
   windLineSteps: 14

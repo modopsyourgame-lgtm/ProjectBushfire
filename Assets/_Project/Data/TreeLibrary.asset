@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76c136991e0b99c4c9837082513abd66, type: 3}
+  m_Name: TreeLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Render.TreeLibrary
+  kinds:
+  - fuel: {fileID: 11400000, guid: 3d939f70d956ded48bd458f6b8738bbd, type: 2}
+    prefab: {fileID: 0}
+    treesPerCell: 6
+    heightMeters: 22
+    canopyRatio: 0.55
+    canopyRadiusMeters: 4
+    trunkRadiusMeters: 0.7
+    canopyShape: 0
+    heightJitter: 0.3
+  - fuel: {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}
+    prefab: {fileID: 0}
+    treesPerCell: 6
+    heightMeters: 7
+    canopyRatio: 0.9
+    canopyRadiusMeters: 3.5
+    trunkRadiusMeters: 0.35
+    canopyShape: 1
+    heightJitter: 0.35
+  - fuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
+    prefab: {fileID: 0}
+    treesPerCell: 0
+    heightMeters: 1.2
+    canopyRatio: 0.9
+    canopyRadiusMeters: 0.6
+    trunkRadiusMeters: 0.08
+    canopyShape: 1
+    heightJitter: 0.4
+  - fuel: {fileID: 11400000, guid: d5c22fd2569102a4d934e9966c7a607c, type: 2}
+    prefab: {fileID: 0}
+    treesPerCell: 0
+    heightMeters: 1
+    canopyRatio: 0.9
+    canopyRadiusMeters: 0.5
+    trunkRadiusMeters: 0.08
+    canopyShape: 1
+    heightJitter: 0.4
+  - fuel: {fileID: 11400000, guid: 50b0f78fd6f322d4787257607f937d60, type: 2}
+    prefab: {fileID: 0}
+    treesPerCell: 0
+    heightMeters: 6
+    canopyRatio: 0.6
+    canopyRadiusMeters: 2
+    trunkRadiusMeters: 0.3
+    canopyShape: 1
+    heightJitter: 0.2
+  trunkColor: {r: 0.28, g: 0.21, b: 0.16, a: 1}
+  canopyColor: {r: 0.2, g: 0.34, b: 0.18, a: 1}

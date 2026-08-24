@@ -32,6 +32,7 @@ namespace Bushfire.EditorTools
         private const string ConfigPath = DataDir + "/SimConfig.asset";
         private const string PalettePath = DataDir + "/FirePalette.asset";
         private const string ShopPath = DataDir + "/ShopCatalog.asset";
+        private const string TreeLibraryPath = DataDir + "/TreeLibrary.asset";
         private const string MaterialPath = MaterialDir + "/FireGrid.mat";
         private const string ScenePath = SceneDir + "/FirePrototype.unity";
 
@@ -110,6 +111,8 @@ namespace Bushfire.EditorTools
             shop.EditorFillIfEmpty();
             EditorUtility.SetDirty(shop);
 
+            EnsureTreeLibrary();
+
             EnsureGridMaterial();
         }
 
@@ -138,23 +141,23 @@ namespace Bushfire.EditorTools
             float worldHeight = config.GridHeight * config.CellSizeMeters;
             var center = new Vector3(worldWidth * 0.5f, 0f, worldHeight * 0.5f);
 
-            // 가로·세로 중 긴 쪽을 기준으로 잡아 어떤 화면 비율에서도 격자가 안 잘리게 한다.
-            // (실행 시 FireSimRunner가 실제 aspect로 한 번 더 정확히 맞춘다)
-            float orthoSize = Mathf.Max(worldWidth, worldHeight) * 0.5f * 1.02f;
             float lift = Mathf.Max(worldWidth, worldHeight);
 
-            // 탑다운 고정 카메라. Orthographic, X=90. 회전 없음.
+            // 기울인 고정 원근 카메라. 방위각 회전은 없다 — 기울기만 준다.
+            // 실행 시 FireSimRunner.ApplyCamera가 SimConfig의 기울기·시야각으로
+            // 위치와 회전을 다시 만든다. 여기 값은 씬을 열었을 때의 초기 모습일 뿐이다.
             var cameraGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var camera = cameraGo.AddComponent<Camera>();
             cameraGo.AddComponent<UniversalAdditionalCameraData>();
-            camera.orthographic = true;
-            camera.orthographicSize = orthoSize;
+            camera.orthographic = false;
+            camera.fieldOfView = 45f;
             camera.nearClipPlane = 0.3f;
-            camera.farClipPlane = lift * 2f;
+            camera.farClipPlane = lift * 8f;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = Color.black;
             cameraGo.transform.SetPositionAndRotation(
-                center + Vector3.up * lift, Quaternion.Euler(90f, 0f, 0f));
+                center + new Vector3(0f, lift * 0.5f, -lift * 0.7f),
+                Quaternion.Euler(35f, 0f, 0f));
 
             // 지형은 런타임에 생성되는 고도 메시다. 원점 기준 월드 정렬이라 트랜스폼은 단위행렬.
             // 정점 노멀이 있어야 Unity 조명이 걸리고, 그게 음영기복이 된다.
@@ -176,7 +179,8 @@ namespace Bushfire.EditorTools
             var runner = runnerGo.AddComponent<FireSimRunner>();
 
             // SerializedProperty를 쓰지 않고 필드에 직접 대입한다.
-            gridRenderer.EditorWire(palette);
+            gridRenderer.EditorWire(palette,
+                AssetDatabase.LoadAssetAtPath<TreeLibrary>(TreeLibraryPath));
             runner.EditorWire(config, gridRenderer, camera, shop);
             EditorUtility.SetDirty(gridRenderer);
             EditorUtility.SetDirty(runner);
@@ -184,7 +188,7 @@ namespace Bushfire.EditorTools
             Debug.Log($"[ProjectBushfire] 격자 {config.GridWidth}×{config.GridHeight} " +
                       $"셀 {config.CellSizeMeters}m → 월드 {worldWidth}×{worldHeight}\n" +
                       $"  Quad  pos={center} scale=({worldWidth},{worldHeight},1) rot=(90,0,0)\n" +
-                      $"  Camera pos={cameraGo.transform.position} orthoSize={orthoSize} " +
+                      $"  Camera pos={cameraGo.transform.position} 원근 fov={camera.fieldOfView} " +
                       $"near={camera.nearClipPlane} far={camera.farClipPlane}");
 
             ConfigureShadowDistance(Mathf.Max(worldWidth, worldHeight));
@@ -252,6 +256,72 @@ namespace Bushfire.EditorTools
             property.floatValue = multiplier;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(asset);
+        }
+
+        /// <summary>
+        /// 연료별 나무 설정. 실루엣만 다르게 한다 — 높이·수관 비율·밀도.
+        /// 색으로 위험도를 알리지 않는다.
+        ///
+        /// 초지·농지·건물·도로는 그루 수 0이다. 나무가 아니라 풀·작물·지붕이라
+        /// 나무를 세우면 연료 구분이 오히려 흐려진다. 세우고 싶으면 애셋에서
+        /// 그루 수만 올리면 된다 — 그러라고 노출한 값이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Create Tree Library")]
+        public static void EnsureTreeLibrary()
+        {
+            var library = LoadOrCreate<TreeLibrary>(TreeLibraryPath, out _);
+
+            var so = new SerializedObject(library);
+            var array = so.FindProperty("kinds");
+
+            // 이미 손댄 설정을 덮어쓰지 않는다. 비어 있을 때만 채운다.
+            if (array == null || array.arraySize > 0)
+            {
+                Debug.Log($"[ProjectBushfire] TreeLibrary는 이미 " +
+                          $"{(array == null ? 0 : array.arraySize)}종이 채워져 있다. 건드리지 않는다.");
+                return;
+            }
+
+            var entries = new List<(string fuel, int perCell, float height, float canopyRatio,
+                                    float canopyRadius, float trunkRadius, int shape, float jitter)>
+            {
+                // 유칼립투스림 — 큰키나무. 줄기가 길고 수관이 원뿔이라 멀리서도 숲으로 읽힌다.
+                ("Fuel_EucalyptForest", 6, 22f, 0.55f, 4.0f, 0.7f, 0, 0.30f),
+
+                // 관목 — 덤불이다. 작은 나무가 아니라 땅에 붙은 둥근 덩어리.
+                // 4.5m·수관 반경 1.8m였을 때는 20m 셀에서 점으로만 보여 형체를
+                // 알 수 없었다. 키를 7m로 올리고 수관을 폭 7m로 넓혀 '높이보다 넓은'
+                // 실루엣으로 만들었다 — 유칼립투스(22m·좁은 원뿔)와 반대 모양이다.
+                // 줄기는 거의 없다(수관 비율 0.9). 밀도는 겹침을 줄이려 9 → 6.
+                ("Fuel_Shrub", 6, 7f, 0.9f, 3.5f, 0.35f, 1, 0.35f),
+
+                // 아래 셋은 나무가 없다. 목록에는 둬야 인스펙터에서 바로 올릴 수 있다.
+                ("Fuel_Grassland", 0, 1.2f, 0.9f, 0.6f, 0.08f, 1, 0.4f),
+                ("Fuel_Farmland", 0, 1.0f, 0.9f, 0.5f, 0.08f, 1, 0.4f),
+                ("Fuel_Building", 0, 6f, 0.6f, 2f, 0.3f, 1, 0.2f),
+            };
+
+            array.arraySize = entries.Count;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var element = array.GetArrayElementAtIndex(i);
+                element.FindPropertyRelative("fuel").objectReferenceValue = LoadFuel(entries[i].fuel);
+                element.FindPropertyRelative("prefab").objectReferenceValue = null;
+                element.FindPropertyRelative("treesPerCell").intValue = entries[i].perCell;
+                element.FindPropertyRelative("heightMeters").floatValue = entries[i].height;
+                element.FindPropertyRelative("canopyRatio").floatValue = entries[i].canopyRatio;
+                element.FindPropertyRelative("canopyRadiusMeters").floatValue = entries[i].canopyRadius;
+                element.FindPropertyRelative("trunkRadiusMeters").floatValue = entries[i].trunkRadius;
+                element.FindPropertyRelative("canopyShape").enumValueIndex = entries[i].shape;
+                element.FindPropertyRelative("heightJitter").floatValue = entries[i].jitter;
+            }
+
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(library);
+            AssetDatabase.SaveAssets();
+
+            Debug.Log($"[ProjectBushfire] TreeLibrary {entries.Count}종을 채웠다 — " +
+                      $"{TreeLibraryPath}");
         }
 
         private static FuelType LoadFuel(string fileName) =>
