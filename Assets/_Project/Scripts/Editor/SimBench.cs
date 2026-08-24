@@ -1985,6 +1985,29 @@ namespace Bushfire.EditorTools
                 }
             }
 
+            // ── 기울기별 클릭 좌표 ───────────────────────────────────
+            // 예전에 기울기를 낮추면 카메라가 산속에 들어가 클릭이 통째로
+            // 어긋난 적이 있다(높이를 기준 지면에서 쟀기 때문). 낮은 각도까지 훑는다.
+            report.AppendLine();
+            report.AppendLine("── 기울기별 화면 클릭 ↔ 격자 좌표 오차 ──");
+            report.AppendLine("기울기   최대오차(셀)      m   능선에 가림");
+
+            foreach (float tilt in new[] { 15f, 25f, 35f, 45f, 60f, 75f, 90f })
+            {
+                so.FindProperty("cameraTiltDegrees").floatValue = tilt;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                MeasureClickError(config, tilt, out float tiltWorst, out int tiltBlocked);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,5:F0}도 {1,12:F4} {2,6:F2} {3,10} {4}",
+                    tilt, tiltWorst, tiltWorst * config.CellSizeMeters, tiltBlocked,
+                    tiltWorst < 0.5f ? "" : "  ← 다른 칸을 찍는다"));
+            }
+
+            report.AppendLine("  오차가 셀 반 칸(0.5) 미만이면 의도한 칸을 찍는다.");
+            report.AppendLine("  '가림'은 능선에 막혀 클릭 자체가 안 되는 지점 수다(7곳 중).");
+
             so.FindProperty("cameraTiltDegrees").floatValue = originalTilt;
             so.ApplyModifiedPropertiesWithoutUndo();
 
@@ -3045,7 +3068,63 @@ namespace Bushfire.EditorTools
             report.AppendLine("  두 선간격이 비슷하면 등고선으로 경사를 못 읽는다.");
             report.AppendLine("  선간격이 1셀 밑이면 선이 뭉개져 띠가 아니라 면으로 보인다.");
 
+            MeasureContourCost(config, grid, report);
+
             Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 등고선이 프레임에 얼마를 더하는지 직접 잰다.
+        ///
+        /// 나무 자동 측정(B)으로는 못 잰다. 그쪽은 화면 사각형 계산과 나무 만들기만
+        /// 재고, 등고선은 텍스처를 찍는 Refresh 안에 있어서 측정 경로에 아예 없다.
+        /// 엉뚱한 계기로 재고 "안 늘었다"고 말하면 안 된다.
+        /// </summary>
+        private static void MeasureContourCost(SimConfig config, FireGrid grid,
+                                               StringBuilder report)
+        {
+            var palette = AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                "Assets/_Project/Data/FirePalette.asset");
+            if (palette == null) { report.AppendLine("  팔레트를 못 찾아 비용 측정 생략."); return; }
+
+            var copy = Object.Instantiate(palette);
+            var holder = new GameObject("ContourProbeTerrain");
+            holder.AddComponent<MeshFilter>();
+            holder.AddComponent<MeshRenderer>();
+            var renderer = holder.AddComponent<Render.FireGridRenderer>();
+
+            try
+            {
+                renderer.EditorWire(copy);
+                renderer.Bind(grid, config);
+
+                var tweak = new SerializedObject(copy);
+
+                report.AppendLine();
+                report.AppendLine("── 등고선이 프레임에 더하는 비용 (Refresh 200회 평균) ──");
+                report.AppendLine("농도      ms/프레임");
+
+                foreach (float strength in new[] { 0f, 0.16f })
+                {
+                    tweak.FindProperty("normalContourStrength").floatValue = strength;
+                    tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                    for (int i = 0; i < 20; i++) renderer.Refresh();
+
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    for (int i = 0; i < 200; i++) renderer.Refresh();
+                    watch.Stop();
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-9} {1,9:F3}", strength <= 0f ? "끔" : $"{strength:F2}",
+                        watch.Elapsed.TotalMilliseconds / 200.0));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(copy);
+            }
         }
 
         private static bool IsContourAt(FireGrid grid, int x, int y, float interval)
