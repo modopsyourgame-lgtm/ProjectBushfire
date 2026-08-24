@@ -588,9 +588,37 @@ namespace Bushfire.Render
 
                 if (units.IsSelected(unit))
                     DrawSquareOutline(unit.CurrentCell, unitMarkerSize + 4, palette.SelectionColor);
+
+                // 급수 중인 헬기는 탱크가 차오르는 게 보여야 한다. 왕복이 헬기의
+                // 유일한 제약이라 "언제 다시 뜨나"가 화면에서 읽혀야 한다.
+                if (unit is Aircraft { Activity: AircraftActivity.Scooping } scooping)
+                    DrawLoadGauge(scooping);
             }
 
             if (SelectionBox.HasValue) DrawBoxOutline(SelectionBox.Value.from, SelectionBox.Value.to);
+        }
+
+        /// <summary>
+        /// 유닛 표식 위에 얹는 적재량 게이지. 새 스프라이트도 이펙트도 쓰지 않고
+        /// 다른 유닛 표기와 똑같이 셀 픽셀로 찍는다 — 렌더를 갈아끼울 때 남지 않는다.
+        /// 선택 테두리(표식+4)보다 한 칸 위에 둬서 테두리를 끊지 않는다.
+        /// </summary>
+        private void DrawLoadGauge(Aircraft craft)
+        {
+            // 선택 테두리와 같은 폭이라 나란히 읽힌다. 칸이 곧 눈금이므로
+            // 좁게 잡으면 차오르는 속도를 눈으로 판단할 수 없다.
+            int width = unitMarkerSize + 4;
+            int left = craft.CurrentCell.x - width / 2;
+            int bottom = craft.CurrentCell.y + width / 2 + 1;
+            int filled = Mathf.RoundToInt(craft.LoadFraction * width);
+
+            // 빈 칸도 찍는다. 게이지의 전체 길이가 보여야 채워진 정도가 읽힌다.
+            Color32 full = Tint(palette.WaterPointColor);
+            Color32 empty = palette.Fade(palette.WaterPointColor);
+
+            for (int row = 0; row < 2; row++)
+                for (int i = 0; i < width; i++)
+                    SetPixel(left + i, bottom + row, i < filled ? full : empty);
         }
 
         private void DrawBoxOutline(Vector2 from, Vector2 to)

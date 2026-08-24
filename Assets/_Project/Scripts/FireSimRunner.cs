@@ -1508,13 +1508,21 @@ namespace Bushfire
 
                     // 항공기는 "지금 부를 수 있나"가 가장 자주 묻는 것이다.
                     if (unit is Aircraft { Lost: false } craft)
+                    {
+                        // 소방차와 같은 표기다. 급수가 초당 차오르므로 이 줄이
+                        // 실시간으로 올라간다.
+                        GUILayout.Label($"   {(craft.CarriesRetardant ? "지연제" : "물")} " +
+                                        $"{craft.Load:F0} / {craft.Capacity:F0} L");
                         GUILayout.Label(craft.WindGrounded
                             ? "     ⛔ 강풍 — 이륙 불가"
                             : craft.Activity == AircraftActivity.Idle
                                 ? "     ▶ 출격 가능 — 우클릭 목표 지정"
-                                : craft.Activity == AircraftActivity.Loading
-                                    ? $"     ⏳ 다음 출격까지 {craft.ReadyInGameMinutes:F0}분"
-                                    : "     … 임무 중");
+                                : craft.Activity == AircraftActivity.Scooping
+                                    ? $"     ⏳ 급수 중 {craft.LoadFraction * 100f:F0}%"
+                                    : craft.Activity == AircraftActivity.Loading
+                                        ? $"     ⏳ 다음 출격까지 {craft.ReadyInGameMinutes:F0}분"
+                                        : "     … 임무 중");
+                    }
                 }
             }
 

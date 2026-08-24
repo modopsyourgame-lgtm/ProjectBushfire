@@ -258,9 +258,29 @@ namespace Bushfire.Sim
 
         // 헬기는 기지로 안 돌아온다. 가까운 물에서 퍼 올려 바로 되돌아간다.
         // 그래서 왕복 거리가 유일한 제약이고, 계속 일하는 유닛이 된다.
-        [Tooltip("헬기가 수면에서 물을 퍼 올리는 데 걸리는 시간(게임 분).")]
-        [Min(0f)]
-        [SerializeField] private float heliScoopGameMinutes = 3f;
+        //
+        // 급수는 소방차와 같이 초당 일정량씩 차오른다. 예전에는 "N분 기다린 뒤 만재"
+        // 였는데, 그러면 탱크가 세 배인 중형 헬기와 경헬기의 급수 시간이 같아져
+        // 적재량이 왕복 시간에 실리지 않았다. 걸리는 시간(분)이 아니라 속도(L/s)를
+        // 노출하는 이유도 같다 — 탱크 용량을 바꾸면 급수 시간이 따라 움직여야 한다.
+        [Tooltip("경헬기가 수면에서 물을 퍼 올리는 속도(초당 L). 900L 기준 만재까지 약 8초.")]
+        [Min(1f)]
+        [SerializeField] private float lightHeliScoopLitresPerSecond = 112.5f;
+
+        // 중형 200L/s(만재 15초)로 잡았다가 375L/s(8초)로 되돌렸다.
+        // 대형 화재 12시드·480분 실측(중앙값, 중형 2기):
+        //   7.5초(예전 타이밍)  소실 3,040 · 진화 415
+        //   8초                소실 3,040 · 진화 394   ← 채택. 예전과 사실상 동등
+        //   15초               소실 3,183 · 진화 256   ← 진화 -38%
+        //
+        // 이유는 구조적이다. 항공기 속도 22셀/초면 수면 왕복이 편도 2~3초라
+        // 급수 시간이 헬기 사이클의 지배항이 된다. 15초로 두면 사이클이 -35%가 되어,
+        // 헬기에 재출격 대기를 걸었다가 되돌렸던 것(진화 365 → 29)과 같은 축이 된다.
+        // 탱크가 세 배라고 급수도 세 배로 걸리게 하면 시간당 임차료와 이중 과금이다.
+        // 경헬기는 8초로 두어도 비용이 없다(소실 3,381 대 3,380 · 진화 204 대 208).
+        [Tooltip("중형 헬기가 물을 퍼 올리는 속도(초당 L). 3,000L 기준 만재까지 약 8초.")]
+        [Min(1f)]
+        [SerializeField] private float mediumHeliScoopLitresPerSecond = 375f;
 
         [Tooltip("도착했더니 불이 옮겨갔을 때 다시 겨눌 반경(셀).")]
         [Min(0f)]
@@ -1225,9 +1245,21 @@ namespace Bushfire.Sim
             Mathf.Max(0f, latWetBlockGameMinutes) * 60f / FireTimeScale;
         public float AircraftRetargetRadiusCells => Mathf.Max(0f, aircraftRetargetRadiusCells);
 
-        /// <summary>헬기가 수면에서 물을 퍼 올리는 시간(시뮬 초).</summary>
-        public float HeliScoopSeconds =>
-            Mathf.Max(0f, heliScoopGameMinutes) * 60f / FireTimeScale;
+        /// <summary>기체 종류별 급수 속도(초당 L). 헬기만 수면에서 퍼 올린다.</summary>
+        public float ScoopLitresPerSecondFor(Units.AircraftKind kind) => kind switch
+        {
+            Units.AircraftKind.MediumHeli => Mathf.Max(1f, mediumHeliScoopLitresPerSecond),
+            _ => Mathf.Max(1f, lightHeliScoopLitresPerSecond),
+        };
+
+        /// <summary>기체 종류별 만재까지 걸리는 시뮬 초. 화면·덤프에 그대로 쓴다.</summary>
+        public float ScoopFullSecondsFor(Units.AircraftKind kind)
+        {
+            float capacity = kind == Units.AircraftKind.MediumHeli
+                ? MediumHeliWater : LightHeliWater;
+            return capacity / ScoopLitresPerSecondFor(kind);
+        }
+
         public float MissionStartHour => missionStartHour;
         public float WindPeakHour => windPeakHour;
         public float WindDiurnalAmplitude => Mathf.Clamp(windDiurnalAmplitude, 0f, 0.9f);
@@ -1424,7 +1456,11 @@ namespace Bushfire.Sim
                           $"투하반경 {AerialDropRadiusCells:G} / 속도 {AircraftSpeedCellsPerSecond:G} / " +
                           $"이륙한계 {AircraftMaxWindSpeed:G}");
 
-            sb.AppendLine($"[밸런스] 항공 운용: 헬기 급수 {heliScoopGameMinutes:G}분(왕복형) / " +
+            sb.AppendLine($"[밸런스] 항공 운용: 헬기 급수 " +
+                          $"경 {lightHeliScoopLitresPerSecond:G}L/s" +
+                          $"(만재 {ScoopFullSecondsFor(Units.AircraftKind.LightHeli):F1}초)·" +
+                          $"중형 {mediumHeliScoopLitresPerSecond:G}L/s" +
+                          $"(만재 {ScoopFullSecondsFor(Units.AircraftKind.MediumHeli):F1}초) / " +
                           $"SEAT 대기 {SeatTurnaroundGameMinutes:G}분 / " +
                           $"LAT {LatWater:G}L·폭{LatLineWidth}·셀당{LatLitresPerCell:G}L·" +
                           $"대기 {LatTurnaroundGameMinutes:G}분·물띠 {latWetBlockGameMinutes:G}분 / " +

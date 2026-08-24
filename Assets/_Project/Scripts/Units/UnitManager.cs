@@ -251,12 +251,24 @@ namespace Bushfire.Units
                 if (unit is not Aircraft { Lost: false, UsesLine: false } heli) continue;
 
                 bool waiting = heli.Activity == AircraftActivity.Loading;
+
+                // 급수를 끊고 나가면 탱크가 덜 찬 채로 간다. 화면에 실린 물량을
+                // 적어야 "왜 이번엔 덜 껐지"가 명령의 결과로 읽힌다.
+                bool scooping = heli.Activity == AircraftActivity.Scooping;
+                float carried = heli.Load;
+
                 heli.OrderDrop(cell);
 
                 heliMessages.Add(waiting
                     ? $"{heli.Name}: ({cell.x},{cell.y}) 예약 — " +
                       $"{heli.ReadyInGameMinutes:F0}분 뒤 출격"
-                    : $"{heli.Name}: ({cell.x},{cell.y}) 물 투하");
+                    : scooping && carried > 0f
+                        ? $"{heli.Name}: 급수 중단 — 물 {carried:F0}L로 " +
+                          $"({cell.x},{cell.y}) 투하"
+                        : scooping
+                            ? $"{heli.Name}: 아직 물 0L — 급수 마친 뒤 " +
+                              $"({cell.x},{cell.y})로 출격"
+                            : $"{heli.Name}: ({cell.x},{cell.y}) 물 투하");
             }
 
             if (heliMessages.Count > 0) return string.Join(" / ", heliMessages);

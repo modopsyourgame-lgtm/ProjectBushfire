@@ -51,6 +51,9 @@ namespace Bushfire.Units
 
         public float Capacity { get; }
 
+        /// <summary>탱크 채움 비율 0~1. 급수 게이지가 그대로 읽는다.</summary>
+        public float LoadFraction => Capacity > 0f ? Mathf.Clamp01(Load / Capacity) : 0f;
+
         /// <summary>이번 판의 출격 횟수. 정산에서 비용이 된다.</summary>
         public int Sorties { get; private set; }
 
@@ -134,7 +137,9 @@ namespace Bushfire.Units
                         : UsesLine
                             ? $"라인 살수 중 ({OrderTarget.x},{OrderTarget.y}) · {load}"
                             : $"물 투하 ({OrderTarget.x},{OrderTarget.y})",
-                    AircraftActivity.Scooping => $"급수 중 ({waterTarget.x},{waterTarget.y}) · {load}",
+                    AircraftActivity.Scooping =>
+                        $"급수 중 ({waterTarget.x},{waterTarget.y}) · " +
+                        $"물 {Load:F0}/{Capacity:F0}L",
                     AircraftActivity.Returning => $"기지 복귀 중 · {load}",
                     AircraftActivity.Loading => hasTarget
                         ? $"재정비 중 — {ReadyInGameMinutes:F0}분 뒤 " +
@@ -158,6 +163,10 @@ namespace Bushfire.Units
         ///
         /// 재정비 중이면 목표만 받아 두고 끝나는 대로 뜬다. 바로 Outbound로 바꾸면
         /// 빈 탱크로 나갔다가 즉시 돌아와 재정비가 처음부터 다시 돈다.
+        ///
+        /// 급수 중이라면 그 자리에서 끊고 지금까지 채운 물만 들고 나간다 — 명령이
+        /// 최우선이다. 단 아직 한 방울도 못 채웠으면(수면으로 가는 중) 목표만 받아
+        /// 두고 채운 뒤에 뜬다. TickOutbound가 적재 0을 보고 되돌려 보낸다.
         /// </summary>
         public void OrderDrop(Vector2Int cell)
         {
@@ -356,13 +365,18 @@ namespace Bushfire.Units
             if (!MoveToward(CellCenter(waterTarget), SpeedOf(config), dt, grid, config, false))
                 return;
 
-            reloadTimer -= dt;
-            ReadyInGameMinutes = Mathf.Max(0f, reloadTimer) * config.FireTimeScale / 60f;
-            if (reloadTimer > 0f) return;
+            // 소방차 급수와 같은 방식으로 초당 일정량씩 차오르고, 다 채우는 동안
+            // 수면 위에 머문다. 도착 즉시 만재로 채우던 예전 방식은 탱크 크기가
+            // 왕복 시간에 실리지 않았고, 화면에서도 급수가 일어난 것처럼 안 보였다.
+            float rate = config.ScoopLitresPerSecondFor(kind);
+            Load = Mathf.Min(Capacity, Load + rate * dt);
 
-            Load = Capacity;
-            reloadTimer = config.HeliScoopSeconds;
+            // 남은 물량을 시간으로 환산해 둔다. HUD가 "언제 다시 뜨나"로 읽는다.
+            ReadyInGameMinutes = (Capacity - Load) / rate * config.FireTimeScale / 60f;
 
+            if (Load < Capacity) return;
+
+            ReadyInGameMinutes = 0f;
             Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
             IdleReason = hasTarget ? "" : "명령 없음";
         }
