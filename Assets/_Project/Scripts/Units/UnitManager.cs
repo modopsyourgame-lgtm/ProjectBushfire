@@ -245,10 +245,17 @@ namespace Bushfire.Units
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
             // 방식은 기체가 여러 대가 되는 순간 조작이 불가능해진다.
+            // 헬기도 한 점에 몰지 않는다. 소방차와 같은 규칙으로 흩는다 —
+            // 예전에는 이 가지가 cell을 그대로 넘겨 기체가 전부 겹쳤고,
+            // 소방차 분산을 만들어 놓고도 헬기는 그 코드를 아예 안 밟았다.
+            Dictionary<Aircraft, Vector2Int> heliSpread = SpreadAircraftTargets(grid, cell);
+
             var heliMessages = new List<string>();
             foreach (Unit unit in selected)
             {
                 if (unit is not Aircraft { Lost: false, UsesLine: false } heli) continue;
+
+                Vector2Int aim = heliSpread.TryGetValue(heli, out Vector2Int spot) ? spot : cell;
 
                 bool waiting = heli.Activity == AircraftActivity.Loading;
 
@@ -257,7 +264,7 @@ namespace Bushfire.Units
                 bool scooping = heli.Activity == AircraftActivity.Scooping;
                 float carried = heli.Load;
 
-                heli.OrderDrop(cell);
+                heli.OrderDrop(aim);
 
                 heliMessages.Add(waiting
                     ? $"{heli.Name}: ({cell.x},{cell.y}) 예약 — " +
@@ -271,8 +278,9 @@ namespace Bushfire.Units
                             : $"{heli.Name}: ({cell.x},{cell.y}) 물 투하");
             }
 
-            if (heliMessages.Count > 0) return string.Join(" / ", heliMessages);
-
+            // 예전에는 여기서 바로 돌아갔다. 그러면 헬기와 소방차를 같이 잡아
+            // 우클릭했을 때 소방차가 아무 명령도 못 받고 제자리에 남는다.
+            // 드래그로 전부 잡고 한 점을 찍는 것이 기본 조작이라 그게 곧 버그였다.
             WaterPoint point = FindWaterPointNear(cell);
 
             // 차가 여러 대면 "찍은 그 차"에 타야 한다. 선두 차만 보면 옆 차를 찍었을 때
@@ -326,6 +334,7 @@ namespace Bushfire.Units
                 }
             }
 
+            messages.InsertRange(0, heliMessages);
             return messages.Count > 0 ? string.Join(" / ", messages) : null;
         }
 
@@ -484,6 +493,63 @@ namespace Bushfire.Units
 
                 assignment[truck] = best;
                 occupied.Add(CellCentre(best));
+            }
+
+            return assignment;
+        }
+
+        /// <summary>
+        /// 헬기 목표를 서로 떨어뜨린다. 소방차와 같은 간격을 쓰되 설 수 있는
+        /// 자리인지는 안 본다 — 날아가서 물을 붓는 것이라 하천 위도 상관없다.
+        /// </summary>
+        private Dictionary<Aircraft, Vector2Int> SpreadAircraftTargets(FireGrid grid,
+                                                                      Vector2Int centre)
+        {
+            var movers = new List<Aircraft>();
+            foreach (Unit unit in selected)
+                if (unit is Aircraft { Lost: false, UsesLine: false } heli) movers.Add(heli);
+
+            var assignment = new Dictionary<Aircraft, Vector2Int>();
+            if (movers.Count == 0) return assignment;
+
+            float spacing = config.UnitSpacingCells;
+            if (spacing <= 0f)
+            {
+                foreach (Aircraft heli in movers) assignment[heli] = centre;
+                return assignment;
+            }
+
+            var taken = new List<Vector2>();
+            float spacingSqr = spacing * spacing;
+            int radius = Mathf.CeilToInt(spacing * Mathf.Sqrt(movers.Count) + spacing) + 2;
+
+            foreach (Aircraft heli in movers)
+            {
+                Vector2Int best = centre;
+                bool found = false;
+
+                for (int ring = 0; ring <= radius && !found; ring++)
+                {
+                    for (int oy = -ring; oy <= ring && !found; oy++)
+                    {
+                        for (int ox = -ring; ox <= ring; ox++)
+                        {
+                            if (ring > 0 && Mathf.Abs(ox) != ring && Mathf.Abs(oy) != ring) continue;
+
+                            var candidate = new Vector2Int(centre.x + ox, centre.y + oy);
+                            if (!grid.InBounds(candidate.x, candidate.y)) continue;
+
+                            if (TooClose(CellCentre(candidate), taken, spacingSqr)) continue;
+
+                            best = candidate;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+
+                assignment[heli] = best;
+                taken.Add(CellCentre(best));
             }
 
             return assignment;
