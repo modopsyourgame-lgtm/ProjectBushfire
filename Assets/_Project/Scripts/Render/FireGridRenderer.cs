@@ -91,6 +91,12 @@ namespace Bushfire.Render
         // 데이터를 읽지만 출력이 다르므로 클래스를 나눠 둔다.
         private readonly TreeScatter trees = new();
 
+        // 유닛 몸통. 지금은 헬기 두 기종만 3D이고 나머지는 아래의 판을 쓴다.
+        private readonly UnitModels unitModels = new();
+
+        /// <summary>진단이 유닛 메시를 훑어볼 수 있게.</summary>
+        public UnitModels UnitModels => unitModels;
+
         /// <summary>나무를 그릴 카메라. 보이는 범위만 그리려면 이게 있어야 한다.</summary>
         public Camera ViewCamera { get; set; }
 
@@ -262,6 +268,10 @@ namespace Bushfire.Render
                                               out int rx0, out int ry0, out int rx1, out int ry1);
             trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
                        hasRect, rx0, ry0, rx1, ry1);
+
+            if (units != null)
+                unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
+                                        Time.deltaTime, SurfaceHeightAtGrid);
             DrawUnitMarkers();
         }
 
@@ -292,6 +302,10 @@ namespace Bushfire.Render
 
                 // 탑승한 대원은 소방차와 겹치므로 따로 그리지 않는다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
+
+                // 헬기는 3D 몸통으로 따로 그린다. 판을 같이 그리면 겹친다.
+                if (unit is Aircraft { Kind: AircraftKind.LightHeli or AircraftKind.MediumHeli })
+                    continue;
 
                 Color32 color = unit switch
                 {
@@ -379,6 +393,7 @@ namespace Bushfire.Render
             }
 
             trees.Bind(grid, simConfig, treeLibrary, transform, Exaggeration);
+            unitModels.Bind(palette);
         }
 
         // 이 텍스처는 albedo로만 쓴다. 명암은 지형 메시 노멀에 걸리는 Unity 조명이 만든다.

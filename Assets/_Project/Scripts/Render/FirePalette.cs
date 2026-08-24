@@ -111,6 +111,14 @@ namespace Bushfire.Render
         [Header("분석 모드 — 블루프린트")]
         [SerializeField] private Color blueprintBackground = new Color(0.04f, 0.11f, 0.13f);
         [SerializeField] private Color blueprintTerrain = new Color(0.09f, 0.24f, 0.27f);
+        // 헬기 로터. 동체와 따로 두는 이유는 재질이 다르기 때문이다 —
+        // 날개는 불투명, 도는 원반은 반투명이다.
+        [Tooltip("멈춰 있는 로터 날개 색.")]
+        [SerializeField] private Color aircraftRotor = new Color(0.18f, 0.19f, 0.21f);
+
+        [Tooltip("도는 로터를 대신하는 원반 색. 알파가 흐린 정도를 정한다.")]
+        [SerializeField] private Color aircraftRotorDisc = new Color(0.72f, 0.75f, 0.78f, 0.22f);
+
         [SerializeField] private Color blueprintContour = new Color(0.85f, 0.95f, 0.95f);
         [SerializeField] private Color blueprintLinearFeature = new Color(0.30f, 0.85f, 0.85f);
 
@@ -236,6 +244,12 @@ namespace Bushfire.Render
         public Color32 RangeRingColor => rangeRing;
         public Color32 MovePathColor => movePath;
         public Color32 AircraftColor => aircraft;
+
+        /// <summary>멈춰 있는 로터 날개 색.</summary>
+        public Color AircraftRotorColor => aircraftRotor;
+
+        /// <summary>도는 로터를 대신하는 반투명 원반 색. 알파가 곧 흐린 정도다.</summary>
+        public Color AircraftRotorDiscColor => aircraftRotorDisc;
         public Color32 RetardantColor => retardant;
 
         /// <summary>분석 모드 연료 레이어용 색. 매핑에 없는 연료는 눈에 띄는 색으로 돌려준다.</summary>
