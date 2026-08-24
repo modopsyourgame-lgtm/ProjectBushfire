@@ -71,9 +71,32 @@ namespace Bushfire.Render
 
         [SerializeField] private Color canopyColor = new Color(0.20f, 0.34f, 0.18f);
 
+        [Tooltip("수관 색의 반대쪽 끝. 그루마다 이 둘 사이에서 색을 골라 쓴다.\n" +
+                 "위험도가 아니라 나무 개체차를 나타낸다.")]
+        [SerializeField] private Color canopyColorAlt = new Color(0.27f, 0.40f, 0.22f);
+
+        [Tooltip("수관 변이 수. 그루마다 모양과 색이 한 벌씩 짝지어 배정된다.\n" +
+                 "늘리면 다양해지지만 드로우콜이 그만큼 늘어난다.")]
+        [Range(1, 6)]
+        [SerializeField] private int canopyVariants = 4;
+
         public IReadOnlyList<TreeKind> Kinds => kinds;
         public Color TrunkColor => trunkColor;
         public Color CanopyColor => canopyColor;
+        public Color CanopyColorAlt => canopyColorAlt;
+        public int CanopyVariants => Mathf.Clamp(canopyVariants, 1, 6);
+
+        /// <summary>
+        /// 변이 번호에 해당하는 수관 색. 두 색 사이를 균등하게 나눈다.
+        /// 색이 전부 이 애셋에서 나오므로 팔레트를 갈아 끼우면 같이 따라온다.
+        /// </summary>
+        public Color CanopyShade(int variant)
+        {
+            if (CanopyVariants <= 1) return canopyColor;
+
+            float t = Mathf.Clamp(variant, 0, CanopyVariants - 1) / (float)(CanopyVariants - 1);
+            return Color.Lerp(canopyColor, canopyColorAlt, t);
+        }
 
         /// <summary>이 연료의 나무 설정. 없으면 null — 나무를 세우지 않는다.</summary>
         public TreeKind KindFor(FuelType fuel)

@@ -15,10 +15,10 @@ MonoBehaviour:
   kinds:
   - fuel: {fileID: 11400000, guid: 3d939f70d956ded48bd458f6b8738bbd, type: 2}
     prefab: {fileID: 0}
-    treesPerCell: 6
+    treesPerCell: 5
     heightMeters: 22
     canopyRatio: 0.55
-    canopyRadiusMeters: 4
+    canopyRadiusMeters: 3.4
     trunkRadiusMeters: 0.7
     canopyShape: 0
     heightJitter: 0.3

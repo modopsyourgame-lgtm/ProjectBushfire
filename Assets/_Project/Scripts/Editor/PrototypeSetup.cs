@@ -285,8 +285,13 @@ namespace Bushfire.EditorTools
             var entries = new List<(string fuel, int perCell, float height, float canopyRatio,
                                     float canopyRadius, float trunkRadius, int shape, float jitter)>
             {
-                // 유칼립투스림 — 큰키나무. 줄기가 길고 수관이 원뿔이라 멀리서도 숲으로 읽힌다.
-                ("Fuel_EucalyptForest", 6, 22f, 0.55f, 4.0f, 0.7f, 0, 0.30f),
+                // 유칼립투스림 — 큰키나무. 기울기 75도에서는 거의 위에서 보므로
+                // 옆모습이 아니라 수관 윤곽·색·간격으로 읽힌다.
+                //
+                // 성글게 둔다. 유칼립투스림은 수관이 벌어져 위에서 보면 나무 사이로
+                // 땅이 꽤 보인다 — 소나무숲처럼 덮이면 다른 숲이 된다.
+                // 5그루 × 반경 3.4m면 셀 400㎡ 중 약 45 %만 덮는다.
+                ("Fuel_EucalyptForest", 5, 22f, 0.55f, 3.4f, 0.7f, 0, 0.30f),
 
                 // 관목 — 덤불이다. 작은 나무가 아니라 땅에 붙은 둥근 덩어리.
                 // 4.5m·수관 반경 1.8m였을 때는 20m 셀에서 점으로만 보여 형체를

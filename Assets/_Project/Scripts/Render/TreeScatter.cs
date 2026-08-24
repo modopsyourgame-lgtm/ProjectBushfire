@@ -50,9 +50,10 @@ namespace Bushfire.Render
 
         private Mesh cylinderMesh;
         private Mesh sphereMesh;
-        private Mesh coneMesh;
+        private Mesh[] coneMeshes;
         private Material trunkMaterial;
-        private Material canopyMaterial;
+        private Material blobMaterial;
+        private Material[] canopyMaterials;
 
         // 셀마다 지금 그려지는 크기 비율. 목표값으로 서서히 따라간다.
         // 렌더 전용 상태다 — 시뮬은 이 배열의 존재를 모른다.
@@ -139,6 +140,17 @@ namespace Bushfire.Render
 
         public bool Ready => grid != null && library != null && trunkMaterial != null;
 
+        /// <summary>진단이 메시를 직접 훑어볼 수 있게. 이름과 메시 짝을 돌려준다.</summary>
+        public IEnumerable<(string name, Mesh mesh)> DebugMeshes()
+        {
+            yield return ("줄기", cylinderMesh);
+            yield return ("수관구(관목)", sphereMesh);
+
+            if (coneMeshes == null) yield break;
+            for (int i = 0; i < coneMeshes.Length; i++)
+                yield return ($"수관원뿔{i}", coneMeshes[i]);
+        }
+
         /// <summary>
         /// 인스턴싱이 정말 켜져 있는지, 메시가 몇 삼각형짜리인지 그대로 찍는다.
         /// "인스턴싱을 쓴다"는 코드가 있는 것과 실제로 도는 것은 다르다.
@@ -156,11 +168,11 @@ namespace Bushfire.Render
 
             return "  메시\n" +
                    MeshInfo(cylinderMesh, "줄기") + "\n" +
-                   MeshInfo(coneMesh, "수관원뿔") + "\n" +
+                   MeshInfo(coneMeshes != null && coneMeshes.Length > 0 ? coneMeshes[0] : null, "수관원뿔") + "\n" +
                    MeshInfo(sphereMesh, "수관구") + "\n" +
                    "  재질\n" +
                    MaterialInfo(trunkMaterial, "줄기") + "\n" +
-                   MaterialInfo(canopyMaterial, "수관") + "\n" +
+                   MaterialInfo(canopyMaterials != null && canopyMaterials.Length > 0 ? canopyMaterials[0] : null, "수관") + "\n" +
                    $"  그림자   캐스팅 {ShadowCastingMode.Off} · 받기 true\n" +
                    $"  게임오브젝트  0개 (전부 Graphics.RenderMeshInstanced)";
         }
@@ -223,7 +235,7 @@ namespace Bushfire.Render
         {
             public int minX, minY, maxX, maxY;
 
-            public readonly ChunkGroup[] groups = new ChunkGroup[GroupCount];
+            public ChunkGroup[] groups;
             public int treeCount;
 
             /// <summary>다시 만들어야 하는가. 안쪽 셀이 실제로 변했을 때만 선다.</summary>
@@ -241,10 +253,16 @@ namespace Bushfire.Render
 
         // 메시·재질 조합은 셋뿐이다 — 줄기, 원뿔 수관, 둥근 수관.
         // 사전을 두지 않고 인덱스로 직접 꽂는다.
+        // 0 = 줄기, 1 = 둥근 수관(관목), 2부터 유칼립투스 수관 변이들.
+        //
+        // 변이는 모양과 색을 한 벌로 묶는다. 모양 N가지 × 색 M가지로 하면 그룹이
+        // N×M개가 되는데, 위에서 내려다보는 그림에서는 그 조합까지 필요 없다.
+        // 한 벌로 묶으면 변이 수만큼만 그룹이 늘어난다.
         private const int GroupTrunk = 0;
-        private const int GroupCone = 1;
-        private const int GroupBlob = 2;
-        private const int GroupCount = 3;
+        private const int GroupBlob = 1;
+        private const int GroupConeFirst = 2;
+
+        private int groupCount = 3;
 
         /// <summary>
         /// 셀 크기 비율을 이 단계로 끊어 저장한다.
@@ -326,6 +344,7 @@ namespace Bushfire.Render
                 {
                     chunks[cy * chunksX + cx] = new Chunk
                     {
+                        groups = new ChunkGroup[groupCount],
                         minX = cx * chunkCells,
                         minY = cy * chunkCells,
                         maxX = Mathf.Min(grid.Width - 1, (cx + 1) * chunkCells - 1),
@@ -343,14 +362,21 @@ namespace Bushfire.Render
             Mesh mesh = index switch
             {
                 GroupTrunk => cylinderMesh,
-                GroupCone => coneMesh,
-                _ => sphereMesh,
+                GroupBlob => sphereMesh,
+                _ => coneMeshes[index - GroupConeFirst],
+            };
+
+            Material material = index switch
+            {
+                GroupTrunk => trunkMaterial,
+                GroupBlob => blobMaterial,
+                _ => canopyMaterials[index - GroupConeFirst],
             };
 
             group = new ChunkGroup
             {
                 mesh = mesh,
-                material = index == GroupTrunk ? trunkMaterial : canopyMaterial,
+                material = material,
                 triangles = mesh.triangles.Length / 3,
             };
 
@@ -653,7 +679,9 @@ namespace Bushfire.Render
             ContentHash = 0UL;
             if (!Ready) return 0;
 
-            scratch ??= new Chunk();
+            // 그룹 배열은 변이 수에 따라 커진다. 벤치용 임시 청크도 같은 크기여야 한다.
+            if (scratch == null || scratch.groups == null || scratch.groups.Length != groupCount)
+                scratch = new Chunk { groups = new ChunkGroup[groupCount] };
             scratch.minX = minX; scratch.minY = minY;
             scratch.maxX = maxX; scratch.maxY = maxY;
 
@@ -685,7 +713,10 @@ namespace Bushfire.Render
         {
             ChunkGroup trunkGroup = GroupFor(chunk, GroupTrunk);
             bool sphereCanopy = kind.canopyShape == CanopyShape.Sphere;
-            ChunkGroup canopyGroup = GroupFor(chunk, sphereCanopy ? GroupBlob : GroupCone);
+            // 관목(구)은 판정을 통과한 모양이라 변이를 두지 않는다.
+            // 유칼립투스만 그루마다 변이를 골라 쓴다.
+            ChunkGroup blobGroup = sphereCanopy ? GroupFor(chunk, GroupBlob) : null;
+            int variants = coneMeshes?.Length ?? 1;
 
             float groundY = cell.elevation * verticalExaggeration;
 
@@ -749,8 +780,24 @@ namespace Bushfire.Render
                     ? basePoint.y + trunkHeight + canopyHeight * 0.5f
                     : basePoint.y + trunkHeight;
 
-                Push(canopyGroup, basePoint.x, canopyY, basePoint.z,
-                     sin, cos, canopyDiameter, canopyHeight, canopyDiameter);
+                if (sphereCanopy)
+                {
+                    Push(blobGroup, basePoint.x, canopyY, basePoint.z,
+                         sin, cos, canopyDiameter, canopyHeight, canopyDiameter);
+                    continue;
+                }
+
+                // 변이 번호. 같은 해시에서 나오므로 그루마다 늘 같은 변이가 붙는다.
+                int variant = (int)(((h >> 30) ^ (h >> 12)) % (uint)variants);
+
+                // 수관을 원이 아니라 타원으로 눌러 놓는다. 회전(yaw)이 이미 그루마다
+                // 다르므로 눌린 방향도 같이 흩어진다 — 삼각형을 하나도 안 늘리고
+                // 위에서 본 윤곽을 흩는 가장 싼 방법이다.
+                float squash = 0.85f + ((h >> 6) & 0x1Fu) * (0.30f / 31f);
+
+                Push(GroupFor(chunk, GroupConeFirst + variant),
+                     basePoint.x, canopyY, basePoint.z, sin, cos,
+                     canopyDiameter * squash, canopyHeight, canopyDiameter / squash);
             }
         }
 
@@ -898,7 +945,21 @@ namespace Bushfire.Render
             // 비스듬히 보는 그림에서 구의 면 개수는 보이지 않는다.
             if (cylinderMesh == null) cylinderMesh = BuildTrunk(6);
             if (sphereMesh == null) sphereMesh = BuildBlob(8, 3);
-            if (coneMesh == null) coneMesh = BuildCone(8);
+
+            // 유칼립투스 수관은 변이를 여러 벌 굽는다.
+            //
+            // 기울기 75도에서는 수관을 거의 위에서 본다. 옆모습 단서(흰 줄기,
+            // 늘어진 잎)는 안 보이고 윤곽만 남는데, 정팔각형 하나를 모든 그루가
+            // 쓰면 같은 원이 반복되는 것으로 읽힌다. 변이마다 반지름을 다르게
+            // 흩뜨려 구워 두고 그루마다 골라 쓴다.
+            int variants = library.CanopyVariants;
+            if (coneMeshes == null || coneMeshes.Length != variants)
+            {
+                coneMeshes = new Mesh[variants];
+                for (int i = 0; i < variants; i++) coneMeshes[i] = BuildCone(12, i);
+            }
+
+            groupCount = GroupConeFirst + variants;
         }
 
         /// <summary>
@@ -963,10 +1024,18 @@ namespace Bushfire.Render
                     int at = vertices.Count;
                     vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
 
+                    // 감는 방향이 뒤집혀 있었다. 줄기·원뿔과 반대로 감아서 구 전체가
+                    // 안팎이 뒤집힌 상태였고, 뒷면 컬링에 잘려 위에서 보면 수관 속이
+                    // 들여다보였다. 옆에서 볼 때는 반대쪽 안쪽 면이 실루엣을 채워
+                    // 티가 안 났는데, 기울기 75도로 올리면서 꼭대기를 정면으로
+                    // 내려다보게 되어 드러났다.
+                    //
                     // 극에서는 두 정점이 겹쳐 삼각형 하나가 납작해진다. 그 하나는 뺀다.
-                    if (ring > 0) { triangles.Add(at); triangles.Add(at + 2); triangles.Add(at + 1); }
+                    // 이건 넓이 0짜리라 빼도 구멍이 나지 않는다 — 꼭대기는 아래
+                    // 삼각형(a,c,d)이 덮는다.
+                    if (ring > 0) { triangles.Add(at); triangles.Add(at + 1); triangles.Add(at + 2); }
                     if (ring < rings - 1)
-                    { triangles.Add(at); triangles.Add(at + 3); triangles.Add(at + 2); }
+                    { triangles.Add(at); triangles.Add(at + 2); triangles.Add(at + 3); }
                 }
             }
 
@@ -987,7 +1056,11 @@ namespace Bushfire.Render
         /// 원뿔. 유니티에 기본 프리미티브가 없어 직접 만든다.
         /// 밑면 y=0, 꼭대기 y=1, 반지름 0.5 — 스케일만 곱하면 되는 단위 크기다.
         /// </summary>
-        private static Mesh BuildCone(int segments)
+        /// <param name="variant">
+        /// 변이 번호. 이 번호로 반지름 흩뜨림을 정한다 — 번호가 같으면 항상 같은
+        /// 모양이 나오므로 결정론이 깨지지 않는다.
+        /// </param>
+        private static Mesh BuildCone(int segments, int variant)
         {
             segments = Mathf.Max(3, segments);
 
@@ -1002,8 +1075,13 @@ namespace Bushfire.Render
                 float a0 = i / (float)segments * Mathf.PI * 2f;
                 float a1 = (i + 1) / (float)segments * Mathf.PI * 2f;
 
-                var p0 = new Vector3(Mathf.Cos(a0) * 0.5f, 0f, Mathf.Sin(a0) * 0.5f);
-                var p1 = new Vector3(Mathf.Cos(a1) * 0.5f, 0f, Mathf.Sin(a1) * 0.5f);
+                // 꼭짓점마다 반지름을 흩뜨려 윤곽을 찌그러뜨린다. 이웃한 두 꼭짓점이
+                // 같은 값을 써야 면이 벌어지지 않으므로 각도 인덱스로 뽑는다.
+                float r0 = ConeRadius(i, segments, variant);
+                float r1 = ConeRadius(i + 1, segments, variant);
+
+                var p0 = new Vector3(Mathf.Cos(a0) * r0, 0f, Mathf.Sin(a0) * r0);
+                var p1 = new Vector3(Mathf.Cos(a1) * r1, 0f, Mathf.Sin(a1) * r1);
 
                 int baseIndex = vertices.Count;
 
@@ -1013,7 +1091,7 @@ namespace Bushfire.Render
                 triangles.Add(baseIndex); triangles.Add(baseIndex + 2); triangles.Add(baseIndex + 1);
             }
 
-            var mesh = new Mesh { name = "TreeCone" };
+            var mesh = new Mesh { name = $"TreeCone{variant}" };
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
             mesh.RecalculateNormals();
@@ -1033,7 +1111,35 @@ namespace Bushfire.Render
             }
 
             trunkMaterial = MakeMaterial(shader, "TreeTrunk", library.TrunkColor);
-            canopyMaterial = MakeMaterial(shader, "TreeCanopy", library.CanopyColor);
+            blobMaterial = MakeMaterial(shader, "TreeBlob", library.CanopyColor);
+
+            // 변이마다 색을 하나씩. 색은 전부 애셋에서 나온다 — 여기서 만들지 않는다.
+            // 인스턴싱은 재질 단위라 그루마다 색을 다르게 하려면 재질을 나누는
+            // 수밖에 없다. 변이 수만큼만 나눈다.
+            int variants = library.CanopyVariants;
+            canopyMaterials = new Material[variants];
+            for (int i = 0; i < variants; i++)
+                canopyMaterials[i] = MakeMaterial(shader, $"TreeCanopy{i}", library.CanopyShade(i));
+        }
+
+        /// <summary>
+        /// 변이 하나의 한 꼭짓점 반지름. 기준 0.5에서 흩뜨린다.
+        /// 각도 인덱스를 감싸(wrap) 첫 점과 끝 점이 같은 값이 되게 한다 —
+        /// 안 그러면 한 바퀴 돈 자리에서 면이 벌어진다.
+        /// </summary>
+        private static float ConeRadius(int index, int segments, int variant)
+        {
+            unchecked
+            {
+                uint h = 2166136261u;
+                h = (h ^ (uint)(index % segments)) * 16777619u;
+                h = (h ^ (uint)variant) * 16777619u;
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+
+                // 0.62 ~ 1.0 배. 아래로만 깎아 기준 반지름을 넘지 않게 한다 —
+                // 넘치면 셀 밖으로 삐져나가 이웃 셀 나무와 겹친다.
+                return 0.5f * (0.62f + (h & 0xFFFFu) / 65535f * 0.38f);
+            }
         }
 
         private static Material MakeMaterial(Shader shader, string name, Color color)
