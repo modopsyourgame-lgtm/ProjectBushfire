@@ -1390,6 +1390,1695 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <summary>
+        /// 나무 배치의 계기 점검. 룩이 아니라 배치와 성능만 본다.
+        ///
+        ///   결정론 — 같은 시드로 두 번 만들면 내용 해시가 같아야 한다.
+        ///   비용   — 최대 확대에서 행렬을 만드는 데 드는 시간과 그루 수.
+        ///   소멸   — 셀이 타고 진화되는 동안 그 셀의 나무가 사라지는가.
+        ///
+        /// 배치모드에는 GPU가 없으므로 <b>그리는 비용은 못 잰다</b>. 여기서 재는 것은
+        /// 매 프레임 CPU가 하는 일(보이는 셀 훑기 + 행렬 만들기)이다. 화면 프레임은
+        /// 게임에서 F 키로 켜고 끄며 비교한다 — 그쪽 로그가 진짜 프레임 시간이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Trees")]
+        public static void RunTreeProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            if (library == null)
+            {
+                Debug.LogError($"[나무] TreeLibrary를 찾지 못했다: {TreeLibraryPath}. " +
+                               "Tools > ProjectBushfire > Create Tree Library 를 먼저 실행할 것.");
+                return;
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[나무 프로브] 시드 {config.Seed} · 셀 {config.CellSizeMeters:G}m");
+            report.AppendLine($"  줌 범위 {config.ZoomMaxCellsVisible:G}~{config.ZoomMinCellsVisible:G}셀 " +
+                              $"→ 확대도 0~100 (로그 대응)");
+            report.AppendLine($"  나무 켜짐 확대도 {config.TreeShowZoomLevel:G} " +
+                              $"(= {config.VisibleCellsAtZoomLevel(config.TreeShowZoomLevel):F1}셀) · " +
+                              $"꺼짐 확대도 {config.TreeHideZoomLevel:G} " +
+                              $"(= {config.VisibleCellsAtZoomLevel(config.TreeHideZoomLevel):F1}셀)");
+
+            foreach (Render.TreeKind kind in library.Kinds)
+            {
+                if (kind?.fuel == null) continue;
+                report.AppendLine($"  {kind.fuel.DisplayName,-12} {kind.treesPerCell}그루/셀 · " +
+                                  $"높이 {kind.heightMeters:G}m · 수관 {kind.canopyRatio:P0} " +
+                                  $"{kind.canopyShape} · 프리팹 " +
+                                  $"{(kind.prefab == null ? "없음(프리미티브)" : kind.prefab.name)}");
+            }
+
+            // ── 1. 결정론 ────────────────────────────────────────────
+            // 격자를 새로 만들고 스캐터도 새로 만든다. 캐시가 남아서 같아 보이는
+            // 것이 아니라 해시에서 다시 나오는 것인지를 봐야 한다.
+            ulong first = ScatterHash(config, library, out int firstTrees);
+            ulong second = ScatterHash(config, library, out int secondTrees);
+
+            SimConfig other = BuildScoringConfig(config.Seed + 1);
+            ulong different = ScatterHash(other, library, out int otherTrees);
+
+            report.AppendLine();
+            report.AppendLine("── 결정론 ──");
+            report.AppendLine($"  같은 시드 1회차  해시 {first:X16} · 그루 {firstTrees:N0}");
+            report.AppendLine($"  같은 시드 2회차  해시 {second:X16} · 그루 {secondTrees:N0}");
+            report.AppendLine($"  → {(first == second && firstTrees == secondTrees ? "일치" : "불일치 — 배치가 흔들린다")}");
+            report.AppendLine($"  다른 시드        해시 {different:X16} · 그루 {otherTrees:N0}");
+            report.AppendLine($"  → {(different != first ? "다름(정상)" : "같음 — 시드가 배치에 안 실린다")}");
+
+            // ── 2. 빌드 비용 ─────────────────────────────────────────
+            var grid = new FireGrid(config);
+            var scatter = new Render.TreeScatter();
+            scatter.Bind(grid, config, library, null, 1f);
+
+            if (!scatter.Ready)
+            {
+                report.AppendLine();
+                report.AppendLine("[경고] 스캐터가 준비되지 않았다(재질 생성 실패). 비용 측정을 건너뛴다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            report.AppendLine();
+            report.AppendLine("── 빌드 비용 (CPU만 · 배치모드라 그리지는 않는다) ──");
+            report.AppendLine("화면세로  훑은셀      그루    인스턴스   ms/프레임");
+
+            foreach (float visibleCells in new[]
+                     {
+                         config.ZoomMinCellsVisible,
+                         config.VisibleCellsAtZoomLevel(config.TreeShowZoomLevel),
+                         config.VisibleCellsAtZoomLevel(config.TreeHideZoomLevel),
+                     })
+            {
+                MeasureScatter(grid, config, scatter, visibleCells, out int cells,
+                               out int trees, out int instances, out float ms);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,7:F0} {1,8} {2,9} {3,11} {4,11:F3}",
+                    visibleCells, cells, trees, instances, ms));
+            }
+
+            // ── 2.5 확대도 히스테리시스 ──────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 확대도 0→100→0 훑기 (상태가 바뀌는 지점만) ──");
+            SweepZoom(config, library, report);
+
+            // ── 3. 소멸 ──────────────────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 타고 진화되는 동안 나무가 사라지는가 ──");
+            TraceTreeRemoval(config, library, report);
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 확대도를 0→100→0으로 훑으며 나무 표시가 뒤집히는 지점을 찍는다.
+        ///
+        /// 규격은 넷이다.
+        ///   확대도 70 이상으로 확대해야 나타난다.
+        ///   나타난 뒤에는 40까지 축소해도 남는다.
+        ///   40 미만이면 사라진다.
+        ///   0에서 40까지 확대하는 동안에는 안 보인다(켜는 조건은 70 하나뿐).
+        /// 마지막 항목이 히스테리시스의 핵심이다 — 40을 지나는 것만으로 켜지면 안 된다.
+        /// </summary>
+        private static void SweepZoom(SimConfig config, Render.TreeLibrary library,
+                                      StringBuilder report)
+        {
+            var grid = new FireGrid(config);
+            var scatter = new Render.TreeScatter();
+            scatter.Bind(grid, config, library, null, 1f);
+
+            report.AppendLine("  방향  확대도   셀    표시");
+
+            bool previous = scatter.ShownByZoom;
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  시작 {0,7:F1} {1,6:F1} {2,7}", 0f,
+                config.VisibleCellsAtZoomLevel(0f), previous ? "보임" : "안보임"));
+
+            // 0 → 100 (확대)
+            for (int step = 0; step <= 1000; step++)
+            {
+                float level = step * 0.1f;
+                bool now = scatter.UpdateZoomVisibility(level);
+                if (now == previous) continue;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  확대 {0,7:F1} {1,6:F1} {2,7}   ← 바뀜", level,
+                    config.VisibleCellsAtZoomLevel(level), now ? "보임" : "안보임"));
+                previous = now;
+            }
+
+            // 100 → 0 (축소)
+            for (int step = 1000; step >= 0; step--)
+            {
+                float level = step * 0.1f;
+                bool now = scatter.UpdateZoomVisibility(level);
+                if (now == previous) continue;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  축소 {0,7:F1} {1,6:F1} {2,7}   ← 바뀜", level,
+                    config.VisibleCellsAtZoomLevel(level), now ? "보임" : "안보임"));
+                previous = now;
+            }
+
+            // 규격 대조. 눈으로 표를 읽는 대신 조건을 직접 물어본다.
+            var fresh = new Render.TreeScatter();
+            fresh.Bind(grid, config, library, null, 1f);
+
+            bool offAt40 = !fresh.UpdateZoomVisibility(config.TreeHideZoomLevel);
+            bool offJustUnderShow = !fresh.UpdateZoomVisibility(config.TreeShowZoomLevel - 0.1f);
+            bool onAtShow = fresh.UpdateZoomVisibility(config.TreeShowZoomLevel);
+            bool stillOnAtHide = fresh.UpdateZoomVisibility(config.TreeHideZoomLevel);
+            bool offUnderHide = !fresh.UpdateZoomVisibility(config.TreeHideZoomLevel - 0.1f);
+
+            report.AppendLine("  규격 대조");
+            report.AppendLine($"    0에서 {config.TreeHideZoomLevel:G}까지 확대해도 안 보임 : {offAt40}");
+            report.AppendLine($"    {config.TreeShowZoomLevel:G} 직전까지 안 보임          : {offJustUnderShow}");
+            report.AppendLine($"    {config.TreeShowZoomLevel:G}에서 나타남               : {onAtShow}");
+            report.AppendLine($"    나타난 뒤 {config.TreeHideZoomLevel:G}까지 축소해도 보임 : {stillOnAtHide}");
+            report.AppendLine($"    {config.TreeHideZoomLevel:G} 미만이면 사라짐           : {offUnderHide}");
+
+            bool allPass = offAt40 && offJustUnderShow && onAtShow && stillOnAtHide && offUnderHide;
+            report.AppendLine($"    → {(allPass ? "규격대로다" : "규격과 다르다")}");
+        }
+
+        private const string TreeLibraryPath = "Assets/_Project/Data/TreeLibrary.asset";
+
+        /// <summary>
+        /// 프로브가 쓰는 화면비. 배치모드에는 화면이 없어 Camera.aspect가 기본값으로
+        /// 잡히는데, 그 값으로 재면 화면에 담기는 가로가 실제와 달라 그루 수가
+        /// 통째로 어긋난다. 실제 게임(16:9)과 같은 값으로 못 박는다.
+        /// </summary>
+        private const float ProbeAspect = 16f / 9f;
+
+        /// <summary>격자와 스캐터를 새로 만들어 한 번 빌드한 내용 해시를 낸다.</summary>
+        private static ulong ScatterHash(SimConfig config, Render.TreeLibrary library,
+                                         out int trees)
+        {
+            var grid = new FireGrid(config);
+            var scatter = new Render.TreeScatter { TrackContentHash = true };
+            scatter.Bind(grid, config, library, null, 1f);
+
+            trees = scatter.BuildForTest(0, 0, 39, 39, 1f / 60f);
+            return scatter.ContentHash;
+        }
+
+        /// <summary>같은 사각형을 여러 번 만들어 프레임당 비용을 낸다.</summary>
+        private static void MeasureScatter(FireGrid grid, SimConfig config,
+                                           Render.TreeScatter scatter, float visibleCells,
+                                           out int cells, out int trees, out int instances,
+                                           out float ms)
+        {
+            // 화면 가로세로비 16:9 기준. 세로 셀 수에서 사각형을 만든다.
+            int half = Mathf.CeilToInt(visibleCells * 0.5f);
+            int halfWide = Mathf.CeilToInt(visibleCells * 16f / 9f * 0.5f);
+
+            int cx = grid.Width / 2;
+            int cy = grid.Height / 2;
+
+            int minX = Mathf.Max(0, cx - halfWide);
+            int maxX = Mathf.Min(grid.Width - 1, cx + halfWide);
+            int minY = Mathf.Max(0, cy - half);
+            int maxY = Mathf.Min(grid.Height - 1, cy + half);
+
+            scatter.TrackContentHash = false;   // 해시는 진단용이라 비용에 섞으면 안 된다
+
+            // 첫 회는 페이드가 목표값으로 뛰는 회차라 성격이 다르다. 버린다.
+            scatter.BuildForTest(minX, minY, maxX, maxY, 1f / 60f);
+
+            const int Repeats = 30;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < Repeats; i++)
+                scatter.BuildForTest(minX, minY, maxX, maxY, 1f / 60f);
+            watch.Stop();
+
+            cells = scatter.ScannedCells;
+            trees = scatter.DrawnTrees;
+            instances = scatter.DrawnInstances;
+            ms = (float)watch.Elapsed.TotalMilliseconds / Repeats;
+        }
+
+        /// <summary>
+        /// 셀 하나를 태우면서 그 셀의 나무가 어떻게 사라지는지 따라간다.
+        ///
+        /// 그루 수가 아니라 <b>크기 비율</b>을 봐야 한다 — 나무는 한 번에 없어지는 게
+        /// 아니라 줄어들다 사라지므로, 줄어드는 동안에도 그루 수는 그대로다.
+        /// 이 함정에 한 번 걸려 "안 사라진다"로 잘못 읽었다.
+        ///
+        /// 두 경로를 따로 본다. 끝까지 타는 셀(Burnt)과 도중에 진화되는 셀(Suppressed)은
+        /// 사라지는 이유가 다르고, 후자가 튀기 쉬운 쪽이다.
+        /// </summary>
+        private static void TraceTreeRemoval(SimConfig config, Render.TreeLibrary library,
+                                             StringBuilder report)
+        {
+            TraceOneCell(config, library, report, suppressAt: -1f);
+            report.AppendLine();
+            TraceOneCell(config, library, report, suppressAt: 0.5f);
+        }
+
+        /// <param name="suppressAt">
+        /// 0~1이면 연소가 이만큼 진행됐을 때 물을 부어 진화시킨다. 음수면 끝까지 태운다.
+        /// </param>
+        private static void TraceOneCell(SimConfig config, Render.TreeLibrary library,
+                                         StringBuilder report, float suppressAt)
+        {
+            var grid = new FireGrid(config);
+            var scatter = new Render.TreeScatter();
+            scatter.Bind(grid, config, library, null, 1f);
+
+            if (!scatter.Ready) { report.AppendLine("  스캐터 준비 실패."); return; }
+
+            // 나무가 서는 연료 셀을 하나 찾는다. 없으면 볼 것도 없다.
+            int targetX = -1, targetY = -1;
+            for (int y = 2; y < grid.Height - 2 && targetX < 0; y++)
+            {
+                for (int x = 2; x < grid.Width - 2; x++)
+                {
+                    Render.TreeKind kind = library.KindFor(grid.GetCell(x, y).fuel);
+                    if (kind == null || kind.treesPerCell <= 0) continue;
+                    targetX = x; targetY = y; break;
+                }
+            }
+
+            if (targetX < 0) { report.AppendLine("  나무가 서는 셀을 못 찾았다."); return; }
+
+            Cell start = grid.GetCell(targetX, targetY);
+            float burnSeconds = start.fuel.BurnSeconds;
+
+            report.AppendLine($"  [{(suppressAt < 0f ? "끝까지 태움" : "도중에 진화")}] " +
+                              $"셀 ({targetX},{targetY}) {start.fuel.DisplayName} · " +
+                              $"연소시간 {burnSeconds:F0}s");
+            report.AppendLine("      시각   상태          연료량   크기    그루");
+
+            if (!grid.TryIgnite(targetX, targetY))
+            {
+                report.AppendLine("      착화 실패. 볼 것이 없다.");
+                return;
+            }
+
+            float step = config.TickInterval;
+            float limit = burnSeconds * 1.6f + 60f;
+            float nextSample = 0f;
+            bool suppressed = false;
+            CellState lastState = CellState.Unburnt;
+
+            for (float t = 0f; t < limit; t += step)
+            {
+                grid.Tick(step);
+
+                // 진화 경로: 연소가 정한 만큼 진행되면 물을 붓는다.
+                Cell now = grid.GetCell(targetX, targetY);
+                if (suppressAt >= 0f && !suppressed && now.state == CellState.Burning &&
+                    now.burnTimer <= burnSeconds * (1f - suppressAt))
+                {
+                    grid.ApplySuppressionWater(targetX, targetY, 100000f);
+                    suppressed = true;
+                }
+
+                int trees = scatter.BuildForTest(targetX, targetY, targetX, targetY, step);
+                now = grid.GetCell(targetX, targetY);
+                float size = scatter.FadeAt(targetX, targetY);
+
+                bool stateChanged = now.state != lastState;
+                if (stateChanged || t >= nextSample)
+                {
+                    lastState = now.state;
+                    nextSample = t + Mathf.Max(20f, burnSeconds * 0.2f);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,8:F1}s {1,-12} {2,8:F1} {3,7:F3} {4,6}",
+                        t, now.state, now.fuelAmount, size, trees));
+                }
+
+                if (size <= 0.001f && now.state != CellState.Burning &&
+                    now.state != CellState.Unburnt)
+                {
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,8:F1}s {1,-12} {2,8:F1} {3,7:F3} {4,6}   ← 완전히 사라짐",
+                        t, now.state, now.fuelAmount, size, trees));
+                    return;
+                }
+            }
+
+            Cell final = grid.GetCell(targetX, targetY);
+            report.AppendLine($"      끝: 상태 {final.state} · " +
+                              $"크기 {scatter.FadeAt(targetX, targetY):F3}");
+        }
+
+        /// <summary>
+        /// 소방차 여러 대에 같은 지점을 찍었을 때 서로 겹치지 않고 흩어지는지 본다.
+        ///
+        /// 반드시 <b>UnitManager.SelectInBox → CommandAt</b>으로 넣는다. truck.OrderMove를
+        /// 직접 부르면 분산 배치 코드가 통째로 빠져 "겹치지 않는다"는 결론이 그냥
+        /// 안 돌아본 코드에 대한 것이 된다. 벤치의 Dispatch가 정확히 그 경로다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Truck Spread")]
+        public static void RunSpreadProbe()
+        {
+            var report = new StringBuilder();
+
+            foreach (float spacing in new[] { 0f, 4f })
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("unitSpacingCells").floatValue = spacing;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+
+                report.AppendLine($"[분산 프로브] 간격 {spacing:G}셀 " +
+                                  $"{(spacing <= 0f ? "(분산 끔 — 예전 동작)" : "")}");
+
+                // 소방차 3대를 소방서에서 떼어 한 자리에 모아 둔다. 그래야 박스로
+                // 소방차만 잡을 수 있다 — 소방서에는 헬기·불도저가 같이 서 있다.
+                var trucks = new List<Units.FireTruck>();
+                foreach (Units.FireTruck truck in units.Trucks) trucks.Add(truck);
+                if (trucks.Count < 3)
+                {
+                    report.AppendLine($"  소방차가 {trucks.Count}대뿐이다. 3대가 필요하다.");
+                    Debug.Log(report.ToString());
+                    return;
+                }
+
+                var staging = new Vector2(40f, 40f);
+                for (int i = 0; i < 3; i++)
+                {
+                    trucks[i].TeleportForTest(staging + new Vector2(i, 0f));
+                    trucks[i].SetAnchorForTest(staging + new Vector2(i, 0f));
+                }
+
+                // 목표 지점 '위'에 헬기를 세운다. 소방차가 헬기와도 안 겹쳐야 한다.
+                //
+                // AddAircraft가 기지 좌표에 (6,-3)을 더해 배치하므로 그만큼 빼서 넘긴다.
+                // 처음에는 목표 좌표를 그냥 넘겼는데 헬기가 6.7셀 떨어진 곳에 서서,
+                // 간격 조건에 애초에 걸리지 않았다 — 통과했지만 아무것도 검증하지 않았다.
+                var target = new Vector2Int(60, 60);
+                var craftOffset = new Vector2(6f, -3f);
+                units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1,
+                                           new Vector2(target.x + 0.5f, target.y + 0.5f)
+                                           - craftOffset);
+
+                // 드래그 선택 → 우클릭. 실제 플레이어 경로다.
+                units.SelectInBox(staging - Vector2.one * 3f, staging + Vector2.one * 5f);
+
+                int selectedTrucks = 0;
+                foreach (Units.Unit unit in units.Selected)
+                    if (unit is Units.FireTruck) selectedTrucks++;
+
+                report.AppendLine($"  박스 선택: {units.Selected.Count}개 (소방차 {selectedTrucks}대)");
+                report.AppendLine($"  명령: ({target.x},{target.y})");
+                report.AppendLine($"  → {units.CommandAt(grid, target, useRoads: false)}");
+
+                // 도착할 때까지 돌린다. 이동만 보면 되므로 격자는 안 태운다.
+                float step = config.TickInterval;
+                for (float t = 0f; t < 600f; t += step) units.Tick(step, grid);
+
+                report.AppendLine("    소방차      위치            담당구역        목표까지");
+                for (int i = 0; i < 3; i++)
+                {
+                    Units.FireTruck truck = trucks[i];
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    {0,-10} ({1,6:F1},{2,6:F1}) ({3,6:F1},{4,6:F1}) {5,8:F1}셀",
+                        truck.Name, truck.Position.x, truck.Position.y,
+                        truck.CommandAnchor.x, truck.CommandAnchor.y,
+                        Vector2.Distance(truck.Position,
+                                         new Vector2(target.x + 0.5f, target.y + 0.5f))));
+                }
+
+                report.AppendLine("    서로 거리");
+                for (int a = 0; a < 3; a++)
+                {
+                    for (int b = a + 1; b < 3; b++)
+                    {
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "      {0} ↔ {1}   {2:F2}셀", trucks[a].Name, trucks[b].Name,
+                            Vector2.Distance(trucks[a].Position, trucks[b].Position)));
+                    }
+                }
+
+                foreach (Units.Aircraft craft in units.Aircraft)
+                {
+                    for (int a = 0; a < 3; a++)
+                    {
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "      {0} ↔ {1}   {2:F2}셀", trucks[a].Name, craft.Name,
+                            Vector2.Distance(trucks[a].Position, craft.Position)));
+                    }
+                }
+
+                // 담당 구역이 정말 흩어졌는지. 한 점이면 배치가 의미를 잃는다.
+                float anchorSpread = 0f;
+                for (int a = 0; a < 3; a++)
+                    for (int b = a + 1; b < 3; b++)
+                        anchorSpread = Mathf.Max(anchorSpread,
+                            Vector2.Distance(trucks[a].CommandAnchor, trucks[b].CommandAnchor));
+
+                report.AppendLine($"    담당구역 최대 간격 {anchorSpread:F2}셀 " +
+                                  $"→ {(anchorSpread > 0.01f ? "흩어짐" : "한 점 — 배치가 무의미")}");
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 분산 배치가 판 결과를 얼마나 바꾸는지. 대형 화재 1시드·480분.
+        ///
+        /// 여기서도 반드시 CommandAt으로 출동시킨다. 기존 Dispatch는 소방차마다
+        /// 제 앞의 불을 따로 골라 truck.OrderMove를 직접 부르므로 애초에 겹치지 않고,
+        /// 분산 코드도 안 밟는다 — 그 벤치로는 이 변경이 0으로 나올 수밖에 없다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Truck Spread")]
+        public static void RunSpreadBench()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[분산 배치] 대형 화재 1시드 · 미션 11 · 판 제한 480분 · 비화 끔");
+            report.AppendLine("출동은 드래그 선택 → 우클릭(CommandAt) 경로로 넣는다.");
+            report.AppendLine();
+            report.AppendLine("간격    소실    진화   진화율   점수");
+
+            foreach (float spacing in new[] { 0f, 4f, 8f })
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.FindProperty("unitSpacingCells").floatValue = spacing;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+
+                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+                float nextOrder = 0f;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step);
+                    units.Tick(step, grid);
+                    mission.Tick(step, grid, units, units.Station);
+
+                    if (mission.Phase == Game.MissionPhase.Report) break;
+                    if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                    // 한 번만 몰아 준다. 그 뒤로는 소방차가 각자의 담당 구역에서
+                    // 알아서 일한다 — 담당 구역이 흩어진 효과를 보려면 이래야 한다.
+                    //
+                    // 처음에는 10분마다 다시 몰아 줬는데, 그러면 매번 전원이 한 점으로
+                    // 다시 끌려가 담당 구역이 의미를 잃는다. 세 조건 전부 진화 2~9셀에
+                    // 점수 0으로 바닥을 쳐서 분산의 효과가 잴 수 있는 양이 아니었다.
+                    if (nextOrder >= 0f && mission.ElapsedGameMinutes >= 10f)
+                    {
+                        nextOrder = -1f;
+                        DispatchByCommand(grid, units, config);
+                    }
+                }
+
+                float rate = grid.SuppressedCount + grid.LostCount > 0
+                    ? grid.SuppressedCount * 100f / (grid.SuppressedCount + grid.LostCount) : 0f;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4:F0} {1,7} {2,7} {3,7:F2}% {4,7:F0}",
+                    spacing, grid.LostCount, grid.SuppressedCount, rate, mission.Score.Total));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 플레이어처럼 출동시킨다 — 전부 드래그로 잡아 한 점에 우클릭.
+        /// 분산 배치가 실제로 도는 유일한 경로다.
+        /// </summary>
+        private static void DispatchByCommand(FireGrid grid, Units.UnitManager units,
+                                              SimConfig config)
+        {
+            if (!grid.TryFindSuppressibleCell(units.Station.Center, 400f, out Vector2Int fire))
+                return;
+
+            // 소방차가 흩어져 있어도 한 번에 잡히도록 격자 전체를 박스로 친다.
+            units.SelectInBox(Vector2.zero, new Vector2(grid.Width, grid.Height));
+            units.CommandAt(grid, fire, useRoads: true);
+        }
+
+        /// <summary>
+        /// 기울인 원근 카메라의 화면 좌표 → 격자 좌표 변환이 맞는지, 그리고
+        /// 기울기별로 화면에 뭐가 담기는지 잰다.
+        ///
+        /// 클릭 검사는 왕복으로 한다 — 격자 좌표를 골라 월드로 올린 뒤 카메라로
+        /// 화면에 투영하고, 그 화면 좌표를 다시 격자로 되돌려 처음과 비교한다.
+        /// 고도가 있는 곳이 가장 잘 틀린다. 평면 하나와 자르던 옛 방식은 산 위에서
+        /// 몇 셀씩 밀리는데, 평지에서만 재면 그게 안 보인다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Camera")]
+        public static void RunCameraProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+
+            var report = new StringBuilder();
+            report.AppendLine($"[카메라 프로브] 시드 {config.Seed} · " +
+                              $"기울기 {config.CameraTiltDegrees:F1}도 · " +
+                              $"시야각 {config.CameraFieldOfView:F1}도 · 원근");
+
+            // ── 기울기 × 줌별로 화면에 담기는 범위 ────────────────────
+            report.AppendLine();
+            report.AppendLine("── 화면에 담기는 지면 범위 (기준 세로 = 화면 중앙 축척) ──");
+            report.AppendLine("기울기  기준세로   높이     가까운끝   먼끝    실제세로");
+
+            var so = new SerializedObject(config);
+            float originalTilt = config.CameraTiltDegrees;
+
+            foreach (float tilt in new[] { 25f, 35f, 45f })
+            {
+                so.FindProperty("cameraTiltDegrees").floatValue = tilt;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                foreach (float cells in new[] { config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible })
+                {
+                    float height = config.CameraHeightForVisibleCells(cells);
+                    config.GroundSpanAt(height, out float near, out float far);
+
+                    float cellSize = config.CellSizeMeters;
+                    string farText = float.IsInfinity(far) ? "지평선" : $"{far / cellSize,8:F0}";
+                    string spanText = float.IsInfinity(far)
+                        ? "     ∞" : $"{(far - near) / cellSize,8:F0}";
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,5:F0}도 {1,8:F0}셀 {2,7:F0}m {3,10:F0} {4} {5}",
+                        tilt, cells, height, near / cellSize, farText, spanText));
+                }
+            }
+
+            so.FindProperty("cameraTiltDegrees").floatValue = originalTilt;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            // ── 클릭 좌표 왕복 검사 ──────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 화면 클릭 ↔ 격자 좌표 왕복 오차 ──");
+            report.AppendLine("카메라를 지점 위에 놓고 화면 정중앙을 클릭한 셈으로 잰다.");
+            report.AppendLine("지점            고도    되돌린 좌표        오차(셀)");
+
+            int w = grid.Width, h = grid.Height;
+            var samples = new List<(string name, int x, int y)>
+            {
+                ("좌하단 귀퉁이", 6, 6),
+                ("우하단 귀퉁이", w - 7, 6),
+                ("좌상단 귀퉁이", 6, h - 7),
+                ("우상단 귀퉁이", w - 7, h - 7),
+                ("중앙", w / 2, h / 2),
+            };
+
+            // 가장 높은 산과 가장 낮은 골짜기를 찾아 붙인다. 고도차가 있는 곳이
+            // 정확히 옛 방식이 틀리던 지점이다.
+            int highX = w / 2, highY = h / 2, lowX = w / 2, lowY = h / 2;
+            float highest = float.MinValue, lowest = float.MaxValue;
+            for (int y = 6; y < h - 6; y++)
+            {
+                for (int x = 6; x < w - 6; x++)
+                {
+                    float e = grid.GetCell(x, y).elevation;
+                    if (e > highest) { highest = e; highX = x; highY = y; }
+                    if (e < lowest) { lowest = e; lowX = x; lowY = y; }
+                }
+            }
+
+            samples.Add(("가장 높은 산", highX, highY));
+            samples.Add(("가장 낮은 골짜기", lowX, lowY));
+
+            float worst = 0f;
+            int occluded = 0;
+
+            foreach ((string name, int sx, int sy) in samples)
+            {
+                float error = RoundTripError(grid, config, sx, sy, out Vector2 back);
+
+                // 능선에 가려 안 보이는 지점은 변환 오차가 아니다. 광선이 목표보다
+                // 앞에서 지형에 막힌 것이라 애초에 클릭할 수 없는 자리다.
+                // 둘을 같은 칸에 적으면 "변환이 틀렸다"로 잘못 읽는다.
+                bool blocked = error > 1.5f;
+                if (blocked) occluded++;
+                else worst = Mathf.Max(worst, error);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-16} {1,6:F0}m ({2,6:F2},{3,6:F2}) {4,10:F4} {5}",
+                    name, grid.GetCell(sx, sy).elevation, back.x, back.y,
+                    error, blocked ? "  ← 능선에 가려 안 보임" : ""));
+            }
+
+            // 판정 기준은 '같은 셀을 찍는가'다. 셀 반 칸보다 작으면 클릭은 의도한
+            // 칸에 떨어진다. 소수점까지 0을 요구하면 봉우리를 스치는 광선처럼
+            // 원래 수 m 오차가 나는 자리에서 통과할 수 없다.
+            report.AppendLine($"  보이는 지점 최대 오차 {worst:F4}셀 " +
+                              $"({worst * config.CellSizeMeters:F1}m) " +
+                              $"→ {(worst < 0.5f ? "같은 셀 — 일치" : "다른 셀 — 어긋난다")}");
+            report.AppendLine($"  능선에 가린 지점 {occluded}개 " +
+                              $"(변환 문제가 아니라 이 시점의 성질이다)");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 격자 좌표 → 월드(지형 표면) → 화면 → 다시 격자. 처음과 끝의 차이를 낸다.
+        ///
+        /// 카메라를 코드로 세워 실제 게임과 같은 자세(기울기·시야각·원근)를 만든다.
+        /// 배치모드라 화면이 없으므로 카메라 하나를 임시로 만들어 쓴다.
+        /// </summary>
+        private static float RoundTripError(FireGrid grid, SimConfig config,
+                                            int cellX, int cellY, out Vector2 back)
+        {
+            back = Vector2.zero;
+
+            var holder = new GameObject("ProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var rendererHolder = new GameObject("ProbeTerrain");
+            rendererHolder.AddComponent<MeshFilter>();
+            rendererHolder.AddComponent<MeshRenderer>();
+            var renderer = rendererHolder.AddComponent<Render.FireGridRenderer>();
+
+            try
+            {
+                renderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"));
+                renderer.Bind(grid, config);
+
+                float cellSize = config.CellSizeMeters;
+                float tilt = config.CameraTiltDegrees;
+
+                // 그 셀을 화면 정중앙에 두는 카메라 자세.
+                float height = config.CameraHeightForVisibleCells(config.ZoomMinCellsVisible * 2f);
+                float back2 = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+
+                // 게임과 같은 규칙으로 세운다 — 높이는 지표에서 잰다.
+                float focusSurface = renderer.SurfaceHeightAtGrid(cellX + 0.5f, cellY + 0.5f);
+                var focus = new Vector3((cellX + 0.5f) * cellSize, 0f, (cellY + 0.5f) * cellSize);
+
+                camera.orthographic = false;
+                camera.fieldOfView = config.CameraFieldOfView;
+                camera.nearClipPlane = 0.3f;
+                camera.farClipPlane = height * 60f + 100000f;
+                camera.transform.SetPositionAndRotation(
+                    focus + new Vector3(0f, focusSurface + height, -back2),
+                    Quaternion.Euler(tilt, 0f, 0f));
+
+                // 그 셀의 지형 표면 위 한 점을 화면에 투영한다.
+                var world = new Vector3((cellX + 0.5f) * cellSize, focusSurface,
+                                        (cellY + 0.5f) * cellSize);
+
+                Vector3 screen = camera.WorldToScreenPoint(world);
+                if (screen.z <= 0f) return float.MaxValue;   // 카메라 뒤
+
+                if (!renderer.TryRayToGridPoint(camera.ScreenPointToRay(screen), out back))
+                    return float.MaxValue;
+
+                return Vector2.Distance(back, new Vector2(cellX + 0.5f, cellY + 0.5f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(rendererHolder);
+            }
+        }
+
+        /// <summary>
+        /// 나무 표시 판정과 셀 훑기가 원근 카메라에서 무엇을 근거로 도는지 그대로 찍는다.
+        ///
+        /// 원근으로 바꾼 직후 나무가 한 그루도 안 나왔다. 확대도 100인데 표시중이
+        /// False였고 훑은 셀도 0이었다. 원인은 부등호가 아니라 <b>좌변</b>이었다 —
+        /// 스캐터가 카메라 높이에서 확대도를 되돌려 냈는데, 카메라 높이를 지표
+        /// 기준으로 바꾸면서 그 값에 지형 고도가 섞였다.
+        ///
+        /// 그래서 이 프로브는 결론만 찍지 않고 비교식의 양변을 다 찍는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Tree Visibility")]
+        public static void RunTreeVisibilityProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
+
+            var grid = new FireGrid(config);
+
+            var report = new StringBuilder();
+            report.AppendLine($"[나무 가시성] 기울기 {config.CameraTiltDegrees:F0}도 · " +
+                              $"시야각 {config.CameraFieldOfView:F0}도 · 원근");
+            report.AppendLine($"  켜짐 임계 확대도 {config.TreeShowZoomLevel:G} · " +
+                              $"꺼짐 임계 확대도 {config.TreeHideZoomLevel:G}");
+            report.AppendLine($"  화면비 {ProbeAspect:F3} (16:9 고정 — 배치모드 기본값은 못 믿는다)");
+            report.AppendLine();
+            report.AppendLine("표시 판정  좌변 = ZoomLevelAt(러너의 화면세로셀) · 우변 = 임계");
+            report.AppendLine("셀 훑기    화면 아홉 점의 광선을 지형 표면에 떨궈 감싼 사각형");
+            report.AppendLine();
+            report.AppendLine("지도 16곳에서 재서 최소/중앙/최대로 낸다. 한 자리 값은 대표가 못 된다.");
+            report.AppendLine();
+            report.AppendLine("목표확대도  세로셀 |       훑은 셀      |         그루 수       | 드로우 최대삼각형");
+            report.AppendLine("                   |  최소   중앙   최대 |   최소   중앙    최대 |  콜");
+
+            var holder = new GameObject("VisProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("VisProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            try
+            {
+                renderer.EditorWire(
+                    AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                        "Assets/_Project/Data/FirePalette.asset"), library);
+                renderer.Bind(grid, config);
+
+                var scatter = new Render.TreeScatter();
+                scatter.Bind(grid, config, library, terrainHolder.transform, config.TerrainExaggeration);
+
+                report.AppendLine();
+                report.AppendLine("── 렌더 설정 (추측 말고 실제 값) ──");
+                report.AppendLine(scatter.DescribeRenderSetup());
+                report.AppendLine();
+
+                float cellSize = config.CellSizeMeters;
+                float tilt = config.CameraTiltDegrees;
+
+                // 한 자리만 재면 안 된다. 화면에 담기는 범위는 카메라가 어디에
+                // 서 있느냐에 따라 크게 달라진다 — 오르막을 보면 광선이 금방 막히고
+                // 내리막을 보면 멀리까지 간다. 지도 한가운데 한 점으로 쟀다가
+                // 실제 게임(20,847그루)을 5,970으로 보고했다. 여러 자리를 훑어
+                // 최소·중앙·최대로 낸다.
+                var spots = new List<Vector2>();
+                for (int sy = 1; sy <= 4; sy++)
+                    for (int sx = 1; sx <= 4; sx++)
+                        spots.Add(new Vector2(grid.Width * sx / 5f, grid.Height * sy / 5f));
+
+                foreach (float targetLevel in new[] { 100f, 70f, 40f })
+                {
+                    float cells = config.VisibleCellsAtZoomLevel(targetLevel);
+                    float height = config.CameraHeightForVisibleCells(cells);
+                    float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+
+                    var cellCounts = new List<float>();
+                    var treeCounts = new List<float>();
+                    var triangleCounts = new List<float>();
+                    int maxDrawCalls = 0;
+
+                    foreach (Vector2 spot in spots)
+                    {
+                        float spotSurface = renderer.SurfaceHeightAtGrid(spot.x, spot.y);
+
+                        camera.orthographic = false;
+                        camera.fieldOfView = config.CameraFieldOfView;
+                        camera.aspect = ProbeAspect;
+                        camera.nearClipPlane = Mathf.Max(0.3f, height * 0.02f);
+                        camera.farClipPlane = height * 60f + 100000f;
+                        camera.transform.SetPositionAndRotation(
+                            new Vector3(spot.x * cellSize, spotSurface + height,
+                                        spot.y * cellSize - back),
+                            Quaternion.Euler(tilt, 0f, 0f));
+
+                        bool spotRect = renderer.TryVisibleCellRect(
+                            camera, out int sx0, out int sy0, out int sx1, out int sy1);
+
+                        // 다시 만드는 게 없어질 때까지 돌린다. 두 번만 돌렸다가
+                        // 줌 페이드가 아직 0 근처라 그루 0으로 찍힌 자리가 있었다.
+                        int quiet = 0;
+                        for (int i = 0; i < 3000 && quiet < 5; i++)
+                        {
+                            scatter.Draw(camera, 1f / 60f, cells, spotRect, sx0, sy0, sx1, sy1);
+                            quiet = scatter.RebuiltChunks == 0 ? quiet + 1 : 0;
+                        }
+
+                        cellCounts.Add(scatter.ScannedCells);
+                        treeCounts.Add(scatter.DrawnTrees);
+                        triangleCounts.Add(scatter.TrianglesSubmitted);
+                        maxDrawCalls = Mathf.Max(maxDrawCalls, scatter.DrawCalls);
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,9:F0} {1,7:F1} {2,7:F0} {3,7:F0} {4,7:F0} | {5,8:F0} {6,8:F0} {7,8:F0} | {8,5} {9,12:N0}",
+                        targetLevel, cells,
+                        Mathf.Min(cellCounts.ToArray()), Median(cellCounts),
+                        Mathf.Max(cellCounts.ToArray()),
+                        Mathf.Min(treeCounts.ToArray()), Median(treeCounts),
+                        Mathf.Max(treeCounts.ToArray()),
+                        maxDrawCalls, Mathf.Max(triangleCounts.ToArray())));
+                }
+
+                // 판정 재료는 표와 따로 한 줄. 확대도 → 임계 비교의 좌변·우변이다.
+                {
+                    float cells = config.VisibleCellsAtZoomLevel(100f);
+                    float height = config.CameraHeightForVisibleCells(cells);
+                    float surface = renderer.SurfaceHeightAtGrid(grid.Width * 0.5f,
+                                                                 grid.Height * 0.5f);
+
+                    report.AppendLine();
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  확대도 100 기준 판정 재료 — 지표Y {0:F0} · 높이 {1:F0} · " +
+                        "카메라Y {2:F0} · 좌변(확대도) {3:F1} · 우변(켜짐임계) {4:F0}",
+                        surface, height, surface + height,
+                        config.ZoomLevelAt(cells), config.TreeShowZoomLevel));
+                }
+
+                // ── 확대도 100에서 켜기/끄기 비용 ───────────────────
+                // 그루 수가 0이면 아무것도 안 재는 것이라, 위에서 0이 아닌 것을
+                // 확인한 뒤에 잰다.
+                {
+                    float cells = config.VisibleCellsAtZoomLevel(100f);
+                    float height = config.CameraHeightForVisibleCells(cells);
+                    float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+
+                    // 지도 한가운데. CPU 비용은 자리에 따라 그루 수만큼만 달라지므로
+                    // 대표 한 자리에서 재고, 그루 수를 같이 적어 환산할 수 있게 한다.
+                    float focusX = grid.Width * 0.5f;
+                    float focusY = grid.Height * 0.5f;
+                    float surface = renderer.SurfaceHeightAtGrid(focusX, focusY);
+
+                    camera.aspect = ProbeAspect;
+                    camera.transform.SetPositionAndRotation(
+                        new Vector3(focusX * cellSize, surface + height, focusY * cellSize - back),
+                        Quaternion.Euler(tilt, 0f, 0f));
+
+                    bool hasRect = renderer.TryVisibleCellRect(
+                        camera, out int rx0, out int ry0, out int rx1, out int ry1);
+
+                    report.AppendLine();
+                    report.AppendLine("── 확대도 100에서 나무 켜기/끄기 (CPU만 · 200회 평균) ──");
+                    report.AppendLine("상태    ms/프레임    그루      삼각형");
+
+                    foreach (bool on in new[] { true, false })
+                    {
+                        scatter.Enabled = on;
+                        scatter.Draw(camera, 1f / 60f, cells, hasRect, rx0, ry0, rx1, ry1);
+
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 0; i < 200; i++)
+                            scatter.Draw(camera, 1f / 60f, cells, hasRect, rx0, ry0, rx1, ry1);
+                        watch.Stop();
+
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "{0,-6} {1,9:F3} {2,8} {3,11:N0}", on ? "켬" : "끔",
+                            watch.Elapsed.TotalMilliseconds / 200.0, scatter.DrawnTrees,
+                            scatter.TrianglesSubmitted));
+                    }
+
+                    scatter.Enabled = true;
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 청크 캐시가 실제로 일을 덜어 주는지, 청크 크기를 얼마로 할지 잰다.
+        ///
+        /// 세 가지 상황을 따로 잰다. 하나로 뭉뚱그리면 "캐시가 듣는다"는 결론이
+        /// 어느 상황에서 나온 것인지 알 수 없다.
+        ///   정지    카메라도 안 움직이고 셀도 안 변한다. 여기가 0에 가까워야 성공이다
+        ///   이동    카메라가 계속 움직인다. 새로 들어오는 청크를 다시 만든다
+        ///   화재    대형 화재가 번지는 중. 셀이 계속 변해 청크가 계속 더러워진다
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Tree Chunks")]
+        public static void RunTreeChunkProbe()
+        {
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine("[나무 청크] 상황별 프레임 비용과 청크 크기 선택");
+            report.AppendLine("정지 = 카메라·셀 모두 그대로 · 이동 = 카메라가 계속 움직임 · " +
+                              "화재 = 대형 화재 확산 중");
+            report.AppendLine();
+            report.AppendLine("청크 청크수 보관MB | 정지ms 재생성 | 이동ms 재생성 | 화재ms 재생성 | 사각형ms  그루(정지/화재)");
+
+            foreach (int chunkCells in new[] { 8, 16, 32, 64 })
+            {
+                SimConfig config = BuildScoringConfig();
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("treeChunkCells").intValue = chunkCells;
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                MeasureChunks(config, library, chunkCells, report);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        private static void MeasureChunks(SimConfig config, Render.TreeLibrary library,
+                                          int chunkCells, StringBuilder report)
+        {
+            var grid = new FireGrid(config);
+
+            var holder = new GameObject("ChunkProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("ChunkProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            try
+            {
+                renderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"), library);
+                renderer.Bind(grid, config);
+
+                var scatter = new Render.TreeScatter();
+                scatter.Bind(grid, config, library, terrainHolder.transform, config.TerrainExaggeration);
+
+                float cellSize = config.CellSizeMeters;
+                float tilt = config.CameraTiltDegrees;
+
+                float CellsAt(float level) => config.VisibleCellsAtZoomLevel(level);
+
+                void Place(float gx, float gy, float level)
+                {
+                    float height = config.CameraHeightForVisibleCells(CellsAt(level));
+                    float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+                    float surface = renderer.SurfaceHeightAtGrid(gx, gy);
+
+                    camera.orthographic = false;
+                    camera.fieldOfView = config.CameraFieldOfView;
+                    camera.aspect = ProbeAspect;
+                    camera.nearClipPlane = Mathf.Max(0.3f, height * 0.02f);
+                    camera.farClipPlane = height * 60f + 100000f;
+                    camera.transform.SetPositionAndRotation(
+                        new Vector3(gx * cellSize, surface + height, gy * cellSize - back),
+                        Quaternion.Euler(tilt, 0f, 0f));
+                }
+
+                // 사각형 계산(렌더러)과 나무 만들기(스캐터)를 따로 잰다.
+                // 둘 다 나무 때문에 도는 비용이지만 고치는 자리가 다르다.
+                var rectWatch = new System.Diagnostics.Stopwatch();
+                var drawWatch = new System.Diagnostics.Stopwatch();
+
+                void DrawOnce(float level)
+                {
+                    rectWatch.Start();
+                    bool hasRect = renderer.TryVisibleCellRect(
+                        camera, out int x0, out int y0, out int x1, out int y1);
+                    rectWatch.Stop();
+
+                    drawWatch.Start();
+                    scatter.Draw(camera, 1f / 60f, CellsAt(level), hasRect, x0, y0, x1, y1);
+                    drawWatch.Stop();
+                }
+
+                // 가만히 둬도 다시 만드는 게 없어질 때까지 돌린다.
+                //
+                // 고정 횟수로 예열했다가 틀렸다. 줌 페이드가 목표에 붙는 데 250프레임쯤
+                // 걸리는데 40프레임만 돌리고 쟀더니, 아직 페이드가 기어가는 중이라
+                // 청크가 계속 더러워졌고 그게 '정지 상태 비용'으로 찍혔다.
+                void WarmUp(float level)
+                {
+                    int quiet = 0;
+                    for (int i = 0; i < 3000 && quiet < 5; i++)
+                    {
+                        DrawOnce(level);
+                        quiet = scatter.RebuiltChunks == 0 ? quiet + 1 : 0;
+                    }
+                }
+
+                // 히스테리시스를 넘겨 나무를 켠다. 확대도 68에서 시작하면 켜짐 임계
+                // 70을 못 넘어 한 그루도 안 나온다 — 처음 쟀을 때 전부 0이었다.
+                Place(grid.Width * 0.5f, grid.Height * 0.5f, 100f);
+                WarmUp(100f);
+
+                // 게임에서 10.36ms가 나온 그 자리(확대도 68)로 내린다.
+                Place(grid.Width * 0.5f, grid.Height * 0.5f, 68f);
+                WarmUp(68f);
+
+                int trees = scatter.DrawnTrees;
+                double cachedMb = scatter.CachedBytes / 1048576.0;
+
+                double Run(System.Action<int> perFrame, out double rectMs, out double rebuilt)
+                {
+                    rectWatch.Reset();
+                    drawWatch.Reset();
+                    int rebuiltTotal = 0;
+
+                    for (int i = 0; i < 200; i++)
+                    {
+                        perFrame(i);
+                        rebuiltTotal += scatter.RebuiltChunks;
+                    }
+
+                    rectMs = rectWatch.Elapsed.TotalMilliseconds / 200.0;
+                    rebuilt = rebuiltTotal / 200.0;
+                    return drawWatch.Elapsed.TotalMilliseconds / 200.0;
+                }
+
+                // ── 정지 ────────────────────────────────────────────
+                double stillMs = Run(_ => DrawOnce(68f), out double stillRect, out double stillRebuilt);
+
+                // ── 이동 ────────────────────────────────────────────
+                double panMs = Run(i =>
+                {
+                    Place(grid.Width * 0.5f + i * 0.5f, grid.Height * 0.5f, 68f);
+                    DrawOnce(68f);
+                }, out double panRect, out double panRebuilt);
+
+                // ── 화재 ────────────────────────────────────────────
+                var mission = new Game.Mission(config, 555);
+                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+                float step = config.TickInterval;
+                for (float t = 0f; t < 900f; t += step) grid.Tick(step);
+
+                // 불의 무게중심은 이미 다 타서 나무가 없다. 화선 근처(중심에서
+                // 확산 방향으로 조금 앞)를 봐야 '셀이 계속 변하는' 상황이 잡힌다.
+                Vector2 front = grid.BurningCentroid + grid.SpreadDirection * 25f;
+                Place(Mathf.Clamp(front.x, 10f, grid.Width - 10f),
+                      Mathf.Clamp(front.y, 10f, grid.Height - 10f), 68f);
+                WarmUp(68f);
+                int fireTrees = scatter.DrawnTrees;
+
+                // 시뮬 틱은 시계 밖에서 돌린다. 안에 넣으면 확산 비용을 나무 비용으로
+                // 읽는다 — 처음 쟀을 때 화재 1.75ms가 대부분 그것이었다.
+                double fireMs = Run(_ => { grid.Tick(step); DrawOnce(68f); },
+                                    out double fireRect, out double fireRebuilt);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4} {1,7} {2,7:F1} | {3,6:F3} {4,6:F1} | {5,6:F3} {6,6:F1} | " +
+                    "{7,6:F3} {8,6:F1} | {9,6:F3} {10,12}",
+                    chunkCells,
+                    Mathf.CeilToInt(grid.Width / (float)chunkCells) *
+                    Mathf.CeilToInt(grid.Height / (float)chunkCells),
+                    cachedMb,
+                    stillMs, stillRebuilt, panMs, panRebuilt, fireMs, fireRebuilt,
+                    (stillRect + panRect + fireRect) / 3.0, $"{trees}/{fireTrees}"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+        }
+
+        /// <summary>
+        /// 게임에 넣은 자동 측정을 배치모드에서 그대로 돌린다.
+        ///
+        /// 같은 TreeBenchmark를 쓴다 — 측정 계획이 한 벌만 존재해야 두 결과를
+        /// 대조할 수 있다. 다른 것은 '한 프레임'의 뜻뿐이다. 게임은 실제 프레임
+        /// 시간을 재고, 여기는 화면이 없으므로 나무를 그리는 데 든 시간만 잰다.
+        /// 그래서 여기의 '끔' 값은 0에 가깝고 '나무ms'가 곧 켠 값이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Tree Cost (auto)")]
+        public static void RunTreeBenchmark()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
+
+            var grid = new FireGrid(config);
+
+            // 불을 키워 둔다. '화재 확산 중' 구간이 의미를 가지려면 실제로 타야 한다.
+            var mission = new Game.Mission(config, 555);
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+            float step = config.TickInterval;
+            for (float t = 0f; t < 900f; t += step) grid.Tick(step);
+
+            var holder = new GameObject("BenchCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("BenchTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            try
+            {
+                renderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"), library);
+                renderer.Bind(grid, config);
+
+                var scatter = new Render.TreeScatter();
+                scatter.Bind(grid, config, library, terrainHolder.transform, config.TerrainExaggeration);
+
+                var host = new BatchBenchHost(grid, config, renderer, scatter, camera);
+                var benchmark = new Render.TreeBenchmark();
+
+                // 측정이 끝난 뒤 상태가 그대로 돌아오는지 대조할 기준.
+                host.ApplyView(new Vector2(grid.Width * 0.5f, grid.Height * 0.5f), 55f);
+                string before = host.DescribeView();
+
+                benchmark.Begin(host);
+
+                // 게임의 Update 루프를 흉내낸다. 한 바퀴가 한 프레임이다.
+                for (int frame = 0; frame < 200000 && benchmark.Running; frame++)
+                {
+                    // 화재 구간이 의미를 가지려면 셀이 계속 변해야 한다.
+                    grid.Tick(step);
+
+                    float ms = host.DrawOnce();
+                    benchmark.Tick(ms);
+                }
+
+                string after = host.DescribeView();
+
+                Debug.Log((benchmark.Report ?? "[나무 측정] 끝나지 않았다.") +
+                          System.Environment.NewLine +
+                          "── 측정 전후 상태 ──" + System.Environment.NewLine +
+                          $"  전 {before}" + System.Environment.NewLine +
+                          $"  후 {after}" + System.Environment.NewLine +
+                          $"  → {(before == after ? "그대로 돌아왔다" : "달라졌다")}");
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+        }
+
+        /// <summary>배치모드용 측정 호스트. 화면이 없으므로 카메라를 직접 세운다.</summary>
+        private class BatchBenchHost : Render.ITreeBenchHost
+        {
+            private readonly FireGrid grid;
+            private readonly SimConfig config;
+            private readonly Render.FireGridRenderer renderer;
+            private readonly Render.TreeScatter scatter;
+            private readonly Camera camera;
+            private readonly System.Diagnostics.Stopwatch watch = new();
+
+            private Vector2 focus;
+            private float zoomLevel = 68f;
+            private Vector2 savedFocus;
+            private float savedZoom;
+
+            public BatchBenchHost(FireGrid grid, SimConfig config,
+                                  Render.FireGridRenderer renderer,
+                                  Render.TreeScatter scatter, Camera camera)
+            {
+                this.grid = grid;
+                this.config = config;
+                this.renderer = renderer;
+                this.scatter = scatter;
+                this.camera = camera;
+
+                focus = new Vector2(grid.Width * 0.5f, grid.Height * 0.5f);
+            }
+
+            public Render.TreeScatter Trees => scatter;
+
+            public Vector2 MapCells => new(grid.Width, grid.Height);
+
+            public Vector2 FireFrontCell
+            {
+                get
+                {
+                    // 배치모드는 한 프레임에 시뮬 한 틱을 돌리므로, 앞 구간을 도는
+                    // 동안 불이 다 타 버린다. 그러면 이 구간이 '정지'와 똑같아져
+                    // 아무것도 재지 않는다 — 실제로 재생성 0.0으로 찍혔다.
+                    // 꺼져 있으면 새로 붙인다. 게임에서는 이 가지를 안 탄다.
+                    if (grid.BurningCount <= 0) IgniteFreshFire();
+                    if (grid.BurningCount <= 0)
+                        return new Vector2(grid.Width * 0.5f, grid.Height * 0.5f);
+
+                    Vector2 front = grid.BurningCentroid + grid.SpreadDirection * 25f;
+                    return new Vector2(Mathf.Clamp(front.x, 10f, grid.Width - 10f),
+                                       Mathf.Clamp(front.y, 10f, grid.Height - 10f));
+                }
+            }
+
+            public void ApplyView(Vector2 focusCell, float level)
+            {
+                focus = focusCell;
+                zoomLevel = level;
+
+                float cellSize = config.CellSizeMeters;
+                float tilt = config.CameraTiltDegrees;
+                float cells = config.VisibleCellsAtZoomLevel(level);
+                float height = config.CameraHeightForVisibleCells(cells);
+                float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+                float surface = renderer.SurfaceHeightAtGrid(focusCell.x, focusCell.y);
+
+                camera.orthographic = false;
+                camera.fieldOfView = config.CameraFieldOfView;
+                camera.aspect = ProbeAspect;
+                camera.nearClipPlane = Mathf.Max(0.3f, height * 0.02f);
+                camera.farClipPlane = height * 60f + 100000f;
+                camera.transform.SetPositionAndRotation(
+                    new Vector3(focusCell.x * cellSize, surface + height,
+                                focusCell.y * cellSize - back),
+                    Quaternion.Euler(tilt, 0f, 0f));
+            }
+
+            public void SaveView() { savedFocus = focus; savedZoom = zoomLevel; }
+
+            public void RestoreView() => ApplyView(savedFocus, savedZoom);
+
+            /// <summary>연료가 남은 자리를 찾아 불을 붙이고 화선이 설 만큼 키운다.</summary>
+            private void IgniteFreshFire()
+            {
+                for (int attempt = 0; attempt < 400; attempt++)
+                {
+                    int x = 20 + (attempt * 37) % (grid.Width - 40);
+                    int y = 20 + (attempt * 61) % (grid.Height - 40);
+
+                    if (!grid.TryIgnite(x, y)) continue;
+
+                    float step = config.TickInterval;
+                    for (float t = 0f; t < 300f; t += step) grid.Tick(step);
+                    return;
+                }
+            }
+
+            /// <summary>측정 전후 상태를 눈으로 대조하기 위한 것.</summary>
+            public string DescribeView() =>
+                $"초점 ({focus.x:F1},{focus.y:F1}) · 확대도 {zoomLevel:F0} · " +
+                $"나무 Enabled {scatter.Enabled} · ForceShown {scatter.ForceShown}";
+
+            /// <summary>한 프레임 그리고 걸린 시간(ms)을 돌려준다.</summary>
+            public float DrawOnce()
+            {
+                float cells = config.VisibleCellsAtZoomLevel(zoomLevel);
+
+                watch.Restart();
+                bool hasRect = renderer.TryVisibleCellRect(
+                    camera, out int x0, out int y0, out int x1, out int y1);
+                scatter.Draw(camera, 1f / 60f, cells, hasRect, x0, y0, x1, y1);
+                watch.Stop();
+
+                return (float)watch.Elapsed.TotalMilliseconds;
+            }
+        }
+
+        /// <summary>
+        /// 거리 솎아내기가 깜빡이지 않는지 자동으로 본다.
+        ///
+        /// 솎아내기의 실패 모습은 하나다 — 카메라가 조금 움직일 때 남던 그루가 빠지고
+        /// 빠졌던 그루가 들어오는 '교체'. 그러면 화면에서 나무가 자글자글 떤다.
+        /// 그루마다 고정된 순위로 자르면 남는 집합이 포개지므로 교체가 안 일어난다.
+        /// 그게 실제로 그런지를 두 가지로 확인한다.
+        ///
+        ///   단조성   카메라를 멀리 보낼수록 그 청크의 그루가 줄기만 하는가
+        ///   떨림     아주 천천히 밀 때 프레임 간 그루 수가 오르내리지 않는가
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Tree Thinning")]
+        public static void RunTreeThinProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
+
+            var grid = new FireGrid(config);
+
+            var holder = new GameObject("ThinProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("ThinProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            var report = new StringBuilder();
+            report.AppendLine($"[나무 솎아내기] 시작 거리 {config.TreeThinStartCells:G}셀 · " +
+                              $"최소 비율 {config.TreeThinMinRatio:P0} · " +
+                              $"단계 {config.TreeThinBands}개");
+            report.AppendLine("단계별 남기는 비율");
+
+            for (int band = 0; band <= config.TreeThinBands; band++)
+            {
+                float distance = config.TreeThinStartCells * band;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  단계 {0}  거리 {1,6:F0}셀 넘으면   {2,6:P0}",
+                    band, distance, config.TreeKeepRatioForBand(band)));
+            }
+
+            try
+            {
+                renderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"), library);
+                renderer.Bind(grid, config);
+
+                var scatter = new Render.TreeScatter { ForceShown = true };
+                scatter.Bind(grid, config, library, terrainHolder.transform, config.TerrainExaggeration);
+
+                float cellSize = config.CellSizeMeters;
+                float tilt = config.CameraTiltDegrees;
+                float cells = config.VisibleCellsAtZoomLevel(68f);
+                float height = config.CameraHeightForVisibleCells(cells);
+                float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
+
+                void Place(float gx, float gy)
+                {
+                    float surface = renderer.SurfaceHeightAtGrid(
+                        Mathf.Clamp(gx, 0f, grid.Width - 1f),
+                        Mathf.Clamp(gy, 0f, grid.Height - 1f));
+
+                    camera.orthographic = false;
+                    camera.fieldOfView = config.CameraFieldOfView;
+                    camera.aspect = ProbeAspect;
+                    camera.nearClipPlane = Mathf.Max(0.3f, height * 0.02f);
+                    camera.farClipPlane = height * 60f + 100000f;
+                    camera.transform.SetPositionAndRotation(
+                        new Vector3(gx * cellSize, surface + height, gy * cellSize - back),
+                        Quaternion.Euler(tilt, 0f, 0f));
+                }
+
+                int Draw()
+                {
+                    bool hasRect = renderer.TryVisibleCellRect(
+                        camera, out int x0, out int y0, out int x1, out int y1);
+                    scatter.Draw(camera, 1f / 60f, cells, hasRect, x0, y0, x1, y1);
+                    return scatter.DrawnTrees;
+                }
+
+                // ── 떨림: 아주 천천히 민다 ────────────────────────────
+                //
+                // 솎아내기를 끈 대조군을 같이 잰다. 이 지형은 화면 사각형을 지형
+                // 광선으로 내기 때문에 원래도 프레임마다 사각형이 출렁인다.
+                // 대조군 없이 재면 그 출렁임을 솎아내기 탓으로 읽는다.
+                report.AppendLine();
+                report.AppendLine("── 천천히 패닝(프레임당 0.1셀 · 600프레임) ──");
+                report.AppendLine("솎아내기   최대변화  방향뒤집힘  재생성/프레임   평균그루");
+
+                var thinTweak = new SerializedObject(config);
+
+                foreach (bool thinning in new[] { false, true })
+                {
+                    thinTweak.FindProperty("treeThinMinRatio").floatValue = thinning ? 0.25f : 1f;
+                    thinTweak.ApplyModifiedPropertiesWithoutUndo();
+
+                    Place(100f, 100f);
+                    for (int i = 0; i < 90; i++) Draw();
+
+                    int previous = Draw();
+                    int maxJump = 0, reversals = 0, lastSign = 0, rebuilt = 0;
+                    long treeTotal = 0;
+
+                    for (int i = 0; i < 600; i++)
+                    {
+                        Place(100f + i * 0.1f, 100f);
+                        int now = Draw();
+                        rebuilt += scatter.RebuiltChunks;
+                        treeTotal += now;
+
+                        int delta = now - previous;
+                        maxJump = Mathf.Max(maxJump, Mathf.Abs(delta));
+
+                        // 방향이 뒤집힌 횟수. 늘었다 줄었다를 반복하면 떠는 것이다.
+                        if (Mathf.Abs(delta) > 200)
+                        {
+                            int sign = delta > 0 ? 1 : -1;
+                            if (lastSign != 0 && sign != lastSign) reversals++;
+                            lastSign = sign;
+                        }
+
+                        previous = now;
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-9} {1,9} {2,10} {3,14:F2} {4,10:F0}",
+                        thinning ? "켬" : "끔(대조)", maxJump, reversals,
+                        rebuilt / 600f, treeTotal / 600.0));
+                }
+
+                report.AppendLine("  두 줄의 최대변화·뒤집힘이 비슷하면 그 출렁임은 솎아내기가");
+                report.AppendLine("  아니라 화면 사각형 계산에서 오는 것이다.");
+
+                // ── 단조성: 한 청크를 두고 멀어진다 ──────────────────
+                report.AppendLine();
+                report.AppendLine("── 카메라를 멀리 보내며 같은 자리를 본다 ──");
+                report.AppendLine("  카메라 위치   그 자리 그루   단계");
+
+                int lastTrees = int.MaxValue;
+                bool monotone = true;
+
+                for (int step = 0; step <= 8; step++)
+                {
+                    // 같은 목표(100,100)를 계속 보되 카메라를 뒤로 물린다.
+                    float offset = step * 30f;
+                    Place(100f, 100f - offset);
+                    for (int i = 0; i < 20; i++) Draw();
+
+                    // 목표 자리 한 청크만 따로 본다. 캐시 경로의 실제 값이라야
+                    // 거리 단계가 반영된다.
+                    if (!scatter.TryChunkAt(100, 100, out int local, out int band)) continue;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,6:F0}셀 뒤    {1,10}   {2,4}", offset, local, band));
+
+                    if (local > lastTrees) monotone = false;
+                    lastTrees = local;
+                }
+
+                report.AppendLine($"  → {(monotone ? "멀어질수록 줄기만 한다" : "늘어난 구간이 있다 — 교체")}");
+
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 지형 표시 과장이 정말 표시 전용인지 확인한다.
+        ///
+        /// 코드를 읽으면 확산·이동·경로탐색이 전부 원래 고도(cell.elevation)를 쓰고,
+        /// 과장은 Render/ 안에서만 곱해진다. 하지만 읽어서 그런 것과 실제로 그런
+        /// 것은 다르므로, 배율을 바꿔 가며 대형 화재를 돌려 소수점까지 비교한다.
+        ///
+        /// 클릭 좌표도 같이 본다. 카메라 높이·화면 광선·나무 높이가 모두 과장된
+        /// 표면을 쓰므로, 하나라도 옛 배율을 들고 있으면 여기서 어긋난다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Terrain Exaggeration")]
+        public static void RunExaggerationProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[지형 과장] 표시 전용인지 확인 — 대형 화재 1시드 · 미션 11 · 480분");
+            report.AppendLine("배율이 시뮬에 새면 아래 네 열 중 하나가 달라진다.");
+            report.AppendLine();
+            report.AppendLine("배율    소실    진화   화선중심        최대반경 | 클릭오차(셀)  가림");
+
+            foreach (float exaggeration in new[] { 1.6f, 1.0f, 0.5f })
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("terrainExaggeration").floatValue = exaggeration;
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                // ── 시뮬 ────────────────────────────────────────────
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+
+                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step);
+                    units.Tick(step, grid);
+                    mission.Tick(step, grid, units, units.Station);
+
+                    if (mission.Phase == Game.MissionPhase.Report) break;
+                }
+
+                // ── 클릭 좌표 ───────────────────────────────────────
+                MeasureClickError(config, exaggeration, out float worst, out int blocked);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4:F1} {1,7} {2,7}   ({3,6:F2},{4,6:F2}) {5,8:F0} | {6,10:F4} {7,6}",
+                    exaggeration, grid.LostCount, grid.SuppressedCount,
+                    grid.BurningCentroid.x, grid.BurningCentroid.y, grid.MaxRadiusCells,
+                    worst, blocked));
+            }
+
+            report.AppendLine();
+            report.AppendLine("소실·진화·화선중심·최대반경이 세 줄 모두 같아야 표시 전용이다.");
+            report.AppendLine("클릭 오차는 셀 반 칸(0.5) 미만이면 같은 칸을 찍는다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>그 배율에서 화면 클릭 ↔ 격자 좌표 왕복 오차의 최댓값.</summary>
+        private static void MeasureClickError(SimConfig config, float exaggeration,
+                                              out float worst, out int blocked)
+        {
+            worst = 0f;
+            blocked = 0;
+
+            var grid = new FireGrid(config);
+            int w = grid.Width, h = grid.Height;
+
+            // 귀퉁이·중앙에 더해 가장 높은 산과 가장 낮은 골짜기. 고도차가 있는
+            // 곳이 어긋나기 쉬운 자리다.
+            int highX = w / 2, highY = h / 2, lowX = w / 2, lowY = h / 2;
+            float highest = float.MinValue, lowest = float.MaxValue;
+
+            for (int y = 6; y < h - 6; y++)
+            {
+                for (int x = 6; x < w - 6; x++)
+                {
+                    float e = grid.GetCell(x, y).elevation;
+                    if (e > highest) { highest = e; highX = x; highY = y; }
+                    if (e < lowest) { lowest = e; lowX = x; lowY = y; }
+                }
+            }
+
+            var samples = new List<(int x, int y)>
+            {
+                (6, 6), (w - 7, 6), (6, h - 7), (w - 7, h - 7), (w / 2, h / 2),
+                (highX, highY), (lowX, lowY),
+            };
+
+            foreach ((int sx, int sy) in samples)
+            {
+                float error = RoundTripError(grid, config, sx, sy, out _);
+
+                // 능선에 가려 안 보이는 지점은 변환 오차가 아니다.
+                if (error > 1.5f) { blocked++; continue; }
+                worst = Mathf.Max(worst, error);
+            }
+        }
+
+        /// <summary>
+        /// 등고선이 경사를 읽을 만한지 잰다.
+        ///
+        /// 표시 과장을 0.5로 내리면 화면에서 경사가 거의 안 보인다. 경사는 확산
+        /// 3대 변수 중 하나라 플레이어가 읽을 수 있어야 하고, 그 일을 등고선이
+        /// 대신할 수 있는지가 문제다.
+        ///
+        /// "선이 보이냐"가 아니라 "선 사이 간격으로 경사를 읽을 수 있냐"를 본다.
+        /// 등고선은 간격이 좁을수록 급경사라는 뜻이므로, 급경사와 완경사에서
+        /// 선 간격이 실제로 구분될 만큼 벌어져야 정보가 된다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Contours")]
+        public static void RunContourProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+
+            var report = new StringBuilder();
+            report.AppendLine($"[등고선] 시드 {config.Seed} · " +
+                              $"표시 과장 {config.TerrainExaggeration:F1}배");
+
+            // 고도 범위와 경사 분포부터. 이게 등고선이 다룰 원재료다.
+            float lowest = float.MaxValue, highest = float.MinValue;
+            float slopeSum = 0f, slopeMax = 0f;
+            int count = 0;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    lowest = Mathf.Min(lowest, cell.elevation);
+                    highest = Mathf.Max(highest, cell.elevation);
+                    slopeSum += cell.slope;
+                    slopeMax = Mathf.Max(slopeMax, cell.slope);
+                    count++;
+                }
+            }
+
+            report.AppendLine($"  고도 {lowest:F0}~{highest:F0}m (범위 {highest - lowest:F0}m) · " +
+                              $"경사 평균 {slopeSum / count:F1}° · 최대 {slopeMax:F1}°");
+            report.AppendLine();
+            report.AppendLine("간격    띠 수   등고선 셀   화면 비중  급경사 선간격  완경사 선간격");
+
+            foreach (float interval in new[] { 250f, 150f, 100f, 50f, 25f })
+            {
+                int bands = Mathf.CeilToInt((highest - lowest) / interval);
+                int contourCells = 0;
+
+                for (int y = 0; y < grid.Height; y++)
+                {
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        if (IsContourAt(grid, x, y, interval)) contourCells++;
+                    }
+                }
+
+                // 선 사이 거리 = 간격 ÷ tan(경사). 급경사와 완경사에서 이 값이
+                // 눈에 띄게 달라야 등고선으로 경사를 읽을 수 있다.
+                float steep = SlopePercentile(grid, 0.9f);
+                float gentle = SlopePercentile(grid, 0.3f);
+
+                float steepSpacing = SpacingCells(interval, steep, config.CellSizeMeters);
+                float gentleSpacing = SpacingCells(interval, gentle, config.CellSizeMeters);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,4:F0}m {1,7} {2,11} {3,10:P1} {4,12:F1}셀 {5,12:F1}셀",
+                    interval, bands, contourCells,
+                    contourCells / (float)(grid.Width * grid.Height),
+                    steepSpacing, gentleSpacing));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  급경사 = 경사 상위 10 % 지점 · 완경사 = 하위 30 % 지점");
+            report.AppendLine("  두 선간격이 비슷하면 등고선으로 경사를 못 읽는다.");
+            report.AppendLine("  선간격이 1셀 밑이면 선이 뭉개져 띠가 아니라 면으로 보인다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        private static bool IsContourAt(FireGrid grid, int x, int y, float interval)
+        {
+            int Band(int bx, int by) =>
+                Mathf.FloorToInt(grid.GetCell(bx, by).elevation / interval);
+
+            int band = Band(x, y);
+            if (x + 1 < grid.Width && Band(x + 1, y) != band) return true;
+            if (y + 1 < grid.Height && Band(x, y + 1) != band) return true;
+            return false;
+        }
+
+        /// <summary>경사 분포에서 그 백분위 값(도).</summary>
+        private static float SlopePercentile(FireGrid grid, float percentile)
+        {
+            var slopes = new List<float>(grid.Width * grid.Height);
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                    slopes.Add(grid.GetCell(x, y).slope);
+
+            slopes.Sort();
+            return slopes[Mathf.Clamp(Mathf.FloorToInt(slopes.Count * percentile),
+                                      0, slopes.Count - 1)];
+        }
+
+        /// <summary>그 경사에서 등고선 사이가 몇 셀 떨어지는지.</summary>
+        private static float SpacingCells(float interval, float slopeDegrees, float cellSize)
+        {
+            float tan = Mathf.Tan(Mathf.Max(0.05f, slopeDegrees) * Mathf.Deg2Rad);
+            return interval / tan / cellSize;
+        }
+
         /// <summary>급수 프로브가 기체 하나를 추적하는 상태.</summary>
         private class ScoopTrace
         {
