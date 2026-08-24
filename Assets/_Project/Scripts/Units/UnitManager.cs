@@ -279,6 +279,12 @@ namespace Bushfire.Units
             // 이동 명령으로 해석돼 대원이 엉뚱한 데로 걸어간다.
             FireTruck clickedTruck = FindTruckNear(cell);
 
+            // 한 점을 찍어도 소방차마다 다른 자리를 준다. 안 그러면 전부 한 칸에 겹쳐
+            // 서고, 담당 구역(commandAnchor)도 전부 같은 점이 되어 배치가 의미를 잃는다.
+            // 급수는 예외다 — 급수 지점 반경 안에 들어가야 물이 나오므로 흩으면 안 된다.
+            Dictionary<FireTruck, Vector2Int> spread =
+                point != null ? null : SpreadTargets(grid, cell);
+
             var messages = new List<string>();
 
             foreach (Unit unit in selected)
@@ -293,7 +299,10 @@ namespace Bushfire.Units
                     // 불붙은 셀을 찍으면 진화 임무, 빈 땅이면 단순 이동이다.
                     // 물을 쓰는 쪽은 명확히 "불"을 찍었을 때만 발동한다.
                     case FireTruck truck:
-                        messages.Add(OrderTruck(grid, truck, cell, useRoads));
+                        messages.Add(OrderTruck(grid, truck, cell,
+                                                spread != null && spread.TryGetValue(truck, out Vector2Int spot)
+                                                    ? spot : cell,
+                                                useRoads));
                         break;
 
                     // 소방차를 찍었으면 이동이 아니라 재탑승이다.
@@ -324,7 +333,14 @@ namespace Bushfire.Units
         /// 우클릭 한 번으로 갈린다. 연소중이면 진화 임무, 아니면 이동.
         /// 극한 등급은 물이 증발하므로 임무를 받지 않고 경고만 낸다.
         /// </summary>
-        private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell, bool useRoads)
+        /// <param name="cell">플레이어가 찍은 셀. 임무 종류와 접근 거리를 정한다.</param>
+        /// <param name="destination">
+        /// 이 차가 실제로 갈 자리. 여러 대면 서로 겹치지 않게 흩어진 값이 들어온다.
+        /// 임무 판정을 찍은 셀로 하는 이유는, 흩어진 자리가 마침 안 타는 셀이면
+        /// "불을 찍었는데 단순 이동"이 되어 접근 거리 없이 불 속으로 들어가기 때문이다.
+        /// </param>
+        private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
+                                  Vector2Int destination, bool useRoads)
         {
             CellState state = grid.InBounds(cell.x, cell.y)
                 ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
@@ -347,14 +363,15 @@ namespace Bushfire.Units
 
             // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
             // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.
-            IReadOnlyList<Vector2Int> route = Route(grid, truck.CurrentCell, cell, useRoads);
-            Vector2 destination = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
-            if (route == null && !grid.IsPathClearOfFire(truck.Position, destination))
+            IReadOnlyList<Vector2Int> route = Route(grid, truck.CurrentCell, destination, useRoads);
+            Vector2 arrival = new Vector2(destination.x + 0.5f, destination.y + 0.5f);
+            if (route == null && !grid.IsPathClearOfFire(truck.Position, arrival))
                 return $"{truck.Name}: 그 직선 경로가 불을 통과한다 — 우회하거나 도로로 갈 것";
 
-            truck.OrderMove(cell, route, standoff);
+            // 담당 구역은 이 차가 실제로 선 자리로 잡힌다. OrderMove가 그렇게 한다.
+            truck.OrderMove(destination, route, standoff);
 
-            if (!onFire) return $"{truck.Name}: ({cell.x},{cell.y})로 이동";
+            if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
 
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
             return config.SuppressionWaterFor(grade) <= 0f
@@ -383,6 +400,117 @@ namespace Bushfire.Units
             }
 
             return "살수는 소방차를 선택해야 한다.";
+        }
+
+        /// <summary>
+        /// 목표 지점 둘레로 소방차를 흩어 놓는다.
+        ///
+        /// 대형(隊形)을 정하지 않는다. 목표에서 가까운 칸부터 훑어 조건을 만족하는
+        /// 첫 칸을 주는 것이 전부다 — 줄이나 원 같은 모양을 강요하면 지형이 그 모양을
+        /// 허락하지 않는 자리에서 전부 어그러진다. 결과적으로 목표를 중심으로
+        /// 겹치지 않게 뭉쳐 서고, 그 이상은 지형이 정한다.
+        ///
+        /// 조건은 셋이다.
+        ///   설 수 있는 자리인가(하천·불 위가 아닌가)
+        ///   이미 배분된 자리와 최소 간격 이상 떨어졌는가
+        ///   명령을 안 받은 다른 유닛(헬기 포함)과도 떨어졌는가
+        ///
+        /// 못 찾으면 찍은 칸을 그대로 준다. 명령을 무시하는 것보다는 겹치는 게 낫다.
+        /// </summary>
+        private Dictionary<FireTruck, Vector2Int> SpreadTargets(FireGrid grid, Vector2Int centre)
+        {
+            var movers = new List<FireTruck>();
+            foreach (Unit unit in selected)
+                if (unit is FireTruck { Lost: false } truck) movers.Add(truck);
+
+            var assignment = new Dictionary<FireTruck, Vector2Int>();
+            if (movers.Count == 0) return assignment;
+
+            float spacing = config.UnitSpacingCells;
+            if (spacing <= 0f)
+            {
+                // 분산을 끈 상태. 예전 동작 그대로 전부 한 점으로 간다.
+                foreach (FireTruck truck in movers) assignment[truck] = centre;
+                return assignment;
+            }
+
+            // 명령을 안 받는 유닛은 제자리에 남으므로 그 자리를 피해야 한다.
+            // 헬기도 여기 들어간다 — 지상에 표식이 겹치는 것은 소방차끼리와 똑같다.
+            var occupied = new List<Vector2>();
+            foreach (Unit unit in units)
+            {
+                if (unit.Lost) continue;
+                if (unit is FireTruck truck && movers.Contains(truck)) continue;
+                occupied.Add(unit.Position);
+            }
+
+            // 가까운 칸부터. 인원수에 맞춰 반경을 잡되 최소 여유는 둔다.
+            int radius = Mathf.CeilToInt(spacing * Mathf.Sqrt(movers.Count) + spacing) + 2;
+
+            // 목표에 가까운 차부터 배분한다. 모양을 정하는 게 아니라 순서만 정하는 것이다 —
+            // 먼 차가 먼저 좋은 자리를 가져가면 서로 경로가 엇갈려 이동이 길어진다.
+            movers.Sort((a, b) =>
+                Vector2.SqrMagnitude(a.Position - CellCentre(centre))
+                       .CompareTo(Vector2.SqrMagnitude(b.Position - CellCentre(centre))));
+
+            float spacingSqr = spacing * spacing;
+
+            foreach (FireTruck truck in movers)
+            {
+                Vector2Int best = centre;
+                bool found = false;
+
+                for (int ring = 0; ring <= radius && !found; ring++)
+                {
+                    for (int oy = -ring; oy <= ring && !found; oy++)
+                    {
+                        for (int ox = -ring; ox <= ring; ox++)
+                        {
+                            // 링의 테두리만 본다. 안쪽은 앞 링에서 이미 봤다.
+                            if (ring > 0 && Mathf.Abs(ox) != ring && Mathf.Abs(oy) != ring) continue;
+
+                            var candidate = new Vector2Int(centre.x + ox, centre.y + oy);
+                            if (!CanStandAt(grid, candidate)) continue;
+
+                            Vector2 point = CellCentre(candidate);
+                            if (TooClose(point, occupied, spacingSqr)) continue;
+
+                            best = candidate;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+
+                assignment[truck] = best;
+                occupied.Add(CellCentre(best));
+            }
+
+            return assignment;
+        }
+
+        private static Vector2 CellCentre(Vector2Int cell) =>
+            new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+
+        private static bool TooClose(Vector2 point, List<Vector2> taken, float spacingSqr)
+        {
+            foreach (Vector2 other in taken)
+                if (Vector2.SqrMagnitude(point - other) < spacingSqr) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 소방차가 설 수 있는 칸인가. 하천에는 못 들어가고 타는 셀 위에도 못 선다.
+        /// 경로탐색은 하천을 비싼 칸으로만 볼 뿐 막지 않으므로, 목적지 판정은 여기서 한다.
+        /// </summary>
+        private static bool CanStandAt(FireGrid grid, Vector2Int cell)
+        {
+            if (!grid.InBounds(cell.x, cell.y)) return false;
+
+            Cell data = grid.GetCell(cell.x, cell.y);
+            if (data.isWater) return false;
+
+            return data.state is not (CellState.Burning or CellState.Igniting);
         }
 
         /// <summary>도로 우선 경로. 직선 모드면 경로 없이 목표만 준다.</summary>

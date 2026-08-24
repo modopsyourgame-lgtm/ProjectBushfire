@@ -1099,9 +1099,87 @@ namespace Bushfire.Sim
         [Range(0.02f, 0.5f)]
         [SerializeField] private float zoomStepPerNotch = 0.15f;
 
+        // ── 카메라 자세 ────────────────────────────────────────────
+        // 완전 탑다운 직교에서 기울인 원근으로 바꿨다. 나무를 세워 놔도 위에서만
+        // 보면 원판으로 보여 입체감이 안 났다. 입체감은 각도만으로는 안 나온다 —
+        // 원근이 있어야 가까운 것이 크고 먼 것이 작아진다.
+        //
+        // 방위각(좌우 회전)은 없다. 기울기만 준다.
+        // 지형 높이를 이 배로 부풀려 '그린다'. 표시 전용이다 — 확산 계산의 경사도,
+        // 유닛 이동도, 경로탐색 비용도 전부 원래 고도(cell.elevation)를 쓴다.
+        //
+        // 탑다운일 때는 높이가 안 보여 1.6배여도 티가 안 났는데, 기울인 카메라로
+        // 바꾸니 경사가 과하게 드러났다. 눈으로 정하라고 키에 걸어 뒀다.
+        // 1.6에서 0.5로 내렸다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
+        // 경사를 읽는 일은 등고선(분석 뷰)이 맡는다 — 등고선은 원래 고도를 쓰므로
+        // 과장을 낮춰도 읽히는 정보가 줄지 않는다.
+        [Tooltip("지형 높이 표시 과장. 표시 전용이라 시뮬 결과에 영향이 없다.")]
+        [Range(0.2f, 3f)]
+        [SerializeField] private float terrainExaggeration = 0.5f;
+
+        [Tooltip("수평 기준 내려다보는 각도(도). 90이면 완전 탑다운이다. 게임 중 고정.")]
+        [Range(15f, 90f)]
+        [SerializeField] private float cameraTiltDegrees = 35f;
+
+        [Tooltip("세로 시야각(도). 클수록 원근이 과장된다.")]
+        [Range(20f, 80f)]
+        [SerializeField] private float cameraFieldOfView = 45f;
+
+
+        // 나무는 확대했을 때만 선다. 멀리서는 지형 색이 정보이고, 나무를 그리면
+        // 색을 가려 연료 판별이 오히려 어려워진다.
+        //
+        // 임계가 하나면 그 값 근처에서 휠을 한 칸만 건드려도 켜졌다 꺼졌다 껌뻑인다.
+        // 그래서 켜는 값과 끄는 값을 따로 둔다(히스테리시스). 한 번 켜지면 훨씬
+        // 축소할 때까지 유지되므로 경계에서 흔들릴 구간 자체가 없어진다.
+        [Tooltip("확대도가 이 값 이상이면 나무가 나타난다(0~100, 100이 최대 확대).")]
+        [Range(0f, 100f)]
+        [SerializeField] private float treeShowZoomLevel = 70f;
+
+        [Tooltip("나타난 뒤 확대도가 이 값 밑으로 내려가면 사라진다. 켜는 값보다 낮아야 한다.")]
+        [Range(0f, 100f)]
+        [SerializeField] private float treeHideZoomLevel = 40f;
+
+        // 나무 인스턴스 행렬을 청크 단위로 만들어 두고 다시 쓴다. 매 프레임 전부
+        // 다시 만들면 그루당 0.39µs가 들어 2만 6천 그루에서 10.4ms였다.
+        //
+        // 작으면 청크 수가 늘어 화면 판정과 제출 횟수가 늘고, 크면 셀 하나가
+        // 변할 때 다시 만드는 양이 커진다. 실측 근거는 Probe Tree Chunks 참조.
+        [Tooltip("나무 인스턴스를 묶어 보관하는 청크 한 변의 셀 수.")]
+        [Range(4, 64)]
+        [SerializeField] private int treeChunkCells = 16;
+
+        // 거리에 따라 먼 나무를 솎아낸다.
+        //
+        // 비용은 확대도가 아니라 그루 수에 붙는다. 확대도 68의 나쁜 자리(72,225그루
+        // 5.49ms)가 확대도 40의 좋은 자리(43,185그루 6.18ms)와 비슷하게 나온 것이
+        // 그 증거다. 확대도는 대리 변수고 진짜 변수는 카메라가 내리막을 보느냐다.
+        // 그래서 표시 임계를 올리는 것으로는 안 되고 먼 쪽을 솎아야 한다.
+        //
+        // 가까운 밀도는 건드리지 않는다 — 눈으로 적절하다고 판정한 것이 그 밀도다.
+        [Tooltip("이 거리(셀)까지는 나무를 그대로 다 그린다. 그 너머부터 솎아낸다.")]
+        [Min(5f)]
+        [SerializeField] private float treeThinStartCells = 60f;
+
+        [Tooltip("가장 먼 단계에서 남기는 비율. 0.25면 네 그루 중 한 그루만 남는다.")]
+        [Range(0.05f, 1f)]
+        [SerializeField] private float treeThinMinRatio = 0.25f;
+
+        [Tooltip("거리 단계 수. 연속으로 하면 청크가 매 프레임 다시 만들어진다.\n" +
+                 "잘게 끊을수록 부드럽지만 재생성이 늘어난다.")]
+        [Range(1, 8)]
+        [SerializeField] private int treeThinBands = 4;
+
         [Header("급수 지점")]
         [Min(0)]
         [SerializeField] private int waterPointCount = 3;
+
+        // 여러 대를 한 번에 이동시키면 전부 한 점으로 몰려 서로 겹친다.
+        // 목표 지점 둘레로 이 거리만큼 떼어 놓는다. 유닛 표식이 3셀이라
+        // 4셀이면 표식이 딱 안 붙는 최소치에 여유가 조금 있는 정도다.
+        [Tooltip("유닛끼리 최소한 이만큼(셀)은 떨어뜨린다. 0이면 분산하지 않는다.")]
+        [Min(0f)]
+        [SerializeField] private float unitSpacingCells = 4f;
 
         [Tooltip("이 거리(셀) 안에 들어오면 급수가 시작된다.")]
         [SerializeField] private float waterPointRadiusCells = 4f;
@@ -1170,12 +1248,161 @@ namespace Bushfire.Sim
         public float ZoomMinCellsVisible => Mathf.Max(2f, zoomMinCellsVisible);
         public float ZoomMaxCellsVisible => Mathf.Max(ZoomMinCellsVisible, zoomMaxCellsVisible);
         public float ZoomStepPerNotch => zoomStepPerNotch;
+
+        /// <summary>지형 높이 표시 과장. 표시 전용이다.</summary>
+        public float TerrainExaggeration => Mathf.Clamp(terrainExaggeration, 0.2f, 3f);
+
+        /// <summary>표시 과장을 한 단계 옮기고 결과를 돌려준다.</summary>
+        public float StepTerrainExaggeration(float direction)
+        {
+            terrainExaggeration = Mathf.Clamp(terrainExaggeration + direction * 0.1f, 0.2f, 3f);
+            return terrainExaggeration;
+        }
+
+        // 게임 중에 바꾸지 않는다. 눈으로 맞춘 뒤 확정한 값이고, 돌리면 화면 좌표
+        // 변환과 나무 그리는 범위가 같이 흔들린다. 조절이 필요하면 애셋에서 고친다.
+        public float CameraTiltDegrees => Mathf.Clamp(cameraTiltDegrees, 15f, 90f);
+        public float CameraFieldOfView => Mathf.Clamp(cameraFieldOfView, 20f, 80f);
+
+        /// <summary>
+        /// 원근으로 바꾸면서 "화면 세로 몇 셀"의 뜻을 다시 정해야 했다.
+        ///
+        /// 직교에서는 화면 어디서나 축척이 같아 그냥 셀 수를 세면 됐다. 원근에서는
+        /// 화면 위(먼 쪽)가 늘어나고 아래(가까운 쪽)가 좁아져 한 숫자로 안 잡힌다.
+        ///
+        /// 그래서 <b>화면 중앙 지점의 지면 축척</b>을 기준으로 삼는다.
+        /// "화면 중앙과 같은 축척이 화면 전체에 걸쳐 있다면 세로로 몇 셀이 보이는가"다.
+        /// 화면 전체의 실제 지면 범위(위 끝 광선 ~ 아래 끝 광선)를 쓰지 않은 이유는,
+        /// 기울기가 낮아지면 위 끝 광선이 지평선에 가까워져 그 값이 발산하기 때문이다 —
+        /// 기울기 25도·시야각 45도면 위 끝이 수평에서 2.5도라 지면 범위가 높이의
+        /// 22.9배가 되고, "25셀"을 맞추려면 카메라를 22m까지 내려야 한다(나무 높이다).
+        /// 중앙 축척 기준은 기울기를 바꿔도 그렇게 무너지지 않는다.
+        ///
+        ///   중앙에서 각도 1라디안당 지면 거리 = 높이 / sin²(기울기)
+        ///   화면 세로 셀 수 = 시야각(rad) × 높이 ÷ sin²(기울기) ÷ 셀 크기
+        ///
+        /// 실제로 화면에 담기는 범위는 이 값보다 넓다(원근이 먼 쪽을 늘린다).
+        /// 얼마나 넓은지는 기울기에 따라 달라지므로 벤치가 표로 찍는다.
+        /// </summary>
+        public float CameraHeightForVisibleCells(float visibleCells)
+        {
+            float sin = Mathf.Sin(CameraTiltDegrees * Mathf.Deg2Rad);
+            return visibleCells * CellSizeMeters * sin * sin /
+                   (CameraFieldOfView * Mathf.Deg2Rad);
+        }
+
+        /// <summary>위 식의 역. 카메라 높이에서 화면 세로 셀 수를 낸다.</summary>
+        public float VisibleCellsForCameraHeight(float height)
+        {
+            float sin = Mathf.Sin(CameraTiltDegrees * Mathf.Deg2Rad);
+            return height * (CameraFieldOfView * Mathf.Deg2Rad) /
+                   Mathf.Max(0.0001f, sin * sin * CellSizeMeters);
+        }
+
+        /// <summary>
+        /// 화면 위·아래 끝 광선이 기준 지면(y=0)에 닿는 거리. 카메라 지면 투영점 기준이다.
+        /// 진단이 "실제로 담기는 범위"를 재는 데 쓴다. 위 끝이 수평 위로 넘어가면
+        /// 지평선이 보이는 것이므로 무한대로 본다.
+        /// </summary>
+        public void GroundSpanAt(float height, out float near, out float far)
+        {
+            float half = CameraFieldOfView * 0.5f;
+            float lower = (CameraTiltDegrees + half) * Mathf.Deg2Rad;   // 아래 끝 = 더 가파르다
+            float upper = (CameraTiltDegrees - half) * Mathf.Deg2Rad;   // 위 끝 = 더 눕는다
+
+            near = height / Mathf.Tan(lower);
+            far = upper <= 0.0001f ? float.PositiveInfinity : height / Mathf.Tan(upper);
+        }
+
+        /// <summary>나무 인스턴스를 묶어 보관하는 청크 한 변의 셀 수.</summary>
+        public int TreeChunkCells => Mathf.Clamp(treeChunkCells, 4, 64);
+
+        /// <summary>이 거리(셀)까지는 솎지 않는다.</summary>
+        public float TreeThinStartCells => Mathf.Max(5f, treeThinStartCells);
+
+        /// <summary>가장 먼 단계에서 남기는 비율.</summary>
+        public float TreeThinMinRatio => Mathf.Clamp(treeThinMinRatio, 0.05f, 1f);
+
+        /// <summary>거리 단계 수.</summary>
+        public int TreeThinBands => Mathf.Clamp(treeThinBands, 1, 8);
+
+        /// <summary>
+        /// 카메라에서 그 거리(셀)에 있는 나무를 몇 비율로 남길지.
+        ///
+        /// 거리를 단계로 끊는다. 연속 함수로 하면 카메라가 조금만 움직여도 비율이
+        /// 달라져 청크가 매 프레임 다시 만들어지고, 캐시를 만들어 놓고 못 쓰게 된다.
+        /// 단계 안에서는 값이 같으므로 청크는 단계를 넘을 때만 다시 만들어진다.
+        /// </summary>
+        public float TreeKeepRatioAt(float distanceCells) =>
+            TreeKeepRatioForBand(TreeBandAt(distanceCells));
+
+        /// <summary>
+        /// 단계 번호로 바로 비율을 낸다.
+        ///
+        /// 거리로 되돌려 묻지 말 것. 단계 1의 대표 거리(=시작 거리)를 TreeBandAt에
+        /// 넣으면 경계라서 단계 0으로 떨어져 100%가 나온다. 그래서 단계 1이
+        /// 아무것도 안 솎는 채로 돌고 있었다.
+        /// </summary>
+        public float TreeKeepRatioForBand(int band) =>
+            Mathf.Lerp(1f, TreeThinMinRatio,
+                       Mathf.Clamp(band, 0, TreeThinBands) / (float)TreeThinBands);
+
+        /// <summary>그 거리가 몇 번째 단계인지. 0이면 솎지 않는 구간이다.</summary>
+        public int TreeBandAt(float distanceCells)
+        {
+            float start = TreeThinStartCells;
+            if (distanceCells <= start) return 0;
+
+            // 단계 하나의 폭도 시작 거리로 잡는다. 노출 값을 셋으로 유지하기 위해서다.
+            int band = Mathf.FloorToInt((distanceCells - start) / start) + 1;
+            return Mathf.Clamp(band, 0, TreeThinBands);
+        }
+
+        /// <summary>나무가 나타나는 확대도(0~100).</summary>
+        public float TreeShowZoomLevel => Mathf.Clamp(treeShowZoomLevel, 0f, 100f);
+
+        /// <summary>
+        /// 나무가 사라지는 확대도. 켜는 값을 넘지 못하게 막는다 —
+        /// 끄는 값이 더 높으면 히스테리시스가 뒤집혀 영원히 껌뻑인다.
+        /// </summary>
+        public float TreeHideZoomLevel =>
+            Mathf.Min(Mathf.Clamp(treeHideZoomLevel, 0f, 100f), TreeShowZoomLevel);
+
+        /// <summary>
+        /// 화면 세로 셀 수 → 확대도 0~100. 0이 최대 축소, 100이 최대 확대다.
+        ///
+        /// 선형이 아니라 <b>로그</b>로 잡는다. 휠 한 칸이 셀 수를 일정 비율
+        /// (ZoomStepPerNotch)로 곱하기 때문이다. 선형으로 두면 축소 쪽 한 칸이
+        /// 확대도를 17이나 움직이는 동안 확대 쪽 한 칸은 1도 못 움직여,
+        /// "확대도 40"이 확대 구간에서는 사실상 의미가 없는 눈금이 된다.
+        /// 로그로 두면 어느 구간에서든 휠 한 칸이 같은 폭만큼 움직인다.
+        ///
+        ///   확대도 = 100 × ln(최대셀 / 지금셀) ÷ ln(최대셀 / 최소셀)
+        /// </summary>
+        public float ZoomLevelAt(float visibleCells)
+        {
+            float span = Mathf.Log(ZoomMaxCellsVisible / ZoomMinCellsVisible);
+            if (span <= 0.0001f) return 100f;
+
+            float level = Mathf.Log(ZoomMaxCellsVisible / Mathf.Max(0.01f, visibleCells)) / span;
+            return Mathf.Clamp01(level) * 100f;
+        }
+
+        /// <summary>확대도 → 화면 세로 셀 수. 위 식의 역이다. 보고·진단용.</summary>
+        public float VisibleCellsAtZoomLevel(float level)
+        {
+            float span = Mathf.Log(ZoomMaxCellsVisible / ZoomMinCellsVisible);
+            return ZoomMaxCellsVisible / Mathf.Exp(Mathf.Clamp01(level / 100f) * span);
+        }
         public float EdgeScrollPixels => edgeScrollPixels;
         public float PanScreenHeightsPerSecond => panScreenHeightsPerSecond;
 
         public int WaterPointCount => Mathf.Max(0, waterPointCount);
         public float WaterPointRadiusCells => waterPointRadiusCells;
         public float WaterPointRefillPerSecond => waterPointRefillPerSecond;
+
+        /// <summary>유닛끼리 떼어 놓을 최소 거리(셀). 0이면 분산하지 않는다.</summary>
+        public float UnitSpacingCells => Mathf.Max(0f, unitSpacingCells);
 
         public int GridWidth => Mathf.Max(1, gridWidth);
         public int GridHeight => Mathf.Max(1, gridHeight);
