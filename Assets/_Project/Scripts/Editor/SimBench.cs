@@ -1322,6 +1322,230 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 급수 속도 후보를 나란히 재서 "차오르는 급수"가 성능을 얼마나 깎는지 본다.
+        ///
+        /// 헬기 두 줄만 돌린다 — 급수 속도가 안 걸리는 SEAT·LAT를 같이 돌리면
+        /// 시간만 두 배로 쓴다. 대형 화재 12시드·480분, 비화는 끈다.
+        ///
+        /// 만재 시간이 아니라 초당 L을 손잡이로 잡은 이유는 SimConfig 주석에 있다.
+        /// 표에는 환산한 만재 초를 같이 찍는다 — 사람이 읽는 축은 그쪽이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Sweep Heli Scoop Rate")]
+        public static void RunScoopSweepBench()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[급수 스윕] 대형 화재 12시드 · 미션 11 · 판 제한 480분 · 비화 끔");
+            report.AppendLine(config.DescribeBalance());
+            report.AppendLine();
+            report.AppendLine("조건                       만재초  소실중앙  진화중앙  출격  점수중앙");
+
+            foreach ((float light, float medium, string label) in new[]
+                     {
+                         // 예전값은 대조군이다. 순간 만재 시절의 대기 시간(양쪽 7.5초)을
+                         // 그대로 재현하므로, 이 줄이 변경 전 수치를 되찾으면 손실은
+                         // '차오르는 방식' 자체가 아니라 늘어난 초 수에서 온 것이 된다.
+                         (120f, 400f,   "예전값 (경7.5초·중형7.5초)"),
+                         (225f, 600f,   "빠름 (경4초·중형5초)"),
+                         (150f, 375f,   "중간 (경6초·중형8초)"),
+                         (112.5f, 375f, "채택 (경8초·중형8초)"),
+                         (112.5f, 200f, "느린중형 (경8초·중형15초)"),
+                     })
+            {
+                foreach ((Units.AircraftKind kind, int count, string unitLabel) in new[]
+                         {
+                             (Units.AircraftKind.LightHeli, 2, "경헬기 2기"),
+                             (Units.AircraftKind.MediumHeli, 2, "중형 2기"),
+                         })
+                {
+                    var lost = new List<float>();
+                    var suppressed = new List<float>();
+                    var totals = new List<float>();
+                    int sorties = 0;
+
+                    foreach (int seed in LargeFireSeeds)
+                    {
+                        AirProbe probe = MeasureAircraft(seed, kind, count,
+                                                         lightScoopRate: light,
+                                                         mediumScoopRate: medium);
+                        lost.Add(probe.lost);
+                        suppressed.Add(probe.suppressed);
+                        totals.Add(probe.total);
+                        sorties += probe.sorties;
+                    }
+
+                    float capacity = kind == Units.AircraftKind.MediumHeli
+                        ? config.MediumHeliWater : config.LightHeliWater;
+                    float rate = kind == Units.AircraftKind.MediumHeli ? medium : light;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-26} {1,6:F1} {2,9:F0} {3,9:F0} {4,5} {5,9:F0}",
+                        $"{unitLabel} · {label.Split(' ')[0]}", capacity / rate,
+                        Median(lost), Median(suppressed), sorties, Median(totals)));
+                }
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>급수 프로브가 기체 하나를 추적하는 상태.</summary>
+        private class ScoopTrace
+        {
+            public float previousLoad;
+            public float startSim = -1f;
+            public int samples;
+
+            /// <summary>0 = 관찰(끝까지 채운다), 1 = 개입(중간에 명령을 넣는다), 2 = 끝.</summary>
+            public int phase;
+            public bool commandSent;
+        }
+
+        /// <summary>
+        /// 헬기 급수가 설정한 초 수에 걸쳐 선형으로 차오르는지, 급수 도중 명령이 오면
+        /// 그때까지 채운 물만 들고 나가는지 확인한다.
+        ///
+        /// 벤치가 아니라 계기 점검이다 — 조건을 비교하지 않고 급수 한 번의 매 틱을
+        /// 그대로 찍는다. 순간 만재는 로그 두 줄로 끝나므로 눈으로 갈린다.
+        ///
+        /// 개입은 UnitManager.CommandAt으로 넣는다. craft.OrderDrop을 직접 부르면
+        /// 선택·메시지 경로가 통째로 빠져 사각지대가 그대로 남는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Heli Scoop")]
+        public static void RunScoopProbe()
+        {
+            int seed = LargeFireSeeds[0];
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 1, units.Station.Center);
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
+
+            var report = new StringBuilder();
+            report.AppendLine($"[급수 프로브] 시드 {seed} · 틱 {config.TickInterval:G}초");
+            foreach (Units.AircraftKind kind in new[]
+                     { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli })
+            {
+                report.AppendLine($"  설정: {kind} " +
+                                  $"{config.ScoopLitresPerSecondFor(kind):G}L/s → " +
+                                  $"만재 {config.ScoopFullSecondsFor(kind):F2}초");
+            }
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = 240f / toGameMin;
+
+            var traces = new Dictionary<Units.Aircraft, ScoopTrace>();
+            foreach (Units.Aircraft craft in units.Aircraft)
+                traces[craft] = new ScoopTrace { previousLoad = craft.Load };
+
+            float nextAirOrder = 0f;
+            float simTime = 0f;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+                simTime += step;
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderAircraft(grid, units, config);
+                }
+
+                bool allDone = true;
+
+                foreach (Units.Aircraft craft in units.Aircraft)
+                {
+                    ScoopTrace trace = traces[craft];
+                    if (trace.phase >= 2) continue;
+                    allDone = false;
+
+                    bool filling = craft.Activity == Units.AircraftActivity.Scooping &&
+                                   craft.Load > trace.previousLoad + 0.001f;
+
+                    // 실제로 차오르기 시작하는 틱이 급수의 시작이다. Scooping에 들어온
+                    // 순간은 아직 수면으로 날아가는 중이라 물이 안 든다.
+                    if (filling && trace.startSim < 0f)
+                    {
+                        trace.startSim = simTime - step;
+                        trace.samples = 0;
+                        report.AppendLine($"  -- {craft.Name} " +
+                                          $"{(trace.phase == 0 ? "관찰" : "개입")} " +
+                                          $"급수 시작 {trace.startSim:F2}초 " +
+                                          $"적재 {trace.previousLoad:F0}L");
+                    }
+
+                    if (filling)
+                    {
+                        trace.samples++;
+                        if (trace.samples % 5 == 1)
+                            report.AppendLine($"     {simTime:F2}초 " +
+                                              $"(+{simTime - trace.startSim:F2}) " +
+                                              $"적재 {craft.Load,7:F0}L " +
+                                              $"{craft.LoadFraction * 100f,5:F1}% " +
+                                              $"{craft.StatusText}");
+
+                        // 개입 단계에서는 절반쯤 찼을 때 플레이어 명령을 넣는다.
+                        if (trace.phase == 1 && !trace.commandSent &&
+                            craft.LoadFraction >= 0.5f &&
+                            grid.TryFindSuppressibleCell(grid.BurningCentroid, 400f,
+                                                         out Vector2Int fire))
+                        {
+                            trace.commandSent = true;
+                            float before = craft.Load;
+                            units.SelectOnly(craft);
+                            string message = units.CommandAt(grid, fire, useRoads: false);
+                            report.AppendLine($"     * {simTime:F2}초 명령 투입 " +
+                                              $"({fire.x},{fire.y}) · 명령 직전 적재 " +
+                                              $"{before:F0}L → 직후 {craft.Load:F0}L · " +
+                                              $"{craft.Activity} · 메시지: {message}");
+                        }
+                    }
+
+                    // 급수가 끝났다. 만재로 끝났으면 관찰, 중간에 끊겼으면 개입이다.
+                    if (trace.startSim >= 0f &&
+                        craft.Activity != Units.AircraftActivity.Scooping)
+                    {
+                        report.AppendLine($"  -- {craft.Name} " +
+                                          $"{(trace.commandSent ? "급수 중단" : "급수 완료")} " +
+                                          $"{simTime:F2}초 (걸린 시간 " +
+                                          $"{simTime - trace.startSim:F2}초) " +
+                                          $"적재 {craft.Load:F0}/{craft.Capacity:F0}L " +
+                                          $"→ {craft.Activity} · {craft.StatusText}");
+                        trace.startSim = -1f;
+                        trace.phase++;
+                    }
+
+                    trace.previousLoad = craft.Load;
+                }
+
+                if (allDone) break;
+            }
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+                report.AppendLine($"[끝] {craft.Name} 단계 {traces[craft].phase} · " +
+                                  $"출격 {craft.Sorties}회 · {craft.StatusText}");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 지연제의 지속 시간과 효과 강도를 맞춘다.
         ///
         /// 소실 셀만 보면 화재 전개의 난수에 묻혀 몇 %p가 의미를 잃는다.
@@ -1823,7 +2047,9 @@ namespace Bushfire.EditorTools
         private static AirProbe MeasureAircraft(int seed, Units.AircraftKind kind, int count,
                                                 float damp = 0f, float block = 0f,
                                                 bool addExtra = false,
-                                                Units.AircraftKind extraKind = Units.AircraftKind.Seat)
+                                                Units.AircraftKind extraKind = Units.AircraftKind.Seat,
+                                                float lightScoopRate = -1f,
+                                                float mediumScoopRate = -1f)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
@@ -1837,6 +2063,13 @@ namespace Bushfire.EditorTools
             // 뜨는 시간과 못 뜨는 시간이 갈리므로, 그 제약까지 포함한 것이 실제 성능이다.
             tweak.FindProperty("retardantHeatDampFactor").floatValue = damp;
             tweak.FindProperty("retardantBlockConcentration").floatValue = block;
+
+            // 급수 속도 스윕용. -1이면 애셋 값을 그대로 쓴다.
+            if (lightScoopRate > 0f)
+                tweak.FindProperty("lightHeliScoopLitresPerSecond").floatValue = lightScoopRate;
+            if (mediumScoopRate > 0f)
+                tweak.FindProperty("mediumHeliScoopLitresPerSecond").floatValue = mediumScoopRate;
+
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
             var grid = new FireGrid(config);
