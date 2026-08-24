@@ -314,7 +314,11 @@ namespace Bushfire
             if (viewCamera == null || config == null) return;
 
             float tilt = config.CameraTiltDegrees;
-            float height = config.CameraHeightForVisibleCells(zoomVisibleCells);
+
+            // 나무·지형 안으로 못 들어가게 바닥을 깐다. 여기서 걸리면 실제 화면은
+            // zoomVisibleCells가 말하는 것보다 넓어진다 — 지금 설정에서는 안 걸린다.
+            float height = Mathf.Max(config.CameraMinHeightMeters,
+                                     config.CameraHeightForVisibleCells(zoomVisibleCells));
             float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
 
             // 높이는 기준 지면(y=0)이 아니라 '보고 있는 지점의 지표'에서 잰다.
@@ -1573,6 +1577,10 @@ namespace Bushfire
                                    Mathf.Clamp(front.y, 10f, config.GridHeight - 10f));
             }
         }
+
+        float ITreeBenchHost.MinZoomCells => config.ZoomMinCellsVisible;
+
+        float ITreeBenchHost.ZoomLevelForCells(float cells) => config.ZoomLevelAt(cells);
 
         void ITreeBenchHost.ApplyView(Vector2 focusCell, float zoomLevel)
         {

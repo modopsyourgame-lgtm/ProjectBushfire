@@ -1089,8 +1089,14 @@ namespace Bushfire.Sim
                  "화면 기준이라 확대 배율이 바뀌어도 체감 속도가 같다.")]
         [SerializeField] private float panScreenHeightsPerSecond = 0.9f;
 
+        // 25셀(500m)에서 6셀(120m)로. 나무 한 그루를 알아볼 수 있는 데까지 내렸다.
+        //
+        // 유칼립투스 수관 폭 6.8m가 화면 세로의 5.7 %, 1080p에서 61px이다.
+        // 25셀에서는 15px이라 점이었다. 줄기는 13px이라 기둥으로 보인다.
+        // 4셀(80m)까지 내리면 수관이 92px로 더 크지만 화면에 그루가 몇 개
+        // 안 남아 "숲을 본다"는 느낌이 사라진다.
         [Tooltip("가장 확대했을 때 화면 세로에 보이는 셀 수.")]
-        [SerializeField] private float zoomMinCellsVisible = 25f;
+        [SerializeField] private float zoomMinCellsVisible = 6f;
 
         [Tooltip("가장 축소했을 때 화면 세로에 보이는 셀 수.")]
         [SerializeField] private float zoomMaxCellsVisible = 220f;
@@ -1132,6 +1138,16 @@ namespace Bushfire.Sim
         [Min(0.5f)]
         [SerializeField] private float cameraAngleStep = 2.5f;
 
+        // 카메라가 나무나 지형 안으로 들어가지 못하게 막는 바닥값.
+        //
+        // 지표에서 재는 높이다. 유칼립투스가 22m라 그보다 넉넉히 위여야 한다.
+        // 지금 설정(6셀·75도·45도)에서는 높이가 142.6m라 안 걸리지만, 기울기를
+        // 올리거나 시야각을 좁히면 높이가 급히 낮아진다 — 높이는 sin²(기울기)에
+        // 비례하고 시야각에 반비례한다. 그때 나무 속으로 들어가지 않게 하는 안전선이다.
+        [Tooltip("카메라가 지표 위로 최소한 이만큼은 떠 있는다(m). 나무 높이보다 커야 한다.")]
+        [Min(1f)]
+        [SerializeField] private float cameraMinHeightMeters = 40f;
+
 
         // 나무는 확대했을 때만 선다. 멀리서는 지형 색이 정보이고, 나무를 그리면
         // 색을 가려 연료 판별이 오히려 어려워진다.
@@ -1139,13 +1155,29 @@ namespace Bushfire.Sim
         // 임계가 하나면 그 값 근처에서 휠을 한 칸만 건드려도 켜졌다 꺼졌다 껌뻑인다.
         // 그래서 켜는 값과 끄는 값을 따로 둔다(히스테리시스). 한 번 켜지면 훨씬
         // 축소할 때까지 유지되므로 경계에서 흔들릴 구간 자체가 없어진다.
+        // 70/40에서 42/24로. 임계가 뜻하는 '화면 크기'를 그대로 두기 위해서다.
+        //
+        // 확대도는 줌 범위 전체를 로그로 0~100에 편 값이라, 범위가 넓어지면 같은
+        // 화면 크기가 다른 점수를 갖는다. 최대 확대를 25셀에서 6셀로 내리면서
+        // 범위가 ln(220/25)=2.17에서 ln(220/6)=3.60으로 벌어졌다.
+        //
+        //   나타나던 크기 48.0셀 → 100×ln(220/48.0)/3.60 = 42.3
+        //   사라지던 크기 92.2셀 → 100×ln(220/92.2)/3.60 = 24.1
+        //
+        // 대응식이 아니라 임계 숫자를 고친 이유: 대응식의 일이 "휠 한 칸이 어디서나
+        // 같은 점수"인데, 그건 실제 줌 범위를 그대로 펴야만 성립한다. 범위와 무관한
+        // 기준으로 바꾸면 확대도 100이 최대 확대가 아니게 되고 눈금이 뭉개진다.
+        //
+        // 휠 칸수로 보면 히스테리시스 폭이 그대로다 — 전 30점/7.47 = 4.01칸,
+        // 후 18점/4.51 = 3.99칸. 화면 크기가 같으니 당연한 결과이고, 이게 맞게
+        // 고쳤다는 확인이기도 하다.
         [Tooltip("확대도가 이 값 이상이면 나무가 나타난다(0~100, 100이 최대 확대).")]
         [Range(0f, 100f)]
-        [SerializeField] private float treeShowZoomLevel = 70f;
+        [SerializeField] private float treeShowZoomLevel = 42f;
 
         [Tooltip("나타난 뒤 확대도가 이 값 밑으로 내려가면 사라진다. 켜는 값보다 낮아야 한다.")]
         [Range(0f, 100f)]
-        [SerializeField] private float treeHideZoomLevel = 40f;
+        [SerializeField] private float treeHideZoomLevel = 24f;
 
         // 나무 인스턴스 행렬을 청크 단위로 만들어 두고 다시 쓴다. 매 프레임 전부
         // 다시 만들면 그루당 0.39µs가 들어 2만 6천 그루에서 10.4ms였다.
@@ -1272,6 +1304,9 @@ namespace Bushfire.Sim
         public float CameraTiltDegrees => Mathf.Clamp(cameraTiltDegrees, 15f, 90f);
         public float CameraFieldOfView => Mathf.Clamp(cameraFieldOfView, 20f, 80f);
         public float CameraAngleStep => Mathf.Max(0.5f, cameraAngleStep);
+
+        /// <summary>카메라가 지표 위로 최소한 유지하는 높이(m).</summary>
+        public float CameraMinHeightMeters => Mathf.Max(1f, cameraMinHeightMeters);
 
         /// <summary>기울기를 한 단계 옮기고 결과를 돌려준다. direction은 -1 또는 +1.</summary>
         public float StepCameraTilt(float direction)

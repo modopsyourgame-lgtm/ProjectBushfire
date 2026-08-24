@@ -18,8 +18,14 @@ namespace Bushfire.Render
         /// <summary>불이 번지는 곳. 없으면 지도 한가운데를 돌려준다.</summary>
         Vector2 FireFrontCell { get; }
 
+        /// <summary>최대 확대에서의 화면 세로 셀 수.</summary>
+        float MinZoomCells { get; }
+
         /// <summary>카메라를 그 셀·확대도로 옮긴다.</summary>
         void ApplyView(Vector2 focusCell, float zoomLevel);
+
+        /// <summary>"화면 세로 몇 셀"을 확대도로 바꾼다.</summary>
+        float ZoomLevelForCells(float cells);
 
         /// <summary>측정 전 상태를 기억한다.</summary>
         void SaveView();
@@ -61,7 +67,13 @@ namespace Bushfire.Render
         {
             public string name;
             public Vector2 focus;
-            public float zoomLevel;
+            // 확대도가 아니라 '화면 세로 몇 셀'로 적는다.
+            //
+            // 확대도는 줌 범위 전체를 편 값이라 범위가 바뀌면 같은 숫자가 다른
+            // 화면 크기를 뜻한다. 최대 확대를 25셀에서 6셀로 내렸을 때 실제로
+            // 그랬다 — 확대도 68이 48셀에서 19셀로 바뀌어, 예전 측정과 대 볼 수
+            // 없게 됐다. 셀 수로 적으면 범위를 바꿔도 같은 화면을 계속 잰다.
+            public float viewCells;
             public bool pan;
             public bool still;          // 정지 구간인지(최소·중앙·최대 집계 대상)
 
@@ -106,6 +118,12 @@ namespace Bushfire.Render
 
             // 정지는 여러 곳에서 잰다. 카메라 자리에 따라 담기는 범위가 크게 갈려
             // 한 자리 값은 대표가 못 된다 — 배치모드에서 같은 함정에 걸렸다.
+            // 나무가 켜지는 크기(48셀)에서 잰다. 예전 '확대도 68'과 같은 화면이다.
+            const float ShowCells = 48f;
+
+            // 히스테리시스가 나무를 유지하는 가장 넓은 화면. 여기가 최악이다.
+            const float WideCells = 92f;
+
             var spots = new[]
             {
                 new Vector2(map.x * 0.5f, map.y * 0.5f),
@@ -120,7 +138,7 @@ namespace Bushfire.Render
                 {
                     name = $"정지 {i + 1}/{spots.Length}",
                     focus = spots[i],
-                    zoomLevel = 68f,
+                    viewCells = ShowCells,
                     still = true,
                 });
 
@@ -128,23 +146,33 @@ namespace Bushfire.Render
             {
                 name = "이동(패닝)",
                 focus = spots[0],
-                zoomLevel = 68f,
+                viewCells = ShowCells,
                 pan = true,
             });
 
             stages.Add(new Stage
             {
                 name = "화재 확산 중",
-                zoomLevel = 68f,
+                viewCells = ShowCells,
                 useFireFront = true,
             });
 
-            for (int i = 0; i < 3; i++)
+            // 최대 확대. 나무 바로 위까지 내려간 자리다.
+            for (int i = 0; i < 2; i++)
                 stages.Add(new Stage
                 {
-                    name = $"확대도 40 · {i + 1}/3",
+                    name = $"최대확대 {i + 1}/2",
                     focus = spots[i],
-                    zoomLevel = 40f,
+                    viewCells = host.MinZoomCells,
+                    still = true,
+                });
+
+            for (int i = 0; i < 2; i++)
+                stages.Add(new Stage
+                {
+                    name = $"넓은화면 {i + 1}/2",
+                    focus = spots[i],
+                    viewCells = WideCells,
                     still = true,
                 });
 
@@ -170,7 +198,7 @@ namespace Bushfire.Render
             {
                 stage.focus += new Vector2(0.5f, 0f);
                 if (stage.focus.x > host.MapCells.x - 20f) stage.focus.x = 20f;
-                host.ApplyView(stage.focus, stage.zoomLevel);
+                host.ApplyView(stage.focus, host.ZoomLevelForCells(stage.viewCells));
             }
 
             frameInStep++;
@@ -237,7 +265,7 @@ namespace Bushfire.Render
 
             if (stage.useFireFront) stage.focus = host.FireFrontCell;
 
-            host.ApplyView(stage.focus, stage.zoomLevel);
+            host.ApplyView(stage.focus, host.ZoomLevelForCells(stage.viewCells));
 
             // 히스테리시스를 무시하고 강제로 켠다. 이게 이번 자동화의 핵심이다 —
             // 손으로는 확대도 70을 넘겼다 내리는 순서를 맞추기가 어렵다.
@@ -297,8 +325,8 @@ namespace Bushfire.Render
 
                 if (!invalid && stage.still)
                 {
-                    if (!stillByZoom.TryGetValue(stage.zoomLevel, out List<float> list))
-                        stillByZoom[stage.zoomLevel] = list = new List<float>();
+                    if (!stillByZoom.TryGetValue(stage.viewCells, out List<float> list))
+                        stillByZoom[stage.viewCells] = list = new List<float>();
 
                     list.Add(delta);
                 }
@@ -312,7 +340,7 @@ namespace Bushfire.Render
             if (stillByZoom.Count > 0)
             {
                 text.AppendLine();
-                text.AppendLine("정지 구간 나무 비용 (확대도별. 섞으면 뜻이 없다)");
+                text.AppendLine("정지 구간 나무 비용 (화면 크기별. 섞으면 뜻이 없다)");
 
                 var levels = new List<float>(stillByZoom.Keys);
                 levels.Sort();
@@ -324,7 +352,7 @@ namespace Bushfire.Render
                     list.Sort();
 
                     text.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "  확대도 {0,3:F0}   최소 {1,6:F2}ms · 중앙 {2,6:F2}ms · 최대 {3,6:F2}ms ({4}곳)",
+                        "  세로 {0,3:F0}셀   최소 {1,6:F2}ms · 중앙 {2,6:F2}ms · 최대 {3,6:F2}ms ({4}곳)",
                         level, list[0], list[list.Count / 2], list[list.Count - 1], list.Count));
                 }
             }

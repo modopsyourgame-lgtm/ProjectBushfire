@@ -1950,6 +1950,7 @@ namespace Bushfire.EditorTools
             if (config == null) return;
 
             var grid = new FireGrid(config);
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
 
             var report = new StringBuilder();
             report.AppendLine($"[카메라 프로브] 시드 {config.Seed} · " +
@@ -2010,6 +2011,51 @@ namespace Bushfire.EditorTools
 
             so.FindProperty("cameraTiltDegrees").floatValue = originalTilt;
             so.ApplyModifiedPropertiesWithoutUndo();
+
+            // ── 최대 확대에서 무엇이 얼마나 크게 보이는가 ────────────
+            //
+            // "나무를 알아볼 수 있는가"는 셀 수가 아니라 화면에서 몇 픽셀이냐로
+            // 판단해야 한다. 1080p 기준으로 환산해 둔다.
+            {
+                float cells = config.ZoomMinCellsVisible;
+                float height = config.CameraHeightForVisibleCells(cells);
+                float clamped = Mathf.Max(config.CameraMinHeightMeters, height);
+                float groundSpan = cells * config.CellSizeMeters;
+
+                var euc = FindKind(library, "유칼립투스");
+
+                report.AppendLine();
+                report.AppendLine("── 최대 확대에서 (1080p 기준) ──");
+                report.AppendLine($"  화면 세로 {cells:F0}셀 = {groundSpan:F0}m");
+                report.AppendLine($"  카메라 높이 {height:F1}m" +
+                                  (clamped > height + 0.01f
+                                      ? $" → 최소 높이 {clamped:F1}m로 올라감" : " (최소 높이에 안 걸림)"));
+
+                if (euc != null)
+                {
+                    float canopyPx = euc.canopyRadiusMeters * 2f / groundSpan * 1080f;
+                    float trunkPx = euc.trunkRadiusMeters * 2f / groundSpan * 1080f;
+
+                    report.AppendLine($"  나무 높이 {euc.heightMeters:F0}m · " +
+                                      $"카메라가 나무 위로 {clamped - euc.heightMeters:F0}m");
+                    report.AppendLine($"  수관 폭 {euc.canopyRadiusMeters * 2f:F1}m = {canopyPx:F0}px · " +
+                                      $"줄기 폭 {euc.trunkRadiusMeters * 2f:F1}m = {trunkPx:F0}px");
+
+                    // 12각 수관이 원에서 벗어나는 정도. r(1-cos(180/n)).
+                    float r = canopyPx * 0.5f;
+                    float deviation = r * (1f - Mathf.Cos(Mathf.PI / 12f));
+                    float facet = 2f * r * Mathf.Sin(Mathf.PI / 12f);
+
+                    report.AppendLine($"  12각 수관: 실루엣이 원에서 {deviation:F1}px 벗어남 · " +
+                                      $"면 하나 폭 {facet:F0}px");
+                    report.AppendLine($"   6각 줄기: 면 하나 폭 " +
+                                      $"{2f * trunkPx * 0.5f * Mathf.Sin(Mathf.PI / 6f):F0}px");
+                }
+
+                report.AppendLine($"  솎아내기: 시작 거리 {config.TreeThinStartCells:G}셀 · " +
+                                  $"이 줌에서 보이는 범위가 {cells:F0}셀이라 " +
+                                  $"{(cells < config.TreeThinStartCells ? "전부 단계 0(안 솎음)" : "솎임")}");
+            }
 
             // ── 클릭 좌표 왕복 검사 ──────────────────────────────────
             report.AppendLine();
@@ -2646,6 +2692,10 @@ namespace Bushfire.EditorTools
                 }
             }
 
+            public float MinZoomCells => config.ZoomMinCellsVisible;
+
+            public float ZoomLevelForCells(float cells) => config.ZoomLevelAt(cells);
+
             public void ApplyView(Vector2 focusCell, float level)
             {
                 focus = focusCell;
@@ -3127,6 +3177,17 @@ namespace Bushfire.EditorTools
             }
         }
 
+        /// <summary>이름에 그 말이 들어간 나무 종류. 진단이 유칼립투스를 집는 데 쓴다.</summary>
+        private static Render.TreeKind FindKind(Render.TreeLibrary library, string namePart)
+        {
+            if (library == null) return null;
+
+            foreach (Render.TreeKind kind in library.Kinds)
+                if (kind?.fuel != null && kind.fuel.DisplayName.Contains(namePart)) return kind;
+
+            return null;
+        }
+
         private static bool IsContourAt(FireGrid grid, int x, int y, float interval)
         {
             int Band(int bx, int by) =>
@@ -3156,6 +3217,251 @@ namespace Bushfire.EditorTools
         {
             float tan = Mathf.Tan(Mathf.Max(0.05f, slopeDegrees) * Mathf.Deg2Rad);
             return interval / tan / cellSize;
+        }
+
+        /// <summary>
+        /// 나무 메시가 위에서 봤을 때 뚫린 데가 없는지 본다.
+        ///
+        /// 두 가지가 같은 증상을 낸다 — 면이 아예 없거나(구멍), 있는데 뒤집혀
+        /// 있거나(뒷면 컬링). 둘을 따로 잰다.
+        ///
+        ///   덮임   메시 위에서 아래로 광선을 쏴 몇 번 맞는지 센다. 닫힌 면이면
+        ///          들어간 만큼 나오므로 짝수여야 한다. 홀수면 그 방향으로
+        ///          뚫려 있다는 뜻이다.
+        ///   방향   맨 위에서 맞은 면의 법선이 위를 향하는지 본다. 아래를 향하면
+        ///          뒷면이라 컬링되어 구멍처럼 보인다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Tree Meshes")]
+        public static void RunTreeMeshProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
+
+            var grid = new FireGrid(config);
+            var scatter = new Render.TreeScatter();
+            scatter.Bind(grid, config, library, null, config.TerrainExaggeration);
+
+            var report = new StringBuilder();
+            report.AppendLine("[나무 메시] 위에서 봤을 때 뚫린 데가 있는가");
+            report.AppendLine("위에서 아래로 광선을 쏴 닫힘(짝수)/뚫림(홀수)을 센다.");
+            report.AppendLine();
+            report.AppendLine("메시           삼각형  실루엣안  열린모서리  꼭대기면이아래향함  광선홀수");
+
+            foreach ((string name, Mesh mesh) in scatter.DebugMeshes())
+            {
+                if (mesh == null) continue;
+
+                ProbeMesh(mesh, out int inside, out int odd, out int backFacing, out int innerOdd);
+                int boundary = CountBoundaryEdges(mesh);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-14} {1,6} {2,9} {3,11} {4,18} {5,9}",
+                    name, mesh.triangles.Length / 3, inside,
+                    boundary, backFacing, odd));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  실루엣안 = 아래로 쏜 광선이 한 번이라도 맞은 자리 수(21×21 중)");
+            report.AppendLine("  열린모서리 = 삼각형 하나에만 속한 모서리 수. 닫힌 면이면 0이다.");
+            report.AppendLine("               광선과 달리 수치 오차가 없는 정확한 판정이다.");
+            report.AppendLine("  광선홀수 = 참고용. 광선이 두 삼각형이 만나는 모서리를 정확히 지나면");
+            report.AppendLine("             한 번으로 세어져 홀수가 나온다. 구멍이 아니라 재는 쪽 한계다.");
+            report.AppendLine("  꼭대기면이아래향함 = 맨 위에서 맞은 면의 법선이 아래를 향하는 자리 수.");
+            report.AppendLine("                       0이 아니면 뒷면이라 컬링되어 구멍처럼 보인다.");
+
+            // 홀수가 어디에 몰려 있는지 그림으로 본다. 가운데면 극 구멍, 테두리면
+            // 스치는 광선이다. 숫자만 보면 둘을 못 가른다.
+            foreach ((string name, Mesh mesh) in scatter.DebugMeshes())
+            {
+                if (mesh == null || !name.Contains("구")) continue;
+
+                report.AppendLine();
+                report.AppendLine($"── {name} 홀수 자리 (· 짝수 · X 홀수 · 공백 실루엣 밖) ──");
+                report.AppendLine(MapOddPositions(mesh));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 삼각형 하나에만 속한 모서리 수. 닫힌 면이면 0이다.
+        ///
+        /// 광선으로 세는 것과 달리 수치 오차가 없다. 광선은 두 삼각형이 만나는
+        /// 모서리를 정확히 지날 때 한 번으로 세어져 멀쩡한 면도 뚫린 것처럼 나온다 —
+        /// 실제로 구 메시에서 자오선을 따라 그 무늬가 나왔다.
+        /// </summary>
+        private static int CountBoundaryEdges(Mesh mesh)
+        {
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.triangles;
+
+            // 같은 자리의 정점이 여러 번 들어 있으므로(면마다 따로 넣는다)
+            // 좌표를 반올림해 하나로 본다.
+            var canonical = new Dictionary<Vector3Int, int>();
+            var ids = new int[verts.Length];
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var key = new Vector3Int(
+                    Mathf.RoundToInt(verts[i].x * 10000f),
+                    Mathf.RoundToInt(verts[i].y * 10000f),
+                    Mathf.RoundToInt(verts[i].z * 10000f));
+
+                if (!canonical.TryGetValue(key, out int id))
+                    canonical[key] = id = canonical.Count;
+
+                ids[i] = id;
+            }
+
+            var edges = new Dictionary<(int, int), int>();
+
+            void Add(int a, int b)
+            {
+                if (a == b) return;   // 극에서 겹친 정점. 넓이 0이라 모서리가 아니다
+
+                var key = a < b ? (a, b) : (b, a);
+                edges[key] = edges.TryGetValue(key, out int n) ? n + 1 : 1;
+            }
+
+            for (int t = 0; t < tris.Length; t += 3)
+            {
+                Add(ids[tris[t]], ids[tris[t + 1]]);
+                Add(ids[tris[t + 1]], ids[tris[t + 2]]);
+                Add(ids[tris[t + 2]], ids[tris[t]]);
+            }
+
+            int boundary = 0;
+            foreach (int count in edges.Values) if (count == 1) boundary++;
+            return boundary;
+        }
+
+        /// <summary>홀수 자리를 21×21 그림으로. 눈으로 위치를 보려는 것이다.</summary>
+        private static string MapOddPositions(Mesh mesh)
+        {
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.triangles;
+            Bounds bounds = mesh.bounds;
+
+            const int Steps = 21;
+            var text = new StringBuilder();
+
+            for (int iz = 0; iz < Steps; iz++)
+            {
+                text.Append("  ");
+                for (int ix = 0; ix < Steps; ix++)
+                {
+                    var origin = new Vector3(
+                        Mathf.Lerp(bounds.min.x, bounds.max.x, (ix + 0.5f) / Steps),
+                        bounds.max.y + 10f,
+                        Mathf.Lerp(bounds.min.z, bounds.max.z, (iz + 0.5f) / Steps));
+
+                    int hits = 0;
+                    for (int t = 0; t < tris.Length; t += 3)
+                        if (RayDownHitsTriangle(origin, verts[tris[t]], verts[tris[t + 1]],
+                                                verts[tris[t + 2]], out _)) hits++;
+
+                    text.Append(hits == 0 ? ' ' : (hits & 1) == 1 ? 'X' : '.');
+                }
+                text.AppendLine();
+            }
+
+            return text.ToString();
+        }
+
+        /// <summary>메시 위에서 아래로 광선을 격자로 쏴 덮임과 면 방향을 센다.</summary>
+        private static void ProbeMesh(Mesh mesh, out int inside, out int odd, out int backFacing,
+                                      out int innerOdd)
+        {
+            inside = 0;
+            odd = 0;
+            backFacing = 0;
+            innerOdd = 0;
+
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.triangles;
+            Bounds bounds = mesh.bounds;
+
+            const int Steps = 21;
+
+            for (int iz = 0; iz < Steps; iz++)
+            {
+                for (int ix = 0; ix < Steps; ix++)
+                {
+                    // 가장자리를 정확히 스치면 판정이 흔들리므로 안쪽으로 조금 당긴다.
+                    float fx = (ix + 0.5f) / Steps;
+                    float fz = (iz + 0.5f) / Steps;
+
+                    var origin = new Vector3(
+                        Mathf.Lerp(bounds.min.x, bounds.max.x, fx),
+                        bounds.max.y + 10f,
+                        Mathf.Lerp(bounds.min.z, bounds.max.z, fz));
+
+                    int hits = 0;
+                    float nearest = float.MaxValue;
+                    float nearestNormalY = 0f;
+
+                    for (int t = 0; t < tris.Length; t += 3)
+                    {
+                        Vector3 a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
+
+                        if (!RayDownHitsTriangle(origin, a, b, c, out float distance)) continue;
+
+                        hits++;
+                        if (distance >= nearest) continue;
+
+                        nearest = distance;
+                        nearestNormalY = Vector3.Cross(b - a, c - a).normalized.y;
+                    }
+
+                    if (hits == 0) continue;
+
+                    inside++;
+                    if ((hits & 1) == 1)
+                    {
+                        odd++;
+
+                        // 실루엣 가장자리를 스치는 광선은 면과 거의 나란해서 교차를
+                        // 한 번 놓치기 쉽다. 그건 메시 구멍이 아니라 재는 쪽 한계다.
+                        // 안쪽 70 %만 따로 세어 진짜 구멍과 가른다.
+                        bool innerX = Mathf.Abs(fx - 0.5f) < 0.35f;
+                        bool innerZ = Mathf.Abs(fz - 0.5f) < 0.35f;
+                        if (innerX && innerZ) innerOdd++;
+                    }
+
+                    // 유니티는 앞면 법선을 Cross(b-a, c-a)로 잡는다.
+                    // 위에서 내려다보는데 이 값이 음수면 뒷면을 보고 있는 것이다.
+                    if (nearestNormalY < 0f) backFacing++;
+                }
+            }
+        }
+
+        /// <summary>아래(-Y)로 쏜 광선이 삼각형을 맞는지. 앞뒤 구분 없이 센다.</summary>
+        private static bool RayDownHitsTriangle(Vector3 origin, Vector3 a, Vector3 b, Vector3 c,
+                                                out float distance)
+        {
+            distance = 0f;
+
+            var direction = new Vector3(0f, -1f, 0f);
+            Vector3 edge1 = b - a, edge2 = c - a;
+            Vector3 h = Vector3.Cross(direction, edge2);
+            float det = Vector3.Dot(edge1, h);
+
+            if (Mathf.Abs(det) < 1e-9f) return false;   // 광선과 나란한 면
+
+            float invDet = 1f / det;
+            Vector3 s = origin - a;
+            float u = Vector3.Dot(s, h) * invDet;
+            if (u < 0f || u > 1f) return false;
+
+            Vector3 q = Vector3.Cross(s, edge1);
+            float v = Vector3.Dot(direction, q) * invDet;
+            if (v < 0f || u + v > 1f) return false;
+
+            distance = Vector3.Dot(edge2, q) * invDet;
+            return distance > 0f;
         }
 
         /// <summary>급수 프로브가 기체 하나를 추적하는 상태.</summary>

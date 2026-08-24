@@ -189,7 +189,7 @@ MonoBehaviour:
   dozerFirebreakWidthCells: 3
   edgeScrollPixels: 14
   panScreenHeightsPerSecond: 0.9
-  zoomMinCellsVisible: 25
+  zoomMinCellsVisible: 6
   zoomMaxCellsVisible: 220
   zoomStepPerNotch: 0.15
   waterPointCount: 3
