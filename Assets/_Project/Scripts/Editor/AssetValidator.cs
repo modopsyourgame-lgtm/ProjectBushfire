@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using System.IO;
 using System.Linq;
 using System.Text;
 using UnityEditor;
@@ -24,6 +26,131 @@ namespace Bushfire.EditorTools
     {
         private const string ShopPath = "Assets/_Project/Data/ShopCatalog.asset";
 
+        private const string ScriptRoot = "Assets/_Project/Scripts";
+
+        /// <summary>
+        /// 유니티 오브젝트를 만드는 이름들. 이것들이 static 초기화나 필드 초기화에
+        /// 들어가면 MonoBehaviour 생성자에서 돌 수 있다.
+        /// </summary>
+        private static readonly string[] UnityObjectTypes =
+        {
+            "Mesh", "Material", "MaterialPropertyBlock", "Texture2D", "Texture3D",
+            "RenderTexture", "GameObject", "ComputeBuffer", "CommandBuffer",
+            "Sprite", "AnimationCurve", "Gradient",
+        };
+
+        /// <summary>
+        /// 유니티 오브젝트를 static 초기화나 필드 초기화에서 만들고 있지 않은지 본다.
+        ///
+        /// 이걸 넣은 이유 — UnitModels에 MaterialPropertyBlock을 static readonly로
+        /// 뒀다가 게임이 아예 안 떴다. FireGridRenderer가 필드 초기화에서
+        /// UnitModels를 만드는데, 그 순간 UnitModels의 static 초기화가 MonoBehaviour
+        /// 생성자 안에서 돌아 유니티가 막는다.
+        ///
+        /// <b>컴파일로는 안 걸린다. 배치모드 검사로도 안 걸렸다.</b>
+        /// 벤치가 그 타입을 안전한 자리에서 먼저 건드리면 static 초기화가 거기서
+        /// 끝나 버려, 정작 MonoBehaviour가 만들어질 때는 이미 초기화가 done이다.
+        /// 실행 순서에 기대는 검사라 소스를 직접 읽는 편이 확실하다.
+        ///
+        /// 정규식을 안 쓴다. 토큰을 직접 쪼갠다 — 이 검사를 처음 쓸 때 정규식
+        /// 이스케이프가 깨져(안 보이는 제어문자가 박혔다) 함정을 못 잡았고,
+        /// 그건 검사기가 조용히 노는 것과 같다.
+        /// </summary>
+        private static void ValidateStaticUnityObjects(List<string> problems, List<string> notes)
+        {
+            string[] files = Directory.GetFiles(ScriptRoot, "*.cs", SearchOption.AllDirectories);
+            int scanned = 0, flagged = 0;
+
+            foreach (string file in files)
+            {
+                scanned++;
+                string[] lines = File.ReadAllLines(file);
+
+                bool inStaticConstructor = false;
+                int braceDepth = 0;
+
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string trimmed = lines[i].Trim();
+                    if (trimmed.StartsWith("//")) continue;
+
+                    if (!inStaticConstructor && IsStaticConstructor(trimmed))
+                    {
+                        inStaticConstructor = true;
+                        braceDepth = 0;
+                    }
+
+                    if (inStaticConstructor)
+                    {
+                        braceDepth += CountChar(trimmed, '{') - CountChar(trimmed, '}');
+                        if (braceDepth <= 0 && trimmed.Contains("}")) inStaticConstructor = false;
+                    }
+
+                    string offender = OffendingType(trimmed, inStaticConstructor);
+                    if (offender == null) continue;
+
+                    problems.Add(
+                        $"{Path.GetFileName(file)}:{i + 1} — static 초기화에서 " +
+                        $"{offender}를 만든다. MonoBehaviour 생성자에서 돌면 유니티가 막는다. " +
+                        "처음 쓸 때 만들도록 옮길 것.");
+                    flagged++;
+                }
+            }
+
+            notes.Add($"static 초기화 검사 — 스크립트 {scanned}개 · 문제 {flagged}건");
+        }
+
+        private static bool IsStaticConstructor(string trimmed)
+        {
+            if (!trimmed.StartsWith("static ")) return false;
+
+            int open = trimmed.IndexOf('(');
+            int close = trimmed.IndexOf(')');
+            return open > 0 && close == open + 1;
+        }
+
+        /// <summary>
+        /// 그 줄이 유니티 오브젝트를 만들고 있으면 그 타입 이름, 아니면 null.
+        /// </summary>
+        private static string OffendingType(string trimmed, bool inStaticConstructor)
+        {
+            bool staticField = trimmed.Contains(" static ") && trimmed.Contains("= new");
+            if (!staticField && !inStaticConstructor) return null;
+
+            foreach (string type in UnityObjectTypes)
+            {
+                // 배열은 그릇일 뿐이다. new Mesh[4]는 오브젝트를 안 만든다.
+                if (trimmed.Contains("new " + type + "[")) continue;
+
+                // "= new Mesh(" 처럼 타입을 적은 경우.
+                if (trimmed.Contains("new " + type + "(")) return type;
+
+                // "MaterialPropertyBlock Block = new();" 처럼 타입을 추론하는 경우.
+                // 선언부의 마지막에서 두 번째 토큰이 타입 이름이다.
+                if (!staticField) continue;
+
+                int at = trimmed.IndexOf("= new");
+                if (at <= 0) continue;
+
+                string[] tokens = trimmed.Substring(0, at)
+                    .Split(SplitChars, StringSplitOptions.RemoveEmptyEntries);
+
+                if (tokens.Length >= 2 && tokens[tokens.Length - 2] == type) return type;
+            }
+
+            return null;
+        }
+
+        private static readonly char[] SplitChars = { ' ' };
+
+        private static int CountChar(string text, char c)
+        {
+            int n = 0;
+            foreach (char ch in text) if (ch == c) n++;
+            return n;
+        }
+
+
         [MenuItem("Tools/ProjectBushfire/Validate Assets")]
         public static void Validate()
         {
@@ -31,6 +158,7 @@ namespace Bushfire.EditorTools
             var notes = new List<string>();
 
             ValidateShopCatalog(problems, notes);
+            ValidateStaticUnityObjects(problems, notes);
 
             var report = new StringBuilder();
             report.AppendLine("[검증] 코드 ↔ 애셋 일치 검사");
@@ -48,6 +176,10 @@ namespace Bushfire.EditorTools
 
             // LogError로 남겨야 배치모드 로그에서 눈에 띈다.
             Debug.LogError(report.ToString());
+
+            // 배치모드에서는 종료 코드로도 알린다. 로그만 남기면 벤치 앞에 끼워도
+            // 그냥 지나가 버린다 — 실제로 함정을 심고 확인할 때 종료 코드가 0이었다.
+            if (Application.isBatchMode) EditorApplication.Exit(1);
         }
 
         private static void ValidateShopCatalog(List<string> problems, List<string> notes)

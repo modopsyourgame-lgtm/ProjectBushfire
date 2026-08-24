@@ -2951,7 +2951,7 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             report.AppendLine("배율    소실    진화   화선중심        최대반경 | 클릭오차(셀)  가림");
 
-            foreach (float exaggeration in new[] { 1.6f, 1.0f, 0.5f })
+            foreach (float exaggeration in new[] { 0.4f, 0.1f })
             {
                 SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
                 if (config == null) return;
@@ -3231,7 +3231,7 @@ namespace Bushfire.EditorTools
         ///   방향   맨 위에서 맞은 면의 법선이 위를 향하는지 본다. 아래를 향하면
         ///          뒷면이라 컬링되어 구멍처럼 보인다.
         /// </summary>
-        [MenuItem("Tools/ProjectBushfire/Probe Tree Meshes")]
+        [MenuItem("Tools/ProjectBushfire/Probe Meshes")]
         public static void RunTreeMeshProbe()
         {
             SimConfig config = BuildScoringConfig();
@@ -3245,12 +3245,22 @@ namespace Bushfire.EditorTools
             scatter.Bind(grid, config, library, null, config.TerrainExaggeration);
 
             var report = new StringBuilder();
-            report.AppendLine("[나무 메시] 위에서 봤을 때 뚫린 데가 있는가");
+            report.AppendLine("[메시 검사] 나무·유닛 메시가 위에서 봤을 때 뚫린 데가 있는가");
             report.AppendLine("위에서 아래로 광선을 쏴 닫힘(짝수)/뚫림(홀수)을 센다.");
             report.AppendLine();
             report.AppendLine("메시           삼각형  실루엣안  열린모서리  꼭대기면이아래향함  광선홀수");
 
-            foreach ((string name, Mesh mesh) in scatter.DebugMeshes())
+            // 유닛 메시도 같이 본다. 나무에서 겪은 감는 방향 문제를 유닛에서
+            // 반복하지 않으려면 같은 검사가 돌아야 한다.
+            var unitModels = new Render.UnitModels();
+            unitModels.Bind(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                "Assets/_Project/Data/FirePalette.asset"));
+
+            var all = new List<(string name, Mesh mesh)>();
+            all.AddRange(scatter.DebugMeshes());
+            all.AddRange(unitModels.DebugMeshes());
+
+            foreach ((string name, Mesh mesh) in all)
             {
                 if (mesh == null) continue;
 
@@ -3271,6 +3281,14 @@ namespace Bushfire.EditorTools
             report.AppendLine("             한 번으로 세어져 홀수가 나온다. 구멍이 아니라 재는 쪽 한계다.");
             report.AppendLine("  꼭대기면이아래향함 = 맨 위에서 맞은 면의 법선이 아래를 향하는 자리 수.");
             report.AppendLine("                       0이 아니면 뒷면이라 컬링되어 구멍처럼 보인다.");
+
+            report.AppendLine();
+            report.AppendLine("── 헬기 배치 (지형에 묻히거나 뜨지 않는가) ──");
+            report.Append(unitModels.DescribePlacement(config.CellSizeMeters,
+                                                       config.ZoomMinCellsVisible));
+            report.AppendLine("  동체바닥-지표가 0이면 딱 닿는다. 음수면 묻힌 것이다.");
+
+            MeasureUnitDrawCost(config, grid, unitModels, report);
 
             // 홀수가 어디에 몰려 있는지 그림으로 본다. 가운데면 극 구멍, 테두리면
             // 스치는 광선이다. 숫자만 보면 둘을 못 가른다.
@@ -3336,6 +3354,69 @@ namespace Bushfire.EditorTools
             int boundary = 0;
             foreach (int count in edges.Values) if (count == 1) boundary++;
             return boundary;
+        }
+
+        /// <summary>
+        /// 유닛이 많을 때 몸통 그리기가 프레임에 얼마를 더하는지.
+        /// 나무와 달리 인스턴싱을 안 쓰므로 기당 드로우가 그대로 늘어난다.
+        /// </summary>
+        private static void MeasureUnitDrawCost(SimConfig config, FireGrid grid,
+                                                Render.UnitModels unitModels,
+                                                StringBuilder report)
+        {
+            var holder = new GameObject("UnitProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("UnitProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            try
+            {
+                renderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"));
+                renderer.Bind(grid, config);
+
+                var units = new Units.UnitManager(grid, config);
+                units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 2, units.Station.Center);
+                units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
+
+                float cellSize = config.CellSizeMeters;
+                float tilt = config.CameraTiltDegrees;
+                float cells = config.VisibleCellsAtZoomLevel(60f);
+                float height = config.CameraHeightForVisibleCells(cells);
+
+                camera.orthographic = false;
+                camera.fieldOfView = config.CameraFieldOfView;
+                camera.aspect = ProbeAspect;
+                camera.nearClipPlane = 0.3f;
+                camera.farClipPlane = height * 60f + 100000f;
+                camera.transform.SetPositionAndRotation(
+                    new Vector3(grid.Width * 0.5f * cellSize, height,
+                                grid.Height * 0.5f * cellSize - height / Mathf.Tan(tilt * Mathf.Deg2Rad)),
+                    Quaternion.Euler(tilt, 0f, 0f));
+
+                for (int i = 0; i < 20; i++)
+                    unitModels.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
+                                            config, 1f / 60f, renderer.SurfaceHeightAtGrid);
+
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < 200; i++)
+                    unitModels.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
+                                            config, 1f / 60f, renderer.SurfaceHeightAtGrid);
+                watch.Stop();
+
+                report.AppendLine();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "── 몸통 그리기 비용 ── 헬기 {0}기 · {1:F3}ms/프레임 · 소방차 {2}대는 판이라 별도",
+                    units.Aircraft.Count, watch.Elapsed.TotalMilliseconds / 200.0,
+                    units.Trucks.Count));
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
         }
 
         /// <summary>홀수 자리를 21×21 그림으로. 눈으로 위치를 보려는 것이다.</summary>
@@ -3462,6 +3543,310 @@ namespace Bushfire.EditorTools
 
             distance = Vector3.Dot(edge2, q) * invDet;
             return distance > 0f;
+        }
+
+        /// <summary>
+        /// 실제로 Play를 눌러 보는 검사.
+        ///
+        /// 컴파일과 배치모드 프로브로는 안 걸리는 종류가 있다. MonoBehaviour
+        /// 생성자에서 유니티 오브젝트를 만드는 것이 그렇다 — 씬을 로드하며
+        /// 컴포넌트가 만들어질 때만 터진다. 프로브는 그 타입을 안전한 자리에서
+        /// 먼저 건드려 static 초기화를 끝내 버리므로 영영 못 본다.
+        ///
+        /// 그래서 진짜로 재생 모드에 들어갔다 나온다. 그 사이에 뜬 예외를 세고,
+        /// 하나라도 있으면 실패로 끝낸다.
+        ///
+        /// -quit 없이 실행할 것. 재생 모드 진입이 도메인 리로드를 타므로
+        /// 호출한 프레임에 끝나지 않는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Play Mode Smoke Test")]
+        public static void RunPlayModeSmokeTest()
+        {
+            SessionState.SetInt(SmokeFrameKey, 0);
+            SessionState.SetInt(SmokeErrorKey, 0);
+            SessionState.SetInt(SmokeActiveKey, 1);
+
+            Subscribe();
+
+            Debug.Log("[재생 검사] Play 진입.");
+            EditorApplication.EnterPlaymode();
+        }
+
+        private const string SmokeFrameKey = "Bushfire.Smoke.Frames";
+        private const string SmokeErrorKey = "Bushfire.Smoke.Errors";
+        private const string SmokeActiveKey = "Bushfire.Smoke.Active";
+
+        /// <summary>
+        /// 재생 모드에 들어가면 도메인이 다시 로드되어 구독이 통째로 사라진다.
+        /// 처음에 이걸 몰라 검사가 그대로 멈춰 있었다. 리로드 뒤에 다시 붙는다 —
+        /// SessionState는 리로드를 넘어 살아남으므로 진행 중인지 여기서 알 수 있다.
+        /// </summary>
+        [InitializeOnLoadMethod]
+        private static void ResumeSmokeAfterReload()
+        {
+            if (SessionState.GetInt(SmokeActiveKey, 0) == 0) return;
+            Subscribe();
+        }
+
+        private static void Subscribe()
+        {
+            Application.logMessageReceived -= OnSmokeLog;
+            Application.logMessageReceived += OnSmokeLog;
+
+            EditorApplication.update -= PollSmoke;
+            EditorApplication.update += PollSmoke;
+        }
+
+        private static void OnSmokeLog(string message, string stack, LogType type)
+        {
+            if (type is not (LogType.Exception or LogType.Error)) return;
+
+            // 우리 코드에서 난 것만 센다. 배치모드에서는 유니티 자체 패키지가
+            // 예외를 뱉는다(Search 패키지의 시작 인덱싱이 그렇다). 그것까지 세면
+            // 검사가 늘 빨간불이라 정작 우리 예외를 못 알아본다.
+            if (!stack.Contains("Bushfire.") && !message.Contains("Bushfire.")) return;
+
+            SessionState.SetInt(SmokeErrorKey, SessionState.GetInt(SmokeErrorKey, 0) + 1);
+            Debug.Log($"[재생 검사] 예외/오류 잡힘 — {message}");
+        }
+
+        private static void PollSmoke()
+        {
+            int frames = SessionState.GetInt(SmokeFrameKey, 0) + 1;
+            SessionState.SetInt(SmokeFrameKey, frames);
+
+            // 들어가는 데 시간이 걸린다. 넉넉히 기다렸다가 판정한다.
+            if (EditorApplication.isPlaying && frames < 240) return;
+            if (!EditorApplication.isPlaying && frames < 120) return;
+
+            EditorApplication.update -= PollSmoke;
+            Application.logMessageReceived -= OnSmokeLog;
+            SessionState.SetInt(SmokeActiveKey, 0);
+
+            int errors = SessionState.GetInt(SmokeErrorKey, 0);
+            bool entered = EditorApplication.isPlaying;
+
+            Debug.Log($"[재생 검사] 결과 — 재생 진입 {entered} · " +
+                      $"{frames}프레임 · 예외/오류 {errors}건");
+
+            if (entered) EditorApplication.ExitPlaymode();
+
+            // 재생 모드를 빠져나오는 데도 한 프레임이 필요하므로 조금 미룬다.
+            EditorApplication.delayCall += () =>
+                EditorApplication.Exit(errors == 0 && entered ? 0 : 1);
+        }
+
+        /// <summary>
+        /// 상태별로 어떤 로터 표현이 나오는지 그대로 찍는다.
+        ///
+        /// "이륙했는데 날개가 일자로 서 있다"를 셋 중 하나로 좁히기 위한 것이다 —
+        /// 상태 판정이 틀렸나, 전환이 안 도나, 원반이 안 그려지나.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Helicopter Rotor")]
+        public static void RunRotorProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
+
+            var holder = new GameObject("RotorProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("RotorProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            var report = new StringBuilder();
+            report.AppendLine("[로터] 상태별 로터 표현");
+            report.AppendLine("프레임마다 DrawAircraft를 부르며 상태와 spin을 찍는다.");
+            report.AppendLine();
+
+            try
+            {
+                renderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"));
+                renderer.Bind(grid, config);
+
+                var models = new Render.UnitModels();
+                models.Bind(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset"));
+
+                camera.transform.position = new Vector3(0f, 500f, 0f);
+
+                Units.Aircraft craft = units.Aircraft[0];
+                float step = config.TickInterval;
+
+                void Frame(int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        units.Tick(step, grid);
+                        models.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
+                                            config, 1f / 60f, renderer.SurfaceHeightAtGrid);
+                    }
+                }
+
+                void Line(string label) =>
+                    report.AppendLine($"  {label,-14} {models.DescribeRotor(craft)}");
+
+                Frame(2);
+                Line("착륙(초기)");
+
+                // 불을 붙이고 투하 명령을 준다. 실제 플레이 경로다.
+                int fx = grid.Width / 2, fy = grid.Height / 2;
+                grid.TryIgnite(fx, fy);
+                for (int i = 0; i < 200; i++) grid.Tick(step);
+
+                units.SelectAll();
+                units.CommandAt(grid, new Vector2Int(fx, fy), useRoads: false);
+
+                Frame(1);
+                Line("명령 직후");
+
+                Frame(20);
+                Line("0.3초 뒤");
+
+                Frame(60);
+                Line("1.3초 뒤");
+
+                for (int round = 0; round < 6; round++)
+                {
+                    Frame(120);
+                    Line($"이후 {(round + 1) * 2}초");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+
+            report.AppendLine();
+            report.AppendLine("  spin 1.00이면 원반만, 0.00이면 날개만 그려진다.");
+            report.AppendLine("  Idle이 아닌데 spin이 안 오르면 전환이 안 도는 것이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 헬기와 소방차를 한 점에 같이 보내고 서로 얼마나 떨어지는지 본다.
+        ///
+        /// 실제 플레이 경로로 넣는다 — 드래그 선택(SelectInBox) 뒤 우클릭(CommandAt).
+        /// 헬기가 그 경로에서 다른 가지를 타 분산을 통째로 건너뛰고 있었고,
+        /// 게다가 헬기가 섞이면 소방차가 명령을 아예 못 받고 있었다.
+        /// 명령 직후만이 아니라 이동 중 최소 거리도 잰다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Mixed Spread")]
+        public static void RunMixedSpreadProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[혼합 분산] 간격 설정 {config.UnitSpacingCells:G}셀");
+            report.AppendLine("드래그 선택 → 우클릭. 헬기 2기 + 소방차 3대를 같은 지점으로.");
+            report.AppendLine();
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+
+            // 소방차를 한자리에 모아 두고 헬기도 같이 잡히게 한다.
+            var staging = new Vector2(40f, 40f);
+            var trucks = new List<Units.FireTruck>();
+            foreach (Units.FireTruck truck in units.Trucks) trucks.Add(truck);
+
+            for (int i = 0; i < Mathf.Min(3, trucks.Count); i++)
+            {
+                trucks[i].TeleportForTest(staging + new Vector2(i, 0f));
+                trucks[i].SetAnchorForTest(staging + new Vector2(i, 0f));
+            }
+
+            // AddAircraft가 기지 좌표에 (6,-3)을 더해 배치하므로 그만큼 빼서 넘긴다.
+            var craftOffset = new Vector2(6f, -3f);
+            units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 1, staging - craftOffset);
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, staging - craftOffset);
+
+            var target = new Vector2Int(80, 80);
+            grid.TryIgnite(target.x, target.y);
+            for (int i = 0; i < 200; i++) grid.Tick(config.TickInterval);
+
+            units.SelectInBox(staging - Vector2.one * 12f, staging + Vector2.one * 12f);
+
+            int selectedTrucks = 0, selectedHelis = 0;
+            foreach (Units.Unit unit in units.Selected)
+            {
+                if (unit is Units.FireTruck) selectedTrucks++;
+                if (unit is Units.Aircraft) selectedHelis++;
+            }
+
+            report.AppendLine($"  박스 선택 — 소방차 {selectedTrucks}대 · 헬기 {selectedHelis}기");
+            report.AppendLine($"  → {units.CommandAt(grid, target, useRoads: false)}");
+            report.AppendLine();
+
+            // 이동 중 최소 거리를 계속 잰다.
+            float worstEver = float.MaxValue;
+            string worstPair = "";
+
+            float step = config.TickInterval;
+            for (float t = 0f; t < 400f; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+
+                Closest(units, out float distance, out string pair);
+                if (distance >= worstEver) continue;
+
+                worstEver = distance;
+                worstPair = pair;
+            }
+
+            report.AppendLine("  도착 후 서로 거리");
+            var all = new List<Units.Unit>();
+            foreach (Units.FireTruck truck in units.Trucks) if (!truck.Lost) all.Add(truck);
+            foreach (Units.Aircraft craft in units.Aircraft) if (!craft.Lost) all.Add(craft);
+
+            for (int a = 0; a < all.Count; a++)
+            {
+                for (int b = a + 1; b < all.Count; b++)
+                {
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    {0,-12} ↔ {1,-12} {2,6:F2}셀",
+                        all[a].Name, all[b].Name,
+                        Vector2.Distance(all[a].Position, all[b].Position)));
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  이동 중 최소 거리 {0:F2}셀 ({1})", worstEver, worstPair));
+            report.AppendLine("  설정 간격보다 작으면 이동 중에는 겹친다는 뜻이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        private static void Closest(Units.UnitManager units, out float distance, out string pair)
+        {
+            distance = float.MaxValue;
+            pair = "";
+
+            var all = new List<Units.Unit>();
+            foreach (Units.FireTruck truck in units.Trucks) if (!truck.Lost) all.Add(truck);
+            foreach (Units.Aircraft craft in units.Aircraft) if (!craft.Lost) all.Add(craft);
+
+            for (int a = 0; a < all.Count; a++)
+            {
+                for (int b = a + 1; b < all.Count; b++)
+                {
+                    float d = Vector2.Distance(all[a].Position, all[b].Position);
+                    if (d >= distance) continue;
+
+                    distance = d;
+                    pair = $"{all[a].Name} ↔ {all[b].Name}";
+                }
+            }
         }
 
         /// <summary>급수 프로브가 기체 하나를 추적하는 상태.</summary>
