@@ -427,7 +427,10 @@ namespace Bushfire.Sim
         [Tooltip("물 비용 + 소실 감점이 성과(합계×배율)에서 가져갈 수 있는 최대 비율.\n" +
                  "0.55면 아무리 크게 태워도 성과의 45%는 남는다 — 부분 점수제의 바닥이다.\n" +
                  "이 상한이 없으면 대형 화재에서 감점이 성과를 통째로 지워 0점이 된다.")]
-        [Range(0f, 1f)]
+        // 상한 기준이 '성과'에서 '최대 가능 수익'으로 바뀌면서 1을 넘길 이유가
+        // 생겼다. 예전 Range(0,1)로는 2.0을 넣어도 1.0으로 잘려, 스윕 표에서
+        // 2.0과 4.0 줄이 1.0과 <완전히 같은 값>으로 나왔다.
+        [Range(0f, 4f)]
         [SerializeField] private float lostPenaltyCapFraction = 0.55f;
 
         [Tooltip("발화점에서 이 반경(셀) 안의 소실만 감점한다.\n" +
@@ -1218,6 +1221,27 @@ namespace Bushfire.Sim
         // 여러 대를 한 번에 이동시키면 전부 한 점으로 몰려 서로 겹친다.
         // 목표 지점 둘레로 이 거리만큼 떼어 놓는다. 유닛 표식이 3셀이라
         // 4셀이면 표식이 딱 안 붙는 최소치에 여유가 조금 있는 정도다.
+        // 선택 원과 경로 선은 3D 리본으로 그린다. 격자 텍스처에 그으면 셀 하나가
+        // 텍셀 하나라 굵기가 20m로 고정되고, 최대 확대에서 180px짜리 띠가 된다.
+        [Tooltip("선택 원·경로 선의 화면 굵기(px). 확대도와 무관하게 일정하다.")]
+        [Range(1f, 12f)]
+        [SerializeField] private float overlayLineWidthPixels = 3f;
+
+        [Tooltip("점선의 한 마디 길이(px). 빈 칸은 이 값의 절반이다.")]
+        [Range(2f, 40f)]
+        [SerializeField] private float overlayDashPixels = 12f;
+
+        // 호주 배경이라 좌측통행이다. 그리는 자리만 옮기고 시뮬 좌표는 그대로 둔다 —
+        // 소방차 위치는 어디에 물을 뿌리느냐를 정하므로 흔들면 판 결과가 바뀐다.
+        // 도로 최소 폭이 1셀이므로 차량 중심이 도로 밖으로 나가지 않게 0.5셀로 자른다.
+        [Tooltip("좌측통행 차선 오프셋(셀). 그리기 전용이며 도로 폭 안에서만 민다.")]
+        [Range(0f, 0.5f)]
+        [SerializeField] private float roadLaneOffsetCells = 0.25f;
+
+        [Tooltip("선택된 유닛 주위 원의 반지름(셀). \"선택됨\"만 뜻한다.")]
+        [Min(0.2f)]
+        [SerializeField] private float selectionRingRadiusCells = 1.5f;
+
         [Tooltip("유닛끼리 최소한 이만큼(셀)은 떨어뜨린다. 0이면 분산하지 않는다.")]
         [Min(0f)]
         [SerializeField] private float unitSpacingCells = 4f;
@@ -1463,6 +1487,73 @@ namespace Bushfire.Sim
         public float WaterPointRadiusCells => waterPointRadiusCells;
         public float WaterPointRefillPerSecond => waterPointRefillPerSecond;
 
+        /// <summary>선택 원·경로 선의 화면 굵기(px).</summary>
+        public float OverlayLineWidthPixels => Mathf.Clamp(overlayLineWidthPixels, 1f, 12f);
+
+        /// <summary>점선의 한 마디 길이(px). 빈 칸은 이 값의 절반이다.</summary>
+        public float OverlayDashPixels => Mathf.Clamp(overlayDashPixels, 2f, 40f);
+
+        /// <summary>유닛 속도 배율의 하한. 이보다 느리면 판이 안 끝난다.</summary>
+        public const float MinUnitSpeedScale = 0.1f;
+
+        [Tooltip("발화 수익 전체에 곱하는 배율. 연료별 비율은 그대로 두고 크기만 옮긴다.")]
+        [Min(0f)]
+        [SerializeField] private float ignitionRevenueMultiplier = 1f;
+
+        /// <summary>
+        /// 발화 수익 배율. 연료 애셋의 금액에 곱한다.
+        ///
+        /// 연료 간 비율(유칼립투스 2.2배)은 실측에서 나온 값이라 건드리지 않고,
+        /// <b>수익이 점수에서 차지하는 비중</b>만 이 값으로 옮긴다.
+        /// 비용 상한의 기준에도 같은 배율이 걸린다 — 안 그러면 수익을 올릴 때
+        /// 상한만 그대로 남아 벌이 상대적으로 가벼워진다.
+        /// </summary>
+        public float IgnitionRevenueMultiplier => Mathf.Max(0f, ignitionRevenueMultiplier);
+
+        // 비화 수익 비율(0.5)은 걷어냈다. 비화를 원 화재에 흡수시키므로
+        // 따로 값을 매길 대상이 없다. 왜 그렇게 했는지는 CLAUDE.md 참조 —
+        // 요약하면 비화가 드물지 않아서(47건 중 46건) 그 규칙이 상시 발동했고,
+        // 수익이 확산량과 양의 상관이 됐다.
+
+        // 눈으로 고르는 값이라 애셋에 넣지 않는다. 직렬화하면 게임 중 키로
+        // 만진 값이 .asset에 그대로 남아 벤치 기준이 조용히 바뀐다.
+        [System.NonSerialized] private float unitSpeedScale = 1f;
+
+        /// <summary>
+        /// 유닛 이동 속도 배율. 1이 지금까지 밸런싱한 속도다.
+        ///
+        /// <b>시뮬 값이다 — 낮추면 판 결과가 바뀐다.</b> 표시만 늦추는 값이 아니다.
+        /// 유닛이 늦게 도착하면 그만큼 불이 더 번진다.
+        ///
+        /// 0으로 초기화된 애셋을 읽었을 때를 대비해 게터에서 막는다 —
+        /// 직렬화 안 되는 필드라 초기화 경로에 따라 0이 될 수 있고, 0이면
+        /// 유닛이 영원히 안 움직인다.
+        /// </summary>
+        public float UnitSpeedScale
+        {
+            get => unitSpeedScale > 0f ? unitSpeedScale : 1f;
+            set => unitSpeedScale = Mathf.Clamp(value, MinUnitSpeedScale, 1f);
+        }
+
+        /// <summary>키 한 번에 0.1씩. 0.1~1.0.</summary>
+        public float StepUnitSpeedScale(float direction)
+        {
+            UnitSpeedScale = Mathf.Round((UnitSpeedScale + direction * 0.1f) * 10f) / 10f;
+            return UnitSpeedScale;
+        }
+
+        /// <summary>
+        /// 좌측통행 차선 오프셋(셀). <b>그리기 전용이다.</b>
+        ///
+        /// 도로 최소 폭(<see cref="RoadWidthMin"/>)의 절반을 넘지 않게 자른다.
+        /// 넘기면 차가 도로 밖 풀밭 위를 달리는 그림이 된다.
+        /// </summary>
+        public float RoadLaneOffsetCells =>
+            Mathf.Clamp(roadLaneOffsetCells, 0f, RoadWidthMin * 0.5f);
+
+        /// <summary>선택된 유닛 주위 원의 반지름(셀).</summary>
+        public float SelectionRingRadiusCells => Mathf.Max(0.2f, selectionRingRadiusCells);
+
         /// <summary>유닛끼리 떼어 놓을 최소 거리(셀). 0이면 분산하지 않는다.</summary>
         public float UnitSpacingCells => Mathf.Max(0f, unitSpacingCells);
 
@@ -1685,7 +1776,7 @@ namespace Bushfire.Sim
 
         public float WaterCostPerLitre => waterCostPerLitre;
         public float LostCellPenalty => lostCellPenalty;
-        public float LostPenaltyCapFraction => Mathf.Clamp01(lostPenaltyCapFraction);
+        public float LostPenaltyCapFraction => Mathf.Clamp(lostPenaltyCapFraction, 0f, 4f);
 
         /// <summary>기여도 게이트가 1.0에 닿는 작업량. 덤프·툴팁 표시용.</summary>
         public float ContributionReferenceCells => contributionReferenceCells;

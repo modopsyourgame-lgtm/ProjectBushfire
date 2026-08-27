@@ -19,3 +19,4 @@ MonoBehaviour:
   burnSeconds: 1200
   intensity: 1.5
   naturalIgnitionWeight: 1
+  ignitionRevenue: 2200

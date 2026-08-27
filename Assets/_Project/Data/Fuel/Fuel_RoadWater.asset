@@ -20,3 +20,4 @@ MonoBehaviour:
   intensity: 0
   naturalIgnitionWeight: 0
   lossPenaltyMultiplier: 0
+  ignitionRevenue: 0

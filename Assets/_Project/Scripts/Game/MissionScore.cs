@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -84,6 +85,12 @@ namespace Bushfire.Game
             ? 0f : LostPenaltyBeforeCap * (ScaleCost / ScaleCostBeforeCap);
         public readonly float CrewDeathPenalty, TruckLossPenalty, Total;
 
+        /// <summary>통제 완료한 화재들의 수익 합계. 화면에는 안 띄운다.</summary>
+        public readonly float FireRevenue;
+
+        /// <summary>통제 완료한 화재 수 / 전체 화재 수. 진단용이다.</summary>
+        public readonly int FiresControlled, FiresTotal;
+
         /// <summary>손실 감점 합계. 난이도 배율이 곱해지지 않는 부분이다.</summary>
         public float LossPenalty => ScaleCost + CrewDeathPenalty + TruckLossPenalty;
 
@@ -97,6 +104,7 @@ namespace Bushfire.Game
                              float protectedPoints, float arrivalBonus,
                              float contributionCells, float contributionGate,
                              float containmentFraction, float containmentFractionBonus,
+                             float fireRevenue, int firesControlled, int firesTotal,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
                              float scaleCost, float scaleCostBeforeCap,
@@ -122,8 +130,14 @@ namespace Bushfire.Game
             ContainmentFraction = containmentFraction;
             ContainmentFractionBonus = containmentFractionBonus;
 
+            FireRevenue = fireRevenue;
+            FiresControlled = firesControlled;
+            FiresTotal = firesTotal;
+
+            // 수익은 확산량과 무관한 고정액이다. 이것이 이 구조의 요점 —
+            // 불이 커져도 수익은 안 줄고, 소실 페널티만 따로 붙는다.
             RawScore = suppressedPoints + protectedPoints + arrivalBonus
-                       + containmentFractionBonus;
+                       + containmentFractionBonus + fireRevenue;
             Multiplier = multiplier;
             WaterUsedLitres = waterUsed;
             WaterCost = waterCost;
@@ -151,12 +165,21 @@ namespace Bushfire.Game
             // 성과 합계의 88%를 지켜낸 면적이 차지했다.
             int protectedCells = grid.CountUnburntNearFire(config.ProtectedBandCells);
 
-            var origin = new Vector2(mission.IgnitionCell.x + 0.5f, mission.IgnitionCell.y + 0.5f);
-
             // 소실은 '막을 수 있었던 범위' 안에서만 센다. 맵 전체를 세면 불이 달아난 순간
             // 감점이 성과를 통째로 지운다(실측: 감점 166,457로 0점).
-            grid.CountLostWithin(origin, config.LostAssessRadiusCells,
-                                 out int lostCells, out float lostWeight);
+            //
+            // 기준은 <모든 발화점>이다. 예전에는 mission.IgnitionCell 하나였는데
+            // 동시 발화가 2~3건이면 나머지 둘레의 소실이 감점에서 빠졌다.
+            var origins = new List<Vector2>();
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+                origins.Add(new Vector2(fire.Cell.x + 0.5f, fire.Cell.y + 0.5f));
+
+            if (origins.Count == 0)
+                origins.Add(new Vector2(mission.IgnitionCell.x + 0.5f,
+                                        mission.IgnitionCell.y + 0.5f));
+
+            grid.CountLostWithinAny(origins, config.LostAssessRadiusCells,
+                                    out int lostCells, out float lostWeight);
 
             // 진화 점수는 절대 셀 수가 아니라 '불의 몇 %를 막았나'로 잰다.
             // 절대 수로 재면 늦게 도착해 크게 키운 판이 끌 셀이 많아 항상 이긴다.
@@ -209,8 +232,35 @@ namespace Bushfire.Game
                                              * Mathf.Clamp01(containmentFraction)
                                              * contributionGate;
 
+            // ── 화재별 고정 수익 ──────────────────────────────────
+            // 통제 완료(그 화재의 활성 화선 0)한 건만 지급한다. 금액은 발화
+            // 시점의 연료가 정하고, 비화로 생긴 화재는 절반이다.
+            //
+            // 되살아남 회수·재판정은 하지 않는다 — 진화 셀은 영구 비가연,
+            // 소진 셀은 연료 0이라 통제된 화재의 발자국 안에서 새 불이 날 수
+            // 없다. 근처에 다시 보이는 불은 정의상 별개의 비화 화재다.
+            float fireRevenue = 0f;
+            int firesControlled = 0;
+
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+            {
+                if (!fire.Controlled || fire.Fuel == null) continue;
+
+                firesControlled++;
+
+                // 비화는 원 화재에 흡수되므로 여기 오는 것은 전부 원발화다.
+                // 따라서 수익은 판당 <발화 건수>로 고정된다 — 불이 커져도
+                // 안 늘고, 그것이 이 구조의 목적이다.
+                fireRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
+            }
+
+            // 상한의 기준(earned)에 수익을 넣어야 한다. RawScore에는 넣고
+            // 여기서 빼면 상한이 다른 바닥에서 계산되어, 수익이 아무리 커도
+            // 비용 상한은 옛 점수 크기에 묶인다. 실제로 그 상태에서는
+            // 소실 페널티를 0으로 해도 점수가 <소수점까지 같게> 나왔다 —
+            // 상한이 양쪽 모두에서 먼저 걸렸기 때문이다.
             float rawScore = suppressedPoints + protectedPoints + arrivalBonus
-                             + containmentFractionBonus;
+                             + containmentFractionBonus + fireRevenue;
             float earned = rawScore * mission.DifficultyMultiplier;
 
             // 그리고 상한을 건다. 아무리 크게 태워도 성과의 일정 비율은 남아야
@@ -236,9 +286,23 @@ namespace Bushfire.Game
                 sorties += craft.Sorties;
             }
 
+            // ── 비용 상한 ─────────────────────────────────────────
+            // 기준은 성과(earned)가 아니라 <그 판에서 최대로 벌 수 있었던 돈>이다.
+            //
+            // 성과를 기준으로 삼으면 못 싸워서 성과가 작을 때 벌도 같이 작아진다.
+            // 거꾸로다 — 판의 크기가 상한을 정해야지 플레이 실력이 정하면 안 된다.
+            // 실측에서 상한 비율을 0.55에서 1.0으로 올려도 상한이 계속 걸렸는데,
+            // 기준인 earned 자체가 작아서였다. 비율로는 못 푸는 문제였다.
+            //
+            // 새 기준은 동시 발화가 늘면 같이 커지므로 판 크기를 따라간다.
+            float potentialRevenue = 0f;
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+                if (fire.Fuel != null)
+                    potentialRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
+
             float scaleCostRaw = waterCost + lostPenaltyRaw + dozerHireCost + sortieCost;
             float scaleCost = Mathf.Min(
-                scaleCostRaw, Mathf.Max(0f, earned) * config.LostPenaltyCapFraction);
+                scaleCostRaw, potentialRevenue * config.LostPenaltyCapFraction);
 
             return new MissionScore(
                 grid.SuppressedCount, protectedCells, crewAlive, crewTotal, crewDeaths, trucksLost,
@@ -246,6 +310,7 @@ namespace Bushfire.Game
                 suppressedPoints, protectedPoints, arrivalBonus,
                 contributionCells, contributionGate,
                 containmentFraction, containmentFractionBonus,
+                fireRevenue, firesControlled, grid.Fires.Count,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, lostPenaltyRaw, scaleCost, scaleCostRaw,
                 dozerHireCost, units.DozerCellsCut,

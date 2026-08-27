@@ -193,6 +193,74 @@ namespace Bushfire.Sim
 
         public int GradeCount(FireIntensityGrade grade) => gradeCounts[(int)grade];
 
+        /// <summary>
+        /// 화재 한 건. 수익 정산의 단위다.
+        ///
+        /// 발화 셀과 <b>그때의 연료</b>를 박아 둔다. 그 셀이 나중에 타서 연료가
+        /// 0이 되어도 값은 안 바뀐다 — "옮겨붙어도 발화 시점 연료가 값을 정한다".
+        /// </summary>
+        public class FireRecord
+        {
+            /// <summary>1부터. 셀의 fireId와 같다.</summary>
+            public int Id;
+
+            /// <summary>발화 셀.</summary>
+            public Vector2Int Cell;
+
+            /// <summary>발화 <b>시점</b>의 연료. 이후 셀이 타도 이 값은 안 바뀐다.</summary>
+            public FuelType Fuel;
+
+            /// <summary>이 화재에서 튄 불티가 만든 착지 수. 계보는 SpotOrigins에 남는다.</summary>
+            public int SpotCount;
+
+            /// <summary>착화 시각(시뮬 초).</summary>
+            public float IgnitedAt;
+
+            /// <summary>이 화재에서 아직 번질 수 있는 자리 수. 격자 전체가 아니라 이 화재만.</summary>
+            public int ActiveFrontCells;
+
+            /// <summary>한 번이라도 화선이 있었나. 착화 첫 틱의 0을 통제로 오인하지 않기 위함.</summary>
+            public bool EverBurned;
+
+            /// <summary>통제 완료됐나.</summary>
+            public bool Controlled;
+
+            /// <summary>통제 완료 시각(시뮬 초). 아직이면 -1.</summary>
+            public float ControlledAt = -1f;
+
+            /// <summary>정산이 끝났나. 수익을 두 번 주지 않기 위한 표시다.</summary>
+            public bool Settled;
+        }
+
+        /// <summary>
+        /// 불티가 떨어져 새로 붙은 자리. <b>화재를 새로 열지는 않는다</b> —
+        /// 원 화재에 흡수된다. 계보만 남긴다.
+        /// </summary>
+        public struct SpotOrigin
+        {
+            /// <summary>불티가 떨어진 셀.</summary>
+            public Vector2Int Cell;
+
+            /// <summary>튄 원 화재의 Id.</summary>
+            public int FireId;
+
+            /// <summary>착지 시각(시뮬 초).</summary>
+            public float SimTime;
+        }
+
+        private readonly List<SpotOrigin> spotOrigins = new();
+
+        /// <summary>비화 착지 계보. 어느 화재에서 어디로 튀었는지.</summary>
+        public IReadOnlyList<SpotOrigin> SpotOrigins => spotOrigins;
+
+        private readonly List<FireRecord> fires = new();
+
+        /// <summary>화재 대장. 수익 정산이 읽는다.</summary>
+        public IReadOnlyList<FireRecord> Fires => fires;
+
+        /// <summary>비화가 새 화재를 만들 때 그 부모를 RecordIgnition에 넘기는 통로.</summary>
+        private int pendingSpotParent;
+
         /// <summary>지금까지 발생한 비화 횟수.</summary>
         public int SpotFireCount { get; private set; }
 
@@ -610,6 +678,63 @@ namespace Bushfire.Sim
         /// 3대로 4km를 방어할 수 없으므로, 애초에 막을 수 있었던 범위 안에서만 책임을 묻는다.
         /// 지킨 면적을 화선 주변 띠로 한정한 것과 같은 이유다.
         /// </summary>
+        /// <summary>
+        /// <b>모든 발화점</b> 반경 안의 소실을 센다(원들의 합집합, 중복 없이).
+        ///
+        /// 예전에는 첫 발화점 하나만 기준으로 삼았다. 동시 발화가 2~3건이면
+        /// 나머지 발화점 둘레의 소실은 감점 대상에서 통째로 빠졌다.
+        /// 비화를 원 화재에 흡수시키면서 화재 하나가 지도 넓게 퍼지므로
+        /// 이 구멍이 더 커졌다.
+        ///
+        /// 비화 착지점은 <b>포함하지 않는다.</b> 반경을 둔 이유가 "3대로 맵
+        /// 전체를 방어할 수는 없다"인데, 불티는 수백 셀을 건너뛰므로 착지점까지
+        /// 넣으면 결국 지도 전체를 세는 것이 된다.
+        /// </summary>
+        public void CountLostWithinAny(IReadOnlyList<Vector2> centres, float radiusCells,
+                                       out int count, out float weight)
+        {
+            count = 0;
+            weight = 0f;
+
+            if (centres == null || centres.Count == 0) return;
+
+            float radiusSqr = radiusCells * radiusCells;
+
+            // 원이 겹치면 같은 셀을 두 번 세게 된다. 셀을 한 번씩만 훑고
+            // 어느 원에든 들면 세는 방식으로 뒤집는다.
+            int minX = Width, maxX = -1, minY = Height, maxY = -1;
+
+            foreach (Vector2 centre in centres)
+            {
+                minX = Mathf.Min(minX, Mathf.Max(0, Mathf.FloorToInt(centre.x - radiusCells)));
+                maxX = Mathf.Max(maxX, Mathf.Min(Width - 1, Mathf.CeilToInt(centre.x + radiusCells)));
+                minY = Mathf.Min(minY, Mathf.Max(0, Mathf.FloorToInt(centre.y - radiusCells)));
+                maxY = Mathf.Max(maxY, Mathf.Min(Height - 1, Mathf.CeilToInt(centre.y + radiusCells)));
+            }
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    int i = y * Width + x;
+                    if (!IsLostState(cells[i].state)) continue;
+
+                    bool inside = false;
+                    for (int c = 0; c < centres.Count && !inside; c++)
+                    {
+                        float dx = x + 0.5f - centres[c].x;
+                        float dy = y + 0.5f - centres[c].y;
+                        inside = dx * dx + dy * dy <= radiusSqr;
+                    }
+
+                    if (!inside) continue;
+
+                    count++;
+                    if (cells[i].fuel != null) weight += cells[i].fuel.LossPenaltyMultiplier;
+                }
+            }
+        }
+
         public void CountLostWithin(Vector2 center, float radiusCells,
                                     out int count, out float weight)
         {
@@ -1275,6 +1400,53 @@ namespace Bushfire.Sim
             // 비화 계보는 자식에게 물려준다. 불티가 떨어진 곳에서 번진 불도 반경 측정에서 뺀다.
             if (parentIndex >= 0) cells[i].fromSpotFire = cells[parentIndex].fromSpotFire;
 
+            // 화재 번호. 확산으로 붙었으면 부모 셀의 번호를 물려받고, 부모가 없으면
+            // (최초 발화·동시 발화·비화 착지) 새 화재를 연다.
+            //
+            // 동시 발화가 여러 건이어도 섞이지 않는다 — 각각 부모 없이 들어오므로
+            // 서로 다른 번호를 받고, 이후 확산은 각자의 번호를 퍼뜨린다. 두 화재가
+            // 맞닿아도 이미 탄 셀은 다시 착화되지 않아 번호가 뒤바뀌지 않는다.
+            if (parentIndex >= 0 && cells[parentIndex].fireId > 0)
+            {
+                cells[i].fireId = cells[parentIndex].fireId;
+            }
+            else if (pendingSpotParent > 0 && pendingSpotParent <= fires.Count)
+            {
+                // 비화는 <원 화재에 흡수된다>. 새 화재를 열지 않는다.
+                //
+                // 예전에는 별개 화재로 열고 수익을 절반 줬다. 그 규칙은
+                // "불똥이 드물게 멀리 튄다"를 상정한 것인데, 실제로는
+                // 미션 3에서 화재 47건 중 46건이 비화라 상시 발동했다.
+                // 그러면 불이 클수록 비화가 많아 수익이 늘고, "불을 키우면
+                // 돈을 번다"가 되어 설계 목적이 뒤집힌다.
+                //
+                // 계보는 SpotOrigins에 남긴다 — 나중에 다시 볼 수 있어야 한다.
+                cells[i].fireId = pendingSpotParent;
+                fires[pendingSpotParent - 1].SpotCount++;
+
+                spotOrigins.Add(new SpotOrigin
+                {
+                    Cell = new Vector2Int(x, y),
+                    FireId = pendingSpotParent,
+                    SimTime = SimClock,
+                });
+            }
+            else
+            {
+                var record = new FireRecord
+                {
+                    Id = fires.Count + 1,
+                    Cell = new Vector2Int(x, y),
+                    Fuel = cells[i].fuel,
+                    IgnitedAt = SimClock,
+                };
+
+                fires.Add(record);
+                cells[i].fireId = record.Id;
+            }
+
+            pendingSpotParent = 0;
+
             // 첫 표본은 그대로 받고 이후로는 천천히 따라간다.
             smoothedSimSpreadRate = smoothedSimSpreadRate <= 0f
                 ? rawRate
@@ -1451,14 +1623,14 @@ namespace Bushfire.Sim
         /// 강한 불이 풍하로 불티를 날린다. 거리는 강도와 풍속에 비례한다.
         /// 방화선 너머로 불이 건너뛰는 순간이라 알림이 반드시 필요하다.
         /// </summary>
+        /// <summary>
+        /// 부르기 전에 <see cref="spotGateOpen"/>을 봐야 한다. 틱 불변 조건
+        /// (측정모드·비화 켜짐·풍속 임계)은 CacheSpotFireGate가 이미 봤다.
+        /// </summary>
         private void TrySpotFire(int x, int y, int i, float dt)
         {
-            if (MeasurementMode) return;   // 비화는 반경을 오염시킨다
-            if (!config.SpotFireEnabled) return;
-            if (EffectiveWindSpeed < config.SpotFireMinWindSpeed) return;
-
             float intensity = CurrentIntensity(cells[i]);
-            if (intensity < config.SpotFireMinIntensity) return;
+            if (intensity < spotMinIntensity) return;
             if (spotRng.NextDouble() > config.SpotFireChancePerSecond * dt) return;
 
             float intensityFactor = intensity / config.SpotFireMinIntensity;
@@ -1477,7 +1649,12 @@ namespace Bushfire.Sim
 
             int targetX = Mathf.RoundToInt(x + direction.x * distance);
             int targetY = Mathf.RoundToInt(y + direction.y * distance);
-            if (!TryIgnite(targetX, targetY)) return;
+
+            // 불티가 떨어진 자리는 이웃에 불이 없어 부모를 자동으로 못 찾는다.
+            // 튄 쪽 화재 번호를 넘겨 계보를 잇는다. 착화에 실패하면 되돌린다.
+            pendingSpotParent = cells[i].fireId;
+
+            if (!TryIgnite(targetX, targetY)) { pendingSpotParent = 0; return; }
 
             cells[targetY * Width + targetX].fromSpotFire = true;
             SpotFireCount++;
@@ -1943,6 +2120,20 @@ namespace Bushfire.Sim
                 : 1f;
         }
 
+        /// <summary>
+        /// 해당 셀이 <b>도로</b>인지. 하천은 뺀다.
+        ///
+        /// 렌더가 좌측통행 차선을 낼 때 쓴다. 읽기만 하는 질의라 확산에는
+        /// 아무 영향이 없다.
+        /// </summary>
+        public bool IsRoad(int x, int y)
+        {
+            if (!InBounds(x, y)) return false;
+
+            int i = y * Width + x;
+            return cells[i].fuel == config.LinearFeatureFuel && !cells[i].isWater;
+        }
+
         /// <summary>해당 셀이 도로·하천인지. 급수 지점 배치에 쓴다.</summary>
         public bool IsLinearFeature(int x, int y) =>
             InBounds(x, y) && cells[y * Width + x].fuel == config.LinearFeatureFuel;
@@ -2004,6 +2195,9 @@ namespace Bushfire.Sim
             MinElevationReached = 0f;
             DescentBeyondPeak = 0f;
             peakDistanceSqr = 0f;
+            fires.Clear();
+            spotOrigins.Clear();
+            pendingSpotParent = 0;
             cachedSlopeCoefficient = float.NaN;   // 지형이 새로 생겼으니 경사 배율을 다시 굽는다
             LateralLeftCells = 0f;
             LateralRightCells = 0f;
@@ -2011,17 +2205,97 @@ namespace Bushfire.Sim
         }
 
         /// <summary>확산 한 틱. dt는 이 틱이 대표하는 시간(초).</summary>
+        /// <summary>
+        /// 구간별 누적 시간(틱). 벤치가 어디가 느린지 볼 때만 켠다.
+        /// 평소에는 <see cref="ProfileEnabled"/>가 false라 Stopwatch를 안 만진다.
+        /// </summary>
+        public static bool ProfileEnabled;
+
+        public static readonly System.Diagnostics.Stopwatch ProfInstant = new();
+        public static readonly System.Diagnostics.Stopwatch ProfLog = new();
+        public static readonly System.Diagnostics.Stopwatch ProfSlope = new();
+        public static readonly System.Diagnostics.Stopwatch ProfWind = new();
+        public static readonly System.Diagnostics.Stopwatch ProfHeat = new();
+        public static readonly System.Diagnostics.Stopwatch ProfStates = new();
+
+        // AdvanceStates 안에서 의심되는 둘. 연소 셀마다 매 틱 부르는 것들이다.
+        public static readonly System.Diagnostics.Stopwatch ProfSpot = new();
+        public static readonly System.Diagnostics.Stopwatch ProfNeighbour = new();
+        public static long ProfSpotCalls, ProfNeighbourCalls;
+
+        // AdvanceStates의 '나머지'를 가지별로 가른다.
+        public static readonly System.Diagnostics.Stopwatch ProfUnburnt = new();
+        public static long ProfCellVisits, ProfUnburntVisits, ProfInertVisits;
+
+        public static void ProfileReset()
+        {
+            ProfInstant.Reset(); ProfLog.Reset(); ProfSlope.Reset();
+            ProfWind.Reset(); ProfHeat.Reset(); ProfStates.Reset();
+            ProfSpot.Reset(); ProfNeighbour.Reset(); ProfUnburnt.Reset();
+            ProfSpotCalls = 0; ProfNeighbourCalls = 0;
+            ProfCellVisits = 0; ProfUnburntVisits = 0; ProfInertVisits = 0;
+        }
+
         public void Tick(float dt)
         {
             SimClock += dt;
+
+            // 계측을 켜도 <호출 순서가 하나>여야 한다. 예전에는 프로파일용
+            // 분기를 따로 두었다가 CacheSpotFireGate를 거기에만 빠뜨렸다.
+            // 그러면 프로파일 중에만 비화가 통째로 꺼져 판이 작아지고,
+            // 그 수치로 "TrySpotFire 0회"를 읽게 된다 — 계기가 대상을 바꾼 것이다.
+            bool profile = ProfileEnabled;
+
+            if (profile) ProfInstant.Start();
             UpdateInstantSpread();
+            if (profile) ProfInstant.Stop();
+
+            if (profile) ProfLog.Start();
             LogMacroSpread();
+            if (profile) ProfLog.Stop();
+
+            if (profile) ProfSlope.Start();
             EnsureSlopeFactors();  // 계수가 바뀌었을 때만 다시 굽는다
+            if (profile) ProfSlope.Stop();
+
+            if (profile) ProfWind.Start();
             UpdateWindFactors();   // 매 틱 다시 읽으므로 Play 중 인스펙터 변경이 바로 먹는다
+            if (profile) ProfWind.Stop();
+
             retardantDamp = config.RetardantHeatDampFactor;  // 확산 패스에서 셀마다 읽지 않게
+            CacheSpotFireGate();
+
+            if (profile) ProfHeat.Start();
             AccumulateHeat(dt);
+            if (profile) ProfHeat.Stop();
+
+            if (profile) ProfStates.Start();
             AdvanceStates(dt);
+            if (profile) ProfStates.Stop();
+
             dirty = true;
+        }
+
+        // ── 비화 관문 ───────────────────────────────────────────────
+        //
+        // TrySpotFire는 연소 셀마다 매 틱 불린다 — 실측 한 판에 1억 260만 회,
+        // 판 전체 시간의 35.7%였다. 그중 대부분이 <틱 안에서 안 변하는> 조건을
+        // 다시 계산하는 데 쓰였다. 특히 EffectiveWindSpeed는
+        // config.WindDiurnalFactorAt(HourOfDay)를 부르고 HourOfDay는 SimClock에서
+        // 나오는데, SimClock은 Tick 맨 위에서 한 번만 증가한다.
+        //
+        // 셋 다 <난수를 뽑기 전에> 반환하던 자리라 관문으로 빼도 난수 흐름이
+        // 바뀌지 않는다. 그것이 결과 동일성의 근거다.
+        private bool spotGateOpen;
+        private float spotMinIntensity;
+
+        private void CacheSpotFireGate()
+        {
+            spotGateOpen = !MeasurementMode
+                           && config.SpotFireEnabled
+                           && EffectiveWindSpeed >= config.SpotFireMinWindSpeed;
+
+            spotMinIntensity = config.SpotFireMinIntensity;
         }
 
         /// <summary>
@@ -2076,6 +2350,48 @@ namespace Bushfire.Sim
                         }
                     }
                 }
+            }
+        }
+
+        /// <summary>그 셀이 속한 화재의 화선 수를 하나 올린다.</summary>
+        private void AddFireFront(int index)
+        {
+            int id = cells[index].fireId;
+            if (id <= 0 || id > fires.Count) return;
+
+            fires[id - 1].ActiveFrontCells++;
+        }
+
+        /// <summary>
+        /// 화재별 통제 완료 판정.
+        ///
+        /// 격자 전체의 <see cref="ActiveFrontCells"/>는 동시 발화가 여러 건이면
+        /// 합계라 개별 화재가 끝났는지 알려주지 못한다. 그래서 셀의 화재 번호로
+        /// 나눠 센 값을 쓴다. 정의는 같다 — 그 화재에서 <b>더 번질 수 있는 자리가
+        /// 하나도 없으면</b> 통제 완료다.
+        ///
+        /// 떨림 유예는 넣지 않았다. 실측에서 5시드 전부 화선이 0이 됐다가
+        /// 되살아난 적이 <b>한 번도</b> 없었다(Probe Control Gap). 구조적으로도
+        /// 진화 셀은 영구 비가연, 소진 셀은 연료 0이라 되살아날 자리가 없다.
+        /// </summary>
+        private void UpdateFireControl()
+        {
+            for (int f = 0; f < fires.Count; f++)
+            {
+                FireRecord fire = fires[f];
+
+                if (fire.ActiveFrontCells > 0)
+                {
+                    fire.EverBurned = true;
+                    continue;
+                }
+
+                // 착화 첫 틱은 아직 화선이 안 잡혀 0일 수 있다. 한 번이라도
+                // 탄 뒤에만 통제로 인정한다.
+                if (!fire.EverBurned || fire.Controlled) continue;
+
+                fire.Controlled = true;
+                fire.ControlledAt = SimClock;
             }
         }
 
@@ -2244,6 +2560,10 @@ namespace Bushfire.Sim
             int retardantCount = 0;
             int wetBlockCount = 0;
             int heldCount = 0;
+            // 화재별 화선은 매 틱 처음부터 다시 센다. ActiveFrontCells가 격자 전체
+            // 값이라 그것만으로는 "이 화재가 끝났나"를 알 수 없기 때문이다.
+            for (int f = 0; f < fires.Count; f++) fires[f].ActiveFrontCells = 0;
+
             int burning = 0;
             int burnt = 0;
             int suppressed = 0;
@@ -2284,9 +2604,37 @@ namespace Bushfire.Sim
                     FuelType fuel = cells[i].fuel;
                     if (fuel == null) continue;
 
+                    if (ProfileEnabled) ProfCellVisits++;
+
                     switch (cells[i].state)
                     {
                         case CellState.Unburnt:
+                            // ── 아무것도 안 바뀔 셀은 건너뛴다 ──────────────
+                            //
+                            // 실측: 한 판에 셀 방문 4억 8,212만 회 중 3억 7,051만
+                            // (76.9%)이 여기 해당했다. 지도 대부분은 불이 닿은 적도
+                            // 없는 채로 매 틱 훑히고 있었다.
+                            //
+                            // 아래 넷이면 이 가지의 모든 분기가 no-op이다.
+                            //   열 0        → 냉각이 뺄 것이 없다(heat > 0 조건)
+                            //   수분 = 기본  → 건조가 뺄 것이 없다(moisture > base 조건)
+                            //   지연제 0     → 봉인도 held 집계도 안 걸린다
+                            //   물 띠 0      → 봉인 없음
+                            // 착화 임계가 양수인 것도 확인한다 — 0이면 열 0으로도
+                            // 붙어야 하므로 건너뛰면 결과가 달라진다.
+                            //
+                            // 집계 스위치는 이 아래 따로 있으므로 지켜낸 땅 계산에는
+                            // 영향이 없다. break는 이 전이 스위치만 빠져나간다.
+                            if (cells[i].heat <= 0f && cells[i].moisture <= baseMoisture
+                                && cells[i].retardant <= 0f && cells[i].wetBlockSeconds <= 0f
+                                && fuel.IgnitionEnergy > 0f)
+                            {
+                                if (ProfileEnabled) ProfInertVisits++;
+                                break;
+                            }
+
+                            if (ProfileEnabled) ProfUnburntVisits++;
+
                             // 뉴턴 냉각. 이게 없으면 아무리 느린 유입도 결국 임계치에 닿아
                             // 옆구리가 계속 번지고 화선이 두꺼워진다.
                             if (dissipation > 0f && cells[i].heat > 0f)
@@ -2323,6 +2671,7 @@ namespace Bushfire.Sim
                                     heldCount++;
                                 }
                             }
+
                             break;
 
                         case CellState.Igniting:
@@ -2385,15 +2734,48 @@ namespace Bushfire.Sim
                         case CellState.Burning:
                             burning++;
                             gradeCounts[(int)config.GradeOf(CurrentIntensity(cells[i]))]++;
-                            if (HasUnburntNeighbour(x, y)) { perimeter++; front++; }
-                            TrySpotFire(x, y, i, dt);
+                            bool touchesUnburnt;
+
+                            if (ProfileEnabled)
+                            {
+                                ProfNeighbour.Start();
+                                touchesUnburnt = HasUnburntNeighbour(x, y);
+                                ProfNeighbour.Stop();
+                                ProfNeighbourCalls++;
+                            }
+                            else
+                            {
+                                touchesUnburnt = HasUnburntNeighbour(x, y);
+                            }
+
+                            if (touchesUnburnt)
+                            {
+                                perimeter++;
+                                front++;
+                                AddFireFront(i);
+                            }
+
+                            if (spotGateOpen)
+                            {
+                                if (ProfileEnabled)
+                                {
+                                    ProfSpot.Start();
+                                    TrySpotFire(x, y, i, dt);
+                                    ProfSpot.Stop();
+                                    ProfSpotCalls++;
+                                }
+                                else
+                                {
+                                    TrySpotFire(x, y, i, dt);
+                                }
+                            }
                             AddLoss(i, ref lost, ref lostLossWeight);
                             break;
                         case CellState.Smouldering:
                             smouldering++;
                             // 잔불도 미착화 가연지에 닿아 있으면 되살아나 번질 수 있다.
                             // 화선에는 넣지 않는다 — 지금 번지는 중은 아니므로.
-                            if (HasUnburntNeighbour(x, y)) front++;
+                            if (HasUnburntNeighbour(x, y)) { front++; AddFireFront(i); }
                             AddLoss(i, ref lost, ref lostLossWeight);
                             break;
                         case CellState.Suppressed: suppressed++; break;
@@ -2462,6 +2844,8 @@ namespace Bushfire.Sim
                     }
                 }
             }
+
+            UpdateFireControl();
 
             BurningCount = burning;
             BurntCount = burnt;

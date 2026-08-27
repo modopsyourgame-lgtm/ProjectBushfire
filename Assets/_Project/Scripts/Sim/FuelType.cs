@@ -36,6 +36,14 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float lossPenaltyMultiplier = 1f;
 
+        [Header("점수")]
+        [Header("점수")]
+        [Header("점수")]
+        [Header("점수")]
+        [Tooltip("이 연료에서 시작된 화재를 통제 완료했을 때의 수익. 화면에는 안 뜬다.")]
+        [Min(0f)]
+        [SerializeField] private float ignitionRevenue = 1000f;
+
         public string DisplayName => displayName;
         public bool Flammable => flammable;
         public float FuelAmount => fuelAmount;
@@ -47,5 +55,23 @@ namespace Bushfire.Sim
 
         /// <summary>소진 감점 배수. 건물처럼 잃으면 안 되는 것일수록 크다.</summary>
         public float LossPenaltyMultiplier => lossPenaltyMultiplier;
+
+        /// <summary>
+        /// 이 연료에서 <b>시작된</b> 화재를 통제 완료했을 때의 수익.
+        ///
+        /// 옮겨붙은 곳의 연료가 아니라 발화 시점 연료가 값을 정한다.
+        /// 비화로 생긴 화재는 이 값의 절반이다.
+        ///
+        /// 값의 근거 — 자연 발화 자리에서 방치 480분 소실 중앙값(표본 10~15판):
+        ///   초지 4,677 · 농지 5,569 · 관목 5,923 · 유칼립투스림 10,443
+        /// 앞의 셋은 1.00 / 1.19 / 1.27로 사실상 안 갈린다. 갈리지 않는 것을
+        /// 갈린 것처럼 값을 매기면 유저가 없는 신호를 배우므로 셋을 묶었다.
+        /// 실질적으로 갈리는 것은 유칼립투스림뿐이고 그 비가 2.23배다.
+        /// </summary>
+        public float IgnitionRevenue => Mathf.Max(0f, ignitionRevenue);
+
+
+
+
     }
 }

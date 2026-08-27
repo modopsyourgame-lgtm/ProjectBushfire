@@ -20,3 +20,4 @@ MonoBehaviour:
   intensity: 1
   naturalIgnitionWeight: 0.2
   lossPenaltyMultiplier: 5
+  ignitionRevenue: 1000
