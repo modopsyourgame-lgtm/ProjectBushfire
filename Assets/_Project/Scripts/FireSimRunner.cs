@@ -1615,11 +1615,21 @@ namespace Bushfire
             ApplyCamera();
         }
 
+        /// <summary>
+        /// 셀/시뮬초를 게임 세계의 시속(km/h)으로 환산한다.
+        ///
+        /// 시뮬 1초 = FireTimeScale 게임초다. 셀 하나는 CellSizeMeters다.
+        ///   시속 = 셀/시뮬초 × 셀크기 ÷ FireTimeScale × 3.6
+        /// </summary>
+        private float SpeedKmh(float cellsPerSimSecond) =>
+            cellsPerSimSecond * config.CellSizeMeters / config.FireTimeScale * 3.6f;
+
         /// <summary>시점 세 값. HUD와 로그가 같은 문장을 쓴다.</summary>
         private string DescribeView() =>
             $"기울기 {config.CameraTiltDegrees:F0}° · " +
             $"시야각 {config.CameraFieldOfView:F0}° · " +
-            $"과장 {config.TerrainExaggeration:F1}배";
+            $"과장 {config.TerrainExaggeration:F1}배 · " +
+            $"유닛속도 {config.UnitSpeedScale:F1}배";
 
         /// <summary>지금 화면에 담기는 지면 범위. 시작 진단에 한 번 찍는다.</summary>
         private string DescribeFraming()
@@ -1784,7 +1794,7 @@ namespace Bushfire
             GUILayout.Label("[G] 목표 선택 내역을 Console에");
             GUILayout.Label("[F] 나무 켜기/끄기 (프레임 비용을 Console에)");
             GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 Console에)");
-            GUILayout.Label("[; '] 기울기  [- =] 시야각  [, .] 지형 과장");
+            GUILayout.Label("[; '] 기울기  [- =] 시야각  [, .] 지형 과장  [K L] 유닛 속도");
             GUILayout.Label($"시점 고정 — 기울기 {config.CameraTiltDegrees:F0}도 · " +
                             $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
@@ -1883,6 +1893,19 @@ namespace Bushfire
 
                 Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()} " +
                           "(과장은 표시 전용 — 확산·이동·경로탐색은 원래 고도를 쓴다)");
+            }
+
+            // K L = 유닛 이동 속도 배율. 시점 손잡이와 달리 <b>시뮬 값</b>이라
+            // 낮추면 진화·소실이 실제로 나빠진다. 눈으로 고르라고 열어 둔 것이다.
+            if (keyboard.kKey.wasPressedThisFrame || keyboard.lKey.wasPressedThisFrame)
+            {
+                float scale = config.StepUnitSpeedScale(
+                    keyboard.lKey.wasPressedThisFrame ? 1f : -1f);
+
+                Debug.Log($"[유닛 속도] {scale:F1}배 — " +
+                          $"소방차 {config.TruckSpeedCellsPerSecond * scale:F1}셀/초 " +
+                          $"(게임 시속 {SpeedKmh(config.TruckSpeedCellsPerSecond * scale):F0}km) · " +
+                          "밸런스가 함께 바뀐다");
             }
 
             if (keyboard.leftBracketKey.wasPressedThisFrame)
