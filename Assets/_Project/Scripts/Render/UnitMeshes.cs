@@ -110,6 +110,104 @@ namespace Bushfire.Render
         }
 
         /// <summary>
+        /// 소방차 — 물탱크를 실은 차라 길고 각진 상자다.
+        ///
+        /// 위에서 갈리는 축은 <b>길고 좁은 직사각형</b>이다. 불도저(짧고 앞에 가로판)
+        /// 와도, 대원(작은 덩어리 여럿)과도 겹치지 않는다.
+        ///
+        /// 앞뒤는 운전실로 준다. 탱크보다 좁고 낮은 상자를 앞에 얹으면 위에서
+        /// 폭이 한 번 좁아지는 것이 보인다. 사이렌·창문 같은 것은 붙이지 않는다.
+        /// </summary>
+        public static Mesh BuildFireTruck(float length, float width, float height)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            // 물탱크. 차체의 대부분이다.
+            AddBox(verts, tris,
+                   new Vector3(0f, 0f, -length * 0.12f),
+                   new Vector3(width * 0.5f, height * 0.5f, length * 0.38f));
+
+            // 운전실. 앞쪽에 좁고 낮게.
+            AddBox(verts, tris,
+                   new Vector3(0f, -height * 0.08f, length * 0.32f),
+                   new Vector3(width * 0.40f, height * 0.42f, length * 0.18f));
+
+            return Finish(verts, tris, "FireTruck");
+        }
+
+        /// <summary>
+        /// 불도저 — 앞의 배토판이 위에서 가로로 튀어나온 판으로 읽힌다.
+        ///
+        /// 위에서 갈리는 축은 <b>짧은 몸통 + 앞의 가로 막대</b>다. 망치 모양이라
+        /// 소방차의 긴 직사각형과 한눈에 갈린다. 배토판이 차체보다 넓은 것이
+        /// 실제 불도저의 특징이자 이 실루엣의 핵심이다.
+        ///
+        /// 앞뒤는 배토판 자체가 준다 — 판이 있는 쪽이 앞이다.
+        /// </summary>
+        public static Mesh BuildBulldozer(float bodyLength, float bodyWidth, float height,
+                                          float bladeWidth)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            // 차체. 소방차보다 짧고 뭉툭하다.
+            AddBox(verts, tris,
+                   new Vector3(0f, 0f, -bodyLength * 0.1f),
+                   new Vector3(bodyWidth * 0.5f, height * 0.5f, bodyLength * 0.5f));
+
+            // 배토판. 차체보다 넓고 얇다.
+            AddBox(verts, tris,
+                   new Vector3(0f, -height * 0.12f, bodyLength * 0.52f),
+                   new Vector3(bladeWidth * 0.5f, height * 0.34f, bodyLength * 0.07f));
+
+            // 배토판을 차체에 잇는 팔 둘. 위에서 보면 몸통과 판 사이가 비어
+            // 있어야 판이 따로 붙은 것으로 읽힌다.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                AddBox(verts, tris,
+                       new Vector3(side * bodyWidth * 0.32f, -height * 0.18f, bodyLength * 0.3f),
+                       new Vector3(bodyWidth * 0.06f, height * 0.08f, bodyLength * 0.2f));
+            }
+
+            return Finish(verts, tris, "Bulldozer");
+        }
+
+        /// <summary>
+        /// 대원 분대 — 차량이 아니라 사람 여럿이다.
+        ///
+        /// 위에서 갈리는 축은 <b>작은 덩어리 여럿</b>이다. 하나의 몸통이 아니라
+        /// 흩어진 점들이라 차량 둘과 근본적으로 다르게 읽히고, 크기도 훨씬 작다.
+        ///
+        /// 앞뒤는 한 명을 앞에 세워 준다. 대형을 꾸미는 것이 아니라 방향을
+        /// 읽히게 하는 최소한이다.
+        /// </summary>
+        public static Mesh BuildCrewSquad(float spread, float personWidth, float personHeight)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            // 앞선 한 명 + 뒤의 넷. 앞사람이 방향을 만든다.
+            var spots = new[]
+            {
+                new Vector2(0f, 0.5f),
+                new Vector2(-0.35f, -0.1f),
+                new Vector2(0.35f, -0.1f),
+                new Vector2(-0.25f, -0.5f),
+                new Vector2(0.25f, -0.5f),
+            };
+
+            foreach (Vector2 spot in spots)
+            {
+                AddBox(verts, tris,
+                       new Vector3(spot.x * spread, 0f, spot.y * spread),
+                       new Vector3(personWidth * 0.5f, personHeight * 0.5f, personWidth * 0.5f));
+            }
+
+            return Finish(verts, tris, "CrewSquad");
+        }
+
+        /// <summary>
         /// 세로 배치 쌍발 동체. 로터가 앞뒤에 하나씩이라 꼬리 붐이 없다.
         /// 위에서 보면 굵은 몸통 하나에 원 두 개가 앞뒤로 얹힌 모양이다.
         /// </summary>

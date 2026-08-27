@@ -200,7 +200,11 @@ namespace Bushfire.Render
 
         [Header("유닛")]
         [SerializeField] private Color fireTruck = new Color(0.90f, 0.15f, 0.15f);
-        [SerializeField] private Color crewSquad = new Color(1.00f, 0.90f, 0.25f);
+        // 대원은 주황. 노랑이었는데 불도저를 노랑으로 잡으면서 갈라 놓았다.
+        [SerializeField] private Color crewSquad = new Color(1.00f, 0.55f, 0.15f);
+
+        [Tooltip("불도저 몸통 색.")]
+        [SerializeField] private Color bulldozer = new Color(0.95f, 0.80f, 0.15f);
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
         [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
@@ -236,6 +240,9 @@ namespace Bushfire.Render
 
         public Color32 FireTruckColor => fireTruck;
         public Color32 CrewSquadColor => crewSquad;
+
+        /// <summary>불도저 몸통 색.</summary>
+        public Color32 BulldozerColor => bulldozer;
         public Color32 WaterPointColor => waterPoint;
         public Color32 FireStationColor => fireStation;
         public Color32 SelectionColor => selection;
