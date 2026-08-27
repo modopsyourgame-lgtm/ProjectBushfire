@@ -3256,9 +3256,51 @@ namespace Bushfire.EditorTools
             unitModels.Bind(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
                 "Assets/_Project/Data/FirePalette.asset"));
 
+            // 오버레이 리본도 같이 본다. 매 프레임 새로 만드는 메시라 한 번
+            // 그려 놓고 검사한다.
+            var lines = new Render.OverlayLines();
+            var lineUnits = new Units.UnitManager(grid, config);
+            var lineHolder = new GameObject("OverlayMeshProbe");
+            var lineCamera = lineHolder.AddComponent<Camera>();
+            var lineTerrain = new GameObject("OverlayMeshTerrain");
+            lineTerrain.AddComponent<MeshFilter>();
+            lineTerrain.AddComponent<MeshRenderer>();
+            var lineRenderer = lineTerrain.AddComponent<Render.FireGridRenderer>();
+
+            lineRenderer.EditorWire(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                "Assets/_Project/Data/FirePalette.asset"));
+            lineRenderer.Bind(grid, config);
+
+            var linePalette = AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                "Assets/_Project/Data/FirePalette.asset");
+
+            lines.Bind(linePalette, config, grid, lineTerrain.transform,
+                       lineRenderer.SurfaceHeightAtGrid);
+            lines.ScreenHeightOverride = 1080f;
+
+            lineUnits.SelectOnly(lineUnits.Trucks[0]);
+            lineUnits.CommandAt(grid, new Vector2Int(60, 60), useRoads: true);
+
+            // 모양 종류를 전부 한 번씩 그려 놓고 검사한다. 원에서 한 번
+            // 뒤집힌 적이 있어 이제 네 가지를 다 본다.
+            var lineCells = new List<Vector2Int>();
+            for (int i = 0; i < 40; i++) lineCells.Add(new Vector2Int(20 + i, 20 + i));
+
+            lines.Begin(lineCamera, 48f);
+            lines.AddRing(linePalette.RangeRingColor,
+                          lineUnits.Trucks[0].Position, config.SelectionRingRadiusCells);
+            lines.AddCellPath(linePalette.MovePathColor, lineUnits.Trucks[0].Path,
+                              lineUnits.Trucks[0].PathIndex,
+                              head: lineUnits.Trucks[0].Position, lane: true);
+            lines.AddCellPath(linePalette.FirebreakPlanColor, lineCells, 0);
+            lines.AddCellPath(linePalette.OrderMarkerColor, lineCells, 0, dashed: true);
+            lines.AddSquareOutline(linePalette.FireTruckColor, new Vector2Int(60, 60), 7);
+            lines.End();
+
             var all = new List<(string name, Mesh mesh)>();
             all.AddRange(scatter.DebugMeshes());
             all.AddRange(unitModels.DebugMeshes());
+            all.AddRange(lines.DebugMeshes());
 
             foreach ((string name, Mesh mesh) in all)
             {
@@ -3289,6 +3331,9 @@ namespace Bushfire.EditorTools
             report.AppendLine("  동체바닥-지표가 0이면 딱 닿는다. 음수면 묻힌 것이다.");
 
             MeasureUnitDrawCost(config, grid, unitModels, report);
+
+            Object.DestroyImmediate(lineHolder);
+            Object.DestroyImmediate(lineTerrain);
 
             // 홀수가 어디에 몰려 있는지 그림으로 본다. 가운데면 극 구멍, 테두리면
             // 스치는 광선이다. 숫자만 보면 둘을 못 가른다.
@@ -3400,17 +3445,40 @@ namespace Bushfire.EditorTools
                     unitModels.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
                                             config, 1f / 60f, renderer.SurfaceHeightAtGrid);
 
+                for (int i = 0; i < 20; i++)
+                    unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                               config, grid, 1f / 60f,
+                                               renderer.SurfaceHeightAtGrid);
+
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 for (int i = 0; i < 200; i++)
+                {
                     unitModels.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
                                             config, 1f / 60f, renderer.SurfaceHeightAtGrid);
+                    unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                               config, grid, 1f / 60f,
+                                               renderer.SurfaceHeightAtGrid);
+                }
                 watch.Stop();
+
+                int ground = 0;
+                foreach (Units.Unit unit in units.Units)
+                    if (unit is Units.FireTruck or Units.Bulldozer or Units.CrewSquad) ground++;
 
                 report.AppendLine();
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "── 몸통 그리기 비용 ── 헬기 {0}기 · {1:F3}ms/프레임 · 소방차 {2}대는 판이라 별도",
-                    units.Aircraft.Count, watch.Elapsed.TotalMilliseconds / 200.0,
-                    units.Trucks.Count));
+                    "── 몸통 그리기 비용 ── 헬기 {0}기 + 지상 {1}대 · {2:F3}ms/프레임",
+                    units.Aircraft.Count, ground, watch.Elapsed.TotalMilliseconds / 200.0));
+
+                // 탑승 중인 대원이 안 그려지는지. 그려지면 소방차와 겹쳐 보인다.
+                int aboard = 0, drawn = 0;
+                foreach (Units.Unit unit in units.Units)
+                {
+                    if (unit is not Units.CrewSquad crew) continue;
+                    if (crew.IsAboard) aboard++; else drawn++;
+                }
+
+                report.AppendLine($"  대원 분대 — 탑승 중 {aboard}개(안 그림) · 하차 {drawn}개(그림)");
             }
             finally
             {
@@ -3847,6 +3915,3427 @@ namespace Bushfire.EditorTools
                     pair = $"{all[a].Name} ↔ {all[b].Name}";
                 }
             }
+        }
+
+        /// <summary>
+        /// 얇은 표시(리본)의 화면 굵기와 비용.
+        ///
+        /// 텍스처에 그리던 시절에는 굵기가 셀 하나(20m)로 고정이라 확대할수록
+        /// 두꺼워졌다. 3D 리본으로 옮긴 뒤 어느 확대도에서도 같은 픽셀인지 본다.
+        ///
+        /// 비용은 "동시에 최악"으로 잰다 — 맵 대각선 경로 + 맵을 가로지르는
+        /// 방화선 계획 + 같은 길이의 점선 도달선 + 테두리 둘 + 선택 원.
+        /// 실제 판에서 이 다섯이 동시에 최대 길이인 경우는 없다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Overlay Lines")]
+        public static void RunOverlayProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+
+            var holder = new GameObject("OverlayProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("OverlayProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            var report = new StringBuilder();
+            report.AppendLine($"[오버레이] 설정 굵기 {config.OverlayLineWidthPixels:G}px · " +
+                              $"점선 마디 {config.OverlayDashPixels:G}px · " +
+                              $"선택 원 반지름 {config.SelectionRingRadiusCells:G}셀");
+            report.AppendLine();
+
+            try
+            {
+                var palette = AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset");
+
+                renderer.EditorWire(palette);
+                renderer.Bind(grid, config);
+                renderer.BindUnits(units);
+
+                var lines = new Render.OverlayLines();
+                lines.Bind(palette, config, grid, terrainHolder.transform,
+                           renderer.SurfaceHeightAtGrid);
+
+                const float ScreenHeight = 1080f;
+
+                // 배치모드에는 화면이 없다. Screen.height를 그대로 쓰면 마디가
+                // 잘게 쪼개져 비용이 부풀려진다.
+                lines.ScreenHeightOverride = ScreenHeight;
+
+                report.AppendLine("화면세로   셀당px   월드굵기   화면굵기   점선마디   예전(텍스처)");
+
+                foreach (float cells in new[] { 6f, 48f, 220f })
+                {
+                    float world = lines.WorldWidthFor(cells, ScreenHeight);
+                    float perCell = ScreenHeight / cells;
+                    float screenPx = world / (cells * config.CellSizeMeters) * ScreenHeight;
+
+                    // 마디 길이(셀) → 화면 px. 굵기와 같은 식이라 같이 일정해야 한다.
+                    float dashCells = config.OverlayDashPixels * cells / ScreenHeight;
+                    float dashPx = dashCells * perCell;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "{0,6:F0}셀 {1,8:F1} {2,9:F2}m {3,9:F1}px {4,9:F1}px {5,12:F1}px",
+                        cells, perCell, world, screenPx, dashPx, perCell));
+                }
+
+                report.AppendLine("  '예전'은 셀 하나(20m)를 칠했을 때의 화면 굵기다.");
+
+                // ── 비용 ────────────────────────────────────────────
+                var truck = units.Trucks[0];
+                truck.TeleportForTest(new Vector2(5f, 5f));
+                units.SelectOnly(truck);
+                units.CommandAt(grid, new Vector2Int(grid.Width - 6, grid.Height - 6),
+                                useRoads: true);
+
+                camera.transform.position = new Vector3(0f, 2000f, 0f);
+
+                // 맵을 대각으로 가로지르는 방화선 계획과 같은 길이의 점선.
+                var longLine = new List<Vector2Int>();
+                for (int i = 0; i < grid.Width; i++)
+                    longLine.Add(new Vector2Int(i, Mathf.Min(grid.Height - 1, i)));
+
+                void Frame(bool worst)
+                {
+                    lines.Begin(camera, 48f);
+
+                    lines.Layer(Render.OverlayLines.LayerSelection);
+                    lines.AddRing(palette.RangeRingColor, truck.Position,
+                                  config.SelectionRingRadiusCells);
+
+                    lines.Layer(Render.OverlayLines.LayerPath);
+                    lines.AddCellPath(palette.MovePathColor, truck.Path, truck.PathIndex,
+                                      head: truck.Position, lane: true);
+
+                    if (worst)
+                    {
+                        lines.Layer(Render.OverlayLines.LayerFirebreakPreview);
+                        lines.AddCellPath(palette.FirebreakPlanColor, longLine, 0);
+
+                        lines.Layer(Render.OverlayLines.LayerPredicted);
+                        lines.AddCellPath(palette.OrderMarkerColor, longLine, 0, dashed: true);
+
+                        lines.Layer(Render.OverlayLines.LayerStation);
+                        lines.AddSquareOutline(palette.FireTruckColor, new Vector2Int(20, 20), 7);
+
+                        lines.Layer(Render.OverlayLines.LayerOrder);
+                        lines.AddSquareOutline(palette.OrderMarkerColor, new Vector2Int(60, 60), 3);
+                    }
+
+                    lines.End();
+                }
+
+                double Measure(bool worst)
+                {
+                    for (int i = 0; i < 10; i++) Frame(worst);
+
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    for (int i = 0; i < 200; i++) Frame(worst);
+                    watch.Stop();
+
+                    return watch.Elapsed.TotalMilliseconds / 200.0;
+                }
+
+                double worstMs = Measure(true);
+                int worstTris = lines.Triangles;
+                int worstDraws = lines.DrawCalls;
+
+                double plainMs = Measure(false);
+                int plainTris = lines.Triangles;
+                int plainDraws = lines.DrawCalls;
+
+                report.AppendLine();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "── 비용 ── 동시 최악(경로 {0}칸 + 방화선 {1}칸 + 점선 {1}칸 + 테두리2 + 원)",
+                    truck.Path.Count, longLine.Count));
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "           삼각형 {0} · 드로우 {1}번 · {2:F3}ms/프레임",
+                    worstTris, worstDraws, worstMs));
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "           평소(경로 {0}칸 + 원)  삼각형 {1} · 드로우 {2}번 · {3:F3}ms/프레임",
+                    truck.Path.Count, plainTris, plainDraws, plainMs));
+
+                // 짧은 경로. 실제 판에서 대부분의 시간이다.
+                units.CommandAt(grid, new Vector2Int(10, 10), useRoads: true);
+                double shortMs = Measure(false);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "           짧은 경로 {0}칸       삼각형 {1} · 드로우 {2}번 · {3:F3}ms/프레임",
+                    truck.Path.Count, lines.Triangles, lines.DrawCalls, shortMs));
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 좌측통행이 마주 오는 차를 갈라 놓는가, 도로에 들고 날 때 튀지 않는가.
+        ///
+        /// 시뮬은 <b>한 번만</b> 돌린다. 차선은 그리기 전용이라 두 조건에서 위치가
+        /// 똑같기 때문이다 — 같은 주행을 두 번 읽는 것이 정확한 대조군이다.
+        /// 따로 돌리면 난수가 갈려 비교가 안 된다.
+        ///
+        /// 기수는 UnitModels와 똑같이 180도/초로 완만하게 돌린 값을 쓴다.
+        /// 순간 이동 방향을 그대로 쓰면 차가 방향을 바꿀 때 오프셋이 좌우로
+        /// 통째로 뒤집혀 "104% 튐"처럼 읽힌다 — 계기가 만든 수치다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Road Lanes")]
+        public static void RunRoadLaneProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+
+            var report = new StringBuilder();
+            report.AppendLine($"[좌측통행] 차선 오프셋 {config.RoadLaneOffsetCells:G}셀 " +
+                              $"({config.RoadLaneOffsetCells * config.CellSizeMeters:F1}m) · " +
+                              $"도로 최소 폭 {config.RoadWidthMin}셀");
+
+            if (units.Trucks.Count < 2)
+            {
+                report.AppendLine($"  소방차가 {units.Trucks.Count}대뿐이다. 2대가 필요하다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            // 도로가 가장 길게 뻗은 행. 마주 오는 상황을 만들려면 두 대가 같은
+            // 도로 위에 있어야 한다.
+            int roadRow = -1, best = 0;
+            for (int y = 0; y < grid.Height; y++)
+            {
+                int count = 0;
+                for (int x = 0; x < grid.Width; x++) if (grid.IsRoad(x, y)) count++;
+                if (count > best) { best = count; roadRow = y; }
+            }
+
+            if (roadRow < 0)
+            {
+                report.AppendLine("  도로가 없다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            var a = units.Trucks[0];
+            var b = units.Trucks[1];
+
+            int fromX = 30, toX = grid.Width - 30;
+
+            a.TeleportForTest(new Vector2(fromX + 0.5f, roadRow + 0.5f));
+            a.SetAnchorForTest(a.Position);
+            b.TeleportForTest(new Vector2(toX + 0.5f, roadRow + 0.5f));
+            b.SetAnchorForTest(b.Position);
+
+            units.SelectOnly(a);
+            units.CommandAt(grid, new Vector2Int(toX, roadRow), useRoads: true);
+            units.SelectOnly(b);
+            units.CommandAt(grid, new Vector2Int(fromX, roadRow), useRoads: true);
+
+            report.AppendLine($"  시험 도로: y={roadRow} · 도로 셀 {best}칸 · " +
+                              $"경로 A {a.Path.Count}칸 / B {b.Path.Count}칸");
+
+            var trackA = new List<Vector2>();
+            var trackB = new List<Vector2>();
+
+            float step = config.TickInterval;
+            int ticks = 0;
+
+            // 도착하면 멈춘다. 계속 돌리면 두 대가 소방서로 돌아가 한 점에
+            // 겹쳐 서고, 그 정지 상태가 "최소 거리 0"으로 잡힌다.
+            for (float t = 0f; t < 1200f; t += step)
+            {
+                units.Tick(step, grid);
+                trackA.Add(a.Position);
+                trackB.Add(b.Position);
+                ticks++;
+
+                if (a.PathIndex >= a.Path.Count && b.PathIndex >= b.Path.Count) break;
+            }
+
+            // UnitModels.VisualFor와 같은 방식으로 기수를 낸다.
+            List<Vector2> Facings(List<Vector2> track)
+            {
+                var result = new List<Vector2>();
+                float heading = 0f;
+                Vector2 last = track[0];
+
+                foreach (Vector2 at in track)
+                {
+                    Vector2 delta = at - last;
+                    if (delta.sqrMagnitude > 0.0001f)
+                    {
+                        float target = Mathf.Atan2(delta.x, delta.y) * Mathf.Rad2Deg;
+                        heading = Mathf.MoveTowardsAngle(heading, target, step * 180f);
+                        last = at;
+                    }
+
+                    float radians = heading * Mathf.Deg2Rad;
+                    result.Add(new Vector2(Mathf.Sin(radians), Mathf.Cos(radians)));
+                }
+
+                return result;
+            }
+
+            List<Vector2> facingA = Facings(trackA);
+            List<Vector2> facingB = Facings(trackB);
+
+            bool OnRoad(Vector2 at) =>
+                grid.IsRoad(Mathf.FloorToInt(at.x), Mathf.FloorToInt(at.y));
+
+            float minPlain = float.MaxValue, minLane = float.MaxValue;
+            float maxFactorJump = 0f, maxOffsetJump = 0f;
+            int bothOnRoad = 0, moving = 0, jumpAt = 0;
+            var factors = new List<float>();
+
+            Vector2 lastOffset = Vector2.zero;
+            float lastFactor = 0f;
+            float full = config.RoadLaneOffsetCells;
+
+            for (int i = 0; i < trackA.Count; i++)
+            {
+                Vector2 offsetA = Render.RoadLanes.Offset(grid, config, trackA[i], facingA[i]);
+                Vector2 offsetB = Render.RoadLanes.Offset(grid, config, trackB[i], facingB[i]);
+
+                bool bothMoving = i > 0 &&
+                                  (trackA[i] - trackA[i - 1]).sqrMagnitude > 1e-8f &&
+                                  (trackB[i] - trackB[i - 1]).sqrMagnitude > 1e-8f;
+
+                if (bothMoving)
+                {
+                    moving++;
+
+                    if (OnRoad(trackA[i]) && OnRoad(trackB[i]))
+                    {
+                        bothOnRoad++;
+                        minPlain = Mathf.Min(minPlain, Vector2.Distance(trackA[i], trackB[i]));
+                        minLane = Mathf.Min(minLane,
+                            Vector2.Distance(trackA[i] + offsetA, trackB[i] + offsetB));
+                    }
+                }
+
+                // 진입·이탈이 얼마나 잘게 옮겨가는가. 크기(램프)와 방향을 갈라 본다.
+                float factor = full > 0f ? offsetA.magnitude / full : 0f;
+                factors.Add(factor);
+
+                if (i > 0)
+                {
+                    if (Mathf.Abs(factor - lastFactor) > maxFactorJump)
+                    {
+                        maxFactorJump = Mathf.Abs(factor - lastFactor);
+                        jumpAt = i;
+                    }
+
+                    maxOffsetJump = Mathf.Max(maxOffsetJump, (offsetA - lastOffset).magnitude);
+                }
+
+                lastFactor = factor;
+                lastOffset = offsetA;
+            }
+
+            float cellSize = config.CellSizeMeters;
+
+            report.AppendLine($"  {ticks}틱 주행 · 둘 다 움직인 틱 {moving} · " +
+                              $"그중 둘 다 도로 위 {bothOnRoad}틱");
+
+            if (bothOnRoad == 0)
+            {
+                report.AppendLine("  둘이 동시에 도로 위였던 적이 없다. 비교 불가.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            report.AppendLine();
+            report.AppendLine("  마주 오는 두 대의 최소 거리 (그려지는 자리 기준, 둘 다 도로 위일 때)");
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    차선 없음  {0:F3}셀 ({1:F2}m)", minPlain, minPlain * cellSize));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    좌측통행   {0:F3}셀 ({1:F2}m)   {2:+0.00;-0.00}m",
+                minLane, minLane * cellSize, (minLane - minPlain) * cellSize));
+            report.AppendLine("    소방차 표시 폭 3.8m — 이보다 가까우면 몸통이 겹친다.");
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  진입·이탈 램프: 한 틱에 최대 {0:F1}% (7단계라 14.3%가 한 계단)",
+                maxFactorJump * 100f));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  오프셋 전체 최대 변화: {0:F4}셀 ({1:F2}m) — 방향 회전까지 포함한 값",
+                maxOffsetJump, maxOffsetJump * cellSize));
+
+            // 가장 크게 튄 자리 앞뒤를 그대로 찍는다. 어디서 왜 튀는지는
+            // 눈으로 보기 전에는 알 수 없다.
+            report.AppendLine($"    가장 큰 튐은 {jumpAt}틱. 앞뒤를 그대로 찍는다:");
+            report.AppendLine("      틱     위치            기수        도로위  램프");
+
+            for (int k = Mathf.Max(0, jumpAt - 3);
+                 k < Mathf.Min(factors.Count, jumpAt + 4); k++)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "     {0}{1,4} ({2,6:F2},{3,6:F2}) ({4,5:F2},{5,5:F2}) {6,6} {7,6:F2}",
+                    k == jumpAt ? ">" : " ", k,
+                    trackA[k].x, trackA[k].y, facingA[k].x, facingA[k].y,
+                    OnRoad(trackA[k]) ? "예" : "아니오", factors[k]));
+            }
+
+            // 램프 전체 모양. 0~9로 눌러 한 줄에 담는다.
+            var shape = new StringBuilder();
+            foreach (float f in factors) shape.Append((int)(f * 9f + 0.5f));
+            report.AppendLine($"    램프 전체({factors.Count}틱): {shape}");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 화면에 <b>실제로 그려진</b> 기수와 차선을 읽는다.
+        ///
+        /// 지난번 차선 프로브는 RoadLanes를 직접 불러 계산값만 봤다. 화면은
+        /// UnitModels가 그리는데 거기서는 완만하게 돌아가는 heading을 썼고,
+        /// 그래서 프로브는 10m가 벌어진다고 하는데 화면은 안 벌어졌다.
+        /// 이제 UnitModels가 <b>그리기에 쓴 행렬</b>을 그대로 되읽는다.
+        ///
+        /// 렌더는 60fps, 시뮬은 0.1초 틱이다. 이 비율을 그대로 재현한다 —
+        /// 예전 프로브는 틱마다 한 번만 돌려 회전 속도를 6배로 봤다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Unit Facing")]
+        public static void RunFacingProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+
+            var holder = new GameObject("FacingProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("FacingProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            var report = new StringBuilder();
+            report.AppendLine("[기수·차선] 그리기가 만든 행렬을 그대로 되읽는다");
+            report.AppendLine();
+            report.AppendLine("  좌표 규약");
+            report.AppendLine("    격자 (gx,gy) → 월드 (gx·셀, y, gy·셀)");
+            report.AppendLine("    격자 +x = 월드 +X · 격자 +y = 월드 +Z");
+            report.AppendLine("    메시 기수 = 로컬 +Z · Quaternion.Euler(0,θ,0)이 +Z를 (sinθ,cosθ)로 보낸다");
+            report.AppendLine("    ⇒ 격자 (dx,dy)를 향하려면 θ = Atan2(dx, dy)");
+            report.AppendLine("    ⇒ (dx,dy)의 왼쪽은 (-dy, dx)  (위에서 볼 때 반시계)");
+            report.AppendLine();
+
+            try
+            {
+                var palette = AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                    "Assets/_Project/Data/FirePalette.asset");
+
+                renderer.EditorWire(palette);
+                renderer.Bind(grid, config);
+                renderer.BindUnits(units);
+
+                var unitModels = new Render.UnitModels();
+                unitModels.Bind(palette);
+
+                var lines = new Render.OverlayLines();
+                lines.Bind(palette, config, grid, terrainHolder.transform,
+                           renderer.SurfaceHeightAtGrid);
+                lines.ScreenHeightOverride = 1080f;
+
+                // 규약 자체를 먼저 검산한다. 코드를 안 거치고 순수 수학으로.
+                report.AppendLine("  규약 검산 (Atan2 → Euler → 월드 방향)");
+                foreach (Vector2 want in new[] { Vector2.right, Vector2.up,
+                                                 -Vector2.right, -Vector2.up })
+                {
+                    float theta = Mathf.Atan2(want.x, want.y) * Mathf.Rad2Deg;
+                    Vector3 got = Quaternion.Euler(0f, theta, 0f) * Vector3.forward;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    격자({0,4:F0},{1,4:F0}) → θ {2,6:F1}° → 격자({3,5:F2},{4,5:F2}) {5}",
+                        want.x, want.y, theta, got.x, got.z,
+                        (new Vector2(got.x, got.z) - want).magnitude < 0.001f ? "일치" : "어긋남"));
+                }
+
+                // 도로를 따라 달리게 한다.
+                int roadRow = -1, best = 0;
+                for (int y = 0; y < grid.Height; y++)
+                {
+                    int count = 0;
+                    for (int x = 0; x < grid.Width; x++) if (grid.IsRoad(x, y)) count++;
+                    if (count > best) { best = count; roadRow = y; }
+                }
+
+                var truck = units.Trucks[0];
+                truck.TeleportForTest(new Vector2(30.5f, roadRow + 0.5f));
+                truck.SetAnchorForTest(truck.Position);
+                units.SelectOnly(truck);
+                units.CommandAt(grid, new Vector2Int(grid.Width - 30, roadRow), useRoads: true);
+
+                camera.transform.position = new Vector3(0f, 2000f, 0f);
+
+                report.AppendLine();
+                report.AppendLine($"  도로 y={roadRow} · 동쪽(격자 +x)으로 주행 · 경로 {truck.Path.Count}칸");
+                report.AppendLine();
+                report.AppendLine("   틱  시뮬위치         그린위치        기수(격자)     진행-기수  차선   쪽");
+
+                const float Tick = 0.1f;
+                const float Frame = 1f / 60f;
+                int framesPerTick = Mathf.RoundToInt(Tick / Frame);
+
+                float worstAngleAfterSettle = 0f;
+                float laneAfterSettle = 0f;
+                int settled = 0;
+
+                var track = new List<Vector2>();
+
+                for (int tick = 0; tick < 40; tick++)
+                {
+                    units.Tick(Tick, grid);
+                    track.Add(truck.Position);
+
+                    // 실제 게임과 같은 비율로 프레임을 돌린다.
+                    for (int f = 0; f < framesPerTick; f++)
+                    {
+                        unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                                   config, grid, Frame,
+                                                   renderer.SurfaceHeightAtGrid, units.IsSelected);
+                    }
+
+                    if (!unitModels.TryLastDraw(truck, out Vector2 drawn, out Vector2 nose,
+                                                out Vector2 travel))
+                        continue;
+
+                    // 진행 방향에서 기수가 몇 도 어긋났나. 양수면 오른쪽으로 돌아간 것.
+                    float angle = Vector2.SignedAngle(nose, travel);
+
+                    // 차선. 진행 방향 왼쪽이 양수다.
+                    Vector2 offset = drawn - truck.Position;
+                    var left = new Vector2(-travel.y, travel.x);
+                    float lateral = Vector2.Dot(offset, left);
+
+                    if (tick >= 20)
+                    {
+                        settled++;
+                        worstAngleAfterSettle = Mathf.Max(worstAngleAfterSettle, Mathf.Abs(angle));
+                        laneAfterSettle += lateral;
+                    }
+
+                    if (tick < 12 || tick % 8 == 0)
+                    {
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "  {0,3} ({1,6:F2},{2,6:F2}) ({3,6:F2},{4,6:F2}) ({5,5:F2},{6,5:F2}) " +
+                            "{7,8:F1}° {8,6:F2}m {9}",
+                            tick, truck.Position.x, truck.Position.y, drawn.x, drawn.y,
+                            nose.x, nose.y, angle,
+                            Mathf.Abs(lateral) * config.CellSizeMeters,
+                            Mathf.Abs(lateral) < 0.001f ? "없음" : lateral > 0f ? "왼쪽" : "오른쪽"));
+                    }
+                }
+
+                report.AppendLine();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  자리 잡은 뒤(20틱~): 기수 최대 오차 {0:F1}° · 평균 차선 {1:F2}m {2}",
+                    worstAngleAfterSettle,
+                    Mathf.Abs(laneAfterSettle / Mathf.Max(1, settled)) * config.CellSizeMeters,
+                    laneAfterSettle > 0f ? "(왼쪽)" : laneAfterSettle < 0f ? "(오른쪽)" : ""));
+
+                // ── 대조군 ──────────────────────────────────────────
+                // 예전 규칙을 같은 주행에 그대로 걸어 본다. 고친 쪽만 재면
+                // "원래도 이랬는지"를 알 수 없다.
+                //
+                //   예전: 자리가 바뀐 프레임에만 회전 → 틱당 1번 × 3도 = 초당 30도
+                //   지금: 매 프레임 회전 → 틱당 6번 × 3도 = 초당 180도
+                report.AppendLine();
+                report.AppendLine("  대조군 — 예전 규칙(자리가 바뀐 프레임에만 회전)을 같은 주행에");
+                report.AppendLine("   틱   예전 기수    진행-기수    예전 차선     지금 기수  진행-기수");
+
+                float oldHeading = 0f, newHeading = 0f;
+                float oldLaneSum = 0f;
+                int oldSettleTick = -1, newSettleTick = -1;
+
+                for (int tick = 0; tick < track.Count; tick++)
+                {
+                    Vector2 travel = tick > 0 ? (track[tick] - track[tick - 1]).normalized
+                                              : Vector2.right;
+                    float target = Mathf.Atan2(travel.x, travel.y) * Mathf.Rad2Deg;
+
+                    // 예전: 틱마다 한 프레임분만.
+                    oldHeading = Mathf.MoveTowardsAngle(oldHeading, target, Frame * 180f);
+
+                    // 지금: 틱 사이 여섯 프레임 전부.
+                    for (int f = 0; f < framesPerTick; f++)
+                        newHeading = Mathf.MoveTowardsAngle(newHeading, target, Frame * 180f);
+
+                    Vector2 oldNose = Dir(oldHeading);
+                    Vector2 newNose = Dir(newHeading);
+
+                    float oldError = Mathf.Abs(Vector2.SignedAngle(oldNose, travel));
+                    float newError = Mathf.Abs(Vector2.SignedAngle(newNose, travel));
+
+                    if (oldSettleTick < 0 && oldError < 1f) oldSettleTick = tick;
+                    if (newSettleTick < 0 && newError < 1f) newSettleTick = tick;
+
+                    // 예전에는 차선도 이 어긋난 기수에서 냈다.
+                    Vector2 oldLane = Render.RoadLanes.Offset(grid, config, track[tick], oldNose);
+                    oldLaneSum += oldLane.magnitude;
+
+                    if (tick < 10 || tick % 10 == 0)
+                    {
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "  {0,3} ({1,5:F2},{2,5:F2}) {3,8:F1}° {4,8:F2}m   ({5,5:F2},{6,5:F2}) {7,8:F1}°",
+                            tick, oldNose.x, oldNose.y, oldError,
+                            oldLane.magnitude * config.CellSizeMeters,
+                            newNose.x, newNose.y, newError));
+                    }
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  기수가 진행 방향에 붙기까지 — 예전 {0}틱({1:F1}초) · 지금 {2}틱({3:F1}초)",
+                    oldSettleTick, oldSettleTick * Tick, newSettleTick, newSettleTick * Tick));
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  예전 규칙의 평균 차선 {0:F2}m (지금 5.00m) — 기수가 어긋난 만큼 차선도 죽었다",
+                    oldLaneSum / Mathf.Max(1, track.Count) * config.CellSizeMeters));
+
+                // 경로선이 같은 차선에 놓이는지. 차와 선이 어긋나면 좌측통행이
+                // 정보가 아니라 잡음이 된다.
+                if (unitModels.TryLastDraw(truck, out Vector2 carAt, out _, out Vector2 carDir))
+                {
+                    Vector2 lineOffset = Render.RoadLanes.Offset(grid, config,
+                                                                 truck.Position, carDir);
+                    Vector2 carOffset = carAt - truck.Position;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  차와 경로선이 같은 자리인가: 차 ({0:F3},{1:F3}) · 선 ({2:F3},{3:F3}) → {4}",
+                        carOffset.x, carOffset.y, lineOffset.x, lineOffset.y,
+                        (carOffset - lineOffset).magnitude < 0.001f ? "일치" : "어긋남"));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>각도(도)를 격자 방향 벡터로. 규약: θ는 +Z(격자 +y)에서 잰다.</summary>
+        private static Vector2 Dir(float degrees)
+        {
+            float radians = degrees * Mathf.Deg2Rad;
+            return new Vector2(Mathf.Sin(radians), Mathf.Cos(radians));
+        }
+
+        /// <summary>
+        /// 유닛 속도를 실제 값으로 환산한 표.
+        ///
+        /// 시뮬 1초 = FireTimeScale 게임초다. 이 값이 애셋에서 코드 기본값을
+        /// 덮고 있으므로(12 → 24) 반드시 적용값으로 계산해야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Unit Speeds")]
+        public static void RunSpeedTableProbe()
+        {
+            SimConfig config = BuildScoringConfig();
+            if (config == null) return;
+
+            float cell = config.CellSizeMeters;
+            float scale = config.FireTimeScale;
+
+            float Kmh(float cellsPerSimSecond) => cellsPerSimSecond * cell / scale * 3.6f;
+
+            var report = new StringBuilder();
+            report.AppendLine("[유닛 속도] 적용값 기준");
+            report.AppendLine($"  셀 {cell:F0}m · 틱 {config.TickInterval:F2}시뮬초 · " +
+                              $"FireTimeScale {scale:G} (시뮬 1초 = 게임 {scale:G}초)");
+            report.AppendLine();
+            report.AppendLine("  유닛        셀/시뮬초  m/시뮬초  틱당 셀   게임 시속   도로 배율  도로 시속");
+
+            void Row(string name, float speed, float roadMultiplier)
+            {
+                float perTick = speed * config.TickInterval;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} {1,9:F2} {2,9:F0} {3,9:F2} {4,10:F1}km {5,10:F1} {6,9:F1}km",
+                    name, speed, speed * cell, perTick, Kmh(speed), roadMultiplier,
+                    Kmh(speed * roadMultiplier)));
+            }
+
+            Row("소방차", config.TruckSpeedCellsPerSecond, config.RoadSpeedMultiplier);
+            Row("불도저", config.DozerSpeedCellsPerSecond, config.DozerRoadSpeedMultiplier);
+            Row("대원분대", config.CrewSpeedCellsPerSecond, 1f);
+            Row("항공기", config.AircraftSpeedCellsPerSecond, 1f);
+
+            report.AppendLine();
+            report.AppendLine("  '틱당 셀'이 1.0 이상이면 그 유닛은 한 틱에 한 칸씩 <b>순간이동</b>한다.");
+            report.AppendLine("  FollowRoute가 한 틱에 경로 한 칸까지만 나아가므로 그 이상은 버려진다 —");
+            report.AppendLine("  즉 도로 배율이 소방차에게는 아무 효과가 없다.");
+            report.AppendLine();
+
+            report.AppendLine("  배율별 틱당 셀 (1.0 미만이라야 부드럽게 움직인다)");
+            report.AppendLine("  배율   소방차   불도저   대원   항공기");
+
+            foreach (float s in new[] { 1f, 0.5f, 0.3f, 0.2f })
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4:F1} {1,8:F2} {2,8:F2} {3,6:F2} {4,8:F2}",
+                    s,
+                    config.TruckSpeedCellsPerSecond * s * config.TickInterval,
+                    config.DozerSpeedCellsPerSecond * s * config.TickInterval,
+                    config.CrewSpeedCellsPerSecond * s * config.TickInterval,
+                    config.AircraftSpeedCellsPerSecond * s * config.TickInterval));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 유닛 속도 배율이 판 결과를 얼마나 바꾸는가.
+        ///
+        /// 속도는 <b>시뮬 값</b>이다. 늦게 도착하면 그만큼 불이 더 번지므로
+        /// 배율을 내리면 소실이 늘고 진화가 준다. 얼마나 나빠지는지를 알아야
+        /// "보기 좋은 속도"와 "밸런스가 버티는 속도" 사이에서 고를 수 있다.
+        ///
+        /// 비화는 끈다 — 유닛 행동이 달라지면 난수 흐름이 통째로 갈려
+        /// 속도 효과가 아니라 난수 차이를 재게 된다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed")]
+        public static void RunUnitSpeedBench() => UnitSpeedBench(5, new[] { 1f, 0.5f, 0.3f, 0.2f });
+
+        /// <summary>
+        /// 출동 전략.
+        ///
+        /// <b>왜 둘이 필요한가</b> — 벤치의 "점수 0"은 지금 자동 로직이 못 막는다는
+        /// 뜻이지 게임이 불가능하다는 뜻이 아니다. 사람이 항공기를 먼저 붙이면
+        /// 결과가 다를 수 있고, 그렇다면 그 배율은 밸런스 붕괴가 아니라
+        /// "전략이 필요해진 것"이다. 둘을 구별하지 않으면 잘못된 결론으로
+        /// 밸런스를 흔들게 된다.
+        /// </summary>
+        private enum DispatchPlan
+        {
+            /// <summary>
+            /// 현행. 10분에 소방차를 한 번 출동시키고, 항공기는 5분마다
+            /// 연소 무게중심 근처의 아무 불에나 붙인다. 인계도 재배치도 없다.
+            /// </summary>
+            Current,
+
+            /// <summary>
+            /// 항공 선제 · 지상 인계.
+            ///   1단계 소방차가 물을 대기 전까지 헬기가 <b>화두</b>를 때린다.
+            ///   2단계 소방차가 붙으면 헬기는 옆구리로 빠져 겹치지 않게 한다.
+            ///   소방차는 0분에 출발하고 10분마다 다시 붙는다(현행은 10분에 한 번뿐).
+            /// </summary>
+            AerialFirst,
+        }
+
+        // 배치모드 Unity가 10분 안에 끝나야 해서 셋으로 쪼갠 것. 기준(1.0)을
+        // 매번 같이 돌리므로 세 표의 1.0 줄이 서로 같아야 한다 — 다르면
+        // 벤치가 재현되지 않는다는 뜻이라 그 자체가 검사다.
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (1.0 base)")]
+        public static void RunUnitSpeedBenchBase() => UnitSpeedBench(5, new[] { 1f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.5)")]
+        public static void RunUnitSpeedBenchHalf() => UnitSpeedBench(5, new[] { 1f, 0.5f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.4)")]
+        public static void RunUnitSpeedBenchFourth() => UnitSpeedBench(5, new[] { 0.4f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.3)")]
+        public static void RunUnitSpeedBenchThird() => UnitSpeedBench(5, new[] { 0.3f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.2)")]
+        public static void RunUnitSpeedBenchFifth() => UnitSpeedBench(5, new[] { 0.2f });
+
+        /// <summary>본 벤치 전에 시간을 재 보는 1시드 프로브.</summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (Probe)")]
+        public static void RunUnitSpeedProbe() => UnitSpeedBench(1, new[] { 1f, 0.3f });
+
+        private static void UnitSpeedBench(int seedCount, float[] scales) =>
+            UnitSpeedBench(seedCount, scales,
+                           new[] { DispatchPlan.Current, DispatchPlan.AerialFirst });
+
+        private static void UnitSpeedBench(int seedCount, float[] scales, DispatchPlan[] plans)
+        {
+            SimConfig probe = BuildScoringConfig();
+            if (probe == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[유닛 속도] 대형 화재 {seedCount}시드 · 미션 9 · " +
+                              $"{probe.MissionLimitGameHours * 60f:F0}분 · 중형 헬기 2기 · 비화 끔");
+            report.AppendLine("  배율 1.0이 지금까지 밸런싱한 속도다.");
+            report.AppendLine("  현행     = 10분에 소방차 한 번 출동 · 항공기는 무게중심 근처 아무 불");
+            report.AppendLine("  항공선제 = 헬기가 화두를 먼저 때리고 소방차 도착 후 옆구리로 · 소방차 재배치");
+            report.AppendLine();
+            report.AppendLine("  배율  전략      소실중앙  진화중앙  점수중앙  안잘린점수  소실증가  진화감소  첫진화  헬기출격  잃은유닛");
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            float baseLost = 0f, baseSuppressed = 0f;
+
+            foreach (float scale in scales)
+            {
+                foreach (DispatchPlan plan in plans)
+                {
+                    var lost = new List<float>();
+                    var suppressed = new List<float>();
+                    var totals = new List<float>();
+                    var arrivals = new List<float>();
+                    var sorties = new List<float>();
+                    var casualties = new List<float>();
+                    var raws = new List<float>();
+
+                    for (int i = 0; i < seedCount; i++)
+                    {
+                        SpeedProbe r = MeasureUnitSpeed(LargeFireSeeds[i], scale, plan);
+                        lost.Add(r.lost);
+                        suppressed.Add(r.suppressed);
+                        totals.Add(r.total);
+                        arrivals.Add(r.firstArrivalGameMinutes);
+                        sorties.Add(r.heliSorties);
+                        casualties.Add(r.unitsLost);
+                        raws.Add(r.rawTotal);
+                    }
+
+                    float medianLost = Median(lost);
+                    float medianSuppressed = Median(suppressed);
+
+                    // 기준선은 "배율 1.0 · 현행"이다. 전략까지 섞어 기준을 잡으면
+                    // 속도 효과와 전략 효과가 한 숫자에 뭉쳐 읽을 수 없게 된다.
+                    if (Mathf.Approximately(scale, 1f) && plan == DispatchPlan.Current)
+                    {
+                        baseLost = medianLost;
+                        baseSuppressed = medianSuppressed;
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4:F1}  {1,-9} {2,8:F0} {3,9:F0} {4,9:F0} {10,11:F0} {5,9} {6,9} {7,7:F1} {8,9:F0} {9,9:F0}",
+                        scale, plan == DispatchPlan.Current ? "현행" : "항공선제",
+                        medianLost, medianSuppressed, Median(totals),
+                        baseLost > 0f ? $"{(medianLost / baseLost - 1f) * 100f:+0;-0}%" : "기준",
+                        baseSuppressed > 0f
+                            ? $"{(medianSuppressed / baseSuppressed - 1f) * 100f:+0;-0}%" : "기준",
+                        Median(arrivals), Median(sorties), Median(casualties), Median(raws)));
+                }
+
+                report.AppendLine();
+            }
+
+            watch.Stop();
+            report.AppendLine();
+            report.AppendLine($"  걸린 시간 {watch.Elapsed.TotalMinutes:F1}분 " +
+                              $"({scales.Length * seedCount}판)");
+
+            Debug.Log(report.ToString());
+        }
+
+        private struct SpeedProbe
+        {
+            public int lost, suppressed, heliSorties, unitsLost;
+            public float total, rawTotal, firstArrivalGameMinutes;
+        }
+
+        private static SpeedProbe MeasureUnitSpeed(int seed, float scale, DispatchPlan plan)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            // 직렬화 안 되는 값이라 SerializedObject로는 못 넣는다.
+            config.UnitSpeedScale = scale;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 8; i++) mission.BeginNextFire();
+
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool dispatched = false;
+            float nextAirOrder = 0f;
+            float nextTruckOrder = 0f;
+            float firstArrival = -1f;
+            int flank = 0;
+
+            // 출동한 소방차가 처음으로 살수를 시작한 시각. 속도가 결과를 바꾸는
+            // 경로가 "도착이 늦어진다"임을 눈으로 확인할 수 있는 지표다.
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (plan == DispatchPlan.Current)
+                {
+                    if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                    {
+                        dispatched = true;
+                        Dispatch(grid, units, config);
+                    }
+                }
+                else if (mission.ElapsedGameMinutes >= nextTruckOrder)
+                {
+                    // 0분에 바로 보내고 이후 10분마다 다시 붙인다. 한 번만 보내면
+                    // 목표가 타 없어진 뒤 소방차가 제 판단에만 맡겨진다.
+                    nextTruckOrder = mission.ElapsedGameMinutes + 10f;
+                    dispatched = true;
+                    DispatchTrucksPersistent(grid, units, config);
+                }
+
+                // 처음으로 불을 한 칸이라도 끈 시각. "늦게 도착한다"가 결과를
+                // 바꾸는 경로이므로 그것이 실제로 늦어지는지 본다.
+                //
+                // 처음에는 경로 소진(PathIndex >= Path.Count)으로 잡으려 했는데
+                // 모든 조건에서 999가 나왔다 — Dispatch가 경로를 안 채우는
+                // 길로 출동시켜 조건이 영영 참이 되지 않았다. 조건을 바꿔도
+                // 값이 같으면 손잡이가 아니라 계기를 의심하라는 그 경우다.
+                if (firstArrival < 0f && grid.SuppressedCount > 0)
+                    firstArrival = mission.ElapsedGameMinutes;
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+
+                    if (plan == DispatchPlan.Current) OrderAircraft(grid, units, config);
+                    else OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                }
+            }
+
+            int heliSorties = 0;
+            foreach (Units.Aircraft craft in units.Aircraft)
+                if (!craft.UsesLine) heliSorties += craft.Sorties;
+
+            // 전략이 유닛을 태워 먹으면 점수가 무너진다. 소실 셀만 보면
+            // 그 원인이 안 보인다.
+            int unitsLost = 0;
+            foreach (Units.Unit unit in units.Units)
+                if (unit.Lost) unitsLost++;
+
+            return new SpeedProbe
+            {
+                lost = grid.LostCount,
+                suppressed = grid.SuppressedCount,
+                total = mission.Score.Total,
+
+                // Total은 Mathf.Max(0, ...)로 잘린다. 0끼리 비교하면 "겨우 졌다"와
+                // "완패했다"가 같은 숫자가 되어 전략 차이가 안 보인다.
+                rawTotal = mission.Score.RawScore * mission.Score.Multiplier
+                           - mission.Score.ScaleCost - mission.Score.CrewDeathPenalty
+                           - mission.Score.TruckLossPenalty,
+
+                firstArrivalGameMinutes = firstArrival < 0f ? 999f : firstArrival,
+                heliSorties = heliSorties,
+                unitsLost = unitsLost,
+            };
+        }
+
+        /// <summary>
+        /// 속도 배율이 헬기 사이클의 <b>지배항</b>을 바꾸는가.
+        ///
+        /// 급수 시간(만재 8초)은 초당 리터로 정해져 있어 배율과 무관하게 고정이다.
+        /// 이동만 느려지므로 배율을 내리면 이동 비중이 커진다. 예전에
+        /// "급수 시간이 헬기 사이클의 지배항"이라고 결론내고 경 112.5 / 중형 375
+        /// L/s를 확정했는데, 그 결론이 낮은 배율에서도 유효한지 본다.
+        ///
+        /// 유효하지 않다면 — 이동이 지배항이 됐다면 — 급수 속도를 더 올려 봐야
+        /// 사이클이 거의 안 줄어든다. 그때는 급수 속도 결정을 다시 볼 근거가 된다.
+        ///
+        /// 상태별 시간은 <b>실제 상태 머신을 매 틱 표본</b>해서 쌓는다.
+        /// 거리와 속도로 계산하면 대기·재조준 같은 실제 낭비가 빠진다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Heli Cycle")]
+        public static void RunHeliCycleProbe() => HeliCycleProbe(new[] { 1f, 0.5f, 0.4f, 0.3f });
+
+        // 배치모드 Unity가 10분 안에 끝나야 해서 둘로 쪼갠 것.
+        [MenuItem("Tools/ProjectBushfire/Probe Heli Cycle (fast)")]
+        public static void RunHeliCycleProbeFast() => HeliCycleProbe(new[] { 1f, 0.5f });
+
+        [MenuItem("Tools/ProjectBushfire/Probe Heli Cycle (slow)")]
+        public static void RunHeliCycleProbeSlow() => HeliCycleProbe(new[] { 0.4f, 0.3f });
+
+        private static void HeliCycleProbe(float[] scales)
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[헬기 사이클] 상태별 시간을 매 틱 표본해서 쌓는다");
+            report.AppendLine("  미션 9 · 3시드 중앙값 · 비화 끔 · 경헬기 2 + 중형헬기 2");
+            report.AppendLine();
+
+            SimConfig shown = BuildScoringConfig();
+            if (shown != null)
+            {
+                report.AppendLine(
+                    $"  급수 속도 — 경 " +
+                    $"{shown.ScoopLitresPerSecondFor(Units.AircraftKind.LightHeli):G} L/s " +
+                    $"(만재 {shown.ScoopFullSecondsFor(Units.AircraftKind.LightHeli):F1}초) · " +
+                    $"중형 {shown.ScoopLitresPerSecondFor(Units.AircraftKind.MediumHeli):G} L/s " +
+                    $"(만재 {shown.ScoopFullSecondsFor(Units.AircraftKind.MediumHeli):F1}초)");
+                report.AppendLine();
+            }
+
+            report.AppendLine("  배율  기종      급수%   이동%   투하%   대기%   사이클(시뮬초)  출격  지배항");
+
+            foreach (float scale in scales)
+            {
+                foreach (Units.AircraftKind kind in new[] { Units.AircraftKind.LightHeli,
+                                                            Units.AircraftKind.MediumHeli })
+                {
+                    var scoop = new List<float>();
+                    var travel = new List<float>();
+                    var drop = new List<float>();
+                    var idle = new List<float>();
+                    var cycle = new List<float>();
+                    var sorties = new List<float>();
+
+                    for (int i = 0; i < 3; i++)
+                    {
+                        CycleProbe r = MeasureHeliCycle(LargeFireSeeds[i], scale, kind);
+                        float total = r.scoop + r.travel + r.drop + r.idle;
+                        if (total <= 0f) continue;
+
+                        scoop.Add(r.scoop / total * 100f);
+                        travel.Add(r.travel / total * 100f);
+                        drop.Add(r.drop / total * 100f);
+                        idle.Add(r.idle / total * 100f);
+                        sorties.Add(r.sorties);
+
+                        // 사이클 = 출격 한 번에 걸린 시간. 대기는 뺀다 —
+                        // 불이 없어 쉬는 시간은 사이클의 일부가 아니다.
+                        cycle.Add(r.sorties > 0
+                            ? (r.scoop + r.travel + r.drop) / r.sorties : 0f);
+                    }
+
+                    if (scoop.Count == 0)
+                    {
+                        report.AppendLine($"  {scale,4:F1}  {Label(kind),-9} 표본 없음");
+                        continue;
+                    }
+
+                    float medianScoop = Median(scoop);
+                    float medianTravel = Median(travel);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4:F1}  {1,-9} {2,6:F1} {3,7:F1} {4,7:F1} {5,7:F1} {6,14:F1} {7,5:F0}  {8}",
+                        scale, Label(kind), medianScoop, medianTravel,
+                        Median(drop), Median(idle), Median(cycle), Median(sorties),
+                        medianTravel > medianScoop ? "이동" : "급수"));
+                }
+
+                report.AppendLine();
+            }
+
+            report.AppendLine("  급수%는 배율과 무관하게 거의 같아야 한다(고정 시간이므로 분모만 커진다).");
+            report.AppendLine("  이동%가 급수%를 넘어서는 배율이 곧 지배항이 바뀌는 지점이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        private static string Label(Units.AircraftKind kind) =>
+            kind == Units.AircraftKind.LightHeli ? "경헬기" : "중형헬기";
+
+        private struct CycleProbe
+        {
+            public float scoop, travel, drop, idle;
+            public int sorties;
+        }
+
+        private static CycleProbe MeasureHeliCycle(int seed, float scale, Units.AircraftKind kind)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("spotFireEnabled").boolValue = false;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            config.UnitSpeedScale = scale;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 8; i++) mission.BeginNextFire();
+
+            units.SpawnAircraftForTest(kind, 2, units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            var probe = new CycleProbe();
+            float nextAirOrder = 0f;
+            int flank = 0;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                foreach (Units.Aircraft craft in units.Aircraft)
+                {
+                    if (craft.Lost || craft.Kind != kind) continue;
+
+                    switch (craft.Activity)
+                    {
+                        case Units.AircraftActivity.Scooping:
+                        case Units.AircraftActivity.Loading:
+                            probe.scoop += step;
+                            break;
+                        case Units.AircraftActivity.Outbound:
+                        case Units.AircraftActivity.Returning:
+                            probe.travel += step;
+                            break;
+                        case Units.AircraftActivity.Dropping:
+                            probe.drop += step;
+                            break;
+                        default:
+                            probe.idle += step;
+                            break;
+                    }
+                }
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                }
+            }
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+                if (craft.Kind == kind) probe.sorties += craft.Sorties;
+
+            return probe;
+        }
+
+        // ══ [A] 방치 실험 ═══════════════════════════════════════════
+        //
+        // 점수 구조의 전제를 검사한다 — "초원에서 난 불을 방치하면 계속 번져
+        // 나중엔 손도 못 대는 대형화재가 된다."
+        //
+        // 이 전제가 참이어야 유저가 모든 불을 초기에 끄게 되고, 판단이
+        // "어느 불을 먼저 끄고 어느 불을 나중에 둘지"의 순서 문제가 된다.
+        // 거짓이면 초원 불을 무시하는 것이 여전히 최적이라 수익 구조가 안 먹는다.
+
+        private static readonly string[] NeglectFuels =
+        {
+            "Fuel_Grassland", "Fuel_Farmland", "Fuel_Shrub", "Fuel_EucalyptForest",
+        };
+
+        private static FuelType LoadFuel(string name) =>
+            AssetDatabase.LoadAssetAtPath<FuelType>($"{FuelDir}/{name}.asset");
+
+        /// <summary>
+        /// 순수 실험 — 단일 연료 평지, 바람 0, 비화 없음.
+        ///
+        /// 연료 <b>자체</b>가 스스로 꺼지는 성질인지 본다. 실제 지도에서는
+        /// 이웃 연료가 섞여 들어와 연료의 성질과 지형의 성질이 뒤엉킨다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fuel Neglect (pure)")]
+        public static void RunFuelNeglectPure()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[방치·순수] 단일 연료 평지 · 바람 0 · 비화 없음 · 아무도 손대지 않음");
+            report.AppendLine("  연료 자체가 스스로 꺼지는가만 본다.");
+            report.AppendLine();
+            report.AppendLine("  연료          연료량  임계  연소초  최대연소셀  480분소실  꺼진시각(게임분)");
+
+            foreach (string name in NeglectFuels)
+            {
+                FuelType fuel = LoadFuel(name);
+                if (fuel == null) { report.AppendLine($"  {name} 없음"); continue; }
+
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("measurementFuel").objectReferenceValue = fuel;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                grid.SetMeasurementMode(true);
+                grid.TryIgnite(grid.Width / 2, grid.Height / 2);
+
+                NeglectResult r = RunNeglect(grid, config, null, -1f);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-12} {1,6:F0} {2,5:F0} {3,7:F0} {4,11} {5,10} {6,14}",
+                    fuel.DisplayName, fuel.FuelAmount, fuel.IgnitionEnergy, fuel.BurnSeconds,
+                    r.peakBurning, r.lost,
+                    r.extinguishedGameMinutes < 0f ? "안 꺼짐"
+                        : $"{r.extinguishedGameMinutes:F0}"));
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 실제 지도 실험 — 그 연료 셀에 불을 놓고 아무도 손대지 않는다.
+        ///
+        /// <b>이쪽이 결정적이다.</b> 수익은 발화 연료로 정해지지만 불은 이웃으로
+        /// 번져 나가므로, 실제 게임의 질문은 "초원에서 시작한 불이 어디까지
+        /// 가는가"다. 비화는 켜 둔다 — 게임의 실제 조건이 그렇다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fuel Neglect (map A)")]
+        public static void RunFuelNeglectMapA() =>
+            FuelNeglectMap(new[] { "Fuel_Grassland", "Fuel_Farmland" });
+
+        [MenuItem("Tools/ProjectBushfire/Probe Fuel Neglect (map B)")]
+        public static void RunFuelNeglectMapB() =>
+            FuelNeglectMap(new[] { "Fuel_Shrub", "Fuel_EucalyptForest" });
+
+        private static void FuelNeglectMap(string[] names)
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[방치·실지도] 그 연료 셀에 착화 · 아무도 손대지 않음 · 480분");
+            report.AppendLine("  3시드 × 지도 4구역 = 연료당 12판 · 비화 켬(게임 실제 조건) · 미션 9 규모");
+            report.AppendLine();
+            report.AppendLine("  왜 여러 자리인가 — 처음에는 지도 한가운데에 가장 가까운 셀 하나에만");
+            report.AppendLine("  불을 놓았다. 그러면 연료가 아니라 <그 자리의 이웃>을 재게 된다.");
+            report.AppendLine("  실제로 농지(순수 실험에서는 1셀만 태우고 꺼진다)가 4,411로 나왔다.");
+            report.AppendLine();
+            report.AppendLine("  발화연료      소실중앙   최소   최대   최대연소셀  자연소화  최대비화거리");
+
+            foreach (string name in names)
+            {
+                FuelType fuel = LoadFuel(name);
+                if (fuel == null) { report.AppendLine($"  {name} 없음"); continue; }
+
+                var lost = new List<float>();
+                var peak = new List<float>();
+                var spot = new List<float>();
+                int extinguished = 0, runs = 0;
+
+                for (int i = 0; i < 3; i++)
+                {
+                    for (int block = 0; block < 4; block++)
+                    {
+                        SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                        if (config == null) return;
+
+                        var grid = new FireGrid(config);
+                        grid.SetFireScale(config.FireScaleAt(9));
+
+                        if (!TryIgniteFuelInBlock(grid, fuel, block, out _)) continue;
+
+                        NeglectResult r = RunNeglect(grid, config, null, -1f);
+                        runs++;
+
+                        lost.Add(r.lost);
+                        peak.Add(r.peakBurning);
+                        spot.Add(r.maxSpotCells);
+
+                        if (r.extinguishedGameMinutes >= 0f) extinguished++;
+                    }
+                }
+
+                if (lost.Count == 0) { report.AppendLine($"  {fuel.DisplayName} 착화 실패"); continue; }
+
+                lost.Sort();
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-12} {1,9:F0} {2,6:F0} {3,6:F0} {4,11:F0} {5,9} {6,13:F0}",
+                    fuel.DisplayName, Median(lost), lost[0], lost[lost.Count - 1],
+                    Median(peak), $"{extinguished}/{runs}", Median(spot)));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  최소~최대 폭이 크면 연료가 아니라 <자리>가 결과를 정한다는 뜻이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 지도를 2×2로 나눠 그 구역 한가운데에 가장 가까운 해당 연료 셀에 불을 놓는다.
+        ///
+        /// 한 자리만 쓰면 연료가 아니라 그 자리의 이웃을 재게 된다.
+        /// 구역을 갈라 놓으면 같은 연료라도 이웃이 다른 자리들이 섞인다.
+        /// </summary>
+        private static bool TryIgniteFuelInBlock(FireGrid grid, FuelType fuel, int block,
+                                                 out Vector2Int cell)
+        {
+            cell = default;
+
+            var centre = new Vector2(grid.Width * (block % 2 == 0 ? 0.25f : 0.75f),
+                                     grid.Height * (block < 2 ? 0.25f : 0.75f));
+
+            float best = float.MaxValue;
+            bool found = false;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    if (grid.GetCell(x, y).fuel != fuel) continue;
+
+                    float distance = (new Vector2(x, y) - centre).sqrMagnitude;
+                    if (distance >= best) continue;
+
+                    best = distance;
+                    cell = new Vector2Int(x, y);
+                    found = true;
+                }
+            }
+
+            return found && grid.TryIgnite(cell.x, cell.y);
+        }
+
+        /// <summary>
+        /// 대응 유예 — 몇 분까지 손대면 잡히고 언제부터 못 잡는가.
+        ///
+        /// "지금 안 끄면 손도 못 댄다"가 실제로 있는 구간인지 확인한다.
+        /// 곡선이 평평하면 늦게 가도 결과가 같다는 뜻이라 순서 판단이 안 생긴다.
+        /// </summary>
+        // 배치모드 Unity가 10분 안에 끝나야 해서 이르게/늦게로 쪼갰다.
+        // 방치(-1)는 양쪽에 다 넣는다 — 방치대비 %의 분모이고,
+        // 두 표의 방치 줄이 같은지가 재현성 검사도 된다.
+        [MenuItem("Tools/ProjectBushfire/Probe Response Window (grass early)")]
+        public static void RunWindowGrassEarly() =>
+            ResponseWindow("Fuel_Grassland", new[] { -1f, 0f, 15f });
+
+        [MenuItem("Tools/ProjectBushfire/Probe Response Window (grass late)")]
+        public static void RunWindowGrassLate() =>
+            ResponseWindow("Fuel_Grassland", new[] { -1f, 45f, 120f });
+
+        [MenuItem("Tools/ProjectBushfire/Probe Response Window (forest early)")]
+        public static void RunWindowForestEarly() =>
+            ResponseWindow("Fuel_EucalyptForest", new[] { -1f, 0f, 15f });
+
+        [MenuItem("Tools/ProjectBushfire/Probe Response Window (forest late)")]
+        public static void RunWindowForestLate() =>
+            ResponseWindow("Fuel_EucalyptForest", new[] { -1f, 45f, 120f });
+
+        private static void ResponseWindow(string name, float[] delays)
+        {
+            FuelType fuel = LoadFuel(name);
+            if (fuel == null) { Debug.LogError($"{name} 없음"); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[대응 유예] {fuel.DisplayName}에서 착화 · 3시드(구역도 같이 바뀜) 중앙값 · 480분");
+            report.AppendLine("  출동을 D분 늦춰 가며 최종 소실을 잰다.");
+            report.AppendLine("  결과가 방치와 같아져도 <출동시점연소셀>이 0이면 못 잡은 게 아니라");
+            report.AppendLine("  이미 스스로 꺼진 뒤라는 뜻이다. 그 둘을 이 열로만 가를 수 있다.");
+            report.AppendLine();
+            report.AppendLine("  시드별로 찍는다. 열마다 따로 중앙값을 내면 서로 다른 시드의 값이");
+            report.AppendLine("  한 줄에 섞인다 — 실제로 '연소셀 244인데 진화 0'이라는 불가능한 줄이");
+            report.AppendLine("  나왔고, 그건 두 숫자가 다른 시드에서 온 것이었다.");
+            report.AppendLine();
+            report.AppendLine("  출동지연  시드  480분소실  방치대비  진화셀  잃은유닛  출동시점연소셀");
+
+            float neglect = -1f;
+            var neglectBySeed = new int[3];
+
+            foreach (float delay in delays)
+            {
+                var lost = new List<float>();
+                var suppressed = new List<float>();
+                var casualties = new List<float>();
+                var alive = new List<float>();
+
+                // 시드마다 다른 구역에 불을 놓는다. 한 자리만 쓰면 연료가 아니라
+                // 그 자리를 재게 되지만, 지연마다 4구역을 다 도는 것은 너무 비싸다.
+                // 시드와 구역을 같이 돌리면 판 수는 그대로 두고 자리를 섞을 수 있다.
+                for (int i = 0; i < 3; i++)
+                {
+                    SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                    if (config == null) return;
+
+                    var grid = new FireGrid(config);
+                    grid.SetFireScale(config.FireScaleAt(9));
+
+                    if (!TryIgniteFuelInBlock(grid, fuel, i % 4, out _)) continue;
+
+                    var units = delay < 0f ? null : new Units.UnitManager(grid, config);
+                    NeglectResult r = RunNeglect(grid, config, units, delay);
+
+                    lost.Add(r.lost);
+                    suppressed.Add(r.suppressed);
+                    casualties.Add(r.unitsLost);
+                    alive.Add(r.burningAtDispatch);
+
+                    if (delay < 0f) neglectBySeed[i] = r.lost;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,-9} {1,4} {2,9:F0} {3,9} {4,7:F0} {5,9:F0} {6,15}",
+                        delay < 0f ? "방치" : $"{delay:F0}분",
+                        LargeFireSeeds[i], r.lost,
+                        neglectBySeed[i] > 0 ? $"{r.lost * 100f / neglectBySeed[i]:F0}%" : "-",
+                        r.suppressed, r.unitsLost,
+                        delay < 0f ? "-" : $"{r.burningAtDispatch}"));
+                }
+
+                if (lost.Count == 0) continue;
+
+                float medianLost = Median(lost);
+                if (delay < 0f) neglect = medianLost;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-9} 중앙 {1,9:F0} {2,9}",
+                    delay < 0f ? "방치" : $"{delay:F0}분",
+                    medianLost,
+                    neglect > 0f ? $"{medianLost / neglect * 100f:F0}%" : "-"));
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        private struct NeglectResult
+        {
+            public int lost, suppressed, peakBurning, unitsLost, burningAtDispatch;
+            public float extinguishedGameMinutes, maxSpotCells;
+        }
+
+        /// <summary>지도에서 그 연료 셀을 하나 골라 불을 놓는다. 지도 한가운데에 가까운 쪽으로.</summary>
+        private static bool TryIgniteFuel(FireGrid grid, FuelType fuel, out Vector2Int cell)
+        {
+            cell = default;
+
+            var centre = new Vector2(grid.Width * 0.5f, grid.Height * 0.5f);
+            float best = float.MaxValue;
+            bool found = false;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    if (grid.GetCell(x, y).fuel != fuel) continue;
+
+                    float distance = (new Vector2(x, y) - centre).sqrMagnitude;
+                    if (distance >= best) continue;
+
+                    best = distance;
+                    cell = new Vector2Int(x, y);
+                    found = true;
+                }
+            }
+
+            return found && grid.TryIgnite(cell.x, cell.y);
+        }
+
+        /// <summary>
+        /// 판 하나를 끝까지 돌린다. <paramref name="dispatchDelay"/>가 음수면 방치.
+        /// </summary>
+        private static NeglectResult RunNeglect(FireGrid grid, SimConfig config,
+                                                Units.UnitManager units, float dispatchDelay)
+        {
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = config.MissionLimitGameHours * 60f / toGameMin;
+
+            var result = new NeglectResult { extinguishedGameMinutes = -1f };
+
+            bool dispatched = false;
+            float nextOrder = 0f;
+            bool everBurned = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units?.Tick(step, grid);
+
+                float gameMinutes = t * toGameMin;
+
+                result.peakBurning = Mathf.Max(result.peakBurning, grid.BurningCount);
+                if (grid.BurningCount > 0) everBurned = true;
+
+                // 다 타고 꺼진 시각. 한 번이라도 탄 뒤 0이 되어야 인정한다 —
+                // 착화 직후 한 틱은 0일 수 있다.
+                if (everBurned && grid.BurningCount == 0 && result.extinguishedGameMinutes < 0f)
+                    result.extinguishedGameMinutes = gameMinutes;
+
+                if (units != null && gameMinutes >= dispatchDelay)
+                {
+                    if (!dispatched)
+                    {
+                        dispatched = true;
+                        nextOrder = gameMinutes;
+
+                        // 출동 시점에 불이 남아 있었나. 이게 0이면 "못 잡은 것"이
+                        // 아니라 "이미 끝난 것"이다 — 결과가 방치와 같아지는
+                        // 이유가 둘 중 어느 쪽인지 이 숫자로만 갈린다.
+                        result.burningAtDispatch = grid.BurningCount;
+                    }
+
+                    if (gameMinutes >= nextOrder)
+                    {
+                        nextOrder = gameMinutes + 10f;
+                        DispatchTrucksPersistent(grid, units, config);
+                    }
+                }
+            }
+
+            result.lost = grid.LostCount;
+            result.suppressed = grid.SuppressedCount;
+            result.maxSpotCells = grid.MaxSpotDistanceCells;
+
+            if (units != null)
+                foreach (Units.Unit unit in units.Units)
+                    if (unit.Lost) result.unitsLost++;
+
+            return result;
+        }
+
+        // ══ 발화 시점 정보로 결과를 예측할 수 있는가 ═════════════════
+        //
+        // 설계가 성립하려면 유저가 화면에서 읽는 것(주변 연료·바람·경사)이
+        // 실제 결과와 이어져야 한다. 상관이 낮으면 아무리 잘 읽어도 못 맞힌다.
+
+        /// <summary>한 발화 자리의 발화 시점 정보와 480분 뒤 결과.</summary>
+        private struct PredictSample
+        {
+            public string fuel;
+            public Vector2Int cell;
+            public float ignitionFuel;   // 발화 셀 자체의 연료 강도. 수익이 이걸로 정해진다.
+            public float meanFuel12, meanSlope12, meanFuel25;
+            public float downwindFuel, downwindRoomCells, windSpeed;
+            public int lost;
+        }
+
+        [MenuItem("Tools/ProjectBushfire/Probe Ignition Predictability (1)")]
+        public static void RunPredict1() => PredictProbe(0, 3);
+
+        [MenuItem("Tools/ProjectBushfire/Probe Ignition Predictability (2)")]
+        public static void RunPredict2() => PredictProbe(3, 3);
+
+        [MenuItem("Tools/ProjectBushfire/Probe Ignition Predictability (3)")]
+        public static void RunPredict3() => PredictProbe(6, 3);
+
+        /// <summary>
+        /// 시드 <paramref name="seedFrom"/>부터 <paramref name="seedCount"/>개,
+        /// 시드마다 자연 발화 자리 5곳을 뽑아 방치 결과와 발화 시점 정보를 같이 찍는다.
+        ///
+        /// 자리는 게임 자신의 발화 선택기(TryPickNaturalIgnition)로 뽑는다.
+        /// 내가 고른 자리를 쓰면 게임이 실제로 불을 놓는 분포와 달라진다.
+        /// </summary>
+        private static void PredictProbe(int seedFrom, int seedCount)
+        {
+            var samples = new List<PredictSample>();
+
+            for (int s = seedFrom; s < seedFrom + seedCount; s++)
+            {
+                int seed = LargeFireSeeds[s % LargeFireSeeds.Length];
+                var rng = new System.Random(seed * 7919 + 13);
+
+                for (int site = 0; site < 5; site++)
+                {
+                    SimConfig config = BuildScoringConfig(seed);
+                    if (config == null) return;
+
+                    var grid = new FireGrid(config);
+                    grid.SetFireScale(config.FireScaleAt(9));
+
+                    if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) continue;
+                    if (!grid.TryIgnite(cell.x, cell.y)) continue;
+
+                    var sample = new PredictSample
+                    {
+                        cell = cell,
+                        fuel = grid.GetCell(cell.x, cell.y).fuel != null
+                            ? grid.GetCell(cell.x, cell.y).fuel.DisplayName : "?",
+                        windSpeed = config.WindSpeed,
+                        ignitionFuel = grid.GetCell(cell.x, cell.y).fuel != null
+                            ? grid.GetCell(cell.x, cell.y).fuel.Intensity : 0f,
+                    };
+
+                    grid.SampleTerrain(cell, 12, out sample.meanFuel12, out sample.meanSlope12);
+                    grid.SampleTerrain(cell, 25, out sample.meanFuel25, out _);
+
+                    MeasureDownwind(grid, config, cell,
+                                    out sample.downwindFuel, out sample.downwindRoomCells);
+
+                    NeglectResult r = RunNeglect(grid, config, null, -1f);
+                    sample.lost = r.lost;
+
+                    samples.Add(sample);
+                }
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[발화 예측] 시드 {seedFrom}~{seedFrom + seedCount - 1} · " +
+                              $"자연 발화 자리 {samples.Count}곳 · 방치 480분");
+            report.AppendLine("  발화 시점에 화면에서 읽을 수 있는 값만 쓴다.");
+            report.AppendLine();
+            report.AppendLine("  발화연료      자리      발화강도 주변12 경사12 주변25 풍하연료 풍하여유   소실");
+
+            foreach (PredictSample p in samples)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} ({1,3},{2,3}) {3,8:F2} {4,6:F2} {5,6:F1} {6,6:F2} {7,8:F2} {8,8:F0} {9,6}",
+                    p.fuel, p.cell.x, p.cell.y, p.ignitionFuel, p.meanFuel12, p.meanSlope12,
+                    p.meanFuel25, p.downwindFuel, p.downwindRoomCells, p.lost));
+            }
+
+            if (samples.Count >= 4)
+            {
+                var lost = new List<float>();
+                foreach (PredictSample p in samples) lost.Add(p.lost);
+
+                report.AppendLine();
+                report.AppendLine("  예측값과 소실의 순위상관(스피어만). 1에 가까울수록 잘 맞힌다.");
+                report.AppendLine("  분포가 크게 치우쳐 있어 피어슨 대신 순위로 잰다.");
+                report.AppendLine();
+
+                void Corr(string name, System.Func<PredictSample, float> pick)
+                {
+                    var xs = new List<float>();
+                    foreach (PredictSample p in samples) xs.Add(pick(p));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    {0,-14} {1,7:F2}", name, Spearman(xs, lost)));
+                }
+
+                // 이게 결정적이다 — 수익을 발화 연료로 정하려면 발화 연료가
+                // 실제 위험도를 예측해야 한다.
+                Corr("발화셀 연료", p => p.ignitionFuel);
+                Corr("주변연료 12셀", p => p.meanFuel12);
+                Corr("주변연료 25셀", p => p.meanFuel25);
+                Corr("경사 12셀", p => p.meanSlope12);
+                Corr("풍하 연료", p => p.downwindFuel);
+                Corr("풍하 여유", p => p.downwindRoomCells);
+                Corr("연료×풍하여유", p => p.meanFuel25 * p.downwindRoomCells);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 풍하 쪽 연료와 남은 거리. 불이 달려갈 방향에 무엇이 있고 얼마나 갈 수 있나.
+        ///
+        /// FireGrid.SpreadDirection은 안 쓴다 — 발화 직후에는 무게중심이 발화점과
+        /// 같아 방향이 안 나오고, 동시 발화가 있으면 아예 못 쓴다.
+        /// </summary>
+        private static void MeasureDownwind(FireGrid grid, SimConfig config, Vector2Int cell,
+                                            out float fuel, out float roomCells)
+        {
+            Vector2 wind = config.WindDirection;
+            wind = wind.sqrMagnitude < 0.01f ? Vector2.right : wind.normalized;
+
+            float sum = 0f;
+            int count = 0;
+
+            for (float d = 2f; d <= 25f; d += 1f)
+            {
+                Vector2 at = new Vector2(cell.x + 0.5f, cell.y + 0.5f) + wind * d;
+                int x = Mathf.FloorToInt(at.x), y = Mathf.FloorToInt(at.y);
+                if (!grid.InBounds(x, y)) break;
+
+                FuelType f = grid.GetCell(x, y).fuel;
+                sum += f != null ? f.Intensity : 0f;
+                count++;
+            }
+
+            fuel = count > 0 ? sum / count : 0f;
+
+            // 풍하로 지도 끝까지 몇 셀 남았나. 가장자리에서 난 불은 갈 곳이 없다.
+            roomCells = 0f;
+            for (float d = 1f; d <= 400f; d += 1f)
+            {
+                Vector2 at = new Vector2(cell.x + 0.5f, cell.y + 0.5f) + wind * d;
+                if (!grid.InBounds(Mathf.FloorToInt(at.x), Mathf.FloorToInt(at.y))) break;
+                roomCells = d;
+            }
+        }
+
+        /// <summary>순위상관. 값 분포가 치우쳐 있어 피어슨보다 이쪽이 정직하다.</summary>
+        private static float Spearman(List<float> a, List<float> b)
+        {
+            if (a.Count != b.Count || a.Count < 3) return 0f;
+
+            float[] ra = Ranks(a), rb = Ranks(b);
+
+            float meanA = 0f, meanB = 0f;
+            for (int i = 0; i < ra.Length; i++) { meanA += ra[i]; meanB += rb[i]; }
+            meanA /= ra.Length;
+            meanB /= rb.Length;
+
+            float cov = 0f, va = 0f, vb = 0f;
+            for (int i = 0; i < ra.Length; i++)
+            {
+                float da = ra[i] - meanA, db = rb[i] - meanB;
+                cov += da * db;
+                va += da * da;
+                vb += db * db;
+            }
+
+            return va > 0f && vb > 0f ? cov / Mathf.Sqrt(va * vb) : 0f;
+        }
+
+        /// <summary>동점은 평균 순위로. 안 그러면 같은 값이 순서에 따라 다른 순위가 된다.</summary>
+        private static float[] Ranks(List<float> values)
+        {
+            int n = values.Count;
+            var order = new int[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+
+            System.Array.Sort(order, (x, y) => values[x].CompareTo(values[y]));
+
+            var ranks = new float[n];
+            int at = 0;
+            while (at < n)
+            {
+                int end = at;
+                while (end + 1 < n &&
+                       Mathf.Approximately(values[order[end + 1]], values[order[at]])) end++;
+
+                float mean = (at + end) * 0.5f;
+                for (int k = at; k <= end; k++) ranks[order[k]] = mean;
+
+                at = end + 1;
+            }
+
+            return ranks;
+        }
+
+        /// <summary>
+        /// 분석 뷰가 과장 0.1에서도 읽히는가.
+        ///
+        /// 등고선은 cell.elevation(실제 고도)으로 굽으므로 표시 과장과 무관하다 —
+        /// 그건 코드로 확실하다. 문제는 <b>화면에서 선 사이가 몇 px인가</b>다.
+        /// 너무 촘촘하면 뭉치고 너무 성기면 경사가 안 읽힌다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Analysis Readability")]
+        public static void RunAnalysisReadability()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var palette = AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                "Assets/_Project/Data/FirePalette.asset");
+            if (palette == null) { Debug.LogError("팔레트 없음"); return; }
+
+            var grid = new FireGrid(config);
+
+            float interval = palette.ContourIntervalMeters;
+            float low = float.MaxValue, high = float.MinValue;
+
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    float e = grid.GetCell(x, y).elevation;
+                    low = Mathf.Min(low, e);
+                    high = Mathf.Max(high, e);
+                }
+
+            // 가로줄마다 등고선 사이 간격(셀)을 모은다. 지도 전체의 분포가 필요하다 —
+            // 한 줄만 보면 평지나 절벽 하나에 끌려간다.
+            var gaps = new List<float>();
+
+            for (int y = 0; y < grid.Height; y += 4)
+            {
+                int last = -1;
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    int band = Mathf.FloorToInt(grid.GetCell(x, y).elevation / interval);
+                    int next = x + 1 < grid.Width
+                        ? Mathf.FloorToInt(grid.GetCell(x + 1, y).elevation / interval) : band;
+
+                    if (next == band) continue;
+
+                    if (last >= 0) gaps.Add(x - last);
+                    last = x;
+                }
+            }
+
+            gaps.Sort();
+
+            var report = new StringBuilder();
+            report.AppendLine("[분석 뷰 가독성] 등고선은 실제 고도로 굽는다 — 표시 과장과 무관하다");
+            report.AppendLine($"  지도 고도 {low:F0}~{high:F0}m (기복 {high - low:F0}m) · " +
+                              $"등고선 간격 {interval:F0}m → 밴드 {(high - low) / interval:F0}개");
+            report.AppendLine($"  표시 과장 {config.TerrainExaggeration:G}배 (등고선에는 영향 없음)");
+            report.AppendLine();
+
+            if (gaps.Count == 0)
+            {
+                report.AppendLine("  등고선이 없다. 간격이 기복보다 크다는 뜻이다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            float p10 = gaps[Mathf.Clamp(gaps.Count / 10, 0, gaps.Count - 1)];
+            float mid = Median(gaps);
+            float p90 = gaps[Mathf.Clamp(gaps.Count * 9 / 10, 0, gaps.Count - 1)];
+
+            report.AppendLine($"  등고선 사이 간격(셀) — 하위10% {p10:F0} · 중앙 {mid:F0} · 상위10% {p90:F0}");
+            report.AppendLine();
+            report.AppendLine("  화면 세로   셀당px   선 사이 px (하위10% / 중앙 / 상위10%)");
+
+            foreach (float cells in new[] { 6f, 48f, 220f })
+            {
+                float perCell = 1080f / cells;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,6:F0}셀 {1,8:F1} {2,12:F0} / {3,4:F0} / {4,4:F0}",
+                    cells, perCell, p10 * perCell, mid * perCell, p90 * perCell));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  선 자체는 1셀 굵기다(텍스처에 칠한다). 셀당px가 곧 선 굵기다.");
+            report.AppendLine("  최대 축소(220셀)에서 셀당 4.9px이므로 선은 보이지만 간격이");
+            report.AppendLine("  좁은 곳은 뭉친다. 일반 줌(48셀)이 읽기 좋은 구간이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 경사가 소실과 <b>음의</b> 상관(-0.42)으로 나온 것의 정체를 가른다.
+        ///
+        /// 후보가 셋이다.
+        ///   ① 지형 생성이 가파른 곳에 연료를 적게 놓는다 → 지도 전체에서 잰다
+        ///   ② 확산 모델의 경사 항이 거꾸로 걸려 있다 → 바람 0으로 오르막/내리막
+        ///      전진 거리를 직접 비교한다
+        ///   ③ 둘 다 아니고, 가파른 지형이 <b>분지를 가둔다</b> → ①②가 정상이면 이것이다
+        ///
+        /// ②가 참이면 버그다. ①③이면 지형의 성질이라 버그가 아니다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Slope Effect")]
+        public static void RunSlopeEffectProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[경사] 음의 상관의 정체");
+            report.AppendLine();
+
+            // ── ① 생성이 경사와 연료를 엮고 있나 ────────────────────
+            report.AppendLine("① 지도 전체에서 경사 ↔ 연료 강도 순위상관");
+            report.AppendLine("   코드상 연료와 고도는 <서로 다른 펄린 잡음>에서 나오고");
+            report.AppendLine("   생성 순서도 연료 → 고도라 엮일 수가 없다. 실측으로 확인한다.");
+            report.AppendLine();
+            report.AppendLine("   시드   표본   경사↔연료   경사중앙(도)");
+
+            for (int i = 0; i < 3; i++)
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                if (config == null) return;
+
+                var grid = new FireGrid(config);
+
+                var slopes = new List<float>();
+                var fuels = new List<float>();
+
+                // 전수는 4만 셀이라 순위 계산이 무겁다. 3칸마다 뽑아도 분포는 같다.
+                for (int y = 0; y < grid.Height; y += 3)
+                {
+                    for (int x = 0; x < grid.Width; x += 3)
+                    {
+                        Cell cell = grid.GetCell(x, y);
+                        if (cell.fuel == null) continue;
+
+                        slopes.Add(cell.slope);
+                        fuels.Add(cell.fuel.Intensity);
+                    }
+                }
+
+                var sorted = new List<float>(slopes);
+                sorted.Sort();
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "   {0,5} {1,6} {2,10:F2} {3,13:F1}",
+                    config.Seed, slopes.Count, Spearman(slopes, fuels), Median(sorted)));
+            }
+
+            // ── ② 모델의 경사 항이 오르막을 빠르게 하나 ──────────────
+            report.AppendLine();
+            report.AppendLine("② 바람 0으로 착화 — 오르막과 내리막 전진 거리를 직접 비교");
+            report.AppendLine("   바람을 0으로 두면 남는 이방성은 경사뿐이다.");
+            report.AppendLine("   오르막이 더 멀리 가야 모델이 맞다.");
+            report.AppendLine();
+            report.AppendLine("   착화 자리는 고도 30~55% 구간에서 가장 가파른 셀이다.");
+            report.AppendLine("   봉우리에서 재면 오를 곳이 없어 결과가 뒤집혀 보인다.");
+            report.AppendLine();
+            report.AppendLine("   시드  착화고도  경사(도)  오르막셀  내리막셀   비율  판정");
+
+            for (int i = 0; i < 5; i++)
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("windSpeed").floatValue = 0f;
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                grid.SetFireScale(config.FireScaleAt(9));
+
+                // 경사가 뚜렷하면서 <산중턱>인 자리를 고른다.
+                //
+                // 처음에는 그냥 가장 가파른 셀을 골랐다. 그러면 착화 고도가
+                // 908·861·840m(범위 0~1000)로 죄다 봉우리 근처에 걸려
+                // "오를 곳이 없어서" 내리막이 이겼다. 손잡이가 안 걸리는
+                // 자리에서 재고 모델이 뒤집혔다고 읽을 뻔했다.
+                float low = float.MaxValue, high = float.MinValue;
+                for (int y = 0; y < grid.Height; y++)
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        float e = grid.GetCell(x, y).elevation;
+                        low = Mathf.Min(low, e);
+                        high = Mathf.Max(high, e);
+                    }
+
+                float bandLow = Mathf.Lerp(low, high, 0.30f);
+                float bandHigh = Mathf.Lerp(low, high, 0.55f);
+
+                Vector2Int cell = default;
+                float steepest = -1f;
+
+                for (int y = 20; y < grid.Height - 20; y += 3)
+                {
+                    for (int x = 20; x < grid.Width - 20; x += 3)
+                    {
+                        Cell c = grid.GetCell(x, y);
+                        if (c.fuel == null || !c.fuel.Flammable) continue;
+                        if (c.elevation < bandLow || c.elevation > bandHigh) continue;
+                        if (c.slope <= steepest) continue;
+
+                        steepest = c.slope;
+                        cell = new Vector2Int(x, y);
+                    }
+                }
+
+                if (steepest < 0f) continue;
+                if (!grid.TryIgnite(cell.x, cell.y)) continue;
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = 240f / toGameMin;   // 240게임분이면 방향 차이가 충분히 벌어진다
+
+                for (float t = 0f; t < maxSim; t += step) grid.Tick(step);
+
+                float up = grid.MaxUphillCells, down = grid.MaxDownhillCells;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "   {0,4} {1,9:F0} {2,9:F1} {3,9:F1} {4,9:F1} {5,6:F2}  {6}",
+                    config.Seed, grid.OriginElevation, steepest, up, down,
+                    down > 0.01f ? up / down : 0f,
+                    up > down ? "오르막 우세(정상)" : "내리막 우세(뒤집힘)"));
+            }
+
+            report.AppendLine();
+            report.AppendLine("   ①이 0에 가깝고 ②가 오르막 우세면 모델도 생성도 정상이다.");
+            report.AppendLine("   그러면 남는 설명은 ③ — 가파른 지형이 능선으로 불을 가두는 것이다.");
+            report.AppendLine("   경사 항의 하한이 SlopeMultiplierMin이라 내리막도 그 배로 느려진다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 농지·관목의 자연 발화 표본을 채운다.
+        ///
+        /// 자연 발화 가중치가 초지 1.4 · 관목 1.2 · 유칼립투스 1.0 · 농지 0.6이라
+        /// 그냥 뽑으면 농지가 거의 안 걸린다. 많이 뽑아 두고 <b>목표 연료에
+        /// 떨어진 것만</b> 남긴다 — 그러면 "그 연료 자리의 자연 분포"가 보존된다.
+        /// 내가 자리를 고르면 그 분포가 깨진다(구역 실험이 그래서 농지를 491로 봤다).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fuel Samples (farmland)")]
+        public static void RunFuelSamplesFarmland() => FuelSamples("Fuel_Farmland", 10);
+
+        [MenuItem("Tools/ProjectBushfire/Probe Fuel Samples (shrub)")]
+        public static void RunFuelSamplesShrub() => FuelSamples("Fuel_Shrub", 10);
+
+        private static void FuelSamples(string name, int wanted)
+        {
+            FuelType fuel = LoadFuel(name);
+            if (fuel == null) { Debug.LogError($"{name} 없음"); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[연료 표본] {fuel.DisplayName} · 자연 발화 자리만 · 방치 480분");
+            report.AppendLine($"  자연 발화 가중치 {fuel.NaturalIgnitionWeight:G}. 목표 연료에 떨어진 것만 남긴다.");
+            report.AppendLine();
+            report.AppendLine("  #   시드   자리      주변연료12  경사12  풍하연료   소실");
+
+            var lost = new List<float>();
+            int taken = 0;
+
+            for (int s = 0; s < LargeFireSeeds.Length && taken < wanted; s++)
+            {
+                int seed = LargeFireSeeds[s];
+                var rng = new System.Random(seed * 104729 + 7);
+
+                // 시드당 최대 3개까지만. 한 시드에 몰리면 지도 하나를 재는 셈이다.
+                int fromSeed = 0;
+
+                for (int attempt = 0; attempt < 400 && taken < wanted && fromSeed < 3; attempt++)
+                {
+                    SimConfig config = BuildScoringConfig(seed);
+                    if (config == null) return;
+
+                    var grid = new FireGrid(config);
+                    grid.SetFireScale(config.FireScaleAt(9));
+
+                    if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) continue;
+                    if (grid.GetCell(cell.x, cell.y).fuel != fuel) continue;
+                    if (!grid.TryIgnite(cell.x, cell.y)) continue;
+
+                    grid.SampleTerrain(cell, 12, out float meanFuel, out float meanSlope);
+                    MeasureDownwind(grid, config, cell, out float downFuel, out _);
+
+                    NeglectResult r = RunNeglect(grid, config, null, -1f);
+
+                    lost.Add(r.lost);
+                    taken++;
+                    fromSeed++;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,2} {1,5} ({2,3},{3,3}) {4,10:F2} {5,7:F1} {6,8:F2} {7,7}",
+                        taken, seed, cell.x, cell.y, meanFuel, meanSlope, downFuel, r.lost));
+                }
+            }
+
+            if (lost.Count == 0)
+            {
+                report.AppendLine("  표본을 못 얻었다. 그 연료에 자연 발화가 안 떨어진다는 뜻이다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            lost.Sort();
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  표본 {0} · 중앙 {1:F0} · 최소 {2:F0} · 최대 {3:F0}",
+                lost.Count, Median(lost), lost[0], lost[lost.Count - 1]));
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// "활성 화선 0"이 몇 분 이어져야 진짜 통제인가.
+        ///
+        /// 한 틱만 0이어도 인정하면, 화선이 잠시 끊겼다가 이웃 셀의 열축적이
+        /// 임계를 넘으며 되살아나는 순간을 통제로 오인한다. 그 <b>끊김 길이</b>를
+        /// 실제로 재서 유예 시간을 정한다.
+        ///
+        /// 진화된 셀은 영구 비가연이고 소진 셀도 연료가 0이므로, 되살아남은
+        /// 오직 <b>가장자리에서 아직 열을 쌓고 있던 미착화 셀</b>에서만 온다.
+        /// 그 열이 임계에 닿는 데 걸리는 시간이 곧 필요한 유예다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Control Gap")]
+        public static void RunControlGapProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[통제 유예] 활성 화선이 0이 됐다가 되살아나기까지의 간격");
+            report.AppendLine("  활성 화선 = FireGrid.ActiveFrontCells — 화선 + <미착화 가연지에");
+            report.AppendLine("  맞닿은> 잔불이다. 격자가 이미 '통제 완료'의 정의로 쓰고 있다.");
+            report.AppendLine("  내가 따로 정의할 필요가 없었다. 잔불도 번질 수 있으면 세므로");
+            report.AppendLine("  Burning+Igniting만 세는 것보다 보수적이다.");
+            report.AppendLine();
+            report.AppendLine("  시드  끊김횟수  최장끊김(게임분)  되살아난뒤 추가소실  최종소실");
+
+            var longest = new List<float>();
+
+            for (int i = 0; i < 5; i++)
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                if (config == null) return;
+
+                var grid = new FireGrid(config);
+                grid.SetFireScale(config.FireScaleAt(9));
+
+                var rng = new System.Random(config.Seed * 31 + 5);
+                if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) continue;
+                if (!grid.TryIgnite(cell.x, cell.y)) continue;
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = config.MissionLimitGameHours * 60f / toGameMin;
+
+                float gapStart = -1f, worstGap = 0f;
+                int gaps = 0, lostAtFirstGap = -1;
+                bool everBurned = false;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step);
+
+                    int active = grid.ActiveFrontCells;
+                    float gameMinutes = t * toGameMin;
+
+                    if (active > 0) everBurned = true;
+                    if (!everBurned) continue;
+
+                    if (active == 0)
+                    {
+                        if (gapStart < 0f)
+                        {
+                            gapStart = gameMinutes;
+                            if (lostAtFirstGap < 0) lostAtFirstGap = grid.LostCount;
+                        }
+                        continue;
+                    }
+
+                    // 되살아났다. 방금 끝난 끊김의 길이를 남긴다.
+                    if (gapStart >= 0f)
+                    {
+                        worstGap = Mathf.Max(worstGap, gameMinutes - gapStart);
+                        gaps++;
+                        gapStart = -1f;
+                    }
+                }
+
+                longest.Add(worstGap);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9} {2,17:F1} {3,20} {4,9}",
+                    config.Seed, gaps, worstGap,
+                    lostAtFirstGap >= 0 ? $"{grid.LostCount - lostAtFirstGap}" : "-",
+                    grid.LostCount));
+            }
+
+            if (longest.Count > 0)
+            {
+                longest.Sort();
+
+                report.AppendLine();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  최장 끊김 — 중앙 {0:F1}분 · 최대 {1:F1}분",
+                    Median(longest), longest[longest.Count - 1]));
+                report.AppendLine("  유예를 이 최대보다 넉넉히 잡아야 되살아날 불을 통제로 안 센다.");
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 화재 대장이 맞게 채워지는가 — 발화 셀·연료·비화 계보.
+        ///
+        /// 동시 발화가 여러 건일 때 섞이지 않는지가 관건이다. 각 발화는 부모 없이
+        /// 들어오므로 서로 다른 번호를 받아야 하고, 이후 확산은 각자의 번호만
+        /// 퍼뜨려야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fire Ledger")]
+        public static void RunFireLedgerProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[화재 대장] 발화 셀·연료·비화 계보·화재별 통제");
+            report.AppendLine();
+
+            foreach (int mission in new[] { 3, 9 })
+            {
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+                if (config == null) return;
+
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var game = new Game.Mission(config, LargeFireSeeds[0]);
+
+                for (int i = 0; i < mission - 1; i++) game.BeginNextFire();
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = config.MissionLimitGameHours * 60f / toGameMin;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step);
+                    units.Tick(step, grid);
+                    game.Tick(step, grid, units, units.Station);
+                    if (game.Phase == Game.MissionPhase.Report) break;
+                }
+
+                report.AppendLine($"── 미션 {mission} · 동시 발화 {game.IgnitionCount}건 · " +
+                                  $"비화 {grid.SpotFireCount}회 · 화재 {grid.Fires.Count}건");
+                report.AppendLine("   번호  발화셀      발화연료    튄불티  -  통제  통제시각(게임분)  수익");
+
+                float revenue = 0f;
+                int shown = 0;
+
+                foreach (FireGrid.FireRecord fire in grid.Fires)
+                {
+                    float paid = fire.Controlled && fire.Fuel != null
+                        ? fire.Fuel.IgnitionRevenue : 0f;
+
+                    revenue += paid;
+
+                    // 전부 찍으면 비화가 수십 건이라 로그가 도배된다.
+                    // 앞의 열두 건과 비화 계보가 있는 건만 본다.
+                    if (shown++ >= 12) continue;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "   {0,4} ({1,3},{2,3}) {3,-12} {4,5} {5,5} {6,5} {7,17} {8,6:F0}",
+                        fire.Id, fire.Cell.x, fire.Cell.y,
+                        fire.Fuel != null ? fire.Fuel.DisplayName : "?",
+                        fire.SpotCount.ToString(),
+                        "-",
+                        fire.Controlled ? "예" : "-",
+                        fire.Controlled ? $"{fire.ControlledAt * toGameMin:F0}" : "-",
+                        paid));
+                }
+
+                // 검산 넷. 하나라도 어긋나면 대장이 틀린 것이다.
+                int roots = 0, controlled = 0, orphans = 0, spotTally = 0;
+                var seen = new HashSet<int>();
+
+                foreach (FireGrid.FireRecord fire in grid.Fires)
+                {
+                    if (!seen.Add(fire.Id)) orphans++;   // 번호 중복
+                    roots++;
+                    spotTally += fire.SpotCount;
+                    if (fire.Controlled) controlled++;
+                }
+
+                // 계보가 가리키는 화재가 실제로 있는가.
+                foreach (FireGrid.SpotOrigin spot in grid.SpotOrigins)
+                    if (spot.FireId <= 0 || spot.FireId > grid.Fires.Count) orphans++;
+
+                report.AppendLine();
+                // 비화 횟수와 비화 화재 수는 같지 않아도 된다. 불티가 이미 타고 있는
+                // 불 <옆에> 떨어지면 부모가 잡혀 그 화재에 흡수되기 때문이다.
+                // 그게 맞는 동작이라 여기서는 "화재 수 ≤ 비화 횟수"만 본다.
+                report.AppendLine($"   검산 — 화재 {roots}건 = 동시 발화 {game.IgnitionCount}건 " +
+                                  $"{(roots == game.IgnitionCount ? "OK" : "어긋남")} " +
+                                  $"(비화는 원 화재에 흡수되므로 건수가 안 는다)");
+                report.AppendLine($"          비화 착지 {grid.SpotOrigins.Count}건 · " +
+                                  $"화재별 합계 {spotTally}건 " +
+                                  $"{(spotTally == grid.SpotOrigins.Count ? "OK" : "어긋남")}");
+                report.AppendLine($"          통제 완료 {controlled}/{grid.Fires.Count} · " +
+                                  $"계보 모순 {orphans}건(0이어야 함) · 수익 합계 {revenue:F0}");
+                report.AppendLine($"          점수의 수익 {game.Score.FireRevenue:F0} · " +
+                                  $"통제 {game.Score.FiresControlled}/{game.Score.FiresTotal}");
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 새 점수 구조 — 배율 × 소실 페널티 유지/제거.
+        ///
+        /// 핵심은 배율 0.4에서 <b>안 잘린 점수가 음수를 안 만드는가</b>다.
+        /// 수익이 확산량과 무관한 고정액이 됐으므로 그 연결이 끊겨야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure New Score (1.0)")]
+        public static void RunNewScore10() => NewScoreBench(new[] { 1f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure New Score (0.5)")]
+        public static void RunNewScore05() => NewScoreBench(new[] { 0.5f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure New Score (0.4)")]
+        public static void RunNewScore04() => NewScoreBench(new[] { 0.4f });
+
+        private static void NewScoreBench(float[] scales) => NewScoreBench(scales, -1f);
+
+        /// <param name="capOverride">
+        /// 비용 상한 비율. 음수면 애셋 값(0.55)을 그대로 쓴다. 1보다 크게 주면
+        /// 사실상 상한을 푼 것이다.
+        /// </param>
+        private static void NewScoreBench(float[] scales, float capOverride)
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[새 점수] 대형 화재 5시드 · 미션 9 · 480분 · 중형헬기 2기 · 비화 켬");
+            report.AppendLine("  수익 = 통제 완료한 화재의 발화 연료 고정액. 비화 화재는 절반.");
+            report.AppendLine("  금액 — 농지·초지·관목 1,000 / 유칼립투스림 2,200");
+            report.AppendLine();
+            if (capOverride >= 0f)
+                report.AppendLine($"  비용 상한 {capOverride:F2}로 덮어씀 (애셋 값 0.55)");
+
+            report.AppendLine();
+            report.AppendLine("  시드별로 찍는다. 열마다 따로 중앙값을 내면 서로 다른 시드의");
+            report.AppendLine("  값이 한 줄에 섞여 '비용은 갈리는데 점수는 같다'가 나온다.");
+            report.AppendLine();
+            report.AppendLine("  배율 페널티 시드  안잘린점수   수익  소실감점  비용(상한후)  상한값  소실");
+
+            foreach (float scale in scales)
+            {
+                foreach (bool penalty in new[] { true, false })
+                {
+                    var raws = new List<float>();
+                    var totals = new List<float>();
+                    var revenues = new List<float>();
+                    var controlled = new List<float>();
+                    var lost = new List<float>();
+                    var scaleCosts = new List<float>();
+                    var rawPenalties = new List<float>();
+                    float knob = -1f;
+                    int negatives = 0;
+
+                    for (int i = 0; i < 5; i++)
+                    {
+                        NewScoreProbe r = MeasureNewScore(LargeFireSeeds[i], scale, penalty,
+                                                          capOverride);
+
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "  {0,4:F1} {1,-6} {2,4} {3,11:F0} {4,6:F0} {5,9:F0} {6,13:F0} {7,7:F0} {8,5}",
+                            scale, penalty ? "유지" : "제거", LargeFireSeeds[i],
+                            r.raw, r.revenue, r.lostPenaltyRaw, r.scaleCost, r.capValue, r.lost));
+
+                        raws.Add(r.raw);
+                        totals.Add(r.total);
+                        revenues.Add(r.revenue);
+                        controlled.Add(r.firesControlled);
+                        lost.Add(r.lost);
+                        scaleCosts.Add(r.scaleCost);
+                        rawPenalties.Add(r.lostPenaltyRaw);
+                        knob = r.penaltyValue;
+                        if (r.raw < 0f) negatives++;
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4:F1} {1,-6} 중앙 {2,11:F0} {3,6:F0} {4,9:F0} {5,13:F0} {6,7:F1} {7,5:F0}  음수 {8}",
+                        scale, penalty ? "유지" : "제거",
+                        Median(raws), Median(revenues),
+                        Median(rawPenalties), Median(scaleCosts), knob,
+                        Median(lost), $"{negatives}/5"));
+
+                    // 수익이 소실과 함께 커지면 설계 목적이 뒤집힌 것이다.
+                    // 시드 5개짜리 순위상관이라 정밀하지는 않지만 부호는 본다.
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "       └ 수익↔소실 순위상관 {0:F2} " +
+                        "(양수면 불을 키울수록 버는 것 — 아직 안 고쳐진 것이다)",
+                        Spearman(revenues, lost)));
+                    report.AppendLine();
+                }
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        private struct NewScoreProbe
+        {
+            public float raw, total, revenue, scaleCost, lostPenaltyRaw, penaltyValue, capValue;
+            public int firesControlled, lost;
+        }
+
+        private static NewScoreProbe MeasureNewScore(int seed, float scale, bool penalty,
+                                                     float capOverride = -1f)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return default;
+
+            var tweak = new SerializedObject(config);
+            if (!penalty) tweak.FindProperty("lostCellPenalty").floatValue = 0f;
+            if (capOverride >= 0f)
+                tweak.FindProperty("lostPenaltyCapFraction").floatValue = capOverride;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            config.UnitSpeedScale = scale;
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < 8; i++) mission.BeginNextFire();
+
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            bool dispatched = false;
+            float nextAirOrder = 0f, nextTruckOrder = 0f;
+            int flank = 0;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (mission.ElapsedGameMinutes >= nextTruckOrder)
+                {
+                    nextTruckOrder = mission.ElapsedGameMinutes + 10f;
+                    dispatched = true;
+                    DispatchTrucksPersistent(grid, units, config);
+                }
+
+                if (mission.ElapsedGameMinutes >= nextAirOrder)
+                {
+                    nextAirOrder = mission.ElapsedGameMinutes + 5f;
+                    OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                }
+            }
+
+            _ = dispatched;
+
+            Game.MissionScore s = mission.Score;
+
+            return new NewScoreProbe
+            {
+                raw = s.RawScore * s.Multiplier - s.ScaleCost - s.CrewDeathPenalty
+                      - s.TruckLossPenalty,
+                total = s.Total,
+                revenue = s.FireRevenue,
+                scaleCost = s.ScaleCost,
+                lostPenaltyRaw = s.LostPenaltyBeforeCap,
+
+                // 손잡이가 실제로 돌아갔는지. 이게 안 바뀌면 밸런스가 아니라
+                // 계기가 고장난 것이다.
+                penaltyValue = config.LostCellPenalty,
+                capValue = config.LostPenaltyCapFraction,
+
+                firesControlled = s.FiresControlled,
+                lost = grid.LostCount,
+            };
+        }
+
+        /// <summary>
+        /// 미션별 훑기 — 초반 미션(항공기 없음)에서 통제 완료에 닿는가.
+        ///
+        /// 닿지 못하면 그 구간에서 수익이 0이 되어 구조가 무너진다.
+        /// 유칼립투스림 발화가 특히 중요하다 — 지상 유닛만으로는 어떤 시점에도
+        /// 못 잡는다는 것이 지난 실측이었다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure New Score (0.4 no cap)")]
+        public static void RunNewScore04NoCap() => NewScoreBench(new[] { 0.4f }, 1f);
+
+        [MenuItem("Tools/ProjectBushfire/Measure New Score (missions)")]
+        public static void RunNewScoreMissions()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[새 점수·미션별] 3시드 중앙값 · 480분 · 배율 1.0 · 소실 페널티 유지");
+            report.AppendLine("  항공기는 미션 5부터만 붙인다(초반은 지상 유닛만).");
+            report.AppendLine();
+            report.AppendLine("  미션  헬기  안잘린점수  수익  통제화재/전체  소실  유칼발화  유칼통제");
+
+            foreach (int mission in new[] { 1, 3, 5, 7, 9, 11 })
+            {
+                var raws = new List<float>();
+                var revenues = new List<float>();
+                var controlled = new List<float>();
+                var totalFires = new List<float>();
+                var lost = new List<float>();
+                int euc = 0, eucControlled = 0;
+                int helis = mission >= 5 ? 2 : 0;
+
+                for (int i = 0; i < 3; i++)
+                {
+                    SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                    if (config == null) return;
+
+                    var grid = new FireGrid(config);
+                    var units = new Units.UnitManager(grid, config);
+                    var game = new Game.Mission(config, LargeFireSeeds[i]);
+
+                    for (int m = 0; m < mission - 1; m++) game.BeginNextFire();
+
+                    if (helis > 0)
+                        units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, helis,
+                                                   units.Station.Center);
+
+                    float step = config.TickInterval;
+                    float toGameMin = config.FireTimeScale / 60f;
+                    float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+                    float nextAir = 0f, nextTruck = 0f;
+                    int flank = 0;
+
+                    for (float t = 0f; t < maxSim; t += step)
+                    {
+                        grid.Tick(step);
+                        units.Tick(step, grid);
+                        game.Tick(step, grid, units, units.Station);
+
+                        if (game.Phase == Game.MissionPhase.Report) break;
+                        if (game.Phase != Game.MissionPhase.Active) continue;
+
+                        if (game.ElapsedGameMinutes >= nextTruck)
+                        {
+                            nextTruck = game.ElapsedGameMinutes + 10f;
+                            DispatchTrucksPersistent(grid, units, config);
+                        }
+
+                        if (helis > 0 && game.ElapsedGameMinutes >= nextAir)
+                        {
+                            nextAir = game.ElapsedGameMinutes + 5f;
+                            OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                        }
+                    }
+
+                    Game.MissionScore s = game.Score;
+
+                    raws.Add(s.RawScore * s.Multiplier - s.ScaleCost - s.CrewDeathPenalty
+                             - s.TruckLossPenalty);
+                    revenues.Add(s.FireRevenue);
+                    controlled.Add(s.FiresControlled);
+                    totalFires.Add(s.FiresTotal);
+                    lost.Add(grid.LostCount);
+
+                    foreach (FireGrid.FireRecord fire in grid.Fires)
+                    {
+                        if (fire.Fuel == null || fire.Fuel != config.ForestFuel) continue;
+
+                        euc++;
+                        if (fire.Controlled) eucControlled++;
+                    }
+
+                    _ = grid.SpotOrigins.Count;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,5} {2,11:F0} {3,5:F0} {4,8:F0}/{5,-5:F0} {6,5:F0} {7,9} {8,9}",
+                    mission, helis, Median(raws), Median(revenues),
+                    Median(controlled), Median(totalFires), Median(lost),
+                    euc, eucControlled));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  '유칼발화'는 3시드 합계다. 유칼통제가 0이면 그 구간에서");
+            report.AppendLine("  유칼립투스림 발화 수익이 통째로 안 들어온다는 뜻이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>한 판의 점수 구성. 수익이 주항인지 보려면 항목별로 갈라야 한다.</summary>
+        private struct ScoreParts
+        {
+            public float revenue, suppressed, protectedLand, arrival, containment;
+            public float raw, multiplier, scaleCost, lostPenaltyRaw, potential;
+            public int lostCells, firesControlled, firesTotal;
+
+            public float RawTotal => raw * multiplier;
+            public float Final => RawTotal - scaleCost;
+        }
+
+        /// <summary>
+        /// 판 하나에 쓸 설정을 만든다. <b>메인 스레드 전용</b> —
+        /// AssetDatabase·Instantiate·SerializedObject가 전부 그렇다.
+        /// 병렬로 돌리려면 이것을 먼저 다 만들어 두고 스레드에는 넘기기만 한다.
+        /// </summary>
+        private static SimConfig BuildMissionConfig(int seed, float speedScale,
+                                                    float revenueMultiplier, float capFraction,
+                                                    bool penalty)
+        {
+            SimConfig config = BuildScoringConfig(seed);
+            if (config == null) return null;
+
+            var tweak = new SerializedObject(config);
+            tweak.FindProperty("ignitionRevenueMultiplier").floatValue = revenueMultiplier;
+            if (capFraction >= 0f)
+                tweak.FindProperty("lostPenaltyCapFraction").floatValue = capFraction;
+            if (!penalty) tweak.FindProperty("lostCellPenalty").floatValue = 0f;
+            tweak.ApplyModifiedPropertiesWithoutUndo();
+
+            config.UnitSpeedScale = speedScale;
+            return config;
+        }
+
+        private static ScoreParts RunOneMission(int seed, int missionNumber, float speedScale,
+                                                float revenueMultiplier, float capFraction,
+                                                bool penalty, int helis)
+        {
+            SimConfig config = BuildMissionConfig(seed, speedScale, revenueMultiplier,
+                                                  capFraction, penalty);
+            return config == null ? default : RunMissionWith(config, seed, missionNumber, helis);
+        }
+
+        /// <summary>
+        /// 판을 돌린다. <b>Unity API를 안 쓴다</b> — 워커 스레드에서 불러도 된다.
+        /// 설정은 이미 만들어진 것을 받는다.
+        /// </summary>
+        /// <summary>
+        /// 배치모드가 중간에 죽어도 어디까지 돌았는지 알 수 있게 남기는 진행 줄.
+        ///
+        /// 이번 세션에서 20판짜리가 19판에서 잘린 적이 있는데, 결과 표가 마지막에
+        /// 한 번만 찍히므로 <b>아무것도 안 남았다.</b> 판이 끝날 때마다 한 줄씩
+        /// 남기면 로그 끝을 보고 어디서 멈췄는지 바로 안다.
+        /// </summary>
+        private static int missionsRun;
+
+        private static ScoreParts RunMissionWith(SimConfig config, int seed, int missionNumber,
+                                                 int helis)
+        {
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+            var mission = new Game.Mission(config, seed);
+
+            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+
+            if (helis > 0)
+                units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, helis,
+                                           units.Station.Center);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+            float nextAir = 0f, nextTruck = 0f;
+            int flank = 0;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                if (mission.ElapsedGameMinutes >= nextTruck)
+                {
+                    nextTruck = mission.ElapsedGameMinutes + 10f;
+                    DispatchTrucksPersistent(grid, units, config);
+                }
+
+                if (helis > 0 && mission.ElapsedGameMinutes >= nextAir)
+                {
+                    nextAir = mission.ElapsedGameMinutes + 5f;
+                    OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                }
+            }
+
+            Game.MissionScore s = mission.Score;
+
+            float potential = 0f;
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+                if (fire.Fuel != null)
+                    potential += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
+
+            // 워커 스레드에서는 Debug.Log를 못 쓴다. 병렬로 돌 때는 진행 줄을 건너뛴다.
+            if (System.Threading.Thread.CurrentThread.ManagedThreadId == mainThreadId)
+            {
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "[진행] {0}판째 끝 · 시드 {1} · 미션 {2} · 점수 {3:F0} · 소실 {4}",
+                    ++missionsRun, seed, missionNumber,
+                    s.RawScore * s.Multiplier - s.ScaleCost, grid.LostCount));
+            }
+
+            return new ScoreParts
+            {
+                revenue = s.FireRevenue,
+                suppressed = s.SuppressedPoints,
+                protectedLand = s.ProtectedPoints,
+                arrival = s.ArrivalBonus,
+                containment = s.ContainmentFractionBonus,
+                raw = s.RawScore,
+                multiplier = s.Multiplier,
+                scaleCost = s.ScaleCost,
+                lostPenaltyRaw = s.LostPenaltyBeforeCap,
+                potential = potential,
+                lostCells = grid.LostCount,
+                firesControlled = s.FiresControlled,
+                firesTotal = s.FiresTotal,
+            };
+        }
+
+        /// <summary>
+        /// 수익 배율을 훑어 <b>수익이 점수에서 차지하는 비중</b>을 본다.
+        ///
+        /// 지금 1,000은 다른 항목(3,000~11,000)의 1/10이라 이 구조가 점수에
+        /// 거의 안 나타난다. 얼마여야 주항이 되는지 실측으로 고른다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Revenue Weight")]
+        public static void RunRevenueWeight()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[수익 비중] 미션 9 · 배율 1.0 · 5시드 · 상한 애셋값 · 페널티 유지");
+            report.AppendLine("  연료 간 비율(유칼 2.2배)은 그대로 두고 크기만 배율로 옮긴다.");
+            report.AppendLine();
+            report.AppendLine("  배율  기준금액  수익  진화   지킨땅  도달  통제  RawScore  수익비중  최종점수");
+
+            foreach (float multiplier in new[] { 1f, 3f, 6f, 10f })
+            {
+                var revenue = new List<float>();
+                var raw = new List<float>();
+                var final = new List<float>();
+                var share = new List<float>();
+                var supp = new List<float>();
+                var prot = new List<float>();
+                var arr = new List<float>();
+                var cont = new List<float>();
+
+                for (int i = 0; i < 5; i++)
+                {
+                    ScoreParts p = RunOneMission(LargeFireSeeds[i], 9, 1f, multiplier, -1f, true, 2);
+
+                    revenue.Add(p.revenue);
+                    raw.Add(p.raw);
+                    final.Add(p.Final);
+                    share.Add(p.raw > 0f ? p.revenue / p.raw * 100f : 0f);
+                    supp.Add(p.suppressed);
+                    prot.Add(p.protectedLand);
+                    arr.Add(p.arrival);
+                    cont.Add(p.containment);
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4:F0} {1,9:F0} {2,5:F0} {3,5:F0} {4,7:F0} {5,5:F0} {6,5:F0} {7,9:F0} {8,8:F0}% {9,9:F0}",
+                    multiplier, 1000f * multiplier, Median(revenue), Median(supp), Median(prot),
+                    Median(arr), Median(cont), Median(raw), Median(share), Median(final)));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  '기준금도'는 농지·초지·관목 금액이다. 유칼립투스는 그 2.2배다.");
+            report.AppendLine("  수익비중 = 수익 / RawScore. 50%를 넘으면 수익이 주항이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 새 상한 기준(최대 가능 수익)에서 비율을 훑는다.
+        ///
+        /// 기준이 바뀌었으므로 0.55가 예전과 같은 뜻이 아니다. 실제로 소실
+        /// 감점이 얼마나 통과하는지를 보고 고른다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Cap Fraction")]
+        public static void RunCapFraction()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[상한 비율] 새 기준 = 최대 가능 수익(발화 건수 × 연료 금액)");
+            report.AppendLine("  미션 9 · 배율 0.4 · 5시드 · 수익 배율 6 · 페널티 유지");
+            report.AppendLine();
+            report.AppendLine("  비율  시드  최대가능수익  소실감점  비용(상한후)  통과율  최종점수  소실");
+
+            foreach (float cap in new[] { 0.55f, 1f, 2f, 4f })
+            {
+                var finals = new List<float>();
+                int negatives = 0;
+
+                for (int i = 0; i < 5; i++)
+                {
+                    ScoreParts p = RunOneMission(LargeFireSeeds[i], 9, 0.4f, 6f, cap, true, 2);
+
+                    finals.Add(p.Final);
+                    if (p.Final < 0f) negatives++;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4:F2} {1,5} {2,13:F0} {3,9:F0} {4,13:F0} {5,6:F0}% {6,9:F0} {7,5}",
+                        cap, LargeFireSeeds[i], p.potential, p.lostPenaltyRaw, p.scaleCost,
+                        p.lostPenaltyRaw > 0f
+                            ? Mathf.Min(100f, p.scaleCost / p.lostPenaltyRaw * 100f) : 0f,
+                        p.Final, p.lostCells));
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4:F2}  중앙 {1,49:F0}   음수 {2}/5", cap, Median(finals), negatives));
+                report.AppendLine();
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 새 구조에서 배율별 점수. <b>시드별로 찍는다</b> —
+        /// 열마다 따로 낸 중앙값이 서로 다른 시드에서 와서 이번 세션에만
+        /// 세 번 잘못 읽었다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Final Score (scales)")]
+        public static void RunFinalScales()
+        {
+            const float Revenue = 6f;
+            const float Cap = 0.55f;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[최종 점수] 미션 9 · 5시드 · 수익 배율 {Revenue:G}(기준 6,000/유칼 13,200) · " +
+                              $"상한 {Cap:G} · 페널티 유지");
+            report.AppendLine("  상한 기준 = 최대 가능 수익(발화 건수 × 연료 금액)");
+            report.AppendLine();
+            report.AppendLine("  배율  시드  최종점수   수익  통제/전체  소실감점  비용  소실");
+
+            float[] scales = { 1f, 0.5f, 0.4f };
+
+            // 설정을 메인 스레드에서 <전부> 먼저 만든다. 15판을 한 번에 넘겨야
+            // 병렬도 8이 다 찬다 — 배율마다 5판씩 나눠 넘기면 5-way에 그친다.
+            int total = scales.Length * 5;
+            var seeds = new int[total];
+            var configs = new SimConfig[total];
+
+            for (int a = 0; a < scales.Length; a++)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    int k = a * 5 + i;
+                    seeds[k] = LargeFireSeeds[i];
+                    configs[k] = BuildMissionConfig(seeds[k], scales[a], Revenue, Cap, true);
+                }
+            }
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            ScoreParts[] got = RunMissionsParallel(configs, seeds, 9, 2, BenchParallelDegree);
+            watch.Stop();
+
+            for (int a = 0; a < scales.Length; a++)
+            {
+                var finals = new List<float>();
+                int negatives = 0;
+
+                for (int i = 0; i < 5; i++)
+                {
+                    ScoreParts p = got[a * 5 + i];
+
+                    finals.Add(p.Final);
+                    if (p.Final < 0f) negatives++;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4:F1} {1,5} {2,9:F0} {3,6:F0} {4,5}/{5,-4} {6,9:F0} {7,6:F0} {8,5}",
+                        scales[a], LargeFireSeeds[i], p.Final, p.revenue,
+                        p.firesControlled, p.firesTotal, p.lostPenaltyRaw, p.scaleCost, p.lostCells));
+                }
+
+                finals.Sort();
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4:F1}  중앙 {1,9:F0}   최소 {2:F0} · 최대 {3:F0} · 음수 {4}/5",
+                    scales[a], Median(finals), finals[0], finals[finals.Count - 1], negatives));
+                report.AppendLine();
+            }
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0}판 {1:F1}초 (판당 {2:F1}초) · 병렬도 {3}",
+                total, watch.Elapsed.TotalSeconds, watch.Elapsed.TotalSeconds / total,
+                BenchParallelDegree));
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 미션이 커질수록 수익이 어떻게 되는가. 큰 판일수록 0이 되면 진행이 막힌다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Final Score (missions)")]
+        public static void RunFinalMissions()
+        {
+            const float Revenue = 6f;
+            const float Cap = 0.55f;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[최종 점수·미션별] 3시드 · 배율 1.0 · 수익 배율 {Revenue:G} · 상한 {Cap:G}");
+            report.AppendLine("  항공기는 미션 5부터. 수익은 통제 완료한 화재만.");
+            report.AppendLine();
+            report.AppendLine("  미션 헬기 시드  최종점수   수익  최대가능  통제/전체  소실");
+
+            var missionWatch = System.Diagnostics.Stopwatch.StartNew();
+
+            foreach (int mission in new[] { 1, 3, 5, 7, 9, 11 })
+            {
+                int helis = mission >= 5 ? 2 : 0;
+                var finals = new List<float>();
+                var revenues = new List<float>();
+                int zeroRevenue = 0;
+
+                // 미션 번호마다 헬기 대수가 달라 한 묶음으로 못 낸다.
+                // 미션 안의 3시드만 병렬로 돌린다.
+                var msSeeds = new int[3];
+                var msConfigs = new SimConfig[3];
+
+                for (int i = 0; i < 3; i++)
+                {
+                    msSeeds[i] = LargeFireSeeds[i];
+                    msConfigs[i] = BuildMissionConfig(msSeeds[i], 1f, Revenue, Cap, true);
+                }
+
+                ScoreParts[] msGot = RunMissionsParallel(msConfigs, msSeeds, mission, helis,
+                                                         BenchParallelDegree);
+
+                for (int i = 0; i < 3; i++)
+                {
+                    ScoreParts p = msGot[i];
+
+                    finals.Add(p.Final);
+                    revenues.Add(p.revenue);
+                    if (p.revenue <= 0f) zeroRevenue++;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4} {1,4} {2,5} {3,9:F0} {4,6:F0} {5,8:F0} {6,5}/{7,-4} {8,5}",
+                        mission, helis, LargeFireSeeds[i], p.Final, p.revenue, p.potential,
+                        p.firesControlled, p.firesTotal, p.lostCells));
+                }
+
+                // 유칼립투스 집계는 화재 대장을 봐야 하는데 병렬 결과에는
+                // 격자가 안 남는다. 이 표에서는 뺀다 — 필요하면 따로 잰다.
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  중앙 {1,14:F0} {2,6:F0}          수익 0인 시드 {3}/3",
+                    mission, Median(finals), Median(revenues), zeroRevenue));
+                report.AppendLine();
+            }
+
+            missionWatch.Stop();
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  18판 {0:F1}초 (판당 {1:F1}초) · 병렬도 {2}",
+                missionWatch.Elapsed.TotalSeconds, missionWatch.Elapsed.TotalSeconds / 18.0,
+                BenchParallelDegree));
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 벤치 10분이 어디로 가는지 쪼갠다. <b>추측으로 고치기 전에 잰다.</b>
+        ///
+        /// 배치모드 시작·종료는 이 메서드 밖이므로 여기서 못 잰다. 대신 진입·이탈
+        /// 시각을 찍어 두면 바깥에서 잰 프로세스 전체 시간과 빼서 알 수 있다.
+        ///
+        /// 계기가 대상을 건드리지 않는지도 같이 본다 — 스톱워치를 틱마다 켜고
+        /// 끄므로, 계측 없는 판과 총시간을 대 봐야 그 비용이 보인다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Bench Cost")]
+        public static void RunBenchCostProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[벤치 비용] 한 판이 어디에 시간을 쓰는가");
+            report.AppendLine($"  메서드 진입 {System.DateTime.Now:HH:mm:ss.fff}");
+            report.AppendLine();
+
+            var whole = System.Diagnostics.Stopwatch.StartNew();
+
+            // ── 계측 있는 3판 ────────────────────────────────────────
+            var buildSw = new System.Diagnostics.Stopwatch();
+            var gridSw = new System.Diagnostics.Stopwatch();
+            var setupSw = new System.Diagnostics.Stopwatch();
+            var tickGrid = new System.Diagnostics.Stopwatch();
+            var tickUnits = new System.Diagnostics.Stopwatch();
+            var tickMission = new System.Diagnostics.Stopwatch();
+            var orders = new System.Diagnostics.Stopwatch();
+            var scoreSw = new System.Diagnostics.Stopwatch();
+
+            int totalTicks = 0;
+
+            for (int i = 0; i < 3; i++)
+            {
+                buildSw.Start();
+                SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
+                buildSw.Stop();
+                if (config == null) return;
+
+                config.UnitSpeedScale = 1f;
+
+                gridSw.Start();
+                var grid = new FireGrid(config);
+                gridSw.Stop();
+
+                setupSw.Start();
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, LargeFireSeeds[i]);
+                for (int m = 0; m < 8; m++) mission.BeginNextFire();
+                units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
+                setupSw.Stop();
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+                float nextAir = 0f, nextTruck = 0f;
+                int flank = 0;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    totalTicks++;
+
+                    tickGrid.Start(); grid.Tick(step); tickGrid.Stop();
+                    tickUnits.Start(); units.Tick(step, grid); tickUnits.Stop();
+                    tickMission.Start();
+                    mission.Tick(step, grid, units, units.Station);
+                    tickMission.Stop();
+
+                    if (mission.Phase == Game.MissionPhase.Report) break;
+                    if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                    orders.Start();
+                    if (mission.ElapsedGameMinutes >= nextTruck)
+                    {
+                        nextTruck = mission.ElapsedGameMinutes + 10f;
+                        DispatchTrucksPersistent(grid, units, config);
+                    }
+
+                    if (mission.ElapsedGameMinutes >= nextAir)
+                    {
+                        nextAir = mission.ElapsedGameMinutes + 5f;
+                        OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                    }
+                    orders.Stop();
+                }
+
+                scoreSw.Start();
+                _ = mission.Score.Total;
+                scoreSw.Stop();
+            }
+
+            whole.Stop();
+
+            double all = whole.Elapsed.TotalSeconds;
+
+            report.AppendLine($"  계측 있는 3판 합계 {all:F1}초 · 판당 {all / 3:F1}초 · 총 틱 {totalTicks}");
+            report.AppendLine();
+            report.AppendLine("  구간              초    판당초   비중    틱당 µs");
+
+            void Row(string name, System.Diagnostics.Stopwatch sw, bool perTick)
+            {
+                double s = sw.Elapsed.TotalSeconds;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} {1,7:F2} {2,8:F2} {3,6:F1}% {4,10}",
+                    name, s, s / 3.0, s / all * 100.0,
+                    perTick && totalTicks > 0
+                        ? (s * 1e6 / totalTicks).ToString("F1") : "-"));
+            }
+
+            Row("설정 읽기", buildSw, false);
+            Row("격자 생성", gridSw, false);
+            Row("유닛·미션 준비", setupSw, false);
+            Row("grid.Tick", tickGrid, true);
+            Row("units.Tick", tickUnits, true);
+            Row("mission.Tick", tickMission, true);
+            Row("명령 갱신", orders, true);
+            Row("점수 정산", scoreSw, false);
+
+            double measured = buildSw.Elapsed.TotalSeconds + gridSw.Elapsed.TotalSeconds
+                              + setupSw.Elapsed.TotalSeconds + tickGrid.Elapsed.TotalSeconds
+                              + tickUnits.Elapsed.TotalSeconds + tickMission.Elapsed.TotalSeconds
+                              + orders.Elapsed.TotalSeconds + scoreSw.Elapsed.TotalSeconds;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0,-14} {1,7:F2} {2,8:F2} {3,6:F1}%", "설명 안 된 것", all - measured,
+                (all - measured) / 3.0, (all - measured) / all * 100.0));
+
+            // ── grid.Tick 안을 쪼갠다 ───────────────────────────────
+            FireGrid.ProfileReset();
+            FireGrid.ProfileEnabled = true;
+
+            var inner = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 2; i++) RunOneMission(LargeFireSeeds[i], 9, 1f, 1f, -1f, true, 2);
+            inner.Stop();
+
+            FireGrid.ProfileEnabled = false;
+
+            double innerAll = inner.Elapsed.TotalSeconds;
+
+            report.AppendLine();
+            report.AppendLine($"  grid.Tick 내부 (2판 {innerAll:F1}초)");
+            report.AppendLine("  구간                  초    비중");
+
+            void Inner(string name, System.Diagnostics.Stopwatch sw)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-18} {1,7:F2} {2,6:F1}%",
+                    name, sw.Elapsed.TotalSeconds, sw.Elapsed.TotalSeconds / innerAll * 100.0));
+            }
+
+            Inner("UpdateInstantSpread", FireGrid.ProfInstant);
+            Inner("LogMacroSpread", FireGrid.ProfLog);
+            Inner("EnsureSlopeFactors", FireGrid.ProfSlope);
+            Inner("UpdateWindFactors", FireGrid.ProfWind);
+            Inner("AccumulateHeat", FireGrid.ProfHeat);
+            Inner("AdvanceStates", FireGrid.ProfStates);
+            Inner("  └ TrySpotFire", FireGrid.ProfSpot);
+            Inner("  └ 이웃 검사", FireGrid.ProfNeighbour);
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    TrySpotFire {0:N0}회 · 이웃 검사 {1:N0}회",
+                FireGrid.ProfSpotCalls, FireGrid.ProfNeighbourCalls));
+
+            // ── 계측 없는 3판 — 스톱워치 자체의 비용 ────────────────
+            var clean = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 3; i++) RunOneMission(LargeFireSeeds[i], 9, 1f, 1f, -1f, true, 2);
+            clean.Stop();
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  계측 없는 같은 3판 {0:F1}초 (판당 {1:F1}초) → 스톱워치 비용 {2:F1}초 ({3:F1}%)",
+                clean.Elapsed.TotalSeconds, clean.Elapsed.TotalSeconds / 3.0,
+                all - clean.Elapsed.TotalSeconds,
+                (all - clean.Elapsed.TotalSeconds) / clean.Elapsed.TotalSeconds * 100.0));
+
+            // ── 로그 끄면 얼마나 빨라지나 ───────────────────────────
+            bool wasEnabled = Debug.unityLogger.logEnabled;
+            Debug.unityLogger.logEnabled = false;
+
+            var quiet = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 3; i++) RunOneMission(LargeFireSeeds[i], 9, 1f, 1f, -1f, true, 2);
+            quiet.Stop();
+
+            Debug.unityLogger.logEnabled = wasEnabled;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  로그 끈 같은 3판   {0:F1}초 (판당 {1:F1}초) → 로그 비용 {2:F1}초 ({3:F1}%)",
+                quiet.Elapsed.TotalSeconds, quiet.Elapsed.TotalSeconds / 3.0,
+                clean.Elapsed.TotalSeconds - quiet.Elapsed.TotalSeconds,
+                (clean.Elapsed.TotalSeconds - quiet.Elapsed.TotalSeconds)
+                    / clean.Elapsed.TotalSeconds * 100.0));
+
+            report.AppendLine();
+            report.AppendLine($"  메서드 이탈 {System.DateTime.Now:HH:mm:ss.fff}");
+            report.AppendLine("  배치모드 시작·종료는 이 시각들과 프로세스 전체 시간의 차다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 판을 여러 스레드로 나눠 돌릴 수 있는가.
+        ///
+        /// 판끼리는 완전히 독립이고(각자 자기 격자·유닛·미션·난수), 계산의 99%가
+        /// 순수 C#이라 될 것으로 본다. <b>다만 되는지보다 결과가 같은지가 중요하다</b> —
+        /// 순차로 돌린 값과 소수점까지 같아야 쓸 수 있다.
+        ///
+        /// 설정 읽기(AssetDatabase)만 메인 스레드에서 먼저 끝내 놓는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Parallel Bench")]
+        public static void RunParallelProbe()
+        {
+            const int Count = 4;
+            QuietLogs();
+
+            var report = new StringBuilder();
+            report.AppendLine($"[병렬] 같은 {Count}판을 순차와 병렬로 돌려 시간과 결과를 댄다");
+            report.AppendLine($"  논리 코어 {System.Environment.ProcessorCount}개");
+            report.AppendLine();
+
+            // 순차
+            var sequential = new ScoreParts[Count];
+            var seqWatch = System.Diagnostics.Stopwatch.StartNew();
+
+            for (int i = 0; i < Count; i++)
+                sequential[i] = RunOneMission(LargeFireSeeds[i], 9, 1f, 1f, -1f, true, 2);
+
+            seqWatch.Stop();
+
+            // 설정은 <메인 스레드에서 미리> 다 만든다. AssetDatabase·Instantiate·
+            // SerializedObject가 전부 메인 스레드 전용이라 스레드 안에서 만들면
+            // "SetStackTraceLogType can only be called from the main thread"로 죽는다.
+            var configs = new SimConfig[Count];
+            for (int i = 0; i < Count; i++)
+                configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 1f, -1f, true);
+
+            var parallel = new ScoreParts[Count];
+            System.Exception threadError = null;
+
+            // 워커 스레드에서 Debug.Log가 나가면 Unity가 메인 스레드 전용 호출
+            // (SetStackTraceLogType)을 건드려 예외가 난다. 로그 비용은 앞서
+            // 측정에서 0이었으므로(-1.1%, 잡음) 끄는 데 잃는 것이 없다.
+            bool loggerWas = Debug.unityLogger.logEnabled;
+            Debug.unityLogger.logEnabled = false;
+
+            var parWatch = System.Diagnostics.Stopwatch.StartNew();
+
+            try
+            {
+                System.Threading.Tasks.Parallel.For(0, Count, i =>
+                {
+                    try
+                    {
+                        parallel[i] = RunMissionWith(configs[i], LargeFireSeeds[i], 9, 2);
+                    }
+                    catch (System.Exception e)
+                    {
+                        threadError ??= e;
+                    }
+                });
+            }
+            catch (System.Exception e)
+            {
+                threadError ??= e;
+            }
+
+            parWatch.Stop();
+            Debug.unityLogger.logEnabled = loggerWas;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  순차 {0:F1}초 · 병렬 {1:F1}초 · 배속 {2:F2}배",
+                seqWatch.Elapsed.TotalSeconds, parWatch.Elapsed.TotalSeconds,
+                parWatch.Elapsed.TotalSeconds > 0.01
+                    ? seqWatch.Elapsed.TotalSeconds / parWatch.Elapsed.TotalSeconds : 0f));
+
+            if (threadError != null)
+            {
+                report.AppendLine();
+                report.AppendLine("  스레드에서 예외가 났다 — 병렬은 쓸 수 없다:");
+                report.AppendLine("    " + threadError.GetType().Name + ": " + threadError.Message);
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            report.AppendLine();
+            report.AppendLine("  시드   순차 최종점수   병렬 최종점수   순차 소실  병렬 소실  같은가");
+
+            bool identical = true;
+
+            for (int i = 0; i < Count; i++)
+            {
+                bool same = Mathf.Approximately(sequential[i].Final, parallel[i].Final) &&
+                            sequential[i].lostCells == parallel[i].lostCells &&
+                            Mathf.Approximately(sequential[i].revenue, parallel[i].revenue);
+
+                identical &= same;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,14:F2} {2,15:F2} {3,10} {4,10}  {5}",
+                    LargeFireSeeds[i], sequential[i].Final, parallel[i].Final,
+                    sequential[i].lostCells, parallel[i].lostCells, same ? "예" : "아니오"));
+            }
+
+            report.AppendLine();
+            report.AppendLine(identical
+                ? "  결과가 전부 같다 — 병렬로 돌려도 된다."
+                : "  결과가 갈린다 — 병렬은 쓸 수 없다. 어딘가 공유 상태가 있다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// AdvanceStates 안쪽만 짧게 잰다(1판). 전체 비용 프로브는 11판이라 비싸다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe AdvanceStates")]
+        public static void RunAdvanceStatesProbe()
+        {
+            QuietLogs();
+
+            FireGrid.ProfileReset();
+            FireGrid.ProfileEnabled = true;
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            RunOneMission(LargeFireSeeds[0], 9, 1f, 1f, -1f, true, 2);
+            watch.Stop();
+
+            FireGrid.ProfileEnabled = false;
+
+            double all = watch.Elapsed.TotalSeconds;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[AdvanceStates] 1판 {all:F1}초 · 시드 {LargeFireSeeds[0]} · 미션 9");
+            report.AppendLine();
+            report.AppendLine("  구간                  초    비중");
+
+            void Row(string name, System.Diagnostics.Stopwatch sw)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-18} {1,7:F2} {2,6:F1}%",
+                    name, sw.Elapsed.TotalSeconds, sw.Elapsed.TotalSeconds / all * 100.0));
+            }
+
+            Row("AccumulateHeat", FireGrid.ProfHeat);
+            Row("AdvanceStates", FireGrid.ProfStates);
+            Row("  └ TrySpotFire", FireGrid.ProfSpot);
+            Row("  └ 이웃 검사", FireGrid.ProfNeighbour);
+
+            double rest = FireGrid.ProfStates.Elapsed.TotalSeconds
+                          - FireGrid.ProfSpot.Elapsed.TotalSeconds
+                          - FireGrid.ProfNeighbour.Elapsed.TotalSeconds;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0,-18} {1,7:F2} {2,6:F1}%", "  └ 나머지", rest, rest / all * 100.0));
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    TrySpotFire {0:N0}회 · 이웃 검사 {1:N0}회",
+                FireGrid.ProfSpotCalls, FireGrid.ProfNeighbourCalls));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    셀 방문 {0:N0}회 · 실제 처리한 미착화 {1:N0}회({2:F1}%) · " +
+                "건너뛴 셀 {3:N0}회({4:F1}%)",
+                FireGrid.ProfCellVisits, FireGrid.ProfUnburntVisits,
+                FireGrid.ProfCellVisits > 0
+                    ? FireGrid.ProfUnburntVisits * 100.0 / FireGrid.ProfCellVisits : 0.0,
+                FireGrid.ProfInertVisits,
+                FireGrid.ProfCellVisits > 0
+                    ? FireGrid.ProfInertVisits * 100.0 / FireGrid.ProfCellVisits : 0.0));
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 최적화가 결과를 바꾸지 않았는지 본다.
+        ///
+        /// 기준값은 <b>병렬 프로브가 순차로 뽑은 값</b>이다(최적화 전).
+        /// 빨라진 것이 일을 덜 해서인지 구별하려면 이 검사가 필요하다 —
+        /// 실제로 병렬 배속이 스레드가 죽어 부풀려진 적이 있다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Result Identity")]
+        public static void RunIdentityProbe()
+        {
+            QuietLogs();
+
+            // 시드, 최종점수, 소실. 미션 9 · 배율 1.0 · 수익 배율 1 · 상한 애셋값
+            // · 페널티 유지 · 중형헬기 2기.
+            var expected = new (int seed, float final, int lost)[]
+            {
+                (555, 14607.78f, 13654),
+                (5,   11941.62f, 27363),
+                (42,  10947.73f,  7726),
+                (49,  46347.91f,  2744),
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine("[결과 동일성] 최적화 전 순차 결과와 대 본다");
+            report.AppendLine();
+            report.AppendLine("  시드   기준 점수    지금 점수   차이   기준 소실  지금 소실  판정");
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            bool allSame = true;
+
+            foreach ((int seed, float final, int lost) in expected)
+            {
+                ScoreParts p = RunOneMission(seed, 9, 1f, 1f, -1f, true, 2);
+
+                float delta = p.Final - final;
+                bool same = Mathf.Abs(delta) < 0.01f && p.lostCells == lost;
+                allSame &= same;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,11:F2} {2,12:F2} {3,6:F2} {4,10} {5,10}  {6}",
+                    seed, final, p.Final, delta, lost, p.lostCells, same ? "같음" : "다름"));
+            }
+
+            watch.Stop();
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  4판 {0:F1}초 (판당 {1:F1}초)", watch.Elapsed.TotalSeconds,
+                watch.Elapsed.TotalSeconds / 4.0));
+            report.AppendLine(allSame
+                ? "  전부 같다 — 최적화가 결과를 안 바꿨다."
+                : "  달라졌다 — 최적화가 결과를 바꿨다. 되돌려야 한다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 여러 판을 병렬로 돌린다. <b>벤치 루프는 전부 이걸 지난다.</b>
+        ///
+        /// 설정은 메인 스레드에서 미리 다 만들어 넘긴다 — AssetDatabase·
+        /// Instantiate·SerializedObject가 전부 메인 전용이라 스레드 안에서
+        /// 만들면 "SetStackTraceLogType can only be called from the main thread"로 죽는다.
+        ///
+        /// <b>진행 줄은 묶음 단위로 메인에서 찍는다.</b> 워커에서는 Debug.Log를
+        /// 못 쓰는데, 결과를 다 모아 끝에 한 번만 찍으면 중간에 죽었을 때
+        /// 아무것도 안 남는다(실제로 20판짜리가 19판에서 잘린 적이 있다).
+        /// 묶음마다 메인으로 돌아와 찍으면 어디까지 돌았는지 로그에 남는다.
+        /// </summary>
+        /// <summary>
+        /// 벤치가 쓰는 병렬도. 실측으로 고른 값이다.
+        ///
+        ///   병렬도  판당(초)  배속
+        ///        1     63.0   1.00
+        ///        2     43.7   1.44
+        ///        4     34.4   1.83
+        ///        8     21.1   2.98   ← 여기서 평평해진다
+        ///       12     23.3   2.70   (오히려 나쁘다)
+        ///       16     21.1   2.99   (8과 같다)
+        ///
+        /// 16코어인데 3배에서 멈추는 것은 메모리 대역이 막기 때문이다.
+        /// 격자 하나가 셀 배열 + 경사 배율 1.44MB라 여러 판이 L3를 넘는다.
+        /// 8을 넘겨 봐야 안 빨라지고 코어만 묶으므로 8로 둔다.
+        /// </summary>
+        private const int BenchParallelDegree = 8;
+
+        private static ScoreParts[] RunMissionsParallel(SimConfig[] configs, int[] seeds,
+                                                        int missionNumber, int helis, int degree)
+        {
+            int count = configs.Length;
+            var results = new ScoreParts[count];
+
+            degree = Mathf.Clamp(degree, 1, System.Environment.ProcessorCount);
+
+            var options = new System.Threading.Tasks.ParallelOptions
+            {
+                MaxDegreeOfParallelism = degree,
+            };
+
+            for (int start = 0; start < count; start += degree)
+            {
+                int from = start;
+                int to = Mathf.Min(count, start + degree);
+
+                System.Exception failure = null;
+
+                System.Threading.Tasks.Parallel.For(from, to, options, k =>
+                {
+                    try
+                    {
+                        results[k] = RunMissionWith(configs[k], seeds[k], missionNumber, helis);
+                    }
+                    catch (System.Exception e)
+                    {
+                        System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                    }
+                });
+
+                if (failure != null)
+                {
+                    Debug.LogError($"[진행] {from}~{to - 1}번 묶음에서 예외: " +
+                                   failure.GetType().Name + " " + failure.Message);
+                    throw failure;
+                }
+
+                // 메인으로 돌아왔다. 여기서 찍어야 죽었을 때 남는다.
+                for (int k = from; k < to; k++)
+                {
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "[진행] {0}/{1}판 · 시드 {2} · 점수 {3:F0} · 소실 {4}",
+                        k + 1, count, seeds[k], results[k].Final, results[k].lostCells));
+                }
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// 병렬도를 훑어 가장 빠른 값을 고른다.
+        ///
+        /// 16코어인데 4판에서 1.96배였다 — 메모리가 막고 있다는 뜻이라
+        /// 코어를 다 쓰는 것이 최적이 아닐 수 있다. 재서 정한다.
+        /// 매 조건에서 결과가 순차와 같은지도 같이 본다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Parallel Degree")]
+        public static void RunParallelDegreeProbe()
+        {
+            QuietLogs();
+
+            const int Count = 8;
+
+            var seeds = new int[Count];
+            var configs = new SimConfig[Count];
+
+            var report = new StringBuilder();
+            report.AppendLine($"[병렬도] {Count}판 · 미션 9 · 배율 1.0 · 논리 코어 " +
+                              $"{System.Environment.ProcessorCount}개");
+            report.AppendLine();
+            report.AppendLine("  병렬도   시간(초)   판당(초)   배속   결과");
+
+            ScoreParts[] baseline = null;
+            double baseSeconds = 0.0;
+
+            // 1·2·4·8은 이미 쟀다(503.7 / 349.8 / 274.8 / 168.8초, 배속 1.00/1.44/1.83/2.98).
+            // 8에서도 계속 오르고 있어 위쪽을 마저 본다. 기준은 그때의 503.7초다.
+            foreach (int degree in new[] { 8, 12, 16 })
+            {
+                for (int i = 0; i < Count; i++)
+                {
+                    seeds[i] = LargeFireSeeds[i];
+                    configs[i] = BuildMissionConfig(seeds[i], 1f, 1f, -1f, true);
+                }
+
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                ScoreParts[] got = RunMissionsParallel(configs, seeds, 9, 2, degree);
+                watch.Stop();
+
+                baseline ??= got;
+
+                bool same = true;
+                for (int i = 0; i < Count; i++)
+                {
+                    same &= Mathf.Abs(got[i].Final - baseline[i].Final) < 0.01f &&
+                            got[i].lostCells == baseline[i].lostCells;
+                }
+
+                double seconds = watch.Elapsed.TotalSeconds;
+
+                if (baseSeconds <= 0.01) baseSeconds = 503.7;   // 앞선 측정의 병렬도 1
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,10:F1} {2,10:F1} {3,6:F2}  {4}",
+                    degree, seconds, seconds / Count,
+                    baseSeconds > 0.01 ? baseSeconds / seconds : 1.0,
+                    same ? "순차와 같음" : "다름"));
+            }
+
+            Debug.Log(report.ToString());
         }
 
         /// <summary>급수 프로브가 기체 하나를 추적하는 상태.</summary>
@@ -5650,8 +9139,23 @@ namespace Bushfire.EditorTools
                       + System.Environment.NewLine + config.DescribeBalance());
         }
 
+        private static bool stackTraceQuieted;
+
+        /// <summary>메인 스레드 번호. 워커에서 Debug.Log를 안 부르려고 본다.</summary>
+        private static readonly int mainThreadId =
+            System.Threading.Thread.CurrentThread.ManagedThreadId;
+
+        /// <summary>
+        /// 스택 트레이스를 끈다. <b>메인 스레드에서 한 번만.</b>
+        ///
+        /// Application.SetStackTraceLogType은 메인 스레드 전용이라 워커에서
+        /// 부르면 예외가 난다. 매번 부를 이유도 없다.
+        /// </summary>
         private static void QuietLogs()
         {
+            if (stackTraceQuieted) return;
+            stackTraceQuieted = true;
+
             Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
             Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
             Application.SetStackTraceLogType(LogType.Error, StackTraceLogType.None);
@@ -5860,6 +9364,96 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>도착 시점에 전 차량을 화선으로 보낸다. 이후는 자동 살수가 처리한다.</summary>
+        /// <summary>소방차가 한 대라도 실제로 물을 대고 있는가.</summary>
+        private static bool TrucksEngaged(Units.UnitManager units)
+        {
+            foreach (Units.FireTruck truck in units.Trucks)
+                if (!truck.Lost && truck.Activity == Units.TruckActivity.Suppressing) return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// 화두(풍하 끝) 쪽을 가리키는 탐침점.
+        ///
+        /// 무게중심에서 바람 방향으로 멀찍이 나간 점을 잡고 거기서 가장 가까운
+        /// 불을 찾으면 그게 머리다. <b>FireGrid.SpreadDirection은 쓰지 않는다</b> —
+        /// 동시 발화가 여러 건이면 세 불의 평균이라 아무 데도 아닌 자리를 가리킨다.
+        /// </summary>
+        private static Vector2 FireHeadProbe(FireGrid grid, SimConfig config, float ahead = 60f)
+        {
+            Vector2 wind = config.WindDirection;
+            wind = wind.sqrMagnitude < 0.01f ? Vector2.right : wind.normalized;
+
+            return grid.BurningCentroid + wind * ahead;
+        }
+
+        /// <summary>
+        /// 소방차를 즉시·반복해서 붙인다. 목표는 <b>제 앞의 가장 가까운 불</b>이다.
+        ///
+        /// 처음에는 소방차도 화두로 보냈다. 실측에서 배율 1.0 기준 소실이 3,991 →
+        /// 5,637(+41%)로 <b>나빠졌고</b> 점수가 6,732 → 593으로 무너졌다. 화두는
+        /// 화재가 가장 빨리 자라는 쪽이라 지상 유닛이 그대로 갇힌다 — 실제
+        /// 산불 진화에서 지상 부대를 화두에 넣지 않는 이유와 같다.
+        ///
+        /// 그래서 화두는 헬기에게 맡기고, 소방차는 현행과 같은 목표를 쓰되
+        /// <b>10분이 아니라 0분에 출발하고 10분마다 다시 붙는다</b>.
+        /// 이 둘(즉시 출발 · 재배치)이 "지상 인계"의 실체다.
+        /// </summary>
+        private static void DispatchTrucksPersistent(FireGrid grid, Units.UnitManager units,
+                                                     SimConfig config)
+        {
+            foreach (Units.FireTruck truck in units.Trucks)
+            {
+                if (truck.Lost) continue;
+
+                // 이미 물을 대고 있으면 건드리지 않는다. 매번 다시 명령하면
+                // 붙었다 떨어졌다 하며 이동만 한다.
+                if (truck.Activity == Units.TruckActivity.Suppressing) continue;
+
+                if (!grid.TryFindSuppressibleCell(truck.Position, 400f, out Vector2Int fire))
+                    continue;
+
+                truck.OrderMove(fire, null, config.SprayRangeCells * 0.9f);
+            }
+        }
+
+        /// <summary>
+        /// 헬기를 단계에 따라 붙인다.
+        ///
+        /// 1단계 — 소방차가 아직 물을 못 대고 있다. 헬기가 화두를 때려 화재가
+        ///          커지는 것을 늦춘다. 여기서 옆구리를 치면 머리는 계속 자란다.
+        /// 2단계 — 소방차가 화두를 물었다. 헬기는 옆구리로 빠진다. 같은 곳에
+        ///          겹치면 헬기 물이 이미 젖은 셀에 떨어져 값을 못 한다.
+        ///
+        /// 고정익은 손대지 않는다. 이 벤치에는 헬기만 띄운다.
+        /// </summary>
+        private static void OrderHelisByPhase(FireGrid grid, Units.UnitManager units,
+                                              SimConfig config, bool trucksEngaged, ref int flank)
+        {
+            if (grid.BurningCount == 0) return;
+
+            Vector2 wind = config.WindDirection;
+            wind = wind.sqrMagnitude < 0.01f ? Vector2.right : wind.normalized;
+            var across = new Vector2(-wind.y, wind.x);
+
+            Vector2 head = FireHeadProbe(grid, config);
+            Vector2 centre = grid.BurningCentroid;
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+            {
+                if (craft.Lost || craft.UsesLine) continue;
+                if (craft.Activity != Units.AircraftActivity.Idle) continue;
+
+                Vector2 probe = trucksEngaged
+                    ? centre + across * (flank++ % 2 == 0 ? 25f : -25f)
+                    : head;
+
+                if (grid.TryFindSuppressibleCell(probe, 400f, out Vector2Int target))
+                    craft.OrderDrop(target);
+            }
+        }
+
         private static void Dispatch(FireGrid grid, Units.UnitManager units, SimConfig config)
         {
             foreach (Units.FireTruck truck in units.Trucks)
