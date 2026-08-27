@@ -1,0 +1,474 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Bushfire.Sim;
+
+namespace Bushfire.Render
+{
+    /// <summary>
+    /// 얇은 표시(선·원·테두리·점선)를 3D 리본으로 그린다.
+    ///
+    /// 왜 텍스처에서 옮겼나 — 격자 텍스처는 200×200으로 셀 하나가 텍셀 하나다.
+    /// 즉 텍스처에 그은 선은 굵기가 <b>20m로 고정</b>이고, 화면에서는 확대할수록
+    /// 두꺼워진다. 화면 세로 6셀이면 1080p에서 180px — 선이 아니라 띠가 된다.
+    ///
+    ///   화면 세로   셀당 픽셀   텍스처 선 굵기
+    ///     6셀        180px        180px
+    ///    48셀       22.5px       22.5px
+    ///   220셀        4.9px        4.9px
+    ///
+    /// 3D로 옮기면 굵기를 월드 단위로 정할 수 있고, 그 월드 굵기를 매 프레임
+    /// 확대도에서 되계산하면 화면에서 일정하게 보인다. 점선의 마디 길이도 같다.
+    ///
+    /// 리본은 지형을 따라간다. 꼭짓점마다 그 자리의 지표 높이를 읽어 얹으므로
+    /// 경사에서 묻히거나 뜨지 않는다. 과장 0.1이라 거의 평지지만 실제 고도는
+    /// 1,000m까지 가므로 한 높이로 깔면 어긋난다.
+    ///
+    /// <b>면으로 칠하는 것(위험 구역·지형색·소방서 채움)은 여전히 텍스처다.</b>
+    /// 면은 셀 해상도로 충분하고 리본으로 옮기면 삼각형만 는다.
+    ///
+    /// 감는 방향은 <see cref="Quad"/> 한 곳에서만 정해진다. 예전에 원을 안쪽부터
+    /// 넣어 법선이 -Y가 되는 바람에 위에서 볼 때 통째로 컬링된 적이 있다
+    /// (Probe Meshes에서 "꼭대기면이아래향함 116/116"). 지금은 원·사각형·경로가
+    /// 전부 같은 폴리라인 경로를 지나므로 한 군데만 맞으면 전부 맞는다.
+    /// </summary>
+    public class OverlayLines
+    {
+        /// <summary>지표에서 이만큼 띄운다(m). 지형과 같은 높이면 z-파이팅이 난다.</summary>
+        private const float GroundBias = 0.6f;
+
+        /// <summary>
+        /// 층 하나당 더 띄우는 높이(m).
+        ///
+        /// 표시끼리 겹치면 같은 높이에서 z-파이팅이 난다. 텍스처에서는 나중에
+        /// 칠한 것이 이겼으므로 그때의 순서를 높이로 옮겼다. 기울기 75도에서
+        /// 0.1m는 화면에서 0.027m 밀릴 뿐이라 어긋나 보이지 않는다.
+        /// </summary>
+        private const float LayerStep = 0.1f;
+
+        /// <summary>선을 지형에 맞춰 잘게 쪼갤 때의 간격(셀).</summary>
+        private const float SampleStepCells = 1f;
+
+        /// <summary>원을 몇 조각으로 그릴지. 48이면 최대 확대에서도 각이 안 보인다.</summary>
+        private const int RingSegments = 48;
+
+        // ── 층 (텍스처에 칠하던 순서 그대로. 클수록 위) ─────────────
+        public const int LayerStation = 0;
+        public const int LayerPlan = 1;
+        public const int LayerAerialPlan = 2;
+        public const int LayerPredicted = 3;
+        public const int LayerRetardantPreview = 4;
+        public const int LayerFirebreakPreview = 5;
+        public const int LayerPath = 6;
+        public const int LayerOrder = 7;
+        public const int LayerSelection = 8;
+
+        /// <summary>색 하나에 해당하는 리본 묶음. 색마다 드로우가 한 번 나간다.</summary>
+        private class Ribbon
+        {
+            public readonly List<Vector3> verts = new();
+            public readonly List<int> tris = new();
+            public Material material;
+            public Mesh mesh;
+
+            public void Clear()
+            {
+                verts.Clear();
+                tris.Clear();
+            }
+        }
+
+        private readonly Dictionary<Color32, Ribbon> ribbons = new();
+
+        // 폴리라인을 만드는 동안 쓰는 작업 버퍼. 매 프레임 새로 할당하면
+        // 경로가 긴 판에서 GC가 튄다.
+        private readonly List<Vector2> points = new();
+        private readonly List<float> cumulative = new();
+
+        /// <summary>
+        /// <see cref="PointAt"/>가 직전에 멈춘 구간. 호 길이는 앞으로만 가므로
+        /// 여기서 이어 가면 된다.
+        ///
+        /// 매번 0부터 훑었더니 373칸 경로에서 O(n²)가 됐다 — 그것만으로
+        /// 0.655ms였다. 짧은 경로에서는 안 보이다가 맵을 가로지를 때 튄다.
+        /// </summary>
+        private int cursor;
+
+        private FirePalette palette;
+        private SimConfig config;
+        private FireGrid grid;
+        private Transform terrain;
+        private System.Func<float, float, float> surfaceHeight;
+        private Shader shader;
+
+        private Camera activeCamera;
+        private float halfWidthCells;
+        private float dashCells;
+        private float layerLift;
+
+        /// <summary>직전 프레임에 그린 삼각형 수. 진단이 읽는다.</summary>
+        public int Triangles { get; private set; }
+
+        /// <summary>직전 프레임의 드로우 횟수(= 쓰인 색 수).</summary>
+        public int DrawCalls { get; private set; }
+
+        /// <summary>직전에 쓴 선 굵기(m). 확대도에서 되계산한 값이다.</summary>
+        public float LastWorldWidth { get; private set; }
+
+        /// <summary>
+        /// 배치모드 측정용 화면 세로(px). 0이면 <see cref="Screen.height"/>를 쓴다.
+        ///
+        /// 화면이 없는 배치모드에서는 Screen.height를 믿을 수 없다. 그대로 두면
+        /// 점선 마디가 터무니없이 잘게 쪼개져 <b>비용 측정이 부풀려진다</b> —
+        /// 계기가 측정 대상을 건드리는 그 함정이다.
+        /// </summary>
+        public float ScreenHeightOverride { get; set; }
+
+        public bool Ready => palette != null && config != null && shader != null;
+
+        /// <summary>진단이 리본 메시를 훑어볼 수 있게. 직전 프레임에 만든 것이다.</summary>
+        public IEnumerable<(string name, Mesh mesh)> DebugMeshes()
+        {
+            int index = 0;
+            foreach (Ribbon ribbon in ribbons.Values)
+                yield return ($"리본{index++}", ribbon.mesh);
+        }
+
+        public void Bind(FirePalette firePalette, SimConfig simConfig, FireGrid fireGrid,
+                         Transform terrainTransform, System.Func<float, float, float> heightAt)
+        {
+            palette = firePalette;
+            config = simConfig;
+            grid = fireGrid;
+            terrain = terrainTransform;
+            surfaceHeight = heightAt;
+
+            shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+        }
+
+        /// <summary>
+        /// 화면에서 일정한 굵기로 보이게 할 월드 굵기(m).
+        ///
+        /// 화면 중앙 축척을 쓴다 — 확대도의 정의가 그것이라 같은 기준을 써야
+        /// 두 값이 어긋나지 않는다. 월드 굵기를 고정하면 확대에서 너무 굵고
+        /// 축소에서 사라진다. 반대로 이렇게 두면 어느 확대도에서도 같은 픽셀이다.
+        /// </summary>
+        public float WorldWidthFor(float zoomCells, float screenHeightPixels)
+        {
+            float metresPerPixel = zoomCells * config.CellSizeMeters /
+                                   Mathf.Max(1f, screenHeightPixels);
+
+            return config.OverlayLineWidthPixels * metresPerPixel;
+        }
+
+        // ── 프레임 ──────────────────────────────────────────────────
+
+        /// <summary>이번 프레임에 그릴 것을 모으기 시작한다.</summary>
+        public void Begin(Camera camera, float zoomCells)
+        {
+            Triangles = 0;
+            DrawCalls = 0;
+            activeCamera = camera;
+
+            if (!Ready || camera == null) return;
+
+            foreach (Ribbon ribbon in ribbons.Values) ribbon.Clear();
+
+            float screenHeight = ScreenHeightOverride > 0f
+                ? ScreenHeightOverride
+                : Mathf.Max(1f, Screen.height);
+
+            LastWorldWidth = WorldWidthFor(zoomCells, screenHeight);
+
+            // 셀 단위로 미리 바꿔 둔다. 꼭짓점마다 나누면 같은 나눗셈을 수만 번 한다.
+            halfWidthCells = config.OverlayLineWidthPixels * zoomCells / (2f * screenHeight);
+            dashCells = config.OverlayDashPixels * zoomCells / screenHeight;
+
+            layerLift = 0f;
+        }
+
+        /// <summary>다음 표시들이 놓일 층. 클수록 위에 온다.</summary>
+        public void Layer(int index) => layerLift = index * LayerStep;
+
+        /// <summary>모은 것을 그린다.</summary>
+        public void End()
+        {
+            if (!Ready || activeCamera == null) return;
+
+            foreach (Ribbon ribbon in ribbons.Values)
+            {
+                ribbon.mesh.Clear();
+
+                if (ribbon.verts.Count == 0) continue;
+
+                ribbon.mesh.SetVertices(ribbon.verts);
+                ribbon.mesh.SetTriangles(ribbon.tris, 0);
+                ribbon.mesh.RecalculateBounds();
+
+                Triangles += ribbon.tris.Count / 3;
+                DrawCalls++;
+
+                var parameters = new RenderParams(ribbon.material)
+                {
+                    camera = activeCamera,
+                    shadowCastingMode = ShadowCastingMode.Off,
+                    receiveShadows = false,
+                    worldBounds = ribbon.mesh.bounds,
+                };
+
+                Graphics.RenderMesh(parameters, ribbon.mesh, 0,
+                                    terrain != null ? terrain.localToWorldMatrix
+                                                    : Matrix4x4.identity);
+            }
+        }
+
+        // ── 모양 ────────────────────────────────────────────────────
+
+        /// <summary>유닛에 붙는 작은 원. "선택됨"만 뜻한다.</summary>
+        public void AddRing(Color32 color, Vector2 centre, float radiusCells)
+        {
+            if (!Ready) return;
+
+            points.Clear();
+
+            for (int i = 0; i <= RingSegments; i++)
+            {
+                float angle = i / (float)RingSegments * Mathf.PI * 2f;
+                points.Add(centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radiusCells);
+            }
+
+            Emit(color, solid: true);
+        }
+
+        /// <summary>셀 하나를 감싸는 정사각 테두리. 예전 DrawSquareOutline과 같은 크기다.</summary>
+        public void AddSquareOutline(Color32 color, Vector2Int cell, float sizeCells)
+        {
+            if (!Ready) return;
+
+            var centre = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+            float half = sizeCells * 0.5f;
+
+            points.Clear();
+            points.Add(centre + new Vector2(-half, -half));
+            points.Add(centre + new Vector2(half, -half));
+            points.Add(centre + new Vector2(half, half));
+            points.Add(centre + new Vector2(-half, half));
+            points.Add(centre + new Vector2(-half, -half));
+
+            Emit(color, solid: true);
+        }
+
+        /// <summary>
+        /// 셀 목록을 잇는 선. <paramref name="head"/>가 있으면 거기서 시작한다.
+        ///
+        /// <paramref name="lane"/>이면 좌측통행 차선으로 민다. 차를 미는 것과
+        /// 같은 <see cref="RoadLanes"/>를 쓴다 — 따로 계산하면 선과 차가 어긋난다.
+        /// </summary>
+        public void AddCellPath(Color32 color, IReadOnlyList<Vector2Int> cells, int startIndex,
+                                Vector2? head = null, bool lane = false, bool dashed = false)
+        {
+            if (!Ready || cells == null) return;
+
+            points.Clear();
+            if (head.HasValue) points.Add(head.Value);
+
+            for (int i = Mathf.Max(0, startIndex); i < cells.Count; i++)
+                points.Add(new Vector2(cells[i].x + 0.5f, cells[i].y + 0.5f));
+
+            if (points.Count < 2) return;
+
+            if (lane) ApplyLane();
+
+            Emit(color, solid: !dashed);
+        }
+
+        /// <summary>두 점을 잇는 선 하나.</summary>
+        public void AddSegment(Color32 color, Vector2 from, Vector2 to)
+        {
+            if (!Ready) return;
+
+            points.Clear();
+            points.Add(from);
+            points.Add(to);
+
+            Emit(color, solid: true);
+        }
+
+        /// <summary>
+        /// 폴리라인 전체를 좌측통행 차선으로 민다.
+        ///
+        /// 각 점의 진행 방향은 앞뒤 이웃에서 낸다. 그 점 하나의 방향만 쓰면
+        /// 모서리에서 방향이 홱 꺾여 선이 튄다.
+        /// </summary>
+        private void ApplyLane()
+        {
+            int count = points.Count;
+
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 before = points[Mathf.Max(0, i - 1)];
+                Vector2 after = points[Mathf.Min(count - 1, i + 1)];
+
+                points[i] += RoadLanes.Offset(grid, config, points[i], after - before);
+            }
+        }
+
+        // ── 리본 만들기 ─────────────────────────────────────────────
+
+        /// <summary>
+        /// <see cref="points"/>에 담긴 폴리라인을 리본으로 바꿔 넣는다.
+        ///
+        /// 점선은 호 길이로 끊는다. 마디 길이가 셀 단위로 이미 확대도에 맞춰져
+        /// 있으므로 화면에서 일정하게 보인다. 셀 개수로 끊으면(예전 텍스처 방식)
+        /// 확대할수록 마디가 길어진다.
+        /// </summary>
+        private void Emit(Color32 color, bool solid)
+        {
+            if (points.Count < 2) return;
+
+            Ribbon ribbon = For(color);
+
+            // 실선은 호 길이를 잴 필요가 없다. 원래 점들을 그대로 이으면 된다.
+            // 호 길이로 되짚으면 같은 점을 다시 계산하느라 경로가 길수록 비싸진다.
+            if (solid)
+            {
+                for (int i = 1; i < points.Count; i++) Span(ribbon, points[i - 1], points[i]);
+                return;
+            }
+
+            cumulative.Clear();
+            cumulative.Add(0f);
+            cursor = 1;
+
+            float total = 0f;
+            for (int i = 1; i < points.Count; i++)
+            {
+                total += Vector2.Distance(points[i - 1], points[i]);
+                cumulative.Add(total);
+            }
+
+            if (total < 0.0001f) return;
+
+            float dash = Mathf.Max(0.05f, dashCells);
+            float gap = dash * 0.5f;   // 예전 텍스처 점선의 2:1 비율을 지킨다
+
+            for (float s = 0f; s < total; s += dash + gap)
+                EmitRange(ribbon, s, Mathf.Min(s + dash, total));
+        }
+
+        private void EmitRange(Ribbon ribbon, float from, float to)
+        {
+            float length = to - from;
+            if (length < 0.0001f) return;
+
+            int steps = Mathf.Max(1, Mathf.CeilToInt(length / SampleStepCells));
+
+            Vector2 previous = PointAt(from);
+
+            for (int i = 1; i <= steps; i++)
+            {
+                Vector2 next = PointAt(Mathf.Lerp(from, to, i / (float)steps));
+                Quad(ribbon, previous, next);
+                previous = next;
+            }
+        }
+
+        /// <summary>
+        /// 점 두 개를 잇는다. 한 칸보다 길면 지형을 따라가도록 쪼갠다 —
+        /// 한 조각으로 그으면 능선을 가로지를 때 가운데가 땅에 묻힌다.
+        /// </summary>
+        private void Span(Ribbon ribbon, Vector2 from, Vector2 to)
+        {
+            float length = Vector2.Distance(from, to);
+            if (length < 0.0001f) return;
+
+            int steps = Mathf.Max(1, Mathf.CeilToInt(length / SampleStepCells));
+
+            if (steps == 1)
+            {
+                Quad(ribbon, from, to);
+                return;
+            }
+
+            Vector2 previous = from;
+
+            for (int i = 1; i <= steps; i++)
+            {
+                Vector2 next = Vector2.Lerp(from, to, i / (float)steps);
+                Quad(ribbon, previous, next);
+                previous = next;
+            }
+        }
+
+        /// <summary>폴리라인 위에서 호 길이 <paramref name="s"/>인 지점.</summary>
+        private Vector2 PointAt(float s)
+        {
+            int last = cumulative.Count - 1;
+
+            if (s <= 0f) return points[0];
+            if (s >= cumulative[last]) return points[last];
+
+            // 앞으로만 가는 것이 보통이지만, 뒤로도 물러설 수 있게 해 둔다 —
+            // 부르는 쪽 순서에 기대면 언젠가 조용히 틀린 점을 낸다.
+            cursor = Mathf.Clamp(cursor, 1, last);
+            while (cursor < last && cumulative[cursor] < s) cursor++;
+            while (cursor > 1 && cumulative[cursor - 1] > s) cursor--;
+
+            float span = cumulative[cursor] - cumulative[cursor - 1];
+            float t = span > 0.0001f ? (s - cumulative[cursor - 1]) / span : 0f;
+
+            return Vector2.Lerp(points[cursor - 1], points[cursor], t);
+        }
+
+        /// <summary>
+        /// 선분 하나를 사각형으로. <b>감는 방향은 여기서만 정해진다.</b>
+        ///
+        /// 넣는 순서는 (오른쪽뒤, 왼쪽뒤, 왼쪽앞, 오른쪽앞)이고 법선이 +Y다.
+        /// 뒤집으면 위에서 볼 때 컬링되어 통째로 안 보인다 — 실제로 겪었다.
+        /// </summary>
+        private void Quad(Ribbon ribbon, Vector2 from, Vector2 to)
+        {
+            Vector2 delta = to - from;
+            float length = delta.magnitude;
+            if (length < 0.000001f) return;
+
+            Vector2 direction = delta / length;
+            var side = new Vector2(-direction.y, direction.x) * halfWidthCells;
+
+            int at = ribbon.verts.Count;
+
+            ribbon.verts.Add(Lift(from - side));
+            ribbon.verts.Add(Lift(from + side));
+            ribbon.verts.Add(Lift(to + side));
+            ribbon.verts.Add(Lift(to - side));
+
+            ribbon.tris.Add(at); ribbon.tris.Add(at + 1); ribbon.tris.Add(at + 2);
+            ribbon.tris.Add(at); ribbon.tris.Add(at + 2); ribbon.tris.Add(at + 3);
+        }
+
+        private Vector3 Lift(Vector2 cell)
+        {
+            float cellSize = config.CellSizeMeters;
+            float y = surfaceHeight != null ? surfaceHeight(cell.x, cell.y) : 0f;
+
+            return new Vector3(cell.x * cellSize,
+                               y + GroundBias + layerLift,
+                               cell.y * cellSize);
+        }
+
+        private Ribbon For(Color32 color)
+        {
+            if (ribbons.TryGetValue(color, out Ribbon ribbon)) return ribbon;
+
+            var material = new Material(shader) { name = $"Overlay_{color}" };
+            material.SetColor("_BaseColor", color);
+
+            ribbon = new Ribbon { material = material, mesh = new Mesh { name = "OverlayRibbon" } };
+            ribbon.mesh.MarkDynamic();
+
+            ribbons[color] = ribbon;
+            return ribbon;
+        }
+    }
+}

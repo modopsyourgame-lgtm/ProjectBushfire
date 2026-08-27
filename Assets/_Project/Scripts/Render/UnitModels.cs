@@ -58,8 +58,33 @@ namespace Bushfire.Render
             /// <summary>0이면 멈춘 날개, 1이면 도는 원반.</summary>
             public float spin;
 
-            /// <summary>기수 방향(도). 움직일 때만 갱신하고 서 있으면 마지막 값을 쓴다.</summary>
+            /// <summary>기수 방향(도). 목표를 향해 매 프레임 조금씩 돌아간다.</summary>
             public float heading;
+
+            /// <summary>
+            /// 향하려는 기수(도). 자리가 바뀔 때만 갱신한다.
+            ///
+            /// 예전에는 목표와 회전을 한 덩어리로 묶어 <b>자리가 바뀐 프레임에만</b>
+            /// 돌렸다. 유닛은 0.1초 틱마다만 움직이므로 60fps에서 6프레임에 한 번,
+            /// 그때 3도씩 = 초당 30도밖에 못 돌았다. 90도 코너를 도는 데 3초가
+            /// 걸려 차가 늘 진행 방향에서 수십 도 옆을 보고 달렸다.
+            /// </summary>
+            public float headingTarget;
+
+            /// <summary>
+            /// 실제로 움직인 방향(단위 벡터). <b>차선 오프셋은 이것을 쓴다.</b>
+            ///
+            /// 완만하게 돌아가는 heading을 쓰면 코너에서 차선이 엉뚱한 쪽으로
+            /// 밀린다. 경로선(OverlayLines.ApplyLane)은 경로에서 방향을 내므로
+            /// heading을 쓰면 차와 선이 서로 다른 차선에 놓인다.
+            /// </summary>
+            public Vector2 facing = Vector2.up;
+
+            /// <summary>직전에 그린 행렬. 진단이 "화면에 실제로 어떻게 놓였나"를 읽는다.</summary>
+            public Matrix4x4 lastDraw = Matrix4x4.identity;
+
+            /// <summary>직전에 그린 자리(격자). 시뮬 좌표와 얼마나 어긋났는지 본다.</summary>
+            public Vector2 lastDrawnCell;
 
             public Vector2 lastPosition;
             public bool seen;
@@ -69,11 +94,26 @@ namespace Bushfire.Render
         }
 
         private readonly Dictionary<AircraftKind, Model> models = new();
-        private readonly Dictionary<Aircraft, Visual> visuals = new();
+        private readonly Dictionary<Unit, Visual> visuals = new();
+
+        /// <summary>지상 유닛 한 종류의 메시와 재질.</summary>
+        private class GroundModel
+        {
+            public Mesh mesh;
+            public Material material;
+            public float groundClearance;
+        }
+
+        private GroundModel truckModel;
+        private GroundModel dozerModel;
+        private GroundModel crewModel;
 
         private Material bodyMaterial;
         private Material rotorMaterial;
         private Material discMaterial;
+        private Material truckMaterial;
+        private Material dozerMaterial;
+        private Material crewMaterial;
 
         private FirePalette palette;
 
@@ -106,6 +146,12 @@ namespace Bushfire.Render
         /// <summary>진단이 메시를 훑어볼 수 있게.</summary>
         public IEnumerable<(string name, Mesh mesh)> DebugMeshes()
         {
+            EnsureGroundModels();
+
+            yield return ("소방차", truckModel?.mesh);
+            yield return ("불도저", dozerModel?.mesh);
+            yield return ("대원분대", crewModel?.mesh);
+
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
                 string label = pair.Key == AircraftKind.LightHeli ? "경헬기" : "중형헬기";
@@ -155,6 +201,26 @@ namespace Bushfire.Render
                 }
             }
 
+            // 지상 유닛. 경사면에서도 그 셀의 지표를 그대로 쓰므로 값이 같다.
+            EnsureGroundModels();
+
+            text.AppendLine();
+            text.AppendLine("지상유닛   띄움(m)  바닥-지표(m)   길이(m)  폭(m)");
+
+            foreach ((string label, GroundModel ground) in new[]
+                     { ("소방차", truckModel), ("불도저", dozerModel), ("대원분대", crewModel) })
+            {
+                float lift = ground.groundClearance * DisplayScale;
+                float bottom = lift + ground.mesh.bounds.min.y * DisplayScale;
+
+                text.AppendLine(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "{0,-10} {1,7:F2} {2,13:F2} {3,9:F1} {4,7:F1}",
+                    label, lift, bottom,
+                    ground.mesh.bounds.size.z * DisplayScale,
+                    ground.mesh.bounds.size.x * DisplayScale));
+            }
+
             // 최대 확대에서 화면에 얼마나 크게 보이는지(1080p).
             float span = minZoomCells * cellSize;
             text.AppendLine();
@@ -168,6 +234,23 @@ namespace Bushfire.Render
 
                 text.AppendLine($"  {label,-8} 로터 지름 {rotor,5:F1}m = {rotor / span * 1080f,4:F0}px · " +
                                 $"동체 길이 {length,5:F1}m = {length / span * 1080f,4:F0}px");
+            }
+
+            // 일반 줌에서도 갈리는지가 실제 관건이다.
+            float normal = 48f * cellSize;
+
+            text.AppendLine();
+            text.AppendLine($"지상유닛 크기 — 최대확대 {span:F0}m · 일반줌 {normal:F0}m 기준");
+
+            foreach ((string label, GroundModel ground) in new[]
+                     { ("소방차", truckModel), ("불도저", dozerModel), ("대원분대", crewModel) })
+            {
+                float len = ground.mesh.bounds.size.z * DisplayScale;
+                float wide = ground.mesh.bounds.size.x * DisplayScale;
+
+                text.AppendLine($"  {label,-8} 길이 {len,5:F1}m " +
+                                $"최대확대 {len / span * 1080f,4:F0}px · 일반줌 {len / normal * 1080f,4:F0}px " +
+                                $"| 폭 {wide,4:F1}m 일반줌 {wide / normal * 1080f,4:F0}px");
             }
 
             return text.ToString();
@@ -209,6 +292,103 @@ namespace Bushfire.Render
                 UnitMeshes.BuildRotorDisc(22, 6.5f, tandem));
         }
 
+        private void EnsureGroundModels()
+        {
+            if (truckModel != null) return;
+
+            // 실제 크기로 만든다. 셀이 20m이므로 소방차 8.5m는 셀의 0.43배다.
+            // 헬기와 같은 표시 배율(1.5)을 그대로 쓴다 — 지상 유닛만 배율이
+            // 다르면 나란히 있을 때 크기 관계가 어긋난다.
+            truckModel = MakeGround(
+                UnitMeshes.BuildFireTruck(8.5f, 2.5f, 2.6f), truckMaterial);
+
+            dozerModel = MakeGround(
+                UnitMeshes.BuildBulldozer(4.5f, 2.8f, 2.4f, 4.4f), dozerMaterial);
+
+            // 대원은 차량이 아니다. 사람 1.7m 다섯이 3m 안에 모여 선다.
+            crewModel = MakeGround(
+                UnitMeshes.BuildCrewSquad(3f, 0.55f, 1.7f), crewMaterial);
+        }
+
+        private static GroundModel MakeGround(Mesh mesh, Material material) =>
+            new()
+            {
+                mesh = mesh,
+                material = material,
+                groundClearance = -mesh.bounds.min.y,
+            };
+
+        /// <summary>
+        /// 지상 유닛 몸통을 그린다.
+        ///
+        /// 탑승 중인 대원은 그리지 않는다 — 소방차 안에 있는데 몸통이 같이
+        /// 움직이면 두 유닛이 겹쳐 보인다.
+        /// </summary>
+        public void DrawGroundUnits(IReadOnlyList<Unit> units, Camera camera,
+                                    Transform terrain, SimConfig config, FireGrid grid,
+                                    float deltaTime,
+                                    System.Func<float, float, float> surfaceHeight,
+                                    System.Func<Unit, bool> isSelected = null)
+        {
+            if (!Ready || camera == null || units == null) return;
+
+            EnsureGroundModels();
+
+            float cellSize = config.CellSizeMeters;
+
+            foreach (Unit unit in units)
+            {
+                if (unit.Lost) continue;
+
+                GroundModel model = unit switch
+                {
+                    FireTruck => truckModel,
+                    Bulldozer => dozerModel,
+                    CrewSquad { IsAboard: false } => crewModel,
+                    _ => null,
+                };
+
+                if (model == null) continue;
+
+                Visual visual = VisualFor(unit, deltaTime);
+
+                // 좌측통행. 도로 위를 달리는 차량만 진행 방향 왼쪽으로 민다.
+                //
+                // 그리는 자리만 옮긴다 — 시뮬 좌표(unit.Position)는 어디에 물을
+                // 뿌리느냐를 정하므로 흔들면 판 결과가 바뀐다. 경로선도 같은
+                // RoadLanes를 쓰므로 차와 선이 같은 차선에 놓인다.
+                //
+                // 대원은 차량이 아니라 도보라 차선을 주지 않는다.
+                Vector2 drawn = unit.Position;
+
+                if (unit is FireTruck or Bulldozer)
+                    drawn += RoadLanes.Offset(grid, config, unit.Position, visual.facing);
+
+                // 지표에 앉힌다. 원점이 몸통 한가운데라 바닥만큼 띄워야
+                // 절반이 묻히지 않는다. 경사면에서도 그 셀의 지표를 그대로 쓴다.
+                float groundY = surfaceHeight(drawn.x, drawn.y);
+                float lift = model.groundClearance * DisplayScale;
+
+                var local = new Vector3(drawn.x * cellSize,
+                                        groundY + lift,
+                                        drawn.y * cellSize);
+
+                Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
+
+                var matrix = Matrix4x4.TRS(world, Quaternion.Euler(0f, visual.heading, 0f),
+                                           Vector3.one * DisplayScale);
+
+                visual.lastDraw = matrix;
+                visual.lastDrawnCell = drawn;
+
+                Draw(model.mesh, Lit(model.material, isSelected, unit), matrix, camera);
+            }
+
+            // 이번 프레임에 못 본 유닛의 상태는 버린다. 소실된 유닛이 사전에
+            // 계속 쌓이지 않게 한다. 항공·지상을 다 그린 뒤에 한 번만 부른다.
+            Prune();
+        }
+
         private static Model Make(Mesh body, Mesh blades, Mesh disc)
         {
             return new Model
@@ -230,9 +410,43 @@ namespace Bushfire.Render
             }
 
             bodyMaterial = Opaque(lit, "UnitBody", palette.AircraftColor);
+            truckMaterial = Opaque(lit, "UnitTruck", palette.FireTruckColor);
+            dozerMaterial = Opaque(lit, "UnitDozer", palette.BulldozerColor);
+            crewMaterial = Opaque(lit, "UnitCrew", palette.CrewSquadColor);
             rotorMaterial = Opaque(lit, "UnitRotor", palette.AircraftRotorColor);
             discMaterial = Transparent(lit, "UnitRotorDisc", palette.AircraftRotorDiscColor);
         }
+
+        /// <summary>
+        /// 선택된 유닛이면 빛나는 재질로 바꿔 준다.
+        ///
+        /// 발광 색은 <b>그 유닛 자신의 색</b>이다. 흰색으로 빛내면 빨강·노랑·주황이
+        /// 전부 하얗게 떠서 "골랐는데 어느 유닛인지 모르는" 상태가 된다.
+        /// 자기 색을 밝히면 정체는 유지되면서 밝기만 오른다.
+        /// </summary>
+        private Material Lit(Material baseMaterial, System.Func<Unit, bool> isSelected, Unit unit)
+        {
+            if (baseMaterial == null || isSelected == null || !isSelected(unit))
+                return baseMaterial;
+
+            if (glowing.TryGetValue(baseMaterial, out Material lit)) return lit;
+
+            lit = new Material(baseMaterial) { name = baseMaterial.name + "_Selected" };
+
+            Color own = baseMaterial.GetColor("_BaseColor");
+
+            lit.EnableKeyword("_EMISSION");
+            lit.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            lit.SetColor("_EmissionColor", own * SelectionGlow);
+
+            glowing[baseMaterial] = lit;
+            return lit;
+        }
+
+        /// <summary>발광 세기. 자기 색을 이 배로 얹는다.</summary>
+        private const float SelectionGlow = 1.6f;
+
+        private readonly Dictionary<Material, Material> glowing = new();
 
         private static Material Opaque(Shader shader, string name, Color color)
         {
@@ -276,7 +490,8 @@ namespace Bushfire.Render
         /// <param name="surfaceHeight">격자 좌표를 받아 지표 높이를 돌려주는 함수.</param>
         public void DrawAircraft(IReadOnlyList<Aircraft> aircraft, Camera camera,
                                  Transform terrain, SimConfig config, float deltaTime,
-                                 System.Func<float, float, float> surfaceHeight)
+                                 System.Func<float, float, float> surfaceHeight,
+                                 System.Func<Unit, bool> isSelected = null)
         {
             if (!Ready || camera == null || aircraft == null) return;
 
@@ -330,7 +545,7 @@ namespace Bushfire.Render
 
                 Matrix4x4 matrix = Matrix4x4.TRS(world, rotation, scale);
 
-                Draw(model.body, bodyMaterial, matrix, camera);
+                Draw(model.body, Lit(bodyMaterial, isSelected, craft), matrix, camera);
 
                 // 로터는 동체 위에 얹는다.
                 Matrix4x4 rotorMatrix = matrix * Matrix4x4.Translate(
@@ -352,9 +567,8 @@ namespace Bushfire.Render
                     Draw(model.disc, discMaterial, rotorMatrix, camera, visual.spin);
             }
 
-            // 이번 프레임에 못 본 기체의 상태는 버린다. 유닛이 소실되면 사전에
-            // 죽은 항목이 계속 쌓인다.
-            Prune();
+            // 정리는 지상까지 다 그린 뒤에 한다. 여기서 하면 아직 안 그린
+            // 지상 유닛이 "이번 프레임에 못 본 것"으로 잘려 나간다.
         }
 
         /// <summary>
@@ -410,47 +624,85 @@ namespace Bushfire.Render
         private float RotorHeight(AircraftKind kind) =>
             kind == AircraftKind.LightHeli ? 1.7f : 2.2f;
 
-        private Visual VisualFor(Aircraft craft, float deltaTime)
+        /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
+        private const float TurnDegreesPerSecond = 180f;
+
+        private Visual VisualFor(Unit craft, float deltaTime)
         {
             if (!visuals.TryGetValue(craft, out Visual visual))
             {
                 // 처음 보는 기체는 로터가 이미 돌고 있는 상태로 시작한다.
                 // 0에서 올리면 판이 시작될 때마다 1.3초 동안 날개가 서 있다.
+                // 지상 유닛은 로터가 없으므로 이 값을 안 쓴다.
                 visuals[craft] = visual = new Visual
                 {
                     lastPosition = craft.Position,
-                    spin = ParkedAtPad(craft) ? 0f : 1f,
+                    spin = craft is Aircraft heli && !ParkedAtPad(heli) ? 1f : 0f,
                 };
             }
 
-            // 기수는 실제로 움직인 방향에서 낸다. 서 있으면 마지막 방향을 유지한다 —
-            // 매 프레임 0으로 되돌리면 멈출 때마다 홱 돈다.
+            // 기수 목표는 실제로 움직인 방향에서 낸다. 서 있으면 마지막 방향을
+            // 유지한다 — 매 프레임 0으로 되돌리면 멈출 때마다 홱 돈다.
+            //
+            // 좌표 규약 (여기서 어긋나면 45도씩 돈다):
+            //   격자 (gx,gy) → 월드 (gx·셀, y, gy·셀). 격자 +x = 월드 +X, +y = 월드 +Z
+            //   메시 기수는 로컬 +Z
+            //   Quaternion.Euler(0,θ,0)은 +Z를 (sinθ, 0, cosθ) = 격자 (sinθ, cosθ)로 보낸다
+            //   ⇒ 격자 (dx,dy)를 향하려면 θ = Atan2(dx, dy)
             Vector2 delta = craft.Position - visual.lastPosition;
             if (delta.sqrMagnitude > 0.0001f)
             {
-                // 격자 +x가 월드 +X, +y가 월드 +Z다. 메시는 +Z를 기수로 만들었다.
-                float target = Mathf.Atan2(delta.x, delta.y) * Mathf.Rad2Deg;
-                visual.heading = Mathf.MoveTowardsAngle(visual.heading, target,
-                                                        deltaTime * 180f);
+                visual.facing = delta.normalized;
+                visual.headingTarget = Mathf.Atan2(delta.x, delta.y) * Mathf.Rad2Deg;
                 visual.lastPosition = craft.Position;
             }
+
+            // 회전은 자리가 바뀌었든 아니든 매 프레임 돌린다. 안 그러면 실제
+            // 회전 속도가 틱 빈도에 묶여 6분의 1로 떨어진다.
+            visual.heading = Mathf.MoveTowardsAngle(visual.heading, visual.headingTarget,
+                                                    deltaTime * TurnDegreesPerSecond);
 
             visual.seen = true;
             return visual;
         }
 
+        /// <summary>
+        /// 직전 프레임에 <b>실제로 그린</b> 자리와 방향. 진단 전용이다.
+        ///
+        /// 계산값을 다시 계산해서 보면 화면과 다른 값을 볼 수 있다 — 차선이
+        /// 프로브에서는 벌어지는데 화면에서는 안 벌어진 것이 그 경우였다.
+        /// 그래서 그리기가 만든 행렬을 그대로 돌려준다.
+        /// </summary>
+        public bool TryLastDraw(Unit unit, out Vector2 drawnCell, out Vector2 noseGrid,
+                                out Vector2 travel)
+        {
+            drawnCell = default;
+            noseGrid = default;
+            travel = default;
+
+            if (!visuals.TryGetValue(unit, out Visual visual)) return false;
+
+            drawnCell = visual.lastDrawnCell;
+            travel = visual.facing;
+
+            Vector3 nose = visual.lastDraw.MultiplyVector(Vector3.forward);
+            noseGrid = new Vector2(nose.x, nose.z).normalized;
+
+            return true;
+        }
+
         private void Prune()
         {
-            List<Aircraft> stale = null;
+            List<Unit> stale = null;
 
-            foreach (KeyValuePair<Aircraft, Visual> pair in visuals)
+            foreach (KeyValuePair<Unit, Visual> pair in visuals)
             {
                 if (pair.Value.seen) { pair.Value.seen = false; continue; }
-                (stale ??= new List<Aircraft>()).Add(pair.Key);
+                (stale ??= new List<Unit>()).Add(pair.Key);
             }
 
             if (stale == null) return;
-            foreach (Aircraft craft in stale) visuals.Remove(craft);
+            foreach (Unit unit in stale) visuals.Remove(unit);
         }
 
         // 유니티 오브젝트라 필드 초기화나 static 생성자에서 만들면 안 된다.

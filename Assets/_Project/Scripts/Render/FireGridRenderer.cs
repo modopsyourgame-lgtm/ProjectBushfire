@@ -94,6 +94,12 @@ namespace Bushfire.Render
         // 유닛 몸통. 지금은 헬기 두 기종만 3D이고 나머지는 아래의 판을 쓴다.
         private readonly UnitModels unitModels = new();
 
+        // 선택 원·경로 선. 텍스처가 아니라 지형을 따라가는 3D 리본이다.
+        private readonly OverlayLines overlayLines = new();
+
+        /// <summary>진단이 리본 비용을 읽는다.</summary>
+        public OverlayLines OverlayLines => overlayLines;
+
         /// <summary>진단이 유닛 메시를 훑어볼 수 있게.</summary>
         public UnitModels UnitModels => unitModels;
 
@@ -255,6 +261,8 @@ namespace Bushfire.Render
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
                 DrawWindStreamlines();
 
+            // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
+            overlayLines.Begin(ViewCamera, ViewZoomCells);
             DrawUnitOverlay();
 
             texture.SetPixels32(buffer);
@@ -269,9 +277,17 @@ namespace Bushfire.Render
             trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
                        hasRect, rx0, ry0, rx1, ry1);
 
+            overlayLines.End();
+
             if (units != null)
+            {
                 unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
-                                        Time.deltaTime, SurfaceHeightAtGrid);
+                                        Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                        units.IsSelected);
+                unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
+                                           Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                           units.IsSelected);
+            }
             DrawUnitMarkers();
         }
 
@@ -303,8 +319,10 @@ namespace Bushfire.Render
                 // 탑승한 대원은 소방차와 겹치므로 따로 그리지 않는다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
 
-                // 헬기는 3D 몸통으로 따로 그린다. 판을 같이 그리면 겹친다.
-                if (unit is Aircraft { Kind: AircraftKind.LightHeli or AircraftKind.MediumHeli })
+                // 3D 몸통이 있는 유닛은 판을 안 그린다. 같이 그리면 겹친다.
+                // 남는 것은 고정익(SEAT·LAT)뿐이고 그건 아직 판이다.
+                if (unit is Aircraft { Kind: AircraftKind.LightHeli or AircraftKind.MediumHeli }
+                    or FireTruck or Bulldozer or CrewSquad)
                     continue;
 
                 Color32 color = unit switch
@@ -394,6 +412,7 @@ namespace Bushfire.Render
 
             trees.Bind(grid, simConfig, treeLibrary, transform, Exaggeration);
             unitModels.Bind(palette);
+            overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
         // 이 텍스처는 albedo로만 쓴다. 명암은 지형 메시 노멀에 걸리는 Unity 조명이 만든다.
@@ -688,49 +707,49 @@ namespace Bushfire.Render
 
             if (units.Station != null)
             {
+                // 채움은 면이라 텍스처가 맞다. 테두리만 리본으로 뺀다.
                 FillSquare(units.Station.Cell, waterPointMarkerSize + 2, Tint(palette.FireStationColor));
-                DrawSquareOutline(units.Station.Cell, waterPointMarkerSize + 4,
-                                  Tint(palette.FireTruckColor));
+
+                overlayLines.Layer(OverlayLines.LayerStation);
+                overlayLines.AddSquareOutline(Tint(palette.FireTruckColor),
+                                              units.Station.Cell, waterPointMarkerSize + 4);
             }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
+            overlayLines.Layer(OverlayLines.LayerPlan);
+
             foreach (CrewSquad crew in units.Crews)
-            {
-                for (int i = crew.PlanIndex; i < crew.PlannedCells.Count; i++)
-                    SetCell(crew.PlannedCells[i], palette.FirebreakPlanColor);
-            }
+                overlayLines.AddCellPath(palette.FirebreakPlanColor,
+                                         crew.PlannedCells, crew.PlanIndex);
 
             foreach (Bulldozer dozer in units.Dozers)
-            {
-                for (int i = dozer.PlanIndex; i < dozer.PlannedCells.Count; i++)
-                    SetCell(dozer.PlannedCells[i], palette.FirebreakPlanColor);
-            }
+                overlayLines.AddCellPath(palette.FirebreakPlanColor,
+                                         dozer.PlannedCells, dozer.PlanIndex);
 
             // SEAT가 아직 안 뿌린 구간. 어디까지 그을 수 있는지가 곧 적재량이라
             // 남은 계획이 보여야 판단이 선다.
+            overlayLines.Layer(OverlayLines.LayerAerialPlan);
+
             foreach (Aircraft craft in units.Aircraft)
-            {
-                for (int i = craft.PlanIndex; i < craft.PlannedLine.Count; i++)
-                    SetCell(craft.PlannedLine[i], palette.Fade(palette.RetardantColor));
-            }
+                overlayLines.AddCellPath(palette.Fade(palette.RetardantColor),
+                                         craft.PlannedLine, craft.PlanIndex);
 
             // 예상 도달선을 먼저 깔아 미리보기가 그 위에 오게 한다.
             if (PredictedFrontCells != null)
             {
                 // 점선으로 그린다. 실선으로 그리면 방화선과 헷갈린다.
                 // 바람 색(강풍)은 거의 검정이라 지형 위에서 안 읽혀 명령 표식 색을 쓴다.
-                for (int i = 0; i < PredictedFrontCells.Count; i++)
-                {
-                    if (i % 3 == 2) continue;   // 두 칸 찍고 한 칸 비운다
-                    SetCell(PredictedFrontCells[i], palette.OrderMarkerColor);
-                }
+                //
+                // 예전에는 셀 두 칸 찍고 한 칸 비웠다. 그러면 마디가 40m로 고정이라
+                // 확대할수록 길어진다. 지금은 호 길이로 끊고 그 길이가 화면 px에서
+                // 나오므로 어느 확대도에서도 같은 마디로 보인다.
+                overlayLines.Layer(OverlayLines.LayerPredicted);
+                overlayLines.AddCellPath(palette.OrderMarkerColor, PredictedFrontCells, 0,
+                                         dashed: true);
             }
 
-            if (RetardantPreview != null)
-            {
-                foreach (Vector2Int cell in RetardantPreview)
-                    SetCell(cell, palette.RetardantColor);
-            }
+            overlayLines.Layer(OverlayLines.LayerRetardantPreview);
+            overlayLines.AddCellPath(palette.RetardantColor, RetardantPreview, 0);
 
             if (FirebreakPreview != null)
             {
@@ -740,16 +759,19 @@ namespace Bushfire.Render
                     ? palette.FirebreakPlanColor
                     : palette.DangerZoneColor;
 
-                foreach (Vector2Int cell in FirebreakPreview)
-                    SetCell(cell, previewColor);
+                overlayLines.Layer(OverlayLines.LayerFirebreakPreview);
+                overlayLines.AddCellPath(previewColor, FirebreakPreview, 0);
             }
 
-            // 소방차마다 남은 이동 경로
+            // 소방차마다 <b>남은</b> 이동 경로. PathIndex부터다.
+            //
+            // 0부터 그리면 이미 지나온 구간까지 그려지고, 특히 첫 조각이
+            // "현재 위치 → 출발 셀"이라 도로를 무시하는 직선이 하나 생긴다.
+            overlayLines.Layer(OverlayLines.LayerPath);
+
             foreach (FireTruck truck in units.Trucks)
-            {
-                for (int i = truck.PathIndex; i < truck.Path.Count; i++)
-                    SetCell(truck.Path[i], palette.MovePathColor);
-            }
+                overlayLines.AddCellPath(palette.MovePathColor, truck.Path, truck.PathIndex,
+                                         head: truck.Position, lane: true);
 
             // 선택된 소방차에서 목표 셀까지 선을 긋는다. 어디를 무는지 한눈에 보인다.
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
@@ -770,27 +792,32 @@ namespace Bushfire.Render
                     foreach (Vector2Int cell in targetCandidateBuffer) SetCell(cell, faded);
                 }
 
-                if (truck.HasOrderTarget)
-                    DrawLine(truck.Position,
-                             new Vector2(truck.OrderTarget.x + 0.5f, truck.OrderTarget.y + 0.5f),
-                             palette.OrderMarkerColor);
+                // 목표까지 직선을 긋던 것을 없앴다.
+                //
+                // 도로를 따라가는 경로선이 이미 같은 곳을 가리키는데, 직선은 그 위를
+                // 가로질러 두 개의 다른 답처럼 보였다. 남는 정보는 없다 —
+                // 경로선의 끝이 곧 목표다.
             }
 
             foreach (Unit unit in units.Units)
             {
                 if (unit.HasOrderTarget)
-                    DrawSquareOutline(unit.OrderTarget, 3, palette.OrderMarkerColor);
+                {
+                    overlayLines.Layer(OverlayLines.LayerOrder);
+                    overlayLines.AddSquareOutline(palette.OrderMarkerColor, unit.OrderTarget, 3);
+                }
 
-                // 선택된 유닛의 작업 범위. 사거리 안에 들어왔는지 눈으로 봐야 판단이 된다.
+                // 선택된 유닛 주위의 원. 지금은 "선택됨"만 뜻하는 작은 원이다.
+                //
+                // 예전에는 여기서 작업 범위(소방차 살수 사거리 10셀 등)를 그렸다.
+                // 그건 지름 400m라 일반 줌에서 450px — 화면 절반을 덮었다.
+                // 무엇을 뜻하는지 정해지면 SelectionRingRadiusCells 한 곳만 고치면 된다.
+                // 선택 원. 텍스처에 그리면 셀 하나가 텍셀 하나라 굵기가 20m로 고정된다.
                 if (units.IsSelected(unit) && simConfig != null)
                 {
-                    float radius = unit switch
-                    {
-                        FireTruck => simConfig.SprayRangeCells,
-                        Aircraft => simConfig.AerialDropRadiusCells,
-                        _ => simConfig.CrewWorkRadiusCells,
-                    };
-                    DrawCircleOutline(unit.Position, radius, palette.RangeRingColor);
+                    overlayLines.Layer(OverlayLines.LayerSelection);
+                    overlayLines.AddRing(palette.RangeRingColor, unit.Position,
+                                         simConfig.SelectionRingRadiusCells);
                 }
 
                 // 탑승한 대원은 소방차와 겹치므로 따로 그리지 않는다.
@@ -798,12 +825,11 @@ namespace Bushfire.Render
 
                 // 불도저는 방화선 색으로 그린다. 하는 일이 방화선이라 그 편이 읽기 쉽고,
                 // 팔레트에 항목을 새로 추가하지 않아도 된다.
-                // 몸통은 텍스처에 안 칠한다. 지면에 칠하면 기울인 카메라에서
-                // 누워 보인다 — DrawUnitMarkers가 세운 판으로 그린다.
-                // 선택 테두리는 지면 표시가 맞다. 유닛이 아니라 "여기 있다"는 주석이라
-                // 바닥에 그려야 지형 위에 얹혀 읽힌다.
-                if (units.IsSelected(unit))
-                    DrawSquareOutline(unit.CurrentCell, unitMarkerSize + 4, palette.SelectionColor);
+                // 선택 표시로 깔던 사각 테두리를 걷어냈다.
+                //
+                // 한 변이 7셀(140m)이라 일반 줌에서 화면을 크게 덮었고, 게임 정보를
+                // 하나도 담고 있지 않았다 — 순수하게 "골랐다"는 표시였다.
+                // 지금은 몸통을 밝게 빛나게 해서 그 일을 대신한다.
 
                 // 급수 중인 헬기는 탱크가 차오르는 게 보여야 한다. 왕복이 헬기의
                 // 유일한 제약이라 "언제 다시 뜨나"가 화면에서 읽혀야 한다.
@@ -874,20 +900,11 @@ namespace Bushfire.Render
                 if (dangerMask[i]) buffer[i] = Color32.Lerp(buffer[i], zone, opacity);
         }
 
-        /// <summary>격자 좌표계의 원 테두리. 매개변수 방식이라 반지름이 커도 비용이 일정하다.</summary>
-        private void DrawCircleOutline(Vector2 center, float radius, Color32 color)
-        {
-            if (radius <= 0f) return;
-
-            int steps = Mathf.Max(32, Mathf.CeilToInt(radius * 12f));
-            for (int i = 0; i < steps; i++)
-            {
-                float angle = i / (float)steps * Mathf.PI * 2f;
-                SetPixel(Mathf.FloorToInt(center.x + Mathf.Cos(angle) * radius),
-                         Mathf.FloorToInt(center.y + Mathf.Sin(angle) * radius),
-                         color);
-            }
-        }
+        // 원·사각 테두리를 텍스처에 찍던 헬퍼는 지웠다. 셀 하나가 텍셀
+        // 하나라 굵기가 20m로 고정돼 최대 확대에서 180px짜리 띠가 됐다.
+        // 지금은 OverlayLines가 3D 리본으로 그린다.
+        //
+        // 면을 칠하는 FillSquare는 남는다 — 면은 셀 해상도로 충분하다.
 
         private void FillSquare(Vector2Int center, int size, Color32 color)
         {
@@ -895,18 +912,6 @@ namespace Bushfire.Render
             for (int oy = -half; oy <= half; oy++)
                 for (int ox = -half; ox <= half; ox++)
                     SetPixel(center.x + ox, center.y + oy, color);
-        }
-
-        private void DrawSquareOutline(Vector2Int center, int size, Color32 color)
-        {
-            int half = size / 2;
-            for (int offset = -half; offset <= half; offset++)
-            {
-                SetPixel(center.x + offset, center.y - half, color);
-                SetPixel(center.x + offset, center.y + half, color);
-                SetPixel(center.x - half, center.y + offset, color);
-                SetPixel(center.x + half, center.y + offset, color);
-            }
         }
 
         /// <summary>분석 모드면 색을 배경 쪽으로 눌러 데이터 레이어가 우선 읽히게 한다.</summary>
