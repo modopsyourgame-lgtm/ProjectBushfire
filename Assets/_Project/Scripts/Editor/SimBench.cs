@@ -6022,6 +6022,368 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 지도 한가운데에서 바깥으로 훑어 첫 가연 셀에 불을 붙인다.
+        /// 가운데가 도로·수면일 수 있어 한 점만 찍으면 시드에 따라 실패한다.
+        /// </summary>
+        private static bool TryIgniteNearCentre(FireGrid grid, out Vector2Int lit)
+        {
+            int cx = grid.Width / 2, cy = grid.Height / 2;
+
+            for (int radius = 0; radius < grid.Width / 2; radius++)
+            {
+                for (int oy = -radius; oy <= radius; oy++)
+                {
+                    for (int ox = -radius; ox <= radius; ox++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(ox), Mathf.Abs(oy)) != radius) continue;
+
+                        if (!grid.TryIgnite(cx + ox, cy + oy)) continue;
+
+                        lit = new Vector2Int(cx + ox, cy + oy);
+                        return true;
+                    }
+                }
+            }
+
+            lit = default;
+            return false;
+        }
+
+        /// <summary>
+        /// 지금 불의 <b>화두</b>(바람 방향으로 가장 멀리 나간 연소 셀)와 가로폭.
+        ///
+        /// BurningCentroid + 상수로 잡지 않는다. 불이 커지면 중심에서 60셀이
+        /// 화두보다 뒤일 수도 앞일 수도 있어, 같은 상수가 판마다 다른 자리를 뜻한다.
+        ///
+        /// 방향은 <see cref="SimConfig.WindDirection"/>을 쓴다.
+        /// <c>grid.SpreadDirection</c>은 연소 무게중심에서 뽑으므로 동시 발화가
+        /// 여러 건이면 못 쓴다 — CLAUDE.md에 그렇게 적혀 있다.
+        ///
+        /// <b>한계: 가장 큰 불 하나가 아니라 "가장 앞선 연소 셀" 하나만 본다.</b>
+        /// 동시 발화가 여러 건이면 그중 바람 아래쪽 끝 하나에만 선을 긋는다.
+        /// 미션 5·9·11이 동시 발화라 그 판에서는 나머지 불이 방치된다.
+        /// "어느 불에 그을까"는 또 하나의 정책이고 아직 안 정했다.
+        /// </summary>
+        private static bool TryFireHead(FireGrid grid, SimConfig config, out Vector2 head,
+                                        out Vector2 wind, out float crossSpanCells)
+        {
+            head = default;
+            crossSpanCells = 0f;
+
+            wind = config.WindDirection;
+            wind = wind.sqrMagnitude < 0.01f ? Vector2.right : wind.normalized;
+            var across = new Vector2(-wind.y, wind.x);
+
+            float bestAlong = float.MinValue;
+            float minAcross = float.MaxValue, maxAcross = float.MinValue;
+            bool any = false;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    CellState state = grid.GetCell(x, y).state;
+                    if (state != CellState.Burning && state != CellState.Igniting) continue;
+
+                    var point = new Vector2(x + 0.5f, y + 0.5f);
+                    float along = Vector2.Dot(point, wind);
+
+                    if (along > bestAlong) { bestAlong = along; head = point; }
+
+                    float cross = Vector2.Dot(point, across);
+                    minAcross = Mathf.Min(minAcross, cross);
+                    maxAcross = Mathf.Max(maxAcross, cross);
+                    any = true;
+                }
+            }
+
+            if (any) crossSpanCells = maxAcross - minAcross;
+            return any;
+        }
+
+        /// <summary>
+        /// 화두 앞(또는 위)에 바람과 직각인 선을 만든다.
+        ///
+        /// 길이는 <b>불의 가로폭 + 여유</b>와 <b>적재량</b> 중 작은 쪽이다.
+        /// 적재를 빈 지도에 버리지 않기 위함이다.
+        /// </summary>
+        /// <param name="aheadCells">화두에서 바람 방향으로 얼마나 앞에 그을지.</param>
+        /// <param name="maxCells">적재량이 허용하는 경로 셀 수.</param>
+        private static List<Vector2Int> BuildAerialLine(FireGrid grid, SimConfig config,
+                                                        float aheadCells, int maxCells)
+        {
+            if (!TryFireHead(grid, config, out Vector2 head, out Vector2 wind,
+                             out float crossSpan))
+                return null;
+
+            var across = new Vector2(-wind.y, wind.x);
+            Vector2 centre = head + wind * aheadCells;
+
+            // 불 가로폭에 양옆 6셀씩 물린다. 딱 맞게 그으면 옆으로 돌아 나간다.
+            int want = Mathf.CeilToInt(crossSpan) + 12;
+            int length = Mathf.Clamp(Mathf.Min(want, maxCells), 1, maxCells);
+            int half = length / 2;
+
+            var cells = new List<Vector2Int>();
+
+            for (int i = -half; i <= half; i++)
+            {
+                Vector2 point = centre + across * i;
+                int x = Mathf.FloorToInt(point.x), y = Mathf.FloorToInt(point.y);
+
+                if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+                if (cells.Count > 0 && cells[cells.Count - 1] == new Vector2Int(x, y)) continue;
+
+                cells.Add(new Vector2Int(x, y));
+            }
+
+            return cells.Count > 0 ? cells : null;
+        }
+
+        /// <summary>
+        /// 고정익에게 선 명령을 낸다. <b>이것이 벤치의 살포 정책이다.</b>
+        ///
+        /// SEAT와 LAT은 같은 선을 그으면 안 된다. 명령 경로는 같지만(UsesLine)
+        /// 싣는 것이 반대 성격이기 때문이다.
+        ///   SEAT 지연제  ApplyRetardant가 Unburnt가 아니면 <b>거부</b>한다.
+        ///                불 위에 그으면 한 셀도 안 먹으므로 화두 <b>앞</b>에 긋는다
+        ///   LAT  물      연소 셀에 진화 진행도를 준다. 앞에만 그으면 그 효과가
+        ///                통째로 버려지므로 화두 <b>위</b>에 긋는다
+        ///
+        /// ── 이 정책은 선택이다. 안 고른 대안과 이유 ──────────────
+        ///   (B) 측면 두 줄(바람과 평행) — 실제 소방에서 흔하고 정면 차단보다
+        ///       성공률이 높다. 적재를 반씩 나눠야 하고 어느 쪽에 얼마를 줄지가
+        ///       또 정책이 되어, 첫 정책으로는 변수가 많아 뒤로 미뤘다.
+        ///   (C) 불 둘레를 따라가는 호 — 가장 그럴듯하지만 경로 생성이 복잡하고
+        ///       경로가 조금만 달라져도 결과가 갈려 A/B 잡음이 커진다.
+        ///   (D) 건물·자산 앞에 긋기 — 격자에 "지킬 것"이 건물 연료 타입뿐이라
+        ///       목표를 고르는 규칙을 새로 만들어야 한다.
+        ///
+        /// 앞 거리 8셀의 근거는 <see cref="RunFireHeadSpeedProbe"/>가 재는
+        /// 화두 전진 속도와 지연제 하드 차단 지속(농도 0.3까지 630시뮬초)이다.
+        /// </summary>
+        private static void OrderLineAircraft(FireGrid grid, Units.UnitManager units,
+                                              SimConfig config)
+        {
+            if (grid.BurningCount == 0) return;
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+            {
+                if (craft.Lost || !craft.UsesLine) continue;
+                if (craft.Activity != Units.AircraftActivity.Idle) continue;
+
+                // 적재량이 허용하는 경로 길이. 값을 아는 쪽에서 받아 쓴다 —
+                // 여기서 120·60을 박아 두면 애셋을 고칠 때 조용히 어긋난다.
+                float perCell = craft.CarriesRetardant
+                    ? config.RetardantLitresPerCell : config.LatLitresPerCell;
+
+                int maxCells = Mathf.Max(1, Mathf.FloorToInt(craft.Capacity / perCell));
+                float ahead = craft.CarriesRetardant ? SeatLineAheadCells : 0f;
+
+                List<Vector2Int> line = BuildAerialLine(grid, config, ahead, maxCells);
+                if (line != null) craft.OrderLine(line);
+            }
+        }
+
+        /// <summary>
+        /// SEAT가 화두에서 몇 셀 앞에 선을 긋나.
+        ///
+        /// 위아래로 좁힌 값이다.
+        ///   위  지연제 하드 차단이 630시뮬초까지만 산다(지속 6게임시간 ×
+        ///       FireTimeScale 24 = 900초, 그중 농도 0.3까지가 70%).
+        ///       그 안에 불이 닿아야 하므로 <b>화두 전진 속도 × 630초</b>가 상한이다.
+        ///   아래 뿌리는 순간 이미 타고 있으면 거부된다. 비행+살포가 10시뮬초
+        ///       남짓이라 그 사이 화두는 거의 안 움직인다 — 앞이기만 하면 된다.
+        /// </summary>
+        private const float SeatLineAheadCells = 8f;
+
+        /// <remarks>
+        /// 편성 무관 — 격자만 돌린다. 유닛을 만들지 않는다.
+        /// </remarks>
+        /// <summary>
+        /// 화두가 시뮬 1초에 몇 셀 나아가나. SEAT 선을 화두 앞 몇 셀에 그을지의 근거다.
+        ///
+        /// 추정으로 8셀을 잡아 뒀는데(0.06셀/시뮬초 가정) 그 가정을 여기서 잰다.
+        /// 상한은 지연제 하드 차단이 사는 630시뮬초 안에 불이 닿는 거리다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fire Head Speed")]
+        public static void RunFireHeadSpeedProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[화두 속도] 바람 방향으로 가장 멀리 나간 연소 셀의 전진 속도");
+            report.AppendLine("  유닛 없음 — 맨불이 퍼지는 속도다. 소방차가 붙으면 더 느려진다.");
+            report.AppendLine();
+            report.AppendLine("  재는 것은 <불이 N셀 앞으로 오기까지 걸린 시뮬초>다.");
+            report.AppendLine("  SEAT 선의 관건이 정확히 그것이다 — 지연제 하드 차단 630초 안에");
+            report.AppendLine("  불이 선에 닿아야 막는다. 닿기 전에 마르면 헛수고다.");
+            report.AppendLine();
+            report.AppendLine("   시드   +4셀    +8셀   +16셀   +32셀   불 꺼짐   가장 멀리");
+
+            var reach8 = new List<float>();
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildScoringConfig(seed);
+                if (config == null) return;
+
+                var grid = new FireGrid(config);
+
+                // 맨불을 직접 붙인다. BeginNextFire는 판을 무장만 하고 실제 착화는
+                // Mission.Tick이 한다 — 처음에 grid.Tick만 돌려 놓고 "속도 0"을
+                // 열두 시드에서 똑같이 받았다. 유닛 없이 재려면 이쪽이 맞다.
+                if (!TryIgniteNearCentre(grid, out Vector2Int lit))
+                {
+                    report.AppendLine($"  {seed,5} 착화 실패 — 가연 셀을 못 찾았다");
+                    continue;
+                }
+
+                float step = config.TickInterval;
+                float start = -1f, furthest = 0f, wentOut = -1f;
+                var reachedAt = new Dictionary<int, float>();
+
+                for (float t = 0f; t <= 2000f; t += step)
+                {
+                    grid.Tick(step);
+
+                    if (!TryFireHead(grid, config, out Vector2 head, out Vector2 wind, out _))
+                    {
+                        // 화선이 사라졌다. "안 움직였다"와 구분해서 적어야 한다 —
+                        // 둘 다 0으로 찍으면 계기가 거짓말한다.
+                        if (start >= 0f && wentOut < 0f) wentOut = t;
+                        break;
+                    }
+
+                    float along = Vector2.Dot(head, wind);
+                    if (start < 0f) start = along;
+
+                    float advance = along - start;
+                    furthest = Mathf.Max(furthest, advance);
+
+                    foreach (int mark in new[] { 4, 8, 16, 32 })
+                        if (!reachedAt.ContainsKey(mark) && advance >= mark) reachedAt[mark] = t;
+                }
+
+                string At(int mark) => reachedAt.TryGetValue(mark, out float v)
+                    ? v.ToString("F0", CultureInfo.InvariantCulture) : "못감";
+
+                if (reachedAt.TryGetValue(8, out float t8)) reach8.Add(t8);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,6} {2,7} {3,7} {4,7} {5,9} {6,9:F0}셀",
+                    seed, At(4), At(8), At(16), At(32),
+                    wentOut >= 0f ? wentOut.ToString("F0", CultureInfo.InvariantCulture) : "안꺼짐",
+                    furthest));
+            }
+
+            report.AppendLine();
+
+            if (reach8.Count > 0)
+            {
+                reach8.Sort();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  8셀까지 걸린 시간 — 최소 {0:F0} · 중앙값 {1:F0} · 최대 {2:F0} 시뮬초 " +
+                    "({3}/{4}시드가 8셀에 닿았다)",
+                    reach8[0], reach8[reach8.Count / 2], reach8[reach8.Count - 1],
+                    reach8.Count, LargeFireSeeds.Length));
+            }
+
+            report.AppendLine();
+            report.AppendLine($"  판정 — SEAT 앞 거리 {SeatLineAheadCells:F0}셀이 맞으려면");
+            report.AppendLine("  '8셀까지 걸린 시간'이 630시뮬초보다 <b>작아야</b> 한다.");
+            report.AppendLine("  크면 지연제가 마른 뒤에 불이 도착한다 — 그때는 거리를 줄여야 한다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 중형 헬기 2 · <b>SEAT 1 · LAT 1</b>.
+        /// 고정익을 넣고 선 명령을 켠 쪽과 끈 쪽을 나란히 돌린다.
+        /// </remarks>
+        /// <summary>
+        /// 고정익 선 명령이 판을 어떻게 바꾸나. 켠 쪽과 끈 쪽을 같은 시드로 돌린다.
+        ///
+        /// 끈 쪽이 지금까지의 상태다 — SEAT·LAT을 사 놓고도 한 번도 안 띄운 판.
+        /// 그래서 크게 움직여도 이상한 것이 아니다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Fixed Wing Line")]
+        public static void RunFixedWingLineBench()
+        {
+            const float Revenue = 6f;
+            const float Cap = 0.55f;
+
+            // 고정익은 프로필로만 생긴다. RunMissionWith의 helis 인자는 중형 헬기만
+            // 띄운다 — 처음에 profile: null로 돌려 놓고 "SEAT 1 · LAT 1"이라고 적었다가
+            // 열두 시드가 소수점까지 같고 지연제 0셀로 나왔다. 기체가 아예 없었다.
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+
+            if (catalog == null) { Debug.LogError("[고정익] ShopCatalog.asset이 없다."); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[고정익 선 명령] 미션 9 · 시드 {LargeFireSeeds.Length}개 · 비화 켬");
+            report.AppendLine("  편성 소방차 3 · 대원 1 · 중형 헬기 2 · SEAT 1 · LAT 1");
+            report.AppendLine("  끔 = 지금까지의 상태(사 놓고 한 번도 안 띄움) · 켬 = 선 명령");
+            report.AppendLine();
+            report.AppendLine("   시드   소실(끔→켬)      진화(끔→켬)     점수(끔→켬)        지연제 뿌림/막음");
+
+            var lostOff = new List<float>(); var lostOn = new List<float>();
+            var supOff = new List<float>(); var supOn = new List<float>();
+            var scoreOff = new List<float>(); var scoreOn = new List<float>();
+            int totalApplied = 0, totalHeld = 0;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                var got = new ScoreParts[2];
+
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, Revenue, Cap, true);
+                    if (config == null) return;
+
+                    // 편성은 프로필로 만든다. 두 조건이 <b>같은 편성</b>이어야
+                    // 선 명령만의 차이가 나온다.
+                    var profile = new Game.PlayerProfile(catalog);
+                    profile.Earn(1000000f);
+                    profile.TryBuy(Game.UpgradeKind.MediumHeli, out _);
+                    profile.TryBuy(Game.UpgradeKind.MediumHeli, out _);
+                    profile.TryBuy(Game.UpgradeKind.Seat, out _);
+                    profile.TryBuy(Game.UpgradeKind.Lat, out _);
+
+                    got[pass] = RunMissionWith(config, seed, 9, 0, profile,
+                                               orderLines: pass == 1);
+                }
+
+                lostOff.Add(got[0].lostCells); lostOn.Add(got[1].lostCells);
+                supOff.Add(got[0].suppressedCells); supOn.Add(got[1].suppressedCells);
+                scoreOff.Add(got[0].Final); scoreOn.Add(got[1].Final);
+
+                totalApplied += got[1].retardantApplied;
+                totalHeld += got[1].retardantHeld;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,6}→{2,-7} {3,5}→{4,-7} {5,8:F0}→{6,-9:F0} {7,7}/{8}",
+                    seed, got[0].lostCells, got[1].lostCells,
+                    got[0].suppressedCells, got[1].suppressedCells,
+                    got[0].Final, got[1].Final,
+                    got[1].retardantApplied, got[1].retardantHeld));
+            }
+
+            float Mid(List<float> values) { values.Sort(); return values[values.Count / 2]; }
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  중앙값  소실 {0:F0} → {1:F0} · 진화 {2:F0} → {3:F0} · 점수 {4:F0} → {5:F0}",
+                Mid(lostOff), Mid(lostOn), Mid(supOff), Mid(supOn),
+                Mid(scoreOff), Mid(scoreOn)));
+            report.AppendLine();
+            report.AppendLine($"  지연제 — 뿌린 셀 누계 {totalApplied} · 실제로 막은 셀 누계 {totalHeld}");
+            report.AppendLine("  <b>막은 셀이 0이면 정책이 헛돈 것이다.</b> 선이 불과 안 만났거나,");
+            report.AppendLine("  뿌릴 때 이미 타고 있어 ApplyRetardant가 전부 거부한 것이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 순항 고도에서 기체가 지형에 파묻히는 자리가 있는가.
         ///
         /// 고도는 <b>바로 아래</b> 지표에서 재므로, 옆으로 뻗은 날개 밑이 솟아
@@ -8331,6 +8693,12 @@ namespace Bushfire.EditorTools
             public float dozerHire, sortie;
             public int sorties;
 
+            /// <summary>지연제 뿌린 셀 누계와 <b>실제로 막은</b> 셀 누계.</summary>
+            public int retardantApplied, retardantHeld;
+
+            /// <summary>진화 셀. lostCells와 짝이라 같이 들고 있어야 비교가 된다.</summary>
+            public int suppressedCells;
+
             public float RawTotal => raw * multiplier;
             public float Final => RawTotal - scaleCost;
         }
@@ -8385,7 +8753,8 @@ namespace Bushfire.EditorTools
         /// 소방차 3 · 대원 1 · 불도저 0 · 항공 0.
         /// </param>
         private static ScoreParts RunMissionWith(SimConfig config, int seed, int missionNumber,
-                                                 int helis, Game.PlayerProfile profile = null)
+                                                 int helis, Game.PlayerProfile profile = null,
+                                                 bool orderLines = false)
         {
             var grid = new FireGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
@@ -8427,6 +8796,9 @@ namespace Bushfire.EditorTools
                 {
                     nextAir = mission.ElapsedGameMinutes + 5f;
                     OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+
+                    // 고정익은 점 목표를 안 받는다. 선을 따로 그어 준다.
+                    if (orderLines) OrderLineAircraft(grid, units, config);
                 }
             }
 
@@ -8464,6 +8836,9 @@ namespace Bushfire.EditorTools
                 dozerHire = s.DozerHireCost,
                 sortie = s.SortieCost,
                 sorties = s.Sorties,
+                retardantApplied = grid.RetardantCellsApplied,
+                retardantHeld = grid.RetardantHeldCells,
+                suppressedCells = grid.SuppressedCount,
             };
         }
 
