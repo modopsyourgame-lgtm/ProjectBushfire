@@ -954,19 +954,24 @@ namespace Bushfire.Render
 
             if (spacing > 0f)
             {
-                foreach (Aircraft other in all)
+                // IReadOnlyList에는 IndexOf가 없다. 기체는 많아야 수십이라
+                // 훑어도 싸다.
+                int self = 0;
+                for (int i = 0; i < all.Count; i++)
+                    if (ReferenceEquals(all[i], craft)) { self = i; break; }
+
+                for (int index = 0; index < all.Count; index++)
                 {
+                    Aircraft other = all[index];
                     if (ReferenceEquals(other, craft) || other.Lost) continue;
 
                     Vector2 away = craft.Position - other.Position;
                     float distance = away.magnitude;
                     if (distance >= spacing) continue;
 
-                    // 정확히 겹쳤으면 밀 방향이 없다. 이름으로 갈라 결정론을 지킨다 —
-                    // 난수를 쓰면 프레임마다 다른 쪽으로 튄다.
                     Vector2 direction = distance > 0.001f
                         ? away / distance
-                        : new Vector2(craft.Name.Length % 2 == 0 ? 1f : -1f, 0.5f).normalized;
+                        : DegenerateDirection(self, index);
 
                     wanted += direction * (spacing - distance) * 0.5f;
                 }
@@ -979,6 +984,28 @@ namespace Bushfire.Render
             visual.nudge = Vector2.Lerp(visual.nudge, wanted, ease);
 
             return visual.nudge;
+        }
+
+        /// <summary>
+        /// 두 기체가 <b>정확히</b> 겹쳤을 때 밀 방향. 뺄셈이 0이라 방향이 없다.
+        ///
+        /// 목록 순서로 가른다. 예전에는 이름 길이 홀짝을 썼는데, 같은 홀짝끼리는
+        /// 같은 쪽으로 밀려 겹친 채로 남았다 — 실측에서 경헬기·중형헬기·LAT이
+        /// 100% 겹쳤고 SEAT만 빠져나왔다. 대수가 늘어 이름에 번호가 붙으면
+        /// (“SEAT” → “SEAT 1”) 누가 겹칠지가 통째로 뒤집히기까지 했다.
+        /// <b>이름은 배치를 정하는 값이 아니다.</b>
+        ///
+        /// 목록 순서는 판이 도는 동안 안 바뀌고 난수도 아니라 프레임마다 흔들리지
+        /// 않는다. 쌍마다 다른 축을 쓰되(황금각) 두 기체가 서로 <b>반대쪽</b>으로
+        /// 가도록 부호를 순서로 정한다 — 같은 쪽으로 밀면 영원히 겹쳐 있다.
+        /// </summary>
+        private static Vector2 DegenerateDirection(int self, int other)
+        {
+            // 황금각(rad). 쌍이 여럿이어도 축이 고르게 흩어진다.
+            float angle = Mathf.Min(self, other) * 2.39996323f;
+            var axis = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+
+            return self < other ? axis : -axis;
         }
 
         /// <summary>
