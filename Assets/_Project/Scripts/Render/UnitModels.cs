@@ -199,12 +199,16 @@ namespace Bushfire.Render
         private GroundModel dozerModel;
         private GroundModel crewModel;
 
+        /// <summary>탑승 표식. 지상 유닛과 달리 지표가 아니라 소방차에 얹힌다.</summary>
+        private Mesh helmetMesh;
+
         private Material bodyMaterial;
         private Material rotorMaterial;
         private Material discMaterial;
         private Material truckMaterial;
         private Material dozerMaterial;
         private Material crewMaterial;
+        private Material helmetMaterial;
 
         private FirePalette palette;
 
@@ -242,6 +246,7 @@ namespace Bushfire.Render
             yield return ("소방차", truckModel?.mesh);
             yield return ("불도저", dozerModel?.mesh);
             yield return ("대원분대", crewModel?.mesh);
+            yield return ("탑승헬멧", helmetMesh);
 
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
@@ -394,6 +399,28 @@ namespace Bushfire.Render
 
         /// <summary>대원 한 명의 표시 키(m). 소방차 높이 3.9m보다 낮아야 한다.</summary>
         private const float CrewPersonHeight = 3.2f;
+
+        /// <summary>
+        /// 탑승 표식(안전헬멧)의 밑동 반지름·높이(m).
+        ///
+        /// 지름 2.4m는 일반 줌(48셀 960m · 1080p, 1.125px/m)에서 2.7px다.
+        /// 1px 아래로는 어떤 색을 써도 안 보이므로 이보다 작게는 못 잡는다.
+        /// 소방차 폭이 3.75m라 표식이 차보다 넓어지지 않는 상한도 여기서 걸린다.
+        /// </summary>
+        private const float HelmetRadius = 1.2f;
+
+        private const float HelmetHeight = 1.4f;
+
+        /// <summary>
+        /// 표식을 소방차에서 얼마나 밀어 놓나(m). 화면 기준 오른쪽·위다.
+        ///
+        /// <b>소방차의 회전을 따라가지 않는다.</b> 카메라에 방위각 회전이 없어서
+        /// 월드 +X가 언제나 화면 오른쪽, +Z가 화면 위다. 차에 붙여 돌리면 차가
+        /// 남쪽으로 달릴 때 표식이 왼쪽 아래로 가서 "우측 위"가 깨진다.
+        ///
+        /// Y는 차 지붕(3.9m) 위로 올린다. 안 올리면 차체에 가려 안 보인다.
+        /// </summary>
+        private static readonly Vector3 HelmetOffset = new(3.4f, 3.0f, 3.0f);
 
         private IEnumerable<(string label, GroundModel model)> GroundModels()
         {
@@ -566,6 +593,7 @@ namespace Bushfire.Render
                 UnitMeshes.BuildCrewSquad(CrewSpread, CrewPersonWidth, CrewPersonHeight),
                 crewMaterial, scale: 1f);
 
+            helmetMesh = UnitMeshes.BuildCrewHelmet(HelmetRadius, HelmetHeight, 8);
         }
 
         private static GroundModel MakeGround(Mesh mesh, Material material,
@@ -648,9 +676,57 @@ namespace Bushfire.Render
                 Draw(model.mesh, material, matrix, camera);
             }
 
+            DrawCrewHelmets(units, camera, terrain, config, surfaceHeight);
+
             // 이번 프레임에 못 본 유닛의 상태는 버린다. 소실된 유닛이 사전에
             // 계속 쌓이지 않게 한다. 항공·지상을 다 그린 뒤에 한 번만 부른다.
             Prune();
+        }
+
+        /// <summary>
+        /// 대원을 태운 소방차에 안전헬멧 표식을 얹는다.
+        ///
+        /// 탑승 중에는 대원 몸통을 안 그리므로, 화면에서 "이 차에 대원이 탔다"를
+        /// 읽을 방법이 없었다. 표식은 <b>대원이 아니라 차</b> 쪽에 붙는다 —
+        /// 대원을 안 그린다는 규칙은 그대로 두고 차에 배지를 다는 것이다.
+        ///
+        /// 어느 차에 붙일지는 <see cref="CrewSquad.Carrier"/>가 정한다. 분대가
+        /// 여럿이면 차마다 다르므로 선두 차만 보면 안 된다.
+        ///
+        /// 자리는 그 차가 <b>실제로 그려진</b> 셀에서 낸다. 여기서 차선 보정을
+        /// 다시 계산하면 차와 표식이 서로 다른 차선에 놓인다.
+        /// </summary>
+        private void DrawCrewHelmets(IReadOnlyList<Unit> units, Camera camera,
+                                     Transform terrain, SimConfig config,
+                                     System.Func<float, float, float> surfaceHeight)
+        {
+            if (helmetMesh == null || helmetMaterial == null) return;
+
+            float cellSize = config.CellSizeMeters;
+
+            foreach (Unit unit in units)
+            {
+                if (unit is not CrewSquad { Lost: false, IsAboard: true } crew) continue;
+
+                FireTruck carrier = crew.Carrier;
+                if (carrier == null || carrier.Lost) continue;
+                if (!visuals.TryGetValue(carrier, out Visual visual)) continue;
+
+                Vector2 drawn = visual.lastDrawnCell;
+                float groundY = surfaceHeight(drawn.x, drawn.y);
+
+                var local = new Vector3(drawn.x * cellSize + HelmetOffset.x,
+                                        groundY + HelmetOffset.y,
+                                        drawn.y * cellSize + HelmetOffset.z);
+
+                Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
+
+                // 회전을 안 준다. 위 HelmetOffset 주석 참조 — 화면 기준 자리다.
+                var matrix = Matrix4x4.TRS(world, Quaternion.identity, Vector3.one);
+
+                groundDraws.Add(new DrawRecord(crew, "헬멧", helmetMesh, helmetMaterial, matrix));
+                Draw(helmetMesh, helmetMaterial, matrix, camera);
+            }
         }
 
         private static Model Make(Mesh body, Mesh blades, Mesh disc, Vector3 rotorOffset,
@@ -694,6 +770,7 @@ namespace Bushfire.Render
             truckMaterial = Opaque(lit, "UnitTruck", palette.FireTruckColor);
             dozerMaterial = Opaque(lit, "UnitDozer", palette.BulldozerColor);
             crewMaterial = Opaque(lit, "UnitCrew", palette.CrewSquadColor);
+            helmetMaterial = Opaque(lit, "UnitCrewHelmet", palette.CrewHelmetColor);
             rotorMaterial = Opaque(lit, "UnitRotor", palette.AircraftRotorColor);
             discMaterial = Transparent(lit, "UnitRotorDisc", palette.AircraftRotorDiscColor);
         }

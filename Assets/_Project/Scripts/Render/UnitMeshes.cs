@@ -216,6 +216,78 @@ namespace Bushfire.Render
         }
 
         /// <summary>
+        /// 안전헬멧 표식 — 대원을 태운 소방차에 붙는다.
+        ///
+        /// 위에서 <b>둥근 덩어리</b>로만 읽히면 된다. 기울기 75도에서는 챙도
+        /// 옆면 굴곡도 화면에 나타나지 않으므로 만들지 않는다 — 낮은 돔 하나다.
+        /// 고리 두 겹(밑동 → 어깨 → 꼭대기)이면 위에서 동심원으로 보여
+        /// 상자와 갈린다. 그 이상은 이 크기에서 셀 수 없는 디테일이다.
+        ///
+        /// 바닥면도 만든다. 화면에 안 나오지만 열어 두면 메시 검사가 뚫린
+        /// 것으로 잡고, 그 검사를 무디게 만들면 진짜 구멍을 놓친다.
+        /// </summary>
+        /// <param name="radius">밑동 반지름(m).</param>
+        /// <param name="height">전체 높이(m).</param>
+        /// <param name="segments">둘레 분할 수.</param>
+        public static Mesh BuildCrewHelmet(float radius, float height, int segments)
+        {
+            segments = Mathf.Max(6, segments);
+
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            // 고리 세 겹. 위로 갈수록 좁아져 돔이 된다.
+            float[] ringRadius = { radius, radius * 0.88f, radius * 0.52f };
+            float[] ringHeight = { 0f, height * 0.55f, height };
+
+            Vector3 At(int ring, int i)
+            {
+                float angle = i / (float)segments * Mathf.PI * 2f;
+                return new Vector3(Mathf.Cos(angle) * ringRadius[ring],
+                                   ringHeight[ring],
+                                   Mathf.Sin(angle) * ringRadius[ring]);
+            }
+
+            for (int ring = 0; ring < 2; ring++)
+            {
+                for (int i = 0; i < segments; i++)
+                {
+                    Vector3 a = At(ring, i), b = At(ring, i + 1);
+                    Vector3 c = At(ring + 1, i), d = At(ring + 1, i + 1);
+
+                    // 바깥을 향하게 감는다. 아래 고리에서 위 고리로 올라가는
+                    // 순서를 지키면 각이 커지는 쪽이 바깥이 된다.
+                    int at = verts.Count;
+                    verts.Add(a); verts.Add(c); verts.Add(d); verts.Add(b);
+
+                    tris.Add(at); tris.Add(at + 1); tris.Add(at + 2);
+                    tris.Add(at); tris.Add(at + 2); tris.Add(at + 3);
+                }
+            }
+
+            // 꼭대기 뚜껑(법선 +Y)과 바닥(법선 -Y). 감는 방향이 서로 반대다.
+            var top = new Vector3(0f, height, 0f);
+            var bottom = Vector3.zero;
+
+            // 감는 순서가 뚜껑과 바닥에서 서로 반대다. 처음에 둘을 맞바꿔 놓았다가
+            // 메시 검사에서 "꼭대기면이아래향함 89"로 잡혔다 — 위에서 내려다보면
+            // 뚜껑 속이 들여다보이는 상태였다. BuildRotorDisc와 같은 규약을 쓴다:
+            // 각이 커지는 쪽으로 감으면 +Y, 반대로 감으면 -Y다.
+            for (int i = 0; i < segments; i++)
+            {
+                int at = verts.Count;
+                verts.Add(top); verts.Add(At(2, i + 1)); verts.Add(At(2, i));
+                tris.Add(at); tris.Add(at + 1); tris.Add(at + 2);
+
+                at = verts.Count;
+                verts.Add(bottom); verts.Add(At(0, i)); verts.Add(At(0, i + 1));
+                tris.Add(at); tris.Add(at + 1); tris.Add(at + 2);
+            }
+
+            return Finish(verts, tris, "CrewHelmet");
+        }
+
+        /// <summary>
         /// 세로 배치 쌍발 동체. 로터가 앞뒤에 하나씩이라 꼬리 붐이 없다.
         /// 위에서 보면 굵은 몸통 하나에 원 두 개가 앞뒤로 얹힌 모양이다.
         /// </summary>

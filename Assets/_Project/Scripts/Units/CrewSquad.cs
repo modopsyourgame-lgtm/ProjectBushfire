@@ -33,6 +33,12 @@ namespace Bushfire.Units
         /// <summary>소방차에 타고 있는지. 기본은 탑승 상태로 시작한다.</summary>
         public bool IsAboard { get; private set; }
 
+        /// <summary>
+        /// 지금 타고 있는(또는 소속된) 소방차. 렌더가 탑승 표식을 <b>그 차에</b>
+        /// 붙이려면 어느 차인지 알아야 한다 — 분대가 여럿이면 차마다 다르다.
+        /// </summary>
+        public FireTruck Carrier => carrier;
+
         private readonly List<string> members = new();
         private readonly List<string> injured = new();
 
