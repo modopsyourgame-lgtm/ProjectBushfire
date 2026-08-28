@@ -26,7 +26,7 @@ namespace Bushfire.Render
         [SerializeField] private TreeLibrary treeLibrary;
 
         [Header("유닛 표시")]
-        [Tooltip("유닛 사각형의 한 변 길이(셀).")]
+        [Tooltip("적재량 게이지의 길이 기준(셀). 예전 유닛 사각형의 한 변이었다.")]
         [SerializeField] private int unitMarkerSize = 3;
 
         [Tooltip("선택된 소방차의 목표 후보를 전부 흐리게 칠한다.\n" +
@@ -79,10 +79,6 @@ namespace Bushfire.Render
         private bool[] dangerMask;
         private Mesh terrainMesh;
 
-        // 유닛 표식용. 색 종류가 몇 개 안 되므로 재질을 색마다 하나씩 캐시한다.
-        private Mesh markerMesh;
-        private readonly Dictionary<Color32, Material> markerMaterials = new();
-
         private Texture2D texture;
         private Color32[] buffer;
         private Material instancedMaterial;
@@ -91,7 +87,7 @@ namespace Bushfire.Render
         // 데이터를 읽지만 출력이 다르므로 클래스를 나눠 둔다.
         private readonly TreeScatter trees = new();
 
-        // 유닛 몸통. 지금은 헬기 두 기종만 3D이고 나머지는 아래의 판을 쓴다.
+        // 유닛 몸통. 지상·항공을 통틀어 유닛 전부가 여기서 3D로 그려진다.
         private readonly UnitModels unitModels = new();
 
         // 선택 원·경로 선. 텍스처가 아니라 지형을 따라가는 3D 리본이다.
@@ -288,110 +284,14 @@ namespace Bushfire.Render
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
             }
-            DrawUnitMarkers();
         }
 
-        /// <summary>
-        /// 유닛 표식을 지면에 세운다.
-        ///
-        /// 기울인 카메라에서는 바닥에 칠한 사각형이 누운 판으로 보인다. 그래서
-        /// 몸통만 수직 판(빌보드)으로 빼고, 경로·위험 구역·선택 테두리처럼 지면에
-        /// 붙는 것이 맞는 표시는 그대로 텍스처에 남겼다.
-        ///
-        /// 방위각 회전이 없으므로 카메라는 항상 +Z를 향한다 — 판을 매 프레임
-        /// 카메라 쪽으로 돌릴 필요 없이 고정 방향으로 세우면 된다.
-        ///
-        /// 실제 스프라이트는 아직 없다. 지금은 색 판이고, 스프라이트가 생기면
-        /// 이 판의 재질만 갈아끼우면 된다.
-        /// </summary>
-        private void DrawUnitMarkers()
-        {
-            if (units == null || ViewCamera == null || palette == null || simConfig == null) return;
-            if (markerMesh == null) markerMesh = BuildQuad();
-
-            float cellSize = simConfig.CellSizeMeters;
-            float size = unitMarkerSize * cellSize;
-
-            foreach (Unit unit in units.Units)
-            {
-                if (unit.Lost) continue;
-
-                // 탑승한 대원은 소방차와 겹치므로 따로 그리지 않는다.
-                if (unit is CrewSquad { IsAboard: true }) continue;
-
-                // 3D 몸통이 있는 유닛은 판을 안 그린다. 같이 그리면 겹친다.
-                // 남는 것은 고정익(SEAT·LAT)뿐이고 그건 아직 판이다.
-                if (unit is Aircraft { Kind: AircraftKind.LightHeli or AircraftKind.MediumHeli }
-                    or FireTruck or Bulldozer or CrewSquad)
-                    continue;
-
-                Color32 color = unit switch
-                {
-                    FireTruck => palette.FireTruckColor,
-                    Bulldozer => palette.FirebreakPlanColor,
-                    Aircraft => palette.AircraftColor,
-                    _ => palette.CrewSquadColor,
-                };
-
-                // 판 아래 모서리를 지표에 정확히 붙인다. 메시 원점이 한가운데라
-                // 절반만큼 올려야 파묻히지도 뜨지도 않는다.
-                float groundY = SurfaceHeightAt(unit.Position.x, unit.Position.y);
-                Vector3 local = new Vector3(unit.Position.x * cellSize,
-                                            groundY + size * 0.5f,
-                                            unit.Position.y * cellSize);
-
-                var parameters = new RenderParams(MarkerMaterial(color))
-                {
-                    camera = ViewCamera,
-                    shadowCastingMode = ShadowCastingMode.Off,
-                    receiveShadows = false,
-                    worldBounds = new Bounds(transform.TransformPoint(local), Vector3.one * size * 2f),
-                };
-
-                Graphics.RenderMesh(parameters, markerMesh, 0,
-                                    transform.localToWorldMatrix *
-                                    Matrix4x4.TRS(local, Quaternion.identity, Vector3.one * size));
-            }
-        }
-
-        /// <summary>
-        /// XY 평면에 선 단위 사각형. 법선이 -Z라 카메라(+Z를 보는) 쪽을 향한다.
-        /// 방위각 회전이 없으므로 이 방향은 영원히 맞다.
-        /// </summary>
-        private static Mesh BuildQuad()
-        {
-            var mesh = new Mesh { name = "UnitMarkerQuad" };
-            mesh.SetVertices(new List<Vector3>
-            {
-                new(-0.5f, -0.5f, 0f), new(0.5f, -0.5f, 0f),
-                new(-0.5f,  0.5f, 0f), new(0.5f,  0.5f, 0f),
-            });
-            mesh.SetTriangles(new List<int> { 0, 2, 1, 2, 3, 1 }, 0);
-            mesh.SetNormals(new List<Vector3>
-            {
-                Vector3.back, Vector3.back, Vector3.back, Vector3.back,
-            });
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        /// <summary>
-        /// 색마다 재질 하나. 종류가 네댓 개뿐이라 사전 하나면 충분하고,
-        /// 매 프레임 새로 만들면 재질이 프레임마다 쌓여 메모리가 샌다.
-        /// </summary>
-        private Material MarkerMaterial(Color32 color)
-        {
-            if (markerMaterials.TryGetValue(color, out Material cached)) return cached;
-
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-
-            var material = new Material(shader) { name = $"UnitMarker_{color}" };
-            material.SetColor("_BaseColor", color);
-
-            markerMaterials[color] = material;
-            return material;
-        }
+        // 유닛 표식을 판(빌보드)으로 세우던 DrawUnitMarkers를 걷어냈다.
+        //
+        // 유닛 종류가 전부 3D 몸통으로 넘어가면서 이 함수는 어떤 유닛도 그리지
+        // 않게 됐다 — 소방차·불도저·대원은 물론 헬기도 고정익도 이제 UnitModels가
+        // 그린다. 경로·위험 구역·선택 원처럼 지면에 붙는 것이 맞는 표시는
+        // 텍스처와 리본에 그대로 남아 있다.
 
         /// <summary>
         /// 나무 스캐터를 붙인다. 라이브러리가 비어 있으면 프로젝트에서 찾는다 —

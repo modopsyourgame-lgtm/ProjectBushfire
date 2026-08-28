@@ -7,7 +7,8 @@ using Bushfire.Units;
 namespace Bushfire.Render
 {
     /// <summary>
-    /// 유닛 몸통을 3D 메시로 그린다. 지금은 헬기 두 기종만이고 나머지는 판이다.
+    /// 유닛 몸통을 3D 메시로 그린다. 유닛 전부가 여기로 온다 — 판(빌보드)으로
+    /// 그리던 표식은 남지 않았다.
     ///
     /// 유닛은 수십 개뿐이라 나무처럼 인스턴싱·청크 캐시가 필요 없다.
     /// 기당 드로우 몇 번이면 끝난다.
@@ -46,10 +47,55 @@ namespace Bushfire.Render
             public Mesh disc;
 
             /// <summary>
-            /// 동체 바닥이 원점보다 얼마나 아래인지(m). 착륙했을 때 이만큼 띄워야
-            /// 땅에 묻히지 않는다. 메시 경계에서 바로 읽으므로 치수를 바꿔도 따라온다.
+            /// 로터·프로펠러를 동체 어디에 얹나(로컬 m). 헬기는 동체 위,
+            /// 고정익은 허브 좌표가 메시 안에 이미 들어 있어 0이다.
             /// </summary>
-            public float groundClearance;
+            public Vector3 rotorOffset;
+
+            /// <summary>
+            /// 멈춘 날개를 접을 때 어느 축을 줄이나. 1이면 접히고 0이면 그대로 둔다.
+            ///
+            /// 헬기 로터는 수평이라 XZ를 접고(두께인 Y는 남긴다), 프로펠러는
+            /// 수직이라 XY를 접는다(두께인 Z를 남긴다). 알파로 흐리는 방법은
+            /// 불투명 재질에서 안 먹어 이미 한 번 버렸다 — 크기를 접는 쪽이다.
+            ///
+            /// 접기는 <b>모델 원점</b>을 기준으로 한다. 축이 여럿인 기종(탠덤 헬기,
+            /// 4발 LAT)에서는 접히는 동안 축들이 가운데로 딸려 온다. 지금은
+            /// <see cref="ParkedAtPad"/>가 늘 false라 멈춘 날개가 그려지는 일이
+            /// 없어 화면에 나타나지 않는다. 착륙장이 생겨 이 경로가 살아나면
+            /// 허브마다 따로 접어야 한다.
+            /// </summary>
+            public Vector3 bladeFoldAxes = new(1f, 0f, 1f);
+
+            /// <summary>
+            /// 회전면 하나의 반지름(m)과 개수. 진단이 원반 지름을 여기서 받는다 —
+            /// 메시 경계에서 되뽑으면 4발 LAT에서 "지름 22m"가 나온다(바깥
+            /// 프로펠러 끝에서 끝까지다). 값을 아는 쪽에서 받아 쓴다.
+            /// </summary>
+            public float rotorRadius;
+
+            public int rotorCount = 1;
+
+            /// <summary>회전면이 수직인가(프로펠러). 수평이면 헬기 로터다.</summary>
+            public bool propeller;
+
+            /// <summary>
+            /// 기체 <b>전체</b>의 최저점이 원점보다 얼마나 아래인지(m). 로터 자리를
+            /// 얹은 뒤의 날개·원반까지 포함한다. 메시 경계에서 바로 읽으므로
+            /// 치수를 바꿔도 따라온다.
+            /// </summary>
+            public float lowestY;
+
+            /// <summary>
+            /// 착륙했을 때 이만큼 띄워야 땅에 묻히지 않는다.
+            ///
+            /// 동체가 아니라 <b>최저점</b>으로 잡는다. 동체만 보고 잡았더니 고정익
+            /// 프로펠러 원반이 지름의 절반만큼 땅에 묻혔다 — SEAT 1.06m, LAT
+            /// 0.59m. 최저점으로 잡으면 동체가 그만큼 떠서 착륙 장치 위에 선 것처럼
+            /// 보이는데, 프로펠러기가 실제로 그렇게 서 있으므로 그쪽이 맞다.
+            /// 헬기는 로터가 동체 위라 값이 안 바뀐다.
+            /// </summary>
+            public float groundClearance => -lowestY;
         }
 
         /// <summary>기체 하나의 그리기 전용 상태. 시뮬은 이런 것을 모른다.</summary>
@@ -102,7 +148,52 @@ namespace Bushfire.Render
             public Mesh mesh;
             public Material material;
             public float groundClearance;
+
+            /// <summary>
+            /// 이 종류만의 표시 배율. 차량은 <see cref="DisplayScale"/>을 쓰고
+            /// 대원만 1.0이다 — 대원 메시는 실제 치수가 아니라 이미 표시 치수로
+            /// 만들어져 있다. 이유는 <see cref="EnsureGroundModels"/> 참조.
+            /// </summary>
+            public float scale = DisplayScale;
         }
+
+        /// <summary>
+        /// 직전에 <b>실제로 넘긴</b> 그리기 하나. 진단이 이것만 읽는다.
+        ///
+        /// 그리기 조건을 진단이 다시 판정하면 화면과 다른 답을 볼 수 있다 —
+        /// "그려졌다고 계산했는데 화면에 없다"가 정확히 그 경우다. 그래서
+        /// <see cref="Graphics.RenderMesh"/>에 넘긴 것을 그대로 쌓아 둔다.
+        /// </summary>
+        public readonly struct DrawRecord
+        {
+            public DrawRecord(Unit unit, string part, Mesh mesh, Material material,
+                              Matrix4x4 matrix)
+            {
+                this.unit = unit;
+                this.part = part;
+                this.mesh = mesh;
+                this.material = material;
+                this.matrix = matrix;
+            }
+
+            public readonly Unit unit;
+            public readonly string part;
+            public readonly Mesh mesh;
+
+            /// <summary>실제로 넘긴 재질. 선택 발광이 걸렸는지를 여기서 읽는다.</summary>
+            public readonly Material material;
+
+            public readonly Matrix4x4 matrix;
+        }
+
+        private readonly List<DrawRecord> groundDraws = new();
+        private readonly List<DrawRecord> airDraws = new();
+
+        /// <summary>직전 <see cref="DrawGroundUnits"/>가 넘긴 그리기 전부.</summary>
+        public IReadOnlyList<DrawRecord> LastGroundDraws => groundDraws;
+
+        /// <summary>직전 <see cref="DrawAircraft"/>가 넘긴 그리기 전부.</summary>
+        public IReadOnlyList<DrawRecord> LastAirDraws => airDraws;
 
         private GroundModel truckModel;
         private GroundModel dozerModel;
@@ -154,7 +245,7 @@ namespace Bushfire.Render
 
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
-                string label = pair.Key == AircraftKind.LightHeli ? "경헬기" : "중형헬기";
+                string label = KindLabel(pair.Key);
 
                 yield return ($"{label} 동체", pair.Value.body);
                 yield return ($"{label} 날개", pair.Value.blades);
@@ -162,42 +253,49 @@ namespace Bushfire.Render
             }
         }
 
+        /// <summary>진단 표에 찍히는 기종 이름. 한 곳에서만 정한다.</summary>
+        private static string KindLabel(AircraftKind kind) => kind switch
+        {
+            AircraftKind.LightHeli => "경헬기",
+            AircraftKind.MediumHeli => "중형헬기",
+            AircraftKind.Seat => "SEAT",
+            _ => "LAT",
+        };
+
         /// <summary>
         /// 기종·상태별로 어디에 얼마나 뜨는지. 배치 계산이 여기 한 곳에만 있으므로
         /// 진단도 같은 값을 읽는다 — 진단이 따로 계산하면 그건 다른 것을 재는 것이다.
         /// </summary>
-        public string DescribePlacement(float cellSize, float minZoomCells)
+        public string DescribePlacement(float cellSize, float minZoomCells,
+                                        float tiltDegrees)
         {
             var text = new System.Text.StringBuilder();
-            text.AppendLine("기종      상태        고도(m)  띄움(m)  동체바닥-지표(m)  로터지름");
+            text.AppendLine("기종      상태        고도(m)  띄움(m)  최저점-지표  동체바닥-지표  회전면지름");
 
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
-                string label = pair.Key == AircraftKind.LightHeli ? "경헬기  " : "중형헬기";
+                string label = KindLabel(pair.Key).PadRight(8);
                 Model model = pair.Value;
 
                 float lift = model.groundClearance * DisplayScale;
-                float rotor = model.disc.bounds.size.x * DisplayScale;
+                float rotor = model.rotorRadius * 2f * DisplayScale;
 
                 foreach (AircraftActivity activity in new[]
-                         { AircraftActivity.Idle, AircraftActivity.Scooping,
-                           AircraftActivity.Outbound })
+                         { AircraftActivity.Idle, AircraftActivity.Loading,
+                           AircraftActivity.Scooping, AircraftActivity.Outbound })
                 {
-                    float altitude = activity switch
-                    {
-                        AircraftActivity.Idle => 0f,
-                        AircraftActivity.Scooping => HoverAltitude,
-                        _ => CruiseAltitude,
-                    };
+                    float altitude = AltitudeFor(activity);
 
-                    // 동체 바닥이 지표에서 얼마나 떨어지는지. 0이면 딱 닿고,
-                    // 음수면 묻힌 것이다.
-                    float bottom = altitude + lift + model.body.bounds.min.y * DisplayScale;
+                    // 최저점이 지표에서 얼마나 떨어지는지. 0이면 딱 닿고 음수면
+                    // 묻힌 것이다. 동체 바닥은 그보다 위일 수 있다 — 고정익은
+                    // 프로펠러가 더 아래로 내려오므로 동체가 떠서 선다.
+                    float lowest = altitude + lift + model.lowestY * DisplayScale;
+                    float bodyBottom = altitude + lift + model.body.bounds.min.y * DisplayScale;
 
                     text.AppendLine(string.Format(
                         System.Globalization.CultureInfo.InvariantCulture,
-                        "{0}  {1,-10} {2,7:F1} {3,8:F1} {4,17:F2} {5,9:F1}m",
-                        label, activity, altitude, lift, bottom, rotor));
+                        "{0}  {1,-10} {2,7:F1} {3,8:F1} {4,12:F2} {5,14:F2} {6,9:F1}m",
+                        label, activity, altitude, lift, lowest, bodyBottom, rotor));
                 }
             }
 
@@ -205,56 +303,120 @@ namespace Bushfire.Render
             EnsureGroundModels();
 
             text.AppendLine();
-            text.AppendLine("지상유닛   띄움(m)  바닥-지표(m)   길이(m)  폭(m)");
+            text.AppendLine("지상유닛   배율  띄움(m)  바닥-지표(m)   길이(m)  폭(m)  높이(m)");
 
-            foreach ((string label, GroundModel ground) in new[]
-                     { ("소방차", truckModel), ("불도저", dozerModel), ("대원분대", crewModel) })
+            foreach ((string label, GroundModel ground) in GroundModels())
             {
-                float lift = ground.groundClearance * DisplayScale;
-                float bottom = lift + ground.mesh.bounds.min.y * DisplayScale;
+                float lift = ground.groundClearance * ground.scale;
+                float bottom = lift + ground.mesh.bounds.min.y * ground.scale;
 
                 text.AppendLine(string.Format(
                     System.Globalization.CultureInfo.InvariantCulture,
-                    "{0,-10} {1,7:F2} {2,13:F2} {3,9:F1} {4,7:F1}",
-                    label, lift, bottom,
-                    ground.mesh.bounds.size.z * DisplayScale,
-                    ground.mesh.bounds.size.x * DisplayScale));
+                    "{0,-10} {1,4:F1} {2,7:F2} {3,13:F2} {4,9:F1} {5,6:F1} {6,7:F1}",
+                    label, ground.scale, lift, bottom,
+                    ground.mesh.bounds.size.z * ground.scale,
+                    ground.mesh.bounds.size.x * ground.scale,
+                    ground.mesh.bounds.size.y * ground.scale));
             }
 
-            // 최대 확대에서 화면에 얼마나 크게 보이는지(1080p).
+            // 화면에서 실제로 갈리는지가 관건이다. 두 확대도에서 같이 본다.
             float span = minZoomCells * cellSize;
+            float normal = NormalZoomCells * cellSize;
+
             text.AppendLine();
-            text.AppendLine($"최대 확대 화면 세로 {minZoomCells:F0}셀 = {span:F0}m (1080p 기준)");
+            text.AppendLine($"항공기 크기 — 최대확대 {minZoomCells:F0}셀 {span:F0}m · " +
+                            $"일반줌 {NormalZoomCells:F0}셀 {normal:F0}m (1080p 세로)");
+            text.AppendLine("기종      전폭(m)  최대/일반(px)   길이(m)  최대/일반(px)  " +
+                            "회전면  개수  투영높이(px) 최대/일반");
 
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
-                string label = pair.Key == AircraftKind.LightHeli ? "경헬기" : "중형헬기";
-                float rotor = pair.Value.disc.bounds.size.x * DisplayScale;
-                float length = pair.Value.body.bounds.size.z * DisplayScale;
+                Model model = pair.Value;
 
-                text.AppendLine($"  {label,-8} 로터 지름 {rotor,5:F1}m = {rotor / span * 1080f,4:F0}px · " +
-                                $"동체 길이 {length,5:F1}m = {length / span * 1080f,4:F0}px");
+                float wide = model.body.bounds.size.x * DisplayScale;
+                float length = model.body.bounds.size.z * DisplayScale;
+                float rotor = model.rotorRadius * 2f * DisplayScale;
+
+                // 회전면이 화면에서 차지하는 세로 길이. 헬기 원반은 수평이라
+                // 기울기의 sin, 프로펠러는 수직이라 cos이 곱해진다 — 같은 지름을
+                // 그대로 적으면 프로펠러를 3.7배 크게 보고하는 셈이 된다.
+                float tiltRad = tiltDegrees * Mathf.Deg2Rad;
+                float projected = rotor * (model.propeller ? Mathf.Cos(tiltRad)
+                                                           : Mathf.Sin(tiltRad));
+
+                text.AppendLine(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "{0,-8} {1,7:F1} {2,6:F0}/{3,-6:F0} {4,9:F1} {5,6:F0}/{6,-6:F0} " +
+                    "{7,6:F1} {8,5} {9,8:F0}/{10:F1}",
+                    KindLabel(pair.Key), wide,
+                    wide / span * 1080f, wide / normal * 1080f,
+                    length,
+                    length / span * 1080f, length / normal * 1080f,
+                    rotor, model.rotorCount,
+                    projected / span * 1080f, projected / normal * 1080f));
             }
-
-            // 일반 줌에서도 갈리는지가 실제 관건이다.
-            float normal = 48f * cellSize;
 
             text.AppendLine();
             text.AppendLine($"지상유닛 크기 — 최대확대 {span:F0}m · 일반줌 {normal:F0}m 기준");
 
-            foreach ((string label, GroundModel ground) in new[]
-                     { ("소방차", truckModel), ("불도저", dozerModel), ("대원분대", crewModel) })
+            foreach ((string label, GroundModel ground) in GroundModels())
             {
-                float len = ground.mesh.bounds.size.z * DisplayScale;
-                float wide = ground.mesh.bounds.size.x * DisplayScale;
+                float len = ground.mesh.bounds.size.z * ground.scale;
+                float wide = ground.mesh.bounds.size.x * ground.scale;
 
                 text.AppendLine($"  {label,-8} 길이 {len,5:F1}m " +
                                 $"최대확대 {len / span * 1080f,4:F0}px · 일반줌 {len / normal * 1080f,4:F0}px " +
                                 $"| 폭 {wide,4:F1}m 일반줌 {wide / normal * 1080f,4:F0}px");
             }
 
+            // 대원은 덩어리 하나가 아니라 다섯이다. 분대 전체가 커도 사람 하나가
+            // 1px이면 안 보인다 — 실제로 그래서 안 보였다.
+            float person = CrewPersonWidth;
+
+            text.AppendLine($"  {"└ 사람 하나",-8} 폭  {person,4:F1}m " +
+                            $"최대확대 {person / span * 1080f,4:F0}px · " +
+                            $"일반줌 {person / normal * 1080f,4:F1}px");
+
             return text.ToString();
         }
+
+        /// <summary>진단이 기준으로 삼는 "일반 줌"(화면 세로 셀 수).</summary>
+        private const float NormalZoomCells = 48f;
+
+        /// <summary>
+        /// 대원 한 명의 표시 폭(m). <see cref="EnsureGroundModels"/>가 넘기는 값과
+        /// 같아야 하므로 여기 한 곳에서 정하고 양쪽이 받아 쓴다.
+        /// </summary>
+        private const float CrewPersonWidth = 2.2f;
+
+        /// <summary>대원 대형의 표시 지름(m).</summary>
+        private const float CrewSpread = 4.6f;
+
+        /// <summary>대원 한 명의 표시 키(m). 소방차 높이 3.9m보다 낮아야 한다.</summary>
+        private const float CrewPersonHeight = 3.2f;
+
+        private IEnumerable<(string label, GroundModel model)> GroundModels()
+        {
+            yield return ("소방차", truckModel);
+            yield return ("불도저", dozerModel);
+            yield return ("대원분대", crewModel);
+        }
+
+        /// <summary>
+        /// 상태별 지표 위 높이(m). 그리기와 진단이 같은 값을 봐야 하므로
+        /// 한 곳에서만 정한다 — 진단이 따로 계산하면 그건 다른 것을 재는 것이다.
+        /// </summary>
+        private static float AltitudeFor(AircraftActivity activity) => activity switch
+        {
+            // 재적재(Loading)는 기지 지상이다. 예전에는 이 갈래가 없어 순항
+            // 고도로 떨어졌고, 판의 대부분을 기지에서 보내는 고정익이 활주로
+            // 위 45m에 떠 있었다. 헬기도 물을 못 찾으면 이 상태로 기지에
+            // 앉으므로 두 기종 모두 0이 맞다.
+            AircraftActivity.Idle => 0f,
+            AircraftActivity.Loading => 0f,
+            AircraftActivity.Scooping => HoverAltitude,
+            _ => CruiseAltitude,
+        };
 
         private void EnsureModels()
         {
@@ -278,7 +440,8 @@ namespace Bushfire.Render
             models[AircraftKind.LightHeli] = Make(
                 UnitMeshes.BuildHelicopterBody(9f, 2.2f, 2.4f, 6f),
                 UnitMeshes.BuildRotorBlades(2, 5.5f, 0.35f),
-                UnitMeshes.BuildRotorDisc(20, 5.5f));
+                UnitMeshes.BuildRotorDisc(20, 5.5f),
+                new Vector3(0f, 1.7f, 0f), rotorRadius: 5.5f, rotorCount: 1);
 
             var tandem = new[]
             {
@@ -289,7 +452,87 @@ namespace Bushfire.Render
             models[AircraftKind.MediumHeli] = Make(
                 UnitMeshes.BuildTandemBody(15f, 3.6f, 3.4f),
                 UnitMeshes.BuildRotorBlades(3, 6.5f, 0.5f, tandem),
-                UnitMeshes.BuildRotorDisc(22, 6.5f, tandem));
+                UnitMeshes.BuildRotorDisc(22, 6.5f, tandem),
+                new Vector3(0f, 2.2f, 0f), rotorRadius: 6.5f, rotorCount: 2);
+
+            EnsureFixedWingModels();
+        }
+
+        /// <summary>
+        /// 고정익 두 기종. 헬기와도, 서로와도 갈려야 한다.
+        ///
+        /// ── 헬기와 갈리는 축 ──
+        /// 위에서 헬기는 <b>원반</b>이고 고정익은 <b>십자</b>다. 진행 방향과
+        /// 직각으로 지나는 긴 막대(주익)는 헬기에 없는 모양이라 확대도와 무관하게
+        /// 갈린다. 크기로 가르려던 시도가 헬기 두 기종에서 이미 실패했다 —
+        /// 일반 줌에서 30px 대 42px은 나란히 놓기 전에는 못 가른다.
+        ///
+        /// ── SEAT와 LAT을 가르는 축 ──
+        /// 적재량이 3,000L 대 15,000L이다. 실기로 옮기면
+        ///   SEAT — 에어트랙터 AT-802F급. 단발, 전폭 18m, 길이 11m
+        ///   LAT  — C-130/MD-87급. 4발, 전폭 32m, 길이 28m
+        /// 두 축을 같이 쓴다.
+        ///   <b>크기</b>가 먼 쪽 단서다. 전폭 1.8배는 일반 줌에서 30px 대 54px이라
+        ///   헬기 두 기종(30/42px)보다 훨씬 크게 갈린다.
+        ///   <b>엔진 수</b>가 가까운 쪽 단서다. 주익에 나셀 넷이 얹힌 것과
+        ///   맨 주익은 최대 확대에서 한눈에 다르다.
+        /// 실기 치수를 그대로 쓰면 C-130은 전폭 40m라 표시 배율 1.5에서 60m —
+        /// 최대 확대(화면 세로 120m) 화면을 반쯤 덮는다. 그래서 LAT은 적재량이
+        /// 비슷한 MD-87쪽(전폭 32m)으로 잡았다.
+        ///
+        /// 프로펠러 원반은 갈리는 축에 넣지 않았다. 수직이라 기수 방향에 따라
+        /// 사라진다 — 자세한 이유는 <see cref="UnitMeshes.BuildPropDisc"/>에 있다.
+        /// </summary>
+        private void EnsureFixedWingModels()
+        {
+            // SEAT — 단발. 프로펠러는 기수 끝에 하나뿐이라 나셀이 없다.
+            const float SeatLength = 11f;
+            var seatProp = new[] { new Vector3(0f, -SeatLength * 0.06f, SeatLength * 0.52f) };
+
+            models[AircraftKind.Seat] = Make(
+                UnitMeshes.BuildFixedWingBody(SeatLength, 1.6f, 1.8f,
+                                              wingSpan: 18f, wingChord: 2.4f, wingAtZ: 0.55f,
+                                              tailSpan: 6.5f, tailChord: 1.4f,
+                                              nacelles: null,
+                                              nacelleLength: 0f, nacelleWidth: 0f),
+                UnitMeshes.BuildPropBlades(3, 1.5f, 0.3f, seatProp),
+                UnitMeshes.BuildPropDisc(16, 1.5f, seatProp),
+                Vector3.zero, rotorRadius: 1.5f, rotorCount: 1, propeller: true);
+
+            // LAT — 4발. 나셀이 주익 앞전을 물고 앞으로 튀어나온다.
+            const float LatLength = 28f;
+            const float LatWingZ = 1.4f;
+            const float LatWingChord = 3.6f;
+            const float LatNacelleLength = 4.5f;
+
+            // 주익 앞전보다 앞으로 나오게 놓는다. 위에서 보면 막대 하나에
+            // 앞으로 튀어나온 혹 넷이라 엔진 수가 그대로 읽힌다.
+            float nacelleZ = LatWingZ + LatWingChord * 0.5f;
+
+            var latNacelles = new[]
+            {
+                new Vector3(-9.0f, -LatLength * 0.007f, nacelleZ),
+                new Vector3(-4.4f, -LatLength * 0.007f, nacelleZ),
+                new Vector3(4.4f, -LatLength * 0.007f, nacelleZ),
+                new Vector3(9.0f, -LatLength * 0.007f, nacelleZ),
+            };
+
+            // 프로펠러는 나셀 앞에 선다. 지름 4m·간격 4.6m라 서로 닿지 않는다.
+            var latProps = new Vector3[latNacelles.Length];
+            for (int i = 0; i < latNacelles.Length; i++)
+                latProps[i] = latNacelles[i] + new Vector3(0f, 0f, LatNacelleLength * 0.5f);
+
+            models[AircraftKind.Lat] = Make(
+                UnitMeshes.BuildFixedWingBody(LatLength, 3.4f, 3.6f,
+                                              wingSpan: 32f, wingChord: LatWingChord,
+                                              wingAtZ: LatWingZ,
+                                              tailSpan: 12f, tailChord: 3f,
+                                              nacelles: latNacelles,
+                                              nacelleLength: LatNacelleLength,
+                                              nacelleWidth: 1.6f),
+                UnitMeshes.BuildPropBlades(4, 2f, 0.4f, latProps),
+                UnitMeshes.BuildPropDisc(16, 2f, latProps),
+                Vector3.zero, rotorRadius: 2f, rotorCount: 4, propeller: true);
         }
 
         private void EnsureGroundModels()
@@ -305,17 +548,34 @@ namespace Bushfire.Render
             dozerModel = MakeGround(
                 UnitMeshes.BuildBulldozer(4.5f, 2.8f, 2.4f, 4.4f), dozerMaterial);
 
-            // 대원은 차량이 아니다. 사람 1.7m 다섯이 3m 안에 모여 선다.
+            // 대원만 배율이 다르다. 실제 치수(사람 0.55×1.7m 다섯이 3m 안)에
+            // 표시 배율 1.5를 곱하면 사람 하나가 0.83m다. 일반 줌은 화면 세로
+            // 48셀 = 960m이므로 1080p에서 1.125px/m — 사람 하나가 0.93px이고
+            // 분대 전체가 6×4px이다. 그 크기에서는 아무것도 안 보인다.
+            //
+            // 그래서 여기 넘기는 것은 <b>표시 치수</b>이고 배율은 1.0이다.
+            // 배율만 3배로 올리는 방법은 안 된다 — 폭과 키가 같이 커져 키 6m짜리
+            // 사람이 되고, 대형까지 벌어져 다시 점 다섯으로 흩어진다.
+            //
+            // 값을 정한 근거 (소방차는 표시 12.75×3.75×3.9m)
+            //   사람 폭 2.2m  — 일반 줌 2.5px. 1px 아래로는 어떤 색을 써도 안 보인다
+            //   키 3.2m       — 소방차 높이 3.9m보다 낮다. 사람이 차보다 커 보이면 안 된다
+            //   대형 4.6m     — 발자국 4.96×6.8m. 소방차 길이 12.75m의 절반이라
+            //                   나란히 놓으면 여전히 대원 쪽이 작은 덩어리로 읽힌다
             crewModel = MakeGround(
-                UnitMeshes.BuildCrewSquad(3f, 0.55f, 1.7f), crewMaterial);
+                UnitMeshes.BuildCrewSquad(CrewSpread, CrewPersonWidth, CrewPersonHeight),
+                crewMaterial, scale: 1f);
+
         }
 
-        private static GroundModel MakeGround(Mesh mesh, Material material) =>
+        private static GroundModel MakeGround(Mesh mesh, Material material,
+                                              float scale = DisplayScale) =>
             new()
             {
                 mesh = mesh,
                 material = material,
                 groundClearance = -mesh.bounds.min.y,
+                scale = scale,
             };
 
         /// <summary>
@@ -333,6 +593,7 @@ namespace Bushfire.Render
             if (!Ready || camera == null || units == null) return;
 
             EnsureGroundModels();
+            groundDraws.Clear();
 
             float cellSize = config.CellSizeMeters;
 
@@ -367,7 +628,7 @@ namespace Bushfire.Render
                 // 지표에 앉힌다. 원점이 몸통 한가운데라 바닥만큼 띄워야
                 // 절반이 묻히지 않는다. 경사면에서도 그 셀의 지표를 그대로 쓴다.
                 float groundY = surfaceHeight(drawn.x, drawn.y);
-                float lift = model.groundClearance * DisplayScale;
+                float lift = model.groundClearance * model.scale;
 
                 var local = new Vector3(drawn.x * cellSize,
                                         groundY + lift,
@@ -376,12 +637,15 @@ namespace Bushfire.Render
                 Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
 
                 var matrix = Matrix4x4.TRS(world, Quaternion.Euler(0f, visual.heading, 0f),
-                                           Vector3.one * DisplayScale);
+                                           Vector3.one * model.scale);
 
                 visual.lastDraw = matrix;
                 visual.lastDrawnCell = drawn;
 
-                Draw(model.mesh, Lit(model.material, isSelected, unit), matrix, camera);
+                Material material = Lit(model.material, isSelected, unit);
+
+                groundDraws.Add(new DrawRecord(unit, "몸통", model.mesh, material, matrix));
+                Draw(model.mesh, material, matrix, camera);
             }
 
             // 이번 프레임에 못 본 유닛의 상태는 버린다. 소실된 유닛이 사전에
@@ -389,14 +653,31 @@ namespace Bushfire.Render
             Prune();
         }
 
-        private static Model Make(Mesh body, Mesh blades, Mesh disc)
+        private static Model Make(Mesh body, Mesh blades, Mesh disc, Vector3 rotorOffset,
+                                  float rotorRadius, int rotorCount, bool propeller = false)
         {
+            // 로터·프로펠러는 그릴 때 rotorOffset만큼 옮겨 얹으므로, 최저점을 잴
+            // 때도 같이 옮겨서 재야 한다. 메시 경계를 그대로 쓰면 헬기 로터가
+            // 동체 한가운데 있는 것으로 계산된다.
+            float lowest = Mathf.Min(
+                body.bounds.min.y,
+                Mathf.Min(blades.bounds.min.y, disc.bounds.min.y) + rotorOffset.y);
+
             return new Model
             {
+                lowestY = lowest,
                 body = body,
                 blades = blades,
                 disc = disc,
-                groundClearance = -body.bounds.min.y,
+                rotorOffset = rotorOffset,
+                rotorRadius = rotorRadius,
+                rotorCount = rotorCount,
+                propeller = propeller,
+
+                // 접히는 축은 회전면 안의 두 축이다. 헬기 로터는 수평(XZ),
+                // 프로펠러는 수직(XY)이라 남는 두께 축이 서로 다르다.
+                bladeFoldAxes = propeller ? new Vector3(1f, 1f, 0f)
+                                          : new Vector3(1f, 0f, 1f),
             };
         }
 
@@ -495,12 +776,14 @@ namespace Bushfire.Render
         {
             if (!Ready || camera == null || aircraft == null) return;
 
+            airDraws.Clear();
+
             float cellSize = config.CellSizeMeters;
 
             foreach (Aircraft craft in aircraft)
             {
                 if (craft.Lost) continue;
-                if (!models.TryGetValue(craft.Kind, out Model model)) continue;   // 고정익은 아직 판
+                if (!models.TryGetValue(craft.Kind, out Model model)) continue;
 
                 Visual visual = VisualFor(craft, deltaTime);
 
@@ -513,12 +796,7 @@ namespace Bushfire.Render
                 float spinTarget = ParkedAtPad(craft) ? 0f : 1f;
                 visual.spin = Mathf.MoveTowards(visual.spin, spinTarget, deltaTime * SpinRate);
 
-                float altitude = craft.Activity switch
-                {
-                    AircraftActivity.Idle => 0f,
-                    AircraftActivity.Scooping => HoverAltitude,
-                    _ => CruiseAltitude,
-                };
+                float altitude = AltitudeFor(craft.Activity);
 
                 // 기체끼리 겹쳐 보이지 않게 그리는 자리만 살짝 민다.
                 //
@@ -545,11 +823,13 @@ namespace Bushfire.Render
 
                 Matrix4x4 matrix = Matrix4x4.TRS(world, rotation, scale);
 
-                Draw(model.body, Lit(bodyMaterial, isSelected, craft), matrix, camera);
+                Material material = Lit(bodyMaterial, isSelected, craft);
 
-                // 로터는 동체 위에 얹는다.
-                Matrix4x4 rotorMatrix = matrix * Matrix4x4.Translate(
-                    new Vector3(0f, RotorHeight(craft.Kind), 0f));
+                airDraws.Add(new DrawRecord(craft, "동체", model.body, material, matrix));
+                Draw(model.body, material, matrix, camera);
+
+                // 로터는 동체 위에, 프로펠러는 메시 안의 허브 자리에 그대로 얹는다.
+                Matrix4x4 rotorMatrix = matrix * Matrix4x4.Translate(model.rotorOffset);
 
                 // 멈춘 날개와 도는 원반을 서로 반대로 흐리며 바꾼다.
                 // 한쪽을 딱 끄고 다른 쪽을 딱 켜면 툭 끊긴다.
@@ -559,12 +839,24 @@ namespace Bushfire.Render
                 if (visual.spin < 0.995f)
                 {
                     float fold = 1f - visual.spin;
-                    Draw(model.blades, rotorMaterial,
-                         rotorMatrix * Matrix4x4.Scale(new Vector3(fold, 1f, fold)), camera);
+                    Vector3 axes = model.bladeFoldAxes;
+                    var foldScale = new Vector3(Mathf.Lerp(1f, fold, axes.x),
+                                                Mathf.Lerp(1f, fold, axes.y),
+                                                Mathf.Lerp(1f, fold, axes.z));
+
+                    Matrix4x4 bladeMatrix = rotorMatrix * Matrix4x4.Scale(foldScale);
+
+                    airDraws.Add(new DrawRecord(craft, "날개", model.blades,
+                                                rotorMaterial, bladeMatrix));
+                    Draw(model.blades, rotorMaterial, bladeMatrix, camera);
                 }
 
                 if (visual.spin > 0.005f)
+                {
+                    airDraws.Add(new DrawRecord(craft, "원반", model.disc,
+                                                discMaterial, rotorMatrix));
                     Draw(model.disc, discMaterial, rotorMatrix, camera, visual.spin);
+                }
             }
 
             // 정리는 지상까지 다 그린 뒤에 한다. 여기서 하면 아직 안 그린
@@ -620,9 +912,6 @@ namespace Bushfire.Render
         /// 멈춘 날개 표현이 그대로 살아난다. 표현을 지우지 않고 남겨 둔 이유다.
         /// </summary>
         private static bool ParkedAtPad(Aircraft craft) => false;
-
-        private float RotorHeight(AircraftKind kind) =>
-            kind == AircraftKind.LightHeli ? 1.7f : 2.2f;
 
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
         private const float TurnDegreesPerSecond = 180f;
