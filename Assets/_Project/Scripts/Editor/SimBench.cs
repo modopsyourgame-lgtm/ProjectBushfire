@@ -6179,6 +6179,278 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 항공 없음(미션 1 편성). 유예 시계만 본다.
+        /// </remarks>
+        /// <summary>
+        /// 정산 유예가 실제로 흐르고 제때 만료되는가.
+        ///
+        /// <b>판 결과 A/B로는 이걸 못 잡는다.</b> 유예는 점수가 확정된 뒤에 흐르므로
+        /// 결과가 안 바뀌는 것이 정상이고, 그래서 "안 바뀌었다"는 유예가 도는지
+        /// 안 도는지를 구별하지 못한다 — <b>유예를 통째로 빼먹어도 같은 표가 나온다.</b>
+        /// 여기서는 단계 기계를 직접 돌려 <c>GraceExpired</c>가 켜지는 시각을 잰다.
+        ///
+        /// 러너가 하는 일(격자 초기화·유닛 재배치)까지 흉내 내서 두 판을 이어 본다.
+        /// 이어지지 않으면 무한 화재가 성립하지 않는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Report Grace")]
+        public static void RunReportGraceProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[정산 유예] 시계가 흐르고 제때 만료되는가");
+            report.AppendLine($"  적용값 {config.ReportGraceSeconds:F0}시뮬초 " +
+                              $"= 게임 {config.ReportGraceGameMinutes:F1}분 " +
+                              $"(1배속 기준 실시간 {config.ReportGraceSeconds:F0}초)");
+            report.AppendLine();
+
+            var grid = new FireGrid(config);
+            var mission = new Game.Mission(config, LargeFireSeeds[0]);
+            var units = new Units.UnitManager(grid, config);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = (config.MissionLimitGameHours * 60f + 120f) / toGameMin;
+
+            float reachedReport = -1f, expiredAt = -1f;
+            bool sawFalseBeforeExpiry = false, dispatched = false;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (!dispatched && mission.Phase == Game.MissionPhase.Active
+                    && mission.ElapsedGameMinutes >= 10f)
+                {
+                    dispatched = true;
+                    Dispatch(grid, units, config);
+                }
+
+                if (mission.Phase != Game.MissionPhase.Report) continue;
+
+                if (reachedReport < 0f) reachedReport = t;
+
+                // 만료 전에 false를 한 번은 봐야 한다. 처음부터 true면
+                // 시계가 아니라 상수를 읽고 있는 것이다.
+                if (!mission.GraceExpired) { sawFalseBeforeExpiry = true; continue; }
+
+                expiredAt = t;
+                break;
+            }
+
+            report.AppendLine("── 1. 유예가 흐르는가 ──");
+
+            if (reachedReport < 0f)
+            {
+                report.AppendLine("  정산에 못 닿았다 — 여기서 멈춘다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            float held = expiredAt - reachedReport;
+
+            report.AppendLine($"  정산 진입 {reachedReport:F1}시뮬초 " +
+                              $"(게임 {reachedReport * toGameMin:F1}분)");
+            report.AppendLine($"  만료      {expiredAt:F1}시뮬초 — 정산에 머문 시간 {held:F1}초");
+            report.AppendLine($"  기대값 {config.ReportGraceSeconds:F1}초 · 오차 " +
+                              $"{Mathf.Abs(held - config.ReportGraceSeconds):F2}초 " +
+                              (Mathf.Abs(held - config.ReportGraceSeconds) <= step * 2f
+                                   ? "(맞다)" : "  ← 어긋난다"));
+            report.AppendLine($"  만료 전에 false를 봤나 — {sawFalseBeforeExpiry} " +
+                              (sawFalseBeforeExpiry ? "(시계를 읽고 있다)"
+                                                    : "  ← 상수를 읽고 있다"));
+
+            // ── 2. 러너가 하는 일을 흉내 내 다음 판으로 넘어간다 ────
+            report.AppendLine();
+            report.AppendLine("── 2. 유예가 끝난 뒤 다음 판이 붙는가 ──");
+
+            int missionBefore = mission.MissionIndex;
+
+            mission.BeginNextFire();
+            grid.ResetForNextFire();
+            units = new Units.UnitManager(grid, config);
+
+            report.AppendLine($"  미션 번호 {missionBefore} → {mission.MissionIndex}");
+            report.AppendLine($"  단계 {mission.Phase} · 연소 셀 {grid.BurningCount} · " +
+                              $"진화 셀 {grid.SuppressedCount}");
+
+            // 새 판이 실제로 불이 나는지까지 본다. 안 나면 무한 화재가 안 된다.
+            bool ignitedAgain = false;
+
+            for (float t = 0f; t < 600f; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (grid.BurningCount <= 0) continue;
+                ignitedAgain = true;
+                report.AppendLine($"  다음 불 착화 {t:F1}시뮬초 " +
+                                  $"(게임 {t * toGameMin:F1}분) · 단계 {mission.Phase}");
+                break;
+            }
+
+            if (!ignitedAgain)
+                report.AppendLine("  <b>다음 불이 안 붙었다 — 무한 화재가 끊긴다.</b>");
+
+            Debug.Log(report.ToString());
+        }
+
+
+        /// <remarks>
+        /// 편성 — <b>시즌 표준 편성</b>(SeasonFleet). 미션 번호대로 상점을 산다.
+        /// </remarks>
+        /// <summary>
+        /// 판 하나가 달력에서 몇 게임 분을 먹나. 그리고 정산 유예가 그중 몇 %인가.
+        ///
+        /// <b>유예가 판 결과를 바꾸는지도 같이 잰다.</b> 안 바뀌는 것이 맞는 답이다 —
+        /// 점수는 Report에 <b>들어가는 순간</b> 확정되고, 유예는 그 뒤에 흐르며,
+        /// 다음 판은 <c>ResetForNextFire</c>로 격자를 지우고 시작하기 때문이다.
+        /// 그래서 여기서 "두 쪽이 똑같다"가 나오면 계기 고장이 아니라 증명이다.
+        /// 반대로 <b>갈리면</b> 유예가 어딘가로 새고 있다는 뜻이라 그게 버그다.
+        ///
+        /// CLAUDE.md에 "조건을 바꿨는데 숫자가 같으면 계기를 의심하라"고 적혀 있다.
+        /// 그 규칙이 안 걸리는 경우가 이것이다 — <b>같아야 하는 이유를 먼저 적어 둔</b>
+        /// 비교다. 그래서 유예가 실제로 흘렀다는 증거(누적 유예 분)를 따로 찍는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Fire Cycle")]
+        public static void RunFireCycleBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            // 실시간 30·45·60초를 게임 분으로 옮긴 값과, 지금(유예 없음)을 나란히.
+            float[] graceSeconds = { 0f, 30f, 45f, 60f };
+            int[] missions = { 1, 5, 9 };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[판 주기] 시드 {LargeFireSeeds.Length}개 · 시즌 표준 편성 · 비화 끔");
+            report.AppendLine("  한 판이 먹는 시간 = 발화 대기 + 화재 + 정산 유예");
+            report.AppendLine();
+
+            // ── 1. 유예가 판 결과를 바꾸는가 ────────────────────────
+            report.AppendLine("── 1. 유예 0초 대 45초 — 판 결과가 갈리나 ──");
+            report.AppendLine("   시드   점수(0초)    점수(45초)   소실(0→45)     판시간(게임분)");
+
+            int differ = 0;
+            float graceTotal = 0f;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                var got = new ScoreParts[2];
+
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    if (config == null) return;
+                    // 유예를 갈아 끼운다. 메인 스레드 전용이라 여기서 미리 한다.
+                    var edit = new SerializedObject(config);
+                    edit.FindProperty("reportGraceSeconds").floatValue = pass == 0 ? 0f : 45f;
+                    edit.ApplyModifiedPropertiesWithoutUndo();
+
+                    got[pass] = RunMissionWith(config, seed, 9, 2,
+                                               SeasonFleet.ProfileFor(catalog, 9));
+                }
+
+                bool same = Mathf.Abs(got[0].Final - got[1].Final) < 0.01f
+                            && got[0].lostCells == got[1].lostCells
+                            && Mathf.Abs(got[0].gameMinutes - got[1].gameMinutes) < 0.01f;
+                if (!same) differ++;
+
+                graceTotal += got[1].graceGameMinutes;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,10:F0} {2,13:F0} {3,8}→{4,-8} {5,10:F1}{6}",
+                    seed, got[0].Final, got[1].Final,
+                    got[0].lostCells, got[1].lostCells, got[0].gameMinutes,
+                    same ? "" : "   ← 갈렸다"));
+            }
+
+            report.AppendLine();
+            report.AppendLine(differ == 0
+                ? $"  갈린 시드 0개 — 유예는 달력만 먹고 판 안을 안 건드린다(예상대로).\n"
+                + $"  유예가 실제로 흘렀다는 증거: 누적 {graceTotal:F0}게임분이 판 밖에 더해졌다."
+                : $"  <b>갈린 시드 {differ}개 — 유예가 판 안으로 새고 있다.</b>");
+
+            // ── 2. 판이 먹는 시간과 유예 비중 ───────────────────────
+            report.AppendLine();
+            report.AppendLine("── 2. 판이 먹는 게임 분 (유예 제외) ──");
+            report.AppendLine("  미션   최소    중앙    최대   판제한까지 간 시드");
+
+            var byMission = new Dictionary<int, List<float>>();
+
+            foreach (int mission in missions)
+            {
+                var lengths = new List<float>();
+                int timedOut = 0;
+
+                var configs = new SimConfig[LargeFireSeeds.Length];
+                var profiles = new Game.PlayerProfile[LargeFireSeeds.Length];
+
+                for (int i = 0; i < LargeFireSeeds.Length; i++)
+                {
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, false);
+                    if (configs[i] == null) return;
+                    profiles[i] = SeasonFleet.ProfileFor(catalog, mission);
+                }
+
+                ScoreParts[] runs = RunMissionsParallel(configs, LargeFireSeeds, mission, 2, 8, profiles);
+
+                float limit = configs[0].MissionLimitGameHours * 60f;
+                foreach (ScoreParts run in runs)
+                {
+                    lengths.Add(run.gameMinutes);
+                    if (run.gameMinutes >= limit - 1f) timedOut++;
+                }
+
+                lengths.Sort();
+                byMission[mission] = lengths;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,7:F1} {2,7:F1} {3,7:F1} {4,10}/{5}",
+                    mission, lengths[0], lengths[lengths.Count / 2],
+                    lengths[lengths.Count - 1], timedOut, lengths.Count));
+            }
+
+            // ── 3. 유예 길이별 비중 ─────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 3. 유예가 한 판에서 차지하는 비중 (중앙값 판 기준) ──");
+            report.AppendLine("  실시간   게임분    미션1     미션5     미션9");
+
+            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, false);
+            if (probe == null) return;
+            float toGameMin = probe.FireTimeScale / 60f;
+
+            foreach (float real in graceSeconds)
+            {
+                float graceMin = real * toGameMin;
+
+                string Share(int mission)
+                {
+                    List<float> lengths = byMission[mission];
+                    float mid = lengths[lengths.Count / 2];
+                    return string.Format(CultureInfo.InvariantCulture,
+                                         "{0,7:F1}%", 100f * graceMin / (mid + graceMin));
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5:F0}초 {1,8:F1} {2,9} {3,9} {4,9}",
+                    real, graceMin, Share(1), Share(5), Share(9)));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  비중이 한 자릿수면 유예는 달력 압력이 아니다 — 실시간 압력일 뿐이다.");
+            report.AppendLine("  달력을 실제로 먹이려면 유예가 아니라 판 길이 쪽을 봐야 한다([3]).");
+
+            Debug.Log(report.ToString());
+        }
+
+
         /// <summary>
         /// 지도 한가운데에서 바깥으로 훑어 첫 가연 셀에 불을 붙인다.
         /// 가운데가 도로·수면일 수 있어 한 점만 찍으면 시드에 따라 실패한다.
@@ -8876,6 +9148,24 @@ namespace Bushfire.EditorTools
             /// <summary>진화 셀. lostCells와 짝이라 같이 들고 있어야 비교가 된다.</summary>
             public int suppressedCells;
 
+            /// <summary>
+            /// 이 판이 먹은 게임 분. <b>발화 대기 + 화재 시간</b>이다.
+            ///
+            /// 정산 유예는 여기 안 들어 있다 — 벤치는 Report에 닿으면 멈춘다.
+            /// 한 판이 실제로 먹는 시간은 <see cref="CycleGameMinutes"/>다.
+            /// 여름 길이 역산은 반드시 그쪽을 써야 한다.
+            /// </summary>
+            public float gameMinutes;
+
+            /// <summary>유예를 게임 분으로 환산한 값. 판마다 같지만 같이 들고 다닌다.</summary>
+            public float graceGameMinutes;
+
+            /// <summary>
+            /// 판 하나가 달력에서 실제로 먹는 시간.
+            /// <b>발화 대기 + 화재 + 정산 유예.</b>
+            /// </summary>
+            public float CycleGameMinutes => gameMinutes + graceGameMinutes;
+
             public float RawTotal => raw * multiplier;
             public float Final => RawTotal - scaleCost;
         }
@@ -8950,13 +9240,21 @@ namespace Bushfire.EditorTools
             float nextAir = 0f, nextTruck = 0f;
             int flank = 0;
 
+            // 판이 끝난 시각. 판 제한까지 갔으면 maxSim 그대로다.
+            float endedAtSim = maxSim;
+
             for (float t = 0f; t < maxSim; t += step)
             {
                 grid.Tick(step);
                 units.Tick(step, grid);
                 mission.Tick(step, grid, units, units.Station);
 
-                if (mission.Phase == Game.MissionPhase.Report) break;
+                if (mission.Phase == Game.MissionPhase.Report)
+                {
+                    // t는 이번 스텝을 아직 안 더한 값이다.
+                    endedAtSim = t + step;
+                    break;
+                }
                 if (mission.Phase != Game.MissionPhase.Active) continue;
 
                 if (mission.ElapsedGameMinutes >= nextTruck)
@@ -9018,6 +9316,8 @@ namespace Bushfire.EditorTools
                 retardantTouched = grid.RetardantTouchedCells,
                 retardantHeated = grid.RetardantHeatedCells,
                 suppressedCells = grid.SuppressedCount,
+                gameMinutes = endedAtSim * toGameMin,
+                graceGameMinutes = config.ReportGraceGameMinutes,
             };
         }
 
