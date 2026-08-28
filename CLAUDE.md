@@ -15,6 +15,55 @@
 
 ---
 
+## 게임을 어떻게 띄우나
+
+**씬을 열고 Play를 누른다. 그게 전부다.**
+
+```
+Assets/_Project/Scenes/FirePrototype.unity
+```
+
+**부트스트랩은 없다.** 런타임에 스스로 만들어지는 것이 하나도 없다 —
+`RuntimeInitializeOnLoadMethod`도 `DontDestroyOnLoad`도 프로젝트 코드에 0건이다.
+게임은 전부 저 씬 안에 놓인 오브젝트다. 그래서 **씬을 안 열고 Play를 누르면
+유니티 기본 빈 씬이 돌고, 아무 일도 안 일어나며, 오류도 안 난다** — 우리 코드가
+아예 없으니 불평할 것도 없다.
+
+### 지금 맞는 씬인지 Hierarchy로 가른다
+
+| 보이는 것 | 판정 |
+|---|---|
+| Main Camera · **Sun** · FireTerrain · FireSimRunner | 맞다 |
+| Main Camera · **Directional Light** 뿐 | 빈 씬이다. 씬을 안 열었다 |
+
+`Sun`과 `Directional Light`가 갈림점이다. 우리 씬은 조명 이름이 `Sun`이고,
+`Directional Light`는 유니티가 새 씬에 넣어 주는 기본 이름이다.
+
+`DontDestroyOnLoad`가 하나 떠 있는 것은 정상이다. 유니티 패키지(입력 시스템)가
+만드는 것이고 **우리 것이 아니다** — 그게 있다고 부트스트랩이 절반 돈 것이 아니다.
+
+### 씬이 깨졌으면
+
+```
+Tools > ProjectBushfire > Setup Prototype Scene
+```
+
+FireSimRunner는 `Awake`에서 참조를 못 찾으면 오류를 찍고 스스로 꺼진다
+("SimConfig 또는 GridRenderer를 끝내 찾지 못했다"). **콘솔이 조용한데 화면이
+비어 있으면 그건 참조 문제가 아니라 씬을 안 연 것이다.**
+
+> **빌드 설정에는 이 씬이 없다.** `EditorBuildSettings`에 등록된 것은
+> `Assets/Scenes/SampleScene.unity` 하나뿐이라, 지금 빌드하면 엉뚱한 씬이 나간다.
+> 에디터 재생에는 영향이 없어서 여태 안 드러났다. 빌드를 낼 때 고칠 것.
+
+### 벤치가 도는 중에도 재생해도 된다
+
+벤치는 **복사본** `C:\Unity\_scorebench`에서 돈다(`-projectPath`가 그것이다).
+Library가 따로라 `C:\Unity\ProjectBushfire`를 잠그지 않는다. 다만 코어 하나를
+꽉 쓰므로 프레임이 떨어질 수 있다.
+
+---
+
 ## 지금 어디까지 왔나
 
 1단계 프로토타입("불이 퍼지는 걸 막는 게 재미있는가")은 통과했고,
