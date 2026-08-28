@@ -704,12 +704,24 @@ namespace Bushfire.Units
 
             Truck = trucks[0];
 
-            // 분대는 차에 나눠 태운다. 한 차에 몰아 태우면 그 차가 소실될 때 전원을 잃는다.
+            // 분대는 소방서 앞마당에 <b>내려서</b> 대기한다. 판이 열리자마자 보이고
+            // 드래그로 잡히고 바로 명령이 되어야 한다 — 차 안에서 시작하면 몸통을
+            // 안 그리고 박스 선택에서도 빠져서, 소방차를 두 번 클릭해 순환시켜야만
+            // 존재를 알 수 있었다.
+            //
+            // 소속 차는 그대로 물려 준다. 도보 1.2셀/초로는 현장에 못 가므로
+            // 차에 태워 옮기는 것이 여전히 기본 이동 수단이다(소방차 우클릭 →
+            // OrderBoard). 한 차에 몰아 태우면 그 차가 소실될 때 전원을 잃으므로
+            // 나눠 붙이는 것도 그대로다.
+            //
+            // 자리는 소방차 줄(+y 쪽) 반대편으로 뺀다. 겹쳐 놓으면 클릭으로 못 고른다.
             for (int i = 0; i < crewCount; i++)
             {
                 FireTruck carrier = trucks[i % trucks.Count];
                 string label = crewCount > 1 ? $"대원 분대 {i + 1}" : "대원 분대";
-                crews.Add(new CrewSquad(carrier.Position, carrier, 4, rng, profile, label));
+                var offset = new Vector2((i % 3) * 3f - 3f, -4f - (i / 3) * 3f);
+
+                crews.Add(new CrewSquad(start + offset, carrier, 4, rng, profile, label));
             }
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.
