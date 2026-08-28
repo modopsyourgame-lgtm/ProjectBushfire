@@ -82,6 +82,29 @@ namespace Bushfire.Game
         /// <summary>발화 허가가 났는지. 대기 화면에서 "곧 발화"인지 "대기 중"인지 가른다.</summary>
         public bool IsArmed => armed;
 
+        /// <summary>
+        /// 다음 화재까지 남은 유예(시뮬 초). 정산 중이 아니면 -1.
+        ///
+        /// <b>armed를 없애지 않았다.</b> armed는 "정산·상점을 보는 동안 발화 금지"라는
+        /// 한 가지 일을 하고 그건 여전히 필요하다. 바뀐 것은 그 금지가 <b>무한정</b>
+        /// 이었다는 점이다 — 플레이어가 누르기 전까지 시간이 멈춘 것과 같아
+        /// 상점을 아무리 들여다봐도 잃는 것이 없었다. 이제 유예에 끝이 있다.
+        ///
+        /// 시계는 <see cref="Tick"/> 맨 위에서 단계와 무관하게 흐르므로 상점을
+        /// 열어 둔 채로도 간다. 러너가 상점 때문에 시뮬을 멈추지 않는다.
+        /// </summary>
+        public float SecondsUntilNextFire =>
+            Phase == MissionPhase.Report
+                ? Mathf.Max(0f, config.ReportGraceSeconds - phaseClock) : -1f;
+
+        /// <summary>
+        /// 유예가 끝났다. <b>Mission이 스스로 넘어가지는 않는다</b> — 다음 판은
+        /// 격자 초기화·유닛 재배치와 한 몸이라, 그 셋을 쥔 러너가 같이 해야 한다.
+        /// 여기서 혼자 넘어가면 지도는 옛 불이 그대로인 채 미션만 새것이 된다.
+        /// </summary>
+        public bool GraceExpired =>
+            Phase == MissionPhase.Report && phaseClock >= config.ReportGraceSeconds;
+
         /// <summary>발화까지 남은 게임 분. 허가 전이면 -1.</summary>
         public float MinutesUntilIgnition
         {

@@ -169,11 +169,26 @@ namespace Bushfire
         private bool paused;
         private float lastRightClickTime = -99f;
 
+        /// <summary>
+        /// 정산 유예 동안은 배속과 일시정지를 잠근다.
+        ///
+        /// 유예는 <b>시뮬 초</b>다. 잠그지 않으면 8배속에서 45시뮬초가 실시간
+        /// 5.6초라 상점을 볼 시간이 없고, 일시정지를 걸면 유예가 영영 안 끝나
+        /// 방치 억제가 통째로 사라진다. 잠그면 시뮬 45초 = 실시간 45초가 되고
+        /// 달력도 18게임분을 그대로 먹는다.
+        /// </summary>
+        private bool SpeedLocked => mission != null && mission.Phase == MissionPhase.Report;
+
         /// <summary>확산과 유닛에 똑같이 곱해지는 배속. 일시정지면 0.</summary>
         private float CurrentTimeScale
         {
             get
             {
+                // 잠금은 저장된 값을 안 건드리고 여기서만 덮는다. 그래서 유예가
+                // 끝나면 원래 배속(일시정지였으면 일시정지)으로 저절로 돌아간다 —
+                // 복원 코드가 없으니 복원을 빠뜨릴 자리도 없다.
+                if (SpeedLocked) return 1f;
+
                 if (paused || timeScaleOptions == null || timeScaleOptions.Length == 0) return 0f;
                 return timeScaleOptions[Mathf.Clamp(timeScaleIndex, 0, timeScaleOptions.Length - 1)];
             }
@@ -560,6 +575,15 @@ namespace Bushfire
                 mission.Tick(step, grid, unitManager, unitManager.Station);
                 ticks++;
 
+                // 유예가 끝나면 다음 화재로 넘어간다. Mission이 스스로 안 넘어가는
+                // 이유는 그쪽 주석에 있다 — 격자 초기화·유닛 재배치와 한 몸이다.
+                if (mission.GraceExpired)
+                {
+                    mission.BeginNextFire();
+                    RebuildForNewFire();
+                    break;   // 이번 프레임의 남은 스텝은 새 판에 쓰지 않는다
+                }
+
                 if (measuring)
                 {
                     simTime += step;
@@ -707,9 +731,11 @@ namespace Bushfire
             if (!showStats) return;
 
             GUILayout.BeginArea(new Rect(10f, 10f, 280f, StatsPanelHeight), GUI.skin.box);
-            GUILayout.Label(paused
-                ? "배속   ▮▮ 일시정지 — 명령 가능"
-                : $"배속   {CurrentTimeScale:F0}x");
+            GUILayout.Label(SpeedLocked
+                ? "배속   1x 고정 — 정산 유예 중"
+                : paused
+                    ? "배속   ▮▮ 일시정지 — 명령 가능"
+                    : $"배속   {CurrentTimeScale:F0}x");
             GUILayout.Label(mission.Phase switch
             {
                 MissionPhase.Standby when mission.IsArmed =>
@@ -815,6 +841,12 @@ namespace Bushfire
         private void DrawReport()
         {
             if (mission.Phase != MissionPhase.Report) return;
+
+            // 남은 유예. 이게 없으면 정산을 읽다가 갑자기 다음 불이 난다.
+            float grace = mission.SecondsUntilNextFire;
+            if (grace >= 0f)
+                GUILayout.Label($"다음 화재까지 {grace:F0}초 — 배속·일시정지 잠김");
+
 
             // 상점은 결과 화면을 덮는다. 나란히 띄우면 좁은 화면에서 서로 겹친다.
             if (shopOpen) { DrawShop(); return; }
@@ -1955,8 +1987,12 @@ namespace Bushfire
 
             if (keyboard.spaceKey.wasPressedThisFrame)
             {
-                paused = !paused;
-                Debug.Log(paused ? "[배속] 일시정지" : $"[배속] 재개 {CurrentTimeScale:F0}x");
+                if (SpeedLocked) Debug.Log("[배속] 정산 유예 중 — 일시정지 잠김");
+                else
+                {
+                    paused = !paused;
+                    Debug.Log(paused ? "[배속] 일시정지" : $"[배속] 재개 {CurrentTimeScale:F0}x");
+                }
             }
 
             // 숫자키는 모드와 무관하게 항상 배속. 같은 키가 상황에 따라 다른 일을 하면
@@ -1973,6 +2009,10 @@ namespace Bushfire
         {
             if (key == null || !key.wasPressedThisFrame) return;
             if (timeScaleOptions == null || index >= timeScaleOptions.Length) return;
+
+            // 누른 것을 저장도 안 한다. 저장하면 유예가 끝나는 순간 플레이어가
+            // 잊은 배속으로 튄다 — "원래 배속으로 돌아간다"에 어긋난다.
+            if (SpeedLocked) { Debug.Log("[배속] 정산 유예 중 — 배속 잠김"); return; }
 
             timeScaleIndex = index;
             paused = false;
