@@ -134,7 +134,9 @@ namespace Bushfire.EditorTools
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunScoreBench
         /// </summary>
         /// <remarks>
-        /// 편성 — 소방차 3 · 대원 1 · 불도저 1대(상점 구매) · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// 편성 — 소방차 3 · 대원 1 · 항공 <b>없음</b>. 불도저는 DozerLine 시나리오에서만
+        /// 1대이고(그 시나리오만 프로필을 만들어 구매한다) 나머지 시나리오는 0대다.
+        /// 그 밖의 상점 구매는 반영되지 않는다(미션 1 편성).
         /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Score Bench")]
         public static void RunScoreBench()
@@ -4532,6 +4534,198 @@ namespace Bushfire.EditorTools
         /// 그래서 만들어 놓고 유닛을 센다.
         /// </summary>
         /// <remarks>
+        /// 편성 — 미션 1 편성과 <see cref="SeasonFleet"/> 표준 편성을 <b>둘 다</b>
+        /// 돌려 나란히 놓는다. 이 벤치 자체가 그 비교다.
+        /// </remarks>
+        /// <summary>
+        /// MeasureProgression 계열이 편성을 반영하면 결과가 얼마나 달라지나.
+        ///
+        /// 그 계열 여섯 벤치(Run Progression Bench · Run Retreat Bench ·
+        /// Screen Large Fire Seeds · Explain Zero Score · Tune Suppressed Cell Points ·
+        /// Tune Extreme Suppression)가 전부 이 함수를 지난다. 여기서 한 번 재면
+        /// 여섯 개가 같이 답해진다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Progression Fleet A/B")]
+        public static void RunProgressionFleetAB()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[진행 벤치 편성 A/B] 미션 1·3·5·7·9·11 · 시드 5개");
+            report.AppendLine("  전 = 미션 1 편성(소방차 3 · 대원 1 · 항공 0)");
+            report.AppendLine("  후 = SeasonFleet 표준 편성(불도저·고정익 제외)");
+            report.AppendLine();
+            report.AppendLine("  미션  편성            소실   진화  진화율   점수   순직  차량");
+
+            foreach (int mission in new[] { 1, 3, 5, 7, 9, 11 })
+            {
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    bool fleet = pass == 1;
+
+                    var lost = new List<float>();
+                    var suppressed = new List<float>();
+                    var scores = new List<float>();
+                    var deaths = new List<float>();
+                    var trucks = new List<float>();
+
+                    for (int i = 0; i < 5; i++)
+                    {
+                        ProgressionResult r = MeasureProgression(
+                            LargeFireSeeds[i], mission - 1, -1f, -1f,
+                            seasonFleet: fleet);
+
+                        lost.Add(r.lost);
+                        suppressed.Add(r.suppressed);
+                        scores.Add(r.score.Total);
+                        deaths.Add(r.score.CrewDeaths);
+                        trucks.Add(r.score.TrucksLost);
+                    }
+
+                    float Mid(List<float> values)
+                    {
+                        values.Sort();
+                        return values[values.Count / 2];
+                    }
+
+                    float midLost = Mid(lost), midSup = Mid(suppressed);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4}  {1,-12} {2,7:F0} {3,6:F0} {4,6:F2}% {5,7:F0} {6,5:F0} {7,5:F0}",
+                        mission, fleet ? "표준 편성" : "미션 1 편성",
+                        midLost, midSup,
+                        midLost + midSup > 0f ? midSup * 100f / (midLost + midSup) : 0f,
+                        Mid(scores), Mid(deaths), Mid(trucks)));
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine("  중앙값 5시드. 이 계열은 병렬로 안 돌므로 시드를 늘리면 그만큼 길어진다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/>의 미션별 표준 편성. 이 벤치가 그 표를
+        /// 만드는 데 쓰는 실측을 낸다(순환을 푸는 쪽).
+        /// </remarks>
+        /// <summary>
+        /// 미션별 획득 점수를 <b>표준 편성으로</b> 잰다. 시즌 예산표의 근거다.
+        ///
+        /// 편성과 예산은 서로를 문다 — 편성이 커지면 더 벌고, 더 벌면 더 일찍 산다.
+        /// 그래서 이 벤치를 돌려 예산을 얻고, 표를 고치고, 다시 돌린다. 표가
+        /// 안 움직일 때까지가 한 바퀴다.
+        ///
+        /// 짝수 미션도 전부 잰다. 보간으로 메우면 누적 예산의 절반이 추정치가 된다.
+        ///
+        /// 시드는 12개 전부 쓴다. 몇 개면 충분한지는 결과에 같이 찍는다 —
+        /// 앞 3·5·8·12개로 각각 중앙값을 내서 언제 안정되는지 본다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Season Budget")]
+        public static void RunSeasonBudget()
+        {
+            const float Revenue = 6f;
+            const float Cap = 0.55f;
+
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+
+            if (catalog == null) { Debug.LogError("[예산] ShopCatalog.asset이 없다."); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[시즌 예산] 미션 1~{SeasonFleet.MaxMission} · 시드 {LargeFireSeeds.Length}개 · " +
+                              $"수익 배율 {Revenue:G} · 상한 {Cap:G}");
+            report.AppendLine("  편성은 SeasonFleet 표를 그대로 쓴다(상점 TryBuy 경로).");
+            report.AppendLine();
+
+            SimConfig probeConfig = BuildScoringConfig(LargeFireSeeds[0]);
+            if (probeConfig == null) return;
+
+            report.AppendLine("── 지금 표 ──");
+            report.Append(SeasonFleet.Describe(catalog, probeConfig.TruckCount));
+            report.AppendLine();
+
+            report.AppendLine("── 미션별 획득 (0에서 막힌 값. 프로필이 실제로 버는 것) ──");
+            report.AppendLine("  예산은 <평균>으로 잡는다 — 재는 대상이 판마다 번 돈의 합계이기 때문이다.");
+            report.AppendLine("  중앙값·최소·최대도 같이 남긴다. 결과가 이봉분포라 숫자에서 지우면 안 된다.");
+            report.AppendLine();
+            report.AppendLine("   미션  평균3   평균5   평균8  평균12  중앙값     최소     최대  0점판  출격·임차");
+
+            var medians = new List<float>();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            for (int mission = 1; mission <= SeasonFleet.MaxMission; mission++)
+            {
+                int count = LargeFireSeeds.Length;
+
+                // 설정과 프로필은 <b>메인 스레드에서</b> 다 만든다. 워커에서는
+                // AssetDatabase도 SerializedObject도 못 쓴다.
+                var seeds = new int[count];
+                var configs = new SimConfig[count];
+                var profiles = new Game.PlayerProfile[count];
+
+                for (int i = 0; i < count; i++)
+                {
+                    seeds[i] = LargeFireSeeds[i];
+                    configs[i] = BuildMissionConfig(seeds[i], 1f, Revenue, Cap, true);
+                    profiles[i] = SeasonFleet.ProfileFor(catalog, mission);
+                }
+
+                ScoreParts[] got = RunMissionsParallel(configs, seeds, mission, 0,
+                                                       BenchParallelDegree, profiles);
+
+                var earned = new List<float>();
+                foreach (ScoreParts part in got) earned.Add(Mathf.Max(0f, part.Final));
+
+                float Mean(int take)
+                {
+                    int n = Mathf.Min(take, earned.Count);
+                    float sum = 0f;
+                    for (int i = 0; i < n; i++) sum += earned[i];
+                    return n > 0 ? sum / n : 0f;
+                }
+
+                var sorted = new List<float>(earned);
+                sorted.Sort();
+
+                int zeroes = 0;
+                foreach (float value in earned) if (value <= 0.5f) zeroes++;
+
+                float mean12 = Mean(earned.Count);
+                medians.Add(mean12);
+
+                float sortie = 0f;
+                foreach (ScoreParts part in got) sortie += part.sortie / got.Length;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,6:F0} {2,7:F0} {3,7:F0} {4,7:F0} {5,7:F0} {6,8:F0} {7,8:F0} " +
+                    "{8,5}/{9,-3} {10,8:F0}",
+                    mission, Mean(3), Mean(5), Mean(8), mean12,
+                    sorted[sorted.Count / 2], sorted[0], sorted[sorted.Count - 1],
+                    zeroes, earned.Count, sortie));
+            }
+
+            watch.Stop();
+
+            // 다음 바퀴에 쓸 누적 예산. 이 줄을 SeasonFleet에 그대로 옮기면 된다.
+            report.AppendLine();
+            report.AppendLine("── 다음 바퀴 (SeasonFleet.EarnedPerMission에 그대로 넣을 값) ──");
+
+            var line = new StringBuilder("           ");
+            for (int i = 0; i < medians.Count; i++)
+                line.Append(string.Format(CultureInfo.InvariantCulture, " {0:F0}f,", medians[i]));
+            report.AppendLine(line.ToString());
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0}판 {1:F1}초 (판당 {2:F1}초) · 병렬도 {3}",
+                SeasonFleet.MaxMission * LargeFireSeeds.Length,
+                watch.Elapsed.TotalSeconds,
+                watch.Elapsed.TotalSeconds / (SeasonFleet.MaxMission * LargeFireSeeds.Length),
+                BenchParallelDegree));
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <remarks>
         /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
         /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Bench Fleets")]
@@ -7946,7 +8140,10 @@ namespace Bushfire.EditorTools
                             DispatchTrucksPersistent(grid, units, config);
                         }
 
-                        if (helis > 0 && game.ElapsedGameMinutes >= nextAir)
+                        // 관문은 인자가 아니라 실제 편성에 건다. 여기서는 둘이
+                        // 늘 같지만(바로 위에서 helis만큼 띄운다) 같은 모양을
+                        // 남겨 두면 프로필로 편성을 넣는 순간 조용히 안 돈다.
+                        if (units.Aircraft.Count > 0 && game.ElapsedGameMinutes >= nextAir)
                         {
                             nextAir = game.ElapsedGameMinutes + 5f;
                             OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
@@ -7993,6 +8190,14 @@ namespace Bushfire.EditorTools
             public float revenue, suppressed, protectedLand, arrival, containment;
             public float raw, multiplier, scaleCost, lostPenaltyRaw, potential;
             public int lostCells, firesControlled, firesTotal;
+
+            /// <summary>
+            /// 놀고 있어도 나가는 돈. 둘 다 scaleCost 안에 들어 있으므로
+            /// Final에서 이미 빠져 있다 — 원인을 가르려고 따로 들고 있는 것이다.
+            /// 헬기도 시간당 임차라 명령을 안 주면 순손실이다.
+            /// </summary>
+            public float dozerHire, sortie;
+            public int sorties;
 
             public float RawTotal => raw * multiplier;
             public float Final => RawTotal - scaleCost;
@@ -8043,11 +8248,15 @@ namespace Bushfire.EditorTools
         /// </summary>
         private static int missionsRun;
 
+        /// <param name="profile">
+        /// 미션별 표준 편성(<see cref="SeasonFleet"/>). null이면 미션 1 편성이다 —
+        /// 소방차 3 · 대원 1 · 불도저 0 · 항공 0.
+        /// </param>
         private static ScoreParts RunMissionWith(SimConfig config, int seed, int missionNumber,
-                                                 int helis)
+                                                 int helis, Game.PlayerProfile profile = null)
         {
             var grid = new FireGrid(config);
-            var units = new Units.UnitManager(grid, config);
+            var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
             for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
@@ -8078,7 +8287,11 @@ namespace Bushfire.EditorTools
                     DispatchTrucksPersistent(grid, units, config);
                 }
 
-                if (helis > 0 && mission.ElapsedGameMinutes >= nextAir)
+                // 관문을 helis 인자가 아니라 <b>실제로 있는 기체</b>에 건다.
+                // 프로필로 편성을 넣으면 helis는 0인데 기체는 있다 — 인자로 막으면
+                // 기체가 기지에 선 채로 판이 끝난다. 실측에서 미션 7 획득이
+                // 9,533 → 189로 떨어진 원인의 하나였다.
+                if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir)
                 {
                     nextAir = mission.ElapsedGameMinutes + 5f;
                     OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
@@ -8116,6 +8329,9 @@ namespace Bushfire.EditorTools
                 lostCells = grid.LostCount,
                 firesControlled = s.FiresControlled,
                 firesTotal = s.FiresTotal,
+                dozerHire = s.DozerHireCost,
+                sortie = s.SortieCost,
+                sorties = s.Sorties,
             };
         }
 
@@ -8839,8 +9055,14 @@ namespace Bushfire.EditorTools
         /// </summary>
         private const int BenchParallelDegree = 8;
 
+        /// <param name="profiles">
+        /// 미션별 표준 편성. null이면 프로필 없이(미션 1 편성) 돈다.
+        /// <b>메인 스레드에서 미리 다 만들어 넘길 것</b> — 워커에서는 AssetDatabase를
+        /// 못 쓰므로 여기서 만들 수 없다.
+        /// </param>
         private static ScoreParts[] RunMissionsParallel(SimConfig[] configs, int[] seeds,
-                                                        int missionNumber, int helis, int degree)
+                                                        int missionNumber, int helis, int degree,
+                                                        Game.PlayerProfile[] profiles = null)
         {
             int count = configs.Length;
             var results = new ScoreParts[count];
@@ -8863,7 +9085,8 @@ namespace Bushfire.EditorTools
                 {
                     try
                     {
-                        results[k] = RunMissionWith(configs[k], seeds[k], missionNumber, helis);
+                        results[k] = RunMissionWith(configs[k], seeds[k], missionNumber, helis,
+                                                    profiles != null ? profiles[k] : null);
                     }
                     catch (System.Exception e)
                     {
@@ -10454,7 +10677,8 @@ namespace Bushfire.EditorTools
                                                            float contribReference = -1f,
                                                            float dangerRise = -1f,
                                                            float retreatCooldown = -1f,
-                                                           int targetMode = -1)
+                                                           int targetMode = -1,
+                                                           bool seasonFleet = false)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return default;
@@ -10476,8 +10700,22 @@ namespace Bushfire.EditorTools
                 tune.FindProperty("targetSelectionMode").intValue = targetMode;
             tune.ApplyModifiedPropertiesWithoutUndo();
 
+            // 미션 번호에 맞는 편성으로 돌린다. 예전에는 미션 1~N을 이어 돌리면서
+            // 편성만 미션 1에 묶여 있었다 — 시즌 진행의 요점이 "편성이 커진다"인데
+            // 그게 빠져 있었다.
+            //
+            // 표는 벤치가 명령할 수 있는 유닛만 담는다(불도저·고정익 제외).
+            // 이유는 SeasonFleet 주석에 있다.
+            Game.PlayerProfile profile = null;
+            if (seasonFleet)
+            {
+                var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                    "Assets/_Project/Data/ShopCatalog.asset");
+                profile = SeasonFleet.ProfileFor(catalog, missionIndex + 1);
+            }
+
             var grid = new FireGrid(config);
-            var units = new Units.UnitManager(grid, config);
+            var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
             for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
