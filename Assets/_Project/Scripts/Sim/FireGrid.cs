@@ -2054,10 +2054,32 @@ namespace Bushfire.Sim
 
             cells[i].fuelAmount = 0f;
             cells[i].heat = 0f;
+
+            // 판을 넘어 남는 유일한 지도 변경분이다. 마스크를 따로 들고 있어야
+            // "연료가 0"인 이유가 방화선인지 다 타서인지 구분된다.
+            firebreakMask ??= new bool[cells.Length];
+            firebreakMask[i] = true;
+
             FirebreakCount++;
             dirty = true;
             return true;
         }
+
+        /// <summary>
+        /// 플레이어가 판 방화선. <see cref="ResetForNextFire"/>가 이것만 되살린다.
+        /// 전체 <see cref="Reset"/>(새 지형)에서는 지워진다.
+        /// </summary>
+        private bool[] firebreakMask;
+
+        /// <summary>
+        /// 지형 생성 직후의 연료량·수분. 판이 바뀔 때 여기서 되돌린다.
+        ///
+        /// Generate()를 다시 부르지 않는 이유: 지형은 같은 시드라 어차피 똑같이
+        /// 나오는데, 매번 노이즈를 다시 굽는 것은 낭비이고 무엇보다 <b>지형 생성과
+        /// 화재 상태 초기화가 한 덩어리로 묶여 있으면 하나만 하고 싶을 때 방법이
+        /// 없다.</b> 그 둘을 가르는 것이 이 배열의 목적이다.
+        /// </summary>
+        private float[] baseFuelAmount, baseMoistureAt;
 
         /// <summary>
         /// 폭이 있는 방화선 구축. 진행 방향의 직각으로 width만큼 깎는다.
@@ -2189,9 +2211,75 @@ namespace Bushfire.Sim
         }
 
         /// <summary>같은 시드로 지형을 다시 만들고 불과 통계를 전부 지운다.</summary>
+        /// <summary>
+        /// 지형까지 새로 만든다. 게임을 처음 시작하거나 측정 모드를 켤 때만 쓴다.
+        /// <b>방화선도 지워진다</b> — 새 지도이므로 남길 근거가 없다.
+        /// </summary>
         public void Reset()
         {
             Generate();
+
+            if (firebreakMask != null)
+                System.Array.Clear(firebreakMask, 0, firebreakMask.Length);
+
+            ResetFireState();
+        }
+
+        /// <summary>
+        /// <b>판이 바뀔 때 쓴다.</b> 지형과 방화선은 그대로 두고 화재 흔적만 지운다.
+        ///
+        /// 무엇이 남고 무엇이 지워지는지는 <see cref="ResetFireState"/>에 적혀 있다.
+        /// </summary>
+        public void ResetForNextFire() => ResetFireState();
+
+        /// <summary>
+        /// 화재가 남긴 것을 지우고 지도를 다음 판 상태로 되돌린다.
+        /// 지형(연료 종류·고도·하천·도로)과 방화선은 건드리지 않는다.
+        ///
+        /// ── 남는 것 ──────────────────────────────────────────────
+        ///   지형 전부 · <b>방화선</b>(플레이어가 판 것. firebreakMask)
+        ///
+        /// ── 지워지는 것과 그 근거 ────────────────────────────────
+        ///   <b>진화 셀</b> 되살아난다. "진화된 셀은 영구히 비가연"은 <b>한 판을
+        ///     끝나게 하려고</b> 둔 성질이지 지도를 영구 불모지로 만들자는 것이
+        ///     아니다. 판을 넘어 남기면 해가 갈수록 탈 곳이 줄어 뒤로 갈수록
+        ///     쉬워진다 — 설계 의도의 반대다.
+        ///   <b>연소 흔적</b> 연료가 되돌아온다. 남기면 몇 판 만에 지도에 탈 것이
+        ///     없어져 무한 화재가 성립하지 않는다. 실제로 불탄 땅이 몇 해는
+        ///     안 타는 것은 맞지만, 그건 <b>연차</b> 축에서 회복 속도와 함께
+        ///     다뤄야 할 문제다. 회복 규칙 없이 남기기만 하면 지도가 죽는다.
+        ///   <b>지연제·물 띠</b> 0으로 지운다. 지연제는 6게임시간, 물 띠는 45게임분에
+        ///     마르는데 판 사이 유예는 그보다 짧을 수 있다. 경과 시간만큼 깎으면
+        ///     "얼마나 쉬었나"에 따라 다음 판 조건이 달라져 재현성이 깨진다.
+        ///     계절 시계가 들어오면 그때 경과분 감소로 바꿀 자리다.
+        ///   수분·열·진화 진행도·잔불 타이머·화재 번호·비화 계보 — 전부 초기화
+        /// </summary>
+        private void ResetFireState()
+        {
+            if (baseFuelAmount != null && baseFuelAmount.Length == cells.Length)
+            {
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    bool cut = firebreakMask != null && firebreakMask[i];
+
+                    cells[i].state = CellState.Unburnt;
+                    cells[i].fuelAmount = cut ? 0f : baseFuelAmount[i];
+                    cells[i].moisture = baseMoistureAt[i];
+                    cells[i].heat = 0f;
+                    cells[i].burnTimer = 0f;
+                    cells[i].suppression = 0f;
+                    cells[i].reigniteTimer = 0f;
+                    cells[i].fireId = 0;
+                    cells[i].fromSpotFire = false;
+                    cells[i].ignitionTime = 0f;
+                    cells[i].spreadRate = 0f;
+                    cells[i].peakIntensity = 0f;
+                    cells[i].sprayDampSeconds = 0f;
+                    cells[i].retardant = 0f;
+                    cells[i].wetBlockSeconds = 0f;
+                }
+            }
+
             HasOrigin = false;
             BurningCount = 0;
             BurntCount = 0;
@@ -2229,7 +2317,11 @@ namespace Bushfire.Sim
                 System.Array.Clear(retardantHeatedOnce, 0, retardantHeatedOnce.Length);
             WettedCount = 0;
             if (wettedOnce != null) System.Array.Clear(wettedOnce, 0, wettedOnce.Length);
+
+            // 방화선은 마스크에서 다시 센다. 0으로 두면 남겨 놓고도 "판 적 없음"이 된다.
             FirebreakCount = 0;
+            if (firebreakMask != null)
+                foreach (bool cut in firebreakMask) if (cut) FirebreakCount++;
             smoothedSimSpreadRate = 0f;
             lastMacroLogTime = 0f;
             InstantSpreadSimPerSecond = 0f;
@@ -2978,7 +3070,9 @@ namespace Bushfire.Sim
             var rng = new System.Random(config.Seed);
 
             // 측정 모드는 단일 연료 평지다. 지형이 매번 다르면 값을 비교할 수 없다.
-            if (MeasurementMode) { GenerateUniformField(); return; }
+            // 측정 모드도 스냅숏을 남겨야 한다. 안 그러면 baseFuelAmount가 비어
+            // ResetFireState가 셀을 하나도 안 되돌린다 — 조용히 아무 일도 안 난다.
+            if (MeasurementMode) { GenerateUniformField(); SnapshotBaseline(); return; }
 
             if (!GenerateBaseFuel(rng)) return;   // 셀을 초기화하므로 고도보다 먼저다
             GenerateElevation(rng);
@@ -2986,6 +3080,24 @@ namespace Bushfire.Sim
             StampForestPatches(rng);
             StampRiver(rng);
             StampRoads(rng);
+
+            SnapshotBaseline();
+        }
+
+        /// <summary>지형이 만들어진 직후의 연료량·수분을 기억해 둔다.</summary>
+        private void SnapshotBaseline()
+        {
+            if (baseFuelAmount == null || baseFuelAmount.Length != cells.Length)
+            {
+                baseFuelAmount = new float[cells.Length];
+                baseMoistureAt = new float[cells.Length];
+            }
+
+            for (int i = 0; i < cells.Length; i++)
+            {
+                baseFuelAmount[i] = cells[i].fuelAmount;
+                baseMoistureAt[i] = cells[i].moisture;
+            }
         }
 
         /// <summary>측정용 균질 지형. 연료 하나, 고도 0, 도로·하천 없음.</summary>
