@@ -6021,6 +6021,164 @@ namespace Bushfire.EditorTools
             report.AppendLine("  보라 자체는 선택과 무관하게 팔레트에서 온다.");
         }
 
+        /// <remarks>
+        /// 편성 무관 — 격자만 돌린다.
+        /// </remarks>
+        /// <summary>
+        /// 판이 바뀔 때 방화선이 남고 화재 흔적은 지워지는가.
+        ///
+        /// 계절제에서 비화재 계절에 할 일이 성립하려면 이게 먼저다. 겨울에 판
+        /// 방화선이 여름 첫 불에 지워지면 그 계절에 할 일이 없다.
+        ///
+        /// 같이 확인하는 것: <see cref="FireGrid.ResetForNextFire"/>가 전체
+        /// <see cref="FireGrid.Reset"/>과 <b>같은 격자</b>를 내놓는가. 다르면
+        /// 판을 넘길 때마다 조건이 조금씩 달라져 지금까지의 실측이 전부 흔들린다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Map Persistence")]
+        public static void RunMapPersistenceProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[지도 보존] 판이 바뀔 때 무엇이 남고 무엇이 지워지나");
+            report.AppendLine();
+
+            // ── 1. 전체 Reset과 판 넘김 Reset이 같은 격자인가 ────────
+            var a = new FireGrid(config);
+            var b = new FireGrid(config);
+
+            a.Reset();
+            b.ResetForNextFire();
+
+            int mismatch = 0;
+            for (int y = 0; y < a.Height; y++)
+            {
+                for (int x = 0; x < a.Width; x++)
+                {
+                    Cell ca = a.GetCell(x, y), cb = b.GetCell(x, y);
+
+                    if (!ReferenceEquals(ca.fuel, cb.fuel)
+                        || Mathf.Abs(ca.fuelAmount - cb.fuelAmount) > 0.0001f
+                        || Mathf.Abs(ca.moisture - cb.moisture) > 0.0001f
+                        || Mathf.Abs(ca.elevation - cb.elevation) > 0.0001f
+                        || ca.isWater != cb.isWater
+                        || ca.state != cb.state) mismatch++;
+                }
+            }
+
+            report.AppendLine("── 1. 전체 Reset 대 판 넘김 Reset ──");
+            report.AppendLine($"  다른 셀 {mismatch}개 / {a.Width * a.Height}개 " +
+                              (mismatch == 0 ? "(같다 — 판을 넘겨도 조건이 안 바뀐다)"
+                                             : "  ← 어긋난다"));
+
+            // ── 2. 방화선을 긋고 불을 낸 뒤 판을 넘긴다 ──────────────
+            var grid = new FireGrid(config);
+
+            // 세로로 긴 방화선 하나. 폭 3셀.
+            var line = new List<Vector2Int>();
+            for (int y = 60; y < 140; y++) line.Add(new Vector2Int(100, y));
+
+            // 파기 전에 이미 연료가 0인 셀을 세어 둔다. BuildFirebreak는 도로·하천
+            // 셀도 받아 FirebreakCount에 넣는데, 그 셀은 원래부터 0이라 "새로
+            // 깎인 셀"에는 안 들어간다. 이걸 안 빼면 아래 대조가 안 맞는다.
+            int alreadyBare = 0;
+            foreach (Vector2Int cell in line)
+                for (int ox = -1; ox <= 1; ox++)
+                    if (grid.InBounds(cell.x + ox, cell.y)
+                        && grid.GetCell(cell.x + ox, cell.y).fuelAmount <= 0f) alreadyBare++;
+
+            int carved = 0;
+            foreach (Vector2Int cell in line)
+                carved += grid.BuildFirebreak(cell.x, cell.y, 3, Vector2.up);
+
+            int firebreakBefore = grid.FirebreakCount;
+
+            // 방화선 셀의 자리를 기억해 둔다.
+            var cut = new List<Vector2Int>();
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                    if (grid.GetCell(x, y).fuelAmount <= 0f
+                        && grid.GetCell(x, y).fuel != null
+                        && x >= 98 && x <= 102) cut.Add(new Vector2Int(x, y));
+
+            report.AppendLine();
+            report.AppendLine("── 2. 방화선을 긋고 불을 낸 뒤 판을 넘긴다 ──");
+            report.AppendLine($"  판 방화선 {carved}셀 · FirebreakCount {firebreakBefore}");
+
+            // 불을 붙여 한참 태운다.
+            if (!TryIgniteNearCentre(grid, out Vector2Int lit))
+            {
+                report.AppendLine("  착화 실패 — 여기서 멈춘다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            for (float t = 0f; t < 600f; t += config.TickInterval) grid.Tick(config.TickInterval);
+
+            int burntBefore = grid.BurntCount, suppressedBefore = grid.SuppressedCount;
+            int retardantBefore = 0;
+
+            // 지연제도 얹어 둔다. 판을 넘으면 지워져야 한다.
+            for (int y = 40; y < 60; y++)
+                if (grid.ApplyRetardant(120, y)) retardantBefore++;
+
+            report.AppendLine($"  불을 600초 태운 뒤 — 연소 흔적 {burntBefore} · " +
+                              $"진화 {suppressedBefore} · 지연제 {retardantBefore}셀 얹음");
+
+            grid.ResetForNextFire();
+
+            // ── 3. 넘긴 뒤 상태 ─────────────────────────────────────
+            int stillCut = 0;
+            foreach (Vector2Int cell in cut)
+                if (grid.GetCell(cell.x, cell.y).fuelAmount <= 0f) stillCut++;
+
+            int retardantLeft = 0, notUnburnt = 0, noFuel = 0;
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    if (cell.retardant > 0f) retardantLeft++;
+                    if (cell.state != CellState.Unburnt) notUnburnt++;
+                    if (cell.fuel != null && cell.fuelAmount <= 0f) noFuel++;
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine("── 3. 판을 넘긴 뒤 ──");
+            report.AppendLine($"  방화선 셀 {cut.Count}개 중 {stillCut}개가 그대로 " +
+                              (stillCut == cut.Count ? "(남았다)" : "  ← 지워졌다"));
+            report.AppendLine($"  FirebreakCount {grid.FirebreakCount} " +
+                              (grid.FirebreakCount == firebreakBefore ? "(유지)" : "  ← 어긋남"));
+            report.AppendLine($"  Unburnt가 아닌 셀 {notUnburnt}개 " +
+                              (notUnburnt == 0 ? "(연소·진화 흔적 전부 지워졌다)" : "  ← 남았다"));
+            report.AppendLine($"  지연제 남은 셀 {retardantLeft}개 " +
+                              (retardantLeft == 0 ? "(지워졌다)" : "  ← 남았다"));
+            // 도로·하천처럼 원래 연료가 0인 셀이 있다. 갓 만든 격자와 견줘야
+            // "연소 흔적이 연료를 안 돌려줬나"를 가릴 수 있다 — 절대 수만 보면
+            // 도로까지 세어 놓고 방화선이 새는 줄 안다.
+            var fresh = new FireGrid(config);
+            int freshNoFuel = 0;
+            for (int y = 0; y < fresh.Height; y++)
+                for (int x = 0; x < fresh.Width; x++)
+                    if (fresh.GetCell(x, y).fuel != null && fresh.GetCell(x, y).fuelAmount <= 0f)
+                        freshNoFuel++;
+
+            int extra = noFuel - freshNoFuel;
+
+            int expected = firebreakBefore - alreadyBare;
+
+            report.AppendLine($"  연료 0인 셀 {noFuel}개 (갓 만든 격자 {freshNoFuel}개 + {extra}개)");
+            report.AppendLine($"  방화선 {firebreakBefore}셀 중 {alreadyBare}셀은 원래 도로·하천이라 " +
+                              $"새로 깎인 것은 {expected}셀 " +
+                              (extra == expected
+                                  ? "— 늘어난 수와 같다. 연소 흔적은 연료가 돌아왔다"
+                                  : "  ← 늘어난 수와 안 맞는다"));
+
+            Debug.Log(report.ToString());
+        }
+
         /// <summary>
         /// 지도 한가운데에서 바깥으로 훑어 첫 가연 셀에 불을 붙인다.
         /// 가운데가 도로·수면일 수 있어 한 점만 찍으면 시드에 따라 실패한다.

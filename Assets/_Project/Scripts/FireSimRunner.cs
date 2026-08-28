@@ -1093,7 +1093,9 @@ namespace Bushfire
         /// </summary>
         private void RebuildForNewFire()
         {
-            grid.Reset();
+            // 지형과 방화선은 남긴다. 비화재 계절에 판 방화선이 여름 첫 불에
+            // 지워지면 그 계절에 할 일이 없어진다.
+            grid.ResetForNextFire();
 
             // 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
             unitManager = new UnitManager(grid, config, profile);
