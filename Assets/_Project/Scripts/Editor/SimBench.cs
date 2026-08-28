@@ -11710,7 +11710,11 @@ namespace Bushfire.EditorTools
             float toGameMin = config.FireTimeScale / 60f;
             float maxSim = (config.MissionLimitGameHours * 60f + 60f) / toGameMin;
 
-            bool dispatched = false;
+            // 다른 벤치와 같은 주기다 — 소방차 10게임분, 항공 5게임분.
+            // 예전에는 Dispatch를 10분에 딱 한 번 부르고 470분 동안 다시 안 불렀다.
+            // 그래서 진화가 0~1로 나왔고 "이길 수 없는 판"으로 읽혔다.
+            float nextTruck = 0f, nextAir = 0f;
+            int flank = 0;
             string firstSpray = null;
 
             for (float t = 0f; t < maxSim; t += step)
@@ -11735,10 +11739,19 @@ namespace Bushfire.EditorTools
                 if (mission.Phase != Game.MissionPhase.Active) continue;
 
                 // 제때 출동한 정상 플레이를 가정한다. 상점 경제는 이 판에서 나온다.
-                if (!dispatched && mission.ElapsedGameMinutes >= 10f)
+                if (mission.ElapsedGameMinutes >= nextTruck)
                 {
-                    dispatched = true;
+                    nextTruck = mission.ElapsedGameMinutes + 10f;
                     Dispatch(grid, units, config);
+                }
+
+                // 관문은 파라미터가 아니라 실제 보유 대수다. 프로필로 넣은 기체를
+                // 파라미터로 재던 자리에서 한 번 크게 틀린 적이 있다 —
+                // 명령을 못 받은 헬기가 임차료만 내고 판을 끝냈다.
+                if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir)
+                {
+                    nextAir = mission.ElapsedGameMinutes + 5f;
+                    OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
                 }
             }
 
