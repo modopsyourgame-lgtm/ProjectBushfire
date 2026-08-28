@@ -1891,6 +1891,14 @@ namespace Bushfire.EditorTools
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, seed);
 
+                // 항공기를 붙여 둔다. 프로필이 없으면 한 기도 안 생기는데,
+                // 그 상태로는 기지 주기 자리를 바꿔도 결과가 움직일 수 없다 —
+                // 계기가 대상에 안 닿는 것을 "변화 없음"으로 읽으면 안 된다.
+                units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 1, units.Station.Center);
+                units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
+                units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
+                units.SpawnAircraftForTest(Units.AircraftKind.Lat, 1, units.Station.Center);
+
                 for (int i = 0; i < 10; i++) mission.BeginNextFire();
 
                 // 시작 상태를 판정하기 전에 찍어 둔다. 걸어간 거리를 재려면
@@ -5090,16 +5098,53 @@ namespace Bushfire.EditorTools
                     name, centre.x, centre.y, size.x, size.y, ink));
             }
 
+            // 보이는 자리와 클릭되는 자리가 같은가. 그리기 보정(Separation)은
+            // 클릭 판정이 안 보는 값이라, 0이 아니면 그만큼 어긋난다.
             report.AppendLine();
-            report.AppendLine("      정확히 겹쳤을 때 미는 방향 (UnitModels.Separation의 되돌림 값)");
-            report.AppendLine("      이름 길이 홀짝이 정한다 — 같은 홀짝끼리는 같은 쪽으로 밀려 겹친 채로 남는다");
+            report.AppendLine("      시뮬 자리 ↔ 그린 자리 어긋남 (0이어야 클릭이 눈과 맞는다)");
+
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
+            {
+                if (record.part != "동체") continue;
+
+                Vector3 at = record.matrix.GetPosition();
+                var drawnCell = new Vector2(at.x / config.CellSizeMeters,
+                                            at.z / config.CellSizeMeters);
+                float slip = Vector2.Distance(drawnCell, record.unit.Position);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-12} 시뮬({1,6:F2},{2,6:F2})  그림({3,6:F2},{4,6:F2})  어긋남 {5:F3}셀",
+                    record.unit.Name, record.unit.Position.x, record.unit.Position.y,
+                    drawnCell.x, drawnCell.y, slip));
+            }
+
+            // 클릭으로 하나씩 따로 골라지는가. 실제 플레이어 경로(SelectAt)다.
+            report.AppendLine();
+            report.AppendLine("      클릭으로 따로 고를 수 있나 (SelectAt · 반경 5셀)");
+
+            const float PickRadius = 5f;   // FireSimRunner.unitPickRadiusCells
 
             foreach (Units.Aircraft craft in units.Aircraft)
             {
-                bool even = craft.Name.Length % 2 == 0;
+                units.SelectOnly(null);
+                units.SelectAt(craft.Position, PickRadius);
+
+                bool alone = units.Selected.Count == 1;
+                bool right = alone && ReferenceEquals(units.Selected[0], craft);
+
+                // 못 집으면 몇 번 순환해야 잡히는지까지 적는다.
+                int cycles = 0;
+                while (!right && cycles < 12)
+                {
+                    units.SelectAt(craft.Position, PickRadius);
+                    cycles++;
+                    right = units.Selected.Count == 1 &&
+                            ReferenceEquals(units.Selected[0], craft);
+                }
+
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "      {0,-12} 이름 {1}자 → {2} → {3}쪽",
-                    craft.Name, craft.Name.Length, even ? "짝수" : "홀수", even ? "+x" : "-x"));
+                    "      {0,-12} 첫 클릭에 잡힘 {1,-6} 순환 {2}회 뒤 잡힘 {3}",
+                    craft.Name, cycles == 0 && right, cycles, right));
             }
 
             report.AppendLine();
