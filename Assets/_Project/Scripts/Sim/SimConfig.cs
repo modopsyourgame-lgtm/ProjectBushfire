@@ -76,6 +76,12 @@ namespace Bushfire.Sim
                  "Fire Time Scale 24 기준 8시간 = 실시간 20분(1배속). 배속을 쓰면 더 짧다.")]
         [SerializeField] private float missionLimitGameHours = 8f;
 
+        [Tooltip("정산 화면에 머무를 수 있는 시간(시뮬 초). 지나면 다음 화재가 " +
+                 "자동으로 시작된다. 무한 화재의 유예다. " +
+                 "1배속에서는 이 값이 곧 실시간 초다 — 45초면 게임 18분.")]
+        [Min(0f)]
+        [SerializeField] private float reportGraceSeconds = 45f;
+
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
@@ -1566,6 +1572,18 @@ namespace Bushfire.Sim
         public float HeatDissipationRate => heatDissipationRate;
 
         public float IgnitionIntervalGameMinutes => ignitionIntervalGameMinutes;
+
+        /// <summary>
+        /// 정산 유예(시뮬 초). 이 시간이 지나면 다음 화재가 온다.
+        ///
+        /// <b>실시간으로 잡는다.</b> 설계 목표가 "진압되면 30~60초 안에 다음 불"이라
+        /// 플레이어가 느끼는 시간이 기준이기 때문이다. 게임 분으로 잡으면
+        /// FireTimeScale을 건드릴 때마다 체감이 달라진다.
+        /// </summary>
+        public float ReportGraceSeconds => Mathf.Max(0f, reportGraceSeconds);
+
+        /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>
+        public float ReportGraceGameMinutes => ReportGraceSeconds * FireTimeScale / 60f;
         public float MinIgnitionHeadroomCells => minIgnitionHeadroomCells;
         public float MissionLimitGameHours => missionLimitGameHours;
 
@@ -1801,7 +1819,8 @@ namespace Bushfire.Sim
             sb.AppendLine($"[밸런스] 확산: baseHeat {BaseHeatTransfer:G} / " +
                           $"dissipation {HeatDissipationRate:G} / " +
                           $"fireTimeScale {FireTimeScale:G} / " +
-                          $"판제한 {MissionLimitGameHours:G}시간");
+                          $"판제한 {MissionLimitGameHours:G}시간 / " +
+                          $"정산유예 {ReportGraceSeconds:G}초(게임 {ReportGraceGameMinutes:G}분)");
 
             sb.AppendLine($"[밸런스] 규모: 미션당 +{FireScaleStepPerMission:G} / " +
                           $"상한 {FireScaleMax:G} / " +
