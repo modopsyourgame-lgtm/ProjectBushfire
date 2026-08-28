@@ -212,7 +212,25 @@ namespace Bushfire.Units
             return $"긴급 이탈 — {moved}개 유닛이 안전 지점으로 빠진다.";
         }
 
-        /// <summary>박스 선택.</summary>
+        /// <summary>
+        /// 박스 선택. <b>차량이 있으면 대원은 빠진다.</b>
+        ///
+        /// 박스 선택은 사실상 "출동시켜라"는 뜻으로 쓰인다. 그런데 대원 도보는
+        /// 1.2셀/초라 소방차(10셀/초)와 같은 화점 좌표를 받으면 플레이어가 의도한
+        /// 적 없는 명령이 된다 — 불 쪽으로 걸어가 놓고 아무도 안 빼 준다.
+        ///
+        /// 실측(대형 화재 12시드 · 미션 11 · 480분 · 비화 끔): 대원을 하차 상태로
+        /// 시작하게 바꾸자 박스 선택에 같이 잡혀 순직이 합계 32 → 39로 늘었다.
+        /// 소실·진화·차량손실은 12/12 시드 완전 동일했으므로 그 +7은 순수하게
+        /// "의도 안 한 도보 명령" 때문이다(점수로 -7,000).
+        ///
+        /// 대원만 옮기고 싶으면 클릭으로 고른다. <see cref="SelectAt"/>의 순환은
+        /// 그대로라 겹쳐 있어도 집을 수 있다.
+        ///
+        /// 항공기는 이 규칙 밖이다. 예전처럼 박스에 같이 잡힌다 — 헬기는 점 목표를
+        /// 받고 알아서 왕복하므로 같은 우클릭을 받아도 끌려다니지 않는다.
+        /// 소방차와 헬기를 한 번에 잡아 우클릭하는 것이 기본 조작이기도 하다.
+        /// </summary>
         public void SelectInBox(Vector2 corner1, Vector2 corner2)
         {
             selected.Clear();
@@ -220,15 +238,32 @@ namespace Bushfire.Units
             var min = Vector2.Min(corner1, corner2);
             var max = Vector2.Max(corner1, corner2);
 
+            bool InBox(Unit unit) =>
+                unit.Position.x >= min.x && unit.Position.x <= max.x &&
+                unit.Position.y >= min.y && unit.Position.y <= max.y;
+
+            // 먼저 차량이 있는지만 본다. 한 번에 담으면서 판정할 수 없다 —
+            // 대원이 차량보다 앞에 있으면 아직 차량을 못 본 상태로 담게 된다.
+            bool hasVehicle = false;
             foreach (Unit unit in units)
             {
-                // 탑승 중인 대원은 박스로 잡지 않는다. 같이 잡히면 소방차 이동 명령이
-                // 대원에게는 하차 명령으로 해석되어 의도치 않게 내려버린다.
-                // 하차시키려면 소방차를 두 번 클릭해 대원을 명시적으로 고를 것.
+                if (unit is not (FireTruck or Bulldozer)) continue;
+                if (!InBox(unit)) continue;
+                hasVehicle = true;
+                break;
+            }
+
+            foreach (Unit unit in units)
+            {
+                // 탑승 중인 대원은 어느 경우에도 박스로 잡지 않는다. 소방차와
+                // 자리가 같아 차를 잡을 때마다 딸려 오고, 잡히면 이동 명령이
+                // 하차 명령으로 해석되어 의도치 않게 내려버린다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
 
-                if (unit.Position.x < min.x || unit.Position.x > max.x) continue;
-                if (unit.Position.y < min.y || unit.Position.y > max.y) continue;
+                // 차량이 한 대라도 있으면 이 박스는 출동 명령이다. 대원은 뺀다.
+                if (hasVehicle && unit is CrewSquad) continue;
+
+                if (!InBox(unit)) continue;
                 selected.Add(unit);
             }
         }
