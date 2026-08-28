@@ -30,8 +30,25 @@ namespace Bushfire.Units
         public IReadOnlyList<Vector2Int> PlannedCells => plannedCells;
         public int PlanIndex => planIndex;
 
-        /// <summary>소방차에 타고 있는지. 기본은 탑승 상태로 시작한다.</summary>
+        /// <summary>
+        /// 소방차에 타고 있는지.
+        ///
+        /// <b>판 시작은 하차 상태다.</b> 예전에는 차 안에서 시작했는데, 그러면
+        /// 판이 열린 직후에 대원이 화면에 아예 없고(탑승 중에는 몸통을 안 그린다)
+        /// 박스 선택에도 안 잡혀서, 소방차를 두 번 클릭해 순환시켜야만 존재를
+        /// 알 수 있었다. 시작부터 보이고 바로 명령이 되어야 한다.
+        ///
+        /// 탑승 경로는 그대로 살아 있다 — 도보 1.2셀/초로는 현장에 못 가므로
+        /// 차에 태워 옮기는 것이 여전히 기본 이동 수단이다.
+        /// <see cref="OrderBoard"/> 참조.
+        /// </summary>
         public bool IsAboard { get; private set; }
+
+        /// <summary>
+        /// 지금 타고 있는(또는 소속된) 소방차. 렌더가 탑승 표식을 <b>그 차에</b>
+        /// 붙이려면 어느 차인지 알아야 한다 — 분대가 여럿이면 차마다 다르다.
+        /// </summary>
+        public FireTruck Carrier => carrier;
 
         private readonly List<string> members = new();
         private readonly List<string> injured = new();
@@ -41,13 +58,26 @@ namespace Bushfire.Units
         public IReadOnlyList<string> Injured => injured;
         public int Deaths { get; private set; }
 
+        /// <param name="startCarrier">
+        /// 이 분대가 딸린 소방차. 타고 있지는 않지만 "어느 차 소속인가"는 남는다 —
+        /// 차가 소실될 때의 처리, 재탑승 기본 대상, 그리고 탑승 표식을 어느 차에
+        /// 붙일지가 이 값으로 정해진다.
+        /// </param>
+        /// <remarks>
+        /// <b>언제 만들어지든 하차 상태로 시작한다.</b> 잠깐 startAboard 인자를
+        /// 두고 호출부에서 false를 넘겼는데, 그 모양은 기본값이 true라 새 호출부가
+        /// 인자를 빠뜨리면 조용히 안 보이는 분대가 생긴다 — 탑승 중에는 몸통을
+        /// 안 그리는 규칙이 세 곳에 있어 증상이 "그냥 없음"으로만 나타난다.
+        /// 호출부가 하나뿐이고 규칙도 하나뿐이라 손잡이를 아예 없앴다.
+        /// 나중에 태운 채로 시작할 이유가 생기면 그때 명시적으로 되살릴 것.
+        /// </remarks>
         public CrewSquad(Vector2 startPosition, FireTruck startCarrier, int memberCount,
                          System.Random rng, Game.PlayerProfile profile = null, string label = null)
         {
             Name = string.IsNullOrEmpty(label) ? "대원 분대" : label;
             Position = startPosition;
             carrier = startCarrier;
-            IsAboard = startCarrier != null;
+            IsAboard = false;
 
             speedMultiplier = profile != null ? profile.MoveSpeedMultiplier : 1f;
             digSpeedMultiplier = profile != null ? profile.FirebreakSpeedMultiplier : 1f;

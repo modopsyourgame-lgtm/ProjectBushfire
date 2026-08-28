@@ -205,6 +205,11 @@ namespace Bushfire.Render
 
         [Tooltip("불도저 몸통 색.")]
         [SerializeField] private Color bulldozer = new Color(0.95f, 0.80f, 0.15f);
+
+        [Tooltip("대원을 태운 소방차에 붙는 안전헬멧 표식.\n" +
+                 "불도저 노랑과 이웃한 색이라 일부러 더 밝고 옅게 잡았다 —\n" +
+                 "표식은 소방차(빨강) 옆에 붙고 불도저는 따로 서 있어 자리로도 갈린다.")]
+        [SerializeField] private Color crewHelmet = new Color(1.00f, 0.90f, 0.25f);
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
         [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
@@ -243,6 +248,9 @@ namespace Bushfire.Render
 
         /// <summary>불도저 몸통 색.</summary>
         public Color32 BulldozerColor => bulldozer;
+
+        /// <summary>대원을 태운 소방차에 붙는 안전헬멧 표식 색.</summary>
+        public Color32 CrewHelmetColor => crewHelmet;
         public Color32 WaterPointColor => waterPoint;
         public Color32 FireStationColor => fireStation;
         public Color32 SelectionColor => selection;

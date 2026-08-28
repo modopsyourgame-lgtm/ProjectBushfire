@@ -1849,6 +1849,118 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 대원 시작 배치를 바꾼 것이 판 결과를 흔드는가.
+        ///
+        /// A/B는 코드를 뒤집어 두 번 돌린다. 시작 상태는 SimConfig 값이 아니라
+        /// <c>UnitManager.Spawn</c>이 정하는 것이라 애셋 손잡이가 없고, 벤치 전용
+        /// static 스위치를 두면 병렬 벤치와 얽힌다.
+        ///
+        /// 출동은 반드시 <b>SelectInBox → CommandAt</b>이다. 이 변경의 실제 효과가
+        /// 정확히 그 경로에서만 나타나기 때문이다 — 박스 선택은 탑승한 대원을
+        /// 건너뛰므로(UnitManager.SelectInBox), 대원이 차에서 시작하면 우클릭
+        /// 명령을 아예 안 받고, 내려서 시작하면 같은 명령에 도보로 끌려간다.
+        /// truck.OrderMove를 직접 부르는 옛 Dispatch로는 이 차이가 0으로 나온다.
+        ///
+        /// 비화는 끈다. 대원이 걷는 것만으로 난수 흐름이 갈라져 화재 전개가 통째로
+        /// 달라지면 A/B가 아니라 잡음을 재는 것이 된다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Run Crew Start Bench")]
+        public static void RunCrewStartBench()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[대원 시작 배치] 대형 화재 5시드 · 미션 11 · 판 제한 480분 · 비화 끔");
+            report.AppendLine("출동 = 격자 전체 드래그 선택(SelectInBox) → 화점 우클릭(CommandAt)");
+            report.AppendLine();
+            report.AppendLine("  시드     소실    진화   진화율     점수   보정전점수  순직 차량  대원시작  대원이동(셀)");
+            report.AppendLine("  ※ 점수는 0에서 막힌다(Mathf.Max). 0끼리 비교가 안 되므로 보정 전 값을 같이 찍는다.");
+
+            var lost = new List<int>();
+            var suppressed = new List<int>();
+            var scores = new List<float>();
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildScoringConfig(seed);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, seed);
+
+                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+
+                // 시작 상태를 판정하기 전에 찍어 둔다. 걸어간 거리를 재려면
+                // 출발점이 있어야 한다.
+                Units.CrewSquad crew = units.Crew;
+                bool startedAboard = crew != null && crew.IsAboard;
+                Vector2 crewStart = crew != null ? crew.Position : Vector2.zero;
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+
+                bool ordered = false;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step);
+                    units.Tick(step, grid);
+                    mission.Tick(step, grid, units, units.Station);
+
+                    if (mission.Phase == Game.MissionPhase.Report) break;
+                    if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                    // 한 번만 몰아 준다. 되풀이해서 몰면 전원이 매번 한 점으로
+                    // 끌려가 담당 구역이 의미를 잃는다(Measure Truck Spread 주석 참조).
+                    if (!ordered && mission.ElapsedGameMinutes >= 10f)
+                    {
+                        ordered = true;
+                        DispatchByCommand(grid, units, config);
+                    }
+                }
+
+                float rate = grid.SuppressedCount + grid.LostCount > 0
+                    ? grid.SuppressedCount * 100f / (grid.SuppressedCount + grid.LostCount) : 0f;
+
+                float walked = crew != null ? Vector2.Distance(crew.Position, crewStart) : 0f;
+
+                lost.Add(grid.LostCount);
+                suppressed.Add(grid.SuppressedCount);
+                scores.Add(mission.Score.Total);
+
+                Game.MissionScore score = mission.Score;
+
+                // 0에서 막히기 전의 값. 바닥을 친 시드끼리도 갈리는지 보려면 이게 있어야 한다.
+                float uncapped = score.RawScore * score.Multiplier
+                                 - score.ScaleCost - score.CrewDeathPenalty
+                                 - score.TruckLossPenalty;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,6} {1,8} {2,7} {3,7:F2}% {4,8:F0} {5,11:F0} {6,5} {7,4}  {8,-8} {9,8:F1}",
+                    seed, grid.LostCount, grid.SuppressedCount, rate, score.Total, uncapped,
+                    score.CrewDeaths, score.TrucksLost,
+                    startedAboard ? "탑승" : "하차", walked));
+            }
+
+            // 결과가 이봉분포라 열마다 따로 낸 중앙값은 서로 다른 시드에서 온다.
+            // 위에 시드별로 다 찍어 뒀으니 중앙값은 참고로만 본다.
+            lost.Sort(); suppressed.Sort(); scores.Sort();
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "중앙값  소실 {0} · 진화 {1} · 점수 {2:F0}",
+                lost[lost.Count / 2], suppressed[suppressed.Count / 2],
+                scores[scores.Count / 2]));
+            report.AppendLine("  ※ 열마다 따로 낸 중앙값이라 서로 다른 시드에서 온다. 시드별 줄을 볼 것.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 분산 배치가 판 결과를 얼마나 바꾸는지. 대형 화재 1시드·480분.
         ///
         /// 여기서도 반드시 CommandAt으로 출동시킨다. 기존 Dispatch는 소방차마다
@@ -3325,10 +3437,13 @@ namespace Bushfire.EditorTools
             report.AppendLine("                       0이 아니면 뒷면이라 컬링되어 구멍처럼 보인다.");
 
             report.AppendLine();
-            report.AppendLine("── 헬기 배치 (지형에 묻히거나 뜨지 않는가) ──");
+            report.AppendLine("── 항공·지상 배치 (지형에 묻히거나 뜨지 않는가) ──");
             report.Append(unitModels.DescribePlacement(config.CellSizeMeters,
-                                                       config.ZoomMinCellsVisible));
-            report.AppendLine("  동체바닥-지표가 0이면 딱 닿는다. 음수면 묻힌 것이다.");
+                                                       config.ZoomMinCellsVisible,
+                                                       config.CameraTiltDegrees));
+            report.AppendLine("  최저점-지표가 0이면 딱 닿는다. 음수면 묻힌 것이다.");
+            report.AppendLine("  동체바닥이 그보다 위면 착륙 장치만큼 뜬 것이다 — 고정익은");
+            report.AppendLine("  프로펠러가 동체보다 아래로 내려오므로 그렇게 선다.");
 
             MeasureUnitDrawCost(config, grid, unitModels, report);
 
@@ -3425,6 +3540,8 @@ namespace Bushfire.EditorTools
                 var units = new Units.UnitManager(grid, config);
                 units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 2, units.Station.Center);
                 units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
+                units.SpawnAircraftForTest(Units.AircraftKind.Seat, 2, units.Station.Center);
+                units.SpawnAircraftForTest(Units.AircraftKind.Lat, 2, units.Station.Center);
 
                 float cellSize = config.CellSizeMeters;
                 float tilt = config.CameraTiltDegrees;
@@ -3467,7 +3584,7 @@ namespace Bushfire.EditorTools
 
                 report.AppendLine();
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "── 몸통 그리기 비용 ── 헬기 {0}기 + 지상 {1}대 · {2:F3}ms/프레임",
+                    "── 몸통 그리기 비용 ── 항공 {0}기(4기종) + 지상 {1}대 · {2:F3}ms/프레임",
                     units.Aircraft.Count, ground, watch.Elapsed.TotalMilliseconds / 200.0));
 
                 // 탑승 중인 대원이 안 그려지는지. 그려지면 소방차와 겹쳐 보인다.
@@ -4305,6 +4422,1123 @@ namespace Bushfire.EditorTools
         /// 렌더는 60fps, 시뮬은 0.1초 틱이다. 이 비율을 그대로 재현한다 —
         /// 예전 프로브는 틱마다 한 번만 돌려 회전 속도를 6배로 봤다.
         /// </summary>
+        /// <summary>
+        /// 유닛이 실제로 화면에 그려지는가, 그려진다면 몇 픽셀인가.
+        ///
+        /// "대원이 안 보인다"를 둘로 가르기 위한 것이다 — 아예 안 그려지는 것과
+        /// 그려지는데 1px이라 안 보이는 것은 고칠 자리가 다르다. 그래서 그리기가
+        /// <b>실제로 넘긴</b> 행렬(UnitModels.LastGroundDraws)만 읽고, 화면 크기도
+        /// 그 행렬을 카메라로 투영해서 낸다. 진단이 크기를 따로 계산하면 화면과
+        /// 다른 답을 볼 수 있다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Unit Visibility")]
+        public static void RunUnitVisibilityProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var palette = AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
+                "Assets/_Project/Data/FirePalette.asset");
+            if (palette == null) { Debug.LogError("[유닛표시] FirePalette가 없다."); return; }
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config);
+
+            // 기본 편성에는 항공기가 없다. 네 기종을 한 기씩 띄워 놓고 잰다.
+            foreach (Units.AircraftKind kind in new[]
+                     { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
+                       Units.AircraftKind.Seat, Units.AircraftKind.Lat })
+                units.SpawnAircraftForTest(kind, 1, units.Station.Center);
+
+            var holder = new GameObject("VisibilityProbeCamera");
+            var camera = holder.AddComponent<Camera>();
+            var terrainHolder = new GameObject("VisibilityProbeTerrain");
+            terrainHolder.AddComponent<MeshFilter>();
+            terrainHolder.AddComponent<MeshRenderer>();
+            var renderer = terrainHolder.AddComponent<Render.FireGridRenderer>();
+
+            var report = new StringBuilder();
+            report.AppendLine("[유닛표시] 무엇이 몇 개 그려지고 화면에서 몇 px인가");
+            report.AppendLine($"  기울기 {config.CameraTiltDegrees:F0}도 · 시야각 {config.CameraFieldOfView:F0}도 · " +
+                              $"화면비 {ProbeAspect:F3} 고정 · 세로 1080px 기준");
+            report.AppendLine();
+
+            try
+            {
+                renderer.EditorWire(palette);
+                renderer.Bind(grid, config);
+                renderer.BindUnits(units);
+
+                var unitModels = new Render.UnitModels();
+                unitModels.Bind(palette);
+
+                // ── 1. 대원 하차 판정 ───────────────────────────────
+                report.AppendLine("── 1. 대원이 소방차에서 내렸는가 (IsAboard) ──");
+                report.AppendLine("  탑승 중이면 몸통을 안 그린다. 그리는 쪽 조건이 그것 하나뿐이라");
+                report.AppendLine("  이 값이 곧 그려지는가다.");
+                report.AppendLine();
+                report.AppendLine("  시점              분대            IsAboard  자리(셀)        상태");
+
+                void Snapshot(string when)
+                {
+                    foreach (Units.CrewSquad crew in units.Crews)
+                    {
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "  {0,-16} {1,-14} {2,-8} ({3,5:F1},{4,5:F1})  {5}",
+                            when, crew.Name, crew.IsAboard, crew.Position.x, crew.Position.y,
+                            crew.StatusText));
+                    }
+                }
+
+                Snapshot("판 시작");
+
+                // 시작 자리가 쓸 만한 땅인가. 소방서는 도로 위이고 하천을 피해
+                // 서지만 대원은 그 옆에 고정 오프셋으로 놓이므로 따로 봐야 한다.
+                // 한 시드만 보고 넘어가면 자리에 따라 갈리는 것을 놓친다.
+                report.AppendLine();
+                report.AppendLine("── 2. 시작 자리 점검 (대형 화재 시드 전부) ──");
+                report.AppendLine("  시드   소방서      대원         하천  소방차까지(셀)");
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    SimConfig seedConfig = BuildScoringConfig(seed);
+                    if (seedConfig == null) break;
+
+                    var seedGrid = new FireGrid(seedConfig);
+                    var seedUnits = new Units.UnitManager(seedGrid, seedConfig);
+
+                    Units.CrewSquad seedCrew = seedUnits.Crew;
+                    if (seedCrew == null) continue;
+
+                    Vector2Int at = seedCrew.CurrentCell;
+                    bool water = seedGrid.GetCell(at.x, at.y).isWater;
+
+                    float nearest = float.MaxValue;
+                    foreach (Units.FireTruck seedTruck in seedUnits.Trucks)
+                        nearest = Mathf.Min(nearest,
+                                            Vector2.Distance(seedTruck.Position, seedCrew.Position));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    {0,4}  ({1,3},{2,3})  ({3,3},{4,3})  {5,-5} {6,10:F1}",
+                        seed, seedUnits.Station.Cell.x, seedUnits.Station.Cell.y,
+                        at.x, at.y, water ? "하천" : "육지", nearest));
+                }
+
+                report.AppendLine("    하천이 하나라도 뜨면 그 시드에서 대원이 물 위에 선다.");
+                report.AppendLine($"    소방차까지 거리가 탑승 반경({config.BoardingRadiusCells:F0}셀)보다 " +
+                                  "멀어야 클릭으로 따로 고를 수 있다.");
+
+                // 실제 플레이어 경로로 내린다. 벤치 훅으로 IsAboard를 직접 건드리면
+                // 정작 막힌 자리를 건너뛴다 — 클릭 순환과 CommandAt이 그 자리다.
+                var truck = units.Trucks[0];
+                const float PickRadius = 5f;      // FireSimRunner.unitPickRadiusCells
+
+                units.SelectAt(truck.Position, PickRadius);
+                string first = units.Selected.Count > 0 ? units.Selected[0].Name : "없음";
+
+                // 같은 자리를 다시 찍으면 다음 유닛으로 순환한다. 대원이 잡힐 때까지.
+                int cycles = 0;
+                while (cycles < 8 &&
+                       !(units.Selected.Count == 1 && units.Selected[0] is Units.CrewSquad))
+                {
+                    units.SelectAt(truck.Position, PickRadius);
+                    cycles++;
+                }
+
+                string picked = units.Selected.Count > 0 ? units.Selected[0].Name : "아무것도 못 잡음";
+
+                report.AppendLine();
+                report.AppendLine($"  소방차 자리 클릭 → 처음 잡힌 것 {first} · " +
+                                  $"{cycles}번 더 순환해서 {picked}");
+
+                var target = new Vector2Int(
+                    Mathf.Clamp(truck.CurrentCell.x + 6, 0, grid.Width - 1),
+                    Mathf.Clamp(truck.CurrentCell.y + 6, 0, grid.Height - 1));
+
+                string message = units.CommandAt(grid, target, useRoads: true);
+                report.AppendLine($"  우클릭 ({target.x},{target.y}) → {message}");
+                report.AppendLine();
+
+                Snapshot("명령 직후");
+                for (int i = 0; i < 40; i++) units.Tick(0.1f, grid);
+                Snapshot("4초 뒤");
+
+                // ── 3. 박스 선택 우선순위 ───────────────────────────
+                report.AppendLine();
+                report.AppendLine("── 3. 박스 선택 우선순위 (차량이 있으면 대원은 빠진다) ──");
+                report.AppendLine("  우드래그 판정도 같이 본다 — HasCrewSelected가 참이면 우드래그가");
+                report.AppendLine("  패닝이 아니라 방화선 명령으로 읽힌다(CrewSquad 또는 불도저).");
+                report.AppendLine();
+                report.AppendLine("  박스                    소방차 대원 항공 불도저  HasCrewSelected");
+
+                void Box(string label, Vector2 from, Vector2 to)
+                {
+                    units.SelectInBox(from, to);
+
+                    int nTruck = 0, nCrew = 0, nAir = 0, nDozer = 0;
+                    foreach (Units.Unit picked in units.Selected)
+                    {
+                        if (picked is Units.FireTruck) nTruck++;
+                        else if (picked is Units.CrewSquad) nCrew++;
+                        else if (picked is Units.Aircraft) nAir++;
+                        else if (picked is Units.Bulldozer) nDozer++;
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,-22} {1,5} {2,4} {3,4} {4,6}  {5}",
+                        label, nTruck, nCrew, nAir, nDozer, units.HasCrewSelected));
+                }
+
+                Units.CrewSquad boxCrew = units.Crews[0];
+
+                Box("격자 전체", Vector2.zero, new Vector2(grid.Width, grid.Height));
+
+                // 대원을 빈 자리로 옮기고 잰다. 명령을 받아 걷다가 소방차 옆에
+                // 서 있으면 "대원만 감싸는 박스"에 차가 딸려 들어와 다른 것을 재게 된다.
+                Vector2 parked = boxCrew.Position;
+                boxCrew.Position = new Vector2(40f, 40f);
+                Box("대원만 감싸기", boxCrew.Position - Vector2.one, boxCrew.Position + Vector2.one);
+                boxCrew.Position = parked;
+                Box("소방차 한 대만", truck.Position - Vector2.one, truck.Position + Vector2.one);
+                Box("소방서 일대", truck.Position - Vector2.one * 8f, truck.Position + Vector2.one * 8f);
+
+                // ── 4. 실제로 그려진 것 ─────────────────────────────
+                const float NormalCells = 48f;
+                AimProbeCamera(camera, config, renderer, NormalCells);
+
+                unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                           config, grid, 1f / 60f,
+                                           renderer.SurfaceHeightAtGrid, units.IsSelected);
+                unitModels.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
+                                        config, 1f / 60f, renderer.SurfaceHeightAtGrid,
+                                        units.IsSelected);
+
+                int crewCount = 0, crewDrawn = 0;
+                foreach (Units.CrewSquad crew in units.Crews)
+                {
+                    crewCount++;
+                    foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                        if (ReferenceEquals(record.unit, crew)) crewDrawn++;
+                }
+
+                report.AppendLine();
+                report.AppendLine("── 4. 그리기에 실제로 넘어간 것 (일반 줌 48셀 = 960m) ──");
+                report.AppendLine($"  지상 {unitModels.LastGroundDraws.Count}건 · " +
+                                  $"항공 {unitModels.LastAirDraws.Count}건 · " +
+                                  $"대원 분대 {crewCount}개 중 {crewDrawn}개가 그려졌다");
+                report.AppendLine();
+                report.AppendLine("  유닛            부위   자리(월드 XZ)          가로x세로(px)  삼각형  재질");
+
+                foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                    AppendDrawRow(report, camera, record);
+                foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
+                    AppendDrawRow(report, camera, record);
+
+                // ── 5. 선택 표시가 대원에게도 걸리는가 ───────────────
+                report.AppendLine();
+                report.AppendLine("── 5. 선택 원과 발광 ──");
+
+                Units.CrewSquad crewOne = units.Crews.Count > 0 ? units.Crews[0] : null;
+                if (crewOne != null)
+                {
+                    units.SelectOnly(crewOne);
+                    unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                               config, grid, 1f / 60f,
+                                               renderer.SurfaceHeightAtGrid, units.IsSelected);
+
+                    string glow = "그려진 것이 없다";
+                    foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                    {
+                        if (!ReferenceEquals(record.unit, crewOne)) continue;
+
+                        bool emissive = record.material != null &&
+                                        record.material.IsKeywordEnabled("_EMISSION");
+                        Color emission = emissive
+                            ? record.material.GetColor("_EmissionColor") : Color.black;
+
+                        glow = $"재질 {record.material?.name} · 발광 {emissive} " +
+                               $"({emission.r:F2},{emission.g:F2},{emission.b:F2})";
+                    }
+
+                    report.AppendLine($"  대원 선택 → {glow}");
+
+                    // 선택 원은 리본이다. 그린 뒤 삼각형 수와 화면 지름을 읽는다.
+                    var lines = new Render.OverlayLines();
+                    lines.Bind(palette, config, grid, terrainHolder.transform,
+                               renderer.SurfaceHeightAtGrid);
+                    lines.ScreenHeightOverride = 1080f;
+
+                    lines.Begin(camera, NormalCells);
+                    lines.Layer(Render.OverlayLines.LayerSelection);
+                    lines.AddRing(palette.RangeRingColor, crewOne.Position,
+                                  config.SelectionRingRadiusCells);
+                    lines.End();
+
+                    float ringMetres = config.SelectionRingRadiusCells * 2f * config.CellSizeMeters;
+                    float normalMetres = NormalCells * config.CellSizeMeters;
+
+                    report.AppendLine($"  선택 원 반지름 {config.SelectionRingRadiusCells:F1}셀 = " +
+                                      $"지름 {ringMetres:F0}m · 리본 삼각형 {lines.Triangles}개 · " +
+                                      $"선 굵기 {lines.LastWorldWidth:F1}m");
+                    report.AppendLine($"    일반 줌에서 지름 {ringMetres / normalMetres * 1080f:F0}px");
+                }
+
+                // ── 6. 탑승 표식 ────────────────────────────────────
+                report.AppendLine();
+                report.AppendLine("── 6. 탑승 표식(안전헬멧) ──");
+                report.AppendLine("  탑승 중일 때만 그리고, 태운 그 차(Carrier)에 붙는지 본다.");
+                report.AppendLine();
+
+                // 실제 플레이어 경로로 태운다 — 대원 선택 후 소방차 우클릭.
+                units.SelectOnly(boxCrew);
+                report.AppendLine($"  대원 선택 → 소방차 우클릭: " +
+                                  $"{units.CommandAt(grid, truck.CurrentCell, useRoads: true)}");
+
+                for (int i = 0; i < 1200 && !boxCrew.IsAboard; i++) units.Tick(0.1f, grid);
+
+                report.AppendLine($"  {(boxCrew.IsAboard ? "탑승 완료" : "탑승 실패")} · " +
+                                  $"Carrier = {(boxCrew.Carrier != null ? boxCrew.Carrier.Name : "없음")} " +
+                                  $"(우클릭한 차 = {truck.Name})");
+
+                foreach (float cells in new[] { NormalCells, config.ZoomMinCellsVisible })
+                {
+                    AimProbeCamera(camera, config, renderer, cells);
+
+                    // 표식을 화면 중앙에서 잰다. 차를 가운데 세워야 원근이 같다.
+                    var stand = new Vector2(100f, 100f);
+                    truck.TeleportForTest(stand);
+                    boxCrew.Position = stand;
+
+                    unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                               config, grid, 1f / 60f,
+                                               renderer.SurfaceHeightAtGrid);
+
+                    int helmets = 0;
+                    Vector2 size = Vector2.zero;
+                    foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                    {
+                        if (record.part != "헬멧") continue;
+                        helmets++;
+                        size = ScreenSizePixels(camera, record.mesh, record.matrix);
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  화면 세로 {0,3:F0}셀 — 표식 {1}개 · {2:F1}x{3:F1}px",
+                        cells, helmets, size.x, size.y));
+                }
+
+                // 하차시키면 사라져야 한다. 같은 경로로 되돌린다.
+                units.SelectOnly(boxCrew);
+                units.CommandAt(grid, new Vector2Int(102, 102), useRoads: false);
+
+                unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                           config, grid, 1f / 60f,
+                                           renderer.SurfaceHeightAtGrid);
+
+                int afterDismount = 0;
+                foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                    if (record.part == "헬멧") afterDismount++;
+
+                report.AppendLine($"  하차 명령 뒤 — IsAboard {boxCrew.IsAboard} · " +
+                                  $"표식 {afterDismount}개 (0이어야 한다)");
+
+                // ── 7. 확대도별 화면 크기 ───────────────────────────
+                report.AppendLine();
+                report.AppendLine("── 7. 확대도별 화면 크기 (그린 행렬을 카메라로 투영해서 잰 값) ──");
+
+                foreach (float cells in new[] { NormalCells, config.ZoomMinCellsVisible })
+                {
+                    AimProbeCamera(camera, config, renderer, cells);
+
+                    // 기체를 화면 중앙(카메라가 겨눈 자리)에 세워 놓고 잰다.
+                    // 자리에 따라 원근 축척이 달라지므로 한 자리로 맞춰야 비교가 된다.
+                    var centre = new Vector2(100f, 100f);
+                    foreach (Units.Unit unit in units.Units) unit.Position = centre;
+                    foreach (Units.Aircraft craft in units.Aircraft) craft.Position = centre;
+
+                    unitModels.DrawAircraft(units.Aircraft, camera, terrainHolder.transform,
+                                            config, 1f / 60f, renderer.SurfaceHeightAtGrid);
+                    unitModels.DrawGroundUnits(units.Units, camera, terrainHolder.transform,
+                                               config, grid, 1f / 60f,
+                                               renderer.SurfaceHeightAtGrid);
+
+                    report.AppendLine();
+                    report.AppendLine($"  화면 세로 {cells:F0}셀 = {cells * config.CellSizeMeters:F0}m");
+                    report.AppendLine("  유닛            부위   가로(px)  세로(px)   실제칠(px²)  채움률");
+                    report.AppendLine("    ※ 실제칠 = 삼각형이 실제로 덮은 넓이. 테두리 상자는 크지만");
+                    report.AppendLine("       속이 빈 십자면 눈에는 안 보인다 — 그 차이를 여기서 가른다.");
+
+                    foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
+                        AppendSizeRow(report, camera, record);
+                    foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                        AppendSizeRow(report, camera, record);
+                }
+
+                // 두 편성으로 본다. 미는 방향이 이름에서 오므로 대수가 바뀌면
+                // 이름이 바뀌고("SEAT" → "SEAT 1") 누가 겹치는지가 통째로 달라진다.
+                AppendAircraftColour(report, palette, unitModels);
+                AppendFixedWingParts(report, config, unitModels, camera);
+                AppendShopCrewDiagnosis(report, config, grid, renderer, unitModels, camera,
+                                        terrainHolder.transform);
+
+                AppendSeatDiagnosis(report, config, grid, renderer, unitModels, camera,
+                                    terrainHolder.transform, 1);
+                AppendSeatDiagnosis(report, config, grid, renderer, unitModels, camera,
+                                    terrainHolder.transform, 2);
+
+                // ── 8. 비행 고도에서 지형에 걸리는가 ─────────────────
+                AppendTerrainClearance(report, config, grid, renderer, unitModels, units,
+                                       camera, terrainHolder.transform);
+
+                // ── 9. 삼각형 수 ────────────────────────────────────
+                report.AppendLine();
+                report.AppendLine("── 9. 메시 삼각형 수 ──");
+                report.AppendLine("  메시            삼각형");
+
+                int total = 0;
+                foreach ((string name, Mesh mesh) in unitModels.DebugMeshes())
+                {
+                    if (mesh == null) continue;
+                    int tris = mesh.triangles.Length / 3;
+                    total += tris;
+                    report.AppendLine($"  {name,-14} {tris,6}");
+                }
+
+                report.AppendLine($"  {"합계",-14} {total,6}  (기종별 메시 전부. 한 기체가 한 프레임에");
+                report.AppendLine("                         그리는 것은 동체 + 날개·원반 중 하나다)");
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(terrainHolder);
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 게임과 같은 방식으로 카메라를 세운다. 확대도는 화면 <b>중앙</b> 축척으로
+        /// 정의돼 있으므로, 재는 대상도 중앙에 놓아야 같은 것을 재게 된다.
+        /// </summary>
+        private static void AimProbeCamera(Camera camera, SimConfig config,
+                                           Render.FireGridRenderer renderer, float visibleCells)
+        {
+            float cellSize = config.CellSizeMeters;
+            float tilt = config.CameraTiltDegrees;
+            float height = config.CameraHeightForVisibleCells(visibleCells);
+
+            const float CentreX = 100f, CentreZ = 100f;
+            float surface = renderer.SurfaceHeightAtGrid(CentreX, CentreZ);
+
+            camera.orthographic = false;
+            camera.fieldOfView = config.CameraFieldOfView;
+            camera.aspect = ProbeAspect;
+            camera.nearClipPlane = 0.3f;
+            camera.farClipPlane = height * 60f + 100000f;
+            camera.transform.SetPositionAndRotation(
+                new Vector3(CentreX * cellSize, surface + height,
+                            CentreZ * cellSize - height / Mathf.Tan(tilt * Mathf.Deg2Rad)),
+                Quaternion.Euler(tilt, 0f, 0f));
+        }
+
+        /// <summary>
+        /// 그린 메시가 화면에서 차지하는 가로·세로(px). 1080p 세로 기준.
+        ///
+        /// Camera.WorldToScreenPoint는 배치모드에서 pixelWidth·pixelHeight를 못 믿으므로
+        /// 투영 행렬로 직접 NDC를 내고 1080을 곱한다.
+        /// </summary>
+        private static Vector2 ScreenSizePixels(Camera camera, Mesh mesh, Matrix4x4 matrix)
+        {
+            if (mesh == null) return Vector2.zero;
+
+            Matrix4x4 viewProjection =
+                camera.projectionMatrix * camera.worldToCameraMatrix * matrix;
+            Bounds bounds = mesh.bounds;
+
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var local = new Vector3(
+                    (corner & 1) == 0 ? bounds.min.x : bounds.max.x,
+                    (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
+                    (corner & 4) == 0 ? bounds.min.z : bounds.max.z);
+
+                Vector4 clip = viewProjection * new Vector4(local.x, local.y, local.z, 1f);
+                if (Mathf.Abs(clip.w) < 0.0001f) continue;
+
+                float ndcX = clip.x / clip.w;
+                float ndcY = clip.y / clip.w;
+
+                minX = Mathf.Min(minX, ndcX); maxX = Mathf.Max(maxX, ndcX);
+                minY = Mathf.Min(minY, ndcY); maxY = Mathf.Max(maxY, ndcY);
+            }
+
+            if (minX > maxX) return Vector2.zero;
+
+            // NDC는 -1~1이고 세로가 1080px이므로 절반이 540px이다.
+            return new Vector2((maxX - minX) * 540f * ProbeAspect, (maxY - minY) * 540f);
+        }
+
+        private static void AppendDrawRow(StringBuilder report, Camera camera,
+                                          Render.UnitModels.DrawRecord record)
+        {
+            Vector3 at = record.matrix.GetPosition();
+            Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix);
+            int tris = record.mesh != null ? record.mesh.triangles.Length / 3 : 0;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0,-14} {1,-6} ({2,8:F0},{3,8:F0})  {4,6:F1}x{5,-6:F1} {6,6}  {7}",
+                record.unit.Name, record.part, at.x, at.z, size.x, size.y, tris,
+                record.material != null ? record.material.name : "없음"));
+        }
+
+        private static void AppendSizeRow(StringBuilder report, Camera camera,
+                                          Render.UnitModels.DrawRecord record)
+        {
+            Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix);
+            float ink = ScreenInkPixels(camera, record.mesh, record.matrix);
+            float box = size.x * size.y;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0,-14} {1,-6} {2,8:F1} {3,9:F1} {4,12:F0} {5,7:F0}%",
+                record.unit.Name, record.part, size.x, size.y, ink,
+                box > 0.01f ? ink / box * 100f : 0f));
+        }
+
+        /// <summary>
+        /// 그린 메시가 화면에서 <b>실제로 칠한</b> 넓이(px²).
+        ///
+        /// 테두리 상자만 재면 "커 보이는데 안 보이는" 것을 못 잡는다. 날개가
+        /// 좌우로 뻗은 고정익은 상자가 넓어도 속이 비어 있어 눈에 닿는 잉크가
+        /// 훨씬 적다. 삼각형을 화면에 투영해 격자로 찍어 센다.
+        ///
+        /// 뒷면도 센다 — 칠해지는 넓이를 재는 것이지 어느 면이 보이는지를
+        /// 가리는 것이 아니다. 닫힌 메시라 앞뒤가 같은 자리를 덮는다.
+        /// </summary>
+        private static float ScreenInkPixels(Camera camera, Mesh mesh, Matrix4x4 matrix)
+        {
+            if (mesh == null) return 0f;
+
+            Matrix4x4 viewProjection =
+                camera.projectionMatrix * camera.worldToCameraMatrix * matrix;
+
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.triangles;
+
+            var screen = new Vector2[verts.Length];
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector4 clip = viewProjection * new Vector4(verts[i].x, verts[i].y, verts[i].z, 1f);
+                if (Mathf.Abs(clip.w) < 0.0001f) return 0f;
+
+                // NDC를 1080p 세로 기준 픽셀로 바로 옮긴다.
+                screen[i] = new Vector2(clip.x / clip.w * 540f * ProbeAspect,
+                                        clip.y / clip.w * 540f);
+
+                minX = Mathf.Min(minX, screen[i].x); maxX = Mathf.Max(maxX, screen[i].x);
+                minY = Mathf.Min(minY, screen[i].y); maxY = Mathf.Max(maxY, screen[i].y);
+            }
+
+            if (maxX - minX < 0.0001f || maxY - minY < 0.0001f) return 0f;
+
+            // 상자를 격자로 나눠 찍는다. 칸 하나가 px²에서 얼마인지 알고 있으므로
+            // 채워진 칸 수에 칸 넓이를 곱하면 그대로 넓이가 된다.
+            const int Steps = 160;
+            float cellW = (maxX - minX) / Steps;
+            float cellH = (maxY - minY) / Steps;
+
+            var filled = new bool[Steps * Steps];
+
+            for (int t = 0; t < tris.Length; t += 3)
+            {
+                Vector2 a = screen[tris[t]], b = screen[tris[t + 1]], c = screen[tris[t + 2]];
+
+                int x0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - minX) / cellW), 0, Steps - 1);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(a.x, Mathf.Max(b.x, c.x)) - minX) / cellW), 0, Steps - 1);
+                int y0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(a.y, Mathf.Min(b.y, c.y)) - minY) / cellH), 0, Steps - 1);
+                int y1 = Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(a.y, Mathf.Max(b.y, c.y)) - minY) / cellH), 0, Steps - 1);
+
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (filled[y * Steps + x]) continue;
+
+                    var point = new Vector2(minX + (x + 0.5f) * cellW,
+                                            minY + (y + 0.5f) * cellH);
+
+                    if (InTriangle(point, a, b, c)) filled[y * Steps + x] = true;
+                }
+            }
+
+            int count = 0;
+            foreach (bool cell in filled) if (cell) count++;
+
+            return count * cellW * cellH;
+        }
+
+        private static bool InTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            float d1 = Cross(p - a, b - a);
+            float d2 = Cross(p - b, c - b);
+            float d3 = Cross(p - c, a - c);
+
+            bool negative = d1 < 0f || d2 < 0f || d3 < 0f;
+            bool positive = d1 > 0f || d2 > 0f || d3 > 0f;
+
+            // 앞뒤 어느 쪽으로 감겼든 안쪽이면 참이다.
+            return !(negative && positive);
+        }
+
+        private static float Cross(Vector2 u, Vector2 v) => u.x * v.y - u.y * v.x;
+
+        /// <summary>
+        /// SEAT가 화면에서 안 보이는 원인을 좁힌다.
+        ///
+        /// 후보를 하나씩 잘라 낸다 — 메시가 없나 / 그리기를 안 타나 / 다른 기종
+        /// 갈래로 빠지나 / 너무 작나 / 고도가 틀렸나 / <b>다른 기체에 가리나</b>.
+        /// 하나만 재고 단정하면 엉뚱한 데를 고치게 된다.
+        /// </summary>
+        private static void AppendSeatDiagnosis(StringBuilder report, SimConfig config,
+                                                FireGrid grid, Render.FireGridRenderer renderer,
+                                                Render.UnitModels unitModels, Camera camera,
+                                                Transform terrain, int seatFleet)
+        {
+            report.AppendLine();
+            report.AppendLine($"── SEAT 진단 (기종당 {seatFleet}기) ──");
+
+            // (1) 기종별 메시가 따로 만들어졌나. 같은 메시를 두 기종이 쓰면
+            //     하나가 다른 것으로 보인다.
+            report.AppendLine();
+            report.AppendLine("  (1) 기종별 메시가 서로 다른 것인가");
+            report.AppendLine("      메시            삼각형  참조가 겹치는 기종");
+
+            var byName = new Dictionary<string, Mesh>();
+            foreach ((string name, Mesh mesh) in unitModels.DebugMeshes())
+                if (mesh != null) byName[name] = mesh;
+
+            foreach (string name in new[] { "경헬기 동체", "중형헬기 동체", "SEAT 동체", "LAT 동체" })
+            {
+                if (!byName.TryGetValue(name, out Mesh mesh)) { report.AppendLine($"      {name} — 없다!"); continue; }
+
+                var shared = new List<string>();
+                foreach (KeyValuePair<string, Mesh> other in byName)
+                    if (other.Key != name && ReferenceEquals(other.Value, mesh)) shared.Add(other.Key);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-14} {1,6}  {2}",
+                    name, mesh.triangles.Length / 3,
+                    shared.Count == 0 ? "없음(정상)" : string.Join(",", shared)));
+            }
+
+            // (2) 실제 편성에 SEAT가 생기는가. 상점을 우회하는 훅이 아니라
+            //     프로필이 정하는 대수를 그대로 쓴다.
+            report.AppendLine();
+            report.AppendLine("  (2) 기지 배치 — 기종별로 어디에 놓이나");
+            report.AppendLine("      AddAircraft의 자리 계산이 기종을 안 보는지 여기서 드러난다.");
+            report.AppendLine();
+
+            var units = new Units.UnitManager(grid, config);
+            units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, seatFleet, units.Station.Center);
+            units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, seatFleet, units.Station.Center);
+            units.SpawnAircraftForTest(Units.AircraftKind.Seat, seatFleet, units.Station.Center);
+            units.SpawnAircraftForTest(Units.AircraftKind.Lat, seatFleet, units.Station.Center);
+
+            report.AppendLine("      기종        배치 자리(셀)      소방서에서(셀)");
+            foreach (Units.Aircraft craft in units.Aircraft)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-10} ({1,6:F1},{2,6:F1})  ({3,5:F1},{4,5:F1})",
+                    craft.Name, craft.Position.x, craft.Position.y,
+                    craft.Position.x - units.Station.Center.x,
+                    craft.Position.y - units.Station.Center.y));
+            }
+
+            // (3) 그리기가 자리를 얼마나 벌려 주나. 겹침 회피(Separation)는
+            //     그리기 전용이라 시뮬 좌표로는 안 보인다.
+            report.AppendLine();
+            report.AppendLine("  (3) 30초 뒤 그려진 자리와 화면 겹침 (일반 줌 48셀)");
+
+            AimProbeCamera(camera, config, renderer, 48f);
+
+            for (int frame = 0; frame < 1800; frame++)
+                unitModels.DrawAircraft(units.Aircraft, camera, terrain, config, 1f / 60f,
+                                        renderer.SurfaceHeightAtGrid);
+
+            var boxes = new List<(string name, Vector2 centre, Vector2 size, float ink)>();
+
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
+            {
+                if (record.part != "동체") continue;
+
+                Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix);
+                float ink = ScreenInkPixels(camera, record.mesh, record.matrix);
+                Vector3 at = record.matrix.GetPosition();
+
+                boxes.Add((record.unit.Name, new Vector2(at.x, at.z), size, ink));
+            }
+
+            report.AppendLine("      기종        그린자리(월드XZ)     가로x세로(px)  실제칠(px²)");
+            foreach ((string name, Vector2 centre, Vector2 size, float ink) in boxes)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-10} ({1,7:F1},{2,7:F1})  {3,6:F1}x{4,-6:F1} {5,10:F0}",
+                    name, centre.x, centre.y, size.x, size.y, ink));
+            }
+
+            report.AppendLine();
+            report.AppendLine("      정확히 겹쳤을 때 미는 방향 (UnitModels.Separation의 되돌림 값)");
+            report.AppendLine("      이름 길이 홀짝이 정한다 — 같은 홀짝끼리는 같은 쪽으로 밀려 겹친 채로 남는다");
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+            {
+                bool even = craft.Name.Length % 2 == 0;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-12} 이름 {1}자 → {2} → {3}쪽",
+                    craft.Name, craft.Name.Length, even ? "짝수" : "홀수", even ? "+x" : "-x"));
+            }
+
+            report.AppendLine();
+            report.AppendLine("      기체 사이 거리(m) — 서로 얼마나 떨어져 그려졌나");
+            report.AppendLine("      겹침 = 두 기체의 화면 상자가 겹치는 넓이 ÷ 작은 쪽 상자");
+
+            for (int a = 0; a < boxes.Count; a++)
+            for (int b = a + 1; b < boxes.Count; b++)
+            {
+                float gap = Vector2.Distance(boxes[a].centre, boxes[b].centre);
+
+                // 화면 상자 겹침. 자리는 월드지만 크기는 화면이라, 월드 거리를
+                // 화면 축척(일반 줌 1.125px/m)으로 옮겨 같은 자로 잰다.
+                float scale = 1080f / (48f * config.CellSizeMeters);
+                float dx = Mathf.Abs(boxes[a].centre.x - boxes[b].centre.x) * scale;
+                float dz = Mathf.Abs(boxes[a].centre.y - boxes[b].centre.y) * scale;
+
+                float overlapX = Mathf.Max(0f, (boxes[a].size.x + boxes[b].size.x) * 0.5f - dx);
+                float overlapY = Mathf.Max(0f, (boxes[a].size.y + boxes[b].size.y) * 0.5f - dz);
+
+                float smaller = Mathf.Min(boxes[a].size.x * boxes[a].size.y,
+                                          boxes[b].size.x * boxes[b].size.y);
+                float ratio = smaller > 0.01f ? overlapX * overlapY / smaller * 100f : 0f;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-10} ↔ {1,-10} {2,7:F1}m  겹침 {3,5:F0}%",
+                    boxes[a].name, boxes[b].name, gap, Mathf.Min(100f, ratio)));
+            }
+        }
+
+        /// <summary>
+        /// 상점에서 대원을 사고 판을 시작했을 때 대원이 지도에 나오는가.
+        ///
+        /// 앞선 진단은 <c>new UnitManager(grid, config)</c>로 만들어 프로필을
+        /// 통째로 건너뛰었다. CLAUDE.md의 우회 표에 그대로 적혀 있는 함정이다 —
+        /// 상점 구매 → 프로필 대수 → 유닛 생성이 안 밟힌 것이다. 여기서는
+        /// <b>ShopCatalog.asset을 읽고 TryBuy로 실제 구매</b>한 뒤 그 프로필로
+        /// UnitManager를 만든다.
+        /// </summary>
+        private static void AppendShopCrewDiagnosis(StringBuilder report, SimConfig config,
+                                                    FireGrid grid,
+                                                    Render.FireGridRenderer renderer,
+                                                    Render.UnitModels unitModels, Camera camera,
+                                                    Transform terrain)
+        {
+            report.AppendLine();
+            report.AppendLine("── 상점에서 산 대원이 지도에 나오는가 ──");
+
+            // CreateInstance<ShopCatalog>()를 쓰면 코드 기본 목록을 보게 되어
+            // 애셋이 안 밟힌다. 반드시 애셋을 읽는다.
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+
+            if (catalog == null)
+            {
+                report.AppendLine("  ShopCatalog.asset이 없다 — 여기서 멈춘다.");
+                return;
+            }
+
+            report.AppendLine();
+            report.AppendLine("  구매 전후 편성");
+            report.AppendLine("    단계          CrewSquadCount  실제 생성된 분대  그려진 분대  헬멧");
+
+            for (int bought = 0; bought <= 2; bought++)
+            {
+                var profile = new Game.PlayerProfile(catalog);
+                profile.Earn(1000000f);
+
+                var log = new StringBuilder();
+                for (int i = 0; i < bought; i++)
+                {
+                    profile.TryBuy(Game.UpgradeKind.ExtraCrew, out string message);
+                    log.Append(i == 0 ? message : " / " + message);
+                }
+
+                var shopGrid = new FireGrid(config);
+                var units = new Units.UnitManager(shopGrid, config, profile);
+
+                AimProbeCamera(camera, config, renderer, 48f);
+
+                unitModels.DrawGroundUnits(units.Units, camera, terrain, config, shopGrid,
+                                           1f / 60f, renderer.SurfaceHeightAtGrid);
+
+                int drawn = 0, helmets = 0;
+                foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                {
+                    if (record.unit is not Units.CrewSquad) continue;
+                    if (record.part == "몸통") drawn++;
+                    else if (record.part == "헬멧") helmets++;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0,-13} {1,14} {2,17} {3,12} {4,5}",
+                    bought == 0 ? "구매 없음" : $"ExtraCrew x{bought}",
+                    profile.CrewSquadCount, units.Crews.Count, drawn, helmets));
+
+                if (bought > 0 && log.Length > 0)
+                    report.AppendLine($"      구매 결과: {log}");
+
+                // 분대 하나하나를 그대로 찍는다. 합계만 보면 어느 분대가
+                // 빠졌는지 알 수 없다.
+                report.AppendLine("      분대            IsAboard  자리(셀)        지도안  Carrier      차까지  일반줌(px)");
+
+                foreach (Units.CrewSquad crew in units.Crews)
+                {
+                    bool inside = crew.Position.x >= 0f && crew.Position.x < shopGrid.Width &&
+                                  crew.Position.y >= 0f && crew.Position.y < shopGrid.Height;
+
+                    float toCarrier = crew.Carrier != null
+                        ? Vector2.Distance(crew.Position, crew.Carrier.Position) : -1f;
+
+                    // 화면 크기는 그리기가 실제로 쓴 행렬에서 낸다.
+                    Vector2 size = Vector2.zero;
+                    foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                        if (ReferenceEquals(record.unit, crew) && record.part == "몸통")
+                            size = ScreenSizePixels(camera, record.mesh, record.matrix);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "      {0,-14} {1,-8} ({2,5:F1},{3,5:F1})  {4,-6} {5,-12} {6,6:F2} {7,6:F1}x{8:F1}",
+                        crew.Name, crew.IsAboard, crew.Position.x, crew.Position.y,
+                        inside ? "예" : "아니오",
+                        crew.Carrier != null ? crew.Carrier.Name : "없음", toCarrier,
+                        size.x, size.y));
+                }
+
+                // 헬멧이 어느 차에 떴는지. 떠 있으면 그 분대는 탑승 상태다.
+                foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                {
+                    if (record.part != "헬멧") continue;
+                    if (record.unit is not Units.CrewSquad helmetCrew) continue;
+
+                    report.AppendLine($"      헬멧 — {helmetCrew.Name} → " +
+                                      $"{(helmetCrew.Carrier != null ? helmetCrew.Carrier.Name : "?")}");
+                }
+
+                report.AppendLine();
+            }
+
+            report.AppendLine("  대원이 만들어지는 자리는 코드 전체에 하나뿐이다");
+            report.AppendLine("    UnitManager.Spawn — new CrewSquad(...)");
+            report.AppendLine("    (grep \"new CrewSquad\" 결과 1건. 구매해도 이 반복문의 횟수만 늘어난다)");
+            report.AppendLine("    생성자가 IsAboard = false로 못 박는다. 탑승 여부를 넘기는 인자는 없다.");
+        }
+
+        /// <summary>
+        /// 고정익 동체를 <b>부위별로</b> 뜯어 잰다. "동체가 안 보인다"를
+        /// 확인하려면 합쳐진 메시 하나로는 안 된다.
+        ///
+        /// 부위를 가르는 방법: 이 메시는 <c>AddBox</c>만으로 쌓여 있고 상자
+        /// 하나가 정점 24개(면 6 × 4)를 차지한다. 그래서 정점을 24개씩 끊으면
+        /// 그것이 그대로 상자 하나다. 만드는 쪽 코드를 안 건드리고도 부위가
+        /// 갈린다 — 진단을 위해 생산 코드를 고치면 그때부터 다른 것을 재게 된다.
+        /// </summary>
+        private static void AppendFixedWingParts(StringBuilder report, SimConfig config,
+                                                 Render.UnitModels unitModels, Camera camera)
+        {
+            report.AppendLine();
+            report.AppendLine("── 고정익 부위별 실측 (동체가 날개에 묻혔는가) ──");
+            report.AppendLine("  상자 하나 = 정점 24개. 만든 순서대로 이름을 붙인다.");
+
+            var byName = new Dictionary<string, Mesh>();
+            foreach ((string name, Mesh mesh) in unitModels.DebugMeshes())
+                if (mesh != null) byName[name] = mesh;
+
+            string[] partNames = { "동체", "기수", "주익", "꼬리날개",
+                                   "나셀1", "나셀2", "나셀3", "나셀4" };
+
+            foreach (string bodyName in new[] { "SEAT 동체", "LAT 동체" })
+            {
+                if (!byName.TryGetValue(bodyName, out Mesh mesh)) continue;
+
+                report.AppendLine();
+                report.AppendLine($"  {bodyName} — 표시 배율 1.5 적용 전 로컬 치수(m)");
+                report.AppendLine("    부위        폭X     높이Y    길이Z    Y최저   Y최고");
+
+                Vector3[] verts = mesh.vertices;
+                int boxes = verts.Length / 24;
+
+                var partBounds = new List<(string name, Bounds bounds)>();
+
+                for (int box = 0; box < boxes; box++)
+                {
+                    var min = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                    var max = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+
+                    for (int v = box * 24; v < (box + 1) * 24; v++)
+                    {
+                        min = Vector3.Min(min, verts[v]);
+                        max = Vector3.Max(max, verts[v]);
+                    }
+
+                    var bounds = new Bounds();
+                    bounds.SetMinMax(min, max);
+
+                    string label = box < partNames.Length ? partNames[box] : $"상자{box}";
+                    partBounds.Add((label, bounds));
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    {0,-10} {1,6:F2} {2,8:F2} {3,8:F2} {4,8:F2} {5,7:F2}",
+                        label, bounds.size.x, bounds.size.y, bounds.size.z,
+                        bounds.min.y, bounds.max.y));
+                }
+
+                // 동체가 주익 두께 안에 갇혔는지. Y가 겹치기만 해도 위에서는
+                // 주익이 동체를 덮어 버린다 — 기울기 75도는 거의 탑다운이다.
+                Bounds fuselage = partBounds[0].bounds;
+                Bounds wing = partBounds[2].bounds;
+
+                bool buried = fuselage.min.y >= wing.min.y && fuselage.max.y <= wing.max.y;
+                float above = fuselage.max.y - wing.max.y;
+                float below = wing.min.y - fuselage.min.y;
+
+                report.AppendLine();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    동체가 주익 두께 안에 갇혔나: {0}", buried ? "그렇다" : "아니다"));
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      동체가 주익 위로 {0:F2}m · 아래로 {1:F2}m 튀어나온다 " +
+                    "(표시 배율 1.5면 {2:F2}m · {3:F2}m)",
+                    above, below, above * 1.5f, below * 1.5f));
+
+                // 위에서 봤을 때 동체가 주익에 가려지는 구간. 겹치는 z 범위다.
+                float overlapZ = Mathf.Min(fuselage.max.z, wing.max.z)
+                                 - Mathf.Max(fuselage.min.z, wing.min.z);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      위에서 볼 때 동체 길이 {0:F2}m 중 {1:F2}m가 주익과 겹친다 " +
+                    "({2:F0}%)",
+                    fuselage.size.z, Mathf.Max(0f, overlapZ),
+                    fuselage.size.z > 0.01f ? Mathf.Max(0f, overlapZ) / fuselage.size.z * 100f : 0f));
+
+                // 화면에서 각 부위가 몇 px인지. 일반 줌·최대 확대 둘 다.
+                report.AppendLine();
+                report.AppendLine("    부위        일반줌 가로x세로(px)   최대확대 가로x세로(px)");
+
+                foreach ((string label, Bounds bounds) in partBounds)
+                {
+                    Vector2 normal = BoxScreenSize(camera, bounds, config, 48f);
+                    Vector2 close = BoxScreenSize(camera, bounds, config, config.ZoomMinCellsVisible);
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "    {0,-10} {1,8:F1}x{2,-8:F1} {3,10:F1}x{4:F1}",
+                        label, normal.x, normal.y, close.x, close.y));
+                }
+            }
+        }
+
+        /// <summary>
+        /// 로컬 상자 하나가 화면에서 몇 px인지. 표시 배율 1.5와 지도 한가운데
+        /// 자리를 가정한다 — 부위끼리 견주는 것이 목적이라 자리를 맞춰야 한다.
+        /// </summary>
+        private static Vector2 BoxScreenSize(Camera camera, Bounds bounds, SimConfig config,
+                                             float visibleCells)
+        {
+            var mesh = new Mesh();
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            // 상자 여덟 꼭짓점을 삼각형 하나로만 묶어도 경계는 같다.
+            // ScreenSizePixels는 mesh.bounds만 보므로 정점만 있으면 된다.
+            for (int corner = 0; corner < 8; corner++)
+            {
+                verts.Add(new Vector3(
+                    (corner & 1) == 0 ? bounds.min.x : bounds.max.x,
+                    (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
+                    (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
+            }
+
+            tris.Add(0); tris.Add(1); tris.Add(2);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+
+            float cellSize = config.CellSizeMeters;
+            float height = config.CameraHeightForVisibleCells(visibleCells);
+            float tilt = config.CameraTiltDegrees;
+
+            camera.orthographic = false;
+            camera.fieldOfView = config.CameraFieldOfView;
+            camera.aspect = ProbeAspect;
+            camera.nearClipPlane = 0.3f;
+            camera.farClipPlane = height * 60f + 100000f;
+            camera.transform.SetPositionAndRotation(
+                new Vector3(100f * cellSize, height,
+                            100f * cellSize - height / Mathf.Tan(tilt * Mathf.Deg2Rad)),
+                Quaternion.Euler(tilt, 0f, 0f));
+
+            var matrix = Matrix4x4.TRS(
+                new Vector3(100f * cellSize, 45f, 100f * cellSize),
+                Quaternion.identity, Vector3.one * 1.5f);
+
+            Vector2 size = ScreenSizePixels(camera, mesh, matrix);
+            Object.DestroyImmediate(mesh);
+            return size;
+        }
+
+        /// <summary>
+        /// 항공기 몸통 색이 어디서 오는지. 보라로 보이는 것이 팔레트인지
+        /// 선택 발광인지 가른다.
+        /// </summary>
+        private static void AppendAircraftColour(StringBuilder report,
+                                                 Render.FirePalette palette,
+                                                 Render.UnitModels unitModels)
+        {
+            report.AppendLine();
+            report.AppendLine("── 항공기 색이 어디서 오나 ──");
+
+            Color32 baseColour = palette.AircraftColor;
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  팔레트 AircraftColor = RGB({0}, {1}, {2}) = ({3:F2}, {4:F2}, {5:F2})",
+                baseColour.r, baseColour.g, baseColour.b,
+                baseColour.r / 255f, baseColour.g / 255f, baseColour.b / 255f));
+
+            report.AppendLine("  네 기종이 이 색 하나를 같이 쓴다 — SEAT·LAT·경헬기·중형헬기");
+
+            // 실제로 넘어간 재질에서 되읽는다. 팔레트 값을 다시 계산하지 않는다.
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
+            {
+                if (record.part != "동체" || record.material == null) continue;
+
+                Color used = record.material.GetColor("_BaseColor");
+                bool emissive = record.material.IsKeywordEnabled("_EMISSION");
+                Color emission = emissive ? record.material.GetColor("_EmissionColor") : Color.black;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-12} 재질 {1,-22} 바탕({2:F2},{3:F2},{4:F2}) " +
+                    "발광 {5} ({6:F2},{7:F2},{8:F2})",
+                    record.unit.Name, record.material.name,
+                    used.r, used.g, used.b, emissive,
+                    emission.r, emission.g, emission.b));
+            }
+
+            report.AppendLine("  선택 발광은 흰색이 아니라 <b>자기 색 × 1.6</b>이다.");
+            report.AppendLine("  그래서 선택해도 색이 바뀌지 않고 같은 보라가 밝아지기만 한다 —");
+            report.AppendLine("  보라 자체는 선택과 무관하게 팔레트에서 온다.");
+        }
+
+        /// <summary>
+        /// 순항 고도에서 기체가 지형에 파묻히는 자리가 있는가.
+        ///
+        /// 고도는 <b>바로 아래</b> 지표에서 재므로, 옆으로 뻗은 날개 밑이 솟아
+        /// 있으면 거기서 걸린다. 그래서 기체가 덮는 넓이 안에서 가장 높은 지형을
+        /// 찾아 대 본다. 지도 전체를 훑는다 — 한 자리에서 재고 대표로 쓰면
+        /// 자리에 따라 답이 갈린다.
+        /// </summary>
+        private static void AppendTerrainClearance(StringBuilder report, SimConfig config,
+                                                   FireGrid grid,
+                                                   Render.FireGridRenderer renderer,
+                                                   Render.UnitModels unitModels,
+                                                   Units.UnitManager units, Camera camera,
+                                                   Transform terrain)
+        {
+            report.AppendLine();
+            report.AppendLine("── 8. 순항 고도에서 지형에 걸리는가 ──");
+            report.AppendLine($"  지형 표시 과장 {config.TerrainExaggeration:F2}배 반영. " +
+                              "여유 = (기체 최저점) - (덮는 넓이 안 최고 지표)");
+            report.AppendLine();
+            report.AppendLine("  기종            덮는반경(m)  여유 최소   중앙값     최대   걸리는자리  최대융기(과장전m)");
+
+            var centre = new Vector2(100f, 100f);
+            foreach (Units.Aircraft craft in units.Aircraft) craft.Position = centre;
+
+            unitModels.DrawAircraft(units.Aircraft, camera, terrain, config, 1f / 60f,
+                                    renderer.SurfaceHeightAtGrid);
+
+            // 기종별로 한 번만 본다. 같은 기종은 메시가 같으므로 결과도 같다.
+            var seen = new HashSet<Units.AircraftKind>();
+            var clearances = new List<float>();
+
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
+            {
+                if (record.part != "동체") continue;
+                if (record.unit is not Units.Aircraft craft) continue;
+                if (!seen.Add(craft.Kind)) continue;
+
+                Bounds bounds = record.mesh.bounds;
+                float scale = record.matrix.lossyScale.x;
+
+                // 덮는 반경(m) — 위에서 본 외접원. 셀로 환산해 그 안을 훑는다.
+                float half = Mathf.Max(
+                    Mathf.Max(Mathf.Abs(bounds.min.x), Mathf.Abs(bounds.max.x)),
+                    Mathf.Max(Mathf.Abs(bounds.min.z), Mathf.Abs(bounds.max.z))) * scale;
+
+                float radiusCells = half / config.CellSizeMeters;
+                int span = Mathf.CeilToInt(radiusCells);
+
+                // 덮는 넓이를 <b>미터</b> 간격으로 훑는다. 셀 간격으로 훑으면
+                // 반경이 한 셀보다 작은 기종(경헬기 13.7m = 0.7셀)에서 가운데
+                // 한 점만 잡혀 융기가 늘 0으로 나온다 — 계기가 대상을 못 보는 것이다.
+                const float StepMetres = 4f;
+                int steps = Mathf.Max(1, Mathf.CeilToInt(half / StepMetres));
+
+                // 기체 최저점은 지표 + 순항 고도다(띄움이 메시 바닥을 정확히 상쇄한다).
+                const float BottomAboveSurface = 45f;
+
+                clearances.Clear();
+                int blocked = 0;
+                float worstRise = 0f;
+
+                for (int y = span; y < grid.Height - span; y += 2)
+                for (int x = span; x < grid.Width - span; x += 2)
+                {
+                    float here = renderer.SurfaceHeightAtGrid(x + 0.5f, y + 0.5f);
+                    float highest = here;
+
+                    for (int sy = -steps; sy <= steps; sy++)
+                    for (int sx = -steps; sx <= steps; sx++)
+                    {
+                        float offsetX = sx * StepMetres, offsetZ = sy * StepMetres;
+                        if (offsetX * offsetX + offsetZ * offsetZ > half * half) continue;
+
+                        highest = Mathf.Max(highest, renderer.SurfaceHeightAtGrid(
+                            x + 0.5f + offsetX / config.CellSizeMeters,
+                            y + 0.5f + offsetZ / config.CellSizeMeters));
+                    }
+
+                    float clearance = here + BottomAboveSurface - highest;
+                    clearances.Add(clearance);
+                    if (clearance < 0f) blocked++;
+
+                    // 과장을 되돌린 실제 융기. 표시 과장을 바꿔도 이 값에 과장을
+                    // 곱하면 여유를 다시 낼 수 있다 — 과장은 애셋에서 바뀐다.
+                    worstRise = Mathf.Max(worstRise,
+                                          (highest - here) / config.TerrainExaggeration);
+                }
+
+                clearances.Sort();
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} {1,10:F1} {2,10:F1} {3,9:F1} {4,8:F1}   {5}/{6}  {7,12:F1}",
+                    craft.Name, half, clearances[0], clearances[clearances.Count / 2],
+                    clearances[clearances.Count - 1], blocked, clearances.Count, worstRise));
+            }
+
+            report.AppendLine("  여유가 음수인 자리가 하나라도 있으면 그 자리에서 날개가 지형에 박힌다.");
+            report.AppendLine($"  지금 과장 {config.TerrainExaggeration:F2}배 기준이다. 과장을 e로 바꾸면 " +
+                              "여유 = 45 - (최대융기 x e)로 다시 낼 수 있다.");
+        }
+
         [MenuItem("Tools/ProjectBushfire/Probe Unit Facing")]
         public static void RunFacingProbe()
         {
