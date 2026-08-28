@@ -790,12 +790,48 @@ namespace Bushfire.Units
             AddAircraft(AircraftKind.Lat, profile.LatCount, basePosition);
         }
 
+        /// <summary>
+        /// 기지 주기 자리 간격(셀).
+        ///
+        /// 겹침 회피(<see cref="SimConfig.UnitSpacingCells"/>)보다 <b>넓게</b> 잡는다.
+        /// 그래야 기지에 선 기체끼리는 그리기 보정이 0으로 남고, 보이는 자리와
+        /// 클릭되는 자리가 같아진다 — 보정은 그리기 전용이라 클릭 판정(SelectAt)이
+        /// 안 보는 값이다.
+        ///
+        /// 세 가지 하한을 넘어야 한다. 가장 큰 것이 클릭 반경이라 그것이 값을 정했다.
+        ///
+        ///   화면    가장 넓은 기체가 LAT으로 주익 48m = 54px(일반 줌 48셀 960m ·
+        ///           1080p · 1.125px/m). LAT 둘이 나란히 서면 중심 간 (48+48)/2 =
+        ///           48m를 넘어야 안 겹치고, 한 덩어리로 안 읽히려면 틈이 더 있어야
+        ///           한다 → 2.4셀 + 여유
+        ///   보정    <see cref="SimConfig.UnitSpacingCells"/>(4셀)보다 넓어야 그리기
+        ///           보정이 0으로 남는다 → 4.5셀
+        ///   클릭    FireSimRunner.unitPickRadiusCells(5셀)보다 넓어야 한 번 클릭에
+        ///           이웃까지 같이 잡히지 않는다. 4.5셀에서는 실측으로 첫 클릭에
+        ///           옆 기체가 잡혀 한 번 더 순환해야 했다 → 5.5셀
+        ///
+        /// 5.5셀 = 110m. LAT 둘 사이 틈이 62m = 70px 남는다.
+        /// </summary>
+        private float AircraftPadSpacingCells =>
+            Mathf.Max(5.5f, config.UnitSpacingCells + 0.5f);
+
         private void AddAircraft(AircraftKind kind, int count, Vector2 basePosition)
         {
             for (int i = 0; i < count; i++)
             {
-                // 기지에서 조금씩 벌려 놓아야 화면에서 겹치지 않는다.
-                var offset = new Vector2(6f, i * 3f - 3f);
+                // 자리는 <b>기지 전체 통짜 번호</b>로 정한다. 예전에는 기종 안의
+                // 번호(i)만 써서, 기종이 달라도 번호가 같으면 같은 셀에 놓였다 —
+                // 네 기종이 전부 한 칸에 겹쳐 서고, 클릭으로도 못 갈랐다.
+                int slot = aircraft.Count;
+                float spacing = AircraftPadSpacingCells;
+
+                // 주기장을 소방차 줄에서 통째로 떼어 놓는다. x +6에 두었더니
+                // 가장 안쪽 기체가 +4에 선 소방차와 2셀이라, 그 기체를 클릭하면
+                // 소방차가 같이 잡혀 한 번 더 순환해야 했다(실측 LAT 1회).
+                // 소방차는 x 오프셋 ±4까지 쓰므로 클릭 반경 5셀을 얹어 +10부터 깐다.
+                var offset = new Vector2(10f + slot % 3 * spacing,
+                                         (slot / 3 - 1) * spacing);
+
                 string baseName = kind switch
                 {
                     AircraftKind.LightHeli => "경헬기",
