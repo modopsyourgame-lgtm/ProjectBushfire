@@ -55,6 +55,9 @@ namespace Bushfire.EditorTools
             public int burning, burnt, radiusCells;
         }
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Sim Bench")]
         public static void Run()
         {
@@ -80,6 +83,9 @@ namespace Bushfire.EditorTools
         /// 소방차를 실제로 돌려 "몇 분에 도착하면 잡히는가"를 잰다.
         /// 손계산은 진화된 셀이 화선을 줄이는 되먹임을 놓쳐서 실제와 어긋났다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Suppression Bench")]
         public static void RunSuppressionSweep()
         {
@@ -127,6 +133,9 @@ namespace Bushfire.EditorTools
         ///
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunScoreBench
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 1대(상점 구매) · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Score Bench")]
         public static void RunScoreBench()
         {
@@ -207,6 +216,9 @@ namespace Bushfire.EditorTools
         ///
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunDozerBench
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 1대(상점 구매) · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Dozer Bench")]
         public static void RunDozerBench()
         {
@@ -472,6 +484,9 @@ namespace Bushfire.EditorTools
         ///
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunAnchorBench
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 1대(상점 구매) · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Anchor Bench")]
         public static void RunAnchorBench()
         {
@@ -721,6 +736,9 @@ namespace Bushfire.EditorTools
         ///
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunProgressionBench
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Progression Bench")]
         public static void RunProgressionBench()
         {
@@ -795,6 +813,9 @@ namespace Bushfire.EditorTools
         /// 통제율 +1셀을 정확히 의미하게 됐으므로 단가도 그만큼 올라야 한다.
         /// 상점 가격은 그대로 두고 단가만 맞춘다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Tune Suppressed Cell Points")]
         public static void RunPointsBench()
         {
@@ -838,6 +859,9 @@ namespace Bushfire.EditorTools
         /// 물량으로 막되, 초반에 붙으면 되고 키우면 감당 안 되는 값을 찾는 것이 목표다.
         /// 판이 제한 시간에 걸리는지(timedOut)가 가장 중요한 지표다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Tune Extreme Suppression")]
         public static void RunExtremeWaterBench()
         {
@@ -905,6 +929,9 @@ namespace Bushfire.EditorTools
         /// 막은 비율이 100% 근처로 돌아오면 원인은 동시 발화다. 38% 근처에 머물면
         /// 화재 크기가 원인이고 다른 손잡이를 봐야 한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Mission 5 Cliff")]
         public static void RunIgnitionProbeBench()
         {
@@ -960,6 +987,9 @@ namespace Bushfire.EditorTools
         ///   2. 판 평균 풍속이 일변화 없을 때와 같은지 (확산 밸런스 보존)
         ///   3. 같은 시드에서 소실이 흔들리지 않는지
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Wind Diurnal")]
         public static void RunWindDiurnalBench()
         {
@@ -1019,6 +1049,9 @@ namespace Bushfire.EditorTools
         /// 정해지므로 시뮬을 돌릴 필요가 없다 — 즉시 끝난다.
         /// 임계도 추이에서 읽으므로 여러 값을 한 번에 비교할 수 있다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Wind Curve")]
         public static void RunWindCurveBench()
         {
@@ -1196,6 +1229,9 @@ namespace Bushfire.EditorTools
         /// 지연제는 따로 잰다. 물 투하는 지금 타는 불을 끄고 지연제는 안 탄 곳을
         /// 못 타게 하므로, 섞어서 재면 어느 쪽이 들었는지 갈리지 않는다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 호출부가 정하는 기종·대수. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Aircraft")]
         public static void RunAircraftBench()
         {
@@ -1253,6 +1289,9 @@ namespace Bushfire.EditorTools
         /// 본 벤치는 25분이 걸리므로, 다 돌린 뒤에 "한 번도 안 떴다"를 보는 것은
         /// 이번 작업에서 이미 한 번 겪었다. 먼저 이걸로 확인하고 본 벤치를 돌린다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 1기 + LAT 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Aircraft (Probe)")]
         public static void RunAircraftProbe()
         {
@@ -1330,6 +1369,9 @@ namespace Bushfire.EditorTools
         /// 만재 시간이 아니라 초당 L을 손잡이로 잡은 이유는 SimConfig 주석에 있다.
         /// 표에는 환산한 만재 초를 같이 찍는다 — 사람이 읽는 축은 그쪽이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 호출부가 정하는 기종·대수. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Sweep Heli Scoop Rate")]
         public static void RunScoopSweepBench()
         {
@@ -1401,6 +1443,9 @@ namespace Bushfire.EditorTools
         /// 매 프레임 CPU가 하는 일(보이는 셀 훑기 + 행렬 만들기)이다. 화면 프레임은
         /// 게임에서 F 키로 켜고 끄며 비교한다 — 그쪽 로그가 진짜 프레임 시간이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Trees")]
         public static void RunTreeProbe()
         {
@@ -1736,6 +1781,9 @@ namespace Bushfire.EditorTools
         /// 직접 부르면 분산 배치 코드가 통째로 빠져 "겹치지 않는다"는 결론이 그냥
         /// 안 돌아본 코드에 대한 것이 된다. 벤치의 Dispatch가 정확히 그 경로다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Truck Spread")]
         public static void RunSpreadProbe()
         {
@@ -1864,6 +1912,9 @@ namespace Bushfire.EditorTools
         /// 비화는 끈다. 대원이 걷는 것만으로 난수 흐름이 갈라져 화재 전개가 통째로
         /// 달라지면 A/B가 아니라 잡음을 재는 것이 된다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 경헬기 1기 + 중형 헬기 1기 + SEAT 1기 + LAT 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Crew Start Bench")]
         public static void RunCrewStartBench()
         {
@@ -1975,6 +2026,9 @@ namespace Bushfire.EditorTools
         /// 제 앞의 불을 따로 골라 truck.OrderMove를 직접 부르므로 애초에 겹치지 않고,
         /// 분산 코드도 안 밟는다 — 그 벤치로는 이 변경이 0으로 나올 수밖에 없다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Truck Spread")]
         public static void RunSpreadBench()
         {
@@ -2063,6 +2117,9 @@ namespace Bushfire.EditorTools
         /// 고도가 있는 곳이 가장 잘 틀린다. 평면 하나와 자르던 옛 방식은 산 위에서
         /// 몇 셀씩 밀리는데, 평지에서만 재면 그게 안 보인다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Camera")]
         public static void RunCameraProbe()
         {
@@ -2314,6 +2371,9 @@ namespace Bushfire.EditorTools
         ///
         /// 그래서 이 프로브는 결론만 찍지 않고 비교식의 양변을 다 찍는다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Tree Visibility")]
         public static void RunTreeVisibilityProbe()
         {
@@ -2506,6 +2566,9 @@ namespace Bushfire.EditorTools
         ///   이동    카메라가 계속 움직인다. 새로 들어오는 청크를 다시 만든다
         ///   화재    대형 화재가 번지는 중. 셀이 계속 변해 청크가 계속 더러워진다
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Tree Chunks")]
         public static void RunTreeChunkProbe()
         {
@@ -2693,6 +2756,9 @@ namespace Bushfire.EditorTools
         /// 시간을 재고, 여기는 화면이 없으므로 나무를 그리는 데 든 시간만 잰다.
         /// 그래서 여기의 '끔' 값은 0에 가깝고 '나무ms'가 곧 켠 값이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Tree Cost (auto)")]
         public static void RunTreeBenchmark()
         {
@@ -2890,6 +2956,9 @@ namespace Bushfire.EditorTools
         ///   단조성   카메라를 멀리 보낼수록 그 청크의 그루가 줄기만 하는가
         ///   떨림     아주 천천히 밀 때 프레임 간 그루 수가 오르내리지 않는가
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Tree Thinning")]
         public static void RunTreeThinProbe()
         {
@@ -3062,6 +3131,9 @@ namespace Bushfire.EditorTools
         /// 클릭 좌표도 같이 본다. 카메라 높이·화면 광선·나무 높이가 모두 과장된
         /// 표면을 쓰므로, 하나라도 옛 배율을 들고 있으면 여기서 어긋난다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Terrain Exaggeration")]
         public static void RunExaggerationProbe()
         {
@@ -3170,6 +3242,9 @@ namespace Bushfire.EditorTools
         /// 등고선은 간격이 좁을수록 급경사라는 뜻이므로, 급경사와 완경사에서
         /// 선 간격이 실제로 구분될 만큼 벌어져야 정보가 된다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Contours")]
         public static void RunContourProbe()
         {
@@ -3351,6 +3426,9 @@ namespace Bushfire.EditorTools
         ///   방향   맨 위에서 맞은 면의 법선이 위를 향하는지 본다. 아래를 향하면
         ///          뒷면이라 컬링되어 구멍처럼 보인다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Meshes")]
         public static void RunTreeMeshProbe()
         {
@@ -3752,6 +3830,9 @@ namespace Bushfire.EditorTools
         /// -quit 없이 실행할 것. 재생 모드 진입이 도메인 리로드를 타므로
         /// 호출한 프레임에 끝나지 않는다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Play Mode Smoke Test")]
         public static void RunPlayModeSmokeTest()
         {
@@ -3835,6 +3916,9 @@ namespace Bushfire.EditorTools
         /// "이륙했는데 날개가 일자로 서 있다"를 셋 중 하나로 좁히기 위한 것이다 —
         /// 상태 판정이 틀렸나, 전환이 안 도나, 원반이 안 그려지나.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Helicopter Rotor")]
         public static void RunRotorProbe()
         {
@@ -3932,6 +4016,9 @@ namespace Bushfire.EditorTools
         /// 게다가 헬기가 섞이면 소방차가 명령을 아예 못 받고 있었다.
         /// 명령 직후만이 아니라 이동 중 최소 거리도 잰다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Mixed Spread")]
         public static void RunMixedSpreadProbe()
         {
@@ -4052,6 +4139,9 @@ namespace Bushfire.EditorTools
         /// 방화선 계획 + 같은 길이의 점선 도달선 + 테두리 둘 + 선택 원.
         /// 실제 판에서 이 다섯이 동시에 최대 길이인 경우는 없다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Overlay Lines")]
         public static void RunOverlayProbe()
         {
@@ -4214,6 +4304,9 @@ namespace Bushfire.EditorTools
         /// 순간 이동 방향을 그대로 쓰면 차가 방향을 바꿀 때 오프셋이 좌우로
         /// 통째로 뒤집혀 "104% 튐"처럼 읽힌다 — 계기가 만든 수치다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Road Lanes")]
         public static void RunRoadLaneProbe()
         {
@@ -4431,6 +4524,123 @@ namespace Bushfire.EditorTools
         /// 예전 프로브는 틱마다 한 번만 돌려 회전 속도를 6배로 봤다.
         /// </summary>
         /// <summary>
+        /// 벤치가 실제로 만드는 편성을 <b>세어서</b> 본다.
+        ///
+        /// "프로필을 넘긴다"는 코드만 읽어서는 편성을 알 수 없다. 프로필을 넘겨도
+        /// 산 것이 없으면 항공기는 0기이고, CreateInstance로 만든 상점 목록은
+        /// 애셋이 아니라 코드 기본 목록이라 살 수 있는 품목 자체가 다를 수 있다.
+        /// 그래서 만들어 놓고 유닛을 센다.
+        /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
+        [MenuItem("Tools/ProjectBushfire/Probe Bench Fleets")]
+        public static void RunBenchFleetProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[벤치 편성] 각 생성 방식이 실제로 만드는 유닛을 세어 본다");
+            report.AppendLine($"  SimConfig.TruckCount = {config.TruckCount}");
+            report.AppendLine();
+            report.AppendLine("  방식                                   소방차 불도저 대원  경헬 중형 SEAT LAT  합계");
+            report.AppendLine("  " + new string('-', 92));
+
+            void Count(string label, Units.UnitManager units)
+            {
+                int trucks = units.Trucks.Count;
+                int dozers = units.Dozers.Count;
+                int crews = units.Crews.Count;
+
+                int light = 0, medium = 0, seat = 0, lat = 0;
+                foreach (Units.Aircraft craft in units.Aircraft)
+                {
+                    switch (craft.Kind)
+                    {
+                        case Units.AircraftKind.LightHeli: light++; break;
+                        case Units.AircraftKind.MediumHeli: medium++; break;
+                        case Units.AircraftKind.Seat: seat++; break;
+                        default: lat++; break;
+                    }
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-38} {1,4} {2,6} {3,5} {4,4} {5,4} {6,4} {7,4} {8,5}",
+                    label, trucks, dozers, crews, light, medium, seat, lat,
+                    units.Units.Count));
+            }
+
+            // ── 기준: 실제 판이 만드는 편성 ──────────────────────────
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+
+            if (catalog == null)
+            {
+                report.AppendLine("  ShopCatalog.asset이 없다 — 기준을 못 만든다.");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            var fresh = new Game.PlayerProfile(catalog);
+            Count("[기준] 실제 판 · 갓 시작한 프로필", new Units.UnitManager(new FireGrid(config), config, fresh));
+
+            // 시즌을 좀 진행한 프로필. 상점에서 한 종류씩 사 둔다.
+            var bought = new Game.PlayerProfile(catalog);
+            bought.Earn(100000000f);
+            foreach (Game.UpgradeKind kind in new[]
+                     { Game.UpgradeKind.ExtraTruck, Game.UpgradeKind.ExtraCrew,
+                       Game.UpgradeKind.ExtraDozer, Game.UpgradeKind.LightHeli,
+                       Game.UpgradeKind.MediumHeli, Game.UpgradeKind.Seat,
+                       Game.UpgradeKind.Lat })
+                bought.TryBuy(kind, out _);
+
+            Count("[기준] 실제 판 · 한 종류씩 구매한 프로필",
+                  new Units.UnitManager(new FireGrid(config), config, bought));
+
+            report.AppendLine();
+
+            // ── 벤치들이 쓰는 방식 ───────────────────────────────────
+            Count("프로필 없음 (벤치 대다수)", new Units.UnitManager(new FireGrid(config), config));
+
+            var withHelis = new Units.UnitManager(new FireGrid(config), config);
+            withHelis.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2,
+                                           withHelis.Station.Center);
+            Count("RunMissionWith(helis: 2) — 점수 벤치", withHelis);
+
+            var fourKinds = new Units.UnitManager(new FireGrid(config), config);
+            foreach (Units.AircraftKind kind in new[]
+                     { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
+                       Units.AircraftKind.Seat, Units.AircraftKind.Lat })
+                fourKinds.SpawnAircraftForTest(kind, 1, fourKinds.Station.Center);
+            Count("프로필 없음 + 4기종 1기 (Crew Start·Meshes)", fourKinds);
+
+            // MeasureScore의 불도저 시나리오. 상점 목록을 애셋이 아니라
+            // CreateInstance로 만든다 — 코드 기본 목록이라 품목이 다를 수 있다.
+            var codeCatalog = ScriptableObject.CreateInstance<Game.ShopCatalog>();
+            var dozerProfile = new Game.PlayerProfile(codeCatalog);
+            dozerProfile.Earn(1000000f);
+            bool boughtDozer = dozerProfile.TryBuy(Game.UpgradeKind.ExtraDozer, out string dozerMessage);
+
+            Count("MeasureScore(DozerLine) — CreateInstance 목록",
+                  new Units.UnitManager(new FireGrid(config), config, dozerProfile));
+
+            report.AppendLine();
+            report.AppendLine($"  CreateInstance<ShopCatalog> 품목 수 {codeCatalog.Items.Count} · " +
+                              $"애셋 품목 수 {catalog.Items.Count}");
+            report.AppendLine($"  CreateInstance 목록으로 불도저 구매 — 성공 {boughtDozer} · \"{dozerMessage}\"");
+
+            Object.DestroyImmediate(codeCatalog);
+
+            report.AppendLine();
+            report.AppendLine("  ※ 갓 시작한 프로필과 프로필 없음이 같은 줄로 나오면, 벤치가 프로필을");
+            report.AppendLine("    안 넘기는 것 자체는 구멍이 아니다. 구멍은 '산 것이 있는 편성을");
+            report.AppendLine("    재는 벤치가 없다'는 쪽이다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 유닛이 실제로 화면에 그려지는가, 그려진다면 몇 픽셀인가.
         ///
         /// "대원이 안 보인다"를 둘로 가르기 위한 것이다 — 아예 안 그려지는 것과
@@ -4439,6 +4649,9 @@ namespace Bushfire.EditorTools
         /// 그 행렬을 카메라로 투영해서 낸다. 진단이 크기를 따로 계산하면 화면과
         /// 다른 답을 볼 수 있다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Unit Visibility")]
         public static void RunUnitVisibilityProbe()
         {
@@ -5584,6 +5797,9 @@ namespace Bushfire.EditorTools
                               "여유 = 45 - (최대융기 x e)로 다시 낼 수 있다.");
         }
 
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Unit Facing")]
         public static void RunFacingProbe()
         {
@@ -5818,6 +6034,9 @@ namespace Bushfire.EditorTools
         /// 시뮬 1초 = FireTimeScale 게임초다. 이 값이 애셋에서 코드 기본값을
         /// 덮고 있으므로(12 → 24) 반드시 적용값으로 계산해야 한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Unit Speeds")]
         public static void RunSpeedTableProbe()
         {
@@ -5884,6 +6103,9 @@ namespace Bushfire.EditorTools
         /// 비화는 끈다 — 유닛 행동이 달라지면 난수 흐름이 통째로 갈려
         /// 속도 효과가 아니라 난수 차이를 재게 된다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed")]
         public static void RunUnitSpeedBench() => UnitSpeedBench(5, new[] { 1f, 0.5f, 0.3f, 0.2f });
 
@@ -5916,22 +6138,40 @@ namespace Bushfire.EditorTools
         // 배치모드 Unity가 10분 안에 끝나야 해서 셋으로 쪼갠 것. 기준(1.0)을
         // 매번 같이 돌리므로 세 표의 1.0 줄이 서로 같아야 한다 — 다르면
         // 벤치가 재현되지 않는다는 뜻이라 그 자체가 검사다.
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (1.0 base)")]
         public static void RunUnitSpeedBenchBase() => UnitSpeedBench(5, new[] { 1f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.5)")]
         public static void RunUnitSpeedBenchHalf() => UnitSpeedBench(5, new[] { 1f, 0.5f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.4)")]
         public static void RunUnitSpeedBenchFourth() => UnitSpeedBench(5, new[] { 0.4f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.3)")]
         public static void RunUnitSpeedBenchThird() => UnitSpeedBench(5, new[] { 0.3f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (0.2)")]
         public static void RunUnitSpeedBenchFifth() => UnitSpeedBench(5, new[] { 0.2f });
 
         /// <summary>본 벤치 전에 시간을 재 보는 1시드 프로브.</summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Unit Speed (Probe)")]
         public static void RunUnitSpeedProbe() => UnitSpeedBench(1, new[] { 1f, 0.3f });
 
@@ -6137,13 +6377,22 @@ namespace Bushfire.EditorTools
         /// 상태별 시간은 <b>실제 상태 머신을 매 틱 표본</b>해서 쌓는다.
         /// 거리와 속도로 계산하면 대기·재조준 같은 실제 낭비가 빠진다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 경헬기 1기 + 중형 헬기 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Heli Cycle")]
         public static void RunHeliCycleProbe() => HeliCycleProbe(new[] { 1f, 0.5f, 0.4f, 0.3f });
 
         // 배치모드 Unity가 10분 안에 끝나야 해서 둘로 쪼갠 것.
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 경헬기 1기 + 중형 헬기 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Heli Cycle (fast)")]
         public static void RunHeliCycleProbeFast() => HeliCycleProbe(new[] { 1f, 0.5f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 경헬기 1기 + 중형 헬기 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Heli Cycle (slow)")]
         public static void RunHeliCycleProbeSlow() => HeliCycleProbe(new[] { 0.4f, 0.3f });
 
@@ -6327,6 +6576,9 @@ namespace Bushfire.EditorTools
         /// 연료 <b>자체</b>가 스스로 꺼지는 성질인지 본다. 실제 지도에서는
         /// 이웃 연료가 섞여 들어와 연료의 성질과 지형의 성질이 뒤엉킨다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Fuel Neglect (pure)")]
         public static void RunFuelNeglectPure()
         {
@@ -6372,10 +6624,16 @@ namespace Bushfire.EditorTools
         /// 번져 나가므로, 실제 게임의 질문은 "초원에서 시작한 불이 어디까지
         /// 가는가"다. 비화는 켜 둔다 — 게임의 실제 조건이 그렇다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Fuel Neglect (map A)")]
         public static void RunFuelNeglectMapA() =>
             FuelNeglectMap(new[] { "Fuel_Grassland", "Fuel_Farmland" });
 
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Fuel Neglect (map B)")]
         public static void RunFuelNeglectMapB() =>
             FuelNeglectMap(new[] { "Fuel_Shrub", "Fuel_EucalyptForest" });
@@ -6485,18 +6743,30 @@ namespace Bushfire.EditorTools
         // 배치모드 Unity가 10분 안에 끝나야 해서 이르게/늦게로 쪼갰다.
         // 방치(-1)는 양쪽에 다 넣는다 — 방치대비 %의 분모이고,
         // 두 표의 방치 줄이 같은지가 재현성 검사도 된다.
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Response Window (grass early)")]
         public static void RunWindowGrassEarly() =>
             ResponseWindow("Fuel_Grassland", new[] { -1f, 0f, 15f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Response Window (grass late)")]
         public static void RunWindowGrassLate() =>
             ResponseWindow("Fuel_Grassland", new[] { -1f, 45f, 120f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Response Window (forest early)")]
         public static void RunWindowForestEarly() =>
             ResponseWindow("Fuel_EucalyptForest", new[] { -1f, 0f, 15f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Response Window (forest late)")]
         public static void RunWindowForestLate() =>
             ResponseWindow("Fuel_EucalyptForest", new[] { -1f, 45f, 120f });
@@ -6688,12 +6958,21 @@ namespace Bushfire.EditorTools
             public int lost;
         }
 
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Ignition Predictability (1)")]
         public static void RunPredict1() => PredictProbe(0, 3);
 
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Ignition Predictability (2)")]
         public static void RunPredict2() => PredictProbe(3, 3);
 
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Ignition Predictability (3)")]
         public static void RunPredict3() => PredictProbe(6, 3);
 
@@ -6890,6 +7169,9 @@ namespace Bushfire.EditorTools
         /// 그건 코드로 확실하다. 문제는 <b>화면에서 선 사이가 몇 px인가</b>다.
         /// 너무 촘촘하면 뭉치고 너무 성기면 경사가 안 읽힌다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Analysis Readability")]
         public static void RunAnalysisReadability()
         {
@@ -6985,6 +7267,9 @@ namespace Bushfire.EditorTools
         ///
         /// ②가 참이면 버그다. ①③이면 지형의 성질이라 버그가 아니다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Slope Effect")]
         public static void RunSlopeEffectProbe()
         {
@@ -7123,9 +7408,15 @@ namespace Bushfire.EditorTools
         /// 떨어진 것만</b> 남긴다 — 그러면 "그 연료 자리의 자연 분포"가 보존된다.
         /// 내가 자리를 고르면 그 분포가 깨진다(구역 실험이 그래서 농지를 491로 봤다).
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Fuel Samples (farmland)")]
         public static void RunFuelSamplesFarmland() => FuelSamples("Fuel_Farmland", 10);
 
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Fuel Samples (shrub)")]
         public static void RunFuelSamplesShrub() => FuelSamples("Fuel_Shrub", 10);
 
@@ -7206,6 +7497,9 @@ namespace Bushfire.EditorTools
         /// 오직 <b>가장자리에서 아직 열을 쌓고 있던 미착화 셀</b>에서만 온다.
         /// 그 열이 임계에 닿는 데 걸리는 시간이 곧 필요한 유예다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Control Gap")]
         public static void RunControlGapProbe()
         {
@@ -7299,6 +7593,9 @@ namespace Bushfire.EditorTools
         /// 들어오므로 서로 다른 번호를 받아야 하고, 이후 확산은 각자의 번호만
         /// 퍼뜨려야 한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Fire Ledger")]
         public static void RunFireLedgerProbe()
         {
@@ -7400,12 +7697,21 @@ namespace Bushfire.EditorTools
         /// 핵심은 배율 0.4에서 <b>안 잘린 점수가 음수를 안 만드는가</b>다.
         /// 수익이 확산량과 무관한 고정액이 됐으므로 그 연결이 끊겨야 한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure New Score (1.0)")]
         public static void RunNewScore10() => NewScoreBench(new[] { 1f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure New Score (0.5)")]
         public static void RunNewScore05() => NewScoreBench(new[] { 0.5f });
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure New Score (0.4)")]
         public static void RunNewScore04() => NewScoreBench(new[] { 0.4f });
 
@@ -7575,9 +7881,15 @@ namespace Bushfire.EditorTools
         /// 유칼립투스림 발화가 특히 중요하다 — 지상 유닛만으로는 어떤 시점에도
         /// 못 잡는다는 것이 지난 실측이었다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure New Score (0.4 no cap)")]
         public static void RunNewScore04NoCap() => NewScoreBench(new[] { 0.4f }, 1f);
 
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 helis기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure New Score (missions)")]
         public static void RunNewScoreMissions()
         {
@@ -7813,6 +8125,9 @@ namespace Bushfire.EditorTools
         /// 지금 1,000은 다른 항목(3,000~11,000)의 1/10이라 이 구조가 점수에
         /// 거의 안 나타난다. 얼마여야 주항이 되는지 실측으로 고른다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 미션 9 불 + 중형 헬기 2기 + <b>미션 1짜리 지상 편성</b>(소방차 3 · 대원 1 · 불도저 0). 경헬기·SEAT·LAT 0기. 상점 구매는 반영되지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Revenue Weight")]
         public static void RunRevenueWeight()
         {
@@ -7866,6 +8181,9 @@ namespace Bushfire.EditorTools
         /// 기준이 바뀌었으므로 0.55가 예전과 같은 뜻이 아니다. 실제로 소실
         /// 감점이 얼마나 통과하는지를 보고 고른다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 미션 9 불 + 중형 헬기 2기 + <b>미션 1짜리 지상 편성</b>(소방차 3 · 대원 1 · 불도저 0). 경헬기·SEAT·LAT 0기. 상점 구매는 반영되지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Cap Fraction")]
         public static void RunCapFraction()
         {
@@ -7908,6 +8226,9 @@ namespace Bushfire.EditorTools
         /// 열마다 따로 낸 중앙값이 서로 다른 시드에서 와서 이번 세션에만
         /// 세 번 잘못 읽었다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 미션 9 불 + 중형 헬기 2기 + <b>미션 1짜리 지상 편성</b>(소방차 3 · 대원 1 · 불도저 0). 경헬기·SEAT·LAT 0기. 상점 구매는 반영되지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Final Score (scales)")]
         public static void RunFinalScales()
         {
@@ -7980,6 +8301,9 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// 미션이 커질수록 수익이 어떻게 되는가. 큰 판일수록 0이 되면 진행이 막힌다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 미션 9 불 + 중형 헬기 2기 + <b>미션 1짜리 지상 편성</b>(소방차 3 · 대원 1 · 불도저 0). 경헬기·SEAT·LAT 0기. 상점 구매는 반영되지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Final Score (missions)")]
         public static void RunFinalMissions()
         {
@@ -8057,6 +8381,9 @@ namespace Bushfire.EditorTools
         /// 계기가 대상을 건드리지 않는지도 같이 본다 — 스톱워치를 틱마다 켜고
         /// 끄므로, 계측 없는 판과 총시간을 대 봐야 그 비용이 보인다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Bench Cost")]
         public static void RunBenchCostProbe()
         {
@@ -8257,6 +8584,9 @@ namespace Bushfire.EditorTools
         ///
         /// 설정 읽기(AssetDatabase)만 메인 스레드에서 먼저 끝내 놓는다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Parallel Bench")]
         public static void RunParallelProbe()
         {
@@ -8362,6 +8692,9 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// AdvanceStates 안쪽만 짧게 잰다(1판). 전체 비용 프로브는 11판이라 비싸다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe AdvanceStates")]
         public static void RunAdvanceStatesProbe()
         {
@@ -8425,6 +8758,9 @@ namespace Bushfire.EditorTools
         /// 빨라진 것이 일을 덜 해서인지 구별하려면 이 검사가 필요하다 —
         /// 실제로 병렬 배속이 스레드가 죽어 부풀려진 적이 있다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Result Identity")]
         public static void RunIdentityProbe()
         {
@@ -8561,6 +8897,9 @@ namespace Bushfire.EditorTools
         /// 코어를 다 쓰는 것이 최적이 아닐 수 있다. 재서 정한다.
         /// 매 조건에서 결과가 순차와 같은지도 같이 본다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Parallel Degree")]
         public static void RunParallelDegreeProbe()
         {
@@ -8639,6 +8978,9 @@ namespace Bushfire.EditorTools
         /// 개입은 UnitManager.CommandAt으로 넣는다. craft.OrderDrop을 직접 부르면
         /// 선택·메시지 경로가 통째로 빠져 사각지대가 그대로 남는다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 경헬기 1기 + 중형 헬기 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Heli Scoop")]
         public static void RunScoopProbe()
         {
@@ -8779,6 +9121,9 @@ namespace Bushfire.EditorTools
         /// 그래서 "지연제가 없었으면 붙었을 셀"을 직접 세는 열을 같이 본다 —
         /// 띠가 일을 했는지와 그 결과 땅이 덜 탔는지는 다른 질문이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 SEAT 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Retardant")]
         public static void RunRetardantBench()
         {
@@ -8832,6 +9177,9 @@ namespace Bushfire.EditorTools
         /// 판정은 풍하 최대 확산 거리로 한다. 띠를 40셀 앞에 두었으므로
         /// 그 근처에 멈추면 막은 것이고, 한참 넘어가면 뚫린 것이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 무관 — 유닛을 만들지 않고 격자만 돌린다.
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Retardant Belt")]
         public static void RunRetardantBeltBench()
         {
@@ -8883,6 +9231,9 @@ namespace Bushfire.EditorTools
         /// 두 지표가 서로 모순이다. 그럴 때는 값을 더 돌리지 말고
         /// 시간대별로 찍어서 무엇이 어디로 가는지부터 봐야 한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Retardant Belt (Probe)")]
         public static void RunBeltProbe()
         {
@@ -9156,6 +9507,9 @@ namespace Bushfire.EditorTools
         /// 차이가 안 보인다 — 지상·헬기가 일하는 판에서 LAT가 무엇을 더하는지가
         /// 실제 질문이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 중형 헬기 2기 + LAT 1기. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure LAT")]
         public static void RunLatBench()
         {
@@ -9434,6 +9788,9 @@ namespace Bushfire.EditorTools
         /// 이 벤치 끝에 두 제한을 나란히 재는 구간이 있다. 값을 확정하기 전에 그것을 볼 것.
         /// ────────────────────────────────────────────────────────────────
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Diagnose Growth Curve")]
         public static void RunScaleDiagBench()
         {
@@ -9585,6 +9942,9 @@ namespace Bushfire.EditorTools
         /// 판 전체를 돌리면 유닛 배치·급수·죽음이 뒤섞여 감쇠 효과만 떼어낼 수 없다.
         /// 같은 씨앗 불에서 소방차만 넣고 빼서 직접 비교한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Line Holding")]
         public static void RunHoldBench()
         {
@@ -9673,6 +10033,9 @@ namespace Bushfire.EditorTools
         /// 단일 값이므로 통제된 조건에서 재는 편이 훨씬 명확하다.
         /// 물이 있을 때와 없을 때를 나눠 재서 방어 살수의 효과를 분리한다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Truck Survival")]
         public static void RunSurvivalBench()
         {
@@ -9767,6 +10130,9 @@ namespace Bushfire.EditorTools
         /// 후퇴를 조이면 접근이 막히는 것이 이 프로젝트에서 반복된 실패 방식이다.
         /// 순직만 보고 통과시키면 "아무도 안 죽었지만 아무도 일 안 함"을 놓친다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Retreat Bench")]
         public static void RunRetreatBench()
         {
@@ -9857,6 +10223,9 @@ namespace Bushfire.EditorTools
         ///
         /// 결과는 large_fire_seeds.txt로 저장한다. 항공기·맞불 검증에도 그대로 쓴다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Screen Large Fire Seeds")]
         public static void RunSeedScreenBench()
         {
@@ -9967,6 +10336,9 @@ namespace Bushfire.EditorTools
         /// 한 판의 감점 내역을 전부 펼친다. 0점이 나왔을 때 어느 감점이
         /// 상한을 안 타고 성과를 지웠는지 보려는 것이다.
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Explain Zero Score")]
         public static void RunScoreBreakdown()
         {
@@ -10171,6 +10543,9 @@ namespace Bushfire.EditorTools
         ///
         ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.RunDifficultyBench
         /// </summary>
+        /// <remarks>
+        /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
+        /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Run Difficulty Bench")]
         public static void RunDifficultyBench()
         {
