@@ -148,28 +148,68 @@ namespace Bushfire.Units
 
         // ── 선택 ────────────────────────────────────────────────────
         /// <summary>
-        /// 클릭 지점의 유닛을 고른다. 없으면 선택 해제.
-        /// 대원이 탑승 중이면 소방차와 위치가 같으므로, 같은 자리를 다시 클릭하면
-        /// 다음 유닛으로 순환한다. 그래야 탑승한 대원을 골라 하차시킬 수 있다.
+        /// 클릭 지점에서 <b>가장 가까운</b> 유닛 하나를 고른다. 없으면 선택 해제.
+        ///
+        /// 순환은 <b>정말로 겹쳤을 때만</b> 돈다. 예전에는 클릭 반경(5셀) 안의
+        /// 유닛 전부가 순환 후보였는데, 소방차 간격이 4셀이라 옆 차가 늘 후보에
+        /// 들어갔다 — 같은 자리를 두 번 클릭하면 겹치지도 않은 옆 차로 넘어갔다.
+        /// 게다가 후보 목록이 생성 순서라 <b>첫 클릭조차 가장 가까운 차가 아니었다.</b>
+        ///
+        /// 지금 기지 간격 실측 — 소방차끼리 4.00셀 · 소방차↔대원 4.00~4.12셀 ·
+        /// 항공기끼리 5.50셀. 진짜로 겹치는 것은 <b>탑승한 대원과 그 소방차</b>
+        /// 하나뿐이고 그때 거리 차는 0이다. 그래서 "거리가 사실상 같은" 것만
+        /// 묶으면 순환은 그 경우에만 돈다.
+        ///
+        /// 반경을 줄이는 쪽은 안 골랐다. 반경은 "얼마나 대충 찍어도 잡히나"를
+        /// 정하는 값이라 줄이면 조준이 빡빡해진다. 소방차 4셀 간격을 가르려면
+        /// 반경을 2셀 아래로 내려야 하는데, 그러면 40m 안을 찍어야 유닛이 잡힌다.
+        /// 고칠 것은 반경이 아니라 <b>고르는 규칙</b>이었다.
         /// </summary>
         public void SelectAt(Vector2 gridPoint, float radiusCells)
         {
-            var hits = new List<Unit>();
+            Unit nearest = null;
+            float best = float.MaxValue;
+
             foreach (Unit unit in units)
-                if (Vector2.Distance(unit.Position, gridPoint) <= radiusCells) hits.Add(unit);
+            {
+                float distance = Vector2.Distance(unit.Position, gridPoint);
+                if (distance > radiusCells || distance >= best) continue;
 
-            if (hits.Count == 0) { selected.Clear(); return; }
+                best = distance;
+                nearest = unit;
+            }
 
-            int pick = 0;
+            if (nearest == null) { selected.Clear(); return; }
+
+            // 가장 가까운 것과 거리가 사실상 같은 것들만 순환 후보다.
+            // 목록 순서를 그대로 쓰므로 순환 차례가 판마다 안 바뀐다.
+            var tied = new List<Unit>();
+            foreach (Unit unit in units)
+            {
+                if (Vector2.Distance(unit.Position, gridPoint) > best + SelectionTieCells) continue;
+                tied.Add(unit);
+            }
+
+            int pick = tied.IndexOf(nearest);
+
+            // 이미 그 무리 안의 하나를 고른 상태라면 다음으로 넘긴다.
             if (selected.Count == 1)
             {
-                int current = hits.IndexOf(selected[0]);
-                if (current >= 0) pick = (current + 1) % hits.Count;
+                int current = tied.IndexOf(selected[0]);
+                if (current >= 0) pick = (current + 1) % tied.Count;
             }
 
             selected.Clear();
-            selected.Add(hits[pick]);
+            selected.Add(tied[pick]);
         }
+
+        /// <summary>
+        /// 순환 후보로 묶는 거리 차(셀). 이 안에 들면 "같은 자리"로 본다.
+        ///
+        /// 1셀(20m)은 위아래로 넉넉하다 — 진짜 겹침은 차 차이가 0이고, 가장 가까운
+        /// 남남은 4셀이다. 4배 여유가 있어 편성 간격을 좀 손대도 안 깨진다.
+        /// </summary>
+        private const float SelectionTieCells = 1f;
 
         /// <summary>이 유닛 하나만 선택. 경고에서 바로 짚어 들어갈 때 쓴다.</summary>
         public void SelectOnly(Unit unit)

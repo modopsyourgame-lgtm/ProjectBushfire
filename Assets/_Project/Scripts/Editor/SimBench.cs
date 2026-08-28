@@ -4726,6 +4726,138 @@ namespace Bushfire.EditorTools
         }
 
         /// <remarks>
+        /// 편성 무관 — 클릭 판정만 본다. 유닛은 발판이다.
+        /// </remarks>
+        /// <summary>
+        /// 클릭 한 번에 원하는 유닛이 잡히는가, 두 번 클릭하면 엉뚱한 데로 넘어가는가.
+        ///
+        /// 순환은 원래 <b>겹친 유닛</b>을 고르려고 만든 것이다. 그 목적이 아직
+        /// 살아 있는지(겹치는 상황이 남아 있는지)도 같이 잰다 — 남아 있지 않으면
+        /// 순환 자체를 걷어내는 것이 맞고, 남아 있으면 좁히는 것이 맞다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Click Selection")]
+        public static void RunClickProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+
+            // 소방차 4대가 되도록 한 대 사 둔다. 기본은 3대다.
+            var profile = new Game.PlayerProfile(catalog);
+            profile.Earn(1000000f);
+            profile.TryBuy(Game.UpgradeKind.ExtraTruck, out _);
+
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config, profile);
+
+            foreach (Units.AircraftKind kind in new[]
+                     { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
+                       Units.AircraftKind.Seat, Units.AircraftKind.Lat })
+                units.SpawnAircraftForTest(kind, 1, units.Station.Center);
+
+            const float PickRadius = 5f;   // FireSimRunner.unitPickRadiusCells
+
+            var report = new StringBuilder();
+            report.AppendLine("[클릭 선택] 클릭 반경 5셀 · 기지 배치");
+            report.AppendLine();
+
+            // ── 1. 실제 간격 ────────────────────────────────────────
+            report.AppendLine("── 1. 유닛 사이 실제 간격(셀) — 5셀 안에 남이 들어오나 ──");
+            report.AppendLine("  유닛            가장 가까운 남      거리   반경 안에 남");
+
+            foreach (Units.Unit unit in units.Units)
+            {
+                Units.Unit closest = null;
+                float best = float.MaxValue;
+                int within = 0;
+
+                foreach (Units.Unit other in units.Units)
+                {
+                    if (ReferenceEquals(other, unit)) continue;
+
+                    float distance = Vector2.Distance(unit.Position, other.Position);
+                    if (distance <= PickRadius) within++;
+                    if (distance >= best) continue;
+
+                    best = distance;
+                    closest = other;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} {1,-16} {2,6:F2} {3,10}",
+                    unit.Name, closest != null ? closest.Name : "없음", best, within));
+            }
+
+            // ── 2. 첫 클릭에 그 유닛이 잡히나 ───────────────────────
+            report.AppendLine();
+            report.AppendLine("── 2. 그 유닛 자리를 클릭하면 그 유닛이 잡히나 ──");
+            report.AppendLine("  유닛            첫 클릭        두 번째 클릭     세 번째 클릭");
+
+            foreach (Units.Unit unit in units.Units)
+            {
+                units.SelectOnly(null);
+
+                units.SelectAt(unit.Position, PickRadius);
+                string first = units.Selected.Count == 1 ? units.Selected[0].Name : "없음";
+
+                units.SelectAt(unit.Position, PickRadius);
+                string second = units.Selected.Count == 1 ? units.Selected[0].Name : "없음";
+
+                units.SelectAt(unit.Position, PickRadius);
+                string third = units.Selected.Count == 1 ? units.Selected[0].Name : "없음";
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} {1,-14} {2,-16} {3}{4}",
+                    unit.Name, first, second, third,
+                    first == unit.Name && second == first ? "" : "   ← 어긋남"));
+            }
+
+            // ── 3. 순환이 아직 필요한 상황이 남아 있나 ───────────────
+            report.AppendLine();
+            report.AppendLine("── 3. 순환이 없으면 못 고르는 상황이 아직 있나 ──");
+
+            Units.CrewSquad crew = units.Crew;
+            Units.FireTruck carrier = crew != null ? crew.Carrier : null;
+
+            if (crew != null && carrier != null)
+            {
+                // 실제 경로로 태운다 — 대원 선택 후 소방차 우클릭.
+                units.SelectOnly(crew);
+                units.CommandAt(grid, carrier.CurrentCell, useRoads: true);
+                for (int i = 0; i < 1200 && !crew.IsAboard; i++) units.Tick(0.1f, grid);
+
+                // 탑승 판정이 선 <b>다음</b> 틱에 자리가 차에 붙는다(Tick 안에서
+                // Position = carrier.Position). 판정 순간에 멈추면 아직 탑승
+                // 반경만큼 떨어져 있어 "겹쳤다"를 못 재게 된다 — 처음에 그래서
+                // 2.9셀로 나왔다.
+                for (int i = 0; i < 5; i++) units.Tick(0.1f, grid);
+
+                report.AppendLine($"  대원 탑승 {crew.IsAboard} · " +
+                                  $"대원↔소방차 거리 {Vector2.Distance(crew.Position, carrier.Position):F3}셀");
+
+                units.SelectOnly(null);
+                units.SelectAt(carrier.Position, PickRadius);
+                string one = units.Selected.Count == 1 ? units.Selected[0].Name : "없음";
+                units.SelectAt(carrier.Position, PickRadius);
+                string two = units.Selected.Count == 1 ? units.Selected[0].Name : "없음";
+                units.SelectAt(carrier.Position, PickRadius);
+                string three = units.Selected.Count == 1 ? units.Selected[0].Name : "없음";
+
+                report.AppendLine($"  같은 자리 세 번 클릭 — {one} → {two} → {three}");
+                report.AppendLine("  탑승한 대원은 소방차와 거리 0이라 순환으로만 고를 수 있다.");
+                report.AppendLine("  둘이 번갈아 나오면 순환이 아직 제 일을 하는 것이다.");
+            }
+            else
+            {
+                report.AppendLine("  대원 또는 소속 소방차가 없어 못 쟀다.");
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <remarks>
         /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
         /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Probe Bench Fleets")]
