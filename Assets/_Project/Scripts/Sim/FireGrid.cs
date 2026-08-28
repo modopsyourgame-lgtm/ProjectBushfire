@@ -2283,6 +2283,12 @@ namespace Bushfire.Sim
             HasOrigin = false;
             BurningCount = 0;
             BurntCount = 0;
+
+            // 이 둘은 예전에 빠져 있었다. Tick이 매 틱 다시 세므로 게임에서는
+            // 한 틱 만에 덮이지만, 리셋 직후~첫 틱 사이를 읽는 쪽(HUD·렌더러·
+            // 벤치)은 지난 판 값을 본다. Probe Report Grace가 "진화 셀 2"로 잡았다.
+            SuppressedCount = 0;
+            SmoulderingCount = 0;
             MaxRadiusCells = 0f;
             MaxDownwindCells = 0f;
             MaxUpwindCells = 0f;
