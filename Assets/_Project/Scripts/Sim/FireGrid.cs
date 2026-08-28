@@ -1755,8 +1755,50 @@ namespace Bushfire.Sim
 
         private bool[] retardantHeldOnce;
 
+        /// <summary>
+        /// 지연제가 깔린 셀 중 <b>불이 실제로 옆까지 온</b> 셀의 누계(셀당 한 번).
+        ///
+        /// RetardantHeldCells는 "열이 원래 임계를 넘었는데 못 붙은" 셀만 센다.
+        /// 그건 띠에 <b>압력이 걸린</b> 순간만 잡히므로, 띠가 일찍 막아 불이
+        /// 그 앞에서 멎으면 수가 거의 안 오른다 — 잘 막을수록 작게 나온다.
+        /// 이쪽은 "불이 띠에 닿기는 했나"를 센다. 더 무르지만 덜 역설적이다.
+        /// </summary>
+        public int RetardantTouchedCells { get; private set; }
+
+        private bool[] retardantTouchedOnce;
+
+        /// <summary>
+        /// 지연제 셀 중 열이 <b>기본 임계의 절반</b>을 넘긴 적 있는 셀의 누계.
+        /// 위 둘의 중간이다 — 압력이 걸리기 시작한 것까지 잡되, 스쳐 지나간
+        /// 것은 뺀다.
+        /// </summary>
+        public int RetardantHeatedCells { get; private set; }
+
+        private bool[] retardantHeatedOnce;
+
         /// <summary>확산 패스에서 셀마다 읽으면 비싸므로 틱 시작에 한 번 담아 둔다.</summary>
         private float retardantDamp;
+
+        /// <summary>
+        /// 여덟 이웃 중 타는 셀이 있나. 지연제 지표를 세는 데만 쓴다 —
+        /// 지연제 셀은 많아야 수백이라 확산 패스의 뜨거운 고리 밖에서 돈다.
+        /// </summary>
+        private bool HasBurningNeighbour(int x, int y)
+        {
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    if (ox == 0 && oy == 0) continue;
+                    if (!InBounds(x + ox, y + oy)) continue;
+
+                    CellState state = cells[(y + oy) * Width + x + ox].state;
+                    if (state == CellState.Burning || state == CellState.Igniting) return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// 지연제 살포. 미착화 셀에만 얹는다 — 이미 타는 곳에 뿌려야 소용이 없다.
@@ -2168,10 +2210,23 @@ namespace Bushfire.Sim
             WetBlockCells = 0;
             WetBlockCellsApplied = 0;
             RetardantHeldCells = 0;
+            RetardantTouchedCells = 0;
+            RetardantHeatedCells = 0;
+
             if (retardantHeldOnce == null || retardantHeldOnce.Length != cells.Length)
                 retardantHeldOnce = new bool[cells.Length];
             else
                 System.Array.Clear(retardantHeldOnce, 0, retardantHeldOnce.Length);
+
+            if (retardantTouchedOnce == null || retardantTouchedOnce.Length != cells.Length)
+                retardantTouchedOnce = new bool[cells.Length];
+            else
+                System.Array.Clear(retardantTouchedOnce, 0, retardantTouchedOnce.Length);
+
+            if (retardantHeatedOnce == null || retardantHeatedOnce.Length != cells.Length)
+                retardantHeatedOnce = new bool[cells.Length];
+            else
+                System.Array.Clear(retardantHeatedOnce, 0, retardantHeatedOnce.Length);
             WettedCount = 0;
             if (wettedOnce != null) System.Array.Clear(wettedOnce, 0, wettedOnce.Length);
             FirebreakCount = 0;
@@ -2560,6 +2615,8 @@ namespace Bushfire.Sim
             int retardantCount = 0;
             int wetBlockCount = 0;
             int heldCount = 0;
+            int touchedCount = 0;
+            int heatedCount = 0;
             // 화재별 화선은 매 틱 처음부터 다시 센다. ActiveFrontCells가 격자 전체
             // 값이라 그것만으로는 "이 화재가 끝났나"를 알 수 없기 때문이다.
             for (int f = 0; f < fires.Count; f++) fires[f].ActiveFrontCells = 0;
@@ -2669,6 +2726,25 @@ namespace Bushfire.Sim
                                 {
                                     retardantHeldOnce[i] = true;
                                     heldCount++;
+                                }
+                            }
+
+                            // 후보 지표 둘. 상태를 안 바꾸고 세기만 한다.
+                            if (cells[i].retardant > 0f && cells[i].fuel != null)
+                            {
+                                retardantHeatedOnce ??= new bool[cells.Length];
+                                if (!retardantHeatedOnce[i]
+                                    && cells[i].heat >= cells[i].fuel.IgnitionEnergy * 0.5f)
+                                {
+                                    retardantHeatedOnce[i] = true;
+                                    heatedCount++;
+                                }
+
+                                retardantTouchedOnce ??= new bool[cells.Length];
+                                if (!retardantTouchedOnce[i] && HasBurningNeighbour(x, y))
+                                {
+                                    retardantTouchedOnce[i] = true;
+                                    touchedCount++;
                                 }
                             }
 
@@ -2856,6 +2932,8 @@ namespace Bushfire.Sim
             RetardantCells = retardantCount;
             WetBlockCells = wetBlockCount;
             RetardantHeldCells += heldCount;
+            RetardantTouchedCells += touchedCount;
+            RetardantHeatedCells += heatedCount;
             PerimeterTotalCells = boundary;
 
             if (burningSamples > 0)

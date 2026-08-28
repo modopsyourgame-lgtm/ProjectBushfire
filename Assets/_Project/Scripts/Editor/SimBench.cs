@@ -6320,16 +6320,16 @@ namespace Bushfire.EditorTools
             if (catalog == null) { Debug.LogError("[고정익] ShopCatalog.asset이 없다."); return; }
 
             var report = new StringBuilder();
-            report.AppendLine($"[고정익 선 명령] 미션 9 · 시드 {LargeFireSeeds.Length}개 · 비화 켬");
+            report.AppendLine($"[고정익 선 명령] 미션 9 · 시드 {LargeFireSeeds.Length}개 · <b>비화 끔</b>");
             report.AppendLine("  편성 소방차 3 · 대원 1 · 중형 헬기 2 · SEAT 1 · LAT 1");
             report.AppendLine("  끔 = 지금까지의 상태(사 놓고 한 번도 안 띄움) · 켬 = 선 명령");
             report.AppendLine();
-            report.AppendLine("   시드   소실(끔→켬)      진화(끔→켬)     점수(끔→켬)        지연제 뿌림/막음");
+            report.AppendLine("   시드   소실(끔→켬)      진화(끔→켬)     점수(끔→켬)     뿌림  막음  닿음  달굼");
 
             var lostOff = new List<float>(); var lostOn = new List<float>();
             var supOff = new List<float>(); var supOn = new List<float>();
             var scoreOff = new List<float>(); var scoreOn = new List<float>();
-            int totalApplied = 0, totalHeld = 0;
+            int totalApplied = 0, totalHeld = 0, totalTouched = 0, totalHeated = 0;
 
             foreach (int seed in LargeFireSeeds)
             {
@@ -6339,6 +6339,14 @@ namespace Bushfire.EditorTools
                 {
                     SimConfig config = BuildMissionConfig(seed, 1f, Revenue, Cap, true);
                     if (config == null) return;
+
+                    // 비화를 끈다. 비화는 연소 셀마다 난수를 뽑으므로 행동이 조금만
+                    // 달라져도 화재 전개가 통째로 갈린다 — 처음에 켠 채로 돌려서
+                    // 지연제가 0셀을 막은 시드가 점수 +15,000으로 나왔다.
+                    // 그건 선의 효과가 아니라 난수가 갈린 것이다.
+                    var noSpot = new SerializedObject(config);
+                    noSpot.FindProperty("spotFireEnabled").boolValue = false;
+                    noSpot.ApplyModifiedPropertiesWithoutUndo();
 
                     // 편성은 프로필로 만든다. 두 조건이 <b>같은 편성</b>이어야
                     // 선 명령만의 차이가 나온다.
@@ -6359,13 +6367,16 @@ namespace Bushfire.EditorTools
 
                 totalApplied += got[1].retardantApplied;
                 totalHeld += got[1].retardantHeld;
+                totalTouched += got[1].retardantTouched;
+                totalHeated += got[1].retardantHeated;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,5} {1,6}→{2,-7} {3,5}→{4,-7} {5,8:F0}→{6,-9:F0} {7,7}/{8}",
+                    "  {0,5} {1,6}→{2,-7} {3,5}→{4,-7} {5,8:F0}→{6,-9:F0} {7,5} {8,5} {9,5} {10,5}",
                     seed, got[0].lostCells, got[1].lostCells,
                     got[0].suppressedCells, got[1].suppressedCells,
                     got[0].Final, got[1].Final,
-                    got[1].retardantApplied, got[1].retardantHeld));
+                    got[1].retardantApplied, got[1].retardantHeld,
+                    got[1].retardantTouched, got[1].retardantHeated));
             }
 
             float Mid(List<float> values) { values.Sort(); return values[values.Count / 2]; }
@@ -6376,7 +6387,12 @@ namespace Bushfire.EditorTools
                 Mid(lostOff), Mid(lostOn), Mid(supOff), Mid(supOn),
                 Mid(scoreOff), Mid(scoreOn)));
             report.AppendLine();
-            report.AppendLine($"  지연제 — 뿌린 셀 누계 {totalApplied} · 실제로 막은 셀 누계 {totalHeld}");
+            report.AppendLine($"  지연제 — 뿌림 {totalApplied} · 막음 {totalHeld} · " +
+                              $"닿음 {totalTouched} · 달굼 {totalHeated}");
+            report.AppendLine("    뿌림 = ApplyRetardant가 받은 셀 (아무 데나 뿌려도 오른다)");
+            report.AppendLine("    막음 = 열이 기본 임계를 넘었는데 못 붙은 셀 (RetardantHeldCells)");
+            report.AppendLine("    닿음 = 옆에 타는 셀이 온 적 있는 지연제 셀");
+            report.AppendLine("    달굼 = 열이 기본 임계의 절반을 넘긴 지연제 셀");
             report.AppendLine("  <b>막은 셀이 0이면 정책이 헛돈 것이다.</b> 선이 불과 안 만났거나,");
             report.AppendLine("  뿌릴 때 이미 타고 있어 ApplyRetardant가 전부 거부한 것이다.");
 
@@ -8696,6 +8712,9 @@ namespace Bushfire.EditorTools
             /// <summary>지연제 뿌린 셀 누계와 <b>실제로 막은</b> 셀 누계.</summary>
             public int retardantApplied, retardantHeld;
 
+            /// <summary>후보 지표 둘. 무엇을 세야 실제 효과와 맞는지 고르기 위한 것.</summary>
+            public int retardantTouched, retardantHeated;
+
             /// <summary>진화 셀. lostCells와 짝이라 같이 들고 있어야 비교가 된다.</summary>
             public int suppressedCells;
 
@@ -8838,6 +8857,8 @@ namespace Bushfire.EditorTools
                 sorties = s.Sorties,
                 retardantApplied = grid.RetardantCellsApplied,
                 retardantHeld = grid.RetardantHeldCells,
+                retardantTouched = grid.RetardantTouchedCells,
+                retardantHeated = grid.RetardantHeatedCells,
                 suppressedCells = grid.SuppressedCount,
             };
         }
