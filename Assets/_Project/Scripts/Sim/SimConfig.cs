@@ -88,6 +88,22 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float assetLossScale = 1f;
 
+        [Header("유닛 — 대원 보호(우산)")]
+        [Tooltip("방어 살수 중인 소방차가 이 거리(셀) 안에 있으면 대원도 보호를 받는다. " +
+                 "살수 사거리(10셀)와 따로 둔다 — 그건 물줄기가 불을 때리는 거리이지 " +
+                 "차 둘레의 보호막이 아니다. 같게 잡으면 소방차가 쏠 수 있는 모든 곳을 " +
+                 "지키게 되어 배치 판단이 사라진다. 탑승 반경(3셀)보다는 커야 " +
+                 "'차 옆에 서기'가 '차에 타기'보다 쉽다.")]
+        [Min(0f)]
+        [SerializeField] private float crewUmbrellaRadiusCells = 4f;
+
+        [Tooltip("우산 아래 대원의 위험도 상승률 배율. " +
+                 "소방차 자신(0.2)보다 약해야 한다 — 차는 물을 직접 뒤집어쓰고 " +
+                 "대원은 흘러넘치는 것을 받는다. 0.45면 생존 17초가 38초가 된다 " +
+                 "— 버티는 값이 아니라 옮길 시간을 버는 값이다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float crewUmbrellaDangerMultiplier = 0.45f;
+
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
@@ -1630,6 +1646,9 @@ namespace Bushfire.Sim
         /// 재고 나서 정한다.
         /// </summary>
         public float AssetLossScale => Mathf.Max(0f, assetLossScale);
+
+        public float CrewUmbrellaRadiusCells => Mathf.Max(0f, crewUmbrellaRadiusCells);
+        public float CrewUmbrellaDangerMultiplier => Mathf.Clamp01(crewUmbrellaDangerMultiplier);
 
         /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>
         public float ReportGraceGameMinutes => ReportGraceSeconds * FireTimeScale / 60f;
