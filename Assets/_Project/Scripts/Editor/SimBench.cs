@@ -6453,6 +6453,147 @@ namespace Bushfire.EditorTools
             return pulled;
         }
 
+        /// <summary>판이 끝난 격자·유닛에서 커버리지를 읽는다. 계기가 대상을 안 건드린다 —
+        /// 이미 세어 둔 값을 모으기만 한다.</summary>
+        private static ScoreParts.Coverage CoverageOf(FireGrid grid, Units.UnitManager units,
+                                                      SimConfig config)
+        {
+            int seatLat = 0, danger = 0;
+
+            foreach (Units.Aircraft craft in units.Aircraft)
+                if (craft.UsesLine) seatLat++;
+
+            foreach (Units.Unit unit in units.Units)
+                if (unit.LevelOf(config) != Units.DangerLevel.Safe || unit.Lost) danger++;
+
+            return new ScoreParts.Coverage
+            {
+                ignitions = grid.TotalIgnitions,
+                spotFires = grid.SpotOrigins.Count,
+                smouldered = grid.SmoulderedCellsTotal,
+                reignitions = grid.ReignitionsTotal,
+                retardantCells = grid.RetardantCellsApplied,
+                wetBlockCells = grid.WetBlockCellsApplied,
+                dozerCellsCut = units.DozerCellsCut,
+                refillTrips = units.RefillTrips,
+                crewBoardings = units.CrewBoardings,
+                emergencyRetreats = units.EmergencyRetreats,
+                defensiveSeconds = units.DefensiveSpraySeconds,
+                frontCellsSeen = grid.ActiveFrontCells,
+                dangerUnits = danger,
+                aircraft = units.Aircraft.Count,
+                seatLat = seatLat,
+                dozers = units.Dozers.Count,
+                spotEnabled = config.SpotFireEnabled,
+            };
+        }
+
+        /// <summary>
+        /// 커버리지 한 줄 요약. <b>모든 벤치가 마지막에 이걸 찍는다.</b>
+        ///
+        /// 전제가 성립하는데 0인 것만 ✘로 올린다. 전제가 없으면 숫자만 찍는다 —
+        /// SEAT 0기인 편성에서 지연제 0은 정상이고, 그걸 문제로 올리면
+        /// 경고가 흔해져서 아무도 안 본다.
+        /// </summary>
+        private static string DescribeCoverage(IReadOnlyList<ScoreParts> runs, SimConfig config)
+        {
+            if (runs == null || runs.Count == 0) return "  [커버리지] 판이 없다.";
+
+            var total = new ScoreParts.Coverage();
+            bool spotEnabled = false;
+
+            foreach (ScoreParts r in runs)
+            {
+                ScoreParts.Coverage c = r.coverage;
+                total.ignitions += c.ignitions;
+                total.spotFires += c.spotFires;
+                total.smouldered += c.smouldered;
+                total.reignitions += c.reignitions;
+                total.retardantCells += c.retardantCells;
+                total.wetBlockCells += c.wetBlockCells;
+                total.dozerCellsCut += c.dozerCellsCut;
+                total.refillTrips += c.refillTrips;
+                total.crewBoardings += c.crewBoardings;
+                total.emergencyRetreats += c.emergencyRetreats;
+                total.defensiveSeconds += c.defensiveSeconds;
+                total.assetLostCells += r.assetLostCells;
+                total.frontCellsSeen += c.frontCellsSeen;
+                total.dangerUnits += c.dangerUnits;
+                total.aircraft += c.aircraft;
+                total.seatLat += c.seatLat;
+                total.dozers += c.dozers;
+                spotEnabled |= c.spotEnabled;
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"  [커버리지] {runs.Count}판 누계 — 0인데 전제가 성립하면 ✘");
+
+            var problems = new List<string>();
+
+            // (이름, 값, 전제가 성립하나, 전제 설명)
+            void Row(string name, float value, bool reachable, string precondition)
+            {
+                bool bad = reachable && value <= 0f;
+                if (bad) problems.Add(name);
+
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0} {1,-14} {2,10:F0}   {3}",
+                    bad ? "✘" : " ", name, value,
+                    reachable ? precondition : $"({precondition} — 전제 없음, 0이 정상)"));
+            }
+
+            Row("착화", total.ignitions, true, "판을 돌렸으면 반드시");
+            Row("화선", total.frontCellsSeen, false, "끝난 시점 값이라 0일 수 있다");
+            Row("비화", total.spotFires, spotEnabled, "비화 켬");
+            Row("잔불", total.smouldered, true, "불을 끄면 대개 거친다");
+            Row("잔불 재발화", total.reignitions, total.smouldered > 0,
+                "잔불이 생긴 적 있음");
+            Row("급수 왕복", total.refillTrips, true, "물이 유한하므로");
+            Row("건물 소실", total.assetLostCells, false,
+                "불이 마을에 안 닿으면 0");
+            Row("방어 살수(초)", total.defensiveSeconds, total.dangerUnits > 0,
+                "위험 구역에 든 유닛 있음");
+            Row("긴급 이탈", total.emergencyRetreats, false,
+                "벤치가 이탈을 켰을 때만");
+            Row("대원 탑승", total.crewBoardings, false,
+                "벤치가 태우지 않으면 0");
+            Row("지연제", total.retardantCells, total.seatLat > 0, "SEAT 보유");
+            Row("물 띠", total.wetBlockCells, total.seatLat > 0, "LAT 보유");
+            Row("불도저 방화선", total.dozerCellsCut, total.dozers > 0, "불도저 보유");
+
+            // 소실 항등식 검사. 일반 연료 배수가 전부 1.0이라는 전제 위에 선다.
+            //   weight = (count − assetCount) + assetWeight
+            // 도로·수면은 배수 0.0이지만 소실 상태가 될 수 없어 안 세어진다.
+            // 그 전제가 깨지면 여기서 잡힌다 — 마을 감점을 상한 밖으로 뺀 계산이
+            // 통째로 이 항등식 위에 서 있다.
+            float lostSum = 0f, weightSum = 0f, assetCells = 0f, assetWeightSum = 0f;
+
+            foreach (ScoreParts r in runs)
+            {
+                lostSum += r.lostCells;
+                weightSum += r.lostWeight;
+                assetCells += r.assetLostCells;
+                assetWeightSum += r.assetLossPenalty / Mathf.Max(0.0001f, config.LostCellPenalty)
+                                  * config.AssetLossScale;
+            }
+
+            float expected = (lostSum - assetCells) + assetWeightSum;
+            bool identityOk = Mathf.Abs(expected - weightSum) < 1f;
+
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    {0} 소실 항등식 — 가중치 {1:F0} 대 (일반 {2:F0} + 자산 {3:F0}) = {4:F0}",
+                identityOk ? " " : "✘", weightSum, lostSum - assetCells,
+                assetWeightSum, expected));
+
+            if (!identityOk) problems.Add("소실 항등식");
+
+            sb.AppendLine(problems.Count == 0
+                ? "    ✔ 전제가 성립하는 경로는 전부 한 번 이상 돌았다."
+                : $"    ✘ 안 돈 경로 {problems.Count}개 — {string.Join(" · ", problems)}");
+
+            return sb.ToString();
+        }
+
         /// <summary>
         /// 기준선 둘. <b>상한 하나로 정하지 않는다</b> — 이탈은 플레이어 반응
         /// 속도이고, 하나만 재면 그 속도를 가정으로 박아 넣는 것이 된다.
@@ -6515,7 +6656,7 @@ namespace Bushfire.EditorTools
 
                 foreach (int seed in LargeFireSeeds)
                 {
-                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                     if (config == null) return;
 
                     runs.Add(RunMissionWith(config, seed, Mission, 0,
@@ -6633,6 +6774,53 @@ namespace Bushfire.EditorTools
                 report.AppendLine();
             }
 
+            // ── 3. 마을 항과 방어 살수 물값 ─────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 3. 마을 소실(상한 밖)과 방어 살수 물값 ──");
+            report.AppendLine("  조건    건물소실셀 마을감점  물값전체  방어살수물값  방어물값뺀점수  음수");
+
+            foreach ((string name, float _) in passes)
+            {
+                List<ScoreParts> runs = byPass[name];
+
+                float cells = 0f, penalty = 0f, water = 0f, defensive = 0f, without = 0f;
+                int negWithout = 0;
+
+                foreach (ScoreParts r in runs)
+                {
+                    cells += r.assetLostCells;
+                    penalty += r.assetLossPenalty;
+                    water += r.waterCost;
+                    defensive += r.defensiveWaterCost;
+
+                    // 물값이 상한 안이므로 그냥 더하면 안 된다. 상한을 다시 건다.
+                    float rawWithout = Mathf.Max(0f, r.scaleCostRaw - r.defensiveWaterCost);
+                    float capped = Mathf.Min(rawWithout, r.scaleCost);
+                    float score = r.Final + (r.scaleCost - capped);
+
+                    without += score;
+                    if (score < 0f) negWithout++;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-7} {1,9:F0} {2,8:F0} {3,9:F0} {4,12:F0} {5,14:F0} {6,6}",
+                    name, cells / runs.Count, penalty / runs.Count,
+                    water / runs.Count, defensive / runs.Count,
+                    without / runs.Count, negWithout));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  '방어물값뺀점수'는 방어 살수 물값만 뺀 값이다. 진화용 물은 남긴다 —");
+            report.AppendLine("  진화용은 성과를 만드는 지출이고 방어용은 안 죽으려고 쓰는 것이라 성격이 다르다.");
+            report.AppendLine("  물값이 상한 안이므로 그냥 더하지 않고 상한을 다시 걸어 계산했다.");
+
+            report.AppendLine();
+            {
+                SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+                if (probe != null) report.Append(DescribeCoverage(byPass["빠름15"], probe));
+            }
+
+            report.AppendLine();
             report.AppendLine("  '점수영향' 열의 합이 점수 차이와 맞아야 한다 —");
             report.AppendLine("  성과×배율 증가분에서 상한 후 비용·순직·차량 증가분을 뺀 것이 최종이다.");
             report.AppendLine("  (소실 셀과 상한 전 비용은 원인 추적용이고 최종에 직접 안 들어간다)");
@@ -6674,7 +6862,7 @@ namespace Bushfire.EditorTools
 
                 foreach (int seed in LargeFireSeeds)
                 {
-                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                     if (config == null) return;
 
                     ScoreParts part = RunMissionWith(config, seed, mission, 0,
@@ -6708,7 +6896,7 @@ namespace Bushfire.EditorTools
 
             foreach (int seed in LargeFireSeeds)
             {
-                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                 if (config == null) return;
 
                 // 게임 쪽 값을 직접 얻으려면 판을 다시 돌려야 한다.
@@ -6748,7 +6936,7 @@ namespace Bushfire.EditorTools
                     }
                 }
 
-                SimConfig again = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                SimConfig again = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                 if (again == null) return;
 
                 ScoreParts part = RunMissionWith(again, seed, 5, 0,
@@ -6809,7 +6997,7 @@ namespace Bushfire.EditorTools
 
             foreach (int seed in LargeFireSeeds)
             {
-                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                 if (config == null) return;
 
                 var grid = new FireGrid(config);
@@ -6859,7 +7047,7 @@ namespace Bushfire.EditorTools
 
                 for (int pass = 0; pass < 2; pass++)
                 {
-                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                     if (config == null) return;
 
                     var edit = new SerializedObject(config);
@@ -6946,7 +7134,7 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/Probe Asset Ring")]
         public static void RunAssetRingProbe()
         {
-            SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, false);
+            SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (config == null) return;
 
             var grid = new FireGrid(config);
@@ -7064,7 +7252,7 @@ namespace Bushfire.EditorTools
 
                 for (int i = 0; i < LargeFireSeeds.Length; i++)
                 {
-                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, false);
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
                     if (configs[i] == null) return;
                     profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
                 }
@@ -7168,7 +7356,7 @@ namespace Bushfire.EditorTools
             var report = new StringBuilder();
             report.AppendLine($"[여름 길이] 시드 {LargeFireSeeds.Length}개 · 비화 끔");
 
-            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, false);
+            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (probe == null) return;
 
             float grace = probe.ReportGraceGameMinutes;
@@ -7197,7 +7385,7 @@ namespace Bushfire.EditorTools
 
                         for (int i = 0; i < LargeFireSeeds.Length; i++)
                         {
-                            configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, false);
+                            configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
                             if (configs[i] == null) return;
                             profiles[i] = fleet == 1
                                 ? SeasonFleet.ProfileFor(catalog, mission) : null;
@@ -7344,7 +7532,7 @@ namespace Bushfire.EditorTools
 
                 for (int pass = 0; pass < 2; pass++)
                 {
-                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                     if (config == null) return;
                     // 유예를 갈아 끼운다. 메인 스레드 전용이라 여기서 미리 한다.
                     var edit = new SerializedObject(config);
@@ -7392,7 +7580,7 @@ namespace Bushfire.EditorTools
 
                 for (int i = 0; i < LargeFireSeeds.Length; i++)
                 {
-                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, false);
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
                     if (configs[i] == null) return;
                     profiles[i] = SeasonFleet.ProfileFor(catalog, mission);
                 }
@@ -7420,7 +7608,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("── 3. 유예가 한 판에서 차지하는 비중 (중앙값 판 기준) ──");
             report.AppendLine("  실시간   게임분    미션1     미션5     미션9");
 
-            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, false);
+            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (probe == null) return;
             float toGameMin = probe.FireTimeScale / 60f;
 
@@ -10141,8 +10329,51 @@ namespace Bushfire.EditorTools
             /// <summary>물값과 상한 걸기 전 규모 비용. 점수가 왜 내려갔는지 가르는 데 쓴다.</summary>
             public float waterCost, scaleCostRaw;
 
+            /// <summary>그중 방어 살수에만 쓴 물의 값. 진화용과 성격이 다르다.</summary>
+            public float defensiveWaterCost;
+
             /// <summary>순직 경위. 하차 중 · 탑승 중 · 차량 소실 동반.</summary>
             public int deathsDismounted, deathsAboard, deathsWithCarrier;
+
+            /// <summary>마을(건물) 소실. 규모 상한 밖 감점이다.</summary>
+            public int assetLostCells;
+            public float assetLossPenalty;
+
+            /// <summary>
+            /// 실행 커버리지. <b>0인 것이 있으면 그 경로가 한 번도 안 돌았다.</b>
+            ///
+            /// 이번 라운드 결함 셋이 전부 "코드에 있는데 실행되지 않는" 모양이었다
+            /// (건물 연료 · 순직 감점 · 긴급 이탈). 셋을 한꺼번에 잡았을 계기가 이것이다.
+            /// </summary>
+            public Coverage coverage;
+
+            /// <summary>
+            /// 판 하나에서 각 경로가 몇 번 돌았나.
+            ///
+            /// <b>0을 전부 문제로 올리면 안 된다.</b> 편성·설정으로 애초에 닿을 수
+            /// 없는 경로가 있다(SEAT 0기면 지연제 0이 정상이다). 그래서 계수기마다
+            /// <b>전제</b>를 짝으로 들고 다닌다 — "닿을 수 있었는데 안 닿았다"만
+            /// 문제다.
+            /// </summary>
+            public struct Coverage
+            {
+                public int ignitions;          // 착화
+                public int spotFires;          // 비화
+                public int smouldered;         // 잔불이 된 셀 (재발화의 전제)
+                public int reignitions;        // 잔불 재발화
+                public int retardantCells;     // 지연제
+                public int wetBlockCells;      // 물 띠 (선 살수)
+                public int dozerCellsCut;      // 불도저 방화선
+                public int refillTrips;        // 급수 왕복
+                public int crewBoardings;      // 대원 탑승 (AboardDangerMultiplier의 전제)
+                public int emergencyRetreats;  // 긴급 이탈
+                public float defensiveSeconds; // 방어 살수 (소방차 전용)
+                public int assetLostCells;     // 건물 소실 (배수 5 경로)
+                public int frontCellsSeen;     // 화선을 한 번이라도 봤나
+                public int dangerUnits;        // 위험 구역에 든 유닛 (방어·이탈의 전제)
+                public int aircraft, seatLat, dozers;   // 편성 — 전제 판정용
+                public bool spotEnabled;
+            }
             public int sorties;
 
             /// <summary>지연제 뿌린 셀 누계와 <b>실제로 막은</b> 셀 누계.</summary>
@@ -10366,10 +10597,14 @@ namespace Bushfire.EditorTools
                 retardantHeated = grid.RetardantHeatedCells,
                 suppressedCells = grid.SuppressedCount,
                 lostWeight = grid.LostLossWeight,
+                assetLostCells = s.AssetLostCells,
+                assetLossPenalty = s.AssetLossPenalty,
+                coverage = CoverageOf(grid, units, config),
                 deathsDismounted = units.CrewDeathsDismounted,
                 deathsAboard = units.CrewDeathsAboard,
                 deathsWithCarrier = units.CrewDeathsWithCarrier,
                 waterCost = s.WaterCost,
+                defensiveWaterCost = units.DefensiveWaterLitres * config.WaterCostPerLitre,
                 scaleCostRaw = s.ScaleCostBeforeCap,
                 crewDeathPenalty = s.CrewDeathPenalty,
                 truckLossPenalty = s.TruckLossPenalty,
