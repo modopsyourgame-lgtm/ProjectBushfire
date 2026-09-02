@@ -92,6 +92,37 @@ namespace Bushfire.Units
             }
         }
 
+        /// <summary>순직 경위별 합계. 셋이 서로 다른 문제라 합계만으로는 못 가른다.</summary>
+        public int CrewDeathsDismounted
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.DeathsDismounted;
+                return total;
+            }
+        }
+
+        public int CrewDeathsAboard
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.DeathsAboard;
+                return total;
+            }
+        }
+
+        public int CrewDeathsWithCarrier
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.DeathsWithCarrier;
+                return total;
+            }
+        }
+
         /// <summary>출동한 전 분대 인원(생존 + 순직).</summary>
         public int CrewTotal => CrewAlive + CrewDeaths;
 
@@ -238,6 +269,51 @@ namespace Bushfire.Units
         /// 끝나야 한다 — 소방서가 여러 곳이 되고 유닛이 수십 대가 되면 손으로 하나씩
         /// 빼는 것은 불가능하다.
         /// </summary>
+        /// <summary>실행 커버리지용. 긴급 이탈이 실제로 유닛을 뺀 횟수 누계.</summary>
+        public int EmergencyRetreats { get; private set; }
+
+        /// <summary>실행 커버리지용 합계. 하나라도 0이면 그 경로가 안 돈 것이다.</summary>
+        public int RefillTrips
+        {
+            get
+            {
+                int total = 0;
+                foreach (FireTruck truck in trucks) total += truck.RefillTrips;
+                return total;
+            }
+        }
+
+        public float DefensiveSpraySeconds
+        {
+            get
+            {
+                float total = 0f;
+                foreach (FireTruck truck in trucks) total += truck.DefensiveSpraySeconds;
+                return total;
+            }
+        }
+
+        /// <summary>방어 살수에만 쓴 물(L) 합계. 진화용과 가르기 위한 것이다.</summary>
+        public float DefensiveWaterLitres
+        {
+            get
+            {
+                float total = 0f;
+                foreach (FireTruck truck in trucks) total += truck.DefensiveWaterLitres;
+                return total;
+            }
+        }
+
+        public int CrewBoardings
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.BoardCount;
+                return total;
+            }
+        }
+
         public string OrderEmergencyRetreat(FireGrid grid)
         {
             int moved = 0;
@@ -245,6 +321,7 @@ namespace Bushfire.Units
             {
                 if (unit.Lost) continue;
                 unit.OrderEmergencyRetreat(grid, config);
+                EmergencyRetreats++;
                 moved++;
             }
 

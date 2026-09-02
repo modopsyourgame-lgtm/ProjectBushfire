@@ -76,6 +76,20 @@ namespace Bushfire.Units
         /// <summary>차체를 적셔 화염을 견디는 중인지. 위험 구역 안에서 물이 있을 때만.</summary>
         public bool DefensiveSpray { get; private set; }
 
+        /// <summary>
+        /// 실행 커버리지용 누계. 급수 왕복 횟수와 방어 살수가 돈 시뮬 초.
+        /// 방어 살수는 <b>소방차 전용</b>이다 — 대원·불도저에는 이 경로가 없다.
+        /// </summary>
+        public int RefillTrips { get; private set; }
+        public float DefensiveSpraySeconds { get; private set; }
+
+        /// <summary>
+        /// 방어 살수에만 쓴 물(L). 진화용 물과 성격이 달라 따로 센다 —
+        /// 진화용은 성과를 만드는 지출이고 이쪽은 안 죽으려고 쓰는 것이다.
+        /// 값을 매길지가 미결이라 가르는 계수기가 필요하다.
+        /// </summary>
+        public float DefensiveWaterLitres { get; private set; }
+
         /// <summary>지금 물로 버틸 수 있는 남은 시간(시뮬 초). 방어 살수 중이 아니면 0.</summary>
         public float DefensiveSecondsLeft { get; private set; }
 
@@ -283,10 +297,12 @@ namespace Bushfire.Units
                     float used = Mathf.Min(Water, drainPerSecond * dt);
                     Water -= used;
                     TotalWaterUsed += used;
+                    DefensiveWaterLitres += used;
                 }
 
                 shelter = config.DefensiveSprayDangerMultiplier;
                 DefensiveSpray = true;
+                DefensiveSpraySeconds += dt;
 
                 float burn = sprayedThisTick
                     ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier
@@ -461,6 +477,7 @@ namespace Bushfire.Units
             SetPath(pathfinder.FindPath(grid, config, CurrentCell, refillPoint.Cell));
             mode = Mode.AutoRefill;         // 급수 절차는 동일하되 후퇴 판정은 받는다
             Activity = TruckActivity.Refilling;
+            RefillTrips++;                  // 왕복 시작. 커버리지 계수기다
         }
 
         private void TickPlayerMove(float dt, FireGrid grid, SimConfig config)
