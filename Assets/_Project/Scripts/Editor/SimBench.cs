@@ -6929,6 +6929,163 @@ namespace Bushfire.EditorTools
             };
         }
 
+        /// <remarks>편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9). 이탈 빠름15.</remarks>
+        /// <summary>
+        /// 마을이 실제로 얼마나 타나, 그리고 마을 방어가 점수를 왜 깎았나.
+        ///
+        /// <b>둘을 한 판에 잰다.</b> 앞 표의 "마을 소실 24셀"은
+        /// <c>CountLostWithinAny</c>가 <b>발화점 반경 60셀 안</b>만 세기
+        /// 때문이다(<c>lostAssessRadiusCells</c>). 지도 전체 건물 소실은
+        /// 그보다 클 수 있고, 그렇다면 "지킬 것이 작다"는 판단 자체가 틀린다.
+        ///
+        /// 점수 −21%도 비용 항을 갈라야 짚인다. 대원이 335셀을 파는 동안
+        /// 무엇이 나빠졌는지 표에서 바로 보여야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Village Loss")]
+        public static void RunVillageLossProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            var passes = new[] { "대원 없음", "마을 방어" };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[마을 소실] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성");
+            report.AppendLine("  점수의 '마을 소실'은 발화점 반경 60셀 안만 센다(lostAssessRadiusCells).");
+            report.AppendLine("  지도 전체 값을 나란히 놓아 그 차이를 본다.");
+            report.AppendLine();
+            report.AppendLine("  ── 1. 마을이 실제로 얼마나 타나 (판당 평균) ──");
+            report.AppendLine("  조건        건물총수  지도전체소실  반경안소실  닿은마을  통째로탄마을  " +
+                              "닿았을때 탄비율");
+
+            var costRows = new List<string>();
+
+            foreach (string name in passes)
+            {
+                bool village = name == "마을 방어";
+
+                float total = 0f, burntAll = 0f, inRadius = 0f;
+                int reached = 0, wiped = 0, villages = 0;
+                var reachedFractions = new List<float>();
+
+                // 비용 열
+                float water = 0f, hire = 0f, scaleRaw = 0f, scaleCapped = 0f;
+                float deaths = 0f, trucks = 0f, raw = 0f, score = 0f, minutes = 0f;
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
+                    if (config == null) return;
+
+                    ScoreParts part = RunMissionWith(
+                        config, seed, Mission, 0,
+                        SeasonFleet.ProfileFor(catalog, Mission),
+                        evacMargin: EvacFastMargin,
+                        villageDefence: village,
+                        crewProbe: (grid, units) =>
+                        {
+                            // 지도 전체 건물 셀과 그중 탄 것.
+                            int cells = 0, burnt = 0;
+
+                            for (int y = 0; y < grid.Height; y++)
+                            {
+                                for (int x = 0; x < grid.Width; x++)
+                                {
+                                    Cell c = grid.GetCell(x, y);
+                                    if (c.fuel == null || c.fuel.LossPenaltyMultiplier <= 1f)
+                                        continue;
+
+                                    cells++;
+                                    if (c.state != CellState.Unburnt) burnt++;
+                                }
+                            }
+
+                            total += cells;
+                            burntAll += burnt;
+
+                            foreach (FireGrid.AssetCluster v in grid.FindAssetClusters())
+                            {
+                                villages++;
+                                VillageVerdict verdict = JudgeVillage(grid, v);
+                                if (!verdict.FireReached) continue;
+
+                                reached++;
+
+                                int vc = 0, vb = 0;
+                                int r = Mathf.CeilToInt(v.Radius);
+
+                                for (int dy = -r; dy <= r; dy++)
+                                {
+                                    for (int dx = -r; dx <= r; dx++)
+                                    {
+                                        int x = v.Centre.x + dx, y = v.Centre.y + dy;
+                                        if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height)
+                                            continue;
+
+                                        Cell c = grid.GetCell(x, y);
+                                        if (c.fuel == null || c.fuel.LossPenaltyMultiplier <= 1f)
+                                            continue;
+
+                                        vc++;
+                                        if (c.state != CellState.Unburnt) vb++;
+                                    }
+                                }
+
+                                if (vc == 0) continue;
+
+                                reachedFractions.Add(vb / (float)vc);
+                                if (vb >= vc * 0.9f) wiped++;
+                            }
+                        });
+
+                    inRadius += part.assetLostCells;
+                    water += part.waterCost;
+                    hire += part.dozerHire + part.sortie;
+                    scaleRaw += part.scaleCostRaw;
+                    scaleCapped += part.scaleCost;
+                    deaths += part.crewDeathPenalty;
+                    trucks += part.truckLossPenalty;
+                    raw += part.RawTotal;
+                    score += part.Final;
+                    minutes += part.gameMinutes;
+                }
+
+                int n = LargeFireSeeds.Length;
+                float meanFraction = 0f;
+                foreach (float f in reachedFractions) meanFraction += f;
+                meanFraction = reachedFractions.Count > 0
+                    ? meanFraction / reachedFractions.Count * 100f : 0f;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} {1,8:F0} {2,12:F0} {3,10:F0} {4,9} {5,12} {6,14:F1}%",
+                    name, total / n, burntAll / n, inRadius / n,
+                    reached, wiped, meanFraction));
+
+                costRows.Add(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} {1,9:F0} {2,9:F0} {3,8:F0} {4,10:F0} {5,10:F0} {6,8:F0} " +
+                    "{7,8:F0} {8,7:F0} {9,9:F0}",
+                    name, raw / n, water / n, hire / n, scaleRaw / n, scaleCapped / n,
+                    deaths / n, trucks / n, minutes / n, score / n));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  ── 2. 점수가 왜 깎였나 (판당 평균) ──");
+            report.AppendLine("  조건       성과×배율     물값   대여+출격   상한전    상한후     순직    차량    판분      최종");
+            foreach (string row in costRows) report.AppendLine(row);
+
+            report.AppendLine();
+            report.AppendLine("  '통째로탄마을' = 건물 셀의 9할 이상이 탄 마을이다.");
+            report.AppendLine("  '닿았을때 탄비율'이 낮으면 불이 마을 가장자리만 스치고 지나간다는 뜻이다.");
+            report.AppendLine("  지도전체소실이 반경안소실보다 크게 많으면, 점수가 마을 손실을");
+            report.AppendLine("  구조적으로 과소평가하고 있는 것이다 — 그러면 손댈 곳은");
+            report.AppendLine("  assetLossScale이 아니라 lostAssessRadiusCells다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
         /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9 · 규모 ×3.0).
         /// 이탈 빠름15. <b>대원 0분대 조건이 대조군이다.</b>
