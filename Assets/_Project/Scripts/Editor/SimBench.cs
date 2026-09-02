@@ -6396,6 +6396,168 @@ namespace Bushfire.EditorTools
             return cut;
         }
 
+        /// <summary>
+        /// 위험한 유닛을 뺀다. <b>이것이 벤치의 이탈 정책이다.</b>
+        ///
+        /// 벤치는 여태 <c>OrderEmergencyRetreat</c>를 <b>한 번도 안 불렀다.</b>
+        /// 게임에는 자동 후퇴가 없고(일부러 없앴다) 긴급 이탈이 유일한 대피
+        /// 수단인데, 그것이 플레이어 입력이라 벤치 경로에 없었다.
+        /// 그래서 지금까지의 순직 숫자는 <b>"아무도 안 뺐을 때의 상한"</b>이지
+        /// 플레이 예측이 아니다.
+        ///
+        /// ── 기준: 사상까지 남은 시간 ────────────────────────────
+        /// <c>Unit.SecondsToCasualty</c>가 이미 <c>(100 − 위험도) ÷ 초당 상승</c>을
+        /// 계산해 두고 있다(HUD가 "탈출 여유 N초"로 쓴다). 벤치만 안 읽었다.
+        /// 그 값이 <see cref="EvacSecondsMargin"/>보다 작으면 뺀다.
+        ///
+        /// ── 안 고른 대안 ────────────────────────────────────────
+        ///   (A) 위험도 ≥ 80(긴급)에서 뺀다 — HUD가 "즉시 대피"라고 쓰는 선이다.
+        ///       그런데 상승이 초당 8까지 가므로 80에서 100까지 2.5초다.
+        ///       후퇴를 시작해도 못 빠져나온다. <b>임계가 상승 속도를 안 본다.</b>
+        ///   (B) 위험도 ≥ 50(위험)에서 뺀다 — 여유는 생기지만 상승이 느린 유닛도
+        ///       같이 빠진다. 위험도 60에 초당 0.5면 80초가 남았는데 뺄 이유가 없다.
+        ///   (C) 채택 — 남은 시간으로 본다. 두 경우를 다 가른다.
+        ///
+        /// ── 여유 15초의 근거 ────────────────────────────────────
+        /// 후퇴 속도 배율이 1.8이고 위험 구역을 벗어나면 위험도가 초당 12씩
+        /// 떨어진다(<c>unitDangerFallPerSecond</c>). 15초면 대원이 몇 셀을
+        /// 벗어나 하강으로 돌아설 수 있다. 상승 상한이 초당 8이므로
+        /// 15초는 위험도 <b>120만큼</b>의 여유이고, 최악에서도 한 번은 늦지 않다.
+        ///
+        /// ── 뺀 뒤에 다시 보내는가 ──────────────────────────────
+        /// 따로 복귀 명령을 안 준다. <c>DispatchTrucksPersistent</c>가 10게임분마다
+        /// 다시 명령하므로 그것이 자연스러운 재투입이자 쿨다운이다.
+        /// 사람이 뺐다가 다시 붙이는 것과 같은 결이고, 벤치에 새 정책을
+        /// 하나 더 만들지 않아도 된다.
+        /// </summary>
+        private static int EvacuateEndangered(FireGrid grid, Units.UnitManager units,
+                                              SimConfig config)
+        {
+            int pulled = 0;
+
+            foreach (Units.Unit unit in units.Units)
+            {
+                if (unit.Lost) continue;
+                if (unit.SecondsToCasualty >= EvacSecondsMargin) continue;
+
+                // 이미 빠지는 중이면 다시 명령하지 않는다. 명령이 겹치면
+                // 목표가 매 틱 다시 잡혀 제자리걸음을 한다.
+                if (unit.LevelOf(config) == Units.DangerLevel.Safe) continue;
+
+                units.SelectOnly(unit);
+                units.OrderEmergencyRetreat(grid);
+                pulled++;
+            }
+
+            units.SelectOnly(null);
+            return pulled;
+        }
+
+        /// <summary>사상까지 이만큼 안 남았으면 뺀다(시뮬 초).</summary>
+        private const float EvacSecondsMargin = 15f;
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 규모 ×3.0(지금 축의 미션 9).
+        /// </remarks>
+        /// <summary>
+        /// 벤치가 유닛을 빼면 순직이 얼마나 줄어드나.
+        ///
+        /// <b>이 답이 나오기 전에는 순직 감점 단가를 못 만진다.</b>
+        /// 지금 순직 숫자는 계기가 대피를 한 번도 안 시킨 결과라
+        /// 그것을 점수 구조의 성질로 읽으면 계기의 성질을 밸런스로 착각한다.
+        ///
+        /// 규모 ×3.0에서 재는 이유 — 거기서 순직이 나온다.
+        /// ×1.0은 12시드 전부 순직 0이라 손잡이가 안 걸린다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Evacuation")]
+        public static void RunEvacuationBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;   // 규모 ×3.0
+
+            var report = new StringBuilder();
+            report.AppendLine($"[이탈] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 비화 끔");
+            report.AppendLine($"  기준 — 사상까지 {EvacSecondsMargin:F0}초 안 남으면 뺀다");
+            report.AppendLine("  뺀 뒤 복귀는 따로 안 시킨다. 10게임분 주기 재명령이 그 일을 한다.");
+            report.AppendLine();
+            report.AppendLine("   시드   순직(끔→켬)  차량(끔→켬)   진화(끔→켬)     점수(끔→켬)");
+
+            var deathsA = new List<float>(); var deathsB = new List<float>();
+            var trucksA = new List<float>(); var trucksB = new List<float>();
+            var supA = new List<float>(); var supB = new List<float>();
+            var scoreA = new List<float>(); var scoreB = new List<float>();
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                var got = new ScoreParts[2];
+
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    if (config == null) return;
+
+                    got[pass] = RunMissionWith(config, seed, Mission, 0,
+                                               SeasonFleet.ProfileFor(catalog, Mission),
+                                               evacuate: pass == 1);
+                }
+
+                float DeathsOf(ScoreParts p) => p.crewDeathPenalty / 1000f;
+                float TrucksOf(ScoreParts p) => p.truckLossPenalty / 700f;
+
+                deathsA.Add(DeathsOf(got[0])); deathsB.Add(DeathsOf(got[1]));
+                trucksA.Add(TrucksOf(got[0])); trucksB.Add(TrucksOf(got[1]));
+                supA.Add(got[0].suppressedCells); supB.Add(got[1].suppressedCells);
+                scoreA.Add(got[0].Final); scoreB.Add(got[1].Final);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,6:F0}→{2,-8:F0} {3,5:F0}→{4,-8:F0} {5,6}→{6,-8} {7,9:F0}→{8:F0}",
+                    seed, DeathsOf(got[0]), DeathsOf(got[1]),
+                    TrucksOf(got[0]), TrucksOf(got[1]),
+                    got[0].suppressedCells, got[1].suppressedCells,
+                    got[0].Final, got[1].Final));
+            }
+
+            float Sum(List<float> v)
+            {
+                float s = 0f;
+                foreach (float x in v) s += x;
+                return s;
+            }
+
+            float Mean(List<float> v) => Sum(v) / v.Count;
+
+            report.AppendLine();
+            report.AppendLine("── 요약 ──");
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  순직 합계 {0:F0} → {1:F0}명 ({2:+0.0;-0.0}%)",
+                Sum(deathsA), Sum(deathsB),
+                Sum(deathsA) > 0f ? (Sum(deathsB) - Sum(deathsA)) * 100f / Sum(deathsA) : 0f));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  차량 합계 {0:F0} → {1:F0}대", Sum(trucksA), Sum(trucksB)));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  진화 평균 {0:F0} → {1:F0}셀 ({2:+0.0;-0.0}%)",
+                Mean(supA), Mean(supB),
+                Mean(supA) > 0f ? (Mean(supB) - Mean(supA)) * 100f / Mean(supA) : 0f));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  점수 평균 {0:F0} → {1:F0}", Mean(scoreA), Mean(scoreB)));
+
+            int negA = 0, negB = 0;
+            foreach (float s in scoreA) if (s < 0f) negA++;
+            foreach (float s in scoreB) if (s < 0f) negB++;
+
+            report.AppendLine($"  음수 판 {negA}/{LargeFireSeeds.Length} → {negB}/{LargeFireSeeds.Length}");
+            report.AppendLine();
+            report.AppendLine("  순직이 크게 줄면 지금까지의 순직 숫자는 계기의 상한이었다는 뜻이다.");
+            report.AppendLine("  진화가 같이 크게 줄면 '빼면 못 싸운다'는 맞바꿈이 있는 것이고,");
+            report.AppendLine("  그 맞바꿈의 크기가 순직 감점 단가를 정할 때의 실제 근거다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
         /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 규모 계수 축으로 돈다.
         /// </remarks>
@@ -10029,7 +10191,8 @@ namespace Bushfire.EditorTools
         private static ScoreParts RunMissionWith(SimConfig config, int seed, int missionNumber,
                                                  int helis, Game.PlayerProfile profile = null,
                                                  bool orderLines = false, bool idle = false,
-                                                 System.Action<FireGrid> prepare = null)
+                                                 System.Action<FireGrid> prepare = null,
+                                                 bool evacuate = false)
         {
             var grid = new FireGrid(config);
 
@@ -10070,6 +10233,10 @@ namespace Bushfire.EditorTools
                     break;
                 }
                 if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                // 위험한 유닛을 뺀다. 명령보다 먼저다 — 뺀 유닛에 다시 진화
+                // 명령을 내리면 그 자리에서 제자리걸음을 한다.
+                if (evacuate) EvacuateEndangered(grid, units, config);
 
                 if (idle) continue;   // 방치 — 명령을 한 번도 안 낸다
 
