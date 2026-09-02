@@ -85,6 +85,23 @@ namespace Bushfire.Game
             ? 0f : LostPenaltyBeforeCap * (ScaleCost / ScaleCostBeforeCap);
         public readonly float CrewDeathPenalty, TruckLossPenalty, Total;
 
+        /// <summary>
+        /// 바닥에 자르기 <b>전</b>의 최종 점수. 음수가 될 수 있다.
+        ///
+        /// <see cref="Total"/>은 <c>Max(0, …)</c>로 잘린다. 상점 포인트는
+        /// 음수가 되면 안 되므로 그게 맞다. 그런데 그 값으로 밸런싱을 하면
+        /// <b>"간신히 졌다"와 "참패했다"가 구별되지 않는다</b> — 표에 0이
+        /// 줄줄이 찍히고, 손잡이를 돌려도 0이 0이라 안 듣는 것처럼 보인다.
+        /// 실제로 그 표만 보고 "이 판은 이길 수 없다"고 읽은 적이 있다.
+        ///
+        /// <b>화면은 Total, 벤치·기록은 NetTotal을 쓴다.</b>
+        ///
+        /// 이름을 RawTotal로 안 붙인 이유 — 벤치의 <c>ScoreParts.RawTotal</c>이
+        /// 이미 "성과 × 배율"(감점 전)을 뜻한다. 같은 이름이 두 뜻을 가지면
+        /// 표를 읽을 때마다 어느 쪽인지 되짚어야 한다.
+        /// </summary>
+        public readonly float NetTotal;
+
         /// <summary>통제 완료한 화재들의 수익 합계. 화면에는 안 띄운다.</summary>
         public readonly float FireRevenue;
 
@@ -153,8 +170,11 @@ namespace Bushfire.Game
             CrewDeathPenalty = crewDeathPenalty;
             TruckLossPenalty = truckLossPenalty;
 
-            Total = Mathf.Max(0f, RawScore * multiplier
-                                  - scaleCost - crewDeathPenalty - truckLossPenalty);
+            NetTotal = RawScore * multiplier
+                       - scaleCost - crewDeathPenalty - truckLossPenalty;
+
+            // 상점 포인트는 음수가 되면 안 된다. 밸런싱에 쓸 값은 NetTotal이다.
+            Total = Mathf.Max(0f, NetTotal);
         }
 
         public static MissionScore Evaluate(SimConfig config, FireGrid grid,
