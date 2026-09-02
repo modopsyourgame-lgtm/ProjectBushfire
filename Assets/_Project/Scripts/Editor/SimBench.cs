@@ -4673,7 +4673,9 @@ namespace Bushfire.EditorTools
                                                        BenchParallelDegree, profiles);
 
                 var earned = new List<float>();
-                foreach (ScoreParts part in got) earned.Add(Mathf.Max(0f, part.Final));
+                // 예산은 상점 포인트다 — 음수는 안 들어온다. 밸런싱용 Final과
+                // 다르다는 것을 이름으로 드러낸다.
+                foreach (ScoreParts part in got) earned.Add(part.Clamped);
 
                 float Mean(int take)
                 {
@@ -6395,6 +6397,160 @@ namespace Bushfire.EditorTools
         }
 
         /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 규모 계수 축으로 돈다.
+        /// </remarks>
+        /// <summary>
+        /// 벤치의 점수 필드가 게임의 점수와 같은 값인가, 그리고 바닥을 풀면
+        /// 표가 얼마나 달라지나.
+        ///
+        /// 두 가지를 한꺼번에 본다.
+        ///
+        /// <b>1. 동일성.</b> <c>ScoreParts.Final</c>이
+        /// <c>MissionScore.NetTotal</c>과 같아야 한다. 예전에는 순직·차량
+        /// 감점이 벤치 쪽에서 빠져 있었다 — 규모 상한 밖이라 scaleCost에
+        /// 안 들어가는데 벤치도 안 뺐다. 그래서 전멸한 판을 실제보다
+        /// 후하게 봤다.
+        ///
+        /// <b>2. 바닥의 효과.</b> <c>Total</c>은 <c>Max(0, …)</c>로 잘린다.
+        /// 잘린 표에서는 "간신히 졌다"와 "참패했다"가 같은 0이다.
+        /// 몇 판이 실제로 음수이고 얼마나 깊은지 본다.
+        ///
+        /// <b>축은 미션 번호가 아니라 규모 계수다.</b> 규모는 연차 축으로
+        /// 옮겨가도 그대로 남으므로 이 실측이 안 버려진다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Score Identity")]
+        public static void RunScoreIdentityProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            // 규모 계수 1.0 / 2.0 / 3.0에 해당하는 지금 축의 미션 번호.
+            // FireScaleAt = 1 + (미션-1) × 0.25 이므로 1 · 5 · 9다.
+            var rungs = new[]
+            {
+                (scale: 1.0f, mission: 1),
+                (scale: 2.0f, mission: 5),
+                (scale: 3.0f, mission: 9),
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[점수 동일성] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 비화 끔");
+            report.AppendLine("  규모 계수 축으로 돈다 — 미션 번호는 그 계수를 만드는 수단일 뿐이다.");
+            report.AppendLine();
+
+            int mismatches = 0;
+
+            foreach ((float scale, int mission) in rungs)
+            {
+                report.AppendLine($"── 규모 ×{scale:F1} (지금 축의 미션 {mission}) ──");
+                report.AppendLine("   시드     Final    포인트(잘림)   순직감점  차량감점   음수인가");
+
+                var nets = new List<float>();
+                int negatives = 0;
+                float deepest = 0f;
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    if (config == null) return;
+
+                    ScoreParts part = RunMissionWith(config, seed, mission, 0,
+                                                     SeasonFleet.ProfileFor(catalog, mission));
+
+                    nets.Add(part.Final);
+                    if (part.Final < 0f) { negatives++; deepest = Mathf.Min(deepest, part.Final); }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,5} {1,10:F0} {2,13:F0} {3,10:F0} {4,9:F0} {5,10}",
+                        seed, part.Final, part.Clamped,
+                        part.crewDeathPenalty, part.truckLossPenalty,
+                        part.Final < 0f ? "음수" : ""));
+                }
+
+                float mean = 0f;
+                foreach (float n in nets) mean += n;
+                mean /= nets.Count;
+
+                nets.Sort();
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  평균 {0:F0} · 중앙 {1:F0} · 음수 판 {2}/{3} · 가장 깊은 음수 {4:F0}",
+                    mean, nets[nets.Count / 2], negatives, LargeFireSeeds.Length, deepest));
+                report.AppendLine();
+            }
+
+            // ── 동일성: 벤치 Final == 게임 NetTotal ─────────────────
+            report.AppendLine("── 동일성 검사 — 벤치 Final == MissionScore.NetTotal ──");
+            report.AppendLine("   시드   벤치 Final   게임 NetTotal      차이");
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                if (config == null) return;
+
+                // 게임 쪽 값을 직접 얻으려면 판을 다시 돌려야 한다.
+                // 같은 시드·같은 설정이면 결정론적이므로 값이 같아야 한다.
+                var grid = new FireGrid(config);
+                var units = new Units.UnitManager(grid, config,
+                                                  SeasonFleet.ProfileFor(catalog, 5));
+                var mission = new Game.Mission(config, seed);
+
+                for (int i = 0; i < 4; i++) mission.BeginNextFire();
+
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+                float nextTruck = 0f, nextAir = 0f;
+                int flank = 0;
+
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step);
+                    units.Tick(step, grid);
+                    mission.Tick(step, grid, units, units.Station);
+
+                    if (mission.Phase == Game.MissionPhase.Report) break;
+                    if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                    if (mission.ElapsedGameMinutes >= nextTruck)
+                    {
+                        nextTruck = mission.ElapsedGameMinutes + 10f;
+                        DispatchTrucksPersistent(grid, units, config);
+                    }
+
+                    if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir)
+                    {
+                        nextAir = mission.ElapsedGameMinutes + 5f;
+                        OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                    }
+                }
+
+                SimConfig again = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                if (again == null) return;
+
+                ScoreParts part = RunMissionWith(again, seed, 5, 0,
+                                                 SeasonFleet.ProfileFor(catalog, 5));
+
+                float diff = part.Final - mission.Score.NetTotal;
+                if (Mathf.Abs(diff) > 0.5f) mismatches++;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,11:F0} {2,14:F0} {3,9:F1}{4}",
+                    seed, part.Final, mission.Score.NetTotal, diff,
+                    Mathf.Abs(diff) > 0.5f ? "  ← 어긋난다" : ""));
+            }
+
+            report.AppendLine();
+            report.AppendLine(mismatches == 0
+                ? "  어긋난 시드 0개 — 벤치가 게임과 같은 값을 본다."
+                : $"  <b>어긋난 시드 {mismatches}개 — 벤치가 다른 값을 보고 있다.</b>");
+
+            Debug.Log(report.ToString());
+        }
+
+
+        /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 5). 마을 유무만 다르다.
         /// </remarks>
         /// <summary>
@@ -8107,9 +8263,11 @@ namespace Bushfire.EditorTools
 
                 // Total은 Mathf.Max(0, ...)로 잘린다. 0끼리 비교하면 "겨우 졌다"와
                 // "완패했다"가 같은 숫자가 되어 전략 차이가 안 보인다.
-                rawTotal = mission.Score.RawScore * mission.Score.Multiplier
-                           - mission.Score.ScaleCost - mission.Score.CrewDeathPenalty
-                           - mission.Score.TruckLossPenalty,
+                //
+                // 이 식을 손으로 다시 쓰지 않는다. 같은 값을 두 곳에서 계산하면
+                // 한쪽만 고쳐지는 날이 온다 — 실제로 ScoreParts.Final이 순직·차량
+                // 감점을 빠뜨린 채 오래 서 있었다. 값을 아는 쪽에서 받아 쓴다.
+                rawTotal = mission.Score.NetTotal,
 
                 firstArrivalGameMinutes = firstArrival < 0f ? 999f : firstArrival,
                 heliSorties = heliSorties,
@@ -9792,8 +9950,25 @@ namespace Bushfire.EditorTools
             /// </summary>
             public float CycleGameMinutes => gameMinutes + graceGameMinutes;
 
+            /// <summary>순직·차량 감점. 규모 상한 밖이라 따로 들고 있어야 한다.</summary>
+            public float crewDeathPenalty, truckLossPenalty;
+
+            /// <summary>성과 × 배율. 감점 전이다.</summary>
             public float RawTotal => raw * multiplier;
-            public float Final => RawTotal - scaleCost;
+
+            /// <summary>
+            /// 판의 최종 점수. <b>바닥에 안 자른다</b> — 음수가 나온다.
+            /// <c>Game.MissionScore.NetTotal</c>과 같은 값이어야 한다
+            /// (<c>Probe Score Identity</c>가 검사한다).
+            ///
+            /// <b>예전에는 순직·차량 감점이 빠져 있었다.</b> 규모 상한 밖에
+            /// 있어서 scaleCost에 안 들어가는데 여기서도 안 뺐다. 그래서
+            /// 이 필드를 쓴 벤치 표는 전멸한 판을 실제보다 후하게 봤다.
+            /// </summary>
+            public float Final => RawTotal - scaleCost - crewDeathPenalty - truckLossPenalty;
+
+            /// <summary>상점 포인트로 들어가는 값. 화면에 보이는 것과 같다.</summary>
+            public float Clamped => Mathf.Max(0f, Final);
         }
 
         /// <summary>
@@ -9958,6 +10133,8 @@ namespace Bushfire.EditorTools
                 retardantHeated = grid.RetardantHeatedCells,
                 suppressedCells = grid.SuppressedCount,
                 lostWeight = grid.LostLossWeight,
+                crewDeathPenalty = s.CrewDeathPenalty,
+                truckLossPenalty = s.TruckLossPenalty,
                 gameMinutes = endedAtSim * toGameMin,
                 graceGameMinutes = config.ReportGraceGameMinutes,
             };
