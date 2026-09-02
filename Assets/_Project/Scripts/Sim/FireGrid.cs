@@ -789,6 +789,33 @@ namespace Bushfire.Sim
             }
         }
 
+        /// <summary>
+        /// <b>지도 전체</b>의 잃은 자산(건물) 셀. 반경으로 안 자른다.
+        ///
+        /// 일반 소실과 규칙이 다른 이유 — 반경(<c>lostAssessRadiusCells</c>)은
+        /// 일반 소실의 자릿수 폭발을 막으려고 넣은 것이다(실측 감점 166,457로
+        /// 0점). 건물은 지도 전체로 세도 판당 79셀이라 감점이 성과의 5% 남짓이고
+        /// 아무것도 안 터진다.
+        ///
+        /// 뜻도 다르다. 일반 소실은 "발화점 근처를 얼마나 지켰나"라서 거리로
+        /// 자르는 것이 말이 되지만, <b>마을은 어디에 있든 지켜야 할 것</b>이라
+        /// 발화점과의 거리로 자를 이유가 없다.
+        /// </summary>
+        public void CountLostAssets(out int count, out float weight)
+        {
+            count = 0;
+            weight = 0f;
+
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (!IsLostState(cells[i].state)) continue;
+                if (cells[i].fuel == null || cells[i].fuel.LossPenaltyMultiplier <= 1f) continue;
+
+                count++;
+                weight += cells[i].fuel.LossPenaltyMultiplier;
+            }
+        }
+
         public void CountLostWithin(Vector2 center, float radiusCells,
                                     out int count, out float weight)
         {
