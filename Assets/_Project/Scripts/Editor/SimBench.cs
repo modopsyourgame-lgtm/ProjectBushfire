@@ -6821,17 +6821,32 @@ namespace Bushfire.EditorTools
             if (villages == null || villages.Count == 0) return;
             if (!TryFireHead(grid, config, out Vector2 head, out _, out _)) return;
 
-            FireGrid.AssetCluster best = villages[0];
+            // 이미 다 두른 마을은 후보에서 뺀다. 이것이 없으면 대원이 같은
+            // 마을을 계속 다시 두르고 나머지는 방문조차 안 된다 —
+            // 실측에서 불이 닿은 마을 29개 중 16개(55%)가 그랬다.
+            //
+            // 판정은 <b>격자</b>로 한다. 대원이 판 셀 수가 아니라 고리 자리에
+            // 안 타는 셀이 이어져 있는지를 본다. 도로가 지나가는 자리는 원래
+            // 안 타므로 팔 필요가 없고, 셀 수로 재면 그 자리를 "안 팠다"로
+            // 읽어 영원히 안 끝난다. 대원 계획으로 재면 안 되는 이유는 또
+            // 있다 — 긴급 이탈이 계획을 지운다.
+            FireGrid.AssetCluster best = default;
             float bestDistance = float.MaxValue;
+            bool any = false;
 
             foreach (FireGrid.AssetCluster village in villages)
             {
+                if (JudgeVillage(grid, village).RingComplete) continue;
+
                 float d = Vector2.Distance(head, village.Centre);
                 if (d >= bestDistance) continue;
 
                 bestDistance = d;
                 best = village;
+                any = true;
             }
+
+            if (!any) return;   // 다 둘렀다
 
             foreach (Units.CrewSquad crew in units.Crews)
             {
@@ -7299,8 +7314,8 @@ namespace Bushfire.EditorTools
                               "표준 편성 · 이탈 빠름15");
             report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
             report.AppendLine();
-            report.AppendLine("  조건          마을소실  일반소실  진화  통제  판셀  " +
-                              "착화경로 지상/계보/착지  고리 완성/미완  닿음  지켜냄  늦은마을  점수");
+            report.AppendLine("  조건        마을소실 마을감점 순직 하차/탑승/차량  판셀  " +
+                              "방문  완성  닿음  지켜냄  통째로탄  점수");
 
             foreach (string name in passes)
             {
@@ -7308,6 +7323,9 @@ namespace Bushfire.EditorTools
                 float controlled = 0f, fires = 0f, score = 0f;
                 int cut = 0, ground = 0, lineage = 0, landing = 0, late = 0, villages = 0;
                 int ringDone = 0, ringPartial = 0, reached = 0, saved = 0;
+                int visited = 0, wiped = 0;
+                int dDismount = 0, dAboard = 0, dCarrier = 0;
+                float assetPenaltySum = 0f;
                 var runs = new List<ScoreParts>();
 
                 foreach (int seed in LargeFireSeeds)
@@ -7343,9 +7361,11 @@ namespace Bushfire.EditorTools
                             {
                                 VillageVerdict verdict = JudgeVillage(grid, v);
 
-                                if (verdict.RingComplete) ringDone++;
-                                else if (verdict.RingPartial) ringPartial++;
+                                if (verdict.RingComplete) { ringDone++; visited++; }
+                                else if (verdict.RingPartial) { ringPartial++; visited++; }
+
                                 if (verdict.FireReached) reached++;
+                                if (verdict.Burnt) wiped++;
 
                                 // 이 기능이 실제로 일한 증거 — 둘렀고 불이 닿았는데
                                 // 안 탔다. 셋 중 하나라도 빠지면 증거가 아니다.
@@ -7353,13 +7373,15 @@ namespace Bushfire.EditorTools
                                     saved++;
                             }
 
-                            foreach (FireGrid.AssetCluster v in clusters)
-                                if (JudgeVillage(grid, v).Burnt) late++;
                         });
 
                     runs.Add(part);
                     assetLost += part.assetLostCells;
                     assetPenalty += part.assetLossPenalty;
+                    assetPenaltySum += part.assetLossPenalty;
+                    dDismount += part.deathsDismounted;
+                    dAboard += part.deathsAboard;
+                    dCarrier += part.deathsWithCarrier;
                     lost += part.lostCells;
                     sup += part.suppressedCells;
                     controlled += part.firesControlled;
@@ -7373,11 +7395,12 @@ namespace Bushfire.EditorTools
                 _ = assetPenalty;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,-12} {1,7:F0} {2,9:F0} {3,5:F0} {4,4:F0}% {5,5:F0} " +
-                    "{6,8}/{7,-4}/{8,-5} {9,8}/{10,-5} {11,5} {12,6} {13,8}/{14,-4} {15,8:F0}",
-                    name, assetLost / n, lost / n, sup / n, controlRate, cut / (float)n,
-                    ground, lineage, landing,
-                    ringDone, ringPartial, reached, saved, late, villages,
+                    "  {0,-10} {1,7:F0} {2,8:F0} {3,4} {4,4}/{5,-3}/{6,-5} {7,5:F0} " +
+                    "{8,5} {9,5} {10,5} {11,6} {12,8} {13,9:F0}",
+                    name, assetLost / n, assetPenaltySum / n,
+                    dDismount + dAboard + dCarrier, dDismount, dAboard, dCarrier,
+                    cut / (float)n,
+                    visited, ringDone, reached, saved, wiped,
                     score / n));
 
                 if (name == "마을 방어")
