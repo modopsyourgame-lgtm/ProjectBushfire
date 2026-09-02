@@ -3518,6 +3518,39 @@ namespace Bushfire.Sim
             return false;
         }
 
+        /// <summary>
+        /// (x,y) 둘레 반경 r 안에서 <b>안 타는 셀</b>의 비율.
+        ///
+        /// 방화선만 세지 않는다 — 도로·하천·이미 소진된 셀·물 띠가 전부 안 타는
+        /// 자리다. 대원이 도로 위에 서 있으면 그것도 안전지대인 것이 맞고,
+        /// 방화선만 세면 그 사실이 빠진다. <b>이미 있는 사실을 다시 세지 않는다</b> —
+        /// 셀의 연료량이 답을 갖고 있다.
+        ///
+        /// 폭 3짜리 선 한가운데가 5×5에서 15/25 = 0.6이고, 폭 1이면 5/25 = 0.2다.
+        /// <b>폭이 보호로 번역되는 것이 자동으로 나온다</b> — 폭을 따로 안 읽어도 된다.
+        /// </summary>
+        public float NonFlammableFractionAround(int x, int y, int radius)
+        {
+            int total = 0, bare = 0;
+
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    int cx = x + dx, cy = y + dy;
+                    if (!InBounds(cx, cy)) continue;
+
+                    total++;
+
+                    Cell cell = cells[cy * Width + cx];
+                    if (cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f
+                        || cell.isWater || cell.wetBlockSeconds > 0f) bare++;
+                }
+            }
+
+            return total > 0 ? bare / (float)total : 0f;
+        }
+
         /// <summary>연료를 덮어쓴다. 범위 밖이면 조용히 무시 — 선형 지형지물이 맵 밖으로 삐져나가도 된다.</summary>
         private bool SetFuel(int x, int y, FuelType fuel)
         {

@@ -221,6 +221,58 @@ namespace Bushfire.Units
         public float CrewWorkDistanceSum { get; private set; }
         public int CrewWorkTicks { get; private set; }
 
+        /// <summary>
+        /// 보호가 실제로 걸린 틱. 둘 다 전제는 "대원이 위험 구역에 있었나"다
+        /// (<see cref="CrewDangerTicks"/>).
+        ///
+        /// <b>이 값이 0이면 그 수단은 없는 것과 같다.</b> 이번 세션 내내
+        /// "코드에 있는데 실행되지 않는" 것이 문제였고, 우산이 그렇게 될
+        /// 자리다 — 대원은 구조적으로 소방차에서 멀리 일한다.
+        /// </summary>
+        public int CrewUmbrellaTicks { get; private set; }
+        public int CrewGroundShelterTicks { get; private set; }
+
+        /// <summary>완주 실패 원인을 가르는 합계. 자세한 것은 CrewSquad 쪽 주석에.</summary>
+        public int CrewPlansIssued
+        {
+            get
+            {
+                int t = 0;
+                foreach (CrewSquad c in crews) t += c.PlansIssued;
+                return t;
+            }
+        }
+
+        public int CrewPlansCompleted
+        {
+            get
+            {
+                int t = 0;
+                foreach (CrewSquad c in crews) t += c.PlansCompleted;
+                return t;
+            }
+        }
+
+        public int CrewPlansAbandoned
+        {
+            get
+            {
+                int t = 0;
+                foreach (CrewSquad c in crews) t += c.PlansAbandoned;
+                return t;
+            }
+        }
+
+        public float CrewCompletedPlanSeconds
+        {
+            get
+            {
+                float t = 0f;
+                foreach (CrewSquad c in crews) t += c.CompletedPlanSeconds;
+                return t;
+            }
+        }
+
         /// <summary>매 틱 한 번. Tick 안에서 부른다.</summary>
         private void SampleCrewExposure()
         {
@@ -229,7 +281,14 @@ namespace Bushfire.Units
                 if (crew.Lost || crew.IsAboard || !crew.InDangerZone) continue;
 
                 CrewDangerTicks++;
-                if (crew.UmbrellaShelter >= 1f) CrewDangerOutsideUmbrellaTicks++;
+
+                // 우산이 실제로 걸린 틱. 전제는 "대원이 위험 구역에 있었나"다.
+                // 안 걸리는 기능이 조용히 남는 것을 막는다 — 이 값이 0이면
+                // 우산은 없는 것과 같다.
+                if (crew.UmbrellaShelter < 1f) CrewUmbrellaTicks++;
+                else CrewDangerOutsideUmbrellaTicks++;
+
+                if (crew.GroundShelter < 1f) CrewGroundShelterTicks++;
             }
 
             foreach (CrewSquad crew in crews)

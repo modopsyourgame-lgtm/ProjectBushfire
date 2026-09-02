@@ -104,6 +104,27 @@ namespace Bushfire.Sim
         [Range(0f, 1f)]
         [SerializeField] private float crewUmbrellaDangerMultiplier = 0.45f;
 
+        [Tooltip("대원이 서 있는 자리 둘레에서 안 타는 셀 비율을 재는 반경(셀). " +
+                 "2면 5×5 = 25셀. 복사열이 거리 제곱으로 주므로 좁게 본다.")]
+        [Min(1)]
+        [SerializeField] private int crewGroundShelterRadiusCells = 2;
+
+        [Tooltip("안 타는 셀 비율이 이 아래면 보호 없음. 어디에 서 있어도 " +
+                 "안 타는 셀이 조금은 있으므로 문턱이 필요하다 — 없으면 아무 데나 " +
+                 "공짜 보호가 붙는다. 폭 1짜리 선이 대략 0.2다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float crewGroundShelterFloor = 0.2f;
+
+        [Tooltip("이 비율 위면 최대 보호. 폭 3짜리 선 한가운데가 대략 0.6이다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float crewGroundShelterCeiling = 0.6f;
+
+        [Tooltip("최대 보호 배율. 소방차 방어 살수(0.2)보다 약해야 한다 — " +
+                 "물을 뒤집어쓰는 것과 안 타는 땅에 서 있는 것은 다르다. " +
+                 "0.5면 생존 17초가 34초다. 버티는 값이 아니라 빠질 시간을 버는 값이다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float crewGroundShelterMultiplier = 0.5f;
+
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
@@ -1648,6 +1669,22 @@ namespace Bushfire.Sim
         public float AssetLossScale => Mathf.Max(0f, assetLossScale);
 
         public float CrewUmbrellaRadiusCells => Mathf.Max(0f, crewUmbrellaRadiusCells);
+
+        /// <summary>
+        /// 대원이 서 있는 자리 둘레에서 안 타는 셀 비율을 재는 반경(셀).
+        /// 2면 5×5 = 25셀을 본다. 복사열이 거리 제곱으로 주므로 좁게 본다.
+        /// </summary>
+        public int CrewGroundShelterRadiusCells => Mathf.Max(1, crewGroundShelterRadiusCells);
+
+        /// <summary>이 비율 아래면 보호 없음. 폭 1짜리 선이 대략 0.2다 —
+        /// 긋기만 한 선은 안 지켜 준다.</summary>
+        public float CrewGroundShelterFloor => Mathf.Clamp01(crewGroundShelterFloor);
+
+        /// <summary>이 비율 위면 최대 보호. 폭 3 한가운데가 대략 0.6이다.</summary>
+        public float CrewGroundShelterCeiling => Mathf.Clamp01(crewGroundShelterCeiling);
+
+        /// <summary>최대 보호 배율. 소방차 방어 살수(0.2)보다 약해야 한다.</summary>
+        public float CrewGroundShelterMultiplier => Mathf.Clamp01(crewGroundShelterMultiplier);
         public float CrewUmbrellaDangerMultiplier => Mathf.Clamp01(crewUmbrellaDangerMultiplier);
 
         /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>

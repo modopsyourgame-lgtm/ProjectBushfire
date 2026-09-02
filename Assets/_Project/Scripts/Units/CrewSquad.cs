@@ -99,8 +99,63 @@ namespace Bushfire.Units
         public int PlannedTotal { get; private set; }
         public int CompletedPlanCells { get; private set; }
 
+        /// <summary>
+        /// 완주 실패를 원인으로 가른다. 완주율만 보면 "부분 보호가 안 든다"와
+        /// "애초에 마칠 시간이 없다"를 구별할 수 없다.
+        ///
+        ///   PlansIssued     계획을 받은 횟수
+        ///   PlansCompleted  끝까지 판 횟수
+        ///   PlansAbandoned  미완인 채 지워진 횟수 (긴급 이탈·이동 명령)
+        ///   진행 중인 것    Issued − Completed − Abandoned = 판이 끝나서 미완
+        ///
+        /// <b>재명령 주기(10게임분)는 원인이 아니다.</b> OrderCrewFirebreak가
+        /// 아직 파는 중인 대원을 건너뛰므로 계획을 덮어쓰지 않는다.
+        /// 지우는 것은 긴급 이탈이다.
+        /// </summary>
+        public int PlansIssued { get; private set; }
+        public int PlansCompleted { get; private set; }
+        public int PlansAbandoned { get; private set; }
+
+        /// <summary>완주한 계획에 걸린 시뮬 초 누계와, 지금 계획의 경과.</summary>
+        public float CompletedPlanSeconds { get; private set; }
+        private float planClock;
+
         /// <summary>지금 방화선을 파는 중인가. 작업 중 위치를 표본할 때 쓴다.</summary>
         public bool IsDigging => state == CrewState.Digging;
+
+        /// <summary>
+        /// 서 있는 자리가 주는 보호 배율. 안 타는 땅 위면 복사열이 덜 온다.
+        ///
+        /// <b>우산과 다른 상황을 덮는다.</b> 우산은 위치(차 옆), 이쪽은 상태
+        /// (안 타는 땅 위)다. 대원이 방화선을 그으려면 구조적으로 화선에서
+        /// 멀어야 하고 — 실측 평균 49셀 — 그 자리에서 우산은 안 걸린다.
+        /// </summary>
+        public float GroundShelter { get; private set; } = 1f;
+
+        /// <summary>
+        /// 자리 보호를 계산한다. 문턱 아래면 1(없음), 천장 위면 최대,
+        /// 그 사이는 선형이다.
+        ///
+        /// 문턱이 있어야 한다 — 어디에 서 있어도 안 타는 셀이 조금은 있고,
+        /// 문턱 없이 선형이면 아무 데나 공짜 보호가 붙는다.
+        /// </summary>
+        private float GroundShelterHere(FireGrid grid, SimConfig config)
+        {
+            if (Lost || IsAboard) return 1f;
+
+            float ceiling = config.CrewGroundShelterCeiling;
+            float floor = config.CrewGroundShelterFloor;
+            if (ceiling <= floor) return 1f;
+
+            Vector2Int cell = CurrentCell;
+            float bare = grid.NonFlammableFractionAround(
+                cell.x, cell.y, config.CrewGroundShelterRadiusCells);
+
+            if (bare <= floor) return 1f;
+
+            float t = Mathf.Clamp01((bare - floor) / (ceiling - floor));
+            return Mathf.Lerp(1f, config.CrewGroundShelterMultiplier, t);
+        }
 
         public int DeathsDismounted { get; private set; }
         public int DeathsAboard { get; private set; }
@@ -226,6 +281,8 @@ namespace Bushfire.Units
         {
             if (Lost || IsAboard) return;
 
+            if (planIndex < plannedCells.Count) PlansAbandoned++;
+
             plannedCells.Clear();
             planIndex = 0;
             evacTarget = ChooseEscapeTarget(grid, config);
@@ -236,6 +293,8 @@ namespace Bushfire.Units
         {
             Dismount();
             moveTarget = cell;
+            if (planIndex < plannedCells.Count) PlansAbandoned++;
+
             plannedCells.Clear();
             planIndex = 0;
             state = CrewState.Moving;
@@ -259,6 +318,8 @@ namespace Bushfire.Units
             plannedCells.Clear();
             plannedCells.AddRange(cells);
             PlannedTotal += cells.Count;
+            PlansIssued++;
+            planClock = 0f;
             planIndex = 0;
             digElapsed = 0f;
             state = plannedCells.Count > 0 ? CrewState.WalkingToWorkCell : CrewState.Idle;
@@ -277,9 +338,17 @@ namespace Bushfire.Units
 
             // 차 안이 더 안전하되 무적은 아니다. 완전 면제로 두면 경고가 아예 안 뜬다.
             // 보호는 셋 중 가장 좋은 것 하나만 쓴다. 곱하면 겹치는 자리가
-            // 사실상 무적이 된다 — 차 옆 + 방화선 위가 0.2 × 0.45가 된다.
-            UpdateDanger(dt, grid, config,
-                         IsAboard ? config.AboardDangerMultiplier : UmbrellaShelter);
+            // 사실상 무적이 된다 — 차 옆 + 방화선 위가 0.45 × 0.5 = 0.225로
+            // 소방차 자신(0.2)만큼 안전해진다.
+            if (planIndex < plannedCells.Count) planClock += dt;
+
+            GroundShelter = GroundShelterHere(grid, config);
+
+            float shelter = IsAboard
+                ? config.AboardDangerMultiplier
+                : Mathf.Min(UmbrellaShelter, GroundShelter);
+
+            UpdateDanger(dt, grid, config, shelter);
 
             // 차가 소실되면 타고 있던 대원도 함께 잃는다.
             if (IsAboard && carrier != null && carrier.Lost)
@@ -361,6 +430,13 @@ namespace Bushfire.Units
                     planIndex++;
                     CompletedPlanCells++;
                     digElapsed = 0f;
+
+                    if (planIndex >= plannedCells.Count)
+                    {
+                        PlansCompleted++;
+                        CompletedPlanSeconds += planClock;
+                    }
+
                     state = planIndex < plannedCells.Count ? CrewState.WalkingToWorkCell : CrewState.Idle;
                     break;
             }
