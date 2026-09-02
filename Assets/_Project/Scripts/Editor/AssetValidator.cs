@@ -56,6 +56,107 @@ namespace Bushfire.EditorTools
         /// 이스케이프가 깨져(안 보이는 제어문자가 박혔다) 함정을 못 잡았고,
         /// 그건 검사기가 조용히 노는 것과 같다.
         /// </summary>
+        /// <summary>
+        /// 애셋에 정의된 연료가 <b>실제로 지도에 나오는가.</b>
+        ///
+        /// 이 검사가 있는 이유는 같은 모양의 버그를 <b>세 번째</b> 겪었기 때문이다.
+        /// 앞의 둘은 상점 품목이었고(항공기·LAT), 이번은 건물 연료였다.
+        /// <c>Fuel_Building</c>은 애셋에 온전히 정의돼 있고 연료 밴드에도
+        /// 가중치 0.4로 올라 있었는데, 밴드가 Perlin 값을 균등분포로 가정한
+        /// 누적표를 쓰는 바람에 표 끝 구간(0.96~1.00)에 배정돼 <b>40,000셀에
+        /// 한 채도 안 나왔다.</b> 그래서 <c>lossPenaltyMultiplier</c> 5와
+        /// 발화 수익 1,000이 한 번도 실행된 적이 없었다.
+        ///
+        /// <b>왜 여기에 붙였나.</b> 이 검사기가 이미 "애셋에 있는데 코드 경로가
+        /// 안 닿는 것"을 잡는 관문이고, 배치모드로 돌아 벤치 앞에 끼울 수 있다.
+        /// 다른 검사와 달리 <b>지도를 실제로 생성</b>해야 하는 것이 유일한 차이다.
+        ///
+        /// <b>여러 시드로 돌린다.</b> 한 시드에서 안 나오는 것과 어느 시드에서도
+        /// 안 나오는 것은 다르다. 앞의 것은 우연이고 뒤의 것이 버그다.
+        /// 전 시드에서 0일 때만 문제로 올린다.
+        /// </summary>
+        private static void ValidateFuelsAppear(List<string> problems, List<string> notes)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<Sim.SimConfig>(
+                "Assets/_Project/Data/SimConfig.asset");
+
+            if (config == null)
+            {
+                problems.Add("SimConfig.asset을 못 찾아 연료 출현 검사를 건너뛰었다.");
+                return;
+            }
+
+            // 애셋이 "이 연료를 쓴다"고 말하는 것 전부를 모은다.
+            var declared = new List<Sim.FuelType>();
+
+            void Declare(Sim.FuelType fuel)
+            {
+                if (fuel != null && !declared.Contains(fuel)) declared.Add(fuel);
+            }
+
+            if (config.FuelBands != null)
+                foreach (Sim.FuelBand band in config.FuelBands) Declare(band.fuel);
+
+            Declare(config.ForestFuel);
+            Declare(config.LinearFeatureFuel);
+            Declare(config.BuildingFuel);
+
+            if (declared.Count == 0)
+            {
+                problems.Add("SimConfig에 연료가 하나도 선언돼 있지 않다.");
+                return;
+            }
+
+            int[] seeds = { 555, 42, 12345 };
+            var totals = new Dictionary<Sim.FuelType, int>();
+            foreach (Sim.FuelType fuel in declared) totals[fuel] = 0;
+
+            int cellsScanned = 0;
+
+            foreach (int seed in seeds)
+            {
+                var probe = UnityEngine.Object.Instantiate(config);
+                var so = new SerializedObject(probe);
+                so.FindProperty("seed").intValue = seed;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new Sim.FireGrid(probe);
+
+                for (int y = 0; y < grid.Height; y++)
+                {
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        Sim.FuelType fuel = grid.GetCell(x, y).fuel;
+                        cellsScanned++;
+
+                        if (fuel == null || !totals.ContainsKey(fuel)) continue;
+                        totals[fuel]++;
+                    }
+                }
+
+                UnityEngine.Object.DestroyImmediate(probe);
+            }
+
+            var missing = new List<string>();
+            var counts = new List<string>();
+
+            foreach (Sim.FuelType fuel in declared)
+            {
+                int n = totals[fuel];
+                counts.Add($"{fuel.DisplayName} {n * 100f / cellsScanned:F2}%");
+
+                if (n == 0) missing.Add(fuel.DisplayName);
+            }
+
+            notes.Add($"연료 출현 검사 — 시드 {seeds.Length}개 · " +
+                      $"{cellsScanned:N0}셀 · {string.Join(" / ", counts)}");
+
+            foreach (string name in missing)
+                problems.Add($"연료 \"{name}\"이(가) 애셋에 정의돼 있는데 " +
+                             $"어느 시드에서도 지도에 나오지 않는다. " +
+                             $"그 연료의 모든 값(감점 배수·수익·연소 시간)이 죽은 코드다.");
+        }
+
         private static void ValidateStaticUnityObjects(List<string> problems, List<string> notes)
         {
             string[] files = Directory.GetFiles(ScriptRoot, "*.cs", SearchOption.AllDirectories);
@@ -159,6 +260,7 @@ namespace Bushfire.EditorTools
 
             ValidateShopCatalog(problems, notes);
             ValidateStaticUnityObjects(problems, notes);
+            ValidateFuelsAppear(problems, notes);
 
             var report = new StringBuilder();
             report.AppendLine("[검증] 코드 ↔ 애셋 일치 검사");
