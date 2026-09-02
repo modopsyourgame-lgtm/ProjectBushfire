@@ -175,6 +175,26 @@ namespace Bushfire.Units
         }
 
         /// <summary>실행 커버리지용. 대원이 판 방화선 셀 수 합계.</summary>
+        public int CrewPlannedTotal
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.PlannedTotal;
+                return total;
+            }
+        }
+
+        public int CrewCompletedPlanCells
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.CompletedPlanCells;
+                return total;
+            }
+        }
+
         public int CrewCellsCut
         {
             get
@@ -192,6 +212,15 @@ namespace Bushfire.Units
         public int CrewDangerTicks { get; private set; }
         public int CrewDangerOutsideUmbrellaTicks { get; private set; }
 
+        /// <summary>
+        /// 대원이 <b>일하는 동안</b> 가장 가까운 소방차까지의 거리. 누계와 표본 수다.
+        ///
+        /// 판이 끝난 뒤에 재면 안 된다 — 소방차가 그 사이 움직이고, 대원의 계획도
+        /// 이탈에 지워진다. 작업 중에 표본해야 "어디서 일했나"가 나온다.
+        /// </summary>
+        public float CrewWorkDistanceSum { get; private set; }
+        public int CrewWorkTicks { get; private set; }
+
         /// <summary>매 틱 한 번. Tick 안에서 부른다.</summary>
         private void SampleCrewExposure()
         {
@@ -201,6 +230,23 @@ namespace Bushfire.Units
 
                 CrewDangerTicks++;
                 if (crew.UmbrellaShelter >= 1f) CrewDangerOutsideUmbrellaTicks++;
+            }
+
+            foreach (CrewSquad crew in crews)
+            {
+                if (crew.Lost || !crew.IsDigging) continue;
+
+                float best = float.MaxValue;
+                foreach (FireTruck truck in trucks)
+                {
+                    if (truck.Lost) continue;
+                    best = Mathf.Min(best, Vector2.Distance(crew.Position, truck.Position));
+                }
+
+                if (best == float.MaxValue) continue;
+
+                CrewWorkDistanceSum += best;
+                CrewWorkTicks++;
             }
         }
 

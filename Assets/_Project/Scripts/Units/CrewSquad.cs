@@ -89,6 +89,19 @@ namespace Bushfire.Units
         /// <summary>실행 커버리지용. 대원이 실제로 판 방화선 셀 수.</summary>
         public int CellsCut { get; private set; }
 
+        /// <summary>
+        /// 누계 계획·완료 셀. <b>PlannedCells/PlanIndex로는 완주율을 못 잰다</b> —
+        /// 긴급 이탈이 그 둘을 지우기 때문이다(OrderEmergencyRetreat). 판이
+        /// 끝난 시점에 읽으면 마지막으로 받은 계획만 보이고, 이탈이 잦은
+        /// 조건일수록 그 값이 작아져 <b>보호가 없을수록 완주율이 좋아 보인다.</b>
+        /// 부호가 뒤집히는 계기다. 그래서 지워지지 않는 누계를 따로 든다.
+        /// </summary>
+        public int PlannedTotal { get; private set; }
+        public int CompletedPlanCells { get; private set; }
+
+        /// <summary>지금 방화선을 파는 중인가. 작업 중 위치를 표본할 때 쓴다.</summary>
+        public bool IsDigging => state == CrewState.Digging;
+
         public int DeathsDismounted { get; private set; }
         public int DeathsAboard { get; private set; }
         public int DeathsWithCarrier { get; private set; }
@@ -245,6 +258,7 @@ namespace Bushfire.Units
             Dismount();
             plannedCells.Clear();
             plannedCells.AddRange(cells);
+            PlannedTotal += cells.Count;
             planIndex = 0;
             digElapsed = 0f;
             state = plannedCells.Count > 0 ? CrewState.WalkingToWorkCell : CrewState.Idle;
@@ -345,6 +359,7 @@ namespace Bushfire.Units
                                                     PlanDirection());
 
                     planIndex++;
+                    CompletedPlanCells++;
                     digElapsed = 0f;
                     state = planIndex < plannedCells.Count ? CrewState.WalkingToWorkCell : CrewState.Idle;
                     break;

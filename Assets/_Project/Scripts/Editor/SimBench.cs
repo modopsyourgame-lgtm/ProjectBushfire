@@ -6471,8 +6471,12 @@ namespace Bushfire.EditorTools
         /// <param name="benchNote">
         /// config에 없는 것 — 편성·이탈 정책처럼 벤치가 정하는 조건.
         /// </param>
-        private static string DescribeSettings(SimConfig config, string benchNote = null)
+        private static string DescribeSettings(ScoreParts.Settings applied,
+                                              string benchNote = null)
         {
+            if (!applied.captured)
+                return "  [설정] 이 벤치는 RunMissionWith를 안 지난다 — 설정 머리가 없다.\n";
+
             var baseline = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
 
             var sb = new StringBuilder();
@@ -6498,27 +6502,41 @@ namespace Bushfire.EditorTools
                     differs ? $"   (애셋 {(assetValue ? "켬" : "끔")})" : ""));
             }
 
-            Row("소실 감점 단가", config.LostCellPenalty,
+            Row("소실 감점 단가", applied.lostCellPenalty,
                 baseline != null ? baseline.LostCellPenalty : 0f);
-            Row("상한 비율", config.LostPenaltyCapFraction,
+            Row("상한 비율", applied.capFraction,
                 baseline != null ? baseline.LostPenaltyCapFraction : 0f);
-            Row("수익 배율", config.IgnitionRevenueMultiplier,
+            Row("수익 배율", applied.revenueMultiplier,
                 baseline != null ? baseline.IgnitionRevenueMultiplier : 0f);
-            Row("마을 감점 배율", config.AssetLossScale,
+            Row("마을 감점 배율", applied.assetLossScale,
                 baseline != null ? baseline.AssetLossScale : 0f);
-            Row("순직 감점", config.CrewDeathPenalty,
+            Row("순직 감점", applied.crewDeathPenalty,
                 baseline != null ? baseline.CrewDeathPenalty : 0f, "/명");
-            Flag("비화", config.SpotFireEnabled,
+            Row("차량 감점", applied.truckLossPenalty,
+                baseline != null ? baseline.TruckLossPenalty : 0f, "/대");
+            Flag("비화", applied.spotEnabled,
                  baseline == null || baseline.SpotFireEnabled);
-            Row("판 제한", config.MissionLimitGameHours,
+            Row("판 제한", applied.missionLimitHours,
                 baseline != null ? baseline.MissionLimitGameHours : 0f, "게임시간");
-            Row("정산 유예", config.ReportGraceSeconds,
+            Row("정산 유예", applied.graceSeconds,
                 baseline != null ? baseline.ReportGraceSeconds : 0f, "시뮬초");
-            Row("시간 배율", config.FireTimeScale,
+            Row("시간 배율", applied.timeScale,
                 baseline != null ? baseline.FireTimeScale : 0f);
-            Row("지형 과장", config.TerrainExaggeration,
+            Row("지형 과장", applied.terrainExaggeration,
                 baseline != null ? baseline.TerrainExaggeration : 0f, "배");
-            Row("유닛 속도 배율", config.UnitSpeedScale, 1f);
+            Row("유닛 속도 배율", applied.unitSpeedScale, 1f);
+            Row("대원 우산 반경", applied.umbrellaRadius,
+                baseline != null ? baseline.CrewUmbrellaRadiusCells : 0f, "셀");
+
+            if (applied.missionNumber > 0)
+            {
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-16} {1,10:G}   (미션 {2})",
+                    "규모 계수", applied.fireScale, applied.missionNumber));
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-16} {1,10}건",
+                    "동시 발화", applied.simultaneousIgnitions));
+            }
 
             if (!string.IsNullOrEmpty(benchNote))
                 sb.AppendLine($"    · 벤치 조건 — {benchNote}");
@@ -6527,6 +6545,37 @@ namespace Bushfire.EditorTools
                 sb.AppendLine("    ⚠ SimConfig.asset을 못 읽어 기본값 비교를 건너뛰었다.");
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// 적용값을 그대로 담는다. <b>워커 스레드에서 돌아도 안전해야 한다</b> —
+        /// config 읽기뿐이고 Unity API를 안 쓴다.
+        /// </summary>
+        private static ScoreParts.Settings SettingsOf(SimConfig config, int missionNumber)
+        {
+            int index = Mathf.Max(0, missionNumber - 1);
+
+            return new ScoreParts.Settings
+            {
+                lostCellPenalty = config.LostCellPenalty,
+                capFraction = config.LostPenaltyCapFraction,
+                revenueMultiplier = config.IgnitionRevenueMultiplier,
+                assetLossScale = config.AssetLossScale,
+                crewDeathPenalty = config.CrewDeathPenalty,
+                truckLossPenalty = config.TruckLossPenalty,
+                missionLimitHours = config.MissionLimitGameHours,
+                graceSeconds = config.ReportGraceSeconds,
+                timeScale = config.FireTimeScale,
+                terrainExaggeration = config.TerrainExaggeration,
+                unitSpeedScale = config.UnitSpeedScale,
+                umbrellaRadius = config.CrewUmbrellaRadiusCells,
+                umbrellaMultiplier = config.CrewUmbrellaDangerMultiplier,
+                fireScale = config.FireScaleAt(index),
+                simultaneousIgnitions = config.SimultaneousIgnitionsAt(index),
+                missionNumber = missionNumber,
+                spotEnabled = config.SpotFireEnabled,
+                captured = true,
+            };
         }
 
         /// <summary>판이 끝난 격자·유닛에서 커버리지를 읽는다. 계기가 대상을 안 건드린다 —
@@ -6572,7 +6621,8 @@ namespace Bushfire.EditorTools
         /// SEAT 0기인 편성에서 지연제 0은 정상이고, 그걸 문제로 올리면
         /// 경고가 흔해져서 아무도 안 본다.
         /// </summary>
-        private static string DescribeCoverage(IReadOnlyList<ScoreParts> runs, SimConfig config)
+        private static string DescribeCoverage(IReadOnlyList<ScoreParts> runs, SimConfig config,
+                                              string benchNote = null)
         {
             if (runs == null || runs.Count == 0) return "  [커버리지] 판이 없다.";
 
@@ -6604,6 +6654,12 @@ namespace Bushfire.EditorTools
             }
 
             var sb = new StringBuilder();
+
+            // 설정 머리를 여기서 자동으로 붙인다. 벤치가 따로 부르지 않아도
+            // 커버리지를 찍으면 설정도 같이 찍힌다 — 배선을 잊을 자리를 없앤다.
+            sb.Append(DescribeSettings(runs[0].settings, benchNote));
+            sb.AppendLine();
+
             sb.AppendLine($"  [커버리지] {runs.Count}판 누계 — 0인데 전제가 성립하면 ✘");
 
             var problems = new List<string>();
@@ -6645,15 +6701,16 @@ namespace Bushfire.EditorTools
             // 도로·수면은 배수 0.0이지만 소실 상태가 될 수 없어 안 세어진다.
             // 그 전제가 깨지면 여기서 잡힌다 — 마을 감점을 상한 밖으로 뺀 계산이
             // 통째로 이 항등식 위에 서 있다.
+            // 반경 안 값끼리만 비교한다. 지도 전체 값(lostCells·lostWeight)과
+            // 섞으면 안 맞는다 — 실제로 그렇게 세웠다가 이 검사가 잡았다.
             float lostSum = 0f, weightSum = 0f, assetCells = 0f, assetWeightSum = 0f;
 
             foreach (ScoreParts r in runs)
             {
-                lostSum += r.lostCells;
-                weightSum += r.lostWeight;
+                lostSum += r.assessedLostCells;
+                weightSum += r.assessedLostWeight;
                 assetCells += r.assetLostCells;
-                assetWeightSum += r.assetLossPenalty / Mathf.Max(0.0001f, config.LostCellPenalty)
-                                  * config.AssetLossScale;
+                assetWeightSum += r.assetLostWeight;
             }
 
             float expected = (lostSum - assetCells) + assetWeightSum;
@@ -6771,14 +6828,15 @@ namespace Bushfire.EditorTools
             report.AppendLine("  대원 방화선은 화두 앞 20셀에 바람 직각으로 긋는다 —");
             report.AppendLine("  소방차 위치와 무관한 정책이어야 측정이 순환하지 않는다.");
             report.AppendLine();
-            report.AppendLine("  반경   순직  완주율  판셀  차거리중앙  차거리최대  위험틱  우산밖  진화   점수");
+            report.AppendLine("  반경   순직  완주율  판셀  작업중 차거리  위험틱  우산밖  진화     점수");
 
             foreach ((string name, float radius) in passes)
             {
-                float deaths = 0f, done = 0f, planned = 0f, cut = 0f;
-                float sup = 0f, score = 0f;
-                var distances = new List<float>();
-                int dangerTicks = 0, outside = 0;
+                float deaths = 0f, sup = 0f, score = 0f;
+                int planned = 0, done = 0, cut = 0;
+                int dangerTicks = 0, outside = 0, workTicks = 0;
+                float workDistance = 0f;
+                var runs = new List<ScoreParts>();
 
                 foreach (int seed in LargeFireSeeds)
                 {
@@ -6789,58 +6847,58 @@ namespace Bushfire.EditorTools
                     edit.FindProperty("crewUmbrellaRadiusCells").floatValue = radius;
                     edit.ApplyModifiedPropertiesWithoutUndo();
 
-                    ScoreParts part = RunMissionWith(config, seed, Mission, 0,
-                                                     SeasonFleet.ProfileFor(catalog, Mission),
-                                                     evacMargin: EvacFastMargin,
-                                                     orderCrewLines: true,
-                                                     crewProbe: (grid, units) =>
-                                                     {
-                                                         foreach (Units.CrewSquad crew in units.Crews)
-                                                         {
-                                                             done += crew.PlanIndex;
-                                                             planned += crew.PlannedCells.Count;
+                    ScoreParts part = RunMissionWith(
+                        config, seed, Mission, 0,
+                        SeasonFleet.ProfileFor(catalog, Mission),
+                        evacMargin: EvacFastMargin,
+                        orderCrewLines: true,
+                        crewProbe: (grid, units) =>
+                        {
+                            // 전부 누계다. 판이 끝난 시점 값이 아니다 —
+                            // 긴급 이탈이 PlannedCells/PlanIndex를 지우므로
+                            // 그것으로 재면 이탈이 잦을수록 완주율이 좋아 보인다.
+                            planned += units.CrewPlannedTotal;
+                            done += units.CrewCompletedPlanCells;
+                            cut += units.CrewCellsCut;
+                            dangerTicks += units.CrewDangerTicks;
+                            outside += units.CrewDangerOutsideUmbrellaTicks;
+                            workDistance += units.CrewWorkDistanceSum;
+                            workTicks += units.CrewWorkTicks;
+                        });
 
-                                                             foreach (Vector2Int c in DugCells(crew))
-                                                             {
-                                                                 float best = float.MaxValue;
-                                                                 foreach (Units.FireTruck t in units.Trucks)
-                                                                     best = Mathf.Min(best,
-                                                                         Vector2.Distance(
-                                                                             new Vector2(c.x + 0.5f, c.y + 0.5f),
-                                                                             t.Position));
-
-                                                                 if (best < float.MaxValue) distances.Add(best);
-                                                             }
-                                                         }
-
-                                                         cut += units.CrewCellsCut;
-                                                         dangerTicks += units.CrewDangerTicks;
-                                                         outside += units.CrewDangerOutsideUmbrellaTicks;
-                                                     });
-
+                    runs.Add(part);
                     deaths += part.deathsDismounted + part.deathsAboard + part.deathsWithCarrier;
                     sup += part.suppressedCells;
                     score += part.Final;
                 }
 
-                distances.Sort();
-
-                float mid = distances.Count > 0 ? distances[distances.Count / 2] : 0f;
-                float max = distances.Count > 0 ? distances[distances.Count - 1] : 0f;
-                float rate = planned > 0f ? done * 100f / planned : 0f;
+                float rate = planned > 0 ? done * 100f / planned : 0f;
                 float outsideRate = dangerTicks > 0 ? outside * 100f / dangerTicks : 0f;
+                float meanDistance = workTicks > 0 ? workDistance / workTicks : 0f;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,-5} {1,6:F0} {2,6:F1}% {3,6:F0} {4,10:F1} {5,11:F1} {6,7} {7,6:F1}% {8,6:F0} {9,7:F0}",
-                    name, deaths, rate, cut / LargeFireSeeds.Length, mid, max,
-                    dangerTicks, outsideRate,
+                    "  {0,-5} {1,6:F0} {2,6:F1}% {3,6:F0} {4,12:F1} {5,7} {6,6:F1}% {7,6:F0} {8,8:F0}",
+                    name, deaths, rate, cut / (float)LargeFireSeeds.Length,
+                    meanDistance, dangerTicks, outsideRate,
                     sup / LargeFireSeeds.Length, score / LargeFireSeeds.Length));
+
+                if (name == "4셀")
+                {
+                    SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+                    if (head != null)
+                    {
+                        report.AppendLine();
+                        report.Append(DescribeCoverage(runs, head,
+                            "이탈 빠름15 · 대원 방화선 화두 앞 20셀 · 표준 편성 · 우산 4셀"));
+                    }
+                }
             }
 
             report.AppendLine();
             report.AppendLine("  완주율이 우산과 함께 오르면 '대원이 살아서 일을 마친다'는 뜻이다.");
-            report.AppendLine("  차거리 중앙값이 우산 반경 쪽으로 쏠리면 그것이 대가다 —");
-            report.AppendLine("  멀리 있는 셀은 못 파고 끝난다는 뜻이기 때문이다.");
+            report.AppendLine("  '작업중 차거리'는 대원이 파는 동안 가장 가까운 소방차까지의 평균이다.");
+            report.AppendLine("  판이 끝난 뒤가 아니라 작업 중에 표본한다 — 그 사이 차가 움직인다.");
+            report.AppendLine("  이 값이 우산 반경 쪽으로 쏠리면 그것이 대가다.");
             report.AppendLine("  '우산밖'이 높으면 우산만으로 부족하다 — 두 번째 수단이 필요하다.");
 
             Debug.Log(report.ToString());
@@ -10576,9 +10634,18 @@ namespace Bushfire.EditorTools
             /// <summary>순직 경위. 하차 중 · 탑승 중 · 차량 소실 동반.</summary>
             public int deathsDismounted, deathsAboard, deathsWithCarrier;
 
-            /// <summary>마을(건물) 소실. 규모 상한 밖 감점이다.</summary>
+            /// <summary>
+            /// 마을(건물) 소실. 규모 상한 밖 감점이다.
+            ///
+            /// <b>이 셋은 반경 안(MissionScore) 값이고 lostCells/lostWeight는
+            /// 지도 전체(grid) 값이다.</b> 두 모집단을 섞어 항등식을 세웠다가
+            /// 검사가 잡았다 — 항등식은 반경 안 값끼리만 성립한다.
+            /// </summary>
             public int assetLostCells;
-            public float assetLossPenalty;
+            public float assetLostWeight, assetLossPenalty;
+
+            /// <summary>반경 안 소실. 항등식 검사는 이 둘을 쓴다.</summary>
+            public float assessedLostCells, assessedLostWeight;
 
             /// <summary>
             /// 실행 커버리지. <b>0인 것이 있으면 그 경로가 한 번도 안 돌았다.</b>
@@ -10587,6 +10654,30 @@ namespace Bushfire.EditorTools
             /// (건물 연료 · 순직 감점 · 긴급 이탈). 셋을 한꺼번에 잡았을 계기가 이것이다.
             /// </summary>
             public Coverage coverage;
+
+            /// <summary>
+            /// 그 판에 실제로 적용된 설정. <b>RunMissionWith가 자동으로 채운다.</b>
+            ///
+            /// 손으로 배선하지 않는다 — 벤치마다 한 줄씩 넣는 방식은 여덟 번째
+            /// 벤치를 만드는 날 빠뜨린다. 실제로 이 계기 자신이 정의만 되고
+            /// 호출부가 0곳이었던 적이 있다.
+            ///
+            /// 값만 나른다(float·bool). 서식과 애셋 대조는 메인 스레드에서 한다 —
+            /// AssetDatabase가 워커에서 못 돌기 때문이다.
+            /// </summary>
+            public Settings settings;
+
+            public struct Settings
+            {
+                public float lostCellPenalty, capFraction, revenueMultiplier;
+                public float assetLossScale, crewDeathPenalty, truckLossPenalty;
+                public float missionLimitHours, graceSeconds, timeScale;
+                public float terrainExaggeration, unitSpeedScale;
+                public float umbrellaRadius, umbrellaMultiplier;
+                public float fireScale;
+                public int simultaneousIgnitions, missionNumber;
+                public bool spotEnabled, captured;
+            }
 
             /// <summary>
             /// 판 하나에서 각 경로가 몇 번 돌았나.
@@ -10849,8 +10940,12 @@ namespace Bushfire.EditorTools
                 suppressedCells = grid.SuppressedCount,
                 lostWeight = grid.LostLossWeight,
                 assetLostCells = s.AssetLostCells,
+                assetLostWeight = s.AssetLostWeight,
                 assetLossPenalty = s.AssetLossPenalty,
+                assessedLostCells = s.LostCells,
+                assessedLostWeight = s.LostLossWeight,
                 coverage = CoverageOf(grid, units, config),
+                settings = SettingsOf(config, missionNumber),
                 deathsDismounted = units.CrewDeathsDismounted,
                 deathsAboard = units.CrewDeathsAboard,
                 deathsWithCarrier = units.CrewDeathsWithCarrier,
