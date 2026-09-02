@@ -58,6 +58,22 @@ namespace Bushfire.Units
         public IReadOnlyList<string> Injured => injured;
         public int Deaths { get; private set; }
 
+        /// <summary>
+        /// 순직을 경위로 가른다. <b>셋이 서로 다른 문제다.</b>
+        ///
+        ///   하차 중 위험    걸어다니다 열에 당했다. 방어 살수의 보호가 없다
+        ///                   (방어 살수는 소방차 전용이다 — FireTruck.cs:277)
+        ///   탑승 중 위험    차 안인데도 위험도가 한계에 닿았다.
+        ///                   AboardDangerMultiplier가 덜 막아 준 것이다
+        ///   차량 소실 동반  차가 타면서 탄 사람이 통째로 죽는다. 위험도와 무관하다
+        ///
+        /// 대원을 하차 상태로 시작하게 바꾼 뒤로 첫째가 늘 수 있다.
+        /// 합계만 보면 그 변화가 안 보인다.
+        /// </summary>
+        public int DeathsDismounted { get; private set; }
+        public int DeathsAboard { get; private set; }
+        public int DeathsWithCarrier { get; private set; }
+
         /// <param name="startCarrier">
         /// 이 분대가 딸린 소방차. 타고 있지는 않지만 "어느 차 소속인가"는 남는다 —
         /// 차가 소실될 때의 처리, 재탑승 기본 대상, 그리고 탑승 표식을 어느 차에
@@ -125,6 +141,7 @@ namespace Bushfire.Units
                 members.RemoveAt(members.Count - 1);
                 injured.Remove(victim);
                 Deaths++;
+                if (IsAboard) DeathsAboard++; else DeathsDismounted++;
                 Debug.LogError($"[사망] {victim} 순직.");
 
                 if (members.Count == 0)
@@ -237,6 +254,7 @@ namespace Bushfire.Units
                     Debug.LogError($"[사망] {members[members.Count - 1]} — 차량 소실과 함께 순직.");
                     members.RemoveAt(members.Count - 1);
                     Deaths++;
+                    DeathsWithCarrier++;
                 }
                 Lost = true;
                 return;

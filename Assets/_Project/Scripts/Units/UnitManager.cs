@@ -92,6 +92,37 @@ namespace Bushfire.Units
             }
         }
 
+        /// <summary>순직 경위별 합계. 셋이 서로 다른 문제라 합계만으로는 못 가른다.</summary>
+        public int CrewDeathsDismounted
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.DeathsDismounted;
+                return total;
+            }
+        }
+
+        public int CrewDeathsAboard
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.DeathsAboard;
+                return total;
+            }
+        }
+
+        public int CrewDeathsWithCarrier
+        {
+            get
+            {
+                int total = 0;
+                foreach (CrewSquad crew in crews) total += crew.DeathsWithCarrier;
+                return total;
+            }
+        }
+
         /// <summary>출동한 전 분대 인원(생존 + 순직).</summary>
         public int CrewTotal => CrewAlive + CrewDeaths;
 

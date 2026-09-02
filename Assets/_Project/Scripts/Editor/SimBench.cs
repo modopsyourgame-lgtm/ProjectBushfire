@@ -6431,14 +6431,14 @@ namespace Bushfire.EditorTools
         /// 하나 더 만들지 않아도 된다.
         /// </summary>
         private static int EvacuateEndangered(FireGrid grid, Units.UnitManager units,
-                                              SimConfig config)
+                                              SimConfig config, float marginSeconds)
         {
             int pulled = 0;
 
             foreach (Units.Unit unit in units.Units)
             {
                 if (unit.Lost) continue;
-                if (unit.SecondsToCasualty >= EvacSecondsMargin) continue;
+                if (unit.SecondsToCasualty >= marginSeconds) continue;
 
                 // 이미 빠지는 중이면 다시 명령하지 않는다. 명령이 겹치면
                 // 목표가 매 틱 다시 잡혀 제자리걸음을 한다.
@@ -6453,8 +6453,24 @@ namespace Bushfire.EditorTools
             return pulled;
         }
 
-        /// <summary>사상까지 이만큼 안 남았으면 뺀다(시뮬 초).</summary>
-        private const float EvacSecondsMargin = 15f;
+        /// <summary>
+        /// 기준선 둘. <b>상한 하나로 정하지 않는다</b> — 이탈은 플레이어 반응
+        /// 속도이고, 하나만 재면 그 속도를 가정으로 박아 넣는 것이 된다.
+        ///
+        /// 위험도 상승 상한이 초당 6이므로(<c>maxDangerRisePerSecond</c>),
+        /// 여유 N초는 <b>위험도 6N만큼의 방어선</b>이다.
+        ///
+        ///   빠른 반응 15초  최악(초당 6)에서도 위험도 10부터 뺀다.
+        ///                   사실상 위험을 감지하는 즉시 뺀다 — 상한이다
+        ///   느린 반응  5초  최악에서 위험도 70부터 뺀다. HUD가 "즉시 대피"를
+        ///                   띄우는 선(80)보다 <b>겨우 앞</b>이고, 상승이 느리면
+        ///                   95까지 안 뺀다. 급한 판은 놓치고 완만한 판은 살린다
+        ///
+        /// 실제 플레이는 둘 사이다. <b>두 조건에서 결론이 같으면 믿고,
+        /// 갈리면 그 자체가 결과다.</b>
+        /// </summary>
+        private const float EvacFastMargin = 15f;
+        private const float EvacSlowMargin = 5f;
 
         /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 규모 ×3.0(지금 축의 미션 9).
@@ -6478,108 +6494,152 @@ namespace Bushfire.EditorTools
 
             const int Mission = 9;   // 규모 ×3.0
 
+            var passes = new[]
+            {
+                (name: "없음", margin: 0f),
+                (name: "느림5", margin: EvacSlowMargin),
+                (name: "빠름15", margin: EvacFastMargin),
+            };
+
             var report = new StringBuilder();
             report.AppendLine($"[이탈] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 비화 끔");
-            report.AppendLine($"  기준 — 사상까지 {EvacSecondsMargin:F0}초 안 남으면 뺀다");
-            report.AppendLine("  뺀 뒤 복귀는 따로 안 시킨다. 10게임분 주기 재명령이 그 일을 한다.");
+            report.AppendLine("  기준 — 사상까지 남은 초(SecondsToCasualty)가 여유보다 작으면 뺀다.");
+            report.AppendLine("  위험도 상승 상한이 초당 6이므로 여유 N초 = 위험도 6N만큼의 방어선이다.");
             report.AppendLine();
-            report.AppendLine("   시드   순직(끔→켬)  차량(끔→켬)   진화(끔→켬)     점수(끔→켬)");
 
-            var deathsA = new List<float>(); var deathsB = new List<float>();
-            var trucksA = new List<float>(); var trucksB = new List<float>();
-            var supA = new List<float>(); var supB = new List<float>();
-            var scoreA = new List<float>(); var scoreB = new List<float>();
+            var byPass = new Dictionary<string, List<ScoreParts>>();
 
-            foreach (int seed in LargeFireSeeds)
+            foreach ((string name, float margin) in passes)
             {
-                var got = new ScoreParts[2];
+                var runs = new List<ScoreParts>();
 
-                for (int pass = 0; pass < 2; pass++)
+                foreach (int seed in LargeFireSeeds)
                 {
                     SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
                     if (config == null) return;
 
-                    got[pass] = RunMissionWith(config, seed, Mission, 0,
-                                               SeasonFleet.ProfileFor(catalog, Mission),
-                                               evacuate: pass == 1);
+                    runs.Add(RunMissionWith(config, seed, Mission, 0,
+                                            SeasonFleet.ProfileFor(catalog, Mission),
+                                            evacMargin: margin));
                 }
 
-                float DeathsOf(ScoreParts p) => p.crewDeathPenalty / 1000f;
-                float TrucksOf(ScoreParts p) => p.truckLossPenalty / 700f;
+                byPass[name] = runs;
+            }
 
-                deathsA.Add(DeathsOf(got[0])); deathsB.Add(DeathsOf(got[1]));
-                trucksA.Add(TrucksOf(got[0])); trucksB.Add(TrucksOf(got[1]));
-                supA.Add(got[0].suppressedCells); supB.Add(got[1].suppressedCells);
-                scoreA.Add(got[0].Final); scoreB.Add(got[1].Final);
+            float Deaths(ScoreParts p) => p.crewDeathPenalty / 1000f;
+            float Trucks(ScoreParts p) => p.truckLossPenalty / 700f;
+
+            // ── 1. 조건별 요약 ──────────────────────────────────────
+            report.AppendLine("── 1. 조건별 (12시드 평균, 순직·차량은 합계) ──");
+            report.AppendLine("  조건     순직  차량   진화    소실   물값  대여+출격  상한전  상한후  판분    점수   음수");
+            report.AppendLine("  (순직 경위는 아래 2절에 따로 낸다)");
+
+            foreach ((string name, float _) in passes)
+            {
+                List<ScoreParts> runs = byPass[name];
+
+                float Sum(System.Func<ScoreParts, float> f)
+                {
+                    float t = 0f;
+                    foreach (ScoreParts r in runs) t += f(r);
+                    return t;
+                }
+
+                float Mean(System.Func<ScoreParts, float> f) => Sum(f) / runs.Count;
+
+                int negatives = 0;
+                foreach (ScoreParts r in runs) if (r.Final < 0f) negatives++;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,5} {1,6:F0}→{2,-8:F0} {3,5:F0}→{4,-8:F0} {5,6}→{6,-8} {7,9:F0}→{8:F0}",
-                    seed, DeathsOf(got[0]), DeathsOf(got[1]),
-                    TrucksOf(got[0]), TrucksOf(got[1]),
-                    got[0].suppressedCells, got[1].suppressedCells,
-                    got[0].Final, got[1].Final));
+                    "  {0,-7} {1,5:F0} {2,5:F0} {3,6:F0} {4,7:F0} {5,6:F0} {6,10:F0} {7,7:F0} {8,7:F0} {9,6:F0} {10,7:F0} {11,4}",
+                    name, Sum(Deaths), Sum(Trucks),
+                    Mean(r => r.suppressedCells), Mean(r => r.lostCells),
+                    Mean(r => r.waterCost), Mean(r => r.dozerHire + r.sortie),
+                    Mean(r => r.scaleCostRaw), Mean(r => r.scaleCost),
+                    Mean(r => r.gameMinutes), Mean(r => r.Final), negatives));
             }
 
-            float Sum(List<float> v)
+            // ── 1b. 순직을 경위로 가른다 ────────────────────────────
+            //
+            // 합계만 보면 "순직이 점수를 지배한다"까지만 알 수 있고, 손댈 곳이
+            // 점수인지 유닛인지 못 가른다. 방어 살수가 소방차 전용이라
+            // (FireTruck.cs:277) 하차한 대원은 구조적으로 무방비다.
+            report.AppendLine();
+            report.AppendLine("── 1b. 순직 경위 (12시드 합계) ──");
+            report.AppendLine("  조건     합계   하차 중   탑승 중   차량 소실 동반");
+
+            foreach ((string name, float _) in passes)
             {
-                float s = 0f;
-                foreach (float x in v) s += x;
-                return s;
+                List<ScoreParts> runs = byPass[name];
+
+                int a = 0, b = 0, c = 0;
+                foreach (ScoreParts r in runs)
+                {
+                    a += r.deathsDismounted;
+                    b += r.deathsAboard;
+                    c += r.deathsWithCarrier;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-7} {1,6} {2,9} {3,9} {4,15}", name, a + b + c, a, b, c));
             }
 
-            float Mean(List<float> v) => Sum(v) / v.Count;
-
             report.AppendLine();
-            report.AppendLine("── 요약 ──");
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  순직 합계 {0:F0} → {1:F0}명 ({2:+0.0;-0.0}%)",
-                Sum(deathsA), Sum(deathsB),
-                Sum(deathsA) > 0f ? (Sum(deathsB) - Sum(deathsA)) * 100f / Sum(deathsA) : 0f));
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  차량 합계 {0:F0} → {1:F0}대", Sum(trucksA), Sum(trucksB)));
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  진화 평균 {0:F0} → {1:F0}셀 ({2:+0.0;-0.0}%)",
-                Mean(supA), Mean(supB),
-                Mean(supA) > 0f ? (Mean(supB) - Mean(supA)) * 100f / Mean(supA) : 0f));
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  점수 평균 {0:F0} → {1:F0}", Mean(scoreA), Mean(scoreB)));
+            report.AppendLine("  하차 중이 대부분이면 손댈 곳은 점수가 아니라 방어 살수 쪽이다 —");
+            report.AppendLine("  대원에게는 그 보호가 아예 없다.");
+            report.AppendLine("  차량 소실 동반이 대부분이면 차를 지키는 문제이지 대원 문제가 아니다.");
 
-            int negA = 0, negB = 0;
-            foreach (float s in scoreA) if (s < 0f) negA++;
-            foreach (float s in scoreB) if (s < 0f) negB++;
-
-            report.AppendLine($"  음수 판 {negA}/{LargeFireSeeds.Length} → {negB}/{LargeFireSeeds.Length}");
+            // ── 2. 점수가 내려간 시드를 항별로 가른다 ───────────────
             report.AppendLine();
-            report.AppendLine("  순직이 크게 줄면 지금까지의 순직 숫자는 계기의 상한이었다는 뜻이다.");
-            report.AppendLine("  진화가 같이 크게 줄면 '빼면 못 싸운다'는 맞바꿈이 있는 것이고,");
-            report.AppendLine("  그 맞바꿈의 크기가 순직 감점 단가를 정할 때의 실제 근거다.");
+            report.AppendLine("── 2. 없음 → 빠름15 에서 점수가 내려간 시드 ──");
+            report.AppendLine("  각 항은 '없음 → 빠름15'다. 감점 항은 클수록 점수를 깎는다.");
+            report.AppendLine();
+
+            List<ScoreParts> off = byPass["없음"], fast = byPass["빠름15"];
+
+            for (int i = 0; i < LargeFireSeeds.Length; i++)
+            {
+                if (fast[i].Final >= off[i].Final) continue;
+
+                ScoreParts a = off[i], b = fast[i];
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  시드 {0} — 점수 {1:F0} → {2:F0} ({3:+0;-0})",
+                    LargeFireSeeds[i], a.Final, b.Final, b.Final - a.Final));
+
+                // 부호는 서식 절("+0;-0")로 낸다. 정렬 지정자에는 +를 못 쓴다 —
+                // "{3,+8:F0}"은 FormatException이다. 이 세션에 두 번 겪었다.
+                string Signed(float v) =>
+                    v.ToString("+0;-0", CultureInfo.InvariantCulture).PadLeft(8);
+
+                void Line(string label, float x, float y, bool penalty)
+                {
+                    float d = y - x;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "      {0,-12} {1,9:F0} → {2,-9:F0} 차이 {3}  점수영향 {4}",
+                        label, x, y, Signed(d), Signed(penalty ? -d : d)));
+                }
+
+                Line("성과×배율", a.RawTotal, b.RawTotal, false);
+                Line("소실 셀", a.lostCells, b.lostCells, false);
+                Line("물값", a.waterCost, b.waterCost, true);
+                Line("대여+출격", a.dozerHire + a.sortie, b.dozerHire + b.sortie, true);
+                Line("상한 전 비용", a.scaleCostRaw, b.scaleCostRaw, true);
+                Line("상한 후 비용", a.scaleCost, b.scaleCost, true);
+                Line("순직+차량", a.crewDeathPenalty + a.truckLossPenalty,
+                     b.crewDeathPenalty + b.truckLossPenalty, true);
+                Line("판 길이(분)", a.gameMinutes, b.gameMinutes, false);
+                report.AppendLine();
+            }
+
+            report.AppendLine("  '점수영향' 열의 합이 점수 차이와 맞아야 한다 —");
+            report.AppendLine("  성과×배율 증가분에서 상한 후 비용·순직·차량 증가분을 뺀 것이 최종이다.");
+            report.AppendLine("  (소실 셀과 상한 전 비용은 원인 추적용이고 최종에 직접 안 들어간다)");
 
             Debug.Log(report.ToString());
         }
 
-
-        /// <remarks>
-        /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 규모 계수 축으로 돈다.
-        /// </remarks>
-        /// <summary>
-        /// 벤치의 점수 필드가 게임의 점수와 같은 값인가, 그리고 바닥을 풀면
-        /// 표가 얼마나 달라지나.
-        ///
-        /// 두 가지를 한꺼번에 본다.
-        ///
-        /// <b>1. 동일성.</b> <c>ScoreParts.Final</c>이
-        /// <c>MissionScore.NetTotal</c>과 같아야 한다. 예전에는 순직·차량
-        /// 감점이 벤치 쪽에서 빠져 있었다 — 규모 상한 밖이라 scaleCost에
-        /// 안 들어가는데 벤치도 안 뺐다. 그래서 전멸한 판을 실제보다
-        /// 후하게 봤다.
-        ///
-        /// <b>2. 바닥의 효과.</b> <c>Total</c>은 <c>Max(0, …)</c>로 잘린다.
-        /// 잘린 표에서는 "간신히 졌다"와 "참패했다"가 같은 0이다.
-        /// 몇 판이 실제로 음수이고 얼마나 깊은지 본다.
-        ///
-        /// <b>축은 미션 번호가 아니라 규모 계수다.</b> 규모는 연차 축으로
-        /// 옮겨가도 그대로 남으므로 이 실측이 안 버려진다.
-        /// </summary>
         [MenuItem("Tools/ProjectBushfire/Probe Score Identity")]
         public static void RunScoreIdentityProbe()
         {
@@ -10077,6 +10137,12 @@ namespace Bushfire.EditorTools
             /// 헬기도 시간당 임차라 명령을 안 주면 순손실이다.
             /// </summary>
             public float dozerHire, sortie;
+
+            /// <summary>물값과 상한 걸기 전 규모 비용. 점수가 왜 내려갔는지 가르는 데 쓴다.</summary>
+            public float waterCost, scaleCostRaw;
+
+            /// <summary>순직 경위. 하차 중 · 탑승 중 · 차량 소실 동반.</summary>
+            public int deathsDismounted, deathsAboard, deathsWithCarrier;
             public int sorties;
 
             /// <summary>지연제 뿌린 셀 누계와 <b>실제로 막은</b> 셀 누계.</summary>
@@ -10192,7 +10258,7 @@ namespace Bushfire.EditorTools
                                                  int helis, Game.PlayerProfile profile = null,
                                                  bool orderLines = false, bool idle = false,
                                                  System.Action<FireGrid> prepare = null,
-                                                 bool evacuate = false)
+                                                 float evacMargin = 0f)
         {
             var grid = new FireGrid(config);
 
@@ -10236,7 +10302,7 @@ namespace Bushfire.EditorTools
 
                 // 위험한 유닛을 뺀다. 명령보다 먼저다 — 뺀 유닛에 다시 진화
                 // 명령을 내리면 그 자리에서 제자리걸음을 한다.
-                if (evacuate) EvacuateEndangered(grid, units, config);
+                if (evacMargin > 0f) EvacuateEndangered(grid, units, config, evacMargin);
 
                 if (idle) continue;   // 방치 — 명령을 한 번도 안 낸다
 
@@ -10300,6 +10366,11 @@ namespace Bushfire.EditorTools
                 retardantHeated = grid.RetardantHeatedCells,
                 suppressedCells = grid.SuppressedCount,
                 lostWeight = grid.LostLossWeight,
+                deathsDismounted = units.CrewDeathsDismounted,
+                deathsAboard = units.CrewDeathsAboard,
+                deathsWithCarrier = units.CrewDeathsWithCarrier,
+                waterCost = s.WaterCost,
+                scaleCostRaw = s.ScaleCostBeforeCap,
                 crewDeathPenalty = s.CrewDeathPenalty,
                 truckLossPenalty = s.TruckLossPenalty,
                 gameMinutes = endedAtSim * toGameMin,
