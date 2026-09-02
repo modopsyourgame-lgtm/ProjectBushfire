@@ -6300,6 +6300,464 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <summary>
+        /// 건물이 가장 빽빽한 자리를 찾는다. 비화재 계절에 어디를 지킬지의 기준이다.
+        ///
+        /// 불이 어디서 날지 모르는 상태에서 긋는 선이므로 "불 앞"을 못 쓴다.
+        /// 대신 <b>고정된 것</b>을 기준 삼는다 — 건물은 지도 생성 때 정해지고
+        /// 판이 바뀌어도 그 자리다.
+        /// </summary>
+        private static bool TryFindAssetCluster(FireGrid grid, out Vector2Int centre)
+        {
+            const int Window = 12;   // 이 반경 안의 건물 수로 밀도를 잰다
+
+            centre = default;
+            int best = 0;
+
+            // 성기게 훑는다. 4셀 간격이면 창 크기(12)보다 촘촘해 봉우리를 안 놓친다.
+            for (int y = Window; y < grid.Height - Window; y += 4)
+            {
+                for (int x = Window; x < grid.Width - Window; x += 4)
+                {
+                    int count = 0;
+
+                    for (int dy = -Window; dy <= Window; dy += 2)
+                    {
+                        for (int dx = -Window; dx <= Window; dx += 2)
+                        {
+                            FuelType fuel = grid.GetCell(x + dx, y + dy).fuel;
+                            if (fuel != null && fuel.LossPenaltyMultiplier > 1f) count++;
+                        }
+                    }
+
+                    if (count <= best) continue;
+
+                    best = count;
+                    centre = new Vector2Int(x, y);
+                }
+            }
+
+            return best > 0;
+        }
+
+        /// <summary>
+        /// 자산 둘레에 방화선 고리를 두른다. <b>이것이 비화재 계절의 정책이다.</b>
+        ///
+        /// ── 왜 고리인가 ─────────────────────────────────────────
+        /// 고정익 선 정책과 정반대의 제약에서 나왔다. 그쪽은 <b>불이 이미 있고</b>
+        /// 화두 앞에 그으면 됐다. 여기는 불이 아직 없다 — 어디서 날지 모른다.
+        /// 그래서 불을 기준으로 못 잡고 <b>지도에 고정된 것</b>을 기준으로 잡는다.
+        /// 격자에서 "지킬 것"은 건물 연료(LossPenaltyMultiplier &gt; 1)뿐이다.
+        ///
+        /// 고리는 안쪽을 바깥 불에서 지키고, 안에서 난 불도 가둔다. 방향을
+        /// 안 고르므로 바람이 바뀌어도 성립한다 — 계절 단위로 서 있을 선에는
+        /// 이 성질이 필요하다.
+        ///
+        /// ── 안 고른 대안 ────────────────────────────────────────
+        ///   (B) 바람 위쪽 반원만 — 같은 보호를 절반 값에 얻는다. 다만 바람이
+        ///       계절 안에서 바뀌면(cool change는 미구현이지만 계획에 있다)
+        ///       뚫린 쪽으로 들어온다. <b>가장 유력한 두 번째 후보다.</b>
+        ///   (C) 지도를 가로지르는 한 줄 — 발화점이 선 아래쪽이면 통째로 헛일이라
+        ///       시드마다 0 아니면 전부가 되어 A/B 잡음이 커진다.
+        ///   (D) 소방서 둘레 — 지킬 값이 점수에 안 들어 있다(기지는 소실 대상이
+        ///       아니다). 재는 대상이 안 된다.
+        /// </summary>
+        /// <param name="budgetCells">깎을 셀 수. 비화재 계절에 할 수 있는 일의 양이다.</param>
+        private static int CutAssetRing(FireGrid grid, int budgetCells)
+        {
+            if (budgetCells <= 0) return 0;
+            if (!TryFindAssetCluster(grid, out Vector2Int centre)) return 0;
+
+            // 폭 3짜리 고리의 둘레가 예산에 맞도록 반지름을 정한다.
+            //   깎는 셀 수 ≈ 2πr × 3  →  r ≈ 예산 / (6π)
+            int radius = Mathf.Max(6, Mathf.RoundToInt(budgetCells / (6f * Mathf.PI)));
+
+            int cut = 0;
+            int steps = Mathf.Max(16, Mathf.CeilToInt(2f * Mathf.PI * radius));
+
+            for (int i = 0; i < steps; i++)
+            {
+                float angle = i / (float)steps * 2f * Mathf.PI;
+                var offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+
+                int x = centre.x + Mathf.RoundToInt(offset.x * radius);
+                int y = centre.y + Mathf.RoundToInt(offset.y * radius);
+
+                if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+
+                // 폭은 고리의 접선 방향으로 낸다. 지름 방향으로 내면 고리가
+                // 두꺼워지는 게 아니라 살이 안쪽으로 파고든다.
+                var tangent = new Vector2(-offset.y, offset.x);
+                cut += grid.BuildFirebreak(x, y, 3, tangent);
+            }
+
+            return cut;
+        }
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 5). 마을 유무만 다르다.
+        /// </remarks>
+        /// <summary>
+        /// 마을을 넣으면 지금까지의 수치가 얼마나 흔들리나.
+        ///
+        /// <b>이것이 이번 작업의 절반이다.</b> 지도 생성을 건드리면 지금까지의
+        /// 모든 실측이 그 위에 서 있으므로, 얼마나 움직였는지를 숫자로 남겨야
+        /// 나중에 옛 수치를 인용할 때 오차를 알 수 있다.
+        ///
+        /// 마을은 <c>villageCount</c>로만 끄고 켠다. 0이면 변경 전과 <b>같은
+        /// 지도</b>다 — 다른 생성 단계를 하나도 안 건드렸기 때문이다.
+        /// 그래서 이 A/B는 마을 하나만의 효과를 잰다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Village A/B")]
+        public static void RunVillageAB()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 5;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[마을 A/B] 미션 {Mission} · 시드 {LargeFireSeeds.Length}개 · " +
+                              "표준 편성 · 비화 끔");
+            report.AppendLine("  전 = villageCount 0 (변경 전과 같은 지도) · 후 = 4");
+            report.AppendLine();
+
+            // ── 1. 마을이 실제로 생겼나 ─────────────────────────────
+            report.AppendLine("── 1. 건물 셀이 생겼나 ──");
+            report.AppendLine("   시드   건물셀   지도비율   감점배수 5 경로   발화수익 1000 경로");
+
+            int seedsWithBuildings = 0;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                if (config == null) return;
+
+                var grid = new FireGrid(config);
+
+                int buildings = 0;
+                float weightSum = 0f;
+                bool revenueLive = false;
+
+                for (int y = 0; y < grid.Height; y++)
+                {
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        FuelType fuel = grid.GetCell(x, y).fuel;
+                        if (fuel == null || fuel.LossPenaltyMultiplier <= 1f) continue;
+
+                        buildings++;
+                        weightSum += fuel.LossPenaltyMultiplier;
+                        if (fuel.IgnitionRevenue > 0f) revenueLive = true;
+                    }
+                }
+
+                if (buildings > 0) seedsWithBuildings++;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,8} {2,9:F2}% {3,14} {4,18}",
+                    seed, buildings, buildings * 100f / (grid.Width * grid.Height),
+                    weightSum > 0f ? "산다" : "죽었다",
+                    revenueLive ? "산다" : "죽었다"));
+            }
+
+            report.AppendLine();
+            report.AppendLine($"  건물이 생긴 시드 {seedsWithBuildings}/{LargeFireSeeds.Length}");
+
+            // ── 2. 판 결과가 얼마나 움직이나 ────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 2. 판 결과 델타 ──");
+            report.AppendLine("   시드    소실(전→후)      진화(전→후)     점수(전→후)      판분(전→후)");
+
+            var lostA = new List<float>(); var lostB = new List<float>();
+            var supA = new List<float>(); var supB = new List<float>();
+            var scoreA = new List<float>(); var scoreB = new List<float>();
+            var minsA = new List<float>(); var minsB = new List<float>();
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                var got = new ScoreParts[2];
+
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, false);
+                    if (config == null) return;
+
+                    var edit = new SerializedObject(config);
+                    edit.FindProperty("villageCount").intValue = pass == 0 ? 0 : 4;
+                    edit.ApplyModifiedPropertiesWithoutUndo();
+
+                    got[pass] = RunMissionWith(config, seed, Mission, 0,
+                                               SeasonFleet.ProfileFor(catalog, Mission));
+                }
+
+                lostA.Add(got[0].lostCells); lostB.Add(got[1].lostCells);
+                supA.Add(got[0].suppressedCells); supB.Add(got[1].suppressedCells);
+                scoreA.Add(got[0].Final); scoreB.Add(got[1].Final);
+                minsA.Add(got[0].gameMinutes); minsB.Add(got[1].gameMinutes);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,7}→{2,-8} {3,6}→{4,-8} {5,8:F0}→{6,-9:F0} {7,7:F1}→{8:F1}",
+                    seed, got[0].lostCells, got[1].lostCells,
+                    got[0].suppressedCells, got[1].suppressedCells,
+                    got[0].Final, got[1].Final,
+                    got[0].gameMinutes, got[1].gameMinutes));
+            }
+
+            float Mean(List<float> v)
+            {
+                float sum = 0f;
+                foreach (float x in v) sum += x;
+                return sum / v.Count;
+            }
+
+            float Mid(List<float> v)
+            {
+                var copy = new List<float>(v);
+                copy.Sort();
+                return copy[copy.Count / 2];
+            }
+
+            string Delta(List<float> a, List<float> b)
+            {
+                float before = Mean(a), after = Mean(b);
+                if (Mathf.Abs(before) < 0.01f) return "      —";
+
+                // 부호를 살린다. 정렬 지정자에는 +를 못 쓴다("{0,+7}"은
+                // FormatException이다) — 서식 쪽에 양수/음수 절을 준다.
+                float pct = (after - before) * 100f / before;
+                return pct.ToString("+0.0;-0.0", CultureInfo.InvariantCulture)
+                          .PadLeft(7) + "%";
+            }
+
+            report.AppendLine();
+            report.AppendLine("── 3. 흔들림 요약 ──");
+            report.AppendLine("  항목      전(평균)   후(평균)     변화    전(중앙)  후(중앙)");
+
+            void Row(string name, List<float> a, List<float> b)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-8} {1,9:F0} {2,10:F0} {3,9} {4,10:F0} {5,9:F0}",
+                    name, Mean(a), Mean(b), Delta(a, b), Mid(a), Mid(b)));
+            }
+
+            Row("소실", lostA, lostB);
+            Row("진화", supA, supB);
+            Row("점수", scoreA, scoreB);
+            Row("판분", minsA, minsB);
+
+            int differing = 0;
+            for (int i = 0; i < lostA.Count; i++)
+                if (Mathf.Abs(lostA[i] - lostB[i]) > 0.5f) differing++;
+
+            report.AppendLine();
+            report.AppendLine($"  결과가 갈린 시드 {differing}/{LargeFireSeeds.Length}");
+            report.AppendLine("  이 델타가 '이 커밋 이전 수치'와 이후 수치의 오차다.");
+            report.AppendLine("  옛 실측을 인용할 때 이만큼 틀릴 수 있다고 봐야 한다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
+        /// <remarks>편성 무관 — 격자만 본다.</remarks>
+        /// <summary>
+        /// 자산 고리가 왜 한 셀도 안 깎였나. 세 갈래로 가른다 —
+        /// 건물이 없나 · 군집을 못 찾나 · BuildFirebreak가 거부하나.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Asset Ring")]
+        public static void RunAssetRingProbe()
+        {
+            SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, false);
+            if (config == null) return;
+
+            var grid = new FireGrid(config);
+
+            var report = new StringBuilder();
+            report.AppendLine("[자산 고리] 왜 한 셀도 안 깎였나");
+            report.AppendLine();
+
+            // ── 1. 연료 분포 ────────────────────────────────────────
+            var counts = new Dictionary<string, int>();
+            int flammable = 0, zeroFuel = 0;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    string name = cell.fuel != null ? cell.fuel.DisplayName : "(없음)";
+
+                    counts.TryGetValue(name, out int n);
+                    counts[name] = n + 1;
+
+                    if (cell.fuel != null && cell.fuel.Flammable) flammable++;
+                    if (cell.fuel != null && cell.fuelAmount <= 0f) zeroFuel++;
+                }
+            }
+
+            report.AppendLine("── 1. 지도 연료 분포 ──");
+            foreach (KeyValuePair<string, int> pair in counts)
+            {
+                FuelType fuel = null;
+                for (int i = 0; i < config.FuelBands.Length && fuel == null; i++)
+                    if (config.FuelBands[i].fuel != null
+                        && config.FuelBands[i].fuel.DisplayName == pair.Key)
+                        fuel = config.FuelBands[i].fuel;
+
+                report.AppendLine($"  {pair.Key,-10} {pair.Value,7}셀 · " +
+                                  $"감점배수 {(fuel != null ? fuel.LossPenaltyMultiplier : -1f):F1}");
+            }
+            report.AppendLine($"  가연 {flammable} · 연료 0인 셀 {zeroFuel}");
+
+            // ── 2. 군집을 찾나 ──────────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 2. 건물 군집을 찾나 ──");
+
+            bool found = TryFindAssetCluster(grid, out Vector2Int centre);
+            report.AppendLine($"  찾음 {found} · 중심 ({centre.x},{centre.y})");
+
+            // ── 3. BuildFirebreak가 실제로 깎나 ─────────────────────
+            report.AppendLine();
+            report.AppendLine("── 3. BuildFirebreak 한 번 ──");
+
+            int before = grid.FirebreakCount;
+            int one = grid.BuildFirebreak(100, 100, 3, Vector2.up);
+            report.AppendLine($"  (100,100) 폭3 → 반환 {one} · " +
+                              $"FirebreakCount {before} → {grid.FirebreakCount}");
+
+            // ── 4. 고리 전체 ────────────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 4. CutAssetRing 예산별 ──");
+
+            foreach (int budget in new[] { 300, 600, 1200 })
+            {
+                var fresh = new FireGrid(config);
+                int cut = CutAssetRing(fresh, budget);
+                report.AppendLine($"  예산 {budget,5} → 깎임 {cut,6} · " +
+                                  $"FirebreakCount {fresh.FirebreakCount}");
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 5). 방화선은 불이 나기
+        /// <b>전에</b> 이미 그어져 있다 — 불도저가 판 중에 파는 것이 아니다.
+        /// </remarks>
+        /// <summary>
+        /// 비화재 계절의 사전 방화선이 여름 성적을 바꾸는가.
+        ///
+        /// <b>방화선 하나로 한 계절이 성립하는지</b>를 보는 첫 측정이다.
+        /// 성립하려면 (1) 효과가 0이 아니어야 하고 (2) 예산에 반응해야 한다.
+        /// 예산을 늘려도 안 움직이면 그 계절에 할 일이 없다는 뜻이다.
+        ///
+        /// <b>이 표는 판 하나의 효과다.</b> 여름 효과는 이것보다 크다 —
+        /// 방화선은 판을 넘어 남으므로(ResetForNextFire) 한 번 파 두면 그 여름의
+        /// 모든 판이 쓴다. 미션 5 표준 편성 기준 한 여름이 15.1판이므로,
+        /// 여기 나온 판당 효과가 그만큼 되풀이된다. <b>다만 발화 지점이 판마다
+        /// 다르므로 단순 곱은 아니다</b> — 여러 판을 이어 도는 측정은 별건이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Pre-Season Firebreak")]
+        public static void RunPreSeasonFirebreakBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 5;
+            int[] budgets = { 0, 300, 600, 1200 };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[사전 방화선] 미션 {Mission} · 시드 {LargeFireSeeds.Length}개 · " +
+                              "표준 편성 · 비화 끔");
+            report.AppendLine("  건물이 가장 빽빽한 자리 둘레에 폭 3짜리 고리를 두른다.");
+            report.AppendLine("  불이 나기 전에 이미 그어져 있다 — 비화재 계절의 결과물이다.");
+            report.AppendLine();
+            report.AppendLine("  예산(셀)  실제깎임   소실중앙  소실평균  진화중앙  점수평균  건물소실중앙");
+
+            var lostByBudget = new Dictionary<int, List<float>>();
+
+            foreach (int budget in budgets)
+            {
+                var configs = new SimConfig[LargeFireSeeds.Length];
+                var profiles = new Game.PlayerProfile[LargeFireSeeds.Length];
+
+                for (int i = 0; i < LargeFireSeeds.Length; i++)
+                {
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, false);
+                    if (configs[i] == null) return;
+                    profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
+                }
+
+                // 실제로 몇 셀이 깎였는지 한 번 재 둔다. 예산과 결과가 다르면
+                // 지도 가장자리에 걸렸거나 이미 안 타는 셀이었다는 뜻이다.
+                int carved = 0;
+                {
+                    var probe = new FireGrid(configs[0]);
+                    carved = CutAssetRing(probe, budget);
+                }
+
+                ScoreParts[] runs = RunMissionsParallel(
+                    configs, LargeFireSeeds, Mission, 0, BenchParallelDegree, profiles,
+                    prepare: grid => CutAssetRing(grid, budget));
+
+                var lost = new List<float>();
+                var suppressed = new List<float>();
+                var scores = new List<float>();
+                var assetLost = new List<float>();
+
+                foreach (ScoreParts run in runs)
+                {
+                    lost.Add(run.lostCells);
+                    suppressed.Add(run.suppressedCells);
+                    scores.Add(run.Final);
+                    assetLost.Add(run.lostWeight);
+                }
+
+                lostByBudget[budget] = new List<float>(lost);
+
+                float Mid(List<float> v) { v.Sort(); return v[v.Count / 2]; }
+                float Mean(List<float> v)
+                {
+                    float sum = 0f;
+                    foreach (float x in v) sum += x;
+                    return sum / v.Count;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,8} {1,10} {2,10:F0} {3,9:F0} {4,9:F0} {5,9:F0} {6,13:F0}",
+                    budget, carved, Mid(lost), Mean(lost), Mid(suppressed),
+                    Mean(scores), Mid(assetLost)));
+            }
+
+            // ── 시드별 — 이봉분포라 중앙값만으로는 기전을 못 본다 ────
+            report.AppendLine();
+            report.AppendLine("── 시드별 소실 (0 → 1200) ──");
+            report.AppendLine("   시드     예산0     예산300    예산600   예산1200      변화");
+
+            for (int i = 0; i < LargeFireSeeds.Length; i++)
+            {
+                float baseline = lostByBudget[0][i];
+                float full = lostByBudget[1200][i];
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,5} {1,9:F0} {2,10:F0} {3,10:F0} {4,10:F0} {5,9:F0}",
+                    LargeFireSeeds[i], baseline, lostByBudget[300][i],
+                    lostByBudget[600][i], full, full - baseline));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  효과가 0이거나 예산에 안 반응하면 방화선만으로는");
+            report.AppendLine("  비화재 계절이 성립하지 않는다 — 다른 할 일을 찾아야 한다.");
+            report.AppendLine("  시드마다 부호가 갈리는 것은 정상이다. 고리가 발화점을");
+            report.AppendLine("  가두기도 하고, 발화점이 고리 밖이면 아무 일도 안 한다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
         /// <remarks>
         /// 편성 — 미션 1 편성과 <see cref="SeasonFleet"/> 표준 편성을 <b>둘 다</b>,
         /// 각각 제때 출동한 쪽과 방치한 쪽으로 넷을 돌린다.
@@ -9311,6 +9769,12 @@ namespace Bushfire.EditorTools
             public int suppressedCells;
 
             /// <summary>
+            /// 잃은 셀의 감점 가중치 합. 건물은 셀 하나가 5몫이므로
+            /// 셀 수(lostCells)만으로는 "무엇을 잃었나"가 안 보인다.
+            /// </summary>
+            public float lostWeight;
+
+            /// <summary>
             /// 이 판이 먹은 게임 분. <b>발화 대기 + 화재 시간</b>이다.
             ///
             /// 정산 유예는 여기 안 들어 있다 — 벤치는 Report에 닿으면 멈춘다.
@@ -9389,9 +9853,16 @@ namespace Bushfire.EditorTools
         /// </param>
         private static ScoreParts RunMissionWith(SimConfig config, int seed, int missionNumber,
                                                  int helis, Game.PlayerProfile profile = null,
-                                                 bool orderLines = false, bool idle = false)
+                                                 bool orderLines = false, bool idle = false,
+                                                 System.Action<FireGrid> prepare = null)
         {
             var grid = new FireGrid(config);
+
+            // 불이 나기 전에 지도에 손을 대는 자리. 비화재 계절의 방화선이
+            // 여기로 들어온다. 규모 계수는 발화 때 곱해지는데 방화선 셀은
+            // 연료가 0이라 몇 배를 곱해도 0이다 — 순서가 안 엮인다.
+            prepare?.Invoke(grid);
+
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
@@ -9486,6 +9957,7 @@ namespace Bushfire.EditorTools
                 retardantTouched = grid.RetardantTouchedCells,
                 retardantHeated = grid.RetardantHeatedCells,
                 suppressedCells = grid.SuppressedCount,
+                lostWeight = grid.LostLossWeight,
                 gameMinutes = endedAtSim * toGameMin,
                 graceGameMinutes = config.ReportGraceGameMinutes,
             };
@@ -10219,7 +10691,8 @@ namespace Bushfire.EditorTools
         private static ScoreParts[] RunMissionsParallel(SimConfig[] configs, int[] seeds,
                                                         int missionNumber, int helis, int degree,
                                                         Game.PlayerProfile[] profiles = null,
-                                                        bool idle = false)
+                                                        bool idle = false,
+                                                        System.Action<FireGrid> prepare = null)
         {
             int count = configs.Length;
             var results = new ScoreParts[count];
@@ -10244,7 +10717,7 @@ namespace Bushfire.EditorTools
                     {
                         results[k] = RunMissionWith(configs[k], seeds[k], missionNumber, helis,
                                                     profiles != null ? profiles[k] : null,
-                                                    idle: idle);
+                                                    idle: idle, prepare: prepare);
                     }
                     catch (System.Exception e)
                     {
