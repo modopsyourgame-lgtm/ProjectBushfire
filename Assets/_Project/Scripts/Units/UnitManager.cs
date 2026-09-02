@@ -136,42 +136,8 @@ namespace Bushfire.Units
 
         public void Tick(float dt, FireGrid grid)
         {
-            UpdateCrewUmbrella();
             SampleCrewExposure();
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
-        }
-
-        /// <summary>
-        /// 방어 살수 중인 소방차 곁의 대원에게 그 보호를 나눠 준다.
-        ///
-        /// <b>여기서 계산하는 이유</b> — 대원이 소방차 목록을 알게 하면 유닛끼리
-        /// 서로를 참조하게 된다. 둘을 다 쥔 것은 이쪽이므로 여기서 채워 준다.
-        ///
-        /// 실제 소방에서도 대원은 차량 뒤에 붙는다. 게임적으로는 <b>배치 판단</b>이
-        /// 생긴다 — 차 옆에 두면 안전하지만 화선을 넓게 못 잡고, 떨어뜨리면
-        /// 일은 되는데 죽는다.
-        /// </summary>
-        private void UpdateCrewUmbrella()
-        {
-            if (crews.Count == 0) return;
-
-            float radius = config.CrewUmbrellaRadiusCells;
-            float shelter = config.CrewUmbrellaDangerMultiplier;
-
-            foreach (CrewSquad crew in crews)
-            {
-                crew.UmbrellaShelter = 1f;
-                if (crew.Lost || crew.IsAboard || radius <= 0f) continue;
-
-                foreach (FireTruck truck in trucks)
-                {
-                    if (truck.Lost || !truck.DefensiveSpray) continue;
-                    if (Vector2.Distance(crew.Position, truck.Position) > radius) continue;
-
-                    crew.UmbrellaShelter = shelter;
-                    break;
-                }
-            }
         }
 
         /// <summary>실행 커버리지용. 대원이 판 방화선 셀 수 합계.</summary>
@@ -210,7 +176,6 @@ namespace Bushfire.Units
         /// 잦으면 두 번째 수단(방화선 작업 중 부분 보호)이 필요하다는 뜻이다.
         /// </summary>
         public int CrewDangerTicks { get; private set; }
-        public int CrewDangerOutsideUmbrellaTicks { get; private set; }
 
         /// <summary>
         /// 대원이 <b>일하는 동안</b> 가장 가까운 소방차까지의 거리. 누계와 표본 수다.
@@ -229,7 +194,6 @@ namespace Bushfire.Units
         /// "코드에 있는데 실행되지 않는" 것이 문제였고, 우산이 그렇게 될
         /// 자리다 — 대원은 구조적으로 소방차에서 멀리 일한다.
         /// </summary>
-        public int CrewUmbrellaTicks { get; private set; }
         public int CrewGroundShelterTicks { get; private set; }
 
         /// <summary>완주 실패 원인을 가르는 합계. 자세한 것은 CrewSquad 쪽 주석에.</summary>
@@ -285,9 +249,6 @@ namespace Bushfire.Units
                 // 우산이 실제로 걸린 틱. 전제는 "대원이 위험 구역에 있었나"다.
                 // 안 걸리는 기능이 조용히 남는 것을 막는다 — 이 값이 0이면
                 // 우산은 없는 것과 같다.
-                if (crew.UmbrellaShelter < 1f) CrewUmbrellaTicks++;
-                else CrewDangerOutsideUmbrellaTicks++;
-
                 if (crew.GroundShelter < 1f) CrewGroundShelterTicks++;
             }
 
