@@ -6792,6 +6792,118 @@ namespace Bushfire.EditorTools
         /// 완주율이 이 벤치의 지표이므로 넉넉히 준다.</summary>
         private const int CrewLineCells = 40;
 
+        /// <remarks>편성 — <see cref="SeasonFleet"/> 표준 편성. 이탈 빠름15.</remarks>
+        /// <summary>
+        /// 소방차가 못 보는 <b>안쪽 셀</b>이 실제로 몇 개나 있나.
+        ///
+        /// 대원을 안쪽 정리로 옮기는 안이 여기에 걸린다. 안쪽이 늘 0에 가까우면
+        /// 그 안은 성립하지 않는다 — 새 역할을 만들어도 할 일이 없다.
+        ///
+        /// <b>동시 존재 수를 본다. 누계가 아니다.</b> 커버리지의 잔불 8,796셀은
+        /// 판 전체 누계이고, 화선이 지나간 자리는 잠깐 안쪽이 됐다가 소진된다.
+        /// 누계가 크다고 어느 순간에 할 일이 있는 것이 아니다.
+        ///
+        /// <b>규모 축으로 가른다.</b> 안쪽은 불이 커야 생긴다 — 작은 불은
+        /// 통제되기 전에 다 타 버려 안쪽이 남을 시간이 없다.
+        /// 미션 1·5·9가 규모 ×1.0·×2.0·×3.0을 만든다.
+        ///
+        /// 통제 여부도 함께 찍는다. 안쪽이 문제가 되는 것은 <b>통제 전</b>이므로,
+        /// 통제된 판과 못 한 판을 섞으면 값이 흐려진다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Inner Cells")]
+        public static void RunInnerCellsBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            var rungs = new[]
+            {
+                (scale: 1.0f, mission: 1),
+                (scale: 2.0f, mission: 5),
+                (scale: 3.0f, mission: 9),
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[안쪽 셀] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 이탈 빠름15");
+            report.AppendLine("  안쪽 = 타는데 미착화 이웃이 없는 셀. 소방차가 통제 전에는 후보로 안 삼는다.");
+            report.AppendLine("  동시 존재 수다 — 누계가 아니다.");
+            report.AppendLine();
+            report.AppendLine("  규모  통제된판  안쪽 최대(중앙/최대)  안쪽 평균  안쪽>0 틱%  끝난시점둘레  판분");
+
+            foreach ((float scale, int mission) in rungs)
+            {
+                var maxima = new List<float>();
+                var means = new List<float>();
+                var nonZero = new List<float>();
+                var fronts = new List<float>();
+                var minutes = new List<float>();
+                int contained = 0;
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
+                    if (config == null) return;
+
+                    int innerMax = 0, frontMax = 0;
+                    double innerSum = 0.0;
+                    int ticks = 0, nz = 0;
+                    bool wasContained = false;
+
+                    ScoreParts part = RunMissionWith(
+                        config, seed, mission, 0,
+                        SeasonFleet.ProfileFor(catalog, mission),
+                        evacMargin: EvacFastMargin,
+                        crewProbe: (grid, units) =>
+                        {
+                            innerMax = grid.InnerCellsMax;
+                            innerSum = grid.InnerCellsSum;
+                            ticks = grid.InnerSampleTicks;
+                            nz = grid.InnerNonZeroTicks;
+                            // 판이 끝난 시점 값이다. 최대가 아니다 —
+                            // 처음에 "화선 최대"로 적었다가 열 이름이 값과
+                            // 안 맞았다. 끝난 시점 둘레는 통제된 판에서 0에
+                            // 가깝고 판제한까지 간 판에서만 크다.
+                            frontMax = grid.PerimeterTotalCells;
+                            wasContained = grid.ActiveFrontCells == 0;
+                        });
+
+                    if (wasContained) contained++;
+
+                    maxima.Add(innerMax);
+                    means.Add(ticks > 0 ? (float)(innerSum / ticks) : 0f);
+                    nonZero.Add(ticks > 0 ? nz * 100f / ticks : 0f);
+                    fronts.Add(frontMax);
+                    minutes.Add(part.gameMinutes);
+                }
+
+                float Mid(List<float> v) { v.Sort(); return v[v.Count / 2]; }
+                float Max(List<float> v) { v.Sort(); return v[v.Count - 1]; }
+                float Mean(List<float> v)
+                {
+                    float t = 0f;
+                    foreach (float x in v) t += x;
+                    return t / v.Count;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  ×{0:F1} {1,7}/{2,-3} {3,12:F0} /{4,-8:F0} {5,10:F1} {6,10:F1}% {7,9:F0} {8,6:F0}",
+                    scale, contained, LargeFireSeeds.Length,
+                    Mid(maxima), Max(maxima), Mean(means), Mean(nonZero),
+                    Mid(fronts), Mid(minutes)));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  읽는 법");
+            report.AppendLine("    안쪽 최대가 한 자릿수면 → 대원을 안쪽 정리로 옮기는 안은 성립 안 한다.");
+            report.AppendLine("    화선 최대와 견줘 볼 것 — 안쪽이 화선의 몇 %인가가 '두 유닛이 나눌");
+            report.AppendLine("    만한 일이 있나'의 답이다.");
+            report.AppendLine("    안쪽>0 틱%가 낮으면 잠깐씩만 생긴다는 뜻이라 전담 유닛을 둘 값이 없다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
         /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9 · 규모 ×3.0).
         /// 이탈은 빠른 반응(15초)으로 고정한다 — 이탈 없는 쪽은 기준선이 아니다.

@@ -429,6 +429,23 @@ namespace Bushfire.Sim
         public int ActiveFrontCells { get; private set; }
 
         /// <summary>
+        /// <b>안쪽 셀</b> — 타고 있는데(연소·착화·잔불) 미착화 이웃이 없는 셀.
+        ///
+        /// 소방차가 못 보는 자리다. <c>TryFindSuppressibleCell</c>이 통제 전에는
+        /// 활성 화선만 후보로 삼으므로(HasUnburntNeighbour 한정) 안쪽은
+        /// 아무도 안 끈다. 통제 후에야 잔불정리로 넘어가 돌아온다.
+        ///
+        /// <b>동시 존재 수를 센다. 누계가 아니다.</b> 누계로 세면 "할 일이 많다"로
+        /// 오독된다 — 화선이 지나간 자리는 잠깐 안쪽이 됐다가 소진되므로
+        /// 누계는 크지만 어느 순간에도 몇 개 없을 수 있다.
+        /// </summary>
+        public int InnerCells { get; private set; }
+        public int InnerCellsMax { get; private set; }
+        public double InnerCellsSum { get; private set; }
+        public int InnerSampleTicks { get; private set; }
+        public int InnerNonZeroTicks { get; private set; }
+
+        /// <summary>
         /// 화재 둘레 전체(셀). 불이 손댄 셀 중 미착화 셀과 맞닿은 것의 수다.
         /// 통제율의 분모 — 이 중 몇 %가 더 나아갈 수 없게 됐는지를 잰다.
         /// </summary>
@@ -2327,6 +2344,11 @@ namespace Bushfire.Sim
             SmoulderingCount = 0;
             SmoulderedCellsTotal = 0;
             ReignitionsTotal = 0;
+            InnerCells = 0;
+            InnerCellsMax = 0;
+            InnerCellsSum = 0.0;
+            InnerSampleTicks = 0;
+            InnerNonZeroTicks = 0;
             MaxRadiusCells = 0f;
             MaxDownwindCells = 0f;
             MaxUpwindCells = 0f;
@@ -2763,6 +2785,7 @@ namespace Bushfire.Sim
             int smouldering = 0;
             int perimeter = 0;
             int front = 0;
+            int inner = 0;
             int boundary = 0;
             float burningSumX = 0f, burningSumY = 0f; int burningSamples = 0;
             float touchedSumX = 0f, touchedSumY = 0f; int touchedSamples = 0;
@@ -2961,6 +2984,8 @@ namespace Bushfire.Sim
                                 touchesUnburnt = HasUnburntNeighbour(x, y);
                             }
 
+                            if (!touchesUnburnt) inner++;
+
                             if (touchesUnburnt)
                             {
                                 perimeter++;
@@ -2989,6 +3014,7 @@ namespace Bushfire.Sim
                             // 잔불도 미착화 가연지에 닿아 있으면 되살아나 번질 수 있다.
                             // 화선에는 넣지 않는다 — 지금 번지는 중은 아니므로.
                             if (HasUnburntNeighbour(x, y)) { front++; AddFireFront(i); }
+                            else inner++;
                             AddLoss(i, ref lost, ref lostLossWeight);
                             break;
                         case CellState.Suppressed: suppressed++; break;
@@ -3066,6 +3092,12 @@ namespace Bushfire.Sim
             SmoulderingCount = smouldering;
             PerimeterCells = perimeter;
             ActiveFrontCells = front;
+
+            InnerCells = inner;
+            InnerCellsMax = Mathf.Max(InnerCellsMax, inner);
+            InnerCellsSum += inner;
+            InnerSampleTicks++;
+            if (inner > 0) InnerNonZeroTicks++;
             RetardantCells = retardantCount;
             WetBlockCells = wetBlockCount;
             RetardantHeldCells += heldCount;
