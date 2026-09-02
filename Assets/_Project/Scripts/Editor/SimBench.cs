@@ -6701,7 +6701,12 @@ namespace Bushfire.EditorTools
             Row("대원 자리 보호", total.groundShelterTicks, total.crewDangerTicks > 0,
                 "대원이 위험 구역에 있었음");
 
-            // 소실 항등식 검사. 일반 연료 배수가 전부 1.0이라는 전제 위에 선다.
+            // 소실 집계 검사.
+            //
+            // 건물은 이제 지도 전체로 센다(CountLostAssets). 반경 안 값과
+            // 모집단이 달라 예전 항등식이 안 선다 — 부등식만 검사한다.
+            //
+            // 예전 항등식은 일반 연료 배수가 전부 1.0이라는 전제 위에 섰다.
             //   weight = (count − assetCount) + assetWeight
             // 도로·수면은 배수 0.0이지만 소실 상태가 될 수 없어 안 세어진다.
             // 그 전제가 깨지면 여기서 잡힌다 — 마을 감점을 상한 밖으로 뺀 계산이
@@ -6718,15 +6723,15 @@ namespace Bushfire.EditorTools
                 assetWeightSum += r.assetLostWeight;
             }
 
-            float expected = (lostSum - assetCells) + assetWeightSum;
-            bool identityOk = Mathf.Abs(expected - weightSum) < 1f;
+            // 반경 안 가중치는 셀 수 이상이어야 한다(배수 ≥ 1).
+            bool sane = weightSum >= lostSum - 0.5f;
 
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "    {0} 소실 항등식 — 가중치 {1:F0} 대 (일반 {2:F0} + 자산 {3:F0}) = {4:F0}",
-                identityOk ? " " : "✘", weightSum, lostSum - assetCells,
-                assetWeightSum, expected));
+                "    {0} 소실 — 반경 안 셀 {1:F0} · 가중치 {2:F0} · " +
+                "지도 전체 자산 셀 {3:F0} · 가중치 {4:F0}",
+                sane ? " " : "✘", lostSum, weightSum, assetCells, assetWeightSum));
 
-            if (!identityOk) problems.Add("소실 항등식");
+            if (!sane) problems.Add("소실 집계");
 
             sb.AppendLine(problems.Count == 0
                 ? "    ✔ 전제가 성립하는 경로는 전부 한 번 이상 돌았다."
@@ -6931,6 +6936,180 @@ namespace Bushfire.EditorTools
 
         /// <remarks>편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9). 이탈 빠름15.</remarks>
         /// <summary>
+        /// 대원이 마을에 <b>언제</b> 도착하고 언제 끝내고 불이 언제 닿나.
+        ///
+        /// 순직의 원인을 "보호가 약하다"로 보면 대원이 불 옆에서 버티는 유닛이
+        /// 된다. 그건 대원이 아니다 — 실제 house defence의 APZ는 불이 오기
+        /// <b>한참 전에</b> 만들고 대원은 불이 지나갈 때 물러나 있는다.
+        ///
+        /// 그러면 손잡이는 보호가 아니라 <b>시간</b>이다. 셋의 순서를 잰다.
+        ///   도착   대원이 마을 둘레에 들어선 시각
+        ///   완성   고리를 다 두른 시각
+        ///   불     화두가 그 마을에 닿은 시각
+        ///
+        /// 도착 &lt; 완성 &lt; 불 이면 제때 한 것이고,
+        /// 완성 전에 불이 닿으면 정책이 늦은 것이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Village Timing")]
+        public static void RunVillageTimingProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[마을 시각] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 마을 방어");
+            report.AppendLine("  대원 도착 · 고리 완성 · 불 도달의 순서를 잰다(게임 분).");
+            report.AppendLine();
+
+            int reached = 0, arrivedBefore = 0, doneBefore = 0, neverDone = 0, neverArrived = 0;
+            var gaps = new List<float>();
+            var arriveTimes = new List<float>();
+            var fireTimes = new List<float>();
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
+                if (config == null) return;
+
+                List<FireGrid.AssetCluster> villages = null;
+                float[] arrive = null, done = null, fire = null;
+
+                RunMissionWith(
+                    config, seed, Mission, 0,
+                    SeasonFleet.ProfileFor(catalog, Mission),
+                    evacMargin: EvacFastMargin,
+                    villageDefence: true,
+                    tickProbe: (grid, units, minutes) =>
+                    {
+                        if (villages == null)
+                        {
+                            villages = grid.FindAssetClusters();
+                            arrive = new float[villages.Count];
+                            done = new float[villages.Count];
+                            fire = new float[villages.Count];
+
+                            for (int i = 0; i < villages.Count; i++)
+                            {
+                                arrive[i] = -1f;
+                                done[i] = -1f;
+                                fire[i] = -1f;
+                            }
+                        }
+
+                        for (int i = 0; i < villages.Count; i++)
+                        {
+                            FireGrid.AssetCluster v = villages[i];
+                            float radius = v.Radius + 3f;
+
+                            if (arrive[i] < 0f)
+                            {
+                                foreach (Units.CrewSquad crew in units.Crews)
+                                {
+                                    if (crew.Lost) continue;
+                                    if (Vector2.Distance(crew.Position, v.Centre) > radius) continue;
+
+                                    arrive[i] = minutes;
+                                    break;
+                                }
+                            }
+
+                            // 매 틱 고리를 다 훑으면 비싸다. 도착한 마을만,
+                            // 그리고 아직 완성 안 된 것만 본다.
+                            if (arrive[i] >= 0f && done[i] < 0f
+                                && JudgeVillage(grid, v).RingComplete)
+                                done[i] = minutes;
+
+                            if (fire[i] >= 0f) continue;
+
+                            int r = Mathf.CeilToInt(radius);
+                            bool burning = false;
+
+                            for (int dy = -r; dy <= r && !burning; dy += 2)
+                            {
+                                for (int dx = -r; dx <= r && !burning; dx += 2)
+                                {
+                                    int x = v.Centre.x + dx, y = v.Centre.y + dy;
+                                    if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height)
+                                        continue;
+
+                                    if (grid.GetCell(x, y).state != CellState.Unburnt)
+                                        burning = true;
+                                }
+                            }
+
+                            if (burning) fire[i] = minutes;
+                        }
+                    });
+
+                if (villages == null) continue;
+
+                for (int i = 0; i < villages.Count; i++)
+                {
+                    if (fire[i] < 0f) continue;   // 불이 안 닿은 마을은 논외
+
+                    reached++;
+                    fireTimes.Add(fire[i]);
+
+                    if (arrive[i] < 0f) { neverArrived++; continue; }
+
+                    arriveTimes.Add(arrive[i]);
+                    if (arrive[i] < fire[i]) arrivedBefore++;
+
+                    if (done[i] < 0f) { neverDone++; continue; }
+
+                    if (done[i] < fire[i]) doneBefore++;
+                    gaps.Add(fire[i] - done[i]);
+                }
+            }
+
+            float Mean(List<float> v)
+            {
+                if (v.Count == 0) return 0f;
+                float t = 0f;
+                foreach (float x in v) t += x;
+                return t / v.Count;
+            }
+
+            report.AppendLine($"  불이 닿은 마을 {reached}개 (12판 합계)");
+            report.AppendLine();
+            report.AppendLine($"    대원이 아예 안 간 마을        {neverArrived}");
+            report.AppendLine($"    갔지만 고리를 못 끝낸 마을    {neverDone}");
+            report.AppendLine($"    불보다 먼저 도착한 마을       {arrivedBefore}");
+            report.AppendLine($"    불보다 먼저 완성한 마을       {doneBefore}");
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "    평균 — 대원 도착 {0:F1}분 · 불 도달 {1:F1}분",
+                Mean(arriveTimes), Mean(fireTimes)));
+
+            if (gaps.Count > 0)
+            {
+                gaps.Sort();
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    완성 → 불 도달까지 여유 — 중앙 {0:F1}분 · 최소 {1:F1} · 최대 {2:F1}",
+                    gaps[gaps.Count / 2], gaps[0], gaps[gaps.Count - 1]));
+                report.AppendLine("    음수면 불이 먼저 닿았다는 뜻이다.");
+            }
+            else
+            {
+                report.AppendLine("    완성한 마을이 없어 여유를 못 쟀다.");
+            }
+
+            report.AppendLine();
+            report.AppendLine("  읽는 법");
+            report.AppendLine("    '아예 안 간 마을'이 많으면 정책이 한 마을만 붙잡고 있는 것이다.");
+            report.AppendLine("    '못 끝낸 마을'이 많으면 도착은 하는데 시간이 모자란 것이다.");
+            report.AppendLine("    여유가 음수면 불이 먼저 온다 — 더 일찍 출발해야 한다.");
+            report.AppendLine("    보호를 키우는 것으로는 어느 쪽도 안 풀린다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
+        /// <remarks>편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9). 이탈 빠름15.</remarks>
+        /// <summary>
         /// 마을이 실제로 얼마나 타나, 그리고 마을 방어가 점수를 왜 깎았나.
         ///
         /// <b>둘을 한 판에 잰다.</b> 앞 표의 "마을 소실 24셀"은
@@ -6953,11 +7132,11 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[마을 소실] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성");
-            report.AppendLine("  점수의 '마을 소실'은 발화점 반경 60셀 안만 센다(lostAssessRadiusCells).");
-            report.AppendLine("  지도 전체 값을 나란히 놓아 그 차이를 본다.");
+            report.AppendLine("  둘 다 지도 전체다. '프로브집계'는 state != Unburnt를 세고");
+            report.AppendLine("  '점수집계'는 IsLostState(진화된 셀 제외)를 센다 — 그 차이만큼 다르다.");
             report.AppendLine();
             report.AppendLine("  ── 1. 마을이 실제로 얼마나 타나 (판당 평균) ──");
-            report.AppendLine("  조건        건물총수  지도전체소실  반경안소실  닿은마을  통째로탄마을  " +
+            report.AppendLine("  조건        건물총수  프로브집계  점수집계  닿은마을  통째로탄마을  " +
                               "닿았을때 탄비율");
 
             var costRows = new List<string>();
@@ -7078,9 +7257,8 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             report.AppendLine("  '통째로탄마을' = 건물 셀의 9할 이상이 탄 마을이다.");
             report.AppendLine("  '닿았을때 탄비율'이 낮으면 불이 마을 가장자리만 스치고 지나간다는 뜻이다.");
-            report.AppendLine("  지도전체소실이 반경안소실보다 크게 많으면, 점수가 마을 손실을");
-            report.AppendLine("  구조적으로 과소평가하고 있는 것이다 — 그러면 손댈 곳은");
-            report.AppendLine("  assetLossScale이 아니라 lostAssessRadiusCells다.");
+            report.AppendLine("  건물은 이제 지도 전체로 센다(CountLostAssets). 예전에는 발화점");
+            report.AppendLine("  반경 60셀 안만 세어 점수가 실제의 30%만 봤다.");
 
             Debug.Log(report.ToString());
         }
@@ -11420,6 +11598,7 @@ namespace Bushfire.EditorTools
                                                  float evacMargin = 0f,
                                                  bool orderCrewLines = false,
                                                  bool villageDefence = false,
+                                                 System.Action<FireGrid, Units.UnitManager, float> tickProbe = null,
                                                  System.Action<FireGrid, Units.UnitManager> crewProbe = null)
         {
             var grid = new FireGrid(config);
@@ -11462,6 +11641,10 @@ namespace Bushfire.EditorTools
                     break;
                 }
                 if (mission.Phase != Game.MissionPhase.Active) continue;
+
+                // 매 틱 표본. 시각을 재는 것은 끝난 뒤로는 못 한다 —
+                // "언제 도착했나"는 그 순간에만 알 수 있다.
+                tickProbe?.Invoke(grid, units, mission.ElapsedGameMinutes);
 
                 // 위험한 유닛을 뺀다. 명령보다 먼저다 — 뺀 유닛에 다시 진화
                 // 명령을 내리면 그 자리에서 제자리걸음을 한다.

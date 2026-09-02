@@ -210,9 +210,13 @@ namespace Bushfire.Game
                 origins.Add(new Vector2(mission.IgnitionCell.x + 0.5f,
                                         mission.IgnitionCell.y + 0.5f));
 
+            // 반경 안 소실. 건물도 섞여 있으므로 그 몫을 빼야 중복이 안 된다.
             grid.CountLostWithinAny(origins, config.LostAssessRadiusCells,
                                     out int lostCells, out float lostWeight,
-                                    out int assetLostCells, out float assetLostWeight);
+                                    out _, out float assetWeightInRadius);
+
+            // 마을은 지도 전체로 센다. 규칙이 다른 이유는 CountLostAssets 주석에.
+            grid.CountLostAssets(out int assetLostCells, out float assetLostWeight);
 
             // 진화 점수는 절대 셀 수가 아니라 '불의 몇 %를 막았나'로 잰다.
             // 절대 수로 재면 늦게 도착해 크게 키운 판이 끌 셀이 많아 항상 이긴다.
@@ -309,7 +313,7 @@ namespace Bushfire.Game
             // 예전에는 건물 배수 5가 lostWeight 한 곳에만 들어가 상한에
             // 통째로 먹혔다. 마을 하나가 100셀이면 감점 500인데 전형 소실이
             // 15,000이라 3%였고, 그 3%마저 상한이 지웠다 — 두 번 지워졌다.
-            float generalLostWeight = lostWeight - assetLostWeight;
+            float generalLostWeight = lostWeight - assetWeightInRadius;
             float lostPenaltyRaw = generalLostWeight * config.LostCellPenalty;
 
             // 마을 소실은 상한 밖이다. assetLossScale은 1.0으로 시작한다 —
