@@ -446,6 +446,19 @@ namespace Bushfire.Sim
         public int InnerNonZeroTicks { get; private set; }
 
         /// <summary>
+        /// 마을(건물) 셀이 붙은 경로. 둘레 방화선으로 막히는 것과 아닌 것을 가른다.
+        ///
+        ///   지상 전파   이웃에서 번져 왔다 — <b>둘레 선이 막는다</b>
+        ///   비화 계보   불티가 근처에 떨어져 거기서 번져 왔다 — 선 안쪽이면 못 막는다
+        ///   직접 착지   불티가 그 셀에 바로 떨어졌다 — <b>선이 소용없다</b>
+        ///
+        /// 비화 쪽이 대부분이면 마을 방어의 답은 둘레가 아니라 불티 순찰이다.
+        /// </summary>
+        public int AssetIgnitedByGround { get; private set; }
+        public int AssetIgnitedBySpotLineage { get; private set; }
+        public int AssetIgnitedBySpotLanding { get; private set; }
+
+        /// <summary>
         /// 화재 둘레 전체(셀). 불이 손댄 셀 중 미착화 셀과 맞닿은 것의 수다.
         /// 통제율의 분모 — 이 중 몇 %가 더 나아갈 수 없게 됐는지를 잰다.
         /// </summary>
@@ -1446,6 +1459,19 @@ namespace Bushfire.Sim
             TotalIgnitions++;
             cells[i].ignitionTime = SimClock;
 
+            // 마을(건물) 셀이 어떻게 붙었나. 둘레 방화선으로 막을 수 있는 것과
+            // 못 막는 것을 가른다 — 불티는 선을 넘는다.
+            //
+            // 실제 소방에서도 집을 태우는 것의 대부분이 불티다. 둘레를 둘렀는데
+            // 마을이 비화로 타면 "둘레 방어는 안 된다"가 아니라 "불티 순찰이
+            // 빠졌다"가 맞는 결론이다. 그걸 가르지 못하면 잘못 닫는다.
+            if (cells[i].fuel != null && cells[i].fuel.LossPenaltyMultiplier > 1f)
+            {
+                if (pendingSpotParent != 0) AssetIgnitedBySpotLanding++;
+                else if (cells[i].fromSpotFire) AssetIgnitedBySpotLineage++;
+                else AssetIgnitedByGround++;
+            }
+
             float rawRate = EstimateSpreadRate(x, y, out float distance, out float elapsed,
                                                out int parentIndex);
 
@@ -2349,6 +2375,9 @@ namespace Bushfire.Sim
             InnerCellsSum = 0.0;
             InnerSampleTicks = 0;
             InnerNonZeroTicks = 0;
+            AssetIgnitedByGround = 0;
+            AssetIgnitedBySpotLineage = 0;
+            AssetIgnitedBySpotLanding = 0;
             MaxRadiusCells = 0f;
             MaxDownwindCells = 0f;
             MaxUpwindCells = 0f;
@@ -3581,6 +3610,94 @@ namespace Bushfire.Sim
             }
 
             return total > 0 ? bare / (float)total : 0f;
+        }
+
+        /// <summary>지도에 놓인 마을 하나.</summary>
+        public readonly struct AssetCluster
+        {
+            public readonly Vector2Int Centre;
+            public readonly int Cells;
+            public readonly float Radius;
+
+            public AssetCluster(Vector2Int centre, int cells, float radius)
+            {
+                Centre = centre;
+                Cells = cells;
+                Radius = radius;
+            }
+        }
+
+        /// <summary>
+        /// 마을을 <b>전부</b> 찾는다. 벤치가 아니라 여기에 두는 이유 —
+        /// 렌더·UI가 나중에 "지킬 곳"을 표시할 때 같은 것을 써야 한다.
+        /// 벤치에 두면 그때 옮기게 되고, 옮기다 두 벌이 된다.
+        ///
+        /// 씨앗에서 이웃으로 번지는 단순 채우기다. 마을이 넷이고 서로
+        /// 50셀 떨어져 있으므로(villageMinSpacingCells) 붙을 일이 없다.
+        /// </summary>
+        public List<AssetCluster> FindAssetClusters(int minCells = 8)
+        {
+            var found = new List<AssetCluster>();
+            var seen = new bool[cells.Length];
+            var queue = new Queue<int>();
+            var members = new List<int>();
+
+            bool IsAsset(int index) =>
+                cells[index].fuel != null && cells[index].fuel.LossPenaltyMultiplier > 1f;
+
+            for (int start = 0; start < cells.Length; start++)
+            {
+                if (seen[start] || !IsAsset(start)) continue;
+
+                members.Clear();
+                queue.Clear();
+                queue.Enqueue(start);
+                seen[start] = true;
+
+                while (queue.Count > 0)
+                {
+                    int index = queue.Dequeue();
+                    members.Add(index);
+
+                    int cx = index % Width, cy = index / Width;
+
+                    // 마을 안에 도로가 지나가므로 8방향 + 한 칸 건너뛰기까지 본다.
+                    // 4방향만 보면 길 하나에 마을이 둘로 갈린다.
+                    for (int dy = -2; dy <= 2; dy++)
+                    {
+                        for (int dx = -2; dx <= 2; dx++)
+                        {
+                            int nx = cx + dx, ny = cy + dy;
+                            if (!InBounds(nx, ny)) continue;
+
+                            int n = ny * Width + nx;
+                            if (seen[n] || !IsAsset(n)) continue;
+
+                            seen[n] = true;
+                            queue.Enqueue(n);
+                        }
+                    }
+                }
+
+                if (members.Count < minCells) continue;
+
+                long sx = 0, sy = 0;
+                foreach (int index in members) { sx += index % Width; sy += index / Width; }
+
+                var centre = new Vector2Int((int)(sx / members.Count), (int)(sy / members.Count));
+
+                float radius = 0f;
+                foreach (int index in members)
+                {
+                    float dx = index % Width - centre.x;
+                    float dy = index / Width - centre.y;
+                    radius = Mathf.Max(radius, Mathf.Sqrt(dx * dx + dy * dy));
+                }
+
+                found.Add(new AssetCluster(centre, members.Count, radius));
+            }
+
+            return found;
         }
 
         /// <summary>연료를 덮어쓴다. 범위 밖이면 조용히 무시 — 선형 지형지물이 맵 밖으로 삐져나가도 된다.</summary>
