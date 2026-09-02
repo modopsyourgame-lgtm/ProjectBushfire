@@ -6453,6 +6453,82 @@ namespace Bushfire.EditorTools
             return pulled;
         }
 
+        /// <summary>
+        /// 그 판에 <b>실제로 적용된</b> 핵심 설정을 표 머리에 찍는다.
+        ///
+        /// <b>왜 필요한가.</b> 실행 커버리지는 "경로가 도는가"를 본다.
+        /// 그런데 <c>lostCellPenalty</c> 0처럼 <b>경로는 도는데 곱해지는 값이
+        /// 0</b>인 경우가 있고, 그건 커버리지의 사각지대다. 실제로 이번 세션에
+        /// 벤치 14곳이 소실 감점 0으로 돌았고 아무 계기도 안 걸렸다.
+        ///
+        /// <b>벤치가 넘긴 인자가 아니라 config에서 읽는다.</b> 애셋이 코드
+        /// 기본값을 덮는 함정이 이 프로젝트에 네 번 있었다 — 인자를 찍으면
+        /// "무엇을 시키려 했나"이지 "무엇이 적용됐나"가 아니다.
+        ///
+        /// <b>기본과 다른 값은 표시한다.</b> 기준은 <c>SimConfig.asset</c>이다.
+        /// <c>penalty:false</c> 같은 것이 표 머리에서 바로 보였어야 한다.
+        /// </summary>
+        /// <param name="benchNote">
+        /// config에 없는 것 — 편성·이탈 정책처럼 벤치가 정하는 조건.
+        /// </param>
+        private static string DescribeSettings(SimConfig config, string benchNote = null)
+        {
+            var baseline = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+
+            var sb = new StringBuilder();
+            sb.AppendLine("  [설정] 그 판에 실제로 적용된 값 — ⚠는 애셋 기본과 다르다");
+
+            void Row(string name, float applied, float assetValue, string unit = "")
+            {
+                bool differs = baseline != null && Mathf.Abs(applied - assetValue) > 0.0001f;
+
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0} {1,-16} {2,10:G}{3}{4}",
+                    differs ? "⚠" : " ", name, applied, unit,
+                    differs ? $"   (애셋 {assetValue:G})" : ""));
+            }
+
+            void Flag(string name, bool applied, bool assetValue)
+            {
+                bool differs = baseline != null && applied != assetValue;
+
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0} {1,-16} {2,10}{3}",
+                    differs ? "⚠" : " ", name, applied ? "켬" : "끔",
+                    differs ? $"   (애셋 {(assetValue ? "켬" : "끔")})" : ""));
+            }
+
+            Row("소실 감점 단가", config.LostCellPenalty,
+                baseline != null ? baseline.LostCellPenalty : 0f);
+            Row("상한 비율", config.LostPenaltyCapFraction,
+                baseline != null ? baseline.LostPenaltyCapFraction : 0f);
+            Row("수익 배율", config.IgnitionRevenueMultiplier,
+                baseline != null ? baseline.IgnitionRevenueMultiplier : 0f);
+            Row("마을 감점 배율", config.AssetLossScale,
+                baseline != null ? baseline.AssetLossScale : 0f);
+            Row("순직 감점", config.CrewDeathPenalty,
+                baseline != null ? baseline.CrewDeathPenalty : 0f, "/명");
+            Flag("비화", config.SpotFireEnabled,
+                 baseline == null || baseline.SpotFireEnabled);
+            Row("판 제한", config.MissionLimitGameHours,
+                baseline != null ? baseline.MissionLimitGameHours : 0f, "게임시간");
+            Row("정산 유예", config.ReportGraceSeconds,
+                baseline != null ? baseline.ReportGraceSeconds : 0f, "시뮬초");
+            Row("시간 배율", config.FireTimeScale,
+                baseline != null ? baseline.FireTimeScale : 0f);
+            Row("지형 과장", config.TerrainExaggeration,
+                baseline != null ? baseline.TerrainExaggeration : 0f, "배");
+            Row("유닛 속도 배율", config.UnitSpeedScale, 1f);
+
+            if (!string.IsNullOrEmpty(benchNote))
+                sb.AppendLine($"    · 벤치 조건 — {benchNote}");
+
+            if (baseline == null)
+                sb.AppendLine("    ⚠ SimConfig.asset을 못 읽어 기본값 비교를 건너뛰었다.");
+
+            return sb.ToString();
+        }
+
         /// <summary>판이 끝난 격자·유닛에서 커버리지를 읽는다. 계기가 대상을 안 건드린다 —
         /// 이미 세어 둔 값을 모으기만 한다.</summary>
         private static ScoreParts.Coverage CoverageOf(FireGrid grid, Units.UnitManager units,
@@ -6475,6 +6551,7 @@ namespace Bushfire.EditorTools
                 retardantCells = grid.RetardantCellsApplied,
                 wetBlockCells = grid.WetBlockCellsApplied,
                 dozerCellsCut = units.DozerCellsCut,
+                crewCellsCut = units.CrewCellsCut,
                 refillTrips = units.RefillTrips,
                 crewBoardings = units.CrewBoardings,
                 emergencyRetreats = units.EmergencyRetreats,
@@ -6512,6 +6589,7 @@ namespace Bushfire.EditorTools
                 total.retardantCells += c.retardantCells;
                 total.wetBlockCells += c.wetBlockCells;
                 total.dozerCellsCut += c.dozerCellsCut;
+                total.crewCellsCut += c.crewCellsCut;
                 total.refillTrips += c.refillTrips;
                 total.crewBoardings += c.crewBoardings;
                 total.emergencyRetreats += c.emergencyRetreats;
@@ -6560,6 +6638,7 @@ namespace Bushfire.EditorTools
             Row("지연제", total.retardantCells, total.seatLat > 0, "SEAT 보유");
             Row("물 띠", total.wetBlockCells, total.seatLat > 0, "LAT 보유");
             Row("불도저 방화선", total.dozerCellsCut, total.dozers > 0, "불도저 보유");
+            Row("대원 방화선", total.crewCellsCut, false, "벤치가 안 시키면 0");
 
             // 소실 항등식 검사. 일반 연료 배수가 전부 1.0이라는 전제 위에 선다.
             //   weight = (count − assetCount) + assetWeight
@@ -6612,6 +6691,168 @@ namespace Bushfire.EditorTools
         /// </summary>
         private const float EvacFastMargin = 15f;
         private const float EvacSlowMargin = 5f;
+
+        /// <summary>
+        /// 대원에게 방화선을 시킨다. <b>어떤 벤치도 이걸 안 부르고 있었다</b> —
+        /// <c>CrewSquad.OrderFirebreak</c>가 코드에 있는데 실행되지 않는
+        /// 다섯 번째 사례다(건물 연료 · 순직 감점 · 긴급 이탈 · 대원 탑승에 이어).
+        ///
+        /// <b>정책은 소방차 위치와 무관해야 한다.</b> 우산의 대가를 재는 것이
+        /// 목적인데 대원을 차 근처로 보내는 정책을 쓰면 측정이 순환한다 —
+        /// 정책이 만든 분포를 우산의 효과로 읽게 된다.
+        ///
+        /// 그래서 고정익 SEAT와 같은 기하를 쓴다 — <b>화두 앞, 바람에 직각</b>.
+        /// 대원은 느리므로 앞 거리를 SEAT(8셀)보다 멀리 잡는다.
+        /// </summary>
+        private static void OrderCrewFirebreak(FireGrid grid, Units.UnitManager units,
+                                               SimConfig config)
+        {
+            if (grid.BurningCount == 0) return;
+
+            foreach (Units.CrewSquad crew in units.Crews)
+            {
+                if (crew.Lost) continue;
+                if (crew.PlanIndex < crew.PlannedCells.Count) continue;   // 아직 파는 중
+
+                List<Vector2Int> line = BuildAerialLine(grid, config,
+                                                        CrewLineAheadCells, CrewLineCells);
+                if (line != null) crew.OrderFirebreak(line);
+            }
+        }
+
+        /// <summary>
+        /// 대원 방화선을 화두에서 몇 셀 앞에 긋나. SEAT의 8셀보다 멀다 —
+        /// 대원은 걸어가서 파야 하므로 도착 시간이 필요하다.
+        /// </summary>
+        private const float CrewLineAheadCells = 20f;
+
+        /// <summary>한 번에 계획하는 셀 수. 판당 다 못 파는 것이 정상이다 —
+        /// 완주율이 이 벤치의 지표이므로 넉넉히 준다.</summary>
+        private const int CrewLineCells = 40;
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9 · 규모 ×3.0).
+        /// 이탈은 빠른 반응(15초)으로 고정한다 — 이탈 없는 쪽은 기준선이 아니다.
+        /// </remarks>
+        /// <summary>
+        /// 소방차 우산의 대가를 잰다.
+        ///
+        /// 우산은 대원을 살리지만 <b>차 근처로 묶는다.</b> 탑승을 대안에서 뺀
+        /// 이유("보호와 작업이 배타적")가 우산에도 절반은 걸린다.
+        ///
+        /// 잴 것 셋
+        ///   (1) 방화선 완주율 — 계획한 셀 중 실제로 판 비율
+        ///   (2) 판 셀과 가장 가까운 소방차 사이 거리 — 앞으로 쏠리면 그게 대가다
+        ///   (3) 대원이 위험한데 우산 밖인 틱 비율 — 잦으면 우산만으로 부족하다
+        ///
+        /// 반경을 <b>둘로</b> 돌린다. 하나만 재면 대가의 크기는 알아도 기울기를
+        /// 모른다 — 4셀에서 대가가 크면 8셀이 답인지 우산 자체가 틀린 수단인지
+        /// 구별이 안 된다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Crew Umbrella")]
+        public static void RunCrewUmbrellaBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+
+            var passes = new[]
+            {
+                (name: "없음", radius: 0f),
+                (name: "4셀", radius: 4f),
+                (name: "8셀", radius: 8f),
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[대원 우산] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · " +
+                              "표준 편성 · 이탈 빠름15");
+            report.AppendLine("  대원 방화선은 화두 앞 20셀에 바람 직각으로 긋는다 —");
+            report.AppendLine("  소방차 위치와 무관한 정책이어야 측정이 순환하지 않는다.");
+            report.AppendLine();
+            report.AppendLine("  반경   순직  완주율  판셀  차거리중앙  차거리최대  위험틱  우산밖  진화   점수");
+
+            foreach ((string name, float radius) in passes)
+            {
+                float deaths = 0f, done = 0f, planned = 0f, cut = 0f;
+                float sup = 0f, score = 0f;
+                var distances = new List<float>();
+                int dangerTicks = 0, outside = 0;
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
+                    if (config == null) return;
+
+                    var edit = new SerializedObject(config);
+                    edit.FindProperty("crewUmbrellaRadiusCells").floatValue = radius;
+                    edit.ApplyModifiedPropertiesWithoutUndo();
+
+                    ScoreParts part = RunMissionWith(config, seed, Mission, 0,
+                                                     SeasonFleet.ProfileFor(catalog, Mission),
+                                                     evacMargin: EvacFastMargin,
+                                                     orderCrewLines: true,
+                                                     crewProbe: (grid, units) =>
+                                                     {
+                                                         foreach (Units.CrewSquad crew in units.Crews)
+                                                         {
+                                                             done += crew.PlanIndex;
+                                                             planned += crew.PlannedCells.Count;
+
+                                                             foreach (Vector2Int c in DugCells(crew))
+                                                             {
+                                                                 float best = float.MaxValue;
+                                                                 foreach (Units.FireTruck t in units.Trucks)
+                                                                     best = Mathf.Min(best,
+                                                                         Vector2.Distance(
+                                                                             new Vector2(c.x + 0.5f, c.y + 0.5f),
+                                                                             t.Position));
+
+                                                                 if (best < float.MaxValue) distances.Add(best);
+                                                             }
+                                                         }
+
+                                                         cut += units.CrewCellsCut;
+                                                         dangerTicks += units.CrewDangerTicks;
+                                                         outside += units.CrewDangerOutsideUmbrellaTicks;
+                                                     });
+
+                    deaths += part.deathsDismounted + part.deathsAboard + part.deathsWithCarrier;
+                    sup += part.suppressedCells;
+                    score += part.Final;
+                }
+
+                distances.Sort();
+
+                float mid = distances.Count > 0 ? distances[distances.Count / 2] : 0f;
+                float max = distances.Count > 0 ? distances[distances.Count - 1] : 0f;
+                float rate = planned > 0f ? done * 100f / planned : 0f;
+                float outsideRate = dangerTicks > 0 ? outside * 100f / dangerTicks : 0f;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-5} {1,6:F0} {2,6:F1}% {3,6:F0} {4,10:F1} {5,11:F1} {6,7} {7,6:F1}% {8,6:F0} {9,7:F0}",
+                    name, deaths, rate, cut / LargeFireSeeds.Length, mid, max,
+                    dangerTicks, outsideRate,
+                    sup / LargeFireSeeds.Length, score / LargeFireSeeds.Length));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  완주율이 우산과 함께 오르면 '대원이 살아서 일을 마친다'는 뜻이다.");
+            report.AppendLine("  차거리 중앙값이 우산 반경 쪽으로 쏠리면 그것이 대가다 —");
+            report.AppendLine("  멀리 있는 셀은 못 파고 끝난다는 뜻이기 때문이다.");
+            report.AppendLine("  '우산밖'이 높으면 우산만으로 부족하다 — 두 번째 수단이 필요하다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>대원이 실제로 판 셀. 계획 목록의 앞쪽 PlanIndex개다.</summary>
+        private static IEnumerable<Vector2Int> DugCells(Units.CrewSquad crew)
+        {
+            for (int i = 0; i < crew.PlanIndex && i < crew.PlannedCells.Count; i++)
+                yield return crew.PlannedCells[i];
+        }
+
 
         /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 규모 ×3.0(지금 축의 미션 9).
@@ -10364,6 +10605,7 @@ namespace Bushfire.EditorTools
                 public int retardantCells;     // 지연제
                 public int wetBlockCells;      // 물 띠 (선 살수)
                 public int dozerCellsCut;      // 불도저 방화선
+                public int crewCellsCut;       // 대원 방화선 (OrderFirebreak가 도나)
                 public int refillTrips;        // 급수 왕복
                 public int crewBoardings;      // 대원 탑승 (AboardDangerMultiplier의 전제)
                 public int emergencyRetreats;  // 긴급 이탈
@@ -10489,7 +10731,9 @@ namespace Bushfire.EditorTools
                                                  int helis, Game.PlayerProfile profile = null,
                                                  bool orderLines = false, bool idle = false,
                                                  System.Action<FireGrid> prepare = null,
-                                                 float evacMargin = 0f)
+                                                 float evacMargin = 0f,
+                                                 bool orderCrewLines = false,
+                                                 System.Action<FireGrid, Units.UnitManager> crewProbe = null)
         {
             var grid = new FireGrid(config);
 
@@ -10535,6 +10779,10 @@ namespace Bushfire.EditorTools
                 // 명령을 내리면 그 자리에서 제자리걸음을 한다.
                 if (evacMargin > 0f) EvacuateEndangered(grid, units, config, evacMargin);
 
+                // 대원 방화선. 소방차 명령과 같은 주기로 다시 준다.
+                if (orderCrewLines && mission.ElapsedGameMinutes >= nextTruck)
+                    OrderCrewFirebreak(grid, units, config);
+
                 if (idle) continue;   // 방치 — 명령을 한 번도 안 낸다
 
                 if (mission.ElapsedGameMinutes >= nextTruck)
@@ -10556,6 +10804,9 @@ namespace Bushfire.EditorTools
                     if (orderLines) OrderLineAircraft(grid, units, config);
                 }
             }
+
+            // 판이 끝난 상태에서 프로브가 읽는다. 시뮬을 안 건드린다.
+            crewProbe?.Invoke(grid, units);
 
             Game.MissionScore s = mission.Score;
 

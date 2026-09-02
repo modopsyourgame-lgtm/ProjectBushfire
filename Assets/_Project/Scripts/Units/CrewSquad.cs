@@ -76,6 +76,19 @@ namespace Bushfire.Units
         /// </summary>
         public int BoardCount { get; private set; }
 
+        /// <summary>
+        /// 소방차 우산이 주는 위험도 상승률 배율. <b>UnitManager가 매 틱 채운다</b> —
+        /// 대원은 소방차 목록을 모르고, 알게 하면 유닛 레이어가 서로를 참조하게 된다.
+        /// 보호가 없으면 1이다.
+        ///
+        /// 직전 틱의 소방차 상태로 정해지지만 틱이 0.1초라 판정에 영향이 없다
+        /// (같은 이유로 FireTruck도 InDangerZone을 직전 틱 값으로 쓴다).
+        /// </summary>
+        public float UmbrellaShelter { get; internal set; } = 1f;
+
+        /// <summary>실행 커버리지용. 대원이 실제로 판 방화선 셀 수.</summary>
+        public int CellsCut { get; private set; }
+
         public int DeathsDismounted { get; private set; }
         public int DeathsAboard { get; private set; }
         public int DeathsWithCarrier { get; private set; }
@@ -249,7 +262,10 @@ namespace Bushfire.Units
             if (Lost) return;
 
             // 차 안이 더 안전하되 무적은 아니다. 완전 면제로 두면 경고가 아예 안 뜬다.
-            UpdateDanger(dt, grid, config, IsAboard ? config.AboardDangerMultiplier : 1f);
+            // 보호는 셋 중 가장 좋은 것 하나만 쓴다. 곱하면 겹치는 자리가
+            // 사실상 무적이 된다 — 차 옆 + 방화선 위가 0.2 × 0.45가 된다.
+            UpdateDanger(dt, grid, config,
+                         IsAboard ? config.AboardDangerMultiplier : UmbrellaShelter);
 
             // 차가 소실되면 타고 있던 대원도 함께 잃는다.
             if (IsAboard && carrier != null && carrier.Lost)
@@ -324,8 +340,9 @@ namespace Bushfire.Units
 
                     Vector2Int cell = plannedCells[planIndex];
                     // 이미 타는 셀이면 무시된다.
-                    grid.BuildFirebreak(cell.x, cell.y,
-                                        config.CrewFirebreakWidthCells, PlanDirection());
+                    CellsCut += grid.BuildFirebreak(cell.x, cell.y,
+                                                    config.CrewFirebreakWidthCells,
+                                                    PlanDirection());
 
                     planIndex++;
                     digElapsed = 0f;
