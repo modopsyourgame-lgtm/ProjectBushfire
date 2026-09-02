@@ -6792,6 +6792,297 @@ namespace Bushfire.EditorTools
         /// 완주율이 이 벤치의 지표이므로 넉넉히 준다.</summary>
         private const int CrewLineCells = 40;
 
+        /// <summary>
+        /// 대원에게 <b>마을 둘레</b>를 두르라고 명령한다. 이것이 마을 방어 정책이다.
+        ///
+        /// 실제 호주 house defence의 첫 단계(Asset Protection Zone — 집 둘레
+        /// 20~30m의 가연물 제거)를 옮긴 것이다. 격자에서는 방화선 고리가 그것이다.
+        ///
+        /// <b>어느 마을을 지킬까 — 불에 가장 가까운 마을.</b>
+        /// 안 고른 대안
+        ///   가장 큰 마을    지킬 값어치는 크지만 불이 안 오면 헛일이다
+        ///   바람 아래쪽     방향은 맞지만 거리를 안 봐서 너무 먼 곳을 고른다
+        ///   전부 나눠서     한 분대를 넷으로 못 쪼갠다. 증차하면 다시 볼 것
+        ///
+        /// <b>한계 — 이미 늦은 마을을 고를 수 있다.</b> 대원 도보가 1.2셀/초라
+        /// 먼 마을은 두르기 전에 탄다. 도달 가능성(화두가 닿기까지 남은 시간 대
+        /// 두르는 데 걸리는 시간)으로 고르는 것이 옳지만, 그 전에 <b>얼마나
+        /// 자주 늦는지부터 잰다</b> — 벤치가 그 열을 찍는다.
+        /// </summary>
+        private static void OrderVillageDefence(FireGrid grid, Units.UnitManager units,
+                                                SimConfig config,
+                                                IReadOnlyList<FireGrid.AssetCluster> villages)
+        {
+            if (villages == null || villages.Count == 0) return;
+            if (!TryFireHead(grid, config, out Vector2 head, out _, out _)) return;
+
+            FireGrid.AssetCluster best = villages[0];
+            float bestDistance = float.MaxValue;
+
+            foreach (FireGrid.AssetCluster village in villages)
+            {
+                float d = Vector2.Distance(head, village.Centre);
+                if (d >= bestDistance) continue;
+
+                bestDistance = d;
+                best = village;
+            }
+
+            foreach (Units.CrewSquad crew in units.Crews)
+            {
+                if (crew.Lost) continue;
+                if (crew.PlanIndex < crew.PlannedCells.Count) continue;   // 아직 두르는 중
+
+                List<Vector2Int> ring = VillageRing(grid, best);
+                if (ring.Count > 0) crew.OrderFirebreak(ring);
+            }
+        }
+
+        /// <summary>
+        /// 마을 둘레 고리의 셀 목록. <b>명령과 검사가 같은 함수를 써야 한다</b> —
+        /// 두 곳에서 따로 계산하면 "다 둘렀나"를 다른 고리로 재게 된다.
+        /// </summary>
+        private static List<Vector2Int> VillageRing(FireGrid grid,
+                                                    FireGrid.AssetCluster village)
+        {
+            var ring = new List<Vector2Int>();
+            int radius = Mathf.CeilToInt(village.Radius) + 2;   // 마을 밖 2셀
+            int steps = Mathf.Max(16, Mathf.CeilToInt(2f * Mathf.PI * radius));
+
+            for (int i = 0; i < steps; i++)
+            {
+                float angle = i / (float)steps * 2f * Mathf.PI;
+                int x = village.Centre.x + Mathf.RoundToInt(Mathf.Cos(angle) * radius);
+                int y = village.Centre.y + Mathf.RoundToInt(Mathf.Sin(angle) * radius);
+
+                if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+                if (ring.Count > 0 && ring[ring.Count - 1] == new Vector2Int(x, y)) continue;
+
+                ring.Add(new Vector2Int(x, y));
+            }
+
+            return ring;
+        }
+
+        /// <summary>
+        /// 마을 하나의 판정. <b>대원 계획이 아니라 격자에서 읽는다</b> —
+        /// 긴급 이탈이 PlannedCells를 지우므로 계획으로 재면 이탈이 잦을수록
+        /// "안 둘렀다"로 나온다. 땅에 남은 자국은 안 지워진다.
+        /// </summary>
+        private struct VillageVerdict
+        {
+            public bool RingComplete;   // 고리 셀이 전부 안 타는 상태
+            /// <summary>
+            /// 일부만 깎였다. <b>이 열은 오염돼 있다</b> — 고리 자리에 원래
+            /// 도로·하천이 지나가면 대원이 한 셀도 안 팠어도 참이 된다.
+            /// 실측에서 대조군(대원 없음)이 77/77 미완으로 나왔다.
+            /// **완성 수만 대원 작업의 증거다.**
+            /// </summary>
+            public bool RingPartial;
+            public bool FireReached;    // 불이 마을 둘레에 닿았나
+            public bool Burnt;          // 건물 셀 절반 넘게 탔나
+        }
+
+        private static VillageVerdict JudgeVillage(FireGrid grid,
+                                                   FireGrid.AssetCluster village)
+        {
+            List<Vector2Int> ring = VillageRing(grid, village);
+
+            int cut = 0;
+            foreach (Vector2Int c in ring)
+            {
+                Cell cell = grid.GetCell(c.x, c.y);
+                if (cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f) cut++;
+            }
+
+            int burnt = 0, total = 0;
+            bool reached = false;
+            int r = Mathf.CeilToInt(village.Radius) + 3;
+
+            for (int dy = -r; dy <= r; dy++)
+            {
+                for (int dx = -r; dx <= r; dx++)
+                {
+                    int x = village.Centre.x + dx, y = village.Centre.y + dy;
+                    if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+
+                    Cell cell = grid.GetCell(x, y);
+                    if (cell.state != CellState.Unburnt) reached = true;
+
+                    if (cell.fuel == null || cell.fuel.LossPenaltyMultiplier <= 1f) continue;
+
+                    total++;
+                    if (cell.state != CellState.Unburnt) burnt++;
+                }
+            }
+
+            // 고리의 9할이 깎였으면 완성으로 본다. 지도 가장자리에 걸려
+            // 몇 셀이 빠지는 것까지 미완으로 세면 완성이 영영 안 나온다.
+            bool complete = ring.Count > 0 && cut >= ring.Count * 0.9f;
+
+            return new VillageVerdict
+            {
+                RingComplete = complete,
+                RingPartial = !complete && cut > 0,
+                FireReached = reached,
+                Burnt = total > 0 && burnt * 2 > total,
+            };
+        }
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 9 · 규모 ×3.0).
+        /// 이탈 빠름15. <b>대원 0분대 조건이 대조군이다.</b>
+        /// </remarks>
+        /// <summary>
+        /// 대원을 마을 방어로 돌리면 마을이 덜 타나.
+        ///
+        /// 앞선 두 역할이 전부 자릿수에서 막혔다 — 방화선은 판당 300셀로
+        /// 통제에 못 미치고, 안쪽 정리는 동시 8,529셀이라 너무 많다.
+        /// 마을 둘레는 넷 합쳐 125~276셀이라 <b>처리량과 자릿수가 맞는</b>
+        /// 유일한 대상이다.
+        ///
+        /// <b>두 열을 반드시 같이 본다.</b>
+        ///   마을이 어떻게 탔나  지상 전파 / 비화 계보 / 직접 착지
+        ///     비화가 대부분이면 "둘레 방어는 안 된다"가 아니라 "불티 순찰이
+        ///     빠졌다"가 맞는 결론이다. 이걸 안 가르면 잘못 닫는다
+        ///   늦은 마을 수        대원이 닿기 전에 이미 탄 마을
+        ///     크면 "가장 가까운 마을" 정책이 부족한 것이다
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Village Defence")]
+        public static void RunVillageDefenceBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+
+            var passes = new[] { "대원 없음", "방화선(화두)", "마을 방어" };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[마을 방어] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · " +
+                              "표준 편성 · 이탈 빠름15");
+            report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
+            report.AppendLine();
+            report.AppendLine("  조건          마을소실  일반소실  진화  통제  판셀  " +
+                              "착화경로 지상/계보/착지  고리 완성/미완  닿음  지켜냄  늦은마을  점수");
+
+            foreach (string name in passes)
+            {
+                float assetLost = 0f, assetPenalty = 0f, lost = 0f, sup = 0f;
+                float controlled = 0f, fires = 0f, score = 0f;
+                int cut = 0, ground = 0, lineage = 0, landing = 0, late = 0, villages = 0;
+                int ringDone = 0, ringPartial = 0, reached = 0, saved = 0;
+                var runs = new List<ScoreParts>();
+
+                foreach (int seed in LargeFireSeeds)
+                {
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
+                    if (config == null) return;
+
+                    // 대원 0분대는 프로필로 못 만든다(기본 1분대). 명령을 안 주는
+                    // 것과 유닛이 없는 것은 다르다 — 있으면 임차·순직이 생긴다.
+                    // 여기서는 명령만 끊는다. 그 차이를 표에 적어 둔다.
+                    bool dig = name != "대원 없음";
+                    bool village = name == "마을 방어";
+
+                    List<FireGrid.AssetCluster> clusters = null;
+
+                    ScoreParts part = RunMissionWith(
+                        config, seed, Mission, 0,
+                        SeasonFleet.ProfileFor(catalog, Mission),
+                        evacMargin: EvacFastMargin,
+                        orderCrewLines: dig && !village,
+                        villageDefence: village,
+                        crewProbe: (grid, units) =>
+                        {
+                            cut += units.CrewCellsCut;
+                            ground += grid.AssetIgnitedByGround;
+                            lineage += grid.AssetIgnitedBySpotLineage;
+                            landing += grid.AssetIgnitedBySpotLanding;
+
+                            clusters = grid.FindAssetClusters();
+                            villages += clusters.Count;
+
+                            foreach (FireGrid.AssetCluster v in clusters)
+                            {
+                                VillageVerdict verdict = JudgeVillage(grid, v);
+
+                                if (verdict.RingComplete) ringDone++;
+                                else if (verdict.RingPartial) ringPartial++;
+                                if (verdict.FireReached) reached++;
+
+                                // 이 기능이 실제로 일한 증거 — 둘렀고 불이 닿았는데
+                                // 안 탔다. 셋 중 하나라도 빠지면 증거가 아니다.
+                                if (verdict.RingComplete && verdict.FireReached && !verdict.Burnt)
+                                    saved++;
+                            }
+
+                            foreach (FireGrid.AssetCluster v in clusters)
+                                if (JudgeVillage(grid, v).Burnt) late++;
+                        });
+
+                    runs.Add(part);
+                    assetLost += part.assetLostCells;
+                    assetPenalty += part.assetLossPenalty;
+                    lost += part.lostCells;
+                    sup += part.suppressedCells;
+                    controlled += part.firesControlled;
+                    fires += part.firesTotal;
+                    score += part.Final;
+                }
+
+                int n = LargeFireSeeds.Length;
+                float controlRate = fires > 0f ? controlled * 100f / fires : 0f;
+
+                _ = assetPenalty;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-12} {1,7:F0} {2,9:F0} {3,5:F0} {4,4:F0}% {5,5:F0} " +
+                    "{6,8}/{7,-4}/{8,-5} {9,8}/{10,-5} {11,5} {12,6} {13,8}/{14,-4} {15,8:F0}",
+                    name, assetLost / n, lost / n, sup / n, controlRate, cut / (float)n,
+                    ground, lineage, landing,
+                    ringDone, ringPartial, reached, saved, late, villages,
+                    score / n));
+
+                if (name == "마을 방어")
+                {
+                    SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+                    if (head != null)
+                    {
+                        report.AppendLine();
+                        report.Append(DescribeCoverage(runs, head,
+                            "이탈 빠름15 · 대원 마을 둘레 · 표준 편성"));
+                    }
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine("  ── 읽는 법 ──");
+            report.AppendLine("    마을 소실이 줄면 성공이다. 점수가 안 움직여도 부분 성공으로 본다 —");
+            report.AppendLine("    assetLossScale이 1.0이라 크기가 아직 작게 잡혀 있다.");
+            report.AppendLine();
+            report.AppendLine("    착화 경로가 비화(계보+착지) 쪽이 대부분이면 둘레로는 못 막는다.");
+            report.AppendLine("    그때 결론은 '마을 방어 실패'가 아니라 '불티 순찰이 빠졌다'다.");
+            report.AppendLine();
+            report.AppendLine("    '지켜냄' = 고리를 완성했고 불이 닿았는데 안 탄 마을이다.");
+            report.AppendLine("    이 기능이 실제로 일한 유일한 증거이고, 0이면 아무 일도 안 한 것이다.");
+            report.AppendLine();
+            report.AppendLine("    고리 '미완'은 대조군도 77/77이다 — 고리 자리에 원래 도로·하천이");
+            report.AppendLine("    지나가면 참이 된다. 이 열은 대원 작업의 증거가 아니다.");
+            report.AppendLine("    '완성' 수만 증거다(대조군 0).");
+            report.AppendLine();
+            report.AppendLine("    늦은 마을이 많으면 '가장 가까운 마을' 정책이 부족한 것이다 —");
+            report.AppendLine("    도달 가능성(화두가 닿는 시간 대 두르는 시간)으로 골라야 한다.");
+            report.AppendLine("    화두 속도는 이미 실측이 있다(8셀에 16~314시뮬초).");
+            report.AppendLine();
+            report.AppendLine("  ※ '대원 없음'은 유닛을 안 만드는 것이 아니라 명령을 안 주는 것이다.");
+            report.AppendLine("    유닛은 있으므로 순직·위험 판정은 그대로 일어난다.");
+
+            Debug.Log(report.ToString());
+        }
+
+
         /// <remarks>편성 — <see cref="SeasonFleet"/> 표준 편성. 이탈 빠름15.</remarks>
         /// <summary>
         /// 소방차가 못 보는 <b>안쪽 셀</b>이 실제로 몇 개나 있나.
@@ -10971,6 +11262,7 @@ namespace Bushfire.EditorTools
                                                  System.Action<FireGrid> prepare = null,
                                                  float evacMargin = 0f,
                                                  bool orderCrewLines = false,
+                                                 bool villageDefence = false,
                                                  System.Action<FireGrid, Units.UnitManager> crewProbe = null)
         {
             var grid = new FireGrid(config);
@@ -10998,6 +11290,7 @@ namespace Bushfire.EditorTools
 
             // 판이 끝난 시각. 판 제한까지 갔으면 maxSim 그대로다.
             float endedAtSim = maxSim;
+            List<FireGrid.AssetCluster> villages = null;
 
             for (float t = 0f; t < maxSim; t += step)
             {
@@ -11020,6 +11313,13 @@ namespace Bushfire.EditorTools
                 // 대원 방화선. 소방차 명령과 같은 주기로 다시 준다.
                 if (orderCrewLines && mission.ElapsedGameMinutes >= nextTruck)
                     OrderCrewFirebreak(grid, units, config);
+
+                if (villageDefence && mission.ElapsedGameMinutes >= nextTruck)
+                {
+                    // 마을은 지도 생성 때 정해지므로 판당 한 번만 찾는다.
+                    villages ??= grid.FindAssetClusters();
+                    OrderVillageDefence(grid, units, config, villages);
+                }
 
                 if (idle) continue;   // 방치 — 명령을 한 번도 안 낸다
 
