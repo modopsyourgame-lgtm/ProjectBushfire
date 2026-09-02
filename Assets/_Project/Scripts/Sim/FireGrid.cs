@@ -3086,6 +3086,7 @@ namespace Bushfire.Sim
             StampForestPatches(rng);
             StampRiver(rng);
             StampRoads(rng);
+            StampVillages(rng);   // 도로 뒤다 — 길을 보고 자리를 고르고, 숲에 안 덮인다
 
             SnapshotBaseline();
         }
@@ -3343,6 +3344,139 @@ namespace Bushfire.Sim
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 마을을 찍는다. <b>연료 밴드가 아니라 별도 스탬프인 이유가 있다.</b>
+        ///
+        /// 밴드는 Perlin 값 하나를 누적 가중치 구간에 떨어뜨리는데, Perlin은
+        /// 균등분포가 아니라 0.5 근처에 몰린 종 모양이다(같은 사실이
+        /// forestPatchThreshold 툴팁에 이미 적혀 있다). 건물은 가중치 0.4로
+        /// 표의 맨 끝(노이즈 0.96~1.00)에 배정돼 있어 <b>사실상 안 뽑혔다</b> —
+        /// 실측 40,000셀에 건물 0채였다. 밴드 가중치를 올려 고치는 방법도
+        /// 있지만 그러면 마을이 노이즈 결을 따라 <b>흩뿌려진다.</b>
+        /// 마을은 군집이다. 그래서 자리를 골라 찍는다.
+        ///
+        /// <b>도로 스탬프 뒤에 부른다.</b> 두 가지가 걸려 있다 —
+        /// 숲 덮어쓰기에 지워지지 않아야 하고(그게 건물이 사라진 두 번째
+        /// 이유였다), 길을 보고 자리를 골라야 한다. 다만 도로·하천 셀 자체는
+        /// 덮지 않는다. 길이 마을을 관통하는 것이 실제 모습이고, 안 타는 길이
+        /// 마을 안을 지나면 방어선이 하나 생긴다.
+        /// </summary>
+        private void StampVillages(System.Random rng)
+        {
+            FuelType building = config.BuildingFuel;
+            int wanted = config.VillageCount;
+            if (building == null || wanted <= 0) return;
+
+            int spacing = config.VillageMinSpacingCells;
+            int pull = config.VillageRoadPullCells;
+            FuelType road = config.LinearFeatureFuel;
+
+            var centres = new List<Vector2Int>();
+            int margin = config.VillageRadiusMax + 2;
+
+            // 자리 고르기. 후보를 뽑아 점수를 매기고 가장 좋은 것을 쓴다.
+            // 무작정 다시 뽑는 방식은 간격 조건이 빡빡할 때 안 끝난다.
+            for (int v = 0; v < wanted; v++)
+            {
+                Vector2Int best = default;
+                float bestScore = float.MinValue;
+
+                for (int attempt = 0; attempt < 160; attempt++)
+                {
+                    int x = margin + rng.Next(Width - margin * 2);
+                    int y = margin + rng.Next(Height - margin * 2);
+
+                    int i = y * Width + x;
+                    if (cells[i].isWater) continue;
+
+                    // 이미 놓인 마을과 너무 가까우면 버린다.
+                    float nearest = float.MaxValue;
+                    foreach (Vector2Int other in centres)
+                        nearest = Mathf.Min(nearest, Vector2Int.Distance(new Vector2Int(x, y), other));
+
+                    if (centres.Count > 0 && nearest < spacing) continue;
+
+                    // 도로가 가까울수록 좋다. 없으면 0점이지만 탈락은 아니다 —
+                    // 도로가 3개뿐이라 전부 길가에 붙이면 마을이 한 줄로 선다.
+                    float roadScore = 0f;
+
+                    if (road != null && pull > 0)
+                    {
+                        for (int d = 1; d <= pull && roadScore <= 0f; d++)
+                        {
+                            if (!HasFuelWithin(x, y, d, road)) continue;
+                            roadScore = (pull - d + 1) / (float)pull;
+                        }
+                    }
+
+                    // 서로 멀수록 좋다. 간격 조건을 넘긴 뒤에도 더 벌린다.
+                    float spreadScore = centres.Count == 0
+                        ? 0f : Mathf.Min(1f, nearest / Mathf.Max(1, spacing * 2));
+
+                    float score = roadScore * 2f + spreadScore;
+                    if (score <= bestScore) continue;
+
+                    bestScore = score;
+                    best = new Vector2Int(x, y);
+                }
+
+                if (bestScore == float.MinValue) break;   // 자리가 없다
+                centres.Add(best);
+            }
+
+            // 찍기. 중심이 빽빽하고 가장자리가 성기다.
+            foreach (Vector2Int centre in centres)
+            {
+                int radius = rng.Next(config.VillageRadiusMin, config.VillageRadiusMax + 1);
+                float fill = config.VillageFillFraction;
+
+                for (int dy = -radius; dy <= radius; dy++)
+                {
+                    for (int dx = -radius; dx <= radius; dx++)
+                    {
+                        int x = centre.x + dx, y = centre.y + dy;
+                        if (!InBounds(x, y)) continue;
+
+                        float distance = Mathf.Sqrt(dx * dx + dy * dy);
+                        if (distance > radius) continue;
+
+                        int i = y * Width + x;
+
+                        // 도로·하천은 남긴다. 길이 마을을 관통한다.
+                        if (cells[i].isWater) continue;
+                        if (road != null && ReferenceEquals(cells[i].fuel, road)) continue;
+
+                        // 중심이 빽빽하고 가장자리가 성기다. 선형으로 떨어뜨리면
+                        // 원 전체 평균이 fill의 1/3까지 내려가 마을이 마을로 안
+                        // 보인다(실측 0.47%). 제곱으로 떨어뜨리면 중심부가 덩어리로
+                        // 남고 가장자리만 흩어진다.
+                        float edge = distance / radius;
+                        float density = fill * (1f - 0.5f * edge * edge);
+                        if (rng.NextDouble() > density) continue;
+
+                        cells[i].fuel = building;
+                        cells[i].fuelAmount = building.FuelAmount;
+                    }
+                }
+            }
+        }
+
+        /// <summary>(x,y)에서 체비쇼프 거리 d인 테두리에 그 연료가 있나.</summary>
+        private bool HasFuelWithin(int x, int y, int d, FuelType fuel)
+        {
+            for (int dx = -d; dx <= d; dx++)
+            {
+                for (int dy = -d; dy <= d; dy++)
+                {
+                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != d) continue;
+                    if (!InBounds(x + dx, y + dy)) continue;
+                    if (ReferenceEquals(cells[(y + dy) * Width + x + dx].fuel, fuel)) return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>연료를 덮어쓴다. 범위 밖이면 조용히 무시 — 선형 지형지물이 맵 밖으로 삐져나가도 된다.</summary>

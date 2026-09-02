@@ -152,6 +152,13 @@ MonoBehaviour:
   riverAmplitudeCells: 18
   riverWaviness: 0.045
   riverWanderPerRow: 0.6
+  buildingFuel: {fileID: 11400000, guid: 50b0f78fd6f322d4787257607f937d60, type: 2}
+  villageCount: 4
+  villageRadiusMin: 5
+  villageRadiusMax: 11
+  villageFillFraction: 0.55
+  villageMinSpacingCells: 50
+  villageRoadPullCells: 14
   truckCount: 3
   truckWaterCapacity: 5000
   truckSpeedCellsPerSecond: 10
