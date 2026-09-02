@@ -840,6 +840,40 @@ namespace Bushfire.Sim
         [Tooltip("한 행마다 추가되는 무작위 흔들림. 0이면 매끈한 사인파.")]
         [SerializeField] private float riverWanderPerRow = 0.6f;
 
+        [Header("지형 — 마을")]
+        [Tooltip("마을을 이루는 연료. 비워 두면 마을이 생기지 않는다.\n" +
+                 "연료 밴드로는 마을이 안 만들어진다 — 밴드는 노이즈 한 값을 누적 " +
+                 "가중치에 떨어뜨리는데 Perlin이 0.5 근처에 몰려 있어 표 끝 구간이 " +
+                 "사실상 안 뽑힌다. 마을은 군집이지 밴드가 아니므로 따로 찍는다.")]
+        [SerializeField] private FuelType buildingFuel;
+
+        [Tooltip("마을 개수. 0이면 마을 없음(변경 전과 같은 지도).")]
+        [Min(0)]
+        [SerializeField] private int villageCount = 4;
+
+        [Tooltip("마을 반지름(셀) 최소. 셀 20m 기준 5셀 = 100m.")]
+        [Min(1)]
+        [SerializeField] private int villageRadiusMin = 5;
+
+        [Tooltip("마을 반지름(셀) 최대. 11셀 = 220m.")]
+        [Min(1)]
+        [SerializeField] private int villageRadiusMax = 11;
+
+        [Tooltip("마을 원 안에서 실제로 건물이 되는 비율. 중심이 빽빽하고 " +
+                 "가장자리가 성기도록 반지름에 따라 줄어든다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float villageFillFraction = 0.55f;
+
+        [Tooltip("마을끼리 최소 거리(셀). 한 화재가 두 마을을 동시에 위협하지 " +
+                 "않을 만큼 떨어뜨린다 — 그래야 '어느 쪽을 지킬까'가 성립한다.")]
+        [Min(0)]
+        [SerializeField] private int villageMinSpacingCells = 50;
+
+        [Tooltip("도로에서 이 거리(셀) 안을 마을 자리로 선호한다. 실제 취락은 " +
+                 "길을 따라 생기고, 도로가 안 타므로 한쪽 옆구리가 저절로 막힌다.")]
+        [Min(0)]
+        [SerializeField] private int villageRoadPullCells = 14;
+
         [Header("유닛 — 소방차")]
         [Tooltip("출동 대수. 다수 운용을 실제로 시험하려면 3~5대가 필요하다.")]
         [Min(1)]
@@ -2088,6 +2122,14 @@ namespace Bushfire.Sim
 
         public FuelType LinearFeatureFuel => linearFeatureFuel;
         public int RoadCount => Mathf.Max(0, roadCount);
+
+        public FuelType BuildingFuel => buildingFuel;
+        public int VillageCount => Mathf.Max(0, villageCount);
+        public int VillageRadiusMin => Mathf.Max(1, villageRadiusMin);
+        public int VillageRadiusMax => Mathf.Max(VillageRadiusMin, villageRadiusMax);
+        public float VillageFillFraction => Mathf.Clamp01(villageFillFraction);
+        public int VillageMinSpacingCells => Mathf.Max(0, villageMinSpacingCells);
+        public int VillageRoadPullCells => Mathf.Max(0, villageRoadPullCells);
         public int RoadWidthMin => Mathf.Max(1, roadWidthMin);
         public int RoadWidthMax => Mathf.Max(RoadWidthMin, roadWidthMax);
         public bool GenerateRiver => generateRiver;
