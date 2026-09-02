@@ -86,6 +86,13 @@ namespace Bushfire.Game
         public readonly float CrewDeathPenalty, TruckLossPenalty, Total;
 
         /// <summary>
+        /// 마을(건물) 소실. <b>규모 상한 밖</b>이다 — 순직·차량과 같은 층이다.
+        /// 상한 안은 불과 싸운 대가이고, 이쪽은 지켜야 할 것을 잃은 것이다.
+        /// </summary>
+        public readonly int AssetLostCells;
+        public readonly float AssetLostWeight, AssetLossPenalty;
+
+        /// <summary>
         /// 바닥에 자르기 <b>전</b>의 최종 점수. 음수가 될 수 있다.
         ///
         /// <see cref="Total"/>은 <c>Max(0, …)</c>로 잘린다. 상점 포인트는
@@ -123,7 +130,9 @@ namespace Bushfire.Game
                              float containmentFraction, float containmentFractionBonus,
                              float fireRevenue, int firesControlled, int firesTotal,
                              float multiplier, float waterUsed, float waterCost,
-                             float lostCells, float lostLossWeight, float lostPenaltyBeforeCap,
+                             float lostCells, float lostLossWeight,
+                             int assetLostCells, float assetLostWeight, float assetLossPenalty,
+                             float lostPenaltyBeforeCap,
                              float scaleCost, float scaleCostBeforeCap,
                              float dozerHireCost, int dozerCellsCut,
                              float sortieCost, int sorties,
@@ -135,6 +144,9 @@ namespace Bushfire.Game
             CrewTotal = crewTotal;
             CrewDeaths = crewDeaths;
             TrucksLost = trucksLost;
+            AssetLostCells = assetLostCells;
+            AssetLostWeight = assetLostWeight;
+            AssetLossPenalty = assetLossPenalty;
 
             ContainmentRatio = containmentRatio;
             ContainmentFactor = containmentFactor;
@@ -171,7 +183,7 @@ namespace Bushfire.Game
             TruckLossPenalty = truckLossPenalty;
 
             NetTotal = RawScore * multiplier
-                       - scaleCost - crewDeathPenalty - truckLossPenalty;
+                       - scaleCost - crewDeathPenalty - truckLossPenalty - assetLossPenalty;
 
             // 상점 포인트는 음수가 되면 안 된다. 밸런싱에 쓸 값은 NetTotal이다.
             Total = Mathf.Max(0f, NetTotal);
@@ -199,7 +211,8 @@ namespace Bushfire.Game
                                         mission.IgnitionCell.y + 0.5f));
 
             grid.CountLostWithinAny(origins, config.LostAssessRadiusCells,
-                                    out int lostCells, out float lostWeight);
+                                    out int lostCells, out float lostWeight,
+                                    out int assetLostCells, out float assetLostWeight);
 
             // 진화 점수는 절대 셀 수가 아니라 '불의 몇 %를 막았나'로 잰다.
             // 절대 수로 재면 늦게 도착해 크게 키운 판이 끌 셀이 많아 항상 이긴다.
@@ -285,7 +298,24 @@ namespace Bushfire.Game
 
             // 그리고 상한을 건다. 아무리 크게 태워도 성과의 일정 비율은 남아야
             // "졌지만 지켰다"가 성과로 남는다 — 부분 점수제의 목적이다.
-            float lostPenaltyRaw = lostWeight * config.LostCellPenalty;
+            // ── 소실 감점을 두 층으로 가른다 ──────────────────────
+            //
+            // 상한 안 = 불과 싸운 대가 (물값·불도저 대여·출격료·일반 소실)
+            // 상한 밖 = 지켜야 할 것을 잃은 것 (순직·차량·마을)
+            //
+            // 상한의 뜻은 "싸운 비용이 성과를 다 먹지는 않는다"이고,
+            // 못 지킨 것은 보호받지 않는다.
+            //
+            // 예전에는 건물 배수 5가 lostWeight 한 곳에만 들어가 상한에
+            // 통째로 먹혔다. 마을 하나가 100셀이면 감점 500인데 전형 소실이
+            // 15,000이라 3%였고, 그 3%마저 상한이 지웠다 — 두 번 지워졌다.
+            float generalLostWeight = lostWeight - assetLostWeight;
+            float lostPenaltyRaw = generalLostWeight * config.LostCellPenalty;
+
+            // 마을 소실은 상한 밖이다. assetLossScale은 1.0으로 시작한다 —
+            // 층만 바꾸고 크기는 안 바꾼다. 크기는 실측 뒤에 정한다.
+            float assetLossPenalty =
+                assetLostWeight * config.LostCellPenalty * config.AssetLossScale;
             float waterCost = waterUsed * config.WaterCostPerLitre;
             // 불도저 대여료도 화재 규모 비용이다 — 판이 길어질수록 늘어난다.
             // 상한 아래 묶어야 긴 실패 판에서 대여료가 혼자 성과를 지우지 않는다.
@@ -332,7 +362,8 @@ namespace Bushfire.Game
                 containmentFraction, containmentFractionBonus,
                 fireRevenue, firesControlled, grid.Fires.Count,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
-                lostCells, lostWeight, lostPenaltyRaw, scaleCost, scaleCostRaw,
+                lostCells, lostWeight, assetLostCells, assetLostWeight, assetLossPenalty,
+                lostPenaltyRaw, scaleCost, scaleCostRaw,
                 dozerHireCost, units.DozerCellsCut,
                 sortieCost, sorties,
                 crewDeaths * config.CrewDeathPenalty, trucksLost * config.TruckLossPenalty);

@@ -82,6 +82,12 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float reportGraceSeconds = 45f;
 
+        [Tooltip("마을(건물) 소실 감점의 배율. 이 감점은 규모 상한 밖이다 — " +
+                 "상한 안은 불과 싸운 대가이고 이쪽은 지켜야 할 것을 잃은 것이다. " +
+                 "1.0은 '층만 바꾸고 크기는 그대로'라는 뜻이다.")]
+        [Min(0f)]
+        [SerializeField] private float assetLossScale = 1f;
+
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
@@ -1615,6 +1621,15 @@ namespace Bushfire.Sim
         /// FireTimeScale을 건드릴 때마다 체감이 달라진다.
         /// </summary>
         public float ReportGraceSeconds => Mathf.Max(0f, reportGraceSeconds);
+
+        /// <summary>
+        /// 마을(건물) 소실 감점의 배율. <b>이 감점은 규모 상한 밖이다.</b>
+        ///
+        /// 1.0으로 시작한다 — 층만 바꾸고 크기는 안 바꾼다("한 번에 하나만").
+        /// 상한 밖으로 나오면 같은 값이 훨씬 무거워지므로, 크기는 그 효과를
+        /// 재고 나서 정한다.
+        /// </summary>
+        public float AssetLossScale => Mathf.Max(0f, assetLossScale);
 
         /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>
         public float ReportGraceGameMinutes => ReportGraceSeconds * FireTimeScale / 60f;

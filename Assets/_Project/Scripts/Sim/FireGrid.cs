@@ -690,11 +690,27 @@ namespace Bushfire.Sim
         /// 전체를 방어할 수는 없다"인데, 불티는 수백 셀을 건너뛰므로 착지점까지
         /// 넣으면 결국 지도 전체를 세는 것이 된다.
         /// </summary>
+        /// <param name="assetCount">그중 감점 배수가 1을 넘는 셀(건물) 수.</param>
+        /// <param name="assetWeight">그 셀들의 배수 합.</param>
+        /// <remarks>
+        /// 자산을 따로 세는 데 <b>새 순회가 필요 없다.</b> 같은 루프에서 조건
+        /// 하나만 더 본다. 일반 연료 배수가 전부 1.0이므로 항등식이 성립한다.
+        ///
+        ///   weight = (count − assetCount) + assetWeight
+        ///
+        /// 이 항등식은 검사로도 쓴다. 다만 <b>배수가 1 미만인 연료가 섞이면
+        /// 깨진다</b> — 도로·수면이 0.0이다. 그것은 소실 상태(IsLostState)가
+        /// 될 수 없어 실제로는 안 세어지지만, 검사에서 그 전제를 명시해야
+        /// 나중에 "왜 안 맞지"로 시간을 안 쓴다.
+        /// </remarks>
         public void CountLostWithinAny(IReadOnlyList<Vector2> centres, float radiusCells,
-                                       out int count, out float weight)
+                                       out int count, out float weight,
+                                       out int assetCount, out float assetWeight)
         {
             count = 0;
             weight = 0f;
+            assetCount = 0;
+            assetWeight = 0f;
 
             if (centres == null || centres.Count == 0) return;
 
@@ -730,7 +746,15 @@ namespace Bushfire.Sim
                     if (!inside) continue;
 
                     count++;
-                    if (cells[i].fuel != null) weight += cells[i].fuel.LossPenaltyMultiplier;
+                    if (cells[i].fuel == null) continue;
+
+                    float multiplier = cells[i].fuel.LossPenaltyMultiplier;
+                    weight += multiplier;
+
+                    if (multiplier <= 1f) continue;
+
+                    assetCount++;
+                    assetWeight += multiplier;
                 }
             }
         }
@@ -1243,6 +1267,17 @@ namespace Bushfire.Sim
         /// <summary>잔불로 남은 셀 수. 방치하면 되살아난다.</summary>
         public int SmoulderingCount { get; private set; }
 
+        /// <summary>
+        /// 실행 커버리지용 누계. <b>현재값이 아니라 누계여야 한다</b> —
+        /// 소멸하는 양은 끝값으로 재면 0으로 보인다.
+        ///
+        /// 잔불 재발화는 "0이면 문제"지만 <b>전제가 있다</b>. 판이 즉시
+        /// 잡히면 잔불이 생긴 적이 없어 0이 정상이다. 그래서 둘을 짝으로
+        /// 찍는다 — 잔불이 된 적이 있는데 재발화가 0이면 그때가 문제다.
+        /// </summary>
+        public int SmoulderedCellsTotal { get; private set; }
+        public int ReignitionsTotal { get; private set; }
+
         /// <summary>불이 손댄 셀 총계.</summary>
         public int AffectedCount => BurningCount + BurntCount;
 
@@ -1702,6 +1737,7 @@ namespace Bushfire.Sim
             {
                 cells[i].state = CellState.Smouldering;
                 cells[i].reigniteTimer = config.SmoulderReigniteSeconds;
+                SmoulderedCellsTotal++;
             }
 
             return true;
@@ -2289,6 +2325,8 @@ namespace Bushfire.Sim
             // 벤치)은 지난 판 값을 본다. Probe Report Grace가 "진화 셀 2"로 잡았다.
             SuppressedCount = 0;
             SmoulderingCount = 0;
+            SmoulderedCellsTotal = 0;
+            ReignitionsTotal = 0;
             MaxRadiusCells = 0f;
             MaxDownwindCells = 0f;
             MaxUpwindCells = 0f;
@@ -2881,6 +2919,7 @@ namespace Bushfire.Sim
                             {
                                 cells[i].state = CellState.Burning;
                                 cells[i].suppression = 0f;
+                                ReignitionsTotal++;
                             }
                             break;
                     }
