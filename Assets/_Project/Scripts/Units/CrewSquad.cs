@@ -70,6 +70,12 @@ namespace Bushfire.Units
         /// 대원을 하차 상태로 시작하게 바꾼 뒤로 첫째가 늘 수 있다.
         /// 합계만 보면 그 변화가 안 보인다.
         /// </summary>
+        /// <summary>
+        /// 실행 커버리지용. 대원이 소방차에 탄 횟수.
+        /// 0이면 <c>AboardDangerMultiplier</c>도 한 번도 안 돌았다는 뜻이다.
+        /// </summary>
+        public int BoardCount { get; private set; }
+
         public int DeathsDismounted { get; private set; }
         public int DeathsAboard { get; private set; }
         public int DeathsWithCarrier { get; private set; }
@@ -278,6 +284,7 @@ namespace Bushfire.Units
                     if (Vector2.Distance(Position, carrier.Position) <= config.BoardingRadiusCells)
                     {
                         IsAboard = true;
+                        BoardCount++;
                         state = CrewState.Idle;
                         Debug.Log("[대원] 탑승 완료.");
                         break;
