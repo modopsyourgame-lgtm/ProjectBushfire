@@ -102,6 +102,26 @@ namespace Bushfire.Units
         /// 아직 파는 중인 대원을 건너뛰므로 계획을 덮어쓰지 않는다.
         /// 지우는 것은 긴급 이탈이다.
         /// </summary>
+        /// <summary>
+        /// 접어 둔 계획. 긴급 이탈이 이것으로 옮기고, 안전해지면 이어서 판다.
+        ///
+        /// <b>무한정 보존하지 않는다.</b> 판이 끝날 때까지 옛 계획을 붙들면
+        /// 새 일을 못 받는다. 고리 하나가 70~131게임분이므로 그 한 판 분량
+        /// (<c>crewPlanHoldSeconds</c> 300시뮬초 = 120게임분)만 들고 있다.
+        ///
+        /// <b>이미 처리된 자리는 건너뛴다.</b> 접어 둔 사이에 그 셀이 타 버렸거나
+        /// 다른 유닛이 깎았으면 팔 이유가 없다 — <c>BuildFirebreak</c>도 타는 셀은
+        /// 무시하므로 그냥 시간만 버린다. 재개할 때 안 타는 셀을 지나쳐
+        /// 다음 할 일부터 잡는다.
+        /// </summary>
+        private readonly List<Vector2Int> suspendedCells = new();
+        private int suspendedIndex;
+        private float suspendedHold;
+
+        public int PlansSuspended { get; private set; }
+        public int PlansResumed { get; private set; }
+        public int PlansExpired { get; private set; }
+
         public int PlansIssued { get; private set; }
         public int PlansCompleted { get; private set; }
         public int PlansAbandoned { get; private set; }
@@ -109,6 +129,50 @@ namespace Bushfire.Units
         /// <summary>완주한 계획에 걸린 시뮬 초 누계와, 지금 계획의 경과.</summary>
         public float CompletedPlanSeconds { get; private set; }
         private float planClock;
+
+        /// <summary>
+        /// 접어 둔 계획을 이어서 판다. 안전해졌을 때만 부른다.
+        ///
+        /// 남은 자리 중 <b>이미 안 타는 셀은 건너뛴다.</b> 그 사이 타 버렸거나
+        /// 누가 깎았으면 팔 것이 없다. 건너뛰고 나서 남은 것이 없으면 계획을 버린다.
+        /// </summary>
+        private void TryResumePlan(FireGrid grid, SimConfig config)
+        {
+            if (suspendedCells.Count == 0) return;
+            if (plannedCells.Count > 0) return;   // 이미 새 계획을 받았다
+
+            if (suspendedHold <= 0f)
+            {
+                suspendedCells.Clear();
+                PlansExpired++;
+                return;
+            }
+
+            // 이미 안 타는 자리는 지나친다.
+            while (suspendedIndex < suspendedCells.Count)
+            {
+                Vector2Int c = suspendedCells[suspendedIndex];
+                Cell cell = grid.GetCell(c.x, c.y);
+
+                bool done = cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f;
+                if (!done) break;
+
+                suspendedIndex++;
+            }
+
+            if (suspendedIndex >= suspendedCells.Count)
+            {
+                suspendedCells.Clear();
+                PlansExpired++;
+                return;
+            }
+
+            plannedCells.AddRange(suspendedCells);
+            planIndex = suspendedIndex;
+            suspendedCells.Clear();
+            PlansResumed++;
+            state = CrewState.WalkingToWorkCell;
+        }
 
         /// <summary>지금 방화선을 파는 중인가. 작업 중 위치를 표본할 때 쓴다.</summary>
         public bool IsDigging => state == CrewState.Digging;
@@ -271,7 +335,20 @@ namespace Bushfire.Units
         {
             if (Lost || IsAboard) return;
 
-            if (planIndex < plannedCells.Count) PlansAbandoned++;
+            // 계획을 지우지 않고 접어 둔다. 사람이 [X]를 눌러도 하던 일을
+            // 기억하는 것이 자연스럽고, 물러났다 돌아와 이어서 파면 계획을
+            // 다시 그리는 조작이 줄어든다.
+            //
+            // 예전에는 Clear()였고, 그래서 계획 124개 중 80개가 버려졌다 —
+            // 완주율과 마을 고리 완성 수의 상한이 전부 여기서 정해졌다.
+            if (planIndex < plannedCells.Count)
+            {
+                suspendedCells.Clear();
+                suspendedCells.AddRange(plannedCells);
+                suspendedIndex = planIndex;
+                suspendedHold = config.CrewPlanHoldSeconds;
+                PlansSuspended++;
+            }
 
             plannedCells.Clear();
             planIndex = 0;
@@ -331,6 +408,7 @@ namespace Bushfire.Units
             // 사실상 무적이 된다 — 차 옆 + 방화선 위가 0.45 × 0.5 = 0.225로
             // 소방차 자신(0.2)만큼 안전해진다.
             if (planIndex < plannedCells.Count) planClock += dt;
+            if (suspendedHold > 0f) suspendedHold -= dt;
 
             GroundShelter = GroundShelterHere(grid, config);
 
@@ -386,6 +464,7 @@ namespace Bushfire.Units
                         break;
                     }
                     state = CrewState.Idle;
+                    TryResumePlan(grid, config);
                     break;
 
                 case CrewState.Moving:

@@ -7314,8 +7314,8 @@ namespace Bushfire.EditorTools
                               "표준 편성 · 이탈 빠름15");
             report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
             report.AppendLine();
-            report.AppendLine("  조건        마을소실 마을감점 순직 하차/탑승/차량  판셀  " +
-                              "방문  완성  닿음  지켜냄  통째로탄  점수");
+            report.AppendLine("  조건        마을소실 마을감점 순직(하차)  판셀  방문  완성  닿음  지켜냄  " +
+                              "계획 냄/완주/접힘/재개/버림  점수");
 
             foreach (string name in passes)
             {
@@ -7326,6 +7326,7 @@ namespace Bushfire.EditorTools
                 int visited = 0, wiped = 0;
                 int dDismount = 0, dAboard = 0, dCarrier = 0;
                 float assetPenaltySum = 0f;
+                int issued = 0, done = 0, suspended = 0, resumed = 0, expired = 0;
                 var runs = new List<ScoreParts>();
 
                 foreach (int seed in LargeFireSeeds)
@@ -7341,15 +7342,44 @@ namespace Bushfire.EditorTools
 
                     List<FireGrid.AssetCluster> clusters = null;
 
+                    // 방문은 <b>시각</b>으로 잰다. RingPartial은 고리 자리에
+                    // 원래 도로가 지나가면 참이 되어 대조군도 전부 걸린다 —
+                    // 앞 판에서 그 오염을 적어 놓고 새 쓰임에 그대로 썼다.
+                    var visitedThisRun = new HashSet<int>();
+
                     ScoreParts part = RunMissionWith(
                         config, seed, Mission, 0,
                         SeasonFleet.ProfileFor(catalog, Mission),
                         evacMargin: EvacFastMargin,
                         orderCrewLines: dig && !village,
                         villageDefence: village,
+                        tickProbe: (grid, units, minutes) =>
+                        {
+                            List<FireGrid.AssetCluster> vs = clusters ??= grid.FindAssetClusters();
+
+                            for (int i = 0; i < vs.Count; i++)
+                            {
+                                if (visitedThisRun.Contains(i)) continue;
+
+                                foreach (Units.CrewSquad crew in units.Crews)
+                                {
+                                    if (crew.Lost) continue;
+                                    if (Vector2.Distance(crew.Position, vs[i].Centre)
+                                        > vs[i].Radius + 3f) continue;
+
+                                    visitedThisRun.Add(i);
+                                    break;
+                                }
+                            }
+                        },
                         crewProbe: (grid, units) =>
                         {
                             cut += units.CrewCellsCut;
+                            issued += units.CrewPlansIssued;
+                            done += units.CrewPlansCompleted;
+                            suspended += units.CrewPlansSuspended;
+                            resumed += units.CrewPlansResumed;
+                            expired += units.CrewPlansExpired;
                             ground += grid.AssetIgnitedByGround;
                             lineage += grid.AssetIgnitedBySpotLineage;
                             landing += grid.AssetIgnitedBySpotLanding;
@@ -7361,8 +7391,8 @@ namespace Bushfire.EditorTools
                             {
                                 VillageVerdict verdict = JudgeVillage(grid, v);
 
-                                if (verdict.RingComplete) { ringDone++; visited++; }
-                                else if (verdict.RingPartial) { ringPartial++; visited++; }
+                                if (verdict.RingComplete) ringDone++;
+                                else if (verdict.RingPartial) ringPartial++;
 
                                 if (verdict.FireReached) reached++;
                                 if (verdict.Burnt) wiped++;
@@ -7379,6 +7409,7 @@ namespace Bushfire.EditorTools
                     assetLost += part.assetLostCells;
                     assetPenalty += part.assetLossPenalty;
                     assetPenaltySum += part.assetLossPenalty;
+                    visited += visitedThisRun.Count;
                     dDismount += part.deathsDismounted;
                     dAboard += part.deathsAboard;
                     dCarrier += part.deathsWithCarrier;
@@ -7394,13 +7425,14 @@ namespace Bushfire.EditorTools
 
                 _ = assetPenalty;
 
+                _ = dAboard; _ = dCarrier; _ = wiped;
+
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,-10} {1,7:F0} {2,8:F0} {3,4} {4,4}/{5,-3}/{6,-5} {7,5:F0} " +
-                    "{8,5} {9,5} {10,5} {11,6} {12,8} {13,9:F0}",
-                    name, assetLost / n, assetPenaltySum / n,
-                    dDismount + dAboard + dCarrier, dDismount, dAboard, dCarrier,
-                    cut / (float)n,
-                    visited, ringDone, reached, saved, wiped,
+                    "  {0,-10} {1,7:F0} {2,8:F0} {3,9} {4,5:F0} {5,5} {6,5} {7,5} {8,6} " +
+                    "{9,8}/{10,-3}/{11,-3}/{12,-3}/{13,-4} {14,8:F0}",
+                    name, assetLost / n, assetPenaltySum / n, dDismount,
+                    cut / (float)n, visited, ringDone, reached, saved,
+                    issued, done, suspended, resumed, expired,
                     score / n));
 
                 if (name == "마을 방어")
