@@ -227,6 +227,21 @@ namespace Bushfire.Units
             }
         }
 
+        public int CrewPlansSuspended
+        {
+            get { int t = 0; foreach (CrewSquad c in crews) t += c.PlansSuspended; return t; }
+        }
+
+        public int CrewPlansResumed
+        {
+            get { int t = 0; foreach (CrewSquad c in crews) t += c.PlansResumed; return t; }
+        }
+
+        public int CrewPlansExpired
+        {
+            get { int t = 0; foreach (CrewSquad c in crews) t += c.PlansExpired; return t; }
+        }
+
         public float CrewCompletedPlanSeconds
         {
             get

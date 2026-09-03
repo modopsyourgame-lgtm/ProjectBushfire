@@ -110,6 +110,13 @@ namespace Bushfire.Sim
         [Range(0f, 1f)]
         [SerializeField] private float crewGroundShelterMultiplier = 0.5f;
 
+        [Tooltip("긴급 이탈로 접어 둔 방화선 계획을 얼마나 들고 있나(시뮬 초). " +
+                 "지나면 버린다. 무한정 보존하면 판이 끝날 때까지 옛 계획을 붙들어 " +
+                 "새 일을 못 받는다. 고리 하나가 70~131게임분이므로 " +
+                 "300시뮬초(=120게임분)면 한 판 분량이다.")]
+        [Min(0f)]
+        [SerializeField] private float crewPlanHoldSeconds = 300f;
+
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
@@ -1669,6 +1676,9 @@ namespace Bushfire.Sim
 
         /// <summary>최대 보호 배율. 소방차 방어 살수(0.2)보다 약해야 한다.</summary>
         public float CrewGroundShelterMultiplier => Mathf.Clamp01(crewGroundShelterMultiplier);
+
+        /// <summary>접어 둔 계획을 들고 있는 시간(시뮬 초). 0이면 보존 안 함.</summary>
+        public float CrewPlanHoldSeconds => Mathf.Max(0f, crewPlanHoldSeconds);
 
         /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>
         public float ReportGraceGameMinutes => ReportGraceSeconds * FireTimeScale / 60f;
