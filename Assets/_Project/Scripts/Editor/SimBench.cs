@@ -6528,6 +6528,23 @@ namespace Bushfire.EditorTools
             Row("대원 자리보호 배율", applied.groundShelterMultiplier,
                 baseline != null ? baseline.CrewGroundShelterMultiplier : 0f);
 
+            // 계획 보존은 숫자보다 켬/꺼짐이 먼저 읽혀야 한다. 0을 그냥 찍으면
+            // 다른 0(감점 단가 0 같은 것)과 구별이 안 된다.
+            {
+                float assetHold = baseline != null ? baseline.CrewPlanHoldSeconds : 0f;
+                bool differs = baseline != null
+                               && Mathf.Abs(applied.crewPlanHoldSeconds - assetHold) > 0.0001f;
+
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0} {1,-16} {2,10}{3}",
+                    differs ? "⚠" : " ", "계획 보존",
+                    applied.crewPlanHoldSeconds > 0f
+                        ? $"{applied.crewPlanHoldSeconds:G}시뮬초" : "꺼짐",
+                    differs
+                        ? $"   (애셋 {(assetHold > 0f ? assetHold.ToString("G") + "시뮬초" : "꺼짐")})"
+                        : ""));
+            }
+
             if (applied.missionNumber > 0)
             {
                 sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
@@ -6569,6 +6586,7 @@ namespace Bushfire.EditorTools
                 terrainExaggeration = config.TerrainExaggeration,
                 unitSpeedScale = config.UnitSpeedScale,
                 groundShelterMultiplier = config.CrewGroundShelterMultiplier,
+                crewPlanHoldSeconds = config.CrewPlanHoldSeconds,
                 fireScale = config.FireScaleAt(index),
                 simultaneousIgnitions = config.SimultaneousIgnitionsAt(index),
                 missionNumber = missionNumber,
@@ -6602,6 +6620,9 @@ namespace Bushfire.EditorTools
                 crewCellsCut = units.CrewCellsCut,
                 crewDangerTicks = units.CrewDangerTicks,
                 groundShelterTicks = units.CrewGroundShelterTicks,
+                crewPlansSuspended = units.CrewPlansSuspended,
+                crewPlansResumed = units.CrewPlansResumed,
+                planHoldOn = config.CrewPlanHoldSeconds > 0f,
                 refillTrips = units.RefillTrips,
                 crewBoardings = units.CrewBoardings,
                 emergencyRetreats = units.EmergencyRetreats,
@@ -6628,7 +6649,7 @@ namespace Bushfire.EditorTools
             if (runs == null || runs.Count == 0) return "  [커버리지] 판이 없다.";
 
             var total = new ScoreParts.Coverage();
-            bool spotEnabled = false;
+            bool spotEnabled = false, planHoldOn = false;
 
             foreach (ScoreParts r in runs)
             {
@@ -6643,6 +6664,9 @@ namespace Bushfire.EditorTools
                 total.crewCellsCut += c.crewCellsCut;
                 total.crewDangerTicks += c.crewDangerTicks;
                 total.groundShelterTicks += c.groundShelterTicks;
+                total.crewPlansSuspended += c.crewPlansSuspended;
+                total.crewPlansResumed += c.crewPlansResumed;
+                planHoldOn |= c.planHoldOn;
                 total.refillTrips += c.refillTrips;
                 total.crewBoardings += c.crewBoardings;
                 total.emergencyRetreats += c.emergencyRetreats;
@@ -6700,6 +6724,17 @@ namespace Bushfire.EditorTools
             Row("대원 방화선", total.crewCellsCut, false, "벤치가 안 시키면 0");
             Row("대원 자리 보호", total.groundShelterTicks, total.crewDangerTicks > 0,
                 "대원이 위험 구역에 있었음");
+            Row("계획 접힘", total.crewPlansSuspended, planHoldOn,
+                "계획 보존을 켰을 때만");
+            Row("계획 재개", total.crewPlansResumed, total.crewPlansSuspended > 0,
+                "계획을 접은 적 있을 때만");
+
+            // 꺼진 기능은 0이 정상이라 ✘가 안 붙는다. 그래서 조용히 잊힌다 —
+            // 그러지 말라고 말로 한 줄 적는다.
+            if (!planHoldOn)
+                sb.AppendLine("    · 계획 보존 꺼짐 — 긴급 이탈이 계획을 지운다(기본값). " +
+                              "여름에 켜면 대원이 죽는다(순직 44→66). " +
+                              "켤 조건은 계절 시계 도입 후 비화재 계절이다.");
 
             // 소실 집계 검사.
             //
@@ -7286,8 +7321,13 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// 대원을 마을 방어로 돌리면 마을이 덜 타나.
         ///
-        /// 앞선 두 역할이 전부 자릿수에서 막혔다 — 방화선은 판당 300셀로
-        /// 통제에 못 미치고, 안쪽 정리는 동시 8,529셀이라 너무 많다.
+        /// 앞선 두 역할이 전부 자릿수에서 막혔다 — 방화선은 판당 104~133셀로
+        /// 통제에 못 미치고(완주율을 100%로 올려도 400셀이다),
+        /// 안쪽 정리는 동시 8,529셀이라 너무 많다.
+        ///
+        /// 이 주석은 한때 "판당 300셀"이라고 적혀 있었다. 실측은
+        /// Measure Crew Firebreak의 판셀 열 104~111과 완주 산술 133이고,
+        /// 300은 어느 쪽도 아니다 — 마을 방어의 판셀(289)과 섞은 것으로 보인다.
         /// 마을 둘레는 넷 합쳐 125~276셀이라 <b>처리량과 자릿수가 맞는</b>
         /// 유일한 대상이다.
         ///
@@ -7315,7 +7355,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
             report.AppendLine();
             report.AppendLine("  조건        마을소실 마을감점 순직(하차)  판셀  방문  완성  닿음  지켜냄  " +
-                              "계획 냄/완주/접힘/재개/버림  점수");
+                              "계획 냄/완주/버림/접힘/재개  점수");
 
             foreach (string name in passes)
             {
@@ -7326,7 +7366,10 @@ namespace Bushfire.EditorTools
                 int visited = 0, wiped = 0;
                 int dDismount = 0, dAboard = 0, dCarrier = 0;
                 float assetPenaltySum = 0f;
-                int issued = 0, done = 0, suspended = 0, resumed = 0, expired = 0;
+                // 버림은 PlansAbandoned다. 보존이 꺼져 있으면 이탈이 계획을
+                // 지우므로 여기로 들어오고, 켜면 접힘/재개로 옮겨 간다 —
+                // 둘을 같이 찍어야 정책이 바뀐 것이 표에서 보인다.
+                int issued = 0, done = 0, abandoned = 0, suspended = 0, resumed = 0;
                 var runs = new List<ScoreParts>();
 
                 foreach (int seed in LargeFireSeeds)
@@ -7377,9 +7420,9 @@ namespace Bushfire.EditorTools
                             cut += units.CrewCellsCut;
                             issued += units.CrewPlansIssued;
                             done += units.CrewPlansCompleted;
+                            abandoned += units.CrewPlansAbandoned;
                             suspended += units.CrewPlansSuspended;
                             resumed += units.CrewPlansResumed;
-                            expired += units.CrewPlansExpired;
                             ground += grid.AssetIgnitedByGround;
                             lineage += grid.AssetIgnitedBySpotLineage;
                             landing += grid.AssetIgnitedBySpotLanding;
@@ -7429,10 +7472,10 @@ namespace Bushfire.EditorTools
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,-10} {1,7:F0} {2,8:F0} {3,9} {4,5:F0} {5,5} {6,5} {7,5} {8,6} " +
-                    "{9,8}/{10,-3}/{11,-3}/{12,-3}/{13,-4} {14,8:F0}",
+                    "{9,8}/{10,-3}/{11,-4}/{12,-3}/{13,-4} {14,8:F0}",
                     name, assetLost / n, assetPenaltySum / n, dDismount,
                     cut / (float)n, visited, ringDone, reached, saved,
-                    issued, done, suspended, resumed, expired,
+                    issued, done, abandoned, suspended, resumed,
                     score / n));
 
                 if (name == "마을 방어")
@@ -11500,6 +11543,12 @@ namespace Bushfire.EditorTools
                 public float missionLimitHours, graceSeconds, timeScale;
                 public float terrainExaggeration, unitSpeedScale;
                 public float groundShelterMultiplier;
+
+                /// <summary>
+                /// 0이면 계획 보존 꺼짐 — 긴급 이탈이 계획을 지운다. 지금 기본이다.
+                /// 꺼진 채로 있는 기능이 조용히 잊히지 않게 표 머리에 찍는다.
+                /// </summary>
+                public float crewPlanHoldSeconds;
                 public float fireScale;
                 public int simultaneousIgnitions, missionNumber;
                 public bool spotEnabled, captured;
@@ -11525,6 +11574,9 @@ namespace Bushfire.EditorTools
                 public int crewCellsCut;       // 대원 방화선 (OrderFirebreak가 도나)
                 public int crewDangerTicks;    // 대원이 위험 구역에 있던 틱 (아래 둘의 전제)
                 public int groundShelterTicks; // 자리 보호가 실제로 걸린 틱
+                public int crewPlansSuspended; // 이탈이 계획을 접은 횟수 (보존 켬일 때만)
+                public int crewPlansResumed;   // 접어 둔 계획을 이어서 판 횟수
+                public bool planHoldOn;        // 계획 보존 켬/꺼짐 — 위 둘의 전제
                 public int refillTrips;        // 급수 왕복
                 public int crewBoardings;      // 대원 탑승 (AboardDangerMultiplier의 전제)
                 public int emergencyRetreats;  // 긴급 이탈
