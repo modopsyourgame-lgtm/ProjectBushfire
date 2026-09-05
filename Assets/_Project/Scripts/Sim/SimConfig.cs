@@ -111,11 +111,16 @@ namespace Bushfire.Sim
         [SerializeField] private float crewGroundShelterMultiplier = 0.5f;
 
         [Tooltip("긴급 이탈로 접어 둔 방화선 계획을 얼마나 들고 있나(시뮬 초). " +
-                 "지나면 버린다. 무한정 보존하면 판이 끝날 때까지 옛 계획을 붙들어 " +
-                 "새 일을 못 받는다. 고리 하나가 70~131게임분이므로 " +
-                 "300시뮬초(=120게임분)면 한 판 분량이다.")]
+                 "0이면 보존하지 않는다 — 이탈이 계획을 지우고 다음 명령이 " +
+                 "새 자리를 준다. 지금 기본이 0, 곧 꺼짐이다. " +
+                 "여름에 켜면 대원이 죽는다 — 실측 순직 44→66, 점수 26,000→24,116. " +
+                 "이탈이 지우던 것이 우연한 안전판이었다. 보존하면 죽은 자리로 " +
+                 "되돌아가고, 판당 170번 접었다 펴는 진동이 된다. " +
+                 "켤 조건은 계절 시계 도입 후 비화재 계절이다 — 불이 없으면 " +
+                 "이탈이 없어 진동할 자리가 없다. 그때 값은 300시뮬초(=120게임분)로, " +
+                 "고리 하나가 70~131게임분이므로 한 판 분량이다.")]
         [Min(0f)]
-        [SerializeField] private float crewPlanHoldSeconds = 300f;
+        [SerializeField] private float crewPlanHoldSeconds = 0f;
 
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
@@ -1677,7 +1682,14 @@ namespace Bushfire.Sim
         /// <summary>최대 보호 배율. 소방차 방어 살수(0.2)보다 약해야 한다.</summary>
         public float CrewGroundShelterMultiplier => Mathf.Clamp01(crewGroundShelterMultiplier);
 
-        /// <summary>접어 둔 계획을 들고 있는 시간(시뮬 초). 0이면 보존 안 함.</summary>
+        /// <summary>
+        /// 접어 둔 계획을 들고 있는 시간(시뮬 초). <b>0이면 보존 안 함이고 기본이 0이다.</b>
+        ///
+        /// 여름에는 켜면 안 된다 — 실측에서 순직이 44 → 66으로 늘고 점수가
+        /// 26,000 → 24,116으로 내려갔다. 켤 조건은 계절 시계 도입 후 비화재
+        /// 계절이다. CLAUDE.md 「여름에 대원이 화선 근처에서 일하는 것은
+        /// 성립하지 않는다」를 먼저 읽을 것.
+        /// </summary>
         public float CrewPlanHoldSeconds => Mathf.Max(0f, crewPlanHoldSeconds);
 
         /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>

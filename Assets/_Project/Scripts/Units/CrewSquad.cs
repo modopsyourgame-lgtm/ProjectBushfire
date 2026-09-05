@@ -102,12 +102,42 @@ namespace Bushfire.Units
         /// 아직 파는 중인 대원을 건너뛰므로 계획을 덮어쓰지 않는다.
         /// 지우는 것은 긴급 이탈이다.
         /// </summary>
+        public int PlansIssued { get; private set; }
+        public int PlansCompleted { get; private set; }
+        public int PlansAbandoned { get; private set; }
+
         /// <summary>
         /// 접어 둔 계획. 긴급 이탈이 이것으로 옮기고, 안전해지면 이어서 판다.
         ///
+        /// <b>지금은 꺼져 있다 — <c>crewPlanHoldSeconds</c> 기본이 0이다.</b>
+        /// 0이면 이탈이 예전처럼 계획을 지우고(<c>PlansAbandoned</c>), 이 경로는
+        /// 한 줄도 안 돈다. 지우지 않고 남겨 둔 이유는 아래에 적는다.
+        ///
+        /// ── 여름에 켰다가 되돌린 기록 (규모 ×3.0 · 12시드) ──────────
+        /// 목적은 고리 완성률을 올리는 것이었다. 결과는 반대였다.
+        ///
+        ///   마을 방어    완성 10 → 12 · 지켜냄 2 → 3
+        ///                순직(하차) 44 → 66 · 점수 26,000 → 24,116
+        ///   방화선(화두)  순직 0 → 39 · 점수 33,644 → 28,296
+        ///   계획 냄/완주/접힘/재개 — 마을 방어 479/36/2061/1642
+        ///
+        /// 접힘이 12판에 2,061건, 판당 170번이다. 가끔 이탈하는 것이 아니라
+        /// <b>진동</b>이다. 대원이 같은 위험한 자리로 계속 돌아가고, 그래서 죽는다.
+        /// <b>계획을 지우던 것이 우연한 안전판이었다</b> — 지우면 다음 명령이
+        /// 새 자리를 주는데, 보존하면 죽은 자리로 되돌아간다.
+        ///
+        /// 자리를 버리게 만드는 안(재개할 때 위험하면 포기)도 검토했다가 접었다.
+        /// 진동은 정책이 아니라 조건에서 나온다 — 방화선(화두 앞) 조건에서도
+        /// 접힘이 1,938건이었다. 조건만 하나 늘고 결국 여기(끔)로 수렴한다.
+        ///
+        /// ── 켤 조건 ────────────────────────────────────────────────
+        /// 계절 시계 도입 후 <b>비화재 계절</b>이다. 불이 없으면 이탈이 없어
+        /// 진동할 자리가 통째로 사라지고, 마을 넷을 몇 계절에 걸쳐 두르려면
+        /// 계획이 판을 넘어 남아야 한다. 그때 값은 300시뮬초(=120게임분)로
+        /// 시작한다 — 고리 하나가 70~131게임분이라 한 판 분량이다.
+        ///
         /// <b>무한정 보존하지 않는다.</b> 판이 끝날 때까지 옛 계획을 붙들면
-        /// 새 일을 못 받는다. 고리 하나가 70~131게임분이므로 그 한 판 분량
-        /// (<c>crewPlanHoldSeconds</c> 300시뮬초 = 120게임분)만 들고 있다.
+        /// 새 일을 못 받는다.
         ///
         /// <b>이미 처리된 자리는 건너뛴다.</b> 접어 둔 사이에 그 셀이 타 버렸거나
         /// 다른 유닛이 깎았으면 팔 이유가 없다 — <c>BuildFirebreak</c>도 타는 셀은
@@ -121,10 +151,6 @@ namespace Bushfire.Units
         public int PlansSuspended { get; private set; }
         public int PlansResumed { get; private set; }
         public int PlansExpired { get; private set; }
-
-        public int PlansIssued { get; private set; }
-        public int PlansCompleted { get; private set; }
-        public int PlansAbandoned { get; private set; }
 
         /// <summary>완주한 계획에 걸린 시뮬 초 누계와, 지금 계획의 경과.</summary>
         public float CompletedPlanSeconds { get; private set; }
@@ -335,19 +361,26 @@ namespace Bushfire.Units
         {
             if (Lost || IsAboard) return;
 
-            // 계획을 지우지 않고 접어 둔다. 사람이 [X]를 눌러도 하던 일을
-            // 기억하는 것이 자연스럽고, 물러났다 돌아와 이어서 파면 계획을
-            // 다시 그리는 조작이 줄어든다.
+            // 계획을 지운다. 이것이 기본이고, 우연이었지만 안전판이다 —
+            // 지우면 다음 명령이 새 자리를 주는데, 접어 두면 대원이 죽은
+            // 자리로 되돌아간다. 실측은 suspendedCells 주석에 있다.
             //
-            // 예전에는 Clear()였고, 그래서 계획 124개 중 80개가 버려졌다 —
-            // 완주율과 마을 고리 완성 수의 상한이 전부 여기서 정해졌다.
+            // CrewPlanHoldSeconds > 0이면 지우는 대신 접어 둔다. 기본은 0이라
+            // 이 갈래는 안 돈다. 켤 조건은 계절 시계 도입 후 비화재 계절이다.
             if (planIndex < plannedCells.Count)
             {
-                suspendedCells.Clear();
-                suspendedCells.AddRange(plannedCells);
-                suspendedIndex = planIndex;
-                suspendedHold = config.CrewPlanHoldSeconds;
-                PlansSuspended++;
+                if (config.CrewPlanHoldSeconds > 0f)
+                {
+                    suspendedCells.Clear();
+                    suspendedCells.AddRange(plannedCells);
+                    suspendedIndex = planIndex;
+                    suspendedHold = config.CrewPlanHoldSeconds;
+                    PlansSuspended++;
+                }
+                else
+                {
+                    PlansAbandoned++;
+                }
             }
 
             plannedCells.Clear();
