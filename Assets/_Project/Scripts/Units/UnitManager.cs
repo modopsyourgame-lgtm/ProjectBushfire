@@ -132,10 +132,44 @@ namespace Bushfire.Units
             this.profile = profile;
             pathfinder = new RoadPathfinder(grid);
             Spawn(grid);
+
+            // 기본은 화재 계절 값이다. 계절을 아는 쪽이 겨울에만 덮어쓴다 —
+            // 벤치처럼 계절을 안 넘기는 쪽은 여름 값(0 = 꺼짐)을 그대로 쓴다.
+            PlanHoldSeconds = config.CrewPlanHoldSeconds;
         }
+
+        private float planHoldSeconds;
+
+        /// <summary>
+        /// 지금 적용할 계획 보존 시간(시뮬 초). 0이면 긴급 이탈이 계획을 지운다.
+        ///
+        /// <b>유닛 레이어는 계절을 모른다.</b> 계절을 아는 쪽(러너·벤치)이
+        /// <c>config.PlanHoldSecondsFor(fireSeason)</c>의 결과값만 내려 준다 —
+        /// Units가 Mission을 알면 안 된다는 레이어 규칙 때문이다.
+        ///
+        /// 분대마다 밀어 넣는다. 분대가 매 틱 관리자를 되묻게 하면 "값을 아는
+        /// 쪽에서 받아 쓴다"가 아니라 "매번 물어본다"가 되고, 참조가 하나 는다.
+        /// </summary>
+        public float PlanHoldSeconds
+        {
+            get => planHoldSeconds;
+            set
+            {
+                planHoldSeconds = value;
+                foreach (CrewSquad crew in crews) crew.PlanHoldSeconds = value;
+            }
+        }
+
+        /// <summary>
+        /// 계획 보존이 켜진 채로 돈 틱. <b>꺼진 기능이 조용히 잊히지 않게 하는 계기다.</b>
+        /// 여름 판만 도는 벤치에서는 0이 정상이므로 전제와 같이 읽어야 한다.
+        /// </summary>
+        public int PlanHoldActiveTicks { get; private set; }
 
         public void Tick(float dt, FireGrid grid)
         {
+            if (planHoldSeconds > 0f) PlanHoldActiveTicks++;
+
             SampleCrewExposure();
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
         }

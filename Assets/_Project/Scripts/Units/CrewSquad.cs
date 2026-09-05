@@ -148,6 +148,16 @@ namespace Bushfire.Units
         private int suspendedIndex;
         private float suspendedHold;
 
+        /// <summary>
+        /// 접어 둘 시간(시뮬 초). <b>UnitManager가 내려 준다.</b>
+        /// 기본은 <c>config.CrewPlanHoldSeconds</c>(0 = 꺼짐)이고, 겨울에는
+        /// 러너가 <c>crewPlanHoldSecondsOffSeason</c>을 내려 준다.
+        ///
+        /// config에서 직접 읽지 않는 이유 — 값이 계절에 따라 갈리는데
+        /// 계절을 아는 것은 게임 루프이고 유닛 레이어는 그것을 모른다.
+        /// </summary>
+        public float PlanHoldSeconds { get; set; }
+
         public int PlansSuspended { get; private set; }
         public int PlansResumed { get; private set; }
         public int PlansExpired { get; private set; }
@@ -365,16 +375,16 @@ namespace Bushfire.Units
             // 지우면 다음 명령이 새 자리를 주는데, 접어 두면 대원이 죽은
             // 자리로 되돌아간다. 실측은 suspendedCells 주석에 있다.
             //
-            // CrewPlanHoldSeconds > 0이면 지우는 대신 접어 둔다. 기본은 0이라
-            // 이 갈래는 안 돈다. 켤 조건은 계절 시계 도입 후 비화재 계절이다.
+            // PlanHoldSeconds > 0이면 지우는 대신 접어 둔다. 여름은 0이라
+            // 이 갈래가 안 돌고, 겨울에는 러너가 300을 내려 준다.
             if (planIndex < plannedCells.Count)
             {
-                if (config.CrewPlanHoldSeconds > 0f)
+                if (PlanHoldSeconds > 0f)
                 {
                     suspendedCells.Clear();
                     suspendedCells.AddRange(plannedCells);
                     suspendedIndex = planIndex;
-                    suspendedHold = config.CrewPlanHoldSeconds;
+                    suspendedHold = PlanHoldSeconds;
                     PlansSuspended++;
                 }
                 else
