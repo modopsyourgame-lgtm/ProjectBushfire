@@ -8707,13 +8707,31 @@ namespace Bushfire.EditorTools
         ///   전환 = 2              여름→겨울, 겨울→여름
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Measure Season Length")]
-        public static void RunSeasonLengthBench()
+        public static void RunSeasonLengthBench() => RunSeasonLength(new[] { 1, 9 }, null);
+
+        // 조건별로 따로 부를 수 있게 쪼갰다. 한 해짜리 판은 판 하나짜리 벤치의
+        // 여섯 배라, 넷을 한 프로세스에서 돌리면 한 번 죽을 때 전부 잃는다.
+        // 실제로 다른 프로젝트의 유니티 두 대와 겹쳐 돌다 한 번 죽었다.
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 on-time)")]
+        public static void RunSeasonLengthM1On() => RunSeasonLength(new[] { 1 }, true);
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 idle)")]
+        public static void RunSeasonLengthM1Idle() => RunSeasonLength(new[] { 1 }, false);
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 on-time)")]
+        public static void RunSeasonLengthM9On() => RunSeasonLength(new[] { 9 }, true);
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 idle)")]
+        public static void RunSeasonLengthM9Idle() => RunSeasonLength(new[] { 9 }, false);
+
+        /// <param name="onlyPlay">
+        /// null이면 제때·방치 둘 다. true면 제때만, false면 방치만.
+        /// </param>
+        private static void RunSeasonLength(int[] missions, bool? onlyPlay)
         {
             var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
                 "Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
-
-            int[] missions = { 1, 9 };
 
             var report = new StringBuilder();
             report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
@@ -8740,6 +8758,7 @@ namespace Bushfire.EditorTools
                 for (int play = 0; play < 2; play++)
                 {
                     bool activePlay = play == 0;
+                    if (onlyPlay.HasValue && onlyPlay.Value != activePlay) continue;
 
                     var configs = new SimConfig[LargeFireSeeds.Length];
                     for (int i = 0; i < LargeFireSeeds.Length; i++)
