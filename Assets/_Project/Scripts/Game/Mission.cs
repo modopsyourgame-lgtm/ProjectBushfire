@@ -12,6 +12,29 @@ namespace Bushfire.Game
         Active,
         /// <summary>종료. 결과 화면.</summary>
         Report,
+        /// <summary>
+        /// 비화재 계절. <b>발화가 구조적으로 불가능하다</b> — TickStandby를
+        /// 아예 안 지난다.
+        ///
+        /// <c>armed</c>를 재사용하지 않은 이유: armed는 "정산·상점을 보는 동안
+        /// 발화 금지" 한 가지 뜻이고, 거기에 "겨울이라 발화 금지"를 얹으면
+        /// 하나가 두 뜻을 갖는다. 그러면 어느 쪽 때문에 안 붙는지 알 수 없다.
+        ///
+        /// <b>끝에 추가했다</b> — 직렬화되는 열거형은 중간에 끼우면 안 된다.
+        /// </summary>
+        OffSeason,
+    }
+
+    /// <summary>달력이 한 칸 넘어간 결과. <see cref="Mission.TryAdvanceCalendar"/>가 돌려준다.</summary>
+    public enum CalendarStep
+    {
+        None,
+        /// <summary>같은 여름 안에서 다음 화재로.</summary>
+        NextFire,
+        /// <summary>여름이 끝나 겨울로.</summary>
+        EnterOffSeason,
+        /// <summary>겨울이 끝나 다음 해 여름으로.</summary>
+        EnterFireSeason,
     }
 
     /// <summary>
@@ -119,11 +142,21 @@ namespace Bushfire.Game
         /// <summary>새 발화가 방금 일어났는지. 알림을 띄우는 쪽에서 소비한다.</summary>
         public bool HasFreshAlert { get; private set; }
 
+        /// <summary>
+        /// 판을 가로질러 흐르는 계절 시계. <b>Mission이 들고 있는 이유</b> —
+        /// 이미 단계 시계(phaseClock)를 매 틱 굴리고 있고, 판이 바뀌어도
+        /// Mission은 새로 만들어지지 않는다(격자·유닛만 새로 만든다).
+        /// 러너가 따로 들면 판이 바뀔 때마다 넘겨 주는 배선이 하나 늘고,
+        /// 그 배선을 빠뜨리면 계절이 조용히 리셋된다.
+        /// </summary>
+        public SeasonClock Season { get; }
+
         public Mission(SimConfig config, int seed, PlayerProfile profile = null)
         {
             this.config = config;
             this.profile = profile;
             rng = new System.Random(seed);
+            Season = new SeasonClock(config);
         }
 
         public void ConsumeAlert() => HasFreshAlert = false;
@@ -132,16 +165,28 @@ namespace Bushfire.Game
         {
             phaseClock += dt;
 
+            // 계절 시계는 단계와 무관하게 흐른다. 정산 중에도, 겨울에도 간다 —
+            // 상점을 열어 둔 채로도 달력이 가야 방치에 값이 붙는다.
+            Season.Tick(dt);
+
             switch (Phase)
             {
                 case MissionPhase.Standby: TickStandby(grid, units, station); break;
                 case MissionPhase.Active: TickActive(grid, units); break;
+
+                // Report  유예는 phaseClock으로 본다(SecondsUntilNextFire).
+                // OffSeason 아무것도 안 한다. 발화 경로를 지나지 않는 것이 전부다.
             }
         }
 
         private void TickStandby(FireGrid grid, UnitManager units, FireStation station)
         {
             if (!armed) return;   // 플레이어가 다음 화재를 시작하기 전이다
+
+            // 여름 창이 닫혔다. 진행 중인 판은 끝까지 가지만 새 불은 안 붙는다 —
+            // 「여름 2,160분」의 뜻이 판의 총 길이가 아니라 발화 창이라는 것이
+            // 여기 한 줄이다.
+            if (Season.Expired) return;
 
             float waitSeconds = config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
             if (phaseClock < waitSeconds) return;
@@ -238,6 +283,63 @@ namespace Bushfire.Game
             foreach (FireTruck truck in units.Trucks)
                 if (truck.Activity == TruckActivity.Suppressing && !truck.IndirectMode) return true;
             return false;
+        }
+
+        /// <summary>
+        /// 겨울로 넘어갈 때다 — 여름 창이 닫혔고 지금 판도 끝났다.
+        ///
+        /// 판이 <b>Active</b>이면 아직 아니다. 판 중간에 계절이 바뀌면 점수
+        /// 정산이 이상해진다(E1).
+        /// </summary>
+        public bool WinterDue =>
+            Season.IsFireSeason && Season.Expired
+            && (Phase == MissionPhase.Standby
+                || (Phase == MissionPhase.Report && GraceExpired));
+
+        /// <summary>여름으로 넘어갈 때다. 겨울은 기다릴 판이 없어 창이 닫히면 끝이다.</summary>
+        public bool SummerDue => Phase == MissionPhase.OffSeason && Season.Expired;
+
+        /// <summary>
+        /// 달력을 한 칸 넘긴다. <b>격자·유닛은 안 건드린다</b> — 부른 쪽이 이어서 한다.
+        /// 다음 판은 격자 초기화·유닛 재배치와 한 몸이고, 그 셋을 쥔 것은 러너다.
+        ///
+        /// <b>순서가 규칙이다.</b> 겨울 진입이 다음 화재보다 먼저다 — 둘 다
+        /// 성립하는 순간(창이 닫힌 뒤의 유예 만료)이 실제로 있고, 그때
+        /// 다음 화재를 먼저 보면 겨울을 건너뛴다.
+        ///
+        /// 러너와 벤치가 같은 함수를 지난다. 판단을 두 곳에 두면 한쪽만
+        /// 고쳐지는 날이 온다.
+        /// </summary>
+        public CalendarStep TryAdvanceCalendar()
+        {
+            if (WinterDue) { BeginOffSeason(); return CalendarStep.EnterOffSeason; }
+            if (SummerDue) { BeginFireSeason(); return CalendarStep.EnterFireSeason; }
+            if (GraceExpired) { BeginNextFire(); return CalendarStep.NextFire; }
+            return CalendarStep.None;
+        }
+
+        /// <summary>
+        /// 겨울로. <b>MissionIndex를 안 올린다</b> — 그 번호가 곧 화재 규모이고
+        /// (FireScaleAt · SimultaneousIgnitionsAt), 겨울에는 화재가 없다.
+        /// 겨울을 지나며 번호가 오르면 다음 여름 첫 불이 공짜로 세진다.
+        /// </summary>
+        public void BeginOffSeason()
+        {
+            Season.Advance();
+            Phase = MissionPhase.OffSeason;
+            phaseClock = 0f;
+            armed = false;
+            Contained = false;
+            ContainedGameMinutes = -1f;
+            arrived = false;
+            ArrivalGameMinutes = -1f;
+        }
+
+        /// <summary>겨울이 끝나 다음 해 여름으로. 그 여름의 첫 불이 다음 미션이다.</summary>
+        public void BeginFireSeason()
+        {
+            Season.Advance();
+            BeginNextFire();
         }
 
         /// <summary>결과 화면에서 다음 화재로 넘어간다. 여기서만 발화 허가가 난다.</summary>

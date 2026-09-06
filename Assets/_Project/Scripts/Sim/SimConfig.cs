@@ -122,6 +122,42 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float crewPlanHoldSeconds = 0f;
 
+        [Tooltip("비화재 계절의 계획 보존 시간(시뮬 초). 겨울에는 불이 없어 " +
+                 "긴급 이탈이 없으므로 진동할 자리가 없다 — 여름에 이것을 켜면 " +
+                 "대원이 죽지만 겨울에는 그 제약이 통째로 사라진다.\n" +
+                 "300시뮬초 = 120게임분이고, 고리 하나가 70~131게임분이라 " +
+                 "한 판 분량이다.")]
+        [Min(0f)]
+        [SerializeField] private float crewPlanHoldSecondsOffSeason = 300f;
+
+        [Header("게임 루프 — 계절 시계")]
+        // 여름 2,160은 Measure Summer Length 역산으로 정했다. 기준은 1배속
+        // 실시간 90분이다 — 배속은 플레이어가 시간을 줄이는 수단이므로 설계
+        // 기준은 배속 없이 잡는다. 비대칭이 이유다: 배속 기준으로 설계하면
+        // 1배속 플레이어의 여름이 4배로 늘고 그건 되돌릴 수 없다.
+        //
+        // 이 값이 코드에 사는 것은 이번이 처음이다. 그전에는 CLAUDE.md에만
+        // 있는 결정이었다.
+        [Tooltip("여름(화재 계절) 길이(게임 분). 2,160 = 36게임시간 = 1배속 실시간 90분.\n" +
+                 "이것은 판의 총 길이가 아니라 새 발화를 허가하는 창이다 — " +
+                 "창이 닫혀도 진행 중인 판은 끝까지 간다.")]
+        [Min(1f)]
+        [SerializeField] private float summerGameMinutes = 2160f;
+
+        // 겨울 480은 Measure Winter Length 실측으로 정했다. 표준 편성 4분대가
+        // 마을 고리를 다 두르는 데 중앙값 307게임분(최대 339)이다.
+        //
+        // 여름과 비대칭 논거가 뒤집힌다 — 여름은 길면 배속으로 줄일 수 있어
+        // 길게 틀리는 쪽이 안전했지만, 겨울은 불이 없어 긴장이 없으므로
+        // 길면 8배속으로 넘기게 된다. 그래서 짧게 틀리는 쪽이 안전하다.
+        //
+        // 초반(1~2분대)에는 한 겨울에 다 못 두른다. 그게 정상이다 —
+        // 방화선은 계절을 넘어 남으므로 몇 계절에 걸쳐 두른다.
+        [Tooltip("겨울(비화재 계절) 길이(게임 분). 480 = 8게임시간 = 1배속 실시간 20분.\n" +
+                 "겨울 전체가 판 하나다 — 판 제한을 안 지난다.")]
+        [Min(1f)]
+        [SerializeField] private float winterGameMinutes = 480f;
+
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
         // 이게 없으면 모든 화재가 같은 분포에서 뽑혀 3대로 항상 이기거나 항상 진다.
@@ -1691,6 +1727,26 @@ namespace Bushfire.Sim
         /// 성립하지 않는다」를 먼저 읽을 것.
         /// </summary>
         public float CrewPlanHoldSeconds => Mathf.Max(0f, crewPlanHoldSeconds);
+
+        /// <summary>비화재 계절의 계획 보존 시간(시뮬 초).</summary>
+        public float CrewPlanHoldSecondsOffSeason =>
+            Mathf.Max(0f, crewPlanHoldSecondsOffSeason);
+
+        /// <summary>
+        /// 계절에 맞는 계획 보존 시간. <b>고르는 규칙을 한 곳에 둔다</b> —
+        /// 부르는 쪽마다 삼항 연산자를 쓰면 한 곳만 고쳐지는 날이 온다.
+        ///
+        /// 유닛 레이어는 이 함수를 안 부른다. 계절을 아는 쪽(러너·벤치)이
+        /// 결과값만 <c>UnitManager.PlanHoldSeconds</c>로 내려 준다.
+        /// </summary>
+        public float PlanHoldSecondsFor(bool fireSeason) =>
+            fireSeason ? CrewPlanHoldSeconds : CrewPlanHoldSecondsOffSeason;
+
+        /// <summary>여름(화재 계절) 창 길이(게임 분).</summary>
+        public float SummerGameMinutes => Mathf.Max(1f, summerGameMinutes);
+
+        /// <summary>겨울(비화재 계절) 길이(게임 분).</summary>
+        public float WinterGameMinutes => Mathf.Max(1f, winterGameMinutes);
 
         /// <summary>유예를 게임 분으로 환산한 값. 여름 길이 계산이 이 단위를 쓴다.</summary>
         public float ReportGraceGameMinutes => ReportGraceSeconds * FireTimeScale / 60f;

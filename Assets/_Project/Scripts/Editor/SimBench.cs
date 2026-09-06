@@ -6537,13 +6537,24 @@ namespace Bushfire.EditorTools
 
                 sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "    {0} {1,-16} {2,10}{3}",
-                    differs ? "⚠" : " ", "계획 보존",
+                    differs ? "⚠" : " ", "계획 보존(여름)",
                     applied.crewPlanHoldSeconds > 0f
                         ? $"{applied.crewPlanHoldSeconds:G}시뮬초" : "꺼짐",
                     differs
                         ? $"   (애셋 {(assetHold > 0f ? assetHold.ToString("G") + "시뮬초" : "꺼짐")})"
                         : ""));
+
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "      {0,-16} {1,10}",
+                    "계획 보존(겨울)",
+                    applied.crewPlanHoldSecondsOffSeason > 0f
+                        ? $"{applied.crewPlanHoldSecondsOffSeason:G}시뮬초" : "꺼짐"));
             }
+
+            Row("여름 창", applied.summerGameMinutes,
+                baseline != null ? baseline.SummerGameMinutes : 0f, "게임분");
+            Row("겨울 길이", applied.winterGameMinutes,
+                baseline != null ? baseline.WinterGameMinutes : 0f, "게임분");
 
             if (applied.missionNumber > 0)
             {
@@ -6587,6 +6598,9 @@ namespace Bushfire.EditorTools
                 unitSpeedScale = config.UnitSpeedScale,
                 groundShelterMultiplier = config.CrewGroundShelterMultiplier,
                 crewPlanHoldSeconds = config.CrewPlanHoldSeconds,
+                crewPlanHoldSecondsOffSeason = config.CrewPlanHoldSecondsOffSeason,
+                summerGameMinutes = config.SummerGameMinutes,
+                winterGameMinutes = config.WinterGameMinutes,
                 fireScale = config.FireScaleAt(index),
                 simultaneousIgnitions = config.SimultaneousIgnitionsAt(index),
                 missionNumber = missionNumber,
@@ -6622,7 +6636,11 @@ namespace Bushfire.EditorTools
                 groundShelterTicks = units.CrewGroundShelterTicks,
                 crewPlansSuspended = units.CrewPlansSuspended,
                 crewPlansResumed = units.CrewPlansResumed,
-                planHoldOn = config.CrewPlanHoldSeconds > 0f,
+
+                // config가 아니라 <b>실제로 걸린 값</b>을 본다. 계절에 따라
+                // 러너가 덮어쓰므로 config만 보면 겨울을 못 본다.
+                planHoldOn = units.PlanHoldSeconds > 0f,
+                planHoldTicks = units.PlanHoldActiveTicks,
                 refillTrips = units.RefillTrips,
                 crewBoardings = units.CrewBoardings,
                 emergencyRetreats = units.EmergencyRetreats,
@@ -6666,6 +6684,9 @@ namespace Bushfire.EditorTools
                 total.groundShelterTicks += c.groundShelterTicks;
                 total.crewPlansSuspended += c.crewPlansSuspended;
                 total.crewPlansResumed += c.crewPlansResumed;
+                total.planHoldTicks += c.planHoldTicks;
+                total.seasonTransitions += c.seasonTransitions;
+                total.winterGameMinutes += c.winterGameMinutes;
                 planHoldOn |= c.planHoldOn;
                 total.refillTrips += c.refillTrips;
                 total.crewBoardings += c.crewBoardings;
@@ -6724,17 +6745,24 @@ namespace Bushfire.EditorTools
             Row("대원 방화선", total.crewCellsCut, false, "벤치가 안 시키면 0");
             Row("대원 자리 보호", total.groundShelterTicks, total.crewDangerTicks > 0,
                 "대원이 위험 구역에 있었음");
+            Row("계절 전환", total.seasonTransitions, false, "한 해를 돌렸을 때만");
+            Row("겨울 게임분", total.winterGameMinutes, false, "겨울을 돌렸을 때만");
+            Row("계획 보존 틱", total.planHoldTicks, planHoldOn, "계획 보존을 켰을 때만");
             Row("계획 접힘", total.crewPlansSuspended, planHoldOn,
                 "계획 보존을 켰을 때만");
             Row("계획 재개", total.crewPlansResumed, total.crewPlansSuspended > 0,
                 "계획을 접은 적 있을 때만");
 
             // 꺼진 기능은 0이 정상이라 ✘가 안 붙는다. 그래서 조용히 잊힌다 —
-            // 그러지 말라고 말로 한 줄 적는다.
+            // 그러지 말라고 말로 한 줄 적는다. 이번 라운드에 계절이 하나 더 늘었다.
             if (!planHoldOn)
-                sb.AppendLine("    · 계획 보존 꺼짐 — 긴급 이탈이 계획을 지운다(기본값). " +
-                              "여름에 켜면 대원이 죽는다(순직 44→66). " +
-                              "켤 조건은 계절 시계 도입 후 비화재 계절이다.");
+                sb.AppendLine("    · 계획 보존 꺼짐 — 이 판은 화재 계절 값(0)으로 돌았다. " +
+                              "긴급 이탈이 계획을 지운다. 여름에 켜면 대원이 죽는다" +
+                              "(순직 44→66). 겨울에는 러너가 비화재 값을 내려 준다.");
+
+            if (total.seasonTransitions == 0)
+                sb.AppendLine("    · 계절 전환 0 — 이 벤치는 여름 판 하나만 돈다. " +
+                              "한 해를 도는 것은 Measure Season Length 하나뿐이다.");
 
             // 소실 집계 검사.
             //
@@ -7324,12 +7352,30 @@ namespace Bushfire.EditorTools
         /// 앞선 두 역할이 전부 자릿수에서 막혔다 — 방화선은 판당 104~133셀로
         /// 통제에 못 미치고(완주율을 100%로 올려도 400셀이다),
         /// 안쪽 정리는 동시 8,529셀이라 너무 많다.
+        /// 마을 둘레는 <b>고리 합계 423셀</b>인데 이 조건의 판셀이 289이므로
+        /// 판 1.5개 분량이다 — <b>처리량과 자릿수가 맞는</b> 유일한 대상이다.
         ///
-        /// 이 주석은 한때 "판당 300셀"이라고 적혀 있었다. 실측은
-        /// Measure Crew Firebreak의 판셀 열 104~111과 완주 산술 133이고,
-        /// 300은 어느 쪽도 아니다 — 마을 방어의 판셀(289)과 섞은 것으로 보인다.
-        /// 마을 둘레는 넷 합쳐 125~276셀이라 <b>처리량과 자릿수가 맞는</b>
-        /// 유일한 대상이다.
+        /// ── 이 주석의 숫자 둘을 실측으로 고쳤다 ────────────────────
+        /// 한때 "방화선 판당 300셀 · 마을 둘레 넷 합쳐 125~276셀"이라고 적혀
+        /// 있었다. <b>둘 다 어느 벤치 출력에도 없다</b> — 로그 전체를 뒤져도
+        /// 안 나온다. 재지 않고 적은 값이다.
+        ///
+        ///   방화선   Measure Crew Firebreak 판셀 열 104~111 · 완주 산술 133.
+        ///            300은 마을 방어 쪽 판셀(289)과 섞은 것으로 보인다
+        ///   마을 둘레 Measure Winter Length 실측 고리 <b>평균 423셀</b>
+        ///            (12시드 278~566). 125~276은 <b>마을이 넷이라는 가정</b>
+        ///            위에 선 값인데, 실제 클러스터는 평균 6.4개다
+        ///
+        /// <b>마을이 넷이 아니다.</b> villageCount는 4인데 FindAssetClusters가
+        /// 4~8개를 찾는다. Probe Village Clusters로 갈랐다 — villageCount를 0으로
+        /// 두면 건물 셀이 0이므로 연료 밴드에서 나오는 것은 없고, 스탬프 4개가
+        /// 갈라진 것이다. 채움 0.55에 제곱 감쇠라 가장자리가 성겨서 5×5 이음으로도
+        /// 안 붙는 조각이 남는다.
+        ///
+        /// <b>결론은 안 바뀐다.</b> 필요량이 276에서 423으로 늘어도 처리량 289와
+        /// 1.5배 차이라 여전히 같은 자릿수다. 안쪽 정리(8,529 / 289 = 29배)와
+        /// 자릿수가 다르다는 것이 이 표의 요점이고, 그 요점이 그대로 선다.
+        /// 실제로 12판에서 고리 10개를 완성했다 — 못 하는 양이 아니다.
         ///
         /// <b>두 열을 반드시 같이 본다.</b>
         ///   마을이 어떻게 탔나  지상 전파 / 비화 계보 / 직접 착지
@@ -8491,6 +8537,1025 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+
+        /// <summary>한 해(여름+겨울)를 돈 결과.</summary>
+        private struct YearRun
+        {
+            public float overflowGameMinutes; // 창이 닫힌 뒤 진행 중이던 판이 더 먹은 분
+            public float simSeconds;          // 1배속에서는 이것이 곧 실시간 초다
+            public int nextFireSteps;         // 같은 여름 안에서 다음 화재로 넘어간 횟수
+            public int settlements;           // 정산 수. nextFireSteps + 1이어야 한다
+            public int transitions;           // 계절 전환. 2여야 한다
+            public int summerPlanHoldTicks;   // 여름에 보존이 걸린 틱 — 0이어야 한다
+            public int winterPlanHoldTicks;   // 겨울에 걸린 틱 — 0보다 커야 한다
+            public float pointsAtWinter;      // 겨울 진입 시 누적 점수
+            public float pointsAtEnd;         // 한 해 끝 누적 점수. 위와 같아야 한다
+
+            /// <summary>
+            /// 연차 축이 없다는 사실의 계기(Y2). 한 여름 안에서 미션 번호가
+            /// 어디까지 가고 규모·동시 발화가 상한에 닿는지 본다.
+            /// 겨울이 지나도 리셋되지 않으므로 다음 해 첫 불이 여기서 이어진다.
+            /// </summary>
+            public int missionAtSummerEnd;
+            public float fireScaleAtSummerEnd;
+            public int simultaneousAtSummerEnd;
+        }
+
+        /// <summary>
+        /// 한 해를 돈다. 여름 창이 닫히고, 진행 중이던 판이 끝나고, 겨울이 지나
+        /// 다음 여름이 시작될 때까지.
+        ///
+        /// <b>Unity API를 안 쓴다</b> — 워커 스레드에서 돌아야 한다.
+        ///
+        /// <b>달력은 <see cref="Game.Mission.TryAdvanceCalendar"/> 하나가 쥔다.</b>
+        /// 러너와 같은 관문을 지나므로 여기서 재는 주기가 곧 게임에서 흐르는
+        /// 주기다. 판단을 벤치에 다시 쓰면 한쪽만 고쳐지는 날이 온다.
+        ///
+        /// <b>겨울에는 아무 명령도 안 한다.</b> 겨울 할 일(어느 마을을 어떤 순서로
+        /// 두를지)은 아직 설계 전이다. 그래서 겨울은 정확히 창 길이만큼 걸린다 —
+        /// 그것이 이 측정에서 겨울이 기여하는 값이다.
+        /// </summary>
+        private static YearRun RunYearWith(SimConfig config, int seed, int missionNumber,
+                                           Game.ShopCatalog catalog, bool active)
+        {
+            var grid = new FireGrid(config);
+
+            // 점수를 받는 프로필과 편성을 정하는 프로필을 나눈다.
+            //
+            // <b>편성은 판마다 커진다.</b> 시즌의 요점이 그것이고, 미션 번호는
+            // 한 여름 안에서 계속 오른다(BeginNextFire가 올린다). 편성을 첫 판에
+            // 고정해 두면 난이도만 오르고 대응은 그대로인 조건이 되어, 한 여름에
+            // 겪는 화재 건수가 실제보다 적게 나온다.
+            //
+            // 점수 프로필은 안 바꾼다 — 갈아 끼우면 누적 점수가 끊긴다.
+            var scoreProfile = new Game.PlayerProfile(catalog);
+            Game.PlayerProfile fleet = SeasonFleet.ProfileFor(catalog, missionNumber);
+
+            var units = new Units.UnitManager(grid, config, fleet);
+            var mission = new Game.Mission(config, seed, scoreProfile);
+
+            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+
+            units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+
+            var run = new YearRun();
+
+            float step = config.TickInterval;
+            float nextTruck = 0f, nextAir = 0f;
+            int flank = 0;
+
+            Game.MissionPhase lastPhase = mission.Phase;
+
+            // 한 해는 여름에서 시작해 겨울로 끝난다. 겨울이 끝나 연차가 오르면 멈춘다.
+            while (mission.Season.Year == 1)
+            {
+                if (active && mission.Phase == Game.MissionPhase.Active)
+                {
+                    if (mission.ElapsedGameMinutes >= nextTruck)
+                    {
+                        nextTruck = mission.ElapsedGameMinutes + 10f;
+                        DispatchTrucksPersistent(grid, units, config);
+                    }
+
+                    if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir)
+                    {
+                        nextAir = mission.ElapsedGameMinutes + 5f;
+                        OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                    }
+
+                    EvacuateEndangered(grid, units, config, EvacFastMargin);
+                }
+
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+                run.simSeconds += step;
+
+                // 정산은 Active → Report 전이에서 한 번만 일어난다. 계절 전환이
+                // 또 매기면 이 수가 화재 수보다 커진다.
+                if (lastPhase != Game.MissionPhase.Report
+                    && mission.Phase == Game.MissionPhase.Report) run.settlements++;
+
+                lastPhase = mission.Phase;
+
+                // <b>넘김 전에 읽는다.</b> Advance가 계절 시계를 0으로 놓으므로
+                // 넘긴 뒤에 읽으면 항상 0이다 — 「계기가 재려는 것과 같은 사건에
+                // 지워지는 값을 읽지 말 것」이다.
+                float overflowNow = mission.Season.OverflowGameMinutes;
+                bool wasFireSeason = mission.Season.IsFireSeason;
+
+                Game.CalendarStep advanced = mission.TryAdvanceCalendar();
+                if (advanced == Game.CalendarStep.None) continue;
+
+                run.transitions += advanced == Game.CalendarStep.NextFire ? 0 : 1;
+
+                if (advanced == Game.CalendarStep.NextFire)
+                {
+                    run.nextFireSteps++;
+
+                    // 상점 구매가 반영되는 지점이다. ProfileFor가 안에서 클램프한다.
+                    fleet = SeasonFleet.ProfileFor(catalog, mission.MissionIndex + 1);
+                }
+
+                if (advanced == Game.CalendarStep.EnterOffSeason)
+                {
+                    run.overflowGameMinutes = overflowNow;
+                    run.pointsAtWinter = scoreProfile.LifetimePoints;
+
+                    // 연차 축이 없다는 사실을 여기서 찍는다(Y2).
+                    run.missionAtSummerEnd = mission.MissionIndex + 1;
+                    run.fireScaleAtSummerEnd = config.FireScaleAt(mission.MissionIndex);
+                    run.simultaneousAtSummerEnd =
+                        config.SimultaneousIgnitionsAt(mission.MissionIndex);
+                }
+
+                // 보존 틱은 유닛과 함께 사라진다. 갈아 끼우기 전에 걷어 둔다.
+                if (wasFireSeason) run.summerPlanHoldTicks += units.PlanHoldActiveTicks;
+                else run.winterPlanHoldTicks += units.PlanHoldActiveTicks;
+
+                // 러너와 같은 세 줄이다 — 격자 초기화 · 유닛 재배치 · 보존 시간.
+                grid.ResetForNextFire();
+                units = new Units.UnitManager(grid, config, fleet);
+                units.PlanHoldSeconds =
+                    config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+            }
+
+            run.pointsAtEnd = scoreProfile.LifetimePoints;
+            return run;
+        }
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성. 이탈 빠름15.
+        /// 겨울에는 명령을 안 한다(겨울 할 일은 아직 설계 전이다).
+        /// </remarks>
+        /// <summary>
+        /// 한 해가 1배속 실시간으로 몇 분인가. <b>계절 시계의 첫 실측이다.</b>
+        ///
+        /// <b>1배속에서는 시뮬 초가 곧 실시간 초다.</b> 그래서 재는 것은 시뮬 초
+        /// 하나이고 60으로 나누면 실시간 분이 된다. 정산 유예가 1배속을
+        /// 강제하므로 배속을 쓰는 플레이어의 실효 배속은 이보다 낮다.
+        ///
+        /// ── 무엇이 변수인가 ────────────────────────────────────────
+        /// 여름 창(2,160)과 겨울(480)은 상수다. 재야 하는 것은 <b>넘침</b>뿐이다 —
+        /// 창이 닫힐 때 진행 중이던 판이 얼마나 더 먹느냐. 판 길이가 이봉분포라
+        /// (4~10게임분 아니면 482) 넘침도 이봉이 될 것이다. 그래서 미션 1(짧은 판)과
+        /// 미션 9(긴 판)를 제때·방치 둘로 각각 돌린다.
+        ///
+        /// ── 같이 보는 항등식 둘 ────────────────────────────────────
+        ///   정산 = 다음화재 + 1   마지막 판은 다음 화재가 아니라 겨울로 끝난다.
+        ///                         크면 계절 전환이 점수를 다시 매기는 것이다
+        ///   전환 = 2              여름→겨울, 겨울→여름
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length")]
+        public static void RunSeasonLengthBench() => RunSeasonLength(new[] { 1, 9 }, null);
+
+        // 조건별로 따로 부를 수 있게 쪼갰다. 한 해짜리 판은 판 하나짜리 벤치의
+        // 여섯 배라, 넷을 한 프로세스에서 돌리면 한 번 죽을 때 전부 잃는다.
+        // 실제로 다른 프로젝트의 유니티 두 대와 겹쳐 돌다 한 번 죽었다.
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 on-time)")]
+        public static void RunSeasonLengthM1On() => RunSeasonLength(new[] { 1 }, true);
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 idle)")]
+        public static void RunSeasonLengthM1Idle() => RunSeasonLength(new[] { 1 }, false);
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 on-time)")]
+        public static void RunSeasonLengthM9On() => RunSeasonLength(new[] { 9 }, true);
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 idle)")]
+        public static void RunSeasonLengthM9Idle() => RunSeasonLength(new[] { 9 }, false);
+
+        /// <param name="onlyPlay">
+        /// null이면 제때·방치 둘 다. true면 제때만, false면 방치만.
+        /// </param>
+        private static void RunSeasonLength(int[] missions, bool? onlyPlay)
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
+                              "이탈 빠름15 · 겨울엔 명령 없음");
+
+            SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (head == null) return;
+
+            float scale = head.FireTimeScale;
+
+            report.AppendLine($"  여름 창 {head.SummerGameMinutes:F0}게임분 · " +
+                              $"겨울 {head.WinterGameMinutes:F0}게임분 · " +
+                              $"시간 배율 {scale:F0} (1배속 실시간 1분 = 게임 {scale:F0}분)");
+            report.AppendLine($"  창만 더하면 {head.SummerGameMinutes + head.WinterGameMinutes:F0}게임분 " +
+                              $"= 1배속 {(head.SummerGameMinutes + head.WinterGameMinutes) / scale:F0}분. " +
+                              "여기에 넘침이 붙는다.");
+            report.AppendLine();
+            report.AppendLine("  시작  플레이   화재  정산  전환  넘침 중앙/최대  " +
+                              "한 해(게임분)  한 해(1배속 실시간)  보존틱 여름/겨울  " +
+                              "여름끝 미션/규모/동시");
+
+            foreach (int mission in missions)
+            {
+                for (int play = 0; play < 2; play++)
+                {
+                    bool activePlay = play == 0;
+                    if (onlyPlay.HasValue && onlyPlay.Value != activePlay) continue;
+
+                    var configs = new SimConfig[LargeFireSeeds.Length];
+                    for (int i = 0; i < LargeFireSeeds.Length; i++)
+                    {
+                        configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+                        if (configs[i] == null) return;
+                    }
+
+                    YearRun[] got = RunYearsParallel(configs, LargeFireSeeds, mission,
+                                                     catalog, activePlay);
+
+                    float settle = 0f, trans = 0f, fires = 0f;
+                    int summerHold = 0, winterHold = 0, badSettle = 0, badPoints = 0;
+                    float endMission = 0f, endScale = 0f, endSimul = 0f;
+                    var overflow = new List<float>();
+                    var realMinutes = new List<float>();
+
+                    foreach (YearRun r in got)
+                    {
+                        settle += r.settlements;
+                        trans += r.transitions;
+                        fires += r.nextFireSteps + 1;
+                        summerHold += r.summerPlanHoldTicks;
+                        winterHold += r.winterPlanHoldTicks;
+                        endMission += r.missionAtSummerEnd;
+                        endScale += r.fireScaleAtSummerEnd;
+                        endSimul += r.simultaneousAtSummerEnd;
+                        overflow.Add(r.overflowGameMinutes);
+                        realMinutes.Add(r.simSeconds / 60f);
+
+                        if (r.settlements != r.nextFireSteps + 1) badSettle++;
+                        if (!Mathf.Approximately(r.pointsAtWinter, r.pointsAtEnd)) badPoints++;
+                    }
+
+                    int n = got.Length;
+                    overflow.Sort();
+                    realMinutes.Sort();
+
+                    float realMid = realMinutes[realMinutes.Count / 2];
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4} {1,-8} {2,5:F1} {3,5:F1} {4,5:F1} {5,7:F0}/{6,-6:F0} " +
+                        "{7,12:F0} {8,17:F1}분 {9,10}/{10,-8} {11,7:F1}/{12:F2}/{13:F1}",
+                        mission, activePlay ? "제때" : "방치",
+                        fires / n, settle / n, trans / n,
+                        overflow[overflow.Count / 2], overflow[overflow.Count - 1],
+                        realMid * scale, realMid, summerHold, winterHold,
+                        endMission / n, endScale / n, endSimul / n));
+
+                    if (badSettle > 0)
+                        report.AppendLine($"      ✘ 정산 수가 화재 수와 안 맞는 시드 {badSettle}개 " +
+                                          "— 계절 전환이 점수를 다시 매기고 있다");
+
+                    if (badPoints > 0)
+                        report.AppendLine($"      ✘ 겨울 동안 누적 점수가 늘어난 시드 {badPoints}개");
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine("  ── 읽는 법 ──");
+            report.AppendLine("    정산 = 화재여야 한다. 크면 계절 전환이 점수를 다시 매기는 것이다.");
+            report.AppendLine("    전환은 항상 2다 — 여름→겨울, 겨울→여름.");
+            report.AppendLine("    넘침 상한은 판제한 480 + 유예 18이다.");
+            report.AppendLine("    보존틱은 여름 0 · 겨울 > 0이어야 한다. 여름이 0이 아니면");
+            report.AppendLine("    계절 값이 잘못 걸린 것이고, 겨울이 0이면 겨울에 안 걸린 것이다.");
+            report.AppendLine();
+            report.AppendLine("    '여름끝 미션/규모/동시'는 연차 축이 없다는 사실의 계기다(Y2).");
+            report.AppendLine("    한 여름 안에서 미션 번호가 오르고, 겨울이 지나도 리셋되지 않는다.");
+            report.AppendLine("    규모가 상한(3.5)에, 동시 발화가 3건에 닿으면 그 뒤로는 같은 화재다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        private static YearRun[] RunYearsParallel(SimConfig[] configs, int[] seeds,
+                                                  int missionNumber,
+                                                  Game.ShopCatalog catalog, bool active)
+        {
+            int count = configs.Length;
+            var results = new YearRun[count];
+            int degree = Mathf.Clamp(BenchParallelDegree, 1, System.Environment.ProcessorCount);
+
+            var options = new System.Threading.Tasks.ParallelOptions
+            {
+                MaxDegreeOfParallelism = degree,
+            };
+
+            for (int start = 0; start < count; start += degree)
+            {
+                int from = start;
+                int to = Mathf.Min(count, start + degree);
+
+                System.Exception failure = null;
+
+                System.Threading.Tasks.Parallel.For(from, to, options, k =>
+                {
+                    try
+                    {
+                        results[k] = RunYearWith(configs[k], seeds[k], missionNumber,
+                                                 catalog, active);
+                    }
+                    catch (System.Exception e)
+                    {
+                        System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                    }
+                });
+
+                if (failure != null)
+                {
+                    Debug.LogError($"[한 해] {from}~{to - 1}번 묶음에서 예외: " +
+                                   failure.GetType().Name + " " + failure.Message);
+                    throw failure;
+                }
+
+                for (int k = from; k < to; k++)
+                {
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "[한 해] {0}/{1} · 시드 {2} · 화재 {3} · 정산 {4} · 전환 {5} · " +
+                        "넘침 {6:F0}분 · 시뮬 {7:F0}초 · 보존틱 여름 {8} 겨울 {9}",
+                        k + 1, count, seeds[k], results[k].nextFireSteps + 1,
+                        results[k].settlements, results[k].transitions,
+                        results[k].overflowGameMinutes, results[k].simSeconds,
+                        results[k].summerPlanHoldTicks, results[k].winterPlanHoldTicks));
+                }
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// 계절 전환이 지도 보존 규칙을 그대로 지키나.
+        ///
+        /// <c>Probe Map Persistence</c>는 <c>ResetForNextFire</c>를 <b>한 번</b>
+        /// 부르는 것만 봤다. 계절 전환은 그 위에 둘을 더 얹는다 —
+        /// <b>유닛 재배치가 겹치고</b>, <b>두 번 넘긴다</b>(여름→겨울→여름).
+        /// 방화선은 그 둘을 다 지나고도 남아야 한다.
+        ///
+        /// 같이 보는 것 다섯
+        ///   1. 방화선이 두 번 넘겨도 남나
+        ///   2. 화재 상태가 초기화되나 (연소·소진·진화·열)
+        ///   3. 겨울에 MissionIndex가 안 오르나 — 그 번호가 곧 화재 규모다
+        ///   4. 정산이 계절 전환에서 또 일어나지 않나
+        ///   5. 계획 보존이 계절에 따라 갈리나 (여름 0 · 겨울 300)
+        ///
+        /// <b>계절 길이를 줄여서 돈다.</b> 보는 것이 전환의 옳고 그름이지 길이가
+        /// 아니다 — 2,160분을 다 돌리면 프로브가 벤치만큼 비싸진다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Season Persistence")]
+        public static void RunSeasonPersistenceProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (config == null) return;
+
+            var shrink = new SerializedObject(config);
+            shrink.FindProperty("summerGameMinutes").floatValue = 60f;
+            shrink.FindProperty("winterGameMinutes").floatValue = 30f;
+            shrink.ApplyModifiedPropertiesWithoutUndo();
+
+            var report = new StringBuilder();
+            report.AppendLine("[계절 보존] 여름 → 겨울 → 여름을 넘기며 셀 단위로 대 본다");
+            report.AppendLine($"  계절 길이를 줄여서 돈다 — 여름 {config.SummerGameMinutes:F0} · " +
+                              $"겨울 {config.WinterGameMinutes:F0}게임분. " +
+                              "보는 것은 전환이지 길이가 아니다.");
+            report.AppendLine();
+
+            var grid = new FireGrid(config);
+            var profile = SeasonFleet.ProfileFor(catalog, 5);
+            var units = new Units.UnitManager(grid, config, profile);
+            var mission = new Game.Mission(config, LargeFireSeeds[0], profile);
+
+            units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+
+            // 세로로 긴 방화선 하나. 판이 바뀌어도 남아야 하는 것이 이것이다.
+            int cutBefore = 0;
+            for (int y = 60; y < 140; y++)
+            {
+                Cell cell = grid.GetCell(100, y);
+                if (cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f) continue;
+
+                grid.BuildFirebreak(100, y, 3, Vector2.up);
+                cutBefore++;
+            }
+
+            int firebreakAtStart = grid.FirebreakCount;
+            report.AppendLine($"── 0. 시작 ── 방화선 {firebreakAtStart}셀 " +
+                              $"(선 80셀 중 {cutBefore}셀에서 팠다)");
+            report.AppendLine($"  계획 보존 {units.PlanHoldSeconds:F0}시뮬초 ({mission.Season.Name})");
+            report.AppendLine();
+
+            float step = config.TickInterval;
+            float sim = 0f;
+            int settlements = 0, transitions = 0;
+            Game.MissionPhase lastPhase = mission.Phase;
+
+            int indexAtWinter = -1, indexAtSummer = -1;
+            int firebreakAtWinter = -1, firebreakAtSummer = -1;
+            float pointsAtWinter = -1f, pointsAtSummer = -1f;
+            float holdAtWinter = -1f, holdAtSummer = -1f;
+            int burningAtWinter = -1, burntAtWinter = -1, suppressedAtWinter = -1;
+            float heatAtWinter = -1f;
+            int hotCells = -1;
+            int winterHoldTicks = 0, summerHoldTicks = 0;
+
+            while (mission.Season.Year == 1 && sim < 40000f)
+            {
+                if (mission.Phase == Game.MissionPhase.Active)
+                {
+                    DispatchTrucksPersistent(grid, units, config);
+                    EvacuateEndangered(grid, units, config, EvacFastMargin);
+                }
+
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+                sim += step;
+
+                if (lastPhase != Game.MissionPhase.Report
+                    && mission.Phase == Game.MissionPhase.Report) settlements++;
+                lastPhase = mission.Phase;
+
+                bool wasFireSeason = mission.Season.IsFireSeason;
+
+                Game.CalendarStep advanced = mission.TryAdvanceCalendar();
+                if (advanced == Game.CalendarStep.None) continue;
+
+                transitions++;
+
+                if (wasFireSeason) summerHoldTicks += units.PlanHoldActiveTicks;
+                else winterHoldTicks += units.PlanHoldActiveTicks;
+
+                grid.ResetForNextFire();
+                units = new Units.UnitManager(grid, config, profile);
+                units.PlanHoldSeconds =
+                    config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+
+                if (advanced == Game.CalendarStep.EnterOffSeason)
+                {
+                    indexAtWinter = mission.MissionIndex;
+                    firebreakAtWinter = grid.FirebreakCount;
+                    pointsAtWinter = profile.LifetimePoints;
+                    holdAtWinter = units.PlanHoldSeconds;
+                    burningAtWinter = grid.BurningCount;
+                    burntAtWinter = grid.BurntCount;
+                    suppressedAtWinter = grid.SuppressedCount;
+
+                    float heat = 0f;
+                    int hot = 0;
+
+                    for (int y = 0; y < grid.Height; y++)
+                    {
+                        for (int x = 0; x < grid.Width; x++)
+                        {
+                            float h = grid.GetCell(x, y).heat;
+                            heat += h;
+                            if (h > 0f) hot++;
+                        }
+                    }
+
+                    heatAtWinter = heat;
+                    hotCells = hot;
+                }
+
+                if (advanced == Game.CalendarStep.EnterFireSeason)
+                {
+                    indexAtSummer = mission.MissionIndex;
+                    firebreakAtSummer = grid.FirebreakCount;
+                    pointsAtSummer = profile.LifetimePoints;
+                    holdAtSummer = units.PlanHoldSeconds;
+                }
+            }
+
+            report.AppendLine($"── 1. 여름 → 겨울 ── 시뮬 {sim:F0}초 · 달력 전환 {transitions}회");
+            report.AppendLine($"  방화선     {firebreakAtStart} → {firebreakAtWinter}   " +
+                              (firebreakAtWinter == firebreakAtStart
+                                  ? "(남았다)" : "  ← 사라졌다"));
+            report.AppendLine($"  화재 상태  연소 {burningAtWinter} · 소진 {burntAtWinter} · " +
+                              $"진화 {suppressedAtWinter}   " +
+                              (burningAtWinter == 0 && burntAtWinter == 0
+                                   && suppressedAtWinter == 0
+                                  ? "(초기화됐다)" : "  ← 남아 있다"));
+            report.AppendLine($"  열축적     합계 {heatAtWinter:F1} · 0 아닌 셀 {hotCells}   " +
+                              (hotCells == 0 ? "(초기화됐다)" : "  ← 남아 있다"));
+            report.AppendLine($"  미션 번호  {indexAtWinter}   (겨울 진입은 번호를 안 올린다)");
+            report.AppendLine($"  계획 보존  {holdAtWinter:F0}시뮬초   " +
+                              (holdAtWinter > 0f ? "(겨울 값이 걸렸다)" : "  ← 안 걸렸다"));
+            report.AppendLine();
+
+            report.AppendLine("── 2. 겨울 → 여름 ──");
+            report.AppendLine($"  방화선     {firebreakAtSummer}   " +
+                              (firebreakAtSummer == firebreakAtStart
+                                  ? "(두 번 넘겨도 남았다)" : "  ← 사라졌다"));
+            report.AppendLine($"  미션 번호  {indexAtWinter} → {indexAtSummer}   " +
+                              (indexAtSummer == indexAtWinter + 1
+                                  ? "(하나만 올랐다 — 새 여름의 첫 불)" : "  ← 어긋난다"));
+            report.AppendLine($"  계획 보존  {holdAtSummer:F0}시뮬초   " +
+                              (holdAtSummer == 0f ? "(여름 값으로 돌아왔다)" : "  ← 안 돌아왔다"));
+            report.AppendLine($"  보존 걸린 틱  여름 {summerHoldTicks} · 겨울 {winterHoldTicks}   " +
+                              (summerHoldTicks == 0 && winterHoldTicks > 0
+                                  ? "(겨울에만 걸렸다)" : "  ← 어긋난다"));
+            report.AppendLine();
+
+            report.AppendLine("── 3. 정산이 두 번 일어나지 않나 ──");
+            report.AppendLine($"  정산 횟수  {settlements}   (Active → Report 전이 수)");
+            report.AppendLine($"  누적 점수  겨울 진입 {pointsAtWinter:N0} → " +
+                              $"여름 복귀 {pointsAtSummer:N0}   " +
+                              (Mathf.Approximately(pointsAtWinter, pointsAtSummer)
+                                  ? "(겨울 동안 안 늘었다)" : "  ← 겨울에 점수가 늘었다"));
+            report.AppendLine();
+            report.AppendLine("  ※ 계절 전환은 점수를 안 매긴다. 정산은 Active → Report");
+            report.AppendLine("    한 곳에서만 일어나고, 겨울은 Active를 지나지 않는다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// "마을 넷"이 정말 넷인가. <b>겨울 길이 벤치가 6~8개를 찍어서 만든 프로브다.</b>
+        ///
+        /// <c>villageCount</c>는 4인데 <see cref="FireGrid.FindAssetClusters"/>가
+        /// 그보다 많이 찾는다. 후보가 둘이라 A/B로 가른다 —
+        ///   (A) 스탬프가 갈라진다   도로·구멍 때문에 한 마을이 여럿으로 세어진다
+        ///   (B) 밴드에서 더 나온다  연료 밴드에 Fuel_Building이 남아 있다
+        ///                           (CLAUDE.md 「밴드에서 Fuel_Building을 빼지 않았다」)
+        ///
+        /// <c>villageCount</c>를 0으로 두고 남는 클러스터가 곧 (B)의 몫이다.
+        /// 남는 것이 없으면 (A)이고, 그대로 여럿 나오면 (B)다.
+        ///
+        /// <b>왜 중요한가.</b> CLAUDE.md와 벤치 주석이 「마을 넷 합쳐 125~276셀」로
+        /// 적고 있는데, 그 숫자가 실제 클러스터 수와 안 맞으면 겨울 길이의 근거가
+        /// 통째로 어긋난다. 「같은 사실을 여러 곳에서 따로 알지 말 것」이다.
+        ///
+        /// ── 답 (12시드) ────────────────────────────────────────────
+        /// <b>(A)였다.</b> villageCount 0에서 건물 셀이 <b>0</b>이므로 밴드에서
+        /// 나오는 것은 없다. 스탬프 4개가 갈라져 평균 <b>6.4개</b>로 세어진다.
+        /// 25셀 미만 조각이 고리 작업량의 14%(시드별 0~57%)이고, 큰 4개만
+        /// 두르면 423 → 285셀이다. 어느 쪽을 두를지는 겨울 할 일 설계다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Village Clusters")]
+        public static void RunVillageClusterProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine($"[마을 클러스터] 시드 {LargeFireSeeds.Length}개 · " +
+                              "villageCount 4와 0을 대 본다");
+            report.AppendLine();
+
+            SimConfig head = BuildScoringConfig(LargeFireSeeds[0]);
+            if (head == null) return;
+
+            report.AppendLine($"  설정 — villageCount {head.VillageCount} · " +
+                              $"반지름 {head.VillageRadiusMin}~{head.VillageRadiusMax} · " +
+                              $"채움 {head.VillageFillFraction:F2} · " +
+                              $"간격 {head.VillageMinSpacingCells}셀");
+            report.AppendLine();
+            report.AppendLine("  시드   건물셀(4)  클러스터(4)  건물셀(0)  클러스터(0)   " +
+                              "클러스터 셀 수 (4)");
+
+            int c4Sum = 0, c0Sum = 0, b4Sum = 0, b0Sum = 0;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig with = BuildScoringConfig(seed);
+                SimConfig without = BuildScoringConfig(seed);
+                if (with == null || without == null) return;
+
+                var zero = new SerializedObject(without);
+                zero.FindProperty("villageCount").intValue = 0;
+                zero.ApplyModifiedPropertiesWithoutUndo();
+
+                var gridWith = new FireGrid(with);
+                var gridWithout = new FireGrid(without);
+
+                List<FireGrid.AssetCluster> a = gridWith.FindAssetClusters();
+                List<FireGrid.AssetCluster> b = gridWithout.FindAssetClusters();
+
+                int buildingsA = CountBuildingCells(gridWith);
+                int buildingsB = CountBuildingCells(gridWithout);
+
+                var sizes = new StringBuilder();
+                foreach (FireGrid.AssetCluster cluster in a)
+                    sizes.Append($"{cluster.Cells}/r{cluster.Radius:F0}  ");
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9} {2,11} {3,10} {4,11}   {5}",
+                    seed, buildingsA, a.Count, buildingsB, b.Count, sizes));
+
+                c4Sum += a.Count; c0Sum += b.Count;
+                b4Sum += buildingsA; b0Sum += buildingsB;
+            }
+
+            int n = LargeFireSeeds.Length;
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  평균  건물셀 {0:F1} / 클러스터 {1:F1}    (마을 끔) 건물셀 {2:F1} / 클러스터 {3:F1}",
+                b4Sum / (float)n, c4Sum / (float)n, b0Sum / (float)n, c0Sum / (float)n));
+
+            report.AppendLine();
+            report.AppendLine("  읽는 법 —");
+            report.AppendLine("    마을 끔에서 클러스터가 0에 가까우면 (A) 스탬프가 갈라지는 것이고,");
+            report.AppendLine("    여럿 남으면 (B) 연료 밴드가 건물을 더 만드는 것이다.");
+            report.AppendLine("    후자면 「마을 넷」이라는 말 자체가 틀렸고, 겨울 길이의");
+            report.AppendLine("    근거를 클러스터 수로 다시 잡아야 한다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>지도 전체의 건물 셀 수. 감점 배수가 1을 넘는 연료가 건물이다 —
+        /// FindAssetClusters와 같은 기준을 쓴다.</summary>
+        private static int CountBuildingCells(FireGrid grid)
+        {
+            int total = 0;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    if (cell.fuel != null && cell.fuel.LossPenaltyMultiplier > 1f) total++;
+                }
+            }
+
+            return total;
+        }
+
+        /// <summary>겨울 길이 측정 한 판의 결과. 점수를 안 내므로 ScoreParts가 아니다.</summary>
+        private struct WinterRun
+        {
+            public int crews;
+            public int villages;
+            public int ringCells;         // 마을 전부의 고리 셀 합계 (분모다 — 같이 찍는다)
+            public int alreadyCut;        // 파기 전에 이미 안 타는 고리 셀 (도로·하천)
+            public float digFloorMinutes; // 이동 0을 가정한 바닥 (게임분)
+            public float actualMinutes;   // 실제로 걸린 게임분
+            public int cellsCut;
+            public bool complete;
+        }
+
+        /// <summary>
+        /// 고리가 다 깎였나. <b>미리 만들어 둔 고리를 그대로 받는다</b> —
+        /// <see cref="JudgeVillage"/>는 매번 <see cref="VillageRing"/>을 새로 만들어
+        /// List를 할당하는데, 이 벤치는 매 틱 판정하므로 그대로 쓰면 계기가
+        /// 측정 대상보다 비싸진다. 판정 자체는 JudgeVillage.RingComplete와 같다.
+        /// </summary>
+        private static bool RingCut(FireGrid grid, IReadOnlyList<Vector2Int> ring)
+        {
+            foreach (Vector2Int c in ring)
+            {
+                Cell cell = grid.GetCell(c.x, c.y);
+                if (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount > 0f) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 겨울 한 번. 불이 없고, 대원이 마을 고리를 다 두를 때까지 돌린다.
+        ///
+        /// <b>Unity API를 안 쓴다</b> — 워커 스레드에서 돌아야 한다.
+        ///
+        /// ── 정책을 하나 골라야 측정이 된다. 그런데 이건 결정이 아니다 ──
+        /// "어느 마을부터 두르나"는 겨울 할 일 설계에 속하고 이번 범위 밖이다.
+        /// 그래서 <b>가장 싼 정책</b>을 쓴다 — 놀고 있는 대원이 자기 위치에서
+        /// 가장 가까운 미완 마을로 간다. 고리 하나는 쪼개지 않는다(한 마을에
+        /// 한 분대). 도보만 쓴다 — 소방차에 태워 나르지 않는다.
+        ///
+        /// 그래서 이 숫자는 <b>정책에 딸린 값</b>이다. 그 딸림이 얼마나 큰지를
+        /// 보이려고 바닥을 같이 낸다 — <c>digFloorMinutes</c>는 이동이 0일 때의
+        /// 굴착 시간이고 정책과 무관하다. 실측에서 바닥을 뺀 것이 이동 몫이고,
+        /// 그 몫이 겨울 할 일 설계가 움직일 수 있는 폭이다.
+        /// </summary>
+        private static WinterRun RunWinterWith(SimConfig config, Game.PlayerProfile profile,
+                                               float capGameMinutes)
+        {
+            var grid = new FireGrid(config);
+            var units = new Units.UnitManager(grid, config, profile);
+
+            List<FireGrid.AssetCluster> villages = grid.FindAssetClusters();
+
+            var run = new WinterRun
+            {
+                crews = units.Crews.Count,
+                villages = villages.Count,
+            };
+
+            var rings = new List<Vector2Int>[villages.Count];
+
+            for (int i = 0; i < villages.Count; i++)
+            {
+                rings[i] = VillageRing(grid, villages[i]);
+                run.ringCells += rings[i].Count;
+
+                foreach (Vector2Int c in rings[i])
+                {
+                    Cell cell = grid.GetCell(c.x, c.y);
+                    if (cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f)
+                        run.alreadyCut++;
+                }
+            }
+
+            // 이동 0 바닥. 분자가 ringCells이지 (ringCells - alreadyCut)이 아니다 —
+            // CrewSquad의 Digging은 BuildFirebreak가 0을 돌려줘도 굴착 시간을 다 쓰고
+            // planIndex를 올린다. 도로 위에서도 굴착 시간을 그대로 쓴다.
+            //
+            // 나누는 수는 min(대원, 마을)이다. 고리를 쪼개지 않으므로 마을보다 많은
+            // 분대는 놀고, 그 여분이 바닥을 낮추지 않는다.
+            float digSeconds = config.FirebreakSecondsPerCell * config.CrewFirebreakWidthCells;
+            int workers = Mathf.Max(1, Mathf.Min(run.crews, Mathf.Max(1, run.villages)));
+            run.digFloorMinutes = run.ringCells * digSeconds / workers
+                                  * config.FireTimeScale / 60f;
+
+            float step = config.TickInterval;
+            float capSeconds = capGameMinutes * 60f / config.FireTimeScale;
+            float simSeconds = 0f;
+
+            // 마을 하나에 분대 하나. 이것이 없으면 두 분대가 같은 고리로 몰린다.
+            var claim = new int[villages.Count];
+            for (int i = 0; i < claim.Length; i++) claim[i] = -1;
+
+            int sinceCheck = 0;
+
+            while (simSeconds < capSeconds)
+            {
+                for (int c = 0; c < units.Crews.Count; c++)
+                {
+                    Units.CrewSquad crew = units.Crews[c];
+                    if (crew.Lost) continue;
+                    if (crew.PlanIndex < crew.PlannedCells.Count) continue;   // 아직 두르는 중
+
+                    int pick = -1;
+                    float best = float.MaxValue;
+
+                    for (int v = 0; v < villages.Count; v++)
+                    {
+                        if (claim[v] >= 0 && claim[v] != c) continue;
+                        if (RingCut(grid, rings[v])) continue;
+
+                        float d = Vector2.Distance(crew.Position, villages[v].Centre);
+                        if (d >= best) continue;
+
+                        best = d;
+                        pick = v;
+                    }
+
+                    if (pick < 0) continue;
+
+                    claim[pick] = c;
+                    crew.OrderFirebreak(rings[pick]);
+                }
+
+                // 격자도 같이 돌린다. 불이 없으므로 확산은 전부 건너뛰기 경로지만,
+                // 실제 겨울 판이 이것을 돌리므로 계기도 같은 것을 돌린다.
+                grid.Tick(step);
+                units.Tick(step, grid);
+                simSeconds += step;
+
+                if (++sinceCheck < 10) continue;   // 완주 판정은 1시뮬초마다
+                sinceCheck = 0;
+
+                bool allDone = true;
+                for (int v = 0; v < villages.Count; v++)
+                {
+                    if (RingCut(grid, rings[v])) continue;
+                    allDone = false;
+                    break;
+                }
+
+                if (!allDone) continue;
+
+                run.complete = true;
+                break;
+            }
+
+            run.actualMinutes = simSeconds * config.FireTimeScale / 60f;
+            run.cellsCut = units.CrewCellsCut;
+            return run;
+        }
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성. <b>대원 분대 수만이 변수다</b> —
+        /// 다른 유닛은 겨울에 할 일이 없다. 그래서 미션 번호가 아니라
+        /// <b>분대 수</b>로 묶어 읽는다.
+        /// </remarks>
+        /// <summary>
+        /// 겨울 길이의 근거 — 대원이 마을을 다 두르는 데 몇 게임분 걸리나.
+        ///
+        /// <b>겨울 할 일을 설계하는 것이 아니다.</b> 「비화재 계절의 할 일 —
+        /// 마을 넷을 미리 두르기」가 이미 정해져 있고, 그것이 <b>얼마나 걸리는지만</b>
+        /// 잰다. 여름 2,160게임분을 역산으로 정한 것과 같은 방법이다.
+        ///
+        /// ── 두 숫자를 같이 내는 이유 ────────────────────────────────
+        /// 바닥(이동 0)  고리 셀 × 굴착 시간 ÷ 분대. <b>정책과 무관하다</b>
+        /// 실측          위 정책으로 실제 돌린 값. 이동이 들어 있다
+        /// 실측 − 바닥 = 이동 몫이고, 그 몫이 <b>겨울 할 일 설계가 나중에
+        /// 움직일 수 있는 폭</b>이다. 소방차로 실어 나르거나, 마을 선택 순서를
+        /// 바꾸거나, 고리를 둘로 쪼개면 줄어드는 것이 저 몫이다.
+        ///
+        /// 이동 몫이 크면 겨울 길이를 지금 못 정한다 — 아직 안 정한 정책이
+        /// 답을 지배한다는 뜻이다. 작으면 바닥에 가깝게 정하면 된다.
+        ///
+        /// <b>비율로 내지 않는다.</b> 고리 셀 수가 시드마다 다르므로(마을 반지름을
+        /// 5~11로 굴린다) 분모가 조건마다 달라진다. 절대 게임분으로 찍고
+        /// 분모(고리 셀)를 같이 찍는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Winter Length")]
+        public static void RunWinterLengthBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const float CapGameMinutes = 4320f;   // 여름 둘. 못 끝내면 그렇게 찍는다
+
+            var report = new StringBuilder();
+            report.AppendLine($"[겨울 길이] 시드 {LargeFireSeeds.Length}개 · 불 없음 · " +
+                              "표준 편성 · 도보만 · 고리 하나에 분대 하나");
+            report.AppendLine("  마을 둘레 = 반지름 + 2셀. Measure Village Defence와 같은 고리다.");
+            report.AppendLine();
+
+            // ── 0. 미션 번호 → 분대 수 ──────────────────────────────
+            // 겨울에 변하는 것은 분대 수뿐이다. 같은 분대 수를 주는 미션을
+            // 여러 번 도는 것은 같은 값을 두 번 재는 것이다.
+            report.AppendLine("── 0. 표준 편성의 대원 분대 수 ──");
+
+            var missionByCrew = new Dictionary<int, int>();
+            var crewLine = new StringBuilder("  미션 → 분대  ");
+
+            for (int m = 1; m <= 11; m++)
+            {
+                int n = SeasonFleet.ProfileFor(catalog, m).CrewSquadCount;
+                crewLine.Append($"{m}:{n}  ");
+                if (!missionByCrew.ContainsKey(n)) missionByCrew[n] = m;
+            }
+
+            report.AppendLine(crewLine.ToString());
+
+            var crewCounts = new List<int>(missionByCrew.Keys);
+            crewCounts.Sort();
+
+            report.AppendLine($"  재는 것은 분대 수 {crewCounts.Count}가지뿐이다 — " +
+                              "같은 분대 수를 주는 미션은 겨울에 같은 판이다.");
+            report.AppendLine();
+
+            // ── 1. 분대 수별 ────────────────────────────────────────
+            report.AppendLine("── 1. 마을을 다 두르는 데 걸리는 게임분 ──");
+            report.AppendLine("  분대  마을  고리셀  이미깎임   바닥(이동0)   " +
+                              "실측 최소/중앙/최대      이동몫   완주   1배속실시간(중앙)");
+
+            var runsByCrew = new Dictionary<int, WinterRun[]>();
+
+            foreach (int crews in crewCounts)
+            {
+                int mission = missionByCrew[crews];
+
+                var configs = new SimConfig[LargeFireSeeds.Length];
+                var profiles = new Game.PlayerProfile[LargeFireSeeds.Length];
+
+                for (int i = 0; i < LargeFireSeeds.Length; i++)
+                {
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+                    if (configs[i] == null) return;
+                    profiles[i] = SeasonFleet.ProfileFor(catalog, mission);
+                }
+
+                WinterRun[] got = RunWintersParallel(configs, profiles, CapGameMinutes);
+                runsByCrew[crews] = got;
+
+                var actual = new List<float>();
+                float ring = 0f, cut = 0f, floor = 0f;
+                int done = 0, villages = 0;
+
+                foreach (WinterRun r in got)
+                {
+                    actual.Add(r.actualMinutes);
+                    ring += r.ringCells;
+                    cut += r.alreadyCut;
+                    floor += r.digFloorMinutes;
+                    villages += r.villages;
+                    if (r.complete) done++;
+                }
+
+                actual.Sort();
+                float lo = actual[0], mid = actual[actual.Count / 2], hi = actual[actual.Count - 1];
+                int n = got.Length;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,5:F1} {2,7:F0} {3,9:F0} {4,13:F0} " +
+                    "{5,8:F0}/{6,-6:F0}/{7,-8:F0} {8,7:F0} {9,5}/{10,-3} {11,10:F0}분",
+                    crews, villages / (float)n, ring / n, cut / n, floor / n,
+                    lo, mid, hi, mid - floor / n, done, n,
+                    mid / configs[0].FireTimeScale));
+            }
+
+            // ── 2. 시드별 ───────────────────────────────────────────
+            // 중앙값 하나로 내면 어느 시드가 왜 긴지 안 보인다. 대형 화재 벤치에서
+            // 「열마다 따로 낸 중앙값은 서로 다른 시드에서 온다」를 겪었다.
+            report.AppendLine();
+            report.AppendLine("── 2. 시드별 실측 게임분 (분모인 고리 셀도 같이) ──");
+
+            var head = new StringBuilder("  시드   ");
+            foreach (int crews in crewCounts) head.Append($"   분대{crews,-2}  ");
+            head.Append("   고리셀   마을");
+            report.AppendLine(head.ToString());
+
+            for (int i = 0; i < LargeFireSeeds.Length; i++)
+            {
+                var line = new StringBuilder(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}   ", LargeFireSeeds[i]));
+
+                int ring = 0, villages = 0;
+
+                foreach (int crews in crewCounts)
+                {
+                    WinterRun r = runsByCrew[crews][i];
+                    ring = r.ringCells;
+                    villages = r.villages;
+                    line.Append(string.Format(CultureInfo.InvariantCulture,
+                        "{0,7:F0}{1}  ", r.actualMinutes, r.complete ? " " : "✘"));
+                }
+
+                line.Append(string.Format(CultureInfo.InvariantCulture,
+                    "{0,8}{1,7}", ring, villages));
+                report.AppendLine(line.ToString());
+            }
+
+            // ── 3. 읽는 법 ──────────────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 3. 읽는 법 ──");
+            report.AppendLine("  바닥은 이동이 0일 때의 굴착 시간이다. 정책과 무관하다.");
+            report.AppendLine("  이동몫 = 실측 − 바닥. 겨울 할 일 설계가 나중에 줄일 수 있는 폭이다");
+            report.AppendLine("    (소방차로 실어 나르기 · 마을 선택 순서 · 고리를 둘로 쪼개기).");
+            report.AppendLine();
+            report.AppendLine("  이동몫이 바닥보다 크면 겨울 길이를 지금 정하면 안 된다 —");
+            report.AppendLine("  아직 안 정한 정책이 답을 지배한다는 뜻이다.");
+            report.AppendLine("  작으면 바닥 가까이에서 정하면 된다.");
+            report.AppendLine();
+            report.AppendLine("  ✘는 판정 상한(4,320게임분) 안에 못 두른 시드다.");
+            report.AppendLine("  실시간 환산은 1배속 기준 — 겨울에는 정산 유예가 없으므로");
+            report.AppendLine("  배속을 그대로 받는다(여름과 다르다).");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 겨울 여러 판을 병렬로 돈다. <see cref="RunMissionsParallel"/>과 같은 얼개다 —
+        /// 설정은 메인에서 다 만들어 넘기고, 워커는 Unity API를 안 쓴다.
+        /// 진행 줄도 묶음마다 메인에서 찍는다(워커에서는 Debug.Log를 못 쓴다).
+        /// </summary>
+        private static WinterRun[] RunWintersParallel(SimConfig[] configs,
+                                                      Game.PlayerProfile[] profiles,
+                                                      float capGameMinutes)
+        {
+            int count = configs.Length;
+            var results = new WinterRun[count];
+            int degree = Mathf.Clamp(BenchParallelDegree, 1, System.Environment.ProcessorCount);
+
+            var options = new System.Threading.Tasks.ParallelOptions
+            {
+                MaxDegreeOfParallelism = degree,
+            };
+
+            for (int start = 0; start < count; start += degree)
+            {
+                int from = start;
+                int to = Mathf.Min(count, start + degree);
+
+                System.Exception failure = null;
+
+                System.Threading.Tasks.Parallel.For(from, to, options, k =>
+                {
+                    try { results[k] = RunWinterWith(configs[k], profiles[k], capGameMinutes); }
+                    catch (System.Exception e)
+                    {
+                        System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                    }
+                });
+
+                if (failure != null)
+                {
+                    Debug.LogError($"[겨울] {from}~{to - 1}번 묶음에서 예외: " +
+                                   failure.GetType().Name + " " + failure.Message);
+                    throw failure;
+                }
+
+                for (int k = from; k < to; k++)
+                {
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "[겨울] {0}/{1}판 · 분대 {2} · 마을 {3} · 고리 {4}셀 · {5:F0}게임분{6}",
+                        k + 1, count, results[k].crews, results[k].villages,
+                        results[k].ringCells, results[k].actualMinutes,
+                        results[k].complete ? "" : " (미완)"));
+                }
+            }
+
+            return results;
+        }
 
         /// <remarks>
         /// 편성 — 미션 1 편성과 <see cref="SeasonFleet"/> 표준 편성을 <b>둘 다</b>,
@@ -11549,6 +12614,12 @@ namespace Bushfire.EditorTools
                 /// 꺼진 채로 있는 기능이 조용히 잊히지 않게 표 머리에 찍는다.
                 /// </summary>
                 public float crewPlanHoldSeconds;
+
+                /// <summary>비화재 계절의 계획 보존 시간. 겨울에 이 값이 걸린다.</summary>
+                public float crewPlanHoldSecondsOffSeason;
+
+                /// <summary>계절 창 길이(게임 분). 여름은 발화 창이지 판 총 길이가 아니다.</summary>
+                public float summerGameMinutes, winterGameMinutes;
                 public float fireScale;
                 public int simultaneousIgnitions, missionNumber;
                 public bool spotEnabled, captured;
@@ -11577,6 +12648,14 @@ namespace Bushfire.EditorTools
                 public int crewPlansSuspended; // 이탈이 계획을 접은 횟수 (보존 켬일 때만)
                 public int crewPlansResumed;   // 접어 둔 계획을 이어서 판 횟수
                 public bool planHoldOn;        // 계획 보존 켬/꺼짐 — 위 둘의 전제
+                public int planHoldTicks;      // 보존이 켜진 채로 돈 틱 (겨울의 증거)
+
+                /// <summary>
+                /// 계절 시계. <b>여름 판 하나만 도는 벤치는 전부 0이다</b> —
+                /// 한 해를 도는 것은 Measure Season Length 하나뿐이다.
+                /// </summary>
+                public int seasonTransitions;
+                public float winterGameMinutes;
                 public int refillTrips;        // 급수 왕복
                 public int crewBoardings;      // 대원 탑승 (AboardDangerMultiplier의 전제)
                 public int emergencyRetreats;  // 긴급 이탈

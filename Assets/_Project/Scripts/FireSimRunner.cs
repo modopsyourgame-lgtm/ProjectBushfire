@@ -575,11 +575,13 @@ namespace Bushfire
                 mission.Tick(step, grid, unitManager, unitManager.Station);
                 ticks++;
 
-                // 유예가 끝나면 다음 화재로 넘어간다. Mission이 스스로 안 넘어가는
+                // 달력이 넘어가면 판을 새로 세운다. Mission이 스스로 안 넘어가는
                 // 이유는 그쪽 주석에 있다 — 격자 초기화·유닛 재배치와 한 몸이다.
-                if (mission.GraceExpired)
+                //
+                // 다음 화재·겨울 진입·여름 복귀 셋이 같은 관문을 지난다.
+                // 판단은 TryAdvanceCalendar 하나에 있고 여기는 그 결과로 판만 세운다.
+                if (mission.TryAdvanceCalendar() != Game.CalendarStep.None)
                 {
-                    mission.BeginNextFire();
                     RebuildForNewFire();
                     break;   // 이번 프레임의 남은 스텝은 새 판에 쓰지 않는다
                 }
@@ -736,6 +738,32 @@ namespace Bushfire
                 : paused
                     ? "배속   ▮▮ 일시정지 — 명령 가능"
                     : $"배속   {CurrentTimeScale:F0}x");
+            // 계절 줄. 연차와 남은 게임분을 같이 준다 — "언제 끝나나"를
+            // 알 수 없으면 겨울에 무엇을 얼마나 할지 정할 수가 없다.
+            //
+            // 여름 창이 닫힌 뒤에는 남은 분이 0이므로 그 상태를 따로 말해 준다.
+            // 그때는 판이 끝나기를 기다리는 중이고, 새 불은 안 붙는다.
+            Game.SeasonClock season = mission.Season;
+            GUILayout.Label(season.IsFireSeason && season.Expired
+                ? $"계절   여름 {season.Year}년차 — 발화 창 닫힘 · 이 판이 끝나면 겨울"
+                : $"계절   {season.Name} {season.Year}년차 — " +
+                  $"남은 {season.RemainingGameMinutes:F0}분");
+
+            // 겨울에는 화재 줄을 감춘다. 0인 채로 두면 "지금 불이 없다"가
+            // "계기가 고장났다"와 구별이 안 된다.
+            if (!season.IsFireSeason)
+            {
+                GUILayout.Label($"포인트 보유 {profile.Points:N0}  " +
+                                $"(누적 {profile.LifetimePoints:N0})");
+                GUILayout.Label($"방화선 {grid.FirebreakCount}셀  — 계절을 넘어 남는다");
+                GUILayout.EndArea();
+
+                DrawUnitPanel();
+                DrawOffSeasonPanel();
+                DrawFirebreakPlan();
+                return;
+            }
+
             GUILayout.Label(mission.Phase switch
             {
                 MissionPhase.Standby when mission.IsArmed =>
@@ -837,6 +865,37 @@ namespace Bushfire
             ClampCameraToMap();
         }
 
+        /// <summary>
+        /// 비화재 계절 패널. <b>여름 정산 상점과 같은 상점을 연다</b> —
+        /// 화면을 하나 더 만들지 않는다.
+        ///
+        /// 여기 있는 것은 상점 진입뿐이다. 겨울에 <b>무엇을 할지</b>(어느 마을을
+        /// 두를지, 어떤 순서로 갈지)는 겨울 할 일 설계에 속하고 아직 안 만들었다.
+        /// 지금 겨울은 "명령을 직접 내릴 수 있는 조용한 판"이다.
+        /// </summary>
+        private void DrawOffSeasonPanel()
+        {
+            if (shopOpen) { DrawShop(); return; }
+
+            const float width = 300f, height = 116f;
+            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, 10f,
+                                         width, height), GUI.skin.box);
+
+            GUILayout.Label("── 비화재 계절 ──");
+            GUILayout.Label($"남은 {mission.Season.RemainingGameMinutes:F0}게임분 " +
+                            $"({mission.Season.ElapsedGameMinutes:F0}" +
+                            $"/{mission.Season.WindowGameMinutes:F0})");
+            GUILayout.Label("대원에게 방화선을 시켜 두면 계절을 넘어 남는다.");
+
+            if (GUILayout.Button("상점", GUILayout.Height(26f)))
+            {
+                shopOpen = true;
+                shopMessage = "";
+            }
+
+            GUILayout.EndArea();
+        }
+
         /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
         private void DrawReport()
         {
@@ -929,11 +988,18 @@ namespace Bushfire
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("닫기", GUILayout.Height(30f))) shopOpen = false;
-            if (GUILayout.Button("다음 화재로", GUILayout.Height(30f), GUILayout.Width(160f)))
+
+            // "다음 화재로"는 여름 정산에서만 뜬다. 겨울에 누르면 계절을
+            // 건너뛰게 되고, 그건 달력을 UI에서 넘기는 것이라 TryAdvanceCalendar
+            // 하나가 달력을 쥔다는 규칙이 깨진다.
+            if (mission.Phase == MissionPhase.Report
+                && GUILayout.Button("다음 화재로", GUILayout.Height(30f),
+                                    GUILayout.Width(160f)))
             {
                 shopOpen = false;
                 StartNextFire();
             }
+
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
         }
@@ -1131,6 +1197,11 @@ namespace Bushfire
 
             // 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
             unitManager = new UnitManager(grid, config, profile);
+
+            // 계절을 아는 것은 여기다. 유닛 레이어는 결과값만 받는다.
+            // 겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다.
+            unitManager.PlanHoldSeconds =
+                config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
             gridRenderer.BindUnits(unitManager);
             gridRenderer.RebuildTerrain();
             gridRenderer.Refresh();
