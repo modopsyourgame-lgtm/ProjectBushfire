@@ -10287,9 +10287,16 @@ namespace Bushfire.EditorTools
                     assessedLostCells = r.lostCells,
                     assessedLostWeight = r.lostWeight,
 
-                    // 점수 층 항등식도 같은 이유로 채운다. raw·multiplier를
-                    // 따로 안 들고 있으므로 곱한 값을 raw에 담고 배율을 1로 둔다 —
-                    // RawTotal = raw × multiplier이므로 결과가 같다.
+                    // 점수 층 항등식도 같은 이유로 채운다.
+                    //
+                    // <b>두 곳을 뭉갠다. 항등식에만 쓰이므로 안전하다.</b>
+                    //   raw × multiplier   PayoffRun이 곱한 값만 들고 있어
+                    //                      raw에 담고 배율을 1로 둔다
+                    //   상한 밖 셋         순직·차량·마을을 합쳐 crewDeathPenalty
+                    //                      하나에 담는다
+                    // DescribeCoverage에서 이 셋을 읽는 곳은 항등식 한 줄뿐이고
+                    // 거기서 셋을 더해 쓰므로 합만 맞으면 된다. <b>다른 곳에서
+                    // 이 필드를 읽게 되면 그때 갈라 담을 것.</b>
                     raw = r.earnedSum,
                     multiplier = 1f,
                     scaleCost = r.capSum,
