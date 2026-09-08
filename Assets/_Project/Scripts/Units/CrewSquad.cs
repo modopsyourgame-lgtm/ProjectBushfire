@@ -158,6 +158,14 @@ namespace Bushfire.Units
         /// </summary>
         public float PlanHoldSeconds { get; set; }
 
+        /// <summary>
+        /// 방화선 폭(셀). <b>UnitManager가 내려 준다.</b> 여름은 얇고 겨울은 두껍다 —
+        /// 불이 오는 중에는 급히 긋고, 불이 없으면 제대로 판다.
+        ///
+        /// config에서 직접 읽지 않는 이유는 <see cref="PlanHoldSeconds"/>와 같다.
+        /// </summary>
+        public int FirebreakWidth { get; set; } = 1;
+
         public int PlansSuspended { get; private set; }
         public int PlansResumed { get; private set; }
         public int PlansExpired { get; private set; }
@@ -287,7 +295,7 @@ namespace Bushfire.Units
         /// 폭만큼 곱한다 — 손도구는 한 셀씩 파므로 폭이 곧 작업량이다.
         /// </summary>
         private float DigSecondsOf(SimConfig config) =>
-            config.FirebreakSecondsPerCell * config.CrewFirebreakWidthCells
+            config.FirebreakSecondsPerCell * Mathf.Max(1, FirebreakWidth)
             / Mathf.Max(0.01f, digSpeedMultiplier);
 
         /// <summary>계획 목록에서 현재 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
@@ -533,7 +541,7 @@ namespace Bushfire.Units
                     Vector2Int cell = plannedCells[planIndex];
                     // 이미 타는 셀이면 무시된다.
                     CellsCut += grid.BuildFirebreak(cell.x, cell.y,
-                                                    config.CrewFirebreakWidthCells,
+                                                    Mathf.Max(1, FirebreakWidth),
                                                     PlanDirection());
 
                     planIndex++;

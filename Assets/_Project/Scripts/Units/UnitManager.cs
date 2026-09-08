@@ -136,6 +136,7 @@ namespace Bushfire.Units
             // 기본은 화재 계절 값이다. 계절을 아는 쪽이 겨울에만 덮어쓴다 —
             // 벤치처럼 계절을 안 넘기는 쪽은 여름 값(0 = 꺼짐)을 그대로 쓴다.
             PlanHoldSeconds = config.CrewPlanHoldSeconds;
+            CrewFirebreakWidth = config.CrewFirebreakWidthCells;
         }
 
         private float planHoldSeconds;
@@ -157,6 +158,23 @@ namespace Bushfire.Units
             {
                 planHoldSeconds = value;
                 foreach (CrewSquad crew in crews) crew.PlanHoldSeconds = value;
+            }
+        }
+
+        private int crewFirebreakWidth = 1;
+
+        /// <summary>
+        /// 지금 적용할 대원 방화선 폭(셀). <b>유닛 레이어는 계절을 모른다</b> —
+        /// 계절을 아는 쪽이 <c>config.CrewFirebreakWidthFor(fireSeason)</c>의
+        /// 결과값만 내려 준다. <see cref="PlanHoldSeconds"/>와 같은 모양이다.
+        /// </summary>
+        public int CrewFirebreakWidth
+        {
+            get => crewFirebreakWidth;
+            set
+            {
+                crewFirebreakWidth = Mathf.Max(1, value);
+                foreach (CrewSquad crew in crews) crew.FirebreakWidth = crewFirebreakWidth;
             }
         }
 
