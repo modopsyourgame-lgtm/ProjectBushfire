@@ -6911,6 +6911,50 @@ namespace Bushfire.EditorTools
             if (!measured) problems.Add("소실 미측정");
             else if (!sane) problems.Add("소실 집계");
 
+            // ── 점수 층 항등식 ────────────────────────────────────
+            //
+            // <b>획득 − 상한 안 − 상한 밖 = NetTotal.</b> 상한 밖 층이 하나 늘 때
+            // 따라 들어오지 않은 자리가 세 곳이었고(ScoreParts.Final ·
+            // MissionScore.LossPenalty · 정산 화면), 그것을 잡으라고 만든
+            // Probe Score Identity는 <b>깨진 뒤로 한 번도 안 돌았다.</b>
+            // 기록에 남은 「어긋난 시드 0개」는 깨지기 전의 통과였다.
+            //
+            // 그래서 전용 프로브가 아니라 <b>모든 벤치가 이미 찍는 이 줄</b>에
+            // 얹는다. 어느 벤치를 돌려도 찍히므로 「다시 안 돌린다」가 불가능해진다.
+            //
+            // 소실 검사와 <b>같은 세 상태</b>로 가른다 — 통과 · 어긋남 · 미측정.
+            // 손으로 만든 ScoreParts는 raw·netTotal이 전부 0이라 항등식이
+            // 0 = 0으로 저절로 참이 된다. 그것을 통과로 찍으면 이 계기가
+            // 잡으라고 만든 바로 그 함정에 스스로 빠진다.
+            float earnedSum = 0f, capSum = 0f, outsideSum = 0f, netSum = 0f;
+
+            foreach (ScoreParts r in runs)
+            {
+                earnedSum += r.RawTotal;
+                capSum += r.scaleCost;
+                outsideSum += r.crewDeathPenalty + r.truckLossPenalty + r.assetLossPenalty;
+                netSum += r.netTotal;
+            }
+
+            float scoreGap = earnedSum - capSum - outsideSum - netSum;
+
+            // 판마다 수만 점이 오가므로 절대 오차가 아니라 규모 대비로 본다.
+            float scoreScale = Mathf.Max(1f, Mathf.Abs(earnedSum) + Mathf.Abs(netSum));
+            bool scoreMeasured = scoreScale > 1f;
+            bool scoreSane = Mathf.Abs(scoreGap) <= scoreScale * 1e-4f + 1f;
+
+            sb.AppendLine(scoreMeasured
+                ? string.Format(CultureInfo.InvariantCulture,
+                    "    {0} 점수 층 — 획득 {1:F0} − 상한안 {2:F0} − 상한밖 {3:F0} " +
+                    "= {4:F0} (NetTotal {5:F0} · 차이 {6:F1})",
+                    scoreSane ? " " : "✘", earnedSum, capSum, outsideSum,
+                    earnedSum - capSum - outsideSum, netSum, scoreGap)
+                : "    ✘ 점수 층 — 미측정. 이 벤치가 점수 필드를 안 채웠다 " +
+                  "(0끼리 비교하면 항등식이 저절로 성립한다).");
+
+            if (!scoreMeasured) problems.Add("점수 층 미측정");
+            else if (!scoreSane) problems.Add("점수 층 항등식");
+
             sb.AppendLine(problems.Count == 0
                 ? "    ✔ 전제가 성립하는 경로는 전부 한 번 이상 돌았다."
                 : $"    ✘ 안 돈 경로 {problems.Count}개 — {string.Join(" · ", problems)}");
@@ -8239,6 +8283,98 @@ namespace Bushfire.EditorTools
             report.AppendLine("  '점수영향' 열의 합이 점수 차이와 맞아야 한다 —");
             report.AppendLine("  성과×배율 증가분에서 상한 후 비용·순직·차량 증가분을 뺀 것이 최종이다.");
             report.AppendLine("  (소실 셀과 상한 전 비용은 원인 추적용이고 최종에 직접 안 들어간다)");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// <b>점수 층 항등식 계기 자신을 검사한다.</b> 판을 안 돌린다 —
+        /// <c>ScoreParts</c>를 손으로 세 벌 만들어 <c>DescribeCoverage</c>에
+        /// 넣고, 나와야 할 세 상태가 실제로 나오는지 본다. 밀리초면 끝난다.
+        ///
+        /// <b>왜 필요한가.</b> 이 프로젝트가 검사를 두 번 놓쳤다 —
+        /// 한 번은 검사를 만들고 <b>다시 안 돌려서</b>(<c>e1f898c</c>가 층을
+        /// 늘렸는데 검사가 낡았다), 한 번은 <b>0끼리 비교</b>해서 통과했다.
+        /// 그래서 「통과했다」만 보는 것으로는 계기가 도는지 알 수 없다.
+        /// <b>일부러 깨뜨려 ✘가 나오는 것까지 봐야 한다.</b>
+        ///
+        /// 이 프로브가 검사하는 셋
+        ///   정상    항등식이 맞는 값 → ✘가 없어야 한다
+        ///   깨뜨림  netTotal만 1,000 어긋냄 → <b>✘ 점수 층 항등식</b>이 나와야 한다
+        ///   빈 값   전부 0 → <b>✘ 점수 층 미측정</b>이 나와야 한다
+        ///           (0끼리 비교는 통과가 아니다)
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Score Guard")]
+        public static void RunScoreGuardProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            // 실제 판에서 나올 법한 크기로 만든다. 작은 수로 검사하면
+            // 상대 허용오차가 절대 허용오차에 묻혀 「깨뜨림」이 안 잡힌다.
+            ScoreParts Make(float earned, float cap, float outside, float net) =>
+                new ScoreParts
+                {
+                    raw = earned, multiplier = 1f,
+                    scaleCost = cap, crewDeathPenalty = outside,
+                    netTotal = net,
+
+                    // 소실 검사가 같은 줄에서 「미측정」을 올리지 않게 채운다 —
+                    // 우리가 보려는 것은 점수 줄이다.
+                    assessedLostCells = 100f, assessedLostWeight = 120f,
+                };
+
+            var cases = new[]
+            {
+                (name: "정상", parts: new[]
+                    {
+                        Make(74111f, 8765f, 52f, 74111f - 8765f - 52f),
+                        Make(82630f, 12066f, 0f, 82630f - 12066f),
+                    },
+                 expect: "", must: "✘가 없어야 한다"),
+
+                (name: "깨뜨림", parts: new[]
+                    {
+                        Make(74111f, 8765f, 52f, 74111f - 8765f - 52f + 1000f),
+                        Make(82630f, 12066f, 0f, 82630f - 12066f),
+                    },
+                 expect: "점수 층 항등식", must: "✘ 점수 층 항등식이 나와야 한다"),
+
+                (name: "빈 값", parts: new[] { new ScoreParts(), new ScoreParts() },
+                 expect: "점수 층 미측정", must: "✘ 점수 층 미측정이 나와야 한다"),
+            };
+
+            var report = new StringBuilder();
+            report.AppendLine("[점수 계기 검사] 판을 안 돌린다. 계기 자신이 도는지만 본다.");
+            report.AppendLine("  「통과했다」만 보면 계기가 낡았는지 알 수 없다 — " +
+                              "일부러 깨뜨려 ✘가 나오는 것까지 본다.");
+            report.AppendLine();
+
+            int bad = 0;
+
+            foreach ((string name, ScoreParts[] parts, string expect, string must) in cases)
+            {
+                string text = DescribeCoverage(parts, config, "계기 검사");
+
+                // 점수 줄만 꺼낸다.
+                string line = "";
+                foreach (string l in text.Split('\n'))
+                    if (l.Contains("점수 층")) { line = l.Trim(); break; }
+
+                bool hit = expect.Length == 0
+                    ? !line.Contains("✘")
+                    : text.Contains(expect);
+
+                if (!hit) bad++;
+
+                report.AppendLine($"  {(hit ? "✔" : "✘")} {name,-6} — {must}");
+                report.AppendLine($"      나온 줄: {(line.Length > 0 ? line : "(점수 층 줄이 없다)")}");
+            }
+
+            report.AppendLine();
+            report.AppendLine(bad == 0
+                ? "  ✔ 계기가 셋 다 기대대로 반응한다 — 통과·어긋남·미측정."
+                : $"  <b>✘ 기대와 다른 경우 {bad}개 — 계기가 안 돈다.</b>");
 
             Debug.Log(report.ToString());
         }
@@ -9742,6 +9878,13 @@ namespace Bushfire.EditorTools
             public float netScore;          // 여름2 점수 합계 (바닥에 안 자른 값)
 
             /// <summary>
+            /// 점수 층 항등식이 실제 값 위에서 돌게 하는 셋.
+            /// <b>안 채우면 0끼리 비교해 「미측정」으로 찍힌다</b> —
+            /// 소실 항등식에서 이미 한 번 겪은 자리다(그때는 ✔까지 붙었다).
+            /// </summary>
+            public float earnedSum, capSum, outsideSum;
+
+            /// <summary>
             /// 커버리지의 소실 항등식이 쓰는 값 넷. <b>손으로 만든 ScoreParts에
             /// 이것을 안 담으면 항등식이 0끼리 비교해 통과하고 ✔를 찍는다.</b>
             /// 0을 통과로 읽는 것이 이 프로젝트가 되풀이한 함정이다.
@@ -9912,6 +10055,12 @@ namespace Bushfire.EditorTools
                     run.assetLossPenalty += s.AssetLossPenalty;
                     run.crewDeaths += s.CrewDeaths;
                     run.netScore += s.NetTotal;
+
+                    // 점수 층 항등식용. 아래 손으로 만드는 ScoreParts에 담긴다.
+                    run.earnedSum += s.RawScore * s.Multiplier;
+                    run.capSum += s.ScaleCost;
+                    run.outsideSum += s.CrewDeathPenalty + s.TruckLossPenalty
+                                      + s.AssetLossPenalty;
                     run.lostCells += s.LostCells;
                     run.lostWeight += s.LostLossWeight;
                     run.assetLostWeight += s.AssetLostWeight;
@@ -10137,6 +10286,15 @@ namespace Bushfire.EditorTools
                     assetLostWeight = r.assetLostWeight,
                     assessedLostCells = r.lostCells,
                     assessedLostWeight = r.lostWeight,
+
+                    // 점수 층 항등식도 같은 이유로 채운다. raw·multiplier를
+                    // 따로 안 들고 있으므로 곱한 값을 raw에 담고 배율을 1로 둔다 —
+                    // RawTotal = raw × multiplier이므로 결과가 같다.
+                    raw = r.earnedSum,
+                    multiplier = 1f,
+                    scaleCost = r.capSum,
+                    crewDeathPenalty = r.outsideSum,
+                    netTotal = r.netScore,
                 });
 
             report.AppendLine();
@@ -14613,6 +14771,16 @@ namespace Bushfire.EditorTools
             public float RawTotal => raw * multiplier;
 
             /// <summary>
+            /// <c>Game.MissionScore.NetTotal</c>을 <b>그대로 나른 값</b>이다.
+            /// 계산하지 않는다 — <see cref="Final"/> 주석 참조.
+            ///
+            /// 손으로 만든 <c>ScoreParts</c>에서는 0이다. 그 자리에서 Final을
+            /// 읽으면 조용히 0이 되므로, <c>DescribeCoverage</c>의 점수 항등식이
+            /// <b>미측정</b>으로 잡는다(0끼리 비교를 통과로 안 찍는다).
+            /// </summary>
+            public float netTotal;
+
+            /// <summary>
             /// 판의 최종 점수. <b>바닥에 안 자른다</b> — 음수가 나온다.
             /// <c>Game.MissionScore.NetTotal</c>과 같은 값이어야 한다
             /// (<c>Probe Score Identity</c>가 검사한다).
@@ -14635,10 +14803,16 @@ namespace Bushfire.EditorTools
             /// 12개 중 2개뿐이라 운이 나쁘면 0끼리 비교가 된다. 미션 9에서도
             /// 돌리고, 그 층이 전 시드 0이면 ⚠를 찍는다.
             ///
-            /// <b>층이 하나 더 늘면 여기와 검사 조건을 같이 볼 것.</b>
+            /// <b>그래서 이제 계산하지 않는다.</b> 같은 결함이 세 번째로 돌아올
+            /// 자리를 없앴다 — <c>RunMissionWith</c>가 <c>s.NetTotal</c>을
+            /// <see cref="netTotal"/>에 담고 여기는 그것을 돌려주기만 한다.
+            /// <b>상한 밖 층이 몇 개로 늘든 따라 들어올 것이 없다.</b>
+            ///
+            /// 「같은 값을 두 곳에서 계산하지 말 것」이 이 프로젝트 규칙이고,
+            /// 두 곳에서 계산하는 한 검사를 아무리 붙여도 낡을 수 있다.
+            /// <b>검사를 고치는 대신 검사할 것을 없앴다.</b>
             /// </summary>
-            public float Final => RawTotal - scaleCost
-                                  - crewDeathPenalty - truckLossPenalty - assetLossPenalty;
+            public float Final => netTotal;
 
             /// <summary>상점 포인트로 들어가는 값. 화면에 보이는 것과 같다.</summary>
             public float Clamped => Mathf.Max(0f, Final);
@@ -14837,6 +15011,10 @@ namespace Bushfire.EditorTools
                 assetLostCells = s.AssetLostCells,
                 assetLostWeight = s.AssetLostWeight,
                 assetLossPenalty = s.AssetLossPenalty,
+
+                // <b>여기 한 곳에서만 담는다.</b> Final은 이것을 돌려주기만 하므로
+                // 상한 밖 층이 늘어도 벤치 쪽에 따라 들어올 것이 없다.
+                netTotal = s.NetTotal,
                 assessedLostCells = s.LostCells,
                 assessedLostWeight = s.LostLossWeight,
                 coverage = CoverageOf(grid, units, config),

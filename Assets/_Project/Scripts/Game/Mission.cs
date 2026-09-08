@@ -143,6 +143,25 @@ namespace Bushfire.Game
         public bool HasFreshAlert { get; private set; }
 
         /// <summary>
+        /// 발화 배너를 클릭한 시각(경과 게임분). −1이면 안 눌렀다.
+        ///
+        /// <b>출동 지연 N을 추정에서 실측으로 바꾸는 계기다.</b> 벤치의 N은
+        /// 「발화 후 몇 게임분에 첫 명령이 나가나」인데, 그 값을 게임 안 상수
+        /// 둘에서 <b>유추</b>해 10으로 골랐다. 사람이 실제로 몇 분 걸리는지는
+        /// 아무도 안 쟀다. 이 둘이 그것을 판마다 남긴다.
+        /// </summary>
+        public float AlertClickGameMinutes { get; private set; } = -1f;
+
+        /// <summary>
+        /// 이 판에서 <b>첫 명령</b>이 나간 시각(경과 게임분). −1이면 명령이 없었다.
+        ///
+        /// <b>이 값이 곧 N이다.</b> 단위가 벤치의 N과 같은 게임분이므로 환산이
+        /// 필요 없고, 배속을 올려 놓고 반응하면 그만큼 커진다 — 불이 실제로
+        /// 겪은 시간이라는 뜻에서 그것이 맞는 값이다.
+        /// </summary>
+        public float FirstCommandGameMinutes { get; private set; } = -1f;
+
+        /// <summary>
         /// 판을 가로질러 흐르는 계절 시계. <b>Mission이 들고 있는 이유</b> —
         /// 이미 단계 시계(phaseClock)를 매 틱 굴리고 있고, 판이 바뀌어도
         /// Mission은 새로 만들어지지 않는다(격자·유닛만 새로 만든다).
@@ -159,7 +178,25 @@ namespace Bushfire.Game
             Season = new SeasonClock(config);
         }
 
-        public void ConsumeAlert() => HasFreshAlert = false;
+        /// <summary>배너를 눌렀다. <b>처음 한 번만</b> 시각을 남긴다.</summary>
+        public void ConsumeAlert()
+        {
+            if (HasFreshAlert && AlertClickGameMinutes < 0f)
+                AlertClickGameMinutes = ElapsedGameMinutes;
+
+            HasFreshAlert = false;
+        }
+
+        /// <summary>
+        /// 플레이어가 명령을 냈다. <b>처음 한 번만</b> 시각을 남긴다.
+        /// <c>FireSimRunner.NotifyCommandIssued</c> 하나가 부른다 — 그것이
+        /// 모든 명령 경로가 지나는 유일한 깔때기다.
+        /// </summary>
+        public void NoteCommand()
+        {
+            if (Phase == MissionPhase.Active && FirstCommandGameMinutes < 0f)
+                FirstCommandGameMinutes = ElapsedGameMinutes;
+        }
 
         public void Tick(float dt, FireGrid grid, UnitManager units, FireStation station)
         {
@@ -222,6 +259,11 @@ namespace Bushfire.Game
             ArrivalGameMinutes = -1f;
             HasFreshAlert = true;
 
+            // 판마다 되돌린다. 안 되돌리면 첫 판 값이 계속 남아
+            // 「사람이 늘 빨랐다」로 읽힌다.
+            AlertClickGameMinutes = -1f;
+            FirstCommandGameMinutes = -1f;
+
             Debug.Log($"[발화 {MissionIndex + 1}번째] ({cell.x},{cell.y}) · " +
                       $"규모 ×{FireScale:F2} · 동시 {IgnitionCount}건 · " +
                       $"잠재 {PotentialScale:F2} · 난이도 ×{DifficultyMultiplier:F2}  " +
@@ -275,6 +317,18 @@ namespace Bushfire.Game
                       $"(통제율 {ReportContainmentFraction:P0} · 진화 {grid.SuppressedCount} · " +
                       $"잃은 땅 {Score.LostCells:N0} · " +
                       $"감점 {Score.LossPenalty:N0})");
+
+            // <b>사람의 반응을 판마다 남긴다.</b> 벤치의 출동 지연 N과 단위가
+            // 같은 게임분이므로 그대로 대 볼 수 있다. 「−」는 안 누름/안 명령함이다.
+            Debug.Log($"[반응] 배너 클릭 " +
+                      (AlertClickGameMinutes >= 0f
+                          ? $"{AlertClickGameMinutes:F1}분" : "— (안 누름)") +
+                      " · 첫 명령 " +
+                      (FirstCommandGameMinutes >= 0f
+                          ? $"{FirstCommandGameMinutes:F1}분" : "— (명령 없음)") +
+                      $" · 최초 방수 " +
+                      (ArrivalGameMinutes >= 0f
+                          ? $"{ArrivalGameMinutes:F1}분" : "— (미도달)"));
         }
 
         /// <summary>소방차 중 하나라도 실제로 불에 물을 대기 시작했는지.</summary>

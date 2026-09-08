@@ -2485,6 +2485,10 @@ namespace Bushfire
         /// </summary>
         private void NotifyCommandIssued()
         {
+            // <b>모든 명령 경로가 지나는 유일한 깔때기다.</b> 여기 한 줄이면
+            // 드래그 선택·화점 우클릭·살수 조준·방화선·항공 선까지 전부 걸린다.
+            mission.NoteCommand();
+
             if (slowDownAboveScale <= 0f || paused) return;
             if (CurrentTimeScale < slowDownAboveScale) return;
 

@@ -124,10 +124,14 @@ namespace Bushfire.Game
         /// 상한 밖 층이 하나 늘 때 따라 들어오지 않은 자리가 이번에 셋이었다
         /// (여기 · 결과 화면 · <c>SimBench.ScoreParts.Final</c>).
         ///
-        /// <b>층을 또 늘리면 이 셋을 같이 볼 것.</b>
+        /// <b>그래서 이제 더하지 않고 뺀다.</b> 성과에서 최종을 빼면 그 사이에
+        /// 낀 것이 전부 감점이다 — 항이 몇 개든, 이름이 무엇이든 자동으로 들어온다.
+        /// <c>NetTotal</c> 하나만 맞으면 이 값도 맞는다.
+        ///
+        /// 검산 — <c>NetTotal = RawScore×Multiplier − scaleCost − 순직 − 차량 − 마을</c>
+        /// 이므로 <c>RawScore×Multiplier − NetTotal</c>이 정확히 그 넷의 합이다.
         /// </summary>
-        public float LossPenalty =>
-            ScaleCost + CrewDeathPenalty + TruckLossPenalty + AssetLossPenalty;
+        public float LossPenalty => RawScore * Multiplier - NetTotal;
 
         /// <summary>감점 전 점수. 손실이 얼마를 깎았는지 보여주려고 따로 들고 있다.</summary>
         public float EarnedBeforeLosses => RawScore * Multiplier - WaterCost;
