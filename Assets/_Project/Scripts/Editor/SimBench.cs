@@ -8564,6 +8564,436 @@ namespace Bushfire.EditorTools
         }
 
 
+        /// <summary>
+        /// 마을 바람 위쪽 바깥에 불을 놓는다. <b>폭 프로브와 겹긋기 프로브가
+        /// 같은 함수를 써야</b> 두 표를 나란히 놓고 견줄 수 있다.
+        /// </summary>
+        private static bool IgniteUpwind(FireGrid grid, SimConfig config,
+                                         FireGrid.AssetCluster village, float ringRadius)
+        {
+            Vector2 wind = config.WindDirection;
+            if (wind.sqrMagnitude < 0.01f) wind = Vector2.right;
+            wind.Normalize();
+
+            for (int back = 12; back <= 40; back += 2)
+            {
+                for (int side = 0; side <= 6; side++)
+                {
+                    for (int sign = -1; sign <= 1; sign += 2)
+                    {
+                        var perp = new Vector2(-wind.y, wind.x) * (side * sign);
+                        int x = village.Centre.x
+                                + Mathf.RoundToInt(-wind.x * (ringRadius + back) + perp.x);
+                        int y = village.Centre.y
+                                + Mathf.RoundToInt(-wind.y * (ringRadius + back) + perp.y);
+
+                        if (x < 1 || y < 1 || x >= grid.Width - 1 || y >= grid.Height - 1) continue;
+                        if (grid.TryIgnite(x, y)) return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 지금 지도에서 <b>실제로 깎여 있는</b> 셀 수. 탈 수 있는 연료인데 양이 0인 셀이다.
+        ///
+        /// <c>FirebreakCount</c>를 안 쓴다. 그것은 <c>BuildFirebreak</c>가 불릴 때마다
+        /// 무조건 오르므로 <b>같은 셀을 다시 깎으면 두 번 센다</b>(FireGrid.cs:2169 —
+        /// 이미 마스크가 켜져 있는지 안 본다). 덧긋기를 재는 데 그 값을 쓰면
+        /// "폭이 늘었다"와 "같은 자리를 두 번 팠다"가 같은 숫자로 나온다.
+        /// </summary>
+        private static int CutCells(FireGrid grid)
+        {
+            int cut = 0;
+
+            for (int y = 0; y < grid.Height; y++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    if (cell.fuel == null || !cell.fuel.Flammable) continue;
+                    if (cell.fuelAmount <= 0f) cut++;
+                }
+            }
+
+            return cut;
+        }
+
+        /// <summary>
+        /// <b>덧긋기가 폭을 늘리는가.</b> 후보 (ㄷ)「폭 1로 두르되 여러 계절에 걸쳐
+        /// 덧그어 폭 2를 만든다」가 성립하는지부터 본다.
+        ///
+        /// 원을 각도로 찍어 만든 고리에 같은 명령을 다시 주면 <b>같은 셀만 다시
+        /// 깎여 폭이 안 늘 수 있다.</b> 그러면 (ㄷ)은 후보가 아니라 불가능이다.
+        ///
+        /// ── 세 가지를 구별해서 낸다 ────────────────────────────────
+        /// 명령 수      고리 셀 수. 두 번째 패스가 <b>실행은 됐는지</b>
+        /// 반환 true    BuildFirebreak가 참을 돌려준 수. 실행됐다는 증거
+        /// 실제 깎임    <c>CutCells</c> 증가분. <b>이것만이 폭이 늘었다는 증거다</b>
+        ///
+        /// 두 번째 패스에서 명령 수 &gt; 0인데 실제 깎임 증가가 0이면
+        /// <b>"무시당한 것이 아니라 같은 셀을 다시 판 것"</b>이다. 둘은 다른 결론이다.
+        ///
+        /// 세 번째 패스는 <b>반지름을 하나 키운 고리</b>를 긋는다. 같은 고리로는
+        /// 안 되더라도 바깥에 한 겹 더 두르면 폭이 느는지 — (ㄷ)의 현실적인 형태다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Firebreak Overdraw")]
+        public static void RunFirebreakOverdrawProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine($"[덧긋기] 시드 {LargeFireSeeds.Length}개 · 유닛 없음 · 비화 끔");
+            report.AppendLine("  폭 1 고리를 긋고, 같은 명령을 한 번 더, 그다음 반지름 +1 고리를 긋는다.");
+            report.AppendLine("  'FirebreakCount'는 같은 셀을 다시 깎아도 오르므로 쓰지 않는다 —");
+            report.AppendLine("  실제로 깎인 셀 수(연료 0이 된 가연 셀)를 직접 센다.");
+            report.AppendLine();
+            report.AppendLine("  시드   고리셀  1차 명령/참/깎임   2차 명령/참/깎임   " +
+                              "바깥고리 명령/참/깎임  FirebreakCount  겹고리 탄건물/전체");
+
+            int calls1 = 0, true1 = 0, cut1 = 0;
+            int calls2 = 0, true2 = 0, cut2 = 0;
+            int calls3 = 0, true3 = 0, cut3 = 0;
+            int fbCount = 0;
+            int penetrated = 0, litRuns = 0;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildScoringConfig(seed);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                List<FireGrid.AssetCluster> villages = grid.FindAssetClusters();
+                if (villages.Count == 0) continue;
+
+                FireGrid.AssetCluster best = villages[0];
+                foreach (FireGrid.AssetCluster v in villages)
+                    if (v.Cells > best.Cells) best = v;
+
+                List<Vector2Int> ring = VillageRing(grid, best);
+
+                int before = CutCells(grid);
+
+                // 접선을 미리 뽑아 둔다. 1차와 2차가 <b>똑같은 명령</b>이어야
+                // "다시 줬는데 안 늘었다"를 말할 수 있다.
+                var tangents = new List<Vector2>(ring.Count);
+
+                for (int i = 0; i < ring.Count; i++)
+                {
+                    Vector2Int a = ring[(i + ring.Count - 1) % ring.Count];
+                    Vector2Int b = ring[(i + 1) % ring.Count];
+                    tangents.Add(new Vector2(b.x - a.x, b.y - a.y));
+                }
+
+                // 1차 — 폭 1.
+                int c1 = 0, t1 = 0;
+                for (int i = 0; i < ring.Count; i++)
+                {
+                    c1++;
+                    if (grid.BuildFirebreak(ring[i].x, ring[i].y, 1, tangents[i]) > 0) t1++;
+                }
+
+                int after1 = CutCells(grid);
+
+                // 2차 — 똑같은 명령을 한 번 더.
+                int c2 = 0, t2 = 0;
+                for (int i = 0; i < ring.Count; i++)
+                {
+                    c2++;
+                    if (grid.BuildFirebreak(ring[i].x, ring[i].y, 1, tangents[i]) > 0) t2++;
+                }
+
+                int after2 = CutCells(grid);
+
+                // 3차 — 반지름을 하나 키운 바깥 고리.
+                var outer = new List<Vector2Int>();
+                int rr = Mathf.CeilToInt(best.Radius) + 3;
+                int steps = Mathf.Max(16, Mathf.CeilToInt(2f * Mathf.PI * rr));
+
+                for (int i = 0; i < steps; i++)
+                {
+                    float angle = i / (float)steps * 2f * Mathf.PI;
+                    int x = best.Centre.x + Mathf.RoundToInt(Mathf.Cos(angle) * rr);
+                    int y = best.Centre.y + Mathf.RoundToInt(Mathf.Sin(angle) * rr);
+
+                    if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+                    if (outer.Count > 0 && outer[outer.Count - 1] == new Vector2Int(x, y)) continue;
+
+                    outer.Add(new Vector2Int(x, y));
+                }
+
+                int c3 = 0, t3 = 0;
+                for (int i = 0; i < outer.Count; i++)
+                {
+                    Vector2Int a = outer[(i + outer.Count - 1) % outer.Count];
+                    Vector2Int b = outer[(i + 1) % outer.Count];
+                    c3++;
+                    if (grid.BuildFirebreak(outer[i].x, outer[i].y, 1,
+                                            new Vector2(b.x - a.x, b.y - a.y)) > 0) t3++;
+                }
+
+                int after3 = CutCells(grid);
+
+                // 겹 고리(반지름 +2와 +3에 각각 폭 1)가 실제로 막는가.
+                // 폭 2와 두께는 같지만 <b>같은 두께가 같은 방어는 아니다</b> —
+                // 두 고리가 각자 각도로 찍혀 구멍 자리가 어긋날 수 있다.
+                // Probe Firebreak Width의 폭 2(관통 1/7)와 대 보려고 같은 방식으로 잰다.
+                var insideCells = new List<int>();
+                int ir = Mathf.CeilToInt(best.Radius) + 1;
+
+                for (int dy = -ir; dy <= ir; dy++)
+                {
+                    for (int dx = -ir; dx <= ir; dx++)
+                    {
+                        if (dx * dx + dy * dy > ir * ir) continue;
+
+                        int x = best.Centre.x + dx, y = best.Centre.y + dy;
+                        if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+
+                        Cell c = grid.GetCell(x, y);
+                        if (c.fuel == null || c.fuel.LossPenaltyMultiplier <= 1f) continue;
+
+                        insideCells.Add(y * grid.Width + x);
+                    }
+                }
+
+                int burnt = 0;
+                bool lit = IgniteUpwind(grid, config, best, Mathf.CeilToInt(best.Radius) + 3);
+
+                if (lit)
+                {
+                    litRuns++;
+
+                    float step = config.TickInterval;
+                    float cap = config.MissionLimitGameHours * 60f * 60f / config.FireTimeScale;
+
+                    for (float sim = 0f; sim < cap; sim += step)
+                    {
+                        grid.Tick(step);
+                        if (grid.BurningCount == 0 && grid.SmoulderingCount == 0 && sim > 5f) break;
+                    }
+
+                    foreach (int index in insideCells)
+                        if (grid.GetCell(index % grid.Width, index / grid.Width).state
+                            != CellState.Unburnt) burnt++;
+
+                    if (burnt > 0) penetrated++;
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,7} {2,7}/{3,-4}/{4,-5} {5,9}/{6,-4}/{7,-5} " +
+                    "{8,11}/{9,-4}/{10,-5} {11,10} {12,8}/{13,-5}",
+                    seed, ring.Count,
+                    c1, t1, after1 - before,
+                    c2, t2, after2 - after1,
+                    c3, t3, after3 - after2,
+                    grid.FirebreakCount,
+                    lit ? burnt.ToString() : "착화실패", insideCells.Count));
+
+                calls1 += c1; true1 += t1; cut1 += after1 - before;
+                calls2 += c2; true2 += t2; cut2 += after2 - after1;
+                calls3 += c3; true3 += t3; cut3 += after3 - after2;
+                fbCount += grid.FirebreakCount;
+            }
+
+            int n = LargeFireSeeds.Length;
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  평균          {0,7:F0}/{1,-4:F0}/{2,-5:F0} {3,9:F0}/{4,-4:F0}/{5,-5:F0} " +
+                "{6,11:F0}/{7,-4:F0}/{8,-5:F0} {9,14:F0}",
+                calls1 / (float)n, true1 / (float)n, cut1 / (float)n,
+                calls2 / (float)n, true2 / (float)n, cut2 / (float)n,
+                calls3 / (float)n, true3 / (float)n, cut3 / (float)n,
+                fbCount / (float)n));
+
+            report.AppendLine();
+            report.AppendLine("── 읽는 법 ──");
+            report.AppendLine("  2차 '명령'이 0이면 명령이 무시된 것이다.");
+            report.AppendLine("  2차 '명령'은 있는데 '깎임'이 0이면 실행은 됐고 같은 셀을 다시 판 것이다");
+            report.AppendLine("  — 그러면 같은 고리로는 폭이 안 늘고 (ㄷ)의 그 형태는 불가능이다.");
+            report.AppendLine("  바깥고리 '깎임'이 0보다 크면 반지름을 키워 두르는 형태로는 가능하다.");
+            report.AppendLine();
+            report.AppendLine("  FirebreakCount가 실제 깎임 합계보다 크면 게임 계수기가 재깎기를");
+            report.AppendLine("  두 번 세는 것이다. HUD의 '방화선 N셀'이 그만큼 부풀어 있다.");
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  겹 고리 관통 {0}/{1}판(착화된 것만). Probe Firebreak Width의 " +
+                "폭 2가 유효 7시드 중 1이었다 — 그것과 대 볼 값이다.",
+                penetrated, litRuns));
+            report.AppendLine("  겹 고리가 폭 2보다 나쁘면 같은 두께라도 두 고리의 구멍이");
+            report.AppendLine("  어긋나 뚫린다는 뜻이고, 두께만으로는 안 되는 것이 된다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>실측 B 한 판. 클러스터 크기 구간별로 건물과 소실을 가른다.</summary>
+        private struct ClusterLoss
+        {
+            public int clusters, buildingCells, burntCells, ringCells;
+        }
+
+        /// <summary>
+        /// <b>실측 B — 마을 감점이 어느 크기의 클러스터에서 나오나.</b>
+        ///
+        /// 조각(25셀 미만)을 두르는 데 고리 작업량의 14%가 든다. 그 조각에 건물이
+        /// 거의 없으면 빼는 것이 공짜에 가깝고, 많으면 빼는 것은 <b>감점을 사는 것</b>이다.
+        ///
+        /// <b>25는 자의적인 경계다.</b> 그래서 그 하나로 가르지 않고 구간을 여럿 두어
+        /// <b>경계가 어디에 있는지를 표가 보이게</b> 한다. 25가 맞으면 그 근처에서
+        /// 밀도가 꺾일 것이고, 안 꺾이면 25는 근거 없는 숫자다.
+        ///
+        /// 불은 유닛 없이 지른다 — 재는 것이 <b>어디가 타는가</b>이지 진화가 아니다.
+        /// 규모는 미션 9(×3.0)로 키운다. 작은 불은 마을에 안 닿아 표가 비어 버린다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Cluster Loss Split")]
+        public static void RunClusterLossSplitBench()
+        {
+            int[] bounds = { 10, 25, 50, 100, int.MaxValue };
+            string[] names = { "1~9", "10~24", "25~49", "50~99", "100+" };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[클러스터 크기별 소실] 시드 {LargeFireSeeds.Length}개 · " +
+                              "유닛 없음 · 비화 끔 · 규모 미션 9(×3.0)");
+            report.AppendLine("  건물 셀은 가장 가까운 클러스터 중심에 붙인다 " +
+                              "(간격 50셀이라 모호하지 않다).");
+            report.AppendLine("  '고리셀'은 그 구간을 두르는 데 드는 작업량이다.");
+            report.AppendLine();
+
+            var totals = new ClusterLoss[bounds.Length];
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildScoringConfig(seed);
+                if (config == null) return;
+
+                var tweak = new SerializedObject(config);
+                tweak.FindProperty("spotFireEnabled").boolValue = false;
+                tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                var grid = new FireGrid(config);
+                grid.SetFireScale(config.FireScaleAt(8));   // 미션 9
+
+                List<FireGrid.AssetCluster> villages = grid.FindAssetClusters();
+                if (villages.Count == 0) continue;
+
+                // 건물 셀 → 클러스터. 가장 가까운 중심에 붙인다.
+                var owner = new Dictionary<int, int>();
+
+                for (int y = 0; y < grid.Height; y++)
+                {
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        Cell cell = grid.GetCell(x, y);
+                        if (cell.fuel == null || cell.fuel.LossPenaltyMultiplier <= 1f) continue;
+
+                        int pick = -1;
+                        float best = float.MaxValue;
+
+                        for (int v = 0; v < villages.Count; v++)
+                        {
+                            float d = Vector2.Distance(new Vector2(x, y), villages[v].Centre);
+                            if (d >= best) continue;
+                            best = d;
+                            pick = v;
+                        }
+
+                        if (pick >= 0) owner[y * grid.Width + x] = pick;
+                    }
+                }
+
+                // 동시 발화 셋. 한 곳만 지르면 마을 하나만 걸려 표가 얇다.
+                var rng = new System.Random(seed);
+                for (int k = 0; k < 3; k++)
+                    if (grid.TryPickNaturalIgnition(rng, out Vector2Int at)) grid.TryIgnite(at.x, at.y);
+
+                float step = config.TickInterval;
+                float cap = config.MissionLimitGameHours * 60f * 60f / config.FireTimeScale;
+
+                for (float sim = 0f; sim < cap; sim += step)
+                {
+                    grid.Tick(step);
+                    if (grid.BurningCount == 0 && grid.SmoulderingCount == 0 && sim > 5f) break;
+                }
+
+                // 구간별로 걷는다.
+                for (int v = 0; v < villages.Count; v++)
+                {
+                    int band = 0;
+                    while (band < bounds.Length - 1 && villages[v].Cells >= bounds[band]) band++;
+
+                    int rr = Mathf.CeilToInt(villages[v].Radius) + 2;
+                    totals[band].clusters++;
+                    totals[band].ringCells += Mathf.Max(16, Mathf.CeilToInt(2f * Mathf.PI * rr));
+                }
+
+                foreach (KeyValuePair<int, int> pair in owner)
+                {
+                    int band = 0;
+                    int size = villages[pair.Value].Cells;
+                    while (band < bounds.Length - 1 && size >= bounds[band]) band++;
+
+                    totals[band].buildingCells++;
+
+                    if (grid.GetCell(pair.Key % grid.Width, pair.Key / grid.Width).state
+                        != CellState.Unburnt) totals[band].burntCells++;
+                }
+
+                Debug.Log($"[구간] 시드 {seed} 끝 · 마을 {villages.Count}");
+            }
+
+            int n = LargeFireSeeds.Length;
+            int allBuild = 0, allBurnt = 0, allRing = 0, allClusters = 0;
+
+            foreach (ClusterLoss t in totals)
+            {
+                allBuild += t.buildingCells;
+                allBurnt += t.burntCells;
+                allRing += t.ringCells;
+                allClusters += t.clusters;
+            }
+
+            report.AppendLine("  구간      클러스터  건물셀  건물몫   탄건물  탄몫    탄비율  " +
+                              "고리셀  고리몫   건물/고리");
+
+            for (int b = 0; b < bounds.Length; b++)
+            {
+                ClusterLoss t = totals[b];
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-8} {1,8:F1} {2,7:F1} {3,7:P0} {4,8:F1} {5,6:P0} {6,7:P0} " +
+                    "{7,7:F1} {8,7:P0} {9,10:F2}",
+                    names[b], t.clusters / (float)n, t.buildingCells / (float)n,
+                    allBuild > 0 ? t.buildingCells / (float)allBuild : 0f,
+                    t.burntCells / (float)n,
+                    allBurnt > 0 ? t.burntCells / (float)allBurnt : 0f,
+                    t.buildingCells > 0 ? t.burntCells / (float)t.buildingCells : 0f,
+                    t.ringCells / (float)n,
+                    allRing > 0 ? t.ringCells / (float)allRing : 0f,
+                    t.ringCells > 0 ? t.buildingCells / (float)t.ringCells : 0f));
+            }
+
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  합계      {0,8:F1} {1,7:F1}         {2,8:F1}                {3,7:F1}",
+                allClusters / (float)n, allBuild / (float)n,
+                allBurnt / (float)n, allRing / (float)n));
+
+            report.AppendLine();
+            report.AppendLine("── 읽는 법 ──");
+            report.AppendLine("  '건물/고리'가 그 구간을 두르는 값어치다 — 고리 한 셀당 지키는 건물 수.");
+            report.AppendLine("  이 값이 구간 사이에서 꺾이는 자리가 진짜 경계다. 25가 아닐 수 있다.");
+            report.AppendLine("  '탄몫'이 조각 구간에서 작으면 빼는 것이 싸고, 크면 감점을 사는 것이다.");
+            report.AppendLine("  '탄비율'이 구간마다 비슷하면 불은 크기를 안 가리고 태운다는 뜻이라,");
+            report.AppendLine("  그때는 건물몫만으로 판단하면 된다.");
+
+            Debug.Log(report.ToString());
+        }
+
         /// <summary>폭 프로브 한 판의 결과.</summary>
         private struct WidthRun
         {
