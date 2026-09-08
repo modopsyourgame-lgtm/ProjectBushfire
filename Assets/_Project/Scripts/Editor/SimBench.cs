@@ -133,6 +133,63 @@ namespace Bushfire.EditorTools
             Debug.Log($"[SimBench] 진압 벤치 저장: {path}\n{string.Join("\n", rows)}");
         }
 
+        /// <summary>
+        /// <b>명령 한계가 실제로 어디인가 — 늦은 구간.</b>
+        ///
+        /// <see cref="RunSuppressionSweep"/>가 8~16분을 훑는데 <b>여섯 점이
+        /// 전부 잡힌다</b>(실측: 잡히는 데 9.6 → 34.0게임분, 진화 1 → 29셀).
+        /// 그 벤치 주석의 「한계 13분」은 지금 값에서 재현되지 않는다 —
+        /// 옛 값 시절의 목표치가 주석에 남은 것이다.
+        ///
+        /// 그래서 범위를 넓히고 두 가지를 고친다.
+        ///   · 시야를 판제한과 같은 480게임분으로 — 120이면 늦은 명령에서
+        ///     「못 잡았다」와 「지켜본 시간이 짧았다」가 섞인다
+        ///   · <b>바람을 축으로 넣는다</b> — 원래 벤치는 무풍이고, 그 전제가
+        ///     인자에 안 보여서 한계를 인용할 때 빠지기 쉬웠다
+        ///
+        /// 이 값은 <b>출동 지연 N의 천장</b>을 준다. 「사람이 몇 분 걸리나」가
+        /// 아니라 「몇 분까지는 판이 성립하나」다.
+        ///
+        /// 한계 — 미션 1 편성(소방차 3 · 대원 1 · 항공 0) · <b>단일 시드</b> ·
+        /// 발화점 하나. 자릿수를 보는 용도이지 확정값이 아니다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Run Suppression Bench (late)")]
+        public static void RunSuppressionSweepLate()
+        {
+            var rows = new List<string>
+            {
+                "windSpeed,arrivalGameMin,contained,containGameMin,burnt,suppressed,finalBurning",
+            };
+
+            foreach (float wind in new[] { 0f, 50f })
+            {
+                foreach (float arrival in new[] { 16f, 20f, 25f, 30f, 45f, 60f, 90f })
+                {
+                    UnitResult r = MeasureSuppression(2.5f, 5000f, 1.0f, 900f, arrival,
+                                                      windSpeed: wind, maxGameMin: 480f);
+                    rows.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0},{1},{2},{3:F1},{4},{5},{6}",
+                        wind, arrival, r.contained ? 1 : 0,
+                        r.containGameMin, r.burnt, r.suppressed, r.finalBurning));
+                }
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine("[명령 한계] 소방차 3 · 대원 1 · 항공 0 · 단일 시드 · 발화점 하나");
+            report.AppendLine("  arrivalGameMin은 <b>도착이 아니라 명령</b> 시각이다. 이동은 그 뒤에 일어난다.");
+            report.AppendLine("  시야 480게임분(판제한과 같음). 8~16분 구간은 Run Suppression Bench에.");
+            report.AppendLine();
+            report.AppendLine(string.Join(System.Environment.NewLine, rows));
+            report.AppendLine();
+            report.AppendLine("  ── 읽는 법 ──");
+            report.AppendLine("    contained 0이 처음 나오는 arrival이 한계다. 끝까지 1이면");
+            report.AppendLine("    이 범위 안에 한계가 없다는 뜻이고, 그때 읽을 것은 suppressed다 —");
+            report.AppendLine("    잡히기는 하는데 얼마나 비싸지는가.");
+            report.AppendLine("    바람 0과 50을 나란히 본다. 무풍 한계를 그대로 인용하면 안 된다.");
+
+            Debug.Log(report.ToString());
+        }
+
         private struct UnitResult
         {
             public bool contained;
@@ -10187,6 +10244,40 @@ namespace Bushfire.EditorTools
             public int missionAtSummerEnd;
             public float fireScaleAtSummerEnd;
             public int simultaneousAtSummerEnd;
+
+            /// <summary>
+            /// 출동·항공 명령이 실제로 걸린 횟수, 그리고 판마다 <b>첫 명령이 걸린
+            /// 시각</b>의 합과 그 표본 수.
+            ///
+            /// <b>지연 조건에서 이 셋이 계기다.</b> 게이트가 얼어붙으면 명령이 0이
+            /// 되는데 표에서는 그것이 「방치」와 구별되지 않는다 — 실제로 한 번
+            /// 겪었고(63604bc) 그때 표에 아무 표시도 안 났다.
+            ///
+            /// 첫 명령 시각은 <b>지연이 실제로 걸렸다는 증거</b>다. 지연 N분이면
+            /// 이 평균이 N 근처여야 한다. 0이 나오면 지연이 안 걸린 것이고,
+            /// N보다 훨씬 크면 게이트가 판을 넘어 남은 것이다.
+            /// </summary>
+            public int dispatches, airOrders, missionsWithOrder;
+            public float firstOrderSum;
+
+            /// <summary>
+            /// 한 해 동안 판마다의 <c>NetTotal</c> 합. <b>바닥에 안 자른다</b> —
+            /// <c>pointsAtEnd</c>(누적 포인트)는 판마다 <c>Max(0,…)</c>로 잘리므로
+            /// 「간신히 졌다」와 「참패했다」가 같은 0이 된다.
+            ///
+            /// 출동 지연을 재는 데 이것이 필요하다. 지연이 붙으면 판이 길어져
+            /// 화재 건수가 줄고, 건수만 보면 「판이 적으니 편하다」로 읽힌다.
+            /// 점수를 같이 봐야 그 판들이 어떻게 끝났는지 안다.
+            /// </summary>
+            public float netScoreSum;
+
+            /// <summary>
+            /// 한 해 마을(건물) 소실 셀과 순직. <b>겨울 질문과 이어지는 열이다.</b>
+            /// 「겨울 고리가 값어치 없다」는 결론의 이유가 「제때 출동하면 불이
+            /// 마을에 닿기 전에 잡힌다」였다. 지연을 넣어 마을이 타기 시작하면
+            /// 그 결론의 전제가 흔들린다.
+            /// </summary>
+            public int assetLostCells, crewDeaths;
         }
 
         /// <summary>
@@ -10203,8 +10294,17 @@ namespace Bushfire.EditorTools
         /// 두를지)은 아직 설계 전이다. 그래서 겨울은 정확히 창 길이만큼 걸린다 —
         /// 그것이 이 측정에서 겨울이 기여하는 값이다.
         /// </summary>
+        /// <param name="dispatchDelayGameMinutes">
+        /// 발화 후 몇 게임분 뒤에 첫 명령을 내는가. <b>음수면 방치</b>(명령을 아예
+        /// 안 한다), 0이면 즉시다 — 예전의 <c>active</c> 두 값이 각각 −1과 0이다.
+        ///
+        /// 벤치는 발화 즉시 명령하므로 <b>사람보다 빠른 상한</b>이었다. 실제
+        /// 플레이어는 알림을 보고, 클릭해 카메라를 옮기고, 유닛을 골라 명령한다.
+        /// 그 시간을 게임분으로 넣는 손잡이다.
+        /// </param>
         private static YearRun RunYearWith(SimConfig config, int seed, int missionNumber,
-                                           Game.ShopCatalog catalog, bool active)
+                                           Game.ShopCatalog catalog,
+                                           float dispatchDelayGameMinutes)
         {
             var grid = new FireGrid(config);
 
@@ -10229,28 +10329,50 @@ namespace Bushfire.EditorTools
             var run = new YearRun();
 
             float step = config.TickInterval;
-            float nextTruck = 0f, nextAir = 0f;
+
+            // <b>게이트 초기값을 지연으로 놓는 것이 전부다.</b> ElapsedGameMinutes는
+            // Active로 들어가며 phaseClock과 함께 0이 되므로(Mission.cs 219~220),
+            // 발화 대기 2분은 여기 안 들어간다 — 「발화 후 N게임분」이 그대로 N이다.
+            bool commands = dispatchDelayGameMinutes >= 0f;
+            float delay = Mathf.Max(0f, dispatchDelayGameMinutes);
+
+            float nextTruck = delay, nextAir = delay;
             int flank = 0;
+
+            // 이 판에서 첫 명령이 걸린 시각. 판마다 −1로 되돌린다.
+            float firstOrder = -1f;
 
             Game.MissionPhase lastPhase = mission.Phase;
 
             // 한 해는 여름에서 시작해 겨울로 끝난다. 겨울이 끝나 연차가 오르면 멈춘다.
             while (mission.Season.Year == 1)
             {
-                if (active && mission.Phase == Game.MissionPhase.Active)
+                if (commands && mission.Phase == Game.MissionPhase.Active)
                 {
                     if (mission.ElapsedGameMinutes >= nextTruck)
                     {
                         nextTruck = mission.ElapsedGameMinutes + 10f;
                         DispatchTrucksPersistent(grid, units, config);
+                        run.dispatches++;
+
+                        if (firstOrder < 0f)
+                        {
+                            firstOrder = mission.ElapsedGameMinutes;
+                            run.firstOrderSum += firstOrder;
+                            run.missionsWithOrder++;
+                        }
                     }
 
                     if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir)
                     {
                         nextAir = mission.ElapsedGameMinutes + 5f;
                         OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                        run.airOrders++;
                     }
 
+                    // 지연은 <b>이탈에도 걸린다.</b> 아직 화면을 안 본 플레이어가
+                    // 위험한 유닛만 빼낼 수는 없다. 다만 첫 N분 동안 유닛은 아직
+                    // 기지 근처라 실제로는 거의 차이가 없다.
                     EvacuateEndangered(grid, units, config, EvacFastMargin);
                 }
 
@@ -10262,7 +10384,18 @@ namespace Bushfire.EditorTools
                 // 정산은 Active → Report 전이에서 한 번만 일어난다. 계절 전환이
                 // 또 매기면 이 수가 화재 수보다 커진다.
                 if (lastPhase != Game.MissionPhase.Report
-                    && mission.Phase == Game.MissionPhase.Report) run.settlements++;
+                    && mission.Phase == Game.MissionPhase.Report)
+                {
+                    run.settlements++;
+
+                    // 점수는 이 전이에서만 확정된다. 판이 끝난 뒤에 읽으면
+                    // 다음 판이 덮어쓴다 —「계기가 재려는 것과 같은 사건에
+                    // 지워지는 값을 읽지 말 것」이다.
+                    Game.MissionScore s = mission.Score;
+                    run.netScoreSum += s.NetTotal;
+                    run.assetLostCells += s.AssetLostCells;
+                    run.crewDeaths += s.CrewDeaths;
+                }
 
                 lastPhase = mission.Phase;
 
@@ -10310,8 +10443,11 @@ namespace Bushfire.EditorTools
                 // 출동 게이트도 같이 되돌린다 — RunTwoYearsWith의 같은 자리 주석 참조.
                 // 이것이 없으면 한 판이 판제한까지 간 뒤로 명령이 영영 안 걸려
                 // 「제때」 조건이 조용히 「방치」가 된다.
-                nextTruck = 0f;
-                nextAir = 0f;
+                // <b>0이 아니라 지연으로 되돌린다.</b> 0으로 되돌리면 두 번째 판부터
+                // 즉시 명령이 되어 지연이 첫 판에만 걸린다.
+                nextTruck = delay;
+                nextAir = delay;
+                firstOrder = -1f;
             }
 
             run.pointsAtEnd = scoreProfile.LifetimePoints;
@@ -10341,27 +10477,83 @@ namespace Bushfire.EditorTools
         ///   전환 = 2              여름→겨울, 겨울→여름
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Measure Season Length")]
-        public static void RunSeasonLengthBench() => RunSeasonLength(new[] { 1, 9 }, null);
+        public static void RunSeasonLengthBench() =>
+            RunSeasonLength(new[] { 1, 9 }, new[] { Immediate, Neglect });
 
         // 조건별로 따로 부를 수 있게 쪼갰다. 한 해짜리 판은 판 하나짜리 벤치의
         // 여섯 배라, 넷을 한 프로세스에서 돌리면 한 번 죽을 때 전부 잃는다.
         // 실제로 다른 프로젝트의 유니티 두 대와 겹쳐 돌다 한 번 죽었다.
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 on-time)")]
-        public static void RunSeasonLengthM1On() => RunSeasonLength(new[] { 1 }, true);
+        public static void RunSeasonLengthM1On() =>
+            RunSeasonLength(new[] { 1 }, new[] { Immediate });
 
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 idle)")]
-        public static void RunSeasonLengthM1Idle() => RunSeasonLength(new[] { 1 }, false);
+        public static void RunSeasonLengthM1Idle() =>
+            RunSeasonLength(new[] { 1 }, new[] { Neglect });
 
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 on-time)")]
-        public static void RunSeasonLengthM9On() => RunSeasonLength(new[] { 9 }, true);
+        public static void RunSeasonLengthM9On() =>
+            RunSeasonLength(new[] { 9 }, new[] { Immediate });
 
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 idle)")]
-        public static void RunSeasonLengthM9Idle() => RunSeasonLength(new[] { 9 }, false);
+        public static void RunSeasonLengthM9Idle() =>
+            RunSeasonLength(new[] { 9 }, new[] { Neglect });
 
-        /// <param name="onlyPlay">
-        /// null이면 제때·방치 둘 다. true면 제때만, false면 방치만.
+        // ══ 출동 지연 ═══════════════════════════════════════════════
+        //
+        // <b>벤치는 발화 즉시 명령한다 — 사람보다 빠른 상한이다.</b> 지금까지
+        // 가진 조건은 「즉시」와 「방치」 둘뿐이고 실제 플레이는 그 사이인데,
+        // 난이도 판단(한 여름 화재 건수 · 여름끝 미션/규모/동시 · 한 해 길이)이
+        // 전부 「즉시」 위에 서 있었다.
+        //
+        // <b>N은 임의로 고른 값이 아니라 프로젝트 안에 이미 있던 상수 둘이다.</b>
+        // 시간 환산은 1배속 실시간 1초 = 게임 0.4분(fireTimeScale 24)이다.
+        //
+        //   4분  = 실시간 10초.  알림을 보자마자 클릭·선택·명령까지 마친 상한.
+        //                        사람이 이보다 빠르기는 어렵다. 근거가 아니라
+        //                        하한 표시다
+        //   10분 = 실시간 25초.  <c>FireSimRunner.ignitionAlertGameMinutes</c>가
+        //                        정확히 10이다 — 알림이 화면에서 사라지는 순간이고,
+        //                        설계가 이미 정해 둔 「인지 창」의 끝이다
+        //   18분 = 실시간 45초.  <c>reportGraceSeconds</c> 45의 게임분 환산.
+        //                        이 프로젝트가 「사람이 화면을 읽고 판단하는 데
+        //                        필요한 시간」으로 이미 한 번 고른 값이다
+        //
+        // 둘(10·18)이 근거가 있는 값이고 4는 하한 표시다. 넷을 같이 놓으면
+        // 이 구간에서 곡선이 평평한지 가파른지가 보인다.
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 4)")]
+        public static void RunSeasonLengthM1D4() => RunSeasonLength(new[] { 1 }, new[] { 4f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 10)")]
+        public static void RunSeasonLengthM1D10() => RunSeasonLength(new[] { 1 }, new[] { 10f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 18)")]
+        public static void RunSeasonLengthM1D18() => RunSeasonLength(new[] { 1 }, new[] { 18f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 delay 10)")]
+        public static void RunSeasonLengthM9D10() => RunSeasonLength(new[] { 9 }, new[] { 10f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 delay 18)")]
+        public static void RunSeasonLengthM9D18() => RunSeasonLength(new[] { 9 }, new[] { 18f });
+
+        /// <summary>발화 즉시 명령. 예전의 <c>active: true</c>다.</summary>
+        private const float Immediate = 0f;
+
+        /// <summary>명령을 아예 안 한다. 예전의 <c>active: false</c>다.</summary>
+        private const float Neglect = -1f;
+
+        /// <summary>표에 찍는 조건 이름. 세 갈래를 한 곳에서 정한다.</summary>
+        private static string DelayLabel(float delay) =>
+            delay < 0f ? "방치" : delay <= 0f ? "제때"
+                                : string.Format(CultureInfo.InvariantCulture,
+                                                "지연{0:F0}분", delay);
+
+        /// <param name="delays">
+        /// 출동 지연(게임분)의 목록. <see cref="Neglect"/>(−1)는 방치,
+        /// <see cref="Immediate"/>(0)은 예전의 「제때」와 <b>정확히 같다</b> —
+        /// 게이트 초기값이 0이므로 코드 경로가 바뀌지 않는다.
         /// </param>
-        private static void RunSeasonLength(int[] missions, bool? onlyPlay)
+        private static void RunSeasonLength(int[] missions, float[] delays)
         {
             var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
                 "Assets/_Project/Data/ShopCatalog.asset");
@@ -10385,15 +10577,13 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             report.AppendLine("  시작  플레이   화재  정산  전환  넘침 중앙/최대  " +
                               "한 해(게임분)  한 해(1배속 실시간)  보존틱 여름/겨울  " +
-                              "여름끝 미션/규모/동시");
+                              "여름끝 미션/규모/동시  출동/항공  첫명령(분)  " +
+                              "한해점수  마을소실  순직");
 
             foreach (int mission in missions)
             {
-                for (int play = 0; play < 2; play++)
+                foreach (float delay in delays)
                 {
-                    bool activePlay = play == 0;
-                    if (onlyPlay.HasValue && onlyPlay.Value != activePlay) continue;
-
                     var configs = new SimConfig[LargeFireSeeds.Length];
                     for (int i = 0; i < LargeFireSeeds.Length; i++)
                     {
@@ -10402,9 +10592,13 @@ namespace Bushfire.EditorTools
                     }
 
                     YearRun[] got = RunYearsParallel(configs, LargeFireSeeds, mission,
-                                                     catalog, activePlay);
+                                                     catalog, delay);
 
                     float settle = 0f, trans = 0f, fires = 0f;
+                    float dispatches = 0f, airOrders = 0f;
+                    float firstOrderSum = 0f;
+                    int firstOrderN = 0;
+                    float netScore = 0f, assetLost = 0f, deaths = 0f;
                     int summerHold = 0, winterHold = 0, badSettle = 0, badPoints = 0;
                     float endMission = 0f, endScale = 0f, endSimul = 0f;
                     var overflow = new List<float>();
@@ -10423,6 +10617,15 @@ namespace Bushfire.EditorTools
                         overflow.Add(r.overflowGameMinutes);
                         realMinutes.Add(r.simSeconds / 60f);
 
+                        dispatches += r.dispatches;
+                        airOrders += r.airOrders;
+                        firstOrderSum += r.firstOrderSum;
+                        firstOrderN += r.missionsWithOrder;
+
+                        netScore += r.netScoreSum;
+                        assetLost += r.assetLostCells;
+                        deaths += r.crewDeaths;
+
                         if (r.settlements != r.nextFireSteps + 1) badSettle++;
                         if (!Mathf.Approximately(r.pointsAtWinter, r.pointsAtEnd)) badPoints++;
                     }
@@ -10435,12 +10638,33 @@ namespace Bushfire.EditorTools
 
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "  {0,4} {1,-8} {2,5:F1} {3,5:F1} {4,5:F1} {5,7:F0}/{6,-6:F0} " +
-                        "{7,12:F0} {8,17:F1}분 {9,10}/{10,-8} {11,7:F1}/{12:F2}/{13:F1}",
-                        mission, activePlay ? "제때" : "방치",
+                        "{7,12:F0} {8,17:F1}분 {9,10}/{10,-8} {11,7:F1}/{12:F2}/{13:F1}" +
+                        " {14,6:F1}/{15,-6:F1} {16,8} {17,10:F0} {18,9:F1} {19,6:F1}",
+                        mission, DelayLabel(delay),
                         fires / n, settle / n, trans / n,
                         overflow[overflow.Count / 2], overflow[overflow.Count - 1],
                         realMid * scale, realMid, summerHold, winterHold,
-                        endMission / n, endScale / n, endSimul / n));
+                        endMission / n, endScale / n, endSimul / n,
+                        dispatches / n, airOrders / n,
+                        firstOrderN > 0
+                            ? (firstOrderSum / firstOrderN).ToString("F1",
+                                  CultureInfo.InvariantCulture)
+                            : "-",
+                        netScore / n, assetLost / n, deaths / n));
+
+                    // <b>계기를 말로 한 번 더 적는다.</b> 명령이 0이면 그 줄은
+                    // 표준 편성 성적이 아니라 방치 성적이고, 첫 명령이 지연과
+                    // 다르면 게이트가 의도대로 안 걸린 것이다.
+                    if (delay >= 0f && dispatches <= 0f)
+                        report.AppendLine("      ✘ 출동 명령 0회 — 게이트가 안 걸렸다. " +
+                                          "이 줄은 방치 성적이다");
+
+                    if (delay > 0f && firstOrderN > 0
+                        && Mathf.Abs(firstOrderSum / firstOrderN - delay) > 1f)
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "      ✘ 첫 명령 평균 {0:F1}분인데 지연은 {1:F0}분이다 " +
+                            "— 지연이 의도대로 안 걸렸다",
+                            firstOrderSum / firstOrderN, delay));
 
                     if (badSettle > 0)
                         report.AppendLine($"      ✘ 정산 수가 화재 수와 안 맞는 시드 {badSettle}개 " +
@@ -10459,6 +10683,18 @@ namespace Bushfire.EditorTools
             report.AppendLine("    보존틱은 여름 0 · 겨울 > 0이어야 한다. 여름이 0이 아니면");
             report.AppendLine("    계절 값이 잘못 걸린 것이고, 겨울이 0이면 겨울에 안 걸린 것이다.");
             report.AppendLine();
+            report.AppendLine("    출동/항공은 한 해 동안 명령이 걸린 횟수다. 0이면 방치 성적이다.");
+            report.AppendLine("    첫명령은 판마다 첫 출동 명령이 걸린 경과 게임분의 평균이다 —");
+            report.AppendLine("    지연이 실제로 걸렸다는 증거다. 지연 N분이면 N 근처여야 한다.");
+            report.AppendLine();
+            report.AppendLine("    한해점수는 판마다의 NetTotal 합이다 — 바닥에 안 자른 값이라");
+            report.AppendLine("    음수가 나올 수 있다. 화재 건수만 보면 '지연을 걸었더니 판이");
+            report.AppendLine("    적어져 편해졌다'로 읽히므로 점수를 같이 봐야 한다.");
+            report.AppendLine();
+            report.AppendLine("    마을소실은 겨울 질문과 이어진다. 「겨울 고리가 값어치 없다」의");
+            report.AppendLine("    이유가 「제때 출동하면 불이 마을에 닿기 전에 잡힌다」였으므로,");
+            report.AppendLine("    지연에서 마을이 타기 시작하면 그 전제가 흔들린다.");
+            report.AppendLine();
             report.AppendLine("    '여름끝 미션/규모/동시'는 연차 축이 없다는 사실의 계기다(Y2).");
             report.AppendLine("    한 여름 안에서 미션 번호가 오르고, 겨울이 지나도 리셋되지 않는다.");
             report.AppendLine("    규모가 상한(3.5)에, 동시 발화가 3건에 닿으면 그 뒤로는 같은 화재다.");
@@ -10468,7 +10704,8 @@ namespace Bushfire.EditorTools
 
         private static YearRun[] RunYearsParallel(SimConfig[] configs, int[] seeds,
                                                   int missionNumber,
-                                                  Game.ShopCatalog catalog, bool active)
+                                                  Game.ShopCatalog catalog,
+                                                  float dispatchDelayGameMinutes)
         {
             int count = configs.Length;
             var results = new YearRun[count];
@@ -10491,7 +10728,7 @@ namespace Bushfire.EditorTools
                     try
                     {
                         results[k] = RunYearWith(configs[k], seeds[k], missionNumber,
-                                                 catalog, active);
+                                                 catalog, dispatchDelayGameMinutes);
                     }
                     catch (System.Exception e)
                     {
@@ -17390,11 +17627,24 @@ namespace Bushfire.EditorTools
                 r.dozerCells, r.dozerFirstCutGameMin, s.DozerHireCost, s.Total);
         }
 
+        /// <param name="windSpeed">
+        /// <b>기본 0이다 — 무풍에서 잰다.</b> 예전에는 이것이 인자가 아니라
+        /// 본문에 박혀 있어서, 이 벤치의 한계를 인용할 때 무풍이라는 전제가
+        /// 안 보였다. 바람이 있으면 확산이 훨씬 빨라 한계가 앞당겨진다.
+        /// </param>
+        /// <param name="maxGameMin">
+        /// 몇 게임분까지 지켜보나. 기본 120은 <b>출동을 늦게 잡으면 그 자체가
+        /// 천장이 된다</b> — 60분에 명령하면 남는 시간이 60분뿐이라 「못 잡았다」가
+        /// 「시야가 짧았다」와 구별이 안 된다. 늦은 구간을 훑을 때는 판제한과
+        /// 같은 480을 준다.
+        /// </param>
         private static UnitResult MeasureSuppression(float moderateMult, float tank,
                                                      float sprayDuration, float refillRate,
-                                                     float arrivalGameMin)
+                                                     float arrivalGameMin,
+                                                     float windSpeed = 0f,
+                                                     float maxGameMin = 120f)
         {
-            SimConfig config = BuildConfig(8f, 0.008f, 0f, 0.25f);
+            SimConfig config = BuildConfig(8f, 0.008f, windSpeed, 0.25f);
             if (config == null) return default;
 
             var so = new SerializedObject(config);
@@ -17416,7 +17666,7 @@ namespace Bushfire.EditorTools
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
-            float maxSim = 120f / toGameMin;          // 게임 120분까지만 본다
+            float maxSim = maxGameMin / toGameMin;
             float arrivalSim = arrivalGameMin / toGameMin;
 
             bool dispatched = false;
