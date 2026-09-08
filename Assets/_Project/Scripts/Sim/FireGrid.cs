@@ -2149,7 +2149,19 @@ namespace Bushfire.Sim
             return true;
         }
 
-        /// <summary>방화선 한 셀 구축. 연료량을 0으로 만들어 영구히 착화 불가로 바꾼다.</summary>
+        /// <summary>
+        /// 방화선 한 셀 구축. 연료량을 0으로 만들어 영구히 착화 불가로 바꾼다.
+        ///
+        /// <b>이미 깎인 셀이면 거짓을 돌려주고 아무것도 안 센다.</b>
+        /// 예전에는 마스크가 켜져 있어도 <c>FirebreakCount++</c>가 또 돌아
+        /// <b>같은 자리를 두 번 파면 두 셀로 셌다.</b> 실측 — 고리를 세 번
+        /// 그은 프로브에서 FirebreakCount 246, 실제로 깎인 셀 155였다.
+        /// 호출 수를 센 값이지 셀 수가 아니었다.
+        ///
+        /// 돌려주는 값도 같이 고쳤다. "이 호출이 무엇을 깎았나"가 뜻이므로
+        /// 이미 깎인 셀에서 참을 돌려주면 <c>CellsCut</c>·<c>carved</c>가 같은
+        /// 방식으로 부푼다. <b>계수기 둘이 서로 다른 것을 세면 안 된다.</b>
+        /// </summary>
         public bool BuildFirebreak(int x, int y)
         {
             if (!InBounds(x, y)) return false;
@@ -2158,12 +2170,15 @@ namespace Bushfire.Sim
             // 이미 타고 있는 셀은 깎아봐야 소용없다.
             if (cells[i].state != CellState.Unburnt) return false;
 
-            cells[i].fuelAmount = 0f;
-            cells[i].heat = 0f;
-
             // 판을 넘어 남는 유일한 지도 변경분이다. 마스크를 따로 들고 있어야
             // "연료가 0"인 이유가 방화선인지 다 타서인지 구분된다.
             firebreakMask ??= new bool[cells.Length];
+
+            // 이미 깎여 있으면 새로 깎을 것이 없다. 세지도 않는다.
+            if (firebreakMask[i]) return false;
+
+            cells[i].fuelAmount = 0f;
+            cells[i].heat = 0f;
             firebreakMask[i] = true;
 
             FirebreakCount++;

@@ -6813,14 +6813,26 @@ namespace Bushfire.EditorTools
             // 곱해지는 자리의 0과 같은 사각지대이고, 그 사각지대를 메우라고 만든
             // 검사 자신이 거기 빠졌다.
             bool measured = lostSum > 0f || weightSum > 0f || assetCells > 0f;
-            bool sane = !measured || weightSum >= lostSum - 0.5f;
+            bool sane = weightSum >= lostSum - 0.5f;
 
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "    {0} 소실 — 반경 안 셀 {1:F0} · 가중치 {2:F0} · " +
-                "지도 전체 자산 셀 {3:F0} · 가중치 {4:F0}",
-                sane ? " " : "✘", lostSum, weightSum, assetCells, assetWeightSum));
+            // <b>미측정을 통과로 찍지 않는다.</b> 값이 하나도 없으면 0 >= -0.5가
+            // 참이라 검사가 저절로 통과하고 ✔까지 붙는다. 실제로 그렇게 돌았다 —
+            // 손으로 만든 ScoreParts에 소실 필드를 안 채운 벤치가 "검증됨"으로
+            // 읽혔다. 곱해지는 자리의 0과 같은 사각지대이고, 그 사각지대를
+            // 메우라고 만든 검사 자신이 거기 빠졌다.
+            //
+            // 그래서 세 상태를 <b>말로</b> 가른다 — 통과 · 어긋남 · 미측정.
+            // 미측정은 문제로 올린다. 안 올리면 조용히 통과와 같아진다.
+            sb.AppendLine(measured
+                ? string.Format(CultureInfo.InvariantCulture,
+                    "    {0} 소실 — 반경 안 셀 {1:F0} · 가중치 {2:F0} · " +
+                    "지도 전체 자산 셀 {3:F0} · 가중치 {4:F0}",
+                    sane ? " " : "✘", lostSum, weightSum, assetCells, assetWeightSum)
+                : "    ✘ 소실 — 미측정. 이 벤치가 소실 필드를 안 채웠다 " +
+                  "(0끼리 비교하면 검사가 저절로 통과한다).");
 
-            if (!sane) problems.Add("소실 집계");
+            if (!measured) problems.Add("소실 미측정");
+            else if (!sane) problems.Add("소실 집계");
 
             sb.AppendLine(problems.Count == 0
                 ? "    ✔ 전제가 성립하는 경로는 전부 한 번 이상 돌았다."
