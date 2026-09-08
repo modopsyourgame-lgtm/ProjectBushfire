@@ -80,8 +80,22 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// 소방차를 실제로 돌려 "몇 분에 도착하면 잡히는가"를 잰다.
+        /// 소방차를 실제로 돌려 <b>"몇 분에 <u>명령</u>하면 잡히는가"</b>를 잰다.
         /// 손계산은 진화된 셀이 화선을 줄이는 되먹임을 놓쳐서 실제와 어긋났다.
+        ///
+        /// <b>「도착」이 아니라 「명령」이다.</b> 인자 이름이 <c>arrivalGameMin</c>이고
+        /// 예전 요약도 「도착하면」이라고 적혀 있었는데, 코드는 그 시각에
+        /// <c>Dispatch</c>를 부르고(<see cref="MeasureSuppression"/>) 이동은
+        /// 그 <b>뒤에</b> 일어난다 — 소방서와 발화점을 40셀 떼어 놓는 것이
+        /// 이동을 시나리오에 포함시키려는 것이다.
+        ///
+        /// 그래서 이 벤치가 내는 한계는 <b>출동 지연 N의 천장</b>이다.
+        /// 「사람이 몇 분 걸리나」가 아니라 「몇 분까지 봐줄 수 있나」를 답한다.
+        /// 그 둘을 섞으면 근거가 아니라 순환이 된다.
+        ///
+        /// 한계 — 미션 1 편성(소방차 3 · 대원 1 · 항공 0) · <b>단일 시드</b> ·
+        /// 게임 120분까지만 본다. 시드 하나짜리이므로 값 하나를 확정값으로
+        /// 인용하지 말 것(CLAUDE.md 「한 자리에서 잰 값을 대표로 쓰지 말 것」).
         /// </summary>
         /// <remarks>
         /// 편성 — 소방차 3 · 대원 1 · 불도저 0 · 항공 <b>없음</b>. 상점 구매는 반영되지 않는다(미션 1 편성).
@@ -7010,6 +7024,41 @@ namespace Bushfire.EditorTools
             public bool Burnt;          // 건물 셀 절반 넘게 탔나
         }
 
+        /// <summary>
+        /// 고리 셀 하나가 「깎였나」. <b>이 판정을 두 곳에서 따로 쓰고 있었다</b> —
+        /// <see cref="JudgeVillage"/>와 <see cref="RingCut"/>이 같은 식을 각자
+        /// 적어 두고 있었고, 그래서 한쪽만 고쳐지는 날이 올 자리였다.
+        ///
+        /// 도로·하천도 참이다. 대원이 안 팠어도 원래 안 타는 자리이기 때문이고,
+        /// 그래서 「미완」 열은 대원 작업의 증거가 못 된다(대조군 77/77 미완).
+        /// </summary>
+        private static bool RingCellCut(FireGrid grid, Vector2Int c)
+        {
+            Cell cell = grid.GetCell(c.x, c.y);
+            return cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f;
+        }
+
+        /// <summary>
+        /// 「고리 완성」의 문턱. <b>두 벤치가 서로 다른 문턱을 쓴다.</b>
+        ///
+        ///   0.9 (여기)  <see cref="JudgeVillage"/> — 마을 방어 벤치의 「완성」·「지켜냄」,
+        ///               그리고 <c>OrderVillageDefence</c>가 후보에서 뺄지 정하는 기준
+        ///   1.0         <see cref="RingCut"/> — Measure Winter Length의 종료 판정,
+        ///               Measure Winter Payoff의 <c>winterRingsDone</c>
+        ///
+        /// <b>RingCut의 주석이 「판정 자체는 JudgeVillage.RingComplete와 같다」고
+        /// 적혀 있었는데 같지 않았다.</b> 셀 판정식은 같고 문턱이 다르다 —
+        /// 95% 깎인 고리가 한쪽에서는 완성이고 한쪽에서는 미완이다.
+        ///
+        /// <b>그래서 두 벤치의 「완성」 수를 나란히 놓으면 안 된다.</b>
+        /// 겨울 길이 480분은 100% 기준으로 잰 값이고, 마을 방어의 완성 10은
+        /// 90% 기준이다.
+        ///
+        /// 문턱을 맞추지 않고 남겨 둔 이유 — 맞추면 겨울 길이가 바뀐다.
+        /// 그것은 밸런스 변경이고 이 자리에서 할 일이 아니다.
+        /// </summary>
+        private const float RingCompleteFraction = 0.9f;
+
         private static VillageVerdict JudgeVillage(FireGrid grid,
                                                    FireGrid.AssetCluster village)
         {
@@ -7017,10 +7066,7 @@ namespace Bushfire.EditorTools
 
             int cut = 0;
             foreach (Vector2Int c in ring)
-            {
-                Cell cell = grid.GetCell(c.x, c.y);
-                if (cell.fuel == null || !cell.fuel.Flammable || cell.fuelAmount <= 0f) cut++;
-            }
+                if (RingCellCut(grid, c)) cut++;
 
             int burnt = 0, total = 0;
             bool reached = false;
@@ -7045,7 +7091,8 @@ namespace Bushfire.EditorTools
 
             // 고리의 9할이 깎였으면 완성으로 본다. 지도 가장자리에 걸려
             // 몇 셀이 빠지는 것까지 미완으로 세면 완성이 영영 안 나온다.
-            bool complete = ring.Count > 0 && cut >= ring.Count * 0.9f;
+            // <b>RingCut은 1.0을 쓴다</b> — RingCompleteFraction 주석 참조.
+            bool complete = ring.Count > 0 && cut >= ring.Count * RingCompleteFraction;
 
             return new VillageVerdict
             {
@@ -7443,6 +7490,9 @@ namespace Bushfire.EditorTools
             report.AppendLine($"[마을 방어] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · " +
                               "표준 편성 · 이탈 빠름15");
             report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
+            report.AppendLine("  <b>한 줄 안에 시드 평균과 12시드 합계가 섞여 있다.</b>");
+            report.AppendLine("  평균 — 마을소실 · 마을감점 · 판셀 · 점수 · 마을 개수 · 진화 · 소실");
+            report.AppendLine("  합계 — 순직 · 방문 · 완성 · 닿음 · 지켜냄 · 계획 다섯 · 착화 경로 셋");
             report.AppendLine();
             report.AppendLine("  조건        마을소실 마을감점 순직(하차)  판셀  방문  완성  닿음  지켜냄  " +
                               "계획 냄/완주/버림/접힘/재개  점수");
@@ -7451,7 +7501,11 @@ namespace Bushfire.EditorTools
             {
                 float assetLost = 0f, assetPenalty = 0f, lost = 0f, sup = 0f;
                 float controlled = 0f, fires = 0f, score = 0f;
-                int cut = 0, ground = 0, lineage = 0, landing = 0, late = 0, villages = 0;
+                // late는 선언만 되고 한 번도 증가하지 않았다. 「읽는 법」이
+                // "늦은 마을이 많으면…"이라고 지시하는 그 값인데 세는 코드가
+                // 없었다 — 없는 열을 읽으라고 적혀 있었다. 세는 규칙을 아직
+                // 안 정했으므로 변수를 지우고 지시 쪽을 고친다.
+                int cut = 0, ground = 0, lineage = 0, landing = 0, villages = 0;
                 int ringDone = 0, ringPartial = 0, reached = 0, saved = 0;
                 int visited = 0, wiped = 0;
                 int dDismount = 0, dAboard = 0, dCarrier = 0;
@@ -7460,6 +7514,15 @@ namespace Bushfire.EditorTools
                 // 지우므로 여기로 들어오고, 켜면 접힘/재개로 옮겨 간다 —
                 // 둘을 같이 찍어야 정책이 바뀐 것이 표에서 보인다.
                 int issued = 0, done = 0, abandoned = 0, suspended = 0, resumed = 0;
+
+                // <b>굴착 동작 수.</b> 「판셀」(CrewCellsCut)은 실제로 깎인 셀이고
+                // 이쪽은 삽질을 마친 횟수다. 여름 폭이 1이라 동작 하나가 최대
+                // 한 셀이므로 <b>둘의 차가 곧 이미 깎인 자리를 다시 판 횟수</b>다.
+                //
+                // 이 접근자는 UnitManager 밖에서 참조가 0곳이었다 — 있는데
+                // 아무도 안 쓰는 계기였다. 「판셀 289」가 재깎기로 부푼 값인지
+                // 아닌지가 이 열 하나로 끝난다.
+                int digs = 0;
                 var runs = new List<ScoreParts>();
 
                 foreach (int seed in LargeFireSeeds)
@@ -7508,6 +7571,7 @@ namespace Bushfire.EditorTools
                         crewProbe: (grid, units) =>
                         {
                             cut += units.CrewCellsCut;
+                            digs += units.CrewCompletedPlanCells;
                             issued += units.CrewPlansIssued;
                             done += units.CrewPlansCompleted;
                             abandoned += units.CrewPlansAbandoned;
@@ -7556,9 +7620,8 @@ namespace Bushfire.EditorTools
                 int n = LargeFireSeeds.Length;
                 float controlRate = fires > 0f ? controlled * 100f / fires : 0f;
 
+                // assetPenalty는 assetPenaltySum과 같은 것을 두 번 센 것이다.
                 _ = assetPenalty;
-
-                _ = dAboard; _ = dCarrier; _ = wiped;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,-10} {1,7:F0} {2,8:F0} {3,9} {4,5:F0} {5,5} {6,5} {7,5} {8,6} " +
@@ -7567,6 +7630,34 @@ namespace Bushfire.EditorTools
                     cut / (float)n, visited, ringDone, reached, saved,
                     issued, done, abandoned, suspended, resumed,
                     score / n));
+
+                // <b>둘째 줄에 나머지를 찍는다.</b> 여기 있는 값들은 전부
+                // 이미 세고 있었는데 서식 문자열에 자리가 없어 버려졌다
+                // (<c>_ =</c>로 컴파일 경고만 지웠다). 그런데 이 벤치의
+                // 「읽는 법」은 그 값들을 읽으라고 지시한다 — <b>지시된 판단
+                // 근거가 표에 없는 상태</b>였다. 줄을 넓히는 대신 한 줄을 더
+                // 쓴다. 위 줄의 열 자리를 건드리면 옛 로그와 대 볼 수 없다.
+                //
+                // 순직도 셋으로 갈라 찍는다. 「순직 56건이 전부 하차 중」이
+                // 대원 보호 결론의 근거인데, 표에는 하차만 있었다.
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    └ 마을 {0,4:F1}개 · 착화 경로 지상 {1}/계보 {2}/착지 {3}" +
+                    " · 고리 미완 {4} · 전소 {5} · 순직 하차 {6}/탑승 {7}/차량동반 {8}" +
+                    " · 통제율 {9:F0}% ({10:F0}/{11:F0}) · 진화 {12:F0} · 소실 {13:F0}",
+                    villages / (float)n, ground, lineage, landing,
+                    ringPartial, wiped, dDismount, dAboard, dCarrier,
+                    controlRate, controlled, fires, sup / n, lost / n));
+
+                // <b>재깎기를 숫자로 드러낸다.</b> 폭 1이므로 굴착 하나가 최대
+                // 한 셀이고, 깎힘 ÷ 굴착이 1이면 재깎기가 없다. 0.2면 다섯 번에
+                // 네 번이 이미 깎인 자리다.
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    └ 굴착 {0,6:F0}회 → 깎힘 {1,5:F0}셀 (깎힘/굴착 {2}) " +
+                    "· 재깎기 {3,6:F0}회 · 폭 {4}",
+                    digs / (float)n, cut / (float)n,
+                    digs > 0 ? $"{cut / (float)digs:F2}" : "-",
+                    (digs - cut) / (float)n,
+                    LargeFireSeeds.Length > 0 ? "1(여름)" : "?"));
 
                 if (name == "마을 방어")
                 {
@@ -7595,9 +7686,18 @@ namespace Bushfire.EditorTools
             report.AppendLine("    지나가면 참이 된다. 이 열은 대원 작업의 증거가 아니다.");
             report.AppendLine("    '완성' 수만 증거다(대조군 0).");
             report.AppendLine();
-            report.AppendLine("    늦은 마을이 많으면 '가장 가까운 마을' 정책이 부족한 것이다 —");
-            report.AppendLine("    도달 가능성(화두가 닿는 시간 대 두르는 시간)으로 골라야 한다.");
+            report.AppendLine("    '가장 가까운 마을' 정책이 부족한지는 <완성 대 닿음>으로 본다 —");
+            report.AppendLine("    닿음이 많은데 완성이 적으면 대원이 못 미친 것이다.");
+            report.AppendLine("    도달 가능성(화두가 닿는 시간 대 두르는 시간)으로 고르는 것이 대안이고,");
             report.AppendLine("    화두 속도는 이미 실측이 있다(8셀에 16~314시뮬초).");
+            report.AppendLine();
+            report.AppendLine("    '깎힘/굴착'이 1보다 훨씬 작으면 대원이 같은 자리를 되판 것이다.");
+            report.AppendLine("    OrderVillageDefence가 놀고 있는 <모든> 분대에게 같은 고리를 주고,");
+            report.AppendLine("    OrderFirebreak이 planIndex를 0으로 되돌려 각도 0부터 다시 판다.");
+            report.AppendLine("    이 비가 낮으면 손댈 곳은 대원 처리량이 아니라 명령 정책이다.");
+            report.AppendLine();
+            report.AppendLine("    ※ 「늦은 마을 수」는 이 표에 없다. 세는 코드가 없었다 —");
+            report.AppendLine("    변수만 있고 증가하지 않았다. 세는 규칙을 정하면 그때 붙인다.");
             report.AppendLine();
             report.AppendLine("  ※ '대원 없음'은 유닛을 안 만드는 것이 아니라 명령을 안 주는 것이다.");
             report.AppendLine("    유닛은 있으므로 순직·위험 판정은 그대로 일어난다.");
@@ -10733,18 +10833,21 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// 고리가 다 깎였나. <b>미리 만들어 둔 고리를 그대로 받는다</b> —
+        /// 고리가 <b>전부</b> 깎였나. 미리 만들어 둔 고리를 그대로 받는다 —
         /// <see cref="JudgeVillage"/>는 매번 <see cref="VillageRing"/>을 새로 만들어
         /// List를 할당하는데, 이 벤치는 매 틱 판정하므로 그대로 쓰면 계기가
-        /// 측정 대상보다 비싸진다. 판정 자체는 JudgeVillage.RingComplete와 같다.
+        /// 측정 대상보다 비싸진다.
+        ///
+        /// <b>JudgeVillage.RingComplete와 같지 않다.</b> 셀 판정
+        /// (<see cref="RingCellCut"/>)은 같지만 문턱이 다르다 — 이쪽은 100%,
+        /// 저쪽은 <see cref="RingCompleteFraction"/>(90%)이다.
+        /// 예전 주석은 「판정 자체는 같다」고 적혀 있었는데 거짓이었다.
+        /// 두 벤치의 「완성」 수를 나란히 놓지 말 것.
         /// </summary>
         private static bool RingCut(FireGrid grid, IReadOnlyList<Vector2Int> ring)
         {
             foreach (Vector2Int c in ring)
-            {
-                Cell cell = grid.GetCell(c.x, c.y);
-                if (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount > 0f) return false;
-            }
+                if (!RingCellCut(grid, c)) return false;
 
             return true;
         }
