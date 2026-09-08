@@ -10469,7 +10469,8 @@ namespace Bushfire.EditorTools
         /// </param>
         private static YearRun RunYearWith(SimConfig config, int seed, int missionNumber,
                                            Game.ShopCatalog catalog,
-                                           float dispatchDelayGameMinutes)
+                                           float dispatchDelayGameMinutes
+                                               = DefaultDispatchDelay)
         {
             var grid = new FireGrid(config);
 
@@ -10714,6 +10715,31 @@ namespace Bushfire.EditorTools
         /// <summary>명령을 아예 안 한다. 예전의 <c>active: false</c>다.</summary>
         private const float Neglect = -1f;
 
+        /// <summary>
+        /// <b>기본 출동 지연.</b> 새 벤치는 이 값으로 돈다 — 인자를 안 넘기면
+        /// 이것이 걸린다. 「즉시」를 기본으로 두던 것을 바꾼 것이고,
+        /// 그 결정의 근거는 CLAUDE.md 「출동 지연」 절에 있다.
+        ///
+        /// <b>이 값 하나로 결론을 내지 않는다.</b> 점수·난이도 결론은
+        /// <see cref="SlowArm"/>(18)과 <b>두 줄로</b> 낸다 — 「기준선을 둘 둔다」가
+        /// 이탈에서 이미 내린 판결이고 출동 지연은 같은 종류의 양이다.
+        /// <c>Immediate</c>(초인)와 <c>Neglect</c>(무인)는 대조군이지
+        /// 사람의 두 팔이 아니다.
+        /// </summary>
+        private const float DefaultDispatchDelay = 10f;
+
+        /// <summary>느린 팔. <c>reportGraceSeconds</c> 45초의 게임분 환산이다.</summary>
+        private const float SlowArm = 18f;
+
+        /// <summary>
+        /// <b>사람의 두 팔을 한 번에 낸다.</b> 결론을 낼 때 쓰는 기본 조합이다 —
+        /// 10과 18이 같은 방향이면 믿고, 갈리면 그 자체가 결과다.
+        /// 대조군(0·방치)이 필요하면 아래 개별 메뉴를 따로 돌린다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 arms 10+18)")]
+        public static void RunSeasonLengthM1Arms() =>
+            RunSeasonLength(new[] { 1 }, new[] { DefaultDispatchDelay, SlowArm });
+
         /// <summary>표에 찍는 조건 이름. 세 갈래를 한 곳에서 정한다.</summary>
         private static string DelayLabel(float delay) =>
             delay < 0f ? "방치" : delay <= 0f ? "제때"
@@ -10734,6 +10760,9 @@ namespace Bushfire.EditorTools
             var report = new StringBuilder();
             report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
                               "이탈 빠름15 · 겨울엔 명령 없음");
+            report.AppendLine($"  기본 출동 지연 {DefaultDispatchDelay:F0}게임분 · " +
+                              $"느린 팔 {SlowArm:F0}. 결론은 두 줄로 낸다 — " +
+                              "즉시(0)와 방치는 대조군이지 사람이 아니다.");
 
             SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (head == null) return;
@@ -10892,7 +10921,8 @@ namespace Bushfire.EditorTools
         private static YearRun[] RunYearsParallel(SimConfig[] configs, int[] seeds,
                                                   int missionNumber,
                                                   Game.ShopCatalog catalog,
-                                                  float dispatchDelayGameMinutes)
+                                                  float dispatchDelayGameMinutes
+                                                      = DefaultDispatchDelay)
         {
             int count = configs.Length;
             var results = new YearRun[count];
