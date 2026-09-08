@@ -115,8 +115,19 @@ namespace Bushfire.Game
         /// <summary>통제 완료한 화재 수 / 전체 화재 수. 진단용이다.</summary>
         public readonly int FiresControlled, FiresTotal;
 
-        /// <summary>손실 감점 합계. 난이도 배율이 곱해지지 않는 부분이다.</summary>
-        public float LossPenalty => ScaleCost + CrewDeathPenalty + TruckLossPenalty;
+        /// <summary>
+        /// 손실 감점 합계. 난이도 배율이 곱해지지 않는 부분이다.
+        ///
+        /// <b>네 항이 전부 들어가야 한다.</b> 마을 감점이 빠져 있었다 —
+        /// <see cref="NetTotal"/>은 그것을 빼는데 이 합계만 안 더해서,
+        /// <c>[종료]</c> 로그의 「감점」이 실제로 빠진 액수보다 작았다.
+        /// 상한 밖 층이 하나 늘 때 따라 들어오지 않은 자리가 이번에 셋이었다
+        /// (여기 · 결과 화면 · <c>SimBench.ScoreParts.Final</c>).
+        ///
+        /// <b>층을 또 늘리면 이 셋을 같이 볼 것.</b>
+        /// </summary>
+        public float LossPenalty =>
+            ScaleCost + CrewDeathPenalty + TruckLossPenalty + AssetLossPenalty;
 
         /// <summary>감점 전 점수. 손실이 얼마를 깎았는지 보여주려고 따로 들고 있다.</summary>
         public float EarnedBeforeLosses => RawScore * Multiplier - WaterCost;

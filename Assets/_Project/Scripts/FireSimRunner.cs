@@ -943,14 +943,28 @@ namespace Bushfire
             GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L      (−{s.WaterCost,6:N0})");
             if (s.DozerHireCost > 0f)
                 GUILayout.Label($"불도저 {s.DozerCellsCut,5:N0}셀 절단   (−{s.DozerHireCost,6:N0})");
+            // <b>이 줄의 감점에 건물은 안 들어 있다.</b> 마을 소실은 상한 밖
+            // 층으로 따로 빠지고, 반경 안 건물 몫은 여기서 이미 제외된다
+            // (MissionScore의 generalLostWeight). 예전에는 "건물 포함"이라고
+            // 적혀 있었는데 층을 가르면서 거짓이 됐다.
             GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     (−{s.LostPenaltyBeforeCap,6:N0})" +
-                            (s.LostLossWeight > s.LostCells + 0.5f ? "  건물 포함" : ""));
+                            (s.AssetLostCells > 0 ? "  (마을 제외 — 아래 따로)" : ""));
             GUILayout.Label($"화재 규모 비용 합계       −{s.ScaleCost,7:N0}" +
                             (s.ScaleCostCapped ? $"  ※성과의 {config.LostPenaltyCapFraction:P0} 상한" : ""));
+
+            // ── 상한 밖 ────────────────────────────────────────────
+            // 여기부터는 규모 상한이 안 덮는다. 「싸운 비용」이 아니라
+            // 「지켜야 할 것을 잃은 것」이라 보호받지 않는다.
+            //
+            // <b>마을 줄이 없었다.</b> 최종 포인트에서는 빠지는데 내역
+            // 어디에도 안 보여서 항목을 다 더해도 합이 안 맞았다.
             if (s.CrewDeaths > 0)
                 GUILayout.Label($"대원 순직 {s.CrewDeaths}명           −{s.CrewDeathPenalty,7:N0}");
             if (s.TrucksLost > 0)
                 GUILayout.Label($"차량 소실 {s.TrucksLost}대           −{s.TruckLossPenalty,7:N0}");
+            if (s.AssetLostCells > 0)
+                GUILayout.Label($"마을 소실 {s.AssetLostCells,4}셀        −{s.AssetLossPenalty,7:N0}" +
+                                "   (지도 전체 · 상한 밖)");
             GUILayout.Label($"대원 생환      {s.CrewAlive,3}/{s.CrewTotal}");
             GUILayout.Space(6f);
 

@@ -8149,8 +8149,19 @@ namespace Bushfire.EditorTools
             }
 
             // ── 동일성: 벤치 Final == 게임 NetTotal ─────────────────
-            report.AppendLine("── 동일성 검사 — 벤치 Final == MissionScore.NetTotal ──");
-            report.AppendLine("   시드   벤치 Final   게임 NetTotal      차이");
+            //
+            // <b>미션 둘에서 돈다.</b> 예전에는 미션 5 하나였는데 그 조건에서는
+            // 마을이 안 타서 <c>assetLossPenalty</c>가 12시드 전부 0이었다.
+            // 그래서 Final이 그 층을 안 빼고 있는데도 검사가 통과했다 —
+            // <b>0끼리 비교하면 어떤 항이 빠져 있어도 차이가 0이다.</b>
+            // 미션 9(규모 ×3.0)는 마을이 실제로 탄다.
+            foreach (int identityMission in new[] { 5, 9 })
+            {
+            report.AppendLine($"── 동일성 검사 — 벤치 Final == MissionScore.NetTotal " +
+                              $"(미션 {identityMission}) ──");
+            report.AppendLine("   시드   벤치 Final   게임 NetTotal      차이   마을감점  순직감점");
+
+            float assetSeen = 0f, deathSeen = 0f;
 
             foreach (int seed in LargeFireSeeds)
             {
@@ -8161,10 +8172,10 @@ namespace Bushfire.EditorTools
                 // 같은 시드·같은 설정이면 결정론적이므로 값이 같아야 한다.
                 var grid = new FireGrid(config);
                 var units = new Units.UnitManager(grid, config,
-                                                  SeasonFleet.ProfileFor(catalog, 5));
+                                                  SeasonFleet.ProfileFor(catalog, identityMission));
                 var mission = new Game.Mission(config, seed);
 
-                for (int i = 0; i < 4; i++) mission.BeginNextFire();
+                for (int i = 0; i < identityMission - 1; i++) mission.BeginNextFire();
 
                 float step = config.TickInterval;
                 float toGameMin = config.FireTimeScale / 60f;
@@ -8197,22 +8208,236 @@ namespace Bushfire.EditorTools
                 SimConfig again = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                 if (again == null) return;
 
-                ScoreParts part = RunMissionWith(again, seed, 5, 0,
-                                                 SeasonFleet.ProfileFor(catalog, 5));
+                ScoreParts part = RunMissionWith(again, seed, identityMission, 0,
+                                                 SeasonFleet.ProfileFor(catalog, identityMission));
 
                 float diff = part.Final - mission.Score.NetTotal;
                 if (Mathf.Abs(diff) > 0.5f) mismatches++;
 
+                assetSeen += part.assetLossPenalty;
+                deathSeen += part.crewDeathPenalty + part.truckLossPenalty;
+
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,5} {1,11:F0} {2,14:F0} {3,9:F1}{4}",
+                    "  {0,5} {1,11:F0} {2,14:F0} {3,9:F1} {4,9:F0} {5,9:F0}{6}",
                     seed, part.Final, mission.Score.NetTotal, diff,
+                    part.assetLossPenalty, part.crewDeathPenalty + part.truckLossPenalty,
                     Mathf.Abs(diff) > 0.5f ? "  ← 어긋난다" : ""));
             }
 
+            // <b>0인 층은 검사되지 않은 층이다.</b> 차이가 0이라고 항이 다 맞는
+            // 것이 아니다 — 빠진 항의 값이 0이면 차이도 0이다. 실제로 그렇게
+            // 두 번 통과했다. 그래서 통과/불통과와 <b>따로</b> 적는다.
+            if (assetSeen <= 0.01f)
+                report.AppendLine("  ⚠ 마을 감점이 12시드 전부 0이다 — 이 미션에서는 " +
+                                  "그 층이 검사되지 않는다");
+
+            if (deathSeen <= 0.01f)
+                report.AppendLine("  ⚠ 순직·차량 감점이 12시드 전부 0이다 — 이 미션에서는 " +
+                                  "그 층이 검사되지 않는다");
+
             report.AppendLine();
+            }
+
             report.AppendLine(mismatches == 0
                 ? "  어긋난 시드 0개 — 벤치가 게임과 같은 값을 본다."
                 : $"  <b>어긋난 시드 {mismatches}개 — 벤치가 다른 값을 보고 있다.</b>");
+
+            Debug.Log(report.ToString());
+        }
+
+
+        /// <remarks>
+        /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 번호별). 이탈 빠름15.
+        /// 설정은 <c>Measure Winter Payoff</c>와 같다 — 수익 ×6 · 상한 0.55 ·
+        /// 소실 감점 켬 · <b>비화 끔</b>. 그래야 그 벤치의 점수와 대 볼 수 있다.
+        /// </remarks>
+        /// <summary>
+        /// <b>점수가 무엇으로 이루어져 있고, 잘한 정도를 가르나.</b>
+        ///
+        /// 계기 셋을 한 표에 놓는다.
+        ///
+        ///   1. <b>판당 점수</b>       2년짜리 벤치의 점수는 여름2의 판 여러 개를
+        ///                             더한 값이다(<c>run.netScore += s.NetTotal</c>).
+        ///                             누계를 판 수로 나눈 값이 여기 나오는 값과
+        ///                             같은 자릿수여야 한다. 어긋나면 누계가 아니라
+        ///                             구조가 달라진 것이다
+        ///   2. <b>상한 안팎 층</b>     상한 안(물·일반소실·대여·출격)이 상한에
+        ///                             실제로 걸리는지, 상한 밖(순직·차량·마을)이
+        ///                             얼마인지. 층이 무너지면 여기서 보인다
+        ///   3. <b>가르는가</b>         같은 판을 제때와 방치로 돌려 점수가 벌어지는지
+        ///                             본다. <b>이것이 결정적이다</b> — 감점이 거의 0인
+        ///                             조건에서 점수가 성과만으로 잘잘못을 가르는지
+        ///                             비율이 아니라 두 조건의 차이로 답한다
+        ///
+        /// 미션 둘을 고른 이유 — 여름2는 미션 8쯤에서 시작해 계속 오른다.
+        /// 8은 규모가 아직 오르는 구간이고 14는 규모(3.5)·동시 발화(3)·편성
+        /// (MaxMission 11에서 클램프)이 <b>전부 상한에 닿은</b> 구간이다.
+        /// 둘이 같으면 여름2 후반이 전부 같은 판이라는 뜻이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Score Layers")]
+        public static void RunScoreLayersProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            var missions = new[] { 8, 14 };
+            var plays = new[] { (name: "제때", idle: false), (name: "방치", idle: true) };
+
+            var report = new StringBuilder();
+            report.AppendLine($"[점수 층] 미션 8·14 · 시드 {LargeFireSeeds.Length}개 · " +
+                              "표준 편성 · 이탈 빠름15 · 비화 끔 · 수익 ×6 · 상한 0.55");
+            report.AppendLine("  Measure Winter Payoff의 여름2와 같은 설정이다 — 그 누계를");
+            report.AppendLine("  판 수로 나눈 값과 여기 판당 값이 같은 자릿수여야 한다.");
+            report.AppendLine();
+
+            var perf = new StringBuilder();
+            perf.AppendLine("── 성과 층 (상한 전) ──");
+            perf.AppendLine("  미션 조건    진화점수    지킨땅     도달  통제보너스     수익" +
+                            "     성과합   배율      획득");
+
+            var cut = new StringBuilder();
+            cut.AppendLine("── 감점 층 ──");
+            cut.AppendLine("  미션 조건      물값   일반소실     대여     출격   상한전합" +
+                           "     상한값     적용됨 걸림  │    순직    차량     마을  │   NetTotal");
+
+            var judge = new StringBuilder();
+            judge.AppendLine("── 판당 한 줄 ──");
+            judge.AppendLine("  미션 조건    평균      중앙       최소       최대  음수판" +
+                             "  상한밖감점/획득  상한안감점/획득");
+
+            var meanBy = new Dictionary<string, float>();
+
+            foreach (int mission in missions)
+            {
+                foreach ((string name, bool idle) in plays)
+                {
+                    int count = LargeFireSeeds.Length;
+                    var configs = new SimConfig[count];
+                    var profiles = new Game.PlayerProfile[count];
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+                        if (configs[i] == null) return;
+
+                        // <b>비화를 끈다.</b> 제때/방치가 A/B라 난수가 갈라지면
+                        // 차이가 조건 때문인지 갈라짐 때문인지 구별이 안 된다.
+                        var tweak = new SerializedObject(configs[i]);
+                        tweak.FindProperty("spotFireEnabled").boolValue = false;
+                        tweak.ApplyModifiedPropertiesWithoutUndo();
+
+                        profiles[i] = SeasonFleet.ProfileFor(catalog, mission);
+                    }
+
+                    ScoreParts[] got = RunMissionsParallel(
+                        configs, LargeFireSeeds, mission, 0, BenchParallelDegree, profiles,
+                        idle: idle, evacMargin: EvacFastMargin);
+
+                    float suppressed = 0f, land = 0f, arrive = 0f, contain = 0f, revenue = 0f;
+                    float raw = 0f, mult = 0f, earned = 0f;
+                    float water = 0f, lostRaw = 0f, dozer = 0f, sortie = 0f;
+                    float capBefore = 0f, capValue = 0f, capApplied = 0f;
+                    float death = 0f, truck = 0f, asset = 0f;
+                    int capped = 0, negatives = 0;
+                    var finals = new List<float>();
+
+                    foreach (ScoreParts p in got)
+                    {
+                        suppressed += p.suppressed;
+                        land += p.protectedLand;
+                        arrive += p.arrival;
+                        contain += p.containment;
+                        revenue += p.revenue;
+                        raw += p.raw;
+                        mult += p.multiplier;
+                        earned += p.RawTotal;
+
+                        water += p.waterCost;
+                        lostRaw += p.lostPenaltyRaw;
+                        dozer += p.dozerHire;
+                        sortie += p.sortie;
+                        capBefore += p.scaleCostRaw;
+                        capValue += p.potential * p.settings.capFraction;
+                        capApplied += p.scaleCost;
+                        if (p.scaleCostRaw > p.scaleCost + 0.5f) capped++;
+
+                        death += p.crewDeathPenalty;
+                        truck += p.truckLossPenalty;
+                        asset += p.assetLossPenalty;
+
+                        finals.Add(p.Final);
+                        if (p.Final < 0f) negatives++;
+                    }
+
+                    int n = got.Length;
+                    finals.Sort();
+
+                    float mean = 0f;
+                    foreach (float f in finals) mean += f;
+                    mean /= n;
+
+                    meanBy[$"{mission}/{name}"] = mean;
+
+                    perf.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4} {1,-4} {2,10:F0} {3,9:F0} {4,8:F0} {5,11:F0} {6,8:F0}" +
+                        " {7,10:F0} {8,6:F2} {9,9:F0}",
+                        mission, name, suppressed / n, land / n, arrive / n,
+                        contain / n, revenue / n, raw / n, mult / n, earned / n));
+
+                    cut.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4} {1,-4} {2,9:F0} {3,10:F0} {4,8:F0} {5,8:F0} {6,10:F0}" +
+                        " {7,10:F0} {8,10:F0} {9,3}/{10,-2} │ {11,7:F0} {12,7:F0} {13,8:F0}" +
+                        " │ {14,10:F0}",
+                        mission, name, water / n, lostRaw / n, dozer / n, sortie / n,
+                        capBefore / n, capValue / n, capApplied / n, capped, n,
+                        death / n, truck / n, asset / n, mean));
+
+                    float outside = (death + truck + asset) / n;
+                    float inside = capApplied / n;
+                    float earn = earned / n;
+
+                    judge.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4} {1,-4} {2,9:F0} {3,9:F0} {4,10:F0} {5,10:F0} {6,5}/{7,-2}" +
+                        " {8,15} {9,16}",
+                        mission, name, mean, finals[n / 2], finals[0], finals[n - 1],
+                        negatives, n,
+                        earn > 0f ? $"{outside * 100f / earn:F2}%" : "-",
+                        earn > 0f ? $"{inside * 100f / earn:F2}%" : "-"));
+                }
+            }
+
+            report.Append(perf).AppendLine();
+            report.Append(cut).AppendLine();
+            report.Append(judge).AppendLine();
+
+            report.AppendLine("── 가르는가 — 제때 대 방치 ──");
+            report.AppendLine("  미션    제때      방치      차이     배수");
+
+            foreach (int mission in missions)
+            {
+                if (!meanBy.TryGetValue($"{mission}/제때", out float on)) continue;
+                if (!meanBy.TryGetValue($"{mission}/방치", out float off)) continue;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9:F0} {2,9:F0} {3,9:F0} {4,8}",
+                    mission, on, off, on - off,
+                    Mathf.Abs(off) > 1f ? $"{on / off:F2}배" : "-"));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  ── 읽는 법 ──");
+            report.AppendLine("    '걸림'은 상한이 실제로 개입한 시드 수다. n/n이면 감점이");
+            report.AppendLine("    항상 상한값으로 눌린다는 뜻이고, 그러면 상한 안 감점의");
+            report.AppendLine("    크기를 바꿔도 점수가 안 움직인다.");
+            report.AppendLine();
+            report.AppendLine("    '상한밖감점/획득'이 작으면 순직·차량·마을이 점수를 거의");
+            report.AppendLine("    안 움직인다는 뜻이다. 그때 점수를 가르는 것은 성과뿐이고,");
+            report.AppendLine("    그것으로 충분한지는 아래 '제때 대 방치'가 답한다.");
+            report.AppendLine();
+            report.AppendLine("    제때와 방치가 안 갈리면 점수가 잘한 정도를 못 가르는 것이다.");
+            report.AppendLine("    갈리면 가르되 감점이 아니라 성과로 가르는 것이다 —");
+            report.AppendLine("    둘은 다른 이야기이고 손잡이도 다르다.");
 
             Debug.Log(report.ToString());
         }
@@ -14030,11 +14255,22 @@ namespace Bushfire.EditorTools
             /// <c>Game.MissionScore.NetTotal</c>과 같은 값이어야 한다
             /// (<c>Probe Score Identity</c>가 검사한다).
             ///
-            /// <b>예전에는 순직·차량 감점이 빠져 있었다.</b> 규모 상한 밖에
-            /// 있어서 scaleCost에 안 들어가는데 여기서도 안 뺐다. 그래서
-            /// 이 필드를 쓴 벤치 표는 전멸한 판을 실제보다 후하게 봤다.
+            /// <b>같은 결함을 두 번 겪었다.</b> 규모 상한 밖 감점이 하나씩
+            /// 늘 때마다 여기에 안 따라 들어왔다.
+            ///
+            ///   1차  순직·차량이 빠져 있었다 — 전멸한 판을 후하게 봤다
+            ///   2차  <b>마을 감점이 빠져 있었다</b> — 마을을 태운 판을 후하게 봤다.
+            ///        <c>MissionScore.NetTotal</c>은 그것을 빼는데 여기만 안 뺐다
+            ///
+            /// <b>동일성 검사가 두 번 다 통과했다.</b> 검사가 도는 조건(미션 5)에서
+            /// 마을 소실이 0이라 <b>0끼리 비교</b>했기 때문이다 — 이 프로젝트가
+            /// 되풀이한 함정이다. 그래서 검사에 「그 층이 0이면 검사가 아니다」를
+            /// 말로 붙였고, 마을이 실제로 타는 미션 9에서도 돌게 했다.
+            ///
+            /// <b>층이 하나 더 늘면 여기와 검사 조건을 같이 볼 것.</b>
             /// </summary>
-            public float Final => RawTotal - scaleCost - crewDeathPenalty - truckLossPenalty;
+            public float Final => RawTotal - scaleCost
+                                  - crewDeathPenalty - truckLossPenalty - assetLossPenalty;
 
             /// <summary>상점 포인트로 들어가는 값. 화면에 보이는 것과 같다.</summary>
             public float Clamped => Mathf.Max(0f, Final);
@@ -14975,11 +15211,18 @@ namespace Bushfire.EditorTools
         /// <b>메인 스레드에서 미리 다 만들어 넘길 것</b> — 워커에서는 AssetDatabase를
         /// 못 쓰므로 여기서 만들 수 없다.
         /// </param>
+        /// <param name="evacMargin">
+        /// 긴급 이탈 기준(탈출 여유 초). <b>0이면 한 번도 안 뺀다</b> — 그것이
+        /// 지금까지 이 통로의 기본값이었고, 그 조건의 대형 화재 수치는 지상
+        /// 편성이 전멸한 값이다(CLAUDE.md 「세 번째 경계선」).
+        /// 한 해·2년짜리 러너는 <c>EvacFastMargin</c>(15)을 쓴다.
+        /// </param>
         private static ScoreParts[] RunMissionsParallel(SimConfig[] configs, int[] seeds,
                                                         int missionNumber, int helis, int degree,
                                                         Game.PlayerProfile[] profiles = null,
                                                         bool idle = false,
-                                                        System.Action<FireGrid> prepare = null)
+                                                        System.Action<FireGrid> prepare = null,
+                                                        float evacMargin = 0f)
         {
             int count = configs.Length;
             var results = new ScoreParts[count];
@@ -15004,7 +15247,8 @@ namespace Bushfire.EditorTools
                     {
                         results[k] = RunMissionWith(configs[k], seeds[k], missionNumber, helis,
                                                     profiles != null ? profiles[k] : null,
-                                                    idle: idle, prepare: prepare);
+                                                    idle: idle, prepare: prepare,
+                                                    evacMargin: evacMargin);
                     }
                     catch (System.Exception e)
                     {
