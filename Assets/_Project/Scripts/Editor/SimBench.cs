@@ -10370,9 +10370,16 @@ namespace Bushfire.EditorTools
                         run.airOrders++;
                     }
 
-                    // 지연은 <b>이탈에도 걸린다.</b> 아직 화면을 안 본 플레이어가
-                    // 위험한 유닛만 빼낼 수는 없다. 다만 첫 N분 동안 유닛은 아직
-                    // 기지 근처라 실제로는 거의 차이가 없다.
+                    // <b>지연은 이탈에 안 걸린다.</b> 이 줄은 nextTruck·nextAir
+                    // 게이트 밖이라 commands가 참이면 t=0부터 매 틱 돈다.
+                    // 지연이 미루는 것은 출동·항공 명령뿐이다.
+                    //
+                    // 실측 영향은 사실상 0이다 — 첫 명령 전에는 유닛이 기지에
+                    // 서 있어 위험 구역 밖이고, 뺄 대상이 없다. 그래서 그대로 둔다.
+                    // 여기에 지연을 걸면 이탈 정책이 지연 축에 섞인다.
+                    //
+                    // (예전 주석은 「이탈에도 걸린다」였다. 거짓이었다 —
+                    //  코드가 아니라 의도를 적어 놓은 자리였다.)
                     EvacuateEndangered(grid, units, config, EvacFastMargin);
                 }
 
@@ -10698,6 +10705,21 @@ namespace Bushfire.EditorTools
             report.AppendLine("    '여름끝 미션/규모/동시'는 연차 축이 없다는 사실의 계기다(Y2).");
             report.AppendLine("    한 여름 안에서 미션 번호가 오르고, 겨울이 지나도 리셋되지 않는다.");
             report.AppendLine("    규모가 상한(3.5)에, 동시 발화가 3건에 닿으면 그 뒤로는 같은 화재다.");
+            report.AppendLine();
+            report.AppendLine("    ※ 이 셋은 <화재 건수의 결정론적 함수>다. 미션 1에서 시작하면");
+            report.AppendLine("      여름끝 미션 = 화재 건수이고, FireScaleAt·SimultaneousIgnitionsAt은");
+            report.AppendLine("      rng 없이 그 번호만 받는다. 독립된 정보가 아니므로 <세 발견>이");
+            report.AppendLine("      아니라 하나다. 게다가 규모는 상한 3.5에 눌려 있어 화재 −36%가");
+            report.AppendLine("      규모 −14%로 <압축돼> 보인다 — 효과를 과장이 아니라 축소해 전한다.");
+            report.AppendLine();
+            report.AppendLine("    ※ 한 해(게임분)만 중앙값이고 나머지 열은 평균이다. 그리고 한 해는");
+            report.AppendLine("      창 2,640(고정) + 넘침이라 84~91%가 측정 전에 상수다. 넘침이");
+            report.AppendLine("      이봉분포라 시드 하나가 갈래를 바꾸면 중앙값이 100분 넘게 움직인다 —");
+            report.AppendLine("      조건 간에 「한 해 길이가 거의 안 바뀐다」를 이 열로 주장하지 말 것.");
+            report.AppendLine();
+            report.AppendLine("    ※ 이 벤치는 비화가 켜져 있다(BuildScoringConfig가 애셋을 그대로 쓴다).");
+            report.AppendLine("      조건 간 비교는 되지만 <시드별 짝 비교는 안 된다> — 행동이 달라지면");
+            report.AppendLine("      연소 셀마다 뽑는 난수 흐름이 갈라진다.");
 
             Debug.Log(report.ToString());
         }
