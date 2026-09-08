@@ -6566,6 +6566,10 @@ namespace Bushfire.EditorTools
                 baseline != null ? baseline.SummerGameMinutes : 0f, "게임분");
             Row("겨울 길이", applied.winterGameMinutes,
                 baseline != null ? baseline.WinterGameMinutes : 0f, "게임분");
+            Row("대원 폭(여름)", applied.crewFirebreakWidth,
+                baseline != null ? baseline.CrewFirebreakWidthCells : 0f, "셀");
+            Row("대원 폭(겨울)", applied.crewFirebreakWidthOffSeason,
+                baseline != null ? baseline.CrewFirebreakWidthCellsOffSeason : 0f, "셀");
 
             if (applied.missionNumber > 0)
             {
@@ -6612,6 +6616,8 @@ namespace Bushfire.EditorTools
                 crewPlanHoldSecondsOffSeason = config.CrewPlanHoldSecondsOffSeason,
                 summerGameMinutes = config.SummerGameMinutes,
                 winterGameMinutes = config.WinterGameMinutes,
+                crewFirebreakWidth = config.CrewFirebreakWidthCells,
+                crewFirebreakWidthOffSeason = config.CrewFirebreakWidthCellsOffSeason,
                 fireScale = config.FireScaleAt(index),
                 simultaneousIgnitions = config.SimultaneousIgnitionsAt(index),
                 missionNumber = missionNumber,
@@ -9415,6 +9421,8 @@ namespace Bushfire.EditorTools
             for (int i = 0; i < startMission - 1; i++) mission.BeginNextFire();
 
             units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+            units.CrewFirebreakWidth =
+                config.CrewFirebreakWidthFor(mission.Season.IsFireSeason);
 
             var run = new PayoffRun();
 
@@ -9478,18 +9486,23 @@ namespace Bushfire.EditorTools
                         if (crew.Lost) continue;
                         if (crew.PlanIndex < crew.PlannedCells.Count) continue;
 
+                        // <b>큰 클러스터부터.</b> 「건물/고리」가 0.37 → 0.56 →
+                        // 0.86 → 1.49로 꺾이지 않고 단조 증가하므로(실측 B)
+                        // 큰 것부터가 항상 최적이고, 그러면 범위를 미리 자를
+                        // 필요가 없다. 시간이 끝나는 자리가 곧 범위가 된다.
+                        //
+                        // 정렬 기준은 <b>크기 하나뿐이다.</b> 거리를 섞으면
+                        // 분대 위치가 범위를 정하게 되고, 그건 다른 정책이다.
                         int pick = -1;
-                        float best = float.MaxValue;
+                        int biggest = -1;
 
                         for (int v = 0; v < villages.Count; v++)
                         {
                             if (claim[v] >= 0 && claim[v] != c) continue;
                             if (RingCut(grid, rings[v])) continue;
+                            if (villages[v].Cells <= biggest) continue;
 
-                            float d = Vector2.Distance(crew.Position, villages[v].Centre);
-                            if (d >= best) continue;
-
-                            best = d;
+                            biggest = villages[v].Cells;
                             pick = v;
                         }
 
@@ -9563,6 +9576,8 @@ namespace Bushfire.EditorTools
                 units = new Units.UnitManager(grid, config, fleet);
                 units.PlanHoldSeconds =
                     config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+                units.CrewFirebreakWidth =
+                    config.CrewFirebreakWidthFor(mission.Season.IsFireSeason);
 
                 // <b>게이트를 같이 되돌린다.</b> 비교 대상인 ElapsedGameMinutes는
                 // phaseClock 기반이라 판마다 0으로 돌아가는데(Mission.cs), 임계값만
@@ -9659,6 +9674,16 @@ namespace Bushfire.EditorTools
                               $"여름 창 {configs[0].SummerGameMinutes:F0}게임분");
             report.AppendLine("  여름에는 대원에게 방화선을 안 시킨다 — 겨울 효과와 섞이지 않게.");
             report.AppendLine();
+
+            // <b>설정 머리를 먼저 찍는다.</b> 이 벤치는 두 시간이 걸린다 —
+            // 설정이 틀렸다는 것을 끝나고 알면 그 두 시간이 통째로 버려진다.
+            // 끝에서 한 번 더 찍히지만 그것은 결과와 같이 읽는 용도다.
+            Debug.Log("[겨울 값어치] 시작 전 설정 확인"
+                      + System.Environment.NewLine
+                      + DescribeSettings(SettingsOf(configs[0], StartMission),
+                                         $"이탈 빠름15 · 표준 편성(판마다 증가) · " +
+                                         $"겨울 {name} · 여름 대원 명령 없음 · " +
+                                         "겨울 고리는 큰 클러스터부터"));
 
             PayoffRun[] got = RunPayoffsParallel(configs, LargeFireSeeds, StartMission,
                                                  catalog, work);
@@ -13904,6 +13929,9 @@ namespace Bushfire.EditorTools
 
                 /// <summary>계절 창 길이(게임 분). 여름은 발화 창이지 판 총 길이가 아니다.</summary>
                 public float summerGameMinutes, winterGameMinutes;
+
+                /// <summary>대원 방화선 폭. 여름과 겨울이 다르다.</summary>
+                public int crewFirebreakWidth, crewFirebreakWidthOffSeason;
                 public float fireScale;
                 public int simultaneousIgnitions, missionNumber;
                 public bool spotEnabled, captured;

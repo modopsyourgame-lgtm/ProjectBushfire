@@ -190,6 +190,7 @@ MonoBehaviour:
   firebreakSecondsPerCell: 4
   crewWorkRadiusCells: 1.5
   crewFirebreakWidthCells: 1
+  crewFirebreakWidthCellsOffSeason: 2
   dozerFirebreakSecondsPerCell: 1.2
   dozerSpeedCellsPerSecond: 3.5
   dozerHireCostPerGameHour: 220

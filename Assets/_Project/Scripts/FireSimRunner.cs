@@ -1202,6 +1202,8 @@ namespace Bushfire
             // 겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다.
             unitManager.PlanHoldSeconds =
                 config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+            unitManager.CrewFirebreakWidth =
+                config.CrewFirebreakWidthFor(mission.Season.IsFireSeason);
             gridRenderer.BindUnits(unitManager);
             gridRenderer.RebuildTerrain();
             gridRenderer.Refresh();

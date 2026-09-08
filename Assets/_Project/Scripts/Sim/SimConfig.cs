@@ -1158,6 +1158,15 @@ namespace Bushfire.Sim
         [Min(1)]
         [SerializeField] private int crewFirebreakWidthCells = 1;
 
+        [Tooltip("비화재 계절의 대원 방화선 폭(셀).\n" +
+                 "여름과 다른 값인 데는 게임 안의 이유가 있다 — 여름은 불이 오는 " +
+                 "중이라 급히 얇게 긋고, 겨울은 시간이 있어 제대로 판다.\n" +
+                 "폭 1은 못 막는다(관통 5/7). 열전달이 8이웃이라 각도로 찍은 " +
+                 "폭 1 고리는 대각 모서리가 열려 있다. 폭 2에서 1/7, 폭 3에서 0/7.\n" +
+                 "굴착 시간이 폭에 비례하므로 겨울에 두를 수 있는 양이 반이 된다.")]
+        [Min(1)]
+        [SerializeField] private int crewFirebreakWidthCellsOffSeason = 2;
+
         [Header("유닛 — 불도저")]
         // 방화선 전용 중장비. 물이 없어 진화를 못 한다.
         // 파는 속도는 대원의 10배지만 이동이 대원보다도 느려서, 불이 닿기 한참 전에
@@ -1416,6 +1425,20 @@ namespace Bushfire.Sim
         public float FirebreakSecondsPerCell => Mathf.Max(0.01f, firebreakSecondsPerCell);
         public float CrewWorkRadiusCells => crewWorkRadiusCells;
         public int CrewFirebreakWidthCells => Mathf.Max(1, crewFirebreakWidthCells);
+
+        /// <summary>비화재 계절의 대원 방화선 폭.</summary>
+        public int CrewFirebreakWidthCellsOffSeason =>
+            Mathf.Max(1, crewFirebreakWidthCellsOffSeason);
+
+        /// <summary>
+        /// 계절에 맞는 대원 방화선 폭. <b>고르는 규칙을 한 곳에 둔다</b> —
+        /// <see cref="PlanHoldSecondsFor"/>와 같은 모양이다.
+        ///
+        /// 유닛 레이어는 이 함수를 안 부른다. 계절을 아는 쪽(러너·벤치)이
+        /// 결과값만 <c>UnitManager.CrewFirebreakWidth</c>로 내려 준다.
+        /// </summary>
+        public int CrewFirebreakWidthFor(bool fireSeason) =>
+            fireSeason ? CrewFirebreakWidthCells : CrewFirebreakWidthCellsOffSeason;
 
         public float DozerFirebreakSecondsPerCell => Mathf.Max(0.01f, dozerFirebreakSecondsPerCell);
         public float DozerSpeedCellsPerSecond => Mathf.Max(0.01f, dozerSpeedCellsPerSecond);

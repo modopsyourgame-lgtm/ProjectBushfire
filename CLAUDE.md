@@ -1206,6 +1206,40 @@ CrewSquad.PlanHoldSeconds                  config가 아니라 이 값을 쓴다
 > 위 셋이 그 결정의 근거이고, 실측 A(겨울의 값어치)는 정해진 설정으로
 > 다시 돌려야 한다 — 지금까지 돈 (가)는 출동 게이트가 얼어붙은 값이다.
 
+### 정한 것 — 겨울만 폭 2. 여름은 1 그대로
+
+```
+SimConfig.crewFirebreakWidthCells           1   여름(화재 계절)
+SimConfig.crewFirebreakWidthCellsOffSeason  2   겨울(비화재 계절)
+SimConfig.CrewFirebreakWidthFor(fireSeason)     고르는 규칙. 여기 하나뿐이다
+UnitManager.CrewFirebreakWidth                  받은 값을 분대에 밀어 넣는다
+CrewSquad.FirebreakWidth                        config가 아니라 이 값을 쓴다
+```
+
+**계획 보존(`PlanHoldSecondsFor`)과 똑같은 모양이다.** 계절을 아는 쪽(러너·벤치)이
+결과값만 내려 주고, `Units/`는 계절을 모른다.
+
+**값이 둘인 데는 게임 안의 이유가 있다.** 여름은 불이 오는 중이라 급히 얇게
+긋고, 겨울은 시간이 있어 제대로 판다. 같은 대원이 같은 도구로 파는데 폭이
+다른 것은 **작업 여건이 다르기 때문**이지 벤치 편의가 아니다.
+
+> **왜 전역 폭 2로 안 갔나.** 폭은 명령 인자가 아니라 `SimConfig` 필드
+> 하나였다(`OrderFirebreak(cells)`에 폭 인자가 없다). 애셋 하나를 1 → 2로
+> 올리면 여름 대원 방화선도 같이 두꺼워지고 굴착 시간이 두 배가 되어,
+> 「여름에 대원이 화선 근처에서 일하는 것은 성립하지 않는다」 절의 숫자가
+> **전부** 그 값 위에 서 있던 것이 흔들린다 — `Measure Crew Firebreak`의
+> 판셀·완주율·계획 냄, `Measure Village Defence`의 판셀·완성·순직·점수,
+> `Measure Winter Length` 표 전체, 계획 보존 A/B.
+>
+> 결론 방향은 오히려 강해진다(처리량이 반이면 통제 필요량에 더 못 미친다).
+> 그래도 **여름 대원 폭을 올릴 이유가 지금 없으므로** 다시 잴 값어치가 없다.
+
+**`crewGroundShelterFloor` 0.2 / `Ceiling` 0.6은 안 흔들린다.** 그 값들의 근거가
+「폭 1짜리 선이 대략 0.2 · 폭 3 한가운데가 0.6」이라 폭이 바뀌면 뜻이 바뀔 것
+같지만, **겨울에는 안 쓰인다** — `GroundShelter`는 `UpdateDanger`의 `shelter`
+인자로만 들어가고 그것은 `exposure > 0`(위험 구역 안)일 때만 곱해진다.
+겨울에는 불이 없어 `exposure`가 0이므로 계산은 돌아도 결과에 안 닿는다.
+
 ### 별건 — `FirebreakCount`가 재깎기를 별개 셀로 센다
 
 `BuildFirebreak(x, y)`가 **이미 깎인 셀인지 안 본다.** 마스크가 켜져 있어도
