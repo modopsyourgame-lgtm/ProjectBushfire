@@ -26,13 +26,55 @@ MonoBehaviour:
   ignitionIntervalGameMinutes: 2
   minIgnitionHeadroomCells: 100
   missionLimitGameHours: 8
+  reportGraceSeconds: 45
+  assetLossScale: 1
+  crewGroundShelterRadiusCells: 2
+  crewGroundShelterFloor: 0.2
+  crewGroundShelterCeiling: 0.6
+  crewGroundShelterMultiplier: 0.5
+  crewPlanHoldSeconds: 0
+  crewPlanHoldSecondsOffSeason: 300
+  summerGameMinutes: 2160
+  winterGameMinutes: 480
   fireScaleStepPerMission: 0.25
-  twoIgnitionMission: 7
-  threeIgnitionMission: 11
-  ignitionRampMissions: 4
   fireScaleMax: 3.5
   fireScaleFuelGain: 0.6
   fireScaleWindGain: 18
+  twoIgnitionMission: 7
+  threeIgnitionMission: 11
+  ignitionRampMissions: 4
+  lightHeliWater: 900
+  mediumHeliWater: 3000
+  seatRetardant: 3000
+  aircraftSpeedCellsPerSecond: 22
+  aerialDropRadiusCells: 2
+  aircraftReloadSeconds: 12
+  retardantIgnitionMultiplier: 3
+  retardantGameHours: 6
+  retardantLineWidth: 3
+  retardantHeatDampFactor: 0.6
+  retardantBlockConcentration: 0.3
+  retardantLitresPerCell: 25
+  lightHeliHireCostPerGameHour: 60
+  mediumHeliHireCostPerGameHour: 140
+  seatSortieCost: 60
+  latSortieCost: 150
+  missionStartHour: 10
+  windPeakHour: 15
+  windDiurnalAmplitude: 0.5
+  latWater: 15000
+  latLineWidth: 3
+  latLitresPerCell: 250
+  latWetBlockGameMinutes: 45
+  latMoistureGain: 60
+  lightHeliScoopLitresPerSecond: 112.5
+  mediumHeliScoopLitresPerSecond: 375
+  aircraftRetargetRadiusCells: 25
+  lightHeliTurnaroundGameMinutes: 90
+  mediumHeliTurnaroundGameMinutes: 110
+  seatTurnaroundGameMinutes: 120
+  latTurnaroundGameMinutes: 170
+  aircraftMaxWindSpeed: 115
   pointsPerSuppressedCell: 18
   containmentRatioExponent: 0.5
   protectedBandCells: 15
@@ -96,6 +138,13 @@ MonoBehaviour:
   dangerRadiusExtreme: 10
   unitDangerIntensityThreshold: 3000
   unitDangerRisePerSecond: 8
+  maxDangerRisePerSecond: 6
+  defensiveSprayLitresPerSecond: 40
+  defensiveSprayDangerMultiplier: 0.2
+  sprayHeatDampFactor: 0.4
+  sprayDampRefreshSeconds: 0.5
+  sprayDampRadiusCells: 2
+  holdingSprayLitresPerSecond: 60
   unitDangerFallPerSecond: 12
   aboardDangerMultiplier: 0.3
   unitDangerWarnLevel: 50
@@ -171,10 +220,12 @@ MonoBehaviour:
   chaseRangeMultiplier: 1.5
   approachMarginCells: 2
   minApproachCells: 3
-  zoneFreeChaseAfterSeconds: 30
-  redeployRangeCells: 15
+  targetWaterWeight: 0
+  targetDistanceWeight: 1
   targetSelectionMode: 2
   innerTargetRatio: 0.5
+  zoneFreeChaseAfterSeconds: 30
+  redeployRangeCells: 15
   indirectWetTargetMoisture: 55
   suppressionSearchRadiusCells: 14
   truckRetreatDanger: 50
@@ -184,6 +235,8 @@ MonoBehaviour:
   retreatRetargetSeconds: 0.5
   retreatMarginCells: 3
   retreatMarginSeconds: 4
+  retreatCooldownSeconds: 0
+  retreatHardFloorSeconds: 3
   truckResumeDanger: 20
   boardingRadiusCells: 3
   crewSpeedCellsPerSecond: 1.2
@@ -192,14 +245,32 @@ MonoBehaviour:
   crewFirebreakWidthCells: 1
   dozerFirebreakSecondsPerCell: 1.2
   dozerSpeedCellsPerSecond: 3.5
+  dozerRoadSpeedMultiplier: 1.6
+  dozerWorkSpeedFraction: 0.5
   dozerHireCostPerGameHour: 220
   dozerFirebreakWidthCells: 3
   edgeScrollPixels: 14
   panScreenHeightsPerSecond: 0.9
-  terrainExaggeration: 0.1
   zoomMinCellsVisible: 6
   zoomMaxCellsVisible: 220
   zoomStepPerNotch: 0.15
+  terrainExaggeration: 0.1
+  cameraTiltDegrees: 75
+  cameraFieldOfView: 45
+  cameraAngleStep: 2.5
+  cameraMinHeightMeters: 40
+  treeShowZoomLevel: 42
+  treeHideZoomLevel: 24
+  treeChunkCells: 16
+  treeThinStartCells: 60
+  treeThinMinRatio: 0.25
+  treeThinBands: 4
   waterPointCount: 3
+  overlayLineWidthPixels: 3
+  overlayDashPixels: 12
+  roadLaneOffsetCells: 0.25
+  selectionRingRadiusCells: 1.5
+  unitSpacingCells: 4
   waterPointRadiusCells: 4
   waterPointRefillPerSecond: 900
+  ignitionRevenueMultiplier: 1
