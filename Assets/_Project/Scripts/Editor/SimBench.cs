@@ -3553,7 +3553,12 @@ namespace Bushfire.EditorTools
             lineUnits.CommandAt(grid, new Vector2Int(60, 60), useRoads: true);
 
             // 모양 종류를 전부 한 번씩 그려 놓고 검사한다. 원에서 한 번
-            // 뒤집힌 적이 있어 이제 네 가지를 다 본다.
+            // 뒤집힌 적이 있어 이제 다섯 가지를 다 본다.
+            //
+            // <b>모양을 새로 쓰면 여기에 한 줄 더할 것.</b> AddSegment는
+            // 물줄기를 넣기 전까지 호출부가 0곳이라 감는 방향이 한 번도
+            // 검증된 적이 없었다 — 이 프로브가 「전부」라고 적어 놓고
+            // 안 그리고 있었다.
             var lineCells = new List<Vector2Int>();
             for (int i = 0; i < 40; i++) lineCells.Add(new Vector2Int(20 + i, 20 + i));
 
@@ -3566,6 +3571,8 @@ namespace Bushfire.EditorTools
             lines.AddCellPath(linePalette.FirebreakPlanColor, lineCells, 0);
             lines.AddCellPath(linePalette.OrderMarkerColor, lineCells, 0, dashed: true);
             lines.AddSquareOutline(linePalette.FireTruckColor, new Vector2Int(60, 60), 7);
+            lines.AddSegment(linePalette.WaterPointColor,
+                             lineUnits.Trucks[0].Position, new Vector2(70.5f, 70.5f));
             lines.End();
 
             var all = new List<(string name, Mesh mesh)>();

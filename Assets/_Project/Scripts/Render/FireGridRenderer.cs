@@ -673,6 +673,37 @@ namespace Bushfire.Render
                 overlayLines.AddCellPath(palette.MovePathColor, truck.Path, truck.PathIndex,
                                          head: truck.Position, lane: true);
 
+            // 소방차에서 지금 물을 대는 셀까지 물줄기 한 줄.
+            //
+            // <b>「물이 나가는지 화면에서 알 수 없다」 하나만 푼다.</b>
+            // 예방 살수·화선 유지·잔불정리를 색으로 <b>안 가른다</b> —
+            // 색을 늘리면 이 게임의 표시 규칙과 충돌한다:
+            //   점선 = 예측(예상 도달선 하나뿐) · 흐림 = 아직 안 일어난 계획
+            // 물줄기는 <b>지금 일어나는 일</b>이라 실선이고 안 흐리게 한다.
+            //
+            // <b>직선이다.</b> 기존 표시가 전부 지형에 붙는 평면 리본이고
+            // 층을 높이로 쓰는 구조라(LayerStep 0.1m), 공중 포물선은
+            // 새 표현 언어가 된다.
+            //
+            // 색은 <c>WaterPointColor</c>를 그대로 쓴다 — 급수점이 이미 그 색이라
+            // 「물」이라는 뜻이 화면에서 이어지고, 팔레트 항목이 안 는다.
+            // <c>Tint</c>를 안 씌우는 것은 이웃 오버레이(경로·선택 원·계획)와
+            // 같게 맞춘 것이다. 분석 뷰에서 흐려지는 것은 소방서 사각뿐이다.
+            //
+            // 조건은 <c>Activity == Suppressing</c> 하나다. 탱크가 빈 채로 이
+            // 상태에 머무는 창은 한 틱(0.1시뮬초)뿐이고 — 같은 틱에
+            // <c>BeginAutoRefill</c>이 걸린다 — 화면에 안 보인다.
+            overlayLines.Layer(OverlayLines.LayerSpray);
+
+            foreach (FireTruck truck in units.Trucks)
+            {
+                if (truck.Lost || truck.Activity != TruckActivity.Suppressing) continue;
+
+                Vector2Int wet = truck.OrderTarget;
+                overlayLines.AddSegment(palette.WaterPointColor, truck.Position,
+                                        new Vector2(wet.x + 0.5f, wet.y + 0.5f));
+            }
+
             // 선택된 소방차에서 목표 셀까지 선을 긋는다. 어디를 무는지 한눈에 보인다.
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
             foreach (FireTruck truck in units.Trucks)

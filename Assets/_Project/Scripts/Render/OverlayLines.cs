@@ -63,6 +63,12 @@ namespace Bushfire.Render
         public const int LayerOrder = 7;
         public const int LayerSelection = 8;
 
+        /// <summary>
+        /// 물줄기. <b>가장 위다</b> — 지금 실제로 일어나는 유일한 표시라
+        /// 다른 것에 가리면 안 된다(나머지는 계획·경로·선택이다).
+        /// </summary>
+        public const int LayerSpray = 9;
+
         /// <summary>색 하나에 해당하는 리본 묶음. 색마다 드로우가 한 번 나간다.</summary>
         private class Ribbon
         {
