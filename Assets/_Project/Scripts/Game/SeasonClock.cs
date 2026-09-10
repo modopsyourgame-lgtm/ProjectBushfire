@@ -57,7 +57,13 @@ namespace Bushfire.Game
         /// <summary>몇 년차인가(1부터). 여름이 시작될 때마다 오른다.</summary>
         public int Year { get; private set; } = 1;
 
-        /// <summary>여름인가. 유닛·UI가 계절을 물을 때 쓰는 유일한 관문이다.</summary>
+        /// <summary>
+        /// 여름인가. <b>UI(HUD 계절줄)와 러너·벤치가</b> 계절을 물을 때 쓰는 관문이다.
+        /// <b>유닛은 안 쓰고 써서도 안 된다</b> — 레이어 규칙 3에서 <c>Units/</c>는
+        /// <c>Mission</c>을 알면 안 되므로, 계절을 아는 쪽이 결과값만 내려 준다
+        /// (<c>PlanHoldSecondsFor</c> · <c>CrewFirebreakWidthFor</c>).
+        /// 실측 — <c>Units/</c> 안의 참조는 0건이다.
+        /// </summary>
         public bool IsFireSeason => Season == Season.Fire;
 
         /// <summary>이 계절의 창 길이(게임 분).</summary>

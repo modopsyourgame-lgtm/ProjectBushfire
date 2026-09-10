@@ -189,8 +189,10 @@ namespace Bushfire.Game
 
         /// <summary>
         /// 플레이어가 명령을 냈다. <b>처음 한 번만</b> 시각을 남긴다.
-        /// <c>FireSimRunner.NotifyCommandIssued</c> 하나가 부른다 — 그것이
-        /// 모든 명령 경로가 지나는 유일한 깔때기다.
+        /// <c>FireSimRunner.NotifyCommandIssued</c> 하나가 부른다. 거기를
+        /// 지나는 것은 <b>명령 네 종류</b>(화점 우클릭 · 살수 조준 · 방화선 ·
+        /// 항공 선)이고, <b>긴급 이탈과 선택은 안 지난다.</b> 아무 일도 안 한
+        /// 명령도 걸리므로 이 값은 <b>하한</b>이다 — 그쪽 주석을 같이 볼 것.
         /// </summary>
         public void NoteCommand()
         {

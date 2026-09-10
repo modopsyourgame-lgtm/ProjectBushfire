@@ -741,8 +741,16 @@ namespace Bushfire.Units
         }
 
         /// <summary>
-        /// 명시적 살수 명령. 물을 쓰는 유일한 경로다.
-        /// 대상 셀이 미착화면 예방 살수, 불붙었으면 직접공격으로 자동 갈린다.
+        /// 명시적 살수 명령. 대상 셀이 미착화면 예방 살수, 불붙었으면
+        /// 직접공격으로 자동 갈린다.
+        ///
+        /// <b>물을 쓰는 유일한 경로가 아니다 — 넷 중 하나다.</b>
+        ///   FireTruck.Tick           298  방어 살수. 위험 구역이면 명령 없이 자동
+        ///   FireTruck.TickAuto       405  자동 태세. 사거리 안 불을 스스로 뿌린다
+        ///   FireTruck.TickSlowSpread 463  확산 억제(간접공격)
+        ///   FireTruck.TickPreventive 558  <b>이 명령</b>으로 들어온 살수
+        /// 물 소모를 세거나 「살수 중」을 화면에 그릴 때 넷을 같이 볼 것 —
+        /// 셋은 이 함수를 안 지난다.
         /// </summary>
         public string CommandSpray(FireGrid grid, Vector2Int cell)
         {

@@ -11,7 +11,13 @@ using Bushfire.Units;
 namespace Bushfire
 {
     /// <summary>
-    /// 시뮬과 렌더를 잇는 유일한 지점. 틱을 돌리고 마우스 입력을 셀 좌표로 바꾼다.
+    /// <b>게임 실행에서</b> 시뮬과 렌더를 잇는 지점. 틱을 돌리고 마우스 입력을
+    /// 셀 좌표로 바꾼다.
+    ///
+    /// <b>배치모드는 여기를 안 지난다.</b> 프로브가 <c>FireGridRenderer.Bind(grid,
+    /// config)</c>를 직접 부르는 자리가 SimBench.cs에 12곳이고 TreeScatter도 따로
+    /// <c>Bind</c>한다. 그래서 <b>이 클래스에만 있는 배선</b>(HUD · 입력 · 배속 ·
+    /// 정산 유예 · [반응] 계기)은 벤치로 검증되지 않는다.
     /// </summary>
     public class FireSimRunner : MonoBehaviour, ITreeBenchHost
     {
@@ -2485,8 +2491,17 @@ namespace Bushfire
         /// </summary>
         private void NotifyCommandIssued()
         {
-            // <b>모든 명령 경로가 지나는 유일한 깔때기다.</b> 여기 한 줄이면
-            // 드래그 선택·화점 우클릭·살수 조준·방화선·항공 선까지 전부 걸린다.
+            // <b>명령 네 종류가 여기를 지난다</b> — 화점 우클릭(CommandAt) ·
+            // 살수 조준(CommandSpray) · 방화선(CommandFirebreak) ·
+            // 항공 선(CommandAerialLine). <b>호출부는 두 곳</b>이다(2168 · 2253).
+            //
+            // <b>안 지나는 것 둘.</b> 긴급 이탈 [X]는 여기를 안 부른다 —
+            // 대피는 명령이 아니라 반응이라는 뜻이지만, 그래서 [반응] 로그의
+            // 「첫 명령」에도 안 잡힌다. 선택(드래그·전체)도 안 지난다.
+            //
+            // <b>아무 일도 안 한 명령도 걸린다.</b> 호출부가 반환 문자열을 안 보고
+            // 부르므로, 거부(「소방차를 선택해야 한다」)나 무효(이미 탑승 중 ·
+            // 소실된 차)도 첫 명령 시각을 앞당긴다. [반응]을 읽을 때 하한으로 볼 것.
             mission.NoteCommand();
 
             if (slowDownAboveScale <= 0f || paused) return;
