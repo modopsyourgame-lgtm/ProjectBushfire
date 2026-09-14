@@ -621,8 +621,11 @@ namespace Bushfire.Render
                 // 채움은 면이라 텍스처가 맞다. 테두리만 리본으로 뺀다.
                 FillSquare(units.Station.Cell, waterPointMarkerSize + 2, Tint(palette.FireStationColor));
 
+                // 테두리는 소방서 자기 색이다. 소방차 색(FireTruckColor)을 빌려 쓰던 것을
+                // 뗐다 — 산호가 되자 소방서가 소방차와 같은 두 색 조합이 되어 육안에서
+                // 못 알아봤다. 한 팔레트 항목을 두 뜻에 쓰는 자리 목록은 CLAUDE.md에.
                 overlayLines.Layer(OverlayLines.LayerStation);
-                overlayLines.AddSquareOutline(Tint(palette.FireTruckColor),
+                overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor),
                                               units.Station.Cell, waterPointMarkerSize + 4);
             }
 

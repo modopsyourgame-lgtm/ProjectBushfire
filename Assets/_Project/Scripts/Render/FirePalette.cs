@@ -52,8 +52,24 @@ namespace Bushfire.Render
         [Tooltip("매핑이 없는 연료의 색. 실수를 바로 알아채도록 튀는 색이어야 한다.")]
         [SerializeField] private Color debugUnmappedFuel = Color.magenta;
 
-        [Tooltip("소방서. 출동 기점이라 한눈에 보여야 한다.")]
+        [Tooltip("소방서 채움. 출동 기점이라 한눈에 보여야 한다.\n" +
+                 "소방차 탱크(fireTruckTank, Y 0.92)와 흑백 휘도가 거의 같다(Y 0.90). 크기(140m 대 5m)로\n" +
+                 "갈리므로 그대로 뒀다 — 육안에서 「안쪽이 탱크 같다」가 나오면 청회색 (0.80, 0.82, 0.90)으로.")]
         [SerializeField] private Color fireStation = new Color(0.95f, 0.95f, 0.98f);
+
+        [Tooltip("소방서 테두리. 짙은 남색 (0.12, 0.16, 0.45), 휘도 Y 0.031.\n" +
+                 "전에는 FireTruckColor를 빌려 썼다(2f0926a부터 근거 없이). 소방차가 산호가 되자\n" +
+                 "소방차(산호 캡 + 흰 탱크)와 소방서(흰 판 + 산호 테)가 같은 두 색의 조합이 되어\n" +
+                 "육안에서 소방서를 못 알아봤다. 그래서 뗐다.\n" +
+                 "남색인 이유 — 이 지도의 따뜻한 것(산호 0.42 · 위험 구역 0.23 · 불 0.23~0.59 ·\n" +
+                 "지형 0.09~0.32)과 색상 축에서 통째로 갈리고, 찬색 중에서는 물(0.16, 0.38, 0.72 · Y 0.12)보다\n" +
+                 "4배 어둡고 청록 쪽이 아니다.\n" +
+                 "경광등(fireTruckBeacon)과 같은 파랑 계열인 것은 뜻이 겹치는 것이 아니라 이어지는 것이다 —\n" +
+                 "소방대의 파랑. 소방서와 소방차 지붕 표식이 한 식구로 읽힌다. 「경광등과 색이 같으니\n" +
+                 "바꾸자」로 오기 전에 이 줄을 볼 것.\n" +
+                 "짙은 숲(Y 0.09) 위에서 안 보이면 (0.18, 0.24, 0.55) · Y 0.058로 올리는 손잡이가 있다.\n" +
+                 "거의 검정은 안 골랐다 — 밑그림자·탄 셀과 같은 값이라 한 색에 두 뜻을 또 만든다.")]
+        [SerializeField] private Color fireStationOutline = new Color(0.12f, 0.16f, 0.45f);
 
         [Tooltip("하천. 도로와 연료 타입이 같아 이 색으로 따로 구분한다.")]
         [SerializeField] private Color water = new Color(0.16f, 0.38f, 0.72f);
@@ -297,6 +313,9 @@ namespace Bushfire.Render
         public Color32 CrewHelmetColor => crewHelmet;
         public Color32 WaterPointColor => waterPoint;
         public Color32 FireStationColor => fireStation;
+
+        /// <summary>소방서 테두리. 소방차 색을 빌려 쓰던 것을 뗐다 — 왜 남색인지는 필드 툴팁에.</summary>
+        public Color32 FireStationOutlineColor => fireStationOutline;
         public Color32 SelectionColor => selection;
         public Color32 OrderMarkerColor => orderMarker;
         public Color32 FirebreakPlanColor => firebreakPlan;
