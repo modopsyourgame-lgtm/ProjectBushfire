@@ -454,6 +454,61 @@ namespace Bushfire.EditorTools
             EditorUtility.SetDirty(palette);
         }
 
+        /// <summary>
+        /// 팔레트 애셋을 다시 써서 <b>코드에는 있는데 애셋에 없는 필드</b>를 채운다.
+        ///
+        /// 애셋은 만들어질 때의 필드만 담고 있다. 그 뒤 코드에 더한 필드는 애셋에
+        /// 줄이 없어 <b>코드 기본값이 적용값</b>이 된다 — 애셋을 아무리 들여다봐도
+        /// 안 보이고, 「애셋이 코드를 덮는다」와 「애셋에 없으면 코드가 산다」 두 규칙을
+        /// 매번 갈라 생각해야 한다. 소방차 색이 그 자리였다: 산호색이 「planned」로만
+        /// 있고 코드는 빨강이었는데, 애셋에 줄이 없어 어느 쪽이 적용값인지 애셋으로는
+        /// 알 수 없었다. SimConfig.asset도 같은 이유로 한 번 다시 썼다(필드 77개).
+        ///
+        /// 값은 안 바뀐다 — 없던 필드가 코드 기본값 그대로 들어갈 뿐이다. 그래서
+        /// 다시 쓴 뒤에는 애셋 하나만 보면 된다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Resave Palette Asset")]
+        public static void ResavePaletteAsset()
+        {
+            var palette = AssetDatabase.LoadAssetAtPath<FirePalette>(PalettePath);
+            if (palette == null)
+            {
+                Debug.LogError($"[ProjectBushfire] {PalettePath} 를 찾지 못했다.");
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
+
+            HashSet<string> before = SerializedFieldNames(PalettePath);
+            EditorUtility.SetDirty(palette);
+            AssetDatabase.SaveAssets();
+            HashSet<string> after = SerializedFieldNames(PalettePath);
+
+            // 채운 것과 버린 것을 따로 센다. 차이만 찍으면 「코드에서 사라진 필드를
+            // 유니티가 버린 것」이 「채운 것」에 가려진다 — 실제로 첫 실행에서 4개가 그랬다.
+            var added = new List<string>(after); added.RemoveAll(before.Contains);
+            var removed = new List<string>(before); removed.RemoveAll(after.Contains);
+
+            Debug.Log($"[ProjectBushfire] {PalettePath} 다시 씀 — 최상위 필드 {before.Count} → {after.Count}\n" +
+                      $"  채움 {added.Count}개: {string.Join(", ", added)}\n" +
+                      $"  버림 {removed.Count}개 (코드에 없는 필드): {string.Join(", ", removed)}");
+        }
+
+        /// <summary>애셋 YAML의 최상위 직렬화 필드 이름(들여쓰기 두 칸짜리 키). 다시 쓰기 전후 비교용.</summary>
+        private static HashSet<string> SerializedFieldNames(string assetPath)
+        {
+            var names = new HashSet<string>();
+            foreach (string line in File.ReadAllLines(assetPath))
+            {
+                // "  name:" 꼴. m_ 로 시작하는 유니티 내부 필드와 배열 원소("  - ")는 세지 않는다.
+                if (line.Length < 4 || line[0] != ' ' || line[1] != ' ' || line[2] == ' ') continue;
+                if (line.StartsWith("  m_") || line.StartsWith("  - ")) continue;
+
+                int colon = line.IndexOf(':');
+                if (colon > 2) names.Add(line.Substring(2, colon - 2));
+            }
+            return names;
+        }
+
         private static void EnsureGridMaterial()
         {
             var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);

@@ -12,13 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7ef31eb7c30f13b41ad6d4079d9d11bd, type: 3}
   m_Name: FirePalette
   m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Render.FirePalette
-  unburnt: {r: 0.25, g: 0.55, b: 0.2, a: 1}
   igniting: {r: 1, g: 0.75, b: 0.2, a: 1}
   burning: {r: 0.95, g: 0.42, b: 0.08, a: 1}
   burnt: {r: 0.08, g: 0.07, b: 0.07, a: 1}
-  nonFlammable: {r: 0.32, g: 0.34, b: 0.38, a: 1}
-  fuelShadeStrength: 0.35
-  shadeReferenceIntensity: 1.5
+  suppressed: {r: 0.42, g: 0.52, b: 0.58, a: 1}
+  smouldering: {r: 0.45, g: 0.22, b: 0.12, a: 1}
+  burningFadeStrength: 0.85
   naturalFuelColors:
   - fuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
     color: {r: 0.58, g: 0.58, b: 0.37, a: 1}
@@ -46,5 +45,49 @@ MonoBehaviour:
   - fuel: {fileID: 11400000, guid: 50b0f78fd6f322d4787257607f937d60, type: 2}
     color: {r: 0.62, g: 0.36, b: 0.33, a: 1}
   debugUnmappedFuel: {r: 1, g: 0, b: 1, a: 1}
+  fireStation: {r: 0.95, g: 0.95, b: 0.98, a: 1}
   water: {r: 0.16, g: 0.38, b: 0.72, a: 1}
   firebreak: {r: 0.42, g: 0.33, b: 0.24, a: 1}
+  contourIntervalMeters: 100
+  contourIntervalStep: 50
+  contourIntervalMin: 25
+  contourIntervalMax: 1000
+  normalContour: {r: 0.16, g: 0.13, b: 0.1, a: 1}
+  normalContourStrength: 0
+  blueprintBackground: {r: 0.04, g: 0.11, b: 0.13, a: 1}
+  blueprintTerrain: {r: 0.09, g: 0.24, b: 0.27, a: 1}
+  aircraftRotor: {r: 0.18, g: 0.19, b: 0.21, a: 1}
+  aircraftRotorDisc: {r: 0.72, g: 0.75, b: 0.78, a: 0.22}
+  blueprintContour: {r: 0.85, g: 0.95, b: 0.95, a: 1}
+  blueprintLinearFeature: {r: 0.3, g: 0.85, b: 0.85, a: 1}
+  analysisFade: 0.45
+  analysisEmission: 0.45
+  windWeak: {r: 0.35, g: 0.85, b: 0.35, a: 1}
+  windModerate: {r: 0.95, g: 0.9, b: 0.25, a: 1}
+  windStrong: {r: 0.95, g: 0.3, b: 0.2, a: 1}
+  windExtreme: {r: 0.05, g: 0.05, b: 0.06, a: 1}
+  windModerateSpeed: 25
+  windStrongSpeed: 55
+  windExtremeSpeed: 85
+  intensityLow: {r: 0.2, g: 0.25, b: 0.6, a: 1}
+  intensityMid: {r: 0.95, g: 0.75, b: 0.2, a: 1}
+  intensityHigh: {r: 1, g: 0.2, b: 0.1, a: 1}
+  fireTruck: {r: 1, g: 0.55, b: 0.6, a: 1}
+  fireTruckTank: {r: 0.96, g: 0.97, b: 0.93, a: 1}
+  fireTruckChassis: {r: 0.045, g: 0.06, b: 0.075, a: 1}
+  fireTruckBeacon: {r: 0.035, g: 0.25, b: 0.66, a: 1}
+  crewSquad: {r: 1, g: 0.55, b: 0.15, a: 1}
+  bulldozer: {r: 0.95, g: 0.8, b: 0.15, a: 1}
+  crewHelmet: {r: 1, g: 0.9, b: 0.25, a: 1}
+  waterPoint: {r: 0.2, g: 0.7, b: 0.95, a: 1}
+  selection: {r: 1, g: 1, b: 1, a: 1}
+  orderMarker: {r: 0.35, g: 1, b: 0.45, a: 1}
+  firebreakPlan: {r: 0.75, g: 0.6, b: 0.35, a: 1}
+  rangeRing: {r: 0.55, g: 0.85, b: 1, a: 1}
+  unitShadow: {r: 0.03, g: 0.03, b: 0.04, a: 1}
+  dangerZone: {r: 1, g: 0.15, b: 0.1, a: 1}
+  dangerZoneOpacity: 0.35
+  movePath: {r: 0.45, g: 0.8, b: 0.55, a: 1}
+  aircraft: {r: 0.85, g: 0.55, b: 1, a: 1}
+  retardant: {r: 0.85, g: 0.3, b: 0.35, a: 1}
+  retardantOpacity: 0.55
