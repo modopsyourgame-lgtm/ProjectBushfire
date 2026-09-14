@@ -5309,6 +5309,9 @@ namespace Bushfire.EditorTools
                     AppendShadowRingAlignment(report, camera, unitModels, units, renderer, grid,
                                               config, terrainHolder.transform, palette, cells);
 
+                // ── 4c. 소방서 사각 — 나무가 비었나 · 흰 판이 불을 가리나 ──
+                AppendStationSquareCheck(report, units, renderer, grid, palette);
+
                 // ── 5. 선택 표시가 대원에게도 걸리는가 ───────────────
                 report.AppendLine();
                 report.AppendLine("── 5. 선택 원과 발광 ──");
@@ -5806,6 +5809,98 @@ namespace Bushfire.EditorTools
                     " — 0이면 같은 프레임 값이다. 순서가 거꾸로였다면 고리가 {2:F1}px 뒤에 있었을 것이다",
                     mover.Name, (now - movedFrom).magnitude, movedPx, originGapCells));
             }
+        }
+
+        /// <summary>
+        /// 소방서 마커 사각(7×7)에 대한 둘 — 나무가 안 서는가 · 흰 판이 불을 안 가리는가.
+        ///
+        /// 소방서는 도로 셀 하나(FireStation.Cell)이고 사각의 나머지 48셀은 원래 연료
+        /// 그대로다. 전에는 그 위에 숲이 그대로 서 있었고, 흰 판이 연소·소진 색까지
+        /// 덮어 「소방서 옆이 타는데 화면에서는 흰색」이었다. 둘 다 렌더에서만 고쳤다
+        /// (TreeScatter.SetClearing · FillSquareUnburnt) — 시뮬은 그 셀을 여전히 태운다.
+        ///
+        /// 나무는 TreeScatter.BuildForTest로 그 사각만 만들어 센다. 「비워서 0」과
+        /// 「원래 숲이 없어서 0」을 가르려고 연료별 셀 수와 라이브러리의 그루 수로 낸
+        /// 「비우기 전 기대 그루 수」를 같이 찍는다.
+        /// 불은 사각 안의 가연 셀 하나에 실제로 붙이고 Refresh 뒤 텍스처 픽셀을 읽는다.
+        /// </summary>
+        private static void AppendStationSquareCheck(StringBuilder report, Units.UnitManager units,
+                                                     Render.FireGridRenderer renderer, FireGrid grid,
+                                                     Render.FirePalette palette)
+        {
+            report.AppendLine();
+            report.AppendLine("── 4c. 소방서 사각 — 나무 · 흰 판 ──");
+
+            if (units.Station == null || renderer.Trees == null || !renderer.Trees.Ready)
+            {
+                report.AppendLine("  소방서나 나무 스캐터가 없어 못 쟀다.");
+                return;
+            }
+
+            Vector2Int station = units.Station.Cell;
+            int size = renderer.StationSquareCells;
+            int half = size / 2;
+            int minX = station.x - half, maxX = station.x + half;
+            int minY = station.y - half, maxY = station.y + half;
+
+            // 연료별 셀 수와, 비우기 전이라면 섰을 그루 수(라이브러리 treesPerCell × 셀 수).
+            var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
+            var perFuel = new Dictionary<string, int>();
+            int expectedTrees = 0;
+            Vector2Int flammable = new(-1, -1);
+
+            for (int y = minY; y <= maxY; y++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+                Cell cell = grid.GetCell(x, y);
+                string name = cell.fuel != null ? cell.fuel.DisplayName : "없음";
+                perFuel[name] = perFuel.TryGetValue(name, out int n) ? n + 1 : 1;
+
+                if (library != null && cell.fuel != null)
+                    foreach (Render.TreeKind kind in library.Kinds)
+                        if (kind?.fuel == cell.fuel) expectedTrees += Mathf.Max(0, kind.treesPerCell);
+
+                if (flammable.x < 0 && cell.fuel != null && cell.fuel.Flammable && !grid.IsRoad(x, y) &&
+                    !cell.isWater && cell.state == CellState.Unburnt)
+                    flammable = new Vector2Int(x, y);
+            }
+
+            var fuels = new StringBuilder();
+            foreach (KeyValuePair<string, int> pair in perFuel)
+                fuels.Append(fuels.Length > 0 ? " · " : "").Append($"{pair.Key} {pair.Value}");
+
+            int trees = renderer.Trees.BuildForTest(minX, minY, maxX, maxY, 1f / 60f);
+
+            report.AppendLine($"  소방서 셀 ({station.x},{station.y}) · 사각 {size}×{size} = ({minX}..{maxX}, {minY}..{maxY}) · 연료: {fuels}");
+            report.AppendLine($"  나무  비우기 전 기대 {expectedTrees}그루 → 실측 {trees}그루 {(trees == 0 ? "✔" : "✘")}" +
+                              (expectedTrees == 0 ? "  (이 시드는 사각 안에 숲·관목이 없어 비우기가 안 걸린다 — 다른 시드로 볼 것)" : ""));
+
+            // ── 흰 판이 불을 가리나 ──
+            if (flammable.x < 0)
+            {
+                report.AppendLine("  불    사각 안에 붙일 가연 셀이 없다.");
+                return;
+            }
+
+            Color32 before = default;
+            renderer.Refresh();
+            before = renderer.PixelAt(flammable.x, flammable.y);
+
+            bool lit = grid.TryIgnite(flammable.x, flammable.y);
+            renderer.Refresh();
+            Color32 after = renderer.PixelAt(flammable.x, flammable.y);
+            Color32 expected = palette.ColorFor(grid.GetCell(flammable.x, flammable.y));
+            Color32 white = palette.FireStationColor;
+
+            bool hidden = Same(after, white);
+            bool shows = Same(after, expected);
+
+            report.AppendLine($"  불    ({flammable.x},{flammable.y})에 착화 {(lit ? "성공" : "실패")} · 붙이기 전 픽셀 {Rgb(before)} (흰 판 {Rgb(white)}) → " +
+                              $"붙인 뒤 {Rgb(after)} · 그 셀의 바닥색 {Rgb(expected)} → {(shows && !hidden ? "불이 보인다 ✔" : hidden ? "흰 판이 덮었다 ✘" : "둘 다 아니다 ✘")}");
+
+            static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
+            static string Rgb(Color32 c) => $"({c.r},{c.g},{c.b})";
         }
 
         /// <summary>월드 점의 화면 px(1080p 세로 기준, 중앙 원점, 위가 +y). 잉크·크기 계산과 같은 틀이다.</summary>

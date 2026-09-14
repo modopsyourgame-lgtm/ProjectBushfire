@@ -586,7 +586,30 @@ namespace Bushfire.Render
         }
 
         /// <summary>유닛을 붙인다. 없으면 격자만 그린다.</summary>
-        public void BindUnits(UnitManager unitManager) => units = unitManager;
+        public void BindUnits(UnitManager unitManager)
+        {
+            units = unitManager;
+
+            // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
+            // 같은 크기를 넘긴다 — 크기를 아는 곳은 여기 하나다.
+            if (units?.Station != null)
+            {
+                Vector2Int cell = units.Station.Cell;
+                int half = StationSquareCells / 2;
+                trees.SetClearing(cell.x - half, cell.y - half, cell.x + half, cell.y + half);
+            }
+        }
+
+        /// <summary>진단용 — 텍스처 버퍼에 마지막으로 찍힌 셀 색. <see cref="Refresh"/> 뒤에 읽는다.</summary>
+        public Color32 PixelAt(int x, int y) =>
+            buffer != null && grid != null && x >= 0 && y >= 0 && x < grid.Width && y < grid.Height
+                ? buffer[y * grid.Width + x] : default;
+
+        /// <summary>
+        /// 소방서 마커 사각의 한 변(셀). 흰 판 채움 · 나무 비우기 · 진단이 전부 이 값을 읽는다.
+        /// 급수점 사각(waterPointMarkerSize)보다 두 칸 크다 — 「출동 기점이라 한눈에 보여야 한다」.
+        /// </summary>
+        public int StationSquareCells => waterPointMarkerSize + 2;
 
         /// <summary>살수 조준처럼 선택 여부와 무관하게 위험 구역을 띄워야 할 때.</summary>
         public bool ForceDangerZone { get; set; }
@@ -623,14 +646,21 @@ namespace Bushfire.Render
             if (units.Station != null)
             {
                 // 채움은 면이라 텍스처가 맞다. 테두리만 리본으로 뺀다.
-                FillSquare(units.Station.Cell, waterPointMarkerSize + 2, Tint(palette.FireStationColor));
+                //
+                // <b>미착화 셀만 덮는다.</b> 소방서는 도로 셀 하나(FireStation.Cell)이고
+                // 이 사각의 나머지 48셀은 원래 연료 그대로라 탄다. 전에는 상태와
+                // 무관하게 덮어써서 「소방서 옆이 타는데 화면에서는 흰색 그대로」였다 —
+                // 연소·소진·진화 색이 마커 밑으로 사라졌다. 마커는 마커이고 불은
+                // 불이라, 셀이 미착화가 아니면 바닥색(DrawNormalBase)을 그대로 둔다.
+                // 나무도 같은 자리에서 안 세운다(BindUnits → TreeScatter.SetClearing).
+                FillSquareUnburnt(units.Station.Cell, StationSquareCells, Tint(palette.FireStationColor));
 
                 // 테두리는 소방서 자기 색이다. 소방차 색(FireTruckColor)을 빌려 쓰던 것을
                 // 뗐다 — 산호가 되자 소방서가 소방차와 같은 두 색 조합이 되어 육안에서
                 // 못 알아봤다. 한 팔레트 항목을 두 뜻에 쓰는 자리 목록은 CLAUDE.md에.
                 overlayLines.Layer(OverlayLines.LayerStation);
                 overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor),
-                                              units.Station.Cell, waterPointMarkerSize + 4);
+                                              units.Station.Cell, StationSquareCells + 2);
             }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
@@ -933,6 +963,25 @@ namespace Bushfire.Render
             for (int oy = -half; oy <= half; oy++)
                 for (int ox = -half; ox <= half; ox++)
                     SetPixel(center.x + ox, center.y + oy, color);
+        }
+
+        /// <summary>
+        /// <see cref="FillSquare"/>인데 <b>미착화 셀만</b> 칠한다. 착화·연소·소진·잔불·진화
+        /// 셀은 바닥색을 남긴다 — 마커가 불을 가리면 안 된다. 격자 밖 셀은 건너뛴다.
+        /// </summary>
+        private void FillSquareUnburnt(Vector2Int center, int size, Color32 color)
+        {
+            int half = size / 2;
+            for (int oy = -half; oy <= half; oy++)
+            {
+                for (int ox = -half; ox <= half; ox++)
+                {
+                    int x = center.x + ox, y = center.y + oy;
+                    if (x < 0 || y < 0 || x >= grid.Width || y >= grid.Height) continue;
+                    if (grid.GetCell(x, y).state != CellState.Unburnt) continue;
+                    SetPixel(x, y, color);
+                }
+            }
         }
 
         /// <summary>

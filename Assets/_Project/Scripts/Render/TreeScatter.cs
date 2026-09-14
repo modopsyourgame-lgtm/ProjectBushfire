@@ -407,6 +407,48 @@ namespace Bushfire.Render
         }
 
         /// <summary>
+        /// 나무를 세우지 않는 셀 사각형(격자, 양끝 포함). 소방서 마커 자리다.
+        ///
+        /// <b>렌더 전용이다.</b> 그 셀의 연료·상태는 그대로다 — 시뮬은 소방서 구역을
+        /// 모르고(FireStation은 도로 셀 하나다), 여기서 나무만 안 그린다. 마커(흰 판)
+        /// 위에 숲이 그대로 서 있던 것을 지우는 것이 전부이고, 그 셀은 여전히 탄다.
+        /// 시뮬에 비가연 블록을 찍는 안은 지도 중앙에 140m 방화 블록을 만들어 벤치를
+        /// 전부 다시 재야 하므로 안 골랐다.
+        ///
+        /// 사각형의 크기는 마커를 그리는 쪽(FireGridRenderer)이 준다 — 두 곳이 따로
+        /// 7을 알면 한쪽만 바뀌는 날이 온다.
+        /// </summary>
+        public void SetClearing(int minX, int minY, int maxX, int maxY)
+        {
+            var next = new RectInt(minX, minY, maxX - minX + 1, maxY - minY + 1);
+            if (hasClearing && next.Equals(clearing)) return;
+
+            RectInt previous = clearing;
+            bool hadClearing = hasClearing;
+            clearing = next;
+            hasClearing = true;
+
+            // 옛 자리와 새 자리에 걸치는 청크만 다시 만든다.
+            if (chunks == null) return;
+            foreach (Chunk chunk in chunks)
+            {
+                if (Overlaps(chunk, next) || (hadClearing && Overlaps(chunk, previous)))
+                    chunk.dirty = true;
+            }
+        }
+
+        private RectInt clearing;
+        private bool hasClearing;
+
+        private bool IsCleared(int x, int y) =>
+            hasClearing && x >= clearing.xMin && x < clearing.xMax &&
+            y >= clearing.yMin && y < clearing.yMax;
+
+        private static bool Overlaps(Chunk chunk, RectInt rect) =>
+            chunk.maxX >= rect.xMin && chunk.minX < rect.xMax &&
+            chunk.maxY >= rect.yMin && chunk.minY < rect.yMax;
+
+        /// <summary>
         /// 표시 과장이 바뀌었다. 나무가 서는 높이가 달라지므로 청크를 전부 다시 만든다.
         /// </summary>
         public void SetExaggeration(float exaggeration)
@@ -615,6 +657,9 @@ namespace Bushfire.Render
             {
                 for (int x = chunk.minX; x <= chunk.maxX; x++)
                 {
+                    // 소방서 마커 자리는 비운다(SetClearing). 연료·상태는 그대로다.
+                    if (IsCleared(x, y)) continue;
+
                     Cell cell = grid.GetCell(x, y);
                     if (cell.fuel == null ||
                         !kindByFuel.TryGetValue(cell.fuel, out TreeKind kind) ||
