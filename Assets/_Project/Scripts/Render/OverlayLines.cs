@@ -124,6 +124,9 @@ namespace Bushfire.Render
 
         private Camera activeCamera;
         private float halfWidthCells;
+
+        /// <summary>화면 1픽셀이 몇 셀인지의 절반. <see cref="Width"/>가 이걸 곱한다.</summary>
+        private float halfWidthPerPixel;
         private float dashCells;
         private float layerLift;
 
@@ -203,7 +206,8 @@ namespace Bushfire.Render
             LastWorldWidth = WorldWidthFor(zoomCells, screenHeight);
 
             // 셀 단위로 미리 바꿔 둔다. 꼭짓점마다 나누면 같은 나눗셈을 수만 번 한다.
-            halfWidthCells = config.OverlayLineWidthPixels * zoomCells / (2f * screenHeight);
+            halfWidthPerPixel = zoomCells / (2f * screenHeight);
+            halfWidthCells = config.OverlayLineWidthPixels * halfWidthPerPixel;
             dashCells = config.OverlayDashPixels * zoomCells / screenHeight;
 
             layerLift = 0f;
@@ -211,6 +215,23 @@ namespace Bushfire.Render
 
         /// <summary>다음 표시들이 놓일 층. 클수록 위에 온다.</summary>
         public void Layer(int index) => layerLift = index * LayerStep;
+
+        /// <summary>
+        /// 다음 표시들의 선 굵기(화면 픽셀). <see cref="Layer"/>와 같은 모양의
+        /// 세터다 — <b>부른 뒤로 계속 걸리므로 쓴 자리에서 되돌려야 한다</b>
+        /// (<see cref="WidthDefault"/>). <see cref="Begin"/>이 프레임마다
+        /// 애셋 값으로 되돌리므로 빠뜨려도 다음 프레임에는 낫는다.
+        ///
+        /// <b>이 축은 여태 아무 뜻도 안 쓰고 있었다.</b> 굵기가
+        /// <c>Begin</c>에서 프레임당 한 번 정해지는 전역이라 모든 리본이 같은
+        /// 3px였다. 그래서 <b>충돌할 것이 없는 유일한 「연하게」 축</b>이다 —
+        /// 아래 <see cref="For"/> 주석에 왜 알파도 흐림도 못 쓰는지 적어 뒀다.
+        /// </summary>
+        public void Width(float pixels) =>
+            halfWidthCells = Mathf.Max(0.1f, pixels) * halfWidthPerPixel;
+
+        /// <summary>굵기를 애셋 기본값(<c>OverlayLineWidthPixels</c>)으로 되돌린다.</summary>
+        public void WidthDefault() => Width(config.OverlayLineWidthPixels);
 
         /// <summary>모은 것을 그린다.</summary>
         public void End()
@@ -478,6 +499,27 @@ namespace Bushfire.Render
                                cell.y * cellSize);
         }
 
+        /// <summary>
+        /// 색 하나에 붙는 리본·재질을 찾거나 만든다.
+        ///
+        /// ── <b>「연하게」를 알파로 내려는 사람에게</b> ────────────────────
+        /// <b>알파는 여기서 아무 일도 안 한다.</b> 재질이
+        /// <c>URP/Unlit</c>의 <b>불투명</b> 변종이고 <c>_BaseColor</c> 하나만
+        /// 세운다 — <c>_Surface</c>·<c>_Blend</c>·<c>_ZWrite</c>·
+        /// <c>renderQueue</c>를 아무것도 안 건드리므로 알파가 버려진다.
+        /// 더 나쁜 것은 <b>사전 키가 <c>Color32</c>라 알파만 다른 색이 재질과
+        /// 드로우콜을 하나 더 만든다</b>는 것이다 — 화면은 그대로인데 비용만 는다.
+        /// 투명으로 돌리려면 표면 설정 넷에 렌더 순서까지 붙고, 그러면 겹친
+        /// 리본이 서로 비쳐 두 번 어두워진다.
+        ///
+        /// <b>흐림(<c>FirePalette.Fade</c>)도 못 쓴다.</b> 그건 알파가 아니라
+        /// 배경색 쪽으로 섞는 것인데, 쓰이는 네 자리가 전부 <b>계획·후보·빈 것</b>
+        /// 이라(지연제 계획 경로 · 목표 후보 셀 · 빈 급수점 · 분석 뷰 지형)
+        /// 표시 언어에서 <b>「아직 아니거나 비어 있음」</b>을 뜻한다.
+        /// 지금 일어나는 것에 씌우면 뜻이 충돌한다.
+        ///
+        /// <b>그래서 남는 축은 굵기다</b> — <see cref="Width"/>를 볼 것.
+        /// </summary>
         private Ribbon For(Color32 color)
         {
             if (ribbons.TryGetValue(color, out Ribbon ribbon)) return ribbon;

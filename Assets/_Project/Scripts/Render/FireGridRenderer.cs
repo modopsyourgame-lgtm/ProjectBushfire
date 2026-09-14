@@ -772,6 +772,34 @@ namespace Bushfire.Render
                     overlayLines.Layer(OverlayLines.LayerSelection);
                     overlayLines.AddRing(palette.RangeRingColor, unit.Position,
                                          simConfig.SelectionRingRadiusCells);
+
+                    // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.
+                    //
+                    // 예전에 이 자리에서 사거리를 그리다 없앴다 — 반지름 10셀은
+                    // 지름 400m라 일반 줌에서 450px, 화면 세로의 42%다. 유닛
+                    // 전부에게 그리면 화면이 원으로 덮인다. 「선택했을 때만」이
+                    // 그것을 1~3개로 줄인다.
+                    //
+                    // <b>연하게 = 가늘게다.</b> 흐림은 「계획」, 알파는 아예 안
+                    // 듣는다 — 근거는 OverlayLines.For 주석에 있다. 굵기는
+                    // 여태 아무 뜻도 안 쓰던 축이라 충돌할 것이 없다.
+                    //
+                    // 그래서 <b>굵기가 두 원을 가른다</b> — 선택 원 3px(굵다 =
+                    // 「이걸 고름」), 사거리 원 1.5px(가늘다 = 「닿는 데까지」).
+                    // 색은 둘 다 RangeRingColor다. 팔레트 항목이 안 늘고,
+                    // 같은 색이라 한 식구로 읽힌다.
+                    //
+                    // 굵기를 애셋에서 <b>받아 쓴다</b> — 0.5배라고 적어 두면
+                    // OverlayLineWidthPixels를 바꿔도 비가 유지된다. 1.5px를
+                    // 박아 두면 그날 이 자리만 안 따라온다.
+                    if (unit is FireTruck { Lost: false })
+                    {
+                        overlayLines.Width(
+                            simConfig.OverlayLineWidthPixels * RangeRingWidthFraction);
+                        overlayLines.AddRing(palette.RangeRingColor, unit.Position,
+                                             simConfig.SprayRangeCells);
+                        overlayLines.WidthDefault();
+                    }
                 }
 
                 // 탑승한 대원은 소방차와 겹치므로 따로 그리지 않는다.
@@ -870,6 +898,9 @@ namespace Bushfire.Render
 
         /// <summary>소방차 밑그림자 고리의 반지름(셀). 차를 겨우 감싼다.</summary>
         private const float TruckShadowRadiusCells = 0.35f;
+
+        /// <summary>살수 사거리 원의 굵기 — 기본 오버레이 굵기의 몇 배인가.</summary>
+        private const float RangeRingWidthFraction = 0.5f;
 
         /// <summary>분석 모드면 색을 배경 쪽으로 눌러 데이터 레이어가 우선 읽히게 한다.</summary>
         private Color32 Tint(Color32 color) => AnalysisMode ? palette.Fade(color) : color;
