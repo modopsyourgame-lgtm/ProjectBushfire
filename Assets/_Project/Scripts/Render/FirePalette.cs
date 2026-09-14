@@ -199,7 +199,34 @@ namespace Bushfire.Render
 
 
         [Header("유닛")]
-        [SerializeField] private Color fireTruck = new Color(0.90f, 0.15f, 0.15f);
+        [Tooltip("소방차 차체(BrigadeTanker_B의 Body 슬롯 — 캡·장비함·바퀴 덮개·펌프 하우징).\n" +
+                 "산호색이다. 전에는 빨강 (0.90, 0.15, 0.15)이었는데 위험 구역 (1.00, 0.15, 0.10)·\n" +
+                 "연소중 (0.95, 0.42, 0.08)과 색이 거의 같았고, 흑백 휘도(Y 0.18)로는 초지(0.20)와도 같았다.\n" +
+                 "산호 (1.00, 0.55, 0.60)는 Y 0.42로 그 셋과 갈린다. 대신 대원 주황 (1.00, 0.55, 0.15)과\n" +
+                 "흑백에서는 같은 값(0.40)이 된다 — 두 겹침 중 불 쪽을 끊은 것이다. 소방차는 불 옆에 있는\n" +
+                 "시간이 길고, 대원과는 크기·모양(14.9×4.9px 대 5.9×8.2px 덩어리)으로 갈리지만 불은\n" +
+                 "셀 덩어리라 형태로 안 갈린다. 원래 물음이 「소방차가 안 보인다」였고 0.18 → 0.42가 그 답이다.")]
+        [SerializeField] private Color fireTruck = new Color(1.00f, 0.55f, 0.60f);
+
+        [Tooltip("소방차의 밝은 부분(Light 슬롯 — 물탱크 전체·주입구·장비함 넓은 패널·뒤 범퍼·전조등).\n" +
+                 "물탱크는 캡보다 밝아야 앞뒤가 갈린다. MTL 미리보기 값 그대로이고 휘도 Y 0.92는 차체(0.42)의\n" +
+                 "2.2배다 — 코덱스가 14×4px 흑백 판독을 검증한 값. 선택 발광이 흰색으로 날아가면\n" +
+                 "(0.86, 0.87, 0.82)로 톤다운하는 손잡이가 있다. 육안 뒤에 정한다.")]
+        [SerializeField] private Color fireTruckTank = new Color(0.96f, 0.97f, 0.93f);
+
+        [Tooltip("소방차의 어두운 부분(Dark 슬롯 — 캡 뒤 연결 통로·섀시·타이어·창문·앞 범퍼·작업대·호스릴·경광등 받침).\n" +
+                 "역할은 캡과 탱크 사이의 간격을 만드는 것이다. 둘 다 밝아져도 남는 어두운 구분선이라\n" +
+                 "거의 검정이어야 한다. 휘도 Y 0.005로 밑그림자(0.002)와 탄 셀(0.006) 사이다.\n" +
+                 "선택 발광(자기 색 × 1.6)이 걸려도 0.12에 머물러 간격이 산다. 최대 확대에서 창문·통로가\n" +
+                 "검정 구멍으로 보이면 (0.10, 0.11, 0.13)로 올리는 손잡이가 있다. 육안 뒤에 정한다.")]
+        [SerializeField] private Color fireTruckChassis = new Color(0.045f, 0.060f, 0.075f);
+
+        [Tooltip("소방차 캡 지붕의 경광등 바(Beacon 슬롯). 파랑이다 — 불·위험 구역(빨강)·대원(주황)·\n" +
+                 "불도저(노랑)와 전부 갈리는 유일한 찬색. 일반 줌에서는 2.5×0.6px라 안 보이고\n" +
+                 "최대 확대(20×5px)에서 「이게 소방차다」를 굳히는 용도다. 물색과 같은 계열이지만\n" +
+                 "5px 막대를 물로 읽을 자리는 없다. 발광·점멸은 없다.")]
+        [SerializeField] private Color fireTruckBeacon = new Color(0.035f, 0.25f, 0.66f);
+
         // 대원은 주황. 노랑이었는데 불도저를 노랑으로 잡으면서 갈라 놓았다.
         [SerializeField] private Color crewSquad = new Color(1.00f, 0.55f, 0.15f);
 
@@ -208,7 +235,7 @@ namespace Bushfire.Render
 
         [Tooltip("대원을 태운 소방차에 붙는 안전헬멧 표식.\n" +
                  "불도저 노랑과 이웃한 색이라 일부러 더 밝고 옅게 잡았다 —\n" +
-                 "표식은 소방차(빨강) 옆에 붙고 불도저는 따로 서 있어 자리로도 갈린다.")]
+                 "표식은 소방차(산호) 옆에 붙고 불도저는 따로 서 있어 자리로도 갈린다.")]
         [SerializeField] private Color crewHelmet = new Color(1.00f, 0.90f, 0.25f);
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
@@ -249,7 +276,18 @@ namespace Bushfire.Render
         [Range(0f, 1f)]
         [SerializeField] private float retardantOpacity = 0.55f;
 
+        /// <summary>소방차 차체(Body 슬롯). 산호색 — 왜 빨강이 아닌지는 필드 툴팁에.</summary>
         public Color32 FireTruckColor => fireTruck;
+
+        /// <summary>소방차 물탱크·밝은 장비(Light 슬롯). 차체보다 밝아야 앞뒤가 갈린다.</summary>
+        public Color32 FireTruckTankColor => fireTruckTank;
+
+        /// <summary>소방차 섀시·타이어·창문·캡 뒤 통로(Dark 슬롯). 캡과 탱크 사이의 간격을 만든다.</summary>
+        public Color32 FireTruckChassisColor => fireTruckChassis;
+
+        /// <summary>소방차 경광등 바(Beacon 슬롯).</summary>
+        public Color32 FireTruckBeaconColor => fireTruckBeacon;
+
         public Color32 CrewSquadColor => crewSquad;
 
         /// <summary>불도저 몸통 색.</summary>
