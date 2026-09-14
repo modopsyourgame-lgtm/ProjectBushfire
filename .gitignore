@@ -52,3 +52,7 @@ crashlytics-build.properties
 
 # 벤치 산출물
 *.csv
+
+# 외부 납품물의 zip 원본. 풀어 놓은 파일을 추적하므로 zip은 넣지 않는다.
+/Deliverables/**/*.zip
+/Deliverables/*.zip

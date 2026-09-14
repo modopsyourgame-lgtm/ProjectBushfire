@@ -1,0 +1,227 @@
+{
+  "triangles": 682,
+  "triangle_limit": 800,
+  "positions": 412,
+  "bounds_min_xyz_m": [
+    -1.25,
+    0.0,
+    -4.25
+  ],
+  "bounds_max_xyz_m": [
+    1.25,
+    2.6,
+    4.25
+  ],
+  "front": "+Z",
+  "up": "+Y",
+  "ground_y": 0,
+  "baked_scale": 1,
+  "slots": {
+    "Body": {
+      "triangles": 340,
+      "parts": [
+        "cab_beveled_shell",
+        "cab_window_pillars",
+        "rear_pump_housing",
+        "side_equipment_lockers",
+        "wheel_guards"
+      ],
+      "preview_srgb": [
+        1.0,
+        0.55,
+        0.6
+      ],
+      "relative_luminance": 0.42389221910845026
+    },
+    "Light": {
+      "triangles": 108,
+      "parts": [
+        "headlamps",
+        "locker_broad_panels",
+        "rear_bumper",
+        "tank_filler_hatch",
+        "water_tank"
+      ],
+      "preview_srgb": [
+        0.96,
+        0.97,
+        0.93
+      ],
+      "relative_luminance": 0.92235522004995
+    },
+    "Dark": {
+      "triangles": 206,
+      "parts": [
+        "cab_to_tank_gap",
+        "chassis",
+        "front_bumper",
+        "lightbar_mount",
+        "rear_hose_reel",
+        "rear_work_deck",
+        "side_windows",
+        "tires",
+        "windshield"
+      ],
+      "preview_srgb": [
+        0.045,
+        0.06,
+        0.075
+      ],
+      "relative_luminance": 0.004720612315362369
+    },
+    "Beacon": {
+      "triangles": 28,
+      "parts": [
+        "roof_lightbar"
+      ],
+      "preview_srgb": [
+        0.035,
+        0.25,
+        0.66
+      ],
+      "relative_luminance": 0.06534599705523642
+    }
+  },
+  "validation": {
+    "all_faces_triangles": true,
+    "nondegenerate_triangles": true,
+    "normal_winding_agreement": true,
+    "exact_bounds": true,
+    "four_materials": true,
+    "mtl_reparsed": true,
+    "closed_solid_shells_and_positive_volume": true
+  },
+  "part_validation": {
+    "cab_beveled_shell": {
+      "triangles": 60,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "cab_to_tank_gap": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "cab_window_pillars": {
+      "triangles": 4,
+      "surface_type": "intentional opaque surface panel",
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "chassis": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "front_bumper": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "headlamps": {
+      "triangles": 4,
+      "surface_type": "intentional opaque surface panel",
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "lightbar_mount": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "locker_broad_panels": {
+      "triangles": 4,
+      "surface_type": "intentional opaque surface panel",
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "rear_bumper": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "rear_hose_reel": {
+      "triangles": 28,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "rear_pump_housing": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "rear_work_deck": {
+      "triangles": 12,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "roof_lightbar": {
+      "triangles": 28,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "side_equipment_lockers": {
+      "triangles": 88,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "side_windows": {
+      "triangles": 4,
+      "surface_type": "intentional opaque surface panel",
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "tank_filler_hatch": {
+      "triangles": 28,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "tires": {
+      "triangles": 112,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "water_tank": {
+      "triangles": 60,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "wheel_guards": {
+      "triangles": 176,
+      "surface_type": "closed shell(s)",
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "windshield": {
+      "triangles": 2,
+      "surface_type": "intentional opaque surface panel",
+      "boundary_edges": 4,
+      "nonmanifold_edges": 0
+    }
+  },
+  "preview": {
+    "source": "reparsed delivered OBJ",
+    "tilt_degrees": 75,
+    "projection": "perspective, weak at distance 200m; fitted uniformly to requested canvas",
+    "lighting": "linear Lambert: 0.34 ambient + 0.66 directional; no shadows, no bloom, no outlines",
+    "not_unity_render": true
+  },
+  "sha256": {
+    "BrigadeTanker_B.obj": "ea78c48e8f48aa119f302c7b745746af10e31e759eb5a16f18f82acfa697912a",
+    "BrigadeTanker_B.mtl": "dbbfbdfe90abdafba1bc11eb2fa524e729c917ae30fbb9cb61de4e5f118e7510"
+  }
+}
