@@ -56,3 +56,6 @@ crashlytics-build.properties
 # 외부 납품물의 zip 원본. 풀어 놓은 파일을 추적하므로 zip은 넣지 않는다.
 /Deliverables/**/*.zip
 /Deliverables/*.zip
+
+# 납품물 폴더의 파이썬 캐시
+/Deliverables/**/__pycache__/

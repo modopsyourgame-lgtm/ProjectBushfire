@@ -1,0 +1,497 @@
+{
+  "triangles": 634,
+  "triangle_limit": 800,
+  "positions": 524,
+  "bounds_min_xyz_m": [
+    -1.25,
+    0.0,
+    -4.25
+  ],
+  "bounds_max_xyz_m": [
+    1.25,
+    2.6,
+    4.25
+  ],
+  "front": "+Z",
+  "up": "+Y",
+  "ground_y": 0,
+  "baked_scale": 1,
+  "slots": {
+    "Body": {
+      "triangles": 180,
+      "parts": [
+        "equipment_block",
+        "ladder_mounts",
+        "upright_flat_front_cab",
+        "wheel_guards",
+        "window_pillars"
+      ],
+      "preview_srgb": [
+        1.0,
+        0.55,
+        0.6
+      ],
+      "relative_luminance": 0.42389221910845026
+    },
+    "Light": {
+      "triangles": 150,
+      "parts": [
+        "headlamps",
+        "ladder_longitudinal_rails",
+        "ladder_rungs",
+        "lower_continuous_stripe",
+        "rear_pump_shutter",
+        "shutter_1",
+        "shutter_2",
+        "shutter_3"
+      ],
+      "preview_srgb": [
+        0.88,
+        0.91,
+        0.94
+      ],
+      "relative_luminance": 0.7992611681759653
+    },
+    "Dark": {
+      "triangles": 248,
+      "parts": [
+        "beacon_bases",
+        "cab_equipment_gap",
+        "chassis",
+        "front_bumper",
+        "front_grille",
+        "front_windshield",
+        "rear_bumper",
+        "shutter_recess_lines",
+        "side_windows",
+        "tires"
+      ],
+      "preview_srgb": [
+        0.045,
+        0.06,
+        0.075
+      ],
+      "relative_luminance": 0.004720612315362369
+    },
+    "Beacon": {
+      "triangles": 56,
+      "parts": [
+        "separate_blue_beacons"
+      ],
+      "preview_srgb": [
+        0.035,
+        0.25,
+        0.66
+      ],
+      "relative_luminance": 0.06534599705523642
+    }
+  },
+  "parts": {
+    "beacon_bases": {
+      "triangles": 24,
+      "material": "Dark",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "cab_equipment_gap": {
+      "triangles": 12,
+      "material": "Dark",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "chassis": {
+      "triangles": 12,
+      "material": "Dark",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "equipment_block": {
+      "triangles": 44,
+      "material": "Body",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "front_bumper": {
+      "triangles": 12,
+      "material": "Dark",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "front_grille": {
+      "triangles": 2,
+      "material": "Dark",
+      "intentional_surface_panel": true,
+      "boundary_edges": 4,
+      "nonmanifold_edges": 0
+    },
+    "front_windshield": {
+      "triangles": 2,
+      "material": "Dark",
+      "intentional_surface_panel": true,
+      "boundary_edges": 4,
+      "nonmanifold_edges": 0
+    },
+    "headlamps": {
+      "triangles": 4,
+      "material": "Light",
+      "intentional_surface_panel": true,
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "ladder_longitudinal_rails": {
+      "triangles": 24,
+      "material": "Light",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "ladder_mounts": {
+      "triangles": 24,
+      "material": "Body",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "ladder_rungs": {
+      "triangles": 96,
+      "material": "Light",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "lower_continuous_stripe": {
+      "triangles": 12,
+      "material": "Light",
+      "intentional_surface_panel": true,
+      "boundary_edges": 24,
+      "nonmanifold_edges": 0
+    },
+    "rear_bumper": {
+      "triangles": 12,
+      "material": "Dark",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "rear_pump_shutter": {
+      "triangles": 2,
+      "material": "Light",
+      "intentional_surface_panel": true,
+      "boundary_edges": 4,
+      "nonmanifold_edges": 0
+    },
+    "separate_blue_beacons": {
+      "triangles": 56,
+      "material": "Beacon",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "shutter_1": {
+      "triangles": 4,
+      "material": "Light",
+      "intentional_surface_panel": true,
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "shutter_2": {
+      "triangles": 4,
+      "material": "Light",
+      "intentional_surface_panel": true,
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "shutter_3": {
+      "triangles": 4,
+      "material": "Light",
+      "intentional_surface_panel": true,
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "shutter_recess_lines": {
+      "triangles": 56,
+      "material": "Dark",
+      "intentional_surface_panel": true,
+      "boundary_edges": 112,
+      "nonmanifold_edges": 0
+    },
+    "side_windows": {
+      "triangles": 4,
+      "material": "Dark",
+      "intentional_surface_panel": true,
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    },
+    "tires": {
+      "triangles": 112,
+      "material": "Dark",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "upright_flat_front_cab": {
+      "triangles": 60,
+      "material": "Body",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "wheel_guards": {
+      "triangles": 48,
+      "material": "Body",
+      "intentional_surface_panel": false,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0
+    },
+    "window_pillars": {
+      "triangles": 4,
+      "material": "Body",
+      "intentional_surface_panel": true,
+      "boundary_edges": 8,
+      "nonmanifold_edges": 0
+    }
+  },
+  "validation": {
+    "all_faces_triangular": true,
+    "nondegenerate": true,
+    "normals_match_winding": true,
+    "closed_solids_positive_volume": true,
+    "four_named_slots": true,
+    "visible_sum_equals_whole_ink": true
+  },
+  "render_predictions": {
+    "normal": {
+      "old": {
+        "visible_px2": {
+          "Body": 17.92586662379905,
+          "Light": 22.706988892587603,
+          "Dark": 10.49351625628803,
+          "Beacon": 1.4748848750876167
+        },
+        "sum_px2": 52.6012566477623,
+        "actual_vertex_bounds_px": [
+          4.149921832322623,
+          13.743589703276918
+        ],
+        "part_visible_px2": {
+          "front_bumper": 0.699567750419202,
+          "cab_beveled_shell": 13.465565234183618,
+          "windshield": 0.24507150492392427,
+          "side_windows": 0.6639209860666313,
+          "wheel_guards": 0.4188494811427068,
+          "tires": 0.3787468712460648,
+          "lightbar_mount": 0.34310010689349396,
+          "roof_lightbar": 1.4748848750876167,
+          "cab_window_pillars": 0.0356467643525708,
+          "cab_to_tank_gap": 4.366728633189924,
+          "chassis": 0.5391573108326334,
+          "water_tank": 20.59046225915371,
+          "side_equipment_lockers": 3.248311401628013,
+          "tank_filler_hatch": 0.44558455440713496,
+          "rear_hose_reel": 1.336753663221405,
+          "rear_work_deck": 1.920469429494752,
+          "rear_pump_housing": 0.7574937424921295,
+          "rear_bumper": 1.6709420790267566
+        },
+        "steps": 160
+      },
+      "new": {
+        "visible_px2": {
+          "Body": 41.16054767740194,
+          "Light": 5.214152583831128,
+          "Dark": 6.500702830406315,
+          "Beacon": 1.3545018441055667
+        },
+        "sum_px2": 54.22990493574495,
+        "actual_vertex_bounds_px": [
+          4.149853452265723,
+          13.972870100814106
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 16.480527454368065,
+          "side_windows": 0.1676139405749363,
+          "beacon_bases": 0.2310354316032906,
+          "separate_blue_beacons": 1.3545018441055667,
+          "wheel_guards": 0.6387450167855679,
+          "tires": 0.19479457958708818,
+          "window_pillars": 0.009060213004050612,
+          "cab_equipment_gap": 3.77357871618708,
+          "chassis": 0.6840460818058212,
+          "equipment_block": 23.2892775269121,
+          "ladder_longitudinal_rails": 2.0294877129073368,
+          "ladder_rungs": 1.5628867431987303,
+          "ladder_mounts": 0.7429374663321502,
+          "rear_pump_shutter": 1.3137308855873386,
+          "lower_continuous_stripe": 0.3080472421377208,
+          "rear_bumper": 1.4496340806480978
+        },
+        "steps": 160
+      },
+      "new_640grid": {
+        "visible_px2": {
+          "Body": 40.89581957868982,
+          "Light": 5.112508319191934,
+          "Dark": 6.738250290106266,
+          "Beacon": 1.3349657598155824
+        },
+        "sum_px2": 54.0815439478036,
+        "actual_vertex_bounds_px": [
+          4.149853452265723,
+          13.972870100814106
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 16.251473944359404,
+          "side_windows": 0.12231287555468326,
+          "beacon_bases": 0.3451374891230529,
+          "separate_blue_beacons": 1.3349657598155824,
+          "wheel_guards": 0.7092447992233368,
+          "tires": 0.1826199183628951,
+          "window_pillars": 0.010192739629556937,
+          "cab_equipment_gap": 3.8449278935939786,
+          "chassis": 0.6653593924849668,
+          "equipment_block": 23.274271549124133,
+          "ladder_longitudinal_rails": 2.052987640386593,
+          "ladder_rungs": 1.5628867431987306,
+          "ladder_mounts": 0.6506365463533845,
+          "shutter_1": 0.022084269197373364,
+          "rear_pump_shutter": 1.3193935187148704,
+          "shutter_recess_lines": 0.06596967593574352,
+          "lower_continuous_stripe": 0.15515614769436673,
+          "rear_bumper": 1.511923045050946
+        },
+        "steps": 640
+      },
+      "old_640grid": {
+        "visible_px2": {
+          "Body": 18.394287386619546,
+          "Light": 22.704482479469057,
+          "Dark": 10.03818453975324,
+          "Beacon": 1.4757203461271302
+        },
+        "sum_px2": 52.612674751968974,
+        "actual_vertex_bounds_px": [
+          4.149921832322623,
+          13.743589703276918
+        ],
+        "part_visible_px2": {
+          "front_bumper": 0.6179700788933954,
+          "cab_beveled_shell": 13.822589858402338,
+          "windshield": 0.12364971384797997,
+          "side_windows": 0.548625982613785,
+          "wheel_guards": 0.5528033378113519,
+          "roof_lightbar": 1.4757203461271302,
+          "lightbar_mount": 0.26150243536768736,
+          "tires": 0.2963137286807447,
+          "cab_window_pillars": 0.038988648510624314,
+          "cab_to_tank_gap": 4.283738509931594,
+          "chassis": 0.5739686041456908,
+          "water_tank": 20.664540691323893,
+          "side_equipment_lockers": 3.176460892229865,
+          "tank_filler_hatch": 0.45087587099071985,
+          "rear_hose_reel": 1.2910812463946737,
+          "rear_work_deck": 2.0413342398776875,
+          "rear_pump_housing": 0.8034446496653654,
+          "rear_bumper": 1.5890659171544455
+        },
+        "steps": 640
+      }
+    },
+    "max": {
+      "old": {
+        "visible_px2": {
+          "Body": 1184.010226008219,
+          "Light": 1504.3517421044842,
+          "Dark": 636.3107640019546,
+          "Beacon": 96.77286928476813
+        },
+        "sum_px2": 3421.445601399426,
+        "actual_vertex_bounds_px": [
+          33.72413865291604,
+          110.63298688488982
+        ],
+        "part_visible_px2": {
+          "front_bumper": 23.610248229115122,
+          "cab_beveled_shell": 895.7320099761826,
+          "windshield": 16.03165003211521,
+          "side_windows": 34.39517643253808,
+          "wheel_guards": 29.14845460384583,
+          "lightbar_mount": 7.287113650961458,
+          "roof_lightbar": 96.77286928476813,
+          "tires": 23.610248229115125,
+          "cab_window_pillars": 2.3318763683076664,
+          "cab_to_tank_gap": 279.82516419692,
+          "chassis": 35.56111461669191,
+          "water_tank": 1365.0221290981005,
+          "side_equipment_lockers": 209.86887314768995,
+          "tank_filler_hatch": 30.022908241961215,
+          "rear_hose_reel": 90.36020927192209,
+          "rear_work_deck": 125.62983934257554,
+          "rear_pump_housing": 46.92901191219179,
+          "rear_bumper": 109.30670476442187
+        },
+        "steps": 160
+      },
+      "new": {
+        "visible_px2": {
+          "Body": 2725.5080124236074,
+          "Light": 300.6140799346751,
+          "Dark": 441.9742722849091,
+          "Beacon": 86.48619363199977
+        },
+        "sum_px2": 3554.5825582751913,
+        "actual_vertex_bounds_px": [
+          33.719623417869435,
+          113.20771891957637
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 1074.2181705602177,
+          "side_windows": 5.368108570262055,
+          "separate_blue_beacons": 86.48619363199977,
+          "beacon_bases": 21.47243428104822,
+          "wheel_guards": 36.38384697622059,
+          "tires": 13.420271425655136,
+          "cab_equipment_gap": 243.35425518521316,
+          "chassis": 45.032466339420566,
+          "equipment_block": 1579.7150609265614,
+          "ladder_longitudinal_rails": 140.7637358424272,
+          "ladder_mounts": 35.190933960606806,
+          "ladder_rungs": 102.88874759668937,
+          "shutter_recess_lines": 17.89369523420685,
+          "shutter_1": 4.175195554648265,
+          "rear_pump_shutter": 52.786400940910205,
+          "rear_bumper": 95.4330412491032
+        },
+        "steps": 160
+      }
+    }
+  },
+  "provided_unity_measurement": {
+    "Body": 18.9,
+    "Light": 22.7,
+    "Dark": 9.8,
+    "Beacon": 1.2,
+    "reported_total": 52.7
+  },
+  "camera": {
+    "tilt_degrees": 75,
+    "fov_degrees": 45,
+    "viewport_height": 1080,
+    "aspect": 1.7777777777777777,
+    "normal_visible_cells": 48,
+    "max_visible_cells": 6,
+    "cell_meters": 20,
+    "display_scale": 1.5,
+    "heading_degrees": 0,
+    "surface": "flat, vehicle origin at camera ground target"
+  },
+  "prediction_method": "Same repository camera-height formula. 160x160 grid over projected actual vertices, nearest depth owner only, no backface rejection (matching probe). Supplementary 640x640 check. Not a Unity render.",
+  "sha256": {
+    "BrigadeTanker_B.obj": "636e8053b4f53552bafbf23f1466578f8473a60e419a012ca5ff4c5bebaf99e8",
+    "BrigadeTanker_B.mtl": "45b206ddab7b596b0a446f427dc77cd214945553001adb5228b61bb2c7bae227"
+  }
+}

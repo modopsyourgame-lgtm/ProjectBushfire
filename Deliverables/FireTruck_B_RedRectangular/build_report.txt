@@ -1,0 +1,278 @@
+{
+  "triangles": 662,
+  "slots": {
+    "Body": {
+      "triangles": 204,
+      "parts": [
+        "continuous_body_sills",
+        "equipment_block",
+        "ladder_mounts",
+        "upright_flat_front_cab",
+        "wheel_guards",
+        "window_pillars"
+      ],
+      "preview_srgb": [
+        0.86,
+        0.045,
+        0.025
+      ],
+      "relative_luminance": 0.1537100683549878
+    },
+    "Light": {
+      "triangles": 166,
+      "parts": [
+        "front_bumper",
+        "headlamps",
+        "ladder_longitudinal_rails",
+        "ladder_rungs",
+        "lower_continuous_stripe",
+        "rear_pump_shutter",
+        "shutter_1",
+        "shutter_2",
+        "shutter_3"
+      ],
+      "preview_srgb": [
+        0.88,
+        0.9,
+        0.92
+      ],
+      "relative_luminance": 0.7820207217318973
+    },
+    "Dark": {
+      "triangles": 236,
+      "parts": [
+        "beacon_bases",
+        "cab_equipment_gap",
+        "chassis",
+        "front_grille",
+        "front_windshield",
+        "rear_bumper",
+        "shutter_recess_lines",
+        "side_windows",
+        "tires"
+      ],
+      "preview_srgb": [
+        0.045,
+        0.06,
+        0.075
+      ],
+      "relative_luminance": 0.004720612315362369
+    },
+    "Beacon": {
+      "triangles": 56,
+      "parts": [
+        "separate_blue_beacons"
+      ],
+      "preview_srgb": [
+        0.035,
+        0.25,
+        0.66
+      ],
+      "relative_luminance": 0.06534599705523642
+    }
+  },
+  "predictions": {
+    "normal": {
+      "old": {
+        "visible_px2": {
+          "Body": 41.16054767740194,
+          "Light": 5.214152583831128,
+          "Dark": 6.500702830406315,
+          "Beacon": 1.3545018441055667
+        },
+        "sum_px2": 54.22990493574495,
+        "actual_vertex_bounds_px": [
+          4.149853452265723,
+          13.972870100814106
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 16.480527454368065,
+          "side_windows": 0.1676139405749363,
+          "beacon_bases": 0.2310354316032906,
+          "separate_blue_beacons": 1.3545018441055667,
+          "wheel_guards": 0.6387450167855679,
+          "tires": 0.19479457958708818,
+          "window_pillars": 0.009060213004050612,
+          "cab_equipment_gap": 3.77357871618708,
+          "chassis": 0.6840460818058212,
+          "equipment_block": 23.2892775269121,
+          "ladder_longitudinal_rails": 2.0294877129073368,
+          "ladder_rungs": 1.5628867431987303,
+          "ladder_mounts": 0.7429374663321502,
+          "rear_pump_shutter": 1.3137308855873386,
+          "lower_continuous_stripe": 0.3080472421377208,
+          "rear_bumper": 1.4496340806480978
+        },
+        "steps": 160
+      },
+      "new": {
+        "visible_px2": {
+          "Body": 43.995129857498405,
+          "Light": 5.19459475250059,
+          "Dark": 5.394386858365999,
+          "Beacon": 1.3531374442702586
+        },
+        "sum_px2": 55.937248912635255,
+        "actual_vertex_bounds_px": [
+          4.149853452265723,
+          14.005636718661858
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 19.021116624322516,
+          "side_windows": 0.22703648393796283,
+          "beacon_bases": 0.3950434820520553,
+          "separate_blue_beacons": 1.3531374442702586,
+          "wheel_guards": 0.6266206956687774,
+          "tires": 0.20887356522292583,
+          "window_pillars": 0.009081459357518513,
+          "continuous_body_sills": 0.20433283554416654,
+          "cab_equipment_gap": 2.8606596976183316,
+          "equipment_block": 23.35751346753762,
+          "ladder_longitudinal_rails": 2.002461788332832,
+          "ladder_rungs": 1.5665517391719435,
+          "ladder_mounts": 0.776464775067833,
+          "rear_pump_shutter": 1.3168116068401845,
+          "lower_continuous_stripe": 0.3087696181556294,
+          "rear_bumper": 1.4530334972029622,
+          "chassis": 0.24974013233175912
+        },
+        "steps": 160
+      },
+      "new_640grid": {
+        "visible_px2": {
+          "Body": 44.14696050613193,
+          "Light": 5.202257233833495,
+          "Dark": 5.0912931523088165,
+          "Beacon": 1.3369610947896784
+        },
+        "sum_px2": 55.777471987063926,
+        "actual_vertex_bounds_px": [
+          4.149853452265723,
+          14.005636718661858
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 19.26432945774107,
+          "side_windows": 0.11635619801820594,
+          "separate_blue_beacons": 1.3369610947896784,
+          "beacon_bases": 0.33232465336419315,
+          "wheel_guards": 0.6847987946778802,
+          "tires": 0.180210209125758,
+          "window_pillars": 0.0022703648393796283,
+          "continuous_body_sills": 0.20149487949494202,
+          "cab_equipment_gap": 2.7712640820677588,
+          "equipment_block": 23.307565441071265,
+          "ladder_longitudinal_rails": 2.0578019312927105,
+          "ladder_rungs": 1.5665517391719437,
+          "ladder_mounts": 0.6865015683074152,
+          "shutter_1": 0.022136057183951376,
+          "rear_pump_shutter": 1.3224875189386336,
+          "shutter_recess_lines": 0.06612437594693167,
+          "lower_continuous_stripe": 0.23327998724625681,
+          "rear_bumper": 1.5001435676200894,
+          "chassis": 0.12487006616587955
+        },
+        "steps": 640
+      },
+      "old_640grid": {
+        "visible_px2": {
+          "Body": 40.89581957868982,
+          "Light": 5.112508319191934,
+          "Dark": 6.738250290106266,
+          "Beacon": 1.3349657598155824
+        },
+        "sum_px2": 54.0815439478036,
+        "actual_vertex_bounds_px": [
+          4.149853452265723,
+          13.972870100814106
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 16.251473944359404,
+          "side_windows": 0.12231287555468326,
+          "beacon_bases": 0.3451374891230529,
+          "separate_blue_beacons": 1.3349657598155824,
+          "wheel_guards": 0.7092447992233368,
+          "tires": 0.1826199183628951,
+          "window_pillars": 0.010192739629556937,
+          "cab_equipment_gap": 3.8449278935939786,
+          "chassis": 0.6653593924849668,
+          "equipment_block": 23.274271549124133,
+          "ladder_longitudinal_rails": 2.052987640386593,
+          "ladder_rungs": 1.5628867431987306,
+          "ladder_mounts": 0.6506365463533845,
+          "shutter_1": 0.022084269197373364,
+          "rear_pump_shutter": 1.3193935187148704,
+          "shutter_recess_lines": 0.06596967593574352,
+          "lower_continuous_stripe": 0.15515614769436673,
+          "rear_bumper": 1.511923045050946
+        },
+        "steps": 640
+      }
+    },
+    "max": {
+      "old": {
+        "visible_px2": {
+          "Body": 2725.5080124236074,
+          "Light": 300.6140799346751,
+          "Dark": 441.9742722849091,
+          "Beacon": 86.48619363199977
+        },
+        "sum_px2": 3554.5825582751913,
+        "actual_vertex_bounds_px": [
+          33.719623417869435,
+          113.20771891957637
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 1074.2181705602177,
+          "side_windows": 5.368108570262055,
+          "separate_blue_beacons": 86.48619363199977,
+          "beacon_bases": 21.47243428104822,
+          "wheel_guards": 36.38384697622059,
+          "tires": 13.420271425655136,
+          "cab_equipment_gap": 243.35425518521316,
+          "chassis": 45.032466339420566,
+          "equipment_block": 1579.7150609265614,
+          "ladder_longitudinal_rails": 140.7637358424272,
+          "ladder_mounts": 35.190933960606806,
+          "ladder_rungs": 102.88874759668937,
+          "shutter_recess_lines": 17.89369523420685,
+          "shutter_1": 4.175195554648265,
+          "rear_pump_shutter": 52.786400940910205,
+          "rear_bumper": 95.4330412491032
+        },
+        "steps": 160
+      },
+      "new": {
+        "visible_px2": {
+          "Body": 2924.9095069335585,
+          "Light": 300.7419219107889,
+          "Dark": 356.0473449261925,
+          "Beacon": 87.2928838945829
+        },
+        "sum_px2": 3668.991657665123,
+        "actual_vertex_bounds_px": [
+          33.719623417869435,
+          113.48102346163961
+        ],
+        "part_visible_px2": {
+          "upright_flat_front_cab": 1254.685731868371,
+          "beacon_bases": 24.513755066286972,
+          "separate_blue_beacons": 87.2928838945829,
+          "wheel_guards": 36.47168436691476,
+          "tires": 13.153722230690574,
+          "continuous_body_sills": 13.452670463206267,
+          "cab_equipment_gap": 188.33738648488776,
+          "equipment_block": 1587.1161664258234,
+          "ladder_longitudinal_rails": 141.10356574740794,
+          "ladder_rungs": 103.13714021791472,
+          "ladder_mounts": 33.18325380924213,
+          "shutter_recess_lines": 17.93689395094169,
+          "shutter_1": 3.587378790188338,
+          "rear_pump_shutter": 52.91383715527799,
+          "rear_bumper": 95.66343440502236,
+          "chassis": 16.442152788363217
+        },
+        "steps": 160
+      }
+    }
+  }
+}

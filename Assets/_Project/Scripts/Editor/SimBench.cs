@@ -3607,14 +3607,13 @@ namespace Bushfire.EditorTools
 
             // 소방차만 애셋 메시라 열린 모서리가 0이 아니다 — 그것이 정상이라는 것을
             // 표 바로 아래 적어 둔다. 안 적으면 다음에 보는 사람이 결함으로 읽는다.
-            // 기대값의 근거는 UnitModelImport.TruckExpectedBoundaryEdges에 있다.
+            // 기대값과 근거는 UnitModelImport.TruckExpectedBoundaryEdges에 있고, 실측이
+            // 옛 메시(흰 물탱크판 36 · 옛 상자 0)의 값이면 그 이름으로 말한다.
             int expectedTruck = UnitModelImport.TruckExpectedBoundaryEdges;
-            report.AppendLine($"  ※ 소방차(애셋 BrigadeTanker_B)의 열린모서리 {expectedTruck}은 정상이다 — 창문 기둥·전조등·");
-            report.AppendLine("    장비함 패널·측면 창(각 8) + 앞유리(4)가 외피 바깥에 얹힌 의도된 단면 패널이라");
-            report.AppendLine("    닫힌 셸이 아니다(validation.json part_validation). 나머지 15개 부품은 전부 닫혀 있다.");
-            report.AppendLine(truckBoundary == expectedTruck
-                ? $"    실측 {truckBoundary} = 기대 {expectedTruck} ✔"
-                : $"    실측 {truckBoundary} ≠ 기대 {expectedTruck} ✘ — 메시가 바뀌었거나 옛 상자 메시(0)로 돌아갔다");
+            report.AppendLine($"  ※ 소방차(애셋 BrigadeTanker_B · 빨간 펌프차)의 열린모서리 {expectedTruck}는 정상이다 — 외피 바깥에 얹힌");
+            report.AppendLine("    의도된 단면 패널 아홉 종의 경계 합: 그릴 4 · 앞유리 4 · 전조등 8 · 하단 띠 32 · 뒤 펌프 셔터 4 ·");
+            report.AppendLine("    셔터 3구획 24 · 셔터 홈 선 112 · 측면 창 8 · 창문 기둥 8 (validation.json parts). 나머지 16개 부품은 닫혀 있다.");
+            report.AppendLine($"    실측 {truckBoundary} — {UnitModelImport.DescribeBoundaryEdges(truckBoundary)}");
             report.AppendLine("  광선홀수 = 참고용. 광선이 두 삼각형이 만나는 모서리를 정확히 지나면");
             report.AppendLine("             한 번으로 세어져 홀수가 나온다. 구멍이 아니라 재는 쪽 한계다.");
             report.AppendLine("  꼭대기면이아래향함 = 맨 위에서 맞은 면의 법선이 아래를 향하는 자리 수.");
