@@ -255,10 +255,11 @@ namespace Bushfire.Render
         /// 읽어 파일의 usemtl 순서와 대조한다 — 파일 순서가 바뀌면 그쪽이 잡는다.
         /// 재질 배열(<see cref="truckMaterials"/>)도 같은 순서다.
         ///
-        ///   0 Body    캡 외피·창문 기둥·장비함 외피·바퀴 덮개·펌프 하우징   FireTruckColor
-        ///   1 Light   물탱크·주입구·장비함 넓은 패널·뒤 범퍼·전조등          FireTruckTankColor
-        ///   2 Dark    캡 뒤 통로·섀시·타이어·창문·앞 범퍼·작업대·호스릴     FireTruckChassisColor
-        ///   3 Beacon  캡 지붕 경광등 바                                        FireTruckBeaconColor
+        ///   (납품 3 · 빨간 펌프차 기준. 슬롯 이름·순서는 납품 1과 같고 덮는 부위만 다르다)
+        ///   0 Body    캡·장비함 외피·측면 연결판·바퀴 덮개·사다리 받침·창문 기둥   FireTruckColor
+        ///   1 Light   은색 셔터·사다리·하단 띠·전조등·앞 범퍼                      FireTruckMetalColor
+        ///   2 Dark    연결부 틈·섀시·창문·타이어·그릴·뒤 범퍼·셔터 홈·경광등 받침   FireTruckChassisColor
+        ///   3 Beacon  경광등 둘                                                      FireTruckBeaconColor
         /// </summary>
         public static readonly string[] FireTruckSlotNames = { "Body", "Light", "Dark", "Beacon" };
 
@@ -868,7 +869,7 @@ namespace Bushfire.Render
             truckMaterials = new[]
             {
                 Opaque(lit, "UnitTruck", palette.FireTruckColor),                // 0 Body
-                Opaque(lit, "UnitTruckTank", palette.FireTruckTankColor),        // 1 Light
+                Opaque(lit, "UnitTruckMetal", palette.FireTruckMetalColor),      // 1 Light
                 Opaque(lit, "UnitTruckChassis", palette.FireTruckChassisColor),  // 2 Dark
                 Opaque(lit, "UnitTruckBeacon", palette.FireTruckBeaconColor),    // 3 Beacon
             };

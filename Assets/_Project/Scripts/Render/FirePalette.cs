@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 using Bushfire.Sim;
 
 namespace Bushfire.Render
@@ -53,7 +54,7 @@ namespace Bushfire.Render
         [SerializeField] private Color debugUnmappedFuel = Color.magenta;
 
         [Tooltip("소방서 채움. 출동 기점이라 한눈에 보여야 한다.\n" +
-                 "소방차 탱크(fireTruckTank, Y 0.92)와 흑백 휘도가 거의 같다(Y 0.90). 크기(140m 대 5m)로\n" +
+                 "소방차 금속 부품(fireTruckMetal, Y 0.92)과 흑백 휘도가 거의 같다(Y 0.90). 크기(140m 대 5m)로\n" +
                  "갈리므로 그대로 뒀다 — 육안에서 「안쪽이 탱크 같다」가 나오면 청회색 (0.80, 0.82, 0.90)으로.")]
         [SerializeField] private Color fireStation = new Color(0.95f, 0.95f, 0.98f);
 
@@ -224,11 +225,14 @@ namespace Bushfire.Render
                  "셀 덩어리라 형태로 안 갈린다. 원래 물음이 「소방차가 안 보인다」였고 0.18 → 0.42가 그 답이다.")]
         [SerializeField] private Color fireTruck = new Color(1.00f, 0.55f, 0.60f);
 
-        [Tooltip("소방차의 밝은 부분(Light 슬롯 — 물탱크 전체·주입구·장비함 넓은 패널·뒤 범퍼·전조등).\n" +
-                 "물탱크는 캡보다 밝아야 앞뒤가 갈린다. MTL 미리보기 값 그대로이고 휘도 Y 0.92는 차체(0.42)의\n" +
-                 "2.2배다 — 코덱스가 14×4px 흑백 판독을 검증한 값. 선택 발광이 흰색으로 날아가면\n" +
-                 "(0.86, 0.87, 0.82)로 톤다운하는 손잡이가 있다. 육안 뒤에 정한다.")]
-        [SerializeField] private Color fireTruckTank = new Color(0.96f, 0.97f, 0.93f);
+        [Tooltip("소방차의 은색 금속 부품(Light 슬롯 — 셔터 3구획·뒤 펌프 셔터·사다리·하단 띠·앞 범퍼·전조등).\n" +
+                 "납품 1(흰 물탱크판)에서는 이 슬롯이 물탱크였고 이름이 fireTruckTank였다. 납품 3(빨간 펌프차)에서\n" +
+                 "탱크가 없어져 이름을 바꿨다 — 값은 그대로다.\n" +
+                 "밝기를 지키려고 MTL 미리보기(0.88, 0.90, 0.92 · Y 0.78)보다 밝게 둔다. 이 메시에서 Light는\n" +
+                 "일반 줌에서 3.8~4.4px²밖에 안 되는 밝은 닻이라 더 어둡게 할 이유가 없다. 「은색인데 값이 흰색에\n" +
+                 "가깝다」는 지적이 오면 이 줄이 답이다. 휘도 Y 0.92는 차체 산호(0.42)의 2.2배.")]
+        [FormerlySerializedAs("fireTruckTank")]
+        [SerializeField] private Color fireTruckMetal = new Color(0.96f, 0.97f, 0.93f);
 
         [Tooltip("소방차의 어두운 부분(Dark 슬롯 — 캡 뒤 연결 통로·섀시·타이어·창문·앞 범퍼·작업대·호스릴·경광등 받침).\n" +
                  "역할은 캡과 탱크 사이의 간격을 만드는 것이다. 둘 다 밝아져도 남는 어두운 구분선이라\n" +
@@ -295,8 +299,8 @@ namespace Bushfire.Render
         /// <summary>소방차 차체(Body 슬롯). 산호색 — 왜 빨강이 아닌지는 필드 툴팁에.</summary>
         public Color32 FireTruckColor => fireTruck;
 
-        /// <summary>소방차 물탱크·밝은 장비(Light 슬롯). 차체보다 밝아야 앞뒤가 갈린다.</summary>
-        public Color32 FireTruckTankColor => fireTruckTank;
+        /// <summary>소방차 은색 금속 부품(Light 슬롯 — 셔터·사다리·띠·범퍼·전조등). 왜 MTL보다 밝은지는 필드 툴팁에.</summary>
+        public Color32 FireTruckMetalColor => fireTruckMetal;
 
         /// <summary>소방차 섀시·타이어·창문·캡 뒤 통로(Dark 슬롯). 캡과 탱크 사이의 간격을 만든다.</summary>
         public Color32 FireTruckChassisColor => fireTruckChassis;
