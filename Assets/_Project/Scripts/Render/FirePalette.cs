@@ -220,6 +220,12 @@ namespace Bushfire.Render
         [Tooltip("선택된 유닛의 작업 가능 범위 테두리(살수 사거리 등).")]
         [SerializeField] private Color rangeRing = new Color(0.55f, 0.85f, 1.00f);
 
+        [Tooltip("소방차 밑에 까는 지면 그림자 고리.\n" +
+                 "지형·나무 어느 색 위에서도 어두워야 하므로 거의 검정이다.\n" +
+                 "탄 셀(burnt 0.08)보다 조금 더 어둡게 잡아 「그림자」와 「탄 자리」가\n" +
+                 "겹쳐 놓였을 때도 갈린다.")]
+        [SerializeField] private Color unitShadow = new Color(0.03f, 0.03f, 0.04f);
+
         [Tooltip("주변 화재로부터의 위험 구역. 사거리 원과 확실히 구분되는 붉은 계열이어야 한다.")]
         [SerializeField] private Color dangerZone = new Color(1.00f, 0.15f, 0.10f);
 
@@ -257,6 +263,7 @@ namespace Bushfire.Render
         public Color32 OrderMarkerColor => orderMarker;
         public Color32 FirebreakPlanColor => firebreakPlan;
         public Color32 RangeRingColor => rangeRing;
+        public Color32 UnitShadowColor => unitShadow;
         public Color32 MovePathColor => movePath;
         public Color32 AircraftColor => aircraft;
 

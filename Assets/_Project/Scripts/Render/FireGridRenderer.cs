@@ -704,6 +704,29 @@ namespace Bushfire.Render
                                         new Vector2(wet.x + 0.5f, wet.y + 0.5f));
             }
 
+            // 소방차 밑그림자. <b>선택과 무관하게 전부에게</b> 깔린다 —
+            // 「어디 있는지 못 찾겠다」를 푸는 것이 목적이라, 이미 고른 차에만
+            // 붙이면 아무것도 안 푼다.
+            //
+            // <b>채운 타원이 아니라 고리다.</b> OverlayLines에 채우는 모양이
+            // 없고, 굵은 선으로 흉내 내면 <b>같은 높이의 사각형들이 겹쳐
+            // z-파이팅이 난다</b>(GroundBias 하나에 층 하나라 높이가 상수다).
+            // 진짜 채움이 필요하면 AddDisc를 새로 만들고 Probe Meshes에 한 줄
+            // 더해야 한다 — 지금은 모양을 안 늘린다.
+            //
+            // 반지름은 소방차를 <b>겨우 감싸는 크기</b>다. 표시 치수가
+            // 8.5 × 1.5 = 12.75m이므로 외접 반지름이 6.4m이고, 0.35셀 = 7m다.
+            // 월드 크기라 확대도가 바뀌어도 차와의 비가 안 변한다.
+            overlayLines.Layer(OverlayLines.LayerUnitShadow);
+
+            foreach (FireTruck truck in units.Trucks)
+            {
+                if (truck.Lost) continue;
+
+                overlayLines.AddRing(palette.UnitShadowColor, truck.Position,
+                                     TruckShadowRadiusCells);
+            }
+
             // 선택된 소방차에서 목표 셀까지 선을 긋는다. 어디를 무는지 한눈에 보인다.
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
             foreach (FireTruck truck in units.Trucks)
@@ -844,6 +867,9 @@ namespace Bushfire.Render
                 for (int ox = -half; ox <= half; ox++)
                     SetPixel(center.x + ox, center.y + oy, color);
         }
+
+        /// <summary>소방차 밑그림자 고리의 반지름(셀). 차를 겨우 감싼다.</summary>
+        private const float TruckShadowRadiusCells = 0.35f;
 
         /// <summary>분석 모드면 색을 배경 쪽으로 눌러 데이터 레이어가 우선 읽히게 한다.</summary>
         private Color32 Tint(Color32 color) => AnalysisMode ? palette.Fade(color) : color;

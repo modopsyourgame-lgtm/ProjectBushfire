@@ -53,23 +53,36 @@ namespace Bushfire.Render
         private const int RingSegments = 48;
 
         // ── 층 (텍스처에 칠하던 순서 그대로. 클수록 위) ─────────────
+        //
+        // <b>번호를 한 칸씩 밀었다</b> — 밑그림자를 소방서 바로 위에 끼우면서다.
+        // 값을 직접 쓰는 곳은 없고 전부 이 이름으로만 부르므로(FireGridRenderer
+        // 10곳 · SimBench 7곳) 미는 것 자체는 무해하다. 다만 <b>같은 번호를 둘이
+        // 나눠 쓰면 안 된다</b> — 같은 높이의 리본 둘이 겹치면 z-파이팅이 난다.
         public const int LayerStation = 0;
-        public const int LayerPlan = 1;
-        public const int LayerAerialPlan = 2;
-        public const int LayerPredicted = 3;
-        public const int LayerRetardantPreview = 4;
-        public const int LayerFirebreakPreview = 5;
-        public const int LayerPath = 6;
-        public const int LayerOrder = 7;
-        public const int LayerSelection = 8;
+
+        /// <summary>
+        /// 유닛 밑그림자. <b>소방서 바로 위, 나머지 전부의 아래다.</b>
+        /// 소방서와 번호를 나눠 쓰지 않는 이유가 있다 — 소방차는 소방서 안에서
+        /// 시작하므로 <b>둘이 반드시 겹친다.</b>
+        /// </summary>
+        public const int LayerUnitShadow = 1;
+
+        public const int LayerPlan = 2;
+        public const int LayerAerialPlan = 3;
+        public const int LayerPredicted = 4;
+        public const int LayerRetardantPreview = 5;
+        public const int LayerFirebreakPreview = 6;
+        public const int LayerPath = 7;
+        public const int LayerOrder = 8;
+        public const int LayerSelection = 9;
 
         /// <summary>
         /// 물줄기. <b>가장 위다</b> — 이 층만 <b>행동이 지금 진행 중</b>이라는
-        /// 뜻이라 다른 것에 가리면 안 된다. 아래 층은 계획(0~2 · 4 · 5) ·
-        /// 예측(3) · 경로(6) · 명령 표식(7) · 선택(8)이고, <b>그중 어느 것도
-        /// 「지금 물이 나가는 중」을 뜻하지 않는다.</b>
+        /// 뜻이라 다른 것에 가리면 안 된다. 아래 층은 소방서(0) · 밑그림자(1) ·
+        /// 계획(2 · 3 · 5 · 6) · 예측(4) · 경로(7) · 명령 표식(8) · 선택(9)이고,
+        /// <b>그중 어느 것도 「지금 물이 나가는 중」을 뜻하지 않는다.</b>
         /// </summary>
-        public const int LayerSpray = 9;
+        public const int LayerSpray = 10;
 
         /// <summary>색 하나에 해당하는 리본 묶음. 색마다 드로우가 한 번 나간다.</summary>
         private class Ribbon
