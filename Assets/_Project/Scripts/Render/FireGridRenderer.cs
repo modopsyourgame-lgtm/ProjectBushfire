@@ -263,6 +263,20 @@ namespace Bushfire.Render
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
                 DrawWindStreamlines();
 
+            // 유닛 몸통을 <b>지면 표시보다 먼저</b> 넘긴다. 밑그림자·선택 원이 「차가
+            // 이번 프레임에 실제로 그려진 자리」(UnitModels.GroundMarkerCell)를
+            // 읽으므로 몸통이 먼저 그려져 있어야 한 프레임 지연이 없다. RenderMesh는
+            // 제출 순서와 무관하게 깊이로 가려지므로 화면은 순서를 안 탄다.
+            if (units != null)
+            {
+                unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
+                                        Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                        units.IsSelected);
+                unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
+                                           Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                           units.IsSelected);
+            }
+
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
             overlayLines.Begin(ViewCamera, ViewZoomCells);
             DrawUnitOverlay();
@@ -280,16 +294,6 @@ namespace Bushfire.Render
                        hasRect, rx0, ry0, rx1, ry1);
 
             overlayLines.End();
-
-            if (units != null)
-            {
-                unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
-                                        Time.unscaledDeltaTime, SurfaceHeightAtGrid,
-                                        units.IsSelected);
-                unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
-                                           Time.unscaledDeltaTime, SurfaceHeightAtGrid,
-                                           units.IsSelected);
-            }
         }
 
         // 유닛 표식을 판(빌보드)으로 세우던 DrawUnitMarkers를 걷어냈다.
@@ -731,13 +735,26 @@ namespace Bushfire.Render
             // 반지름은 소방차를 <b>겨우 감싸는 크기</b>다. 표시 치수가
             // 8.5 × 1.5 = 12.75m이므로 외접 반지름이 6.4m이고, 0.35셀 = 7m다.
             // 월드 크기라 확대도가 바뀌어도 차와의 비가 안 변한다.
+            //
+            // <b>중심은 차가 실제로 그려진 자리다</b>(UnitModels.GroundMarkerCell). 소방차 메시는
+            // 도로 위에서 진행 방향 왼쪽 차선으로 0.25셀 = 5m 밀려 그려지는데
+            // (RoadLanes, 렌더 전용), 고리를 시뮬 좌표 unit.Position에 두면 그 5m가
+            // 그대로 어긋난다 — 실측(Probe Unit Visibility §4b) 최대 확대에서 45px,
+            // 반지름 63px의 71%라 앞·뒤 범퍼가 둘 다 고리 밖으로 나갔다.
+            // 경로선을 차와 같은 함수로 밀어 놓고 고리만 시뮬 좌표에 두는 것은
+            // 같은 규칙을 반만 지킨 것이다. 밑그림자도 경로선과 같은 렌더 전용
+            // 「차가 어디 있나」 표시이므로 같은 자리에 놓는다.
+            //
+            // 지붕이 바닥보다 화면 위로 1m쯤 밀려 보이는 것(기울기 75도 투영)은
+            // 안 맞춘다 — 밑그림자의 뜻이 「지면 어디」이고 바닥은 정확히 이 자리다.
+            // 밀림 양도 화면 자리마다 달라(7~24px) 한 값으로 맞출 수 없다.
             overlayLines.Layer(OverlayLines.LayerUnitShadow);
 
             foreach (FireTruck truck in units.Trucks)
             {
                 if (truck.Lost) continue;
 
-                overlayLines.AddRing(palette.UnitShadowColor, truck.Position,
+                overlayLines.AddRing(palette.UnitShadowColor, unitModels.GroundMarkerCell(truck),
                                      TruckShadowRadiusCells);
             }
 
@@ -783,8 +800,16 @@ namespace Bushfire.Render
                 // 선택 원. 텍스처에 그리면 셀 하나가 텍셀 하나라 굵기가 20m로 고정된다.
                 if (units.IsSelected(unit) && simConfig != null)
                 {
+                    // 선택 원의 중심도 차가 그려진 자리다(UnitModels.GroundMarkerCell) — 「이걸
+                    // 골랐다」는 화면의 차를 두르는 표시라 밑그림자와 같은 규칙이다.
+                    // 반지름 1.5셀 = 30m에 차선 5m면 17%라 눈에 띈다.
+                    //
+                    // <b>사거리 원(아래)만 unit.Position이다.</b> 뜻이 「시뮬 좌표에서
+                    // 닿는 거리」라서다 — 살수 판정은 unit.Position에서 재므로 원도 거기
+                    // 있어야 맞고, 반지름 10셀 = 200m에 5m는 2.5%라 안 보인다.
+                    // 「셋 다 밀어야 하는 것 아닌가」로 오기 전에 이 줄을 볼 것.
                     overlayLines.Layer(OverlayLines.LayerSelection);
-                    overlayLines.AddRing(palette.RangeRingColor, unit.Position,
+                    overlayLines.AddRing(palette.RangeRingColor, unitModels.GroundMarkerCell(unit),
                                          simConfig.SelectionRingRadiusCells);
 
                     // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.

@@ -1165,11 +1165,15 @@ namespace Bushfire.Render
         }
 
         /// <summary>
-        /// 직전 프레임에 <b>실제로 그린</b> 자리와 방향. 진단 전용이다.
+        /// 가장 최근 <see cref="DrawGroundUnits"/>가 <b>실제로 그린</b> 자리와 방향.
         ///
         /// 계산값을 다시 계산해서 보면 화면과 다른 값을 볼 수 있다 — 차선이
         /// 프로브에서는 벌어지는데 화면에서는 안 벌어진 것이 그 경우였다.
         /// 그래서 그리기가 만든 행렬을 그대로 돌려준다.
+        ///
+        /// 진단만 쓰던 것을 이제 지면 표시(밑그림자·선택 원)도 쓴다 —
+        /// <see cref="GroundMarkerCell"/>. 같은 프레임 값이 되려면 그쪽이
+        /// DrawGroundUnits <b>뒤에</b> 불러야 한다(Refresh의 순서가 그렇다).
         /// </summary>
         public bool TryLastDraw(Unit unit, out Vector2 drawnCell, out Vector2 noseGrid,
                                 out Vector2 travel)
@@ -1188,6 +1192,22 @@ namespace Bushfire.Render
 
             return true;
         }
+
+        /// <summary>
+        /// 지면 표시(밑그림자·선택 원)의 중심 — <b>유닛 몸통이 가장 최근에 실제로
+        /// 그려진 격자 자리</b>. 도로 위 차량은 차선(RoadLanes)만큼 밀려 그려지므로
+        /// unit.Position과 다르다. 그리기가 만든 값(<see cref="TryLastDraw"/>)을 그대로
+        /// 받는다 — 따로 계산하면 다른 것을 재게 된다.
+        ///
+        /// <b>같은 프레임 값이 되려면 <see cref="DrawGroundUnits"/> 뒤에 불러야 한다.</b>
+        /// FireGridRenderer.Refresh가 몸통을 먼저 그리고 지면 표시를 그리는 이유다.
+        /// 순서를 거꾸로 두면 한 프레임 전 자리를 읽어, 틱(0.1초)마다 1셀씩 뛰는 차 뒤를
+        /// 고리가 한 프레임 따라오게 된다.
+        ///
+        /// 아직 안 그려진 유닛(첫 프레임 · 탑승 중 대원 · 소실)은 unit.Position이다.
+        /// </summary>
+        public Vector2 GroundMarkerCell(Unit unit) =>
+            TryLastDraw(unit, out Vector2 drawn, out _, out _) ? drawn : unit.Position;
 
         private void Prune()
         {
