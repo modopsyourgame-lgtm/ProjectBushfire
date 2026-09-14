@@ -21,22 +21,30 @@ namespace Bushfire.EditorTools
     ///   표시 배율 1.5는 굽지 않았다 — UnitModels.DisplayScale이 한 번만 곱한다
     ///   슬롯 넷 = usemtl 이름 · 파일 순서 Body → Light → Dark → Beacon
     ///   면 노멀이 명시돼 있다(vn). 다시 계산하면 캡·탱크의 명암 경계가 달라진다
+    ///
+    /// 슬롯 이름의 주인은 <see cref="Render.UnitModels.FireTruckSlotNames"/>다 —
+    /// 렌더러가 그 순서로 재질을 붙이므로, 여기서는 그것을 읽어 파일과 대조만 한다.
     /// </summary>
     public static class UnitModelImport
     {
         public const string TruckModelPath = "Assets/_Project/Art/Models/BrigadeTanker_B.obj";
 
-        /// <summary>
-        /// 슬롯 이름의 <b>파일 순서</b>. 서브메시 번호가 이 순서를 따른다.
-        ///
-        /// 렌더러가 슬롯을 색에 잇는 표가 생기면(연결 단계) 이 배열은 그쪽으로
-        /// 옮기고 여기서는 그것을 읽어야 한다 — 같은 사실을 두 곳이 따로 알면
-        /// 한쪽만 고쳐지는 날이 온다. 지금은 임포트 검사만 있어 여기가 유일한 곳이다.
-        /// </summary>
-        public static readonly string[] TruckSlotNames = { "Body", "Light", "Dark", "Beacon" };
-
         /// <summary>인계서의 실측 경계(m). 임포트가 축·단위를 안 건드렸는지의 기준이다.</summary>
         private static readonly Vector3 TruckExpectedSize = new(2.50f, 2.60f, 8.50f);
+
+        /// <summary>인계서의 삼각형 수. validation.json과 같다.</summary>
+        private const int TruckExpectedTriangles = 682;
+
+        /// <summary>
+        /// 인계서의 열린 모서리 수. <b>0이 아닌 것이 정상이다.</b>
+        ///
+        /// 창문 기둥·전조등·장비함 넓은 패널·측면 창(각 8) + 앞유리(4) = 36.
+        /// 이 다섯은 외피보다 조금 바깥에 놓인 <b>의도된 단면 패널</b>이라 닫힌
+        /// 셸이 아니다(validation.json part_validation의 "intentional opaque surface
+        /// panel"). 나머지 15개 부품은 전부 닫힌 셸(경계 0)이다. 그래서 Probe Meshes의
+        /// 「열린모서리」 열에 36이 찍히는 것은 결함이 아니고, 36이 아니면 그때가 결함이다.
+        /// </summary>
+        public const int TruckExpectedBoundaryEdges = 36;
 
         [MenuItem("Tools/ProjectBushfire/Import Unit Models")]
         public static void ApplyImportSettings()
@@ -110,42 +118,73 @@ namespace Bushfire.EditorTools
         /// X는 좌우 대칭이라 뒤집혀도 모양으로는 못 잡는다 — 그래서 감는 방향과
         /// 노멀이 일치하는지를 따로 센다. 유니티 OBJ 임포터는 X를 뒤집으면서
         /// 감는 방향도 같이 뒤집으므로 둘이 계속 맞아야 정상이다.
+        ///
+        /// 검사 본체는 <see cref="CheckTruckModel"/>에 있고 Validate Assets도 같은
+        /// 것을 부른다. 여기는 표를 찍는 자리다.
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Probe Truck Model")]
         public static void ProbeTruckModel()
         {
-            var report = new StringBuilder();
-            var problems = new List<string>();
+            var detail = new StringBuilder();
+            List<string> problems = CheckTruckModel(detail);
 
+            var report = new StringBuilder();
             report.AppendLine("[유닛메시] BrigadeTanker_B 임포트 검사");
+            report.Append(detail);
+            report.AppendLine();
+
+            if (problems.Count == 0)
+            {
+                report.AppendLine("  ✔ 인계서 규약과 맞는다");
+                Debug.Log(report.ToString());
+                return;
+            }
+
+            foreach (string problem in problems) report.AppendLine($"  ✘ {problem}");
+            Debug.LogError(report.ToString());
+            if (Application.isBatchMode) EditorApplication.Exit(1);
+        }
+
+        /// <summary>
+        /// 임포트 결과를 인계서 규약과 대조한다. 문제를 돌려주고, 표는 <paramref name="detail"/>에 쓴다.
+        /// 프로브(표까지)와 검증기(문제만)가 같은 검사를 지난다.
+        /// </summary>
+        public static List<string> CheckTruckModel(StringBuilder detail)
+        {
+            var problems = new List<string>();
 
             var importer = AssetImporter.GetAtPath(TruckModelPath) as ModelImporter;
             Mesh mesh = LoadTruckMesh();
 
             if (importer == null || mesh == null)
             {
-                Debug.LogError($"[유닛메시] {TruckModelPath} 를 못 열었다 (importer {importer != null} · mesh {mesh != null}).");
-                if (Application.isBatchMode) EditorApplication.Exit(1);
-                return;
+                problems.Add($"{TruckModelPath} 를 못 열었다 (importer {importer != null} · mesh {mesh != null}).");
+                return problems;
             }
 
-            report.AppendLine($"  임포트 설정  readable {importer.isReadable} · materials {importer.materialImportMode} · " +
+            detail.AppendLine($"  임포트 설정  readable {importer.isReadable} · materials {importer.materialImportMode} · " +
                               $"normals {importer.importNormals} · tangents {importer.importTangents} · " +
                               $"scale {importer.globalScale} (file {importer.useFileScale})");
 
+            if (!importer.isReadable) problems.Add("isReadable이 꺼져 있다 — 프로브가 정점을 못 읽는다. Import Unit Models를 돌릴 것.");
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None)
+                problems.Add("재질을 임포트하고 있다 — 색이 팔레트와 MTL 두 곳에 산다. Import Unit Models를 돌릴 것.");
+            if (importer.importNormals != ModelImporterNormals.Import)
+                problems.Add("노멀을 파일에서 안 읽고 있다 — 캡·탱크의 명암 경계가 달라진다. Import Unit Models를 돌릴 것.");
+
             // ── 서브애셋 목록 ──
-            report.AppendLine("  서브애셋:");
+            detail.AppendLine("  서브애셋:");
             foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(TruckModelPath))
-                report.AppendLine($"    {sub.GetType().Name,-12} {sub.name}");
+                detail.AppendLine($"    {sub.GetType().Name,-12} {sub.name}");
 
             // ── 경계 ──
             Bounds bounds = mesh.bounds;
-            report.AppendLine();
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+            detail.AppendLine();
+            detail.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  경계  min ({0:F3}, {1:F3}, {2:F3})  max ({3:F3}, {4:F3}, {5:F3})  크기 {6:F2} × {7:F2} × {8:F2} m",
                 bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z,
                 bounds.size.x, bounds.size.y, bounds.size.z));
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+            detail.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  기대  크기 {0:F2} × {1:F2} × {2:F2} m · 바닥 y=0 · 표시(×1.5) 길이 {3:F2} × 폭 {4:F2} × 높이 {5:F2} m",
                 TruckExpectedSize.x, TruckExpectedSize.y, TruckExpectedSize.z,
                 bounds.size.z * 1.5f, bounds.size.x * 1.5f, bounds.size.y * 1.5f));
@@ -169,31 +208,32 @@ namespace Bushfire.EditorTools
                 cabMaxZ = Mathf.Max(cabMaxZ, v.z);
             }
 
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+            detail.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  앞뒤  y ≥ 2.35m 정점 {0}개의 z 범위 [{1:+0.00;-0.00}, {2:+0.00;-0.00}] — 캡이 {3}",
                 cabCount, cabMinZ, cabMaxZ, cabMinZ > 0f ? "+Z 쪽이다 (앞 = +Z 유지)" : "+Z 쪽이 아니다"));
             if (cabCount == 0 || cabMinZ <= 0f)
                 problems.Add("캡이 +Z에 있지 않다 — 임포터가 앞뒤를 뒤집었다.");
 
-            // ── 슬롯 (서브메시) ↔ 파일의 usemtl ──
+            // ── 슬롯 (서브메시) ↔ 파일의 usemtl ↔ 렌더러의 슬롯표 ──
+            string[] expectedSlots = Render.UnitModels.FireTruckSlotNames;
             List<(string name, int faces)> fileSlots = ReadObjSlots(TruckModelPath);
 
-            report.AppendLine();
-            report.AppendLine($"  서브메시 {mesh.subMeshCount}개 · 파일 usemtl {fileSlots.Count}개 · 기대 {TruckSlotNames.Length}개");
-            report.AppendLine("  번호  기대명    파일명    파일면수  서브메시삼각형  판정");
+            detail.AppendLine();
+            detail.AppendLine($"  서브메시 {mesh.subMeshCount}개 · 파일 usemtl {fileSlots.Count}개 · 렌더러 슬롯표 {expectedSlots.Length}개");
+            detail.AppendLine("  번호  슬롯표    파일명    파일면수  서브메시삼각형  판정");
 
-            int slots = Mathf.Max(mesh.subMeshCount, Mathf.Max(fileSlots.Count, TruckSlotNames.Length));
+            int slots = Mathf.Max(mesh.subMeshCount, Mathf.Max(fileSlots.Count, expectedSlots.Length));
             for (int i = 0; i < slots; i++)
             {
-                string expected = i < TruckSlotNames.Length ? TruckSlotNames[i] : "—";
+                string expected = i < expectedSlots.Length ? expectedSlots[i] : "—";
                 string fileName = i < fileSlots.Count ? fileSlots[i].name : "—";
                 int fileFaces = i < fileSlots.Count ? fileSlots[i].faces : -1;
                 int meshTris = i < mesh.subMeshCount ? mesh.GetSubMesh(i).indexCount / 3 : -1;
 
                 bool ok = expected == fileName && fileFaces == meshTris && meshTris > 0;
-                if (!ok) problems.Add($"슬롯 {i}: 기대 {expected} · 파일 {fileName} · 면 {fileFaces} · 서브메시 {meshTris}");
+                if (!ok) problems.Add($"슬롯 {i}: 슬롯표 {expected} · 파일 {fileName} · 면 {fileFaces} · 서브메시 {meshTris}");
 
-                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                detail.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,4}  {1,-8}  {2,-8}  {3,8}  {4,14}  {5}",
                     i, expected, fileName, fileFaces, meshTris, ok ? "✔" : "✘"));
             }
@@ -218,28 +258,20 @@ namespace Bushfire.EditorTools
                                             Mathf.RoundToInt(n.y * 1000f),
                                             Mathf.RoundToInt(n.z * 1000f)));
 
-            report.AppendLine();
-            report.AppendLine($"  정점 {verts.Length}개 (파일 위치 정점 412 — 노멀 경계에서 갈라진 만큼 는다) · 삼각형 {tris.Length / 3} (기대 682)");
-            report.AppendLine($"  노멀 {normals.Length}개 · 서로 다른 방향 {distinct.Count} (파일 vn 80) · " +
+            detail.AppendLine();
+            detail.AppendLine($"  정점 {verts.Length}개 (파일 위치 정점 412 — 노멀 경계에서 갈라진 만큼 는다) · " +
+                              $"삼각형 {tris.Length / 3} (기대 {TruckExpectedTriangles})");
+            detail.AppendLine($"  노멀 {normals.Length}개 · 서로 다른 방향 {distinct.Count} (파일 vn 80) · " +
                               $"감는 방향과 노멀 일치 {agree} · 불일치 {disagree}");
 
-            if (tris.Length / 3 != 682) problems.Add($"삼각형 수가 {tris.Length / 3}이다 (기대 682).");
+            if (tris.Length / 3 != TruckExpectedTriangles)
+                problems.Add($"삼각형 수가 {tris.Length / 3}이다 (기대 {TruckExpectedTriangles}).");
             if (normals.Length != verts.Length) problems.Add("노멀이 정점 수와 안 맞는다 — 임포트가 노멀을 버렸다.");
             if (disagree > 0) problems.Add($"감는 방향과 노멀이 어긋난 삼각형 {disagree}개 — 뒷면 컬링에서 구멍으로 보인다.");
             if (distinct.Count > 120) problems.Add($"서로 다른 노멀 방향이 {distinct.Count}개다 — 파일의 면 노멀(80)이 아니라 다시 계산된 것 같다.");
-            if (mesh.uv != null && mesh.uv.Length > 0) report.AppendLine("  (UV가 있다 — 인계서는 UV 없음이라고 적었다)");
+            if (mesh.uv != null && mesh.uv.Length > 0) detail.AppendLine("  (UV가 있다 — 인계서는 UV 없음이라고 적었다)");
 
-            report.AppendLine();
-            if (problems.Count == 0)
-            {
-                report.AppendLine("  ✔ 인계서 규약과 맞는다");
-                Debug.Log(report.ToString());
-                return;
-            }
-
-            foreach (string problem in problems) report.AppendLine($"  ✘ {problem}");
-            Debug.LogError(report.ToString());
-            if (Application.isBatchMode) EditorApplication.Exit(1);
+            return problems;
         }
 
         /// <summary>모델 애셋 안의 메시 하나. 오브젝트가 하나뿐이라 메시도 하나다.</summary>

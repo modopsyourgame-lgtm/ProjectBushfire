@@ -394,7 +394,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Bushfire.Render.FireGridRenderer
   palette: {fileID: 11400000, guid: 3854b198a1d48cb4cb9e8ae2f0b1ffa0, type: 2}
   treeLibrary: {fileID: 11400000, guid: dd421f05831bf064a9451f0094da7265, type: 2}
+  fireTruckMesh: {fileID: -2432090755550338912, guid: 56f970690d99d4f46a41b96aa8ef08ac, type: 3}
   unitMarkerSize: 3
+  showTargetCandidates: 0
   waterPointMarkerSize: 5
   intensityColorReference: 8000
   windSeedSpacingCells: 16
@@ -532,6 +534,7 @@ MonoBehaviour:
   predictedFrontGameMinutes: 60
   verifyPredictedFront: 1
   firebreakComfortableMarginGameMinutes: 15
+  showStartScreen: 1
 --- !u!4 &2105075704
 Transform:
   m_ObjectHideFlags: 0

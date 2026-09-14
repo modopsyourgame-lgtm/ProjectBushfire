@@ -3529,7 +3529,7 @@ namespace Bushfire.EditorTools
             // 반복하지 않으려면 같은 검사가 돌아야 한다.
             var unitModels = new Render.UnitModels();
             unitModels.Bind(AssetDatabase.LoadAssetAtPath<Render.FirePalette>(
-                "Assets/_Project/Data/FirePalette.asset"));
+                "Assets/_Project/Data/FirePalette.asset"), UnitModelImport.LoadTruckMesh());
 
             // 오버레이 리본도 같이 본다. 매 프레임 새로 만드는 메시라 한 번
             // 그려 놓고 검사한다.
@@ -3584,12 +3584,15 @@ namespace Bushfire.EditorTools
             all.AddRange(unitModels.DebugMeshes());
             all.AddRange(lines.DebugMeshes());
 
+            int truckBoundary = -1;
+
             foreach ((string name, Mesh mesh) in all)
             {
                 if (mesh == null) continue;
 
                 ProbeMesh(mesh, out int inside, out int odd, out int backFacing, out int innerOdd);
                 int boundary = CountBoundaryEdges(mesh);
+                if (name == "소방차") truckBoundary = boundary;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "{0,-14} {1,6} {2,9} {3,11} {4,18} {5,9}",
@@ -3601,6 +3604,17 @@ namespace Bushfire.EditorTools
             report.AppendLine("  실루엣안 = 아래로 쏜 광선이 한 번이라도 맞은 자리 수(21×21 중)");
             report.AppendLine("  열린모서리 = 삼각형 하나에만 속한 모서리 수. 닫힌 면이면 0이다.");
             report.AppendLine("               광선과 달리 수치 오차가 없는 정확한 판정이다.");
+
+            // 소방차만 애셋 메시라 열린 모서리가 0이 아니다 — 그것이 정상이라는 것을
+            // 표 바로 아래 적어 둔다. 안 적으면 다음에 보는 사람이 결함으로 읽는다.
+            // 기대값의 근거는 UnitModelImport.TruckExpectedBoundaryEdges에 있다.
+            int expectedTruck = UnitModelImport.TruckExpectedBoundaryEdges;
+            report.AppendLine($"  ※ 소방차(애셋 BrigadeTanker_B)의 열린모서리 {expectedTruck}은 정상이다 — 창문 기둥·전조등·");
+            report.AppendLine("    장비함 패널·측면 창(각 8) + 앞유리(4)가 외피 바깥에 얹힌 의도된 단면 패널이라");
+            report.AppendLine("    닫힌 셸이 아니다(validation.json part_validation). 나머지 15개 부품은 전부 닫혀 있다.");
+            report.AppendLine(truckBoundary == expectedTruck
+                ? $"    실측 {truckBoundary} = 기대 {expectedTruck} ✔"
+                : $"    실측 {truckBoundary} ≠ 기대 {expectedTruck} ✘ — 메시가 바뀌었거나 옛 상자 메시(0)로 돌아갔다");
             report.AppendLine("  광선홀수 = 참고용. 광선이 두 삼각형이 만나는 모서리를 정확히 지나면");
             report.AppendLine("             한 번으로 세어져 홀수가 나온다. 구멍이 아니라 재는 쪽 한계다.");
             report.AppendLine("  꼭대기면이아래향함 = 맨 위에서 맞은 면의 법선이 아래를 향하는 자리 수.");
@@ -3752,10 +3766,17 @@ namespace Bushfire.EditorTools
                 foreach (Units.Unit unit in units.Units)
                     if (unit is Units.FireTruck or Units.Bulldozer or Units.CrewSquad) ground++;
 
+                // 호출 수를 같이 찍는다. 소방차가 슬롯 넷 = 호출 넷이라 대수만 보면
+                // 호출당 비용을 못 낸다.
+                int calls = unitModels.LastAirDraws.Count + unitModels.LastGroundDraws.Count;
+                double perFrame = watch.Elapsed.TotalMilliseconds / 200.0;
+
                 report.AppendLine();
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "── 몸통 그리기 비용 ── 항공 {0}기(4기종) + 지상 {1}대 · {2:F3}ms/프레임",
-                    units.Aircraft.Count, ground, watch.Elapsed.TotalMilliseconds / 200.0));
+                    "── 몸통 그리기 비용 ── 항공 {0}기(4기종) + 지상 {1}대 = RenderMesh 호출 {2}개 · " +
+                    "{3:F3}ms/프레임 · 호출당 {4:F2}µs",
+                    units.Aircraft.Count, ground, calls, perFrame,
+                    calls > 0 ? perFrame * 1000.0 / calls : 0.0));
 
                 // 탑승 중인 대원이 안 그려지는지. 그려지면 소방차와 겹쳐 보인다.
                 int aboard = 0, drawn = 0;
@@ -5112,7 +5133,7 @@ namespace Bushfire.EditorTools
                 renderer.BindUnits(units);
 
                 var unitModels = new Render.UnitModels();
-                unitModels.Bind(palette);
+                unitModels.Bind(palette, UnitModelImport.LoadTruckMesh());
 
                 // ── 1. 대원 하차 판정 ───────────────────────────────
                 report.AppendLine("── 1. 대원이 소방차에서 내렸는가 (IsAboard) ──");
@@ -5263,13 +5284,19 @@ namespace Bushfire.EditorTools
                         if (ReferenceEquals(record.unit, crew)) crewDrawn++;
                 }
 
+                // 「건」은 RenderMesh 호출이지 유닛이 아니다. 소방차 한 대가 슬롯 넷 =
+                // 넉 건이라, 유닛 수는 unit을 따로 세어 옆에 적는다.
+                var groundUnits = new HashSet<Units.Unit>();
+                foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+                    groundUnits.Add(record.unit);
+
                 report.AppendLine();
                 report.AppendLine("── 4. 그리기에 실제로 넘어간 것 (일반 줌 48셀 = 960m) ──");
-                report.AppendLine($"  지상 {unitModels.LastGroundDraws.Count}건 · " +
-                                  $"항공 {unitModels.LastAirDraws.Count}건 · " +
+                report.AppendLine($"  지상 {unitModels.LastGroundDraws.Count}건(유닛 {groundUnits.Count}개 — " +
+                                  $"소방차는 슬롯 넷 = 넉 건) · 항공 {unitModels.LastAirDraws.Count}건 · " +
                                   $"대원 분대 {crewCount}개 중 {crewDrawn}개가 그려졌다");
                 report.AppendLine();
-                report.AppendLine("  유닛            부위   자리(월드 XZ)          가로x세로(px)  삼각형  재질");
+                report.AppendLine("  유닛            부위   슬롯     자리(월드 XZ)          가로x세로(px)  삼각형  재질");
 
                 foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
                     AppendDrawRow(report, camera, record);
@@ -5406,14 +5433,19 @@ namespace Bushfire.EditorTools
 
                     report.AppendLine();
                     report.AppendLine($"  화면 세로 {cells:F0}셀 = {cells * config.CellSizeMeters:F0}m");
-                    report.AppendLine("  유닛            부위   가로(px)  세로(px)   실제칠(px²)  채움률");
+                    report.AppendLine("  유닛            부위   슬롯     가로(px)  세로(px)   실제칠(px²)  채움률");
                     report.AppendLine("    ※ 실제칠 = 삼각형이 실제로 덮은 넓이. 테두리 상자는 크지만");
                     report.AppendLine("       속이 빈 십자면 눈에는 안 보인다 — 그 차이를 여기서 가른다.");
+                    report.AppendLine("    ※ 소방차는 슬롯마다 한 줄이다. 슬롯의 실제칠은 그 슬롯 삼각형만 센 것이라");
+                    report.AppendLine("       겹치는 부품(창문이 캡 위에, 탱크가 섀시 위에)이 있으면 합이 차 전체보다 크다.");
 
                     foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
                         AppendSizeRow(report, camera, record);
                     foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
                         AppendSizeRow(report, camera, record);
+
+                    AppendTruckWholeRow(report, camera, unitModels);
+                    AppendTruckVisibleRows(report, camera, unitModels);
                 }
 
                 // 두 편성으로 본다. 미는 방향이 이름에서 오므로 대수가 바뀌면
@@ -5489,9 +5521,18 @@ namespace Bushfire.EditorTools
         /// Camera.WorldToScreenPoint는 배치모드에서 pixelWidth·pixelHeight를 못 믿으므로
         /// 투영 행렬로 직접 NDC를 내고 1080을 곱한다.
         /// </summary>
-        private static Vector2 ScreenSizePixels(Camera camera, Mesh mesh, Matrix4x4 matrix)
+        /// <param name="subMesh">
+        /// 슬롯 하나만 잴 때의 서브메시 번호. 음수면 메시 전체(경계 상자 여덟 모서리).
+        /// 슬롯은 경계 상자가 따로 없어 그 서브메시의 정점을 직접 투영한다 —
+        /// 상자 모서리보다 조금 작게 나올 수 있다(정점이 상자 안에 있으므로).
+        /// </param>
+        private static Vector2 ScreenSizePixels(Camera camera, Mesh mesh, Matrix4x4 matrix,
+                                                int subMesh = -1)
         {
             if (mesh == null) return Vector2.zero;
+
+            if (subMesh >= 0 && subMesh < mesh.subMeshCount && mesh.subMeshCount > 1)
+                return ScreenSizeOfSubMesh(camera, mesh, matrix, subMesh);
 
             Matrix4x4 viewProjection =
                 camera.projectionMatrix * camera.worldToCameraMatrix * matrix;
@@ -5523,29 +5564,219 @@ namespace Bushfire.EditorTools
             return new Vector2((maxX - minX) * 540f * ProbeAspect, (maxY - minY) * 540f);
         }
 
+        /// <summary>서브메시 하나가 화면에서 차지하는 테두리 상자(px). 그 서브메시의 정점만 투영한다.</summary>
+        private static Vector2 ScreenSizeOfSubMesh(Camera camera, Mesh mesh, Matrix4x4 matrix,
+                                                   int subMesh)
+        {
+            Matrix4x4 viewProjection =
+                camera.projectionMatrix * camera.worldToCameraMatrix * matrix;
+
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.GetTriangles(subMesh);
+
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+            var seen = new HashSet<int>();
+
+            foreach (int index in tris)
+            {
+                if (!seen.Add(index)) continue;
+
+                Vector3 v = verts[index];
+                Vector4 clip = viewProjection * new Vector4(v.x, v.y, v.z, 1f);
+                if (Mathf.Abs(clip.w) < 0.0001f) continue;
+
+                float ndcX = clip.x / clip.w;
+                float ndcY = clip.y / clip.w;
+
+                minX = Mathf.Min(minX, ndcX); maxX = Mathf.Max(maxX, ndcX);
+                minY = Mathf.Min(minY, ndcY); maxY = Mathf.Max(maxY, ndcY);
+            }
+
+            if (minX > maxX) return Vector2.zero;
+            return new Vector2((maxX - minX) * 540f * ProbeAspect, (maxY - minY) * 540f);
+        }
+
+        /// <summary>진단 표의 슬롯 열. 서브메시가 하나뿐인 메시는 「—」.</summary>
+        private static string SlotLabel(Render.UnitModels.DrawRecord record) =>
+            string.IsNullOrEmpty(record.slotName) ? "—" : record.slotName;
+
+        /// <summary>
+        /// 그리기 하나 = 한 줄. <b>소방차는 슬롯 넷이라 넉 줄이다</b> — 크기·삼각형이
+        /// 그 슬롯 것이지 차 전체가 아니다. 차 전체는 슬롯 넷의 합집합이다.
+        /// </summary>
         private static void AppendDrawRow(StringBuilder report, Camera camera,
                                           Render.UnitModels.DrawRecord record)
         {
             Vector3 at = record.matrix.GetPosition();
-            Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix);
-            int tris = record.mesh != null ? record.mesh.triangles.Length / 3 : 0;
+            Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix, record.slot);
+            int tris = record.mesh == null ? 0
+                : record.mesh.subMeshCount > 1 ? record.mesh.GetTriangles(record.slot).Length / 3
+                : record.mesh.triangles.Length / 3;
 
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  {0,-14} {1,-6} ({2,8:F0},{3,8:F0})  {4,6:F1}x{5,-6:F1} {6,6}  {7}",
-                record.unit.Name, record.part, at.x, at.z, size.x, size.y, tris,
+                "  {0,-14} {1,-6} {2,-7} ({3,8:F0},{4,8:F0})  {5,6:F1}x{6,-6:F1} {7,6}  {8}",
+                record.unit.Name, record.part, SlotLabel(record), at.x, at.z, size.x, size.y, tris,
                 record.material != null ? record.material.name : "없음"));
         }
 
+        /// <summary>
+        /// 소방차 한 대를 <b>슬롯 합쳐서</b> 한 줄로. 옛 상자 메시 시절의 실측
+        /// (일반 줌 4.9×14.9px · 실제칠 59px²)과 같은 방식으로 잰 값이라 그것과 댈 수 있다.
+        /// 슬롯 줄은 부품이 겹쳐 합이 전체보다 크므로 전체는 따로 재야 한다.
+        /// </summary>
+        private static void AppendTruckWholeRow(StringBuilder report, Camera camera,
+                                                Render.UnitModels unitModels)
+        {
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+            {
+                if (record.unit is not Units.FireTruck || record.slot != 0) continue;
+
+                Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix);
+                float ink = ScreenInkPixels(camera, record.mesh, record.matrix);
+                float box = size.x * size.y;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} {1,-6} {2,-7} {3,8:F1} {4,9:F1} {5,12:F1} {6,7:F0}%   ← 슬롯 넷 합침(경계 상자 기준)",
+                    record.unit.Name, record.part, "전체", size.x, size.y, ink,
+                    box > 0.01f ? ink / box * 100f : 0f));
+                return;
+            }
+        }
+
+        /// <summary>
+        /// 소방차마다 <b>슬롯별로 실제로 보이는</b> 넓이(px²) 한 줄.
+        ///
+        /// 실제칠(<see cref="ScreenInkPixels"/>)은 가려진 삼각형까지 센다 — 섀시·타이어
+        /// (Dark)가 탱크 밑에 있어도 잡혀서 Dark가 가장 큰 슬롯으로 나온다. 위에서
+        /// 내려다보는 화면에서 그것은 거짓이다. 그래서 깊이를 견줘 <b>가장 앞의
+        /// 슬롯만</b> 센다. 「캡 뒤 간격(Dark)이 14×4에서 몇 px² 보이나」는 이 줄로 답한다.
+        /// </summary>
+        private static void AppendTruckVisibleRows(StringBuilder report, Camera camera,
+                                                   Render.UnitModels unitModels)
+        {
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+            {
+                if (record.unit is not Units.FireTruck || record.slot != 0) continue;
+                if (record.mesh == null || record.mesh.subMeshCount < 2) continue;
+
+                float[] visible = ScreenVisiblePerSlot(camera, record.mesh, record.matrix);
+                string[] names = Render.UnitModels.FireTruckSlotNames;
+
+                var line = new StringBuilder();
+                float total = 0f;
+                for (int slot = 0; slot < visible.Length; slot++)
+                {
+                    string name = slot < names.Length ? names[slot] : slot.ToString();
+                    line.Append(string.Format(CultureInfo.InvariantCulture,
+                        "{0}{1} {2:F1}", slot == 0 ? "" : " · ", name, visible[slot]));
+                    total += visible[slot];
+                }
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} 보이는 px² — {1} · 합 {2:F1}   (깊이로 가린 것을 뺀 값)",
+                    record.unit.Name, line, total));
+            }
+        }
+
+        /// <summary>
+        /// 슬롯별로 화면에서 실제로 보이는 넓이(px²). 격자 칸마다 가장 가까운 삼각형의
+        /// 슬롯을 주인으로 삼는다. 격자는 메시 전체 상자에 깐다(잉크 계산과 같다).
+        /// 깊이는 클립 z/w — camera.projectionMatrix는 GL식이라 가까울수록 작다.
+        /// </summary>
+        private static float[] ScreenVisiblePerSlot(Camera camera, Mesh mesh, Matrix4x4 matrix)
+        {
+            var result = new float[mesh.subMeshCount];
+
+            Matrix4x4 viewProjection =
+                camera.projectionMatrix * camera.worldToCameraMatrix * matrix;
+
+            Vector3[] verts = mesh.vertices;
+            var screen = new Vector2[verts.Length];
+            var depth = new float[verts.Length];
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector4 clip = viewProjection * new Vector4(verts[i].x, verts[i].y, verts[i].z, 1f);
+                if (Mathf.Abs(clip.w) < 0.0001f) return result;
+
+                screen[i] = new Vector2(clip.x / clip.w * 540f * ProbeAspect,
+                                        clip.y / clip.w * 540f);
+                depth[i] = clip.z / clip.w;
+
+                minX = Mathf.Min(minX, screen[i].x); maxX = Mathf.Max(maxX, screen[i].x);
+                minY = Mathf.Min(minY, screen[i].y); maxY = Mathf.Max(maxY, screen[i].y);
+            }
+
+            if (maxX - minX < 0.0001f || maxY - minY < 0.0001f) return result;
+
+            const int Steps = 160;
+            float cellW = (maxX - minX) / Steps;
+            float cellH = (maxY - minY) / Steps;
+
+            var nearest = new float[Steps * Steps];
+            var owner = new int[Steps * Steps];
+            for (int i = 0; i < nearest.Length; i++) { nearest[i] = float.MaxValue; owner[i] = -1; }
+
+            for (int slot = 0; slot < mesh.subMeshCount; slot++)
+            {
+                int[] tris = mesh.GetTriangles(slot);
+
+                for (int t = 0; t < tris.Length; t += 3)
+                {
+                    int ia = tris[t], ib = tris[t + 1], ic = tris[t + 2];
+                    Vector2 a = screen[ia], b = screen[ib], c = screen[ic];
+
+                    float area = Cross(b - a, c - a);
+                    if (Mathf.Abs(area) < 1e-6f) continue;   // 옆에서 본 면. 넓이 0
+
+                    int x0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - minX) / cellW), 0, Steps - 1);
+                    int x1 = Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(a.x, Mathf.Max(b.x, c.x)) - minX) / cellW), 0, Steps - 1);
+                    int y0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(a.y, Mathf.Min(b.y, c.y)) - minY) / cellH), 0, Steps - 1);
+                    int y1 = Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(a.y, Mathf.Max(b.y, c.y)) - minY) / cellH), 0, Steps - 1);
+
+                    for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        var point = new Vector2(minX + (x + 0.5f) * cellW,
+                                                minY + (y + 0.5f) * cellH);
+                        if (!InTriangle(point, a, b, c)) continue;
+
+                        // 무게중심 좌표로 깊이를 보간한다.
+                        float wa = Cross(b - point, c - point) / area;
+                        float wb = Cross(c - point, a - point) / area;
+                        float wc = 1f - wa - wb;
+                        float z = wa * depth[ia] + wb * depth[ib] + wc * depth[ic];
+
+                        int index = y * Steps + x;
+                        if (z < nearest[index]) { nearest[index] = z; owner[index] = slot; }
+                    }
+                }
+            }
+
+            foreach (int slot in owner)
+                if (slot >= 0) result[slot] += cellW * cellH;
+
+            return result;
+        }
+
+        /// <summary>
+        /// 크기 표 한 줄. 슬롯이 있는 메시는 슬롯마다 한 줄이고 실제칠(px²)도 그 슬롯
+        /// 것이다. <b>가려진 것까지 센 값이라</b> 「몇 px² 보이나」는
+        /// <see cref="AppendTruckVisibleRows"/>가 답한다. 채움률의 분모는 그 슬롯의 테두리 상자다.
+        /// </summary>
         private static void AppendSizeRow(StringBuilder report, Camera camera,
                                           Render.UnitModels.DrawRecord record)
         {
-            Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix);
-            float ink = ScreenInkPixels(camera, record.mesh, record.matrix);
+            Vector2 size = ScreenSizePixels(camera, record.mesh, record.matrix, record.slot);
+            float ink = ScreenInkPixels(camera, record.mesh, record.matrix, record.slot);
             float box = size.x * size.y;
 
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  {0,-14} {1,-6} {2,8:F1} {3,9:F1} {4,12:F0} {5,7:F0}%",
-                record.unit.Name, record.part, size.x, size.y, ink,
+                "  {0,-14} {1,-6} {2,-7} {3,8:F1} {4,9:F1} {5,12:F1} {6,7:F0}%",
+                record.unit.Name, record.part, SlotLabel(record), size.x, size.y, ink,
                 box > 0.01f ? ink / box * 100f : 0f));
         }
 
@@ -5559,7 +5790,12 @@ namespace Bushfire.EditorTools
         /// 뒷면도 센다 — 칠해지는 넓이를 재는 것이지 어느 면이 보이는지를
         /// 가리는 것이 아니다. 닫힌 메시라 앞뒤가 같은 자리를 덮는다.
         /// </summary>
-        private static float ScreenInkPixels(Camera camera, Mesh mesh, Matrix4x4 matrix)
+        /// <param name="subMesh">
+        /// 슬롯 하나만 셀 때의 서브메시 번호. 음수면 전체. 격자는 슬롯과 무관하게
+        /// 메시 전체의 상자에 깐다 — 슬롯마다 칸 크기가 다르면 px²를 서로 못 댄다.
+        /// </param>
+        private static float ScreenInkPixels(Camera camera, Mesh mesh, Matrix4x4 matrix,
+                                             int subMesh = -1)
         {
             if (mesh == null) return 0f;
 
@@ -5567,7 +5803,8 @@ namespace Bushfire.EditorTools
                 camera.projectionMatrix * camera.worldToCameraMatrix * matrix;
 
             Vector3[] verts = mesh.vertices;
-            int[] tris = mesh.triangles;
+            int[] tris = subMesh >= 0 && subMesh < mesh.subMeshCount && mesh.subMeshCount > 1
+                ? mesh.GetTriangles(subMesh) : mesh.triangles;
 
             var screen = new Vector2[verts.Length];
             float minX = float.MaxValue, maxX = float.MinValue;
@@ -12497,7 +12734,7 @@ namespace Bushfire.EditorTools
                 renderer.BindUnits(units);
 
                 var unitModels = new Render.UnitModels();
-                unitModels.Bind(palette);
+                unitModels.Bind(palette, UnitModelImport.LoadTruckMesh());
 
                 var lines = new Render.OverlayLines();
                 lines.Bind(palette, config, grid, terrainHolder.transform,

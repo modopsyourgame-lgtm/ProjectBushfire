@@ -11,7 +11,12 @@ namespace Bushfire.Render
     /// 그리던 표식은 남지 않았다.
     ///
     /// 유닛은 수십 개뿐이라 나무처럼 인스턴싱·청크 캐시가 필요 없다.
-    /// 기당 드로우 몇 번이면 끝난다.
+    /// 기당 드로우 몇 번이면 끝난다 — 항공기 3(동체·날개·원반), 소방차 4(슬롯),
+    /// 나머지 1. 실측 호출당 0.97µs(Probe Meshes 「몸통 그리기 비용」 — 29호출 0.028ms).
+    ///
+    /// 메시는 코드로 만든다(<see cref="UnitMeshes"/>). <b>소방차만 애셋 메시</b>
+    /// (BrigadeTanker_B)이고, 그것이 슬롯 넷을 각각 다른 팔레트 색으로 그리는
+    /// 유일한 자리다 — <see cref="FireTruckSlotNames"/>.
     ///
     /// 경로·위험 구역·선택 테두리는 지면 표시가 맞아 텍스처에 그대로 둔다.
     /// 여기서 바꾸는 것은 몸통뿐이다.
@@ -146,7 +151,17 @@ namespace Bushfire.Render
         private class GroundModel
         {
             public Mesh mesh;
-            public Material material;
+
+            /// <summary>
+            /// 서브메시 번호 = 재질 번호. 코드로 만든 메시(불도저·대원)는 서브메시가
+            /// 하나라 원소도 하나다. 소방차 애셋 메시는 슬롯 넷이라 넷이다 —
+            /// 서브메시마다 <see cref="Graphics.RenderMesh"/>를 한 번씩 부른다.
+            /// </summary>
+            public Material[] materials;
+
+            /// <summary>슬롯 이름(진단용). 서브메시가 하나뿐인 메시는 null.</summary>
+            public string[] slotNames;
+
             public float groundClearance;
 
             /// <summary>
@@ -167,13 +182,15 @@ namespace Bushfire.Render
         public readonly struct DrawRecord
         {
             public DrawRecord(Unit unit, string part, Mesh mesh, Material material,
-                              Matrix4x4 matrix)
+                              Matrix4x4 matrix, int slot = 0, string slotName = "")
             {
                 this.unit = unit;
                 this.part = part;
                 this.mesh = mesh;
                 this.material = material;
                 this.matrix = matrix;
+                this.slot = slot;
+                this.slotName = slotName;
             }
 
             public readonly Unit unit;
@@ -184,6 +201,16 @@ namespace Bushfire.Render
             public readonly Material material;
 
             public readonly Matrix4x4 matrix;
+
+            /// <summary>
+            /// 넘긴 서브메시 번호. <b>소방차는 한 대가 슬롯 넷 = 기록 넷이다</b> —
+            /// 기록 하나가 RenderMesh 호출 하나라는 정의를 그대로 지킨 결과다.
+            /// 유닛 수를 세려면 기록 수가 아니라 unit을 세어야 한다.
+            /// </summary>
+            public readonly int slot;
+
+            /// <summary>슬롯 이름(Body·Light·Dark·Beacon). 서브메시가 하나뿐인 메시는 빈 문자열.</summary>
+            public readonly string slotName;
         }
 
         private readonly List<DrawRecord> groundDraws = new();
@@ -205,18 +232,46 @@ namespace Bushfire.Render
         private Material bodyMaterial;
         private Material rotorMaterial;
         private Material discMaterial;
-        private Material truckMaterial;
+
+        /// <summary>소방차 슬롯별 재질. 번호는 <see cref="FireTruckSlotNames"/>를 따른다.</summary>
+        private Material[] truckMaterials;
+
         private Material dozerMaterial;
         private Material crewMaterial;
         private Material helmetMaterial;
 
         private FirePalette palette;
 
+        /// <summary>
+        /// 소방차 메시 애셋(BrigadeTanker_B). <see cref="Bind"/>에서 받는다.
+        /// null이면 <see cref="EnsureGroundModels"/>가 옛 상자 메시로 대신 그리고 경고한다.
+        /// </summary>
+        private Mesh fireTruckMeshAsset;
+
+        /// <summary>
+        /// 소방차 메시(BrigadeTanker_B)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
+        ///
+        /// 슬롯 이름을 아는 곳은 여기 하나다. 임포트 프로브와 검증기가 이 배열을
+        /// 읽어 파일의 usemtl 순서와 대조한다 — 파일 순서가 바뀌면 그쪽이 잡는다.
+        /// 재질 배열(<see cref="truckMaterials"/>)도 같은 순서다.
+        ///
+        ///   0 Body    캡 외피·창문 기둥·장비함 외피·바퀴 덮개·펌프 하우징   FireTruckColor
+        ///   1 Light   물탱크·주입구·장비함 넓은 패널·뒤 범퍼·전조등          FireTruckTankColor
+        ///   2 Dark    캡 뒤 통로·섀시·타이어·창문·앞 범퍼·작업대·호스릴     FireTruckChassisColor
+        ///   3 Beacon  캡 지붕 경광등 바                                        FireTruckBeaconColor
+        /// </summary>
+        public static readonly string[] FireTruckSlotNames = { "Body", "Light", "Dark", "Beacon" };
+
         public bool Ready => bodyMaterial != null;
 
-        public void Bind(FirePalette firePalette)
+        /// <param name="fireTruckMesh">
+        /// 소방차 메시 애셋. 게임에서는 FireGridRenderer의 인스펙터 참조가 들어오고,
+        /// 프로브는 UnitModelImport.LoadTruckMesh()로 읽어 넘긴다. null이면 옛 상자다.
+        /// </param>
+        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null)
         {
             palette = firePalette;
+            fireTruckMeshAsset = fireTruckMesh;
             if (palette == null) return;
 
             EnsureMaterials();
@@ -569,8 +624,28 @@ namespace Bushfire.Render
             // 실제 크기로 만든다. 셀이 20m이므로 소방차 8.5m는 셀의 0.43배다.
             // 헬기와 같은 표시 배율(1.5)을 그대로 쓴다 — 지상 유닛만 배율이
             // 다르면 나란히 있을 때 크기 관계가 어긋난다.
-            truckModel = MakeGround(
-                UnitMeshes.BuildFireTruck(8.5f, 2.5f, 2.6f), truckMaterial);
+            //
+            // 소방차만 애셋 메시다(BrigadeTanker_B · 682삼각형 · 슬롯 넷). 좌표 1 = 1m ·
+            // 바닥 y=0 · 앞 +Z라 옛 상자 메시와 같은 자리에 같은 배율로 놓인다 —
+            // groundClearance가 경계에서 나오므로(바닥이 0이면 띄움도 0) 따로 맞출 것이 없다.
+            //
+            // <b>애셋이 안 꽂혀 있으면 옛 상자로 그리고 경고한다.</b> 조용히 상자로
+            // 돌아가는 것은 Validate Assets가 씬의 참조를 봐서 따로 잡는다 — 경고만으로는
+            // 로그를 안 보는 날 놓친다. 이 프로젝트가 그것으로 여러 번 당했다.
+            Mesh truckMesh = fireTruckMeshAsset;
+            if (truckMesh == null)
+            {
+                Debug.LogWarning("[UnitModels] 소방차 메시 애셋(fireTruckMesh)이 안 꽂혀 있다. " +
+                                 "옛 상자 메시로 그린다 — Tools > ProjectBushfire > Wire Unit Meshes를 돌릴 것.");
+                truckMesh = UnitMeshes.BuildFireTruck(8.5f, 2.5f, 2.6f);
+            }
+            else if (truckMesh.subMeshCount != truckMaterials.Length)
+            {
+                Debug.LogWarning($"[UnitModels] 소방차 메시 서브메시 {truckMesh.subMeshCount}개 · " +
+                                 $"슬롯 재질 {truckMaterials.Length}개 — 어긋난다. 앞의 것만 그린다.");
+            }
+
+            truckModel = MakeGround(truckMesh, truckMaterials, FireTruckSlotNames);
 
             dozerModel = MakeGround(
                 UnitMeshes.BuildBulldozer(4.5f, 2.8f, 2.4f, 4.4f), dozerMaterial);
@@ -598,10 +673,16 @@ namespace Bushfire.Render
 
         private static GroundModel MakeGround(Mesh mesh, Material material,
                                               float scale = DisplayScale) =>
+            MakeGround(mesh, new[] { material }, null, scale);
+
+        private static GroundModel MakeGround(Mesh mesh, Material[] materials,
+                                              string[] slotNames,
+                                              float scale = DisplayScale) =>
             new()
             {
                 mesh = mesh,
-                material = material,
+                materials = materials,
+                slotNames = slotNames,
                 groundClearance = -mesh.bounds.min.y,
                 scale = scale,
             };
@@ -670,10 +751,23 @@ namespace Bushfire.Render
                 visual.lastDraw = matrix;
                 visual.lastDrawnCell = drawn;
 
-                Material material = Lit(model.material, isSelected, unit);
+                // 서브메시마다 한 번씩 넘긴다. 소방차는 슬롯 넷이라 드로우 넷이고,
+                // 불도저·대원은 하나다. 유닛은 수십 개뿐이라 인스턴싱으로 묶을
+                // 이유가 없다 — 실측 호출당 0.97µs, 소방차 6대 최대 24콜이면 0.023ms다.
+                // 선택 발광은 슬롯마다 자기 색을 얹는다(Lit). Dark는 어두운 채라
+                // 캡과 탱크 사이 간격이 선택해도 산다.
+                int slots = Mathf.Min(model.mesh.subMeshCount, model.materials.Length);
 
-                groundDraws.Add(new DrawRecord(unit, "몸통", model.mesh, material, matrix));
-                Draw(model.mesh, material, matrix, camera);
+                for (int slot = 0; slot < slots; slot++)
+                {
+                    Material material = Lit(model.materials[slot], isSelected, unit);
+                    string slotName = model.slotNames != null && slot < model.slotNames.Length
+                        ? model.slotNames[slot] : "";
+
+                    groundDraws.Add(new DrawRecord(unit, "몸통", model.mesh, material, matrix,
+                                                   slot, slotName));
+                    Draw(model.mesh, material, matrix, camera, subMesh: slot);
+                }
             }
 
             DrawCrewHelmets(units, camera, terrain, config, surfaceHeight);
@@ -767,7 +861,18 @@ namespace Bushfire.Render
             }
 
             bodyMaterial = Opaque(lit, "UnitBody", palette.AircraftColor);
-            truckMaterial = Opaque(lit, "UnitTruck", palette.FireTruckColor);
+
+            // 순서가 곧 서브메시 번호다 — FireTruckSlotNames와 같은 순서.
+            // 이름 "UnitTruck"은 그대로 둔다. 진단 표의 「재질」 열이 이 이름으로
+            // 옛 실측과 이어진다.
+            truckMaterials = new[]
+            {
+                Opaque(lit, "UnitTruck", palette.FireTruckColor),                // 0 Body
+                Opaque(lit, "UnitTruckTank", palette.FireTruckTankColor),        // 1 Light
+                Opaque(lit, "UnitTruckChassis", palette.FireTruckChassisColor),  // 2 Dark
+                Opaque(lit, "UnitTruckBeacon", palette.FireTruckBeaconColor),    // 3 Beacon
+            };
+
             dozerMaterial = Opaque(lit, "UnitDozer", palette.BulldozerColor);
             crewMaterial = Opaque(lit, "UnitCrew", palette.CrewSquadColor);
             helmetMaterial = Opaque(lit, "UnitCrewHelmet", palette.CrewHelmetColor);
@@ -1110,8 +1215,12 @@ namespace Bushfire.Render
         // ??= 라 여러 번 불려도 한 번만 만든다.
         private MaterialPropertyBlock block;
 
+        /// <param name="subMesh">
+        /// 넘길 서브메시. 코드로 만든 메시는 전부 0이고, 슬롯이 있는 애셋 메시만
+        /// 슬롯마다 따로 부른다 — RenderMesh 호출 하나가 서브메시 하나다.
+        /// </param>
         private void Draw(Mesh mesh, Material material, Matrix4x4 matrix,
-                          Camera camera, float alpha = 1f)
+                          Camera camera, float alpha = 1f, int subMesh = 0)
         {
             if (mesh == null || material == null) return;
 
@@ -1135,7 +1244,7 @@ namespace Bushfire.Render
                 parameters.matProps = block;
             }
 
-            Graphics.RenderMesh(parameters, mesh, 0, matrix);
+            Graphics.RenderMesh(parameters, mesh, subMesh, matrix);
         }
     }
 }

@@ -261,6 +261,7 @@ namespace Bushfire.EditorTools
             ValidateShopCatalog(problems, notes);
             ValidateStaticUnityObjects(problems, notes);
             ValidateFuelsAppear(problems, notes);
+            ValidateUnitModels(problems, notes);
 
             var report = new StringBuilder();
             report.AppendLine("[검증] 코드 ↔ 애셋 일치 검사");
@@ -282,6 +283,70 @@ namespace Bushfire.EditorTools
             // 배치모드에서는 종료 코드로도 알린다. 로그만 남기면 벤치 앞에 끼워도
             // 그냥 지나가 버린다 — 실제로 함정을 심고 확인할 때 종료 코드가 0이었다.
             if (Application.isBatchMode) EditorApplication.Exit(1);
+        }
+
+        private const string ScenePath = "Assets/_Project/Scenes/FirePrototype.unity";
+
+        /// <summary>
+        /// 애셋 메시(소방차 BrigadeTanker_B)가 <b>실제로 그려질 수 있는 상태</b>인지.
+        ///
+        /// 둘을 본다.
+        ///   1. 임포트 결과가 인계서 규약과 맞는가 — 경계·앞뒤·슬롯 순서·삼각형·노멀.
+        ///      검사 본체는 <see cref="UnitModelImport.CheckTruckModel"/>이고 프로브와 같은 것이다.
+        ///   2. <b>씬의 FireGridRenderer에 메시가 꽂혀 있는가.</b> 안 꽂혀 있으면 게임은
+        ///      옛 상자 메시로 그리고 경고 한 줄만 남긴다 — 경고는 로그를 안 보는 날
+        ///      놓친다. 이 프로젝트가 「조용히 다른 것이 돌아가는」 상태로 여러 번
+        ///      당했으므로, 씬 파일을 직접 읽어 참조가 그 OBJ의 guid를 가리키는지 본다.
+        ///      씬을 열지 않고 YAML을 문자열로 읽는다 — 검증기가 씬을 열면 지금 열려
+        ///      있는 씬을 밀어낸다.
+        /// </summary>
+        private static void ValidateUnitModels(List<string> problems, List<string> notes)
+        {
+            var detail = new StringBuilder();
+            List<string> modelProblems = UnitModelImport.CheckTruckModel(detail);
+
+            foreach (string problem in modelProblems)
+                problems.Add($"소방차 메시: {problem}");
+
+            Mesh mesh = UnitModelImport.LoadTruckMesh();
+            notes.Add(mesh != null
+                ? $"소방차 메시 {UnitModelImport.TruckModelPath} — 삼각형 {mesh.triangles.Length / 3} · " +
+                  $"서브메시 {mesh.subMeshCount} · 규약 문제 {modelProblems.Count}건"
+                : $"소방차 메시 {UnitModelImport.TruckModelPath} — 못 읽었다");
+
+            // ── 씬 참조 ──
+            string guid = AssetDatabase.AssetPathToGUID(UnitModelImport.TruckModelPath);
+            string fullScenePath = Path.GetFullPath(ScenePath);
+
+            if (!File.Exists(fullScenePath))
+            {
+                problems.Add($"{ScenePath} 가 없다 — Setup Prototype Scene을 돌릴 것.");
+                return;
+            }
+
+            // 씬 YAML에서 FireGridRenderer 블록의 fireTruckMesh 줄만 본다. 다른 컴포넌트에
+            // 같은 guid가 있어도(없어야 하지만) 그것으로 통과시키지 않는다.
+            bool inRenderer = false, wired = false, fieldSeen = false;
+            foreach (string line in File.ReadLines(fullScenePath))
+            {
+                if (line.StartsWith("--- !u!")) inRenderer = false;
+                if (line.Contains("m_EditorClassIdentifier:") && line.Contains("Bushfire.Render.FireGridRenderer"))
+                    inRenderer = true;
+                if (!inRenderer || !line.TrimStart().StartsWith("fireTruckMesh:")) continue;
+
+                fieldSeen = true;
+                wired = !string.IsNullOrEmpty(guid) && line.Contains(guid);
+                break;
+            }
+
+            if (wired)
+                notes.Add("씬 FirePrototype.unity — FireGridRenderer.fireTruckMesh가 그 OBJ를 가리킨다");
+            else if (!fieldSeen)
+                problems.Add("씬의 FireGridRenderer에 fireTruckMesh 줄이 없다 — 게임이 옛 상자 메시로 소방차를 그린다. " +
+                             "Tools > ProjectBushfire > Wire Unit Meshes를 돌릴 것.");
+            else
+                problems.Add("씬의 FireGridRenderer.fireTruckMesh가 비었거나 다른 애셋을 가리킨다 — " +
+                             "게임이 옛 상자 메시로 소방차를 그린다. Wire Unit Meshes를 돌릴 것.");
         }
 
         private static void ValidateShopCatalog(List<string> problems, List<string> notes)

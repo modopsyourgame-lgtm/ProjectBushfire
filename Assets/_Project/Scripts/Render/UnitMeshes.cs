@@ -117,6 +117,12 @@ namespace Bushfire.Render
         ///
         /// 앞뒤는 운전실로 준다. 탱크보다 좁고 낮은 상자를 앞에 얹으면 위에서
         /// 폭이 한 번 좁아지는 것이 보인다. 사이렌·창문 같은 것은 붙이지 않는다.
+        ///
+        /// <b>지금은 대체품이다.</b> 게임은 애셋 메시(Art/Models/BrigadeTanker_B)를
+        /// 그리고, 이것은 그 애셋이 씬에 안 꽂혔을 때 UnitModels가 경고와 함께
+        /// 대신 쓰는 상자이자 되돌릴 자리다. 원점이 몸통 한가운데(y −1.3~+1.3)라
+        /// 애셋(바닥 y=0)과 다른데, groundClearance가 경계에서 나오므로 둘 다
+        /// 지표에 앉는다. 언제 지울지는 육안 확인 뒤에 정한다.
         /// </summary>
         public static Mesh BuildFireTruck(float length, float width, float height)
         {

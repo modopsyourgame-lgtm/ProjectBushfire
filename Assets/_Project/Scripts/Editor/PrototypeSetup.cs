@@ -180,7 +180,8 @@ namespace Bushfire.EditorTools
 
             // SerializedProperty를 쓰지 않고 필드에 직접 대입한다.
             gridRenderer.EditorWire(palette,
-                AssetDatabase.LoadAssetAtPath<TreeLibrary>(TreeLibraryPath));
+                AssetDatabase.LoadAssetAtPath<TreeLibrary>(TreeLibraryPath),
+                LoadTruckMeshOrWarn());
             runner.EditorWire(config, gridRenderer, camera, shop);
             EditorUtility.SetDirty(gridRenderer);
             EditorUtility.SetDirty(runner);
@@ -213,12 +214,78 @@ namespace Bushfire.EditorTools
                 return;
             }
 
-            if (runner.IsFullyWired && gridRenderer.HasPalette)
-                Debug.Log("[ProjectBushfire] 프로토타입 씬 생성 완료. 저장된 씬에서 참조 4개 재확인됨. " +
+            if (runner.IsFullyWired && gridRenderer.HasPalette && gridRenderer.HasFireTruckMesh)
+                Debug.Log("[ProjectBushfire] 프로토타입 씬 생성 완료. 저장된 씬에서 참조 5개 재확인됨. " +
                           "Play를 눌러 좌클릭하면 착화한다.");
             else
                 Debug.LogError("[ProjectBushfire] 저장된 씬에 빈 참조가 남았다 — " +
-                               $"runner:{runner.IsFullyWired} palette:{gridRenderer.HasPalette}");
+                               $"runner:{runner.IsFullyWired} palette:{gridRenderer.HasPalette} " +
+                               $"fireTruckMesh:{gridRenderer.HasFireTruckMesh}");
+        }
+
+        /// <summary>
+        /// 소방차 메시 애셋. 없으면 경고하고 null을 돌려준다 — 씬 생성은 계속되고,
+        /// 게임은 옛 상자로 그리며, Validate Assets가 씬의 빈 참조를 잡는다.
+        /// </summary>
+        private static Mesh LoadTruckMeshOrWarn()
+        {
+            Mesh mesh = UnitModelImport.LoadTruckMesh();
+            if (mesh == null)
+                Debug.LogWarning($"[ProjectBushfire] {UnitModelImport.TruckModelPath} 에서 메시를 못 읽었다. " +
+                                 "씬에 소방차 메시가 안 꽂힌다.");
+            return mesh;
+        }
+
+        /// <summary>
+        /// 이미 있는 씬에 유닛 메시 참조만 꽂는다. 씬을 다시 만들지 않는다 —
+        /// <see cref="Run"/>은 씬을 통째로 새로 만들고 데이터 애셋도 같이 다시
+        /// 쓰므로, 메시 하나 꽂자고 그것을 돌리면 무관한 애셋까지 바뀐다.
+        ///
+        /// 꽂는 방법은 <see cref="BuildScene"/>과 같은 <c>EditorWire</c> 하나다.
+        /// 두 곳이 따로 알면 한쪽만 고쳐지는 날이 온다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Wire Unit Meshes")]
+        public static void WireUnitMeshes()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogError("[ProjectBushfire] Play 중에는 실행할 수 없다.");
+                return;
+            }
+
+            Mesh mesh = LoadTruckMeshOrWarn();
+            if (mesh == null)
+            {
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
+
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var gridRenderer = Object.FindFirstObjectByType<FireGridRenderer>();
+            var palette = AssetDatabase.LoadAssetAtPath<FirePalette>(PalettePath);
+
+            if (gridRenderer == null || palette == null)
+            {
+                Debug.LogError($"[ProjectBushfire] {ScenePath} 에서 FireGridRenderer를 못 찾았거나 팔레트가 없다 — " +
+                               "Setup Prototype Scene을 먼저 돌릴 것.");
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
+
+            gridRenderer.EditorWire(palette, truckMesh: mesh);
+            EditorUtility.SetDirty(gridRenderer);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+
+            // 디스크에서 다시 열어 확인한다. 대입이 조용히 null로 저장된 적이 있다.
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var reloaded = Object.FindFirstObjectByType<FireGridRenderer>();
+            bool wired = reloaded != null && reloaded.HasFireTruckMesh;
+
+            Debug.Log($"[ProjectBushfire] {ScenePath} 에 소방차 메시를 꽂았다 — " +
+                      $"다시 연 씬에서 fireTruckMesh {(wired ? "있음" : "없음 ✘")}");
+            if (!wired && Application.isBatchMode) EditorApplication.Exit(1);
         }
 
         // ── 애셋 헬퍼 ──────────────────────────────────────────────

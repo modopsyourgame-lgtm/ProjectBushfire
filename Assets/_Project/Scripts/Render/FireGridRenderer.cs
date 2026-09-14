@@ -26,6 +26,12 @@ namespace Bushfire.Render
         [SerializeField] private TreeLibrary treeLibrary;
 
         [Header("유닛 표시")]
+        [Tooltip("소방차 몸통 메시(Art/Models/BrigadeTanker_B). Setup Prototype Scene이 꽂는다.\n" +
+                 "비어 있으면 옛 상자 메시로 그리고 경고한다 — 그리고 Validate Assets가\n" +
+                 "씬 파일에서 이 참조가 빠진 것을 잡는다. 경고만으로는 조용히 상자로\n" +
+                 "돌아간 것을 못 잡는다.")]
+        [SerializeField] private Mesh fireTruckMesh;
+
         [Tooltip("적재량 게이지의 길이 기준(셀). 예전 유닛 사각형의 한 변이었다.")]
         [SerializeField] private int unitMarkerSize = 3;
 
@@ -311,7 +317,12 @@ namespace Bushfire.Render
             }
 
             trees.Bind(grid, simConfig, treeLibrary, transform, Exaggeration);
-            unitModels.Bind(palette);
+
+            // 소방차 메시는 인스펙터 참조를 그대로 넘긴다. 폴백(프로젝트에서 찾기)을
+            // 안 두는 이유 — 메시는 ScriptableObject가 아니라 t:Mesh 검색이 패키지
+            // 메시까지 잡는다. 비어 있으면 UnitModels가 옛 상자로 그리고 경고하며,
+            // Validate Assets가 씬 파일의 참조를 따로 본다.
+            unitModels.Bind(palette, fireTruckMesh);
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
@@ -1228,17 +1239,24 @@ namespace Bushfire.Render
 
 #if UNITY_EDITOR
         /// <summary>씬 생성 전용. SerializedProperty를 거치지 않고 필드에 직접 대입한다.</summary>
-        public void EditorWire(FirePalette firePalette, TreeLibrary library = null)
+        public void EditorWire(FirePalette firePalette, TreeLibrary library = null,
+                               Mesh truckMesh = null)
         {
             palette = firePalette;
 
             // 나무 라이브러리는 씬에 박아 둬야 한다. 런타임 폴백(AssetFallback)은
             // 에디터 전용이라 빌드에서는 null이 되어 나무가 통째로 안 나온다.
             if (library != null) treeLibrary = library;
+
+            // 소방차 메시도 같은 이유로 씬에 박는다. 폴백이 아예 없으므로 더 그렇다.
+            if (truckMesh != null) fireTruckMesh = truckMesh;
         }
 
         /// <summary>씬 생성 후 검증용.</summary>
         public bool HasPalette => palette != null;
+
+        /// <summary>씬 생성 후 검증용. 비어 있으면 게임이 옛 상자 메시로 소방차를 그린다.</summary>
+        public bool HasFireTruckMesh => fireTruckMesh != null;
 #endif
 
         private void OnDestroy()
