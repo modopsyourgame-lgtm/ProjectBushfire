@@ -489,13 +489,23 @@ namespace Bushfire.Render
             ribbon.tris.Add(at); ribbon.tris.Add(at + 2); ribbon.tris.Add(at + 3);
         }
 
-        private Vector3 Lift(Vector2 cell)
+        private Vector3 Lift(Vector2 cell) => PointOnLayer(cell, layerLift);
+
+        /// <summary>
+        /// 격자 좌표가 어느 층의 리본에서 실제로 놓이는 자리(지형 로컬, m).
+        /// 진단이 「고리 중심이 화면 어디에 찍히나」를 그리는 쪽과 같은 식으로 내려고
+        /// 쓴다 — 따로 계산하면 다른 것을 재게 된다.
+        /// </summary>
+        public Vector3 WorldPointOnLayer(Vector2 cell, int layer) =>
+            PointOnLayer(cell, layer * LayerStep);
+
+        private Vector3 PointOnLayer(Vector2 cell, float lift)
         {
             float cellSize = config.CellSizeMeters;
             float y = surfaceHeight != null ? surfaceHeight(cell.x, cell.y) : 0f;
 
             return new Vector3(cell.x * cellSize,
-                               y + GroundBias + layerLift,
+                               y + GroundBias + lift,
                                cell.y * cellSize);
         }
 

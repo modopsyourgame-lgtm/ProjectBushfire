@@ -910,8 +910,12 @@ namespace Bushfire.Render
                     SetPixel(center.x + ox, center.y + oy, color);
         }
 
-        /// <summary>소방차 밑그림자 고리의 반지름(셀). 차를 겨우 감싼다.</summary>
-        private const float TruckShadowRadiusCells = 0.35f;
+        /// <summary>
+        /// 소방차 밑그림자 고리의 반지름(셀). 차를 겨우 감싼다 — 0.35셀 = 7m, 표시 치수
+        /// 12.75m의 외접 반지름 6.4m에 여유 0.6m. 공개인 이유는 진단(Probe Unit
+        /// Visibility)이 「차가 고리 안에 드는가」를 이 값으로 재기 때문이다.
+        /// </summary>
+        public const float TruckShadowRadiusCells = 0.35f;
 
         /// <summary>살수 사거리 원의 굵기 — 기본 오버레이 굵기의 몇 배인가.</summary>
         private const float RangeRingWidthFraction = 0.5f;

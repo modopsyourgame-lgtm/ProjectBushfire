@@ -5303,6 +5303,13 @@ namespace Bushfire.EditorTools
                 foreach (Render.UnitModels.DrawRecord record in unitModels.LastAirDraws)
                     AppendDrawRow(report, camera, record);
 
+                // ── 4b. 밑그림자 고리와 소방차가 화면에서 얼마나 어긋나나 ──
+                // 유닛이 아직 실제 자리(소방서 = 도로 위)에 있을 때 잰다. §7처럼
+                // 지도 중앙으로 옮기면 도로 밖이라 차선 오프셋이 0이 되어 못 본다.
+                foreach (float cells in new[] { NormalCells, config.ZoomMinCellsVisible })
+                    AppendShadowRingAlignment(report, camera, unitModels, units, renderer, grid,
+                                              config, terrainHolder.transform, palette, cells);
+
                 // ── 5. 선택 표시가 대원에게도 걸리는가 ───────────────
                 report.AppendLine();
                 report.AppendLine("── 5. 선택 원과 발광 ──");
@@ -5642,6 +5649,119 @@ namespace Bushfire.EditorTools
                     box > 0.01f ? ink / box * 100f : 0f));
                 return;
             }
+        }
+
+        /// <summary>
+        /// 밑그림자 고리(지면 표시)와 소방차 메시가 화면에서 얼마나 어긋나는지를 잰다.
+        ///
+        /// 「고리 중심에 차가 없다」를 세 갈래로 가른다. 전부 <b>그리기가 실제로 넘긴
+        /// 값</b>에서 낸다 — 고리 중심은 OverlayLines가 리본을 놓는 식 그대로
+        /// (<see cref="Render.OverlayLines.WorldPointOnLayer"/>), 차는 LastGroundDraws의 행렬이다.
+        ///   차선   메시는 drawn = Position + RoadLanes.Offset 에 놓이고 고리는 Position이다.
+        ///          도로 위에서 진행 방향 왼쪽으로 roadLaneOffsetCells(0.25셀 = 5m)까지 벌어진다
+        ///   투영   기울기 75도라 높이 h의 점은 지면 위 자리보다 h·cot(75°)만큼 화면 위쪽
+        ///          (월드 +Z)에 찍힌다. 지붕 3.9m면 1.0m. 고리는 지면이라 안 밀린다
+        ///   반지름 고리 7m 대 차 외접 6.4m — 여유 0.6m. 위 둘 중 어느 하나만 있어도 앞이 나간다
+        /// 화면 px는 1080p 세로 기준, 고리 반지름은 화면 가로·세로 방향으로 따로 낸다
+        /// (세로는 sin(75°)로 눌린다).
+        /// </summary>
+        private static void AppendShadowRingAlignment(StringBuilder report, Camera camera,
+                                                      Render.UnitModels unitModels,
+                                                      Units.UnitManager units,
+                                                      Render.FireGridRenderer renderer,
+                                                      FireGrid grid, SimConfig config,
+                                                      Transform terrain, Render.FirePalette palette,
+                                                      float cells)
+        {
+            AimProbeCamera(camera, config, renderer, cells);
+            unitModels.DrawGroundUnits(units.Units, camera, terrain, config, grid, 1f / 60f,
+                                       renderer.SurfaceHeightAtGrid);
+
+            // 고리 중심을 그리는 쪽과 같은 식으로 내려고 OverlayLines를 하나 묶는다.
+            var lines = new Render.OverlayLines();
+            lines.Bind(palette, config, grid, terrain, renderer.SurfaceHeightAtGrid);
+
+            float cellSize = config.CellSizeMeters;
+            float radiusM = Render.FireGridRenderer.TruckShadowRadiusCells * cellSize;
+            float tiltRad = config.CameraTiltDegrees * Mathf.Deg2Rad;
+
+            report.AppendLine();
+            report.AppendLine($"── 4b. 밑그림자 고리 ↔ 소방차 어긋남 (화면 세로 {cells:F0}셀 = {cells * cellSize:F0}m · 실제 자리 · px는 1080p) ──");
+            report.AppendLine($"  고리 중심 = unit.Position(지면 층). 선택 원·사거리 원도 같은 unit.Position이다(FireGridRenderer).");
+            report.AppendLine($"  메시 원점 = Position + 차선 오프셋(RoadLanes, 도로 위 최대 {config.RoadLaneOffsetCells:F2}셀 = {config.RoadLaneOffsetCells * cellSize:F1}m 왼쪽). 경로선도 같은 오프셋.");
+            // 차 치수는 그려진 메시에서 읽는다(행렬의 배율까지). 옛 상자든 애셋이든 같은 식이다.
+            float halfLengthM = 0f, roofM = 0f;
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+            {
+                if (record.unit is not Units.FireTruck || record.slot != 0 || record.mesh == null) continue;
+                halfLengthM = record.mesh.bounds.extents.z * record.matrix.lossyScale.z;
+                roofM = record.mesh.bounds.max.y * record.matrix.lossyScale.y;
+                break;
+            }
+
+            report.AppendLine($"  고리 반지름 {radiusM:F1}m · 차 반길이 {halfLengthM:F2}m · 지붕 높이 {roofM:F1}m → 투영 밀림 {roofM / Mathf.Tan(tiltRad):F2}m(월드 +Z 쪽)");
+            report.AppendLine();
+            report.AppendLine("  유닛        도로?  차선오프셋(셀 → m)   원점−고리중심 px(dx,dy)  지붕−원점 px(dx,dy)  앞범퍼−고리중심 m / px   뒤범퍼 m   고리반지름 px(가로,세로)  판정");
+
+            foreach (Render.UnitModels.DrawRecord record in unitModels.LastGroundDraws)
+            {
+                if (record.unit is not Units.FireTruck truck || record.slot != 0) continue;
+
+                Vector2 pos = truck.Position;
+                Vector3 ringWorld = terrain.TransformPoint(
+                    lines.WorldPointOnLayer(pos, Render.OverlayLines.LayerUnitShadow));
+                Vector3 originWorld = record.matrix.GetPosition();
+
+                // 차선 오프셋은 행렬에서 되읽는다 — 그리기가 실제로 민 양이다.
+                Vector3 originLocal = terrain.InverseTransformPoint(originWorld);
+                var drawnCell = new Vector2(originLocal.x / cellSize, originLocal.z / cellSize);
+                Vector2 laneCells = drawnCell - pos;
+                bool onRoad = grid.IsRoad(Mathf.FloorToInt(pos.x), Mathf.FloorToInt(pos.y));
+
+                // 앞·뒤 범퍼와 지붕은 메시 경계를 행렬로 옮겨서 낸다 — 배율·회전이
+                // 행렬에 들어 있으므로 치수를 여기 다시 적지 않는다.
+                Bounds meshBounds = record.mesh.bounds;
+                Vector3 frontWorld = record.matrix.MultiplyPoint(new Vector3(0f, 0f, meshBounds.max.z));
+                Vector3 rearWorld = record.matrix.MultiplyPoint(new Vector3(0f, 0f, meshBounds.min.z));
+                Vector3 roofWorld = record.matrix.MultiplyPoint(new Vector3(0f, meshBounds.max.y, 0f));
+
+                Vector2 ringPx = ScreenPx(camera, ringWorld);
+                Vector2 originPx = ScreenPx(camera, originWorld);
+                Vector2 roofPx = ScreenPx(camera, roofWorld);
+                Vector2 frontPx = ScreenPx(camera, frontWorld);
+
+                // 고리 반지름의 화면 크기 — 가로(월드 +X)와 세로(월드 +Z) 방향.
+                Vector2 radiusPxX = ScreenPx(camera, ringWorld + new Vector3(radiusM, 0f, 0f)) - ringPx;
+                Vector2 radiusPxZ = ScreenPx(camera, ringWorld + new Vector3(0f, 0f, radiusM)) - ringPx;
+
+                // 지면 거리(m)는 화면과 무관한 진실이다 — 고리의 뜻이 「지면 어디」이므로.
+                Vector3 ringGround = new Vector3(ringWorld.x, 0f, ringWorld.z);
+                float frontM = Vector3.Distance(new Vector3(frontWorld.x, 0f, frontWorld.z), ringGround);
+                float rearM = Vector3.Distance(new Vector3(rearWorld.x, 0f, rearWorld.z), ringGround);
+                bool frontOut = frontM > radiusM, rearOut = rearM > radiusM;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} {1,-5} ({2,5:+0.00;-0.00},{3,5:+0.00;-0.00}) → {4,4:F1}m   ({5,6:+0.0;-0.0},{6,6:+0.0;-0.0})           ({7,5:+0.0;-0.0},{8,5:+0.0;-0.0})        {9,5:F2} / {10,5:F1}          {11,5:F2}    ({12,5:F1},{13,5:F1})        앞 {14} · 뒤 {15}",
+                    truck.Name, onRoad ? "도로" : "밖", laneCells.x, laneCells.y, laneCells.magnitude * cellSize,
+                    originPx.x - ringPx.x, originPx.y - ringPx.y,
+                    roofPx.x - originPx.x, roofPx.y - originPx.y,
+                    frontM, (frontPx - ringPx).magnitude,
+                    rearM,
+                    radiusPxX.magnitude, radiusPxZ.magnitude,
+                    frontOut ? "밖 ✘" : "안 ✔", rearOut ? "밖 ✘" : "안 ✔"));
+            }
+
+            report.AppendLine("    원점−고리중심 = 차선 오프셋이 화면에서 얼마인가(투영 포함). 지붕−원점 = 높이 때문에 지붕이 바닥보다");
+            report.AppendLine("    얼마나 밀려 보이나(화면 위 = +dy). 앞범퍼 m는 지면에서 잰 값이라 고리 7m와 그대로 댄다.");
+        }
+
+        /// <summary>월드 점의 화면 px(1080p 세로 기준, 중앙 원점, 위가 +y). 잉크·크기 계산과 같은 틀이다.</summary>
+        private static Vector2 ScreenPx(Camera camera, Vector3 world)
+        {
+            Matrix4x4 viewProjection = camera.projectionMatrix * camera.worldToCameraMatrix;
+            Vector4 clip = viewProjection * new Vector4(world.x, world.y, world.z, 1f);
+            if (Mathf.Abs(clip.w) < 0.0001f) return Vector2.zero;
+            return new Vector2(clip.x / clip.w * 540f * ProbeAspect, clip.y / clip.w * 540f);
         }
 
         /// <summary>
