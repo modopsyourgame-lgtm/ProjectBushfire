@@ -7543,6 +7543,60 @@ namespace Bushfire.EditorTools
                     Rank(r, true)));
             }
             report.AppendLine("  통제 빠른 순:  " + Rank(containMins, false));
+
+            // ── ⑤ (2b)의 t를 건별 통제 시각으로 — (2b') ──
+            // 판 전체의 화선 0 시각으로 깎으면 3건 판의 늦은 한 건이 나머지 두 건의 수익까지 깎는다. 건마다
+            // FireRecord.ControlledAt − IgnitedAt(이미 있던 값)로 깎는다. 새 상수 없음.
+            // 못 잡은 건은 둘로 낸다 — U0: 수익 0(지금 규칙 「통제한 건만」) · U480: 판 제한에서 잡은 것으로 보아 반.
+            report.AppendLine();
+            report.AppendLine("── ⑤ (2b)의 t를 건별 통제 시각으로 — 수익 = Σ 건별 잠재수익 × 480 ÷ (480 + t_i). 못 잡은 건: U0 = 0 · U480 = 반 ──");
+            report.AppendLine("  시드   건별 통제 시각(분)                 U0 수익   U480 수익   (지금 수익 · 판 전체 t로 깎은 (2b))");
+            var revU0 = new List<float>(); var revU480 = new List<float>();
+            for (int i = 0; i < n; i++)
+            {
+                ScoreParts p = stats[i].parts;
+                float u0 = 0f, u480 = 0f;
+                var parts = new StringBuilder();
+                for (int f = 0; f < p.firePotentials.Length; f++)
+                {
+                    float tf = p.fireControlMinutes[f];
+                    if (tf >= 0f) { float k = limitMin / (limitMin + tf); u0 += p.firePotentials[f] * k; u480 += p.firePotentials[f] * k; }
+                    else u480 += p.firePotentials[f] * 0.5f;
+                    parts.Append(tf >= 0f ? string.Format(CultureInfo.InvariantCulture, " {0:F0}", tf) : " —");
+                }
+                revU0.Add(u0); revU480.Add(u480);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,-34} {2,8:F0} {3,10:F0}   ({4:F0} · {5:F0})",
+                    stats[i].seed, parts.ToString(), u0, u480, p.revenue, p.revenue * (limitMin / (limitMin + containMins[i]))));
+            }
+
+            foreach ((string uname, List<float> revs) in new[] { ("U0 못 잡은 건 0", revU0), ("U480 못 잡은 건 반", revU480) })
+            {
+                report.AppendLine();
+                report.AppendLine($"── ⑥ (2b')+(3) · {uname} — 진화 셀 단가 18 · 12 · 9 · 6 · 3 · 0. 진화 비중 = 진화 항 ÷ 성과합(12시드 합) ──");
+                report.AppendLine("  단가   진화비중  성과↔−통제시각  성과↔−소실  점수↔−통제시각  점수↔−소실  성과↔진화셀   성과 순(시드)");
+                foreach (float unit in new[] { 18f, 12f, 9f, 6f, 3f, 0f })
+                {
+                    var r = new List<float>(); var net = new List<float>();
+                    double suppSum = 0, rawSum = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        ScoreParts p = stats[i].parts;
+                        float suppScaled = p.suppressed * (unit / Mathf.Max(0.0001f, c0.PointsPerSuppressedCell));
+                        float rawC = suppScaled + p.protectedLand + p.arrival + p.containment + revs[i] - p.lostPenaltyRaw;
+                        float costC = p.scaleCostRaw - p.lostPenaltyRaw;
+                        float capped = Mathf.Min(costC, capFrac * p.potential);
+                        float netC = rawC * p.multiplier - capped - p.crewDeathPenalty - p.truckLossPenalty - p.assetLossPenalty;
+                        r.Add(rawC); net.Add(netC); suppSum += suppScaled; rawSum += rawC;
+                    }
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4:G} {1,8:P0} {2,12:F2} {3,10:F2} {4,13:F2} {5,10:F2} {6,10:F2}   {7}",
+                        unit, rawSum > 0 ? suppSum / rawSum : 0.0,
+                        Spearman(r, negContain), Spearman(r, negLost), Spearman(net, negContain), Spearman(net, negLost), Spearman(r, suppCells),
+                        Rank(r, true)));
+                }
+                report.AppendLine("  통제 빠른 순:  " + Rank(containMins, false));
+            }
             Debug.Log(report.ToString());
         }
 
@@ -16266,6 +16320,13 @@ namespace Bushfire.EditorTools
             public int protectedCells;
 
             /// <summary>
+            /// 발화 건마다 — 잠재 수익(연료 금액 × 배율)과 통제 시각(착화 뒤 게임분, 못 잡았으면 −1).
+            /// FireRecord.IgnitedAt · ControlledAt(둘 다 시뮬 초, 이미 있던 값)에서 만든다. 「수익을 건별 통제 시각으로
+            /// 깎는」 후보 모양을 재는 데 쓴다(Probe Score Rank ⑤절).
+            /// </summary>
+            public float[] firePotentials, fireControlMinutes;
+
+            /// <summary>
             /// 놀고 있어도 나가는 돈. 둘 다 scaleCost 안에 들어 있으므로
             /// Final에서 이미 빠져 있다 — 원인을 가르려고 따로 들고 있는 것이다.
             /// 헬기도 시간당 임차라 명령을 안 주면 순손실이다.
@@ -16650,6 +16711,17 @@ namespace Bushfire.EditorTools
                 if (fire.Fuel != null)
                     potential += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
 
+            // 건별 — 잠재 수익과 통제 시각(착화 뒤 게임분). 못 잡은 건은 −1.
+            var firePotentials = new float[grid.Fires.Count];
+            var fireControlMinutes = new float[grid.Fires.Count];
+            for (int f = 0; f < grid.Fires.Count; f++)
+            {
+                FireGrid.FireRecord fire = grid.Fires[f];
+                firePotentials[f] = fire.Fuel != null ? fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier : 0f;
+                fireControlMinutes[f] = fire.Controlled && fire.ControlledAt >= 0f
+                    ? (fire.ControlledAt - fire.IgnitedAt) * toGameMin : -1f;
+            }
+
             // 워커 스레드에서는 Debug.Log를 못 쓴다. 병렬로 돌 때는 진행 줄을 건너뛴다.
             if (System.Threading.Thread.CurrentThread.ManagedThreadId == mainThreadId)
             {
@@ -16697,6 +16769,8 @@ namespace Bushfire.EditorTools
                 containmentFactor = s.ContainmentFactor,
                 containmentRatio = s.ContainmentRatio,
                 protectedCells = s.ProtectedCells,
+                firePotentials = firePotentials,
+                fireControlMinutes = fireControlMinutes,
                 coverage = CoverageOf(grid, units, config),
                 settings = SettingsOf(config, missionNumber),
                 deathsDismounted = units.CrewDeathsDismounted,
