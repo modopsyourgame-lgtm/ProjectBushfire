@@ -7352,6 +7352,119 @@ namespace Bushfire.EditorTools
         /// 같이 찍는다 — 60게임분 국면별 극한 비율(시드 차이인가 판 국면인가) · 시드별 극한 비율 대 점수(순위상관).
         /// 12시드 · 미션 9 · 표준 편성 · 이탈 빠름15 · 벤치 출동 ③(게임과 같음) · 비화 끔(A/B) · 수익 ×6.
         /// </summary>
+        /// <summary>
+        /// 점수 구조 진단(2026-09-16 · 식은 안 고쳤다) — 「빨리 통제하고 덜 태운 판」이 점수 상위에 오나.
+        ///
+        /// 목표 순위 실험에서 통제 465 → 215분 · 소실 609 → 0이 된 판의 점수가 −25,732였다(진화 셀 1,685 → 863).
+        /// 점수의 주된 항이 진화 셀 수라면 「덜 뿌리고 빨리 잡는」 플레이가 손해로 찍힌다. 그것이 사실인지
+        /// 12시드에서 항별 기여와 순위로 잰다 — 같은 조건(미션 9 · 빠름15 · ③ · 비화 끔)의 판 12개에서
+        /// 점수 순위가 진화 셀 순위를 따르는지, 통제 시각·소실 순위를 따르는지(스피어만).
+        /// 항: 진화 = 셀 × 18 × (진화 ÷ (진화 + 반경 안 소실))^0.5 · 지킨 땅 = 셀 × 0.3 × 게이트 · 도달 ≤ 1,000 ·
+        /// 통제 보너스 = 400 × 통제율 × 게이트 · 수익 = 통제한 발화 건당 연료 금액 × 배율. 게이트 = min(1, 기여 셀 ÷ 80).
+        /// 값은 애셋(SimConfig.asset)에서 읽어 찍는다 — 여기 적은 숫자는 2026-09-16의 애셋값이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Score Rank")]
+        public static void RunScoreRankProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            int n = LargeFireSeeds.Length;
+            var configs = new SimConfig[n];
+            var profiles = new Game.PlayerProfile[n];
+            var stats = new StandoffStats[n];
+            for (int i = 0; i < n; i++)
+            {
+                configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true, spotFire: false);
+                if (configs[i] == null) return;
+                profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
+                stats[i] = new StandoffStats { label = "③", seed = LargeFireSeeds[i], evac = "빠름15", config = configs[i] };
+            }
+            var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
+            System.Exception failure = null;
+            System.Threading.Tasks.Parallel.For(0, n, options, k =>
+            {
+                try
+                {
+                    StandoffStats st = stats[k];
+                    st.parts = RunMissionWith(configs[k], st.seed, Mission, 0, profiles[k],
+                                              evacMargin: EvacFastMargin,
+                                              tickProbe: st.Sample, crewProbe: st.Finish);
+                }
+                catch (System.Exception e)
+                {
+                    System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                }
+            });
+            if (failure != null) { Debug.LogError($"[점수 순위] 실패: {failure}"); return; }
+
+            SimConfig c0 = configs[0];
+            var report = new StringBuilder();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "[점수 순위] 점수 구조 진단 — 12시드 · 미션 9 · 이탈 빠름15 · 벤치 출동 ③ · {0} · 수익 ×{1:G} · 상한 {2:G}",
+                SpotFireLabel(c0), c0.IgnitionRevenueMultiplier, c0.LostPenaltyCapFraction));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  애셋값 — 진화 셀당 {0:G} × 통제비율^{1:G} · 지킨 땅 셀당 {2:G} × 게이트 · 도달 최대 {3:G}({4:G}분에 0) · 통제 보너스 최대 {5:G} × 게이트 · 게이트 = min(1, 기여 셀 ÷ {6:G}) · 젖은 셀 가중 {7:G}",
+                c0.PointsPerSuppressedCell, c0.ContainmentRatioExponent, c0.PointsPerProtectedCell, c0.ArrivalBonusMax,
+                c0.ArrivalBonusZeroAtGameMinutes, c0.ContainmentFractionBonusMax, c0.ContributionReferenceCells, c0.ContributionWetWeight));
+            report.AppendLine();
+            report.AppendLine("── ① 시드별 항 — 성과(상한 전) · 배율 · 감점 · 판의 모양 ──");
+            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익    배율   획득    상한안비용(전→적용)  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
+            var scores = new List<float>(); var raws = new List<float>(); var suppCells = new List<float>(); var lostCells = new List<float>();
+            var containMins = new List<float>(); var revenues = new List<float>();
+            double tSupp = 0, tProt = 0, tArr = 0, tCont = 0, tRev = 0, tRaw = 0;
+            foreach (StandoffStats st in stats)
+            {
+                ScoreParts p = st.parts;
+                float earned = p.raw * p.multiplier;
+                float outside = p.crewDeathPenalty + p.truckLossPenalty;
+                // 통제 시각. 표본이 화선을 한 번도 못 본 판(첫 표본 전에 잡힘)은 판이 끝난 시각, 다 못 잡은 판은 판 제한.
+                bool allControlled = p.firesControlled == p.firesTotal && p.firesTotal > 0;
+                float contain = st.containMin >= 0f ? st.containMin : (allControlled ? p.gameMinutes : 480f);
+                scores.Add(p.Final); raws.Add(p.raw); suppCells.Add(p.suppressedCells); lostCells.Add(p.lostCells); containMins.Add(contain); revenues.Add(p.revenue);
+                tSupp += p.suppressed; tProt += p.protectedLand; tArr += p.arrival; tCont += p.containment; tRev += p.revenue; tRaw += p.raw;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,8:F0} {2,8:F0} {3,8:F0} {4,7:F0} {5,6:F0} {6,8:F0} {7,7:F0} {8,6:F2} {9,8:F0}   {10,7:F0}→{11,-7:F0}   {12,7:F0} {13,6:F0} {14,7} {15,7} {16,8} {17,5}/{18,-3} {19,7:F2} {20,6:F2}   {21,4:F2} ({22,4:F0})",
+                    st.seed, p.Final, p.raw, p.suppressed, p.protectedLand, p.arrival, p.containment, p.revenue, p.multiplier, earned,
+                    p.scaleCostRaw, p.scaleCost, outside, p.assetLossPenalty,
+                    p.suppressedCells, p.lostCells,
+                    allControlled ? contain.ToString("F0", CultureInfo.InvariantCulture) : "—",
+                    p.firesControlled, p.firesTotal, p.containmentRatio, p.containmentFactor, p.contributionGate, p.contributionCells));
+            }
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  12시드 합계 — 성과합 {0:F0} = 진화 {1:F0}({2:P0}) + 지킨땅 {3:F0}({4:P0}) + 도달 {5:F0}({6:P0}) + 통제보너스 {7:F0}({8:P0}) + 수익 {9:F0}({10:P0})",
+                tRaw, tSupp, tSupp / tRaw, tProt, tProt / tRaw, tArr, tArr / tRaw, tCont, tCont / tRaw, tRev, tRev / tRaw));
+            int gated = 0; foreach (StandoffStats st in stats) if (st.parts.contributionGate < 1f) gated++;
+            report.AppendLine($"  게이트 < 1인 판 {gated}/{n} — 게이트가 곱해지는 항은 지킨땅·통제보너스뿐이다. 진화점수·도달·수익에는 안 곱해진다.");
+
+            report.AppendLine();
+            report.AppendLine("── ② 순위 — 점수 순위가 무엇을 따르나 (스피어만, 12시드) ──");
+            var negLost = new List<float>(); foreach (float v in lostCells) negLost.Add(-v);
+            var negContain = new List<float>(); foreach (float v in containMins) negContain.Add(-v);
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  점수 ↔ 진화 셀 {0:F2} · 점수 ↔ −소실 셀 {1:F2} · 점수 ↔ −통제 시각(못 잡으면 480) {2:F2} · 점수 ↔ 수익 {3:F2} · 진화 셀 ↔ −소실 {4:F2}",
+                Spearman(scores, suppCells), Spearman(scores, negLost), Spearman(scores, negContain), Spearman(scores, revenues), Spearman(suppCells, negLost)));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  배율을 뺀 성과합(raw) ↔ 진화 셀 {0:F2} · ↔ −소실 {1:F2} · ↔ −통제 시각 {2:F2}   (난이도 배율은 시드마다 1.5~4.0으로 판과 무관하게 정해지므로 시드 간 비교는 이쪽이 정직하다)",
+                Spearman(raws, suppCells), Spearman(raws, negLost), Spearman(raws, negContain)));
+            var order = new List<int>(); for (int i = 0; i < n; i++) order.Add(i);
+            string Rank(List<float> key, bool desc)
+            {
+                var idx = new List<int>(order);
+                idx.Sort((a, b) => desc ? key[b].CompareTo(key[a]) : key[a].CompareTo(key[b]));
+                var sb = new StringBuilder();
+                foreach (int i in idx) sb.Append(string.Format(CultureInfo.InvariantCulture, " {0}({1:F0})", LargeFireSeeds[i], key[i]));
+                return sb.ToString();
+            }
+            report.AppendLine("  점수 높은 순:      " + Rank(scores, true));
+            report.AppendLine("  성과합 높은 순:    " + Rank(raws, true));
+            report.AppendLine("  진화 셀 많은 순:   " + Rank(suppCells, true));
+            report.AppendLine("  소실 적은 순:      " + Rank(lostCells, false));
+            report.AppendLine("  통제 빠른 순:      " + Rank(containMins, false));
+            Debug.Log(report.ToString());
+        }
+
         [MenuItem("Tools/ProjectBushfire/Probe Hold Water")]
         public static void RunHoldWaterProbe()
         {
@@ -8183,7 +8296,7 @@ namespace Bushfire.EditorTools
 
             Row("착화", total.ignitions, true, "판을 돌렸으면 반드시");
             Row("화선", total.frontCellsSeen, false, "끝난 시점 값이라 0일 수 있다");
-            Row("비화", total.spotFires, spotEnabled, "비화 켬");
+            Row("비화", total.spotFires, spotEnabled, spotEnabled ? "비화 켬 — 대형 화재면 대개 튄다" : "비화 끔");
             Row("잔불", total.smouldered, true, "불을 끄면 대개 거친다");
             Row("잔불 재발화", total.reignitions, total.smouldered > 0,
                 "잔불이 생긴 적 있음");
@@ -9457,6 +9570,10 @@ namespace Bushfire.EditorTools
         ///
         /// 규모 ×3.0에서 재는 이유 — 거기서 순직이 나온다.
         /// ×1.0은 12시드 전부 순직 0이라 손잡이가 안 걸린다.
+        ///
+        /// <b>비화 끔(2026-09-16부터).</b> 이탈 두 팔을 대는 A/B라 「A/B 비교 — 비화를 끄지 않으면 난수 흐름이
+        /// 갈라진다」 규칙에 든다. 그전까지는 「비화 끔」이라 적고 켠 채 돌았다(BuildMissionConfig는 비화를 끈 적이
+        /// 없었다). 그 값들은 CLAUDE.md 세 줄 표에 「비화 켬」으로 남아 있고, 이 벤치의 새 값과 대 보면 안 된다.
         /// </summary>
         /// <summary>전환 실측 세 줄 표의 ①. 벤치 출동을 옛 방식(직선 · standoff 9)으로 두고 Measure Evacuation을 돈다.</summary>
         [MenuItem("Tools/ProjectBushfire/Measure Evacuation (dispatch ① straight·9)")]
@@ -9491,7 +9608,7 @@ namespace Bushfire.EditorTools
             };
 
             var report = new StringBuilder();
-            SimConfig sample = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);   // 머리 글자용 — 판은 아래에서 따로 만든다
+            SimConfig sample = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);   // 머리 글자용 — 판은 아래에서 따로 만든다
             if (sample == null) return;
             report.AppendLine($"[이탈] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · {SpotFireLabel(sample)}");
             report.AppendLine("  기준 — 사상까지 남은 초(SecondsToCasualty)가 여유보다 작으면 뺀다.");
@@ -9506,7 +9623,7 @@ namespace Bushfire.EditorTools
 
                 foreach (int seed in LargeFireSeeds)
                 {
-                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
+                    SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true, spotFire: false);
                     if (config == null) return;
 
                     runs.Add(RunMissionWith(config, seed, Mission, 0,
@@ -16036,6 +16153,13 @@ namespace Bushfire.EditorTools
             public int lostCells, firesControlled, firesTotal;
 
             /// <summary>
+            /// 점수 구조 진단용(Probe Score Rank). 기여도 게이트(0~1)와 그 입력(진화 + 방화선 + 젖은 셀 × 가중),
+            /// 통제 비율 완화 계수(진화 ÷ (진화 + 반경 안 소실))^지수, 지킨 땅 셀 수. MissionScore가 이미 계산한 값을 나른다.
+            /// </summary>
+            public float contributionGate, contributionCells, containmentFactor, containmentRatio;
+            public int protectedCells;
+
+            /// <summary>
             /// 놀고 있어도 나가는 돈. 둘 다 scaleCost 안에 들어 있으므로
             /// Final에서 이미 빠져 있다 — 원인을 가르려고 따로 들고 있는 것이다.
             /// 헬기도 시간당 임차라 명령을 안 주면 순손실이다.
@@ -16462,6 +16586,11 @@ namespace Bushfire.EditorTools
                 netTotal = s.NetTotal,
                 assessedLostCells = s.LostCells,
                 assessedLostWeight = s.LostLossWeight,
+                contributionGate = s.ContributionGate,
+                contributionCells = s.ContributionCells,
+                containmentFactor = s.ContainmentFactor,
+                containmentRatio = s.ContainmentRatio,
+                protectedCells = s.ProtectedCells,
                 coverage = CoverageOf(grid, units, config),
                 settings = SettingsOf(config, missionNumber),
                 deathsDismounted = units.CrewDeathsDismounted,
