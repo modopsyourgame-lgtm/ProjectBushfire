@@ -5460,6 +5460,7 @@ namespace Bushfire.EditorTools
                 // 두 편성으로 본다. 미는 방향이 이름에서 오므로 대수가 바뀌면
                 // 이름이 바뀌고("SEAT" → "SEAT 1") 누가 겹치는지가 통째로 달라진다.
                 AppendAircraftColour(report, palette, unitModels);
+                AppendTruckBodyLuminance(report, palette, grid);
                 AppendFixedWingParts(report, config, unitModels, camera);
                 AppendShopCrewDiagnosis(report, config, grid, renderer, unitModels, camera,
                                         terrainHolder.transform);
@@ -6619,6 +6620,112 @@ namespace Bushfire.EditorTools
             report.AppendLine("  선택 발광은 흰색이 아니라 <b>자기 색 × 1.6</b>이다.");
             report.AppendLine("  그래서 선택해도 색이 바뀌지 않고 같은 보라가 밝아지기만 한다 —");
             report.AppendLine("  보라 자체는 선택과 무관하게 팔레트에서 온다.");
+        }
+
+        /// <summary>
+        /// 소방차 Body 색의 흑백 휘도와, 그 차가 서 있을 수 있는 바탕 색들과의 명도차.
+        /// 색을 갈아 끼울 때(산호 ↔ 빨강) 「안 보인다」를 숫자로 대 보는 자리다.
+        ///
+        /// 휘도 Y = 0.2126R + 0.7152G + 0.0722B (sRGB → 선형 뒤). 팔레트 툴팁의
+        /// Y 값(산호 0.424 · 빨강 0.154 · 초지 0.20)이 이 식이다.
+        ///
+        /// 바탕은 <b>격자에 실제로 있는</b> 미착화 연료 색(도로·하천 포함)과,
+        /// 불 상태 색은 셀을 손으로 만들어 <see cref="Render.FirePalette.ColorFor"/>에
+        /// 넣어 얻는다 — 팔레트 값을 다시 계산하지 않는다. 위험 구역·소방서 채움은
+        /// 셀 색이 아니라 그 위에 얹히는 색이라 접근자에서 직접 읽는다.
+        /// </summary>
+        private static void AppendTruckBodyLuminance(StringBuilder report,
+                                                     Render.FirePalette palette,
+                                                     FireGrid grid)
+        {
+            report.AppendLine();
+            report.AppendLine("── 소방차 Body 휘도 대 바탕 ──");
+
+            Color body = palette.FireTruckColor;
+            float bodyY = Luminance(body);
+
+            var backgrounds = new List<(string name, Color colour)>();
+
+            // 격자에 있는 미착화 연료. 어느 연료가 지도에 나오는지는 격자에 묻는다.
+            var seenFuels = new HashSet<(FuelType fuel, bool water)>();
+            FuelType flammable = null;
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    if (cell.state != CellState.Unburnt) continue;
+                    if (!seenFuels.Add((cell.fuel, cell.isWater))) continue;
+
+                    string name = cell.fuel != null ? cell.fuel.name : "연료 없음";
+                    if (cell.isWater) name += "(하천)";
+                    backgrounds.Add(($"미착화 {name}", palette.ColorFor(cell)));
+
+                    if (flammable == null && cell.fuel != null && cell.fuel.Flammable)
+                        flammable = cell.fuel;
+                }
+
+            // 불 상태. 연소중은 진행도에 따라 소진 색으로 섞이므로 앞머리와
+            // 다 탄 직전 둘을 본다.
+            if (flammable != null)
+            {
+                Cell Make(CellState state, float burnTimer = 0f)
+                {
+                    var cell = new Cell { fuel = flammable, fuelAmount = 1f, state = state,
+                                          burnTimer = burnTimer };
+                    return cell;
+                }
+
+                backgrounds.Add(("착화", palette.ColorFor(Make(CellState.Igniting))));
+                backgrounds.Add(("연소중 앞머리", palette.ColorFor(Make(CellState.Burning, flammable.BurnSeconds))));
+                backgrounds.Add(("연소중 끝", palette.ColorFor(Make(CellState.Burning, 0f))));
+                backgrounds.Add(("소진", palette.ColorFor(Make(CellState.Burnt))));
+                backgrounds.Add(("진화됨", palette.ColorFor(Make(CellState.Suppressed))));
+                backgrounds.Add(("잔불", palette.ColorFor(Make(CellState.Smouldering))));
+
+                Cell cut = Make(CellState.Unburnt);
+                cut.fuelAmount = 0f;
+                backgrounds.Add(("방화선", palette.ColorFor(cut)));
+
+                Cell coated = Make(CellState.Unburnt);
+                coated.retardant = 1f;
+                backgrounds.Add(($"지연제({flammable.name} 위)", palette.ColorFor(coated)));
+            }
+
+            backgrounds.Add(("위험 구역", palette.DangerZoneColor));
+            backgrounds.Add(("소방서 채움", palette.FireStationColor));
+
+            string nearest = "—";
+            float minDelta = float.MaxValue;
+            foreach ((string name, Color colour) in backgrounds)
+            {
+                float delta = Mathf.Abs(Luminance(colour) - bodyY);
+                if (delta < minDelta) { minDelta = delta; nearest = name; }
+            }
+
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  Body 휘도 Y {0:F3}  ← FireTruckColor ({1:F2}, {2:F3}, {3:F3})",
+                bodyY, body.r, body.g, body.b));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  배경 최소 명도차 |ΔY| {0:F3}  ← {1}", minDelta, nearest));
+            report.AppendLine();
+            report.AppendLine("  바탕                          RGB                  Y       ΔY");
+            foreach ((string name, Color colour) in backgrounds)
+            {
+                float y = Luminance(colour);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-28} ({1:F2}, {2:F2}, {3:F2})   {4:F3}  {5:+0.000;-0.000}",
+                    name, colour.r, colour.g, colour.b, y, y - bodyY));
+            }
+            report.AppendLine("  ΔY는 바탕 − Body. 0에 가까울수록 흑백에서 안 갈린다. 색상(빨강 대 초록)은 안 본다 —");
+            report.AppendLine("  흑백 휘도가 겹쳐도 색상으로 갈릴 수 있고, 그건 육안 몫이다.");
+        }
+
+        /// <summary>sRGB 팔레트 값의 흑백 휘도(Rec.709). 툴팁의 Y 값과 같은 식.</summary>
+        private static float Luminance(Color c)
+        {
+            return 0.2126f * Mathf.GammaToLinearSpace(c.r)
+                 + 0.7152f * Mathf.GammaToLinearSpace(c.g)
+                 + 0.0722f * Mathf.GammaToLinearSpace(c.b);
         }
 
         /// <remarks>

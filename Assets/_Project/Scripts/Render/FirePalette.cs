@@ -222,15 +222,23 @@ namespace Bushfire.Render
                  "산호 (1.00, 0.55, 0.60)는 Y 0.42로 그 셋과 갈린다. 대신 대원 주황 (1.00, 0.55, 0.15)과\n" +
                  "흑백에서는 같은 값(0.40)이 된다 — 두 겹침 중 불 쪽을 끊은 것이다. 소방차는 불 옆에 있는\n" +
                  "시간이 길고, 대원과는 크기·모양(14.9×4.9px 대 5.9×8.2px 덩어리)으로 갈리지만 불은\n" +
-                 "셀 덩어리라 형태로 안 갈린다. 원래 물음이 「소방차가 안 보인다」였고 0.18 → 0.42가 그 답이다.")]
-        [SerializeField] private Color fireTruck = new Color(1.00f, 0.55f, 0.60f);
+                 "셀 덩어리라 형태로 안 갈린다. 원래 물음이 「소방차가 안 보인다」였고 0.18 → 0.42가 그 답이다.\n" +
+                 "\n" +
+                 "빨강으로 되돌렸다 (2026-09-15). (0.86, 0.045, 0.025)는 코덱스 납품 3 MTL의 Body 값이다 — 이 메시(빨간\n" +
+                 "직사각형 펌프차)가 그 색에 맞춰 만들어졌다. 은색 셔터·띠·범퍼(Light)와 검은 섀시·창·타이어(Dark)가\n" +
+                 "빨강 위에서 갈리도록 배분된 것이라 산호 위에서는 부품 대비가 설계와 다르다. 휘도는 Y 0.154로\n" +
+                 "산호(0.424)보다 어둡고 옛 빨강(0.183)보다도 어둡다 — 「소방차가 안 보인다」 쪽으로는 뒤로 가는 값이고\n" +
+                 "보정은 일부러 안 넣었다. 밑그림자 고리·사거리 원이 생긴 뒤라 육안으로 다시 판정한다. 숫자 쪽은\n" +
+                 "Probe Unit Visibility의 「Body 휘도 · 배경 최소 명도차」 줄이다.\n" +
+                 "되돌릴 산호 값: (1.00, 0.55, 0.60)")]
+        [SerializeField] private Color fireTruck = new Color(0.86f, 0.045f, 0.025f);
 
         [Tooltip("소방차의 은색 금속 부품(Light 슬롯 — 셔터 3구획·뒤 펌프 셔터·사다리·하단 띠·앞 범퍼·전조등).\n" +
                  "납품 1(흰 물탱크판)에서는 이 슬롯이 물탱크였고 이름이 fireTruckTank였다. 납품 3(빨간 펌프차)에서\n" +
                  "탱크가 없어져 이름을 바꿨다 — 값은 그대로다.\n" +
                  "밝기를 지키려고 MTL 미리보기(0.88, 0.90, 0.92 · Y 0.78)보다 밝게 둔다. 이 메시에서 Light는\n" +
                  "일반 줌에서 3.8~4.4px²밖에 안 되는 밝은 닻이라 더 어둡게 할 이유가 없다. 「은색인데 값이 흰색에\n" +
-                 "가깝다」는 지적이 오면 이 줄이 답이다. 휘도 Y 0.92는 차체 산호(0.42)의 2.2배.")]
+                 "가깝다」는 지적이 오면 이 줄이 답이다. 휘도 Y 0.92는 차체 빨강(0.15)의 6배(산호였을 때는 2.2배).")]
         [FormerlySerializedAs("fireTruckTank")]
         [SerializeField] private Color fireTruckMetal = new Color(0.96f, 0.97f, 0.93f);
 
@@ -255,7 +263,7 @@ namespace Bushfire.Render
 
         [Tooltip("대원을 태운 소방차에 붙는 안전헬멧 표식.\n" +
                  "불도저 노랑과 이웃한 색이라 일부러 더 밝고 옅게 잡았다 —\n" +
-                 "표식은 소방차(산호) 옆에 붙고 불도저는 따로 서 있어 자리로도 갈린다.")]
+                 "표식은 소방차(빨강) 옆에 붙고 불도저는 따로 서 있어 자리로도 갈린다.")]
         [SerializeField] private Color crewHelmet = new Color(1.00f, 0.90f, 0.25f);
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
@@ -296,7 +304,7 @@ namespace Bushfire.Render
         [Range(0f, 1f)]
         [SerializeField] private float retardantOpacity = 0.55f;
 
-        /// <summary>소방차 차체(Body 슬롯). 산호색 — 왜 빨강이 아닌지는 필드 툴팁에.</summary>
+        /// <summary>소방차 차체(Body 슬롯). 빨강 — 산호였다가 되돌렸다. 두 근거 다 필드 툴팁에.</summary>
         public Color32 FireTruckColor => fireTruck;
 
         /// <summary>소방차 은색 금속 부품(Light 슬롯 — 셔터·사다리·띠·범퍼·전조등). 왜 MTL보다 밝은지는 필드 툴팁에.</summary>
