@@ -1,0 +1,346 @@
+{
+  "triangles": 360,
+  "slots": {
+    "Roof": {
+      "triangles": 16,
+      "parts": [
+        "gable_roof"
+      ],
+      "srgb": [
+        0.19,
+        0.23,
+        0.28
+      ],
+      "relative_luminance": 0.04191530896778266
+    },
+    "Wall": {
+      "triangles": 42,
+      "parts": [
+        "door_panel_divisions",
+        "foundation_plinth",
+        "main_wall_shell"
+      ],
+      "srgb": [
+        0.6,
+        0.57,
+        0.52
+      ],
+      "relative_luminance": 0.28812654630129725
+    },
+    "BayDoor": {
+      "triangles": 180,
+      "parts": [
+        "bay_1_door",
+        "bay_1_threshold",
+        "bay_2_door",
+        "bay_2_threshold",
+        "bay_3_door",
+        "bay_3_threshold",
+        "side_service_door"
+      ],
+      "srgb": [
+        0.07,
+        0.09,
+        0.12
+      ],
+      "relative_luminance": 0.008347982822135343
+    },
+    "Trim": {
+      "triangles": 122,
+      "parts": [
+        "bay_1_jambs",
+        "bay_1_lintel",
+        "bay_2_jambs",
+        "bay_2_lintel",
+        "bay_3_jambs",
+        "bay_3_lintel",
+        "front_fascia",
+        "front_roof_color_band"
+      ],
+      "srgb": [
+        0.72,
+        0.085,
+        0.055
+      ],
+      "relative_luminance": 0.1073426256987761
+    }
+  },
+  "predictions": {
+    "normal_front": {
+      "visible_px2": {
+        "Roof": 342.84065419354096,
+        "Wall": 10.765196541677186,
+        "BayDoor": 42.03226420412812,
+        "Trim": 29.07288747561227
+      },
+      "sum_px2": 424.71100241495856,
+      "actual_vertex_bounds_px": [
+        26.64908817229782,
+        16.467206477402478
+      ],
+      "part_visible_px2": {
+        "gable_roof": 342.84065419354096,
+        "front_roof_color_band": 21.94180186838662,
+        "front_fascia": 2.7427252335483274,
+        "main_wall_shell": 7.5424943922579,
+        "bay_3_jambs": 0.8742436681935295,
+        "bay_3_lintel": 0.5828291121290197,
+        "bay_2_jambs": 0.8742436681935295,
+        "bay_2_lintel": 0.5999711448386966,
+        "bay_1_jambs": 0.8742436681935294,
+        "bay_1_lintel": 0.5828291121290197,
+        "bay_3_door": 5.656870794193425,
+        "bay_2_door": 5.828291121290196,
+        "bay_1_door": 5.656870794193425,
+        "foundation_plinth": 3.222702149419285,
+        "bay_3_threshold": 8.3653119623224,
+        "bay_2_threshold": 8.159607569806274,
+        "bay_1_threshold": 8.3653119623224
+      },
+      "steps": 160
+    },
+    "max_front": {
+      "visible_px2": {
+        "Roof": 23222.585577400823,
+        "Wall": 658.7967539688177,
+        "BayDoor": 2660.7037915571623,
+        "Trim": 1962.4720206254226
+      },
+      "sum_px2": 28504.558143552225,
+      "actual_vertex_bounds_px": [
+        221.8965604508673,
+        133.8112136838405
+      ],
+      "part_visible_px2": {
+        "gable_roof": 23222.585577400823,
+        "front_roof_color_band": 1670.188953723763,
+        "main_wall_shell": 447.7034278731754,
+        "bay_3_jambs": 59.15252544438327,
+        "bay_3_lintel": 39.435016962922184,
+        "bay_2_jambs": 54.51311168403949,
+        "bay_2_lintel": 40.59487040300813,
+        "bay_1_jambs": 57.992672004297326,
+        "bay_1_lintel": 40.59487040300813,
+        "bay_3_door": 338.67720450509637,
+        "bay_2_door": 334.03779074475267,
+        "bay_1_door": 338.6772045050964,
+        "foundation_plinth": 211.09332609564228,
+        "bay_3_threshold": 549.7705306007387,
+        "bay_2_threshold": 549.7705306007387,
+        "bay_1_threshold": 549.7705306007387
+      },
+      "steps": 160
+    },
+    "normal_oblique": {
+      "visible_px2": {
+        "Roof": 343.13765673681263,
+        "Wall": 16.373194961498985,
+        "BayDoor": 37.73782994038695,
+        "Trim": 29.821469658031145
+      },
+      "sum_px2": 427.0701512967297,
+      "actual_vertex_bounds_px": [
+        29.94677574315616,
+        27.177912684793505
+      ],
+      "part_visible_px2": {
+        "gable_roof": 343.13765673681263,
+        "front_roof_color_band": 23.14502122712866,
+        "front_fascia": 1.780386248240666,
+        "main_wall_shell": 11.445340167261426,
+        "foundation_plinth": 4.3873803974502135,
+        "bay_1_jambs": 1.1763266283018687,
+        "bay_1_lintel": 0.6040596199387974,
+        "bay_1_door": 3.9104912238143203,
+        "door_panel_divisions": 0.5404743967873451,
+        "bay_1_threshold": 8.393249455991715,
+        "bay_2_jambs": 1.0491561819989639,
+        "bay_2_lintel": 0.5404743967873451,
+        "side_service_door": 0.6358522315145236,
+        "bay_2_door": 4.005869058541499,
+        "bay_2_threshold": 8.393249455991715,
+        "bay_3_lintel": 0.6040596199387975,
+        "bay_3_jambs": 0.9219857356960592,
+        "bay_3_door": 3.9422838353900462,
+        "bay_3_threshold": 8.456834679143167
+      },
+      "steps": 160
+    },
+    "normal_rear": {
+      "visible_px2": {
+        "Roof": 342.72871749245826,
+        "Wall": 34.147788275708436,
+        "BayDoor": 0.0,
+        "Trim": 22.515025236730835
+      },
+      "sum_px2": 399.3915310048975,
+      "actual_vertex_bounds_px": [
+        26.655986038111475,
+        15.01603109888249
+      ],
+      "part_visible_px2": {
+        "front_roof_color_band": 22.515025236730835,
+        "gable_roof": 342.72871749245826,
+        "main_wall_shell": 31.708660541729266,
+        "foundation_plinth": 2.439127733979174
+      },
+      "steps": 160
+    },
+    "normal_front_640": {
+      "visible_px2": {
+        "Roof": 341.86570108317807,
+        "Wall": 11.22588867074976,
+        "BayDoor": 42.064405515458766,
+        "Trim": 29.62357527641065
+      },
+      "sum_px2": 424.77957054579724,
+      "actual_vertex_bounds_px": [
+        26.64908817229782,
+        16.467206477402478
+      ],
+      "part_visible_px2": {
+        "gable_roof": 341.86570108317807,
+        "front_roof_color_band": 23.313164485160783,
+        "front_fascia": 2.0570439251612456,
+        "foundation_plinth": 2.7384397253709087,
+        "main_wall_shell": 8.06961189808047,
+        "bay_3_lintel": 0.6010425218830515,
+        "bay_3_jambs": 0.8335313405080464,
+        "bay_2_jambs": 0.7992472750886924,
+        "bay_2_lintel": 0.5849718662177292,
+        "bay_1_jambs": 0.8335313405080464,
+        "bay_1_lintel": 0.6010425218830515,
+        "bay_3_door": 5.550804466802299,
+        "bay_2_door": 5.554018597935364,
+        "bay_1_door": 5.550804466802298,
+        "door_panel_divisions": 0.417837047298378,
+        "bay_3_threshold": 8.453164879959491,
+        "bay_2_threshold": 8.502448223999814,
+        "bay_1_threshold": 8.453164879959491
+      },
+      "steps": 640
+    }
+  },
+  "schemes": {
+    "A_slate_warm_wall": {
+      "Roof": {
+        "srgb": [
+          0.19,
+          0.23,
+          0.28
+        ],
+        "relative_luminance": 0.04191530896778266
+      },
+      "Wall": {
+        "srgb": [
+          0.6,
+          0.57,
+          0.52
+        ],
+        "relative_luminance": 0.28812654630129725
+      },
+      "BayDoor": {
+        "srgb": [
+          0.07,
+          0.09,
+          0.12
+        ],
+        "relative_luminance": 0.008347982822135343
+      },
+      "Trim": {
+        "srgb": [
+          0.72,
+          0.085,
+          0.055
+        ],
+        "relative_luminance": 0.1073426256987761
+      }
+    },
+    "B_terracotta_stone": {
+      "Roof": {
+        "srgb": [
+          0.46,
+          0.19,
+          0.14
+        ],
+        "relative_luminance": 0.06079172381759243
+      },
+      "Wall": {
+        "srgb": [
+          0.67,
+          0.64,
+          0.58
+        ],
+        "relative_luminance": 0.37041510878169676
+      },
+      "BayDoor": {
+        "srgb": [
+          0.07,
+          0.09,
+          0.12
+        ],
+        "relative_luminance": 0.008347982822135343
+      },
+      "Trim": {
+        "srgb": [
+          0.78,
+          0.8,
+          0.81
+        ],
+        "relative_luminance": 0.5979718252107264
+      }
+    },
+    "C_navy_cool_wall": {
+      "Roof": {
+        "srgb": [
+          0.14,
+          0.2,
+          0.34
+        ],
+        "relative_luminance": 0.03420571125516559
+      },
+      "Wall": {
+        "srgb": [
+          0.57,
+          0.6,
+          0.6
+        ],
+        "relative_luminance": 0.3113396194593568
+      },
+      "BayDoor": {
+        "srgb": [
+          0.07,
+          0.09,
+          0.12
+        ],
+        "relative_luminance": 0.008347982822135343
+      },
+      "Trim": {
+        "srgb": [
+          0.72,
+          0.085,
+          0.055
+        ],
+        "relative_luminance": 0.1073426256987761
+      }
+    }
+  },
+  "image_sizes": {
+    "normal_75deg.png": [
+      31,
+      21
+    ],
+    "normal_75deg_gray.png": [
+      31,
+      21
+    ],
+    "max_75deg.png": [
+      226,
+      138
+    ],
+    "max_75deg_gray.png": [
+      226,
+      138
+    ]
+  }
+}

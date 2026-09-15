@@ -3584,7 +3584,10 @@ namespace Bushfire.EditorTools
             all.AddRange(unitModels.DebugMeshes());
             all.AddRange(lines.DebugMeshes());
 
-            int truckBoundary = -1;
+            // 소방서 건물은 아직 렌더러가 안 그린다(납품 1단계). 애셋에서 바로 읽어 같은 검사를 지난다.
+            all.Add(("소방서(애셋)", UnitModelImport.LoadStationMesh()));
+
+            int truckBoundary = -1, stationBoundary = -1;
 
             foreach ((string name, Mesh mesh) in all)
             {
@@ -3593,6 +3596,7 @@ namespace Bushfire.EditorTools
                 ProbeMesh(mesh, out int inside, out int odd, out int backFacing, out int innerOdd);
                 int boundary = CountBoundaryEdges(mesh);
                 if (name == "소방차") truckBoundary = boundary;
+                if (name == "소방서(애셋)") stationBoundary = boundary;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "{0,-14} {1,6} {2,9} {3,11} {4,18} {5,9}",
@@ -3614,6 +3618,9 @@ namespace Bushfire.EditorTools
             report.AppendLine("    의도된 단면 패널 아홉 종의 경계 합: 그릴 4 · 앞유리 4 · 전조등 8 · 하단 띠 32 · 뒤 펌프 셔터 4 ·");
             report.AppendLine("    셔터 3구획 24 · 셔터 홈 선 112 · 측면 창 8 · 창문 기둥 8 (validation.json parts). 나머지 16개 부품은 닫혀 있다.");
             report.AppendLine($"    실측 {truckBoundary} — {UnitModelImport.DescribeBoundaryEdges(truckBoundary)}");
+            report.AppendLine($"  ※ 소방서(애셋 FireStation_ThreeBay · 3칸 차고)의 열린모서리 {UnitModelImport.StationExpectedBoundaryEdges}도 같은 이유로 정상이다 —");
+            report.AppendLine("    지붕 앞 붉은 띠와 차고 문 패널 구분선이 외피에 띄운 단면이라 그 경계 합이다(인계서 「기하 검증」).");
+            report.AppendLine($"    실측 {stationBoundary} — {UnitModelImport.DescribeStationBoundaryEdges(stationBoundary)}");
             report.AppendLine("  광선홀수 = 참고용. 광선이 두 삼각형이 만나는 모서리를 정확히 지나면");
             report.AppendLine("             한 번으로 세어져 홀수가 나온다. 구멍이 아니라 재는 쪽 한계다.");
             report.AppendLine("  꼭대기면이아래향함 = 맨 위에서 맞은 면의 법선이 아래를 향하는 자리 수.");

@@ -314,6 +314,19 @@ namespace Bushfire.EditorTools
                   $"서브메시 {mesh.subMeshCount} · 규약 문제 {modelProblems.Count}건"
                 : $"소방차 메시 {UnitModelImport.TruckModelPath} — 못 읽었다");
 
+            // 소방서 건물 메시. 같은 규약 검사를 지난다. 씬 참조 검사는 아직 없다 —
+            // 그리기 단계에서 렌더러에 꽂을 때 소방차와 같은 guid 검사를 붙일 것.
+            var stationDetail = new StringBuilder();
+            List<string> stationProblems = UnitModelImport.CheckStationModel(stationDetail);
+            foreach (string problem in stationProblems)
+                problems.Add($"소방서 메시: {problem}");
+
+            Mesh stationMesh = UnitModelImport.LoadStationMesh();
+            notes.Add(stationMesh != null
+                ? $"소방서 메시 {UnitModelImport.StationModelPath} — 삼각형 {stationMesh.triangles.Length / 3} · " +
+                  $"서브메시 {stationMesh.subMeshCount} · 규약 문제 {stationProblems.Count}건 (아직 안 그린다 — 씬 참조 검사 없음)"
+                : $"소방서 메시 {UnitModelImport.StationModelPath} — 못 읽었다");
+
             // ── 씬 참조 ──
             string guid = AssetDatabase.AssetPathToGUID(UnitModelImport.TruckModelPath);
             string fullScenePath = Path.GetFullPath(ScenePath);

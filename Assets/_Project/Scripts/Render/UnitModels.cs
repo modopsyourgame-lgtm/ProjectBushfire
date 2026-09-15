@@ -263,6 +263,19 @@ namespace Bushfire.Render
         /// </summary>
         public static readonly string[] FireTruckSlotNames = { "Body", "Light", "Dark", "Beacon" };
 
+        /// <summary>
+        /// 소방서 건물 메시(FireStation_ThreeBay)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
+        /// 소방차와 같은 이유로 이름을 아는 곳은 여기 하나다 — 임포트 프로브와 검증기가
+        /// 읽어 파일과 대조한다. <b>아직 그리지는 않는다</b>(납품 1단계: 임포트·검사만).
+        /// 재질·팔레트 연결은 그리기 단계에서 이 순서로 붙인다.
+        ///
+        ///   0 Roof     낮은 맞배지붕 전체(앞·뒤 경사면·측면·하부)                      16 삼각형
+        ///   1 Wall     외벽 덩어리·낮은 기단·차고 문 수평 패널 구분선                    42
+        ///   2 BayDoor  차고 문 셋·문 앞 어두운 진입판 셋·작은 측면 출입문                180
+        ///   3 Trim     지붕 앞 색 띠와 처마·차고 문 좌우 기둥과 상인방                  122
+        /// </summary>
+        public static readonly string[] FireStationSlotNames = { "Roof", "Wall", "BayDoor", "Trim" };
+
         public bool Ready => bodyMaterial != null;
 
         /// <param name="fireTruckMesh">

@@ -1,0 +1,33 @@
+# Preview sRGB swatches only; final colors belong to the project palette.
+
+newmtl Roof
+Ka 0 0 0
+Kd 0.19 0.23 0.28
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Wall
+Ka 0 0 0
+Kd 0.6 0.57 0.52
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl BayDoor
+Ka 0 0 0
+Kd 0.07 0.09 0.12
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Trim
+Ka 0 0 0
+Kd 0.72 0.085 0.055
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
