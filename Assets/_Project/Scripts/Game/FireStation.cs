@@ -5,7 +5,10 @@ namespace Bushfire.Game
 {
     /// <summary>
     /// 소방서. 소방차가 대기하는 고정 지점이다.
-    /// 여기서 발화점까지의 거리가 난이도이자 "얼마나 빨리 보냈나"의 기준이 된다.
+    /// 여기서 발화점까지의 거리가 난이도 배율의 거리 항이다(MissionDifficulty.Evaluate).
+    /// 「얼마나 빨리 보냈나」(도달 보너스)는 이 거리를 안 본다 — 발화 t=0부터 최초 직접 살수까지의
+    /// 시간(Mission.ArrivalGameMinutes)이고, 소방서는 소방차의 이동 시간을 통해서만 간접으로 든다.
+    /// 판마다 UnitManager.Spawn이 새로 만든다(같은 격자면 같은 셀). 판을 넘어 남는 상태는 없다.
     /// </summary>
     public class FireStation
     {

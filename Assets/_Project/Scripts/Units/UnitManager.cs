@@ -1138,6 +1138,23 @@ namespace Bushfire.Units
         private float AircraftPadSpacingCells =>
             Mathf.Max(5.5f, config.UnitSpacingCells + 0.5f);
 
+        /// <summary>
+        /// 기지 통짜 번호 <paramref name="slot"/>의 기체가 기지 좌표에서 얼마나 떨어져 서나.
+        /// 주기 자리를 아는 곳은 여기 하나다 — 프로브가 「기체를 정확히 여기 세워라」를
+        /// 할 때 이 값을 빼서 넘긴다(옛 프로브가 (6,−3)을 손으로 들고 있다가 6deab07에서
+        /// 자리가 바뀐 뒤 (4, −2.5)셀 어긋나 섰다).
+        ///
+        /// 주기장을 소방차 줄에서 통째로 떼어 놓는다. x +6에 두었더니
+        /// 가장 안쪽 기체가 +4에 선 소방차와 2셀이라, 그 기체를 클릭하면
+        /// 소방차가 같이 잡혀 한 번 더 순환해야 했다(실측 LAT 1회).
+        /// 소방차는 x 오프셋 ±4까지 쓰므로 클릭 반경 5셀을 얹어 +10부터 깐다.
+        /// </summary>
+        public Vector2 AircraftPadOffset(int slot)
+        {
+            float spacing = AircraftPadSpacingCells;
+            return new Vector2(10f + slot % 3 * spacing, (slot / 3 - 1) * spacing);
+        }
+
         private void AddAircraft(AircraftKind kind, int count, Vector2 basePosition)
         {
             for (int i = 0; i < count; i++)
@@ -1146,14 +1163,7 @@ namespace Bushfire.Units
                 // 번호(i)만 써서, 기종이 달라도 번호가 같으면 같은 셀에 놓였다 —
                 // 네 기종이 전부 한 칸에 겹쳐 서고, 클릭으로도 못 갈랐다.
                 int slot = aircraft.Count;
-                float spacing = AircraftPadSpacingCells;
-
-                // 주기장을 소방차 줄에서 통째로 떼어 놓는다. x +6에 두었더니
-                // 가장 안쪽 기체가 +4에 선 소방차와 2셀이라, 그 기체를 클릭하면
-                // 소방차가 같이 잡혀 한 번 더 순환해야 했다(실측 LAT 1회).
-                // 소방차는 x 오프셋 ±4까지 쓰므로 클릭 반경 5셀을 얹어 +10부터 깐다.
-                var offset = new Vector2(10f + slot % 3 * spacing,
-                                         (slot / 3 - 1) * spacing);
+                Vector2 offset = AircraftPadOffset(slot);
 
                 string baseName = kind switch
                 {

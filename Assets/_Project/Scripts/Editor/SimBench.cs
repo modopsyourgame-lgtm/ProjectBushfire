@@ -1897,11 +1897,13 @@ namespace Bushfire.EditorTools
 
                 // 목표 지점 '위'에 헬기를 세운다. 소방차가 헬기와도 안 겹쳐야 한다.
                 //
-                // AddAircraft가 기지 좌표에 (6,-3)을 더해 배치하므로 그만큼 빼서 넘긴다.
+                // AddAircraft가 기지 좌표에 주기 오프셋을 더해 배치하므로 그만큼 빼서 넘긴다.
+                // 오프셋은 UnitManager.AircraftPadOffset에서 받는다 — 손으로 (6,-3)을 들고
+                // 있다가 자리가 (10,-5.5)로 바뀐 뒤 (4,-2.5)셀 어긋나 선 적이 있다.
                 // 처음에는 목표 좌표를 그냥 넘겼는데 헬기가 6.7셀 떨어진 곳에 서서,
                 // 간격 조건에 애초에 걸리지 않았다 — 통과했지만 아무것도 검증하지 않았다.
                 var target = new Vector2Int(60, 60);
-                var craftOffset = new Vector2(6f, -3f);
+                Vector2 craftOffset = units.AircraftPadOffset(units.Aircraft.Count);
                 units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1,
                                            new Vector2(target.x + 0.5f, target.y + 0.5f)
                                            - craftOffset);
@@ -4155,8 +4157,10 @@ namespace Bushfire.EditorTools
                 trucks[i].SetAnchorForTest(staging + new Vector2(i, 0f));
             }
 
-            // AddAircraft가 기지 좌표에 (6,-3)을 더해 배치하므로 그만큼 빼서 넘긴다.
-            var craftOffset = new Vector2(6f, -3f);
+            // AddAircraft가 기지 좌표에 주기 오프셋을 더해 배치하므로 그만큼 빼서 넘긴다.
+            // 첫 기체의 오프셋을 한 번만 빼므로 경헬기는 staging에, 중형 헬기는 그 옆 주기
+            // 간격(5.5셀)만큼 떨어져 선다 — 둘이 겹쳐 서면 「이동 중 최소 거리」가 0으로 무의미해진다.
+            Vector2 craftOffset = units.AircraftPadOffset(units.Aircraft.Count);
             units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 1, staging - craftOffset);
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, staging - craftOffset);
 
