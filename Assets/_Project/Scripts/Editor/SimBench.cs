@@ -351,7 +351,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(seed);
                 if (config == null) return picked;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, seed);
 
@@ -408,7 +408,7 @@ namespace Bushfire.EditorTools
             profile.Earn(1000000f);
             profile.TryBuy(Game.UpgradeKind.ExtraDozer, out _);
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
@@ -636,7 +636,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig(12345);
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var rng = new System.Random(0x0A0C);
 
             int feasible = 0, counted = 0;
@@ -723,7 +723,7 @@ namespace Bushfire.EditorTools
                 profile.TryBuy(Game.UpgradeKind.ExtraDozer, out _);
             }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
@@ -1246,7 +1246,7 @@ namespace Bushfire.EditorTools
             tweak.FindProperty("windDiurnalAmplitude").floatValue = amplitude;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -1375,7 +1375,7 @@ namespace Bushfire.EditorTools
             tweak.FindProperty("spotFireEnabled").boolValue = false;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed: LargeFireSeeds[0]);
 
@@ -1569,7 +1569,7 @@ namespace Bushfire.EditorTools
             report.AppendLine($"  → {(different != first ? "다름(정상)" : "같음 — 시드가 배치에 안 실린다")}");
 
             // ── 2. 빌드 비용 ─────────────────────────────────────────
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var scatter = new Render.TreeScatter();
             scatter.Bind(grid, config, library, null, 1f);
 
@@ -1626,7 +1626,7 @@ namespace Bushfire.EditorTools
         private static void SweepZoom(SimConfig config, Render.TreeLibrary library,
                                       StringBuilder report)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var scatter = new Render.TreeScatter();
             scatter.Bind(grid, config, library, null, 1f);
 
@@ -1697,7 +1697,7 @@ namespace Bushfire.EditorTools
         private static ulong ScatterHash(SimConfig config, Render.TreeLibrary library,
                                          out int trees)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var scatter = new Render.TreeScatter { TrackContentHash = true };
             scatter.Bind(grid, config, library, null, 1f);
 
@@ -1764,7 +1764,7 @@ namespace Bushfire.EditorTools
         private static void TraceOneCell(SimConfig config, Render.TreeLibrary library,
                                          StringBuilder report, float suppressAt)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var scatter = new Render.TreeScatter();
             scatter.Bind(grid, config, library, null, 1f);
 
@@ -1871,7 +1871,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("unitSpacingCells").floatValue = spacing;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
 
                 report.AppendLine($"[분산 프로브] 간격 {spacing:G}셀 " +
@@ -2013,7 +2013,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("spotFireEnabled").boolValue = false;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, seed);
 
@@ -2123,7 +2123,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("unitSpacingCells").floatValue = spacing;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, LargeFireSeeds[0]);
 
@@ -2205,7 +2205,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig();
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
 
             var report = new StringBuilder();
@@ -2462,7 +2462,7 @@ namespace Bushfire.EditorTools
             var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
             if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             var report = new StringBuilder();
             report.AppendLine($"[나무 가시성] 기울기 {config.CameraTiltDegrees:F0}도 · " +
@@ -2680,7 +2680,7 @@ namespace Bushfire.EditorTools
         private static void MeasureChunks(SimConfig config, Render.TreeLibrary library,
                                           int chunkCells, StringBuilder report)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             var holder = new GameObject("ChunkProbeCamera");
             var camera = holder.AddComponent<Camera>();
@@ -2847,7 +2847,7 @@ namespace Bushfire.EditorTools
             var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
             if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             // 불을 키워 둔다. '화재 확산 중' 구간이 의미를 가지려면 실제로 타야 한다.
             var mission = new Game.Mission(config, 555);
@@ -3047,7 +3047,7 @@ namespace Bushfire.EditorTools
             var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
             if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             var holder = new GameObject("ThinProbeCamera");
             var camera = holder.AddComponent<Camera>();
@@ -3233,7 +3233,7 @@ namespace Bushfire.EditorTools
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
                 // ── 시뮬 ────────────────────────────────────────────
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, LargeFireSeeds[0]);
 
@@ -3276,7 +3276,7 @@ namespace Bushfire.EditorTools
             worst = 0f;
             blocked = 0;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             int w = grid.Width, h = grid.Height;
 
             // 귀퉁이·중앙에 더해 가장 높은 산과 가장 낮은 골짜기. 고도차가 있는
@@ -3330,7 +3330,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig();
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             var report = new StringBuilder();
             report.AppendLine($"[등고선] 시드 {config.Seed} · " +
@@ -3517,7 +3517,7 @@ namespace Bushfire.EditorTools
             var library = AssetDatabase.LoadAssetAtPath<Render.TreeLibrary>(TreeLibraryPath);
             if (library == null) { Debug.LogError("[나무] TreeLibrary가 없다."); return; }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var scatter = new Render.TreeScatter();
             scatter.Bind(grid, config, library, null, config.TerrainExaggeration);
 
@@ -4038,7 +4038,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig();
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
 
@@ -4143,7 +4143,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("드래그 선택 → 우클릭. 헬기 2기 + 소방차 3대를 같은 지점으로.");
             report.AppendLine();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
 
             // 소방차를 한자리에 모아 두고 헬기도 같이 잡히게 한다.
@@ -4263,7 +4263,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig();
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
 
             var holder = new GameObject("OverlayProbeCamera");
@@ -4428,7 +4428,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
 
             var report = new StringBuilder();
@@ -4875,7 +4875,7 @@ namespace Bushfire.EditorTools
             profile.Earn(1000000f);
             profile.TryBuy(Game.UpgradeKind.ExtraTruck, out _);
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
 
             foreach (Units.AircraftKind kind in new[]
@@ -5035,7 +5035,7 @@ namespace Bushfire.EditorTools
             }
 
             var fresh = new Game.PlayerProfile(catalog);
-            Count("[기준] 실제 판 · 갓 시작한 프로필", new Units.UnitManager(new FireGrid(config), config, fresh));
+            Count("[기준] 실제 판 · 갓 시작한 프로필", new Units.UnitManager(NewGrid(config), config, fresh));
 
             // 시즌을 좀 진행한 프로필. 상점에서 한 종류씩 사 둔다.
             var bought = new Game.PlayerProfile(catalog);
@@ -5048,19 +5048,19 @@ namespace Bushfire.EditorTools
                 bought.TryBuy(kind, out _);
 
             Count("[기준] 실제 판 · 한 종류씩 구매한 프로필",
-                  new Units.UnitManager(new FireGrid(config), config, bought));
+                  new Units.UnitManager(NewGrid(config), config, bought));
 
             report.AppendLine();
 
             // ── 벤치들이 쓰는 방식 ───────────────────────────────────
-            Count("프로필 없음 (벤치 대다수)", new Units.UnitManager(new FireGrid(config), config));
+            Count("프로필 없음 (벤치 대다수)", new Units.UnitManager(NewGrid(config), config));
 
-            var withHelis = new Units.UnitManager(new FireGrid(config), config);
+            var withHelis = new Units.UnitManager(NewGrid(config), config);
             withHelis.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2,
                                            withHelis.Station.Center);
             Count("RunMissionWith(helis: 2) — 점수 벤치", withHelis);
 
-            var fourKinds = new Units.UnitManager(new FireGrid(config), config);
+            var fourKinds = new Units.UnitManager(NewGrid(config), config);
             foreach (Units.AircraftKind kind in new[]
                      { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
                        Units.AircraftKind.Seat, Units.AircraftKind.Lat })
@@ -5075,7 +5075,7 @@ namespace Bushfire.EditorTools
             bool boughtDozer = dozerProfile.TryBuy(Game.UpgradeKind.ExtraDozer, out string dozerMessage);
 
             Count("MeasureScore(DozerLine) — CreateInstance 목록",
-                  new Units.UnitManager(new FireGrid(config), config, dozerProfile));
+                  new Units.UnitManager(NewGrid(config), config, dozerProfile));
 
             report.AppendLine();
             report.AppendLine($"  CreateInstance<ShopCatalog> 품목 수 {codeCatalog.Items.Count} · " +
@@ -5114,7 +5114,7 @@ namespace Bushfire.EditorTools
                 "Assets/_Project/Data/FirePalette.asset");
             if (palette == null) { Debug.LogError("[유닛표시] FirePalette가 없다."); return; }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
 
             // 기본 편성에는 항공기가 없다. 네 기종을 한 기씩 띄워 놓고 잰다.
@@ -5177,7 +5177,7 @@ namespace Bushfire.EditorTools
                     SimConfig seedConfig = BuildScoringConfig(seed);
                     if (seedConfig == null) break;
 
-                    var seedGrid = new FireGrid(seedConfig);
+                    var seedGrid = NewGrid(seedConfig);
                     var seedUnits = new Units.UnitManager(seedGrid, seedConfig);
 
                     Units.CrewSquad seedCrew = seedUnits.Crew;
@@ -6371,7 +6371,7 @@ namespace Bushfire.EditorTools
                     log.Append(i == 0 ? message : " / " + message);
                 }
 
-                var shopGrid = new FireGrid(config);
+                var shopGrid = NewGrid(config);
                 var units = new Units.UnitManager(shopGrid, config, profile);
 
                 AimProbeCamera(camera, config, renderer, 48f);
@@ -6776,7 +6776,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(seed);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var station = new Game.FireStation(grid);
                 var pathfinder = new Units.RoadPathfinder(grid);
                 Vector2Int s = station.Cell;
@@ -7514,6 +7514,35 @@ namespace Bushfire.EditorTools
             }
             report.AppendLine("  (2a)에서 다 못 잡은 판(41)은 수익 0이 된다 — 선형은 판 제한에서 0에 닿는다. (2b)는 반. 어느 바닥이 맞는지는 값이다.");
             report.AppendLine("  (3)에서 소실 감점이 상한 밖으로 나오면 크게 태운 판의 감점이 그대로 든다 — 지금 상한안 비용 전→적용 열이 그 크기다.");
+
+            // ── ④ (2b)+(3)을 켠 채 진화 셀 단가만 훑는다 — 단가는 사람이 고른다 ──
+            // 판정 기준 둘: 성과 ↔ −통제 시각이 양수로 넘어가는 자리 · 성과 ↔ 진화 셀이 0 근처에 머무는 자리.
+            // 진화점수는 셀 × 단가 × 통제비율 계수라 단가에 비례한다 — 애셋 단가(18)로 낸 값을 비율로 바꾼다.
+            report.AppendLine();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "── ④ (2b)+(3)을 켠 채 진화 셀 단가를 훑는다 (애셋 단가 {0:G}) — 성과↔−통제시각이 양수가 되고 성과↔진화셀이 0 근처인 자리를 찾는다 ──",
+                c0.PointsPerSuppressedCell));
+            report.AppendLine("  단가   성과↔−통제시각  성과↔−소실  점수↔−통제시각  점수↔−소실  성과↔진화셀   성과 순(시드)");
+            foreach (float unit in new[] { 18f, 12f, 9f, 6f, 3f, 0f })
+            {
+                var r = new List<float>(); var net = new List<float>();
+                for (int i = 0; i < n; i++)
+                {
+                    ScoreParts p = stats[i].parts;
+                    float t = containMins[i];
+                    float suppScaled = p.suppressed * (unit / Mathf.Max(0.0001f, c0.PointsPerSuppressedCell));
+                    float rawC = suppScaled + p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)) - p.lostPenaltyRaw;
+                    float costC = p.scaleCostRaw - p.lostPenaltyRaw;
+                    float capped = Mathf.Min(costC, capFrac * p.potential);
+                    float netC = rawC * p.multiplier - capped - p.crewDeathPenalty - p.truckLossPenalty - p.assetLossPenalty;
+                    r.Add(rawC); net.Add(netC);
+                }
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4:G} {1,12:F2} {2,10:F2} {3,13:F2} {4,10:F2} {5,10:F2}   {6}",
+                    unit, Spearman(r, negContain), Spearman(r, negLost), Spearman(net, negContain), Spearman(net, negLost), Spearman(r, suppCells),
+                    Rank(r, true)));
+            }
+            report.AppendLine("  통제 빠른 순:  " + Rank(containMins, false));
             Debug.Log(report.ToString());
         }
 
@@ -7662,8 +7691,8 @@ namespace Bushfire.EditorTools
             report.AppendLine();
 
             // ── 1. 전체 Reset과 판 넘김 Reset이 같은 격자인가 ────────
-            var a = new FireGrid(config);
-            var b = new FireGrid(config);
+            var a = NewGrid(config);
+            var b = NewGrid(config);
 
             a.Reset();
             b.ResetForNextFire();
@@ -7690,7 +7719,7 @@ namespace Bushfire.EditorTools
                                              : "  ← 어긋난다"));
 
             // ── 2. 방화선을 긋고 불을 낸 뒤 판을 넘긴다 ──────────────
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             // 세로로 긴 방화선 하나. 폭 3셀.
             var line = new List<Vector2Int>();
@@ -7775,7 +7804,7 @@ namespace Bushfire.EditorTools
             // 도로·하천처럼 원래 연료가 0인 셀이 있다. 갓 만든 격자와 견줘야
             // "연소 흔적이 연료를 안 돌려줬나"를 가릴 수 있다 — 절대 수만 보면
             // 도로까지 세어 놓고 방화선이 새는 줄 안다.
-            var fresh = new FireGrid(config);
+            var fresh = NewGrid(config);
             int freshNoFuel = 0;
             for (int y = 0; y < fresh.Height; y++)
                 for (int x = 0; x < fresh.Width; x++)
@@ -7823,7 +7852,7 @@ namespace Bushfire.EditorTools
                               $"(1배속 기준 실시간 {config.ReportGraceSeconds:F0}초)");
             report.AppendLine();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var mission = new Game.Mission(config, LargeFireSeeds[0]);
             var units = new Units.UnitManager(grid, config);
 
@@ -10045,7 +10074,7 @@ namespace Bushfire.EditorTools
 
                 // 게임 쪽 값을 직접 얻으려면 판을 다시 돌려야 한다.
                 // 같은 시드·같은 설정이면 결정론적이므로 값이 같아야 한다.
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config,
                                                   SeasonFleet.ProfileFor(catalog, identityMission));
                 var mission = new Game.Mission(config, seed);
@@ -10362,7 +10391,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildMissionConfig(seed, 1f, 6f, 0.55f, true);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
 
                 int buildings = 0;
                 float weightSum = 0f;
@@ -10499,7 +10528,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             var report = new StringBuilder();
             report.AppendLine("[자산 고리] 왜 한 셀도 안 깎였나");
@@ -10560,7 +10589,7 @@ namespace Bushfire.EditorTools
 
             foreach (int budget in new[] { 300, 600, 1200 })
             {
-                var fresh = new FireGrid(config);
+                var fresh = NewGrid(config);
                 int cut = CutAssetRing(fresh, budget);
                 report.AppendLine($"  예산 {budget,5} → 깎임 {cut,6} · " +
                                   $"FirebreakCount {fresh.FirebreakCount}");
@@ -10623,7 +10652,7 @@ namespace Bushfire.EditorTools
                 // 지도 가장자리에 걸렸거나 이미 안 타는 셀이었다는 뜻이다.
                 int carved = 0;
                 {
-                    var probe = new FireGrid(configs[0]);
+                    var probe = NewGrid(configs[0]);
                     carved = CutAssetRing(probe, budget);
                 }
 
@@ -10788,7 +10817,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("spotFireEnabled").boolValue = false;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 List<FireGrid.AssetCluster> villages = grid.FindAssetClusters();
                 if (villages.Count == 0) continue;
 
@@ -10997,7 +11026,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("spotFireEnabled").boolValue = false;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 grid.SetFireScale(config.FireScaleAt(8));   // 미션 9
 
                 List<FireGrid.AssetCluster> villages = grid.FindAssetClusters();
@@ -11276,7 +11305,7 @@ namespace Bushfire.EditorTools
         /// </summary>
         private static WidthRun RunWidthWith(SimConfig config, int width)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             // -1로 시작한다. 이른 반환(마을 없음 · 착화 실패)에서 기본값 0이
             // 남으면 "불이 중심까지 왔다"로 읽힌다 — 착화 실패와 정반대의 뜻이다.
@@ -11521,7 +11550,7 @@ namespace Bushfire.EditorTools
         private static PayoffRun RunTwoYearsWith(SimConfig config, int seed, int startMission,
                                                  Game.ShopCatalog catalog, WinterWork work)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config, startMission);
 
             var scoreProfile = new Game.PlayerProfile(catalog);
             Game.PlayerProfile fleet = SeasonFleet.ProfileFor(catalog, startMission);
@@ -12058,7 +12087,7 @@ namespace Bushfire.EditorTools
                                            float dispatchDelayGameMinutes
                                                = DefaultDispatchDelay)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config, missionNumber);
 
             // 점수를 받는 프로필과 편성을 정하는 프로필을 나눈다.
             //
@@ -12601,7 +12630,7 @@ namespace Bushfire.EditorTools
                               "보는 것은 전환이지 길이가 아니다.");
             report.AppendLine();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var profile = SeasonFleet.ProfileFor(catalog, 5);
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, LargeFireSeeds[0], profile);
@@ -12803,8 +12832,8 @@ namespace Bushfire.EditorTools
                 zero.FindProperty("villageCount").intValue = 0;
                 zero.ApplyModifiedPropertiesWithoutUndo();
 
-                var gridWith = new FireGrid(with);
-                var gridWithout = new FireGrid(without);
+                var gridWith = NewGrid(with);
+                var gridWithout = NewGrid(without);
 
                 List<FireGrid.AssetCluster> a = gridWith.FindAssetClusters();
                 List<FireGrid.AssetCluster> b = gridWithout.FindAssetClusters();
@@ -12911,7 +12940,7 @@ namespace Bushfire.EditorTools
         private static WinterRun RunWinterWith(SimConfig config, Game.PlayerProfile profile,
                                                float capGameMinutes)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
 
             List<FireGrid.AssetCluster> villages = grid.FindAssetClusters();
@@ -13752,7 +13781,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(seed);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
 
                 // 맨불을 직접 붙인다. BeginNextFire는 판을 무장만 하고 실제 착화는
                 // Mission.Tick이 한다 — 처음에 grid.Tick만 돌려 놓고 "속도 0"을
@@ -14036,7 +14065,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
             if (config == null) return;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
 
             var holder = new GameObject("FacingProbeCamera");
@@ -14500,7 +14529,7 @@ namespace Bushfire.EditorTools
             // 직렬화 안 되는 값이라 SerializedObject로는 못 넣는다.
             config.UnitSpeedScale = scale;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -14724,7 +14753,7 @@ namespace Bushfire.EditorTools
 
             config.UnitSpeedScale = scale;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -14832,7 +14861,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("measurementFuel").objectReferenceValue = fuel;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 grid.SetMeasurementMode(true);
                 grid.TryIgnite(grid.Width / 2, grid.Height / 2);
 
@@ -14899,7 +14928,7 @@ namespace Bushfire.EditorTools
                         SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
                         if (config == null) return;
 
-                        var grid = new FireGrid(config);
+                        var grid = NewGrid(config);
                         grid.SetFireScale(config.FireScaleAt(9));
 
                         if (!TryIgniteFuelInBlock(grid, fuel, block, out _)) continue;
@@ -15038,7 +15067,7 @@ namespace Bushfire.EditorTools
                     SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
                     if (config == null) return;
 
-                    var grid = new FireGrid(config);
+                    var grid = NewGrid(config);
                     grid.SetFireScale(config.FireScaleAt(9));
 
                     if (!TryIgniteFuelInBlock(grid, fuel, i % 4, out _)) continue;
@@ -15229,7 +15258,7 @@ namespace Bushfire.EditorTools
                     SimConfig config = BuildScoringConfig(seed);
                     if (config == null) return;
 
-                    var grid = new FireGrid(config);
+                    var grid = NewGrid(config);
                     grid.SetFireScale(config.FireScaleAt(9));
 
                     if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) continue;
@@ -15414,7 +15443,7 @@ namespace Bushfire.EditorTools
                 "Assets/_Project/Data/FirePalette.asset");
             if (palette == null) { Debug.LogError("팔레트 없음"); return; }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
 
             float interval = palette.ContourIntervalMeters;
             float low = float.MaxValue, high = float.MinValue;
@@ -15521,7 +15550,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
 
                 var slopes = new List<float>();
                 var fuels = new List<float>();
@@ -15568,7 +15597,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("spotFireEnabled").boolValue = false;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 grid.SetFireScale(config.FireScaleAt(9));
 
                 // 경사가 뚜렷하면서 <산중턱>인 자리를 고른다.
@@ -15679,7 +15708,7 @@ namespace Bushfire.EditorTools
                     SimConfig config = BuildScoringConfig(seed);
                     if (config == null) return;
 
-                    var grid = new FireGrid(config);
+                    var grid = NewGrid(config);
                     grid.SetFireScale(config.FireScaleAt(9));
 
                     if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) continue;
@@ -15751,7 +15780,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 grid.SetFireScale(config.FireScaleAt(9));
 
                 var rng = new System.Random(config.Seed * 31 + 5);
@@ -15840,7 +15869,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var game = new Game.Mission(config, LargeFireSeeds[0]);
 
@@ -16044,7 +16073,7 @@ namespace Bushfire.EditorTools
 
             config.UnitSpeedScale = scale;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -16146,7 +16175,7 @@ namespace Bushfire.EditorTools
                     SimConfig config = BuildScoringConfig(LargeFireSeeds[i]);
                     if (config == null) return;
 
-                    var grid = new FireGrid(config);
+                    var grid = NewGrid(config);
                     var units = new Units.UnitManager(grid, config);
                     var game = new Game.Mission(config, LargeFireSeeds[i]);
 
@@ -16529,7 +16558,7 @@ namespace Bushfire.EditorTools
                                                  System.Action<FireGrid, Units.UnitManager, float> tickProbe = null,
                                                  System.Action<FireGrid, Units.UnitManager> crewProbe = null)
         {
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config, missionNumber);
 
             // 불이 나기 전에 지도에 손을 대는 자리. 비화재 계절의 방화선이
             // 여기로 들어온다. 규모 계수는 발화 때 곱해지는데 방화선 셀은
@@ -16980,7 +17009,7 @@ namespace Bushfire.EditorTools
                 config.UnitSpeedScale = 1f;
 
                 gridSw.Start();
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 gridSw.Stop();
 
                 setupSw.Start();
@@ -17421,6 +17450,7 @@ namespace Bushfire.EditorTools
                                                         System.Action<FireGrid> prepare = null,
                                                         float evacMargin = 0f)
         {
+            if (configs.Length > 0 && configs[0] != null) LogSettingsOnce(SettingsOf(configs[0], missionNumber));
             int count = configs.Length;
             var results = new ScoreParts[count];
 
@@ -17574,7 +17604,7 @@ namespace Bushfire.EditorTools
             tweak.FindProperty("spotFireEnabled").boolValue = false;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -17830,7 +17860,7 @@ namespace Bushfire.EditorTools
             tweak.FindProperty("retardantBlockConcentration").floatValue = 0.3f;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -17929,7 +17959,7 @@ namespace Bushfire.EditorTools
             tweak.FindProperty("retardantBlockConcentration").floatValue = block;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -18036,7 +18066,7 @@ namespace Bushfire.EditorTools
             tweak.FindProperty("retardantGameHours").floatValue = hours;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -18148,7 +18178,7 @@ namespace Bushfire.EditorTools
 
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -18235,7 +18265,7 @@ namespace Bushfire.EditorTools
 
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -18485,7 +18515,7 @@ namespace Bushfire.EditorTools
             // "절벽이 화재 크기 때문인가, 동시 발화 때문인가"를 가르는 손잡이다.
             shorten.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -18560,7 +18590,7 @@ namespace Bushfire.EditorTools
                 tune.FindProperty("sprayDampRadiusCells").floatValue = radius;
                 tune.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
 
                 int cx = config.GridWidth / 2, cy = config.GridHeight / 2;
@@ -18634,7 +18664,7 @@ namespace Bushfire.EditorTools
             foreach ((bool withWater, string label) in new[] {
                 (true, "물 가득 5,000L"), (false, "물 없음 0L") })
             {
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
 
                 // 맵 한가운데에 불을 놓고 충분히 키워 극한 등급을 만든다.
@@ -18882,7 +18912,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return 0;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
 
@@ -19073,7 +19103,7 @@ namespace Bushfire.EditorTools
                 profile = SeasonFleet.ProfileFor(catalog, missionIndex + 1);
             }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
@@ -19177,7 +19207,7 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(mapSeed);
                 if (config == null) return;
 
-                var grid = new FireGrid(config);
+                var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var rng = new System.Random(mapSeed ^ 0xD1FF);
 
@@ -19278,7 +19308,7 @@ namespace Bushfire.EditorTools
                 profile.TryBuy(Game.UpgradeKind.ExtraDozer, out _);
             }
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
 
@@ -19410,6 +19440,31 @@ namespace Bushfire.EditorTools
             System.Threading.Thread.CurrentThread.ManagedThreadId;
 
         /// <summary>
+        /// 설정 머리를 <b>자동으로</b> 남긴다 — 벤치가 배선을 잊어도 붙는다. 격자를 만드는 자리(<see cref="NewGrid"/>)와
+        /// 병렬 러너가 부르고, 한 번 찍은 설정은 다시 안 찍는다(다른 값이 나오면 그것만 찍는다 — 미션을 번갈아 도는 벤치가
+        /// 같은 둘을 27번 찍은 적이 있다). 워커 스레드에서는 안 찍는다 —
+        /// 병렬 판은 RunMissionsParallel이 메인에서 첫 config로 찍는다.
+        /// 「비화 끔」 거짓 머리(2026-09-16)의 처방이다 — 사람이 기억해서 붙이는 방식은 또 낡는다. 벤치 여덟이 그렇게 낡았다.
+        /// 미션 번호를 모르는 격자 전용 프로브는 0으로 부른다 — 그러면 규모·동시 발화 줄이 안 찍힌다.
+        /// </summary>
+        private static readonly HashSet<ScoreParts.Settings> loggedSettings = new();
+
+        private static void LogSettingsOnce(ScoreParts.Settings applied)
+        {
+            if (System.Threading.Thread.CurrentThread.ManagedThreadId != mainThreadId) return;
+            if (!applied.captured) return;
+            if (!loggedSettings.Add(applied)) return;
+            Debug.Log("[설정 머리 — 자동] 이 아래 판에 실제로 적용된 값. 표 머리와 어긋나면 표 머리가 거짓이다\n" + DescribeSettings(applied));
+        }
+
+        /// <summary>격자를 만든다 — 그리고 그 config의 설정 머리를 한 번 남긴다. SimBench 안의 격자 생성은 전부 여기를 지난다.</summary>
+        private static FireGrid NewGrid(SimConfig config, int missionNumber = 0)
+        {
+            LogSettingsOnce(SettingsOf(config, missionNumber));
+            return new FireGrid(config);
+        }
+
+        /// <summary>
         /// 스택 트레이스를 끈다. <b>메인 스레드에서 한 번만.</b>
         ///
         /// Application.SetStackTraceLogType은 메인 스레드 전용이라 워커에서
@@ -19513,7 +19568,7 @@ namespace Bushfire.EditorTools
             so.FindProperty("waterPointRefillPerSecond").floatValue = refillRate;
             so.ApplyModifiedPropertiesWithoutUndo();
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
 
             // 소방서와 발화점을 떼어 놓아야 출동 이동 시간이 시나리오에 포함된다.
@@ -19806,7 +19861,7 @@ namespace Bushfire.EditorTools
             SimConfig config = BuildConfig(baseHeat, dissipation, windSpeed, crosswind);
             if (config == null) return default;
 
-            var grid = new FireGrid(config);
+            var grid = NewGrid(config);
             grid.TryIgnite(config.GridWidth / 2, config.GridHeight / 2);
 
             float step = config.TickInterval;
