@@ -722,6 +722,9 @@ namespace Bushfire.Units
 
             // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
             // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.
+            // 이 거부는 route가 null(직선)일 때만 걸린다 — 도로 경로(useRoads)는 A*가 셀을
+            // 골라 주므로 여기서 안 본다. 벤치를 도로 경로로 옮기면서 그 사실을 확인했고
+            // 따로 검사하지 않기로 했다(2026-09-15).
             IReadOnlyList<Vector2Int> route = Route(grid, truck.CurrentCell, destination, useRoads);
             Vector2 arrival = new Vector2(destination.x + 0.5f, destination.y + 0.5f);
             if (route == null && !grid.IsPathClearOfFire(truck.Position, arrival))
@@ -943,6 +946,22 @@ namespace Bushfire.Units
             if (!useRoads) return null;
             return pathfinder.FindPath(grid, config, from, to);
         }
+
+        /// <summary>
+        /// 벤치용 — 플레이어 우클릭(CommandAt → OrderTruck)과 <b>같은 함수</b>를 지난다:
+        /// 도로 A* 경로 · 사람 standoff(위험 반경 + 2, 3~10셀) · 불 관통 거부(직선일 때만).
+        /// 벤치 소방차가 route null 직선·standoff 9로 돌던 것을 게임과 같게 옮긴 자리다 —
+        /// 벤치의 뜻은 게임을 재는 것이라서다. 선택 목록을 안 거치므로 SpreadTargets(분산)는 없다.
+        /// </summary>
+        public string OrderTruckForBench(FireGrid grid, FireTruck truck, Vector2Int cell, bool useRoads) =>
+            OrderTruck(grid, truck, cell, cell, useRoads);
+
+        /// <summary>
+        /// 벤치용 — 전환 실측 ②(경로만 사람 식, standoff는 벤치 값) 전용. 도로 A* 경로만 돌려준다.
+        /// 게임 코드는 이것을 안 쓴다.
+        /// </summary>
+        public IReadOnlyList<Vector2Int> RouteForBench(FireGrid grid, Vector2Int from, Vector2Int to, bool useRoads) =>
+            Route(grid, from, to, useRoads);
 
         /// <summary>
         /// <summary>

@@ -8836,6 +8836,22 @@ namespace Bushfire.EditorTools
         /// 규모 ×3.0에서 재는 이유 — 거기서 순직이 나온다.
         /// ×1.0은 12시드 전부 순직 0이라 손잡이가 안 걸린다.
         /// </summary>
+        /// <summary>전환 실측 세 줄 표의 ①. 벤치 출동을 옛 방식(직선 · standoff 9)으로 두고 Measure Evacuation을 돈다.</summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Evacuation (dispatch ① straight·9)")]
+        public static void RunEvacuationBenchDispatchStraight()
+        {
+            benchDispatch = BenchDispatch.StraightStandoff9;
+            try { RunEvacuationBench(); } finally { benchDispatch = BenchDispatch.RoadsHuman; }
+        }
+
+        /// <summary>전환 실측 세 줄 표의 ②. 경로만 도로 A*(standoff 9)로 두고 Measure Evacuation을 돈다.</summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Evacuation (dispatch ② roads·9)")]
+        public static void RunEvacuationBenchDispatchRoads9()
+        {
+            benchDispatch = BenchDispatch.RoadsStandoff9;
+            try { RunEvacuationBench(); } finally { benchDispatch = BenchDispatch.RoadsHuman; }
+        }
+
         [MenuItem("Tools/ProjectBushfire/Measure Evacuation")]
         public static void RunEvacuationBench()
         {
@@ -18832,7 +18848,47 @@ namespace Bushfire.EditorTools
                 if (!grid.TryFindSuppressibleCell(truck.Position, 400f, out Vector2Int fire))
                     continue;
 
-                truck.OrderMove(fire, null, config.SprayRangeCells * 0.9f);
+                OrderBenchTruck(grid, units, config, truck, fire);
+            }
+        }
+
+        /// <summary>
+        /// 벤치 소방차 출동 방식. <b>기본은 게임과 같은 ③</b>이고 ①·②는 전환 실측(세 줄 표) 전용이다.
+        ///
+        /// 벤치 소방차는 오래 route null 직선 · standoff 9셀 고정으로 출동했다. 게임 소방차는
+        /// 도로 A* 경로 · 사람 standoff(위험 반경 + 2, 3~10셀)다. FollowRoute가 도로 배율을
+        /// 실현하게 고쳐지자(2026-09-15) 게임 출동은 −48% 빨라졌는데 벤치는 그 경로를 안 지나
+        /// 「게임은 빨라지는데 벤치는 그대로」가 됐다 — 벤치가 게임을 안 재는 것이다.
+        /// 셋이 한꺼번에 바뀌면 어느 것이 얼마를 움직였는지 못 가르므로 대표 벤치(Measure Evacuation)
+        /// 하나를 ①→②→③으로 재고, 나머지는 ③으로 한 번만 돈다.
+        /// </summary>
+        public enum BenchDispatch
+        {
+            /// <summary>① 옛 벤치 — 직선(route null) · standoff 9.</summary>
+            StraightStandoff9,
+            /// <summary>② 경로만 사람 식(도로 A*) · standoff 9.</summary>
+            RoadsStandoff9,
+            /// <summary>③ 게임과 같다 — UnitManager.OrderTruck(도로 A* · 사람 standoff).</summary>
+            RoadsHuman,
+        }
+
+        public static BenchDispatch benchDispatch = BenchDispatch.RoadsHuman;
+
+        private static void OrderBenchTruck(FireGrid grid, Units.UnitManager units, SimConfig config,
+                                            Units.FireTruck truck, Vector2Int fire)
+        {
+            switch (benchDispatch)
+            {
+                case BenchDispatch.StraightStandoff9:
+                    truck.OrderMove(fire, null, config.SprayRangeCells * 0.9f);
+                    break;
+                case BenchDispatch.RoadsStandoff9:
+                    truck.OrderMove(fire, units.RouteForBench(grid, truck.CurrentCell, fire, true),
+                                    config.SprayRangeCells * 0.9f);
+                    break;
+                default:
+                    units.OrderTruckForBench(grid, truck, fire, useRoads: true);
+                    break;
             }
         }
 
@@ -18877,7 +18933,7 @@ namespace Bushfire.EditorTools
             foreach (Units.FireTruck truck in units.Trucks)
             {
                 if (!grid.TryFindSuppressibleCell(truck.Position, 400f, out Vector2Int fire)) continue;
-                truck.OrderMove(fire, null, config.SprayRangeCells * 0.9f);
+                OrderBenchTruck(grid, units, config, truck, fire);
             }
         }
 
