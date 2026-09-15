@@ -7410,10 +7410,10 @@ namespace Bushfire.EditorTools
                 c0.ArrivalBonusZeroAtGameMinutes, c0.ContainmentFractionBonusMax, c0.ContributionReferenceCells, c0.ContributionWetWeight));
             report.AppendLine();
             report.AppendLine("── ① 시드별 항 — 성과(상한 전) · 배율 · 감점 · 판의 모양 ──");
-            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익    배율   획득    상한안비용(전→적용)  그중 물값  소실감점  잠재수익  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
+            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익(계수)     배율   획득    상한안비용(전→적용)  그중 물값  소실감점  잠재수익  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
             var scores = new List<float>(); var raws = new List<float>(); var suppCells = new List<float>(); var lostCells = new List<float>();
             var containMins = new List<float>(); var revenues = new List<float>();
-            double tSupp = 0, tProt = 0, tArr = 0, tCont = 0, tRev = 0, tRaw = 0;
+            double tSupp = 0, tProt = 0, tArr = 0, tCont = 0, tRev = 0, tRaw = 0, tLost = 0;
             foreach (StandoffStats st in stats)
             {
                 ScoreParts p = st.parts;
@@ -7423,19 +7423,20 @@ namespace Bushfire.EditorTools
                 bool allControlled = p.firesControlled == p.firesTotal && p.firesTotal > 0;
                 float contain = st.containMin >= 0f ? st.containMin : (allControlled ? p.gameMinutes : 480f);
                 scores.Add(p.Final); raws.Add(p.raw); suppCells.Add(p.suppressedCells); lostCells.Add(p.lostCells); containMins.Add(contain); revenues.Add(p.revenue);
-                tSupp += p.suppressed; tProt += p.protectedLand; tArr += p.arrival; tCont += p.containment; tRev += p.revenue; tRaw += p.raw;
+                tSupp += p.suppressed; tProt += p.protectedLand; tArr += p.arrival; tCont += p.containment; tRev += p.revenue; tRaw += p.raw; tLost += p.lostPenaltyRaw;
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,4} {1,8:F0} {2,8:F0} {3,8:F0} {4,7:F0} {5,6:F0} {6,8:F0} {7,7:F0} {8,6:F2} {9,8:F0}   {10,7:F0}→{11,-7:F0}   {23,8:F0} {24,8:F0} {25,8:F0}   {12,7:F0} {13,6:F0} {14,7} {15,7} {16,8} {17,5}/{18,-3} {19,7:F2} {20,6:F2}   {21,4:F2} ({22,4:F0})",
+                    "  {0,4} {1,8:F0} {2,8:F0} {3,8:F0} {4,7:F0} {5,6:F0} {6,8:F0} {7,7:F0}(×{26:F2}) {8,6:F2} {9,8:F0}   {10,7:F0}→{11,-7:F0}   {23,8:F0} {24,8:F0} {25,8:F0}   {12,7:F0} {13,6:F0} {14,7} {15,7} {16,8} {17,5}/{18,-3} {19,7:F2} {20,6:F2}   {21,4:F2} ({22,4:F0})",
                     st.seed, p.Final, p.raw, p.suppressed, p.protectedLand, p.arrival, p.containment, p.revenue, p.multiplier, earned,
                     p.scaleCostRaw, p.scaleCost, outside, p.assetLossPenalty,
                     p.suppressedCells, p.lostCells,
                     allControlled ? contain.ToString("F0", CultureInfo.InvariantCulture) : "—",
                     p.firesControlled, p.firesTotal, p.containmentRatio, p.containmentFactor, p.contributionGate, p.contributionCells,
-                    p.waterCost, p.lostPenaltyRaw, p.potential));
+                    p.waterCost, p.lostPenaltyRaw, p.potential, p.revenueTimeFactor));
             }
+            double tGross = System.Math.Max(1.0, tSupp + tProt + tArr + tCont + tRev);
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  12시드 합계 — 성과합 {0:F0} = 진화 {1:F0}({2:P0}) + 지킨땅 {3:F0}({4:P0}) + 도달 {5:F0}({6:P0}) + 통제보너스 {7:F0}({8:P0}) + 수익 {9:F0}({10:P0})",
-                tRaw, tSupp, tSupp / tRaw, tProt, tProt / tRaw, tArr, tArr / tRaw, tCont, tCont / tRaw, tRev, tRev / tRaw));
+                "  12시드 합계 — 성과합 {0:F0} = 진화 {1:F0}({2:P0}) + 지킨땅 {3:F0}({4:P0}) + 도달 {5:F0}({6:P0}) + 통제보너스 {7:F0}({8:P0}) + 수익 {9:F0}({10:P0}) − 소실 감점 {11:F0}   (비율은 감점 전 합 기준)",
+                tRaw, tSupp, tSupp / tGross, tProt, tProt / tGross, tArr, tArr / tGross, tCont, tCont / tGross, tRev, tRev / tGross, tLost));
             int gated = 0; foreach (StandoffStats st in stats) if (st.parts.contributionGate < 1f) gated++;
             report.AppendLine($"  게이트 < 1인 판 {gated}/{n} — 게이트가 곱해지는 항은 지킨땅·통제보너스뿐이다. 진화점수·도달·수익에는 안 곱해진다.");
 
@@ -7464,139 +7465,10 @@ namespace Bushfire.EditorTools
             report.AppendLine("  소실 적은 순:      " + Rank(lostCells, false));
             report.AppendLine("  통제 빠른 순:      " + Rank(containMins, false));
 
-            // ── ③ 후보 모양 — 같은 판 12개를 다른 식으로 다시 매긴다. 값 결정이 아니라 관측이다 ──
-            //
-            // 새 상수를 안 만든다. 시간 항의 자(尺)는 판 제한(MissionLimitGameHours)이고, 시간에 걸리는 금액은
-            // 그 판의 수익(통제한 발화 건의 연료 금액 합)이다 — 둘 다 이미 있는 값이다. 「통제 보너스 최대치」
-            // 같은 독립 항은 새 상수라 여기 없다(필요하면 그렇게 적는다).
-            //   지금        성과 = 진화 + 지킨땅 + 도달 + 통제보너스 + 수익 · 비용(상한 안) = 물값 + 소실 + 대여·출격
-            //   (1) 진화 0   진화 항을 뺀다
-            //   (2a) 선형    수익 × (1 − t ÷ 판 제한). t = 활성 화선이 0이 된 시각(다 못 잡으면 판 제한 → 0)
-            //   (2b) 쌍곡    수익 × 판 제한 ÷ (판 제한 + t). t = 0이면 1, 판 제한이면 0.5
-            //   (3) 소실을 성과로   소실 감점(셀당 단가 × 가중)을 상한 안 비용에서 빼내 성과에서 뺀다 — 상한에 안 먹힌다
-            //   조합         (1)+(2b) · (2b)+(3) · (1)+(2b)+(3)
-            // 판정 기준은 「통제 빠른 순과 성과 순이 얼마나 겹치나」 — 성과 ↔ −통제 시각 · 성과 ↔ −소실의 스피어만.
-            report.AppendLine();
-            report.AppendLine("── ③ 후보 모양별 순위 — 같은 12판을 다른 식으로. 새 상수 없음(시간의 자 = 판 제한, 금액 = 그 판의 수익) ──");
-            float limitMin = c0.MissionLimitGameHours * 60f;
-            float capFrac = c0.LostPenaltyCapFraction;
-            var shapes = new (string name, System.Func<ScoreParts, float, float> raw, System.Func<ScoreParts, float> cost)[]
-            {
-                ("지금",           (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue, p => p.scaleCostRaw),
-                ("(1) 진화 0",     (p, t) => p.protectedLand + p.arrival + p.containment + p.revenue, p => p.scaleCostRaw),
-                ("(2a) 수익 선형", (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue * Mathf.Clamp01(1f - t / limitMin), p => p.scaleCostRaw),
-                ("(2b) 수익 쌍곡", (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)), p => p.scaleCostRaw),
-                ("(3) 소실→성과",  (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue - p.lostPenaltyRaw, p => p.scaleCostRaw - p.lostPenaltyRaw),
-                ("(1)+(2b)",       (p, t) => p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)), p => p.scaleCostRaw),
-                ("(2b)+(3)",       (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)) - p.lostPenaltyRaw, p => p.scaleCostRaw - p.lostPenaltyRaw),
-                ("(1)+(2b)+(3)",   (p, t) => p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)) - p.lostPenaltyRaw, p => p.scaleCostRaw - p.lostPenaltyRaw),
-            };
-            report.AppendLine("  모양            성과↔−통제시각  성과↔−소실  점수↔−통제시각  점수↔−소실  성과↔진화셀   성과 순(시드) → 통제 빠른 순과 대 볼 것");
-            report.AppendLine("  통제 빠른 순:   " + Rank(containMins, false));
-            foreach ((string name, var rawOf, var costOf) in shapes)
-            {
-                var r = new List<float>(); var net = new List<float>();
-                for (int i = 0; i < n; i++)
-                {
-                    ScoreParts p = stats[i].parts;
-                    float t = containMins[i];
-                    float rawC = rawOf(p, t);
-                    float costC = costOf(p);
-                    // 상한의 기준은 그 판의 잠재 수익(플레이 무관) — 지금 식 그대로.
-                    float capped = Mathf.Min(costC, capFrac * p.potential);
-                    float netC = rawC * p.multiplier - capped - p.crewDeathPenalty - p.truckLossPenalty - p.assetLossPenalty;
-                    r.Add(rawC); net.Add(netC);
-                }
-                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,-14} {1,12:F2} {2,10:F2} {3,13:F2} {4,10:F2} {5,10:F2}   {6}",
-                    name, Spearman(r, negContain), Spearman(r, negLost), Spearman(net, negContain), Spearman(net, negLost), Spearman(r, suppCells),
-                    Rank(r, true)));
-            }
-            report.AppendLine("  (2a)에서 다 못 잡은 판(41)은 수익 0이 된다 — 선형은 판 제한에서 0에 닿는다. (2b)는 반. 어느 바닥이 맞는지는 값이다.");
-            report.AppendLine("  (3)에서 소실 감점이 상한 밖으로 나오면 크게 태운 판의 감점이 그대로 든다 — 지금 상한안 비용 전→적용 열이 그 크기다.");
 
-            // ── ④ (2b)+(3)을 켠 채 진화 셀 단가만 훑는다 — 단가는 사람이 고른다 ──
-            // 판정 기준 둘: 성과 ↔ −통제 시각이 양수로 넘어가는 자리 · 성과 ↔ 진화 셀이 0 근처에 머무는 자리.
-            // 진화점수는 셀 × 단가 × 통제비율 계수라 단가에 비례한다 — 애셋 단가(18)로 낸 값을 비율로 바꾼다.
-            report.AppendLine();
-            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "── ④ (2b)+(3)을 켠 채 진화 셀 단가를 훑는다 (애셋 단가 {0:G}) — 성과↔−통제시각이 양수가 되고 성과↔진화셀이 0 근처인 자리를 찾는다 ──",
-                c0.PointsPerSuppressedCell));
-            report.AppendLine("  단가   성과↔−통제시각  성과↔−소실  점수↔−통제시각  점수↔−소실  성과↔진화셀   성과 순(시드)");
-            foreach (float unit in new[] { 18f, 12f, 9f, 6f, 3f, 0f })
-            {
-                var r = new List<float>(); var net = new List<float>();
-                for (int i = 0; i < n; i++)
-                {
-                    ScoreParts p = stats[i].parts;
-                    float t = containMins[i];
-                    float suppScaled = p.suppressed * (unit / Mathf.Max(0.0001f, c0.PointsPerSuppressedCell));
-                    float rawC = suppScaled + p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)) - p.lostPenaltyRaw;
-                    float costC = p.scaleCostRaw - p.lostPenaltyRaw;
-                    float capped = Mathf.Min(costC, capFrac * p.potential);
-                    float netC = rawC * p.multiplier - capped - p.crewDeathPenalty - p.truckLossPenalty - p.assetLossPenalty;
-                    r.Add(rawC); net.Add(netC);
-                }
-                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,4:G} {1,12:F2} {2,10:F2} {3,13:F2} {4,10:F2} {5,10:F2}   {6}",
-                    unit, Spearman(r, negContain), Spearman(r, negLost), Spearman(net, negContain), Spearman(net, negLost), Spearman(r, suppCells),
-                    Rank(r, true)));
-            }
-            report.AppendLine("  통제 빠른 순:  " + Rank(containMins, false));
-
-            // ── ⑤ (2b)의 t를 건별 통제 시각으로 — (2b') ──
-            // 판 전체의 화선 0 시각으로 깎으면 3건 판의 늦은 한 건이 나머지 두 건의 수익까지 깎는다. 건마다
-            // FireRecord.ControlledAt − IgnitedAt(이미 있던 값)로 깎는다. 새 상수 없음.
-            // 못 잡은 건은 둘로 낸다 — U0: 수익 0(지금 규칙 「통제한 건만」) · U480: 판 제한에서 잡은 것으로 보아 반.
-            report.AppendLine();
-            report.AppendLine("── ⑤ (2b)의 t를 건별 통제 시각으로 — 수익 = Σ 건별 잠재수익 × 480 ÷ (480 + t_i). 못 잡은 건: U0 = 0 · U480 = 반 ──");
-            report.AppendLine("  시드   건별 통제 시각(분)                 U0 수익   U480 수익   (지금 수익 · 판 전체 t로 깎은 (2b))");
-            var revU0 = new List<float>(); var revU480 = new List<float>();
-            for (int i = 0; i < n; i++)
-            {
-                ScoreParts p = stats[i].parts;
-                float u0 = 0f, u480 = 0f;
-                var parts = new StringBuilder();
-                for (int f = 0; f < p.firePotentials.Length; f++)
-                {
-                    float tf = p.fireControlMinutes[f];
-                    if (tf >= 0f) { float k = limitMin / (limitMin + tf); u0 += p.firePotentials[f] * k; u480 += p.firePotentials[f] * k; }
-                    else u480 += p.firePotentials[f] * 0.5f;
-                    parts.Append(tf >= 0f ? string.Format(CultureInfo.InvariantCulture, " {0:F0}", tf) : " —");
-                }
-                revU0.Add(u0); revU480.Add(u480);
-                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,4}  {1,-34} {2,8:F0} {3,10:F0}   ({4:F0} · {5:F0})",
-                    stats[i].seed, parts.ToString(), u0, u480, p.revenue, p.revenue * (limitMin / (limitMin + containMins[i]))));
-            }
-
-            foreach ((string uname, List<float> revs) in new[] { ("U0 못 잡은 건 0", revU0), ("U480 못 잡은 건 반", revU480) })
-            {
-                report.AppendLine();
-                report.AppendLine($"── ⑥ (2b')+(3) · {uname} — 진화 셀 단가 18 · 12 · 9 · 6 · 3 · 0. 진화 비중 = 진화 항 ÷ 성과합(12시드 합) ──");
-                report.AppendLine("  단가   진화비중  성과↔−통제시각  성과↔−소실  점수↔−통제시각  점수↔−소실  성과↔진화셀   성과 순(시드)");
-                foreach (float unit in new[] { 18f, 12f, 9f, 6f, 3f, 0f })
-                {
-                    var r = new List<float>(); var net = new List<float>();
-                    double suppSum = 0, rawSum = 0;
-                    for (int i = 0; i < n; i++)
-                    {
-                        ScoreParts p = stats[i].parts;
-                        float suppScaled = p.suppressed * (unit / Mathf.Max(0.0001f, c0.PointsPerSuppressedCell));
-                        float rawC = suppScaled + p.protectedLand + p.arrival + p.containment + revs[i] - p.lostPenaltyRaw;
-                        float costC = p.scaleCostRaw - p.lostPenaltyRaw;
-                        float capped = Mathf.Min(costC, capFrac * p.potential);
-                        float netC = rawC * p.multiplier - capped - p.crewDeathPenalty - p.truckLossPenalty - p.assetLossPenalty;
-                        r.Add(rawC); net.Add(netC); suppSum += suppScaled; rawSum += rawC;
-                    }
-                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "  {0,4:G} {1,8:P0} {2,12:F2} {3,10:F2} {4,13:F2} {5,10:F2} {6,10:F2}   {7}",
-                        unit, rawSum > 0 ? suppSum / rawSum : 0.0,
-                        Spearman(r, negContain), Spearman(r, negLost), Spearman(net, negContain), Spearman(net, negLost), Spearman(r, suppCells),
-                        Rank(r, true)));
-                }
-                report.AppendLine("  통제 빠른 순:  " + Rank(containMins, false));
-            }
+            // 후보 모양(③~⑥: 진화 0 · 수익 × 시간 계수(선형/쌍곡) · 소실을 성과로 · 건별 t · 단가 여섯 줄)은 1cc1088까지
+            // 이 자리에 있었다. 2026-09-16 (2b)+(3) · 단가 3 · 판 전체 t · U0으로 점수식이 바뀌면서 「지금」이 그 후보가 됐고
+            // 옛 식 기준의 후보 계산은 두 번 깎게 되어 지웠다. 표와 읽기는 CLAUDE.md 「점수 구조 진단」에 있다.
             Debug.Log(report.ToString());
         }
 
@@ -16326,6 +16198,9 @@ namespace Bushfire.EditorTools
             /// </summary>
             public float[] firePotentials, fireControlMinutes;
 
+            /// <summary>판 전체 통제 시각(게임분 · 못 잡았으면 판 제한)과 수익에 곱한 시간 계수. MissionScore가 낸 값.</summary>
+            public float controlGameMinutes, revenueTimeFactor;
+
             /// <summary>
             /// 놀고 있어도 나가는 돈. 둘 다 scaleCost 안에 들어 있으므로
             /// Final에서 이미 빠져 있다 — 원인을 가르려고 따로 들고 있는 것이다.
@@ -16771,6 +16646,8 @@ namespace Bushfire.EditorTools
                 protectedCells = s.ProtectedCells,
                 firePotentials = firePotentials,
                 fireControlMinutes = fireControlMinutes,
+                controlGameMinutes = s.ControlGameMinutes,
+                revenueTimeFactor = s.RevenueTimeFactor,
                 coverage = CoverageOf(grid, units, config),
                 settings = SettingsOf(config, missionNumber),
                 deathsDismounted = units.CrewDeathsDismounted,
@@ -19049,12 +18926,13 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"    지킨 땅          {s.ProtectedPoints,10:N0}");
                 report.AppendLine($"    도달             {s.ArrivalBonus,10:N0}");
                 report.AppendLine($"    통제             {s.ContainmentFractionBonus,10:N0}");
+                report.AppendLine($"    수익             {s.FireRevenue,10:N0}  (통제 {s.ControlGameMinutes:F0}분 → 계수 ×{s.RevenueTimeFactor:F2})");
+                report.AppendLine($"    소실(성과에서 뺌) {-s.LostPenaltyBeforeCap,10:N0}  ({s.LostCells}셀)");
                 report.AppendLine($"  난이도 배율         {s.Multiplier,10:F2}");
                 report.AppendLine($"  감점 전 획득        {s.EarnedBeforeLosses + s.WaterCost,10:N0}");
                 report.AppendLine();
                 report.AppendLine($"  규모 비용(상한 전)  {s.ScaleCostBeforeCap,10:N0}");
                 report.AppendLine($"    물               {s.WaterCost,10:N0}  ({s.WaterUsedLitres:N0}L)");
-                report.AppendLine($"    소실             {s.LostPenaltyBeforeCap,10:N0}  ({s.LostCells}셀)");
                 report.AppendLine($"    불도저 대여       {s.DozerHireCost,10:N0}");
                 report.AppendLine($"  규모 비용(상한 후)  {s.ScaleCost,10:N0}  상한개입 {s.ScaleCostCapped}");
                 report.AppendLine();

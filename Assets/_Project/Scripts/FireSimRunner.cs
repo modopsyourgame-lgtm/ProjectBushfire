@@ -942,6 +942,13 @@ namespace Bushfire
             GUILayout.Label($"도달 보너스    {(mission.ArrivalGameMinutes >= 0f ? $"{mission.ArrivalGameMinutes,4:F1}분" : "  미도달")}   {s.ArrivalBonus,8:N0}");
             GUILayout.Label($"  └ 기여도 {s.ContributionGate,6:P0}" +
                             $"   (진화 {s.SuppressedCells} + 방화선 {grid.FirebreakCount}셀)");
+            // 소실 감점은 성과에서 뺀다(2026-09-16) — 상한 안 비용에 두면 물값과 함께 상한에 눌려 거의 사라졌다.
+            // 배율이 곱해지므로 크게 태운 판은 그만큼 더 잃는다. 건물은 안 들어 있다 — 마을은 상한 밖 층으로 따로.
+            GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     (−{s.LostPenaltyBeforeCap,6:N0})" +
+                            (s.AssetLostCells > 0 ? "  (마을 제외 — 아래 따로)" : ""));
+            // 수익 금액은 화면에 안 보인다(설계). 시간 계수만 보인다 — 오래 끌면 준다는 것을 알게.
+            GUILayout.Label($"통제 시각 {s.ControlGameMinutes,6:F0}분   → 수익 계수 ×{s.RevenueTimeFactor:F2}" +
+                            (s.FiresControlled < s.FiresTotal ? "   (못 잡은 불이 있어 판 제한으로)" : ""));
             GUILayout.Space(6f);
 
             GUILayout.Label($"성과 합계               {s.RawScore,8:N0}");
@@ -949,12 +956,6 @@ namespace Bushfire
             GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L      (−{s.WaterCost,6:N0})");
             if (s.DozerHireCost > 0f)
                 GUILayout.Label($"불도저 {s.DozerCellsCut,5:N0}셀 절단   (−{s.DozerHireCost,6:N0})");
-            // <b>이 줄의 감점에 건물은 안 들어 있다.</b> 마을 소실은 상한 밖
-            // 층으로 따로 빠지고, 반경 안 건물 몫은 여기서 이미 제외된다
-            // (MissionScore의 generalLostWeight). 예전에는 "건물 포함"이라고
-            // 적혀 있었는데 층을 가르면서 거짓이 됐다.
-            GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     (−{s.LostPenaltyBeforeCap,6:N0})" +
-                            (s.AssetLostCells > 0 ? "  (마을 제외 — 아래 따로)" : ""));
             GUILayout.Label($"화재 규모 비용 합계       −{s.ScaleCost,7:N0}" +
                             (s.ScaleCostCapped ? $"  ※성과의 {config.LostPenaltyCapFraction:P0} 상한" : ""));
 

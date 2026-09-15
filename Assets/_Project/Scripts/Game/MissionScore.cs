@@ -51,6 +51,13 @@ namespace Bushfire.Game
         public readonly float RawScore, Multiplier, WaterUsedLitres, WaterCost;
         public readonly float LostCells, LostLossWeight, LostPenaltyBeforeCap;
 
+        /// <summary>
+        /// 판 전체 통제 시각(착화 뒤 게임분) — 모든 발화 건의 화선이 0이 된 시각. 하나라도 못 잡았으면 판 제한.
+        /// 수익에 곱하는 시간 계수 = 판 제한 ÷ (판 제한 + 통제 시각): 즉시 잡으면 1, 판 제한이면 0.5.
+        /// 2026-09-16 「점수는 오래 싸운 판을 따른다」 진단의 처방(CLAUDE.md 「점수 구조 진단」).
+        /// </summary>
+        public readonly float ControlGameMinutes, RevenueTimeFactor;
+
         /// <summary>통제 비율 = 진화 ÷ (진화 + 소실). 불의 몇 %를 막았는가.</summary>
         public readonly float ContainmentRatio;
 
@@ -144,6 +151,7 @@ namespace Bushfire.Game
                              float contributionCells, float contributionGate,
                              float containmentFraction, float containmentFractionBonus,
                              float fireRevenue, int firesControlled, int firesTotal,
+                             float controlGameMinutes, float revenueTimeFactor,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight,
                              int assetLostCells, float assetLostWeight, float assetLossPenalty,
@@ -177,11 +185,15 @@ namespace Bushfire.Game
             FireRevenue = fireRevenue;
             FiresControlled = firesControlled;
             FiresTotal = firesTotal;
+            ControlGameMinutes = controlGameMinutes;
+            RevenueTimeFactor = revenueTimeFactor;
 
-            // 수익은 확산량과 무관한 고정액이다. 이것이 이 구조의 요점 —
-            // 불이 커져도 수익은 안 줄고, 소실 페널티만 따로 붙는다.
+            // 수익은 확산량과 무관한 고정액에 판 전체 통제 시각 계수를 곱한 것이다 —
+            // 불이 커져도 안 늘고, 오래 끌면 준다. 소실 감점은 여기(성과)에서 뺀다 — 상한 안에 두면
+            // 물값과 함께 잠재 수익 × 0.55에 눌려 거의 사라졌다(555: 7,055 중 대부분). 배율이 곱해지므로
+            // 크게 태운 판은 그만큼 더 잃는다. 2026-09-16 「점수 구조 진단」의 처방 (2b)+(3).
             RawScore = suppressedPoints + protectedPoints + arrivalBonus
-                       + containmentFractionBonus + fireRevenue;
+                       + containmentFractionBonus + fireRevenue - lostPenaltyBeforeCap;
             Multiplier = multiplier;
             WaterUsedLitres = waterUsed;
             WaterCost = waterCost;
@@ -291,6 +303,24 @@ namespace Bushfire.Game
             // 되살아남 회수·재판정은 하지 않는다 — 진화 셀은 영구 비가연,
             // 소진 셀은 연료 0이라 통제된 화재의 발자국 안에서 새 불이 날 수
             // 없다. 근처에 다시 보이는 불은 정의상 별개의 비화 화재다.
+            // ── 판 전체 통제 시각 → 수익의 시간 계수 ──
+            // 모든 발화 건이 통제된 시각(착화 뒤 게임분). 하나라도 못 잡았으면 판 제한으로 본다.
+            // 건별 시각으로 깎는 안은 안 골랐다 — 동시 발화의 작은 건들은 1~2분에 저절로 꺼져
+            // 발화 건수가 순위를 지배한다(CLAUDE.md 「(2b)의 t를 건별 통제 시각으로 바꾸니」).
+            // 계수 = 판 제한 ÷ (판 제한 + t). 새 상수 없음 — 자는 판 제한, 금액은 그 판의 수익이다.
+            float limitGameMinutes = config.MissionLimitGameHours * 60f;
+            float toGameMinutes = config.FireTimeScale / 60f;
+            float controlGameMinutes = 0f;
+            bool allControlled = grid.Fires.Count > 0;
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+            {
+                if (!fire.Controlled || fire.ControlledAt < 0f) { allControlled = false; continue; }
+                controlGameMinutes = Mathf.Max(controlGameMinutes,
+                                               (fire.ControlledAt - fire.IgnitedAt) * toGameMinutes);
+            }
+            if (!allControlled) controlGameMinutes = limitGameMinutes;
+            float revenueTimeFactor = limitGameMinutes / Mathf.Max(1f, limitGameMinutes + controlGameMinutes);
+
             float fireRevenue = 0f;
             int firesControlled = 0;
 
@@ -302,8 +332,9 @@ namespace Bushfire.Game
 
                 // 비화는 원 화재에 흡수되므로 여기 오는 것은 전부 원발화다.
                 // 따라서 수익은 판당 <발화 건수>로 고정된다 — 불이 커져도
-                // 안 늘고, 그것이 이 구조의 목적이다.
-                fireRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
+                // 안 늘고, 그것이 이 구조의 목적이다. 못 잡은 건은 0(통제한 건만).
+                fireRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier
+                               * revenueTimeFactor;
             }
 
             // 상한의 기준(earned)에 수익을 넣어야 한다. RawScore에는 넣고
@@ -369,7 +400,8 @@ namespace Bushfire.Game
                 if (fire.Fuel != null)
                     potentialRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
 
-            float scaleCostRaw = waterCost + lostPenaltyRaw + dozerHireCost + sortieCost;
+            // 소실 감점은 상한 안 비용이 아니라 성과에서 뺀다(RawScore). 상한 안은 「불과 싸운 대가」만 남는다.
+            float scaleCostRaw = waterCost + dozerHireCost + sortieCost;
             float scaleCost = Mathf.Min(
                 scaleCostRaw, potentialRevenue * config.LostPenaltyCapFraction);
 
@@ -380,6 +412,7 @@ namespace Bushfire.Game
                 contributionCells, contributionGate,
                 containmentFraction, containmentFractionBonus,
                 fireRevenue, firesControlled, grid.Fires.Count,
+                controlGameMinutes, revenueTimeFactor,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, assetLostCells, assetLostWeight, assetLossPenalty,
                 lostPenaltyRaw, scaleCost, scaleCostRaw,

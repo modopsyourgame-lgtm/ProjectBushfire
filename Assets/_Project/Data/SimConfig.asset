@@ -75,7 +75,7 @@ MonoBehaviour:
   seatTurnaroundGameMinutes: 120
   latTurnaroundGameMinutes: 170
   aircraftMaxWindSpeed: 115
-  pointsPerSuppressedCell: 18
+  pointsPerSuppressedCell: 3
   containmentRatioExponent: 0.5
   protectedBandCells: 15
   pointsPerProtectedCell: 0.3
