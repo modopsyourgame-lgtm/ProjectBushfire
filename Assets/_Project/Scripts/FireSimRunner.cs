@@ -942,10 +942,6 @@ namespace Bushfire
             GUILayout.Label($"도달 보너스    {(mission.ArrivalGameMinutes >= 0f ? $"{mission.ArrivalGameMinutes,4:F1}분" : "  미도달")}   {s.ArrivalBonus,8:N0}");
             GUILayout.Label($"  └ 기여도 {s.ContributionGate,6:P0}" +
                             $"   (진화 {s.SuppressedCells} + 방화선 {grid.FirebreakCount}셀)");
-            // 소실 감점은 성과에서 뺀다(2026-09-16) — 상한 안 비용에 두면 물값과 함께 상한에 눌려 거의 사라졌다.
-            // 배율이 곱해지므로 크게 태운 판은 그만큼 더 잃는다. 건물은 안 들어 있다 — 마을은 상한 밖 층으로 따로.
-            GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     (−{s.LostPenaltyBeforeCap,6:N0})" +
-                            (s.AssetLostCells > 0 ? "  (마을 제외 — 아래 따로)" : ""));
             // 수익 금액은 화면에 안 보인다(설계). 시간 계수만 보인다 — 오래 끌면 준다는 것을 알게.
             GUILayout.Label($"통제 시각 {s.ControlGameMinutes,6:F0}분   → 수익 계수 ×{s.RevenueTimeFactor:F2}" +
                             (s.FiresControlled < s.FiresTotal ? "   (못 잡은 불이 있어 판 제한으로)" : ""));
@@ -972,6 +968,10 @@ namespace Bushfire
             if (s.AssetLostCells > 0)
                 GUILayout.Label($"마을 소실 {s.AssetLostCells,4}셀        −{s.AssetLossPenalty,7:N0}" +
                                 "   (지도 전체 · 상한 밖)");
+            // 소실 감점도 상한 밖이다(2026-09-16). 상한 안에 두면 물값과 함께 상한에 눌려 거의 사라졌다.
+            // 배율은 안 받는다. 건물은 안 들어 있다 — 마을은 위 줄에 따로.
+            GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     −{s.LostPenaltyBeforeCap,7:N0}" +
+                            (s.AssetLostCells > 0 ? "   (마을 제외 · 상한 밖)" : "   (상한 밖)"));
             GUILayout.Label($"대원 생환      {s.CrewAlive,3}/{s.CrewTotal}");
             GUILayout.Space(6f);
 

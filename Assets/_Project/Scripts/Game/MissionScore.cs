@@ -135,8 +135,8 @@ namespace Bushfire.Game
         /// 낀 것이 전부 감점이다 — 항이 몇 개든, 이름이 무엇이든 자동으로 들어온다.
         /// <c>NetTotal</c> 하나만 맞으면 이 값도 맞는다.
         ///
-        /// 검산 — <c>NetTotal = RawScore×Multiplier − scaleCost − 순직 − 차량 − 마을</c>
-        /// 이므로 <c>RawScore×Multiplier − NetTotal</c>이 정확히 그 넷의 합이다.
+        /// 검산 — <c>NetTotal = RawScore×Multiplier − scaleCost − 순직 − 차량 − 마을 − 소실</c>
+        /// 이므로 <c>RawScore×Multiplier − NetTotal</c>이 정확히 그 다섯의 합이다.
         /// </summary>
         public float LossPenalty => RawScore * Multiplier - NetTotal;
 
@@ -189,11 +189,12 @@ namespace Bushfire.Game
             RevenueTimeFactor = revenueTimeFactor;
 
             // 수익은 확산량과 무관한 고정액에 판 전체 통제 시각 계수를 곱한 것이다 —
-            // 불이 커져도 안 늘고, 오래 끌면 준다. 소실 감점은 여기(성과)에서 뺀다 — 상한 안에 두면
-            // 물값과 함께 잠재 수익 × 0.55에 눌려 거의 사라졌다(555: 7,055 중 대부분). 배율이 곱해지므로
-            // 크게 태운 판은 그만큼 더 잃는다. 2026-09-16 「점수 구조 진단」의 처방 (2b)+(3).
+            // 불이 커져도 안 늘고, 오래 끌면 준다. 소실 감점은 성과에 안 들어간다 — 배율 밖, 상한 밖의
+            // 자기 층이다(아래 NetTotal). 2026-09-16 「점수 구조 진단」의 처방 (2b)+(3)에서 (3)의 자리를
+            // 「성과 안(배율 받음)」으로 옮겼다가 같은 날 되돌렸다 — 소실은 처음부터 배율 밖이었고, 배율을 받게 된 것은
+            // 후보표의 표기(성과 − 소실)가 그대로 코드가 된 부작용이었다(Probe Loss Term).
             RawScore = suppressedPoints + protectedPoints + arrivalBonus
-                       + containmentFractionBonus + fireRevenue - lostPenaltyBeforeCap;
+                       + containmentFractionBonus + fireRevenue;
             Multiplier = multiplier;
             WaterUsedLitres = waterUsed;
             WaterCost = waterCost;
@@ -209,8 +210,13 @@ namespace Bushfire.Game
             CrewDeathPenalty = crewDeathPenalty;
             TruckLossPenalty = truckLossPenalty;
 
+            // 상한 밖 층 넷 — 순직 · 차량 · 마을 · 소실(2026-09-16부터). 소실은 상한 안 비용에 있다가 물값과 함께
+            // 잠재 수익 × 0.55에 눌려 거의 사라지던 것을 밖으로 뺐다. 배율은 안 받는다 — 상한 밖의 다른 셋과 같다.
+            // 층을 늘리면 그 층을 쓰는 곳을 같이 세야 한다: ScoreParts(netTotal을 그대로 나름) · 커버리지 점수 층 항등식
+            // (상한 밖 합에 소실을 더함) · 정산 화면 · Explain Zero Score · Probe Score Identity의 「0인 층」 경고.
             NetTotal = RawScore * multiplier
-                       - scaleCost - crewDeathPenalty - truckLossPenalty - assetLossPenalty;
+                       - scaleCost - crewDeathPenalty - truckLossPenalty - assetLossPenalty
+                       - lostPenaltyBeforeCap;
 
             // 상점 포인트는 음수가 되면 안 된다. 밸런싱에 쓸 값은 NetTotal이다.
             Total = Mathf.Max(0f, NetTotal);
@@ -400,7 +406,7 @@ namespace Bushfire.Game
                 if (fire.Fuel != null)
                     potentialRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier;
 
-            // 소실 감점은 상한 안 비용이 아니라 성과에서 뺀다(RawScore). 상한 안은 「불과 싸운 대가」만 남는다.
+            // 소실 감점은 상한 안 비용이 아니다(2026-09-16) — 상한 밖의 자기 층(NetTotal). 상한 안은 「불과 싸운 대가」만 남는다.
             float scaleCostRaw = waterCost + dozerHireCost + sortieCost;
             float scaleCost = Mathf.Min(
                 scaleCostRaw, potentialRevenue * config.LostPenaltyCapFraction);

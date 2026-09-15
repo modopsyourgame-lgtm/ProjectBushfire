@@ -4744,9 +4744,18 @@ namespace Bushfire.EditorTools
         /// 겨울에 점수를 매기게 되면 그때 다시 재야 한다.
         /// </remarks>
         [MenuItem("Tools/ProjectBushfire/Measure Season Budget")]
-        public static void RunSeasonBudget()
+        public static void RunSeasonBudget() => RunSeasonBudgetWith(6f);
+
+        /// <summary>
+        /// 같은 벤치를 애셋의 수익 배율(1)로. 벤치는 줄곧 ×6 세계를 재 왔고 상점 가격·EarnedPerMission이 그 위에 맞춰졌는데
+        /// 게임 애셋은 1이다(설정 머리의 ⚠). 「플레이어가 실제로 얼마를 버나 · 첫 소방차를 몇 판 만에 사나」를 두 세계에서 대 본다
+        /// (2026-09-16 규모 진단). 사람 플레이 근사(출동 지연)는 이 벤치에 없다 — 즉시 출동이라 상한이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Season Budget (revenue ×1 · 애셋)")]
+        public static void RunSeasonBudgetAssetRevenue() => RunSeasonBudgetWith(1f);
+
+        private static void RunSeasonBudgetWith(float Revenue)
         {
-            const float Revenue = 6f;
             const float Cap = 0.55f;
 
             var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
@@ -7410,7 +7419,7 @@ namespace Bushfire.EditorTools
                 c0.ArrivalBonusZeroAtGameMinutes, c0.ContainmentFractionBonusMax, c0.ContributionReferenceCells, c0.ContributionWetWeight));
             report.AppendLine();
             report.AppendLine("── ① 시드별 항 — 성과(상한 전) · 배율 · 감점 · 판의 모양 ──");
-            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익(계수)     배율   획득    상한안비용(전→적용)  그중 물값  소실감점  잠재수익  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
+            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익(계수)     배율   획득    상한안비용(전→적용)  그중 물값  소실감점(상한밖)  잠재수익  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
             var scores = new List<float>(); var raws = new List<float>(); var suppCells = new List<float>(); var lostCells = new List<float>();
             var containMins = new List<float>(); var revenues = new List<float>();
             double tSupp = 0, tProt = 0, tArr = 0, tCont = 0, tRev = 0, tRaw = 0, tLost = 0;
@@ -7418,7 +7427,7 @@ namespace Bushfire.EditorTools
             {
                 ScoreParts p = st.parts;
                 float earned = p.raw * p.multiplier;
-                float outside = p.crewDeathPenalty + p.truckLossPenalty;
+                float outside = p.crewDeathPenalty + p.truckLossPenalty;   // 소실·마을은 따로 열에 있다
                 // 통제 시각. 표본이 화선을 한 번도 못 본 판(첫 표본 전에 잡힘)은 판이 끝난 시각, 다 못 잡은 판은 판 제한.
                 bool allControlled = p.firesControlled == p.firesTotal && p.firesTotal > 0;
                 float contain = st.containMin >= 0f ? st.containMin : (allControlled ? p.gameMinutes : 480f);
@@ -7435,7 +7444,7 @@ namespace Bushfire.EditorTools
             }
             double tGross = System.Math.Max(1.0, tSupp + tProt + tArr + tCont + tRev);
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "  12시드 합계 — 성과합 {0:F0} = 진화 {1:F0}({2:P0}) + 지킨땅 {3:F0}({4:P0}) + 도달 {5:F0}({6:P0}) + 통제보너스 {7:F0}({8:P0}) + 수익 {9:F0}({10:P0}) − 소실 감점 {11:F0}   (비율은 감점 전 합 기준)",
+                "  12시드 합계 — 성과합 {0:F0} = 진화 {1:F0}({2:P0}) + 지킨땅 {3:F0}({4:P0}) + 도달 {5:F0}({6:P0}) + 통제보너스 {7:F0}({8:P0}) + 수익 {9:F0}({10:P0})   · 소실 감점(상한 밖 · 배율 밖) {11:F0}",
                 tRaw, tSupp, tSupp / tGross, tProt, tProt / tGross, tArr, tArr / tGross, tCont, tCont / tGross, tRev, tRev / tGross, tLost));
             int gated = 0; foreach (StandoffStats st in stats) if (st.parts.contributionGate < 1f) gated++;
             report.AppendLine($"  게이트 < 1인 판 {gated}/{n} — 게이트가 곱해지는 항은 지킨땅·통제보너스뿐이다. 진화점수·도달·수익에는 안 곱해진다.");
@@ -7534,20 +7543,21 @@ namespace Bushfire.EditorTools
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "[소실 항] 소실 감점의 자리 — 12시드 · 미션 9 · 벤치 출동 ③ · 수익 ×{0:G} · 상한 {1:G} · 이탈 셋 × 비화 둘",
                 groups[0].stats[0].config.IgnitionRevenueMultiplier, capFrac));
-            report.AppendLine("  (다) 지금 = 성과 안(배율 받음) · (가) 소실을 잠재 수익 × 상한 비율로 자름(배율 안) · (나) 소실을 배율 밖으로(순직·차량·마을 층)");
+            report.AppendLine("  (나) 지금 = 소실이 배율 밖(순직·차량·마을 층) · (다) 성과 안(배율 받음 — aac2d8f 하루짜리 자리) · (가) 소실을 잠재 수익 × 상한 비율로 자름(배율 안)");
             report.AppendLine();
             report.AppendLine("── ① 조건별 — 평균 · 최고 · 최저 · 음수 판 · 점수 ↔ −통제 시각 ──");
             report.AppendLine("  조건               모양        평균      최고      최저   음수  점수↔−통제시각");
 
             float NetOf(ScoreParts p, int shape)
             {
-                float gross = p.raw + p.lostPenaltyRaw;          // 소실을 빼기 전 성과
+                // 지금(aac2d8f 뒤 같은 날 되돌린 자리) = (나) 배율 밖. (다)·(가)는 성과 안에 두었을 때를 다시 계산한 것이다.
+                float gross = p.raw;                             // 성과(소실 안 들어 있음)
                 float loss = p.lostPenaltyRaw;
                 float outside = p.crewDeathPenalty + p.truckLossPenalty + p.assetLossPenalty;
                 switch (shape)
                 {
+                    case 0: return (gross - loss) * p.multiplier - p.scaleCost - outside;
                     case 1: { float capped = Mathf.Min(loss, capFrac * p.potential); return (gross - capped) * p.multiplier - p.scaleCost - outside; }
-                    case 2: return gross * p.multiplier - loss - p.scaleCost - outside;
                     default: return p.Final;
                 }
             }
@@ -7560,7 +7570,7 @@ namespace Bushfire.EditorTools
                     bool all = st.parts.firesControlled == st.parts.firesTotal && st.parts.firesTotal > 0;
                     negContain.Add(-(st.containMin >= 0f ? st.containMin : (all ? st.parts.gameMinutes : 480f)));
                 }
-                foreach ((string shapeName, int shape) in new[] { ("(다) 지금", 0), ("(가) 소실 상한", 1), ("(나) 배율 밖", 2) })
+                foreach ((string shapeName, int shape) in new[] { ("(다) 성과 안", 0), ("(가) 소실 상한", 1), ("(나) 지금", 2) })
                 {
                     var vals = new List<float>();
                     float sum = 0f, hi = float.MinValue, lo = float.MaxValue; int neg = 0;
@@ -7577,7 +7587,7 @@ namespace Bushfire.EditorTools
 
             report.AppendLine();
             report.AppendLine("── ② 빠름15 · 비화 끔 · 시드별 — 소실 감점과 배율 ──");
-            report.AppendLine("  시드   소실감점   배율   소실×배율   잠재수익×상한   (다) 지금   (가) 소실 상한   (나) 배율 밖   통제(분)   소실셀");
+            report.AppendLine("  시드   소실감점   배율   소실×배율   잠재수익×상한   (다) 성과안   (가) 소실 상한   (나) 지금   통제(분)   소실셀");
             foreach (StandoffStats st in groups[0].stats)
             {
                 ScoreParts p = st.parts;
@@ -7589,7 +7599,7 @@ namespace Bushfire.EditorTools
             }
             report.AppendLine();
             report.AppendLine("── ③ 비화 켬 · 없음 · 시드별 — 가장 깊은 음수가 나는 조건 ──");
-            report.AppendLine("  시드   소실감점   배율   소실×배율   잠재수익×상한   (다) 지금   (가) 소실 상한   (나) 배율 밖   순직+차량+마을   소실셀");
+            report.AppendLine("  시드   소실감점   배율   소실×배율   잠재수익×상한   (다) 성과안   (가) 소실 상한   (나) 지금   순직+차량+마을   소실셀");
             foreach (StandoffStats st in groups[5].stats)
             {
                 ScoreParts p = st.parts;
@@ -8549,7 +8559,8 @@ namespace Bushfire.EditorTools
             {
                 earnedSum += r.RawTotal;
                 capSum += r.scaleCost;
-                outsideSum += r.crewDeathPenalty + r.truckLossPenalty + r.assetLossPenalty;
+                // 상한 밖 넷 — 순직 · 차량 · 마을 · 소실(2026-09-16부터 상한 밖 층).
+                outsideSum += r.crewDeathPenalty + r.truckLossPenalty + r.assetLossPenalty + r.lostPenaltyRaw;
                 netSum += r.netTotal;
             }
 
@@ -10120,7 +10131,7 @@ namespace Bushfire.EditorTools
                               $"(미션 {identityMission}) ──");
             report.AppendLine("   시드   벤치 Final   게임 NetTotal      차이   마을감점  순직감점");
 
-            float assetSeen = 0f, deathSeen = 0f;
+            float assetSeen = 0f, deathSeen = 0f, lostSeen = 0f;
 
             foreach (int seed in LargeFireSeeds)
             {
@@ -10175,6 +10186,7 @@ namespace Bushfire.EditorTools
 
                 assetSeen += part.assetLossPenalty;
                 deathSeen += part.crewDeathPenalty + part.truckLossPenalty;
+                lostSeen += part.lostPenaltyRaw;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,5} {1,11:F0} {2,14:F0} {3,9:F1} {4,9:F0} {5,9:F0}{6}",
@@ -10192,6 +10204,10 @@ namespace Bushfire.EditorTools
 
             if (deathSeen <= 0.01f)
                 report.AppendLine("  ⚠ 순직·차량 감점이 12시드 전부 0이다 — 이 미션에서는 " +
+                                  "그 층이 검사되지 않는다");
+
+            if (lostSeen <= 0.01f)
+                report.AppendLine("  ⚠ 소실 감점(상한 밖 층)이 12시드 전부 0이다 — 이 미션에서는 " +
                                   "그 층이 검사되지 않는다");
 
             report.AppendLine();
@@ -19056,7 +19072,6 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"    도달             {s.ArrivalBonus,10:N0}");
                 report.AppendLine($"    통제             {s.ContainmentFractionBonus,10:N0}");
                 report.AppendLine($"    수익             {s.FireRevenue,10:N0}  (통제 {s.ControlGameMinutes:F0}분 → 계수 ×{s.RevenueTimeFactor:F2})");
-                report.AppendLine($"    소실(성과에서 뺌) {-s.LostPenaltyBeforeCap,10:N0}  ({s.LostCells}셀)");
                 report.AppendLine($"  난이도 배율         {s.Multiplier,10:F2}");
                 report.AppendLine($"  감점 전 획득        {s.EarnedBeforeLosses + s.WaterCost,10:N0}");
                 report.AppendLine();
@@ -19068,6 +19083,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"  ★ 상한 밖 감점");
                 report.AppendLine($"    순직             {s.CrewDeathPenalty,10:N0}  ({s.CrewDeaths}명 / {s.CrewTotal}명)");
                 report.AppendLine($"    차량 소실         {s.TruckLossPenalty,10:N0}  ({s.TrucksLost}대)");
+                report.AppendLine($"    소실(배율 밖)     {s.LostPenaltyBeforeCap,10:N0}  ({s.LostCells}셀 · 마을 제외)");
                 report.AppendLine();
                 report.AppendLine($"  최종               {s.Total,10:N0}");
             }
