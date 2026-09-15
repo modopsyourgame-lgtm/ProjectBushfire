@@ -1152,6 +1152,16 @@ namespace Bushfire.Sim
         /// <summary>직전 TryFindSuppressibleCell 호출의 내역.</summary>
         public TargetPick LastTargetPick { get; private set; }
 
+        /// <summary>
+        /// 살수 감쇠 계기 — 이웃으로 실제 전달된 열의 누계와, 감쇠(sprayHeatDampFactor)가 없었다면
+        /// 더 갔을 열의 누계. 막은 열은 <b>열원 셀의 등급</b>으로 가른다 — 극한(진화 불가, 화선 유지)과
+        /// 그 밖. 「극한 목표에 뿌린 물이 무엇을 하나」에 답하는 값이다(Probe Hold Water).
+        /// 더하기만 하므로 시뮬 결과는 안 바뀐다 — emitted 식은 그대로 둔다.
+        /// </summary>
+        public double HeatDeliveredTotal { get; private set; }
+        public double HeatBlockedByExtremeSpray { get; private set; }
+        public double HeatBlockedByOtherSpray { get; private set; }
+
         /// <param name="moppingUp">
         /// 참이면 활성 화선 한정을 풀고 남은 연소·잔불 셀 전부를 목표로 삼는다.
         /// 통제가 끝나면 더 번질 곳이 없으므로 "번질 셀만 끈다"는 기준이 의미를 잃는다.
@@ -2400,6 +2410,9 @@ namespace Bushfire.Sim
             RetardantHeldCells = 0;
             RetardantTouchedCells = 0;
             RetardantHeatedCells = 0;
+            HeatDeliveredTotal = 0.0;
+            HeatBlockedByExtremeSpray = 0.0;
+            HeatBlockedByOtherSpray = 0.0;
 
             if (retardantHeldOnce == null || retardantHeldOnce.Length != cells.Length)
                 retardantHeldOnce = new bool[cells.Length];
@@ -2752,10 +2765,21 @@ namespace Bushfire.Sim
                     // 살수 중이면 이웃으로 가는 열이 줄어든다. 진화 진행도와는 별개라
                     // 극한 셀처럼 못 끄는 불도 확산만은 늦출 수 있다.
                     // 타이머는 매 틱 갱신되므로 물을 끊으면 곧바로 원래 출력으로 돌아간다.
+                    //
+                    // 계기: 감쇠가 막은 열 = 전달된 열 × (1/계수 − 1). 열원이 극한이면 따로 센다.
+                    // emitted 식은 안 건드린다 — 계기가 결과를 바꾸면 그 수치는 못 쓴다.
+                    float blockedPerDelivered = 0f;
+                    bool sourceExtreme = false;
                     if (cells[i].sprayDampSeconds > 0f)
                     {
                         cells[i].sprayDampSeconds -= dt;
-                        outputScale *= config.SprayHeatDampFactor;
+                        float damp = config.SprayHeatDampFactor;
+                        outputScale *= damp;
+                        if (damp > 0f && damp < 1f)
+                        {
+                            blockedPerDelivered = 1f / damp - 1f;
+                            sourceExtreme = config.GradeOf(CurrentIntensity(cells[i])) == FireIntensityGrade.Extreme;
+                        }
                     }
 
                     // 열전달량 = 기본계수 × 강도곡선 × 바람계수 × 경사계수 × 연료계수 × (1 - 수분/100)
@@ -2793,7 +2817,15 @@ namespace Bushfire.Sim
                                 ? Mathf.Clamp01(1f - retardantDamp * cells[n].retardant)
                                 : 1f;
 
-                            cells[n].heat += emitted * distance * wind * slope * moisture * coat;
+                            float delivered = emitted * distance * wind * slope * moisture * coat;
+                            cells[n].heat += delivered;
+
+                            HeatDeliveredTotal += delivered;
+                            if (blockedPerDelivered > 0f)
+                            {
+                                if (sourceExtreme) HeatBlockedByExtremeSpray += delivered * blockedPerDelivered;
+                                else HeatBlockedByOtherSpray += delivered * blockedPerDelivered;
+                            }
                         }
                     }
                 }

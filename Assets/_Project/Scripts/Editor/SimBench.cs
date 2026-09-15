@@ -6857,6 +6857,8 @@ namespace Bushfire.EditorTools
             public string label;
             public int seed;
             public string evac;
+            /// <summary>이 판이 실제로 돈 설정 — 표 머리의 비화 글자를 여기서 받는다.</summary>
+            public SimConfig config;
             public float firstSprayMin = -1f, containMin = -1f;
             public int sprayTicks, sprayDangerTicks, sprayHoldTicks;
             public double sprayDistanceSum;
@@ -6874,6 +6876,19 @@ namespace Bushfire.EditorTools
             public int trucksLost, refillTrips;
             public float waterUsed;
 
+            /// <summary>
+            /// 쓴 물을 그 틱의 일로 가른다 — 극한 목표(HoldingLine · 화선 유지) / 끌 수 있는 목표 /
+            /// 확산 억제·예방(IndirectMode) / 그 밖(이동·이탈·대기 중 위험 구역의 방어 살수).
+            /// 틱마다 TotalWaterUsed의 증분을 읽는다. 그밖 ≈ Σ DefensiveWaterLitres가 검산이다.
+            /// </summary>
+            public double waterHold, waterSuppressible, waterIndirect, waterOther, waterDefensive;
+            /// <summary>60게임분 국면별 살수 틱 / 그중 극한 목표 틱 — 「39~90% 폭이 시드인가 국면인가」.</summary>
+            public const int PhaseCount = 8;
+            public readonly int[] phaseSprayTicks = new int[PhaseCount], phaseHoldTicks = new int[PhaseCount];
+            /// <summary>격자의 감쇠 계기 — 전달된 열 · 극한 열원에서 막은 열 · 그 밖 열원에서 막은 열.</summary>
+            public double heatDelivered, heatBlockedExtreme, heatBlockedOther;
+
+            private readonly Dictionary<Units.FireTruck, float> lastWaterUsed = new();
             private readonly Dictionary<Units.FireTruck, Units.TruckActivity> lastActivity = new();
             private readonly Dictionary<Units.CrewSquad, int> lastMembers = new();
             private readonly Dictionary<Units.FireTruck, bool> lastLost = new();
@@ -6900,7 +6915,15 @@ namespace Bushfire.EditorTools
 
                     maxDanger = Mathf.Max(maxDanger, truck.Danger);
 
-                    if (truck.Activity == Units.TruckActivity.Suppressing && !truck.IndirectMode)
+                    lastWaterUsed.TryGetValue(truck, out float wasWater);
+                    float usedNow = truck.TotalWaterUsed - wasWater;
+                    lastWaterUsed[truck] = truck.TotalWaterUsed;
+                    bool directSpray = truck.Activity == Units.TruckActivity.Suppressing && !truck.IndirectMode;
+                    if (directSpray) { if (truck.HoldingLine) waterHold += usedNow; else waterSuppressible += usedNow; }
+                    else if (truck.IndirectMode) waterIndirect += usedNow;
+                    else waterOther += usedNow;
+
+                    if (directSpray)
                     {
                         if (firstSprayMin < 0f) firstSprayMin = minutes;
                         float d = Vector2.Distance(truck.Position,
@@ -6910,6 +6933,9 @@ namespace Bushfire.EditorTools
                         if (truck.InDangerZone) sprayDangerTicks++;
                         if (truck.InDangerZone || truck.HoldingLine) sprayHoldTicks++;
                         if (truck.HoldingLine) sprayHoldLineTicks++; else spraySuppressibleTicks++;
+                        int phase = Mathf.Clamp((int)(minutes / 60f), 0, PhaseCount - 1);
+                        phaseSprayTicks[phase]++;
+                        if (truck.HoldingLine) phaseHoldTicks[phase]++;
                         if (d <= 7.2f) bandCliff++; else if (d <= 9f) bandMid++; else if (d <= 10f) bandEdge++; else bandOut++;
                         if (was == Units.TruckActivity.Moving)
                         {
@@ -6957,9 +6983,15 @@ namespace Bushfire.EditorTools
                 {
                     if (truck.Lost) trucksLost++;
                     waterUsed += truck.TotalWaterUsed;
+                    waterDefensive += truck.DefensiveWaterLitres;
                 }
                 refillTrips = units.RefillTrips;
+                heatDelivered = grid.HeatDeliveredTotal;
+                heatBlockedExtreme = grid.HeatBlockedByExtremeSpray;
+                heatBlockedOther = grid.HeatBlockedByOtherSpray;
             }
+
+            public float HoldShare => sprayTicks > 0 ? (float)sprayHoldLineTicks / sprayTicks : 0f;
         }
 
         /// <summary>
@@ -7017,7 +7049,7 @@ namespace Bushfire.EditorTools
                         configs[i] = BuildMissionConfig(rounds[i].seed, 1f, 6f, 0.55f, true);
                         if (configs[i] == null) return;
                         profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);   // 메인 스레드에서 한 벌씩
-                        stats[i] = new StandoffStats { label = label, seed = rounds[i].seed, evac = rounds[i].evac };
+                        stats[i] = new StandoffStats { label = label, seed = rounds[i].seed, evac = rounds[i].evac, config = configs[i] };
                     }
                     int degree = Mathf.Clamp(rounds.Count, 1, 8);
                     var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = degree };
@@ -7050,7 +7082,7 @@ namespace Bushfire.EditorTools
             }
 
             var report = new StringBuilder();
-            report.AppendLine("[standoff] 사람 standoff 식 진단 — 규모 ×3.0(미션 9) · 표준 편성 · 비화 끔 · 수익 ×6");
+            report.AppendLine($"[standoff] 사람 standoff 식 진단 — 규모 ×3.0(미션 9) · 표준 편성 · {SpotFireLabel(all[0].config)} · 수익 ×6");
             report.AppendLine();
             report.AppendLine("── A. 거리별 (시드 555 · 이탈 빠름15) — 가까울수록 좋은가 ──");
             const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  보류유량%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
@@ -7146,7 +7178,7 @@ namespace Bushfire.EditorTools
                         configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
                         if (configs[i] == null) return;
                         profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
-                        stats[i] = new StandoffStats { label = label, seed = LargeFireSeeds[i], evac = "느림5" };
+                        stats[i] = new StandoffStats { label = label, seed = LargeFireSeeds[i], evac = "느림5", config = configs[i] };
                     }
 
                     var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
@@ -7177,7 +7209,7 @@ namespace Bushfire.EditorTools
             }
 
             var report = new StringBuilder();
-            report.AppendLine("[standoff 순직] 12시드 · 이탈 느림5 · 9셀 고정 대 사람식 — 순직·차량 소실이 언제 어디서 났나");
+            report.AppendLine($"[standoff 순직] 12시드 · 이탈 느림5 · 9셀 고정 대 사람식 · {SpotFireLabel(all[0].config)} — 순직·차량 소실이 언제 어디서 났나");
             report.AppendLine("  시드   standoff   순직(하차/탑승)  차량  이탈  진화   소실   점수    최대위험도");
             foreach (int seed in LargeFireSeeds)
                 foreach (string label in new[] { "9셀 고정", "사람식" })
@@ -7210,7 +7242,8 @@ namespace Bushfire.EditorTools
         /// 소방차가 어디 있든 같은 셀을 받는다)을 하나 더 두고, 9셀 고정 대 사람식을 두 기준점에서 다 돈다.
         ///   목표 = 차 위치(지금)   9 대 사람식이 갈린다 · 목표 = 소방서   갈림이 사라진다  → 목표 선택이 원인
         ///   두 기준점 다 갈린다                                                            → 거리가 원인
-        /// 통제가 무너진 세 시드(20·33·56) · 이탈 빠름15 · 판 하나씩.
+        /// 통제가 무너진 세 시드(20·33·56) · 이탈 빠름15 · 판 하나씩. <b>비화 끔</b> — 유닛 행동을 바꾸는 A/B라서다
+        /// (2026-09-16까지는 켠 채 돌았다. 그 값은 CLAUDE.md standoff 절에 「비화 켬」으로 남아 있다).
         /// 같이 찍는다 — 살수 틱을 목표 등급(극한 = 못 끔 / 끌 수 있음)과 목표 거리 띠(≤7.2 절벽 · ~9 · ~10 · 10+)로
         /// 가른 것, 도착 순간 극한 반경 안이었던 비율(「가장 넓은 반경을 목표에서 잰다」가 차 쪽 극한을 놓치는 빈도).
         /// </summary>
@@ -7242,10 +7275,10 @@ namespace Bushfire.EditorTools
                     var stats = new StandoffStats[seeds.Length];
                     for (int i = 0; i < seeds.Length; i++)
                     {
-                        configs[i] = BuildMissionConfig(seeds[i], 1f, 6f, 0.55f, true);
+                        configs[i] = BuildMissionConfig(seeds[i], 1f, 6f, 0.55f, true, spotFire: false);
                         if (configs[i] == null) return;
                         profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
-                        stats[i] = new StandoffStats { label = label, seed = seeds[i], evac = "빠름15" };
+                        stats[i] = new StandoffStats { label = label, seed = seeds[i], evac = "빠름15", config = configs[i] };
                     }
 
                     var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = seeds.Length };
@@ -7277,7 +7310,7 @@ namespace Bushfire.EditorTools
             }
 
             var report = new StringBuilder();
-            report.AppendLine("[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 빠름15 · 판 하나씩");
+            report.AppendLine($"[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 빠름15 · {SpotFireLabel(all[0].st.config)} · 판 하나씩");
             report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  끌수있는목표틱  진화/끌틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
 
             foreach (BenchTargetSource source in new[] { BenchTargetSource.Truck, BenchTargetSource.Station })
@@ -7303,6 +7336,140 @@ namespace Bushfire.EditorTools
             report.AppendLine("  극한목표% = 살수 틱 중 목표가 극한(HoldingLine, 진화 진행도 0)인 비율. 진화/끌틱 = 진화 셀 ÷ 끌 수 있는 목표에 뿌린 틱.");
             report.AppendLine("  거리띠 = 살수 틱의 목표 거리 — ≤7.2(극한 I=8,000의 상승 상한 절벽 안) / 7.2~9 / 9~10 / 10 초과.");
             report.AppendLine("  도착 극한반경안 = Moving → Suppressing 순간 위협 셀이 극한(≥7,000)이고 그 반경 안이었던 도착 수.");
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 극한 목표에 뿌린 물이 실제로 무엇을 하나 — 목표 선택 진단(2026-09-16). 식은 안 고친다.
+        ///
+        /// 살수 틱의 39~90%가 극한(못 끄는) 목표였다(Probe Standoff Pair). 극한 목표에 뿌린 물이 하는 일은
+        /// 코드상 하나다 — 살수 감쇠(sprayHeatDampFactor 0.4 · 반경 2)로 그 셀 둘레의 열 출력을 누른다.
+        /// 진화 진행도는 0(ApplySuppressionWater가 required ≤ 0이면 거부), 열 감소는 × suppressionAtExtreme 0.
+        /// 그래서 셋을 잰다.
+        ///   물 갈라 재기   틱의 일(극한 목표 / 끌 수 있는 목표 / 억제·예방 / 그 밖 = 방어)로 나눈 리터.
+        ///   막은 열       격자 계기 — 감쇠가 막은 열을 열원 등급으로 갈라 전달된 열 대비 %로.
+        ///   A/B          같은 12시드를 감쇠 없음(1.0)으로 한 번 더 — 감쇠 전체의 값어치(극한 살수가 얻는 것의 상한).
+        /// 같이 찍는다 — 60게임분 국면별 극한 비율(시드 차이인가 판 국면인가) · 시드별 극한 비율 대 점수(순위상관).
+        /// 12시드 · 미션 9 · 표준 편성 · 이탈 빠름15 · 벤치 출동 ③(게임과 같음) · 비화 끔(A/B) · 수익 ×6.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Hold Water")]
+        public static void RunHoldWaterProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            int n = LargeFireSeeds.Length;
+            var labels = new[] { "감쇠 0.4", "감쇠 없음" };
+            var stats = new StandoffStats[labels.Length * n];
+            var configs = new SimConfig[stats.Length];
+            var profiles = new Game.PlayerProfile[stats.Length];
+            float dampOn = -1f;
+            for (int g = 0; g < labels.Length; g++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int k = g * n + i;
+                    configs[k] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true, spotFire: false);
+                    if (configs[k] == null) return;
+                    if (g == 1)
+                    {
+                        var tweak = new SerializedObject(configs[k]);
+                        tweak.FindProperty("sprayHeatDampFactor").floatValue = 1f;
+                        tweak.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                    else dampOn = configs[k].SprayHeatDampFactor;
+                    profiles[k] = SeasonFleet.ProfileFor(catalog, Mission);
+                    stats[k] = new StandoffStats { label = labels[g], seed = LargeFireSeeds[i], evac = "빠름15", config = configs[k] };
+                }
+            }
+
+            var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
+            System.Exception failure = null;
+            int done = 0;
+            System.Threading.Tasks.Parallel.For(0, stats.Length, options, k =>
+            {
+                try
+                {
+                    StandoffStats st = stats[k];
+                    st.parts = RunMissionWith(configs[k], st.seed, Mission, 0, profiles[k],
+                                              evacMargin: EvacFastMargin,
+                                              tickProbe: st.Sample, crewProbe: st.Finish);
+                    System.Threading.Interlocked.Increment(ref done);
+                }
+                catch (System.Exception e)
+                {
+                    System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                }
+            });
+            if (failure != null) { Debug.LogError($"[극한 물] 실패: {failure}"); return; }
+            Debug.Log($"[극한 물] {done}/{stats.Length}판 끝");
+
+            var report = new StringBuilder();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "[극한 물] 극한 목표에 뿌린 물이 무엇을 하나 — 12시드 · 미션 9 · 이탈 빠름15 · 벤치 출동 ③ · {1} · 감쇠 {0:G} 대 없음", dampOn, SpotFireLabel(stats[0].config)));
+            report.AppendLine();
+            report.AppendLine("── ① 물을 틱의 일로 가른다 (감쇠 켬) — 리터. 그밖 ≈ 방어(DefensiveWaterLitres)가 검산 ──");
+            report.AppendLine("  시드   점수    진화   소실   살수틱  극한목표%  물합계   극한목표   끌수있음   억제·예방   그밖    방어(검산)   막은열 극한/그밖 (전달 열 대비)   이탈  순직");
+            var shares = new List<float>();
+            var scores = new List<float>();
+            for (int i = 0; i < n; i++)
+            {
+                StandoffStats st = stats[i];
+                shares.Add(st.HoldShare);
+                scores.Add(st.parts.Final);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,7:F0} {2,6} {3,6} {4,7} {5,8:P0} {6,8:F0} {7,9:F0} {8,9:F0} {9,9:F0} {10,7:F0} {11,9:F0}   {12,6:P2} / {13,6:P2}   {14,4} {15,4}",
+                    st.seed, st.parts.Final, st.parts.suppressedCells, st.parts.lostCells, st.sprayTicks, st.HoldShare,
+                    st.waterUsed, st.waterHold, st.waterSuppressible, st.waterIndirect, st.waterOther, st.waterDefensive,
+                    st.heatDelivered > 0 ? st.heatBlockedExtreme / st.heatDelivered : 0.0,
+                    st.heatDelivered > 0 ? st.heatBlockedOther / st.heatDelivered : 0.0,
+                    st.evacuations, st.parts.deathsDismounted + st.parts.deathsAboard));
+            }
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  극한목표% ↔ 점수 순위상관(스피어만, 12시드) {0:F2}", Spearman(shares, scores)));
+            report.AppendLine("  막은열 = 감쇠가 없었다면 이웃으로 더 갔을 열 ÷ 실제 전달된 열. 열원이 극한(진화 불가)인 셀과 그 밖으로 갈랐다.");
+
+            report.AppendLine();
+            report.AppendLine("── ② 감쇠 A/B — 같은 시드, 감쇠 계수만 1.0(없음). 차이 = 감쇠 전체의 값어치. 극한 살수가 얻는 것은 이 안이다 ──");
+            report.AppendLine("  시드   점수 켬     점수 없음   차이(켬−없음)   진화 켬/없음   소실 켬/없음   극한목표% 켬/없음   물 극한목표 켬/없음");
+            var diffs = new List<float>();
+            for (int i = 0; i < n; i++)
+            {
+                StandoffStats on = stats[i], off = stats[n + i];
+                float diff = on.parts.Final - off.parts.Final;
+                diffs.Add(diff);
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9:F0} {2,10:F0} {3,12:F0}   {4,5}/{5,-5}   {6,6}/{7,-6}   {8,5:P0}/{9,-5:P0}   {10,8:F0}/{11,-8:F0}",
+                    on.seed, on.parts.Final, off.parts.Final, diff,
+                    on.parts.suppressedCells, off.parts.suppressedCells, on.parts.lostCells, off.parts.lostCells,
+                    on.HoldShare, off.HoldShare, on.waterHold, off.waterHold));
+            }
+            int better = 0, worse = 0, same = 0;
+            float diffSum = 0f;
+            foreach (float d in diffs) { diffSum += d; if (d > 0.5f) better++; else if (d < -0.5f) worse++; else same++; }
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  차이 평균 {0:F0} · 중앙 {1:F0} · 감쇠가 나은 시드 {2} · 나쁜 시드 {3} · 같은 시드 {4}",
+                diffs.Count > 0 ? diffSum / diffs.Count : 0f, Median(diffs), better, worse, same));
+
+            report.AppendLine();
+            report.AppendLine("── ③ 국면별 극한 목표 비율 (감쇠 켬) — 60게임분 단위. 칸 = 극한목표% (살수틱). 시드 차이인가 판 국면인가 ──");
+            var head = new StringBuilder("  시드 ");
+            for (int b = 0; b < StandoffStats.PhaseCount; b++) head.Append(string.Format(CultureInfo.InvariantCulture, " {0,3}~{1,-3}분      ", b * 60, (b + 1) * 60));
+            report.AppendLine(head.ToString());
+            for (int i = 0; i < n; i++)
+            {
+                StandoffStats st = stats[i];
+                var line = new StringBuilder(string.Format(CultureInfo.InvariantCulture, "  {0,4} ", st.seed));
+                for (int b = 0; b < StandoffStats.PhaseCount; b++)
+                {
+                    int t = st.phaseSprayTicks[b];
+                    line.Append(t > 0
+                        ? string.Format(CultureInfo.InvariantCulture, " {0,4:P0} ({1,5})", (float)st.phaseHoldTicks[b] / t, t)
+                        : "    —  (    0)");
+                }
+                report.AppendLine(line.ToString());
+            }
             Debug.Log(report.ToString());
         }
 
@@ -9324,7 +9491,9 @@ namespace Bushfire.EditorTools
             };
 
             var report = new StringBuilder();
-            report.AppendLine($"[이탈] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 비화 끔");
+            SimConfig sample = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);   // 머리 글자용 — 판은 아래에서 따로 만든다
+            if (sample == null) return;
+            report.AppendLine($"[이탈] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · {SpotFireLabel(sample)}");
             report.AppendLine("  기준 — 사상까지 남은 초(SecondsToCasualty)가 여유보다 작으면 뺀다.");
             report.AppendLine("  위험도 상승 상한이 초당 6이므로 여유 N초 = 위험도 6N만큼의 방어선이다.");
             report.AppendLine();
@@ -9618,7 +9787,7 @@ namespace Bushfire.EditorTools
             };
 
             var report = new StringBuilder();
-            report.AppendLine($"[점수 동일성] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 비화 끔");
+            report.AppendLine($"[점수 동일성] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
             report.AppendLine("  규모 계수 축으로 돈다 — 미션 번호는 그 계수를 만드는 수단일 뿐이다.");
             report.AppendLine();
 
@@ -9764,7 +9933,8 @@ namespace Bushfire.EditorTools
         /// <remarks>
         /// 편성 — <see cref="SeasonFleet"/> 표준 편성(미션 번호별). 이탈 빠름15.
         /// 설정은 <c>Measure Winter Payoff</c>와 같다 — 수익 ×6 · 상한 0.55 ·
-        /// 소실 감점 켬 · <b>비화 끔</b>. 그래야 그 벤치의 점수와 대 볼 수 있다.
+        /// 소실 감점 켬. 비화는 <b>켬</b>(애셋 그대로)이다 — 「끔」이라고 적혀 있었는데 BuildMissionConfig는
+        /// 비화를 끈 적이 없다(2026-09-16 정정). Winter Payoff 쪽은 끈다 — 그래서 둘의 점수를 직접 대면 안 된다.
         /// </remarks>
         /// <summary>
         /// <b>점수가 무엇으로 이루어져 있고, 잘한 정도를 가르나.</b>
@@ -9983,7 +10153,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[마을 A/B] 미션 {Mission} · 시드 {LargeFireSeeds.Length}개 · " +
-                              "표준 편성 · 비화 끔");
+                              "표준 편성 · 비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
             report.AppendLine("  전 = villageCount 0 (변경 전과 같은 지도) · 후 = 4");
             report.AppendLine();
 
@@ -10235,7 +10405,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[사전 방화선] 미션 {Mission} · 시드 {LargeFireSeeds.Length}개 · " +
-                              "표준 편성 · 비화 끔");
+                              "표준 편성 · 비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
             report.AppendLine("  건물이 가장 빽빽한 자리 둘레에 폭 3짜리 고리를 두른다.");
             report.AppendLine("  불이 나기 전에 이미 그어져 있다 — 비화재 계절의 결과물이다.");
             report.AppendLine();
@@ -12900,7 +13070,7 @@ namespace Bushfire.EditorTools
             int[] missions = { 1, 5, 9, 11 };
 
             var report = new StringBuilder();
-            report.AppendLine($"[여름 길이] 시드 {LargeFireSeeds.Length}개 · 비화 끔");
+            report.AppendLine($"[여름 길이] 시드 {LargeFireSeeds.Length}개 · 비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
 
             SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (probe == null) return;
@@ -13061,7 +13231,7 @@ namespace Bushfire.EditorTools
             int[] missions = { 1, 5, 9 };
 
             var report = new StringBuilder();
-            report.AppendLine($"[판 주기] 시드 {LargeFireSeeds.Length}개 · 시즌 표준 편성 · 비화 끔");
+            report.AppendLine($"[판 주기] 시드 {LargeFireSeeds.Length}개 · 시즌 표준 편성 · 비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
             report.AppendLine("  한 판이 먹는 시간 = 발화 대기 + 화재 + 정산 유예");
             report.AppendLine();
 
@@ -16086,9 +16256,17 @@ namespace Bushfire.EditorTools
         /// AssetDatabase·Instantiate·SerializedObject가 전부 그렇다.
         /// 병렬로 돌리려면 이것을 먼저 다 만들어 두고 스레드에는 넘기기만 한다.
         /// </summary>
+        /// <param name="spotFire">
+        /// 비화. 기본 true = 애셋 그대로(켬). <b>이 함수는 한 번도 비화를 끈 적이 없다</b> — 그런데 이것을
+        /// 지나는 벤치 여덟이 표 머리에 「비화 끔」이라고 적고 있었다(2026-09-16 발견 — Measure Evacuation ·
+        /// Probe Score Identity · Measure Summer Length · Measure Fire Cycle · Measure Village A/B ·
+        /// Measure Pre-Season Firebreak · Probe Standoff Distance/Pair). 설정 머리는 줄곧 「비화 켬」을
+        /// 찍고 있었다. 표 머리의 비화 글자는 <see cref="SpotFireLabel"/>로 config에서 받아 쓴다.
+        /// 유닛 행동을 바꾸는 A/B는 false로 돈다(「A/B 비교」 규칙).
+        /// </param>
         private static SimConfig BuildMissionConfig(int seed, float speedScale,
                                                     float revenueMultiplier, float capFraction,
-                                                    bool penalty)
+                                                    bool penalty, bool spotFire = true)
         {
             SimConfig config = BuildScoringConfig(seed);
             if (config == null) return null;
@@ -16098,11 +16276,15 @@ namespace Bushfire.EditorTools
             if (capFraction >= 0f)
                 tweak.FindProperty("lostPenaltyCapFraction").floatValue = capFraction;
             if (!penalty) tweak.FindProperty("lostCellPenalty").floatValue = 0f;
+            if (!spotFire) tweak.FindProperty("spotFireEnabled").boolValue = false;
             tweak.ApplyModifiedPropertiesWithoutUndo();
 
             config.UnitSpeedScale = speedScale;
             return config;
         }
+
+        /// <summary>표 머리에 적을 비화 글자. 글자를 손으로 적으면 설정과 어긋난 채 오래 간다 — config에서 받아 쓴다.</summary>
+        private static string SpotFireLabel(SimConfig config) => config.SpotFireEnabled ? "비화 켬" : "비화 끔";
 
         private static ScoreParts RunOneMission(int seed, int missionNumber, float speedScale,
                                                 float revenueMultiplier, float capFraction,
