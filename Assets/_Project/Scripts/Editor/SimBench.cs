@@ -7472,6 +7472,135 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <summary>
+        /// 소실 항 진단(2026-09-16 · 식은 안 고쳤다) — 소실 감점이 성과로 들어가며 난이도 배율(1.5~4.0)을 받게 됐다.
+        /// 상한 안에 있을 때는 배율 밖이었다(획득 = 성과 × 배율에서 상한 안 비용을 뺐다). 상한 밖의 다른 항(순직·차량·마을)도
+        /// 배율 밖이다 — 소실만 다르다. 그 결과 비화 켬 · 이탈 없음 미션 9에서 12판 중 9판이 음수(최저 −140,953)였다.
+        /// 같은 판을 세 모양으로 다시 매긴다 — 새 상수 없음.
+        ///   (다) 지금       성과 = … − 소실, 배율 안
+        ///   (가) 소실 상한   소실을 min(소실, 잠재 수익 × 상한 비율 0.55)로 자른다(상한 안 비용과 같은 자, 배율 안)
+        ///   (나) 소실 배율 밖 성과에서 빼지 않고 획득 뒤에 뺀다 — 상한 안도 상한 밖도 아닌 자리(순직·차량·마을과 같은 층)
+        /// 조건 여섯: 이탈 빠름15 · 느림5 · 없음 × 비화 끔 · 켬. 각각 12시드 평균·최고·최저·음수 판 수, 점수 ↔ −통제 시각.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Loss Term")]
+        public static void RunLossTermProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            int n = LargeFireSeeds.Length;
+            var arms = new (string name, float margin)[] { (EvacFastLabel, EvacFastMargin), (EvacSlowLabel, EvacSlowMargin), ("없음", 0f) };
+            var spots = new (string name, bool on)[] { ("비화 끔", false), ("비화 켬", true) };
+            var groups = new List<(string label, StandoffStats[] stats)>();
+
+            foreach ((string spotName, bool spotOn) in spots)
+            foreach ((string armName, float margin) in arms)
+            {
+                var configs = new SimConfig[n];
+                var profiles = new Game.PlayerProfile[n];
+                var stats = new StandoffStats[n];
+                for (int i = 0; i < n; i++)
+                {
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true, spotFire: spotOn);
+                    if (configs[i] == null) return;
+                    profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
+                    stats[i] = new StandoffStats { label = $"{armName} · {spotName}", seed = LargeFireSeeds[i], evac = armName, config = configs[i] };
+                }
+                LogSettingsOnce(SettingsOf(configs[0], Mission));
+                var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
+                System.Exception failure = null;
+                System.Threading.Tasks.Parallel.For(0, n, options, k =>
+                {
+                    try
+                    {
+                        StandoffStats st = stats[k];
+                        st.parts = RunMissionWith(configs[k], st.seed, Mission, 0, profiles[k],
+                                                  evacMargin: margin,
+                                                  tickProbe: st.Sample, crewProbe: st.Finish);
+                    }
+                    catch (System.Exception e)
+                    {
+                        System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                    }
+                });
+                if (failure != null) { Debug.LogError($"[소실 항] {armName}/{spotName} 실패: {failure}"); return; }
+                groups.Add(($"{armName} · {spotName}", stats));
+                Debug.Log($"[소실 항] {armName} · {spotName} 끝");
+            }
+
+            float capFrac = groups[0].stats[0].config.LostPenaltyCapFraction;
+            var report = new StringBuilder();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "[소실 항] 소실 감점의 자리 — 12시드 · 미션 9 · 벤치 출동 ③ · 수익 ×{0:G} · 상한 {1:G} · 이탈 셋 × 비화 둘",
+                groups[0].stats[0].config.IgnitionRevenueMultiplier, capFrac));
+            report.AppendLine("  (다) 지금 = 성과 안(배율 받음) · (가) 소실을 잠재 수익 × 상한 비율로 자름(배율 안) · (나) 소실을 배율 밖으로(순직·차량·마을 층)");
+            report.AppendLine();
+            report.AppendLine("── ① 조건별 — 평균 · 최고 · 최저 · 음수 판 · 점수 ↔ −통제 시각 ──");
+            report.AppendLine("  조건               모양        평균      최고      최저   음수  점수↔−통제시각");
+
+            float NetOf(ScoreParts p, int shape)
+            {
+                float gross = p.raw + p.lostPenaltyRaw;          // 소실을 빼기 전 성과
+                float loss = p.lostPenaltyRaw;
+                float outside = p.crewDeathPenalty + p.truckLossPenalty + p.assetLossPenalty;
+                switch (shape)
+                {
+                    case 1: { float capped = Mathf.Min(loss, capFrac * p.potential); return (gross - capped) * p.multiplier - p.scaleCost - outside; }
+                    case 2: return gross * p.multiplier - loss - p.scaleCost - outside;
+                    default: return p.Final;
+                }
+            }
+
+            foreach ((string label, StandoffStats[] stats) in groups)
+            {
+                var negContain = new List<float>();
+                foreach (StandoffStats st in stats)
+                {
+                    bool all = st.parts.firesControlled == st.parts.firesTotal && st.parts.firesTotal > 0;
+                    negContain.Add(-(st.containMin >= 0f ? st.containMin : (all ? st.parts.gameMinutes : 480f)));
+                }
+                foreach ((string shapeName, int shape) in new[] { ("(다) 지금", 0), ("(가) 소실 상한", 1), ("(나) 배율 밖", 2) })
+                {
+                    var vals = new List<float>();
+                    float sum = 0f, hi = float.MinValue, lo = float.MaxValue; int neg = 0;
+                    foreach (StandoffStats st in stats)
+                    {
+                        float v = NetOf(st.parts, shape);
+                        vals.Add(v); sum += v; hi = Mathf.Max(hi, v); lo = Mathf.Min(lo, v); if (v < 0f) neg++;
+                    }
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,-18} {1,-10} {2,9:F0} {3,9:F0} {4,9:F0} {5,4}/{6,-3} {7,8:F2}",
+                        label, shapeName, sum / n, hi, lo, neg, n, Spearman(vals, negContain)));
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine("── ② 빠름15 · 비화 끔 · 시드별 — 소실 감점과 배율 ──");
+            report.AppendLine("  시드   소실감점   배율   소실×배율   잠재수익×상한   (다) 지금   (가) 소실 상한   (나) 배율 밖   통제(분)   소실셀");
+            foreach (StandoffStats st in groups[0].stats)
+            {
+                ScoreParts p = st.parts;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9:F0} {2,6:F2} {3,10:F0} {4,13:F0} {5,10:F0} {6,13:F0} {7,12:F0} {8,8} {9,7}",
+                    st.seed, p.lostPenaltyRaw, p.multiplier, p.lostPenaltyRaw * p.multiplier, capFrac * p.potential,
+                    NetOf(p, 0), NetOf(p, 1), NetOf(p, 2),
+                    st.containMin < 0f ? "—" : st.containMin.ToString("F0", CultureInfo.InvariantCulture), p.lostCells));
+            }
+            report.AppendLine();
+            report.AppendLine("── ③ 비화 켬 · 없음 · 시드별 — 가장 깊은 음수가 나는 조건 ──");
+            report.AppendLine("  시드   소실감점   배율   소실×배율   잠재수익×상한   (다) 지금   (가) 소실 상한   (나) 배율 밖   순직+차량+마을   소실셀");
+            foreach (StandoffStats st in groups[5].stats)
+            {
+                ScoreParts p = st.parts;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9:F0} {2,6:F2} {3,10:F0} {4,13:F0} {5,10:F0} {6,13:F0} {7,12:F0} {8,14:F0} {9,7}",
+                    st.seed, p.lostPenaltyRaw, p.multiplier, p.lostPenaltyRaw * p.multiplier, capFrac * p.potential,
+                    NetOf(p, 0), NetOf(p, 1), NetOf(p, 2), p.crewDeathPenalty + p.truckLossPenalty + p.assetLossPenalty, p.lostCells));
+            }
+            Debug.Log(report.ToString());
+        }
+
         [MenuItem("Tools/ProjectBushfire/Probe Hold Water")]
         public static void RunHoldWaterProbe()
         {
