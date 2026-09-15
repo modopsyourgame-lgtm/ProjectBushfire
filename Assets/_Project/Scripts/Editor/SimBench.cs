@@ -6860,6 +6860,12 @@ namespace Bushfire.EditorTools
             public float firstSprayMin = -1f, containMin = -1f;
             public int sprayTicks, sprayDangerTicks, sprayHoldTicks;
             public double sprayDistanceSum;
+            /// <summary>살수 틱 중 목표가 극한(HoldingLine — 진화 진행도 0)인 틱 / 끌 수 있는 목표인 틱.</summary>
+            public int sprayHoldLineTicks, spraySuppressibleTicks;
+            /// <summary>살수 틱의 목표 거리 띠 — ≤7.2(극한 절벽 안) / 7.2~9 / 9~10 / >10.</summary>
+            public int bandCliff, bandMid, bandEdge, bandOut;
+            /// <summary>도착(Moving → Suppressing) 순간 극한 셀의 위험 반경 안이었던 횟수 / 도착 횟수.</summary>
+            public int arrivalsInsideExtreme, arrivals;
             public readonly List<float> arrivalDistances = new();
             public int evacuations;
             public float maxDanger;
@@ -6903,7 +6909,15 @@ namespace Bushfire.EditorTools
                         sprayDistanceSum += d;
                         if (truck.InDangerZone) sprayDangerTicks++;
                         if (truck.InDangerZone || truck.HoldingLine) sprayHoldTicks++;
-                        if (was == Units.TruckActivity.Moving) arrivalDistances.Add(d);
+                        if (truck.HoldingLine) sprayHoldLineTicks++; else spraySuppressibleTicks++;
+                        if (d <= 7.2f) bandCliff++; else if (d <= 9f) bandMid++; else if (d <= 10f) bandEdge++; else bandOut++;
+                        if (was == Units.TruckActivity.Moving)
+                        {
+                            arrivalDistances.Add(d);
+                            arrivals++;
+                            grid.SampleThreat(truck.Position, out float threatI, out float threatE);
+                            if (threatE > 0f && threatI >= 7000f) arrivalsInsideExtreme++;
+                        }
                     }
                     lastActivity[truck] = truck.Activity;
                 }
@@ -7184,6 +7198,110 @@ namespace Bushfire.EditorTools
                                 if (!e.Contains("긴급 이탈"))
                                     report.AppendLine($"  시드 {seed,4} · {label,-8} {e}");
 
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 사람 standoff가 9셀 고정보다 못 싸운 원인이 「서는 거리」인가 「목표 선택」인가.
+        ///
+        /// 벤치 출동 목표는 소방차 자기 위치에서 가장 가까운 활성 화선 셀이라, 서는 자리가 1~2셀만
+        /// 달라져도 다음 목표가 달라진다. 그래서 목표 기준점을 소방서로 고정한 짝(BenchTargetSource.Station —
+        /// 소방차가 어디 있든 같은 셀을 받는다)을 하나 더 두고, 9셀 고정 대 사람식을 두 기준점에서 다 돈다.
+        ///   목표 = 차 위치(지금)   9 대 사람식이 갈린다 · 목표 = 소방서   갈림이 사라진다  → 목표 선택이 원인
+        ///   두 기준점 다 갈린다                                                            → 거리가 원인
+        /// 통제가 무너진 세 시드(20·33·56) · 이탈 빠름15 · 판 하나씩.
+        /// 같이 찍는다 — 살수 틱을 목표 등급(극한 = 못 끔 / 끌 수 있음)과 목표 거리 띠(≤7.2 절벽 · ~9 · ~10 · 10+)로
+        /// 가른 것, 도착 순간 극한 반경 안이었던 비율(「가장 넓은 반경을 목표에서 잰다」가 차 쪽 극한을 놓치는 빈도).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Standoff Pair")]
+        public static void RunStandoffPairProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            int[] seeds = { 20, 33, 56 };
+            var all = new List<(BenchTargetSource source, StandoffStats st)>();
+            BenchDispatch savedMode = benchDispatch;
+            float savedFixed = benchFixedStandoff;
+            BenchTargetSource savedSource = benchTargetSource;
+
+            try
+            {
+                foreach (BenchTargetSource source in new[] { BenchTargetSource.Truck, BenchTargetSource.Station })
+                foreach ((string label, BenchDispatch mode, float fixedStandoff) in new[]
+                         { ("9셀 고정", BenchDispatch.RoadsFixed, 9f), ("사람식", BenchDispatch.RoadsHuman, 0f) })
+                {
+                    benchDispatch = mode;
+                    benchFixedStandoff = fixedStandoff;
+                    benchTargetSource = source;
+
+                    var configs = new SimConfig[seeds.Length];
+                    var profiles = new Game.PlayerProfile[seeds.Length];
+                    var stats = new StandoffStats[seeds.Length];
+                    for (int i = 0; i < seeds.Length; i++)
+                    {
+                        configs[i] = BuildMissionConfig(seeds[i], 1f, 6f, 0.55f, true);
+                        if (configs[i] == null) return;
+                        profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
+                        stats[i] = new StandoffStats { label = label, seed = seeds[i], evac = "빠름15" };
+                    }
+
+                    var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = seeds.Length };
+                    System.Exception failure = null;
+                    System.Threading.Tasks.Parallel.For(0, seeds.Length, options, k =>
+                    {
+                        try
+                        {
+                            StandoffStats st = stats[k];
+                            st.parts = RunMissionWith(configs[k], seeds[k], Mission, 0, profiles[k],
+                                                      evacMargin: EvacFastMargin,
+                                                      tickProbe: st.Sample, crewProbe: st.Finish);
+                        }
+                        catch (System.Exception e)
+                        {
+                            System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                        }
+                    });
+                    if (failure != null) { Debug.LogError($"[standoff 짝] {label}/{source} 실패: {failure}"); return; }
+                    foreach (StandoffStats st in stats) all.Add((source, st));
+                    Debug.Log($"[standoff 짝] 목표={source} · {label} 끝");
+                }
+            }
+            finally
+            {
+                benchDispatch = savedMode;
+                benchFixedStandoff = savedFixed;
+                benchTargetSource = savedSource;
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine("[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 빠름15 · 판 하나씩");
+            report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  끌수있는목표틱  진화/끌틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
+
+            foreach (BenchTargetSource source in new[] { BenchTargetSource.Truck, BenchTargetSource.Station })
+            foreach (int seed in seeds)
+            foreach (string label in new[] { "9셀 고정", "사람식" })
+            foreach ((BenchTargetSource src, StandoffStats st) in all)
+            {
+                if (src != source || st.seed != seed || st.label != label) continue;
+                float avgArr = 0f;
+                foreach (float a in st.arrivalDistances) avgArr += a;
+                if (st.arrivalDistances.Count > 0) avgArr /= st.arrivalDistances.Count;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} {1,-9} {2,5} {3,6} {4,6} {5,7:F0} {6,5} {7,7} {8,8:P0} {9,13} {10,9:F4}   {11,5}/{12,5}/{13,5}/{14,5}   {15,5}/{16,-5}   {17,5:F1}",
+                    source == BenchTargetSource.Truck ? "차 위치" : "소방서", label, seed,
+                    st.parts.suppressedCells, st.parts.lostCells, st.parts.Final, st.evacuations, st.sprayTicks,
+                    st.sprayTicks > 0 ? (float)st.sprayHoldLineTicks / st.sprayTicks : 0f,
+                    st.spraySuppressibleTicks,
+                    st.spraySuppressibleTicks > 0 ? (float)st.parts.suppressedCells / st.spraySuppressibleTicks : 0f,
+                    st.bandCliff, st.bandMid, st.bandEdge, st.bandOut,
+                    st.arrivalsInsideExtreme, st.arrivals, avgArr));
+            }
+
+            report.AppendLine("  극한목표% = 살수 틱 중 목표가 극한(HoldingLine, 진화 진행도 0)인 비율. 진화/끌틱 = 진화 셀 ÷ 끌 수 있는 목표에 뿌린 틱.");
+            report.AppendLine("  거리띠 = 살수 틱의 목표 거리 — ≤7.2(극한 I=8,000의 상승 상한 절벽 안) / 7.2~9 / 9~10 / 10 초과.");
+            report.AppendLine("  도착 극한반경안 = Moving → Suppressing 순간 위협 셀이 극한(≥7,000)이고 그 반경 안이었던 도착 수.");
             Debug.Log(report.ToString());
         }
 
@@ -19181,7 +19299,7 @@ namespace Bushfire.EditorTools
                 // 붙었다 떨어졌다 하며 이동만 한다.
                 if (truck.Activity == Units.TruckActivity.Suppressing) continue;
 
-                if (!grid.TryFindSuppressibleCell(truck.Position, 400f, out Vector2Int fire))
+                if (!grid.TryFindSuppressibleCell(BenchTargetOrigin(units, truck), 400f, out Vector2Int fire))
                     continue;
 
                 OrderBenchTruck(grid, units, config, truck, fire);
@@ -19212,6 +19330,17 @@ namespace Bushfire.EditorTools
 
         public static BenchDispatch benchDispatch = BenchDispatch.RoadsHuman;
         public static float benchFixedStandoff = 9f;
+
+        /// <summary>
+        /// 진단용 — 벤치 출동 목표를 어디서 찾나. 기본은 소방차 자기 위치(게임의 자동 추격과 같은 기준).
+        /// 「소방서」로 두면 소방차가 어디 있든 같은 셀을 받으므로, 서는 거리(standoff)만 바꾼 짝 비교가 된다 —
+        /// 목표 선택이 원인인지 거리가 원인인지를 가르는 스위치다(Probe Standoff Pair). 게임 코드는 안 쓴다.
+        /// </summary>
+        public enum BenchTargetSource { Truck, Station }
+        public static BenchTargetSource benchTargetSource = BenchTargetSource.Truck;
+
+        private static Vector2 BenchTargetOrigin(Units.UnitManager units, Units.FireTruck truck) =>
+            benchTargetSource == BenchTargetSource.Station ? units.Station.Center : truck.Position;
 
         private static void OrderBenchTruck(FireGrid grid, Units.UnitManager units, SimConfig config,
                                             Units.FireTruck truck, Vector2Int fire)
@@ -19275,7 +19404,7 @@ namespace Bushfire.EditorTools
         {
             foreach (Units.FireTruck truck in units.Trucks)
             {
-                if (!grid.TryFindSuppressibleCell(truck.Position, 400f, out Vector2Int fire)) continue;
+                if (!grid.TryFindSuppressibleCell(BenchTargetOrigin(units, truck), 400f, out Vector2Int fire)) continue;
                 OrderBenchTruck(grid, units, config, truck, fire);
             }
         }
