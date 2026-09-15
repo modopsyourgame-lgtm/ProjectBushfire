@@ -6739,6 +6739,118 @@ namespace Bushfire.EditorTools
                  + 0.0722f * Mathf.GammaToLinearSpace(c.b);
         }
 
+        /// <summary>
+        /// 「A*가 예상한 시간 = 실제 이동 시간」 항등식. FollowRoute의 통과 조건이다.
+        ///
+        /// RoadPathfinder는 진입 셀의 배율로 비용을 매기고(거리 ÷ VehicleSpeedMultiplierAt),
+        /// FollowRoute는 같은 규칙으로 걸음을 이어 쓴다. 둘이 같으면 소방차가 경로를 다 달리는
+        /// 시간은 비용 ÷ 속도와 <b>한 틱 안</b>에서 같아야 한다(실제는 틱 단위로 올림된다 —
+        /// 차이는 0 이상 한 틱 미만). 계획과 이동 중 한쪽만 바뀌면 여기서 ✘가 난다.
+        ///
+        /// 소방서 셀 → 자연 발화 후보 셀, 12시드 × 40 = 480표본. 실제 FireTruck을 OrderMove
+        /// (standoff 0)로 보내 UnitManager.Tick을 도착까지 돌린다. 고치기 전 값(틱당
+        /// 웨이포인트 하나)은 직행 중앙 4.56게임분 · |실제−A*| 평균 2.11이었다.
+        ///
+        /// 허용 폭이 한 틱이라 잡는 것과 못 잡는 것이 있다 — 「한쪽 규칙이 바뀌었다」(예: 이동이
+        /// 도로 배율을 안 씀 → 480표본 중 476건 ✘, 일부러 깨뜨려 확인 2026-09-15)는 잡고,
+        /// 「경계 셀에서 현재 셀 배율을 읽느냐 진입 셀 배율을 읽느냐」(차이 최대 0.06시뮬초)는
+        /// 못 가른다. 그 둘은 크기가 아니라 규칙으로 갈라 둔 것이다(FollowRoute 주석).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Route Timing")]
+        public static void RunRouteTimingProbe()
+        {
+            var source = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            if (source == null) { Debug.LogError("[경로시간] SimConfig를 못 찾았다."); return; }
+            QuietLogs();
+
+            const int TargetsPerSeed = 40;
+            static float MeanOf(List<float> v) { float sum = 0f; foreach (float x in v) sum += x; return v.Count > 0 ? sum / v.Count : 0f; }
+            static float MaxOf(List<float> v) { float m = 0f; foreach (float x in v) m = Mathf.Max(m, x); return m; }
+            var actual = new List<float>();
+            var model = new List<float>();
+            float worst = 0f;
+            int violations = 0, timeouts = 0;
+
+            foreach (int seed in LargeFireSeeds)
+            {
+                SimConfig config = BuildScoringConfig(seed);
+                if (config == null) return;
+
+                var grid = new FireGrid(config);
+                var station = new Game.FireStation(grid);
+                var pathfinder = new Units.RoadPathfinder(grid);
+                Vector2Int s = station.Cell;
+                float tick = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+
+                var rng = new System.Random(seed * 7919 + 13);
+                var targets = new List<Vector2Int>();
+                for (int attempt = 0; attempt < TargetsPerSeed * 4 && targets.Count < TargetsPerSeed; attempt++)
+                {
+                    if (!grid.TryPickNaturalIgnition(rng, out Vector2Int t)) break;
+                    if (t != s) targets.Add(t);
+                }
+
+                foreach (Vector2Int t in targets)
+                {
+                    var units = new Units.UnitManager(grid, config);
+                    Units.FireTruck truck = units.Trucks[1];   // 오프셋 (0,0) — 소방서 셀 중심에 선 차
+                    truck.TeleportForTest(new Vector2(s.x + 0.5f, s.y + 0.5f));
+
+                    List<Vector2Int> route = pathfinder.FindPath(grid, config, truck.CurrentCell, t);
+
+                    // A* 비용 — RoadPathfinder와 같은 식(거리 ÷ 진입 셀 배율). 비용 ÷ 속도 = 예상 시뮬초.
+                    float cost = 0f;
+                    Vector2Int prev = truck.CurrentCell;
+                    foreach (Vector2Int c in route)
+                    {
+                        int dx = Mathf.Abs(c.x - prev.x), dy = Mathf.Abs(c.y - prev.y);
+                        float dist = (dx != 0 && dy != 0) ? 1.41421f : Mathf.Max(dx, dy);
+                        cost += dist / Mathf.Max(0.01f, grid.VehicleSpeedMultiplierAt(c.x, c.y));
+                        prev = c;
+                    }
+                    float predicted = cost / config.TruckSpeedCellsPerSecond;
+
+                    truck.OrderMove(t, route, 0f);
+                    var goal = new Vector2(t.x + 0.5f, t.y + 0.5f);
+                    int ticks = 0;
+                    bool ok = true;
+                    while (Vector2.Distance(truck.Position, goal) > 0.001f)
+                    {
+                        units.Tick(tick, grid);
+                        if (++ticks > 20000) { ok = false; break; }
+                    }
+                    if (!ok) { timeouts++; continue; }
+
+                    float seconds = ticks * tick;
+                    float diff = seconds - predicted;       // 올림이라 0 이상, 한 틱 미만이어야 한다
+                    actual.Add(seconds * toGameMin);
+                    model.Add(predicted * toGameMin);
+                    worst = Mathf.Max(worst, Mathf.Abs(diff));
+                    if (diff < -0.5f * tick || diff >= tick + 0.001f) violations++;
+                }
+            }
+
+            bool pass = violations == 0 && timeouts == 0 && actual.Count > 0;
+            var report = new StringBuilder();
+            report.AppendLine("[경로시간] A* 예상 = 실제 이동 — FollowRoute 통과 조건");
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  표본 {0} · 직행 중앙 실제 {1:F2} / A* 예상 {2:F2} 게임분 · 평균 {3:F2} / {4:F2} · 최대 {5:F2} / {6:F2}",
+                actual.Count, Median(actual), Median(model), MeanOf(actual), MeanOf(model), MaxOf(actual), MaxOf(model)));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  |실제 − 예상| 최대 {0:F3}시뮬초 (한 틱 {1:F1}초) · 한 틱 밖 {2}건 · 틱 상한 초과 {3}건",
+                worst, source.TickInterval, violations, timeouts));
+            report.AppendLine(pass ? "  ✔ 계획(A*)과 이동이 같은 규칙이다"
+                                   : "  ✘ 계획과 이동이 어긋났다 — RoadPathfinder의 비용식과 FollowRoute의 배율 읽기를 대 볼 것");
+
+            if (pass) Debug.Log(report.ToString());
+            else
+            {
+                Debug.LogError(report.ToString());
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+            }
+        }
+
         /// <remarks>
         /// 편성 무관 — 격자만 돌린다.
         /// </remarks>

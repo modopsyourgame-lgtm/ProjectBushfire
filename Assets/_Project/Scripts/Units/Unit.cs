@@ -234,6 +234,38 @@ namespace Bushfire.Units
             return false;
         }
 
+        /// <summary>
+        /// 시간 예산으로 한 걸음. <see cref="MoveToward"/>와 두 가지가 다르다 — 배율을 밖에서
+        /// 받고, 닿으면 <b>실제로 쓴 시간만</b> 예산에서 빼서 남은 예산을 다음 구간에 이어 쓴다.
+        ///
+        /// 경로 추종(FireTruck.FollowRoute)이 쓴다. 웨이포인트에 닿을 때마다 남은 걸음을
+        /// 버리면 도로 위에서도 틱당 최대 1.414셀(경로 셀은 인접)이라 도로 배율 2.5가 한 번도
+        /// 실현되지 않았다 — 실측 소방서→발화 후보 직행 중앙 4.56게임분이 이어쓰기로 2.36이다.
+        /// 예산이 거리가 아니라 시간인 이유: 한 틱에 여러 셀을 지나면 셀마다 배율이 다른데,
+        /// 거리로 넘기면 배율이 바뀔 때마다 환산해야 하고 그 자리가 곧 버그 자리다.
+        /// </summary>
+        protected bool AdvanceToward(Vector2 target, float speedCellsPerSecond, float terrain,
+                                     ref float budgetSeconds, SimConfig config)
+        {
+            Vector2 delta = target - Position;
+            float distance = delta.magnitude;
+            if (distance < 0.01f) return true;
+
+            float rate = speedCellsPerSecond * terrain * config.UnitSpeedScale;
+            float step = rate * budgetSeconds;
+
+            if (step >= distance)
+            {
+                Position = target;
+                budgetSeconds -= distance / rate;
+                return true;
+            }
+
+            Position += delta / distance * step;
+            budgetSeconds = 0f;
+            return false;
+        }
+
         /// <summary>셀 중심의 격자 좌표. 정수 셀에 0.5를 더한 값.</summary>
         protected static Vector2 CellCenter(Vector2Int cell) =>
             new Vector2(cell.x + 0.5f, cell.y + 0.5f);

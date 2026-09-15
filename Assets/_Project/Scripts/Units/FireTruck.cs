@@ -354,7 +354,7 @@ namespace Bushfire.Units
                 if (Vector2.Distance(Position, refillReturnPoint) > 0.6f)
                 {
                     Activity = TruckActivity.Moving;
-                    FollowRoute(refillReturnPoint, dt, grid, config);
+                    FollowRoute(refillReturnPoint, 0.6f, dt, grid, config);
                     return;
                 }
 
@@ -491,7 +491,7 @@ namespace Bushfire.Units
                 return;
             }
 
-            FollowRoute(CellCenter(targetCell), dt, grid, config);
+            FollowRoute(CellCenter(targetCell), stopDistance, dt, grid, config);
         }
 
         private void TickPlayerRefill(float dt, FireGrid grid, SimConfig config)
@@ -501,7 +501,7 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, refillPoint.Center) > config.WaterPointRadiusCells)
             {
                 Activity = TruckActivity.Refilling;
-                FollowRoute(refillPoint.Center, dt, grid, config);
+                FollowRoute(refillPoint.Center, config.WaterPointRadiusCells, dt, grid, config);
                 return;
             }
 
@@ -549,7 +549,7 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, CellCenter(targetCell)) > config.IndirectRangeCells)
             {
                 Activity = TruckActivity.Moving;
-                FollowRoute(CellCenter(targetCell), dt, grid, config);
+                FollowRoute(CellCenter(targetCell), config.IndirectRangeCells, dt, grid, config);
                 return;
             }
 
@@ -625,17 +625,48 @@ namespace Bushfire.Units
             return best;
         }
 
-        private void FollowRoute(Vector2 finalTarget, float dt, FireGrid grid, SimConfig config)
+        /// <summary>
+        /// 경로를 따라 한 틱 이동한다. 웨이포인트에 닿으면 <b>남은 시간으로 다음 구간을 이어 간다.</b>
+        ///
+        /// 전에는 웨이포인트 하나에 닿으면 남은 걸음을 버리고 돌아갔다. 경로 셀은 인접(1 또는
+        /// 1.414셀)이라 도로 위에서도 틱당 최대 1.414셀이었고, 도로 배율 2.5는 경로 추종 중
+        /// 한 번도 실현되지 않았다 — A*는 도로를 2.5배 싸다고 보고 우회를 고르는데 실제로는
+        /// 그만큼 빠르지 않아 「도로로 도는 것이 시간상 손해」인 경로가 있었다.
+        /// 실측(12시드 × 발화 후보 40): 직행 중앙 4.56게임분 → 2.36(−48%), 최대 8.64 → 4.72.
+        ///
+        /// <b>구간의 속도 배율은 진입 셀(웨이포인트 셀)에서 읽는다.</b> RoadPathfinder가 비용을
+        /// 매기는 규칙(거리 ÷ 진입 셀의 VehicleSpeedMultiplierAt, RoadPathfinder.cs FindPath)과
+        /// 같다. 그래서 「A*가 예상한 시간 = 실제 이동 시간」이 항등식이 되고, Probe Route Timing이
+        /// 그것을 검사한다 — 계획과 이동 중 한쪽만 바뀌면 그 계기가 잡는다.
+        ///
+        /// 규칙이 둘이 되는 대가를 안다: 직선 이동(MoveToward — 자동 추격·긴급 이탈·억제 접근·
+        /// 경로 끝의 직진)은 「현재 셀」 배율이다. <b>여기만 진입 셀인 이유는 여기만 계획(A*)이
+        /// 있어서다</b> — 직선 이동에는 예상한 계획이 없으므로 맞출 항등식도 없다. 직선 이동까지
+        /// 진입 셀로 바꾸면 경계를 넘는 걸음마다 「다음 셀」을 정해야 하는데 직선에는 그것이
+        /// 없다(대각이면 모서리 셀이 둘).
+        ///
+        /// 웨이포인트마다 stopDistance를 본다. 한 틱에 2.5셀까지 가므로 틱 시작에만 보면
+        /// standoff 고리(사람 3~10셀 · 벤치 9셀)를 지나쳐 안쪽까지 들어간다. 경로 끝의 직진은
+        /// 예전 그대로다(한 구간이라 이어 쓸 것이 없다).
+        /// </summary>
+        private void FollowRoute(Vector2 finalTarget, float stopDistance, float dt,
+                                 FireGrid grid, SimConfig config)
         {
-            if (pathIndex < path.Count)
+            float budget = dt;
+
+            while (pathIndex < path.Count && budget > 0f)
             {
-                if (MoveToward(CellCenter(path[pathIndex]), SpeedOf(config),
-                               dt, grid, config, true))
-                    pathIndex++;
-                return;
+                Vector2Int next = path[pathIndex];
+                float terrain = Mathf.Max(1f, grid.VehicleSpeedMultiplierAt(next.x, next.y));
+                if (!AdvanceToward(CellCenter(next), SpeedOf(config), terrain, ref budget, config))
+                    return;                 // 예산을 다 썼다. 다음 틱에 이 구간부터 이어 간다
+
+                pathIndex++;
+                if (Vector2.Distance(Position, finalTarget) <= stopDistance) return;
             }
 
-            MoveToward(finalTarget, SpeedOf(config), dt, grid, config, true);
+            if (budget > 0f)
+                MoveToward(finalTarget, SpeedOf(config), budget, grid, config, true);
         }
     }
 }
