@@ -1070,13 +1070,13 @@ namespace Bushfire.EditorTools
             if (probe == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[일변화] 대형 화재 5시드 · 판 제한 480분");
+            report.AppendLine($"[일변화] 대형 화재 5시드 · 판 제한 {LimitLabel()}");
             report.AppendLine(probe.DescribeBalance());
             report.AppendLine();
             // ── 1부: 풍속 추이는 시드·화재와 무관하다 ────────────────
             // 미션 번호(규모)와 진폭만으로 정해지므로 시뮬을 돌릴 필요가 없다.
             // 임계도 마찬가지다 — 같은 추이에서 여러 임계를 한 번에 읽을 수 있다.
-            report.AppendLine("── 이륙 가능 시간 (판 8시간 중) ──");
+            report.AppendLine($"── 이륙 가능 시간 (판 {LimitLabel()} 중) ──");
             report.AppendLine("미션  진폭   평균  최저  최고   임계75  임계90  임계105  임계120");
 
             foreach (int mission in new[] { 5, 7, 9, 11 })
@@ -1132,7 +1132,7 @@ namespace Bushfire.EditorTools
             if (probe == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[바람곡선] 강풍 금지 임계 찾기 · 판 8시간 기준");
+            report.AppendLine($"[바람곡선] 강풍 금지 임계 찾기 · 판 {LimitLabel()} 기준");
             report.AppendLine(probe.DescribeBalance());
             report.AppendLine();
             // 강풍 금지는 "가끔 오는 사건"이어야 한다. 판 시간의 몇 %가 묶이는지를
@@ -1312,7 +1312,7 @@ namespace Bushfire.EditorTools
             if (config == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[항공] 대형 화재 12시드 · 미션 11 · 판 제한 480분");
+            report.AppendLine($"[항공] 대형 화재 12시드 · 미션 11 · 판 제한 {LimitLabel()}");
             report.AppendLine(config.DescribeBalance());
             report.AppendLine();
             report.AppendLine("조건                소실중앙  진화중앙  출격  출격료  점수중앙  깐셀  막아낸셀");
@@ -1452,7 +1452,7 @@ namespace Bushfire.EditorTools
             if (config == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[급수 스윕] 대형 화재 12시드 · 미션 11 · 판 제한 480분 · 비화 끔");
+            report.AppendLine($"[급수 스윕] 대형 화재 12시드 · 미션 11 · 판 제한 {LimitLabel()} · 비화 끔");
             report.AppendLine(config.DescribeBalance());
             report.AppendLine();
             report.AppendLine("조건                       만재초  소실중앙  진화중앙  출격  점수중앙");
@@ -1994,7 +1994,7 @@ namespace Bushfire.EditorTools
         public static void RunCrewStartBench()
         {
             var report = new StringBuilder();
-            report.AppendLine("[대원 시작 배치] 대형 화재 5시드 · 미션 11 · 판 제한 480분 · 비화 끔");
+            report.AppendLine($"[대원 시작 배치] 대형 화재 5시드 · 미션 11 · 판 제한 {LimitLabel()} · 비화 끔");
             report.AppendLine("출동 = 격자 전체 드래그 선택(SelectInBox) → 화점 우클릭(CommandAt)");
             report.AppendLine();
             report.AppendLine("  시드     소실    진화   진화율     점수   보정전점수  순직 차량  대원시작  대원이동(셀)");
@@ -2108,7 +2108,7 @@ namespace Bushfire.EditorTools
         public static void RunSpreadBench()
         {
             var report = new StringBuilder();
-            report.AppendLine("[분산 배치] 대형 화재 1시드 · 미션 11 · 판 제한 480분 · 비화 끔");
+            report.AppendLine($"[분산 배치] 대형 화재 1시드 · 미션 11 · 판 제한 {LimitLabel()} · 비화 끔");
             report.AppendLine("출동은 드래그 선택 → 우클릭(CommandAt) 경로로 넣는다.");
             report.AppendLine();
             report.AppendLine("간격    소실    진화   진화율   점수");
@@ -3217,7 +3217,7 @@ namespace Bushfire.EditorTools
         public static void RunExaggerationProbe()
         {
             var report = new StringBuilder();
-            report.AppendLine("[지형 과장] 표시 전용인지 확인 — 대형 화재 1시드 · 미션 11 · 480분");
+            report.AppendLine($"[지형 과장] 표시 전용인지 확인 — 대형 화재 1시드 · 미션 11 · {LimitLabel()}");
             report.AppendLine("배율이 시뮬에 새면 아래 네 열 중 하나가 달라진다.");
             report.AppendLine();
             report.AppendLine("배율    소실    진화   화선중심        최대반경 | 클릭오차(셀)  가림");
@@ -7017,15 +7017,15 @@ namespace Bushfire.EditorTools
             int[] collapsed = { 20, 33, 56 };
 
             var groups = new List<(string label, BenchDispatch mode, float fixedStandoff, List<(int seed, string evac, float margin)> rounds)>();
-            var single = new List<(int, string, float)> { (LargeFireSeeds[0], "빠름15", EvacFastMargin) };
+            var single = new List<(int, string, float)> { (LargeFireSeeds[0], EvacFastLabel, EvacFastMargin) };
             foreach (float so in new[] { 3f, 5f, 7f, 11f })
                 groups.Add(($"{so:F0}셀 고정", BenchDispatch.RoadsFixed, so, single));
 
-            var wide = new List<(int, string, float)> { (LargeFireSeeds[0], "빠름15", EvacFastMargin) };
+            var wide = new List<(int, string, float)> { (LargeFireSeeds[0], EvacFastLabel, EvacFastMargin) };
             foreach (int seed in collapsed)
             {
-                wide.Add((seed, "빠름15", EvacFastMargin));
-                wide.Add((seed, "느림5", EvacSlowMargin));
+                wide.Add((seed, EvacFastLabel, EvacFastMargin));
+                wide.Add((seed, EvacSlowLabel, EvacSlowMargin));
             }
             groups.Add(("9셀 고정", BenchDispatch.RoadsFixed, 9f, wide));
             groups.Add(("사람식", BenchDispatch.RoadsHuman, 0f, wide));
@@ -7082,9 +7082,9 @@ namespace Bushfire.EditorTools
             }
 
             var report = new StringBuilder();
-            report.AppendLine($"[standoff] 사람 standoff 식 진단 — 규모 ×3.0(미션 9) · 표준 편성 · {SpotFireLabel(all[0].config)} · 수익 ×6");
+            report.AppendLine($"[standoff] 사람 standoff 식 진단 — {ScaleLabel(9)} · 표준 편성 · {SpotFireLabel(all[0].config)} · 수익 ×{all[0].config.IgnitionRevenueMultiplier:G}");
             report.AppendLine();
-            report.AppendLine("── A. 거리별 (시드 555 · 이탈 빠름15) — 가까울수록 좋은가 ──");
+            report.AppendLine($"── A. 거리별 (시드 555 · 이탈 {EvacFastLabel}) — 가까울수록 좋은가 ──");
             const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  보류유량%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
             report.AppendLine(Head);
 
@@ -7123,11 +7123,11 @@ namespace Bushfire.EditorTools
                 report.AppendLine();
                 report.AppendLine($"── B. 시드 {seed} — 통제가 무너진 시드. 9셀 고정 대 사람식 ──");
                 report.AppendLine(Head);
-                foreach (string evac in new[] { "빠름15", "느림5" })
+                foreach (string evac in new[] { EvacFastLabel, EvacSlowLabel })
                     foreach (string label in new[] { "9셀 고정", "사람식" })
                         foreach (StandoffStats st in all)
                             if (st.label == label && st.seed == seed && st.evac == evac) Row(st);
-                foreach (string evac in new[] { "빠름15", "느림5" })
+                foreach (string evac in new[] { EvacFastLabel, EvacSlowLabel })
                     foreach (string label in new[] { "9셀 고정", "사람식" })
                         foreach (StandoffStats st in all)
                             if (st.label == label && st.seed == seed && st.evac == evac && st.events.Count > 0)
@@ -7178,7 +7178,7 @@ namespace Bushfire.EditorTools
                         configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
                         if (configs[i] == null) return;
                         profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
-                        stats[i] = new StandoffStats { label = label, seed = LargeFireSeeds[i], evac = "느림5", config = configs[i] };
+                        stats[i] = new StandoffStats { label = label, seed = LargeFireSeeds[i], evac = EvacSlowLabel, config = configs[i] };
                     }
 
                     var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
@@ -7209,7 +7209,7 @@ namespace Bushfire.EditorTools
             }
 
             var report = new StringBuilder();
-            report.AppendLine($"[standoff 순직] 12시드 · 이탈 느림5 · 9셀 고정 대 사람식 · {SpotFireLabel(all[0].config)} — 순직·차량 소실이 언제 어디서 났나");
+            report.AppendLine($"[standoff 순직] 12시드 · 이탈 {EvacSlowLabel} · 9셀 고정 대 사람식 · {SpotFireLabel(all[0].config)} — 순직·차량 소실이 언제 어디서 났나");
             report.AppendLine("  시드   standoff   순직(하차/탑승)  차량  이탈  진화   소실   점수    최대위험도");
             foreach (int seed in LargeFireSeeds)
                 foreach (string label in new[] { "9셀 고정", "사람식" })
@@ -7278,7 +7278,7 @@ namespace Bushfire.EditorTools
                         configs[i] = BuildMissionConfig(seeds[i], 1f, 6f, 0.55f, true, spotFire: false);
                         if (configs[i] == null) return;
                         profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
-                        stats[i] = new StandoffStats { label = label, seed = seeds[i], evac = "빠름15", config = configs[i] };
+                        stats[i] = new StandoffStats { label = label, seed = seeds[i], evac = EvacFastLabel, config = configs[i] };
                     }
 
                     var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = seeds.Length };
@@ -7310,7 +7310,7 @@ namespace Bushfire.EditorTools
             }
 
             var report = new StringBuilder();
-            report.AppendLine($"[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 빠름15 · {SpotFireLabel(all[0].st.config)} · 판 하나씩");
+            report.AppendLine($"[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 {EvacFastLabel} · {SpotFireLabel(all[0].st.config)} · 판 하나씩");
             report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  끌수있는목표틱  진화/끌틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
 
             foreach (BenchTargetSource source in new[] { BenchTargetSource.Truck, BenchTargetSource.Station })
@@ -7379,7 +7379,7 @@ namespace Bushfire.EditorTools
                 configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true, spotFire: false);
                 if (configs[i] == null) return;
                 profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
-                stats[i] = new StandoffStats { label = "③", seed = LargeFireSeeds[i], evac = "빠름15", config = configs[i] };
+                stats[i] = new StandoffStats { label = "③", seed = LargeFireSeeds[i], evac = EvacFastLabel, config = configs[i] };
             }
             var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
             System.Exception failure = null;
@@ -7402,15 +7402,15 @@ namespace Bushfire.EditorTools
             SimConfig c0 = configs[0];
             var report = new StringBuilder();
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "[점수 순위] 점수 구조 진단 — 12시드 · 미션 9 · 이탈 빠름15 · 벤치 출동 ③ · {0} · 수익 ×{1:G} · 상한 {2:G}",
-                SpotFireLabel(c0), c0.IgnitionRevenueMultiplier, c0.LostPenaltyCapFraction));
+                "[점수 순위] 점수 구조 진단 — 12시드 · 미션 9 · 이탈 {3} · 벤치 출동 ③ · {0} · 수익 ×{1:G} · 상한 {2:G}",
+                SpotFireLabel(c0), c0.IgnitionRevenueMultiplier, c0.LostPenaltyCapFraction, EvacFastLabel));
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  애셋값 — 진화 셀당 {0:G} × 통제비율^{1:G} · 지킨 땅 셀당 {2:G} × 게이트 · 도달 최대 {3:G}({4:G}분에 0) · 통제 보너스 최대 {5:G} × 게이트 · 게이트 = min(1, 기여 셀 ÷ {6:G}) · 젖은 셀 가중 {7:G}",
                 c0.PointsPerSuppressedCell, c0.ContainmentRatioExponent, c0.PointsPerProtectedCell, c0.ArrivalBonusMax,
                 c0.ArrivalBonusZeroAtGameMinutes, c0.ContainmentFractionBonusMax, c0.ContributionReferenceCells, c0.ContributionWetWeight));
             report.AppendLine();
             report.AppendLine("── ① 시드별 항 — 성과(상한 전) · 배율 · 감점 · 판의 모양 ──");
-            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익    배율   획득    상한안비용(전→적용)  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
+            report.AppendLine("  시드   점수     성과합   진화점수  지킨땅   도달  통제보너스  수익    배율   획득    상한안비용(전→적용)  그중 물값  소실감점  잠재수익  순직+차량  마을   진화셀  소실셀  통제(분)  통제화재  통제비율  계수    게이트(기여셀)");
             var scores = new List<float>(); var raws = new List<float>(); var suppCells = new List<float>(); var lostCells = new List<float>();
             var containMins = new List<float>(); var revenues = new List<float>();
             double tSupp = 0, tProt = 0, tArr = 0, tCont = 0, tRev = 0, tRaw = 0;
@@ -7425,12 +7425,13 @@ namespace Bushfire.EditorTools
                 scores.Add(p.Final); raws.Add(p.raw); suppCells.Add(p.suppressedCells); lostCells.Add(p.lostCells); containMins.Add(contain); revenues.Add(p.revenue);
                 tSupp += p.suppressed; tProt += p.protectedLand; tArr += p.arrival; tCont += p.containment; tRev += p.revenue; tRaw += p.raw;
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,4} {1,8:F0} {2,8:F0} {3,8:F0} {4,7:F0} {5,6:F0} {6,8:F0} {7,7:F0} {8,6:F2} {9,8:F0}   {10,7:F0}→{11,-7:F0}   {12,7:F0} {13,6:F0} {14,7} {15,7} {16,8} {17,5}/{18,-3} {19,7:F2} {20,6:F2}   {21,4:F2} ({22,4:F0})",
+                    "  {0,4} {1,8:F0} {2,8:F0} {3,8:F0} {4,7:F0} {5,6:F0} {6,8:F0} {7,7:F0} {8,6:F2} {9,8:F0}   {10,7:F0}→{11,-7:F0}   {23,8:F0} {24,8:F0} {25,8:F0}   {12,7:F0} {13,6:F0} {14,7} {15,7} {16,8} {17,5}/{18,-3} {19,7:F2} {20,6:F2}   {21,4:F2} ({22,4:F0})",
                     st.seed, p.Final, p.raw, p.suppressed, p.protectedLand, p.arrival, p.containment, p.revenue, p.multiplier, earned,
                     p.scaleCostRaw, p.scaleCost, outside, p.assetLossPenalty,
                     p.suppressedCells, p.lostCells,
                     allControlled ? contain.ToString("F0", CultureInfo.InvariantCulture) : "—",
-                    p.firesControlled, p.firesTotal, p.containmentRatio, p.containmentFactor, p.contributionGate, p.contributionCells));
+                    p.firesControlled, p.firesTotal, p.containmentRatio, p.containmentFactor, p.contributionGate, p.contributionCells,
+                    p.waterCost, p.lostPenaltyRaw, p.potential));
             }
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  12시드 합계 — 성과합 {0:F0} = 진화 {1:F0}({2:P0}) + 지킨땅 {3:F0}({4:P0}) + 도달 {5:F0}({6:P0}) + 통제보너스 {7:F0}({8:P0}) + 수익 {9:F0}({10:P0})",
@@ -7462,6 +7463,57 @@ namespace Bushfire.EditorTools
             report.AppendLine("  진화 셀 많은 순:   " + Rank(suppCells, true));
             report.AppendLine("  소실 적은 순:      " + Rank(lostCells, false));
             report.AppendLine("  통제 빠른 순:      " + Rank(containMins, false));
+
+            // ── ③ 후보 모양 — 같은 판 12개를 다른 식으로 다시 매긴다. 값 결정이 아니라 관측이다 ──
+            //
+            // 새 상수를 안 만든다. 시간 항의 자(尺)는 판 제한(MissionLimitGameHours)이고, 시간에 걸리는 금액은
+            // 그 판의 수익(통제한 발화 건의 연료 금액 합)이다 — 둘 다 이미 있는 값이다. 「통제 보너스 최대치」
+            // 같은 독립 항은 새 상수라 여기 없다(필요하면 그렇게 적는다).
+            //   지금        성과 = 진화 + 지킨땅 + 도달 + 통제보너스 + 수익 · 비용(상한 안) = 물값 + 소실 + 대여·출격
+            //   (1) 진화 0   진화 항을 뺀다
+            //   (2a) 선형    수익 × (1 − t ÷ 판 제한). t = 활성 화선이 0이 된 시각(다 못 잡으면 판 제한 → 0)
+            //   (2b) 쌍곡    수익 × 판 제한 ÷ (판 제한 + t). t = 0이면 1, 판 제한이면 0.5
+            //   (3) 소실을 성과로   소실 감점(셀당 단가 × 가중)을 상한 안 비용에서 빼내 성과에서 뺀다 — 상한에 안 먹힌다
+            //   조합         (1)+(2b) · (2b)+(3) · (1)+(2b)+(3)
+            // 판정 기준은 「통제 빠른 순과 성과 순이 얼마나 겹치나」 — 성과 ↔ −통제 시각 · 성과 ↔ −소실의 스피어만.
+            report.AppendLine();
+            report.AppendLine("── ③ 후보 모양별 순위 — 같은 12판을 다른 식으로. 새 상수 없음(시간의 자 = 판 제한, 금액 = 그 판의 수익) ──");
+            float limitMin = c0.MissionLimitGameHours * 60f;
+            float capFrac = c0.LostPenaltyCapFraction;
+            var shapes = new (string name, System.Func<ScoreParts, float, float> raw, System.Func<ScoreParts, float> cost)[]
+            {
+                ("지금",           (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue, p => p.scaleCostRaw),
+                ("(1) 진화 0",     (p, t) => p.protectedLand + p.arrival + p.containment + p.revenue, p => p.scaleCostRaw),
+                ("(2a) 수익 선형", (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue * Mathf.Clamp01(1f - t / limitMin), p => p.scaleCostRaw),
+                ("(2b) 수익 쌍곡", (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)), p => p.scaleCostRaw),
+                ("(3) 소실→성과",  (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue - p.lostPenaltyRaw, p => p.scaleCostRaw - p.lostPenaltyRaw),
+                ("(1)+(2b)",       (p, t) => p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)), p => p.scaleCostRaw),
+                ("(2b)+(3)",       (p, t) => p.suppressed + p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)) - p.lostPenaltyRaw, p => p.scaleCostRaw - p.lostPenaltyRaw),
+                ("(1)+(2b)+(3)",   (p, t) => p.protectedLand + p.arrival + p.containment + p.revenue * (limitMin / (limitMin + t)) - p.lostPenaltyRaw, p => p.scaleCostRaw - p.lostPenaltyRaw),
+            };
+            report.AppendLine("  모양            성과↔−통제시각  성과↔−소실  점수↔−통제시각  점수↔−소실  성과↔진화셀   성과 순(시드) → 통제 빠른 순과 대 볼 것");
+            report.AppendLine("  통제 빠른 순:   " + Rank(containMins, false));
+            foreach ((string name, var rawOf, var costOf) in shapes)
+            {
+                var r = new List<float>(); var net = new List<float>();
+                for (int i = 0; i < n; i++)
+                {
+                    ScoreParts p = stats[i].parts;
+                    float t = containMins[i];
+                    float rawC = rawOf(p, t);
+                    float costC = costOf(p);
+                    // 상한의 기준은 그 판의 잠재 수익(플레이 무관) — 지금 식 그대로.
+                    float capped = Mathf.Min(costC, capFrac * p.potential);
+                    float netC = rawC * p.multiplier - capped - p.crewDeathPenalty - p.truckLossPenalty - p.assetLossPenalty;
+                    r.Add(rawC); net.Add(netC);
+                }
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-14} {1,12:F2} {2,10:F2} {3,13:F2} {4,10:F2} {5,10:F2}   {6}",
+                    name, Spearman(r, negContain), Spearman(r, negLost), Spearman(net, negContain), Spearman(net, negLost), Spearman(r, suppCells),
+                    Rank(r, true)));
+            }
+            report.AppendLine("  (2a)에서 다 못 잡은 판(41)은 수익 0이 된다 — 선형은 판 제한에서 0에 닿는다. (2b)는 반. 어느 바닥이 맞는지는 값이다.");
+            report.AppendLine("  (3)에서 소실 감점이 상한 밖으로 나오면 크게 태운 판의 감점이 그대로 든다 — 지금 상한안 비용 전→적용 열이 그 크기다.");
             Debug.Log(report.ToString());
         }
 
@@ -7493,7 +7545,7 @@ namespace Bushfire.EditorTools
                     }
                     else dampOn = configs[k].SprayHeatDampFactor;
                     profiles[k] = SeasonFleet.ProfileFor(catalog, Mission);
-                    stats[k] = new StandoffStats { label = labels[g], seed = LargeFireSeeds[i], evac = "빠름15", config = configs[k] };
+                    stats[k] = new StandoffStats { label = labels[g], seed = LargeFireSeeds[i], evac = EvacFastLabel, config = configs[k] };
                 }
             }
 
@@ -7520,7 +7572,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "[극한 물] 극한 목표에 뿌린 물이 무엇을 하나 — 12시드 · 미션 9 · 이탈 빠름15 · 벤치 출동 ③ · {1} · 감쇠 {0:G} 대 없음", dampOn, SpotFireLabel(stats[0].config)));
+                "[극한 물] 극한 목표에 뿌린 물이 무엇을 하나 — 12시드 · 미션 9 · 이탈 {2} · 벤치 출동 ③ · {1} · 감쇠 {0:G} 대 없음", dampOn, SpotFireLabel(stats[0].config), EvacFastLabel));
             report.AppendLine();
             report.AppendLine("── ① 물을 틱의 일로 가른다 (감쇠 켬) — 리터. 그밖 ≈ 방어(DefensiveWaterLitres)가 검산 ──");
             report.AppendLine("  시드   점수    진화   소실   살수틱  극한목표%  물합계   극한목표   끌수있음   억제·예방   그밖    방어(검산)   막은열 극한/그밖 (전달 열 대비)   이탈  순직");
@@ -8462,6 +8514,28 @@ namespace Bushfire.EditorTools
         private const float EvacFastMargin = 15f;
         private const float EvacSlowMargin = 5f;
 
+        /// <summary>표 머리의 이탈 팔 글자. 여유 초를 이름에 넣는다 — 상수를 바꾸면 이름이 따라온다(손으로 「빠름15」를 적지 않는다).</summary>
+        private static readonly string EvacFastLabel = string.Format(CultureInfo.InvariantCulture, "빠름{0:G}", EvacFastMargin);
+        private static readonly string EvacSlowLabel = string.Format(CultureInfo.InvariantCulture, "느림{0:G}", EvacSlowMargin);
+
+        /// <summary>
+        /// 표 머리의 판 제한(「480분」)·규모 글자. 애셋(SimConfig.asset)에서 읽는다 — 벤치가 그 값을 안 정하므로 손으로 적으면
+        /// 애셋이 바뀌는 날 머리만 옛 값으로 남는다(「비화 끔」 거짓 머리와 같은 부류, 2026-09-16). 판 제한을 벤치가
+        /// 직접 줄이는 자리(MeasureScale의 120분)는 이 글자를 안 쓴다.
+        /// </summary>
+        private static string LimitLabel()
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            return config == null ? "?분" : string.Format(CultureInfo.InvariantCulture, "{0:F0}분", config.MissionLimitGameHours * 60f);
+        }
+
+        private static string ScaleLabel(int missionNumber)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            return config == null ? $"미션 {missionNumber}"
+                                  : string.Format(CultureInfo.InvariantCulture, "규모 ×{0:F1}(미션 {1})", config.FireScaleAt(Mathf.Max(0, missionNumber - 1)), missionNumber);
+        }
+
         /// <summary>
         /// 대원에게 방화선을 시킨다. <b>어떤 벤치도 이걸 안 부르고 있었다</b> —
         /// <c>CrewSquad.OrderFirebreak</c>가 코드에 있는데 실행되지 않는
@@ -8711,7 +8785,7 @@ namespace Bushfire.EditorTools
             const int Mission = 9;
 
             var report = new StringBuilder();
-            report.AppendLine($"[마을 시각] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 마을 방어");
+            report.AppendLine($"[마을 시각] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · 마을 방어");
             report.AppendLine("  대원 도착 · 고리 완성 · 불 도달의 순서를 잰다(게임 분).");
             report.AppendLine();
 
@@ -8882,7 +8956,7 @@ namespace Bushfire.EditorTools
             var passes = new[] { "대원 없음", "마을 방어" };
 
             var report = new StringBuilder();
-            report.AppendLine($"[마을 소실] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성");
+            report.AppendLine($"[마을 소실] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · 표준 편성");
             report.AppendLine("  둘 다 지도 전체다. '프로브집계'는 state != Unburnt를 세고");
             report.AppendLine("  '점수집계'는 IsLostState(진화된 셀 제외)를 센다 — 그 차이만큼 다르다.");
             report.AppendLine();
@@ -9074,8 +9148,8 @@ namespace Bushfire.EditorTools
             var passes = new[] { "대원 없음", "방화선(화두)", "마을 방어" };
 
             var report = new StringBuilder();
-            report.AppendLine($"[마을 방어] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · " +
-                              "표준 편성 · 이탈 빠름15");
+            report.AppendLine($"[마을 방어] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · " +
+                              $"표준 편성 · 이탈 {EvacFastLabel}");
             report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
             report.AppendLine("  <b>한 줄 안에 시드 평균과 12시드 합계가 섞여 있다.</b>");
             report.AppendLine("  평균 — 마을소실 · 마을감점 · 판셀 · 점수 · 마을 개수 · 진화 · 소실");
@@ -9253,7 +9327,7 @@ namespace Bushfire.EditorTools
                     {
                         report.AppendLine();
                         report.Append(DescribeCoverage(runs, head,
-                            "이탈 빠름15 · 대원 마을 둘레 · 표준 편성"));
+                            $"이탈 {EvacFastLabel} · 대원 마을 둘레 · 표준 편성"));
                     }
                 }
             }
@@ -9326,7 +9400,7 @@ namespace Bushfire.EditorTools
             };
 
             var report = new StringBuilder();
-            report.AppendLine($"[안쪽 셀] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 이탈 빠름15");
+            report.AppendLine($"[안쪽 셀] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 이탈 {EvacFastLabel}");
             report.AppendLine("  안쪽 = 타는데 미착화 이웃이 없는 셀. 소방차가 통제 전에는 후보로 안 삼는다.");
             report.AppendLine("  동시 존재 수다 — 누계가 아니다.");
             report.AppendLine();
@@ -9465,8 +9539,8 @@ namespace Bushfire.EditorTools
             };
 
             var report = new StringBuilder();
-            report.AppendLine($"[대원 방화선] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · " +
-                              "표준 편성 · 이탈 빠름15");
+            report.AppendLine($"[대원 방화선] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · " +
+                              $"표준 편성 · 이탈 {EvacFastLabel}");
             report.AppendLine("  방화선은 화두 앞 20셀에 바람 직각. 완주 한 건이 40셀이다.");
             report.AppendLine();
             report.AppendLine("  조건       소실   진화  통제  순직 하차/탑승/차량  판셀  완주율  " +
@@ -9536,7 +9610,7 @@ namespace Bushfire.EditorTools
                     {
                         report.AppendLine();
                         report.Append(DescribeCoverage(runs, head,
-                            "이탈 빠름15 · 대원 방화선 화두 앞 20셀 · 표준 편성"));
+                            $"이탈 {EvacFastLabel} · 대원 방화선 화두 앞 20셀 · 표준 편성"));
                     }
                 }
             }
@@ -9598,19 +9672,19 @@ namespace Bushfire.EditorTools
                 "Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
 
-            const int Mission = 9;   // 규모 ×3.0
+            const int Mission = 9;   // 규모 ×3.0 — 표 머리는 ScaleLabel이 애셋에서 읽는다
 
             var passes = new[]
             {
                 (name: "없음", margin: 0f),
-                (name: "느림5", margin: EvacSlowMargin),
-                (name: "빠름15", margin: EvacFastMargin),
+                (name: EvacSlowLabel, margin: EvacSlowMargin),
+                (name: EvacFastLabel, margin: EvacFastMargin),
             };
 
             var report = new StringBuilder();
             SimConfig sample = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);   // 머리 글자용 — 판은 아래에서 따로 만든다
             if (sample == null) return;
-            report.AppendLine($"[이탈] 규모 ×3.0 · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · {SpotFireLabel(sample)}");
+            report.AppendLine($"[이탈] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · 표준 편성 · {SpotFireLabel(sample)}");
             report.AppendLine("  기준 — 사상까지 남은 초(SecondsToCasualty)가 여유보다 작으면 뺀다.");
             report.AppendLine("  위험도 상승 상한이 초당 6이므로 여유 N초 = 위험도 6N만큼의 방어선이다.");
             report.AppendLine();
@@ -9699,11 +9773,11 @@ namespace Bushfire.EditorTools
 
             // ── 2. 점수가 내려간 시드를 항별로 가른다 ───────────────
             report.AppendLine();
-            report.AppendLine("── 2. 없음 → 빠름15 에서 점수가 내려간 시드 ──");
-            report.AppendLine("  각 항은 '없음 → 빠름15'다. 감점 항은 클수록 점수를 깎는다.");
+            report.AppendLine($"── 2. 없음 → {EvacFastLabel} 에서 점수가 내려간 시드 ──");
+            report.AppendLine($"  각 항은 '없음 → {EvacFastLabel}'다. 감점 항은 클수록 점수를 깎는다.");
             report.AppendLine();
 
-            List<ScoreParts> off = byPass["없음"], fast = byPass["빠름15"];
+            List<ScoreParts> off = byPass["없음"], fast = byPass[EvacFastLabel];
 
             for (int i = 0; i < LargeFireSeeds.Length; i++)
             {
@@ -9784,7 +9858,7 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             {
                 SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
-                if (probe != null) report.Append(DescribeCoverage(byPass["빠름15"], probe));
+                if (probe != null) report.Append(DescribeCoverage(byPass[EvacFastLabel], probe));
             }
 
             report.AppendLine();
@@ -10087,8 +10161,11 @@ namespace Bushfire.EditorTools
             var plays = new[] { (name: "제때", idle: false), (name: "방치", idle: true) };
 
             var report = new StringBuilder();
+            // 머리 글자용 표본 — 판의 config는 아래 루프에서 같은 인자로 다시 만든다. 비화는 그 루프가 끈다.
+            SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);
+            if (head == null) return;
             report.AppendLine($"[점수 층] 미션 8·14 · 시드 {LargeFireSeeds.Length}개 · " +
-                              "표준 편성 · 이탈 빠름15 · 비화 끔 · 수익 ×6 · 상한 0.55");
+                              $"표준 편성 · 이탈 {EvacFastLabel} · {SpotFireLabel(head)} · 수익 ×{head.IgnitionRevenueMultiplier:G} · 상한 {head.LostPenaltyCapFraction:G}");
             report.AppendLine("  Measure Winter Payoff의 여름2와 같은 설정이다 — 그 누계를");
             report.AppendLine("  판 수로 나눈 값과 여기 판당 값이 같은 자릿수여야 한다.");
             report.AppendLine();
@@ -11721,7 +11798,7 @@ namespace Bushfire.EditorTools
             Debug.Log("[겨울 값어치] 시작 전 설정 확인"
                       + System.Environment.NewLine
                       + DescribeSettings(SettingsOf(configs[0], StartMission),
-                                         $"이탈 빠름15 · 표준 편성(판마다 증가) · " +
+                                         $"이탈 {EvacFastLabel} · 표준 편성(판마다 증가) · " +
                                          $"겨울 {name} · 여름 대원 명령 없음 · " +
                                          "겨울 고리는 큰 클러스터부터"));
 
@@ -11815,7 +11892,7 @@ namespace Bushfire.EditorTools
 
             report.AppendLine();
             report.Append(DescribeCoverage(parts, configs[0],
-                $"이탈 빠름15 · 표준 편성(판마다 증가) · 겨울 {name} · 여름 대원 명령 없음"));
+                $"이탈 {EvacFastLabel} · 표준 편성(판마다 증가) · 겨울 {name} · 여름 대원 명령 없음"));
 
             report.AppendLine();
             report.AppendLine("  ── 읽는 법 ──");
@@ -12268,7 +12345,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
-                              "이탈 빠름15 · 겨울엔 명령 없음");
+                              $"이탈 {EvacFastLabel} · 겨울엔 명령 없음");
             report.AppendLine($"  기본 출동 지연 {DefaultDispatchDelay:F0}게임분 · " +
                               $"느린 팔 {SlowArm:F0}. 결론은 두 줄로 낸다 — " +
                               "즉시(0)와 방치는 대조군이지 사람이 아니다.");
@@ -14796,7 +14873,7 @@ namespace Bushfire.EditorTools
         private static void FuelNeglectMap(string[] names)
         {
             var report = new StringBuilder();
-            report.AppendLine("[방치·실지도] 그 연료 셀에 착화 · 아무도 손대지 않음 · 480분");
+            report.AppendLine($"[방치·실지도] 그 연료 셀에 착화 · 아무도 손대지 않음 · {LimitLabel()}");
             report.AppendLine("  3시드 × 지도 4구역 = 연료당 12판 · 비화 켬(게임 실제 조건) · 미션 9 규모");
             report.AppendLine();
             report.AppendLine("  왜 여러 자리인가 — 처음에는 지도 한가운데에 가장 가까운 셀 하나에만");
@@ -14932,7 +15009,7 @@ namespace Bushfire.EditorTools
             if (fuel == null) { Debug.LogError($"{name} 없음"); return; }
 
             var report = new StringBuilder();
-            report.AppendLine($"[대응 유예] {fuel.DisplayName}에서 착화 · 3시드(구역도 같이 바뀜) 중앙값 · 480분");
+            report.AppendLine($"[대응 유예] {fuel.DisplayName}에서 착화 · 3시드(구역도 같이 바뀜) 중앙값 · {LimitLabel()}");
             report.AppendLine("  출동을 D분 늦춰 가며 최종 소실을 잰다.");
             report.AppendLine("  결과가 방치와 같아져도 <출동시점연소셀>이 0이면 못 잡은 게 아니라");
             report.AppendLine("  이미 스스로 꺼진 뒤라는 뜻이다. 그 둘을 이 열로만 가를 수 있다.");
@@ -15183,7 +15260,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[발화 예측] 시드 {seedFrom}~{seedFrom + seedCount - 1} · " +
-                              $"자연 발화 자리 {samples.Count}곳 · 방치 480분");
+                              $"자연 발화 자리 {samples.Count}곳 · 방치 {LimitLabel()}");
             report.AppendLine("  발화 시점에 화면에서 읽을 수 있는 값만 쓴다.");
             report.AppendLine();
             report.AppendLine("  발화연료      자리      발화강도 주변12 경사12 주변25 풍하연료 풍하여유   소실");
@@ -15581,7 +15658,7 @@ namespace Bushfire.EditorTools
             if (fuel == null) { Debug.LogError($"{name} 없음"); return; }
 
             var report = new StringBuilder();
-            report.AppendLine($"[연료 표본] {fuel.DisplayName} · 자연 발화 자리만 · 방치 480분");
+            report.AppendLine($"[연료 표본] {fuel.DisplayName} · 자연 발화 자리만 · 방치 {LimitLabel()}");
             report.AppendLine($"  자연 발화 가중치 {fuel.NaturalIgnitionWeight:G}. 목표 연료에 떨어진 것만 남긴다.");
             report.AppendLine();
             report.AppendLine("  #   시드   자리      주변연료12  경사12  풍하연료   소실");
@@ -15879,7 +15956,7 @@ namespace Bushfire.EditorTools
         private static void NewScoreBench(float[] scales, float capOverride)
         {
             var report = new StringBuilder();
-            report.AppendLine("[새 점수] 대형 화재 5시드 · 미션 9 · 480분 · 중형헬기 2기 · 비화 켬");
+            report.AppendLine($"[새 점수] 대형 화재 5시드 · 미션 9 · {LimitLabel()} · 중형헬기 2기 · 비화 켬");
             report.AppendLine("  수익 = 통제 완료한 화재의 발화 연료 고정액. 비화 화재는 절반.");
             report.AppendLine("  금액 — 농지·초지·관목 1,000 / 유칼립투스림 2,200");
             report.AppendLine();
@@ -16049,7 +16126,7 @@ namespace Bushfire.EditorTools
         public static void RunNewScoreMissions()
         {
             var report = new StringBuilder();
-            report.AppendLine("[새 점수·미션별] 3시드 중앙값 · 480분 · 배율 1.0 · 소실 페널티 유지");
+            report.AppendLine($"[새 점수·미션별] 3시드 중앙값 · {LimitLabel()} · 배율 1.0 · 소실 페널티 유지");
             report.AppendLine("  항공기는 미션 5부터만 붙인다(초반은 지상 유닛만).");
             report.AppendLine();
             report.AppendLine("  미션  헬기  안잘린점수  수익  통제화재/전체  소실  유칼발화  유칼통제");
@@ -17636,7 +17713,7 @@ namespace Bushfire.EditorTools
             if (probe == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[지연제] 대형 화재 5시드 · 미션 11 · 판 제한 480분 · SEAT 1기");
+            report.AppendLine($"[지연제] 대형 화재 5시드 · 미션 11 · 판 제한 {LimitLabel()} · SEAT 1기");
             report.AppendLine(probe.DescribeBalance());
             report.AppendLine();
             report.AppendLine("설정              소실중앙  깐셀   막아낸셀  진화중앙");
@@ -17692,7 +17769,7 @@ namespace Bushfire.EditorTools
             if (probe == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[지연제 띠] 대형 화재 5시드 · 미션 11 · 480분 · 발화점 40셀 풍하에 띠");
+            report.AppendLine($"[지연제 띠] 대형 화재 5시드 · 미션 11 · {LimitLabel()} · 발화점 40셀 풍하에 띠");
             report.AppendLine(probe.DescribeBalance());
             report.AppendLine();
             report.AppendLine("모델                      소실중앙  띠너머중앙  막아낸셀");
@@ -18022,7 +18099,7 @@ namespace Bushfire.EditorTools
             if (probe == null) return;
 
             var report = new StringBuilder();
-            report.AppendLine("[LAT] 대형 화재 5시드 · 480분 · 중형 헬기 2기 동반");
+            report.AppendLine($"[LAT] 대형 화재 5시드 · {LimitLabel()} · 중형 헬기 2기 동반");
             report.AppendLine(probe.DescribeBalance());
             report.AppendLine();
             // 미션 11만 보면 LAT에 불공정하다. 규모 x3.5에 동시 발화 3건이라
