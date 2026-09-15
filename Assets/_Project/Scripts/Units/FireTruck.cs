@@ -646,7 +646,7 @@ namespace Bushfire.Units
         /// 없다(대각이면 모서리 셀이 둘).
         ///
         /// 웨이포인트마다 stopDistance를 본다. 한 틱에 2.5셀까지 가므로 틱 시작에만 보면
-        /// standoff 고리(사람 3~10셀 · 벤치 9셀)를 지나쳐 안쪽까지 들어간다. 경로 끝의 직진은
+        /// standoff 고리(게임 사거리 10셀 · 벤치 ①②는 9셀)를 지나쳐 안쪽까지 들어간다. 경로 끝의 직진은
         /// 예전 그대로다(한 구간이라 이어 쓸 것이 없다).
         /// </summary>
         private void FollowRoute(Vector2 finalTarget, float stopDistance, float dt,

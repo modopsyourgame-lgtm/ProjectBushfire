@@ -701,24 +701,11 @@ namespace Bushfire.Units
         private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
                                   Vector2Int destination, bool useRoads)
         {
-            CellState state = grid.InBounds(cell.x, cell.y)
-                ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
-            bool onFire = state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
+            bool onFire = IsOnFire(grid, cell);
 
-            // 불을 찍었으면 위험 반경 밖에 세운다. 불 위로 몰고 들어가면 죽는다.
+            // 불을 찍었으면 사거리 끝에 세운다. 불 위로 몰고 들어가면 죽는다.
             // 도착하면 소방차가 알아서 자동 살수로 넘어가므로 별도 진화 명령이 필요 없다.
-            //
-            // 사거리 × 0.9(9셀) 고정이던 것을 주변 위험 반경 기준으로 바꿨다. 극한 반경이
-            // 10셀이라 9셀은 위험 구역 안이었고, 도착하자마자 후퇴가 걸려 다가갔다
-            // 물러나기를 반복했다. 상한은 사거리 — 그보다 멀면 물이 닿지 않는다.
-            float standoff = 0.6f;
-            if (onFire)
-            {
-                Vector2 target = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
-                float dangerRadius = grid.MaxDangerRadiusWithin(target, config.SprayRangeCells);
-                standoff = Mathf.Clamp(dangerRadius + config.ApproachMarginCells,
-                                       config.MinApproachCells, config.SprayRangeCells);
-            }
+            float standoff = StandoffFor(grid, cell);
 
             // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
             // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.
@@ -947,9 +934,36 @@ namespace Bushfire.Units
             return pathfinder.FindPath(grid, config, from, to);
         }
 
+        private static bool IsOnFire(FireGrid grid, Vector2Int cell)
+        {
+            CellState state = grid.InBounds(cell.x, cell.y)
+                ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
+            return state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
+        }
+
+        /// <summary>
+        /// 찍은 셀에서 얼마나 떨어져 서나. 불이면 <b>사거리 끝</b>(SprayRangeCells 10), 빈 땅이면 0.6셀(그 자리).
+        /// 규칙의 주인은 여기 하나다 — DispatchPathProbe도 이걸 부른다(복제본은 2026-09-16에 없앴다).
+        ///
+        /// [이력 — 같은 식으로 되돌리기 전에 읽을 것]
+        ///   9셀(사거리 × 0.9) 고정 → 「위험 반경 + approachMarginCells(2)를 minApproachCells(3)~사거리로 자름」
+        ///   (99071ba, 8/17) → 사거리(2026-09-16).
+        ///   위험 반경 식은 「위험 구역에 들어가면 전진 금지」 세계(8/17)에서 「반경 밖에 세워야 다가갔다 물러나기를
+        ///   안 반복한다」로 만든 것이다. 그 전제는 18f285c(8/20, 자동 후퇴 제거)에서 사라졌다 — 지금 자동 태세는
+        ///   「목표가 사거리 밖이면 다가간다」뿐이고 물러서는 규칙이 없다(FireTruck.TickAuto). 살수 모델에는 거리 항이
+        ///   없어(FireTruck.SprayAt) 사거리 안이면 같은 유량이 같은 셀에 들고, 거리가 관여하는 것은 위험도 상승뿐이다.
+        ///   실측(Probe Standoff Distance · 시드 555 · 빠름15): 3셀이 가장 나쁘고(진화 939 · 이탈 359) 5·9·11은 한 덩어리
+        ///   (1,355~1,457), 위험 반경 식은 1,250. Probe Standoff Pair: 목표 기준점을 소방서로 고정하니 9 대 위험 반경 식의
+        ///   갈림(−49,556 · −28,871 · −15,250)이 사라졌다(−1,714 · +15,762 · +2,770) — 갈림은 거리가 아니라 「서는 자리 →
+        ///   다음 목표(등급 무관 최근접)」 결합이 만든다. <b>그래서 이 값은 벤치 세 줄 표의 ② → ③ 격차를 안 닫는다.</b>
+        ///   approachMarginCells · minApproachCells는 소비처 0이 됐다 — CLAUDE.md 「애셋에 있고 코드에 있는데 실행되지 않는 것」.
+        /// </summary>
+        public float StandoffFor(FireGrid grid, Vector2Int cell) =>
+            IsOnFire(grid, cell) ? config.SprayRangeCells : 0.6f;
+
         /// <summary>
         /// 벤치용 — 플레이어 우클릭(CommandAt → OrderTruck)과 <b>같은 함수</b>를 지난다:
-        /// 도로 A* 경로 · 사람 standoff(위험 반경 + 2, 3~10셀) · 불 관통 거부(직선일 때만).
+        /// 도로 A* 경로 · standoff 사거리(StandoffFor) · 불 관통 거부(직선일 때만).
         /// 벤치 소방차가 route null 직선·standoff 9로 돌던 것을 게임과 같게 옮긴 자리다 —
         /// 벤치의 뜻은 게임을 재는 것이라서다. 선택 목록을 안 거치므로 SpreadTargets(분산)는 없다.
         /// </summary>

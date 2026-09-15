@@ -24,7 +24,7 @@ namespace Bushfire.EditorTools
     //   그래서 두 열의 차이를 전부 「도로 배율이 실현되지 않는다」로 읽으면 안 된다 — 그 사실은
     //   FollowRoute(틱당 웨이포인트 하나)를 직접 읽어 확인했고, 정확한 크기는 도착 셀까지의
     //   틱을 센 별도 실측(직행 중앙 4.56게임분 대 A* 환산 2.36, 2026-09-15 조사 보고)이 답한다.
-    //   HumanStandoff는 UnitManager.OrderTruck의 식을 복제한 것이라 그쪽이 바뀌면 같이 낡는다.
+    //   standoff는 UnitManager.StandoffFor 하나를 부른다(2026-09-16 — 복제본 HumanStandoff를 없앴다).
     //   distanceAtOrder는 Trucks[0] 기준인데 sprayer는 다른 차일 수 있다. roadFraction의 분모는
     //   「명령 뒤 전체 틱」이지 이동 틱이 아니다.
     //
@@ -324,7 +324,7 @@ namespace Bushfire.EditorTools
                 case Policy.BenchOnce:
                 case Policy.BenchHumanStandoff:
                 {
-                    float humanStandoff = HumanStandoff(grid, config, ignitionCell);
+                    float humanStandoff = units.StandoffFor(grid, ignitionCell);
                     foreach (Units.FireTruck truck in units.Trucks)
                     {
                         if (truck.Lost) continue;
@@ -365,7 +365,7 @@ namespace Bushfire.EditorTools
 
                     if (first)
                     {
-                        standoff = HumanStandoff(grid, config, click);
+                        standoff = units.StandoffFor(grid, click);
                         int longest = 0;
                         foreach (Units.FireTruck t in units.Trucks)
                             longest = Mathf.Max(longest, t.Path.Count);
@@ -376,19 +376,5 @@ namespace Bushfire.EditorTools
             }
         }
 
-        /// <summary>UnitManager.OrderTruck과 같은 식. 그쪽이 private이라 여기 복제한다.</summary>
-        private static float HumanStandoff(FireGrid grid, SimConfig config, Vector2Int cell)
-        {
-            CellState state = grid.InBounds(cell.x, cell.y)
-                ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
-            bool onFire = state == CellState.Burning || state == CellState.Igniting ||
-                          state == CellState.Smouldering;
-            if (!onFire) return 0.6f;
-
-            Vector2 target = Centre(cell);
-            float dangerRadius = grid.MaxDangerRadiusWithin(target, config.SprayRangeCells);
-            return Mathf.Clamp(dangerRadius + config.ApproachMarginCells,
-                               config.MinApproachCells, config.SprayRangeCells);
-        }
     }
 }

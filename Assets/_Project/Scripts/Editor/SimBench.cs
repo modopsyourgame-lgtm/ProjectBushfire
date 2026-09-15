@@ -6963,8 +6963,9 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// 사람 standoff 식(위험 반경 + 2를 3~10셀로 자름)이 벤치의 9셀 고정보다 못 싸운 이유를 가른다.
-        /// 세 줄 표에서 ② → ③이 −8,989점 · 느림5 순직 0 → 15였다.
+        /// 사람 standoff 식이 벤치의 9셀 고정보다 못 싸운 이유를 가른다. 세 줄 표에서 ② → ③이 −8,989점 ·
+        /// 느림5 순직 15였다. 「사람식」 행은 UnitManager.StandoffFor를 지난다 — 2026-09-16부터 사거리 10이고
+        /// 그전(이 프로브가 진단한 식)은 위험 반경 + 2를 3~10셀로 자른 값이었다. 전후 대조는 CLAUDE.md standoff 절.
         ///
         /// 두 부분이다.
         ///   A. 시드 555 · 이탈 빠름15 · standoff 3·5·7·9·11 고정과 사람식 — 「가까울수록 좋은가」 표.
@@ -7083,7 +7084,7 @@ namespace Bushfire.EditorTools
                     if (st.label == label && st.seed == LargeFireSeeds[0]) Row(st);
 
             report.AppendLine("  위험구역% = 살수 틱 중 InDangerZone(유량 200 → 60L/s로 떨어지는 조건) 비율. 보류유량% = 그것 또는 화선 유지(극한).");
-            report.AppendLine("  도착거리 = Moving → Suppressing으로 바뀐 틱에 목표까지의 거리 — 실제로 쓰인 standoff. 사람식은 위험 반경 + 2를 3~10으로 자른 값.");
+            report.AppendLine("  도착거리 = Moving → Suppressing으로 바뀐 틱에 목표까지의 거리 — 실제로 쓰인 standoff. 사람식 = UnitManager.StandoffFor(2026-09-16부터 사거리 10 · 그전에는 위험 반경 + 2를 3~10으로 자른 값).");
 
             foreach (int seed in collapsed)
             {
@@ -19310,7 +19311,8 @@ namespace Bushfire.EditorTools
         /// 벤치 소방차 출동 방식. <b>기본은 게임과 같은 ③</b>이고 ①·②는 전환 실측(세 줄 표) 전용이다.
         ///
         /// 벤치 소방차는 오래 route null 직선 · standoff 9셀 고정으로 출동했다. 게임 소방차는
-        /// 도로 A* 경로 · 사람 standoff(위험 반경 + 2, 3~10셀)다. FollowRoute가 도로 배율을
+        /// 도로 A* 경로 · 사람 standoff(UnitManager.StandoffFor — 2026-09-16부터 사거리 10, 그전에는
+        /// 위험 반경 + 2를 3~10셀로 자른 값)다. FollowRoute가 도로 배율을
         /// 실현하게 고쳐지자(2026-09-15) 게임 출동은 −48% 빨라졌는데 벤치는 그 경로를 안 지나
         /// 「게임은 빨라지는데 벤치는 그대로」가 됐다 — 벤치가 게임을 안 재는 것이다.
         /// 셋이 한꺼번에 바뀌면 어느 것이 얼마를 움직였는지 못 가르므로 대표 벤치(Measure Evacuation)

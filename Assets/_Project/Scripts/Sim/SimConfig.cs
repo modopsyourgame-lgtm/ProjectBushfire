@@ -988,13 +988,18 @@ namespace Bushfire.Sim
                  "이 반경 밖의 불은 플레이어가 명령해야만 간다.")]
         [SerializeField] private float chaseRangeMultiplier = 1.5f;
 
-        [Tooltip("설 자리를 위험 반경에서 이만큼 더 띄운다(셀).\n" +
+        // 둘 다 소비처 0이다(2026-09-16). standoff가 「위험 반경 + 여유를 하한~사거리로 자름」에서
+        // 「사거리 끝」으로 바뀌면서 죽었다 — 이유는 UnitManager.StandoffFor. 애셋에서 빼지 않는 것은
+        // 다른 필드의 직렬화를 흔들지 않기 위해서다. CLAUDE.md 「애셋에 있고 코드에 있는데 실행되지 않는 것」.
+        [Tooltip("[소비처 0 — 2026-09-16부터 안 쓴다. standoff는 사거리 끝이다]\n" +
+                 "설 자리를 위험 반경에서 이만큼 더 띄운다(셀).\n" +
                  "0이면 위험 구역 경계에 딱 붙어 서서 조금만 번져도 다시 후퇴한다.\n" +
                  "올리면 안전하지만 사거리를 넘으면 설 자리가 아예 없어진다.")]
         [Min(0f)]
         [SerializeField] private float approachMarginCells = 2f;
 
-        [Tooltip("불에 이보다 가까이는 붙지 않는다(셀). 약한 불이라 위험 반경이\n" +
+        [Tooltip("[소비처 0 — 2026-09-16부터 안 쓴다. standoff는 사거리 끝이다]\n" +
+                 "불에 이보다 가까이는 붙지 않는다(셀). 약한 불이라 위험 반경이\n" +
                  "거의 없을 때도 차를 불 위에 올려 두지 않기 위한 하한이다.")]
         [Min(0f)]
         [SerializeField] private float minApproachCells = 3f;

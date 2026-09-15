@@ -917,43 +917,6 @@ namespace Bushfire.Sim
         }
 
         /// <summary>반경 안에서 가장 센 화재 강도(kW/m). 없으면 0.</summary>
-        /// <summary>
-        /// 주변에서 가장 넓은 위험 반경(셀). 설 자리를 정하는 기준이다.
-        ///
-        /// 목표 셀의 등급만 보면 안 된다. 진화 대상은 높음 이하지만 바로 옆에 극한 셀이
-        /// 있으면 그쪽 위험 반경(10셀) 안에 서게 되고, 위험도가 차올라 후퇴 → 복귀 →
-        /// 후퇴를 반복하며 물을 한 방울도 못 뿌린다.
-        /// </summary>
-        public float MaxDangerRadiusWithin(Vector2 from, float radiusCells)
-        {
-            int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
-            int maxX = Mathf.Min(Width - 1, Mathf.CeilToInt(from.x + radiusCells));
-            int minY = Mathf.Max(0, Mathf.FloorToInt(from.y - radiusCells));
-            int maxY = Mathf.Min(Height - 1, Mathf.CeilToInt(from.y + radiusCells));
-
-            float radiusSqr = radiusCells * radiusCells;
-            float widest = 0f;
-
-            for (int y = minY; y <= maxY; y++)
-            {
-                for (int x = minX; x <= maxX; x++)
-                {
-                    CellState state = cells[y * Width + x].state;
-                    if (state != CellState.Burning && state != CellState.Igniting &&
-                        state != CellState.Smouldering) continue;
-
-                    float dx = x + 0.5f - from.x;
-                    float dy = y + 0.5f - from.y;
-                    if (dx * dx + dy * dy > radiusSqr) continue;
-
-                    float danger = config.DangerRadiusFor(GradeAt(x, y));
-                    if (danger > widest) widest = danger;
-                }
-            }
-
-            return widest;
-        }
-
         public float MaxIntensityWithin(Vector2 from, float radiusCells)
         {
             int minX = Mathf.Max(0, Mathf.FloorToInt(from.x - radiusCells));
