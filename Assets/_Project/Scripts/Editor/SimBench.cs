@@ -6851,6 +6851,342 @@ namespace Bushfire.EditorTools
             }
         }
 
+        /// <summary>한 판의 standoff 진단 표본. 워커 스레드에서 채우므로 Unity API를 안 쓴다.</summary>
+        private sealed class StandoffStats
+        {
+            public string label;
+            public int seed;
+            public string evac;
+            public float firstSprayMin = -1f, containMin = -1f;
+            public int sprayTicks, sprayDangerTicks, sprayHoldTicks;
+            public double sprayDistanceSum;
+            public readonly List<float> arrivalDistances = new();
+            public int evacuations;
+            public float maxDanger;
+            public readonly List<string> events = new();
+            public ScoreParts parts;
+            public int trucksLost, refillTrips;
+            public float waterUsed;
+
+            private readonly Dictionary<Units.FireTruck, Units.TruckActivity> lastActivity = new();
+            private readonly Dictionary<Units.CrewSquad, int> lastMembers = new();
+            private readonly Dictionary<Units.FireTruck, bool> lastLost = new();
+            private int lastRetreats;
+            private bool hadFront;
+
+            public void Sample(FireGrid grid, Units.UnitManager units, float minutes)
+            {
+                if (grid.ActiveFrontCells > 0) hadFront = true;
+                else if (hadFront && containMin < 0f) containMin = minutes;
+
+                foreach (Units.FireTruck truck in units.Trucks)
+                {
+                    lastActivity.TryGetValue(truck, out Units.TruckActivity was);
+                    lastLost.TryGetValue(truck, out bool wasLost);
+
+                    if (truck.Lost && !wasLost)
+                        events.Add(string.Format(CultureInfo.InvariantCulture,
+                            "{0,6:F1}분  차량 소실 {1} · 자리 ({2:F0},{3:F0}) · 위협 {4:F0} kW/m · 위험구역 {5} · 물 {6:F0}L · 활동 {7}",
+                            minutes, truck.Name, truck.Position.x, truck.Position.y, truck.ThreatIntensity,
+                            truck.InDangerZone ? "안" : "밖", truck.Water, was));
+                    lastLost[truck] = truck.Lost;
+                    if (truck.Lost) continue;
+
+                    maxDanger = Mathf.Max(maxDanger, truck.Danger);
+
+                    if (truck.Activity == Units.TruckActivity.Suppressing && !truck.IndirectMode)
+                    {
+                        if (firstSprayMin < 0f) firstSprayMin = minutes;
+                        float d = Vector2.Distance(truck.Position,
+                            new Vector2(truck.OrderTarget.x + 0.5f, truck.OrderTarget.y + 0.5f));
+                        sprayTicks++;
+                        sprayDistanceSum += d;
+                        if (truck.InDangerZone) sprayDangerTicks++;
+                        if (truck.InDangerZone || truck.HoldingLine) sprayHoldTicks++;
+                        if (was == Units.TruckActivity.Moving) arrivalDistances.Add(d);
+                    }
+                    lastActivity[truck] = truck.Activity;
+                }
+
+                foreach (Units.CrewSquad crew in units.Crews)
+                {
+                    lastMembers.TryGetValue(crew, out int wasMembers);
+                    int now = crew.Members.Count;
+                    if (lastMembers.ContainsKey(crew) && now < wasMembers)
+                    {
+                        float nearest = float.MaxValue;
+                        foreach (Units.FireTruck truck in units.Trucks)
+                            if (!truck.Lost) nearest = Mathf.Min(nearest, Vector2.Distance(truck.Position, crew.Position));
+                        events.Add(string.Format(CultureInfo.InvariantCulture,
+                            "{0,6:F1}분  순직 {1} {2}명 · {3} · 자리 ({4:F0},{5:F0}) · 소방서에서 {6:F1}셀 · 위협 {7:F0} kW/m · 위험구역 {8} · 가장 가까운 소방차 {9:F1}셀 · {10}",
+                            minutes, crew.Name, wasMembers - now, crew.IsAboard ? "탑승" : "하차",
+                            crew.Position.x, crew.Position.y,
+                            Vector2.Distance(crew.Position, units.Station.Center), crew.ThreatIntensity,
+                            crew.InDangerZone ? "안" : "밖", nearest, crew.StatusText));
+                    }
+                    lastMembers[crew] = now;
+                }
+
+                int retreats = units.EmergencyRetreats;
+                if (retreats > lastRetreats)
+                {
+                    evacuations += retreats - lastRetreats;
+                    if (events.Count < 60)
+                        events.Add(string.Format(CultureInfo.InvariantCulture, "{0,6:F1}분  긴급 이탈 +{1}", minutes, retreats - lastRetreats));
+                    lastRetreats = retreats;
+                }
+            }
+
+            public void Finish(FireGrid grid, Units.UnitManager units)
+            {
+                foreach (Units.FireTruck truck in units.Trucks)
+                {
+                    if (truck.Lost) trucksLost++;
+                    waterUsed += truck.TotalWaterUsed;
+                }
+                refillTrips = units.RefillTrips;
+            }
+        }
+
+        /// <summary>
+        /// 사람 standoff 식(위험 반경 + 2를 3~10셀로 자름)이 벤치의 9셀 고정보다 못 싸운 이유를 가른다.
+        /// 세 줄 표에서 ② → ③이 −8,989점 · 느림5 순직 0 → 15였다.
+        ///
+        /// 두 부분이다.
+        ///   A. 시드 555 · 이탈 빠름15 · standoff 3·5·7·9·11 고정과 사람식 — 「가까울수록 좋은가」 표.
+        ///   B. 통제가 무너진 세 시드(20·33·56) · 9 고정 대 사람식 · 이탈 빠름15와 느림5 —
+        ///      순직·차량 소실·이탈이 언제 어디서 났나.
+        /// 살수 중 위험 구역 안 비율(그때 유량은 200 → 60L/s로 떨어진다 — SprayAt의 HoldingSpray)과
+        /// 도착 거리(Moving → Suppressing으로 바뀐 틱의 목표까지 거리 = 실제로 쓰인 standoff)를 같이 찍는다.
+        /// 같은 모드끼리는 병렬로 돈다(benchDispatch가 정적이라 모드가 다른 판은 같이 못 돈다).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Standoff Distance")]
+        public static void RunStandoffProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            int[] collapsed = { 20, 33, 56 };
+
+            var groups = new List<(string label, BenchDispatch mode, float fixedStandoff, List<(int seed, string evac, float margin)> rounds)>();
+            var single = new List<(int, string, float)> { (LargeFireSeeds[0], "빠름15", EvacFastMargin) };
+            foreach (float so in new[] { 3f, 5f, 7f, 11f })
+                groups.Add(($"{so:F0}셀 고정", BenchDispatch.RoadsFixed, so, single));
+
+            var wide = new List<(int, string, float)> { (LargeFireSeeds[0], "빠름15", EvacFastMargin) };
+            foreach (int seed in collapsed)
+            {
+                wide.Add((seed, "빠름15", EvacFastMargin));
+                wide.Add((seed, "느림5", EvacSlowMargin));
+            }
+            groups.Add(("9셀 고정", BenchDispatch.RoadsFixed, 9f, wide));
+            groups.Add(("사람식", BenchDispatch.RoadsHuman, 0f, wide));
+
+            var all = new List<StandoffStats>();
+            BenchDispatch savedMode = benchDispatch;
+            float savedFixed = benchFixedStandoff;
+
+            try
+            {
+                foreach ((string label, BenchDispatch mode, float fixedStandoff, var rounds) in groups)
+                {
+                    benchDispatch = mode;
+                    benchFixedStandoff = fixedStandoff;
+
+                    var configs = new SimConfig[rounds.Count];
+                    var profiles = new Game.PlayerProfile[rounds.Count];
+                    var stats = new StandoffStats[rounds.Count];
+                    for (int i = 0; i < rounds.Count; i++)
+                    {
+                        configs[i] = BuildMissionConfig(rounds[i].seed, 1f, 6f, 0.55f, true);
+                        if (configs[i] == null) return;
+                        profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);   // 메인 스레드에서 한 벌씩
+                        stats[i] = new StandoffStats { label = label, seed = rounds[i].seed, evac = rounds[i].evac };
+                    }
+                    int degree = Mathf.Clamp(rounds.Count, 1, 8);
+                    var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = degree };
+                    System.Exception failure = null;
+
+                    System.Threading.Tasks.Parallel.For(0, rounds.Count, options, k =>
+                    {
+                        try
+                        {
+                            StandoffStats st = stats[k];
+                            st.parts = RunMissionWith(configs[k], rounds[k].seed, Mission, 0, profiles[k],
+                                                      evacMargin: rounds[k].margin,
+                                                      tickProbe: st.Sample, crewProbe: st.Finish);
+                        }
+                        catch (System.Exception e)
+                        {
+                            System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                        }
+                    });
+                    if (failure != null) { Debug.LogError($"[standoff] {label} 실패: {failure}"); return; }
+
+                    all.AddRange(stats);
+                    Debug.Log($"[standoff] {label} 끝 — {rounds.Count}판");
+                }
+            }
+            finally
+            {
+                benchDispatch = savedMode;
+                benchFixedStandoff = savedFixed;
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine("[standoff] 사람 standoff 식 진단 — 규모 ×3.0(미션 9) · 표준 편성 · 비화 끔 · 수익 ×6");
+            report.AppendLine();
+            report.AppendLine("── A. 거리별 (시드 555 · 이탈 빠름15) — 가까울수록 좋은가 ──");
+            const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  보류유량%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
+            report.AppendLine(Head);
+
+            void Row(StandoffStats st)
+            {
+                float avgArr = 0f, minArr = 0f, maxArr = 0f;
+                if (st.arrivalDistances.Count > 0)
+                {
+                    minArr = float.MaxValue;
+                    foreach (float a in st.arrivalDistances) { avgArr += a; minArr = Mathf.Min(minArr, a); maxArr = Mathf.Max(maxArr, a); }
+                    avgArr /= st.arrivalDistances.Count;
+                }
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-10} {19,-7} {1,8} {2,8} {3,6} {4,6} {5,7:F0} {6,5} {7,5} {8,5} {9,8} {10,7:F0} {11,7} {12,8:P0} {13,8:P0} {14,10:F1}  {15,5:F1} / {16,4:F1} / {17,4:F1}   {18,6:F0}",
+                    st.label,
+                    st.firstSprayMin < 0f ? "—" : st.firstSprayMin.ToString("F1", CultureInfo.InvariantCulture),
+                    st.containMin < 0f ? "—" : st.containMin.ToString("F0", CultureInfo.InvariantCulture),
+                    st.parts.suppressedCells, st.parts.lostCells, st.parts.Final,
+                    st.parts.deathsDismounted + st.parts.deathsAboard, st.trucksLost, st.evacuations, st.refillTrips, st.waterUsed,
+                    st.sprayTicks,
+                    st.sprayTicks > 0 ? (float)st.sprayDangerTicks / st.sprayTicks : 0f,
+                    st.sprayTicks > 0 ? (float)st.sprayHoldTicks / st.sprayTicks : 0f,
+                    st.sprayTicks > 0 ? st.sprayDistanceSum / st.sprayTicks : 0.0,
+                    avgArr, minArr, maxArr, st.maxDanger, st.evac));
+            }
+
+            foreach (string label in new[] { "3셀 고정", "5셀 고정", "7셀 고정", "9셀 고정", "11셀 고정", "사람식" })
+                foreach (StandoffStats st in all)
+                    if (st.label == label && st.seed == LargeFireSeeds[0]) Row(st);
+
+            report.AppendLine("  위험구역% = 살수 틱 중 InDangerZone(유량 200 → 60L/s로 떨어지는 조건) 비율. 보류유량% = 그것 또는 화선 유지(극한).");
+            report.AppendLine("  도착거리 = Moving → Suppressing으로 바뀐 틱에 목표까지의 거리 — 실제로 쓰인 standoff. 사람식은 위험 반경 + 2를 3~10으로 자른 값.");
+
+            foreach (int seed in collapsed)
+            {
+                report.AppendLine();
+                report.AppendLine($"── B. 시드 {seed} — 통제가 무너진 시드. 9셀 고정 대 사람식 ──");
+                report.AppendLine(Head);
+                foreach (string evac in new[] { "빠름15", "느림5" })
+                    foreach (string label in new[] { "9셀 고정", "사람식" })
+                        foreach (StandoffStats st in all)
+                            if (st.label == label && st.seed == seed && st.evac == evac) Row(st);
+                foreach (string evac in new[] { "빠름15", "느림5" })
+                    foreach (string label in new[] { "9셀 고정", "사람식" })
+                        foreach (StandoffStats st in all)
+                            if (st.label == label && st.seed == seed && st.evac == evac && st.events.Count > 0)
+                            {
+                                report.AppendLine($"    [{label} · {evac}] 사건 {st.events.Count}건");
+                                int shown = 0;
+                                foreach (string e in st.events)
+                                {
+                                    if (e.Contains("긴급 이탈") && shown++ >= 6) continue;
+                                    report.AppendLine("      " + e);
+                                }
+                            }
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 세 줄 표의 「③ 느림5 순직 15」가 어느 시드 어디서 났나. 12시드 전부를 9셀 고정과
+        /// 사람식으로 이탈 느림5에서 돌리고 순직·차량 소실 사건을 시각·자리와 함께 찍는다.
+        /// Probe Standoff Distance의 B절이 통제가 무너진 세 시드만 봤는데 거기서는 순직이 0이었다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Standoff Deaths")]
+        public static void RunStandoffDeathProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            const int Mission = 9;
+            var all = new List<StandoffStats>();
+            BenchDispatch savedMode = benchDispatch;
+            float savedFixed = benchFixedStandoff;
+
+            try
+            {
+                foreach ((string label, BenchDispatch mode, float fixedStandoff) in new[]
+                         { ("9셀 고정", BenchDispatch.RoadsFixed, 9f), ("사람식", BenchDispatch.RoadsHuman, 0f) })
+                {
+                    benchDispatch = mode;
+                    benchFixedStandoff = fixedStandoff;
+
+                    int n = LargeFireSeeds.Length;
+                    var configs = new SimConfig[n];
+                    var profiles = new Game.PlayerProfile[n];
+                    var stats = new StandoffStats[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+                        if (configs[i] == null) return;
+                        profiles[i] = SeasonFleet.ProfileFor(catalog, Mission);
+                        stats[i] = new StandoffStats { label = label, seed = LargeFireSeeds[i], evac = "느림5" };
+                    }
+
+                    var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 };
+                    System.Exception failure = null;
+                    System.Threading.Tasks.Parallel.For(0, n, options, k =>
+                    {
+                        try
+                        {
+                            StandoffStats st = stats[k];
+                            st.parts = RunMissionWith(configs[k], LargeFireSeeds[k], Mission, 0, profiles[k],
+                                                      evacMargin: EvacSlowMargin,
+                                                      tickProbe: st.Sample, crewProbe: st.Finish);
+                        }
+                        catch (System.Exception e)
+                        {
+                            System.Threading.Interlocked.CompareExchange(ref failure, e, null);
+                        }
+                    });
+                    if (failure != null) { Debug.LogError($"[standoff 순직] {label} 실패: {failure}"); return; }
+                    all.AddRange(stats);
+                    Debug.Log($"[standoff 순직] {label} 끝 — {n}판");
+                }
+            }
+            finally
+            {
+                benchDispatch = savedMode;
+                benchFixedStandoff = savedFixed;
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine("[standoff 순직] 12시드 · 이탈 느림5 · 9셀 고정 대 사람식 — 순직·차량 소실이 언제 어디서 났나");
+            report.AppendLine("  시드   standoff   순직(하차/탑승)  차량  이탈  진화   소실   점수    최대위험도");
+            foreach (int seed in LargeFireSeeds)
+                foreach (string label in new[] { "9셀 고정", "사람식" })
+                    foreach (StandoffStats st in all)
+                        if (st.seed == seed && st.label == label)
+                            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                                "  {0,4}   {1,-9} {2,5} ({3}/{4})      {5,3}  {6,4}  {7,5} {8,6} {9,7:F0}   {10,5:F0}",
+                                seed, label, st.parts.deathsDismounted + st.parts.deathsAboard,
+                                st.parts.deathsDismounted, st.parts.deathsAboard, st.trucksLost, st.evacuations,
+                                st.parts.suppressedCells, st.parts.lostCells, st.parts.Final, st.maxDanger));
+
+            report.AppendLine();
+            report.AppendLine("── 순직·차량 소실 사건 (긴급 이탈 줄은 뺐다) ──");
+            foreach (int seed in LargeFireSeeds)
+                foreach (string label in new[] { "9셀 고정", "사람식" })
+                    foreach (StandoffStats st in all)
+                        if (st.seed == seed && st.label == label)
+                            foreach (string e in st.events)
+                                if (!e.Contains("긴급 이탈"))
+                                    report.AppendLine($"  시드 {seed,4} · {label,-8} {e}");
+
+            Debug.Log(report.ToString());
+        }
+
         /// <remarks>
         /// 편성 무관 — 격자만 돌린다.
         /// </remarks>
@@ -18870,9 +19206,12 @@ namespace Bushfire.EditorTools
             RoadsStandoff9,
             /// <summary>③ 게임과 같다 — UnitManager.OrderTruck(도로 A* · 사람 standoff).</summary>
             RoadsHuman,
+            /// <summary>진단용 — 도로 A* · standoff를 <see cref="benchFixedStandoff"/>셀로 고정. Probe Standoff Distance가 3·5·7·9·11을 훑는다.</summary>
+            RoadsFixed,
         }
 
         public static BenchDispatch benchDispatch = BenchDispatch.RoadsHuman;
+        public static float benchFixedStandoff = 9f;
 
         private static void OrderBenchTruck(FireGrid grid, Units.UnitManager units, SimConfig config,
                                             Units.FireTruck truck, Vector2Int fire)
@@ -18885,6 +19224,10 @@ namespace Bushfire.EditorTools
                 case BenchDispatch.RoadsStandoff9:
                     truck.OrderMove(fire, units.RouteForBench(grid, truck.CurrentCell, fire, true),
                                     config.SprayRangeCells * 0.9f);
+                    break;
+                case BenchDispatch.RoadsFixed:
+                    truck.OrderMove(fire, units.RouteForBench(grid, truck.CurrentCell, fire, true),
+                                    benchFixedStandoff);
                     break;
                 default:
                     units.OrderTruckForBench(grid, truck, fire, useRoads: true);
