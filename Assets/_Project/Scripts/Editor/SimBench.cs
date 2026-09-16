@@ -10264,9 +10264,12 @@ namespace Bushfire.EditorTools
         ///                             누계를 판 수로 나눈 값이 여기 나오는 값과
         ///                             같은 자릿수여야 한다. 어긋나면 누계가 아니라
         ///                             구조가 달라진 것이다
-        ///   2. <b>상한 안팎 층</b>     상한 안(물·일반소실·대여·출격)이 상한에
-        ///                             실제로 걸리는지, 상한 밖(순직·차량·마을)이
-        ///                             얼마인지. 층이 무너지면 여기서 보인다
+        ///   2. <b>상한 안팎 층</b>     상한 안(물·대여·출격)이 상한에
+        ///                             실제로 걸리는지, 상한 밖(순직·차량·마을·소실)이
+        ///                             얼마인지. 층이 무너지면 여기서 보인다.
+        ///                             소실은 442370d부터 상한 밖 · 배율 밖이다 — 2026-09-16
+        ///                             재측정에서 이 표가 소실을 상한 안 열에 두고
+        ///                             상한밖감점/획득에서 빼먹고 있던 것을 고쳤다
         ///   3. <b>가르는가</b>         같은 판을 제때와 방치로 돌려 점수가 벌어지는지
         ///                             본다. <b>이것이 결정적이다</b> — 감점이 거의 0인
         ///                             조건에서 점수가 성과만으로 잘잘못을 가르는지
@@ -10304,8 +10307,8 @@ namespace Bushfire.EditorTools
 
             var cut = new StringBuilder();
             cut.AppendLine("── 감점 층 ──");
-            cut.AppendLine("  미션 조건      물값   일반소실     대여     출격   상한전합" +
-                           "     상한값     적용됨 걸림  │    순직    차량     마을  │   NetTotal");
+            cut.AppendLine("  미션 조건      물값     대여     출격   상한전합" +
+                           "     상한값     적용됨 걸림  │    순직    차량     마을   소실(상한밖)  │   NetTotal");
 
             var judge = new StringBuilder();
             judge.AppendLine("── 판당 한 줄 ──");
@@ -10392,14 +10395,15 @@ namespace Bushfire.EditorTools
                         contain / n, revenue / n, raw / n, mult / n, earned / n));
 
                     cut.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "  {0,4} {1,-4} {2,9:F0} {3,10:F0} {4,8:F0} {5,8:F0} {6,10:F0}" +
-                        " {7,10:F0} {8,10:F0} {9,3}/{10,-2} │ {11,7:F0} {12,7:F0} {13,8:F0}" +
+                        "  {0,4} {1,-4} {2,9:F0} {3,8:F0} {4,8:F0} {5,10:F0}" +
+                        " {6,10:F0} {7,10:F0} {8,3}/{9,-2} │ {10,7:F0} {11,7:F0} {12,8:F0} {13,12:F0}" +
                         " │ {14,10:F0}",
-                        mission, name, water / n, lostRaw / n, dozer / n, sortie / n,
+                        mission, name, water / n, dozer / n, sortie / n,
                         capBefore / n, capValue / n, capApplied / n, capped, n,
-                        death / n, truck / n, asset / n, mean));
+                        death / n, truck / n, asset / n, lostRaw / n, mean));
 
-                    float outside = (death + truck + asset) / n;
+                    // 상한 밖은 넷 — 순직 · 차량 · 마을 · 소실(442370d부터).
+                    float outside = (death + truck + asset + lostRaw) / n;
                     float inside = capApplied / n;
                     float earn = earned / n;
 
@@ -10417,8 +10421,8 @@ namespace Bushfire.EditorTools
             report.Append(cut).AppendLine();
             report.Append(judge).AppendLine();
 
-            report.AppendLine("── 가르는가 — 제때 대 방치 ──");
-            report.AppendLine("  미션    제때      방치      차이     배수");
+            report.AppendLine("── 가르는가 — 제때 대 방치 (차이로만 — 방치가 음수라 배수는 뜻이 없다) ──");
+            report.AppendLine("  미션    제때      방치      차이");
 
             foreach (int mission in missions)
             {
@@ -10426,9 +10430,8 @@ namespace Bushfire.EditorTools
                 if (!meanBy.TryGetValue($"{mission}/방치", out float off)) continue;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,4} {1,9:F0} {2,9:F0} {3,9:F0} {4,8}",
-                    mission, on, off, on - off,
-                    Mathf.Abs(off) > 1f ? $"{on / off:F2}배" : "-"));
+                    "  {0,4} {1,9:F0} {2,9:F0} {3,9:F0}",
+                    mission, on, off, on - off));
             }
 
             report.AppendLine();
@@ -10437,7 +10440,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("    항상 상한값으로 눌린다는 뜻이고, 그러면 상한 안 감점의");
             report.AppendLine("    크기를 바꿔도 점수가 안 움직인다.");
             report.AppendLine();
-            report.AppendLine("    '상한밖감점/획득'이 작으면 순직·차량·마을이 점수를 거의");
+            report.AppendLine("    '상한밖감점/획득'이 작으면 순직·차량·마을·소실이 점수를 거의");
             report.AppendLine("    안 움직인다는 뜻이다. 그때 점수를 가르는 것은 성과뿐이고,");
             report.AppendLine("    그것으로 충분한지는 아래 '제때 대 방치'가 답한다.");
             report.AppendLine();
