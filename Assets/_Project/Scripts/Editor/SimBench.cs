@@ -116,6 +116,14 @@ namespace Bushfire.EditorTools
             // 확정값 검증. 한계가 13분 근처인지 좁게 확인한다.
             var presets = new[] { (2.5f, 5000f, 1.0f, 900f) };
 
+            // 머리의 조건 글자는 벤치가 실제로 쓰는 config(BuildConfig)에서 읽는다 — check_headers.py 대조용.
+            {
+                SimConfig head = BuildConfig(8f, 0.008f, 0f, 0.25f);
+                if (head == null) return;
+                Debug.Log($"[진압 한계] 무풍 · 관목 단일 연료 평지 · {SpotFireLabel(head)} · 소방서↔발화 40셀 · " +
+                          "미션 1 편성(소방차 3 · 대원 1 · 항공 0) · 단일 시드 · 시야 120게임분 · 명령 시각 8~16");
+            }
+
             foreach ((float mult, float tank, float dur, float refill) in presets)
             {
                 foreach (float arrival in new[] { 8f, 10f, 12f, 13f, 14f, 16f })
@@ -160,6 +168,13 @@ namespace Bushfire.EditorTools
             {
                 "windSpeed,arrivalGameMin,contained,containGameMin,burnt,suppressed,finalBurning",
             };
+
+            {
+                SimConfig head = BuildConfig(8f, 0.008f, 0f, 0.25f);
+                if (head == null) return;
+                Debug.Log($"[명령 한계] 바람 0·50 · 관목 단일 연료 평지 · {SpotFireLabel(head)} · 소방서↔발화 40셀 · " +
+                          "미션 1 편성(소방차 3 · 대원 1 · 항공 0) · 단일 시드 · 시야 480게임분 · 명령 시각 16~90");
+            }
 
             foreach (float wind in new[] { 0f, 50f })
             {
@@ -9242,9 +9257,13 @@ namespace Bushfire.EditorTools
 
             var passes = new[] { "대원 없음", "방화선(화두)", "마을 방어" };
 
+            // 머리의 조건 글자는 config에서 읽는다 — tools/check_headers.py가 설정 머리 블록과 대 보는 자리.
+            SimConfig headCfg = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (headCfg == null) return;
+
             var report = new StringBuilder();
             report.AppendLine($"[마을 방어] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · " +
-                              $"표준 편성 · 이탈 {EvacFastLabel}");
+                              $"표준 편성 · 이탈 {EvacFastLabel} · {SpotFireLabel(headCfg)} · 수익 ×{headCfg.IgnitionRevenueMultiplier:G} · 상한 {headCfg.LostPenaltyCapFraction:G}");
             report.AppendLine("  마을 둘레 = 반지름 + 2셀. 불에 가장 가까운 마을 하나를 두른다.");
             report.AppendLine("  <b>한 줄 안에 시드 평균과 12시드 합계가 섞여 있다.</b>");
             report.AppendLine("  평균 — 마을소실 · 마을감점 · 판셀 · 점수 · 마을 개수 · 진화 · 소실");
@@ -9494,8 +9513,12 @@ namespace Bushfire.EditorTools
                 (scale: 3.0f, mission: 9),
             };
 
+            // 머리의 조건 글자는 config에서 읽는다 — tools/check_headers.py가 설정 머리 블록과 대 보는 자리.
+            SimConfig headCfg = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (headCfg == null) return;
+
             var report = new StringBuilder();
-            report.AppendLine($"[안쪽 셀] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 이탈 {EvacFastLabel}");
+            report.AppendLine($"[안쪽 셀] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · 이탈 {EvacFastLabel} · {SpotFireLabel(headCfg)} · 수익 ×{headCfg.IgnitionRevenueMultiplier:G} · 상한 {headCfg.LostPenaltyCapFraction:G}");
             report.AppendLine("  안쪽 = 타는데 미착화 이웃이 없는 셀. 소방차가 통제 전에는 후보로 안 삼는다.");
             report.AppendLine("  동시 존재 수다 — 누계가 아니다.");
             report.AppendLine();
@@ -9633,9 +9656,13 @@ namespace Bushfire.EditorTools
                 (name: "보호 0.5", dig: true, shelter: 0.5f),
             };
 
+            // 머리의 조건 글자는 config에서 읽는다 — tools/check_headers.py가 설정 머리 블록과 대 보는 자리.
+            SimConfig headCfg = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (headCfg == null) return;
+
             var report = new StringBuilder();
             report.AppendLine($"[대원 방화선] {ScaleLabel(9)} · 시드 {LargeFireSeeds.Length}개 · " +
-                              $"표준 편성 · 이탈 {EvacFastLabel}");
+                              $"표준 편성 · 이탈 {EvacFastLabel} · {SpotFireLabel(headCfg)} · 수익 ×{headCfg.IgnitionRevenueMultiplier:G} · 상한 {headCfg.LostPenaltyCapFraction:G}");
             report.AppendLine("  방화선은 화두 앞 20셀에 바람 직각. 완주 한 건이 40셀이다.");
             report.AppendLine();
             report.AppendLine("  조건       소실   진화  통제  순직 하차/탑승/차량  판셀  완주율  " +
@@ -11886,7 +11913,8 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[겨울 값어치] {name} · 시드 {LargeFireSeeds.Length}개 · " +
-                              $"미션 {StartMission}부터 2년 · 여름2만 잰다");
+                              $"미션 {StartMission}부터 2년 · 여름2만 잰다 · {SpotFireLabel(configs[0])} · " +
+                              $"수익 ×{configs[0].IgnitionRevenueMultiplier:G} · 상한 {configs[0].LostPenaltyCapFraction:G}");
             report.AppendLine($"  겨울 창 {configs[0].WinterGameMinutes:F0}게임분 · " +
                               $"여름 창 {configs[0].SummerGameMinutes:F0}게임분");
             report.AppendLine("  여름에는 대원에게 방화선을 안 시킨다 — 겨울 효과와 섞이지 않게.");
