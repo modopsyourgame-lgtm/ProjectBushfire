@@ -12649,15 +12649,21 @@ namespace Bushfire.EditorTools
                     throw failure;
                 }
 
+                // 시드별 한해점수(NetTotal 합 · 바닥에 안 자름)도 같이 찍는다. 표의 한해점수는
+                // 12시드 평균이라 시드 간 분산이 안 남는데, 지연 사다리의 구간 차이 σ는 그 분산으로
+                // 낸다. [종료] 줄의 점수는 Total(0에 자름)이라 음수 판이 있는 세계에서는 그것으로
+                // 되짚으면 위로 치우친다(2026-09-16 사다리 재측정에서 겪었다).
                 for (int k = from; k < to; k++)
                 {
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
                         "[한 해] {0}/{1} · 시드 {2} · 화재 {3} · 정산 {4} · 전환 {5} · " +
-                        "넘침 {6:F0}분 · 시뮬 {7:F0}초 · 보존틱 여름 {8} 겨울 {9}",
+                        "넘침 {6:F0}분 · 시뮬 {7:F0}초 · 보존틱 여름 {8} 겨울 {9} · " +
+                        "한해점수 {10:F0} · 마을소실 {11} · 순직 {12}",
                         k + 1, count, seeds[k], results[k].nextFireSteps + 1,
                         results[k].settlements, results[k].transitions,
                         results[k].overflowGameMinutes, results[k].simSeconds,
-                        results[k].summerPlanHoldTicks, results[k].winterPlanHoldTicks));
+                        results[k].summerPlanHoldTicks, results[k].winterPlanHoldTicks,
+                        results[k].netScoreSum, results[k].assetLostCells, results[k].crewDeaths));
                 }
             }
 
