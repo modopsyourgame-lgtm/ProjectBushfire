@@ -14941,8 +14941,7 @@ namespace Bushfire.EditorTools
                 tweak.FindProperty("measurementFuel").objectReferenceValue = fuel;
                 tweak.ApplyModifiedPropertiesWithoutUndo();
 
-                var grid = NewGrid(config);
-                grid.SetMeasurementMode(true);
+                var grid = NewMeasurementGrid(config);
                 grid.TryIgnite(grid.Width / 2, grid.Height / 2);
 
                 NeglectResult r = RunNeglect(grid, config, null, -1f);
@@ -19568,6 +19567,22 @@ namespace Bushfire.EditorTools
         {
             LogSettingsOnce(SettingsOf(config, missionNumber));
             return new FireGrid(config);
+        }
+
+        /// <summary>
+        /// 측정모드 격자(단일 연료 평지). <b>config가 뭐라 하든 비화 관문이 닫히고 경사·바람 이방성이 0이다</b>
+        /// (<c>FireGrid.CacheSpotFireGate</c>의 <c>!MeasurementMode</c>). 설정 머리는 config를 읽으므로 그대로 두면
+        /// 「비화 켬」이 찍힌다 — 실제와 다르다. 그래서 여기서 덮어 쓴 줄을 한 번 더 남긴다.
+        /// <c>tools/check_headers.py</c>가 이 줄을 읽어 표 머리의 「비화 없음」과 댄다(2026-09-16 · Probe Fuel Neglect (pure)에서
+        /// 머리 「비화 없음」 대 블록 「켬」 어긋남으로 잡았다 — 어긋난 쪽은 블록이었다).
+        /// </summary>
+        private static FireGrid NewMeasurementGrid(SimConfig config, int missionNumber = 0)
+        {
+            FireGrid grid = NewGrid(config, missionNumber);
+            grid.SetMeasurementMode(true);
+            Debug.Log("[설정 머리 — 자동] 측정모드 격자 — config와 무관하게 비화 관문 닫힘 · 경사 0 · 바람 이방성 0 (FireGrid.MeasurementMode)\n" +
+                      "      비화                        끔   (측정모드 — config는 " + (config.SpotFireEnabled ? "켬" : "끔") + ")");
+            return grid;
         }
 
         /// <summary>

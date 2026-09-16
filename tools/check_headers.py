@@ -27,6 +27,7 @@ for f in sorted(glob.glob(os.path.join(out, "*.log"))):
         return d
     settings = [parse(b) for b in blocks]
     problems = []
+    notes = []
     checked = []
     if not settings:
         problems.append("설정 머리 없음")
@@ -34,10 +35,11 @@ for f in sorted(glob.glob(os.path.join(out, "*.log"))):
         def anymatch(pred): return any(pred(d) for d in settings)
         for title in titles:
             hit = False
-            m = re.search(r"비화 (끔|켬)", title)
+            m = re.search(r"비화 (끔|켬|없음)", title)
             if m:
                 hit = True
-                if not anymatch(lambda d: d["spot"] == m.group(1)): problems.append(f"비화 머리 {m.group(1)} ≠ 설정 {[d['spot'] for d in settings]} | {title[:70]}")
+                want = "끔" if m.group(1) == "없음" else m.group(1)
+                if not anymatch(lambda d: d["spot"] == want): problems.append(f"비화 머리 {m.group(1)} ≠ 설정 {[d['spot'] for d in settings]} | {title[:70]}")
             m = re.search(r"판 제한 (\d+)분", title)
             if m:
                 hit = True
@@ -46,7 +48,7 @@ for f in sorted(glob.glob(os.path.join(out, "*.log"))):
             if m:
                 hit = True
                 if not anymatch(lambda d: d["scale"] and abs(d["scale"][0] - float(m.group(1))) < 0.01 and d["scale"][1] == int(m.group(2))): problems.append(f"규모 머리 {m.group(0)} ≠ 설정 {[d['scale'] for d in settings]} | {title[:70]}")
-            m = re.search(r"수익 ×([\d.]+)", title)
+            m = re.search(r"수익 (?:×|배율 )([\d.]+)", title)
             if m:
                 hit = True
                 if not anymatch(lambda d: d["rev"] == float(m.group(1))): problems.append(f"수익 머리 {m.group(1)} ≠ 설정 {[d['rev'] for d in settings]} | {title[:70]}")
@@ -54,12 +56,26 @@ for f in sorted(glob.glob(os.path.join(out, "*.log"))):
             if m:
                 hit = True
                 if not anymatch(lambda d: d["cap"] == float(m.group(1))): problems.append(f"상한 머리 {m.group(1)} ≠ 설정 {[d['cap'] for d in settings]} | {title[:70]}")
+            # 「미션 N」만 적힌 머리 — 블록의 「규모 계수 X (미션 N)」과 번호를 댄다 (「규모 ×X(미션 N)」 꼴은 위에서 이미 봤다)
+            m = re.search(r"미션 (\d+)(?![~·\d])", title)
+            if m and not re.search(r"규모 ×", title):
+                if not any(d["scale"] for d in settings):
+                    # 블록에 미션 줄이 없다 — 그 벤치가 NewGrid(config)에 미션 번호를 안 넘긴 것. 어긋남이 아니라 미확인.
+                    notes.append(f"미션 {m.group(1)} 미확인(블록에 미션 줄 없음 — NewGrid에 미션을 안 넘김) | {title[:60]}")
+                else:
+                    hit = True
+                    if not anymatch(lambda d: d["scale"] and d["scale"][1] == int(m.group(1))): problems.append(f"미션 머리 {m.group(1)} ≠ 설정 {[d['scale'][1] if d['scale'] else None for d in settings]} | {title[:70]}")
             if hit: checked.append(title[:60])
     title = checked[0] if checked else (titles[-1] if titles else "(머리 없음)")
     clean = chr(10).join(l for l in t.splitlines() if "accepting client connection" not in l)
     errs = len(re.findall(r"error CS|Exception", clean))
-    rows.append((name, title[:100], len(settings), problems, errs))
+    # 설정 블록은 있는데(판을 돌렸는데) 머리에 검사할 글자가 하나도 없으면 「빈 머리」 — 검사가 비어 있는 것이지 통과가 아니다.
+    empty = bool(settings) and not checked
+    rows.append((name, title[:100], len(settings), problems, errs, empty, notes))
 for r in rows:
-    flag = "✔" if not r[3] else "✘"
-    print(f"{flag} {r[0]:36} 설정 {r[2]:2}  err {r[4]:2}  {r[1]}")
+    flag = "✘" if r[3] else ("○" if r[5] else "✔")
+    print(f"{flag} {r[0]:36} 설정 {r[2]:2}  err {r[4]:2}  {r[1]}" + ("   ← 빈 머리(검사할 글자 없음)" if r[5] else ""))
     for p in r[3]: print("      -", p)
+    for p in r[6]: print("      △", p)
+print()
+print(f"✔ {sum(1 for r in rows if not r[3] and not r[5])} · ○ 빈 머리 {sum(1 for r in rows if r[5])} · ✘ {sum(1 for r in rows if r[3])} · 설정 블록 없음 {sum(1 for r in rows if r[2]==0)}")
