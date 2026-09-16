@@ -274,4 +274,4 @@ MonoBehaviour:
   unitSpacingCells: 4
   waterPointRadiusCells: 4
   waterPointRefillPerSecond: 900
-  ignitionRevenueMultiplier: 1
+  ignitionRevenueMultiplier: 6

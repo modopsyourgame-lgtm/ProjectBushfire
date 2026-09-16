@@ -1652,9 +1652,14 @@ namespace Bushfire.Sim
         /// <summary>유닛 속도 배율의 하한. 이보다 느리면 판이 안 끝난다.</summary>
         public const float MinUnitSpeedScale = 0.1f;
 
+        // 1 → 6 (2026-09-16 확정). 벤치는 8/27부터 ×6 세계(Revenue = 6f)를 재 왔고 상점 가격·SeasonFleet.EarnedPerMission·
+        // 「미션 5부터 헬기 2기」가 전부 그 위에 서 있는데 애셋만 1이었다 — 「아직 안 정한 것 일곱」의 첫 줄(×6 대 ×10)이
+        // 결정 없이 남아 있어서다. ×6 새 점수식이 미션 1~8에서 옛 표와 같은 자릿수라 가격표가 초반에 그대로 맞는다.
+        // ×10을 안 고른 이유: ×6은 이미 벤치가 그 위에서 돌고 있었고 ×10을 고를 근거가 따로 없다. 설정 머리의
+        // 「⚠ 수익 배율 6 (애셋 1)」이 사라진 것이 애셋이 먹었다는 확인이다.
         [Tooltip("발화 수익 전체에 곱하는 배율. 연료별 비율은 그대로 두고 크기만 옮긴다.")]
         [Min(0f)]
-        [SerializeField] private float ignitionRevenueMultiplier = 1f;
+        [SerializeField] private float ignitionRevenueMultiplier = 6f;
 
         /// <summary>
         /// 발화 수익 배율. 연료 애셋의 금액에 곱한다.
