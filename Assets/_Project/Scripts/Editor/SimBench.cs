@@ -12443,15 +12443,18 @@ namespace Bushfire.EditorTools
                 "Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
 
+            SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (head == null) return;
+
+            // 머리의 조건 글자(비화 · 수익 · 상한)는 config에서 읽는다 — tools/check_headers.py가
+            // 「[설정 머리 — 자동]」 블록과 대 보는 자리라 손글자로 적으면 검사가 비어 있게 된다.
             var report = new StringBuilder();
             report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
-                              $"이탈 {EvacFastLabel} · 겨울엔 명령 없음");
+                              $"이탈 {EvacFastLabel} · 겨울엔 명령 없음 · {SpotFireLabel(head)} · " +
+                              $"수익 ×{head.IgnitionRevenueMultiplier:G} · 상한 {head.LostPenaltyCapFraction:G}");
             report.AppendLine($"  기본 출동 지연 {DefaultDispatchDelay:F0}게임분 · " +
                               $"느린 팔 {SlowArm:F0}. 결론은 두 줄로 낸다 — " +
                               "즉시(0)와 방치는 대조군이지 사람이 아니다.");
-
-            SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
-            if (head == null) return;
 
             float scale = head.FireTimeScale;
 
