@@ -11770,10 +11770,14 @@ namespace Bushfire.EditorTools
                     run.netScore += s.NetTotal;
 
                     // 점수 층 항등식용. 아래 손으로 만드는 ScoreParts에 담긴다.
+                    // 상한 밖은 넷이다 — 순직 · 차량 · 마을 · 소실(442370d부터 상한 밖 · 배율 밖).
+                    // 소실을 빠뜨린 채 돌린 2026-09-16 재측정에서 항등식이 ✘(차이 368,255)로 잡았다 —
+                    // 「층을 늘리는 커밋은 그 층을 쓰는 곳을 같이 세야 한다」의 세 번째 사례. 결과(netScore)는
+                    // s.NetTotal을 그대로 더하므로 안 흔들렸고, 어긋난 것은 이 검산 줄뿐이었다.
                     run.earnedSum += s.RawScore * s.Multiplier;
                     run.capSum += s.ScaleCost;
                     run.outsideSum += s.CrewDeathPenalty + s.TruckLossPenalty
-                                      + s.AssetLossPenalty;
+                                      + s.AssetLossPenalty + s.LostPenaltyBeforeCap;
                     run.lostCells += s.LostCells;
                     run.lostWeight += s.LostLossWeight;
                     run.assetLostWeight += s.AssetLostWeight;

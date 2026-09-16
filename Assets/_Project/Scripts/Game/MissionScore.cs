@@ -87,9 +87,6 @@ namespace Bushfire.Game
         /// <summary>상한이 실제로 개입했는지. 결과 화면에서 이유를 보여주기 위함이다.</summary>
         public bool ScaleCostCapped => ScaleCostBeforeCap > ScaleCost + 0.5f;
 
-        /// <summary>상한 적용 후 실제로 빠져나간 소실 감점(표시용 안분).</summary>
-        public float LostPenalty => ScaleCostBeforeCap <= 0.01f
-            ? 0f : LostPenaltyBeforeCap * (ScaleCost / ScaleCostBeforeCap);
         public readonly float CrewDeathPenalty, TruckLossPenalty, Total;
 
         /// <summary>
