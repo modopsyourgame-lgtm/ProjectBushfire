@@ -89,7 +89,7 @@ namespace Bushfire.EditorTools
         /// 그 <b>뒤에</b> 일어난다 — 소방서와 발화점을 40셀 떼어 놓는 것이
         /// 이동을 시나리오에 포함시키려는 것이다.
         ///
-        /// 그래서 이 벤치가 내는 한계는 <b>출동 지연 N의 천장</b>이다.
+        /// 그래서 이 벤치가 내는 한계는 <b>첫 명령 시각 N의 천장</b>이다.
         /// 「사람이 몇 분 걸리나」가 아니라 「몇 분까지 봐줄 수 있나」를 답한다.
         /// 그 둘을 섞으면 근거가 아니라 순환이 된다.
         ///
@@ -155,7 +155,7 @@ namespace Bushfire.EditorTools
         ///   · <b>바람을 축으로 넣는다</b> — 원래 벤치는 무풍이고, 그 전제가
         ///     인자에 안 보여서 한계를 인용할 때 빠지기 쉬웠다
         ///
-        /// 이 값은 <b>출동 지연 N의 천장</b>을 준다. 「사람이 몇 분 걸리나」가
+        /// 이 값은 <b>첫 명령 시각 N의 천장</b>을 준다. 「사람이 몇 분 걸리나」가
         /// 아니라 「몇 분까지는 판이 성립하나」다.
         ///
         /// 한계 — 미션 1 편성(소방차 3 · 대원 1 · 항공 0) · <b>단일 시드</b> ·
@@ -4764,7 +4764,7 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// 같은 벤치를 애셋의 수익 배율(1)로. 벤치는 줄곧 ×6 세계를 재 왔고 상점 가격·EarnedPerMission이 그 위에 맞춰졌는데
         /// 게임 애셋은 1이다(설정 머리의 ⚠). 「플레이어가 실제로 얼마를 버나 · 첫 소방차를 몇 판 만에 사나」를 두 세계에서 대 본다
-        /// (2026-09-16 규모 진단). 사람 플레이 근사(출동 지연)는 이 벤치에 없다 — 즉시 출동이라 상한이다.
+        /// (2026-09-16 규모 진단). 사람 플레이 근사(첫 명령 시각 N)는 이 벤치에 없다 — 즉시 출동이라 상한이다.
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Measure Season Budget (revenue ×1 · 애셋)")]
         public static void RunSeasonBudgetAssetRevenue() => RunSeasonBudgetWith(1f);
@@ -12151,7 +12151,7 @@ namespace Bushfire.EditorTools
             /// <c>pointsAtEnd</c>(누적 포인트)는 판마다 <c>Max(0,…)</c>로 잘리므로
             /// 「간신히 졌다」와 「참패했다」가 같은 0이 된다.
             ///
-            /// 출동 지연을 재는 데 이것이 필요하다. 지연이 붙으면 판이 길어져
+            /// 첫 명령 시각을 재는 데 이것이 필요하다. 첫 명령이 늦으면 판이 길어져
             /// 화재 건수가 줄고, 건수만 보면 「판이 적으니 편하다」로 읽힌다.
             /// 점수를 같이 봐야 그 판들이 어떻게 끝났는지 안다.
             /// </summary>
@@ -12180,18 +12180,19 @@ namespace Bushfire.EditorTools
         /// 두를지)은 아직 설계 전이다. 그래서 겨울은 정확히 창 길이만큼 걸린다 —
         /// 그것이 이 측정에서 겨울이 기여하는 값이다.
         /// </summary>
-        /// <param name="dispatchDelayGameMinutes">
+        /// <param name="firstOrderGameMinutes">
         /// 발화 후 몇 게임분 뒤에 첫 명령을 내는가. <b>음수면 방치</b>(명령을 아예
         /// 안 한다), 0이면 즉시다 — 예전의 <c>active</c> 두 값이 각각 −1과 0이다.
         ///
         /// 벤치는 발화 즉시 명령하므로 <b>사람보다 빠른 상한</b>이었다. 실제
         /// 플레이어는 알림을 보고, 클릭해 카메라를 옮기고, 유닛을 골라 명령한다.
-        /// 그 시간을 게임분으로 넣는 손잡이다.
+        /// 그 시간을 게임분으로 넣는 손잡이다. 옛 이름 <c>dispatchDelayGameMinutes</c> —
+        /// 사람 계기 <c>Mission.FirstCommandGameMinutes</c>와 같은 사건이라 이름을 맞췄다.
         /// </param>
         private static YearRun RunYearWith(SimConfig config, int seed, int missionNumber,
                                            Game.ShopCatalog catalog,
-                                           float dispatchDelayGameMinutes
-                                               = DefaultDispatchDelay)
+                                           float firstOrderGameMinutes
+                                               = DefaultFirstOrder)
         {
             var grid = NewGrid(config, missionNumber);
 
@@ -12220,8 +12221,8 @@ namespace Bushfire.EditorTools
             // <b>게이트 초기값을 지연으로 놓는 것이 전부다.</b> ElapsedGameMinutes는
             // Active로 들어가며 phaseClock과 함께 0이 되므로(Mission.cs 219~220),
             // 발화 대기 2분은 여기 안 들어간다 — 「발화 후 N게임분」이 그대로 N이다.
-            bool commands = dispatchDelayGameMinutes >= 0f;
-            float delay = Mathf.Max(0f, dispatchDelayGameMinutes);
+            bool commands = firstOrderGameMinutes >= 0f;
+            float delay = Mathf.Max(0f, firstOrderGameMinutes);
 
             float nextTruck = delay, nextAir = delay;
             int flank = 0;
@@ -12393,7 +12394,13 @@ namespace Bushfire.EditorTools
         public static void RunSeasonLengthM9Idle() =>
             RunSeasonLength(new[] { 9 }, new[] { Neglect });
 
-        // ══ 출동 지연 ═══════════════════════════════════════════════
+        // ══ 첫 명령 시각 N (옛 이름 「출동 지연」) ═════════════════════════
+        //
+        // <b>이름을 바꿨다(2026-09-17 · 웹 클로드).</b> 게이트가 재는 사건은 「발화 뒤
+        // 첫 명령이 나간 시각」이고, 사람 5판의 [첫 명령] 계기가 재는 것과 같은
+        // 이름이어야 한다. 「반응」이라는 낱말은 뺐다 — 사람 5판 중 2판이 0.0분으로,
+        // 불을 보고 반응한 값이 아니라 카운트다운에 맞춰 미리 겨눈 <b>예측이 섞인
+        // 값</b>이었다. 「출동」도 뺐다 — 이동은 이 값에 안 들어간다(이동 몫은 따로 잰다).
         //
         // <b>벤치는 발화 즉시 명령한다 — 사람보다 빠른 상한이다.</b> 지금까지
         // 가진 조건은 「즉시」와 「방치」 둘뿐이고 실제 플레이는 그 사이인데,
@@ -12416,25 +12423,25 @@ namespace Bushfire.EditorTools
         // 둘(10·18)이 근거가 있는 값이고 4는 하한 표시다. 넷을 같이 놓으면
         // 이 구간에서 곡선이 평평한지 가파른지가 보인다.
         // 사람 브래킷 [0.5, 1.3](2026-09-17 · 새 세계 5판)이 0과 4 사이라 그 안의 칸이 없었다. 곡선의 모양을 보려고 둘을 더 둔다.
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 1)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 1)")]
         public static void RunSeasonLengthM1D1() => RunSeasonLength(new[] { 1 }, new[] { 1f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 2)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 2)")]
         public static void RunSeasonLengthM1D2() => RunSeasonLength(new[] { 1 }, new[] { 2f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 4)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 4)")]
         public static void RunSeasonLengthM1D4() => RunSeasonLength(new[] { 1 }, new[] { 4f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 10)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 10)")]
         public static void RunSeasonLengthM1D10() => RunSeasonLength(new[] { 1 }, new[] { 10f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 18)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 18)")]
         public static void RunSeasonLengthM1D18() => RunSeasonLength(new[] { 1 }, new[] { 18f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 delay 10)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 first order 10)")]
         public static void RunSeasonLengthM9D10() => RunSeasonLength(new[] { 9 }, new[] { 10f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 delay 18)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 first order 18)")]
         public static void RunSeasonLengthM9D18() => RunSeasonLength(new[] { 9 }, new[] { 18f });
 
         /// <summary>발화 즉시 명령. 예전의 <c>active: true</c>다.</summary>
@@ -12444,17 +12451,18 @@ namespace Bushfire.EditorTools
         private const float Neglect = -1f;
 
         /// <summary>
-        /// <b>기본 출동 지연.</b> 새 벤치는 이 값으로 돈다 — 인자를 안 넘기면
+        /// <b>기본 첫 명령 시각.</b> 새 벤치는 이 값으로 돈다 — 인자를 안 넘기면
         /// 이것이 걸린다. 「즉시」를 기본으로 두던 것을 바꾼 것이고,
-        /// 그 결정의 근거는 CLAUDE.md 「출동 지연」 절에 있다.
+        /// 그 결정의 근거는 CLAUDE.md 「첫 명령 시각(옛 이름 출동 지연)」 절에 있다.
+        /// 값(10)은 사람 브래킷 밖이다 — 사람 5판 뒤 다시 정한다(같은 절).
         ///
         /// <b>이 값 하나로 결론을 내지 않는다.</b> 점수·난이도 결론은
         /// <see cref="SlowArm"/>(18)과 <b>두 줄로</b> 낸다 — 「기준선을 둘 둔다」가
-        /// 이탈에서 이미 내린 판결이고 출동 지연은 같은 종류의 양이다.
+        /// 이탈에서 이미 내린 판결이고 첫 명령 시각은 같은 종류의 양이다.
         /// <c>Immediate</c>(초인)와 <c>Neglect</c>(무인)는 대조군이지
         /// 사람의 두 팔이 아니다.
         /// </summary>
-        private const float DefaultDispatchDelay = 10f;
+        private const float DefaultFirstOrder = 10f;
 
         /// <summary>느린 팔. <c>reportGraceSeconds</c> 45초의 게임분 환산이다.</summary>
         private const float SlowArm = 18f;
@@ -12466,13 +12474,13 @@ namespace Bushfire.EditorTools
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 arms 10+18)")]
         public static void RunSeasonLengthM1Arms() =>
-            RunSeasonLength(new[] { 1 }, new[] { DefaultDispatchDelay, SlowArm });
+            RunSeasonLength(new[] { 1 }, new[] { DefaultFirstOrder, SlowArm });
 
         // ── 사람이 논 판을 벤치가 같은 자로 ─────────────────────────────────
 
         /// <summary>
         /// 사람이 2026-09-17에 게임 애셋 시드(12345)로 논 여섯 판의 실측 — Editor.log의
-        /// [종료] · [통제 완료] · [도달] · [반응] 줄. 미션 순서대로 점수(화면 Total) · 진화 셀 ·
+        /// [종료] · [통제 완료] · [도달] · [첫 명령](옛 태그 [반응]) 줄. 미션 순서대로 점수(화면 Total) · 진화 셀 ·
         /// 통제 시각(게임분) · 최초 방수(게임분) · 첫 명령(게임분 · −1은 명령 없음).
         /// 이 값을 다시 재는 계기는 게임 자신이라 여기서는 상수다 — 사람이 다시 놀면 갱신한다.
         /// </summary>
@@ -12641,22 +12649,22 @@ namespace Bushfire.EditorTools
             if (config == null) return;
             int seed = config.Seed;
             const int Missions = 6;
-            const float HumanDelay = 0.5f;
+            const float HumanFirstOrder = 0.5f;
 
             var report = new StringBuilder();
             report.AppendLine($"[사람 시드] 시드 {seed}(게임 애셋) · 미션 1~{Missions} · 이탈 {EvacFastLabel} · " +
                               $"{SpotFireLabel(config)} · 수익 ×{config.IgnitionRevenueMultiplier:G} · " +
                               $"상한 {config.LostPenaltyCapFraction:G} · 판 제한 {LimitLabel()}");
-            report.AppendLine("  사람 줄의 출처 — Editor.log 2026-09-17 [종료]·[통제 완료]·[도달]·[반응] (첫 세션 2판은 뺐다).");
+            report.AppendLine("  사람 줄의 출처 — Editor.log 2026-09-17 [종료]·[통제 완료]·[도달]·[반응](지금 태그 [첫 명령]) (첫 세션 2판은 뺐다).");
             report.AppendLine("  발화 셀·규모·동시가 사람 줄과 같아야 같은 판이다. 벤치 첫 명령은 게이트 시각, 사람 첫 명령은 실제 클릭.");
             report.AppendLine();
 
             (string name, float delay, bool human, bool lat)[] conds =
             {
                 ("표준·0", Immediate, false, false),
-                ("표준·0.5", HumanDelay, false, false),
-                ("사람·0.5", HumanDelay, true, false),
-                ("사람·LAT", HumanDelay, true, true),
+                ("표준·0.5", HumanFirstOrder, false, false),
+                ("사람·0.5", HumanFirstOrder, true, false),
+                ("사람·LAT", HumanFirstOrder, true, true),
             };
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -12696,13 +12704,13 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>표에 찍는 조건 이름. 세 갈래를 한 곳에서 정한다.</summary>
-        private static string DelayLabel(float delay) =>
+        private static string FirstOrderLabel(float delay) =>
             delay < 0f ? "방치" : delay <= 0f ? "제때"
                                 : string.Format(CultureInfo.InvariantCulture,
-                                                "지연{0:F0}분", delay);
+                                                "첫명령{0:F0}분", delay);
 
         /// <param name="delays">
-        /// 출동 지연(게임분)의 목록. <see cref="Neglect"/>(−1)는 방치,
+        /// 첫 명령 시각(게임분)의 목록. <see cref="Neglect"/>(−1)는 방치,
         /// <see cref="Immediate"/>(0)은 예전의 「제때」와 <b>정확히 같다</b> —
         /// 게이트 초기값이 0이므로 코드 경로가 바뀌지 않는다.
         /// </param>
@@ -12721,7 +12729,7 @@ namespace Bushfire.EditorTools
             report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
                               $"이탈 {EvacFastLabel} · 겨울엔 명령 없음 · {SpotFireLabel(head)} · " +
                               $"수익 ×{head.IgnitionRevenueMultiplier:G} · 상한 {head.LostPenaltyCapFraction:G}");
-            report.AppendLine($"  기본 출동 지연 {DefaultDispatchDelay:F0}게임분 · " +
+            report.AppendLine($"  기본 첫 명령 시각 {DefaultFirstOrder:F0}게임분(옛 이름 출동 지연) · " +
                               $"느린 팔 {SlowArm:F0}. 결론은 두 줄로 낸다 — " +
                               "즉시(0)와 방치는 대조군이지 사람이 아니다.");
 
@@ -12799,7 +12807,7 @@ namespace Bushfire.EditorTools
                         "  {0,4} {1,-8} {2,5:F1} {3,5:F1} {4,5:F1} {5,7:F0}/{6,-6:F0} " +
                         "{7,12:F0} {8,17:F1}분 {9,10}/{10,-8} {11,7:F1}/{12:F2}/{13:F1}" +
                         " {14,6:F1}/{15,-6:F1} {16,8} {17,10:F0} {18,9:F1} {19,6:F1}",
-                        mission, DelayLabel(delay),
+                        mission, FirstOrderLabel(delay),
                         fires / n, settle / n, trans / n,
                         overflow[overflow.Count / 2], overflow[overflow.Count - 1],
                         realMid * scale, realMid, summerHold, winterHold,
@@ -12879,8 +12887,8 @@ namespace Bushfire.EditorTools
         private static YearRun[] RunYearsParallel(SimConfig[] configs, int[] seeds,
                                                   int missionNumber,
                                                   Game.ShopCatalog catalog,
-                                                  float dispatchDelayGameMinutes
-                                                      = DefaultDispatchDelay)
+                                                  float firstOrderGameMinutes
+                                                      = DefaultFirstOrder)
         {
             int count = configs.Length;
             var results = new YearRun[count];
@@ -12903,7 +12911,7 @@ namespace Bushfire.EditorTools
                     try
                     {
                         results[k] = RunYearWith(configs[k], seeds[k], missionNumber,
-                                                 catalog, dispatchDelayGameMinutes);
+                                                 catalog, firstOrderGameMinutes);
                     }
                     catch (System.Exception e)
                     {
@@ -15395,7 +15403,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("  한 줄에 섞인다 — 실제로 '연소셀 244인데 진화 0'이라는 불가능한 줄이");
             report.AppendLine("  나왔고, 그건 두 숫자가 다른 시드에서 온 것이었다.");
             report.AppendLine();
-            report.AppendLine("  출동지연  시드  480분소실  방치대비  진화셀  잃은유닛  출동시점연소셀");
+            report.AppendLine("  첫명령    시드  480분소실  방치대비  진화셀  잃은유닛  출동시점연소셀");
 
             float neglect = -1f;
             var neglectBySeed = new int[3];

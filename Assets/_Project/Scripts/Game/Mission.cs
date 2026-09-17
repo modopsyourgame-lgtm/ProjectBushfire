@@ -155,8 +155,8 @@ namespace Bushfire.Game
         /// <summary>
         /// 이 판에서 <b>첫 명령</b>이 나간 시각(경과 게임분). −1이면 명령이 없었다.
         ///
-        /// <b>이 값이 곧 N이다.</b> 단위가 벤치의 N과 같은 게임분이므로 환산이
-        /// 필요 없고, 배속을 올려 놓고 반응하면 그만큼 커진다 — 불이 실제로
+        /// <b>이 값이 곧 N이다.</b> 단위가 벤치의 N(<c>firstOrderGameMinutes</c>)과 같은
+        /// 게임분이므로 환산이 필요 없고, 배속을 올려 놓고 명령하면 그만큼 커진다 — 불이 실제로
         /// 겪은 시간이라는 뜻에서 그것이 맞는 값이다.
         /// </summary>
         public float FirstCommandGameMinutes { get; private set; } = -1f;
@@ -320,9 +320,11 @@ namespace Bushfire.Game
                       $"잃은 땅 {Score.LostCells:N0} · " +
                       $"감점 {Score.LossPenalty:N0})");
 
-            // <b>사람의 반응을 판마다 남긴다.</b> 벤치의 출동 지연 N과 단위가
+            // <b>사람의 첫 명령 시각을 판마다 남긴다.</b> 벤치의 첫 명령 시각 N과 단위가
             // 같은 게임분이므로 그대로 대 볼 수 있다. 「−」는 안 누름/안 명령함이다.
-            Debug.Log($"[반응] 배너 클릭 " +
+            // 태그는 [반응]이었다 — 2026-09-17 사람 5판 중 2판이 0.0분이라 반응이 아니라
+            // 카운트다운에 맞춘 예측이 섞인 값임이 드러나 [첫 명령]으로 바꿨다.
+            Debug.Log($"[첫 명령] 배너 클릭 " +
                       (AlertClickGameMinutes >= 0f
                           ? $"{AlertClickGameMinutes:F1}분" : "— (안 누름)") +
                       " · 첫 명령 " +
