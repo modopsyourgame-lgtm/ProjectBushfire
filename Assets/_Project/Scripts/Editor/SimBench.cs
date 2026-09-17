@@ -12468,6 +12468,233 @@ namespace Bushfire.EditorTools
         public static void RunSeasonLengthM1Arms() =>
             RunSeasonLength(new[] { 1 }, new[] { DefaultDispatchDelay, SlowArm });
 
+        // ── 사람이 논 판을 벤치가 같은 자로 ─────────────────────────────────
+
+        /// <summary>
+        /// 사람이 2026-09-17에 게임 애셋 시드(12345)로 논 여섯 판의 실측 — Editor.log의
+        /// [종료] · [통제 완료] · [도달] · [반응] 줄. 미션 순서대로 점수(화면 Total) · 진화 셀 ·
+        /// 통제 시각(게임분) · 최초 방수(게임분) · 첫 명령(게임분 · −1은 명령 없음).
+        /// 이 값을 다시 재는 계기는 게임 자신이라 여기서는 상수다 — 사람이 다시 놀면 갱신한다.
+        /// </summary>
+        private static readonly float[] HumanScore    = { 10582f, 19466f, 11111f, 11214f, 16243f, 57479f };
+        private static readonly int[]   HumanSuppress = { 1, 1, 3, 1, 7, 4 };
+        private static readonly float[] HumanControl  = { 1.1f, 2.4f, 4.8f, 4.4f, 12.4f, 8.9f };
+        private static readonly float[] HumanArrival  = { 0.6f, 1.4f, 2.4f, 4.2f, 2.4f, 3.2f };
+        private static readonly float[] HumanFirstCmd = { -1f, 0.0f, 0.0f, 0.8f, 0.5f, 0.6f };
+
+        /// <summary>
+        /// 사람이 실제로 산 순서(같은 날 Editor.log [상점] 줄). 미션 1 뒤 살수 Lv1·Lv2(10,582 중 5,200) ·
+        /// 미션 2 뒤 LAT · 경헬기(20,000) · 미션 3 뒤 물탱크 Lv1 · 살수 Lv3·Lv4(15,012) · 그 뒤 없음.
+        /// 소방차 증차 · 대원 · 중형 헬기는 안 샀다 — <see cref="SeasonFleet"/> 표(미션 2에 소방차 4 ·
+        /// 대원 2 · 중형 1)와 반대 방향이다. 번 돈도 사람의 실제 점수를 넣어 <b>실제 상점 경로</b>
+        /// (<see cref="Game.PlayerProfile.TryBuy"/>)에서 같은 구매가 성립하는지 본다 — 실패하면 경고를 찍는다.
+        /// </summary>
+        private static Game.PlayerProfile HumanFleetFor(Game.ShopCatalog catalog, int mission)
+        {
+            var profile = new Game.PlayerProfile(catalog);
+            if (catalog == null) return profile;
+
+            Game.UpgradeKind[][] buys =
+            {
+                new[] { Game.UpgradeKind.SprayRate, Game.UpgradeKind.SprayRate },
+                new[] { Game.UpgradeKind.Lat, Game.UpgradeKind.LightHeli },
+                new[] { Game.UpgradeKind.TankCapacity, Game.UpgradeKind.SprayRate, Game.UpgradeKind.SprayRate },
+            };
+
+            for (int done = 1; done < mission; done++)
+            {
+                profile.Earn(HumanScore[Mathf.Min(done - 1, HumanScore.Length - 1)]);
+                if (done - 1 >= buys.Length) continue;
+                foreach (Game.UpgradeKind kind in buys[done - 1])
+                    if (!profile.TryBuy(kind, out string why))
+                        Debug.LogWarning($"[사람 편성] 미션 {done} 뒤 {kind} 구매 실패 — {why}");
+            }
+            return profile;
+        }
+
+        private static string FleetLabel(Game.PlayerProfile p, SimConfig config) =>
+            $"소방차 {p.TruckCountFor(config)} · 대원 {p.CrewSquadCount} · 경헬 {p.LightHeliCount} · " +
+            $"중형 {p.MediumHeliCount} · SEAT {p.SeatCount} · LAT {p.LatCount} · " +
+            $"살수 Lv{p.LevelOf(Game.UpgradeKind.SprayRate)} · 물탱크 Lv{p.LevelOf(Game.UpgradeKind.TankCapacity)} · " +
+            $"이동 Lv{p.LevelOf(Game.UpgradeKind.MoveSpeed)}";
+
+        private struct HumanSeedRow
+        {
+            public int mission, simul, suppressed, lost, deaths, trucksLost, firesControlled, firesTotal;
+            public float scale, multiplier, total, net, contain, controlMin, arrival, firstOrder, waterCost, revenue;
+            public string cell;
+        }
+
+        /// <summary>
+        /// 한 조건을 미션 1부터 <paramref name="missions"/>판까지 돈다. <see cref="RunYearWith"/>와 같은 루프인데
+        /// 한 해가 아니라 판 수로 끊고, 판마다 점수 내역을 줄로 남긴다. 편성은 판마다 갈아 끼운다(표준 또는 사람).
+        /// </summary>
+        private static List<HumanSeedRow> RunHumanSeedCondition(SimConfig config, int seed, Game.ShopCatalog catalog,
+                                                                 int missions, float delay, bool humanFleet,
+                                                                 bool lineAircraft)
+        {
+            var grid = NewGrid(config, 1);
+            var scoreProfile = new Game.PlayerProfile(catalog);
+            Game.PlayerProfile fleet = humanFleet ? HumanFleetFor(catalog, 1) : SeasonFleet.ProfileFor(catalog, 1);
+            var units = new Units.UnitManager(grid, config, fleet);
+            var mission = new Game.Mission(config, seed, scoreProfile);
+            units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+
+            float step = config.TickInterval;
+            float nextTruck = delay, nextAir = delay;
+            int flank = 0;
+            float firstOrder = -1f;
+            var rows = new List<HumanSeedRow>();
+            Game.MissionPhase lastPhase = mission.Phase;
+
+            while (rows.Count < missions)
+            {
+                if (mission.Phase == Game.MissionPhase.Active)
+                {
+                    if (mission.ElapsedGameMinutes >= nextTruck)
+                    {
+                        nextTruck = mission.ElapsedGameMinutes + 10f;
+                        DispatchTrucksPersistent(grid, units, config);
+                        if (firstOrder < 0f) firstOrder = mission.ElapsedGameMinutes;
+                    }
+                    if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir)
+                    {
+                        nextAir = mission.ElapsedGameMinutes + 5f;
+                        OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank);
+                        // 사람은 LAT을 판마다 한 번씩 그었다. 벤치의 선 정책(화두 위 물 띠)으로 흉내 낸다.
+                        if (lineAircraft) OrderLineAircraft(grid, units, config);
+                        if (firstOrder < 0f) firstOrder = mission.ElapsedGameMinutes;
+                    }
+                    EvacuateEndangered(grid, units, config, EvacFastMargin);
+                }
+
+                grid.Tick(step);
+                units.Tick(step, grid);
+                mission.Tick(step, grid, units, units.Station);
+
+                if (lastPhase != Game.MissionPhase.Report && mission.Phase == Game.MissionPhase.Report)
+                {
+                    Game.MissionScore s = mission.Score;
+                    rows.Add(new HumanSeedRow
+                    {
+                        mission = mission.MissionIndex + 1,
+                        cell = $"({mission.IgnitionCell.x},{mission.IgnitionCell.y})",
+                        scale = config.FireScaleAt(mission.MissionIndex),
+                        simul = s.FiresTotal,
+                        multiplier = s.Multiplier,
+                        total = s.Total, net = s.NetTotal, contain = s.ContainmentFraction,
+                        suppressed = s.SuppressedCells, lost = Mathf.RoundToInt(s.LostCells),
+                        controlMin = s.ControlGameMinutes, arrival = mission.ArrivalGameMinutes,
+                        firstOrder = firstOrder, waterCost = s.WaterCost, revenue = s.FireRevenue,
+                        deaths = s.CrewDeaths, trucksLost = s.TrucksLost,
+                        firesControlled = s.FiresControlled, firesTotal = s.FiresTotal,
+                    });
+                }
+                lastPhase = mission.Phase;
+
+                Game.CalendarStep advanced = mission.TryAdvanceCalendar();
+                if (advanced == Game.CalendarStep.None) continue;
+                if (advanced != Game.CalendarStep.NextFire) break;   // 여름이 끝났다 — 여섯 판 안에서는 안 온다
+
+                int next = mission.MissionIndex + 1;
+                fleet = humanFleet ? HumanFleetFor(catalog, next) : SeasonFleet.ProfileFor(catalog, next);
+                grid.ResetForNextFire();
+                units = new Units.UnitManager(grid, config, fleet);
+                units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
+                nextTruck = delay;
+                nextAir = delay;
+                firstOrder = -1f;
+            }
+            return rows;
+        }
+
+        /// <remarks>
+        /// 편성 — 조건마다 다르다(표준 <see cref="SeasonFleet"/> 또는 사람이 산 그대로 <see cref="HumanFleetFor"/>).
+        /// 이탈 빠름15. 시드는 게임 애셋의 것 하나.
+        /// </remarks>
+        /// <summary>
+        /// <b>사람이 논 판을 벤치가 같은 자로 다시 돈다.</b> 게임 애셋의 시드(<see cref="SimConfig.Seed"/>)로
+        /// 미션 1부터 여섯 판 — 사람과 같은 지도 · 같은 발화 순서 · 같은 규모를 벤치 정책으로 싸운다.
+        /// 「벤치는 비화 켬 미션 9가 절반 음수라 하고 사람은 쉽다고 한다」를 가르는 첫 자다 —
+        /// 12시드 평균과 사람 6판을 바로 대면 시드부터 다르다.
+        ///
+        /// 조건 넷 —
+        ///   표준·0     SeasonFleet 표준 편성 · 즉시 출동(벤치의 상한)
+        ///   표준·0.5   표준 편성 · 첫 명령 0.5게임분(사람 5판 첫 명령 중앙 · 2026-09-17)
+        ///   사람·0.5   사람이 실제로 산 편성 · 0.5 · LAT은 안 쓴다(OrderHelisByPhase는 선 기체를 건너뛴다)
+        ///   사람·LAT   사람 편성 · 0.5 · LAT 선 살수(벤치 정책 OrderLineAircraft — 화두 위)
+        /// 사람의 실측 줄을 같은 열로 밑에 찍는다(<see cref="HumanScore"/> 등 — 출처는 그 주석).
+        ///
+        /// 읽는 법 — 발화 셀 · 규모 · 동시가 사람 줄과 같아야 같은 판이다(그것이 안 맞으면 시드나 rng 경로가
+        /// 다른 것이고 표 전체를 못 쓴다). 그 위에서 점수 · 진화 · 통제 시각이 갈리면 그 차이가 「벤치가 못 하는
+        /// 것」의 크기이고, 안 갈리면 사람과 벤치는 이 여섯 판에서 같은 플레이어다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Human Seed")]
+        public static void RunHumanSeedProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            // 게임과 같은 config — 애셋 그대로. −1이면 시드를 안 덮는다(게임은 config.Seed로 Mission을 만든다).
+            SimConfig config = BuildScoringConfig(-1);
+            if (config == null) return;
+            int seed = config.Seed;
+            const int Missions = 6;
+            const float HumanDelay = 0.5f;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[사람 시드] 시드 {seed}(게임 애셋) · 미션 1~{Missions} · 이탈 {EvacFastLabel} · " +
+                              $"{SpotFireLabel(config)} · 수익 ×{config.IgnitionRevenueMultiplier:G} · " +
+                              $"상한 {config.LostPenaltyCapFraction:G} · 판 제한 {LimitLabel()}");
+            report.AppendLine("  사람 줄의 출처 — Editor.log 2026-09-17 [종료]·[통제 완료]·[도달]·[반응] (첫 세션 2판은 뺐다).");
+            report.AppendLine("  발화 셀·규모·동시가 사람 줄과 같아야 같은 판이다. 벤치 첫 명령은 게이트 시각, 사람 첫 명령은 실제 클릭.");
+            report.AppendLine();
+
+            (string name, float delay, bool human, bool lat)[] conds =
+            {
+                ("표준·0", Immediate, false, false),
+                ("표준·0.5", HumanDelay, false, false),
+                ("사람·0.5", HumanDelay, true, false),
+                ("사람·LAT", HumanDelay, true, true),
+            };
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var c in conds)
+            {
+                List<HumanSeedRow> rows = RunHumanSeedCondition(config, seed, catalog, Missions, c.delay, c.human, c.lat);
+                Game.PlayerProfile last = c.human ? HumanFleetFor(catalog, Missions) : SeasonFleet.ProfileFor(catalog, Missions);
+                report.AppendLine($"── {c.name} — 지연 {c.delay:F1}분 · 미션 {Missions} 편성 {FleetLabel(last, config)} ──");
+                report.AppendLine("  미션  발화셀     규모 동시  배율   화면점수   NetTotal 통제율 진화  잃은땅 통제분 최초방수 첫명령    물값    수익 순직 차량");
+                foreach (HumanSeedRow r in rows)
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4}  {1,-9} {2,4:F2} {3,3}  {4,4:F2} {5,10:N0} {6,10:N0} {7,5:P0} {8,4} {9,6} {10,6:F1} {11,8:F1} {12,6:F1} {13,7:N0} {14,7:N0} {15,4} {16,4}",
+                        r.mission, r.cell, r.scale, r.simul, r.multiplier, r.total, r.net, r.contain,
+                        r.suppressed, r.lost, r.controlMin, r.arrival, r.firstOrder, r.waterCost, r.revenue,
+                        r.deaths, r.trucksLost));
+                float sum = 0f, net = 0f; int contained = 0;
+                foreach (HumanSeedRow r in rows) { sum += r.total; net += r.net; if (r.contain >= 0.999f) contained++; }
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  합계 화면점수 {0:N0} · NetTotal {1:N0} · 통제 100% {2}/{3}", sum, net, contained, rows.Count));
+                report.AppendLine();
+            }
+
+            report.AppendLine("── 사람 (같은 시드 · 같은 판 · 1배속 · 화면 점수) ──");
+            report.AppendLine("  미션  화면점수 진화 통제분 최초방수 첫명령");
+            float hsum = 0f;
+            for (int i = 0; i < Missions; i++)
+            {
+                hsum += HumanScore[i];
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9:N0} {2,4} {3,6:F1} {4,8:F1} {5,6}",
+                    i + 1, HumanScore[i], HumanSuppress[i], HumanControl[i], HumanArrival[i],
+                    HumanFirstCmd[i] < 0f ? "없음" : HumanFirstCmd[i].ToString("F1", CultureInfo.InvariantCulture)));
+            }
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture, "  합계 화면점수 {0:N0} · 통제 100% {1}/{1}", hsum, Missions));
+            report.AppendLine($"  {sw.Elapsed.TotalSeconds:F0}초");
+            Debug.Log(report.ToString());
+        }
+
         /// <summary>표에 찍는 조건 이름. 세 갈래를 한 곳에서 정한다.</summary>
         private static string DelayLabel(float delay) =>
             delay < 0f ? "방치" : delay <= 0f ? "제때"
