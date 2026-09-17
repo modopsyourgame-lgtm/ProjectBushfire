@@ -12415,6 +12415,13 @@ namespace Bushfire.EditorTools
         //
         // 둘(10·18)이 근거가 있는 값이고 4는 하한 표시다. 넷을 같이 놓으면
         // 이 구간에서 곡선이 평평한지 가파른지가 보인다.
+        // 사람 브래킷 [0.5, 1.3](2026-09-17 · 새 세계 5판)이 0과 4 사이라 그 안의 칸이 없었다. 곡선의 모양을 보려고 둘을 더 둔다.
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 1)")]
+        public static void RunSeasonLengthM1D1() => RunSeasonLength(new[] { 1 }, new[] { 1f });
+
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 2)")]
+        public static void RunSeasonLengthM1D2() => RunSeasonLength(new[] { 1 }, new[] { 2f });
+
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 delay 4)")]
         public static void RunSeasonLengthM1D4() => RunSeasonLength(new[] { 1 }, new[] { 4f });
 
