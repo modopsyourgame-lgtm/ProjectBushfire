@@ -971,7 +971,7 @@ namespace Bushfire
             GUILayout.Label($"  └ 기여도 {s.ContributionGate,6:P0}" +
                             $"   (진화 {s.SuppressedCells} + 방화선 {grid.FirebreakCount}셀)");
             // 수익 금액은 화면에 안 보인다(설계). 시간 계수만 보인다 — 오래 끌면 준다는 것을 알게.
-            GUILayout.Label($"통제 시각 {s.ControlGameMinutes,6:F0}분   → 수익 계수 ×{s.RevenueTimeFactor:F2}" +
+            GUILayout.Label($"통제 시각 {s.ControlGameMinutes,6:F0}분   → 수익 계수 ×{s.RevenueTimeFactor:F2} (자 {s.RevenueTimeScaleMinutes:F0}분{(mission.RevenueTimeScaleFromShadow ? " · 방치 그림자" : " · 판 제한")})" +
                             (s.FiresControlled < s.FiresTotal ? "   (못 잡은 불이 있어 판 제한으로)" : ""));
             GUILayout.Space(6f);
 

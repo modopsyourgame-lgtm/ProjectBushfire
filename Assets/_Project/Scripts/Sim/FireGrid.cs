@@ -1441,6 +1441,7 @@ namespace Bushfire.Sim
 
         private void LogMacroSpread()
         {
+            if (Quiet) return;
             float interval = config.MacroSpreadLogInterval;
             if (interval <= 0f || !HasOrigin) return;
             if (SimClock - lastMacroLogTime < interval) return;
@@ -1539,7 +1540,7 @@ namespace Bushfire.Sim
 
             // 앞 몇 개만 찍으면 전부 착화점 바로 옆이라 대표성이 없다.
             // 착화 횟수를 띄엄띄엄 건너뛰며 화재 전 구간을 표본으로 잡는다.
-            bool sampleThis = intensitySamplesLogged < config.IntensitySampleLogCount &&
+            bool sampleThis = !Quiet && intensitySamplesLogged < config.IntensitySampleLogCount &&
                               TotalIgnitions >= intensitySamplesLogged * intensitySampleStride + 1;
 
             if (!sampleThis) return;
@@ -2164,6 +2165,28 @@ namespace Bushfire.Sim
         /// 전체 <see cref="Reset"/>(새 지형)에서는 지워진다.
         /// </summary>
         private bool[] firebreakMask;
+
+        /// <summary>그 셀이 방화선인가. 방치 그림자(<see cref="NeglectShadow"/>)가 살아 있는 격자에서 마스크를 읽는 데 쓴다.</summary>
+        public bool IsFirebreak(int x, int y) =>
+            firebreakMask != null && InBounds(x, y) && firebreakMask[y * Width + x];
+
+        /// <summary>
+        /// 다른 격자의 방화선을 그대로 판다 — 새 격자에 판 위의 지도 상태를 옮길 때(방치 그림자). 셀마다
+        /// <see cref="BuildFirebreak"/>를 지나므로 연료 0·계수기가 같은 규칙으로 선다.
+        /// </summary>
+        public void CopyFirebreaksFrom(FireGrid other)
+        {
+            if (other == null || other.firebreakMask == null) return;
+            for (int y = 0; y < Height; y++)
+                for (int x = 0; x < Width; x++)
+                    if (other.IsFirebreak(x, y)) BuildFirebreak(x, y);
+        }
+
+        /// <summary>
+        /// 참이면 확산·강도 표본 로그를 안 찍는다. 방치 그림자가 켠다 — 실제 판의 로그와 섞이면
+        /// 「[강도샘플]」이 두 벌 나와 어느 것이 실제인지 알 수 없다.
+        /// </summary>
+        public bool Quiet { get; set; }
 
         /// <summary>
         /// 지형 생성 직후의 연료량·수분. 판이 바뀔 때 여기서 되돌린다.

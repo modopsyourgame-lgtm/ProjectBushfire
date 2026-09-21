@@ -18,6 +18,12 @@ namespace Bushfire.EditorTools
     /// </summary>
     public static class SimBench
     {
+        /// <summary>
+        /// 벤치는 방치 그림자를 <b>그 자리에서</b> 돌린다 — 워커 8개가 이미 코어를 다 쓰고, 워커 안에서 또 Task를 띄우면
+        /// 스레드 풀이 넘친다. 값은 비동기와 같다(결정론). 같은 불은 <see cref="NeglectShadow"/> 캐시가 한 번만 돌린다.
+        /// </summary>
+        static SimBench() { NeglectShadow.Synchronous = true; }
+
         private const string ConfigPath = "Assets/_Project/Data/SimConfig.asset";
 
         /// <summary>
@@ -8192,6 +8198,56 @@ namespace Bushfire.EditorTools
             report.AppendLine($"  불도저는 표준 편성에 없어 안 쟀다 — 같은 MoveToward를 지나는 상수 {config.DozerSpeedCellsPerSecond:G}셀/초(도로 ×{config.DozerRoadSpeedMultiplier:G}) = " +
                               $"{config.DozerSpeedCellsPerSecond / toGameMin:F1}셀/게임분(도로 {config.DozerSpeedCellsPerSecond * config.DozerRoadSpeedMultiplier / toGameMin:F1}).");
             report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/s는 1배속(1시뮬초 = 실시간 1초) 기준.");
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 방치 그림자(<see cref="NeglectShadow"/>)가 게임 정산에서 쓰는 자를 실제로 내는가 · 얼마나 걸리나 · 캐시가 도나.
+        /// 시드 555 · 미션 5 판 하나를 표준 편성 즉시로 돌리고 정산의 <c>RevenueTimeScaleMinutes</c> · <c>RevenueTimeFactor</c>를
+        /// 읽는다. 같은 판을 한 번 더 돌려 캐시 적중(벽시계 ~0)을 본다. 비교 기준은 <c>Probe Revenue Time Scale</c>의
+        /// 시드 555 미션 5 줄(방치 곡선 T20) — 그쪽은 유닛이 있는 방치 판(소방서 옆 자동 살수 포함)이라 자리 하나까지 같을 이유는 없고
+        /// 자릿수가 같아야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Neglect Shadow")]
+        public static void RunNeglectShadowProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("[방치 그림자] ShopCatalog.asset이 없다."); return; }
+            var report = new StringBuilder();
+            report.AppendLine("[방치 그림자] 시드 555 · 미션 5 · 표준 편성 즉시 · 비화 끔 — 정산의 자 · 벽시계 · 캐시");
+            for (int pass = 0; pass < 2; pass++)
+            {
+                SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);
+                if (config == null) return;
+                report.AppendLine($"  비율 {config.RevenueTimeScaleFraction:G} · 판 제한 {LimitLabel()}");
+                var grid = NewGrid(config, 5);
+                var units = new Units.UnitManager(grid, config, SeasonFleet.ProfileFor(catalog, 5));
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+                for (int i = 0; i < 4; i++) mission.BeginNextFire();
+                float step = config.TickInterval;
+                float toGameMin = config.FireTimeScale / 60f;
+                float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
+                float nextTruck = 0f, nextAir = 0f; int flank = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                double ignitedAt = -1.0;
+                for (float t = 0f; t < maxSim; t += step)
+                {
+                    grid.Tick(step); units.Tick(step, grid); mission.Tick(step, grid, units, units.Station);
+                    if (mission.Phase == Game.MissionPhase.Active && ignitedAt < 0.0) ignitedAt = sw.Elapsed.TotalSeconds;
+                    if (mission.Phase == Game.MissionPhase.Report) break;
+                    if (mission.Phase != Game.MissionPhase.Active) continue;
+                    EvacuateEndangered(grid, units, config, EvacFastMargin);
+                    if (mission.ElapsedGameMinutes >= nextTruck) { nextTruck = mission.ElapsedGameMinutes + 10f; DispatchTrucksPersistent(grid, units, config); }
+                    if (units.Aircraft.Count > 0 && mission.ElapsedGameMinutes >= nextAir) { nextAir = mission.ElapsedGameMinutes + 5f; OrderHelisByPhase(grid, units, config, TrucksEngaged(units), ref flank); }
+                }
+                Game.MissionScore s = mission.Score;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0}번째 — 자 {1:F0}분({2}) · 통제 {3:F1}분 · 계수 {4:F3} · NetTotal {5:N0} · 그림자 벽시계 {6:F1}초 · 캐시 {7}개 · 판 전체 {8:F1}초",
+                    pass + 1, s.RevenueTimeScaleMinutes, mission.RevenueTimeScaleFromShadow ? "방치 그림자" : "판 제한",
+                    s.ControlGameMinutes, s.RevenueTimeFactor, s.NetTotal, mission.RevenueShadowWallSeconds,
+                    NeglectShadow.CacheCount, sw.Elapsed.TotalSeconds));
+            }
+            report.AppendLine("  두 줄의 자·계수·NetTotal이 같고 2번째 벽시계가 ~0이면 캐시가 돈다. Probe Revenue Time Scale의 시드 555 m5 T20과 자릿수를 댄다.");
             Debug.Log(report.ToString());
         }
 

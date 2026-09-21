@@ -870,6 +870,15 @@ namespace Bushfire.Sim
 
         [SerializeField] private int seed = 12345;
 
+        [Tooltip("수익 시간 계수의 자(尺). 0이면 판 제한(옛 식 · 계수 = 판 제한 ÷ (판 제한 + t)). 0보다 크면 「이 불을 방치했을 때 " +
+                 "판 제한 시각 면적의 이 비율에 닿는 시각」이 자다(방치 그림자 NeglectShadow · 계수 = T ÷ (T + t)).\n" +
+                 "0.2 = T20(2026-09-21 · 웹 클로드). 실측(Probe Revenue Time Scale · 미션 1~6 · 12시드): 2분에 잡은 판 0.98 · 15분 0.73 · " +
+                 "판 제한 근처에서 잡은 판 0.12~0.22(옛 자에서는 1.00 · 0.97 · 0.5~0.6). %가 작을수록 잡힌 판 안이 벌어지고 못 잡은 판의 수익이 사라진다 " +
+                 "— 5% 0.42/0.05~0.09 · 10% 0.36/0.09~0.14 · 20% 0.25/0.12~0.22 · 30% 0.19/0.16~0.27 · 50% 0.12/0.19~0.37.\n" +
+                 "★ 손잡이로 남긴다 — 난이도 물음(「비화 켬 미션 9는 절반이 음수」)에서 다시 볼 값이다. 수익을 깎으면 못 잡은 판이 더 깊은 음수가 된다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float revenueTimeScaleFraction = 0.2f;
+
         [Tooltip("고도 노이즈의 세밀도. 낮출수록 산괴가 커진다.")]
         [SerializeField] private float elevationNoiseScale = 0.007f;
 
@@ -2320,6 +2329,9 @@ namespace Bushfire.Sim
         public float DefaultMoisture => defaultMoisture;
         public float TerrainNoiseScale => terrainNoiseScale;
         public int Seed => seed;
+
+        /// <summary>수익 시간 계수의 자를 정하는 비율. 0이면 판 제한이 자다(옛 식). 툴팁에 실측이 있다.</summary>
+        public float RevenueTimeScaleFraction => Mathf.Clamp01(revenueTimeScaleFraction);
         public FuelBand[] FuelBands => fuelBands;
         public float ElevationNoiseScale => elevationNoiseScale;
         public float ElevationMaxMeters => elevationMaxMeters;

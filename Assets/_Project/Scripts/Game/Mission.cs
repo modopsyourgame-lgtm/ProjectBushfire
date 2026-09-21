@@ -178,6 +178,24 @@ namespace Bushfire.Game
         /// </summary>
         public float FirstCommandGameMinutes { get; private set; } = float.NaN;
 
+        /// <summary>
+        /// 이 판의 방치 그림자(<see cref="NeglectShadow"/>). 발화 직후 잡아 워커에서 미리 돌리고, 정산에서
+        /// <see cref="RevenueTimeScaleMinutes"/>로 읽는다. <c>RevenueTimeScaleFraction</c>이 0이면 null(자 = 판 제한).
+        /// </summary>
+        private NeglectShadow revenueShadow;
+
+        /// <summary>
+        /// 수익 시간 계수의 자(게임분). 그림자가 있으면 그 값(T20 등), 없으면 판 제한. <b>정산에서 한 번</b> 읽어
+        /// 고정한다 — 그림자가 아직 도는 중이면 끝날 때까지 기다린다(게임에서 1~2분에 잡은 판이 그 자리다).
+        /// </summary>
+        public float RevenueTimeScaleMinutes { get; private set; } = -1f;
+
+        /// <summary>정산 화면·계기용 — 이 판의 자가 그림자에서 왔나(참) 판 제한인가(거짓).</summary>
+        public bool RevenueTimeScaleFromShadow => revenueShadow != null;
+
+        /// <summary>그림자가 실제로 돈 벽시계 초. 게임에서 정산이 얼마나 기다렸는지의 자릿수(계기).</summary>
+        public double RevenueShadowWallSeconds => revenueShadow?.WallSeconds ?? 0.0;
+
         /// <summary>이 판에서 명령이 하나라도 나갔나. <see cref="FirstCommandGameMinutes"/>의 「없음」 판정.</summary>
         public bool HasFirstCommand => !float.IsNaN(FirstCommandGameMinutes);
 
@@ -284,6 +302,16 @@ namespace Bushfire.Game
             IgnitionCell = cell;
             Difficulty = MissionDifficulty.Evaluate(config, grid, units, station, cell);
 
+            // 방치 그림자 — 발화가 다 붙은 지금의 지도(방화선 · 규모 · 발화 셀)로 잡아 미리 돌린다.
+            // 정산에서 자(尺)로 쓴다. 비율 0이면 옛 식(판 제한)이라 안 만든다.
+            revenueShadow = null;
+            RevenueTimeScaleMinutes = -1f;
+            if (config.RevenueTimeScaleFraction > 0f)
+            {
+                revenueShadow = NeglectShadow.Capture(grid, config, IgnitionWaitSeconds, config.RevenueTimeScaleFraction);
+                revenueShadow.StartAsync();
+            }
+
             Phase = MissionPhase.Active;
             phaseClock = 0f;
             arrived = false;
@@ -335,6 +363,12 @@ namespace Bushfire.Game
             if (!extinguished && !timeout) return;
             ReportGameMinutes = ElapsedGameMinutes;
             ReportContainmentFraction = grid.ContainmentFraction;
+
+            // 자를 정산 직전에 한 번 고정한다. 그림자가 아직 도는 중이면 여기서 기다린다.
+            RevenueTimeScaleMinutes = revenueShadow != null
+                ? revenueShadow.Result()
+                : config.MissionLimitGameHours * 60f;
+
             Score = MissionScore.Evaluate(config, grid, units, this);
             profile?.Earn(Score.Total);
 

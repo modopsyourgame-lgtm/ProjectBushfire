@@ -58,6 +58,9 @@ namespace Bushfire.Game
         /// </summary>
         public readonly float ControlGameMinutes, RevenueTimeFactor;
 
+        /// <summary>수익 시간 계수의 자(게임분) — 그림자 T(비율) 또는 판 제한. 계수 = 자 ÷ (자 + 통제 시각).</summary>
+        public readonly float RevenueTimeScaleMinutes;
+
         /// <summary>통제 비율 = 진화 ÷ (진화 + 소실). 불의 몇 %를 막았는가.</summary>
         public readonly float ContainmentRatio;
 
@@ -148,7 +151,7 @@ namespace Bushfire.Game
                              float contributionCells, float contributionGate,
                              float containmentFraction, float containmentFractionBonus,
                              float fireRevenue, int firesControlled, int firesTotal,
-                             float controlGameMinutes, float revenueTimeFactor,
+                             float controlGameMinutes, float revenueTimeFactor, float revenueTimeScaleMinutes,
                              float multiplier, float waterUsed, float waterCost,
                              float lostCells, float lostLossWeight,
                              int assetLostCells, float assetLostWeight, float assetLossPenalty,
@@ -184,6 +187,7 @@ namespace Bushfire.Game
             FiresTotal = firesTotal;
             ControlGameMinutes = controlGameMinutes;
             RevenueTimeFactor = revenueTimeFactor;
+            RevenueTimeScaleMinutes = revenueTimeScaleMinutes;
 
             // 수익은 확산량과 무관한 고정액에 판 전체 통제 시각 계수를 곱한 것이다 —
             // 불이 커져도 안 늘고, 오래 끌면 준다. 소실 감점은 성과에 안 들어간다 — 배율 밖, 상한 밖의
@@ -310,8 +314,11 @@ namespace Bushfire.Game
             // 모든 발화 건이 통제된 시각(착화 뒤 게임분). 하나라도 못 잡았으면 판 제한으로 본다.
             // 건별 시각으로 깎는 안은 안 골랐다 — 동시 발화의 작은 건들은 1~2분에 저절로 꺼져
             // 발화 건수가 순위를 지배한다(CLAUDE.md 「(2b)의 t를 건별 통제 시각으로 바꾸니」).
-            // 계수 = 판 제한 ÷ (판 제한 + t). 새 상수 없음 — 자는 판 제한, 금액은 그 판의 수익이다.
+            // 계수 = 자 ÷ (자 + t). 자는 2026-09-21부터 <b>방치 그림자</b>(mission.RevenueTimeScaleMinutes · T20)이고,
+            // 비율 0이면 옛 식대로 판 제한이다. 금액은 그 판의 수익이다(CLAUDE.md 「수익 시간 계수의 자」).
             float limitGameMinutes = config.MissionLimitGameHours * 60f;
+            float scaleGameMinutes = mission != null && mission.RevenueTimeScaleMinutes > 0f
+                ? mission.RevenueTimeScaleMinutes : limitGameMinutes;
             float toGameMinutes = config.FireTimeScale / 60f;
             float controlGameMinutes = 0f;
             bool allControlled = grid.Fires.Count > 0;
@@ -322,7 +329,7 @@ namespace Bushfire.Game
                                                (fire.ControlledAt - fire.IgnitedAt) * toGameMinutes);
             }
             if (!allControlled) controlGameMinutes = limitGameMinutes;
-            float revenueTimeFactor = limitGameMinutes / Mathf.Max(1f, limitGameMinutes + controlGameMinutes);
+            float revenueTimeFactor = scaleGameMinutes / Mathf.Max(1f, scaleGameMinutes + controlGameMinutes);
 
             float fireRevenue = 0f;
             int firesControlled = 0;
@@ -415,7 +422,7 @@ namespace Bushfire.Game
                 contributionCells, contributionGate,
                 containmentFraction, containmentFractionBonus,
                 fireRevenue, firesControlled, grid.Fires.Count,
-                controlGameMinutes, revenueTimeFactor,
+                controlGameMinutes, revenueTimeFactor, scaleGameMinutes,
                 mission.DifficultyMultiplier, waterUsed, waterCost,
                 lostCells, lostWeight, assetLostCells, assetLostWeight, assetLossPenalty,
                 lostPenaltyRaw, scaleCost, scaleCostRaw,
