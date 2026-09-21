@@ -47,10 +47,10 @@ MonoBehaviour:
   mediumHeliWater: 3000
   seatRetardant: 3000
   aircraftSpeedCellsPerSecond: 22
-  lightHeliSpeedCellsPerSecond: 0
-  mediumHeliSpeedCellsPerSecond: 0
-  seatSpeedCellsPerSecond: 0
-  latSpeedCellsPerSecond: 0
+  lightHeliSpeedCellsPerSecond: 73
+  mediumHeliSpeedCellsPerSecond: 70
+  seatSpeedCellsPerSecond: 100
+  latSpeedCellsPerSecond: 200
   aerialDropRadiusCells: 2
   aircraftReloadSeconds: 12
   retardantIgnitionMultiplier: 3

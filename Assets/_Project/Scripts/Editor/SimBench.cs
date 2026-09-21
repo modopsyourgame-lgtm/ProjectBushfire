@@ -8028,7 +8028,12 @@ namespace Bushfire.EditorTools
                               $"시간 배율 {config.FireTimeScale:G} · 셀 {cellM:G}m · 틱 {step:G}초");
             report.AppendLine($"  애셋 — 소방차 {config.TruckSpeedCellsPerSecond:G}셀/초 · 도로 배율 {config.RoadSpeedMultiplier:G} · " +
                               $"대원 {config.CrewSpeedCellsPerSecond:G} · 불도저 {config.DozerSpeedCellsPerSecond:G}(도로 배율 {config.DozerRoadSpeedMultiplier:G}) · " +
-                              $"항공기 {config.AircraftSpeedCellsPerSecond:G}(기종 구분 없음) · 유닛 속도 배율 {config.UnitSpeedScale:G}");
+                              $"항공기 공통 {config.AircraftSpeedCellsPerSecond:G} · 기종별 경 {config.AircraftSpeedFor(Units.AircraftKind.LightHeli):G} · " +
+                              $"중 {config.AircraftSpeedFor(Units.AircraftKind.MediumHeli):G} · SEAT {config.AircraftSpeedFor(Units.AircraftKind.Seat):G} · " +
+                              $"LAT {config.AircraftSpeedFor(Units.AircraftKind.Lat):G} · 유닛 속도 배율 {config.UnitSpeedScale:G}");
+            // DescribeBalance가 실제로 찍는 줄 — 「적용값 확인은 DescribeBalance」 규칙. 항공 줄만 뽑는다.
+            foreach (string line in config.DescribeBalance().Split('\n'))
+                if (line.Contains("속도 공통")) report.AppendLine("  DescribeBalance: " + line.Trim());
             report.AppendLine();
 
             var rows = new List<(string name, float cells, float sec)>();
@@ -8092,6 +8097,31 @@ namespace Bushfire.EditorTools
                         craft.OrderDrop(goalStraight);
                     var ma = RunUntil(grid, units, () => craft.Position, Center(goalStraight), 300f);
                     rows.Add(($"{craft.Name}", ma.cells, ma.sec));
+                }
+
+                // ── 선 살포 속도 — 선 60칸을 긋는 동안 적재가 주는 속도로 잰다(칸당 정해진 양) ──
+                // 틱당 한 칸이던 옛 코드는 어느 비행 속도에서도 10칸/초였다. 고친 뒤는 비행 속도와 같아야 한다.
+                foreach (Units.AircraftKind kind in new[] { Units.AircraftKind.Seat, Units.AircraftKind.Lat })
+                {
+                    var lineGrid = NewMeasurementGrid(config);
+                    var lineUnits = new Units.UnitManager(lineGrid, config);
+                    var lineStart = new Vector2Int(20, 60);
+                    lineUnits.SpawnAircraftForTest(kind, 1, Center(lineStart));
+                    var craft = lineUnits.Aircraft[lineUnits.Aircraft.Count - 1];
+                    var line = new List<Vector2Int>();
+                    for (int x = 40; x < 100; x++) line.Add(new Vector2Int(x, 60));   // 60칸 · 적재로 다 긋는다(SEAT 3,000L ÷ 셀당 30L · LAT 15,000 ÷ 250)
+                    craft.OrderLine(line);
+                    float perCell = kind == Units.AircraftKind.Seat ? config.RetardantLitresPerCell : config.LatLitresPerCell;
+                    float load0 = craft.Load, tFirst = -1f, tLast = -1f, t = 0f, lastLoad = craft.Load;
+                    while (t < 300f)
+                    {
+                        lineGrid.Tick(step); lineUnits.Tick(step, lineGrid); t += step;
+                        if (craft.Load < lastLoad) { if (tFirst < 0f) tFirst = t - step; tLast = t; lastLoad = craft.Load; }
+                        if (craft.Activity == Units.AircraftActivity.Returning || craft.Activity == Units.AircraftActivity.Idle) break;
+                    }
+                    float cellsDone = (load0 - craft.Load) / perCell;
+                    float dur = tLast - tFirst;
+                    rows.Add(($"{craft.Name} 선 살포", cellsDone, dur > 0f ? dur : -1f));
                 }
             }
 
@@ -8158,6 +8188,7 @@ namespace Bushfire.EditorTools
             if (truckRoad > 0f && air > 0f)
                 report.AppendLine($"  비 — 항공기 ÷ 소방차(도로) {air / truckRoad:F2} · 항공기 ÷ 소방차(오프로드) {air / truckOff:F2}. " +
                                   "참고(실제 · 자릿수만): 소방차 도로 60~80 km/h · 오프로드 20~30 · 헬기 200~250 · SEAT 250~300 · LAT 500~650.");
+            report.AppendLine("  「선 살포」 행 = 선 60칸을 긋는 속도(칸/초). 고치기 전(틱당 한 칸)은 비행 속도와 무관하게 10이었다.");
             report.AppendLine($"  불도저는 표준 편성에 없어 안 쟀다 — 같은 MoveToward를 지나는 상수 {config.DozerSpeedCellsPerSecond:G}셀/초(도로 ×{config.DozerRoadSpeedMultiplier:G}) = " +
                               $"{config.DozerSpeedCellsPerSecond / toGameMin:F1}셀/게임분(도로 {config.DozerSpeedCellsPerSecond * config.DozerRoadSpeedMultiplier / toGameMin:F1}).");
             report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/s는 1배속(1시뮬초 = 실시간 1초) 기준.");
@@ -14760,7 +14791,13 @@ namespace Bushfire.EditorTools
         /// 그쪽은 「선 명령이 헛도나」, 이쪽은 「기종이 점수를 움직이나」.
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Measure Aircraft Effect")]
-        public static void RunAircraftEffectBench()
+        public static void RunAircraftEffectBench() => RunAircraftEffectBench(null);
+
+        /// <summary>속도를 공통 22로 되돌려 돈다 — 선 살포 수정(틱당 한 칸 → 시간 예산)만의 효과를 애셋 속도(실제)와 가른다.</summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Aircraft Effect (speed 22)")]
+        public static void RunAircraftEffectBenchSpeed22() => RunAircraftEffectBench(AirSpeedCandidates[0]);
+
+        private static void RunAircraftEffectBench(AirSpeedSet? speedOverride)
         {
             var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("[항공 효과] ShopCatalog.asset이 없다."); return; }
@@ -14769,9 +14806,13 @@ namespace Bushfire.EditorTools
             var report = new StringBuilder();
             SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);
             if (head == null) return;
+            if (speedOverride.HasValue) ApplyAirSpeeds(head, speedOverride.Value);
             report.AppendLine($"[항공 효과] 미션 5 · 9 · 시드 {LargeFireSeeds.Length}개 · 표준 편성의 지상 부분 + 기종 하나씩 · " +
                               $"이탈 {EvacFastLabel} · 벤치 출동 ③ · {SpotFireLabel(head)} · 수익 ×{head.IgnitionRevenueMultiplier:G} · " +
                               $"상한 {head.LostPenaltyCapFraction:G} · 새 점수식(NetTotal)");
+            report.AppendLine($"  항공기 속도(경/중/SEAT/LAT 셀/초) {head.AircraftSpeedFor(Units.AircraftKind.LightHeli):G}/{head.AircraftSpeedFor(Units.AircraftKind.MediumHeli):G}/" +
+                              $"{head.AircraftSpeedFor(Units.AircraftKind.Seat):G}/{head.AircraftSpeedFor(Units.AircraftKind.Lat):G}" +
+                              (speedOverride.HasValue ? $" (벤치가 덮어씀: {speedOverride.Value.name})" : " (애셋)"));
             report.AppendLine("  짝 차이 = 같은 시드의 (조건 − 항공 없음). 비화 끔이라 차이가 곧 그 기종의 효과다.");
 
             foreach (int mission in new[] { 5, 9 })
@@ -14801,6 +14842,7 @@ namespace Bushfire.EditorTools
                     {
                         configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true, spotFire: false);
                         if (configs[i] == null) return;
+                        if (speedOverride.HasValue) ApplyAirSpeeds(configs[i], speedOverride.Value);
                         profiles[i] = make();
                     }
                     ScoreParts[] runs = RunMissionsParallel(configs, LargeFireSeeds, mission, 0, BenchParallelDegree,
@@ -15089,30 +15131,59 @@ namespace Bushfire.EditorTools
                 ScoreParts[] runs = RunMissionsParallel(configs2, LargeFireSeeds, mission, 0, BenchParallelDegree, profiles, evacMargin: EvacFastMargin);
 
                 report.AppendLine($"── 미션 {mission} · {ScaleLabel(mission)} ──");
-                report.AppendLine("  시드   방치A480   T10   T50   Tpk   | 통제t   실제소실 | 계수 지금   T10    T50    Tpk    S");
-                var f480 = new List<float>(); var f10 = new List<float>(); var f50 = new List<float>(); var fpk = new List<float>(); var fS = new List<float>();
+                report.AppendLine("  시드   방치A480    T5   T10   T20   T30   T50   Tpk   | 통제t   실제소실 | 계수 지금    T5   T10   T20   T30   T50   Tpk    S");
+                float[] fracs = { 0.05f, 0.10f, 0.20f, 0.30f, 0.50f };
+                var byFrac = new List<float>[fracs.Length];
+                var byFracIn = new List<float>[fracs.Length];    // 잡힌 판만
+                var byFracOut = new List<float>[fracs.Length];   // 못 잡은 판만
+                for (int f = 0; f < fracs.Length; f++) { byFrac[f] = new List<float>(); byFracIn[f] = new List<float>(); byFracOut[f] = new List<float>(); }
+                var f480 = new List<float>(); var fpk = new List<float>(); var fS = new List<float>();
+                var f480In = new List<float>(); var f480Out = new List<float>();
+                float kFast = -1f, kSlow = -1f, tFast = float.MaxValue, tSlow = -1f;   // 잡힌 판 중 가장 빠른 · 가장 느린 판의 T10 계수
+                var fastSlow = new float[fracs.Length, 2];
                 for (int i = 0; i < n; i++)
                 {
                     List<float> c = curves[i];
                     float a480 = c.Count > 0 ? c[c.Count - 1] : 0f;
-                    float T10 = TimeToReach(c, 0.10f * a480), T50 = TimeToReach(c, 0.50f * a480);
+                    var T = new float[fracs.Length];
+                    for (int f = 0; f < fracs.Length; f++) T[f] = TimeToReach(c, fracs[f] * a480);
                     float peak = 0f;
                     for (int j = 1; j < c.Count; j++) peak = Mathf.Max(peak, c[j] - c[j - 1]);
                     float Tpk = peak > 0f ? a480 / peak : limit;
                     bool contained = runs[i].firesControlled == runs[i].firesTotal;
                     float t = contained ? runs[i].controlGameMinutes : limit;
                     float idleLost = idleRuns[i].lostCells, realLost = runs[i].lostCells;
-                    float k480 = limit / (limit + t), k10 = T10 / (T10 + t), k50 = T50 / (T50 + t), kpk = Tpk / (Tpk + t);
+                    float k480 = limit / (limit + t), kpk = Tpk / (Tpk + t);
                     float kS = idleLost + realLost > 0f ? idleLost / (idleLost + realLost) : 1f;
-                    f480.Add(k480); f10.Add(k10); f50.Add(k50); fpk.Add(kpk); fS.Add(kS);
+                    var k = new float[fracs.Length];
+                    for (int f = 0; f < fracs.Length; f++)
+                    {
+                        k[f] = T[f] / (T[f] + t);
+                        byFrac[f].Add(k[f]);
+                        (contained ? byFracIn[f] : byFracOut[f]).Add(k[f]);
+                    }
+                    f480.Add(k480); fpk.Add(kpk); fS.Add(kS);
+                    (contained ? f480In : f480Out).Add(k480);
+                    if (contained && t < tFast) { tFast = t; for (int f = 0; f < fracs.Length; f++) fastSlow[f, 0] = k[f]; }
+                    if (contained && t > tSlow) { tSlow = t; for (int f = 0; f < fracs.Length; f++) fastSlow[f, 1] = k[f]; }
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "  {0,5}  {1,8:F0}  {2,5:F0} {3,5:F0} {4,5:F0}   | {5,5} {6,8:F0} |   {7,5:F2}  {8,5:F2}  {9,5:F2}  {10,5:F2}  {11,5:F2}",
-                        LargeFireSeeds[i], a480, T10, T50, Tpk, contained ? t.ToString("F1", CultureInfo.InvariantCulture) : "—", realLost,
-                        k480, k10, k50, kpk, kS));
+                        "  {0,5}  {1,8:F0}  {2,5:F0} {3,5:F0} {4,5:F0} {5,5:F0} {6,5:F0} {7,5:F0}   | {8,5} {9,8:F0} |   {10,5:F2} {11,5:F2} {12,5:F2} {13,5:F2} {14,5:F2} {15,5:F2} {16,5:F2} {17,5:F2}",
+                        LargeFireSeeds[i], a480, T[0], T[1], T[2], T[3], T[4], Tpk, contained ? t.ToString("F1", CultureInfo.InvariantCulture) : "—", realLost,
+                        k480, k[0], k[1], k[2], k[3], k[4], kpk, kS));
                 }
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  계수 분포(최소/중앙/최대) — 지금 {0} · T10 {1} · T50 {2} · Tpk {3} · S {4}",
-                    Dist(f480), Dist(f10), Dist(f50), Dist(fpk), Dist(fS)));
+                    "  전체(최소/중앙/최대) — 지금 {0} · T5 {1} · T10 {2} · T20 {3} · T30 {4} · T50 {5} · Tpk {6} · S {7}",
+                    Dist(f480), Dist(byFrac[0]), Dist(byFrac[1]), Dist(byFrac[2]), Dist(byFrac[3]), Dist(byFrac[4]), Dist(fpk), Dist(fS)));
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  잡힌 판 {0}개 — 지금 {1} · T5 {2} · T10 {3} · T20 {4} · T30 {5} · T50 {6}",
+                    f480In.Count, DistOrDash(f480In), DistOrDash(byFracIn[0]), DistOrDash(byFracIn[1]), DistOrDash(byFracIn[2]), DistOrDash(byFracIn[3]), DistOrDash(byFracIn[4])));
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  못 잡은 판 {0}개 — 지금 {1} · T5 {2} · T10 {3} · T20 {4} · T30 {5} · T50 {6}",
+                    f480Out.Count, DistOrDash(f480Out), DistOrDash(byFracOut[0]), DistOrDash(byFracOut[1]), DistOrDash(byFracOut[2]), DistOrDash(byFracOut[3]), DistOrDash(byFracOut[4])));
+                if (tSlow >= 0f)
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  잡힌 판 가장 빠름(t {0:F1}) 대 가장 느림(t {1:F1}) — T5 {2:F2}/{3:F2} · T10 {4:F2}/{5:F2} · T20 {6:F2}/{7:F2} · T30 {8:F2}/{9:F2} · T50 {10:F2}/{11:F2}",
+                        tFast, tSlow, fastSlow[0, 0], fastSlow[0, 1], fastSlow[1, 0], fastSlow[1, 1], fastSlow[2, 0], fastSlow[2, 1], fastSlow[3, 0], fastSlow[3, 1], fastSlow[4, 0], fastSlow[4, 1]));
                 report.AppendLine();
             }
             report.AppendLine("  읽기 — 계수가 1에 붙어 있으면 그 자는 미션 1~6에서 아무것도 안 깎는다(지금). 후보의 정의에 든 숫자(10% · 50%)는 상수 하나와 같다.");
@@ -15132,6 +15203,8 @@ namespace Bushfire.EditorTools
             var c = new List<float>(v); c.Sort();
             return string.Format(CultureInfo.InvariantCulture, "{0:F2}/{1:F2}/{2:F2}", c[0], c[c.Count / 2], c[c.Count - 1]);
         }
+
+        private static string DistOrDash(List<float> v) => v.Count == 0 ? "—" : Dist(v);
 
         /// <summary>
         /// 순항 고도에서 기체가 지형에 파묻히는 자리가 있는가.

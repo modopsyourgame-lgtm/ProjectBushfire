@@ -292,20 +292,39 @@ namespace Bushfire.Units
             else { hasTarget = false; Activity = AircraftActivity.Returning; }
         }
 
+        /// <summary>
+        /// 선을 따라가며 폭만큼 뿌린다. 한 칸당 정해진 양을 쓰므로 적재량이 곧 그을 수 있는 선의 길이다.
+        ///
+        /// <b>시간 예산으로 한 틱에 여러 칸을 잇는다(2026-09-21).</b> 전에는 틱마다 한 칸 — 칸에 닿으면 뿌리고
+        /// 반환해 남은 걸음을 버렸다. 계획 셀은 인접(1셀)이라 실효 살포 속도가 틱당 한 칸 = 10셀/초로
+        /// 비행 속도(22 · 실제값이면 100~200)보다 느렸고, 속도를 올려도 선은 안 빨라졌다 — 옛
+        /// <c>FireTruck.FollowRoute</c>(틱당 웨이포인트 하나)와 같은 모양. 지금은 <see cref="Unit.AdvanceToward"/>가
+        /// 칸에 닿으면 쓴 시간만 빼고 남은 예산으로 다음 칸을 잇는다. 「실제」 속도 LAT(200셀/초)은 한 틱에
+        /// 20칸을 긋는다. 실측은 <c>Probe Unit Speeds (measured)</c>의 「선 살포」 행.
+        /// </summary>
         private void TickLineSpray(float dt, FireGrid grid, SimConfig config)
         {
-            if (planIndex >= plannedLine.Count || Load <= 0f)
+            float budget = dt;
+            while (budget > 0f)
             {
-                hasTarget = false;
-                Activity = AircraftActivity.Returning;
-                return;
+                if (planIndex >= plannedLine.Count || Load <= 0f)
+                {
+                    hasTarget = false;
+                    Activity = AircraftActivity.Returning;
+                    return;
+                }
+
+                Vector2Int cell = plannedLine[planIndex];
+                if (!AdvanceToward(CellCenter(cell), SpeedOf(config), 1f, ref budget, config)) return;
+
+                SprayLineCell(cell, grid, config);
+                planIndex++;
             }
+        }
 
-            // 선을 따라가며 폭만큼 뿌린다. 한 칸당 정해진 양을 쓰므로 적재량이
-            // 곧 그을 수 있는 선의 길이다.
-            Vector2Int cell = plannedLine[planIndex];
-            if (!MoveToward(CellCenter(cell), SpeedOf(config), dt, grid, config, false)) return;
-
+        /// <summary>선의 한 칸에 뿌린다 — 지연제는 폭만큼 <c>ApplyRetardant</c>, LAT는 <c>DropWaterLine</c>.</summary>
+        private void SprayLineCell(Vector2Int cell, FireGrid grid, SimConfig config)
+        {
             if (CarriesRetardant)
             {
                 Vector2 along = PlanDirection();
@@ -330,8 +349,6 @@ namespace Bushfire.Units
                                    config.LatWetBlockSeconds);
                 Load = Mathf.Max(0f, Load - config.LatLitresPerCell);
             }
-
-            planIndex++;
         }
 
         // 한 칸씩 뿌리므로 매 틱 리스트를 새로 만들지 않는다.
