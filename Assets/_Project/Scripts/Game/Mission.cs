@@ -128,14 +128,22 @@ namespace Bushfire.Game
         public bool GraceExpired =>
             Phase == MissionPhase.Report && phaseClock >= config.ReportGraceSeconds;
 
+        /// <summary>
+        /// 발화 대기의 길이(시뮬 초). 대기 단계의 시계(<c>phaseClock</c>)가 여기에 닿으면
+        /// 발화한다. <b>「발화 전 명령」의 0점이 이 시각이다</b> — <see cref="NoteCommand"/>가
+        /// 대기 중 명령을 (phaseClock − 이 값)의 음수 게임분으로 남긴다. 셋(대기 판정 ·
+        /// 남은 분 · 첫 명령)이 같은 식을 따로 쓰던 것을 하나로 모았다.
+        /// </summary>
+        private float IgnitionWaitSeconds =>
+            config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
+
         /// <summary>발화까지 남은 게임 분. 허가 전이면 -1.</summary>
         public float MinutesUntilIgnition
         {
             get
             {
                 if (!armed || Phase != MissionPhase.Standby) return -1f;
-                float waitSeconds = config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
-                return Mathf.Max(0f, waitSeconds - phaseClock) * config.FireTimeScale / 60f;
+                return Mathf.Max(0f, IgnitionWaitSeconds - phaseClock) * config.FireTimeScale / 60f;
             }
         }
 
@@ -153,13 +161,25 @@ namespace Bushfire.Game
         public float AlertClickGameMinutes { get; private set; } = -1f;
 
         /// <summary>
-        /// 이 판에서 <b>첫 명령</b>이 나간 시각(경과 게임분). −1이면 명령이 없었다.
+        /// 이 판에서 <b>첫 명령</b>이 나간 시각(경과 게임분). <b>발화 전 명령이면 음수</b> —
+        /// 예정 발화 시각(대기가 차는 순간)을 0으로 놓은 값이라 −2.0(대기 2게임분의 첫 프레임)
+        /// ~ 0이다. 명령이 없었으면 <c>NaN</c>(<see cref="HasFirstCommand"/>로 본다). −1을
+        /// 「없음」으로 쓰던 것을 바꿨다 — 음수가 값이 되었으므로.
+        ///
+        /// <b>왜 음수를 남기나(2026-09-21 · 웹 클로드).</b> 발화 전 명령을 안 세면 가장 빠른
+        /// 플레이(카운트다운에 맞춰 미리 보내기)가 「명령 없음」으로 찍힌다 — 부호 뒤집힘.
+        /// 사람 9/17 둘째 세션 미션 1이 그것이었다(발화 전에 차를 보냈는데 「명령 없음 ·
+        /// 최초 방수 0.6」). 음수로 남기면 선배치가 값으로 보이고, 벤치 N(0이 바닥)과 대 볼 때
+        /// 「사람이 벤치보다 앞에 있었다」가 숫자로 드러난다.
         ///
         /// <b>이 값이 곧 N이다.</b> 단위가 벤치의 N(<c>firstOrderGameMinutes</c>)과 같은
         /// 게임분이므로 환산이 필요 없고, 배속을 올려 놓고 명령하면 그만큼 커진다 — 불이 실제로
         /// 겪은 시간이라는 뜻에서 그것이 맞는 값이다.
         /// </summary>
-        public float FirstCommandGameMinutes { get; private set; } = -1f;
+        public float FirstCommandGameMinutes { get; private set; } = float.NaN;
+
+        /// <summary>이 판에서 명령이 하나라도 나갔나. <see cref="FirstCommandGameMinutes"/>의 「없음」 판정.</summary>
+        public bool HasFirstCommand => !float.IsNaN(FirstCommandGameMinutes);
 
         /// <summary>
         /// 판을 가로질러 흐르는 계절 시계. <b>Mission이 들고 있는 이유</b> —
@@ -193,11 +213,21 @@ namespace Bushfire.Game
         /// 지나는 것은 <b>명령 네 종류</b>(화점 우클릭 · 살수 조준 · 방화선 ·
         /// 항공 선)이고, <b>긴급 이탈과 선택은 안 지난다.</b> 아무 일도 안 한
         /// 명령도 걸리므로 이 값은 <b>하한</b>이다 — 그쪽 주석을 같이 볼 것.
+        ///
+        /// <b>발화 대기 중 명령도 남긴다 — 음수로.</b> 대기가 찰 때 발화하므로
+        /// (phaseClock − 대기 길이)가 「예정 발화 몇 게임분 전」이다. 발화 허가가 없거나
+        /// (정산 중) 여름 창이 닫혔으면 예정 발화가 없어 안 남긴다 — 겨울 명령도 같다.
+        /// 발화 셀을 못 뽑아 한 틱 미끄러지는 경우는 0.04게임분 오차로 둔다.
         /// </summary>
         public void NoteCommand()
         {
-            if (Phase == MissionPhase.Active && FirstCommandGameMinutes < 0f)
+            if (HasFirstCommand) return;
+
+            if (Phase == MissionPhase.Active)
                 FirstCommandGameMinutes = ElapsedGameMinutes;
+            else if (Phase == MissionPhase.Standby && armed && !Season.Expired)
+                FirstCommandGameMinutes =
+                    (phaseClock - IgnitionWaitSeconds) * config.FireTimeScale / 60f;
         }
 
         public void Tick(float dt, FireGrid grid, UnitManager units, FireStation station)
@@ -227,8 +257,7 @@ namespace Bushfire.Game
             // 여기 한 줄이다.
             if (Season.Expired) return;
 
-            float waitSeconds = config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
-            if (phaseClock < waitSeconds) return;
+            if (phaseClock < IgnitionWaitSeconds) return;
 
             if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) return;
 
@@ -261,10 +290,9 @@ namespace Bushfire.Game
             ArrivalGameMinutes = -1f;
             HasFreshAlert = true;
 
-            // 판마다 되돌린다. 안 되돌리면 첫 판 값이 계속 남아
-            // 「사람이 늘 빨랐다」로 읽힌다.
-            AlertClickGameMinutes = -1f;
-            FirstCommandGameMinutes = -1f;
+            // 첫 명령·배너 클릭은 <b>여기서 되돌리지 않는다.</b> 발화 전 명령(음수)을
+            // 남기게 되면서 되돌리는 자리를 대기 진입(BeginNextFire)으로 옮겼다 —
+            // 여기서 지우면 방금 남긴 발화 전 값이 사라진다(부호 뒤집힘의 원인이 그것이었다).
 
             Debug.Log($"[발화 {MissionIndex + 1}번째] ({cell.x},{cell.y}) · " +
                       $"규모 ×{FireScale:F2} · 동시 {IgnitionCount}건 · " +
@@ -324,12 +352,16 @@ namespace Bushfire.Game
             // 같은 게임분이므로 그대로 대 볼 수 있다. 「−」는 안 누름/안 명령함이다.
             // 태그는 [반응]이었다 — 2026-09-17 사람 5판 중 2판이 0.0분이라 반응이 아니라
             // 카운트다운에 맞춘 예측이 섞인 값임이 드러나 [첫 명령]으로 바꿨다.
+            // 첫 명령이 음수면 발화 전(카운트다운 중) 명령이다 — 「(발화 전)」을 붙여
+            // 벤치 N(바닥 0)과 대 볼 때 부호를 놓치지 않게 한다.
             Debug.Log($"[첫 명령] 배너 클릭 " +
                       (AlertClickGameMinutes >= 0f
                           ? $"{AlertClickGameMinutes:F1}분" : "— (안 누름)") +
                       " · 첫 명령 " +
-                      (FirstCommandGameMinutes >= 0f
-                          ? $"{FirstCommandGameMinutes:F1}분" : "— (명령 없음)") +
+                      (!HasFirstCommand ? "— (명령 없음)"
+                          : FirstCommandGameMinutes < 0f
+                              ? $"{FirstCommandGameMinutes:F1}분 (발화 전)"
+                              : $"{FirstCommandGameMinutes:F1}분") +
                       $" · 최초 방수 " +
                       (ArrivalGameMinutes >= 0f
                           ? $"{ArrivalGameMinutes:F1}분" : "— (미도달)"));
@@ -411,6 +443,12 @@ namespace Bushfire.Game
             ContainedGameMinutes = -1f;
             arrived = false;
             ArrivalGameMinutes = -1f;
+
+            // 판마다 되돌린다. 안 되돌리면 첫 판 값이 계속 남아 「사람이 늘 빨랐다」로
+            // 읽힌다. 대기 진입에서 되돌려야 대기 중 명령(음수)이 발화를 넘어 남는다.
+            // 첫 판은 필드 초기값이 같은 뜻이다.
+            AlertClickGameMinutes = -1f;
+            FirstCommandGameMinutes = float.NaN;
         }
     }
 }

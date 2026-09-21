@@ -48,7 +48,7 @@ namespace Bushfire.EditorTools
         /// 옛 식 값(5바퀴 수렴): 18377 · 18680 · 18877 · 20214 · 23030 · 22327 · 25172 · 29830 · 24266 · 23477 · 28615.
         /// 미션 1~8은 같은 자릿수, 9~11은 반이다(오래 타는 판의 수익이 시간 계수로 준다).
         /// </summary>
-        private static readonly float[] EarnedPerMission =
+        internal static readonly float[] EarnedPerMission =   // internal: SimBench의 돈 분해가 누계를 읽는다
         {
             18253f, 18251f, 18246f, 19268f, 23948f,
             19626f, 23663f, 20159f, 12021f, 12077f, 13515f,

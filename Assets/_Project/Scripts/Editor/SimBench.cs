@@ -7905,6 +7905,265 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <summary>
+        /// 사람 계기 <c>Mission.FirstCommandGameMinutes</c>가 <b>발화 전 명령을 음수로</b> 남기는가.
+        ///
+        /// <b>왜 이 프로브가 있나.</b> 9/17 둘째 세션 미션 1에서 사람이 발화 전에 차를 보냈는데
+        /// 계기는 「명령 없음」을 찍었다 — 가장 빠른 플레이가 가장 느린 것으로 보이는 부호
+        /// 뒤집힘. 고친 뒤 판 하나의 단계 기계를 직접 돌려 다섯을 본다: 대기 첫 프레임 명령이
+        /// −(대기 길이) · 대기 도중 명령이 (경과 − 대기)의 음수 · 그 값이 발화를 넘어 남는가 ·
+        /// 발화 뒤 두 번째 명령이 첫 값을 안 덮는가 · 다음 판 진입에서 NaN으로 돌아가고 발화 뒤
+        /// 명령이 양수로 찍히는가. 판을 안 돌리므로 밀리초면 끝난다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe First Command Sign")]
+        public static void RunFirstCommandSignProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            float toGameMin = config.FireTimeScale / 60f;
+            float waitSec = config.IgnitionIntervalGameMinutes * 60f / config.FireTimeScale;
+            float step = config.TickInterval;
+            report.AppendLine("[첫 명령 부호] 발화 전 명령이 음수로 남는가 — 단계 기계 직접 구동");
+            report.AppendLine($"  발화 대기 {config.IgnitionIntervalGameMinutes:G}게임분 = {waitSec:F1}시뮬초 · 틱 {step:G}초");
+            report.AppendLine();
+
+            int fails = 0;
+            void Check(string what, bool ok, string got)
+            {
+                if (!ok) fails++;
+                report.AppendLine($"  {(ok ? "✔" : "✘")} {what} — {got}");
+            }
+
+            // ── 1. 대기 첫 프레임 명령 → −대기 길이 ──
+            {
+                var grid = NewGrid(config, 1);
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+                Check("시작 직후 명령 없음(NaN)", !mission.HasFirstCommand,
+                      $"HasFirstCommand {mission.HasFirstCommand}");
+                mission.NoteCommand();
+                float expect = -waitSec * toGameMin;
+                Check("대기 첫 프레임 명령 = −대기 길이",
+                      mission.HasFirstCommand && Mathf.Abs(mission.FirstCommandGameMinutes - expect) < 0.001f,
+                      $"{mission.FirstCommandGameMinutes:F2}분 (기대 {expect:F2})");
+            }
+
+            // ── 2~4. 대기 도중 명령 · 발화를 넘어 남는가 · 두 번째 명령이 안 덮는가 ──
+            {
+                var grid = NewGrid(config, 1);
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+                var units = new Units.UnitManager(grid, config);
+                float ticked = 0f;
+                for (int i = 0; i < 10; i++) { grid.Tick(step); units.Tick(step, grid); mission.Tick(step, grid, units, units.Station); ticked += step; }
+                Check("10틱 뒤에도 대기 단계", mission.Phase == Game.MissionPhase.Standby, $"{mission.Phase}");
+                mission.NoteCommand();
+                float expect = (ticked - waitSec) * toGameMin;
+                float first = mission.FirstCommandGameMinutes;
+                Check("대기 도중 명령 = (경과 − 대기)의 음수",
+                      first < 0f && Mathf.Abs(first - expect) < 0.001f, $"{first:F2}분 (기대 {expect:F2})");
+
+                int guard = 0;
+                while (mission.Phase == Game.MissionPhase.Standby && guard++ < 2000)
+                { grid.Tick(step); units.Tick(step, grid); mission.Tick(step, grid, units, units.Station); }
+                Check("발화했다", mission.Phase == Game.MissionPhase.Active, $"{mission.Phase} · {guard}틱");
+                Check("발화 뒤에도 발화 전 값이 남는다", mission.FirstCommandGameMinutes == first,
+                      $"{mission.FirstCommandGameMinutes:F2}분");
+
+                for (int i = 0; i < 30; i++) { grid.Tick(step); units.Tick(step, grid); mission.Tick(step, grid, units, units.Station); }
+                mission.NoteCommand();
+                Check("발화 뒤 두 번째 명령이 첫 값을 안 덮는다", mission.FirstCommandGameMinutes == first,
+                      $"{mission.FirstCommandGameMinutes:F2}분 (경과 {mission.ElapsedGameMinutes:F2})");
+
+                // ── 5. 다음 판 진입 → NaN · 발화 뒤 명령은 양수 ──
+                mission.BeginNextFire();
+                grid.ResetForNextFire();
+                units = new Units.UnitManager(grid, config);
+                Check("다음 판 진입에서 NaN으로 돌아간다", !mission.HasFirstCommand,
+                      $"HasFirstCommand {mission.HasFirstCommand}");
+                guard = 0;
+                while (mission.Phase == Game.MissionPhase.Standby && guard++ < 2000)
+                { grid.Tick(step); units.Tick(step, grid); mission.Tick(step, grid, units, units.Station); }
+                for (int i = 0; i < 25; i++) { grid.Tick(step); units.Tick(step, grid); mission.Tick(step, grid, units, units.Station); }
+                bool activeNow = mission.Phase == Game.MissionPhase.Active;
+                mission.NoteCommand();
+                Check("둘째 판 발화 뒤 명령은 양수 = 경과", activeNow
+                      && mission.FirstCommandGameMinutes > 0f
+                      && Mathf.Abs(mission.FirstCommandGameMinutes - mission.ElapsedGameMinutes) < 0.001f,
+                      $"{mission.FirstCommandGameMinutes:F2}분 (경과 {mission.ElapsedGameMinutes:F2} · {mission.Phase})");
+            }
+
+            report.AppendLine();
+            report.AppendLine(fails == 0 ? "  전부 통과." : $"  ✘ {fails}개 어긋남.");
+            report.AppendLine("  옛 로그(docs/human_play/Editor_20260917.log)는 [명령] 줄에 시각이 없어 값은 못 내고 부호만 낸다 —");
+            report.AppendLine("  둘째 세션 미션 1(2322 < 발화 2354) · 미션 2(2548 · 2560 < 발화 2592)는 이 계기로 음수, 미션 3은 발화 뒤 첫 프레임(0.0)이라 양수 그대로.");
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// <b>유닛 실효 속도 표</b> — 소방차(오프로드 · 도로 · 대각) · 대원 · 불도저 · 항공기 4종을
+        /// 실제로 움직여 셀/게임분으로 잰다. 사람의 관찰 「소방차가 너무 빠르다 · 항공기 효과가
+        /// 안 느껴진다」(2026-09-17)에 답하는 자다. 항공기 속도는 코드에 기종 구분이 없다
+        /// (<c>Aircraft.SpeedOf</c> = <c>aircraftSpeedCellsPerSecond</c> 하나) — 네 기종을 다 재어
+        /// 그것을 숫자로 보인다. 화면 px/s는 일반 줌(화면 세로 48셀 · 1080p → 22.5px/셀)과
+        /// 최대 확대(6셀 → 180px/셀) 둘, 1배속 기준(1시뮬초 = 실시간 1초).
+        ///
+        /// 오프로드·대각·항공기는 측정 격자(단일 연료 평지 · 도로 0)에서, 도로는 실제 지도
+        /// (시드 555)의 가장 긴 가로 도로 구간에서 잰다 — 직선 이동은 현재 셀 배율을 읽으므로
+        /// 구간 전부가 도로여야 25셀/초가 실현된다. 대원·불도저는 같은 <c>MoveToward</c>를
+        /// 지나는 상수라 같은 방식으로 한 번씩 잰다. 옛 「Probe Unit Speeds」(<c>RunSpeedTableProbe</c>)는
+        /// 애셋값을 환산만 하는 표다 — 이쪽은 유닛을 실제로 움직인다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Unit Speeds (measured)")]
+        public static void RunMeasuredUnitSpeedProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;   // 게임분 / 시뮬초
+            float cellM = config.CellSizeMeters;
+            var report = new StringBuilder();
+            report.AppendLine("[유닛 속도] 실제 이동으로 잰 실효 속도 · 1배속 실시간 = 시뮬초 · " +
+                              $"시간 배율 {config.FireTimeScale:G} · 셀 {cellM:G}m · 틱 {step:G}초");
+            report.AppendLine($"  애셋 — 소방차 {config.TruckSpeedCellsPerSecond:G}셀/초 · 도로 배율 {config.RoadSpeedMultiplier:G} · " +
+                              $"대원 {config.CrewSpeedCellsPerSecond:G} · 불도저 {config.DozerSpeedCellsPerSecond:G}(도로 배율 {config.DozerRoadSpeedMultiplier:G}) · " +
+                              $"항공기 {config.AircraftSpeedCellsPerSecond:G}(기종 구분 없음) · 유닛 속도 배율 {config.UnitSpeedScale:G}");
+            report.AppendLine();
+
+            var rows = new List<(string name, float cells, float sec)>();
+
+            // 시뮬 초를 세며 목표에 닿을 때까지 돌린다. 값은 <b>닿기 한 틱 전</b>까지의 이동 거리와
+            // 시간이다 — 마지막 틱은 남은 거리만큼만 가서 붙으므로(MoveToward의 snap) 그 틱을 넣으면
+            // 속도가 한 틱분 작게 나온다. 시작 자리는 유닛의 실제 위치(생성 오프셋 포함)에서 읽는다.
+            // 닿지 않으면 시간 -1.
+            (float cells, float sec) RunUntil(FireGrid grid, Units.UnitManager units, System.Func<Vector2> pos, Vector2 goal, float limit)
+            {
+                Vector2 p0 = pos();
+                float t = 0f, tPrev = 0f; Vector2 prev = p0;
+                while (t < limit)
+                {
+                    grid.Tick(step); units.Tick(step, grid); t += step;
+                    if (Vector2.Distance(pos(), goal) < 0.6f)
+                        return tPrev > 0f ? (Vector2.Distance(prev, p0), tPrev) : (Vector2.Distance(pos(), p0), t);
+                    tPrev = t; prev = pos();
+                }
+                return (0f, -1f);
+            }
+
+            Vector2 Center(Vector2Int c) => new Vector2(c.x + 0.5f, c.y + 0.5f);
+
+            // ── 1. 측정 격자 — 오프로드 직선 · 대각 · 대원 · 불도저 · 항공기 4종 ──
+            {
+                var grid = NewMeasurementGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var start = new Vector2Int(20, 100);
+                var goalStraight = new Vector2Int(120, 100);
+                var goalDiag = new Vector2Int(120, 200 - 1);   // (100, 99) 대각 — 140.7셀
+
+                var truck = units.Trucks[0];
+                truck.TeleportForTest(Center(start));
+                truck.OrderMove(goalStraight, null, 0f);
+                var m1 = RunUntil(grid, units, () => truck.Position, Center(goalStraight), 300f);
+                rows.Add(("소방차 오프로드 직선", m1.cells, m1.sec));
+
+                truck.TeleportForTest(Center(start));
+                truck.OrderMove(goalDiag, null, 0f);
+                var m2 = RunUntil(grid, units, () => truck.Position, Center(goalDiag), 300f);
+                rows.Add(("소방차 오프로드 대각", m2.cells, m2.sec));
+
+                if (units.Crews.Count > 0)
+                {
+                    var crew = units.Crews[0];
+                    crew.Position = Center(start);
+                    crew.OrderMove(goalStraight);
+                    var mc = RunUntil(grid, units, () => crew.Position, Center(goalStraight), 1200f);
+                    rows.Add(("대원 분대 도보", mc.cells, mc.sec));
+                }
+
+                foreach (Units.AircraftKind kind in new[] { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
+                                                             Units.AircraftKind.Seat, Units.AircraftKind.Lat })
+                {
+                    units.SpawnAircraftForTest(kind, 1, Center(start));
+                    var craft = units.Aircraft[units.Aircraft.Count - 1];
+                    if (craft.UsesLine)
+                        craft.OrderLine(new List<Vector2Int> { goalStraight, new Vector2Int(121, 100), new Vector2Int(122, 100) });
+                    else
+                        craft.OrderDrop(goalStraight);
+                    var ma = RunUntil(grid, units, () => craft.Position, Center(goalStraight), 300f);
+                    rows.Add(($"{craft.Name}", ma.cells, ma.sec));
+                }
+            }
+
+            // ── 2. 실제 지도 — 가장 긴 가로 도로 구간에서 소방차 직선 ──
+            {
+                var grid = NewGrid(config, 1);
+                int bestY = -1, bestX0 = 0, bestLen = 0;
+                for (int y = 0; y < grid.Height; y++)
+                {
+                    int run = 0;
+                    for (int x = 0; x <= grid.Width; x++)
+                    {
+                        bool road = x < grid.Width && grid.IsRoad(x, y);
+                        if (road) { run++; continue; }
+                        if (run > bestLen) { bestLen = run; bestY = y; bestX0 = x - run; }
+                        run = 0;
+                    }
+                }
+                report.AppendLine($"  도로 구간 — y={bestY} · x {bestX0}~{bestX0 + bestLen - 1} · {bestLen}셀 (시드 {LargeFireSeeds[0]} 지도)");
+                if (bestLen >= 20)
+                {
+                    var units = new Units.UnitManager(grid, config);
+                    var truck = units.Trucks[0];
+                    var a = new Vector2Int(bestX0 + 1, bestY);
+                    var b = new Vector2Int(bestX0 + bestLen - 2, bestY);
+                    truck.TeleportForTest(Center(a));
+                    truck.OrderMove(b, null, 0f);
+                    var mr = RunUntil(grid, units, () => truck.Position, Center(b), 300f);
+                    rows.Add(("소방차 도로 직선", mr.cells, mr.sec));
+
+                    // 같은 구간을 도로 A* 경로로 — FollowRoute(진입 셀 배율)도 같은 값이어야 한다
+                    truck.TeleportForTest(Center(a));
+                    var route = new Units.RoadPathfinder(grid).FindPath(grid, config, a, b);
+                    truck.OrderMove(b, route, 0f);
+                    var mr2 = RunUntil(grid, units, () => truck.Position, Center(b), 300f);
+                    rows.Add(("소방차 도로 A* 경로", mr2.cells, mr2.sec));
+                }
+            }
+
+            // ── 표 ──
+            const float pxNormal = 1080f / 48f, pxMax = 1080f / 6f;
+            report.AppendLine();
+            report.AppendLine("  유닛                    거리(셀)  시간(초)  셀/초   셀/게임분   m/게임분   게임시간 km/h   화면 px/s 48셀 / 6셀");
+            float truckRoad = -1f, truckOff = -1f, air = -1f;
+            foreach (var r in rows)
+            {
+                if (r.sec <= 0f)
+                {
+                    report.AppendLine($"  {r.name,-22}  {r.cells,8:F1}   ✘ 못 닿음");
+                    continue;
+                }
+                float cps = r.cells / r.sec;
+                float cpg = cps / toGameMin;
+                float mpg = cpg * cellM;
+                float kmh = mpg * 60f / 1000f;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-22}  {1,8:F1}  {2,8:F1}  {3,6:F2}  {4,9:F1}  {5,9:F0}  {6,13:F1}  {7,9:F0} / {8,5:F0}",
+                    r.name, r.cells, r.sec, cps, cpg, mpg, kmh, cps * pxNormal, cps * pxMax));
+                if (r.name == "소방차 도로 직선") truckRoad = cps;
+                if (r.name == "소방차 오프로드 직선") truckOff = cps;
+                if (air < 0f && (r.name.StartsWith("경헬") || r.name.StartsWith("Light"))) air = cps;
+            }
+            report.AppendLine();
+            if (truckRoad > 0f && air > 0f)
+                report.AppendLine($"  비 — 항공기 ÷ 소방차(도로) {air / truckRoad:F2} · 항공기 ÷ 소방차(오프로드) {air / truckOff:F2}. " +
+                                  "참고(실제 · 자릿수만): 소방차 도로 60~80 km/h · 오프로드 20~30 · 헬기 200~250 · SEAT 250~300 · LAT 500~650.");
+            report.AppendLine($"  불도저는 표준 편성에 없어 안 쟀다 — 같은 MoveToward를 지나는 상수 {config.DozerSpeedCellsPerSecond:G}셀/초(도로 ×{config.DozerRoadSpeedMultiplier:G}) = " +
+                              $"{config.DozerSpeedCellsPerSecond / toGameMin:F1}셀/게임분(도로 {config.DozerSpeedCellsPerSecond * config.DozerRoadSpeedMultiplier / toGameMin:F1}).");
+            report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/s는 1배속(1시뮬초 = 실시간 1초) 기준.");
+            Debug.Log(report.ToString());
+        }
+
         /// <remarks>
         /// 편성 — 소방차 3 · 대원 1 · 항공 없음(미션 1 편성). 유예 시계만 본다.
         /// </remarks>
@@ -12396,6 +12655,19 @@ namespace Bushfire.EditorTools
 
         // ══ 첫 명령 시각 N (옛 이름 「출동 지연」) ═════════════════════════
         //
+        // <b>정한 값 — 빠른 팔 2 · 느린 팔 4 (2026-09-21 · 웹 클로드).</b>
+        //   2 = 사람 브래킷 [0.6, 2.1](처음 보는 불 셋 · 미션 4~6 · 새 세계)의 상한이자
+        //       사다리 곡선의 어깨 끝. 상한을 고르는 이유는 「벤치가 사람보다 빠르지
+        //       않다」를 보장하기 위해서다. 0·1·2는 12시드로 한 덩어리(0.4σ · 0.5σ)라
+        //       어느 것을 골라도 크게 안 갈리는데 그중 가장 방어적인 값이 2이고,
+        //       2배속 플레이어도 일부 담는다.
+        //   4 = 2와 4가 절벽(2→4 · −43,024/게임분 · 짝 3.2σ)을 사이에 둔다 — 두 팔
+        //       규칙이 원하는 것이 그것이다. 10은 사람 브래킷의 5배라 판별력이
+        //       떨어지고, 18은 새 식에서 한 해 점수가 0과 구별되지 않는다
+        //       (12,213 ± 17,221 · 음수 시드 6/12).
+        //   둘 다 이미 잰 칸이라 새 벤치가 없다. 18은 지우지 않고 메뉴로 남긴다 —
+        //   <see cref="NoScoreArm"/>, 「점수 없는 팔」.
+        //
         // <b>이름을 바꿨다(2026-09-17 · 웹 클로드).</b> 게이트가 재는 사건은 「발화 뒤
         // 첫 명령이 나간 시각」이고, 사람 5판의 [첫 명령] 계기가 재는 것과 같은
         // 이름이어야 한다. 「반응」이라는 낱말은 뺐다 — 사람 5판 중 2판이 0.0분으로,
@@ -12420,29 +12692,38 @@ namespace Bushfire.EditorTools
         //                        이 프로젝트가 「사람이 화면을 읽고 판단하는 데
         //                        필요한 시간」으로 이미 한 번 고른 값이다
         //
-        // 둘(10·18)이 근거가 있는 값이고 4는 하한 표시다. 넷을 같이 놓으면
+        // 둘(10·18)이 근거가 있는 값이고 4는 하한 표시다 — <b>이것은 옛 결정(9/8)의
+        // 근거다.</b> 사람 5판(9/17)이 브래킷 [0.6, 2.1]을 내자 10·18은 둘 다 밖이 됐고,
+        // 사다리에 1·2 칸을 더 재어 2·4로 옮겼다(위 「정한 값」). 넷을 같이 놓으면
         // 이 구간에서 곡선이 평평한지 가파른지가 보인다.
         // 사람 브래킷 [0.5, 1.3](2026-09-17 · 새 세계 5판)이 0과 4 사이라 그 안의 칸이 없었다. 곡선의 모양을 보려고 둘을 더 둔다.
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 1)")]
         public static void RunSeasonLengthM1D1() => RunSeasonLength(new[] { 1 }, new[] { 1f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 2)")]
-        public static void RunSeasonLengthM1D2() => RunSeasonLength(new[] { 1 }, new[] { 2f });
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 2 · 빠른 팔)")]
+        public static void RunSeasonLengthM1D2() => RunSeasonLength(new[] { 1 }, new[] { DefaultFirstOrder });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 4)")]
-        public static void RunSeasonLengthM1D4() => RunSeasonLength(new[] { 1 }, new[] { 4f });
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 4 · 느린 팔)")]
+        public static void RunSeasonLengthM1D4() => RunSeasonLength(new[] { 1 }, new[] { SlowArm });
 
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 10)")]
         public static void RunSeasonLengthM1D10() => RunSeasonLength(new[] { 1 }, new[] { 10f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 18)")]
-        public static void RunSeasonLengthM1D18() => RunSeasonLength(new[] { 1 }, new[] { 18f });
+        /// <summary>
+        /// <b>점수 없는 팔.</b> 옛 느린 팔(정산 유예 45초 = 18게임분)이다. 새 식에서 한 해
+        /// 점수가 0과 구별되지 않고(12,213 ± 17,221 · 음수 시드 6/12) 재는 것이 「느린
+        /// 플레이의 점수」가 아니라 「못 잡은 판 몫」이라 팔에서 뺐다(2026-09-21). 메뉴는
+        /// 남긴다 — 난이도 물음(「비화 켬 미션 9는 절반이 음수」)을 다시 열 때 이 칸이 그
+        /// 물음의 대조군이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 first order 18 · 점수 없는 팔)")]
+        public static void RunSeasonLengthM1D18() => RunSeasonLength(new[] { 1 }, new[] { NoScoreArm });
 
         [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 first order 10)")]
         public static void RunSeasonLengthM9D10() => RunSeasonLength(new[] { 9 }, new[] { 10f });
 
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 first order 18)")]
-        public static void RunSeasonLengthM9D18() => RunSeasonLength(new[] { 9 }, new[] { 18f });
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m9 first order 18 · 점수 없는 팔)")]
+        public static void RunSeasonLengthM9D18() => RunSeasonLength(new[] { 9 }, new[] { NoScoreArm });
 
         /// <summary>발화 즉시 명령. 예전의 <c>active: true</c>다.</summary>
         private const float Immediate = 0f;
@@ -12451,28 +12732,39 @@ namespace Bushfire.EditorTools
         private const float Neglect = -1f;
 
         /// <summary>
-        /// <b>기본 첫 명령 시각.</b> 새 벤치는 이 값으로 돈다 — 인자를 안 넘기면
-        /// 이것이 걸린다. 「즉시」를 기본으로 두던 것을 바꾼 것이고,
-        /// 그 결정의 근거는 CLAUDE.md 「첫 명령 시각(옛 이름 출동 지연)」 절에 있다.
-        /// 값(10)은 사람 브래킷 밖이다 — 사람 5판 뒤 다시 정한다(같은 절).
+        /// <b>기본 첫 명령 시각 = 빠른 팔.</b> 새 벤치는 이 값으로 돈다 — 인자를 안 넘기면
+        /// 이것이 걸린다. 「즉시」를 기본으로 두던 것을 바꾼 것이고, 값의 근거는 위
+        /// 「정한 값 — 빠른 팔 2 · 느린 팔 4」와 CLAUDE.md 「첫 명령 시각」 절에 있다.
+        /// 옛 값 10(2026-09-08 · 알림 창 <c>ignitionAlertGameMinutes</c>)은 사람 브래킷
+        /// [0.6, 2.1] 밖이라 2026-09-21에 2로 옮겼다.
         ///
         /// <b>이 값 하나로 결론을 내지 않는다.</b> 점수·난이도 결론은
-        /// <see cref="SlowArm"/>(18)과 <b>두 줄로</b> 낸다 — 「기준선을 둘 둔다」가
+        /// <see cref="SlowArm"/>(4)과 <b>두 줄로</b> 낸다 — 「기준선을 둘 둔다」가
         /// 이탈에서 이미 내린 판결이고 첫 명령 시각은 같은 종류의 양이다.
         /// <c>Immediate</c>(초인)와 <c>Neglect</c>(무인)는 대조군이지
         /// 사람의 두 팔이 아니다.
         /// </summary>
-        private const float DefaultFirstOrder = 10f;
+        private const float DefaultFirstOrder = 2f;
 
-        /// <summary>느린 팔. <c>reportGraceSeconds</c> 45초의 게임분 환산이다.</summary>
-        private const float SlowArm = 18f;
+        /// <summary>
+        /// 느린 팔. 빠른 팔(2)과 절벽(2→4 · −43,024/게임분)을 사이에 둔 첫 칸이다.
+        /// 옛 값 18(<c>reportGraceSeconds</c> 45초의 게임분 환산)은 <see cref="NoScoreArm"/>으로 남겼다.
+        /// </summary>
+        private const float SlowArm = 4f;
+
+        /// <summary>
+        /// <b>점수 없는 팔(18).</b> 옛 느린 팔. 새 식에서 한 해 점수가 0과 구별되지 않아
+        /// (12,213 ± 17,221 · 음수 시드 6/12) 팔에서 뺐다 — 재는 것이 「느린 플레이의
+        /// 점수」가 아니라 「못 잡은 판 몫」이다. 메뉴로만 남는다(m1 · m9 first order 18).
+        /// </summary>
+        private const float NoScoreArm = 18f;
 
         /// <summary>
         /// <b>사람의 두 팔을 한 번에 낸다.</b> 결론을 낼 때 쓰는 기본 조합이다 —
-        /// 10과 18이 같은 방향이면 믿고, 갈리면 그 자체가 결과다.
+        /// 2와 4가 같은 방향이면 믿고, 갈리면 그 자체가 결과다.
         /// 대조군(0·방치)이 필요하면 아래 개별 메뉴를 따로 돌린다.
         /// </summary>
-        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 arms 10+18)")]
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (m1 arms 2+4)")]
         public static void RunSeasonLengthM1Arms() =>
             RunSeasonLength(new[] { 1 }, new[] { DefaultFirstOrder, SlowArm });
 
@@ -12531,6 +12823,8 @@ namespace Bushfire.EditorTools
             public int mission, simul, suppressed, lost, deaths, trucksLost, firesControlled, firesTotal;
             public float scale, multiplier, total, net, contain, controlMin, arrival, firstOrder, waterCost, revenue;
             public string cell;
+            // 점수 내역 — 돈 분해용. 수익항(연료 × 배율 × 시간 계수)과 플레이항(진화 · 지킨 땅 · 도달 · 통제 보너스)을 가른다.
+            public float suppressedPts, protectedPts, arrivalPts, containBonus, raw, timeFactor, scaleCost, sortie, dozerHire;
         }
 
         /// <summary>
@@ -12596,6 +12890,9 @@ namespace Bushfire.EditorTools
                         firstOrder = firstOrder, waterCost = s.WaterCost, revenue = s.FireRevenue,
                         deaths = s.CrewDeaths, trucksLost = s.TrucksLost,
                         firesControlled = s.FiresControlled, firesTotal = s.FiresTotal,
+                        suppressedPts = s.SuppressedPoints, protectedPts = s.ProtectedPoints, arrivalPts = s.ArrivalBonus,
+                        containBonus = s.ContainmentFractionBonus, raw = s.RawScore, timeFactor = s.RevenueTimeFactor,
+                        scaleCost = s.ScaleCost, sortie = s.SortieCost, dozerHire = s.DozerHireCost,
                     });
                 }
                 lastPhase = mission.Phase;
@@ -12668,9 +12965,11 @@ namespace Bushfire.EditorTools
             };
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            var rowsByCond = new List<List<HumanSeedRow>>();
             foreach (var c in conds)
             {
                 List<HumanSeedRow> rows = RunHumanSeedCondition(config, seed, catalog, Missions, c.delay, c.human, c.lat);
+                rowsByCond.Add(rows);
                 Game.PlayerProfile last = c.human ? HumanFleetFor(catalog, Missions) : SeasonFleet.ProfileFor(catalog, Missions);
                 report.AppendLine($"── {c.name} — 지연 {c.delay:F1}분 · 미션 {Missions} 편성 {FleetLabel(last, config)} ──");
                 report.AppendLine("  미션  발화셀     규모 동시  배율   화면점수   NetTotal 통제율 진화  잃은땅 통제분 최초방수 첫명령    물값    수익 순직 차량");
@@ -12699,9 +12998,109 @@ namespace Bushfire.EditorTools
                     HumanFirstCmd[i] < 0f ? "없음" : HumanFirstCmd[i].ToString("F1", CultureInfo.InvariantCulture)));
             }
             report.AppendLine(string.Format(CultureInfo.InvariantCulture, "  합계 화면점수 {0:N0} · 통제 100% {1}/{1}", hsum, Missions));
+
+            AppendMoneyDecomposition(report, config, catalog, conds[2].name, rowsByCond[2], rowsByCond, Missions);
+
             report.AppendLine($"  {sw.Elapsed.TotalSeconds:F0}초");
             Debug.Log(report.ToString());
         }
+
+        /// <summary>
+        /// <b>돈 분해</b> — 「돈이 너무 빨리 벌린다」(사람 · 2026-09-17)에 답하는 자. 사람 편성 조건의 여섯 판을
+        /// 수익항(발화 연료 금액 × 수익 배율 × 시간 계수)과 플레이항(진화 · 지킨 땅 · 도달 · 통제 보너스)으로
+        /// 가르고, 네 조건이 같은 판에서 플레이항을 얼마나 다르게 내는지(플레이 감도)와, 수익 배율 ×1이면
+        /// 얼마가 되는지, 상점 전체를 사는 데 몇 판이 드는지를 같이 낸다. 값은 안 정한다 — 구조만 수치로 낸다.
+        /// </summary>
+        private static void AppendMoneyDecomposition(StringBuilder report, SimConfig config, Game.ShopCatalog catalog,
+                                                     string condName, List<HumanSeedRow> rows,
+                                                     List<List<HumanSeedRow>> allConds, int missions)
+        {
+            float mult = config.IgnitionRevenueMultiplier;
+            report.AppendLine();
+            report.AppendLine($"── 돈 분해 · {condName} — NetTotal = (수익항 + 플레이항) × 배율 − 비용 ──");
+            report.AppendLine($"  수익항 = 발화 연료 금액 × 수익 배율 {mult:G} × 시간 계수(판 제한 ÷ (판 제한 + 통제 시각)). 플레이항 = 진화 셀 × 3 × √통제비율 + 지킨 땅 + 도달 + 통제 보너스.");
+            report.AppendLine("  미션   수익항  계수   배율  수익×배율   플레이항(진화/지킨땅/도달/통제)  플레이×배율   비용(물+출격+대여)   NetTotal   수익 몫");
+            float sumNet = 0f, sumRev = 0f, sumPlay = 0f, sumCost = 0f;
+            foreach (HumanSeedRow r in rows)
+            {
+                float play = r.suppressedPts + r.protectedPts + r.arrivalPts + r.containBonus;
+                float revM = r.revenue * r.multiplier, playM = play * r.multiplier;
+                float cost = revM + playM - r.net;   // 상한 안 비용 + 상한 밖 감점 전부 — 항등식으로 받는다
+                sumNet += r.net; sumRev += revM; sumPlay += playM; sumCost += cost;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,7:N0}  {2,4:F2}  {3,5:F2}  {4,9:N0}   {5,6:N0} ({6,3:F0}/{7,3:F0}/{8,4:F0}/{9,3:F0})    {10,9:N0}   {11,8:N0}            {12,9:N0}   {13,5:P0}",
+                    r.mission, r.revenue, r.timeFactor, r.multiplier, revM,
+                    play, r.suppressedPts, r.protectedPts, r.arrivalPts, r.containBonus, playM,
+                    cost, r.net, r.net != 0f ? revM / r.net : 0f));
+            }
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  합계   수익×배율 {0:N0} · 플레이×배율 {1:N0} · 비용 {2:N0} · NetTotal {3:N0} — 수익 몫 {4:P0} · 플레이 몫 {5:P0}",
+                sumRev, sumPlay, sumCost, sumNet, sumRev / sumNet, sumPlay / sumNet));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  수익 배율 ×1이면 같은 판이 {0:N0} (지금의 {1:P0}). 수익항의 시간 계수는 {2:F2}~{3:F2} — 잡힌 판은 거의 1이라 수익항이 「잡았나」만 센다.",
+                sumNet - sumRev * (1f - 1f / mult), (sumNet - sumRev * (1f - 1f / mult)) / sumNet,
+                MinOf(rows, r => r.timeFactor), MaxOf(rows, r => r.timeFactor)));
+
+            // 플레이 감도 — 같은 판에서 네 조건의 플레이항×배율 폭
+            report.AppendLine();
+            report.AppendLine("  플레이 감도 — 같은 판을 네 조건(표준·0 / 표준·0.5 / 사람·0.5 / 사람·LAT)으로 돌린 NetTotal의 최대−최소와, 그 판의 수익×배율");
+            report.AppendLine("  미션   NetTotal 최소 ~ 최대   폭   폭÷수익×배율");
+            float sumWidth = 0f;
+            for (int m = 0; m < missions; m++)
+            {
+                float lo = float.MaxValue, hi = float.MinValue, rev = 0f;
+                foreach (List<HumanSeedRow> cond in allConds)
+                {
+                    if (m >= cond.Count) continue;
+                    lo = Mathf.Min(lo, cond[m].net); hi = Mathf.Max(hi, cond[m].net);
+                    rev = cond[m].revenue * cond[m].multiplier;
+                }
+                sumWidth += hi - lo;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}   {1,9:N0} ~ {2,9:N0}  {3,6:N0}   {4,6:P1}", m + 1, lo, hi, hi - lo, rev > 0f ? (hi - lo) / rev : 0f));
+            }
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture, "  여섯 판 폭 합 {0:N0} — 합계 {1:N0}의 {2:P1}. 벤치가 낼 수 있는 플레이 차이는 이 폭 안이다.",
+                sumWidth, sumNet, sumWidth / sumNet));
+
+            // 상점 — 전부 사는 데 얼마 · 몇 판
+            int catalogTotal = 0, benchTotal = 0;
+            var lines = new List<string>();
+            foreach (Game.ShopItem item in catalog.Items)
+            {
+                if (item == null || item.maxLevel <= 0) continue;
+                int sum = 0;
+                for (int lv = 0; lv < item.maxLevel; lv++) sum += Game.ShopCatalog.PriceAt(item, lv);
+                catalogTotal += sum;
+                bool benchBuys = !(item.kind is Game.UpgradeKind.ExtraDozer or Game.UpgradeKind.Seat or Game.UpgradeKind.Lat or Game.UpgradeKind.FirebreakSpeed);
+                if (benchBuys) benchTotal += sum;
+                lines.Add($"{item.kind}×{item.maxLevel} {sum:N0}");
+            }
+            report.AppendLine();
+            report.AppendLine($"  상점 전부(최대 레벨까지) {catalogTotal:N0} — {string.Join(" · ", lines)}");
+            report.AppendLine($"  그중 벤치가 사는 품목(불도저 · SEAT · LAT · 방화선 속도 제외) {benchTotal:N0}. 사람 6판 획득 {SumOf(rows, r => r.total):N0} · " +
+                              $"12시드 표준 편성 한 바퀴 누계(미션 11까지) {CumulativeEarned(SeasonFleet.MaxMission):N0}.");
+            int reachAll = -1, reachBench = -1;
+            for (int m = 1; m <= SeasonFleet.MaxMission; m++)
+            {
+                float cum = CumulativeEarned(m);
+                if (reachBench < 0 && cum >= benchTotal) reachBench = m;
+                if (reachAll < 0 && cum >= catalogTotal) reachAll = m;
+            }
+            report.AppendLine($"  12시드 평균으로 벤치 품목 전부는 {(reachBench > 0 ? $"미션 {reachBench}판 뒤" : "미션 11까지 못 산다")} · " +
+                              $"상점 전부는 {(reachAll > 0 ? $"미션 {reachAll}판 뒤" : "미션 11까지 못 산다")} (수익 ×{mult:G}). " +
+                              $"×1이면 누계가 {CumulativeEarned(SeasonFleet.MaxMission) / mult:N0}쯤(수익이 대부분이라 거의 비례).");
+        }
+
+        private static float CumulativeEarned(int missions)
+        {
+            float cum = 0f;
+            for (int i = 0; i < missions && i < SeasonFleet.EarnedPerMission.Length; i++) cum += SeasonFleet.EarnedPerMission[i];
+            return cum;
+        }
+
+        private static float SumOf(List<HumanSeedRow> rows, System.Func<HumanSeedRow, float> f) { float v = 0f; foreach (var r in rows) v += f(r); return v; }
+        private static float MinOf(List<HumanSeedRow> rows, System.Func<HumanSeedRow, float> f) { float v = float.MaxValue; foreach (var r in rows) v = Mathf.Min(v, f(r)); return v; }
+        private static float MaxOf(List<HumanSeedRow> rows, System.Func<HumanSeedRow, float> f) { float v = float.MinValue; foreach (var r in rows) v = Mathf.Max(v, f(r)); return v; }
 
         /// <summary>표에 찍는 조건 이름. 세 갈래를 한 곳에서 정한다.</summary>
         private static string FirstOrderLabel(float delay) =>
@@ -12729,8 +13128,8 @@ namespace Bushfire.EditorTools
             report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
                               $"이탈 {EvacFastLabel} · 겨울엔 명령 없음 · {SpotFireLabel(head)} · " +
                               $"수익 ×{head.IgnitionRevenueMultiplier:G} · 상한 {head.LostPenaltyCapFraction:G}");
-            report.AppendLine($"  기본 첫 명령 시각 {DefaultFirstOrder:F0}게임분(옛 이름 출동 지연) · " +
-                              $"느린 팔 {SlowArm:F0}. 결론은 두 줄로 낸다 — " +
+            report.AppendLine($"  빠른 팔(기본) {DefaultFirstOrder:F0}게임분 · 느린 팔 {SlowArm:F0} · " +
+                              $"점수 없는 팔 {NoScoreArm:F0}(옛 느린 팔). 결론은 두 줄(빠른·느린)로 낸다 — " +
                               "즉시(0)와 방치는 대조군이지 사람이 아니다.");
 
             float scale = head.FireTimeScale;
@@ -14312,6 +14711,140 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 표준 편성의 지상 부분(소방차 증차 · 대원 · 물탱크 · 살수 · 이동 레벨)만 복사한 프로필.
+        /// 항공기는 0기다 — 위에 기종을 하나씩 얹어 짝 비교를 만든다.
+        /// </summary>
+        private static Game.PlayerProfile GroundOnlyProfile(Game.ShopCatalog catalog, Game.PlayerProfile source)
+        {
+            var profile = new Game.PlayerProfile(catalog);
+            profile.Earn(10_000_000f);
+            foreach (Game.UpgradeKind kind in new[] { Game.UpgradeKind.ExtraTruck, Game.UpgradeKind.ExtraCrew,
+                                                       Game.UpgradeKind.TankCapacity, Game.UpgradeKind.SprayRate,
+                                                       Game.UpgradeKind.MoveSpeed })
+                for (int i = 0; i < source.LevelOf(kind); i++) profile.TryBuy(kind, out _);
+            return profile;
+        }
+
+        /// <remarks>
+        /// 편성 — 미션 N 표준 편성(SeasonFleet)의 지상 부분 위에 기종을 하나씩 얹는다.
+        /// 이탈 빠름 · 벤치 출동 ③ · 비화 끔 · 새 점수식.
+        /// </remarks>
+        /// <summary>
+        /// <b>항공기 한 기종이 판에 얼마를 보태나</b> — 사람의 관찰 「항공기 효과가 안 느껴진다」
+        /// (2026-09-17)에 답하는 짝 A/B. 지상 편성은 그대로 두고 항공기만 0 · 경헬 1 · 중형 1 ·
+        /// SEAT 1(선) · LAT 1(선) · 표준(경헬 3 · 중형 2) · 표준 + SEAT + LAT으로 바꾼다.
+        /// 비화를 끄므로 같은 시드의 차이가 곧 그 기종의 효과다.
+        ///
+        /// 사람이 「효과가 없다」고 본 판은 미션 1~6(진화 1~7셀)이었다 — 그래서 미션 5(사람의 판)와
+        /// 미션 9(규모 ×3.0 · 벤치가 대개 못 잡는 조건) 둘을 돈다. 작은 불에서는 소방차만으로 잡혀
+        /// 항공기가 보탤 자리가 없다는 것이 숫자로 보여야 한다.
+        ///
+        /// <c>Measure Fixed Wing Line</c>(고정익 선 켬/끔 · 미션 1 지상 편성 · 이탈 없음)과 다른 자다 —
+        /// 그쪽은 「선 명령이 헛도나」, 이쪽은 「기종이 점수를 움직이나」.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Aircraft Effect")]
+        public static void RunAircraftEffectBench()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("[항공 효과] ShopCatalog.asset이 없다."); return; }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var report = new StringBuilder();
+            SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);
+            if (head == null) return;
+            report.AppendLine($"[항공 효과] 미션 5 · 9 · 시드 {LargeFireSeeds.Length}개 · 표준 편성의 지상 부분 + 기종 하나씩 · " +
+                              $"이탈 {EvacFastLabel} · 벤치 출동 ③ · {SpotFireLabel(head)} · 수익 ×{head.IgnitionRevenueMultiplier:G} · " +
+                              $"상한 {head.LostPenaltyCapFraction:G} · 새 점수식(NetTotal)");
+            report.AppendLine("  짝 차이 = 같은 시드의 (조건 − 항공 없음). 비화 끔이라 차이가 곧 그 기종의 효과다.");
+
+            foreach (int mission in new[] { 5, 9 })
+            {
+                Game.PlayerProfile standard = SeasonFleet.ProfileFor(catalog, mission);
+                var conditions = new List<(string name, System.Func<Game.PlayerProfile> make, bool lines)>
+                {
+                    ("항공 없음",        () => GroundOnlyProfile(catalog, standard), false),
+                    ("+경헬 1",          () => { var p = GroundOnlyProfile(catalog, standard); p.TryBuy(Game.UpgradeKind.LightHeli, out _); return p; }, false),
+                    ("+중형 1",          () => { var p = GroundOnlyProfile(catalog, standard); p.TryBuy(Game.UpgradeKind.MediumHeli, out _); return p; }, false),
+                    ("+SEAT 1 (선)",     () => { var p = GroundOnlyProfile(catalog, standard); p.TryBuy(Game.UpgradeKind.Seat, out _); return p; }, true),
+                    ("+LAT 1 (선)",      () => { var p = GroundOnlyProfile(catalog, standard); p.TryBuy(Game.UpgradeKind.Lat, out _); return p; }, true),
+                    ("표준 항공",        () => SeasonFleet.ProfileFor(catalog, mission), false),
+                    ("표준 + SEAT + LAT", () => { var p = SeasonFleet.ProfileFor(catalog, mission); p.Earn(10_000_000f); p.TryBuy(Game.UpgradeKind.Seat, out _); p.TryBuy(Game.UpgradeKind.Lat, out _); return p; }, true),
+                };
+
+                report.AppendLine();
+                report.AppendLine($"── 미션 {mission} · {ScaleLabel(mission)} · 지상 편성 {FleetLabel(GroundOnlyProfile(catalog, standard), head)} ──");
+                report.AppendLine("  조건                  편성(경/중/S/L)  점수 평균    중앙값   짝 차이 평균 ± SE   +/−/0   진화   소실  통제  통제분  물값   출격·임차  지연제  물띠");
+
+                var scoresByCond = new List<float[]>();
+                foreach (var (name, make, lines) in conditions)
+                {
+                    var configs = new SimConfig[LargeFireSeeds.Length];
+                    var profiles = new Game.PlayerProfile[LargeFireSeeds.Length];
+                    for (int i = 0; i < LargeFireSeeds.Length; i++)
+                    {
+                        configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true, spotFire: false);
+                        if (configs[i] == null) return;
+                        profiles[i] = make();
+                    }
+                    ScoreParts[] runs = RunMissionsParallel(configs, LargeFireSeeds, mission, 0, BenchParallelDegree,
+                                                            profiles, evacMargin: EvacFastMargin, orderLines: lines);
+
+                    var scores = new float[runs.Length];
+                    for (int i = 0; i < runs.Length; i++) scores[i] = runs[i].Final;
+                    scoresByCond.Add(scores);
+                    float[] baseline = scoresByCond[0];
+
+                    float mean = 0f, sup = 0f, lost = 0f, water = 0f, hire = 0f, ctrlMin = 0f;
+                    int controlled = 0, ret = 0, wet = 0, plus = 0, minus = 0, zero = 0;
+                    var diffs = new List<float>();
+                    for (int i = 0; i < runs.Length; i++)
+                    {
+                        mean += scores[i]; sup += runs[i].suppressedCells; lost += runs[i].lostCells;
+                        water += runs[i].waterCost; hire += runs[i].sortie + runs[i].dozerHire;
+                        ret += runs[i].coverage.retardantCells; wet += runs[i].coverage.wetBlockCells;
+                        if (runs[i].firesControlled == runs[i].firesTotal) { controlled++; ctrlMin += runs[i].controlGameMinutes; }
+                        float d = scores[i] - baseline[i];
+                        diffs.Add(d);
+                        if (d > 0.5f) plus++; else if (d < -0.5f) minus++; else zero++;
+                    }
+                    int n = runs.Length;
+                    mean /= n;
+                    var sorted = new List<float>(scores); sorted.Sort();
+                    float median = sorted[n / 2];
+                    float dMean = 0f; foreach (float d in diffs) dMean += d; dMean /= n;
+                    float dVar = 0f; foreach (float d in diffs) dVar += (d - dMean) * (d - dMean);
+                    float dSe = n > 1 ? Mathf.Sqrt(dVar / (n - 1)) / Mathf.Sqrt(n) : 0f;
+
+                    Game.PlayerProfile sample = make();
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,-20} {1,2}/{2,2}/{3,2}/{4,2}     {5,10:N0}  {6,9:N0}  {7,9:N0} ± {8,-7:N0}  {9,2}/{10,2}/{11,2}  {12,5:F0}  {13,5:F0}  {14,2}/{15,2}  {16,5:F0}  {17,6:N0}  {18,8:N0}  {19,5}  {20,5}",
+                        name, sample.LightHeliCount, sample.MediumHeliCount, sample.SeatCount, sample.LatCount,
+                        mean, median, dMean, dSe, plus, minus, zero,
+                        sup / n, lost / n, controlled, n, controlled > 0 ? ctrlMin / controlled : 0f,
+                        water / n, hire / n, ret / n, wet / n));
+                }
+
+                report.AppendLine();
+                report.Append("  시드별 점수   ");
+                foreach (var (name, _, _) in conditions) report.Append($"{name,-14}");
+                report.AppendLine();
+                for (int i = 0; i < LargeFireSeeds.Length; i++)
+                {
+                    report.Append($"  {LargeFireSeeds[i],5}         ");
+                    foreach (float[] col in scoresByCond) report.Append(string.Format(CultureInfo.InvariantCulture, "{0,-14:N0}", col[i]));
+                    report.AppendLine();
+                }
+            }
+
+            report.AppendLine();
+            report.AppendLine("  읽기 — 「통제분」은 다 잡은 판의 통제 시각(게임분) 평균. 「출격·임차」는 출격료 + 시간당 임차료(헬기) + 불도저 대여.");
+            report.AppendLine("  「+/−/0」은 같은 시드에서 항공 없음보다 점수가 오른/내린/같은(±0.5) 시드 수. 통제 n/12가 같은데 점수가 같으면");
+            report.AppendLine("  그 판은 항공기가 닿기 전에 지상이 잡은 것이다.");
+            report.AppendLine($"  {sw.Elapsed.TotalSeconds:F0}초");
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 순항 고도에서 기체가 지형에 파묻히는 자리가 있는가.
         ///
         /// 고도는 <b>바로 아래</b> 지표에서 재므로, 옆으로 뻗은 날개 밑이 솟아
@@ -14688,8 +15221,9 @@ namespace Bushfire.EditorTools
 
             report.AppendLine();
             report.AppendLine("  '틱당 셀'이 1.0 이상이면 그 유닛은 한 틱에 한 칸씩 <b>순간이동</b>한다.");
-            report.AppendLine("  FollowRoute가 한 틱에 경로 한 칸까지만 나아가므로 그 이상은 버려진다 —");
-            report.AppendLine("  즉 도로 배율이 소방차에게는 아무 효과가 없다.");
+            report.AppendLine("  (옛 문장 「FollowRoute가 한 틱에 경로 한 칸까지만 나아가므로 도로 배율이 소방차에게는");
+            report.AppendLine("   아무 효과가 없다」는 2026-09-15 7e695b5에서 고쳐졌다 — 걸음 이어쓰기로 도로 배율 2.5가");
+            report.AppendLine("   실현된다. 실측은 Probe Unit Speeds (measured) · Probe Route Timing.)");
             report.AppendLine();
 
             report.AppendLine("  배율별 틱당 셀 (1.0 미만이라야 부드럽게 움직인다)");
@@ -17829,7 +18363,8 @@ namespace Bushfire.EditorTools
                                                         Game.PlayerProfile[] profiles = null,
                                                         bool idle = false,
                                                         System.Action<FireGrid> prepare = null,
-                                                        float evacMargin = 0f)
+                                                        float evacMargin = 0f,
+                                                        bool orderLines = false)
         {
             if (configs.Length > 0 && configs[0] != null) LogSettingsOnce(SettingsOf(configs[0], missionNumber));
             int count = configs.Length;
@@ -17855,6 +18390,7 @@ namespace Bushfire.EditorTools
                     {
                         results[k] = RunMissionWith(configs[k], seeds[k], missionNumber, helis,
                                                     profiles != null ? profiles[k] : null,
+                                                    orderLines: orderLines,
                                                     idle: idle, prepare: prepare,
                                                     evacMargin: evacMargin);
                     }

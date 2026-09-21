@@ -1,0 +1,1308 @@
+[Licensing::Module] Trying to connect to existing licensing client channel...
+Built from '6000.3/staging' branch; Version is '6000.3.14f1 (d68c3f99a318) revision 14060607'; Using compiler version '194234433'; Build Type 'Release'
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-jongh" at "2026-09-17T04:01:14.4083208Z"
+OS: 'Windows 11  (10.0.26200) Core' Language: 'ko' Physical Memory: 16107 MB
+BatchMode: 0, IsHumanControllingUs: 1, StartBugReporterOnCrash: 1, Is64bit: 1
+System  architecture: x64
+Process architecture: x64
+Date: 2026-09-17T04:01:14Z
+
+COMMAND LINE ARGUMENTS:
+C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Unity.exe
+-projectpath
+C:\Unity\ProjectMine
+-acceptSoftwareTermsForThisRunOnly
+-useHub
+-hubIPC
+-cloudEnvironment
+production
+-licensingIpc
+LicenseClient-jongh
+-hubSessionId
+6d8b4f6a-54f2-4e3c-88ee-9ae8792dc9f3
+-accessToken
+e7i6FbcOtlnIzQvI409p8vWXa6kDb06iW9BBl1BygeE00df
+Successfully changed project path to: C:\Unity\ProjectMine
+C:/Unity/ProjectMine
+[UnityMemory] Configuration Parameters - Can be set up in boot.config
+    "memorysetup-temp-allocator-size-nav-mesh-worker=65536"
+    "memorysetup-temp-allocator-size-audio-worker=65536"
+    "memorysetup-temp-allocator-size-gfx=262144"
+    "memorysetup-allocator-temp-initial-block-size-main=262144"
+    "memorysetup-allocator-temp-initial-block-size-worker=262144"
+    "memorysetup-temp-allocator-size-background-worker=32768"
+    "memorysetup-temp-allocator-size-job-worker=262144"
+    "memorysetup-temp-allocator-size-preload-manager=33554432"
+    "memorysetup-temp-allocator-size-gi-baking-worker=262144"
+    "memorysetup-temp-allocator-size-gi-baking-worker=262144"
+    "memorysetup-temp-allocator-size-gi-baking-worker=262144"
+    "memorysetup-temp-allocator-size-gi-baking-worker=262144"
+    "memorysetup-temp-allocator-size-gi-baking-worker=262144"
+    "memorysetup-bucket-allocator-granularity=16"
+    "memorysetup-bucket-allocator-bucket-count=8"
+    "memorysetup-bucket-allocator-block-size=33554432"
+    "memorysetup-bucket-allocator-block-count=8"
+    "memorysetup-main-allocator-block-size=16777216"
+    "memorysetup-thread-allocator-block-size=16777216"
+    "memorysetup-gfx-main-allocator-block-size=16777216"
+    "memorysetup-gfx-thread-allocator-block-size=16777216"
+    "memorysetup-cache-allocator-block-size=4194304"
+    "memorysetup-typetree-allocator-block-size=2097152"
+    "memorysetup-profiler-bucket-allocator-granularity=16"
+    "memorysetup-profiler-bucket-allocator-bucket-count=8"
+    "memorysetup-profiler-bucket-allocator-block-size=33554432"
+    "memorysetup-profiler-bucket-allocator-block-count=8"
+    "memorysetup-profiler-allocator-block-size=16777216"
+    "memorysetup-profiler-editor-allocator-block-size=1048576"
+    "memorysetup-temp-allocator-size-main=16777216"
+    "memorysetup-job-temp-allocator-block-size=2097152"
+    "memorysetup-job-temp-allocator-block-size-background=1048576"
+    "memorysetup-job-temp-allocator-reduction-small-platforms=262144"
+    "memorysetup-temp-allocator-size-cloud-worker=32768"
+Player connection [24784]  Target information:
+
+Player connection [24784]  * "[IP] 10.2.22.31 [Port] 55504 [Flags] 2 [Guid] 2152941675 [EditorId] 2152941675 [Version] 1048832 [Id] WindowsEditor(7,�����) [Debug] 1 [PackageName] WindowsEditor [ProjectName] Editor" 
+
+Player connection [24784] Host joined multi-casting on [225.0.0.222:54997]...
+Player connection [24784] Host joined alternative multi-casting on [225.0.0.222:34997]...
+Input System module state changed to: Initialized.
+[Physics::Module] Initialized fallback backend.
+[Physics::Module] Id: 0xdecafbad
+[Licensing::Client] Error: HandshakeResponse reported an error:
+	ResponseCode: 505
+	ResponseStatus: Unsupported protocol version '1.18.1'.
+[Licensing::Module] Error: Failed to handshake to channel: "LicenseClient-jongh"
+[Licensing::IpcConnector] LicenseClient-jongh channel disconnected successfully.
+[Licensing::IpcConnector] Channel LicenseClient-jongh-6000.3.14 doesn't exist
+[Licensing::Module] Successfully launched the LicensingClient (PId: 30608)
+[Package Manager] Connected to IPC stream "Upm-8072" after 0.0 seconds.
+[Licensing::Module] Licensing is not yet initialized.
+Starting IPC server.
+Waiting for clients to connect on \\.\pipe\Unity-LicenseClient-jongh-6000.3.14, press Ctrl-C to exit.
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-jongh-6000.3.14" at "2026-09-17T04:01:19.0635513Z"
+[Licensing::Client] Handshaking with LicensingClient:
+  Version:                 1.18.1+9fbee8e
+  Session Id:              2ea26317fc1f4044a227de1baa805ee1
+  Correlation Id:          07ed5cff47375ae682712767b5cf7467
+  External correlation Id: 7255984185806095776
+  Machine Id:              hmCbX9YvUM1IT1p42TJHTCdLA2U=
+[Licensing::Module] Successfully connected to LicensingClient on channel: "LicenseClient-jongh-6000.3.14" (connect: 0.57s, validation: 0.09s, handshake: 5.00s)
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-jongh-6000.3.14-notifications" at "2026-09-17T04:01:24.1465505Z"
+[Licensing::Module] Connected to LicensingClient (PId: 30608, launch time: 0.02, total connection time: 5.65s)
+[Licensing::Client] Successfully updated the access token
+[Licensing::Module] Successfully updated the access token e7i6FbcOtl...
+[Licensing::Client] Successfully resolved entitlement details
+[Licensing::Module] License group:
+  Id: 14569788068305-UnityPersXXXX
+  Product: Unity Personal
+  Type: Assigned
+  Expiration: Unlimited
+[Licensing::Client] Successfully updated license, isAsync: True, time: 0.02
+[Licensing::Client] Successfully resolved entitlement details
+[Licensing::Module] Licensing Background thread has ended after 9.80s
+[Licensing::Module] Licensing is initialized (took 5.64s).
+[Licensing::Client] Successfully resolved entitlement details
+Library Redirect Path: Library/
+[Physics::Module] Selected backend.
+[Physics::Module] Name: PhysX
+[Physics::Module] Id: 0xf2b8ea05
+[Physics::Module] SDK Version: 4.1.2
+[Physics::Module] Integration Version: 1.0.0
+[Physics::Module] Threading Mode: Multi-Threaded
+Artifact Garbage Collection - Removed 1 unused hashed content files
+Refreshing native plugins compatible for Editor in 2.21 ms, found 0 plugins.
+Preloading 0 native plugins for Editor in 0.00 ms.
+Initialize engine version: 6000.3.14f1 (d68c3f99a318)
+[Subsystems] Discovering subsystems at path C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/Resources/UnitySubsystems
+[Subsystems] Discovering subsystems at path C:/Unity/ProjectMine/Assets
+[D3D12 Device Filter] Vendor Name: Intel
+[D3D12 Device Filter] Device Name: Intel(R) Iris(R) Xe Graphics
+[D3D12 Device Filter] Driver Version: 32.0.101.7076
+[D3D12 Device Filter] Feature Level: 12.1
+[D3D12 Device Filter] Graphics Memory: 8053 MB
+[D3D12 Device Filter] Processor Count: 16
+[D3D12 Device Filter] Device Type: Integrated
+[D3D12 Device Filter] D3D12 API denied by user filter: {"Vendor": "Intel", "Device Type:": Integrated}
+GfxDevice: creating device client; kGfxThreadingModeThreaded
+Direct3D:
+    Version:  Direct3D 11.0 [level 11.1]
+    Renderer: Intel(R) Iris(R) Xe Graphics (ID=0xa7a0)
+    Vendor:   Intel
+    VRAM:     8053 MB
+    Driver:   32.0.101.7076
+Initialize mono
+Mono path[0] = 'C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/Managed'
+Mono path[1] = 'C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/MonoBleedingEdge/lib/mono/unityjit-win32'
+Mono config path = 'C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/MonoBleedingEdge/etc'
+Using monoOptions --debugger-agent=transport=dt_socket,embedding=1,server=y,suspend=n,address=127.0.0.1:56072
+Using cacheserver namespaces - metadata:defaultmetadata, artifacts:defaultartifacts
+Using cacheserver namespaces - metadata:defaultmetadata, artifacts:defaultartifacts
+ImportWorker Server TCP listen port: 0
+AcceleratorClientConnectionCallback - disconnected - :0
+Begin MonoManager ReloadAssembly
+Registering precompiled unity dll's ...
+Register platform support module: C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/PlaybackEngines/WebGLSupport/UnityEditor.WebGL.Extensions.dll
+Register platform support module: C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/PlaybackEngines/WindowsStandaloneSupport/UnityEditor.WindowsStandalone.Extensions.dll
+[Licensing::Client] Successfully resolved entitlement details
+Register platform support module: C:/Program Files/Unity/Hub/Editor/6000.3.14f1/Editor/Data/PlaybackEngines/AndroidPlayer/UnityEditor.Android.Extensions.dll
+Registered in 0.543930 seconds.
+- Loaded All Assemblies, in 12.646 seconds
+Native extension for Android target not found
+Native extension for WindowsStandalone target not found
+Native extension for WebGL target not found
+Package Manager log level set to [2]
+ScheduleIndexationOnStartup MainProcess:False IndexOnStartup:True
+Mono: successfully reloaded assembly
+- Finished resetting the current domain, in  0.482 seconds
+Domain Reload Profiling: 13124ms
+	BeginReloadAssembly (9683ms)
+		ExecutionOrderSort (0ms)
+		DisableScriptedObjects (0ms)
+		BackupInstance (0ms)
+		ReleaseScriptingObjects (0ms)
+		CreateAndSetChildDomain (11ms)
+	RebuildCommonClasses (484ms)
+	RebuildNativeTypeToScriptingClass (11ms)
+	initialDomainReloadingComplete (602ms)
+	LoadAllAssembliesAndSetupDomain (1862ms)
+		LoadAssemblies (9674ms)
+		RebuildTransferFunctionScriptingTraits (0ms)
+		AnalyzeDomain (1846ms)
+			TypeCache.Refresh (1844ms)
+				TypeCache.ScanAssembly (1568ms)
+			BuildScriptInfoCaches (0ms)
+			ResolveRequiredComponents (1ms)
+	FinalizeReload (483ms)
+		ReleaseScriptCaches (0ms)
+		RebuildScriptCaches (0ms)
+		SetupLoadedEditorAssemblies (438ms)
+			LogAssemblyErrors (0ms)
+			InitializePlatformSupportModulesInManaged (133ms)
+			SetLoadedEditorAssemblies (3ms)
+			BeforeProcessingInitializeOnLoad (70ms)
+			ProcessInitializeOnLoadAttributes (138ms)
+			ProcessInitializeOnLoadMethodAttributes (93ms)
+			AfterProcessingInitializeOnLoad (0ms)
+			EditorAssembliesLoaded (1ms)
+		ExecutionOrderSort2 (0ms)
+		AwakeInstancesAfterBackupRestoration (0ms)
+[Licensing::Client] Successfully resolved entitlement details
+Application.AssetDatabase Initial Refresh Start
+[Package Manager] Restoring resolved packages state from cache
+[Licensing::Client] Successfully resolved entitlement details
+[Package Manager] Registered 57 packages:
+  Packages from [https://packages.unity.com]:
+    com.unity.ai.navigation@2.0.12 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.ai.navigation@734c2c4c5591)
+    com.unity.collab-proxy@2.12.4 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.collab-proxy@0b1559bcd34e)
+    com.unity.ide.rider@3.0.39 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.ide.rider@4504839d03f7)
+    com.unity.ide.visualstudio@2.0.26 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.ide.visualstudio@a99d56dec63f)
+    com.unity.inputsystem@1.19.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.inputsystem@21a28c3a6c83)
+    com.unity.timeline@1.8.12 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.timeline@8cd8509afae5)
+    com.unity.visualscripting@1.9.11 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.visualscripting@8bed5ad90189)
+    com.unity.searcher@4.9.4 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.searcher@d45a78918735)
+    com.unity.burst@1.8.29 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.burst@6bb9aca3ef38)
+    com.unity.mathematics@1.3.3 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.mathematics@19a9377c4ffa)
+    com.unity.collections@2.6.5 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.collections@12999e356c23)
+    com.unity.nuget.mono-cecil@1.11.6 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.nuget.mono-cecil@ecb9724e46ff)
+    com.unity.test-framework.performance@3.4.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.test-framework.performance@aa81a99c4a75)
+  Built-in packages:
+    com.unity.multiplayer.center@1.0.1 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.multiplayer.center@f01f4ba8d00a)
+    com.unity.render-pipelines.universal@17.3.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.render-pipelines.universal@3b809f23691d)
+    com.unity.test-framework@1.6.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.test-framework@aebcb98460c6)
+    com.unity.ugui@2.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.ugui@8ccc29d23a79)
+    com.unity.modules.accessibility@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.accessibility)
+    com.unity.modules.adaptiveperformance@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.adaptiveperformance)
+    com.unity.modules.ai@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.ai)
+    com.unity.modules.androidjni@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.androidjni)
+    com.unity.modules.animation@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.animation)
+    com.unity.modules.assetbundle@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.assetbundle)
+    com.unity.modules.audio@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.audio)
+    com.unity.modules.cloth@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.cloth)
+    com.unity.modules.director@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.director)
+    com.unity.modules.imageconversion@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.imageconversion)
+    com.unity.modules.imgui@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.imgui)
+    com.unity.modules.jsonserialize@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.jsonserialize)
+    com.unity.modules.particlesystem@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.particlesystem)
+    com.unity.modules.physics@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.physics)
+    com.unity.modules.physics2d@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.physics2d)
+    com.unity.modules.screencapture@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.screencapture)
+    com.unity.modules.terrain@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.terrain)
+    com.unity.modules.terrainphysics@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.terrainphysics)
+    com.unity.modules.tilemap@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.tilemap)
+    com.unity.modules.ui@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.ui)
+    com.unity.modules.uielements@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.uielements)
+    com.unity.modules.umbra@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.umbra)
+    com.unity.modules.unityanalytics@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.unityanalytics)
+    com.unity.modules.unitywebrequest@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.unitywebrequest)
+    com.unity.modules.unitywebrequestassetbundle@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.unitywebrequestassetbundle)
+    com.unity.modules.unitywebrequestaudio@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.unitywebrequestaudio)
+    com.unity.modules.unitywebrequesttexture@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.unitywebrequesttexture)
+    com.unity.modules.unitywebrequestwww@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.unitywebrequestwww)
+    com.unity.modules.vectorgraphics@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.vectorgraphics)
+    com.unity.modules.vehicles@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.vehicles)
+    com.unity.modules.video@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.video)
+    com.unity.modules.vr@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.vr)
+    com.unity.modules.wind@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.wind)
+    com.unity.modules.xr@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.xr)
+    com.unity.modules.subsystems@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.subsystems)
+    com.unity.modules.hierarchycore@1.0.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.modules.hierarchycore)
+    com.unity.ext.nunit@2.0.5 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.ext.nunit@d8c07649098d)
+    com.unity.render-pipelines.core@17.3.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.render-pipelines.core@02dfbe8e43de)
+    com.unity.shadergraph@17.3.0 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.shadergraph@28ee1cc75774)
+    com.unity.render-pipelines.universal-config@17.0.3 (location: C:\Unity\ProjectMine\Library\PackageCache\com.unity.render-pipelines.universal-config@8dc1aab4af1d)
+[Subsystems] No new subsystems found in resolved package list.
+[Package Manager] Done registering packages in 0.07 seconds
+[ScriptCompilation] Requested script compilation because: Assetdatabase observed changes in script compilation related files
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:80
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\Unity\ProjectMine\
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/Ping application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/Ping'
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/Ping'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/Ping application/grpc - - 200 - application/grpc 52.7269ms
+Starting: C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\Tools\BuildPipeline\bee_backend.exe --ipc --defer-dag-verification --dagfile="Library/Bee/1900b0aE.dag" --continue-on-failure --profile="Library/Bee/backend1.traceevents" ScriptAssemblies
+WorkingDir: C:/Unity/ProjectMine
+ExitCode: 4 Duration: 0s417ms
+Rebuilding DAG because FileSignature timestamp changed: Library/Bee/1900b0aE-inputdata.json
+*** Tundra requires additional run (0.30 seconds), 0 items updated, 502 evaluated
+Starting: C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\netcorerun\netcorerun.exe "C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\Tools\BuildPipeline\ScriptCompilationBuildProgram.exe" "Library/Bee/1900b0aE.dag.json" "Library/Bee/1900b0aE-inputdata.json" "Library\Bee\buildprogram0.traceevents"
+WorkingDir: C:/Unity/ProjectMine
+ExitCode: 0 Duration: 2s373ms
+Starting: C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\Tools\BuildPipeline\bee_backend.exe --ipc --defer-dag-verification --dagfile="Library/Bee/1900b0aE.dag" --continue-on-failure --dagfilejson="Library\Bee\1900b0aE.dag.json" --profile="Library/Bee/backend2.traceevents" ScriptAssemblies
+WorkingDir: C:/Unity/ProjectMine
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/ConfigurePostProcessors application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/ConfigurePostProcessors'
+warn: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Assembly system.runtime.interopservices.windowsruntime has duplicate hint path. Ignoring "C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\UnityReferenceAssemblies\unity-4.8-api\Facades\System.Runtime.InteropServices.WindowsRuntime.dll" in favor of "C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\NetStandard\Extensions\2.0.0\System.Runtime.InteropServices.WindowsRuntime.dll"
+warn: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Assembly system.componentmodel.composition has duplicate hint path. Ignoring "C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\UnityReferenceAssemblies\unity-4.8-api\System.ComponentModel.Composition.dll" in favor of "C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\NetStandard\compat\2.1.0\shims\netfx\System.ComponentModel.Composition.dll"
+info: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Resolved Unity.Burst.Cecil, Version=0.11.6.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e with Library\PackageCache\com.unity.burst@6bb9aca3ef38\Unity.Burst.CodeGen\Unity.Burst.Cecil.dll
+info: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Resolved Mono.Cecil, Version=0.11.5.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e with Library\PackageCache\com.unity.nuget.mono-cecil@ecb9724e46ff\Mono.Cecil.dll
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/ConfigurePostProcessors'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/ConfigurePostProcessors application/grpc - - 200 - application/grpc 882.2749ms
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.dll, with 137 defines and 280 references
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running Unity.Jobs.CodeGen.JobsILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc - - 200 - application/grpc 134.9154ms
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.PlayTests.dll, with 137 defines and 263 references
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running Unity.Jobs.CodeGen.JobsILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc - - 200 - application/grpc 9.3754ms
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.Editor.dll, with 135 defines and 289 references
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running Unity.Jobs.CodeGen.JobsILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc - - 200 - application/grpc 8.0072ms
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.EditTests.dll, with 135 defines and 273 references
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running Unity.Jobs.CodeGen.JobsILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc - - 200 - application/grpc 8.7159ms
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      Processing assembly Library/Bee/artifacts/1900b0aE.dag/Assembly-CSharp.dll, with 137 defines and 317 references
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running Unity.Jobs.CodeGen.JobsILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Resolved Unity.Collections, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null with Library\Bee\artifacts\1900b0aE.dag\Unity.Collections.dll
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      Processing assembly Library/Bee/artifacts/1900b0aE.dag/Assembly-CSharp-Editor.dll, with 135 defines and 341 references
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running Unity.Jobs.CodeGen.JobsILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Resolved UnityEditor.CoreModule, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null with C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\Managed\UnityEngine\UnityEditor.CoreModule.dll
+info: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Resolved UnityEngine.CoreModule, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null with C:\Program Files\Unity\Hub\Editor\6000.3.14f1\Editor\Data\Managed\UnityEngine\UnityEngine.CoreModule.dll
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingPipeline[0]
+      running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+info: Unity.ILPP.Runner.PostProcessingAssemblyLoadContext[0]
+      Resolved Unity.Burst.Cecil.Rocks, Version=0.11.6.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e with Library\PackageCache\com.unity.burst@6bb9aca3ef38\Unity.Burst.CodeGen\Unity.Burst.Cecil.Rocks.dll
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc - - 200 - application/grpc 1959.1779ms
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'gRPC - /UnityILPP.PostProcessing/PostProcessAssembly'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/PostProcessAssembly application/grpc - - 200 - application/grpc 1680.0814ms
+ExitCode: 0 Duration: 9s409ms
+Finished compiling graph: 904 nodes, 16698 flattened edges (13916 ToBuild, 140 ToUse), maximum node priority 949
+[501/901    0s] WriteText Library/Bee/artifacts/1900b0aE.dag/ProjectMine.rsp
+[502/901    0s] WriteText Library/Bee/artifacts/1900b0aE.dag/ProjectMine.PlayTests.rsp
+[702/901    1s] ILPP-Configuration Library/ilpp-configuration.nevergeneratedoutput
+[877/901    2s] Csc Library/Bee/artifacts/1900b0aE.dag/ProjectMine.dll (+2 others)
+[878/901    0s] ILPostProcess Library/Bee/artifacts/1900b0aE.dag/post-processed/ProjectMine.dll (+pdb)
+Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.dll, with 137 defines and 280 references
+
+processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+
+running Unity.Jobs.CodeGen.JobsILPostProcessor
+
+running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+[879/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.pdb
+[880/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.dll
+[881/901    1s] Csc Library/Bee/artifacts/1900b0aE.dag/ProjectMine.PlayTests.dll (+2 others)
+[882/901    0s] ILPostProcess Library/Bee/artifacts/1900b0aE.dag/post-processed/ProjectMine.PlayTests.dll (+pdb)
+Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.PlayTests.dll, with 137 defines and 263 references
+
+processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+
+running Unity.Jobs.CodeGen.JobsILPostProcessor
+
+running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+[883/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.PlayTests.pdb
+[884/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.PlayTests.dll
+[885/901    2s] Csc Library/Bee/artifacts/1900b0aE.dag/ProjectMine.EditTests.dll (+2 others)
+[886/901    2s] Csc Library/Bee/artifacts/1900b0aE.dag/ProjectMine.Editor.dll (+2 others)
+[887/901    0s] ILPostProcess Library/Bee/artifacts/1900b0aE.dag/post-processed/ProjectMine.Editor.dll (+pdb)
+Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.Editor.dll, with 135 defines and 289 references
+
+processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+
+running Unity.Jobs.CodeGen.JobsILPostProcessor
+
+running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+[888/901    0s] ILPostProcess Library/Bee/artifacts/1900b0aE.dag/post-processed/ProjectMine.EditTests.dll (+pdb)
+Processing assembly Library/Bee/artifacts/1900b0aE.dag/ProjectMine.EditTests.dll, with 135 defines and 273 references
+
+processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+
+running Unity.Jobs.CodeGen.JobsILPostProcessor
+
+running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+[889/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.Editor.dll
+[890/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.Editor.pdb
+[891/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.EditTests.pdb
+[892/901    0s] CopyFiles Library/ScriptAssemblies/ProjectMine.EditTests.dll
+[893/901    1s] Csc Library/Bee/artifacts/1900b0aE.dag/Assembly-CSharp.dll (+2 others)
+[894/901    0s] Csc Library/Bee/artifacts/1900b0aE.dag/Assembly-CSharp-Editor.dll (+2 others)
+[895/901    1s] ILPostProcess Library/Bee/artifacts/1900b0aE.dag/post-processed/Assembly-CSharp-Editor.dll (+pdb)
+Processing assembly Library/Bee/artifacts/1900b0aE.dag/Assembly-CSharp-Editor.dll, with 135 defines and 341 references
+
+processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+
+running Unity.Jobs.CodeGen.JobsILPostProcessor
+
+running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+[896/901    2s] ILPostProcess Library/Bee/artifacts/1900b0aE.dag/post-processed/Assembly-CSharp.dll (+pdb)
+Processing assembly Library/Bee/artifacts/1900b0aE.dag/Assembly-CSharp.dll, with 137 defines and 317 references
+
+processors: Unity.Jobs.CodeGen.JobsILPostProcessor, zzzUnity.Burst.CodeGen.BurstILPostProcessor
+
+running Unity.Jobs.CodeGen.JobsILPostProcessor
+
+running zzzUnity.Burst.CodeGen.BurstILPostProcessor
+[897/901    0s] CopyFiles Library/ScriptAssemblies/Assembly-CSharp.dll
+[898/901    0s] CopyFiles Library/ScriptAssemblies/Assembly-CSharp.pdb
+[899/901    0s] CopyFiles Library/ScriptAssemblies/Assembly-CSharp-Editor.dll
+[900/901    0s] CopyFiles Library/ScriptAssemblies/Assembly-CSharp-Editor.pdb
+*** Tundra build success (9.36 seconds), 27 items updated, 901 evaluated
+AssetDatabase: script compilation time: 13.238075s
+Begin MonoManager ReloadAssembly
+- Loaded All Assemblies, in  7.877 seconds
+Start importing ProjectSettings/TagManager.asset using Guid(00000000000000003000000000000000) (LibraryAssetImporter) -> (artifact id: '4a5d6d02301e1a687edab3ad937c7659') in 0.0224343 seconds
+Refreshing native plugins compatible for Editor in 57.84 ms, found 4 plugins.
+Native extension for Android target not found
+Native extension for WindowsStandalone target not found
+Native extension for WebGL target not found
+Refreshing native plugins compatible for Editor in 2.48 ms, found 4 plugins.
+ScheduleIndexationOnStartup MainProcess:True IndexOnStartup:True
+Mono: successfully reloaded assembly
+- Finished resetting the current domain, in  3.990 seconds
+Domain Reload Profiling: 11856ms
+	BeginReloadAssembly (370ms)
+		ExecutionOrderSort (0ms)
+		DisableScriptedObjects (44ms)
+		BackupInstance (0ms)
+		ReleaseScriptingObjects (0ms)
+		CreateAndSetChildDomain (150ms)
+	RebuildCommonClasses (39ms)
+	RebuildNativeTypeToScriptingClass (13ms)
+	initialDomainReloadingComplete (41ms)
+	LoadAllAssembliesAndSetupDomain (7402ms)
+		LoadAssemblies (6956ms)
+		RebuildTransferFunctionScriptingTraits (0ms)
+		AnalyzeDomain (579ms)
+			TypeCache.Refresh (518ms)
+				TypeCache.ScanAssembly (505ms)
+			BuildScriptInfoCaches (50ms)
+			ResolveRequiredComponents (7ms)
+	FinalizeReload (3990ms)
+		ReleaseScriptCaches (0ms)
+		RebuildScriptCaches (0ms)
+		SetupLoadedEditorAssemblies (3249ms)
+			LogAssemblyErrors (0ms)
+			InitializePlatformSupportModulesInManaged (40ms)
+			SetLoadedEditorAssemblies (3ms)
+			BeforeProcessingInitializeOnLoad (144ms)
+			ProcessInitializeOnLoadAttributes (2958ms)
+			ProcessInitializeOnLoadMethodAttributes (91ms)
+			AfterProcessingInitializeOnLoad (13ms)
+			EditorAssembliesLoaded (0ms)
+		ExecutionOrderSort2 (0ms)
+		AwakeInstancesAfterBackupRestoration (41ms)
+Start importing Assets/_Recovery/0 (3).unity using Guid(526f5c6eb183f8745a3760163f69ebf0) (DefaultImporter) -> (artifact id: 'e4967ecfdc42adeae3e3901c8941e512') in 0.0250582 seconds
+Opening scene 'Assets/_Recovery/0 (3).unity'
+Unloading 0 Unused Serialized files (Serialized files now loaded: 0)
+Loaded scene 'Assets/_Recovery/0 (3).unity'
+	Deserialize:            1.884 ms
+	Integration:            146.937 ms
+	Integration of assets:  0.146 ms
+	Thread Wait Time:       0.058 ms
+	Total Operation Time:   149.025 ms
+Unloading 6535 unused Assets / (2.4 MB). Loaded Objects now: 7370.
+Memory consumption went from 181.6 MB to 179.3 MB.
+Total: 7.925000 ms (FindLiveObjects: 0.441900 ms CreateObjectMapping: 0.345900 ms MarkObjects: 5.352000 ms  DeleteObjects: 1.783700 ms)
+
+Unloading 1 Unused Serialized files (Serialized files now loaded: 0)
+Loaded scene 'Temp/__Backupscenes/0.backup'
+	Deserialize:            0.490 ms
+	Integration:            149.062 ms
+	Integration of assets:  0.002 ms
+	Thread Wait Time:       0.010 ms
+	Total Operation Time:   149.564 ms
+Unloading 0 unused Assets / (0 B). Loaded Objects now: 7367.
+Memory consumption went from 174.9 MB to 174.9 MB.
+Total: 4.744600 ms (FindLiveObjects: 0.267300 ms CreateObjectMapping: 0.152500 ms MarkObjects: 4.311800 ms  DeleteObjects: 0.011600 ms)
+
+Start importing Assets/_Recovery/0 (3).unity using Guid(526f5c6eb183f8745a3760163f69ebf0) (DefaultImporter) -> (artifact id: 'cb412656dc3a4e0b33084447a7814709') in 0.0010197 seconds
+Refreshing native plugins compatible for Editor in 2.97 ms, found 4 plugins.
+Preloading 0 native plugins for Editor in 0.00 ms.
+Asset Pipeline Refresh (id=80ed80635dda25a47be47e1b2faad970): Total: 29.805 seconds - Initiated by InitialRefreshV2(ForceSynchronousImport)
+	Summary:
+		Imports: total=3 (actual=3, local cache=0, cache server=0)
+		Asset DB Process Time: managed=3 ms, native=8034 ms
+		Asset DB Callback time: managed=467 ms, native=109 ms
+		Scripting: domain reloads=1, domain reload time=7877 ms, compile time=13240 ms, other=70 ms
+		Project Asset Count: scripts=1299, non-scripts=2334
+		Asset File Changes: new=13, changed=38, moved=0, deleted=0
+		Scan Filter Count: 0
+	InvokeCustomDependenciesCallbacks: 0.001ms
+	InvokePackagesCallback: 103.645ms
+	ApplyChangesToAssetFolders: 1.061ms
+	Scan: 580.118ms
+	OnSourceAssetsModified: 2.435ms
+	CategorizeAssetsWithTransientArtifact: 1729.926ms
+	ProcessAssetsWithTransientArtifactChanges: 63.395ms
+	CategorizeAssets: 125.418ms
+	ImportOutOfDateAssets: 4453.173ms (-8845.399ms without children)
+		ImportManagerImport: 56.088ms (4.447ms without children)
+			ImportInProcess: 51.560ms
+			UpdateCategorizedAssets: 0.082ms
+		CompileScripts: 13239.688ms
+		ReloadNativeAssets: 0.056ms
+		UnloadImportedAssets: 0.989ms
+		ReloadImportedAssets: 0.000ms
+		EnsureUptoDateAssetsAreRegisteredWithGuidPM: 0.860ms
+		InitializingProgressBar: 0.008ms
+		PostProcessAllAssetNotificationsAddChangedAssets: 0.002ms
+		OnDemandSchedulerStart: 0.880ms
+	PostProcessAllAssets: 471.778ms
+	Hotreload: 4.516ms
+	GatherAllCurrentPrimaryArtifactRevisions: 0.002ms
+	UnloadStreamsBegin: 2.745ms
+	PersistCurrentRevisions: 0.230ms
+	UnloadStreamsEnd: 0.001ms
+	GenerateScriptTypeHashes: 17.862ms
+	Untracked: 22266.080ms
+
+Application.AssetDatabase Initial Refresh End
+Launched and connected shader compiler UnityShaderCompiler.exe after 0.05 seconds
+Scanning for USB devices : 2.128ms
+Initializing Unity extensions:
+[MODES] ModeService[none].Initialize
+[MODES] ModeService[none].LoadModes
+[MODES] Loading mode Default (0) for mode-current-id-ProjectMine
+Unloading 18 Unused Serialized files (Serialized files now loaded: 0)
+Loaded scene 'Assets/Scenes/Mine.unity'
+	Deserialize:            6.832 ms
+	Integration:            191.943 ms
+	Integration of assets:  0.002 ms
+	Thread Wait Time:       0.017 ms
+	Total Operation Time:   198.793 ms
+Unloading 64 unused Assets / (5.8 MB). Loaded Objects now: 7409.
+Memory consumption went from 233.2 MB to 227.4 MB.
+Total: 6.466200 ms (FindLiveObjects: 0.325700 ms CreateObjectMapping: 0.210300 ms MarkObjects: 5.467100 ms  DeleteObjects: 0.462200 ms)
+
+[LAYOUT] About to load UserSettings\Layouts\default-6000.dwlt, keepMainWindow=False
+[LAYOUT] About to save layout C:\Unity\ProjectMine\UserSettings\Layouts\default-6000.dwlt
+[LAYOUT] About to save layout C:/Users/jongh/AppData/Roaming/Unity/Editor-5.x/Preferences\Layouts\current\default-6000.dwlt
+[MODES] ModeService[default].InitializeCurrentMode
+[MODES] ModeService[default].RaiseModeChanged(default, default)
+<RI> Initializing input.
+Using Windows.Gaming.Input
+[Project] Loading completed in 62.135 seconds
+	Project init time: 				57.332 seconds
+		Template init time: 		0.000 seconds
+		Package Manager init time: 		5.642 seconds
+		Asset Database init time: 		1.312 seconds
+		Global illumination init time: 	0.013 seconds
+		Assemblies load time: 			13.184 seconds
+		Unity extensions init time: 	0.010 seconds
+		Asset Database refresh time: 	29.805 seconds
+	Scene opening time: 			4.271 seconds
+##utp:{"type":"ProjectInfo","version":2,"phase":"Immediate","time":1789617736468,"processId":8072,"projectLoad":62.1353607,"projectInit":57.3322234,"templateInit":0.0,"packageManagerInit":5.6416719,"assetDatabaseInit":1.3123152,"globalIlluminationInit":0.0134433,"assembliesLoad":13.1835952,"unityExtensionsInit":0.0098069,"assetDatabaseRefresh":29.8052644,"sceneOpening":4.2712276}
+##utp:{"type":"EditorInfo","version":2,"phase":"Immediate","time":1789617736468,"processId":8072,"editorVersion":"6000.3.14f1 (d68c3f99a318)","branch":"6000.3/staging","buildType":"Release","platform":"Windows"}
+Asset Pipeline Refresh (id=4eef67482b5d1fd49802656f194007b6): Total: 0.049 seconds - Initiated by RefreshV2(AllowForceSynchronousImport)
+Request Asset Garbage Collect because used heap size increased from 227.5 MB to 0.54 GB, exceeding the threshold of 256.0 MB.
+Unloading 0 Unused Serialized files (Serialized files now loaded: 0)
+Created GICache directory at C:/Users/jongh/AppData/LocalLow/Unity/Caches/GiCache. Took: 0.037s, timestamps: [64.851 - 64.888]
+Unloading 54 unused Assets / (17.0 MB). Loaded Objects now: 8475.
+Memory consumption went from 0.54 GB to 0.53 GB.
+Total: 15.289900 ms (FindLiveObjects: 0.408900 ms CreateObjectMapping: 0.188000 ms MarkObjects: 11.366400 ms  DeleteObjects: 3.325500 ms)
+
+[Licensing::Client] Successfully resolved entitlement details
+[Licensing::Client] Successfully updated the access token
+[Licensing::Module] Successfully updated access token: "e7i6FbcO"... (expires: 2026-09-17T06:00:10Z)
+[Licensing::Client] Successfully resolved entitlement details
+[Licensing::Client] Successfully resolved entitlement details
+Android Extension - Scanning For ADB Devices 2389 ms
+Android Extension - Scanning For ADB Devices 255 ms
+Attempted to call .Dispose on an already disposed CancellationTokenSource
+Android Extension - Scanning For ADB Devices 235 ms
+Android Extension - Scanning For ADB Devices 237 ms
+Asset Pipeline Refresh (id=12763d794c010f7469c292062d4f3459): Total: 0.005 seconds - Initiated by RefreshV2(AllowForceSynchronousImport)
+Start Indexing on Editor startup
+[Indexing] Starting Initial Indexing for Assets
+TrimDiskCacheJob: Current cache size 0mb
+Starting new worker id: 0 with log in C:/Unity/ProjectMine/Logs/AssetImportWorker0.log
+Starting new worker id: 1 with log in C:/Unity/ProjectMine/Logs/AssetImportWorker1.log
+Starting new worker id: 2 with log in C:/Unity/ProjectMine/Logs/AssetImportWorker2.log
+Starting new worker id: 3 with log in C:/Unity/ProjectMine/Logs/AssetImportWorker3.log
+Reloading assemblies for play mode.
+Reloading assemblies after forced synchronous recompile.
+Attempted to call .Dispose on an already disposed CancellationTokenSource
+[Licensing::Client] Successfully resolved entitlement details
+Begin MonoManager ReloadAssembly
+- Loaded All Assemblies, in  1.703 seconds
+Refreshing native plugins compatible for Editor in 8.89 ms, found 4 plugins.
+Native extension for Android target not found
+Native extension for WindowsStandalone target not found
+Native extension for WebGL target not found
+ScheduleIndexationOnStartup MainProcess:True IndexOnStartup:True
+[MODES] ModeService[none].Initialize
+[MODES] ModeService[none].LoadModes
+[Licensing::Client] Successfully resolved entitlement details
+Mono: successfully reloaded assembly
+- Finished resetting the current domain, in  1.948 seconds
+Domain Reload Profiling: 3642ms
+	BeginReloadAssembly (1158ms)
+		ExecutionOrderSort (0ms)
+		DisableScriptedObjects (184ms)
+		BackupInstance (0ms)
+		ReleaseScriptingObjects (1ms)
+		CreateAndSetChildDomain (518ms)
+	RebuildCommonClasses (50ms)
+	RebuildNativeTypeToScriptingClass (16ms)
+	initialDomainReloadingComplete (48ms)
+	LoadAllAssembliesAndSetupDomain (422ms)
+		LoadAssemblies (502ms)
+		RebuildTransferFunctionScriptingTraits (0ms)
+		AnalyzeDomain (258ms)
+			TypeCache.Refresh (7ms)
+				TypeCache.ScanAssembly (0ms)
+			BuildScriptInfoCaches (230ms)
+			ResolveRequiredComponents (14ms)
+	FinalizeReload (1948ms)
+		ReleaseScriptCaches (0ms)
+		RebuildScriptCaches (0ms)
+		SetupLoadedEditorAssemblies (845ms)
+			LogAssemblyErrors (0ms)
+			InitializePlatformSupportModulesInManaged (50ms)
+			SetLoadedEditorAssemblies (4ms)
+			BeforeProcessingInitializeOnLoad (189ms)
+			ProcessInitializeOnLoadAttributes (496ms)
+			ProcessInitializeOnLoadMethodAttributes (95ms)
+			AfterProcessingInitializeOnLoad (12ms)
+			EditorAssembliesLoaded (0ms)
+		ExecutionOrderSort2 (0ms)
+		AwakeInstancesAfterBackupRestoration (640ms)
+Asset Pipeline Refresh (id=4a9ff08a7043e2c438a09893058b92a2): Total: 3.870 seconds - Initiated by StopAssetImportingV2(ForceSynchronousImport | ForceDomainReload)
+	Summary:
+		Imports: total=0 (actual=0, local cache=0, cache server=0)
+		Asset DB Process Time: managed=0 ms, native=2067 ms
+		Asset DB Callback time: managed=25 ms, native=1 ms
+		Scripting: domain reloads=1, domain reload time=1774 ms, compile time=2 ms, other=0 ms
+		Project Asset Count: scripts=1299, non-scripts=2334
+		Asset File Changes: new=0, changed=0, moved=0, deleted=0
+		Scan Filter Count: 0
+	InvokeCustomDependenciesCallbacks: 0.002ms
+	InvokePackagesCallback: 6.957ms
+	ApplyChangesToAssetFolders: 0.484ms
+	Scan: 0.001ms
+	OnSourceAssetsModified: 0.002ms
+	CategorizeAssetsWithTransientArtifact: 0.003ms
+	ProcessAssetsWithTransientArtifactChanges: 3.583ms
+	CategorizeAssets: 46.611ms
+	ImportOutOfDateAssets: 1971.766ms (1964.901ms without children)
+		CompileScripts: 1.653ms
+		CollectScriptTypesHashes: 1.648ms
+		ReloadNativeAssets: 0.716ms
+		UnloadImportedAssets: 1.909ms
+		EnsureUptoDateAssetsAreRegisteredWithGuidPM: 0.615ms
+		InitializingProgressBar: 0.000ms
+		PostProcessAllAssetNotificationsAddChangedAssets: 0.000ms
+		OnDemandSchedulerStart: 0.326ms
+	PostProcessAllAssets: 25.860ms
+	GatherAllCurrentPrimaryArtifactRevisions: 0.156ms
+	UnloadStreamsBegin: 1.499ms
+	PersistCurrentRevisions: 0.130ms
+	UnloadStreamsEnd: 0.001ms
+	GenerateScriptTypeHashes: 3.665ms
+	Untracked: 1813.371ms
+
+[VoxelWorld] 맵 64x64x깊이40, 청크 16^3 -> 청크 그리드 4x3x4 = 예상 48개 / 실제 48개 (일치)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:395)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 395)
+
+[VoxelWorld] 총 블록 163,840개, 고체 163,840개
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:400)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 400)
+
+[지층]    Dirt         깊이  0~ 3 (두께 4블록, y -1~-4) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    WeakStone    깊이  4~ 9 (두께 6블록, y -5~-10) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층] ** BedrockA     깊이 10~11 (두께 2블록, y -11~-12) 필요곡괭이=Iron
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    HardStone    깊이 12~18 (두께 7블록, y -13~-19) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    CopperOre    깊이 19~19 (두께 1블록, y -20~-20) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    HardStone    깊이 20~20 (두께 1블록, y -21~-21) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    CopperOre    깊이 21~21 (두께 1블록, y -22~-22) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    HardStone    깊이 22~23 (두께 2블록, y -23~-24) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    IronOre      깊이 24~24 (두께 1블록, y -25~-25) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층] ** BedrockB     깊이 25~26 (두께 2블록, y -26~-27) 필요곡괭이=Steel
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    DeepStone    깊이 27~33 (두께 7블록, y -28~-34) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    CopperOre    깊이 34~34 (두께 1블록, y -35~-35) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    DeepStone    깊이 35~35 (두께 1블록, y -36~-36) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    CopperOre    깊이 36~36 (두께 1블록, y -37~-37) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층]    DeepStone    깊이 37~37 (두께 1블록, y -38~-38) 필요곡괭이=Wood
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[지층] ** BedrockFloor 깊이 38~39 (두께 2블록, y -39~-40) 필요곡괭이=파괴 불가
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:403)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 403)
+
+[광석] 깊이별 등장 비율 — 실제 생성된 지형을 센 값 / 의도한 확률
+  깊이  지층              구리 (실측 / 의도)          철 (실측 / 의도)           금 (실측 / 의도)
+     0  Dirt              0개  0.00% / 0.00%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     1  Dirt              0개  0.00% / 0.00%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     2  Dirt              0개  0.00% / 0.00%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     3  Dirt            200개  4.88% / 5.00%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     4  WeakStone       216개  5.27% / 5.35%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     5  WeakStone       199개  4.86% / 5.69%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     6  WeakStone       216개  5.27% / 6.04%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     7  WeakStone       220개  5.37% / 6.39%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     8  WeakStone       269개  6.57% / 6.74%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+     9  WeakStone       285개  6.96% / 7.08%       0개  0.00% / 0.00%       0개  0.00% / 0.00%   
+    12  HardStone       323개  7.89% / 8.13%     115개  2.81% / 3.00%       0개  0.00% / 0.00%   
+    13  HardStone       340개  8.30% / 8.47%     141개  3.44% / 3.41%       0개  0.00% / 0.00%   
+    14  HardStone       334개  8.15% / 8.82%     173개  4.22% / 3.81%       0개  0.00% / 0.00%   
+    15  HardStone       347개  8.47% / 9.17%     158개  3.86% / 4.22%       0개  0.00% / 0.00%   
+    16  HardStone       379개  9.25% / 9.51%     150개  3.66% / 4.63%       0개  0.00% / 0.00%   
+    17  HardStone       348개  8.50% / 9.86%     181개  4.42% / 5.04%       0개  0.00% / 0.00%   
+    18  HardStone       361개  8.81% /10.21%     191개  4.66% / 5.44%       0개  0.00% / 0.00%   
+    19  HardStone       400개  9.77% /10.56%     241개  5.88% / 5.85%       0개  0.00% / 0.00%   
+    20  HardStone       429개 10.47% /10.90%     271개  6.62% / 6.26%       0개  0.00% / 0.00%   
+    21  HardStone       440개 10.74% /11.25%     259개  6.32% / 6.67%       0개  0.00% / 0.00%   
+    22  HardStone       416개 10.16% /11.60%     267개  6.52% / 7.07%       0개  0.00% / 0.00%   
+    23  HardStone       440개 10.74% /11.94%     274개  6.69% / 7.48%       0개  0.00% / 0.00%   
+    24  HardStone       502개 12.26% /12.29%     326개  7.96% / 7.89%       0개  0.00% / 0.00%   
+    27  DeepStone       558개 13.62% /13.33%     354개  8.64% / 9.11%      44개  1.07% / 1.00%   
+    28  DeepStone       543개 13.26% /13.68%     384개  9.38% / 9.52%      45개  1.10% / 1.42%   
+    29  DeepStone       528개 12.89% /14.03%     392개  9.57% / 9.93%      75개  1.83% / 1.83%   
+    30  DeepStone       580개 14.16% /14.38%     383개  9.35% /10.33%      87개  2.12% / 2.25%   
+    31  DeepStone       561개 13.70% /14.72%     410개 10.01% /10.74%     111개  2.71% / 2.67%   
+    32  DeepStone       563개 13.75% /15.07%     433개 10.57% /11.15%     119개  2.91% / 3.08%   
+    33  DeepStone       643개 15.70% /15.42%     459개 11.21% /11.56%     137개  3.34% / 3.50%   
+    34  DeepStone       622개 15.19% /15.76%     464개 11.33% /11.96%     162개  3.96% / 3.92%   
+    35  DeepStone       639개 15.60% /16.11%     507개 12.38% /12.37%     147개  3.59% / 4.33%   
+    36  DeepStone       613개 14.97% /16.46%     498개 12.16% /12.78%     192개  4.69% / 4.75%   
+    37  DeepStone       672개 16.41% /16.81%     566개 13.82% /13.19%     208개  5.08% / 5.17%   
+  합계  구리 13,186 / 철 7,597 / 금 1,327 = 22,110개 (맵 전체 163,840칸의 13.49%)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Voxel.VoxelWorld:LogStats () (at Assets/Scripts/Voxel/VoxelWorld.cs:405)
+ProjectMine.Voxel.VoxelWorld:Generate () (at Assets/Scripts/Voxel/VoxelWorld.cs:79)
+ProjectMine.Game.GameBootstrap:BuildWorld () (at Assets/Scripts/Game/GameBootstrap.cs:98)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:75)
+
+(Filename: Assets/Scripts/Voxel/VoxelWorld.cs Line: 405)
+
+[지상] 광산 입구 트렌치 굴착 147블록 (x 2~14, z 30~32, 최대 깊이 4) — 착지면은 깊이 5 블록 윗면(y = -5)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.SurfaceWorld:CarveMineEntrance (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/World/SurfaceWorld.cs:145)
+ProjectMine.World.SurfaceWorld:Build (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/World/SurfaceWorld.cs:62)
+ProjectMine.Game.GameBootstrap:BuildSurface (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/Game/GameBootstrap.cs:107)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:76)
+
+(Filename: Assets/Scripts/World/SurfaceWorld.cs Line: 145)
+
+[지상] 입구 경사로: 길이 10.3m, 기울기 29.1도 (slopeLimit 50도 안쪽), 폭 3m
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.SurfaceWorld:BuildEntranceRamp () (at Assets/Scripts/World/SurfaceWorld.cs:176)
+ProjectMine.World.SurfaceWorld:Build (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/World/SurfaceWorld.cs:63)
+ProjectMine.Game.GameBootstrap:BuildSurface (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/Game/GameBootstrap.cs:107)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:76)
+
+(Filename: Assets/Scripts/World/SurfaceWorld.cs Line: 176)
+
+[지상] 상점 x=-70 / 계곡 x=-32 / 광산 입구 x=2~11 (모두 z=31)
+        상점→계곡 38m, 계곡→입구 34m, 상점→입구 72m (걷기 4.5m/s 기준 편도 약 16초)
+        플레이어 시작 (-62.00, 0.20, 31.00)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.SurfaceWorld:Build (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/World/SurfaceWorld.cs:68)
+ProjectMine.Game.GameBootstrap:BuildSurface (ProjectMine.Voxel.VoxelWorld) (at Assets/Scripts/Game/GameBootstrap.cs:107)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:76)
+
+(Filename: Assets/Scripts/World/SurfaceWorld.cs Line: 68)
+
+[GameBootstrap] 시작 — 소지금 0 / 부채 10,000, 상환 기한 180일(3년), 곡괭이 맨손. E = 상점/사금, TAB = 인벤토리, 1~9 = 핫바, Q = 설치 / X = 철거 / R = 방향 회전, F1 = 진단 덤프
+[치트 켜짐] F5 = 소지금 +10,000, F6 = 인벤 채우기, F7 = 곡괭이 전 티어, F8 = 설치물, F9 = 테스트 광맥
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Game.GameBootstrap:Awake () (at Assets/Scripts/Game/GameBootstrap.cs:86)
+
+(Filename: Assets/Scripts/Game/GameBootstrap.cs Line: 86)
+
+Loaded scene 'Temp/__Backupscenes/0.backup'
+	Deserialize:            0.798 ms
+	Integration:            503.479 ms
+	Integration of assets:  0.002 ms
+	Thread Wait Time:       0.053 ms
+	Total Operation Time:   504.332 ms
+[Licensing::Client] Successfully resolved entitlement details
+[Licensing::Client] Successfully resolved entitlement details
+[치트] 소지금 +10,000  (0 → 10,000)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Game.DebugCheats:AddMoney () (at Assets/Scripts/Game/DebugCheats.cs:103)
+ProjectMine.Game.DebugCheats:HandleKey (UnityEngine.InputSystem.Key) (at Assets/Scripts/Game/DebugCheats.cs:84)
+ProjectMine.Game.DebugCheats:Update () (at Assets/Scripts/Game/DebugCheats.cs:58)
+
+(Filename: Assets/Scripts/Game/DebugCheats.cs Line: 103)
+
+Worker ready: AssetImportWorker0 0
+Worker ready: AssetImportWorker3 3
+Worker ready: AssetImportWorker1 1
+Worker ready: AssetImportWorker2 2
+Asset Pipeline Refresh (id=fe277969772815e4d8d8f24366dc692b): Total: 0.008 seconds - Initiated by RefreshV2(NoUpdateAssetOptions)
+[치트] 설치물 지급 — 추출기 3티어 각 5개 + 상자 5개 (인벤에 20개 들어감)
+        [강철  1] [적재  1] [하역  1] [레버  1] [⟋경사 10] [═레일 10] [↑직진 11] [↰좌측 10] [↱우측 10] | [⇕수직 10] [Y병합 10] [人분산 10] [휴대  5] [고정  5] [대형  5] [상자  5] [     ] [     ]
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Game.DebugCheats:GrantMachines () (at Assets/Scripts/Game/DebugCheats.cs:156)
+ProjectMine.Game.DebugCheats:HandleKey (UnityEngine.InputSystem.Key) (at Assets/Scripts/Game/DebugCheats.cs:87)
+ProjectMine.Game.DebugCheats:Update () (at Assets/Scripts/Game/DebugCheats.cs:61)
+
+(Filename: Assets/Scripts/Game/DebugCheats.cs Line: 156)
+
+[치트] 테스트 광맥 배치 (윗줄이 깊이 0 — 지표면)
+        CopperVein  (16, 31) 배치
+        CopperVein  (24, 45) 배치
+        IronVein    (30, 31) 배치
+        IronVein    (38, 17) 배치 (자연 광맥을 피해 (35, 17) 로 비킴)
+        GoldVein    (44, 31) 배치
+        GoldVein    (24, 17) 배치
+        6/6개 배치. 광산 입구(x 2~11) 동쪽으로 14~16m 간격
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Game.DebugCheats:PlaceTestVeins () (at Assets/Scripts/Game/DebugCheats.cs:223)
+ProjectMine.Game.DebugCheats:HandleKey (UnityEngine.InputSystem.Key) (at Assets/Scripts/Game/DebugCheats.cs:88)
+ProjectMine.Game.DebugCheats:Update () (at Assets/Scripts/Game/DebugCheats.cs:62)
+
+(Filename: Assets/Scripts/Game/DebugCheats.cs Line: 223)
+
+[추출기] 설치 — 대형 추출기 @ 광맥 (16, -3, 31) (CopperVein). 설치된 추출기 1대
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.MachineYard:InstallExtractor (UnityEngine.Vector3Int,ProjectMine.Voxel.BlockType,ProjectMine.World.ExtractorTier,int) (at Assets/Scripts/World/MachineYard.cs:196)
+ProjectMine.Player.SurfaceInteractor:HandlePlace () (at Assets/Scripts/Player/SurfaceInteractor.cs:783)
+ProjectMine.Player.SurfaceInteractor:Update () (at Assets/Scripts/Player/SurfaceInteractor.cs:136)
+
+(Filename: Assets/Scripts/World/MachineYard.cs Line: 196)
+
+[하역장] 설치 @ (17, 0, 29) [싣기] → 레일 끝 (17, 0, 28)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.MachineYard:InstallDock (UnityEngine.Vector3Int,ProjectMine.World.Facing,ProjectMine.World.DockMode,int) (at Assets/Scripts/World/MachineYard.cs:831)
+ProjectMine.Player.SurfaceInteractor:HandlePlace () (at Assets/Scripts/Player/SurfaceInteractor.cs:799)
+ProjectMine.Player.SurfaceInteractor:Update () (at Assets/Scripts/Player/SurfaceInteractor.cs:136)
+
+(Filename: Assets/Scripts/World/MachineYard.cs Line: 831)
+
+[하역장] 설치 @ (8, 0, 27) [내리기] → 레일 끝 (8, 0, 28)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.MachineYard:InstallDock (UnityEngine.Vector3Int,ProjectMine.World.Facing,ProjectMine.World.DockMode,int) (at Assets/Scripts/World/MachineYard.cs:831)
+ProjectMine.Player.SurfaceInteractor:HandlePlace () (at Assets/Scripts/Player/SurfaceInteractor.cs:799)
+ProjectMine.Player.SurfaceInteractor:Update () (at Assets/Scripts/Player/SurfaceInteractor.cs:136)
+
+(Filename: Assets/Scripts/World/MachineYard.cs Line: 831)
+
+Asset Pipeline Refresh (id=d6520b563a49a3c4d9f69bbffb1dc000): Total: 0.004 seconds - Initiated by RefreshV2(NoUpdateAssetOptions)
+[수레] 광산수레 구매 (400). 소지금 3,110 / 부채 10,000
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Game.GameBootstrap:BuyCart () (at Assets/Scripts/Game/GameBootstrap.cs:158)
+ProjectMine.UI.ShopView:BuyGood (ProjectMine.Economy.ShopGood&) (at Assets/Scripts/UI/ShopView.cs:267)
+ProjectMine.UI.ShopView/<>c__DisplayClass56_1:<EnsureBuilt>b__2 () (at Assets/Scripts/UI/ShopView.cs:214)
+ProjectMine.UI.UiFactory/<>c__DisplayClass14_0:<CreateButton>b__0 () (at Assets/Scripts/UI/UiFactory.cs:137)
+UnityEngine.Events.InvokableCall:Invoke ()
+UnityEngine.Events.UnityEvent:Invoke ()
+UnityEngine.UI.Button:Press () (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/UI/Core/Button.cs:70)
+UnityEngine.UI.Button:OnPointerClick (UnityEngine.EventSystems.PointerEventData) (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/UI/Core/Button.cs:114)
+UnityEngine.EventSystems.ExecuteEvents:Execute (UnityEngine.EventSystems.IPointerClickHandler,UnityEngine.EventSystems.BaseEventData) (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/EventSystem/ExecuteEvents.cs:57)
+UnityEngine.EventSystems.ExecuteEvents:Execute<UnityEngine.EventSystems.IPointerClickHandler> (UnityEngine.GameObject,UnityEngine.EventSystems.BaseEventData,UnityEngine.EventSystems.ExecuteEvents/EventFunction`1<UnityEngine.EventSystems.IPointerClickHandler>) (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/EventSystem/ExecuteEvents.cs:272)
+UnityEngine.InputSystem.UI.InputSystemUIInputModule:ProcessPointerButton (UnityEngine.InputSystem.UI.PointerModel/ButtonState&,UnityEngine.EventSystems.PointerEventData) (at ./Library/PackageCache/com.unity.inputsystem@21a28c3a6c83/InputSystem/Plugins/UI/InputSystemUIInputModule.cs:731)
+UnityEngine.InputSystem.UI.InputSystemUIInputModule:ProcessPointer (UnityEngine.InputSystem.UI.PointerModel&) (at ./Library/PackageCache/com.unity.inputsystem@21a28c3a6c83/InputSystem/Plugins/UI/InputSystemUIInputModule.cs:490)
+UnityEngine.InputSystem.UI.InputSystemUIInputModule:Process () (at ./Library/PackageCache/com.unity.inputsystem@21a28c3a6c83/InputSystem/Plugins/UI/InputSystemUIInputModule.cs:2404)
+UnityEngine.EventSystems.EventSystem:Update () (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/EventSystem/EventSystem.cs:514)
+
+(Filename: Assets/Scripts/Game/GameBootstrap.cs Line: 158)
+
+[레버] 설치 @ (8, 0, 29) → 레일 (8, 0, 28)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.MachineYard:InstallLever (UnityEngine.Vector3Int,ProjectMine.World.Facing,int) (at Assets/Scripts/World/MachineYard.cs:820)
+ProjectMine.Player.SurfaceInteractor:HandlePlace () (at Assets/Scripts/Player/SurfaceInteractor.cs:795)
+ProjectMine.Player.SurfaceInteractor:Update () (at Assets/Scripts/Player/SurfaceInteractor.cs:136)
+
+(Filename: Assets/Scripts/World/MachineYard.cs Line: 820)
+
+[수레] 광산수레 구매 (400). 소지금 2,990 / 부채 10,000
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Game.GameBootstrap:BuyCart () (at Assets/Scripts/Game/GameBootstrap.cs:158)
+ProjectMine.UI.ShopView:BuyGood (ProjectMine.Economy.ShopGood&) (at Assets/Scripts/UI/ShopView.cs:267)
+ProjectMine.UI.ShopView/<>c__DisplayClass56_1:<EnsureBuilt>b__2 () (at Assets/Scripts/UI/ShopView.cs:214)
+ProjectMine.UI.UiFactory/<>c__DisplayClass14_0:<CreateButton>b__0 () (at Assets/Scripts/UI/UiFactory.cs:137)
+UnityEngine.Events.InvokableCall:Invoke ()
+UnityEngine.Events.UnityEvent:Invoke ()
+UnityEngine.UI.Button:Press () (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/UI/Core/Button.cs:70)
+UnityEngine.UI.Button:OnPointerClick (UnityEngine.EventSystems.PointerEventData) (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/UI/Core/Button.cs:114)
+UnityEngine.EventSystems.ExecuteEvents:Execute (UnityEngine.EventSystems.IPointerClickHandler,UnityEngine.EventSystems.BaseEventData) (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/EventSystem/ExecuteEvents.cs:57)
+UnityEngine.EventSystems.ExecuteEvents:Execute<UnityEngine.EventSystems.IPointerClickHandler> (UnityEngine.GameObject,UnityEngine.EventSystems.BaseEventData,UnityEngine.EventSystems.ExecuteEvents/EventFunction`1<UnityEngine.EventSystems.IPointerClickHandler>) (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/EventSystem/ExecuteEvents.cs:272)
+UnityEngine.InputSystem.UI.InputSystemUIInputModule:ProcessPointerButton (UnityEngine.InputSystem.UI.PointerModel/ButtonState&,UnityEngine.EventSystems.PointerEventData) (at ./Library/PackageCache/com.unity.inputsystem@21a28c3a6c83/InputSystem/Plugins/UI/InputSystemUIInputModule.cs:731)
+UnityEngine.InputSystem.UI.InputSystemUIInputModule:ProcessPointer (UnityEngine.InputSystem.UI.PointerModel&) (at ./Library/PackageCache/com.unity.inputsystem@21a28c3a6c83/InputSystem/Plugins/UI/InputSystemUIInputModule.cs:490)
+UnityEngine.InputSystem.UI.InputSystemUIInputModule:Process () (at ./Library/PackageCache/com.unity.inputsystem@21a28c3a6c83/InputSystem/Plugins/UI/InputSystemUIInputModule.cs:2404)
+UnityEngine.EventSystems.EventSystem:Update () (at ./Library/PackageCache/com.unity.ugui@8ccc29d23a79/Runtime/UGUI/EventSystem/EventSystem.cs:514)
+
+(Filename: Assets/Scripts/Game/GameBootstrap.cs Line: 158)
+
+Asset Pipeline Refresh (id=a976a016779f50747a81ffb6809675a1): Total: 0.004 seconds - Initiated by RefreshV2(NoUpdateAssetOptions)
+[수레] 밀기 시작 — 이동 속도 2.5 m/s 로 제한. 수레 0/2000개 (0/20칸) 미는 중
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Player.SurfaceInteractor:SetPushing (bool) (at Assets/Scripts/Player/SurfaceInteractor.cs:1232)
+ProjectMine.Player.SurfaceInteractor:HandleInteract () (at Assets/Scripts/Player/SurfaceInteractor.cs:685)
+ProjectMine.Player.SurfaceInteractor:Update () (at Assets/Scripts/Player/SurfaceInteractor.cs:95)
+
+(Filename: Assets/Scripts/Player/SurfaceInteractor.cs Line: 1232)
+
+Asset Pipeline Refresh (id=fec813be827ad87408f449425097179c): Total: 0.004 seconds - Initiated by RefreshV2(NoUpdateAssetOptions)
+[레일] 지지 블록이 사라져 1개를 회수했다. 레일 9개
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.World.MachineYard:SweepRailSupports () (at Assets/Scripts/World/MachineYard.cs:721)
+ProjectMine.World.MachineYard:Step (single) (at Assets/Scripts/World/MachineYard.cs:472)
+ProjectMine.World.MachineYard:Update () (at Assets/Scripts/World/MachineYard.cs:439)
+
+(Filename: Assets/Scripts/World/MachineYard.cs Line: 721)
+
+[수레] 밀기 해제. 수레 0/2000개 (0/20칸)
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ProjectMine.Player.SurfaceInteractor:SetPushing (bool) (at Assets/Scripts/Player/SurfaceInteractor.cs:1238)
+ProjectMine.Player.SurfaceInteractor:HandleInteract () (at Assets/Scripts/Player/SurfaceInteractor.cs:667)
+ProjectMine.Player.SurfaceInteractor:Update () (at Assets/Scripts/Player/SurfaceInteractor.cs:95)
+
+(Filename: Assets/Scripts/Player/SurfaceInteractor.cs Line: 1238)
+
+[LAYOUT] About to save layout C:\Unity\ProjectMine\UserSettings\Layouts\default-6000.dwlt
+[LAYOUT] About to save layout C:/Users/jongh/AppData/Roaming/Unity/Editor-5.x/Preferences\Layouts\current\default-6000.dwlt
+Killing ADB server in 0.0773043 seconds.
+Input System module state changed to: ShutdownInProgress.
+Input System polling thread exited.
+Input System module state changed to: Shutdown.
+[Physics::Module] Cleanup current backend.
+[Physics::Module] Id: 0xf2b8ea05
+[Licensing::IpcConnector] LicenseClient-jongh-6000.3.14-notifications channel disconnected successfully.
+[Licensing::IpcConnector] LicenseClient-jongh-6000.3.14 channel disconnected successfully.
+AcceleratorClientConnectionCallback - disconnected - :0
+Cleanup mono
+Shut down.
+abort_threads: Failed aborting id: 00000000000073A8, mono_thread_manage will ignore it
+
+abort_threads: Failed aborting id: 00000000000073A8, mono_thread_manage will ignore it
+
+debugger-agent: Unable to listen on 2788
+Checking for leaked weakptr:
+  Found no leaked weakptrs.
+[Package Manager] Server process was shutdown
+##utp:{"type":"MemoryLeaks","version":2,"phase":"Immediate","time":1789618325690,"processId":8072,"allocatedMemory":563019668,"memoryLabels":[{"Default":29317},{"Permanent":15236},{"NewDelete":66641},{"Thread":4230344},{"Manager":821469},{"VertexData":8},{"Geometry":816},{"Texture":2880},{"Shader":80533},{"Material":24},{"GfxDevice":55865},{"Animation":392},{"Audio":2664},{"FreeType":8},{"FontEngine":547584008},{"Physics":2090},{"Physics2D":16},{"Serialization":85120},{"Input":14984},{"JobScheduler":33024},{"TextLib":25176},{"Mono":32},{"MonoCode":64},{"ScriptingNativeRuntime":155060},{"BaseObject":1620336},{"Resource":1336},{"Renderer":3000},{"Transform":4685},{"File":6854},{"WebCam":616},{"Culling":32},{"Terrain":11394},{"Wind":24},{"STL":40},{"String":10845},{"DynamicArray":114157},{"HashMap":77464},{"Utility":2661010},{"Curl":48},{"PoolAlloc":2248},{"AI":80},{"TypeTree":16157},{"ScriptManager":512},{"RuntimeInitializeOnLoadManager":64},{"SpriteAtlas":112},{"GI":7792},{"Director":8240},{"CloudService":6912},{"WebRequest":13335},{"VR":47994},{"SceneManager":504},{"Video":208},{"LazyScriptCache":32},{"NativeArray":1080},{"Camera":17},{"Secure":1},{"SerializationCache":1576},{"APIUpdating":10320},{"Subsystems":336},{"VirtualTexturing":57888},{"StaticSafetyDebugInfo":278528},{"Analytics":384},{"Hierarchy":608},{"CoreStats":13032},{"Identifiers":12960},{"Gui":141},{"EditorUtility":196925},{"VersionControl":4},{"Undo":947},{"AssetDatabase":4577803},{"EditorGi":328},{"UnityConnect":29432},{"Upm":1972},{"AssetCompliance":64},{"DrivenProperties":72},{"LocalIPC":211},{"ProfilerEditor":9746},{"CoreBusinessMetrics":2867},{"Licensing":664},{"AssetReference":32},{"IPCStream":32}]}
