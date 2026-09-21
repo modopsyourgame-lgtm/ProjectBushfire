@@ -14847,13 +14847,21 @@ namespace Bushfire.EditorTools
         /// 그쪽은 「선 명령이 헛도나」, 이쪽은 「기종이 점수를 움직이나」.
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/Measure Aircraft Effect")]
-        public static void RunAircraftEffectBench() => RunAircraftEffectBench(null);
+        public static void RunAircraftEffectBench() => RunAircraftEffectBench(null, new[] { 5, 9 });
 
         /// <summary>속도를 공통 22로 되돌려 돈다 — 선 살포 수정(틱당 한 칸 → 시간 예산)만의 효과를 애셋 속도(실제)와 가른다.</summary>
         [MenuItem("Tools/ProjectBushfire/Measure Aircraft Effect (speed 22)")]
-        public static void RunAircraftEffectBenchSpeed22() => RunAircraftEffectBench(AirSpeedCandidates[0]);
+        public static void RunAircraftEffectBenchSpeed22() => RunAircraftEffectBench(AirSpeedCandidates[0], new[] { 5, 9 });
 
-        private static void RunAircraftEffectBench(AirSpeedSet? speedOverride)
+        /// <summary>
+        /// <b>미션 몇부터 항공기가 값을 하나</b>(2026-09-21 · 웹 클로드 물음) — 같은 짝 A/B를 미션 5 · 7 · 9 · 11로 돌려 「+」로
+        /// 넘어가는 자리를 찾는다. 상점에서 헬기를 살 수 있게 되는 시점(SeasonFleet 표 · 미션 2 중형 1 · 미션 4 경헬 1 ·
+        /// 미션 5 중형 2)과 대 본다 — 살 수 있게 되는 시점이 값을 하는 시점보다 훨씬 이르면 그 자체가 답이다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Aircraft Effect (m5 m7 m9 m11)")]
+        public static void RunAircraftEffectCurve() => RunAircraftEffectBench(null, new[] { 5, 7, 9, 11 });
+
+        private static void RunAircraftEffectBench(AirSpeedSet? speedOverride, int[] missions)
         {
             var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("[항공 효과] ShopCatalog.asset이 없다."); return; }
@@ -14863,7 +14871,7 @@ namespace Bushfire.EditorTools
             SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true, spotFire: false);
             if (head == null) return;
             if (speedOverride.HasValue) ApplyAirSpeeds(head, speedOverride.Value);
-            report.AppendLine($"[항공 효과] 미션 5 · 9 · 시드 {LargeFireSeeds.Length}개 · 표준 편성의 지상 부분 + 기종 하나씩 · " +
+            report.AppendLine($"[항공 효과] 미션 {string.Join(" · ", missions)} · 시드 {LargeFireSeeds.Length}개 · 표준 편성의 지상 부분 + 기종 하나씩 · " +
                               $"이탈 {EvacFastLabel} · 벤치 출동 ③ · {SpotFireLabel(head)} · 수익 ×{head.IgnitionRevenueMultiplier:G} · " +
                               $"상한 {head.LostPenaltyCapFraction:G} · 새 점수식(NetTotal)");
             report.AppendLine($"  항공기 속도(경/중/SEAT/LAT 셀/초) {head.AircraftSpeedFor(Units.AircraftKind.LightHeli):G}/{head.AircraftSpeedFor(Units.AircraftKind.MediumHeli):G}/" +
@@ -14871,7 +14879,7 @@ namespace Bushfire.EditorTools
                               (speedOverride.HasValue ? $" (벤치가 덮어씀: {speedOverride.Value.name})" : " (애셋)"));
             report.AppendLine("  짝 차이 = 같은 시드의 (조건 − 항공 없음). 비화 끔이라 차이가 곧 그 기종의 효과다.");
 
-            foreach (int mission in new[] { 5, 9 })
+            foreach (int mission in missions)
             {
                 Game.PlayerProfile standard = SeasonFleet.ProfileFor(catalog, mission);
                 var conditions = new List<(string name, System.Func<Game.PlayerProfile> make, bool lines)>
