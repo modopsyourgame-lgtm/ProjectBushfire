@@ -224,8 +224,23 @@ namespace Bushfire.Sim
         [Tooltip("고정익 SEAT 지연제 탑재량(L).")]
         [SerializeField] private float seatRetardant = 3000f;
 
-        [Tooltip("항공기 이동 속도(셀/시뮬초). 지상 유닛보다 훨씬 빠르다.")]
+        [Tooltip("항공기 이동 속도(셀/시뮬초) — 기종별 값이 0인 기종의 <b>공통 기본값</b>.\n" +
+                 "실측(2026-09-21 Probe Unit Speeds (measured)): 22 = 55셀/게임분 = 게임시간 66km/h로 도로 위 소방차(25셀/초 · 75km/h)보다 " +
+                 "느리다. 헬기 실제 200~250 · SEAT 250~300 · LAT 500~650km/h. 기종별로 가르는 값은 아래 넷이고, 이 값은 그 넷의 " +
+                 "바탕이라 죽은 필드가 아니다 — 기종별 값을 0으로 두면 이 값이 쓰인다.")]
         [SerializeField] private float aircraftSpeedCellsPerSecond = 22f;
+
+        [Tooltip("경헬기 속도(셀/시뮬초). 0이면 공통 기본값(aircraftSpeedCellsPerSecond). 2026-09-21 기종별로 갈랐다 — 값은 미정.")]
+        [SerializeField] private float lightHeliSpeedCellsPerSecond = 0f;
+
+        [Tooltip("중형 헬기 속도(셀/시뮬초). 0이면 공통 기본값.")]
+        [SerializeField] private float mediumHeliSpeedCellsPerSecond = 0f;
+
+        [Tooltip("SEAT 속도(셀/시뮬초). 0이면 공통 기본값.")]
+        [SerializeField] private float seatSpeedCellsPerSecond = 0f;
+
+        [Tooltip("LAT 속도(셀/시뮬초). 0이면 공통 기본값.")]
+        [SerializeField] private float latSpeedCellsPerSecond = 0f;
 
         [Tooltip("헬기 물 투하 한 번이 올리는 진화 진행도(L 기준).\n" +
                  "탱크를 한 번에 비운다 — 왕복 대기가 실제 제약이다.")]
@@ -1809,6 +1824,24 @@ namespace Bushfire.Sim
 
         public float AircraftSpeedCellsPerSecond => Mathf.Max(0.1f, aircraftSpeedCellsPerSecond);
 
+        /// <summary>
+        /// 기종별 속도(셀/시뮬초). 기종 값이 0 이하면 공통 기본값 <see cref="AircraftSpeedCellsPerSecond"/>다 —
+        /// 「애셋에 있고 코드에 있는데 실행되지 않는 것」을 안 만들려고 옛 필드를 바탕값으로 남겼다.
+        /// <c>Aircraft.SpeedOf</c>가 이것 하나를 읽는다. 값을 정한 뒤 옛 필드를 지울지는 그때 결정(툴팁).
+        /// </summary>
+        public float AircraftSpeedFor(Units.AircraftKind kind)
+        {
+            float own = kind switch
+            {
+                Units.AircraftKind.LightHeli => lightHeliSpeedCellsPerSecond,
+                Units.AircraftKind.MediumHeli => mediumHeliSpeedCellsPerSecond,
+                Units.AircraftKind.Seat => seatSpeedCellsPerSecond,
+                Units.AircraftKind.Lat => latSpeedCellsPerSecond,
+                _ => 0f,
+            };
+            return own > 0f ? own : AircraftSpeedCellsPerSecond;
+        }
+
         public float AerialDropRadiusCells => Mathf.Max(0f, aerialDropRadiusCells);
 
         public float AircraftReloadSeconds => Mathf.Max(0f, aircraftReloadSeconds);
@@ -2063,7 +2096,9 @@ namespace Bushfire.Sim
 
             sb.AppendLine($"[밸런스] 항공: 경헬기 {LightHeliWater:G}L / " +
                           $"중형 {MediumHeliWater:G}L / SEAT 지연제 {SeatRetardant:G}L / " +
-                          $"투하반경 {AerialDropRadiusCells:G} / 속도 {AircraftSpeedCellsPerSecond:G} / " +
+                          $"투하반경 {AerialDropRadiusCells:G} / 속도 공통 {AircraftSpeedCellsPerSecond:G} " +
+                          $"(경 {AircraftSpeedFor(Units.AircraftKind.LightHeli):G} · 중 {AircraftSpeedFor(Units.AircraftKind.MediumHeli):G} · " +
+                          $"SEAT {AircraftSpeedFor(Units.AircraftKind.Seat):G} · LAT {AircraftSpeedFor(Units.AircraftKind.Lat):G}) / " +
                           $"이륙한계 {AircraftMaxWindSpeed:G}");
 
             sb.AppendLine($"[밸런스] 항공 운용: 헬기 급수 " +

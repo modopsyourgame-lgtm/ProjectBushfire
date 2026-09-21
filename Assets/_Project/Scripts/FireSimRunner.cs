@@ -212,6 +212,30 @@ namespace Bushfire
         private bool startShopOpen;
         private float startPointsGranted;
 
+        // 발화 시드 칸. 비우면 무작위(Play마다 새 값), 숫자면 고정 — 그것이 재현 경로다.
+        private string startSeedText = "";
+
+        /// <summary>
+        /// 이 Play의 <b>발화 시드</b> — Mission의 난수(자연 발화 셀 · 동시 발화 램프)만 정한다.
+        /// 지도(FireGrid.Generate) · 나무 · 유닛 자리는 계속 <c>config.Seed</c>(애셋 12345)다.
+        ///
+        /// <b>왜 가르나(2026-09-21 · 웹 클로드 (A)).</b> 시드가 애셋 상수 하나라 매 Play의 발화 순서가
+        /// 같았다 — 사람 5판 중 둘이 반응이 아니라 기억(발화 전 선배치)이었고, 플레이어에게도 매번 같은
+        /// 불이 나오는 것은 게임이 아니다. 지도는 그대로 둔다(「같은 지도에서 배운다」 · 기획이 실제
+        /// 깁스랜드 지형을 목표로 하므로 장기적으로 고정). 벤치는 <c>new Mission(config, seed)</c>에
+        /// 시드를 직접 넘기므로 안 흔들린다. 재현하려면 [발화 시드] 로그의 값을 시작 화면 칸에 넣는다 —
+        /// <c>Probe Human Seed</c>도 같은 값을 받는다(<c>SimBench.HumanIgnitionSeed</c>).
+        /// </summary>
+        public int IgnitionSeed { get; private set; }
+
+        /// <summary>Play마다 새 값. 시각 둘을 섞어 0이 아닌 양수로 — 같은 초에 두 번 눌러도 다르게.</summary>
+        private static int NewRandomIgnitionSeed()
+        {
+            int seed = (int)(System.DateTime.Now.Ticks & 0x7FFFFFFF) ^ System.Environment.TickCount;
+            seed &= 0x7FFFFFFF;
+            return seed == 0 ? 1 : seed;
+        }
+
         // 측정은 실시간이 아니라 시뮬 시간으로 잰다. 프레임이 밀려 틱을 버려도
         // 숫자가 흔들리지 않아야 확산 속도를 비교할 수 있다.
         private bool measuring;
@@ -239,7 +263,11 @@ namespace Bushfire
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             profile = new PlayerProfile(shopCatalog);
             unitManager = new UnitManager(grid, config, profile);
-            mission = new Mission(config, config.Seed, profile);
+
+            // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
+            IgnitionSeed = NewRandomIgnitionSeed();
+            mission = new Mission(config, IgnitionSeed, profile);
+            Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 시작 화면 「발화 시드」 칸에 이 값을 넣는다");
 
             gridRenderer.ViewCamera = viewCamera;   // 나무를 보이는 범위만 그리려면 필요하다
             gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
@@ -1076,6 +1104,16 @@ namespace Bushfire
                             $"×{config.FireScaleAt(missionNumber - 1):F2} · " +
                             $"동시 발화 {config.SimultaneousIgnitionsAt(missionNumber - 1)}건");
 
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("발화 시드", GUILayout.Width(110f));
+            startSeedText = GUILayout.TextField(startSeedText, GUILayout.Width(120f));
+            if (GUILayout.Button("무작위", GUILayout.Width(60f))) startSeedText = "";
+            GUILayout.Label(string.IsNullOrWhiteSpace(startSeedText)
+                                ? $"  비움 = 무작위 (이번 Play {IgnitionSeed}) · 지도는 {config.Seed} 고정"
+                                : "  고정 — 같은 숫자면 같은 불이 난다 (재현용)");
+            GUILayout.EndHorizontal();
+
             GUILayout.Space(6f);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(startShopOpen ? "상점 닫기" : "상점 열기",
@@ -1123,6 +1161,16 @@ namespace Bushfire
         /// <summary>지정한 미션 번호부터 시작한다.</summary>
         private void BeginFromStartScreen(int missionNumber)
         {
+            // 발화 시드 칸에 숫자가 있으면 그 시드로 Mission을 다시 만든다. 시작 화면 동안은
+            // 틱이 안 돌아 Mission에 쌓인 상태가 없으므로(단계 Standby · 시계 0) 새로 만들어도
+            // 잃는 것이 없다. 비어 있으면 Awake에서 뽑은 무작위 값 그대로다.
+            if (int.TryParse(startSeedText.Trim(), out int fixedSeed))
+            {
+                IgnitionSeed = fixedSeed;
+                mission = new Mission(config, IgnitionSeed, profile);
+                Debug.Log($"[발화 시드] {IgnitionSeed} (시작 화면에서 고정 · 지도 시드 {config.Seed})");
+            }
+
             // MissionIndex는 0에서 시작하고 화면에는 +1로 보인다. 미션 1이면 올릴
             // 것이 없고, 7이면 여섯 번 올린다. BeginNextFire는 번호만 올리고 불은
             // 틱에서 붙으므로 여러 번 불러도 화재가 겹치지 않는다.
@@ -1132,7 +1180,7 @@ namespace Bushfire
             startShopOpen = false;
             RebuildForNewFire();
 
-            Debug.Log($"[시작] 미션 {missionNumber} · 소지금 {profile.Points:N0} · " +
+            Debug.Log($"[시작] 미션 {missionNumber} · 발화 시드 {IgnitionSeed} · 소지금 {profile.Points:N0} · " +
                       $"소방차 {profile.TruckCountFor(config)} · 대원 {profile.CrewSquadCount} · " +
                       $"불도저 {profile.DozerCount} · 경헬기 {profile.LightHeliCount} · " +
                       $"중형 {profile.MediumHeliCount} · SEAT {profile.SeatCount}");

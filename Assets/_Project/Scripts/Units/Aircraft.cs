@@ -235,7 +235,8 @@ namespace Bushfire.Units
             }
         }
 
-        private float SpeedOf(SimConfig config) => config.AircraftSpeedCellsPerSecond;
+        /// <summary>기종별 속도. 기종 값이 없으면 공통 기본값 — <c>SimConfig.AircraftSpeedFor</c> 하나가 규칙의 주인이다.</summary>
+        private float SpeedOf(SimConfig config) => config.AircraftSpeedFor(kind);
 
         private void TickOutbound(float dt, FireGrid grid, SimConfig config)
         {
