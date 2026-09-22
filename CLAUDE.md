@@ -1546,6 +1546,93 @@ SeasonFleet 구매 축은 미션 번호에 남는다(결정 ③) — 이 표는 
 **둘만 진짜로 무겁다** — Summer Length와 Season Budget, 합쳐 **6시간 안팎**(복사본 두 개로 병렬화하면 절반).
 계단 후보(A/B/C) 중 하나가 정해진 뒤에 한 번만 돌리는 것이 맞다 — 세 후보를 전부 재측정하면 3배가 든다.
 
+### 순서를 뒤집었다 — 해금 게이트가 먼저, 그다음 연차 축·SEAT 제거 (2026-09-22 · 커밋 `7a10da1` · `316d4fc`)
+
+**웹 클로드 결정.** SeasonFleet 1단계에서 "연차 예산이 상점 총액보다 커서 구매 순서 정책이 무력화된다"가
+나오자, 원래 순서(1 편성 축 → 2 연차 축 → 3 SEAT → 4·5 재측정)를 "1 해금 게이트 → 2 연차 축 → 3 SEAT
+제거·목록 병합 → 4·5 재측정"으로 바꿨다. 게이트 없이 2·4·5를 먼저 하면 "연차마다 이미 다 산 편성"을
+재게 되어 무의미하다는 판단이었다. 1·2·3을 하고 멈췄다 — 4·5(재측정)는 그대로 다음이다.
+
+#### 1. 연차 해금 게이트 — `ShopItem.unlockYear`
+
+누적 점수 후보의 싼 구현(2파일·10~15줄)을 그대로 본떴다. `ShopItem`에 `int unlockYear = 1`(기본값 =
+게이트 없음) 하나, `PlayerProfile.PriceOf`/`TryBuy` 진입부에 `CurrentYear < item.unlockYear`면 가격
+-1·구매 실패 두 줄. "가격 -1/구매 실패" 패턴이라 `SeasonFleet.SpendAll`이 `IsMaxed`와 나란히 자동으로
+존중한다(새 순회 불필요 — report20의 예상 그대로).
+
+`PlayerProfile.CurrentYear`(세터 추가)를 채우는 쪽 — 계절을 아는 쪽이 채운다(`PlayerProfile` 자신은
+계절을 모르는 설계 그대로): 실제 게임은 `FireSimRunner.DrawShop()` 머리에서 `mission.Season.Year`를
+매 프레임 채우고, 벤치는 `SeasonFleet.ProfileForYear`가 연차 루프를 돌며 채운다.
+
+**값 — 경헬·중형 `unlockYear = 4`**(candidate B 연차4 = 미션7 상당, 「미션 7부터 항공기가 값을 한다」
+문턱). **애셋에도 명시적으로 줄을 넣었다** — 새 필드라서 안 넣으면 애셋의 기존 항목들은 코드의
+per-kind 기본값(4)이 아니라 **클래스 기본값(1)**이 조용히 적용되는 자리였다(이 프로젝트가 반복
+겪은 "애셋이 코드 기본값을 덮는다" 함정의 새 사례 — 이번엔 "새 필드가 아직 애셋에 없어서 클래스
+기본값이 적용값"이라는 각도였다).
+
+**「최대 레벨은 연차6부터」는 안 넣었다.** 그건 전 품목의 "마지막 레벨"만 따로 gate하는 것이라
+`unlockYear`(품목 통째로 gate)와는 다른 메커니즘(레벨별 게이트)이 필요하다 — 범위(전 품목인지 일부인지)와
+구현 방식이 둘 다 미정이라 "구조만"의 범위를 넘는다고 보고 뺐다. 결정 대기.
+
+**`Probe Year Unlock Gate`(신규)로 실제로 막는지 확인했다** — 연차1~6에서 경헬·중형 구매를 실제
+시도. 결과: 연차1~3 가격 -1·구매 실패, 연차4~6 가격 정상·구매 성공. "코드에 있는데 실행 안 됨"을
+이 세션에 여러 번 겪었다는 지시(★)를 그대로 따른 확인이다.
+
+#### 2. 연차 축 구현 — `FireScaleAt`은 안 건드리고 옆에 연차 전용 메서드를 새로 뒀다
+
+**핵심 결정** — `SimConfig.FireScaleAt(int missionIndex)`·`SimultaneousIgnitionsAt(int missionIndex, rng)`의
+시그니처·공식을 **그대로 뒀다.** 이유: `SimBench.cs` 15여 곳이 이 미션 축 그대로를 쓰고(대부분 `미션 9`를
+`FireScaleAt(8)`처럼 리터럴로 부른다), candidate B의 여섯 경계(미션 1·3·5·7·9·11)는 애초에 **이 옛
+공식을 그 여섯 지점에서 그대로 읽어** 만든 값이라 — 옛 공식과 새 연차 값이 그 여섯 지점에서 **정확히
+일치한다.** 그래서 옛 메서드를 고치지 않고 두는 것이 곧 기존 벤치 40여 곳을 안 건드리는 것과 같다.
+
+대신 `FireScaleAtYear(int year)`·`SimultaneousIgnitionsAtYear(int year)`를 새로 추가했다(candidate B
+6단 배열 하나씩 · 확정값 · 램프 없음). **`Mission.TickStandby`(실제 게임의 발화 지점)만 이 새 메서드로
+옮겼다** — `FireScale = config.FireScaleAtYear(Season.Year)`, `SimultaneousIgnitionsAtYear(Season.Year)`.
+"잘할수록 더 빨리 더 어려워진다"던 되먹임(MissionIndex가 화재를 잡을수록 빨리 오르는 것)이 여기서
+끊긴다 — 한 해 안에서는 몇 건을 겪든 규모가 안 바뀐다.
+
+**동시 발화의 옛 확률 램프(`RollIgnitionStep`)는 연차 축에 안 옮겼다.** "계단형"을 고른 것 자체가
+그 해 안에서는 난이도가 안 흔들린다는 뜻이라, 동시 발화도 같이 확정값이 되는 것이 계단형의 자연스러운
+결론이다(새로 판단한 것이 아니라 이미 정한 "계단형"을 동시발화 축에도 일관되게 적용한 것). 옛 램프는
+벤치 전용으로 그대로 남는다 — "성장곡선" 벤치(미션 6을 일부러 넣어 그 확률 구간을 재는 벤치)는
+안 건드렸으므로 여전히 옛 세계를 잰다.
+
+**시작 화면도 같이 고쳤다 — 안 고치면 "미션 N부터 놀기"가 거짓말을 하게 된다.** `BeginFromStartScreen`은
+`MissionIndex`만 올리고 `Season.Year`는 안 건드리는데, 실제 발화 규모는 이제 `Season.Year`를 읽으므로
+그대로 두면 화면 라벨("미션 9 · 규모 ×3.00")과 실제 발화(Year=1 그대로 · 규모 ×1.00)가 어긋난다.
+`SeasonClock.SetYearForTesting(year)`(신규 — 시작 화면 전용이라고 주석에 못 박음. 실제 플레이 경로는
+`Advance()` 하나만 쓴다)와 `SimConfig.YearForMissionEquivalent(mission)`(candidate B 경계로 미션→연차
+변환)로 시작 화면이 Year도 같이 맞추게 했다. 미리보기 라벨도 같은 변환을 써 화면과 실제가 일치한다.
+
+**`Probe Year Axis Difficulty`(신규)로 실제 발화까지 틱해서 확인했다** — 연차1~6에서 `Mission`을
+만들어 `Season.Year`를 세팅하고 실제로 발화될 때까지 틱한 뒤 `mission.FireScale`·`IgnitionCount`를
+candidate B와 대조. **여섯 다 자리 하나까지 일치**(규모 1.00/1.50/2.00/2.50/3.00/3.50 · 동시
+1/1/1/2/2/3). 로그에서 `[발화 1번째] ... 규모 ×1.00`→`×1.50`이 실제로 찍히는 것도 확인했다.
+
+**⚠ 흔들리는 것 — "한 해 러너"류 벤치가 아직 옛 `MissionIndex`로 규모를 다시 계산해 화면에 찍는다.**
+예: `SimBench.cs:12727` 부근(`Measure Season Length`)의 `run.fireScaleAtSummerEnd =
+config.FireScaleAt(mission.MissionIndex)` — 그 줄의 주석 자체가 "연차 축이 없다는 사실을 여기서
+찍는다(Y2)"였다. 이제 실제 `mission.FireScale`(Season.Year로 정해짐)과 이 줄의 재계산값(MissionIndex
+기준)이 **갈릴 수 있다.** 이 벤치들은 원래도 4·5단계(재측정)에서 다시 쓸 예정이었으므로 지금 안
+건드렸다 — 재측정 때 이 갈림 자체를 고치는 작업이 필요하다는 것만 여기 남긴다.
+
+#### 3. SEAT 제거 · 제외 목록 병합
+
+`ShopCatalog`: `Seat.maxLevel` 2 → **0**(코드·애셋 둘 다) — 애셋 1블록·코드 0줄로 끝났다(report20
+후보 A 그대로). 주석에 "지금은이지 영영 아니다 — 선 정책을 고친 뒤 다시 볼 것" 명시.
+
+`SeasonFleet.IsExcludedFromBench`(신규 접근자)로 `SimBench.cs:13178`이 `SeasonFleet.Excluded`를
+독립적으로 다시 선언하던 것(「같은 사실 두 곳」 패턴)을 합쳤다.
+
+#### 계기 — 컴파일·프로브 다 통과. Validate Assets는 알려진 이유로 ✘ 하나
+
+컴파일 0에러. `Probe Year Unlock Gate`·`Probe Year Axis Difficulty` 둘 다 ✔. **`Validate Assets`는
+이제 "고정익 SEAT: maxLevel이 0이라 상점에 안 뜬다"를 ✘로 찍는다** — 검증기의 `maxLevel <= 0`
+검사가 지금까지는 실수만 잡던 규칙인데, 이번엔 **우리가 의도적으로 그렇게 만든 상태**와 처음
+충돌한 것이다. 검증기는 안 고쳤다(범위 밖) — 이 ✘는 알려진, 의도된 것이라고 여기 적어 둔다.
+검증기 자체를 고칠지(의도적 비활성 상태를 구별하는 마커를 추가)는 결정 대기.
+
 ---
 
 ## 점수 구조 — 발화 연료 고정 수익
