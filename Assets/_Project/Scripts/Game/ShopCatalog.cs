@@ -59,6 +59,13 @@ namespace Bushfire.Game
 
         [Tooltip("레벨 1당 효과량. 의미는 품목마다 다르다 — 대수(1), 용량(L), 배율 가산치.")]
         public float effectPerLevel = 1f;
+
+        [Tooltip("연차 해금 게이트. PlayerProfile.CurrentYear가 이 값 미만이면 이 품목은 가격이 -1(구매 불가)이다. " +
+                 "1이면(기본) 게이트가 없다 — 연차1부터 항상 살 수 있다. 2026-09-22 연차 축 이관의 1단계 —" +
+                 "candidate B(6단) 경계로 값을 잡았다. 자리표시자다(GamesPerYear가 아직 자리표시자라서 정확한 " +
+                 "연차 경계 자체는 재측정 뒤 다시 볼 것 — CLAUDE.md 「SeasonFleet 예산 축을 연차로」 절 참조).")]
+        [Min(1)]
+        public int unlockYear = 1;
     }
 
     /// <summary>
@@ -162,6 +169,7 @@ namespace Bushfire.Game
                 description = "\ubb3c 900L\ub97c \ud55c \ubc88\uc5d0 \ubd80\uc5c8\ub2e4\uac00 \uae30\uc9c0\ub85c \ub3cc\uc544\uac00 \ub2e4\uc2dc \ucc44\uc6b4\ub2e4. " +
                               "\uc9c0\ud615\uc744 \uac00\ub9ac\uc9c0 \uc54a\uc73c\ub098 \uc655\ubcf5 \ub300\uae30\uac00 \uc2e4\uc81c \uc81c\uc57d\uc774\ub2e4. \ucd9c\uaca9\ud560 \ub54c\ub9c8\ub2e4 \ube44\uc6a9\uc774 \ubd99\ub294\ub2e4.",
                 basePrice = 5000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                unlockYear = 4,   // candidate B \uc5f0\ucc284 = \ubbf8\uc1587 \uc0c1\ub2f9 \u2014 \u300c\ubbf8\uc158 7\ubd80\ud130 \ud56d\uacf5\uae30\uac00 \uac12\uc744 \ud55c\ub2e4\u300d \ubb38\ud131
             },
             new ShopItem
             {
@@ -170,6 +178,7 @@ namespace Bushfire.Game
                 description = "\ubb3c 3,000L. \ud55c \ubc88 \ud22c\ud558\ub85c \ub113\uc740 \uad6c\uac04\uc744 \uc801\uc2e0\ub2e4. " +
                               "\uacbd\ud5ec\uae30\ubcf4\ub2e4 \ube44\uc2f8\uace0 \ucd9c\uaca9\ub8cc\ub3c4 \ub192\ub2e4.",
                 basePrice = 9000, priceGrowth = 1.6f, maxLevel = 2, effectPerLevel = 1f,
+                unlockYear = 4,   // candidate B \uc5f0\ucc284 = \ubbf8\uc1587 \uc0c1\ub2f9 \u2014 \uac19\uc740 \ubb38\ud131
             },
             new ShopItem
             {

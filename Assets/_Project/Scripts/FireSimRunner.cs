@@ -1029,6 +1029,10 @@ namespace Bushfire
         /// </summary>
         private void DrawShop()
         {
+            // 해금 게이트(ShopItem.unlockYear)가 여기서 채운 연차를 본다. 계절을 아는 쪽(Mission.Season)이
+            // 채운다 — PlayerProfile 자신은 계절을 모른다(화재를 넘어 유지되는 상태만 담는 설계).
+            profile.CurrentYear = mission.Season.Year;
+
             const float width = 560f, height = 460f;
             GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
                                          width, height), GUI.skin.box);

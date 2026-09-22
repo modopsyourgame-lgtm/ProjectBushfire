@@ -83,6 +83,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 3
     effectPerLevel: 1
+    unlockYear: 4
   - kind: 8
     displayName: "\uC911\uD615 \uD5EC\uAE30"
     description: "\uBB3C 3,000L. \uD55C \uBC88 \uD22C\uD558\uB85C \uB113\uC740 \uAD6C\uAC04\uC744 \uC801\uC2E0\uB2E4. \uACBD\uD5EC\uAE30\uBCF4\uB2E4 \uBE44\uC2F8\uACE0 \uCD9C\uACA9\uB8CC\uB3C4 \uB192\uB2E4."
@@ -90,6 +91,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 2
     effectPerLevel: 1
+    unlockYear: 4
   - kind: 9
     displayName: "\uACE0\uC815\uC775 SEAT (\uC9C0\uC5F0\uC81C)"
     description: "\uC9C0\uC5F0\uC81C 3,000L\uB97C \uC120\uC73C\uB85C \uC0B4\uD3EC\uD574 \uBBF8\uCC29\uD654 \uC9C0\uB300\uAC00 \uC548 \uD0C0\uAC8C \uB9CC\uB4E0\uB2E4. \uBD88\uC744 \uB044\uB294 \uAC83\uC774 \uC544\uB2C8\uB77C \uD558\uB298\uC5D0\uC11C \uBC29\uD654\uC120\uC744 \uAE0B\uB294 \uAC83\uC774\uB2E4. \uBA87 \uC2DC\uAC04 \uC9C0\uC18D\uB41C\uB2E4."

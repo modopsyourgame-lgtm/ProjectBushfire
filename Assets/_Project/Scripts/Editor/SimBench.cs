@@ -4883,6 +4883,54 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <summary>
+        /// 연차 해금 게이트(ShopItem.unlockYear)가 실제로 막는지 확인한다. 「코드에 있는데
+        /// 실행 안 됨」을 이 세션에 여러 번 겪었다 — 애셋에 값이 실제로 들어갔는지까지 이걸로 본다.
+        /// 연차3까지는 경헬·중형 2호기 구매가 실패하고, 연차4부터 성공해야 한다(candidate B).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Year Unlock Gate")]
+        public static void RunYearUnlockGateProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("[해금게이트] ShopCatalog.asset을 못 찾았다."); return; }
+
+            var report = new StringBuilder();
+            report.AppendLine("[해금게이트] 연차별 경헬·중형 2호기 구매 시도 — candidate B(연차4 문턱)");
+            report.AppendLine("  연차  경헬가격  중형가격  경헬구매  중형구매");
+
+            bool ok = true;
+
+            for (int year = 1; year <= 6; year++)
+            {
+                var light = new Game.PlayerProfile(catalog) { CurrentYear = year };
+                light.Earn(1_000_000f);   // 게이트만 보려는 것 — 돈은 충분히 준다
+                int lightPrice = light.PriceOf(Game.UpgradeKind.LightHeli);
+                bool lightBought = light.TryBuy(Game.UpgradeKind.LightHeli, out _);
+
+                var medium = new Game.PlayerProfile(catalog) { CurrentYear = year };
+                medium.Earn(1_000_000f);
+                int mediumPrice = medium.PriceOf(Game.UpgradeKind.MediumHeli);
+                bool mediumBought = medium.TryBuy(Game.UpgradeKind.MediumHeli, out _);
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,9} {2,9}  {3,6}  {4,6}",
+                    year, lightPrice, mediumPrice,
+                    lightBought ? "성공" : "실패", mediumBought ? "성공" : "실패"));
+
+                bool expectBlocked = year < 4;
+                if (expectBlocked && (lightBought || mediumBought)) ok = false;
+                if (!expectBlocked && (!lightBought || !mediumBought)) ok = false;
+            }
+
+            report.AppendLine();
+            report.AppendLine(ok
+                ? "  ✔ 연차1~3 막힘 · 연차4~6 통과 — 기대대로 걸린다."
+                : "  ✘ 기대와 다르다 — 애셋에 unlockYear가 실제로 안 들어갔거나 게이트 로직이 틀렸다.");
+
+            Debug.Log(report.ToString());
+        }
+
         /// <remarks>
         /// 편성 무관 — 클릭 판정만 본다. 유닛은 발판이다.
         /// </remarks>

@@ -179,10 +179,14 @@ namespace Bushfire.EditorTools
 
             for (int done = 1; done < upTo; done++)
             {
+                // 그 해가 끝나는 시점의 연차를 채운다 — 해금 게이트(ShopItem.unlockYear)가
+                // SpendAll 중에 "지금 연차에서 이게 열렸나"를 이걸로 본다.
+                profile.CurrentYear = done;
                 profile.Earn(EarnedPerYear[done - 1]);
                 SpendAll(profile, ref prefixIndex);
             }
 
+            profile.CurrentYear = upTo;
             return profile;
         }
 

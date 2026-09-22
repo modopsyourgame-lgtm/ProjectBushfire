@@ -25,6 +25,13 @@ namespace Bushfire.Game
         /// <summary>상점에서 쓴 포인트 총합.</summary>
         public float SpentPoints { get; private set; }
 
+        /// <summary>
+        /// 지금 연차 — 해금 게이트(ShopItem.unlockYear)의 기준. 기본 1(게이트 없는 것과 같다).
+        /// 계절을 아는 쪽(실제 게임의 FireSimRunner · 벤치의 SeasonFleet)이 채운다 —
+        /// PlayerProfile 자신은 계절을 모른다(화재를 넘어 유지되는 상태만 담는 설계).
+        /// </summary>
+        public int CurrentYear { get; set; } = 1;
+
         public ShopCatalog Catalog => catalog;
 
         public PlayerProfile(ShopCatalog catalog)
@@ -50,11 +57,12 @@ namespace Bushfire.Game
 
         public bool IsMaxed(UpgradeKind kind) => LevelOf(kind) >= MaxLevelOf(kind);
 
-        /// <summary>다음 하나를 살 때의 가격. 만렙이거나 판매하지 않으면 -1.</summary>
+        /// <summary>다음 하나를 살 때의 가격. 만렙이거나 판매하지 않거나 연차 해금 전이면 -1.</summary>
         public int PriceOf(UpgradeKind kind)
         {
             ShopItem item = catalog != null ? catalog.Find(kind) : null;
             if (item == null || LevelOf(kind) >= item.maxLevel) return -1;
+            if (CurrentYear < item.unlockYear) return -1;
             return ShopCatalog.PriceAt(item, LevelOf(kind));
         }
 
@@ -72,6 +80,12 @@ namespace Bushfire.Game
             if (level >= item.maxLevel)
             {
                 message = $"{item.displayName}: 이미 최대 단계다.";
+                return false;
+            }
+
+            if (CurrentYear < item.unlockYear)
+            {
+                message = $"{item.displayName}: 연차 {item.unlockYear}부터 해금(지금 연차 {CurrentYear}).";
                 return false;
             }
 
