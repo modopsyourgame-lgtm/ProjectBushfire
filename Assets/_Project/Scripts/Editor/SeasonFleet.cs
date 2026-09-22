@@ -5,7 +5,28 @@ using Bushfire.Game;
 namespace Bushfire.EditorTools
 {
     /// <summary>
-    /// 미션 번호별 표준 편성. <b>벤치 전용 모델이고 실제 게임 편성이 아니다.</b>
+    /// 연차별 표준 편성. <b>벤치 전용 모델이고 실제 게임 편성이 아니다.</b>
+    ///
+    /// ── 축 이관 (2026-09-22 · 웹 클로드 결정) ──────────────────────
+    /// 예산 축을 미션 번호에서 <b>연차(Year)</b>로 옮겼다 — 「구매표 초과」 문제(계단이 낮은 연차를 오래
+    /// 유지하면 그 한 해 안에서 미션 번호가 표 범위 1~11을 넘길 수 있었다) 때문이다. 난이도가 연차의
+    /// 함수가 되면 판당 획득도 한 해 안에서 안 바뀌고, 한 해에 몇 판을 도는지도 연차의 함수라 — 예산은
+    /// "미션 N까지 벌었다"가 아니라 "연차 N을 마쳤다"로 재는 것이 자연스럽다. 계단 후보는 (B) 6단
+    /// (연차1=미션1 · 연차2=미션3 · 연차3=미션5 · 연차4=미션7 · 연차5=미션9 · 연차6=미션11=상한).
+    ///
+    /// <b>외부 호출부 40여 곳은 안 건드렸다.</b> 전부 <see cref="ProfileFor"/>(미션 번호)를 그대로 부른다 —
+    /// grep으로 확인한 실제 인자는 리터럴 1·5·9, `const int Mission = 5`/`= 9`(13곳), 배열
+    /// `{1,5,9,11}`·`{1,5,9}`뿐이었고 전부 (B)의 연차 경계와 정확히 겹친다. 그래서 <see cref="ProfileFor"/>를
+    /// 지우지 않고 <see cref="YearForMission"/>로 미션→연차를 변환하는 얇은 호환 계층으로 남겼다 — 40여 곳을
+    /// 다시 쓰는 대신 이 계층 하나만 옳으면 된다. 진짜 축을 바꾼 자리는 이 파일과, <c>SimBench.cs</c>의
+    /// `Measure Season Budget`(예산표를 실측하는 바로 그 벤치)과 `CumulativeEarned`(사람-벤치 돈 비교) 둘뿐이다.
+    ///
+    /// <b>⚠ 미확정 — 이 파일의 <see cref="GamesPerYear"/>는 자리표시자다.</b> 미션 1·5·9·11은 CLAUDE.md
+    /// 「여름 길이」 절의 옛 실측(FollowRoute·T20 반영 전)이고, 미션 3·7(=연차2·4)은 그 사이 선형 보간이다.
+    /// `Measure Summer Length`를 미션 6개 지점(1·3·5·7·9·11)으로 다시 돌려야 진짜 값이 나온다 — 그 시도가
+    /// 2026-09-22에 90분 예산으로 실패했다(117분·rc=124, T20 방치 그림자 계산이 화재마다 붙어 훨씬 무겁다).
+    /// <see cref="EarnedPerYear"/>도 그 보간 위에 서 있으므로 <b>지금 이 파일의 숫자로 실제 상점 가격이나
+    /// 시즌 예산을 확정하면 안 된다</b> — 구조가 성립하는지 확인하는 자리표시자다.
     ///
     /// ── 이 표에 없는 것과 그 이유 ────────────────────────────────
     /// <b>불도저·SEAT·LAT은 일부러 뺐다.</b> 벤치가 그것들을 명령할 줄 모른다.
@@ -23,13 +44,16 @@ namespace Bushfire.EditorTools
     /// Editor 폴더라 게임 어셈블리에서 안 보인다 — 실수로 게임 규칙이 될 수 없다.
     /// SimBench.cs에 두지 않은 것은 그 파일이 1만 줄이 넘어 표가 묻히기 때문이다.
     ///
-    /// ── 표가 어떻게 나왔나 ─────────────────────────────────────
-    /// 세 가지를 곱한다. 자세한 경위는 CLAUDE.md 「시즌 표준 편성」 참조.
-    ///   1. 판당 획득 — Measure Season Budget 실측 <b>평균</b>
-    ///   2. 가격 — ShopCatalog.asset (PriceAt = basePrice × priceGrowth^Lv)
-    ///   3. 구매 순서 — <b>정책 선택이다. 유일한 답이 아니다.</b>
-    /// 1과 3은 서로를 문다(편성이 커지면 더 벌고, 더 벌면 더 일찍 산다). 그래서
-    /// 재고 → 표를 고치고 → 다시 재는 식으로 순환을 풀었다.
+    /// ── 표가 어떻게 나왔나 (연차 축) ───────────────────────────
+    /// 넷을 곱한다.
+    ///   1. 그 연차 경계 미션에서의 판당 획득 — Measure Season Budget 실측 <b>평균</b>(옛 EarnedPerMission에서
+    ///      경계 여섯만 뽑음. 실측 그 자체는 그대로 유효 — 미션 축이 안 바뀌었다)
+    ///   2. 그 연차의 판수 — GamesPerYear. <b>지금은 자리표시자다(위 경고 참조)</b>
+    ///   3. 가격 — ShopCatalog.asset (PriceAt = basePrice × priceGrowth^Lv)
+    ///   4. 구매 순서 — <b>정책 선택이다. 유일한 답이 아니다.</b>
+    /// 1·2가 EarnedPerYear를 곱해서 낸다. 3·4는 미션 축 시절과 안 바뀌었다(SpendAll 그대로).
+    /// 1·4는 서로를 문다(편성이 커지면 더 벌고, 더 벌면 더 일찍 산다) — 그래서 재고 → 표를 고치고 →
+    /// 다시 재는 식으로 순환을 풀었다(미션 축 시절의 다섯 바퀴 기록 그대로 유효, 축만 바뀐다).
     ///
     /// 평균을 쓰는 이유: 시즌 예산은 판마다 번 돈의 <b>합계</b>다. 합계의 추정량은
     /// 평균이지 중앙값이 아니다. 결과가 이봉분포(0을 맞은 판이 절반 가까이)라
@@ -38,26 +62,40 @@ namespace Bushfire.EditorTools
     internal static class SeasonFleet
     {
         /// <summary>
-        /// 미션 하나를 마쳤을 때 버는 점수(실측 평균, 0에서 막힌 값).
-        /// 배열 i번이 미션 i+1의 획득이다.
-        ///
-        /// Measure Season Budget이 찍는 "다음 바퀴" 줄을 그대로 옮긴다.
-        ///
-        /// 2026-09-16 점수식 변경(수익 × 통제 시각 계수 · 소실 상한 밖 · 진화 단가 3 · 애셋 수익 배율 6) 뒤 2바퀴 값 — 1바퀴와
-        /// 미션 5만 15점 다르고 표는 안 움직였다(수렴).
-        /// 옛 식 값(5바퀴 수렴): 18377 · 18680 · 18877 · 20214 · 23030 · 22327 · 25172 · 29830 · 24266 · 23477 · 28615.
-        /// 미션 1~8은 같은 자릿수, 9~11은 반이다(오래 타는 판의 수익이 시간 계수로 준다).
-        ///
-        /// <b>자 = T20(방치 그림자) 반영 후 3바퀴 수렴(2026-09-21 밤).</b> 옛 값(위 5바퀴 값 바로 아래, 새 식·T20 이전) 18253 · 18251 · 18246 ·
-        /// 19268 · 23948 · 19626 · 23663 · 20159 · 12021 · 12077 · 13515 → 바퀴 1(T20 실측) → 바퀴 2 → 바퀴 3까지 편성 표가 완전히 같아졌다
-        /// (소방차·대원·경헬·중형·물탱크·살수·이동 11행 전부 자리 하나까지 일치). 바뀐 칸 — 미션 2 대원 2 → 1 · 미션 7 살수 4 → 3 ·
-        /// 미션 8 경헬 3 → 2(전부 1단계). 나머지는 그대로.
+        /// 연차 경계가 되는 미션 번호(candidate B, 6단). 배열 i번이 연차 i+1의 경계다.
+        /// 「계단 후보 셋(값 포함)」 절(2026-09-22) 그대로 — 연차1=미션1 · 연차2=미션3 · 연차3=미션5 ·
+        /// 연차4=미션7(경헬·중형 2기째 값하는 문턱) · 연차5=미션9(미션9 상당과 정확히 일치) · 연차6=미션11(상한).
         /// </summary>
-        internal static readonly float[] EarnedPerMission =   // internal: SimBench의 돈 분해가 누계를 읽는다
+        private static readonly int[] YearBoundaryMission = { 1, 3, 5, 7, 9, 11 };
+
+        /// <summary>
+        /// 연차 경계 미션에서의 판당 획득 평균(실측, T20 3바퀴 수렴값에서 경계 여섯만 뽑음).
+        /// 옛 EarnedPerMission = 17943,17970,17951,18789,23353,19051,20973,20140,11635,12593,15437
+        /// (미션 1~11) 중 인덱스 0·2·4·6·8·10(미션 1·3·5·7·9·11)이 이 배열이다.
+        /// </summary>
+        private static readonly float[] EarnedPerMissionAtBoundary = { 17943f, 17951f, 23353f, 20973f, 11635f, 15437f };
+
+        /// <summary>
+        /// ⚠ 자리표시자(위 파일 머리 경고 참조). 연차별 판수 — CLAUDE.md 「여름 길이」 절 옛 실측(미션1→34.3 ·
+        /// 미션5→15.1 · 미션9→5.9 · 미션11→5.5, FollowRoute·T20 반영 전)을 연차1·3·5·6에 그대로 쓰고,
+        /// 연차2(미션3)·연차4(미션7)는 이웃 두 앵커 사이 선형 보간(연차2 = 34.3+(15.1-34.3)×2/4 = 24.7 ·
+        /// 연차4 = 15.1+(5.9-15.1)×2/4 = 10.5)이다. Measure Summer Length를 미션 6개 지점으로 다시 돌려
+        /// 실측하기 전까지 이 값으로 최종 예산·상점 가격을 정하면 안 된다.
+        /// </summary>
+        private static readonly float[] GamesPerYear = { 34.3f, 24.7f, 15.1f, 10.5f, 5.9f, 5.5f };
+
+        /// <summary>
+        /// 연차별 한 해 총 획득 = 그 연차 경계 미션의 판당 획득 × 그 연차의 판수.
+        /// 배열 i번이 연차 i+1의 한 해 예산이다. ⚠ GamesPerYear가 자리표시자라 이 값도 자리표시자다.
+        /// </summary>
+        internal static readonly float[] EarnedPerYear = BuildEarnedPerYear();
+
+        private static float[] BuildEarnedPerYear()
         {
-            17943f, 17970f, 17951f, 18789f, 23353f,
-            19051f, 20973f, 20140f, 11635f, 12593f, 15437f,
-        };
+            var arr = new float[YearBoundaryMission.Length];
+            for (int i = 0; i < arr.Length; i++) arr[i] = GamesPerYear[i] * EarnedPerMissionAtBoundary[i];
+            return arr;
+        }
 
         /// <summary>
         /// 구매 순서 정책 — 앞부분은 손으로 정한 순서, 그 뒤는 "가장 싼 다음 레벨".
@@ -65,7 +103,8 @@ namespace Bushfire.EditorTools
         /// 앞 순서를 고른 근거
         ///   소방차 먼저   애셋 설명이 "전선을 둘로 나눌 수 있게 되는 가장 큰 변화"
         ///   중형 헬기 2기 기존 점수 벤치가 미션 5부터 헬기 2기를 가정해 왔다
-        /// 다른 순서도 얼마든지 가능하다.
+        /// 다른 순서도 얼마든지 가능하다. 축이 연차로 바뀌어도 이 정책 자체는 안 바뀐다 —
+        /// "무엇을 먼저 사나"는 예산이 미션 단위로 쪼개지든 연차 단위로 쪼개지든 같은 물음이다.
         /// </summary>
         private static readonly UpgradeKind[] Prefix =
         {
@@ -95,39 +134,66 @@ namespace Bushfire.EditorTools
             UpgradeKind.FirebreakSpeed,
         };
 
-        /// <summary>이 표가 다루는 마지막 미션.</summary>
-        public static int MaxMission => EarnedPerMission.Length;
+        /// <summary>이 표가 다루는 마지막 연차.</summary>
+        public static int MaxYear => EarnedPerYear.Length;
+
+        /// <summary>연차가 상당하는 미션 번호(candidate B 경계) — 벤치가 그 연차의 난이도를 시뮬레이션할 때 쓴다.
+        /// FireScaleAt이 아직 미션 번호를 읽으므로(연차 축 2단계 전) 난이도 자체는 이 미션 번호로 낸다.</summary>
+        public static int MissionEquivalentOf(int year) => YearBoundaryMission[Mathf.Clamp(year, 1, MaxYear) - 1];
+
+        /// <summary>연차 하나의 판수(0-index 아님, 1부터). 보간 자리표시자 — 위 경고 참조.</summary>
+        public static float GamesInYear(int year) => GamesPerYear[Mathf.Clamp(year, 1, MaxYear) - 1];
+
+        /// <summary>그 연차의 판 하나당 평균 획득(자리표시자 GamesPerYear로 나눈 값).</summary>
+        public static float EarnedPerGameInYear(int year)
+        {
+            int i = Mathf.Clamp(year, 1, MaxYear) - 1;
+            return GamesPerYear[i] > 0f ? EarnedPerYear[i] / GamesPerYear[i] : 0f;
+        }
 
         /// <summary>
-        /// 미션 <paramref name="mission"/>을 시작할 때의 프로필.
+        /// 미션 번호 → 그 미션이 속하는 연차(candidate B 경계, 계단형이라 구간 안은 전부 같은 연차).
+        /// 예: 미션 2·3 → 연차2, 미션 6·7 → 연차4. 11을 넘는 미션은 연차6(상한)에 눌린다.
+        /// </summary>
+        private static int YearForMission(int mission)
+        {
+            for (int i = 0; i < YearBoundaryMission.Length; i++)
+                if (mission <= YearBoundaryMission[i]) return i + 1;
+            return YearBoundaryMission.Length;
+        }
+
+        /// <summary>
+        /// 연차 <paramref name="year"/>를 시작할 때의 프로필 — <b>1차 API(연차 축)</b>.
         ///
-        /// 미션 1부터 그 앞 미션까지 벌고, 매 미션이 끝날 때마다 살 수 있는 만큼
+        /// 연차 1부터 그 앞 연차까지 벌고, 매 연차가 끝날 때마다 살 수 있는 만큼
         /// 산다. 실제 상점 경로(<see cref="PlayerProfile.TryBuy"/>)를 그대로 지나므로
         /// 가격·최대 레벨·품목 유무를 전부 검사받는다.
-        ///
-        /// 표를 따로 손으로 적어 두지 않는다 — 획득·가격·정책 셋에서 <b>매번
-        /// 다시 계산</b>한다. 손으로 적은 표는 셋 중 하나가 바뀌면 조용히 어긋난다.
         /// </summary>
-        public static PlayerProfile ProfileFor(ShopCatalog catalog, int mission)
+        public static PlayerProfile ProfileForYear(ShopCatalog catalog, int year)
         {
             var profile = new PlayerProfile(catalog);
             if (catalog == null) return profile;
 
-            int upTo = Mathf.Clamp(mission, 1, MaxMission);
-
-            // 앞 순서를 <b>어디까지 샀는지</b>를 시즌 내내 이어서 센다.
-            // 미션마다 목록을 처음부터 다시 훑으면 맨 앞 품목만 최대 레벨까지
-            // 사고 뒤로 안 넘어간다 — 실제로 그래서 미션 4에 소방차 3대를
-            // 다 사 놓고 헬기가 한 기도 없는 표가 나왔다.
+            int upTo = Mathf.Clamp(year, 1, MaxYear);
             int prefixIndex = 0;
 
             for (int done = 1; done < upTo; done++)
             {
-                profile.Earn(EarnedPerMission[done - 1]);
+                profile.Earn(EarnedPerYear[done - 1]);
                 SpendAll(profile, ref prefixIndex);
             }
 
             return profile;
+        }
+
+        /// <summary>
+        /// 미션 번호를 받는 <b>옛 API — 하위 호환 계층</b>. 외부 호출부 40여 곳이 이 시그니처를 쓴다.
+        /// 미션 번호를 <see cref="YearForMission"/>로 연차로 바꿔 <see cref="ProfileForYear"/>를 부를 뿐이다.
+        /// 이 파일 머리의 「축 이관」 절 참조 — 새로 무언가를 부를 땐 <see cref="ProfileForYear"/>를 쓸 것.
+        /// </summary>
+        public static PlayerProfile ProfileFor(ShopCatalog catalog, int mission)
+        {
+            return ProfileForYear(catalog, YearForMission(mission));
         }
 
         /// <summary>
@@ -173,22 +239,22 @@ namespace Bushfire.EditorTools
             }
         }
 
-        /// <summary>표를 사람이 읽을 수 있게. 벤치가 머리말에 찍는다.</summary>
+        /// <summary>표를 사람이 읽을 수 있게. 벤치가 머리말에 찍는다. 연차 축(1차 API) 기준.</summary>
         public static string Describe(ShopCatalog catalog, int baseTruckCount)
         {
             var text = new System.Text.StringBuilder();
-            text.AppendLine("  미션 시작예산 소방차 대원 경헬 중형 물탱크 살수 이동  남은점수  (불도저·SEAT·LAT 제외)");
+            text.AppendLine("  연차 미션상당 시작예산 소방차 대원 경헬 중형 물탱크 살수 이동  남은점수  (불도저·SEAT·LAT 제외 · ⚠판수 자리표시자)");
 
             float earned = 0f;
 
-            for (int mission = 1; mission <= MaxMission; mission++)
+            for (int year = 1; year <= MaxYear; year++)
             {
-                PlayerProfile profile = ProfileFor(catalog, mission);
+                PlayerProfile profile = ProfileForYear(catalog, year);
 
                 text.AppendLine(string.Format(
                     System.Globalization.CultureInfo.InvariantCulture,
-                    "  {0,4} {1,9:N0} {2,6} {3,4} {4,4} {5,4} {6,6} {7,4} {8,4} {9,9:N0}",
-                    mission, earned,
+                    "  {0,4} {1,6}    {2,9:N0} {3,6} {4,4} {5,4} {6,4} {7,6} {8,4} {9,4} {10,9:N0}",
+                    year, YearBoundaryMission[year - 1], earned,
                     baseTruckCount + profile.LevelOf(UpgradeKind.ExtraTruck),
                     profile.CrewSquadCount,
                     profile.LightHeliCount, profile.MediumHeliCount,
@@ -197,7 +263,7 @@ namespace Bushfire.EditorTools
                     profile.LevelOf(UpgradeKind.MoveSpeed),
                     profile.Points));
 
-                if (mission <= EarnedPerMission.Length) earned += EarnedPerMission[mission - 1];
+                if (year <= EarnedPerYear.Length) earned += EarnedPerYear[year - 1];
             }
 
             return text.ToString();

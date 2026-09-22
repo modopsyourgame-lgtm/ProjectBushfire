@@ -4785,9 +4785,9 @@ namespace Bushfire.EditorTools
             if (catalog == null) { Debug.LogError("[예산] ShopCatalog.asset이 없다."); return; }
 
             var report = new StringBuilder();
-            report.AppendLine($"[시즌 예산] 미션 1~{SeasonFleet.MaxMission} · 시드 {LargeFireSeeds.Length}개 · " +
+            report.AppendLine($"[시즌 예산] 연차 1~{SeasonFleet.MaxYear}(축 이관 2026-09-22 · candidate B 6단) · 시드 {LargeFireSeeds.Length}개 · " +
                               $"수익 배율 {Revenue:G} · 상한 {Cap:G}");
-            report.AppendLine("  편성은 SeasonFleet 표를 그대로 쓴다(상점 TryBuy 경로).");
+            report.AppendLine("  편성은 SeasonFleet 표를 그대로 쓴다(상점 TryBuy 경로). ⚠ 판당 획득은 실측이고 연차당 판수는 자리표시자다 — SeasonFleet.cs 머리 주석 참조.");
             report.AppendLine();
 
             SimConfig probeConfig = BuildScoringConfig(LargeFireSeeds[0]);
@@ -4797,17 +4797,18 @@ namespace Bushfire.EditorTools
             report.Append(SeasonFleet.Describe(catalog, probeConfig.TruckCount));
             report.AppendLine();
 
-            report.AppendLine("── 미션별 획득 (0에서 막힌 값. 프로필이 실제로 버는 것) ──");
-            report.AppendLine("  예산은 <평균>으로 잡는다 — 재는 대상이 판마다 번 돈의 합계이기 때문이다.");
+            report.AppendLine("── 연차 경계 미션에서의 판당 획득 (0에서 막힌 값. 프로필이 실제로 버는 것) ──");
+            report.AppendLine("  판당 획득은 <평균>으로 잡는다 — 재는 대상이 판마다 번 돈의 합계이기 때문이다.");
             report.AppendLine("  중앙값·최소·최대도 같이 남긴다. 결과가 이봉분포라 숫자에서 지우면 안 된다.");
             report.AppendLine();
-            report.AppendLine("   미션  평균3   평균5   평균8  평균12  중앙값     최소     최대  0점판  출격·임차");
+            report.AppendLine("   연차 미션상당  평균3   평균5   평균8  평균12  중앙값     최소     최대  0점판  출격·임차");
 
             var medians = new List<float>();
             var watch = System.Diagnostics.Stopwatch.StartNew();
 
-            for (int mission = 1; mission <= SeasonFleet.MaxMission; mission++)
+            for (int year = 1; year <= SeasonFleet.MaxYear; year++)
             {
+                int missionEquiv = SeasonFleet.MissionEquivalentOf(year);
                 int count = LargeFireSeeds.Length;
 
                 // 설정과 프로필은 <b>메인 스레드에서</b> 다 만든다. 워커에서는
@@ -4820,10 +4821,10 @@ namespace Bushfire.EditorTools
                 {
                     seeds[i] = LargeFireSeeds[i];
                     configs[i] = BuildMissionConfig(seeds[i], 1f, Revenue, Cap, true);
-                    profiles[i] = SeasonFleet.ProfileFor(catalog, mission);
+                    profiles[i] = SeasonFleet.ProfileForYear(catalog, year);
                 }
 
-                ScoreParts[] got = RunMissionsParallel(configs, seeds, mission, 0,
+                ScoreParts[] got = RunMissionsParallel(configs, seeds, missionEquiv, 0,
                                                        BenchParallelDegree, profiles);
 
                 var earned = new List<float>();
@@ -4852,18 +4853,19 @@ namespace Bushfire.EditorTools
                 foreach (ScoreParts part in got) sortie += part.sortie / got.Length;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,4} {1,6:F0} {2,7:F0} {3,7:F0} {4,7:F0} {5,7:F0} {6,8:F0} {7,8:F0} " +
-                    "{8,5}/{9,-3} {10,8:F0}",
-                    mission, Mean(3), Mean(5), Mean(8), mean12,
+                    "  {0,4} {1,7} {2,6:F0} {3,7:F0} {4,7:F0} {5,7:F0} {6,7:F0} {7,8:F0} {8,8:F0} " +
+                    "{9,5}/{10,-3} {11,8:F0}",
+                    year, missionEquiv, Mean(3), Mean(5), Mean(8), mean12,
                     sorted[sorted.Count / 2], sorted[0], sorted[sorted.Count - 1],
                     zeroes, earned.Count, sortie));
             }
 
             watch.Stop();
 
-            // 다음 바퀴에 쓸 누적 예산. 이 줄을 SeasonFleet에 그대로 옮기면 된다.
+            // 다음 바퀴에 쓸 판당 획득. 이 줄을 SeasonFleet.EarnedPerMissionAtBoundary에 그대로 옮기면 된다.
+            // ⚠ 이 값은 "판당" 획득이다 — SeasonFleet.EarnedPerYear(연간 총액)로 쓰려면 GamesPerYear를 곱해야 한다.
             report.AppendLine();
-            report.AppendLine("── 다음 바퀴 (SeasonFleet.EarnedPerMission에 그대로 넣을 값) ──");
+            report.AppendLine("── 다음 바퀴 (SeasonFleet.EarnedPerMissionAtBoundary에 그대로 넣을 판당 획득값) ──");
 
             var line = new StringBuilder("           ");
             for (int i = 0; i < medians.Count; i++)
@@ -4873,9 +4875,9 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  {0}판 {1:F1}초 (판당 {2:F1}초) · 병렬도 {3}",
-                SeasonFleet.MaxMission * LargeFireSeeds.Length,
+                SeasonFleet.MaxYear * LargeFireSeeds.Length,
                 watch.Elapsed.TotalSeconds,
-                watch.Elapsed.TotalSeconds / (SeasonFleet.MaxMission * LargeFireSeeds.Length),
+                watch.Elapsed.TotalSeconds / (SeasonFleet.MaxYear * LargeFireSeeds.Length),
                 BenchParallelDegree));
 
             Debug.Log(report.ToString());
@@ -13181,24 +13183,51 @@ namespace Bushfire.EditorTools
             }
             report.AppendLine();
             report.AppendLine($"  상점 전부(최대 레벨까지) {catalogTotal:N0} — {string.Join(" · ", lines)}");
+            // ⚠ 축 이관(2026-09-22) — 사람의 6판은 실제로 논 게임 수(미션 1~6)라 그대로 「판」이다.
+            // 벤치 쪽 누계는 이제 "미션 N까지"가 아니라 "게임 N판까지"다 — 연차 안에서는 판당 획득이
+            // 고정이므로 조각선형(연차 경계에서 기울기가 바뀐다)으로 낸다. CumulativeEarnedGames 참조.
+            int gamesToMax = Mathf.RoundToInt(SumGamesThroughYear(SeasonFleet.MaxYear));
             report.AppendLine($"  그중 벤치가 사는 품목(불도저 · SEAT · LAT · 방화선 속도 제외) {benchTotal:N0}. 사람 6판 획득 {SumOf(rows, r => r.total):N0} · " +
-                              $"12시드 표준 편성 한 바퀴 누계(미션 11까지) {CumulativeEarned(SeasonFleet.MaxMission):N0}.");
-            int reachAll = -1, reachBench = -1;
-            for (int m = 1; m <= SeasonFleet.MaxMission; m++)
+                              $"12시드 표준 편성 연차{SeasonFleet.MaxYear}(=미션{SeasonFleet.MissionEquivalentOf(SeasonFleet.MaxYear)}·상한)까지 누계(⚠판수 자리표시자, {gamesToMax}판 상당) {CumulativeEarnedGames(gamesToMax):N0}.");
+            int reachAllGames = -1, reachBenchGames = -1;
+            for (int g = 1; g <= gamesToMax; g++)
             {
-                float cum = CumulativeEarned(m);
-                if (reachBench < 0 && cum >= benchTotal) reachBench = m;
-                if (reachAll < 0 && cum >= catalogTotal) reachAll = m;
+                float cum = CumulativeEarnedGames(g);
+                if (reachBenchGames < 0 && cum >= benchTotal) reachBenchGames = g;
+                if (reachAllGames < 0 && cum >= catalogTotal) reachAllGames = g;
             }
-            report.AppendLine($"  12시드 평균으로 벤치 품목 전부는 {(reachBench > 0 ? $"미션 {reachBench}판 뒤" : "미션 11까지 못 산다")} · " +
-                              $"상점 전부는 {(reachAll > 0 ? $"미션 {reachAll}판 뒤" : "미션 11까지 못 산다")} (수익 ×{mult:G}). " +
-                              $"×1이면 누계가 {CumulativeEarned(SeasonFleet.MaxMission) / mult:N0}쯤(수익이 대부분이라 거의 비례).");
+            report.AppendLine($"  12시드 평균으로 벤치 품목 전부는 {(reachBenchGames > 0 ? $"{reachBenchGames}판 뒤(⚠판수 자리표시자)" : $"{gamesToMax}판 안에 못 산다")} · " +
+                              $"상점 전부는 {(reachAllGames > 0 ? $"{reachAllGames}판 뒤(⚠판수 자리표시자)" : $"{gamesToMax}판 안에 못 산다")} (수익 ×{mult:G}). " +
+                              $"×1이면 누계가 {CumulativeEarnedGames(gamesToMax) / mult:N0}쯤(수익이 대부분이라 거의 비례).");
         }
 
-        private static float CumulativeEarned(int missions)
+        /// <summary>연차 1..year의 판수 합(자리표시자 GamesPerYear 그대로 — 반올림 없이).</summary>
+        private static float SumGamesThroughYear(int year)
+        {
+            float sum = 0f;
+            for (int y = 1; y <= year; y++) sum += SeasonFleet.GamesInYear(y);
+            return sum;
+        }
+
+        /// <summary>
+        /// 총 게임 수(games)판 뒤까지의 누적 획득. 연차 안에서는 판당 획득이 고정이라 조각선형이고,
+        /// 연차 경계를 지날 때마다 기울기(판당 획득)가 바뀐다. 정의된 연차(candidate B 6단)를 넘는
+        /// games는 마지막 연차(상한)의 판당 획득이 계속 이어진다고 본다 — 게임이 실제로 그 뒤에도
+        /// 상한 난이도로 계속되기 때문이다.
+        /// </summary>
+        private static float CumulativeEarnedGames(int games)
         {
             float cum = 0f;
-            for (int i = 0; i < missions && i < SeasonFleet.EarnedPerMission.Length; i++) cum += SeasonFleet.EarnedPerMission[i];
+            int remaining = games;
+            for (int y = 1; y <= SeasonFleet.MaxYear && remaining > 0; y++)
+            {
+                int gamesThisYear = Mathf.Max(1, Mathf.RoundToInt(SeasonFleet.GamesInYear(y)));
+                int take = Mathf.Min(remaining, gamesThisYear);
+                cum += take * SeasonFleet.EarnedPerGameInYear(y);
+                remaining -= take;
+            }
+            if (remaining > 0)   // 정의된 연차를 넘으면 상한 연차의 판당 획득이 계속 이어진다
+                cum += remaining * SeasonFleet.EarnedPerGameInYear(SeasonFleet.MaxYear);
             return cum;
         }
 
