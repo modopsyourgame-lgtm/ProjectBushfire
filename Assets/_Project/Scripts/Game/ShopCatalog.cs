@@ -186,7 +186,9 @@ namespace Bushfire.Game
                 displayName = "\uace0\uc815\uc775 SEAT (\uc9c0\uc5f0\uc81c)",
                 description = "\uc9c0\uc5f0\uc81c 3,000L\ub97c \uc120\uc73c\ub85c \uc0b4\ud3ec\ud574 \ubbf8\ucc29\ud654 \uc9c0\ub300\uc758 \ucc29\ud654 \uc784\uacc4\ub97c \ud06c\uac8c \uc62c\ub9b0\ub2e4. " +
                               "\ubd88\uc744 \ub044\ub294 \uac83\uc774 \uc544\ub2c8\ub77c \ud558\ub298\uc5d0\uc11c \ubc29\ud654\uc120\uc744 \uae0b\ub294 \uac83\uc774\ub2e4. \uba87 \uc2dc\uac04 \uc9c0\uc18d\ub41c\ub2e4.",
-                basePrice = 14000, priceGrowth = 1.7f, maxLevel = 2, effectPerLevel = 1f,
+                // 2026-09-22 \uc0c1\uc810\uc5d0\uc11c \ube90\ub2e4(maxLevel 0) \u2014 \uc120 \uc815\ucc45(\ud654\ub450 \uc55e 8\uc140)\uc774 \ub450 \ubbf8\uc158 \ub2e4 \ud3c9\uade0\uc744
+                // \uae4e\ub294\ub2e4\ub294 \uc2e4\uce21 \ub54c\ubb38\uc774\ub2e4. \u300c\uc9c0\uae08\uc740\u300d\uc774\uc9c0 \u300c\uc601\uc601\u300d\uc774 \uc544\ub2c8\ub2e4 \u2014 \uc120 \uc815\ucc45\uc744 \uace0\uce5c \ub4a4 \ub2e4\uc2dc \ubcfc \uac83.
+                basePrice = 14000, priceGrowth = 1.7f, maxLevel = 0, effectPerLevel = 1f,
             },
             new ShopItem
             {

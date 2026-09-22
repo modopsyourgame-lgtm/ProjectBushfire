@@ -4884,6 +4884,62 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// 연차 축(2026-09-22) — Mission.TickStandby가 실제로 Season.Year를 읽어 규모·동시발화를
+        /// 정하는지 확인한다. 「코드에 있는데 실행 안 됨」을 이 세션에 여러 번 겪었다.
+        /// 연차별로 SetYearForTesting → 발화까지 실제로 틱해서 mission.FireScale·IgnitionCount를
+        /// candidate B 표와 대조한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Year Axis Difficulty")]
+        public static void RunYearAxisDifficultyProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[연차난이도] Season.Year별 실제 발화 규모·동시발화 — candidate B와 대조");
+            report.AppendLine("  연차  기대규모  실제규모  기대동시  실제동시");
+
+            bool ok = true;
+
+            for (int year = 1; year <= 6; year++)
+            {
+                var grid = NewGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+                mission.Season.SetYearForTesting(year);
+
+                float step = config.TickInterval;
+                for (int i = 0; i < 400 && mission.Phase != Game.MissionPhase.Active; i++)
+                {
+                    grid.Tick(step);
+                    mission.Tick(step, grid, units, units.Station);
+                }
+
+                float expectScale = config.FireScaleAtYear(year);
+                int expectSimul = config.SimultaneousIgnitionsAtYear(year);
+                float actualScale = mission.FireScale;
+                int actualSimul = mission.IgnitionCount;
+
+                bool rowOk = mission.Phase == Game.MissionPhase.Active
+                    && Mathf.Approximately(actualScale, expectScale);
+                // 동시발화는 지도 여백에 따라 실제로 다 못 붙을 수 있어(60회 시도 한도) <= 로 본다.
+                if (mission.Phase != Game.MissionPhase.Active || actualSimul > expectSimul) rowOk = false;
+                if (!rowOk) ok = false;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,8:F2}  {2,8:F2}  {3,8}  {4,8}  {5}",
+                    year, expectScale, actualScale, expectSimul, actualSimul, rowOk ? "" : "✘"));
+            }
+
+            report.AppendLine();
+            report.AppendLine(ok
+                ? "  ✔ 여섯 연차 전부 Mission이 Season.Year로 규모·동시발화를 낸다."
+                : "  ✘ 기대와 다르다 — Mission.TickStandby가 아직 옛 MissionIndex를 읽고 있을 수 있다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 연차 해금 게이트(ShopItem.unlockYear)가 실제로 막는지 확인한다. 「코드에 있는데
         /// 실행 안 됨」을 이 세션에 여러 번 겪었다 — 애셋에 값이 실제로 들어갔는지까지 이걸로 본다.
         /// 연차3까지는 경헬·중형 2호기 구매가 실패하고, 연차4부터 성공해야 한다(candidate B).
@@ -13225,7 +13281,7 @@ namespace Bushfire.EditorTools
                 int sum = 0;
                 for (int lv = 0; lv < item.maxLevel; lv++) sum += Game.ShopCatalog.PriceAt(item, lv);
                 catalogTotal += sum;
-                bool benchBuys = !(item.kind is Game.UpgradeKind.ExtraDozer or Game.UpgradeKind.Seat or Game.UpgradeKind.Lat or Game.UpgradeKind.FirebreakSpeed);
+                bool benchBuys = !SeasonFleet.IsExcludedFromBench(item.kind);
                 if (benchBuys) benchTotal += sum;
                 lines.Add($"{item.kind}×{item.maxLevel} {sum:N0}");
             }

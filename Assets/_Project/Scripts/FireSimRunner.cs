@@ -1104,9 +1104,12 @@ namespace Bushfire
             GUILayout.EndHorizontal();
 
             // 미션 번호가 무엇을 뜻하는지 옆에 붙여 준다. 숫자만 보면 고를 수 없다.
-            GUILayout.Label($"      → 미션 {missionNumber} · 화재 규모 " +
-                            $"×{config.FireScaleAt(missionNumber - 1):F2} · " +
-                            $"동시 발화 {config.SimultaneousIgnitionsAt(missionNumber - 1)}건");
+            // 연차 축(2026-09-22) — 실제로 적용되는 것은 이 미션이 상당하는 연차의 규모다
+            // (BeginFromStartScreen이 Season.Year를 그 연차로 맞춘다).
+            int previewYear = config.YearForMissionEquivalent(missionNumber);
+            GUILayout.Label($"      → 미션 {missionNumber}(연차 {previewYear}) · 화재 규모 " +
+                            $"×{config.FireScaleAtYear(previewYear):F2} · " +
+                            $"동시 발화 {config.SimultaneousIgnitionsAtYear(previewYear)}건");
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
@@ -1179,6 +1182,11 @@ namespace Bushfire
             // 것이 없고, 7이면 여섯 번 올린다. BeginNextFire는 번호만 올리고 불은
             // 틱에서 붙으므로 여러 번 불러도 화재가 겹치지 않는다.
             for (int i = 1; i < missionNumber; i++) mission.BeginNextFire();
+
+            // 연차 축(2026-09-22) — 난이도가 이제 Season.Year를 읽으므로 "미션 N부터 놀기"가
+            // 화면 라벨대로 되려면 Year도 같이 맞춰야 한다. 안 하면 MissionIndex만 올라가고
+            // Year는 1에 그대로 남아 화면(미션 9 · 규모 ×3.00)과 실제 발화 규모(×1.00)가 어긋난다.
+            mission.Season.SetYearForTesting(config.YearForMissionEquivalent(missionNumber));
 
             startScreenOpen = false;
             startShopOpen = false;

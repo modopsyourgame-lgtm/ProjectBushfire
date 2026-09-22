@@ -1974,9 +1974,23 @@ namespace Bushfire.Sim
         public float FireScaleFuelGain => fireScaleFuelGain;
         public float FireScaleWindGain => fireScaleWindGain;
 
-        /// <summary>미션 번호(0부터)에 해당하는 화재 규모 계수. 1.0이 첫 화재다.</summary>
+        /// <summary>미션 번호(0부터)에 해당하는 화재 규모 계수. 1.0이 첫 화재다.
+        /// ⚠ 안 건드렸다 — 벤치 15여 곳(SimBench.cs)이 이 미션 축 그대로를 쓴다. 연차 축은
+        /// 아래 <see cref="FireScaleAtYear"/>가 따로 쥔다.</summary>
         public float FireScaleAt(int missionIndex) =>
             Mathf.Min(FireScaleMax, 1f + Mathf.Max(0, missionIndex) * FireScaleStepPerMission);
+
+        /// <summary>
+        /// candidate B(6단, 2026-09-22) — 연차 축 규모 계수. 실제 게임의 난이도 축은 이제 이것이다
+        /// (<c>Mission.TickStandby</c>가 <c>Season.Year</c>로 부른다). 값은 옛 <see cref="FireScaleAt"/>을
+        /// 미션 1·3·5·7·9·11(=연차1~6 경계)에서 그대로 읽은 것이라 그 여섯 지점에서는 두 축이
+        /// 정확히 같은 수를 낸다 — 옛 미션 축을 쓰던 벤치가 우연히도 다시 맞는 이유다.
+        /// 「몇 해에 상한에 닿아야 하나가 곧 게임의 길이다」— 연차6(=상한) 이후로도 고정.
+        /// </summary>
+        private static readonly float[] YearFireScale = { 1.00f, 1.50f, 2.00f, 2.50f, 3.00f, 3.50f };
+
+        public float FireScaleAtYear(int year) =>
+            YearFireScale[Mathf.Clamp(year, 1, YearFireScale.Length) - 1];
 
         /// <summary>
         /// 그 미션에서 동시에 붙는 발화 건수. 규모 계수와 무관하다.
@@ -1994,6 +2008,31 @@ namespace Bushfire.Sim
             if (RollIgnitionStep(mission, threeIgnitionMission, rng)) count++;
 
             return count;
+        }
+
+        /// <summary>
+        /// candidate B — 연차 축 동시 발화 수. 확정값이고 램프(확률적 전환 구간)가 없다 — "계단형"으로
+        /// 고른 것 자체가 그 해 안에서는 난이도가 안 흔들린다는 뜻이라 동시 발화도 같이 확정된다.
+        /// 옛 미션 축의 램프(<see cref="RollIgnitionStep"/>)는 그대로 남아 있다(벤치 전용, 위 참조) —
+        /// 실제 게임에서 "가끔 두 곳"이 사라지는 것은 계단형을 고른 결과다.
+        /// </summary>
+        private static readonly int[] YearSimultaneousIgnitions = { 1, 1, 1, 2, 2, 3 };
+
+        public int SimultaneousIgnitionsAtYear(int year) =>
+            YearSimultaneousIgnitions[Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1];
+
+        /// <summary>
+        /// candidate B 경계(미션 1·3·5·7·9·11 = 연차1~6). 미션 번호 하나가 그 경계 <= 인 첫 연차를 낸다
+        /// (미션 2·3 → 연차2, 미션 11 초과는 연차6에 눌린다). 시작 화면 「시작 미션 번호」가 이걸로
+        /// Season.Year를 맞춘다 — 없으면 화면 라벨(미션 N)과 실제 규모(Year=1 그대로)가 어긋난다.
+        /// </summary>
+        private static readonly int[] YearBoundaryMission = { 1, 3, 5, 7, 9, 11 };
+
+        public int YearForMissionEquivalent(int mission)
+        {
+            for (int i = 0; i < YearBoundaryMission.Length; i++)
+                if (mission <= YearBoundaryMission[i]) return i + 1;
+            return YearBoundaryMission.Length;
         }
 
         /// <summary>

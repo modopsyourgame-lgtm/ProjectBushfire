@@ -134,6 +134,13 @@ namespace Bushfire.EditorTools
             UpgradeKind.FirebreakSpeed,
         };
 
+        /// <summary>
+        /// 벤치가 명령할 줄 모르는 품목인가 — 위 <see cref="Excluded"/>를 그대로 읽는다.
+        /// SimBench.cs의 「돈 분해」가 같은 목록을 독립적으로 다시 선언하고 있었다(「같은 사실 두 곳」 패턴,
+        /// 2026-09-22에 잡힘) — 이제 이 접근자 하나로 합쳤다.
+        /// </summary>
+        public static bool IsExcludedFromBench(UpgradeKind kind) => Excluded.Contains(kind);
+
         /// <summary>이 표가 다루는 마지막 연차.</summary>
         public static int MaxYear => EarnedPerYear.Length;
 

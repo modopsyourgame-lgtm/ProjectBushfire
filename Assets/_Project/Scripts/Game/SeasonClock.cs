@@ -108,5 +108,13 @@ namespace Bushfire.Game
         }
 
         public string Name => IsFireSeason ? "여름" : "겨울";
+
+        /// <summary>
+        /// 시작 화면 「시작 미션 번호」 전용. 연차 축(2026-09-22) 뒤에는 난이도가 Year를 읽으므로,
+        /// 그 화면이 흉내 내려는 "미션 N부터 놀기"가 성립하려면 Year도 같이 옮겨야 한다 —
+        /// 안 그러면 MissionIndex만 올라가고 Year는 1에 그대로 남아 화면 라벨과 실제 규모가 어긋난다.
+        /// 실제 플레이 경로(겨울→여름 전환)는 <see cref="Advance"/> 하나만 쓴다 — 여기를 안 지난다.
+        /// </summary>
+        public void SetYearForTesting(int year) => Year = Mathf.Max(1, year);
     }
 }

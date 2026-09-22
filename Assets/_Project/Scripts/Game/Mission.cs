@@ -281,17 +281,19 @@ namespace Bushfire.Game
 
             // 규모는 발화 '전에' 적용해야 한다 — 연료를 바꾸는 일이라
             // 불이 붙은 뒤에 부르면 진행 중인 화재의 조건이 바뀐다.
-            FireScale = config.FireScaleAt(MissionIndex);
+            //
+            // ⚠ 2026-09-22 연차 축 이관 — 난이도 축을 MissionIndex(한 여름 안에서 몇 번째 화재인가)에서
+            // Season.Year(몇 년차인가)로 옮겼다. "잘할수록 더 빨리 더 어려워진다"는 되먹임(MissionIndex가
+            // 화재를 잡을수록 빨리 오르는 것)을 끊는 것이 이 축의 뜻이다 — 한 해 안에서는 몇 건을 겪든
+            // 규모가 안 바뀐다. 옛 FireScaleAt(MissionIndex)는 벤치 전용으로 그대로 남았다(SimConfig.cs 참조).
+            FireScale = config.FireScaleAtYear(Season.Year);
             grid.SetFireScale(FireScale);
 
             if (!grid.TryIgnite(cell.x, cell.y)) return;
             IgnitionCount = 1;
 
-            // 규모가 오르면 동시 발화가 늘어난다(기획서: 2시즌 동시 2건, 3시즌+ 4건).
-            // 첫 지점에서 충분히 떨어진 곳에만 붙여야 한 덩어리로 합쳐지지 않는다.
-            // 동시 발화는 미션 번호로 정한다. 규모 계수와 독립이라, 크기를 튜닝해도
-            // 발화 건수가 따라 움직이지 않는다. rng를 넘겨 램프 구간을 확률로 굴린다.
-            int wanted = config.SimultaneousIgnitionsAt(MissionIndex, rng);
+            // 동시 발화도 연차의 함수다(candidate B, 계단형이라 확정값 — 램프 없음).
+            int wanted = config.SimultaneousIgnitionsAtYear(Season.Year);
             for (int attempt = 0; attempt < 60 && IgnitionCount < wanted; attempt++)
             {
                 if (!grid.TryPickNaturalIgnition(rng, out Vector2Int extra)) break;
