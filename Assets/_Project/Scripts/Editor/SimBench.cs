@@ -4940,6 +4940,113 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// <b>Probe Year Axis Difficulty가 안 보는 자리를 본다.</b> 그 프로브는
+        /// <c>Mission.Season.SetYearForTesting(year)</c>로 연차를 직접 꽂았다 —
+        /// <c>RunMissionWith</c>·<c>RunMissionsParallel</c>이 실제로 쓰는 경로
+        /// (<c>for (i &lt; missionNumber-1) mission.BeginNextFire();</c>)는 한
+        /// 번도 안 지났다. <c>BeginNextFire</c>는 <c>MissionIndex</c>만 올리고
+        /// <c>Season.Year</c>는 그대로 1이다 — 그러면 "미션 9로 불러 놓고" 실제로는
+        /// 연차1·규모1.00짜리 불이 나갈 수 있다. 이 프로브가 그 간극을 잰다.
+        ///
+        /// SimBench.cs의 <c>RunMissionWith</c>·<c>RunMissionsParallel</c> 호출부
+        /// 수십 곳이 이 경로다(Measure Season Budget 포함). ✘가 나오면 그 벤치들의
+        /// mission=N 인자가 전부 연차1로 뭉개지고 있다는 뜻이고, 3·4단계(재측정)
+        /// 전에 먼저 고쳐야 한다.
+        ///
+        /// 1절은 재현(그대로 두면 늘 ✘) — <c>RunMissionWith</c> 자신을 안 부르고
+        /// 같은 코드를 복제해 문제가 있었다는 것만 보인다. <b>2절이 진짜 확인이다</b> —
+        /// 고친 뒤의 <c>RunMissionWith</c>를 직접 불러 <c>tickProbe</c>로
+        /// <c>grid.FireScale</c>(실제 격자에 적용된 값)을 읽는다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Bench Mission Year")]
+        public static void RunBenchMissionYearProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            var report = new StringBuilder();
+            report.AppendLine("[벤치미션연차] RunMissionWith와 같은 경로(BeginNextFire 반복)로 불렀을 때 실제 연차·규모");
+            report.AppendLine("  미션  기대연차  실제연차  기대규모  실제규모  기대동시  실제동시");
+
+            bool ok = true;
+            int[] missions = { 1, 3, 5, 7, 9, 11 };
+
+            foreach (int missionNumber in missions)
+            {
+                var grid = NewGrid(config, missionNumber);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, LargeFireSeeds[0]);
+
+                // RunMissionWith(SimBench.cs)의 그 줄과 자리 하나까지 같다.
+                for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+
+                float step = config.TickInterval;
+                for (int i = 0; i < 400 && mission.Phase != Game.MissionPhase.Active; i++)
+                {
+                    grid.Tick(step);
+                    mission.Tick(step, grid, units, units.Station);
+                }
+
+                int expectYear = config.YearForMissionEquivalent(missionNumber);
+                float expectScale = config.FireScaleAtYear(expectYear);
+                int expectSimul = config.SimultaneousIgnitionsAtYear(expectYear);
+                int actualYear = mission.Season.Year;
+                float actualScale = mission.FireScale;
+                int actualSimul = mission.IgnitionCount;
+
+                bool rowOk = mission.Phase == Game.MissionPhase.Active
+                    && actualYear == expectYear
+                    && Mathf.Approximately(actualScale, expectScale);
+                if (!rowOk) ok = false;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,8}  {2,8}  {3,8:F2}  {4,8:F2}  {5,8}  {6,8}  {7}",
+                    missionNumber, expectYear, actualYear, expectScale, actualScale,
+                    expectSimul, actualSimul, rowOk ? "" : "✘"));
+            }
+
+            report.AppendLine();
+            report.AppendLine(ok
+                ? "  위 표는 재현이다 — SetYearForTesting을 안 부른 옛 패턴 그대로라 늘 ✘가 나와야 정상이다."
+                : "  ✘ (재현, 예상대로) — BeginNextFire만으로는 Season.Year가 안 오른다. 아래가 실제 RunMissionWith다.");
+            if (ok)
+                report.AppendLine("  ⚠ 재현표가 ✔이면 이상하다 — 이 인라인 코드에 SetYearForTesting을 넣지 않았는지 확인할 것.");
+
+            // ── 2. 실제 RunMissionWith(고친 뒤) — grid.FireScale로 실측 ──────
+            report.AppendLine();
+            report.AppendLine("── RunMissionWith(고친 뒤) 실측 — tickProbe로 grid.FireScale을 직접 읽는다 ──");
+            report.AppendLine("  미션  기대규모  실제규모(RunMissionWith)");
+
+            bool fixedOk = true;
+
+            foreach (int missionNumber in missions)
+            {
+                SimConfig runConfig = BuildScoringConfig(LargeFireSeeds[0]);
+                int expectYear2 = runConfig.YearForMissionEquivalent(missionNumber);
+                float expectScale2 = runConfig.FireScaleAtYear(expectYear2);
+
+                float observed = -1f;
+                RunMissionWith(runConfig, LargeFireSeeds[0], missionNumber, 0,
+                    idle: true,
+                    tickProbe: (g, u, t) => { if (observed < 0f) observed = g.FireScale; });
+
+                bool rowOk2 = observed >= 0f && Mathf.Approximately(observed, expectScale2);
+                if (!rowOk2) fixedOk = false;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,8:F2}  {2,8:F2}  {3}",
+                    missionNumber, expectScale2, observed, rowOk2 ? "" : "✘"));
+            }
+
+            report.AppendLine();
+            report.AppendLine(fixedOk
+                ? "  ✔ RunMissionWith은 이제 미션 번호에서 올바른 연차 규모를 낸다(SetYearForTesting 적용 확인)."
+                : "  ✘ RunMissionWith을 고쳤는데도 안 맞는다 — 수정 자리를 다시 볼 것.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
         /// 연차 해금 게이트(ShopItem.unlockYear)가 실제로 막는지 확인한다. 「코드에 있는데
         /// 실행 안 됨」을 이 세션에 여러 번 겪었다 — 애셋에 값이 실제로 들어갔는지까지 이걸로 본다.
         /// 연차3까지는 경헬·중형 2호기 구매가 실패하고, 연차4부터 성공해야 한다(candidate B).
@@ -12778,11 +12885,15 @@ namespace Bushfire.EditorTools
                     run.overflowGameMinutes = overflowNow;
                     run.pointsAtWinter = scoreProfile.LifetimePoints;
 
-                    // 연차 축이 없다는 사실을 여기서 찍는다(Y2).
+                    // 연차 축이 생긴 뒤로 실제 규모는 MissionIndex가 아니라
+                    // Season.Year가 정한다(Mission.TickStandby). 여기서 미션
+                    // 번호로 다시 계산하면 옛 공식(FireScaleAt)을 새로 읽는
+                    // 것이 되어 실제 발화값과 갈릴 수 있다 — 그 실제값은
+                    // 이 화재가 발화할 때 이미 mission.FireScale·IgnitionCount에
+                    // 박혀 있으므로 그것을 그대로 읽는다.
                     run.missionAtSummerEnd = mission.MissionIndex + 1;
-                    run.fireScaleAtSummerEnd = config.FireScaleAt(mission.MissionIndex);
-                    run.simultaneousAtSummerEnd =
-                        config.SimultaneousIgnitionsAt(mission.MissionIndex);
+                    run.fireScaleAtSummerEnd = mission.FireScale;
+                    run.simultaneousAtSummerEnd = mission.IgnitionCount;
                 }
 
                 // 보존 틱은 유닛과 함께 사라진다. 갈아 끼우기 전에 걷어 둔다.
@@ -18029,6 +18140,14 @@ namespace Bushfire.EditorTools
             var mission = new Game.Mission(config, seed);
 
             for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+
+            // BeginNextFire는 MissionIndex만 올린다. 연차 축 이관(2026-09-22) 뒤로
+            // 실제 발화 규모·동시발화는 Season.Year 하나로 정해지므로(Mission.TickStandby),
+            // 여기서 안 옮기면 missionNumber를 몇으로 불러도 전부 연차1(규모1.00)짜리
+            // 불이 나간다 — 실측(Probe Bench Mission Year)으로 확인한 실제 결함이었다.
+            // FireSimRunner.BeginFromStartScreen이 시작 화면에서 쓰는 것과 같은 변환
+            // (YearForMissionEquivalent)이라 새 상수가 없다.
+            mission.Season.SetYearForTesting(config.YearForMissionEquivalent(missionNumber));
 
             if (helis > 0)
                 units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, helis,

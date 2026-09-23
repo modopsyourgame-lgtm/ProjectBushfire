@@ -422,6 +422,14 @@ namespace Bushfire.EditorTools
             }
 
             // ── 값 자체가 말이 되는지 ───────────────────────────────
+            // maxLevel <= 0은 실수(0이 될 리 없는데 0)와 의도(SEAT처럼 일부러
+            // 상점에서 뺀 것)를 구별 못 한다. 그래서 ✘로 찍지 않는다 — 예외를
+            // 검증기에 박으면 "같은 사실 두 곳"이 되므로, 대신 그런 품목을
+            // 전부 목록으로 낸다. 실수든 의도든 목록에 뜨므로 눈에는 보이고,
+            // 조용히 사라진 품목도 안 놓친다. 실수인지 의도인지는 사람이 이름을
+            // 보고 판단한다.
+            var removedFromShop = new List<string>();
+
             foreach (ShopItem item in items)
             {
                 if (item == null) continue;
@@ -432,12 +440,15 @@ namespace Bushfire.EditorTools
                 if (string.IsNullOrEmpty(item.displayName))
                     problems.Add($"{item.kind}: 표시 이름이 비었다.");
                 if (item.maxLevel <= 0)
-                    problems.Add($"{name}: maxLevel 이 {item.maxLevel} 이라 상점에 안 뜬다.");
+                    removedFromShop.Add(name);
                 if (item.basePrice <= 0)
                     problems.Add($"{name}: basePrice 가 {item.basePrice} 다.");
                 if (Mathf.Approximately(item.effectPerLevel, 0f))
                     problems.Add($"{name}: effectPerLevel 이 0이라 사도 아무 일도 안 난다.");
             }
+
+            if (removedFromShop.Count > 0)
+                notes.Add($"상점에서 뺀 품목(maxLevel 0이라 안 뜬다): {string.Join(", ", removedFromShop)}");
         }
     }
 }
