@@ -14388,10 +14388,9 @@ namespace Bushfire.EditorTools
                 "Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
 
-            int[] missions = { 1, 5, 9, 11 };
-
             var report = new StringBuilder();
-            report.AppendLine($"[여름 길이] 시드 {LargeFireSeeds.Length}개 · 비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
+            report.AppendLine($"[여름 길이] 시드 {LargeFireSeeds.Length}개 · 연차 축(1~{SeasonFleet.MaxYear}, candidate B) · " +
+                              "비화 켬(애셋 그대로 — 「끔」이라고 적혀 있었다, 2026-09-16 정정)");
 
             SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
             if (probe == null) return;
@@ -14399,20 +14398,27 @@ namespace Bushfire.EditorTools
             float grace = probe.ReportGraceGameMinutes;
             float limit = probe.MissionLimitGameHours * 60f;
             float realToGame = probe.FireTimeScale;   // 실시간 1분 = 게임 이만큼
+            float summerGameMin = probe.SummerGameMinutes;
+            float winterGameMin = probe.WinterGameMinutes;
+            float yearRealMinutes = (summerGameMin + winterGameMin) / realToGame;
 
             report.AppendLine($"  환산 실시간 1분 = 게임 {realToGame:F0}분 (1배속) · " +
                               $"정산 유예 {grace:F0}게임분 · 판제한 {limit:F0}게임분");
+            report.AppendLine($"  여름 {summerGameMin:F0}게임분 + 겨울 {winterGameMin:F0}게임분 = " +
+                              $"한 해 실시간 {yearRealMinutes:F1}분(1배속 · 넘침 제외 · 고정값)");
             report.AppendLine();
 
-            // ── 1. 편성 × 플레이 품질 넷 ────────────────────────────
+            // ── 1. 편성 × 플레이 품질 넷, 연차별 ────────────────────
             report.AppendLine("── 1. 판이 먹는 게임 분 (발화 대기 + 화재 + 유예) ──");
-            report.AppendLine("  미션  편성        플레이   주기평균  주기중앙   잡은판/전체  잡은판평균  판제한판");
+            report.AppendLine("  연차  미션상당  편성    플레이   주기평균  주기중앙  잡은판/전체  잡은판평균  판제한판");
 
-            // 미션 → (편성, 플레이) → 주기 평균
+            // (연차/편성/플레이) → 주기 평균
             var cycleMean = new Dictionary<string, float>();
 
-            foreach (int mission in missions)
+            for (int year = 1; year <= SeasonFleet.MaxYear; year++)
             {
+                int missionEquiv = SeasonFleet.MissionEquivalentOf(year);
+
                 for (int fleet = 0; fleet < 2; fleet++)
                 {
                     for (int play = 0; play < 2; play++)
@@ -14425,11 +14431,11 @@ namespace Bushfire.EditorTools
                             configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
                             if (configs[i] == null) return;
                             profiles[i] = fleet == 1
-                                ? SeasonFleet.ProfileFor(catalog, mission) : null;
+                                ? SeasonFleet.ProfileForYear(catalog, year) : null;
                         }
 
                         ScoreParts[] runs = RunMissionsParallel(
-                            configs, LargeFireSeeds, mission, fleet == 1 ? 0 : 2,
+                            configs, LargeFireSeeds, missionEquiv, fleet == 1 ? 0 : 2,
                             BenchParallelDegree, profiles, idle: play == 1);
 
                         var cycles = new List<float>();
@@ -14456,11 +14462,11 @@ namespace Bushfire.EditorTools
 
                         string fleetName = fleet == 1 ? "표준" : "미션1";
                         string playName = play == 1 ? "방치" : "제때";
-                        cycleMean[$"{mission}/{fleetName}/{playName}"] = mean;
+                        cycleMean[$"{year}/{fleetName}/{playName}"] = mean;
 
                         report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                            "  {0,4}  {1,-10} {2,-7} {3,8:F1} {4,9:F1} {5,10}/{6,-4} {7,10:F1} {8,9}",
-                            mission, fleetName, playName,
+                            "  {0,4}  미션{1,2}    {2,-6} {3,-7} {4,8:F1} {5,9:F1} {6,10}/{7,-4} {8,10:F1} {9,9}",
+                            year, missionEquiv, fleetName, playName,
                             mean, cycles[cycles.Count / 2],
                             caughtCycles.Count, cycles.Count,
                             caughtMean, timedOut));
@@ -14468,51 +14474,47 @@ namespace Bushfire.EditorTools
                 }
             }
 
-            // ── 2. 여름 길이 후보별 화재 건수 ───────────────────────
+            // ── 2. 연차별 화재 건수와 판당 실시간 ───────────────────
             report.AppendLine();
-            report.AppendLine("── 2. 한 여름에 겪는 화재 건수 ──");
-            report.AppendLine("  실시간 60~90분이 목표다. 배속을 쓰면 실시간만 줄고 게임 시간은 그대로다.");
+            report.AppendLine("── 2. 연차별 여름 화재 건수 — 표준 편성·제때(잘함 상한) ──");
+            report.AppendLine("  한 해 실시간은 연차와 무관하게 고정이다(위 참조). 판당 실시간이 짧을수록");
+            report.AppendLine("  같은 실시간 안에 반복이 잦다는 뜻이다 — 「그 판 수가 지루한가」의 자리표.");
             report.AppendLine();
-            report.AppendLine("  여름(게임분)  1배속   8배속   " +
-                              "미션1/제때  미션1/방치  표준/제때  표준/방치");
+            report.AppendLine("  연차  미션상당  화재건수/여름  한해실시간(1배속)  판당실시간(1배속)");
 
-            // 실시간 30·60·90·120분(1배속)에 해당하는 게임 분.
-            float[] realMinutes = { 30f, 60f, 90f, 120f };
-
-            foreach (float real in realMinutes)
+            for (int year = 1; year <= SeasonFleet.MaxYear; year++)
             {
-                float summerGameMin = real * realToGame;
+                int missionEquiv = SeasonFleet.MissionEquivalentOf(year);
+                string key = $"{year}/표준/제때";
 
-                string Fires(string key)
+                if (!cycleMean.TryGetValue(key, out float mean) || mean <= 0f)
                 {
-                    if (!cycleMean.TryGetValue(key, out float mean) || mean <= 0f) return "     —";
-                    return string.Format(CultureInfo.InvariantCulture,
-                                         "{0,6:F1}", summerGameMin / mean);
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4}  미션{1,2}         —", year, missionEquiv));
+                    continue;
                 }
 
-                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  {0,12:F0} {1,6:F0}분 {2,6:F1}분 {3,11} {4,11} {5,10} {6,10}",
-                    summerGameMin, real, real / 8f,
-                    Fires("5/미션1/제때"), Fires("5/미션1/방치"),
-                    Fires("5/표준/제때"), Fires("5/표준/방치")));
-            }
+                float gamesPerYear = summerGameMin / mean;
+                float perGameReal = gamesPerYear > 0f ? yearRealMinutes / gamesPerYear : 0f;
 
-            report.AppendLine();
-            report.AppendLine("  위 넷은 전부 미션 5 기준이다. 편성·플레이만 다르다.");
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  미션{1,2}       {2,9:F1}      {3,10:F1}분        {4,10:F2}분",
+                    year, missionEquiv, gamesPerYear, yearRealMinutes, perGameReal));
+            }
 
             // ── 3. 폭 ───────────────────────────────────────────────
             report.AppendLine();
             report.AppendLine("── 3. 잘하는 쪽과 못하는 쪽의 폭 ──");
-            report.AppendLine("  미션   표준/제때   미션1/방치      배수");
+            report.AppendLine("  연차   표준/제때   미션1/방치      배수");
 
-            foreach (int mission in missions)
+            for (int year = 1; year <= SeasonFleet.MaxYear; year++)
             {
-                if (!cycleMean.TryGetValue($"{mission}/표준/제때", out float best)) continue;
-                if (!cycleMean.TryGetValue($"{mission}/미션1/방치", out float worst)) continue;
+                if (!cycleMean.TryGetValue($"{year}/표준/제때", out float best)) continue;
+                if (!cycleMean.TryGetValue($"{year}/미션1/방치", out float worst)) continue;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,4} {1,10:F1} {2,12:F1} {3,9:F1}배",
-                    mission, best, worst, worst / Mathf.Max(0.01f, best)));
+                    year, best, worst, worst / Mathf.Max(0.01f, best)));
             }
 
             report.AppendLine();
