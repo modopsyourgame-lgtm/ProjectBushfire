@@ -751,7 +751,7 @@ namespace Bushfire.EditorTools
             // 미션 카운터를 올려 후반 조건을 만든다. 소방차는 3대 그대로 —
             // 1대는 게임에 존재하지 않는 상태라 그걸로 재면 답이 틀린다.
             // 불도저가 필요해지는 지점은 '전력이 적을 때'가 아니라 '불이 커졌을 때'다.
-            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionIndex + 1);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
@@ -1270,8 +1270,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionNumber);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
@@ -1399,8 +1398,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed: LargeFireSeeds[0]);
-
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
             units.SpawnAircraftForTest(Units.AircraftKind.Lat, 1, units.Station.Center);
 
@@ -2045,8 +2043,7 @@ namespace Bushfire.EditorTools
                 units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
                 units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
                 units.SpawnAircraftForTest(Units.AircraftKind.Lat, 1, units.Station.Center);
-
-                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, 11);
 
                 // 시작 상태를 판정하기 전에 찍어 둔다. 걸어간 거리를 재려면
                 // 출발점이 있어야 한다.
@@ -2147,8 +2144,7 @@ namespace Bushfire.EditorTools
                 var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, LargeFireSeeds[0]);
-
-                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, 11);
 
                 float step = config.TickInterval;
                 float toGameMin = config.FireTimeScale / 60f;
@@ -2813,7 +2809,7 @@ namespace Bushfire.EditorTools
 
                 // ── 화재 ────────────────────────────────────────────
                 var mission = new Game.Mission(config, 555);
-                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, 11);
 
                 float step = config.TickInterval;
                 for (float t = 0f; t < 900f; t += step) grid.Tick(step);
@@ -2872,7 +2868,7 @@ namespace Bushfire.EditorTools
 
             // 불을 키워 둔다. '화재 확산 중' 구간이 의미를 가지려면 실제로 타야 한다.
             var mission = new Game.Mission(config, 555);
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
 
             float step = config.TickInterval;
             for (float t = 0f; t < 900f; t += step) grid.Tick(step);
@@ -3257,8 +3253,7 @@ namespace Bushfire.EditorTools
                 var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, LargeFireSeeds[0]);
-
-                for (int i = 0; i < 10; i++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, 11);
 
                 float step = config.TickInterval;
                 float toGameMin = config.FireTimeScale / 60f;
@@ -8436,7 +8431,7 @@ namespace Bushfire.EditorTools
                 var grid = NewGrid(config, 5);
                 var units = new Units.UnitManager(grid, config, SeasonFleet.ProfileFor(catalog, 5));
                 var mission = new Game.Mission(config, LargeFireSeeds[0]);
-                for (int i = 0; i < 4; i++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, 5);
                 float step = config.TickInterval;
                 float toGameMin = config.FireTimeScale / 60f;
                 float maxSim = (config.MissionLimitGameHours * 60f + 30f) / toGameMin;
@@ -10738,8 +10733,7 @@ namespace Bushfire.EditorTools
                 var units = new Units.UnitManager(grid, config,
                                                   SeasonFleet.ProfileFor(catalog, identityMission));
                 var mission = new Game.Mission(config, seed);
-
-                for (int i = 0; i < identityMission - 1; i++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, identityMission);
 
                 float step = config.TickInterval;
                 float toGameMin = config.FireTimeScale / 60f;
@@ -12225,8 +12219,7 @@ namespace Bushfire.EditorTools
 
             var units = new Units.UnitManager(grid, config, fleet);
             var mission = new Game.Mission(config, seed, scoreProfile);
-
-            for (int i = 0; i < startMission - 1; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, startMission);
 
             units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
             units.CrewFirebreakWidth =
@@ -12776,8 +12769,7 @@ namespace Bushfire.EditorTools
 
             var units = new Units.UnitManager(grid, config, fleet);
             var mission = new Game.Mission(config, seed, scoreProfile);
-
-            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionNumber);
 
             units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
 
@@ -16095,8 +16087,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 8; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 9);
 
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
 
@@ -16319,8 +16310,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 8; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 9);
 
             units.SpawnAircraftForTest(kind, 2, units.Station.Center);
 
@@ -17434,8 +17424,7 @@ namespace Bushfire.EditorTools
                 var grid = NewGrid(config);
                 var units = new Units.UnitManager(grid, config);
                 var game = new Game.Mission(config, LargeFireSeeds[0]);
-
-                for (int i = 0; i < mission - 1; i++) game.BeginNextFire();
+                AdvanceMissionTo(game, config, mission);
 
                 float step = config.TickInterval;
                 float toGameMin = config.FireTimeScale / 60f;
@@ -17638,8 +17627,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 8; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 9);
 
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
 
@@ -17740,8 +17728,7 @@ namespace Bushfire.EditorTools
                     var grid = NewGrid(config);
                     var units = new Units.UnitManager(grid, config);
                     var game = new Game.Mission(config, LargeFireSeeds[i]);
-
-                    for (int m = 0; m < mission - 1; m++) game.BeginNextFire();
+                    AdvanceMissionTo(game, config, mission);
 
                     if (helis > 0)
                         units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, helis,
@@ -18099,6 +18086,29 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
+        /// <b>"미션 N까지 진행"을 흉내 내는 유일한 자리.</b> 갓 만든 Mission을
+        /// BeginNextFire로 N-1번 감아 MissionIndex를 올리고, 그 자리에 맞는
+        /// Season.Year도 같이 맞춘다.
+        ///
+        /// <b>이 함수 밖에서 mission.BeginNextFire()를 반복해 미션 번호를
+        /// 흉내 내지 말 것.</b> RunMissionWith가 그렇게 하다가 Season.Year를
+        /// 놓쳤다(2026-09-23 발견 — missionNumber를 몇으로 불러도 실제로는
+        /// 전부 연차1·규모×1.00짜리 불이 나가고 있었다). 같은 사실(미션→연차
+        /// 변환)을 여러 곳에 복제해 두면 하나만 고쳐지고 나머지가 낡는다 —
+        /// 이번이 그 예다. <c>Validate Assets</c>의
+        /// <c>ValidateBeginNextFireCentralized</c>가 이 함수 밖에서 BeginNextFire를
+        /// 직접 부르는 새 자리가 생기면 잡는다.
+        ///
+        /// <c>RunBenchMissionYearProbe</c>(1절)만 예외다 — 그 프로브는 일부러
+        /// 이 함수를 안 거쳐 옛 결함을 재현해 보인다.
+        /// </summary>
+        private static void AdvanceMissionTo(Game.Mission mission, SimConfig config, int missionNumber)
+        {
+            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+            mission.Season.SetYearForTesting(config.YearForMissionEquivalent(missionNumber));
+        }
+
+        /// <summary>
         /// 판을 돌린다. <b>Unity API를 안 쓴다</b> — 워커 스레드에서 불러도 된다.
         /// 설정은 이미 만들어진 것을 받는다.
         /// </summary>
@@ -18140,16 +18150,7 @@ namespace Bushfire.EditorTools
 
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
-
-            // BeginNextFire는 MissionIndex만 올린다. 연차 축 이관(2026-09-22) 뒤로
-            // 실제 발화 규모·동시발화는 Season.Year 하나로 정해지므로(Mission.TickStandby),
-            // 여기서 안 옮기면 missionNumber를 몇으로 불러도 전부 연차1(규모1.00)짜리
-            // 불이 나간다 — 실측(Probe Bench Mission Year)으로 확인한 실제 결함이었다.
-            // FireSimRunner.BeginFromStartScreen이 시작 화면에서 쓰는 것과 같은 변환
-            // (YearForMissionEquivalent)이라 새 상수가 없다.
-            mission.Season.SetYearForTesting(config.YearForMissionEquivalent(missionNumber));
+            AdvanceMissionTo(mission, config, missionNumber);
 
             if (helis > 0)
                 units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, helis,
@@ -18611,7 +18612,7 @@ namespace Bushfire.EditorTools
                 setupSw.Start();
                 var units = new Units.UnitManager(grid, config);
                 var mission = new Game.Mission(config, LargeFireSeeds[i]);
-                for (int m = 0; m < 8; m++) mission.BeginNextFire();
+                AdvanceMissionTo(mission, config, 9);
                 units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
                 setupSw.Stop();
 
@@ -19205,8 +19206,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
             units.SpawnAircraftForTest(Units.AircraftKind.LightHeli, 1, units.Station.Center);
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 1, units.Station.Center);
 
@@ -19461,8 +19461,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
 
             var report = new StringBuilder();
             float step = config.TickInterval;
@@ -19560,8 +19559,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
@@ -19667,8 +19665,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
             if (withSeat) units.SpawnAircraftForTest(Units.AircraftKind.Seat, 1, units.Station.Center);
 
             float step = config.TickInterval;
@@ -19779,8 +19776,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < missionNumber - 1; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionNumber);
 
             units.SpawnAircraftForTest(Units.AircraftKind.MediumHeli, 2, units.Station.Center);
             if (withLat) units.SpawnAircraftForTest(Units.AircraftKind.Lat, 1, units.Station.Center);
@@ -19866,8 +19862,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < 10; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, 11);
 
             if (count > 0)
                 units.SpawnAircraftForTest(kind, count, units.Station.Center);
@@ -20116,8 +20111,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionIndex + 1);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
@@ -20513,8 +20507,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionIndex + 1);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;
@@ -20705,8 +20698,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
             var units = new Units.UnitManager(grid, config, profile);
             var mission = new Game.Mission(config, seed);
-
-            for (int i = 0; i < missionIndex; i++) mission.BeginNextFire();
+            AdvanceMissionTo(mission, config, missionIndex + 1);
 
             float step = config.TickInterval;
             float toGameMin = config.FireTimeScale / 60f;

@@ -201,6 +201,67 @@ namespace Bushfire.EditorTools
             notes.Add($"static 초기화 검사 — 스크립트 {scanned}개 · 문제 {flagged}건");
         }
 
+        /// <summary>
+        /// <c>mission.BeginNextFire()</c>를 반복해 "미션 N까지 진행"을 흉내 내는
+        /// 자리가 <c>SimBench.AdvanceMissionTo</c> 하나로 모여 있는지 본다.
+        /// <c>RunMissionWith</c>가 그 반복을 따로 갖고 있다가 <c>Season.Year</c>를
+        /// 놓쳤던 것(2026-09-23)이 이 검사를 만든 이유다 — missionNumber를 몇으로
+        /// 불러도 실제로는 전부 연차1짜리 불이 나가고 있었다. 「같은 사실을 여러
+        /// 곳에 쓰면 하나만 고쳐지고 나머지가 낡는다」를 여기서도 막는다.
+        ///
+        /// <b>완전한 괄호 추적은 안 한다.</b> 이 파일의 메서드는 중첩이 없고 항상
+        /// "private/public/internal static ... 이름(" 꼴로 시작하므로, 호출 줄에서
+        /// 위로 거슬러 올라가 가장 가까운 그 꼴의 줄을 감싸는 메서드로 본다.
+        /// <c>AdvanceMissionTo</c> 자신과, 옛 결함을 일부러 재현해 보이는 프로브
+        /// <c>RunBenchMissionYearProbe</c>만 예외다.
+        /// </summary>
+        private static void ValidateBeginNextFireCentralized(List<string> problems, List<string> notes)
+        {
+            const string relPath = "Assets/_Project/Scripts/Editor/SimBench.cs";
+            if (!File.Exists(relPath))
+            {
+                problems.Add($"{relPath} 를 찾지 못했다 — BeginNextFire 집중 검사를 못 했다.");
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(relPath);
+            var methodSig = new Regex(@"^\s*(private|public|internal)\s+static\b[^;{]*\b(\w+)\s*\(");
+            var allowed = new HashSet<string> { "AdvanceMissionTo", "RunBenchMissionYearProbe" };
+            var stray = new List<string>();
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string trimmed = lines[i].TrimStart();
+                // 주석(// 또는 XML 문서 ///)이 "BeginNextFire를 부르지 말 것" 같은
+                // 설명문에서 그 이름을 언급할 수 있다 — 실제 호출이 아니므로 건너뛴다.
+                if (trimmed.StartsWith("//") || trimmed.StartsWith("*")) continue;
+                if (!lines[i].Contains(".BeginNextFire()")) continue;
+
+                // 문제 되는 것은 "갓 만든 Mission을 미션 N까지 감는" for 루프뿐이다.
+                // 이미 도는 Mission을 한 판만 자연스럽게 넘기는 낱개 호출(예:
+                // Probe Report Grace가 정산 뒤 다음 판을 흉내 낼 때)은 실제 플레이의
+                // BeginNextFire 한 번과 같은 것이라 대상이 아니다 — 이 코드베이스의
+                // 감는 루프는 전부 한 줄짜리 for문이므로 그 줄에 "for ("가 같이 있는지로 가른다.
+                if (!lines[i].Contains("for (")) continue;
+
+                string enclosing = "(못 찾음)";
+                for (int j = i; j >= 0; j--)
+                {
+                    Match m = methodSig.Match(lines[j]);
+                    if (m.Success) { enclosing = m.Groups[2].Value; break; }
+                }
+
+                if (!allowed.Contains(enclosing))
+                    stray.Add($"{i + 1}행(메서드 {enclosing})");
+            }
+
+            if (stray.Count > 0)
+                problems.Add($"SimBench.cs — BeginNextFire를 AdvanceMissionTo 밖에서 직접 부르는 자리 " +
+                             $"{stray.Count}곳: {string.Join(" · ", stray)}");
+            else
+                notes.Add("BeginNextFire 집중 검사 — AdvanceMissionTo·RunBenchMissionYearProbe 밖에서 부르는 자리 0곳");
+        }
+
         private static bool IsStaticConstructor(string trimmed)
         {
             if (!trimmed.StartsWith("static ")) return false;
@@ -262,6 +323,7 @@ namespace Bushfire.EditorTools
             ValidateStaticUnityObjects(problems, notes);
             ValidateFuelsAppear(problems, notes);
             ValidateUnitModels(problems, notes);
+            ValidateBeginNextFireCentralized(problems, notes);
 
             var report = new StringBuilder();
             report.AppendLine("[검증] 코드 ↔ 애셋 일치 검사");
