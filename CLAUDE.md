@@ -1,5 +1,59 @@
 # ProjectBushfire
 
+## ⚠ 지금 진행 중인 작업 — 이 저장소를 새 컴퓨터에서 열었다면 먼저 읽을 것 (2026-09-27)
+
+**노트북을 수리 보내면서 작업을 다른 컴퓨터로 옮겼다.** 아래는 그 시점에서 뭘 끝냈고 뭘 안 끝냈는지다.
+
+### 끝난 것 (커밋됨)
+
+- **`BeginNextFire` 반복 27곳을 `AdvanceMissionTo` 하나로 합쳤다**(커밋 `b06d7e9`). "미션 N까지 진행"을 흉내 내던
+  코드가 `RunMissionWith` 말고도 `SimBench.cs` 전체에 27곳 복제돼 있었는데, 전부 `Season.Year`를 안 옮겨서
+  `missionNumber`를 몇으로 불러도 실제로는 연차1짜리 불이 나가고 있었다(연차 축 이관의 숨은 회귀 — 2026-09-23 발견).
+  `Validate Assets`에 재발 방지 검사(`ValidateBeginNextFireCentralized`)를 넣었다 — 일부러 한 곳 되돌려 실제로
+  잡히는 것까지 확인했다.
+- **`Measure Summer Length`(`RunSummerLengthBench`)를 연차 1~6 축으로 다시 썼다**(커밋 `ef38221`). 옛 미션 앵커
+  {1,5,9,11} 대신 `SeasonFleet.MissionEquivalentOf(year)` · `SeasonFleet.ProfileForYear(year)`를 쓴다.
+  "판당 실시간"(그 연차가 지루한지)도 표에 추가했다.
+
+### 안 끝난 것 — 재측정 4·5
+
+웹 클로드(아래 「맥락」 참조)가 지시한 순서 1(해금 게이트)·2(연차 축)·3(SEAT 제거)는 이 절 이전에 이미 끝났고,
+위 두 항목이 그 뒤 "재측정 전에 먼저 고칠 것"이었다. 이제 남은 건 —
+
+1. **`Measure Summer Length`를 실제로 돌린다**(3시간 이상 예산). 한 번 돌리다가 컴퓨터를 옮기며 끊겼다
+   (`_probebench/step4_summerlength_yearaxis.log`가 2026-09-24 03:10에 뚝 끊긴다 — 버그가 아니라 환경이
+   죽은 것이다. 시드 1개째 미션1 배치 도중이었고 로그에 에러·예외는 없다). **그냥 다시 돌리면 된다**:
+   ```
+   Unity.exe -batchmode -nographic -projectPath <복사본 경로> -executeMethod Bushfire.EditorTools.SimBench.RunSummerLengthBench -logFile <로그경로> -quit
+   ```
+2. **`Measure Season Budget`을 2바퀴 돈다**(메뉴 `Tools/ProjectBushfire/Measure Season Budget`, 메서드
+   `RunSeasonBudget`). 이것도 같은 이유로 끊겼다(로그가 안 남았다 — lap 1을 처음부터 다시 돌려야 한다). 1바퀴
+   결과의 "다음 바퀴" 줄(판당 획득 6개 값)을 `Editor/SeasonFleet.cs`의 `EarnedPerMissionAtBoundary`에 그대로
+   옮겨 넣고 다시 돌리는 것이 2바퀴다 — 이 문서의 「자 = T20(방치 그림자) 반영 뒤 세 바퀴」 절이 같은 패턴의 전례다.
+3. **둘 다 나오면 웹 클로드에게 보고한다.**
+
+**이 컴퓨터에는 벤치용 복사본(`_probebench`·`_scorebench`)이 없다** — 새로 만들어야 한다. `robocopy Assets
+<복사본 경로>\Assets /MIR /XD Library`로 미러링한 뒤(Git Bash라면 `MSYS2_ARG_CONV_EXCL="*"`를 앞에 붙일 것 —
+안 붙이면 `/MIR` 같은 옵션이 경로로 오염된다), Unity를 그 경로로 한 번 열어(또는 배치모드로 아무 메서드나
+한 번 실행해) Library가 새로 만들어지게 둔다.
+
+### 이 작업의 맥락 — 웹 클로드와의 릴레이
+
+이 세션은 **web-Claude(claude.ai, 채팅 "소방 RTS 게임 개발 완성",
+`https://claude.ai/chat/8e467d3e-7ad2-418b-b687-eceee337be7b`)를 감독으로 둔 왕복 루프**의 일부다. 절차·규칙은
+메모리 파일 `web-claude-relay-loop.md` · `standoff-target-diagnosis.md`에 있다(이 컴퓨터의 Claude Code가 그
+메모리를 못 읽으면 이 문단이 유일한 단서다). 핵심만 —
+
+- 릴레이는 **외부 Chrome 탭**(`mcp__claude-in-chrome__*`)으로 한다. 내장 브라우저 아니다.
+- 보고를 붙여넣고 전송한 뒤 **전송이 실제로 됐는지 스크린샷으로 확인**하고, 답이 올 때까지 능동적으로
+  다시 확인해야 한다(보내 놓고 조용히 기다리지 말 것 — 사용자가 직접 지적한 적이 있다).
+- **웹 클로드 답의 머리(예: "Claude Code용 · 맥스")가 이 세션의 추론 강도와 다르면, 그 답의 내용을 처리하기
+  전에 반드시 멈추고 사용자에게 모드를 맞춰 달라고 요청할 것.** 세션 안에서 이미 세 번 어겨서 굳힌 규칙이다 —
+  사용자가 "바꿨다"고 명확히 확인하기 전까지는 그 답의 지시를 하나도 실행하지 않는다.
+- 확인이 필요한 것(특히 지시 범위를 벗어나는 큰 발견)이 나오면 무조건 멈추고 사용자에게 알린 뒤 이어간다.
+
+---
+
 호주 깁스랜드 배경 **산불 진화 실시간 전술 게임**.
 한정된 인력·물·시간으로 무엇을 지키고 무엇을 포기할지 결정하는 게임.
 
