@@ -1,0 +1,35 @@
+# PREVIEW swatches only. Application palette owns final colors.
+# Kd values are artist sRGB swatches; verify color-space handling on import.
+# Body preview matches planned FireTruckColor (1.00, 0.55, 0.60).
+
+newmtl Body
+Ka 0 0 0
+Kd 1.0000 0.5500 0.6000
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Light
+Ka 0 0 0
+Kd 0.9600 0.9700 0.9300
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Dark
+Ka 0 0 0
+Kd 0.0450 0.0600 0.0750
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Beacon
+Ka 0 0 0
+Kd 0.0350 0.2500 0.6600
+Ks 0 0 0
+Ns 1
+d 1
+illum 1

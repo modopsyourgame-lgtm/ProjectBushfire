@@ -1,0 +1,33 @@
+# Palette owns final colors; Kd are sRGB preview swatches, all opaque.
+
+newmtl Body
+Ka 0 0 0
+Kd 1.0 0.55 0.6
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Light
+Ka 0 0 0
+Kd 0.88 0.91 0.94
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Dark
+Ka 0 0 0
+Kd 0.045 0.06 0.075
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
+
+newmtl Beacon
+Ka 0 0 0
+Kd 0.035 0.25 0.66
+Ks 0 0 0
+Ns 1
+d 1
+illum 1
