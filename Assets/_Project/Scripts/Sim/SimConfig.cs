@@ -2018,8 +2018,16 @@ namespace Bushfire.Sim
         /// </summary>
         private static readonly int[] YearSimultaneousIgnitions = { 1, 1, 1, 2, 2, 3 };
 
+        /// <summary>
+        /// 진단 전용 — 연차별 판수 절벽(연차3→4)이 규모 몫인지 동시 발화 몫인지 가르는 실험에서만
+        /// 쓴다(<c>Probe Year Cliff Decomposition</c>). null이면 평소대로 <see cref="YearSimultaneousIgnitions"/>를
+        /// 쓴다. 값을 넣으면 연차와 무관하게 그 값을 강제한다 — 실제 플레이 경로(<c>Mission.TickStandby</c>)는
+        /// 이 값을 모르고 그대로 <see cref="YearSimultaneousIgnitions"/>를 읽는다.
+        /// </summary>
+        public static int? DebugForceSimultaneous = null;
+
         public int SimultaneousIgnitionsAtYear(int year) =>
-            YearSimultaneousIgnitions[Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1];
+            DebugForceSimultaneous ?? YearSimultaneousIgnitions[Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1];
 
         /// <summary>
         /// candidate B 경계(미션 1·3·5·7·9·11 = 연차1~6). 미션 번호 하나가 그 경계 <= 인 첫 연차를 낸다

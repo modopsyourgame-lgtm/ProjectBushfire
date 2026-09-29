@@ -110,6 +110,22 @@ namespace Bushfire.Game
         public string Name => IsFireSeason ? "여름" : "겨울";
 
         /// <summary>
+        /// 상점 해금 게이트(<see cref="Game.ShopItem.unlockYear"/>)가 봐야 할 연차. 겨울에는
+        /// <see cref="Year"/> + 1이다 — 겨울은 "다음 연차를 준비하는 자리"이고(위 클래스 주석),
+        /// <see cref="SeasonFleet"/>가 이미 그렇게 가정하고 있었다(<c>ProfileForYear(y)</c>는
+        /// "연차 y 시작 시점의 편성"이고, 그 편성은 연차 y-1 겨울 동안 산 것이라 그때 이미
+        /// 연차 y 게이트가 열려 있어야 앞뒤가 맞는다).
+        ///
+        /// 여름에는 그대로 <see cref="Year"/>다 — 게이트가 늦게 열리는 것도(겨울에도 Year를
+        /// 그대로 썼을 때) 아니고 일찍 열리는 것도(연중 내내 Year+1을 썼을 때) 아니어야 한다.
+        ///
+        /// 2026-09-30 발견 — 겨울에도 <see cref="Year"/>를 그대로 쓰고 있어서, 게이트가 실제로
+        /// 열리는 시점이 SeasonFleet가 가정한 것보다 꼬박 한 해 늦었다(연차4에 게이트가 열려도
+        /// 편성 표에는 연차5에야 반영됐다 — Season Budget lap2 실측).
+        /// </summary>
+        public int ShopUnlockYear => IsFireSeason ? Year : Year + 1;
+
+        /// <summary>
         /// 시작 화면 「시작 미션 번호」 전용. 연차 축(2026-09-22) 뒤에는 난이도가 Year를 읽으므로,
         /// 그 화면이 흉내 내려는 "미션 N부터 놀기"가 성립하려면 Year도 같이 옮겨야 한다 —
         /// 안 그러면 MissionIndex만 올라가고 Year는 1에 그대로 남아 화면 라벨과 실제 규모가 어긋난다.

@@ -5086,6 +5086,37 @@ namespace Bushfire.EditorTools
                 ? "  ✔ 연차1~3 막힘 · 연차4~6 통과 — 기대대로 걸린다."
                 : "  ✘ 기대와 다르다 — 애셋에 unlockYear가 실제로 안 들어갔거나 게이트 로직이 틀렸다.");
 
+            // ── 겨울은 다음 연차를 본다 (SeasonClock.ShopUnlockYear, 2026-09-30) ──
+            // Advance()만 써서 실제 플레이 경로 그대로 "겨울 연차3"에 닿는다(테스트 전용 세터 없이).
+            // Fire1 → Adv → Off1 → Adv → Fire2 → Adv → Off2 → Adv → Fire3 → Adv → Off3. 5번.
+            report.AppendLine();
+            report.AppendLine("[겨울 게이트] Advance()로 실제 겨울 연차3에 닿아 SeasonClock.ShopUnlockYear를 본다.");
+
+            SimConfig gateProbeConfig = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (gateProbeConfig != null)
+            {
+                var clock = new Game.SeasonClock(gateProbeConfig);
+                for (int i = 0; i < 5; i++) clock.Advance();
+
+                bool wintering = !clock.IsFireSeason && clock.Year == 3;
+                int gateYear = clock.ShopUnlockYear;
+
+                var winterLight = new Game.PlayerProfile(catalog) { CurrentYear = gateYear };
+                winterLight.Earn(1_000_000f);
+                bool winterBought = winterLight.TryBuy(Game.UpgradeKind.LightHeli, out string msg);
+
+                bool gateOk = wintering && gateYear == 4 && winterBought;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  계절={0} 연차={1} (겨울 연차3 도달: {2}) · ShopUnlockYear={3} · 경헬 2호기 구매: {4}",
+                    clock.Name, clock.Year, wintering ? "✔" : "✘", gateYear,
+                    winterBought ? "성공" : $"실패({msg})"));
+                report.AppendLine(gateOk
+                    ? "  ✔ 겨울 연차3 → ShopUnlockYear 4 → 연차4 게이트 품목 구매 성공."
+                    : "  ✘ 기대와 다르다.");
+                ok &= gateOk;
+            }
+
             Debug.Log(report.ToString());
         }
 
@@ -14520,6 +14551,81 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             report.AppendLine("  배수가 곧 제약이다. 잘하는 쪽에 맞추면 못하는 쪽이 그 배수만큼");
             report.AppendLine("  적게 겪고, 못하는 쪽에 맞추면 잘하는 쪽이 그만큼 늘어진다.");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 연차3→4 절벽(35.1→7.0판/여름, Measure Summer Length v4 실측)이 규모(2.00→2.50) 몫인지
+        /// 동시 발화(1→2) 몫인지를 가른다. <see cref="SimConfig.DebugForceSimultaneous"/>로 동시
+        /// 발화만 강제하고 규모(연차)는 그대로 둔다 — 실제 게임이 쓰는 <c>FireScaleAtYear</c>·
+        /// <c>SimultaneousIgnitionsAtYear</c> 자체는 안 건드린다(진단만, 고치지 않는다).
+        ///
+        /// 편성은 연차3·4 둘 다 6/4/0/0/5/4/4로 같다(Season Budget lap2) — 그래서 편성을 연차4로
+        /// 고정해도 교란 변수가 안 생긴다.
+        ///
+        /// 2026-09-30 실측 — (i) 규모2.50·동시1(강제) = 35.1판/여름(연차3과 자리 하나까지 같다) ·
+        /// (ii) 규모2.00·동시2(강제) = 7.0판/여름(연차4와 자리 하나까지 같다). <b>절벽의 100%가
+        /// 동시 발화 전환이고 규모는 기여가 0이다.</b> 같은 논리로 연차1~3이 똑같은 이유도 설명된다 —
+        /// 동시 1건인 한 규모가 1.0이든 2.0이든 표준 편성이 같은 주기로 처리한다(표1의
+        /// 「잡은판/전체」가 연차1~3 내내 11/12로 그대로인 것과 일치).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Year Cliff Decomposition")]
+        public static void RunYearCliffDecomposition()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (probe == null) return;
+            float summerGameMin = probe.SummerGameMinutes;
+
+            var profile = SeasonFleet.ProfileForYear(catalog, 4); // 연차3·4 편성이 같다
+
+            var report = new StringBuilder();
+            report.AppendLine($"[연차 절벽 분해] 시드 {LargeFireSeeds.Length}개 · 표준 편성(연차4 고정) · 제때 · " +
+                              "비화 켬(애셋 그대로)");
+            report.AppendLine("  실측 기준선(Measure Summer Length v4) — 연차3(규모2.00·동시1) 35.1판/여름 · " +
+                              "연차4(규모2.50·동시2) 7.0판/여름");
+            report.AppendLine();
+            report.AppendLine("  조건                              평균주기(게임분)  판/여름");
+
+            void RunOne(string label, int missionForScale, int? forceSim)
+            {
+                SimConfig.DebugForceSimultaneous = forceSim;
+
+                var configs = new SimConfig[LargeFireSeeds.Length];
+                for (int i = 0; i < LargeFireSeeds.Length; i++)
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+
+                var profiles = new Game.PlayerProfile[LargeFireSeeds.Length];
+                for (int i = 0; i < profiles.Length; i++) profiles[i] = profile;
+
+                ScoreParts[] runs = RunMissionsParallel(configs, LargeFireSeeds, missionForScale, 0,
+                                                        BenchParallelDegree, profiles, idle: false);
+
+                float mean = 0f;
+                foreach (ScoreParts r in runs) mean += r.CycleGameMinutes;
+                mean /= runs.Length;
+
+                float gamesPerSummer = mean > 0f ? summerGameMin / mean : 0f;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,-32}  {1,14:F1}  {2,7:F1}", label, mean, gamesPerSummer));
+
+                SimConfig.DebugForceSimultaneous = null;
+            }
+
+            // (i) 연차4 규모(2.50) · 동시 강제 1  — 「규모만 올리면?」
+            RunOne("(i) 규모2.50 · 동시1(강제)", 7, 1);
+            // (ii) 연차3 규모(2.00) · 동시 강제 2 — 「동시만 올리면?」
+            RunOne("(ii) 규모2.00 · 동시2(강제)", 5, 2);
+
+            report.AppendLine();
+            report.AppendLine("  읽기 — (i)가 35.1에 가까우면 동시 발화가 절벽의 원인, 7.0에 가까우면 규모가 원인이다.");
+            report.AppendLine("  (ii)는 반대 확인 — 7.0에 가까우면 동시 발화가 원인, 35.1에 가까우면 규모가 원인이다.");
+            report.AppendLine("  SimConfig.DebugForceSimultaneous = null (원복 확인).");
 
             Debug.Log(report.ToString());
         }
