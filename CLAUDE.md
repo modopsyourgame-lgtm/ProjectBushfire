@@ -1679,13 +1679,14 @@ config.FireScaleAt(mission.MissionIndex)` — 그 줄의 주석 자체가 "연�
 `SeasonFleet.IsExcludedFromBench`(신규 접근자)로 `SimBench.cs:13178`이 `SeasonFleet.Excluded`를
 독립적으로 다시 선언하던 것(「같은 사실 두 곳」 패턴)을 합쳤다.
 
-#### 계기 — 컴파일·프로브 다 통과. Validate Assets는 알려진 이유로 ✘ 하나
+#### 계기 — 컴파일·프로브 다 통과. Validate Assets는 SEAT을 ✘가 아니라 정보성 줄로 찍는다
 
-컴파일 0에러. `Probe Year Unlock Gate`·`Probe Year Axis Difficulty` 둘 다 ✔. **`Validate Assets`는
-이제 "고정익 SEAT: maxLevel이 0이라 상점에 안 뜬다"를 ✘로 찍는다** — 검증기의 `maxLevel <= 0`
-검사가 지금까지는 실수만 잡던 규칙인데, 이번엔 **우리가 의도적으로 그렇게 만든 상태**와 처음
-충돌한 것이다. 검증기는 안 고쳤다(범위 밖) — 이 ✘는 알려진, 의도된 것이라고 여기 적어 둔다.
-검증기 자체를 고칠지(의도적 비활성 상태를 구별하는 마커를 추가)는 결정 대기.
+컴파일 0에러. `Probe Year Unlock Gate`·`Probe Year Axis Difficulty` 둘 다 ✔. **`Validate Assets`의
+`maxLevel <= 0` 검사는 이제 SEAT을 ✘로 찍지 않는다**(커밋 `6dcc56d`, 2026-09-24) — 그 검사가
+실수(0이 될 리 없는데 0)와 의도(SEAT처럼 일부러 상점에서 뺀 것)를 구별 못 해 일부러 그렇게 만든
+상태와 충돌했던 것을, 예외를 박는 대신 **일반화**해서 풀었다. `maxLevel <= 0`인 품목을 전부
+`notes`의 한 줄("상점에서 뺀 품목(maxLevel 0이라 안 뜬다): …")로 모아 찍는다 — 실수든 의도든
+이름이 눈에는 보이되 `problems`(✘)에는 안 들어간다. `AssetValidator.cs:487-513` 참조.
 
 ---
 
@@ -5337,6 +5338,7 @@ grep -rEn "(전부|모든|유일|하나뿐)" Assets/_Project/Scripts --include=*
 | `aircraftReloadSeconds` (12) | 소비처 **0곳**. 접근자 `AircraftReloadSeconds`만 있다. 실제 재적재 시간은 `TurnaroundSecondsFor`(기종별 게임분 90/110/120/170)가 정한다 | 기지 여럿 조사(2026-09-15)에서 | **안 건드렸다** |
 | `zoneFreeChaseAfterSeconds` | 소비처 **0곳**. 툴팁은 「구역에 불이 없으면 30초 뒤 구역을 벗어나 자유롭게 불을 찾아간다」인데 그 동작이 코드에 없다 — 소방차는 앵커 반경 `redeployRangeCells` 밖으로 스스로 안 나간다 | 위와 같다 | **안 건드렸다** |
 | `approachMarginCells` (2) · `minApproachCells` (3) | 소비처 **0곳**(2026-09-16). standoff가 「위험 반경 + 여유를 하한~사거리로 자름」에서 「사거리 끝」으로 바뀌며 죽었다 — `UnitManager.StandoffFor`. 접근자 `ApproachMarginCells` · `MinApproachCells`만 남아 있다 | standoff 진단(e867891) | **안 건드렸다** — 툴팁에 「소비처 0」을 적었다. 애셋에서 빼면 다른 필드의 직렬화를 흔든다 |
+| **물탱크 증설·살수 속도 개선의 `unlockYear`** | **반대 방향** — 애셋 파일에는 그 필드가 아예 없는데 런타임에는 4(경헬·중형 값)로 읽혔다. `ShopCatalog.cs`의 `DefaultItems()` 배열 순서가 애셋의 kind 저장 순서(0~10)와 달라서(경헬·중형이 인덱스 3·4, 물탱크·살수가 훨씬 뒤였다), Unity가 애셋에 없는 필드를 역직렬화할 때 "인덱스가 같은 DefaultItems() 원소"의 값을 물려받은 것이다 — 연차4 전까지 상점에서 안 팔리는 버그로, 벤치뿐 아니라 main(실제 게임)에서도 재현됐다 | Season Budget lap1이 물탱크·살수 0으로 나와서(2026-09-28) — `DefaultItems()`를 직접 호출해 unlockYear를 찍어 보니 코드는 정상(1)인데 애셋에서 로드하면 4였다 | 고쳤다 — `DefaultItems()` 순서를 kind 순으로 재배열, 애셋 11품목 전부에 unlockYear를 명시. `Validate Assets`에 `DefaultItems()[i].kind == i` 검사 추가(아래 「코딩 규칙」 4-1) |
 
 > **덤프에 찍히는 것과 쓰이는 것은 다르다.** `DescribeBalance()`는 애셋의 값을
 > 그대로 읽어 찍으므로, **소비처가 0곳이어도 정상으로 보인다.** 「적용값을 확인했다」가
@@ -5380,6 +5382,15 @@ grep -rEn "(전부|모든|유일|하나뿐)" Assets/_Project/Scripts --include=*
 
 **코드에 항목을 추가하면 애셋에도 줄을 추가해야 한다.** 코드에만 있으면 상점에
 아예 안 떠서 "만들었는데 쓸 수가 없는" 상태가 된다.
+
+**4-1. `ShopItem`처럼 배열로 저장되는 애셋에 새 필드를 추가할 때는, 그 배열의
+코드 리터럴 순서(`DefaultItems()`)가 애셋의 kind 저장 순서와 같은지부터 확인할 것.**
+Unity가 애셋에서 배열을 역직렬화할 때, 애셋 파일에 없는 필드는 "인덱스가 같은
+`DefaultItems()` 원소"의 값을 그대로 물려받는다 — 두 순서가 다르면 엉뚱한 품목의
+값이 새어 들어간다(2026-09-28, 물탱크·살수의 `unlockYear`가 경헬·중형의 4를
+물려받았다. 「애셋에 있고 코드에 있는데 실행되지 않는 것」 표 참조). `Validate Assets`가
+`DefaultItems()[i].kind == i`를 검사하지만, **새 필드는 값을 애셋 11품목 전부에
+명시적으로 적어 둘 것** — 순서가 나중에 다시 어긋나도 물려받을 빈 자리가 없어진다.
 
 ### 판정을 요청하기 전에 메인 체크아웃까지 반영할 것
 

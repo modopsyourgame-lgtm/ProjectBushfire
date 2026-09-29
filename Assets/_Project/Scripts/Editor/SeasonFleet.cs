@@ -69,11 +69,14 @@ namespace Bushfire.EditorTools
         private static readonly int[] YearBoundaryMission = { 1, 3, 5, 7, 9, 11 };
 
         /// <summary>
-        /// 연차 경계 미션에서의 판당 획득 평균(실측, T20 3바퀴 수렴값에서 경계 여섯만 뽑음).
-        /// 옛 EarnedPerMission = 17943,17970,17951,18789,23353,19051,20973,20140,11635,12593,15437
-        /// (미션 1~11) 중 인덱스 0·2·4·6·8·10(미션 1·3·5·7·9·11)이 이 배열이다.
+        /// 연차 경계 미션에서의 판당 획득 평균(실측). Measure Season Budget lap1 값 —
+        /// ShopCatalog 배열 순서 버그(DefaultItems()가 kind 순이 아니어서 물탱크·살수의
+        /// unlockYear가 헬기 쪽 4를 물려받던 것, 2026-09-28 수정) 이후 다시 잰 첫 바퀴다.
+        /// 옛(버그 있던 세계) T20 3바퀴 수렴값 17943,17951,23353,20973,11635,15437과 비교하면
+        /// 연차2·3·4만 달라졌다(18171·18177·14443) — 물탱크·살수가 이제 연차2부터 정상적으로
+        /// 팔리면서 편성이 나아진 몫이다. lap2를 돌려 수렴을 확인할 차례.
         /// </summary>
-        private static readonly float[] EarnedPerMissionAtBoundary = { 17943f, 17951f, 23353f, 20973f, 11635f, 15437f };
+        private static readonly float[] EarnedPerMissionAtBoundary = { 17943f, 18171f, 18177f, 14443f, 21852f, 15437f };
 
         /// <summary>
         /// ⚠ 자리표시자(위 파일 머리 경고 참조). 연차별 판수 — CLAUDE.md 「여름 길이」 절 옛 실측(미션1→34.3 ·

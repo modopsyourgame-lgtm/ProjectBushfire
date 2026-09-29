@@ -22,6 +22,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 3
     effectPerLevel: 1
+    unlockYear: 1
   - kind: 1
     displayName: "\uB300\uC6D0 \uBD84\uB300 \uCD94\uAC00"
     description: "\uBC29\uD654\uC120\uC744 \uB450 \uACF3\uC5D0\uC11C \uB3D9\uC2DC\uC5D0
@@ -30,6 +31,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 3
     effectPerLevel: 1
+    unlockYear: 1
   - kind: 2
     displayName: "\uBD88\uB3C4\uC800 \uCD94\uAC00"
     description: "\uBC29\uD654\uC120\uC744 \uB300\uC6D0\uC758 10\uBC30 \uC18D\uB3C4\uB85C
@@ -41,6 +43,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 3
     effectPerLevel: 1
+    unlockYear: 1
   - kind: 3
     displayName: "\uBB3C\uD0F1\uD06C \uC99D\uC124"
     description: "\uC18C\uBC29\uCC28 1\uB300\uB2F9 \uD0F1\uD06C \uC6A9\uB7C9 +1000L.
@@ -49,6 +52,7 @@ MonoBehaviour:
     priceGrowth: 1.5
     maxLevel: 5
     effectPerLevel: 1000
+    unlockYear: 1
   - kind: 4
     displayName: "\uC0B4\uC218 \uC18D\uB3C4 \uAC1C\uC120"
     description: "\uBC29\uC218 \uC720\uB7C9\uC774 \uB298\uC5B4 \uC140\uB2F9 \uC9C4\uD654
@@ -58,6 +62,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 4
     effectPerLevel: 0.25
+    unlockYear: 1
   - kind: 5
     displayName: "\uC774\uB3D9 \uC18D\uB3C4 \uAC1C\uC120"
     description: "\uC18C\uBC29\uCC28\uC640 \uB300\uC6D0 \uBAA8\uB450 \uBE68\uB77C\uC9C4\uB2E4.
@@ -67,6 +72,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 4
     effectPerLevel: 0.15
+    unlockYear: 1
   - kind: 6
     displayName: "\uBC29\uD654\uC120 \uC791\uC5C5 \uC18D\uB3C4 \uAC1C\uC120"
     description: "\uB300\uC6D0\uC774 \uC140 \uD558\uB098\uB97C \uD30C\uB294 \uC2DC\uAC04\uC774
@@ -76,6 +82,7 @@ MonoBehaviour:
     priceGrowth: 1.6
     maxLevel: 4
     effectPerLevel: 0.2
+    unlockYear: 1
   - kind: 7
     displayName: "\uACBD\uD5EC\uAE30"
     description: "\uBB3C 900L\uB97C \uD55C \uBC88\uC5D0 \uBD80\uC5C8\uB2E4\uAC00 \uAE30\uC9C0\uB85C \uB3CC\uC544\uAC00 \uB2E4\uC2DC \uCC44\uC6B4\uB2E4. \uC9C0\uD615\uC744 \uAC00\uB9AC\uC9C0 \uC54A\uC73C\uB098 \uC7AC\uCD9C\uACA9 \uB300\uAE30\uAC00 \uC2E4\uC81C \uC81C\uC57D\uC774\uB2E4. \uCD9C\uACA9\uD560 \uB54C\uB9C8\uB2E4 \uBE44\uC6A9\uC774 \uBD99\uB294\uB2E4."
@@ -99,6 +106,7 @@ MonoBehaviour:
     priceGrowth: 1.7
     maxLevel: 0
     effectPerLevel: 1
+    unlockYear: 1
   - kind: 10
     displayName: "\uB300\uD615 \uACE0\uC815\uC775 LAT"
     description: "\uBB3C 15,000L\uB97C \uC120\uC73C\uB85C \uC3DF\uC544 \uD654\uC120\uC744 \uD1B5\uC9F8\uB85C \uC801\uC2E0\uB2E4. \uD55C \uBC88\uC5D0 \uB113\uAC8C \uB4E3\uC9C0\uB9CC \uAE30\uC9C0 \uBCF5\uADC0\uC640 \uC7AC\uC801\uC7AC\uAC00 \uAE38\uC5B4 \uD310\uB2F9 \uB450\uC138 \uBC88\uC774 \uB05D\uC774\uB2E4."
@@ -106,3 +114,4 @@ MonoBehaviour:
     priceGrowth: 1.8
     maxLevel: 2
     effectPerLevel: 1
+    unlockYear: 1
