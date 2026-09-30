@@ -14715,8 +14715,12 @@ namespace Bushfire.EditorTools
             return p;
         }
 
+        /// <param name="fleetYear">
+        /// 0이면 그 연차의 편성(<c>SeasonFleet.ProfileForYear(year)</c>). 값이 있으면 규모·난이도는 <paramref name="year"/>인 채
+        /// 편성만 그 연차 것을 쓴다 — 「편성만 한 해 앞으로」 what-if(<c>RAMP_FLEET_SHIFT</c>)용이다.
+        /// </param>
         private static ScoreParts[] RunYearBatch(Game.ShopCatalog catalog, int year, int? forceSim,
-                                                 SimConfig.YearIgnitionRamp ramp)
+                                                 SimConfig.YearIgnitionRamp ramp, int fleetYear = 0)
         {
             SimConfig.DebugForceSimultaneous = forceSim;
             SimConfig.DebugYearRamp = ramp;
@@ -14728,7 +14732,7 @@ namespace Bushfire.EditorTools
                 for (int i = 0; i < LargeFireSeeds.Length; i++)
                 {
                     configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
-                    profiles[i] = SeasonFleet.ProfileForYear(catalog, year);
+                    profiles[i] = SeasonFleet.ProfileForYear(catalog, fleetYear > 0 ? fleetYear : year);
                 }
 
                 return RunMissionsParallel(configs, LargeFireSeeds, SeasonFleet.MissionEquivalentOf(year), 0,
@@ -14741,9 +14745,10 @@ namespace Bushfire.EditorTools
             }
         }
 
-        private static void MeasureYearCell(Game.ShopCatalog catalog, YearIgnitionGrid g, int year, int k)
+        private static void MeasureYearCell(Game.ShopCatalog catalog, YearIgnitionGrid g, int year, int k,
+                                            int fleetYear = 0)
         {
-            ScoreParts[] runs = RunYearBatch(catalog, year, k, null);
+            ScoreParts[] runs = RunYearBatch(catalog, year, k, null, fleetYear);
             var cyc = new float[runs.Length];
             var caught = new bool[runs.Length];
 
@@ -14884,14 +14889,27 @@ namespace Bushfire.EditorTools
             }
             else
             {
+                // RAMP_FLEET_SHIFT(정수, 기본 0): 편성만 그 연차 + shift의 것을 쓴다(규모·난이도는 그대로).
+                // SeasonFleet이 헬기 게이트를 게임보다 한 해 늦게 여는지(2026-09-30 발견) 영향을 재는 what-if다 —
+                // 연차4에 +1을 주면 헬기 있는 편성(연차5의 것)이 연차4 규모에서 돈다.
+                int fleetShift = 0;
+                int.TryParse(System.Environment.GetEnvironmentVariable("RAMP_FLEET_SHIFT"), out fleetShift);
+                if (fleetShift != 0)
+                    Debug.Log($"[혼합] ⚠ what-if — 편성을 연차{(fleetShift > 0 ? "+" : "")}{fleetShift}의 것으로 바꿔 쟀다" +
+                              "(규모·난이도는 그 연차 그대로). 확정값 편성의 표가 아니다.");
+
                 for (int y = 1; y <= RampYearCount; y++)
                 {
                     if (partial && !onlyYears.Contains(y)) continue;
 
+                    int fleetYear = fleetShift != 0 ? Mathf.Clamp(y + fleetShift, 1, SeasonFleet.MaxYear) : 0;
+
                     for (int k = 1; k <= 3; k++)
                     {
-                        MeasureYearCell(catalog, g, y, k);
-                        Debug.Log($"[혼합] 연차{y} · 동시{k}건(강제) 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
+                        MeasureYearCell(catalog, g, y, k, fleetYear);
+                        Debug.Log($"[혼합] 연차{y} · 동시{k}건(강제) 끝" +
+                                  (fleetYear > 0 ? $" (편성 연차{fleetYear})" : "") +
+                                  $" — {watch.Elapsed.TotalMinutes:F1}분 경과");
                     }
                 }
             }
