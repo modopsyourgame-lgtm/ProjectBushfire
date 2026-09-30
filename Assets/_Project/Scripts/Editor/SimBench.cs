@@ -14763,6 +14763,45 @@ namespace Bushfire.EditorTools
             Debug.Log($"[혼합 원자료] 연차{year} 동시{k} 주기(게임분, *=판제한까지): {raw}");
         }
 
+        private static void ReplayYearIgnitionGrid(YearIgnitionGrid g, string[] paths)
+        {
+            var rx = new System.Text.RegularExpressions.Regex(
+                @"\[혼합 원자료\] 연차(\d+) 동시(\d+) 주기\(게임분, \*=판제한까지\): (.*)$");
+
+            foreach (string raw in paths)
+            {
+                string path = raw.Trim();
+                if (path.Length == 0) continue;
+                if (!System.IO.File.Exists(path))
+                {
+                    Debug.LogError($"[혼합] 재생할 로그를 못 찾았다: {path}");
+                    continue;
+                }
+
+                foreach (string line in System.IO.File.ReadLines(path))
+                {
+                    System.Text.RegularExpressions.Match m = rx.Match(line);
+                    if (!m.Success) continue;
+
+                    int y = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                    int k = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                    if (y < 1 || y > RampYearCount || k < 1 || k > 3) continue;
+
+                    string[] tokens = m.Groups[3].Value.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+                    var cyc = new float[tokens.Length];
+                    var caught = new bool[tokens.Length];
+                    for (int s = 0; s < tokens.Length; s++)
+                    {
+                        caught[s] = !tokens[s].EndsWith("*");
+                        cyc[s] = float.Parse(tokens[s].TrimEnd('*'), CultureInfo.InvariantCulture);
+                    }
+
+                    g.Cycle[y][k] = cyc;
+                    g.Caught[y][k] = caught;
+                }
+            }
+        }
+
         /// <summary>
         /// 연차 year에서 「2건 롤」이 a, 「3건 롤」이 b의 확률로 참일 때(건수 = 1 + 두 롤) 기대 주기와 표준오차.
         /// 시드마다 (건수 분포) 가중 평균을 낸 뒤 시드 평균을 낸다 — 같은 지도에서 건수만 바뀐 것이므로 짝 비교다.
@@ -14817,13 +14856,51 @@ namespace Bushfire.EditorTools
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
 
-            for (int y = 1; y <= RampYearCount; y++)
+            // 환경변수 RAMP_YEARS(예: "5,6")가 있으면 그 연차만 잰다 — 복사본 둘에 나눠 돌릴 때 쓴다.
+            // 부분 실행은 원자료 줄([혼합 원자료])만 남기고 표는 안 만든다(표는 로그를 모아 따로 낸다).
+            string yearsEnv = System.Environment.GetEnvironmentVariable("RAMP_YEARS");
+            bool partial = !string.IsNullOrEmpty(yearsEnv);
+            var onlyYears = new HashSet<int>();
+            if (partial)
+                foreach (string token in yearsEnv.Split(','))
+                    if (int.TryParse(token.Trim(), out int parsed)) onlyYears.Add(parsed);
+
+            // 환경변수 RAMP_REPLAY(로그 경로를 ';'로 이음)가 있으면 재지 않고 그 로그의 원자료 줄로 표만 다시 만든다 —
+            // 부분 실행 로그를 합쳐 표를 내거나, 리포트 코드를 실제 자료로 검사할 때 쓴다.
+            string replayEnv = System.Environment.GetEnvironmentVariable("RAMP_REPLAY");
+            bool replay = !string.IsNullOrEmpty(replayEnv);
+
+            if (replay)
             {
-                for (int k = 1; k <= 3; k++)
+                ReplayYearIgnitionGrid(g, replayEnv.Split(';'));
+                for (int y = 1; y <= RampYearCount; y++)
+                    for (int k = 1; k <= 3; k++)
+                        if (g.Cycle[y][k] == null)
+                        {
+                            Debug.LogError($"[혼합] 재생 실패 — 연차{y} · 동시{k} 원자료가 로그에 없다.");
+                            return;
+                        }
+                partial = false;
+            }
+            else
+            {
+                for (int y = 1; y <= RampYearCount; y++)
                 {
-                    MeasureYearCell(catalog, g, y, k);
-                    Debug.Log($"[혼합] 연차{y} · 동시{k}건(강제) 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
+                    if (partial && !onlyYears.Contains(y)) continue;
+
+                    for (int k = 1; k <= 3; k++)
+                    {
+                        MeasureYearCell(catalog, g, y, k);
+                        Debug.Log($"[혼합] 연차{y} · 동시{k}건(강제) 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
+                    }
                 }
+            }
+
+            if (partial)
+            {
+                Debug.Log($"[혼합] 부분 실행(RAMP_YEARS={yearsEnv}) 끝 — 원자료 줄만 남겼다. " +
+                          $"{watch.Elapsed.TotalMinutes:F1}분");
+                return;
             }
 
             float summer = g.SummerGameMin;
