@@ -293,7 +293,8 @@ namespace Bushfire.Game
             IgnitionCount = 1;
 
             // 동시 발화도 연차의 함수다(candidate B, 계단형이라 확정값 — 램프 없음).
-            int wanted = config.SimultaneousIgnitionsAtYear(Season.Year);
+            // rng는 진단용 램프 후보(SimConfig.DebugYearRamp)가 켜졌을 때만 뽑힌다 — 평소엔 안 건드린다.
+            int wanted = config.SimultaneousIgnitionsAtYear(Season.Year, rng);
             for (int attempt = 0; attempt < 60 && IgnitionCount < wanted; attempt++)
             {
                 if (!grid.TryPickNaturalIgnition(rng, out Vector2Int extra)) break;

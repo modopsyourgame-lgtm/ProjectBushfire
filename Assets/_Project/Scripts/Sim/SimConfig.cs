@@ -2030,6 +2030,53 @@ namespace Bushfire.Sim
             DebugForceSimultaneous ?? YearSimultaneousIgnitions[Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1];
 
         /// <summary>
+        /// 진단 전용 — 연차 축에 확률 램프를 넣으면 판 수 곡선이 어떻게 퍼지는지 후보별로 재는 실험에서만
+        /// 쓴다(<c>Measure Year Ignition Mixture</c> · <c>Probe Year Ramp Wiring</c>). null이면 평소대로
+        /// 확정값(<see cref="YearSimultaneousIgnitions"/>)이다 — 후보를 고르기 전까지 실제 게임은 안 바뀐다.
+        ///
+        /// 연차마다 「2건 이상이 될 확률」·「3건이 될 확률」을 고정한다(옛 <see cref="RollIgnitionStep"/>과
+        /// 같은 방식 — 해 안에서는 확률이 안 변한다). 건수 = 1 + [2건 롤] + [3건 롤]이고 두 롤은 독립이다.
+        /// </summary>
+        public sealed class YearIgnitionRamp
+        {
+            public readonly float[] TwoChance;
+            public readonly float[] ThreeChance;
+
+            public YearIgnitionRamp(float[] twoChance, float[] threeChance)
+            {
+                TwoChance = twoChance;
+                ThreeChance = threeChance;
+            }
+        }
+
+        public static YearIgnitionRamp DebugYearRamp = null;
+
+        /// <summary>
+        /// rng를 받는 판. <see cref="DebugYearRamp"/>가 없거나 <see cref="DebugForceSimultaneous"/>가 걸려 있으면
+        /// 확정값 판(<see cref="SimultaneousIgnitionsAtYear(int)"/>)과 같고 rng를 안 뽑는다. 램프가 있어도
+        /// 확률이 (0,1) 안일 때만 rng를 뽑는다 — 0이나 1인 해는 난수 흐름을 안 건드려 첫 발화 자리가
+        /// 확정값과 자리 하나까지 같다(옛 <see cref="RollIgnitionStep"/>과 같은 성질).
+        /// </summary>
+        public int SimultaneousIgnitionsAtYear(int year, System.Random rng)
+        {
+            YearIgnitionRamp ramp = DebugYearRamp;
+            if (ramp == null || DebugForceSimultaneous != null) return SimultaneousIgnitionsAtYear(year);
+
+            int i = Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1;
+            int count = 1;
+            if (RollChance(ramp.TwoChance[i], rng)) count++;
+            if (RollChance(ramp.ThreeChance[i], rng)) count++;
+            return count;
+        }
+
+        private static bool RollChance(float chance, System.Random rng)
+        {
+            if (chance >= 1f) return true;
+            if (chance <= 0f) return false;
+            return rng == null || rng.NextDouble() < chance;
+        }
+
+        /// <summary>
         /// candidate B 경계(미션 1·3·5·7·9·11 = 연차1~6). 미션 번호 하나가 그 경계 <= 인 첫 연차를 낸다
         /// (미션 2·3 → 연차2, 미션 11 초과는 연차6에 눌린다). 시작 화면 「시작 미션 번호」가 이걸로
         /// Season.Year를 맞춘다 — 없으면 화면 라벨(미션 N)과 실제 규모(Year=1 그대로)가 어긋난다.

@@ -14630,6 +14630,570 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        // ─────────────────────────────────────────────────────────────────────────
+        // 연차 축 동시 발화 램프 후보 (2026-09-30 · 웹 클로드 지시 — 「후보를 내라, 값은 안 정한다」)
+        //
+        // 절벽(연차3→4, 35.1→7.0판/여름)의 100%가 동시 발화 1→2 전환이라는 것이 위 분해에서 나왔다.
+        // 여기서는 그 전환을 여러 해에 나눠 올리는 확률 램프(연차마다 「2건이 될 확률」을 고정)의 판 수 곡선을 잰다.
+        //
+        // 재는 법 — 램프를 12시드로 직접 굴리면 시드 12개가 「어느 시드가 2건을 뽑았나」의 12번 동전 던지기가 되어
+        // 잴 효과보다 잡음이 크다. 그래서 끝점만 실측한다: 연차 y의 규모·편성으로 동시 발화를 k건(1·2·3)으로
+        // 강제해 시드별 주기 c_k를 낸다(<see cref="SimConfig.DebugForceSimultaneous"/>). 확률 p인 해의 기대 주기는
+        // (1−p)·c1 + p·c2로 정확히 선형이고, 벤치가 원래 쓰는 추정량(판/여름 = 여름 ÷ 평균 주기)을 그대로 쓰면
+        //   G = S ÷ ((1−p)·c1 + p·c2)      (S = 여름 창 2,160게임분)
+        //   p = (S/G − c1) ÷ (c2 − c1)     (목표 판수 G에 필요한 확률)
+        // 이라 어떤 후보 모양이든 산술로 나온다. 실제 경로 교차 검증은 <c>RunYearIgnitionMixtureRealPath</c>.
+        // ─────────────────────────────────────────────────────────────────────────
+
+        private const int RampYearCount = 6;
+
+        private sealed class YearIgnitionGrid
+        {
+            public readonly float[][][] Cycle = new float[RampYearCount + 1][][];   // [연차][동시 1~3][시드]
+            public readonly bool[][][] Caught = new bool[RampYearCount + 1][][];
+            public float SummerGameMin;
+            public float LimitGameMin;
+        }
+
+        private sealed class RampCandidate
+        {
+            public string Name;
+            public float[] Two;     // 연차 1~6에서 「2건 롤」이 참일 확률
+            public float[] Three;   // 연차 1~6에서 「3건 롤」이 참일 확률
+        }
+
+        private static float RampMean(float[] v)
+        {
+            float s = 0f;
+            foreach (float x in v) s += x;
+            return v.Length > 0 ? s / v.Length : 0f;
+        }
+
+        private static float RampSd(float[] v)
+        {
+            if (v.Length < 2) return 0f;
+            float m = RampMean(v);
+            float s = 0f;
+            foreach (float x in v) s += (x - m) * (x - m);
+            return Mathf.Sqrt(s / (v.Length - 1));
+        }
+
+        /// <summary>옛 <c>RollIgnitionStep</c>과 같은 식 — 종점 연차 직전 rampYears년에 확률이 0에서 선형으로 오른다.</summary>
+        private static float[] LinearRampChances(int stepYear, int rampYears)
+        {
+            var p = new float[RampYearCount];
+            for (int y = 1; y <= RampYearCount; y++)
+            {
+                if (y >= stepYear) { p[y - 1] = 1f; continue; }
+                int before = stepYear - y;
+                if (rampYears <= 0 || before > rampYears) continue;
+                p[y - 1] = Mathf.Max(0f, 1f - before / (float)rampYears);
+            }
+            return p;
+        }
+
+        /// <summary>
+        /// 판수 곡선을 먼저 정하고 거꾸로 p를 푼다. ys = 마지막으로 p가 0인 연차, ye = 처음 p가 1인 연차.
+        /// 사이 연차의 목표 판수는 (연차ys 동시1 판수)와 (연차ye 동시2 판수)를 선형(또는 기하)으로 잇는다.
+        /// </summary>
+        private static float[] TargetedTwoChances(float summer, float[] m1, float[] m2, int ys, int ye, bool geometric)
+        {
+            var p = new float[RampYearCount];
+            float gStart = summer / m1[ys];
+            float gEnd = summer / m2[ye];
+
+            for (int y = 1; y <= RampYearCount; y++)
+            {
+                if (y <= ys) { p[y - 1] = 0f; continue; }
+                if (y >= ye) { p[y - 1] = 1f; continue; }
+
+                float t = (y - ys) / (float)(ye - ys);
+                float g = geometric ? gStart * Mathf.Pow(gEnd / gStart, t) : gStart + (gEnd - gStart) * t;
+                float span = m2[y] - m1[y];
+                p[y - 1] = span > 0.01f ? Mathf.Clamp01((summer / g - m1[y]) / span) : 0f;
+            }
+            return p;
+        }
+
+        private static ScoreParts[] RunYearBatch(Game.ShopCatalog catalog, int year, int? forceSim,
+                                                 SimConfig.YearIgnitionRamp ramp)
+        {
+            SimConfig.DebugForceSimultaneous = forceSim;
+            SimConfig.DebugYearRamp = ramp;
+            try
+            {
+                var configs = new SimConfig[LargeFireSeeds.Length];
+                var profiles = new Game.PlayerProfile[LargeFireSeeds.Length];
+
+                for (int i = 0; i < LargeFireSeeds.Length; i++)
+                {
+                    configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+                    profiles[i] = SeasonFleet.ProfileForYear(catalog, year);
+                }
+
+                return RunMissionsParallel(configs, LargeFireSeeds, SeasonFleet.MissionEquivalentOf(year), 0,
+                                           BenchParallelDegree, profiles, idle: false);
+            }
+            finally
+            {
+                SimConfig.DebugForceSimultaneous = null;
+                SimConfig.DebugYearRamp = null;
+            }
+        }
+
+        private static void MeasureYearCell(Game.ShopCatalog catalog, YearIgnitionGrid g, int year, int k)
+        {
+            ScoreParts[] runs = RunYearBatch(catalog, year, k, null);
+            var cyc = new float[runs.Length];
+            var caught = new bool[runs.Length];
+
+            for (int s = 0; s < runs.Length; s++)
+            {
+                cyc[s] = runs[s].CycleGameMinutes;
+                caught[s] = runs[s].gameMinutes < g.LimitGameMin - 1f;
+            }
+
+            g.Cycle[year][k] = cyc;
+            g.Caught[year][k] = caught;
+
+            // 리포트 코드가 뒤에서 죽어도 원자료는 로그에 남는다(시드 순서 = LargeFireSeeds).
+            var raw = new StringBuilder();
+            for (int s = 0; s < cyc.Length; s++)
+                raw.Append(string.Format(CultureInfo.InvariantCulture, "{0:F1}{1} ", cyc[s], caught[s] ? "" : "*"));
+            Debug.Log($"[혼합 원자료] 연차{year} 동시{k} 주기(게임분, *=판제한까지): {raw}");
+        }
+
+        /// <summary>
+        /// 연차 year에서 「2건 롤」이 a, 「3건 롤」이 b의 확률로 참일 때(건수 = 1 + 두 롤) 기대 주기와 표준오차.
+        /// 시드마다 (건수 분포) 가중 평균을 낸 뒤 시드 평균을 낸다 — 같은 지도에서 건수만 바뀐 것이므로 짝 비교다.
+        /// </summary>
+        private static void MixtureCell(YearIgnitionGrid g, int year, float a, float b,
+                                        out float meanCycle, out float seCycle)
+        {
+            float d1 = (1f - a) * (1f - b);
+            float d2 = a * (1f - b) + (1f - a) * b;
+            float d3 = a * b;
+
+            int n = g.Cycle[year][1].Length;
+            var e = new float[n];
+
+            for (int s = 0; s < n; s++)
+            {
+                float v = 0f;
+                if (d1 > 0f) v += d1 * g.Cycle[year][1][s];
+                if (d2 > 0f) v += d2 * g.Cycle[year][2][s];
+                if (d3 > 0f) v += d3 * g.Cycle[year][3][s];
+                e[s] = v;
+            }
+
+            meanCycle = RampMean(e);
+            seCycle = RampSd(e) / Mathf.Sqrt(n);
+        }
+
+        /// <summary>
+        /// 연차별 판/여름 곡선 — 동시 1·2·3건 끝점을 실측하고, 후보 램프마다 혼합으로 계산한다.
+        /// 값은 안 정한다(후보만). 로그 끝의 「읽는 법」이 조화형 함정을 적어 둔다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Year Ignition Mixture")]
+        public static void RunYearIgnitionMixture()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (probe == null) return;
+
+            var g = new YearIgnitionGrid
+            {
+                SummerGameMin = probe.SummerGameMinutes,
+                LimitGameMin = probe.MissionLimitGameHours * 60f,
+            };
+            for (int y = 1; y <= RampYearCount; y++)
+            {
+                g.Cycle[y] = new float[4][];
+                g.Caught[y] = new bool[4][];
+            }
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            for (int y = 1; y <= RampYearCount; y++)
+            {
+                for (int k = 1; k <= 3; k++)
+                {
+                    MeasureYearCell(catalog, g, y, k);
+                    Debug.Log($"[혼합] 연차{y} · 동시{k}건(강제) 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
+                }
+            }
+
+            float summer = g.SummerGameMin;
+            int nSeeds = LargeFireSeeds.Length;
+
+            var report = new StringBuilder();
+            report.AppendLine($"[연차 발화 혼합] 시드 {nSeeds}개 · 표준 편성(그 연차) · 제때 · 비화 켬(애셋 그대로) · " +
+                              $"여름 {summer:F0}게임분 · 판제한 {g.LimitGameMin:F0}게임분");
+            report.AppendLine("  동시 발화를 k건으로 강제(SimConfig.DebugForceSimultaneous)하고 규모·편성은 그 연차 그대로.");
+            report.AppendLine();
+
+            // ── 1. 끝점 표 ────────────────────────────────────────
+            report.AppendLine("── 1. 끝점 — 연차 y의 규모·편성에서 동시 발화를 k건으로 강제했을 때 ──");
+            report.AppendLine("  연차  규모  동시   평균주기  ±SD(시드)  판/여름  잡은판/전체   v4 기준선(확정값 대각)");
+
+            float[] v4Diagonal = { 34.5f, 35.1f, 35.1f, 7.0f, 8.2f, 5.7f };
+            int[] diagonalK = { 1, 1, 1, 2, 2, 3 };
+            bool diagonalOk = true;
+
+            var m = new float[RampYearCount + 1][];
+            for (int y = 1; y <= RampYearCount; y++)
+            {
+                m[y] = new float[4];
+                for (int k = 1; k <= 3; k++)
+                {
+                    float mean = RampMean(g.Cycle[y][k]);
+                    m[y][k] = mean;
+                    float sd = RampSd(g.Cycle[y][k]);
+                    float games = summer / mean;
+
+                    int caughtCount = 0;
+                    foreach (bool c in g.Caught[y][k]) if (c) caughtCount++;
+
+                    string baseline = "";
+                    if (diagonalK[y - 1] == k)
+                    {
+                        bool same = Mathf.Abs(games - v4Diagonal[y - 1]) <= 0.06f;
+                        if (!same) diagonalOk = false;
+                        baseline = string.Format(CultureInfo.InvariantCulture,
+                            "{0:F1} {1}", v4Diagonal[y - 1], same ? "✔" : "✘");
+                    }
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4}  {1,4:F2}  {2,3}  {3,8:F1}  {4,9:F1}  {5,7:F1}  {6,8}/{7,-3}   {8}",
+                        y, probe.FireScaleAtYear(y), k, mean, sd, games, caughtCount, nSeeds, baseline));
+                }
+            }
+
+            report.AppendLine(diagonalOk
+                ? "  ✔ 확정값 대각(연차1~6 × 지금 건수)이 Measure Summer Length v4와 자리 하나까지 같다 — 같은 경로다."
+                : "  ✘ 확정값 대각이 v4와 다르다 — 이 프로브가 Summer Length와 다른 조건으로 돌았다. 아래 곡선을 믿지 말 것.");
+
+            // ── 2. p마다 판/여름 (조화형) ───────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 2. 확률 p마다 판/여름 — G = S ÷ ((1−p)·c1 + p·c2). p를 선형으로 올려도 G는 선형이 아니다 ──");
+            report.AppendLine("  연차  전환     p=0    p=.10   p=.25   p=.50   p=.75   p=1");
+
+            float[] ps = { 0f, 0.10f, 0.25f, 0.50f, 0.75f, 1f };
+
+            void SensitivityRow(int y, int kFrom, int kTo)
+            {
+                var row = new StringBuilder(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1}→{2}   ", y, kFrom, kTo));
+                foreach (float p in ps)
+                {
+                    float mixed = (1f - p) * m[y][kFrom] + p * m[y][kTo];
+                    row.Append(string.Format(CultureInfo.InvariantCulture, "{0,7:F1} ", summer / mixed));
+                }
+                report.AppendLine(row.ToString());
+            }
+
+            for (int y = 2; y <= 5; y++) SensitivityRow(y, 1, 2);
+            for (int y = 4; y <= 6; y++) SensitivityRow(y, 2, 3);
+
+            // ── 3. 후보 ────────────────────────────────────────────
+            report.AppendLine();
+            report.AppendLine("── 3. 후보 램프 → 연차별 판/여름 (±는 시드 12개의 표준오차, 델타법) ──");
+            report.AppendLine("  L = 옛 RollIgnitionStep과 같은 식(확률을 선형으로) · T = 판수 곡선을 먼저 정하고 p를 거꾸로 푼 것");
+            report.AppendLine("  「종점」 = 2건이 100%가 되는 첫 연차 · 「램프N」 = 종점 직전 N년에 확률이 0에서 선형으로 오른다");
+            report.AppendLine();
+
+            float[] none = LinearRampChances(6, 0);
+            var candidates = new List<RampCandidate>
+            {
+                new RampCandidate { Name = "L0 확정값(지금)",        Two = LinearRampChances(4, 0), Three = none },
+                new RampCandidate { Name = "L1 선형p 램프2·종점4",    Two = LinearRampChances(4, 2), Three = LinearRampChances(6, 2) },
+                new RampCandidate { Name = "L2 선형p 램프3·종점4",    Two = LinearRampChances(4, 3), Three = LinearRampChances(6, 2) },
+                new RampCandidate { Name = "L3 선형p 램프3·종점5",    Two = LinearRampChances(5, 3), Three = none },
+                new RampCandidate { Name = "L4 선형p 램프4·종점5",    Two = LinearRampChances(5, 4), Three = none },
+                new RampCandidate { Name = "L5 선형p 램프2·종점5",    Two = LinearRampChances(5, 2), Three = none },
+                new RampCandidate { Name = "T1 판수선형 연차2→4",     Two = TargetedTwoChances(summer, MeansAt(m, 1), MeansAt(m, 2), 2, 4, false), Three = none },
+                new RampCandidate { Name = "T2 판수선형 연차2→5",     Two = TargetedTwoChances(summer, MeansAt(m, 1), MeansAt(m, 2), 2, 5, false), Three = none },
+                new RampCandidate { Name = "T3 판수선형 연차1→5",     Two = TargetedTwoChances(summer, MeansAt(m, 1), MeansAt(m, 2), 1, 5, false), Three = none },
+                new RampCandidate { Name = "T4 판수기하 연차2→5",     Two = TargetedTwoChances(summer, MeansAt(m, 1), MeansAt(m, 2), 2, 5, true),  Three = none },
+            };
+
+            foreach (RampCandidate c in candidates)
+            {
+                var games = new float[RampYearCount];
+                var gamesSe = new float[RampYearCount];
+
+                for (int y = 1; y <= RampYearCount; y++)
+                {
+                    MixtureCell(g, y, c.Two[y - 1], c.Three[y - 1], out float meanCycle, out float seCycle);
+                    games[y - 1] = summer / meanCycle;
+                    gamesSe[y - 1] = games[y - 1] * seCycle / meanCycle;
+                }
+
+                float bestDrop = 0f;
+                int dropAt = 0;
+                for (int y = 1; y < RampYearCount; y++)
+                {
+                    float r = games[y - 1] / games[y];
+                    if (r > bestDrop) { bestDrop = r; dropAt = y; }
+                }
+
+                report.AppendLine($"  {c.Name}");
+                report.AppendLine("     연차            " + JoinRow(new[] { 1, 2, 3, 4, 5, 6 }, "{0,8}"));
+                report.AppendLine("     2건 확률        " + JoinRow(c.Two, "{0,8:F2}"));
+                report.AppendLine("     3건 확률        " + JoinRow(c.Three, "{0,8:F2}"));
+
+                var cells = new StringBuilder("     판/여름(±)      ");
+                for (int y = 0; y < RampYearCount; y++)
+                    cells.Append(string.Format(CultureInfo.InvariantCulture, "{0,5:F1}±{1,-3:F1}", games[y], gamesSe[y]));
+                report.AppendLine(cells.ToString());
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "     최대 낙차 {0:F1}배 (연차{1}→{2})", bestDrop, dropAt, dropAt + 1));
+                report.AppendLine();
+            }
+
+            report.AppendLine("  읽는 법 — G(p)는 p에 대해 조화형(1/x)이라 p 첫 구간이 낙차를 많이 먹는다(위 2절).");
+            report.AppendLine("  판수를 고르게 내리려면 p를 뒤로 몰아야 하고, T 후보가 그 계산 결과다. 어느 쪽도 고르지 않았다.");
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  {0}칸 × 시드 {1} = {2}판, 벽시계 {3:F1}분, 병렬도 {4}.",
+                RampYearCount * 3, nSeeds, RampYearCount * 3 * nSeeds, watch.Elapsed.TotalMinutes, BenchParallelDegree));
+
+            Debug.Log(report.ToString());
+        }
+
+        private static float[] MeansAt(float[][] m, int k)
+        {
+            var v = new float[m.Length];
+            for (int y = 1; y < m.Length; y++) v[y] = m[y][k];
+            return v;
+        }
+
+        private static string JoinRow(float[] values, string format)
+        {
+            var sb = new StringBuilder();
+            foreach (float v in values) sb.Append(string.Format(CultureInfo.InvariantCulture, format, v));
+            return sb.ToString();
+        }
+
+        private static string JoinRow(int[] values, string format)
+        {
+            var sb = new StringBuilder();
+            foreach (int v in values) sb.Append(string.Format(CultureInfo.InvariantCulture, format, v));
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 실제 경로 교차 검증 — 위 혼합 계산이 <c>Mission.TickStandby</c>가 실제로 굴리는 램프와 맞는지.
+        /// 후보 L2(램프3·종점4)의 확률이 (0,1) 안인 해(연차2·3)마다 끝점 둘(동시1·2 강제)을 재고, 같은 해를
+        /// <see cref="SimConfig.DebugYearRamp"/>로 그대로 굴려(12시드 = 12번 동전 던지기) 예측과 댄다.
+        /// 같은 지도라도 롤이 난수를 하나 뽑아 추가 발화 자리가 강제 실행과 달라지므로 z는 느슨하게 본다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Year Ignition Mixture (real-path check)")]
+        public static void RunYearIgnitionMixtureRealPath()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            SimConfig probe = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (probe == null) return;
+            float summer = probe.SummerGameMinutes;
+
+            float[] two = LinearRampChances(4, 3);
+            var ramp = new SimConfig.YearIgnitionRamp(two, LinearRampChances(6, 0));
+
+            var report = new StringBuilder();
+            report.AppendLine($"[혼합 실제 경로 검증] 후보 L2(램프3·종점4) · 시드 {LargeFireSeeds.Length}개 · 표준 편성(그 연차) · 제때");
+            report.AppendLine("  연차   p   예측주기(±잡음)  실제주기    z   예측 판/여름  실제 판/여름");
+
+            bool ok = true;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            for (int year = 1; year <= RampYearCount; year++)
+            {
+                float p = two[year - 1];
+                if (p <= 0f || p >= 1f) continue;
+
+                ScoreParts[] r1 = RunYearBatch(catalog, year, 1, null);
+                ScoreParts[] r2 = RunYearBatch(catalog, year, 2, null);
+                ScoreParts[] rr = RunYearBatch(catalog, year, null, ramp);
+
+                int n = r1.Length;
+                float predicted = 0f, variance = 0f, real = 0f;
+                for (int s = 0; s < n; s++)
+                {
+                    float c1 = r1[s].CycleGameMinutes;
+                    float c2 = r2[s].CycleGameMinutes;
+                    predicted += (1f - p) * c1 + p * c2;
+                    variance += p * (1f - p) * (c2 - c1) * (c2 - c1);
+                    real += rr[s].CycleGameMinutes;
+                }
+                predicted /= n;
+                real /= n;
+                float noise = Mathf.Sqrt(variance) / n;
+                float z = noise > 0.01f ? (real - predicted) / noise : 0f;
+                if (Mathf.Abs(z) > 3f) ok = false;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,4:F2}  {2,8:F1}(±{3,5:F1})  {4,8:F1}  {5,5:F2}  {6,10:F1}  {7,12:F1}",
+                    year, p, predicted, noise, real, z, summer / predicted, summer / real));
+
+                Debug.Log($"[혼합 실제] 연차{year} 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
+            }
+
+            report.AppendLine(ok
+                ? "  ✔ 실제 경로 값이 혼합 예측과 |z| ≤ 3 안에서 맞는다."
+                : "  ✘ |z| > 3인 해가 있다 — 혼합 가정(건수만 바뀐 짝 비교)이나 배선을 의심할 것.");
+            report.AppendLine("  DebugYearRamp = null · DebugForceSimultaneous = null (원복 확인).");
+
+            Debug.Log(report.ToString());
+        }
+
+        /// <summary>
+        /// 배선 프로브 — <c>Mission.TickStandby</c>가 <see cref="SimConfig.DebugYearRamp"/>를 실제로 읽는가.
+        /// 판을 안 돌리고 첫 발화까지만 틱한다(초 단위). 네 가지를 본다 —
+        /// (1) 확률 0·1인 해는 램프가 켜져도 첫 발화(건수·자리)가 꺼졌을 때와 같다(난수를 안 뽑는다) ·
+        /// (2) 2건 확률 0.5인 해의 2건 이상 비율이 0.5 근처 · (3) 3건 롤 0.5의 3건 비율이 0.5 근처 ·
+        /// (4) <see cref="SimConfig.DebugForceSimultaneous"/>가 램프보다 우선한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Year Ramp Wiring")]
+        public static void RunYearRampWiringProbe()
+        {
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return;
+
+            // 발화마다 방치 그림자(NeglectShadow, 판당 ~14초 CPU)가 백그라운드로 도는데 이 프로브는 첫 발화만
+            // 보면 된다 — 끄지 않으면 수백 판이 그림자에 묶인다(처음 돌렸을 때 12분에 22판이었다).
+            var shadowOff = new SerializedObject(config);
+            shadowOff.FindProperty("revenueTimeScaleFraction").floatValue = 0f;
+            shadowOff.ApplyModifiedPropertiesWithoutUndo();
+
+            var report = new StringBuilder();
+            report.AppendLine("[연차 램프 배선] Mission.TickStandby가 SimConfig.DebugYearRamp를 실제로 읽는가");
+            bool ok = true;
+
+            (int count, Vector2Int cell, bool active) FirstIgnition(int year, int rngSeed)
+            {
+                var grid = NewGrid(config);
+                var units = new Units.UnitManager(grid, config);
+                var mission = new Game.Mission(config, rngSeed);
+                mission.Season.SetYearForTesting(year);
+
+                float step = config.TickInterval;
+                for (int i = 0; i < 400 && mission.Phase != Game.MissionPhase.Active; i++)
+                {
+                    grid.Tick(step);
+                    mission.Tick(step, grid, units, units.Station);
+                }
+
+                return (mission.IgnitionCount, mission.IgnitionCell, mission.Phase == Game.MissionPhase.Active);
+            }
+
+            try
+            {
+                // (1) 확률 0·1인 해는 난수를 안 뽑는다 — 램프 L2(연차2 1/3 · 연차3 2/3 · 나머지 0 또는 1)
+                var l2 = new SimConfig.YearIgnitionRamp(LinearRampChances(4, 3), LinearRampChances(6, 2));
+                report.AppendLine("  (1) 램프 L2 켬/끔 — 첫 발화 셀은 늘 같고(롤은 첫 발화를 뽑은 뒤에 뽑힌다), 확률 0·1인 해는 건수도 같다");
+                report.AppendLine("      연차  2건/3건 롤확률   꺼짐(건수,셀)    켜짐(건수,셀)");
+
+                for (int year = 1; year <= RampYearCount; year++)
+                {
+                    SimConfig.DebugYearRamp = null;
+                    var off = FirstIgnition(year, LargeFireSeeds[0]);
+                    SimConfig.DebugYearRamp = l2;
+                    var on = FirstIgnition(year, LargeFireSeeds[0]);
+                    SimConfig.DebugYearRamp = null;
+
+                    float a = l2.TwoChance[year - 1], b = l2.ThreeChance[year - 1];
+                    bool deterministic = (a <= 0f || a >= 1f) && (b <= 0f || b >= 1f);
+                    bool rowOk = off.active && on.active && off.cell == on.cell
+                                 && (!deterministic || off.count == on.count);
+                    if (!rowOk) ok = false;
+
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "      {0,4}  {1,4:F2}/{2,4:F2}     {3},({4},{5})        {6},({7},{8})  {9}",
+                        year, a, b, off.count, off.cell.x, off.cell.y, on.count, on.cell.x, on.cell.y,
+                        rowOk ? "" : "✘"));
+                }
+
+                // (2)(3) 빈도 — 발화 자리만 다른 난수 시드 n개
+                const int n = 150;
+
+                {
+                    var r = new SimConfig.YearIgnitionRamp(new[] { 0f, 0f, 0.5f, 1f, 1f, 1f }, new float[RampYearCount]);
+                    SimConfig.DebugYearRamp = r;
+                    int active = 0, atLeastTwo = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        var res = FirstIgnition(3, 9000 + i);
+                        if (!res.active) continue;
+                        active++;
+                        if (res.count >= 2) atLeastTwo++;
+                    }
+                    SimConfig.DebugYearRamp = null;
+
+                    float frac = active > 0 ? atLeastTwo / (float)active : 0f;
+                    float sigma = Mathf.Sqrt(0.25f / Mathf.Max(1, active));
+                    bool fOk = active == n && Mathf.Abs(frac - 0.5f) <= 4f * sigma + 0.03f;
+                    if (!fOk) ok = false;
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  (2) 연차3 · 2건 롤 0.50 — 2건 이상 {0}/{1} = {2:F3} (기대 0.500 ± {3:F3}) {4}",
+                        atLeastTwo, active, frac, sigma, fOk ? "✔" : "✘"));
+                }
+
+                {
+                    var r = new SimConfig.YearIgnitionRamp(new[] { 0f, 0f, 0f, 1f, 1f, 1f }, new[] { 0f, 0f, 0f, 0f, 0.5f, 1f });
+                    SimConfig.DebugYearRamp = r;
+                    int active = 0, three = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        var res = FirstIgnition(5, 9500 + i);
+                        if (!res.active) continue;
+                        active++;
+                        if (res.count >= 3) three++;
+                    }
+                    SimConfig.DebugYearRamp = null;
+
+                    float frac = active > 0 ? three / (float)active : 0f;
+                    float sigma = Mathf.Sqrt(0.25f / Mathf.Max(1, active));
+                    bool fOk = active == n && Mathf.Abs(frac - 0.5f) <= 4f * sigma + 0.03f;
+                    if (!fOk) ok = false;
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  (3) 연차5 · 2건 확정 · 3건 롤 0.50 — 3건 {0}/{1} = {2:F3} (기대 0.500 ± {3:F3}) {4}",
+                        three, active, frac, sigma, fOk ? "✔" : "✘"));
+                }
+
+                // (4) 강제가 램프보다 우선한다
+                {
+                    SimConfig.DebugYearRamp = new SimConfig.YearIgnitionRamp(new float[RampYearCount], new float[RampYearCount]);
+                    SimConfig.DebugForceSimultaneous = 2;
+                    var res = FirstIgnition(1, LargeFireSeeds[0]);
+                    SimConfig.DebugForceSimultaneous = null;
+                    SimConfig.DebugYearRamp = null;
+
+                    bool fOk = res.active && res.count == 2;
+                    if (!fOk) ok = false;
+                    report.AppendLine($"  (4) 램프 확률 전부 0인데 강제 2건 — 실제 {res.count}건 {(fOk ? "✔" : "✘")}");
+                }
+            }
+            finally
+            {
+                SimConfig.DebugYearRamp = null;
+                SimConfig.DebugForceSimultaneous = null;
+            }
+
+            report.AppendLine();
+            report.AppendLine(ok
+                ? "  ✔ 램프가 Mission.TickStandby까지 배선돼 있고, 꺼진 채로는 확정값과 같다."
+                : "  ✘ 배선 검사 실패 — 위 ✘ 줄을 볼 것.");
+            report.AppendLine("  DebugYearRamp = null · DebugForceSimultaneous = null (원복 확인).");
+
+            Debug.Log(report.ToString());
+        }
+
 
 
         /// <remarks>
