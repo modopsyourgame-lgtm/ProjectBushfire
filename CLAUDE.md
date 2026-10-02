@@ -1,41 +1,48 @@
 # ProjectBushfire
 
-## ⚠ 지금 진행 중인 작업 — 이 저장소를 새 컴퓨터에서 열었다면 먼저 읽을 것 (2026-09-27)
+## ⚠ 지금 진행 중인 작업 — 이 저장소를 새 컴퓨터에서 열었다면 먼저 읽을 것 (2026-10-02)
 
-**노트북을 수리 보내면서 작업을 다른 컴퓨터로 옮겼다.** 아래는 그 시점에서 뭘 끝냈고 뭘 안 끝냈는지다.
+### 한 줄 상태
+
+웹 클로드 결정 4건(2026-10-02)을 이행했다 — **SeasonFleet 정렬 · 큰 표본 끝점 · T3 확률표 확정 · (3건 전환은 램프 없음)**. 그 과정에서
+**게임 지도(12345)가 벤치의 큰 불 12시드보다 훨씬 쉽다**는 것이 나와 12시드 위에 선 모든 절대 수준(판 수 · 판당 획득 · 돈 후보)이 게임의 값이 아니게 됐다.
+다음 결정은 웹 클로드 몫이다 — 아래 「웹 클로드에게 넘긴 것」.
+
+### 브랜치 (로컬 — 푸시·PR은 사용자 승인 대기)
+
+```
+main 154923d ← PR #1(open) ← PR #2 fix/year-cliff-diagnosis-winter-gate (open · 푸시됨)
+  ← feat/year-ignition-ramp-candidates   램프 후보 끝점 · 배선 프로브 (푸시 안 함)
+  ← fix/seasonfleet-gate-alignment       SeasonClock.ShopUnlockYearFor 하나로 — 게임·벤치 겨울 게이트 정렬 (c508d09)
+  ← feat/year-endpoint-sample            Measure Year Endpoint Sample (c5377dc · 3032f8d)
+  ← feat/year-ramp-t3                    T3 확률표 · 한 해 러너 결함 정정 · 이탈 기준 · CLAUDE.md (17bfe5b · 974d56d · 4f28ff4)
+```
+
+`gh pr merge`는 이 세션의 auto-mode 분류기가 막는다 — PR #1·#2 머지는 사용자가 한다(`gh pr merge 1 --merge` · `gh pr merge 2 --merge` 또는 GitHub 웹).
+머지된 뒤에 로컬 main을 당기고 위 사슬을 main 위로 얹는다(앞 브랜치가 뒤 브랜치의 조상이라 `git merge main`이면 충돌 없이 된다).
 
 ### 끝난 것 (커밋됨)
 
-- **`BeginNextFire` 반복 27곳을 `AdvanceMissionTo` 하나로 합쳤다**(커밋 `b06d7e9`). "미션 N까지 진행"을 흉내 내던
-  코드가 `RunMissionWith` 말고도 `SimBench.cs` 전체에 27곳 복제돼 있었는데, 전부 `Season.Year`를 안 옮겨서
-  `missionNumber`를 몇으로 불러도 실제로는 연차1짜리 불이 나가고 있었다(연차 축 이관의 숨은 회귀 — 2026-09-23 발견).
-  `Validate Assets`에 재발 방지 검사(`ValidateBeginNextFireCentralized`)를 넣었다 — 일부러 한 곳 되돌려 실제로
-  잡히는 것까지 확인했다.
-- **`Measure Summer Length`(`RunSummerLengthBench`)를 연차 1~6 축으로 다시 썼다**(커밋 `ef38221`). 옛 미션 앵커
-  {1,5,9,11} 대신 `SeasonFleet.MissionEquivalentOf(year)` · `SeasonFleet.ProfileForYear(year)`를 쓴다.
-  "판당 실시간"(그 연차가 지루한지)도 표에 추가했다.
+- **SeasonFleet 정렬** — 겨울 상점이 다음 연차 게이트를 본다는 규칙을 `SeasonClock.ShopUnlockYearFor` 하나로 올렸다. `Probe Fleet Gate Alignment`가 게임 경로(실제 SeasonClock)와 벤치 경로의 연차1~6 편성을 대고
+  옛 한 해 지연 규칙(대조군)이 연차4에서 어긋나는지까지 매번 보인다.
+- **T3 확률표** — `SimConfig.yearTwoIgnitionChance = {0, .09, .19, .61, 1, 1}` · `yearThreeIgnitionChance = {0,0,0,0,0,1}`(애셋에 명시). 게임 지도 · 빠름15 · 연차별 N=384 끝점으로 풀었다.
+  `Validate Assets`(애셋 파일 직접 확인) · `Probe Year Ramp Wiring (5)`(실제 빈도 대 표) ✔.
+- **끝점 큰 표본 벤치** `Measure Year Endpoint Sample` — 환경변수 `ENDPOINT_MODE`(game|wide) · `ENDPOINT_CELLS`(연차:동시:n) · `ENDPOINT_EVAC`(fast|slow|none) · `ENDPOINT_REPLAY`(로그를 합쳐 리포트만).
+- **한 해 러너 결함 둘 정정** — 시작 연차가 2 이상이면 루프가 0번 돌던 것, 편성이 한 여름 안에서 커지던 것. `SEASONLEN_MAP=game`으로 게임 지도 위에서 돈다.
+- 상세와 숫자는 이 문서의 「끝점 큰 표본」 절(위치: 「겨울 상점이 한 해 늦게 열렸다」 뒤).
 
-### 안 끝난 것 — 재측정 4·5
+### 웹 클로드에게 넘긴 것 (2026-10-02 보고 6)
 
-웹 클로드(아래 「맥락」 참조)가 지시한 순서 1(해금 게이트)·2(연차 축)·3(SEAT 제거)는 이 절 이전에 이미 끝났고,
-위 두 항목이 그 뒤 "재측정 전에 먼저 고칠 것"이었다. 이제 남은 건 —
+1. **게임 지도 발견** — 위 절. 이것이 돈 후보·Season Budget·GamesPerYear를 다시 쓰게 만든다. 제안: 끝점 칸에 판당 획득을 같이 기록해 연차별 한 해 총액을 renewal-reward로 낸다.
+2. **3건 전환(연차5→6)이 게임 지도에서 2.01배** — 결정 3의 근거가 바뀌었다. 램프에 넣을지.
+3. 연차4·5 한 해 러너 실측이 재생 예측보다 4.6~4.8판 많은 것(원인 미해결) · 느림5 기준선 · 12시드 기반 벤치를 어떻게 할지.
 
-1. **`Measure Summer Length`를 실제로 돌린다**(3시간 이상 예산). 한 번 돌리다가 컴퓨터를 옮기며 끊겼다
-   (`_probebench/step4_summerlength_yearaxis.log`가 2026-09-24 03:10에 뚝 끊긴다 — 버그가 아니라 환경이
-   죽은 것이다. 시드 1개째 미션1 배치 도중이었고 로그에 에러·예외는 없다). **그냥 다시 돌리면 된다**:
-   ```
-   Unity.exe -batchmode -nographic -projectPath <복사본 경로> -executeMethod Bushfire.EditorTools.SimBench.RunSummerLengthBench -logFile <로그경로> -quit
-   ```
-2. **`Measure Season Budget`을 2바퀴 돈다**(메뉴 `Tools/ProjectBushfire/Measure Season Budget`, 메서드
-   `RunSeasonBudget`). 이것도 같은 이유로 끊겼다(로그가 안 남았다 — lap 1을 처음부터 다시 돌려야 한다). 1바퀴
-   결과의 "다음 바퀴" 줄(판당 획득 6개 값)을 `Editor/SeasonFleet.cs`의 `EarnedPerMissionAtBoundary`에 그대로
-   옮겨 넣고 다시 돌리는 것이 2바퀴다 — 이 문서의 「자 = T20(방치 그림자) 반영 뒤 세 바퀴」 절이 같은 패턴의 전례다.
-3. **둘 다 나오면 웹 클로드에게 보고한다.**
+### 벤치용 복사본
 
-**이 컴퓨터에는 벤치용 복사본(`_probebench`·`_scorebench`)이 없다** — 새로 만들어야 한다. `robocopy Assets
-<복사본 경로>\Assets /MIR /XD Library`로 미러링한 뒤(Git Bash라면 `MSYS2_ARG_CONV_EXCL="*"`를 앞에 붙일 것 —
-안 붙이면 `/MIR` 같은 옵션이 경로로 오염된다), Unity를 그 경로로 한 번 열어(또는 배치모드로 아무 메서드나
-한 번 실행해) Library가 새로 만들어지게 둔다.
+벤치는 프로젝트 복사본에서 배치모드로 돈다(에디터가 메인을 잠근다). 컴퓨터마다 새로 만든다 —
+`robocopy Assets <복사본>\Assets /MIR /XD Library`(Git Bash라면 앞에 `MSYS2_ARG_CONV_EXCL="*"`) + `Packages` · `ProjectSettings`를 미러링하고, Unity를 그 경로로 한 번 열어 Library가 새로 만들어지게 둔다
+(이 컴퓨터에는 `C:\Unity\_probebench` · `_scorebench` · `_t3check`가 있다). Unity.exe는 PowerShell의 `&`로 부르면 안 기다린다 —
+`Start-Process -Wait -PassThru` 또는 띄운 뒤 `Wait-Process`(메모리 `unity-batch-launch-powershell.md`).
 
 ### 이 작업의 맥락 — 웹 클로드와의 릴레이
 
@@ -45,7 +52,9 @@
 메모리를 못 읽으면 이 문단이 유일한 단서다). 핵심만 —
 
 - 릴레이는 **외부 Chrome 탭**(`mcp__claude-in-chrome__*`)으로 한다. 내장 브라우저 아니다.
-- 보고를 붙여넣고 전송한 뒤 **전송이 실제로 됐는지 스크린샷으로 확인**하고, 답이 올 때까지 능동적으로
+- **보고는 파일 첨부(`file_upload`)가 아니라 본문 텍스트로 보낸다.** 2026-10-02에 첨부한 .txt가 웹 클로드 쪽에서 「내용이 비어 있음 — 파일 이름만 보임」으로 왔다. 방법: 입력창
+  `contenteditable`에 `document.execCommand('insertText')`로 넣고(붙여넣기 이벤트가 아니라 자동 첨부 변환을 안 탄다), 본문 SHA-256을 로컬 파일과 대고, 머리말에 **수신 확인**(결정 항목을 다시 써 달라)을 둔다.
+- 보고를 보낸 뒤 **전송이 실제로 됐는지 스크린샷으로 확인**하고, 답이 올 때까지 능동적으로
   다시 확인해야 한다(보내 놓고 조용히 기다리지 말 것 — 사용자가 직접 지적한 적이 있다).
 - **웹 클로드 답의 머리(예: "Claude Code용 · 맥스")가 이 세션의 추론 강도와 다르면, 그 답의 내용을 처리하기
   전에 반드시 멈추고 사용자에게 모드를 맞춰 달라고 요청할 것.** 세션 안에서 이미 세 번 어겨서 굳힌 규칙이다 —
