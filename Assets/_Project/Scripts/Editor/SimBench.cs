@@ -12917,6 +12917,12 @@ namespace Bushfire.EditorTools
             var mission = new Game.Mission(config, seed, scoreProfile);
             AdvanceMissionTo(mission, config, missionNumber);
 
+            // 이 러너가 도는 한 해의 연차. AdvanceMissionTo가 미션 번호에 상당하는 연차로 Season.Year를 맞춘다 —
+            // 아래 루프의 끝 조건이 「Year == 1」이던 것이 연차 축 이관(2026-09-22~23) 뒤 시작 미션이 연차2 이상이면
+            // 루프가 한 번도 안 돌아 시뮬 0초 · 화재 1건이 찍히던 결함이었다(2026-10-02 게임 지도 한 해 확인에서 발견 —
+            // 미션 3·5·7·9로 부른 한 해 벤치는 그 사이 전부 0이었다).
+            int startYear = mission.Season.Year;
+
             units.PlanHoldSeconds = config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
 
             var run = new YearRun();
@@ -12938,7 +12944,7 @@ namespace Bushfire.EditorTools
             Game.MissionPhase lastPhase = mission.Phase;
 
             // 한 해는 여름에서 시작해 겨울로 끝난다. 겨울이 끝나 연차가 오르면 멈춘다.
-            while (mission.Season.Year == 1)
+            while (mission.Season.Year == startYear)
             {
                 if (commands && mission.Phase == Game.MissionPhase.Active)
                 {
@@ -13014,8 +13020,11 @@ namespace Bushfire.EditorTools
                 {
                     run.nextFireSteps++;
 
-                    // 상점 구매가 반영되는 지점이다. ProfileFor가 안에서 클램프한다.
-                    fleet = SeasonFleet.ProfileFor(catalog, mission.MissionIndex + 1);
+                    // 편성은 한 해 안에서 안 커진다 — 연차 축(2026-09-22)에서 편성은 연차가 시작할 때 정해진다
+                    // (SeasonFleet.ProfileForYear = 연차 y 시작 시점의 편성, 구매는 겨울에 한다). 옛 미션 축에서는 여기서
+                    // fleet = ProfileFor(MissionIndex + 1)로 판마다 키웠는데, 연차 축에서 그렇게 하면 한 여름 안에서
+                    // 화재 11건 만에 편성이 연차6의 것으로 커져(MissionIndex가 곧 화재 건수) 연차1~3의 판 수가 실제보다 쉽게 나온다.
+                    // 그래서 fleet은 첫 판의 연차 편성 그대로 둔다.
                 }
 
                 if (advanced == Game.CalendarStep.EnterOffSeason)
@@ -15561,8 +15570,13 @@ namespace Bushfire.EditorTools
         /// 안 건드리는 반사실이라(Mission 난수 · 격자 · 유닛과 무관) 주기가 같아야 한다 — 같은 시드의 켬/끔 주기가 자리 하나까지
         /// 같은지 <c>ENDPOINT_SHADOW=1</c>로 대조해 확인했다(CLAUDE.md 「끝점 큰 표본」).
         /// </param>
+        /// <param name="evacMargin">
+        /// 긴급 이탈 기준(탈출 여유 초). <b>0이면 한 번도 안 뺀다</b>(옛 방식 — 이 측정의 첫 판 · Summer Length v4 · 램프 후보 끝점이 그랬다).
+        /// 프로젝트 규칙은 「이탈 없음은 기준선이 될 수 없다」(CLAUDE.md 「세 번째 경계선」)이고 한 해 러너(<c>RunYearWith</c>)는
+        /// <see cref="EvacFastMargin"/>(15)을 쓴다 — 같은 기준으로 재야 한 해 전체 값과 대 볼 수 있다.
+        /// </param>
         private static ScoreParts[] RunEndpointBatch(Game.ShopCatalog catalog, int year, int k, bool gameMap,
-                                                     int baseSeed, int n, int wave, bool keepShadow)
+                                                     int baseSeed, int n, int wave, bool keepShadow, float evacMargin)
         {
             SimConfig.DebugForceSimultaneous = k;
             SimConfig.DebugYearRamp = null;
@@ -15588,7 +15602,8 @@ namespace Bushfire.EditorTools
                 }
 
                 return RunMissionsParallel(configs, seeds, SeasonFleet.MissionEquivalentOf(year), 0,
-                                           BenchParallelDegree, profiles, idle: false, waveSize: wave);
+                                           BenchParallelDegree, profiles, idle: false, evacMargin: evacMargin,
+                                           waveSize: wave);
             }
             finally
             {
@@ -15990,6 +16005,14 @@ namespace Bushfire.EditorTools
                 bool keepShadow = EnvIntOr("ENDPOINT_SHADOW", 0) == 1;   // 1 = 방치 그림자 켬(대조용) — RunEndpointBatch 주석 참조
                 string cellsSpec = EnvOr("ENDPOINT_CELLS", "1:1:64,3:1:64,3:2:64,5:1:64,5:2:64");
 
+                // 긴급 이탈 기준 — 기본 빠름15(프로젝트 기준선 · 한 해 러너와 같다). none = 이탈 없음(이 측정의 첫 판 · Summer Length v4 방식),
+                // slow = 느림5. 모드 이름에 접미사(_e15 · _e5)를 붙여 원자료 줄을 가른다 — 접미사 없음 = 이탈 없음이라 옛 로그와 안 섞인다.
+                string evacEnv = EnvOr("ENDPOINT_EVAC", "fast").ToLowerInvariant();
+                float evacMargin = (evacEnv == "none" || evacEnv == "0") ? 0f : (evacEnv == "slow" ? EvacSlowMargin : EvacFastMargin);
+                string evacTag = evacMargin <= 0f ? "" : "_e" + evacMargin.ToString("0", CultureInfo.InvariantCulture);
+                string evacName = evacMargin <= 0f ? "이탈 없음" : (evacEnv == "slow" ? EvacSlowLabel : EvacFastLabel);
+                string sampleLabel = mode + evacTag;
+
                 var plan = new List<(int year, int k, int n)>();
                 foreach (string token in cellsSpec.Split(','))
                 {
@@ -16010,18 +16033,18 @@ namespace Bushfire.EditorTools
                 // 실제 판이 쓰는 모양(-1 = 애셋 시드 그대로)으로 하나 만들어 읽는다.
                 SimConfig gameMapProbe = gameMap ? BuildMissionConfig(-1, 1f, 6f, 0.55f, true) : null;
 
-                Debug.Log($"[끝점] 모드={mode} (" +
+                Debug.Log($"[끝점] 모드={sampleLabel} (" +
                           (gameMap ? $"지도 = 애셋 시드 {gameMapProbe.Seed} 고정 · 발화 시드 {baseSeed}~"
                                    : $"지도 시드 = 발화 시드 = {baseSeed}~") +
-                          $") · 병렬도 {BenchParallelDegree} · 묶음 {wave} · 방치 그림자 {(keepShadow ? "켬" : "끔")} · 칸 {plan.Count}개 \"{cellsSpec}\"");
+                          $") · 이탈 {evacName} · 병렬도 {BenchParallelDegree} · 묶음 {wave} · 방치 그림자 {(keepShadow ? "켬" : "끔")} · 칸 {plan.Count}개 \"{cellsSpec}\"");
 
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var cells = new Dictionary<(int year, int k), EndpointCellData>();
-                samples[mode] = cells;
+                samples[sampleLabel] = cells;
 
                 foreach ((int year, int k, int n) cell in plan)
                 {
-                    ScoreParts[] runs = RunEndpointBatch(catalog, cell.year, cell.k, gameMap, baseSeed, cell.n, wave, keepShadow);
+                    ScoreParts[] runs = RunEndpointBatch(catalog, cell.year, cell.k, gameMap, baseSeed, cell.n, wave, keepShadow, evacMargin);
 
                     var data = new EndpointCellData();
                     var raw = new StringBuilder();
@@ -16046,7 +16069,7 @@ namespace Bushfire.EditorTools
                     }
 
                     // 리포트 코드가 뒤에서 죽어도 원자료는 로그에 남는다(시드 = 기준시드 + 순번).
-                    Debug.Log($"[끝점 원자료] 모드={mode} 기준시드={baseSeed} 연차{cell.year} 동시{cell.k} n={runs.Length} " +
+                    Debug.Log($"[끝점 원자료] 모드={sampleLabel} 기준시드={baseSeed} 연차{cell.year} 동시{cell.k} n={runs.Length} " +
                               $"주기(게임분, *=판제한까지): {raw}");
                     Debug.Log($"[끝점] 연차{cell.year} · 동시{cell.k}건 n={cell.n} 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
                 }
@@ -16057,6 +16080,8 @@ namespace Bushfire.EditorTools
                               $"여름 {summer:F0}게임분 · 판제한 {limit:F0}게임분 · 동시 발화 k건 강제 · 규모는 그 연차");
             report.AppendLine("  표본 집단 — game: 지도 12345(게임 그대로) × 발화 시드 여럿 · wide: 큰 불을 안 고른 새 지도 시드 · " +
                               "옛 12시드: 큰 불이 나는 시드로 골랐다(선택 편향).");
+            report.AppendLine("  이탈 — 모드 이름의 접미사: _e15 = 긴급 이탈 빠름15(프로젝트 기준선 · 한 해 러너와 같다) · _e5 = 느림5 · " +
+                              "접미사 없음 = 이탈 없음(이 측정의 첫 판 · Summer Length v4 방식 — 기준선이 아니다).");
             report.AppendLine("  판/여름 = 여름 ÷ 평균 주기(벤치의 원래 추정량). 평균 주기는 이봉분포(잡으면 21~46 · 판제한까지 가면 500.1)라 " +
                               "판 수는 「판제한까지 가는 판의 비율 q」가 정한다.");
             report.AppendLine();
