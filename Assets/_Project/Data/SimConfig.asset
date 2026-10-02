@@ -45,9 +45,9 @@ MonoBehaviour:
   ignitionRampMissions: 4
   yearTwoIgnitionChance:
   - 0
-  - 0.09
-  - 0.19
-  - 0.61
+  - 0.1
+  - 0.2
+  - 0.69
   - 1
   - 1
   yearThreeIgnitionChance:
@@ -55,7 +55,7 @@ MonoBehaviour:
   - 0
   - 0
   - 0
-  - 0
+  - 0.14
   - 1
   lightHeliWater: 900
   mediumHeliWater: 3000
