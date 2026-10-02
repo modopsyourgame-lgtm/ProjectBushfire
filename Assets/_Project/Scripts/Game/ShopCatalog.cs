@@ -164,6 +164,34 @@ namespace Bushfire.Game
             },
             new ShopItem
             {
+                kind = UpgradeKind.TankCapacity,
+                displayName = "물탱크 증설",
+                description = "소방차 1대당 탱크 용량 +1000L. 급수 왕복 횟수가 줄어든다.",
+                basePrice = 1700, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.SprayRate,
+                displayName = "살수 속도 개선",
+                description = "방수 유량이 늘어 셀당 진화 시간이 줄어든다. 쓰는 물의 총량은 그대로.",
+                basePrice = 2000, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.MoveSpeed,
+                displayName = "이동 속도 개선",
+                description = "소방차와 대원 모두 빨라진다. 출동 지연과 급수 왕복이 함께 줄어든다.",
+                basePrice = 1900, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.FirebreakSpeed,
+                displayName = "방화선 작업 속도 개선",
+                description = "대원이 셀 하나를 파는 시간이 줄어든다. 앞을 막는 전술의 성패를 가른다.",
+                basePrice = 1700, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
+            },
+            new ShopItem
+            {
                 kind = UpgradeKind.LightHeli,
                 displayName = "\uacbd\ud5ec\uae30",
                 description = "\ubb3c 900L\ub97c \ud55c \ubc88\uc5d0 \ubd80\uc5c8\ub2e4\uac00 \uae30\uc9c0\ub85c \ub3cc\uc544\uac00 \ub2e4\uc2dc \ucc44\uc6b4\ub2e4. " +
@@ -197,34 +225,6 @@ namespace Bushfire.Game
                 description = "\ubb3c 15,000L\ub97c \uc120\uc73c\ub85c \uc3df\uc544 \ud654\uc120\uc744 \ud1b5\uc9f8\ub85c \uc801\uc2e0\ub2e4. " +
                               "\ud55c \ubc88\uc5d0 \ub113\uac8c \ub4e3\uc9c0\ub9cc \uae30\uc9c0 \ubcf5\uadc0\uc640 \uc7ac\uc801\uc7ac\uac00 \uae38\uc5b4 \ud310\ub2f9 \ub450\uc138 \ubc88\uc774 \ub05d\uc774\ub2e4.",
                 basePrice = 15000, priceGrowth = 1.8f, maxLevel = 2, effectPerLevel = 1f,
-            },
-            new ShopItem
-            {
-                kind = UpgradeKind.TankCapacity,
-                displayName = "물탱크 증설",
-                description = "소방차 1대당 탱크 용량 +1000L. 급수 왕복 횟수가 줄어든다.",
-                basePrice = 1700, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
-            },
-            new ShopItem
-            {
-                kind = UpgradeKind.SprayRate,
-                displayName = "살수 속도 개선",
-                description = "방수 유량이 늘어 셀당 진화 시간이 줄어든다. 쓰는 물의 총량은 그대로.",
-                basePrice = 2000, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
-            },
-            new ShopItem
-            {
-                kind = UpgradeKind.MoveSpeed,
-                displayName = "이동 속도 개선",
-                description = "소방차와 대원 모두 빨라진다. 출동 지연과 급수 왕복이 함께 줄어든다.",
-                basePrice = 1900, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
-            },
-            new ShopItem
-            {
-                kind = UpgradeKind.FirebreakSpeed,
-                displayName = "방화선 작업 속도 개선",
-                description = "대원이 셀 하나를 파는 시간이 줄어든다. 앞을 막는 전술의 성패를 가른다.",
-                basePrice = 1700, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
             },
         };
 

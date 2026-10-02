@@ -436,6 +436,23 @@ namespace Bushfire.EditorTools
             IReadOnlyList<ShopItem> items = catalog.Items;
             notes.Add($"ShopCatalog.asset 품목 {items.Count}개");
 
+            // ── DefaultItems() 배열 순서가 kind 순서와 같은지 ───────
+            // Unity가 애셋에서 이 배열을 역직렬화할 때, 애셋 파일에 명시 안 된
+            // 필드는 "인덱스가 같은 기존 배열 원소"(= 이 필드 이니셜라이저가 만든
+            // DefaultItems() 배열)의 값을 그대로 물려받는다. 순서가 kind와 어긋나면
+            // 엉뚱한 값이 새어 들어간다 — 실제로 물탱크·살수가 경헬·중형의
+            // unlockYear=4를 물려받은 적이 있다(2026-09-28). 애셋에 필드를 전부
+            // 명시하면 지금은 안전하지만, 새 필드를 추가하며 그 명시를 빠뜨리면
+            // 같은 사고가 재현된다 — 그러니 순서 자체를 계속 검사한다.
+            ShopItem[] defaults = ShopCatalog.DefaultItems();
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                if ((int)defaults[i].kind != i)
+                    problems.Add($"ShopCatalog.DefaultItems()[{i}] 의 kind가 {defaults[i].kind}" +
+                                 $"({(int)defaults[i].kind})다 — 배열 순서가 kind 값 순이 아니다. " +
+                                 "애셋에 명시 안 된 필드가 엉뚱한 품목의 값을 물려받을 수 있다.");
+            }
+
             // ── 열거형에 있는데 애셋에 없는 품목 ────────────────────
             // 코드에만 있으면 상점에 아예 안 떠서 "만들었는데 쓸 수가 없는" 상태가 된다.
             var kinds = (UpgradeKind[])Enum.GetValues(typeof(UpgradeKind));
