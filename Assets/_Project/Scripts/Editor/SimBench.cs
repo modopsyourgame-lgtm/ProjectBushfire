@@ -15412,6 +15412,438 @@ namespace Bushfire.EditorTools
 
 
 
+        // ─────────────────────────────────────────────────────────────────────────
+        // 끝점 큰 표본 (2026-10-02 · 웹 클로드 결정 4 — 「끝점만, 큰 표본」) + T3 확률표 풀이 (결정 2)
+        //
+        // 12시드 끝점에서 「동시 1건인데 판제한까지 가는 시드」가 1개였고 그 한 개가 연차1~3의 35판[15, 101]을 정했다.
+        // 램프 p와 돈 후보(5.7~10.2배)가 그 위에 서 있으므로 끝점만 표본을 키운다 — 램프를 직접 굴리지 않는다
+        // (RunYearIgnitionMixture 머리: 시드가 「누가 2건을 뽑았나」의 동전 던지기가 되어 잡음이 효과보다 크다).
+        //
+        // 표본 집단 둘(환경변수 ENDPOINT_MODE) —
+        //   game  지도는 게임 그대로(애셋 시드, 12345), 발화 시드만 n개. 게임이 실제로 겪는 분포다
+        //         (2026-09-21부터 매 Play 발화 시드가 새로 뽑히고 지도는 고정이다). <b>주 표본.</b>
+        //   wide  지도 시드 n개(발화 시드 = 지도 시드), 큰 불을 고르지 않은 새 시드(기본 1001~). 「12345 지도라서 그런가」를 본다.
+        // 옛 12시드(LargeFireSeeds)는 미션 11 조건에서 큰 불이 나는 시드로 <b>골랐다</b> — 그 판제한 확률에는 선택 편향이 있다.
+        //
+        // 편성 — SeasonFleet.ProfileForYear(연차). 정렬(2026-10-02) 뒤 편성이 셋이다: 연차1 · 연차2~3 · 연차4~6.
+        // 그래서 칸은 연차 1·3·5로 대표한다(규모는 끝점에 안 보인다 — 12시드에서 연차2~4의 동시2가 306.8 · 306.9 · 307.0,
+        // 연차5·6이 262.5 · 263.2). 연차2~3은 연차3 칸을, 연차4~5는 연차5 칸을 쓴다(아래 T3 풀이).
+        //
+        // 칸 지정(ENDPOINT_CELLS, 연차:동시:표본수 쉼표로) 기본 = "1:1:64,3:1:64,3:2:64,5:1:64,5:2:64".
+        // <b>칸마다 표본 수를 같게 둔다</b> — 같은 시드의 운명은 칸 사이에 상관돼 있다(어려운 발화 자리는 동시1에서도 동시2에서도
+        // 판제한까지 간다). 그래서 부트스트랩을 <b>시드 짝지음</b>(같은 순번의 시드를 모든 칸에서 함께 뽑는다)으로 한다 —
+        // 칸마다 독립으로 뽑으면 구간이 부풀어(옛 12시드의 최대 낙차 상한이 2.2가 아니라 5.1) 후보를 못 가른다.
+        // 표본을 더 키우려면 ENDPOINT_BASE로 시드 시작값을 바꿔 한 번 더 돌리고 ENDPOINT_REPLAY(로그 경로를 ';'로 이음)로
+        // 로그를 합쳐 리포트만 다시 낸다 — 칸마다 같은 n으로 이어 붙이므로 짝지음이 유지된다.
+        // ─────────────────────────────────────────────────────────────────────────
+
+        private sealed class EndpointCellData
+        {
+            public readonly List<float> Cycle = new();
+            public readonly List<bool> Caught = new();
+        }
+
+        private static string EnvOr(string name, string fallback)
+        {
+            string v = System.Environment.GetEnvironmentVariable(name);
+            return string.IsNullOrEmpty(v) ? fallback : v;
+        }
+
+        private static int EnvIntOr(string name, int fallback) =>
+            int.TryParse(System.Environment.GetEnvironmentVariable(name), out int v) ? v : fallback;
+
+        private static ScoreParts[] RunEndpointBatch(Game.ShopCatalog catalog, int year, int k, bool gameMap,
+                                                     int baseSeed, int n, int wave)
+        {
+            SimConfig.DebugForceSimultaneous = k;
+            SimConfig.DebugYearRamp = null;
+            try
+            {
+                var configs = new SimConfig[n];
+                var seeds = new int[n];
+                var profiles = new Game.PlayerProfile[n];
+
+                for (int i = 0; i < n; i++)
+                {
+                    int seed = baseSeed + i;
+                    seeds[i] = seed;
+                    // game: 지도는 애셋 시드(-1 = 안 덮음) 그대로, 발화 시드만 seed. wide: 지도 시드 = 발화 시드 = seed.
+                    configs[i] = BuildMissionConfig(gameMap ? -1 : seed, 1f, 6f, 0.55f, true);
+                    profiles[i] = SeasonFleet.ProfileForYear(catalog, year);
+                }
+
+                return RunMissionsParallel(configs, seeds, SeasonFleet.MissionEquivalentOf(year), 0,
+                                           BenchParallelDegree, profiles, idle: false, waveSize: wave);
+            }
+            finally
+            {
+                SimConfig.DebugForceSimultaneous = null;
+                SimConfig.DebugYearRamp = null;
+            }
+        }
+
+        private static void ReplayEndpointSamples(
+            Dictionary<string, Dictionary<(int year, int k), EndpointCellData>> samples, string[] paths)
+        {
+            var rx = new System.Text.RegularExpressions.Regex(
+                @"\[끝점 원자료\] 모드=(\w+) 기준시드=(\d+) 연차(\d+) 동시(\d+) n=(\d+) 주기\(게임분, \*=판제한까지\): (.*)$");
+
+            foreach (string raw in paths)
+            {
+                string path = raw.Trim();
+                if (path.Length == 0) continue;
+                if (!System.IO.File.Exists(path))
+                {
+                    Debug.LogError($"[끝점] 재생할 로그를 못 찾았다: {path}");
+                    continue;
+                }
+
+                foreach (string line in System.IO.File.ReadLines(path))
+                {
+                    System.Text.RegularExpressions.Match m = rx.Match(line);
+                    if (!m.Success) continue;
+
+                    string mode = m.Groups[1].Value;
+                    int y = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                    int k = int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+
+                    if (!samples.TryGetValue(mode, out var cells))
+                        samples[mode] = cells = new Dictionary<(int year, int k), EndpointCellData>();
+                    if (!cells.TryGetValue((y, k), out EndpointCellData data))
+                        cells[(y, k)] = data = new EndpointCellData();
+
+                    foreach (string token in m.Groups[6].Value.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        data.Caught.Add(!token.EndsWith("*"));
+                        data.Cycle.Add(float.Parse(token.TrimEnd('*'), CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+        }
+
+        private static void WilsonInterval(int hits, int n, float z, out float lo, out float hi)
+        {
+            float q = hits / (float)n;
+            float z2 = z * z;
+            float denom = 1f + z2 / n;
+            float centre = (q + z2 / (2f * n)) / denom;
+            float half = z * Mathf.Sqrt(q * (1f - q) / n + z2 / (4f * n * n)) / denom;
+            lo = Mathf.Max(0f, centre - half);
+            hi = Mathf.Min(1f, centre + half);
+        }
+
+        private static float BootMean(float[] v, System.Random rng)
+        {
+            float s = 0f;
+            for (int i = 0; i < v.Length; i++) s += v[rng.Next(v.Length)];
+            return s / v.Length;
+        }
+
+        /// <summary>미리 뽑은 순번(시드 짝지음 부트스트랩)으로 평균을 낸다 — 같은 순번을 모든 칸에서 쓴다.</summary>
+        private static float MeanAt(float[] v, int[] idx)
+        {
+            float s = 0f;
+            for (int i = 0; i < idx.Length; i++) s += v[idx[i]];
+            return s / idx.Length;
+        }
+
+        private static float Pct(List<float> v, float p)
+        {
+            v.Sort();
+            return v[Mathf.Clamp(Mathf.RoundToInt(p * (v.Count - 1)), 0, v.Count - 1)];
+        }
+
+        /// <summary>
+        /// T3(판수 선형 1→5)의 p 풀이 — 연차1 동시1건 판수에서 연차5 동시2건 판수까지 판수가 선형으로 내려가게.
+        /// 연차2·3의 끝점은 연차3 칸(m31·m32), 연차4는 연차5 칸(m51·m52)을 쓴다. 연차1·5·6은 p 0·1·1 고정.
+        /// 반환 = 연차1~6의 「2건 롤이 참일 확률」.
+        /// </summary>
+        private static float[] SolveT3(float summer, float m11, float m31, float m32, float m51, float m52,
+                                       out float[] targetGames)
+        {
+            var p = new float[RampYearCount];
+            targetGames = new float[RampYearCount];
+            float g1 = summer / m11;
+            float g5 = summer / m52;
+
+            for (int y = 1; y <= RampYearCount; y++)
+            {
+                if (y == 1) { p[0] = 0f; targetGames[0] = g1; continue; }
+                if (y >= 5) { p[y - 1] = 1f; targetGames[y - 1] = y == 5 ? g5 : float.NaN; continue; }
+
+                float gy = g1 + (g5 - g1) * (y - 1) / 4f;
+                float c1 = y <= 3 ? m31 : m51;
+                float c2 = y <= 3 ? m32 : m52;
+                float span = c2 - c1;
+                p[y - 1] = span > 0.01f ? Mathf.Clamp01((summer / gy - c1) / span) : 0f;
+                targetGames[y - 1] = gy;
+            }
+
+            return p;
+        }
+
+        /// <summary>p를 고정하고 끝점이 흔들릴 때 실제로 나오는 연차1~5 판/여름(6은 이번에 안 잰다).</summary>
+        private static float[] RealizedGames(float summer, float[] p, float m11, float m31, float m32, float m51, float m52)
+        {
+            var g = new float[5];
+            g[0] = summer / m11;
+            g[1] = summer / ((1f - p[1]) * m31 + p[1] * m32);
+            g[2] = summer / ((1f - p[2]) * m31 + p[2] * m32);
+            g[3] = summer / ((1f - p[3]) * m51 + p[3] * m52);
+            g[4] = summer / m52;
+            return g;
+        }
+
+        private static float MaxDrop(float[] g)
+        {
+            float worst = 0f;
+            for (int i = 0; i + 1 < g.Length; i++) worst = Mathf.Max(worst, g[i] / g[i + 1]);
+            return worst;
+        }
+
+        private static void EndpointReport(StringBuilder report, string mode,
+                                           Dictionary<(int year, int k), EndpointCellData> cells,
+                                           float summer, float limit)
+        {
+            // 옛 12시드(큰 불 시드로 골랐다) 값 — 비교용. Summer Length v4 / 램프 끝점 표.
+            var old12 = new Dictionary<(int, int), string>
+            {
+                { (1, 1), "34.5" }, { (3, 1), "35.1" }, { (3, 2), "7.0" },
+                { (5, 1), "35.1" }, { (5, 2), "8.2" },
+            };
+
+            report.AppendLine($"── 모드 {mode} ──");
+            report.AppendLine("  연차 동시    n  판제한(q)  q의 90% 구간(윌슨)   평균주기 ±SE   판/여름 [90% 부트스트랩]    잡은 판 평균   옛 12시드 판/여름");
+
+            var keys = new List<(int year, int k)>(cells.Keys);
+            keys.Sort();
+
+            var rng = new System.Random(20261002);
+            const int B = 4000;
+
+            foreach (var key in keys)
+            {
+                EndpointCellData d = cells[key];
+                float[] c = d.Cycle.ToArray();
+                int n = c.Length;
+                if (n < 2) continue;
+
+                float mean = RampMean(c);
+                float se = RampSd(c) / Mathf.Sqrt(n);
+                int timeouts = 0;
+                float caughtSum = 0f;
+                int caughtN = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    if (!d.Caught[i]) timeouts++;
+                    else { caughtSum += c[i]; caughtN++; }
+                }
+                WilsonInterval(timeouts, n, 1.645f, out float qLo, out float qHi);
+
+                var gBoot = new List<float>(B);
+                for (int b = 0; b < B; b++) gBoot.Add(summer / BootMean(c, rng));
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4} {1,4}  {2,4}  {3,3}/{2,-4}  [{4,4:P1} ~ {5,5:P1}]   {6,8:F1} ±{7,5:F1}   {8,6:F1} [{9,5:F1}, {10,5:F1}]    {11,10:F1}   {12}",
+                    key.year, key.k, n, timeouts, qLo, qHi, mean, se, summer / mean,
+                    Pct(gBoot, 0.05f), Pct(gBoot, 0.95f), caughtN > 0 ? caughtSum / caughtN : 0f,
+                    old12.TryGetValue(key, out string o) ? o : "-"));
+            }
+
+            // ── T3 풀이 ───────────────────────────────────────────
+            bool haveAll = cells.ContainsKey((1, 1)) && cells.ContainsKey((3, 1)) && cells.ContainsKey((3, 2))
+                           && cells.ContainsKey((5, 1)) && cells.ContainsKey((5, 2));
+            if (!haveAll)
+            {
+                report.AppendLine("  (T3 풀이는 연차1·3·5 칸 (1,1)(3,1)(3,2)(5,1)(5,2)가 다 있어야 한다 — 이 모드는 건너뛴다.)");
+                report.AppendLine();
+                return;
+            }
+
+            float[] a11 = cells[(1, 1)].Cycle.ToArray(), a31 = cells[(3, 1)].Cycle.ToArray(),
+                    a32 = cells[(3, 2)].Cycle.ToArray(), a51 = cells[(5, 1)].Cycle.ToArray(),
+                    a52 = cells[(5, 2)].Cycle.ToArray();
+            float m11 = RampMean(a11), m31 = RampMean(a31), m32 = RampMean(a32), m51 = RampMean(a51), m52 = RampMean(a52);
+
+            float[] pPoint = SolveT3(summer, m11, m31, m32, m51, m52, out float[] target);
+            float[] gPoint = RealizedGames(summer, pPoint, m11, m31, m32, m51, m52);
+
+            var pBoot = new List<float>[RampYearCount];
+            var gReal = new List<float>[5];
+            var dropBoot = new List<float>(B);
+            for (int y = 0; y < RampYearCount; y++) pBoot[y] = new List<float>(B);
+            for (int y = 0; y < 5; y++) gReal[y] = new List<float>(B);
+
+            // 시드 짝지음 — 다섯 칸의 표본 수가 같으면 같은 순번의 시드를 함께 뽑는다(위 머리 설명). 다르면 칸별 독립(구간이 넓어진다).
+            int nPair = a11.Length;
+            bool paired = a31.Length == nPair && a32.Length == nPair && a51.Length == nPair && a52.Length == nPair;
+            var idx = new int[nPair];
+
+            for (int b = 0; b < B; b++)
+            {
+                float b11, b31, b32, b51, b52;
+                if (paired)
+                {
+                    for (int i = 0; i < nPair; i++) idx[i] = rng.Next(nPair);
+                    b11 = MeanAt(a11, idx); b31 = MeanAt(a31, idx); b32 = MeanAt(a32, idx);
+                    b51 = MeanAt(a51, idx); b52 = MeanAt(a52, idx);
+                }
+                else
+                {
+                    b11 = BootMean(a11, rng); b31 = BootMean(a31, rng); b32 = BootMean(a32, rng);
+                    b51 = BootMean(a51, rng); b52 = BootMean(a52, rng);
+                }
+
+                float[] pb = SolveT3(summer, b11, b31, b32, b51, b52, out _);
+                for (int y = 0; y < RampYearCount; y++) pBoot[y].Add(pb[y]);
+
+                float[] gb = RealizedGames(summer, pPoint, b11, b31, b32, b51, b52);
+                for (int y = 0; y < 5; y++) gReal[y].Add(gb[y]);
+                dropBoot.Add(MaxDrop(gb));
+            }
+
+            report.AppendLine();
+            report.AppendLine("  T3(판수 선형 1→5) 풀이 — 연차1 1건 판수 → 연차5 2건 판수, 연차2·3은 연차3 칸 · 연차4는 연차5 칸의 끝점");
+            report.AppendLine(paired
+                ? $"  부트스트랩 {B}번 — 시드 짝지음(다섯 칸 n={nPair} 같음)"
+                : "  ⚠ 부트스트랩 — 칸마다 n이 달라 칸별 독립으로 뽑았다(시드 상관을 못 써서 구간이 부풀어 있다)");
+            report.AppendLine("  연차  p(2건 확률)  p의 90% 부트스트랩(끝점이 흔들릴 때 p를 다시 풀면)   목표 판/여름   p 고정 시 실제 판/여름 [90%]");
+            for (int y = 1; y <= 5; y++)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,10:F3}  [{2,5:F2}, {3,5:F2}] (중앙 {4,5:F2})                              {5,10:F1}   {6,8:F1} [{7,5:F1}, {8,5:F1}]",
+                    y, pPoint[y - 1], Pct(pBoot[y - 1], 0.05f), Pct(pBoot[y - 1], 0.95f), Pct(pBoot[y - 1], 0.50f),
+                    target[y - 1], gPoint[y - 1], Pct(gReal[y - 1], 0.05f), Pct(gReal[y - 1], 0.95f)));
+            }
+            report.AppendLine("     6          1.000  (3건 전환은 램프에 안 넣는다 — 연차6에서 한 번에 · 웹 클로드 결정 3. 연차6 판수는 이번에 안 쟀다 — 12시드 5.7)");
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  최대 낙차(연차1~5 이웃 판수 비): 점추정 {0:F2}배 · 90% 부트스트랩 [{1:F2}, {2:F2}]",
+                MaxDrop(gPoint), Pct(dropBoot, 0.05f), Pct(dropBoot, 0.95f)));
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "  p 표(소수 둘) = {{ 0, {0:F2}, {1:F2}, {2:F2}, 1, 1 }} · 옛 12시드 T3 = {{ 0, .06, .16, .34, 1, 1 }}",
+                pPoint[1], pPoint[2], pPoint[3]));
+            report.AppendLine();
+        }
+
+        /// <summary>
+        /// 끝점 큰 표본 + T3 확률표 풀이. 환경변수 — ENDPOINT_MODE(game|wide) · 칸마다 표본 수를 ENDPOINT_CELLS로
+        /// (기본 "1:1:64,3:1:64,3:2:64,5:1:64,5:2:64") · ENDPOINT_BASE(시드 시작값) · ENDPOINT_WAVE(묶음 크기, 기본 32) ·
+        /// ENDPOINT_REPLAY(로그 경로를 ';'로 이어 붙이면 재지 않고 원자료만 합쳐 리포트를 낸다).
+        /// 칸마다 원자료 줄([끝점 원자료])을 로그에 남긴다 — 리포트 코드가 뒤에서 죽어도 원자료는 산다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Year Endpoint Sample")]
+        public static void RunYearEndpointSample()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("ShopCatalog.asset을 못 찾았다."); return; }
+
+            SimConfig head = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (head == null) return;
+            float summer = head.SummerGameMinutes;
+            float limit = head.MissionLimitGameHours * 60f;
+
+            var samples = new Dictionary<string, Dictionary<(int year, int k), EndpointCellData>>();
+            string replayEnv = System.Environment.GetEnvironmentVariable("ENDPOINT_REPLAY");
+
+            if (!string.IsNullOrEmpty(replayEnv))
+            {
+                ReplayEndpointSamples(samples, replayEnv.Split(';'));
+                if (samples.Count == 0) { Debug.LogError("[끝점] 재생할 원자료가 없다."); return; }
+            }
+            else
+            {
+                string mode = EnvOr("ENDPOINT_MODE", "game");
+                bool gameMap = mode == "game";
+                if (!gameMap && mode != "wide")
+                {
+                    Debug.LogError($"[끝점] ENDPOINT_MODE는 game 또는 wide다: {mode}");
+                    return;
+                }
+
+                int baseSeed = EnvIntOr("ENDPOINT_BASE", gameMap ? 20001 : 1001);
+                int wave = EnvIntOr("ENDPOINT_WAVE", 32);
+                string cellsSpec = EnvOr("ENDPOINT_CELLS", "1:1:64,3:1:64,3:2:64,5:1:64,5:2:64");
+
+                var plan = new List<(int year, int k, int n)>();
+                foreach (string token in cellsSpec.Split(','))
+                {
+                    string[] parts = token.Trim().Split(':');
+                    if (parts.Length == 3 && int.TryParse(parts[0], out int py) && int.TryParse(parts[1], out int pk)
+                        && int.TryParse(parts[2], out int pn) && py >= 1 && py <= RampYearCount && pk >= 1 && pk <= 3 && pn > 0)
+                    {
+                        plan.Add((py, pk, pn));
+                    }
+                    else
+                    {
+                        Debug.LogError($"[끝점] ENDPOINT_CELLS 형식이 틀렸다(연차:동시:표본수): '{token}'");
+                        return;
+                    }
+                }
+
+                // 머리 설정(head)은 지도 시드를 LargeFireSeeds[0]으로 덮어 만든 것이라 게임 지도 시드를 못 말한다 —
+                // 실제 판이 쓰는 모양(-1 = 애셋 시드 그대로)으로 하나 만들어 읽는다.
+                SimConfig gameMapProbe = gameMap ? BuildMissionConfig(-1, 1f, 6f, 0.55f, true) : null;
+
+                Debug.Log($"[끝점] 모드={mode} (" +
+                          (gameMap ? $"지도 = 애셋 시드 {gameMapProbe.Seed} 고정 · 발화 시드 {baseSeed}~"
+                                   : $"지도 시드 = 발화 시드 = {baseSeed}~") +
+                          $") · 병렬도 {BenchParallelDegree} · 묶음 {wave} · 칸 {plan.Count}개 \"{cellsSpec}\"");
+
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var cells = new Dictionary<(int year, int k), EndpointCellData>();
+                samples[mode] = cells;
+
+                foreach ((int year, int k, int n) cell in plan)
+                {
+                    ScoreParts[] runs = RunEndpointBatch(catalog, cell.year, cell.k, gameMap, baseSeed, cell.n, wave);
+
+                    var data = new EndpointCellData();
+                    var raw = new StringBuilder();
+                    for (int s = 0; s < runs.Length; s++)
+                    {
+                        float cycle = runs[s].CycleGameMinutes;
+                        bool caught = runs[s].gameMinutes < limit - 1f;
+                        data.Cycle.Add(cycle);
+                        data.Caught.Add(caught);
+                        raw.Append(string.Format(CultureInfo.InvariantCulture, "{0:F1}{1} ", cycle, caught ? "" : "*"));
+                    }
+
+                    // 칸이 겹치면(같은 (연차,동시)를 두 번 지정) 이어 붙인다.
+                    if (cells.TryGetValue((cell.year, cell.k), out EndpointCellData prev))
+                    {
+                        prev.Cycle.AddRange(data.Cycle);
+                        prev.Caught.AddRange(data.Caught);
+                    }
+                    else
+                    {
+                        cells[(cell.year, cell.k)] = data;
+                    }
+
+                    // 리포트 코드가 뒤에서 죽어도 원자료는 로그에 남는다(시드 = 기준시드 + 순번).
+                    Debug.Log($"[끝점 원자료] 모드={mode} 기준시드={baseSeed} 연차{cell.year} 동시{cell.k} n={runs.Length} " +
+                              $"주기(게임분, *=판제한까지): {raw}");
+                    Debug.Log($"[끝점] 연차{cell.year} · 동시{cell.k}건 n={cell.n} 끝 — {watch.Elapsed.TotalMinutes:F1}분 경과");
+                }
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine($"[끝점 큰 표본] 표준 편성(그 연차 — SeasonFleet 정렬 뒤) · 제때 · 비화 켬(애셋 그대로) · " +
+                              $"여름 {summer:F0}게임분 · 판제한 {limit:F0}게임분 · 동시 발화 k건 강제 · 규모는 그 연차");
+            report.AppendLine("  표본 집단 — game: 지도 12345(게임 그대로) × 발화 시드 여럿 · wide: 큰 불을 안 고른 새 지도 시드 · " +
+                              "옛 12시드: 큰 불이 나는 시드로 골랐다(선택 편향).");
+            report.AppendLine("  판/여름 = 여름 ÷ 평균 주기(벤치의 원래 추정량). 평균 주기는 이봉분포(잡으면 21~46 · 판제한까지 가면 500.1)라 " +
+                              "판 수는 「판제한까지 가는 판의 비율 q」가 정한다.");
+            report.AppendLine();
+
+            var modeNames = new List<string>(samples.Keys);
+            modeNames.Sort();
+            foreach (string name in modeNames)
+                EndpointReport(report, name, samples[name], summer, limit);
+
+            Debug.Log(report.ToString());
+        }
+
         /// <remarks>
         /// 편성 — <b>시즌 표준 편성</b>(SeasonFleet). 미션 번호대로 상점을 산다.
         /// </remarks>
@@ -19928,29 +20360,37 @@ namespace Bushfire.EditorTools
         /// 편성이 전멸한 값이다(CLAUDE.md 「세 번째 경계선」).
         /// 한 해·2년짜리 러너는 <c>EvacFastMargin</c>(15)을 쓴다.
         /// </param>
+        /// <param name="waveSize">
+        /// 한 묶음(진행 줄을 찍고 예외를 모으는 단위)의 판 수. 0이면 병렬도 그대로(옛 동작). 병렬도보다 크게 주면
+        /// 묶음 안에서 일을 동적으로 나눠 가져 <b>묶음마다 가장 느린 판 하나를 기다리는 벽</b>이 줄어든다 —
+        /// 판제한까지 가는 판(~200초)과 일찍 잡히는 판(~25초)이 섞이면 병렬도 크기 묶음은 매번 느린 쪽에 묶인다
+        /// (12시드 칸이 묶음 둘 × 느린 판 하나로 3.7분이던 것). 진행 줄은 여전히 묶음마다 메인에서 찍는다.
+        /// </param>
         private static ScoreParts[] RunMissionsParallel(SimConfig[] configs, int[] seeds,
                                                         int missionNumber, int helis, int degree,
                                                         Game.PlayerProfile[] profiles = null,
                                                         bool idle = false,
                                                         System.Action<FireGrid> prepare = null,
                                                         float evacMargin = 0f,
-                                                        bool orderLines = false)
+                                                        bool orderLines = false,
+                                                        int waveSize = 0)
         {
             if (configs.Length > 0 && configs[0] != null) LogSettingsOnce(SettingsOf(configs[0], missionNumber));
             int count = configs.Length;
             var results = new ScoreParts[count];
 
             degree = Mathf.Clamp(degree, 1, System.Environment.ProcessorCount);
+            int wave = Mathf.Max(degree, waveSize);
 
             var options = new System.Threading.Tasks.ParallelOptions
             {
                 MaxDegreeOfParallelism = degree,
             };
 
-            for (int start = 0; start < count; start += degree)
+            for (int start = 0; start < count; start += wave)
             {
                 int from = start;
-                int to = Mathf.Min(count, start + degree);
+                int to = Mathf.Min(count, start + wave);
 
                 System.Exception failure = null;
 
