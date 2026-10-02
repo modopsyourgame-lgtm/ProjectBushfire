@@ -225,7 +225,7 @@ namespace Bushfire.Sim
         // 한 번에 — 8.2 → 5.7 = 1.4배라 절벽이 아니다).
         [Tooltip("연차 1~6에서 동시 발화가 2건 이상이 될 확률(0~1). 건수 = 1 + [2건 롤] + [3건 롤], 두 롤은 독립. " +
                  "해 안에서는 변하지 않는다. 0이나 1인 해는 난수를 안 뽑는다. 값을 정한 근거는 CLAUDE.md 「T3 확정」.")]
-        [SerializeField] private float[] yearTwoIgnitionChance = { 0f, 0.08f, 0.17f, 0.62f, 1f, 1f };
+        [SerializeField] private float[] yearTwoIgnitionChance = { 0f, 0.09f, 0.19f, 0.61f, 1f, 1f };
 
         [Tooltip("연차 1~6에서 동시 발화가 3건이 될 확률(0~1, 2건 롤과 독립). 연차6에서 한 번에 100%(3건 전환은 램프에 안 넣는다).")]
         [SerializeField] private float[] yearThreeIgnitionChance = { 0f, 0f, 0f, 0f, 0f, 1f };

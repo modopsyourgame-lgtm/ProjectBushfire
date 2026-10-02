@@ -15744,7 +15744,7 @@ namespace Bushfire.EditorTools
 
         private static void EndpointReport(StringBuilder report, string mode,
                                            Dictionary<(int year, int k), EndpointCellData> cells,
-                                           float summer, float limit)
+                                           float summer, float limit, SimConfig tableConfig)
         {
             // 옛 12시드(큰 불 시드로 골랐다) 값 — 비교용. Summer Length v4 / 램프 끝점 표.
             var old12 = new Dictionary<(int, int), string>
@@ -15959,6 +15959,50 @@ namespace Bushfire.EditorTools
                         "  {0,4}   {1,17:F1}   {2,13:F1} [{3,4:F0}, {4,4:F0}]        {5,7:+0.0;-0.0}",
                         y, approx, mean, Pct(counts, 0.05f), Pct(counts, 0.95f), mean - approx));
                 }
+
+                // 같은 시뮬을 <b>지금 SimConfig 애셋에 들어 있는 확률표</b>로 — 이 모드의 끝점이 애셋 표를 얼마나 지지하는가. 한 해 러너
+                // (Measure Season Length 「화재」 열 · 같은 이탈 기준)와 직접 대는 값이다. 건수 = 1 + [2건 롤] + [3건 롤] (두 롤 독립).
+                if (tableConfig != null)
+                {
+                    report.AppendLine();
+                    report.AppendLine("  같은 시뮬을 지금 SimConfig 애셋의 확률표로 (한 해 러너 Measure Season Length의 「화재」 열과 대는 값)");
+                    report.AppendLine("  연차   표 p2   표 p3   실제 시작 판 수 평균 [5%, 95%]");
+                    for (int y = 1; y <= simYears; y++)
+                    {
+                        float t2 = tableConfig.TwoIgnitionChanceAtYear(y);
+                        float t3 = tableConfig.ThreeIgnitionChanceAtYear(y);
+                        float[] k1 = y == 1 ? a11 : a1[Mathf.Min(y, 4)];
+                        float[] k2 = y == 1 ? null : (y >= 5 ? a52 : a2[y]);
+                        float[] k3 = a63;
+
+                        var counts = new List<float>(Trials);
+                        float sum = 0f;
+                        bool usable = true;
+                        for (int t = 0; t < Trials && usable; t++)
+                        {
+                            float clock = 0f;
+                            int starts = 0;
+                            while (clock < summer && starts < 1000)
+                            {
+                                starts++;
+                                int wanted = 1 + (t2 >= 1f || (t2 > 0f && sim.NextDouble() < t2) ? 1 : 0)
+                                               + (t3 >= 1f || (t3 > 0f && sim.NextDouble() < t3) ? 1 : 0);
+                                float[] pool = wanted >= 3 ? k3 : (wanted == 2 ? k2 : k1);
+                                if (pool == null) { usable = false; break; }
+                                clock += pool[sim.Next(pool.Length)];
+                            }
+                            counts.Add(starts);
+                            sum += starts;
+                        }
+
+                        report.AppendLine(usable
+                            ? string.Format(CultureInfo.InvariantCulture,
+                                "  {0,4}   {1,5:F2}   {2,5:F2}   {3,13:F1} [{4,4:F0}, {5,4:F0}]",
+                                y, t2, t3, sum / Trials, Pct(counts, 0.05f), Pct(counts, 0.95f))
+                            : string.Format(CultureInfo.InvariantCulture,
+                                "  {0,4}   {1,5:F2}   {2,5:F2}   (이 연차에 필요한 끝점 칸이 없다)", y, t2, t3));
+                    }
+                }
             }
 
             report.AppendLine();
@@ -16089,7 +16133,7 @@ namespace Bushfire.EditorTools
             var modeNames = new List<string>(samples.Keys);
             modeNames.Sort();
             foreach (string name in modeNames)
-                EndpointReport(report, name, samples[name], summer, limit);
+                EndpointReport(report, name, samples[name], summer, limit, head);
 
             Debug.Log(report.ToString());
         }
