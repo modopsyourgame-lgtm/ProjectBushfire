@@ -4892,7 +4892,9 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine("[연차난이도] Season.Year별 실제 발화 규모·동시발화 — candidate B와 대조");
-            report.AppendLine("  연차  기대규모  실제규모  기대동시  실제동시");
+            // 동시발화는 확률표(T3 · 2026-10-02)라 「기대」는 최대값이고 실제는 1~최대 안의 한 표본이다. 빈도가 표와 맞는지는
+            // Probe Year Ramp Wiring (5)가 본다 — 여기서는 규모가 Year를 읽는지와 최대를 안 넘는지만 본다.
+            report.AppendLine("  연차  기대규모  실제규모  기대동시(최대)  실제동시");
 
             bool ok = true;
 
@@ -13101,6 +13103,21 @@ namespace Bushfire.EditorTools
         public static void RunSeasonLengthM9Idle() =>
             RunSeasonLength(new[] { 9 }, new[] { Neglect });
 
+        /// <summary>
+        /// 동시 발화 확률표(T3 · 2026-10-02)가 <b>한 해 전체</b>에서도 서는지 — 연차 1~5(미션 1·3·5·7·9)를 제때(0게임분) 한 해씩.
+        /// 끝점 혼합 예측(<c>Measure Year Endpoint Sample</c>의 재생 시뮬 「실제로 시작되는 판 수」)과 이 표의 「화재」 열을 댄다.
+        /// 환경변수 <c>SEASONLEN_MISSIONS</c>(예: "3,5,7")로 연차를 줄여 복사본 둘에 나눠 돌릴 수 있다.
+        /// 대개 <c>SEASONLEN_SHADOW=0</c>과 같이 쓴다(건수만 본다).
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Season Length (years 1-5 on-time)")]
+        public static void RunSeasonLengthYears15On()
+        {
+            var missions = new List<int>();
+            foreach (string token in EnvOr("SEASONLEN_MISSIONS", "1,3,5,7,9").Split(','))
+                if (int.TryParse(token.Trim(), out int m)) missions.Add(m);
+            RunSeasonLength(missions.ToArray(), new[] { Immediate });
+        }
+
         // ══ 첫 명령 시각 N (옛 이름 「출동 지연」) ═════════════════════════
         //
         // <b>정한 값 — 빠른 팔 2 · 느린 팔 4 (2026-09-21 · 웹 클로드).</b>
@@ -13608,8 +13625,30 @@ namespace Bushfire.EditorTools
 
             // 머리의 조건 글자(비화 · 수익 · 상한)는 config에서 읽는다 — tools/check_headers.py가
             // 「[설정 머리 — 자동]」 블록과 대 보는 자리라 손글자로 적으면 검사가 비어 있게 된다.
+            // 표본 — 기본은 큰 불 시드 12개(각자의 지도). SEASONLEN_MAP=game이면 <b>게임 지도(애셋 시드 12345) 하나</b>에 발화 시드만
+            // SEASONLEN_N개(기본 24 · 시작 SEASONLEN_BASE 기본 30001) — 게임이 실제로 겪는 분포다(끝점 큰 표본의 game 모드와 같다).
+            // 큰 불 시드 12개는 큰 불이 나는 시드로 <b>골랐다</b>(선택 편향) — 한 해 판 수를 게임의 값으로 읽으면 안 된다.
+            bool gameMapSample = EnvOr("SEASONLEN_MAP", "old12") == "game";
+            int[] seasonSeeds;
+            string mapNote;
+            if (gameMapSample)
+            {
+                seasonSeeds = new int[Mathf.Max(1, EnvIntOr("SEASONLEN_N", 24))];
+                int seasonBase = EnvIntOr("SEASONLEN_BASE", 30001);
+                for (int i = 0; i < seasonSeeds.Length; i++) seasonSeeds[i] = seasonBase + i;
+
+                // 머리 설정(head)은 지도 시드를 LargeFireSeeds[0]으로 덮어 만든 것이라 게임 지도 시드를 못 말한다 — 실제 판이 쓰는 모양으로 읽는다.
+                SimConfig mapProbe = BuildMissionConfig(-1, 1f, 6f, 0.55f, true);
+                mapNote = $"지도 = 애셋 시드 {mapProbe.Seed} 고정(게임 지도) · 발화 시드 {seasonBase}~만 다름";
+            }
+            else
+            {
+                seasonSeeds = LargeFireSeeds;
+                mapNote = "큰 불 시드 12개의 각자 지도 — 선택 편향";
+            }
+
             var report = new StringBuilder();
-            report.AppendLine($"[한 해 길이] 시드 {LargeFireSeeds.Length}개 · 표준 편성 · " +
+            report.AppendLine($"[한 해 길이] 시드 {seasonSeeds.Length}개 ({mapNote}) · 표준 편성 · " +
                               $"이탈 {EvacFastLabel} · 겨울엔 명령 없음 · {SpotFireLabel(head)} · " +
                               $"수익 ×{head.IgnitionRevenueMultiplier:G} · 상한 {head.LostPenaltyCapFraction:G}");
             report.AppendLine($"  빠른 팔(기본) {DefaultFirstOrder:F0}게임분 · 느린 팔 {SlowArm:F0} · " +
@@ -13617,6 +13656,10 @@ namespace Bushfire.EditorTools
                               "즉시(0)와 방치는 대조군이지 사람이 아니다.");
 
             float scale = head.FireTimeScale;
+            bool shadowOff = EnvIntOr("SEASONLEN_SHADOW", 1) == 0;
+            if (shadowOff)
+                report.AppendLine("  ⚠ 방치 그림자 끔(SEASONLEN_SHADOW=0) — 화재 건수·주기·넘침은 그대로이고 한해점수는 옛 식(수익 시간 계수의 자 = 판 제한)이라 " +
+                                  "그림자를 켠 다른 표의 점수와 못 댄다.");
 
             report.AppendLine($"  여름 창 {head.SummerGameMinutes:F0}게임분 · " +
                               $"겨울 {head.WinterGameMinutes:F0}게임분 · " +
@@ -13634,14 +13677,25 @@ namespace Bushfire.EditorTools
             {
                 foreach (float delay in delays)
                 {
-                    var configs = new SimConfig[LargeFireSeeds.Length];
-                    for (int i = 0; i < LargeFireSeeds.Length; i++)
+                    var configs = new SimConfig[seasonSeeds.Length];
+                    for (int i = 0; i < seasonSeeds.Length; i++)
                     {
-                        configs[i] = BuildMissionConfig(LargeFireSeeds[i], 1f, 6f, 0.55f, true);
+                        // game: 지도는 애셋 시드(-1 = 안 덮음), 발화 시드만 seasonSeeds[i]. 아니면 지도 시드 = 발화 시드.
+                        configs[i] = BuildMissionConfig(gameMapSample ? -1 : seasonSeeds[i], 1f, 6f, 0.55f, true);
                         if (configs[i] == null) return;
+
+                        // SEASONLEN_SHADOW=0이면 방치 그림자(정산 자 · 판당 ~90초 스레드 시간)를 끈다. 화재 <b>건수</b>를 보는 실행에서는
+                        // 점수가 필요 없고 그림자가 시간의 대부분이다. 건수·주기는 그림자와 무관하다(ENDPOINT_SHADOW 대조 — 같은 시드 16판 동일).
+                        // 대신 한해점수는 옛 식(자 = 판 제한)이라 그림자를 켠 다른 표와 못 댄다 — 머리에 적는다.
+                        if (shadowOff)
+                        {
+                            var so = new SerializedObject(configs[i]);
+                            so.FindProperty("revenueTimeScaleFraction").floatValue = 0f;
+                            so.ApplyModifiedPropertiesWithoutUndo();
+                        }
                     }
 
-                    YearRun[] got = RunYearsParallel(configs, LargeFireSeeds, mission,
+                    YearRun[] got = RunYearsParallel(configs, seasonSeeds, mission,
                                                      catalog, delay);
 
                     float settle = 0f, trans = 0f, fires = 0f;
@@ -15324,9 +15378,16 @@ namespace Bushfire.EditorTools
                     SimConfig.DebugYearRamp = null;
 
                     float a = l2.TwoChance[year - 1], b = l2.ThreeChance[year - 1];
-                    bool deterministic = (a <= 0f || a >= 1f) && (b <= 0f || b >= 1f);
+                    // 「꺼짐」은 이제 확정값이 아니라 실제 확률표(SimConfig · T3)다 — 둘 다 확정이고 건수가 같을 때만
+                    // 건수까지 같아야 한다. 첫 발화 셀은 어느 쪽이든 같아야 한다(롤이 첫 발화 뒤에 뽑힌다).
+                    float ta = config.TwoIgnitionChanceAtYear(year), tb = config.ThreeIgnitionChanceAtYear(year);
+                    bool detOn = (a <= 0f || a >= 1f) && (b <= 0f || b >= 1f);
+                    bool detOff = (ta <= 0f || ta >= 1f) && (tb <= 0f || tb >= 1f);
+                    int countOn = 1 + (a >= 1f ? 1 : 0) + (b >= 1f ? 1 : 0);
+                    int countOff = 1 + (ta >= 1f ? 1 : 0) + (tb >= 1f ? 1 : 0);
+                    bool countsMustMatch = detOn && detOff && countOn == countOff;
                     bool rowOk = off.active && on.active && off.cell == on.cell
-                                 && (!deterministic || off.count == on.count);
+                                 && (!countsMustMatch || off.count == on.count);
                     if (!rowOk) ok = false;
 
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
@@ -15393,6 +15454,47 @@ namespace Bushfire.EditorTools
                     bool fOk = res.active && res.count == 2;
                     if (!fOk) ok = false;
                     report.AppendLine($"  (4) 램프 확률 전부 0인데 강제 2건 — 실제 {res.count}건 {(fOk ? "✔" : "✘")}");
+                }
+
+                // (5) 확률표 — 진단 스위치 없이, 실제 게임이 읽는 SimConfig 표(애셋)가 Mission.TickStandby까지 배선됐는가.
+                // 기대 빈도는 같은 config의 접근자에서 받는다(값을 여기 다시 적지 않는다 — 같은 사실을 두 곳에서 알지 말 것).
+                // 2건 이상 = 1 − (1−p2)(1−p3) · 3건 = p2·p3. 확률이 (0,1) 안인 해만 150판, 확정인 해는 12판이면 된다.
+                {
+                    SimConfig.DebugYearRamp = null;
+                    SimConfig.DebugForceSimultaneous = null;
+                    report.AppendLine("  (5) 확률표(진단 스위치 없이) — 연차별 실제 빈도 대 SimConfig 표 (2건 이상 = 1−(1−p2)(1−p3) · 3건 = p2·p3)");
+                    report.AppendLine("      연차    p2    p3     n  2건 이상 실제(기대±σ)     3건 실제(기대±σ)");
+
+                    for (int year = 1; year <= RampYearCount; year++)
+                    {
+                        float p2 = config.TwoIgnitionChanceAtYear(year);
+                        float p3 = config.ThreeIgnitionChanceAtYear(year);
+                        bool random = (p2 > 0f && p2 < 1f) || (p3 > 0f && p3 < 1f);
+                        int total = random ? 150 : 12;
+
+                        int active = 0, atLeastTwo = 0, atLeastThree = 0;
+                        for (int i = 0; i < total; i++)
+                        {
+                            var res = FirstIgnition(year, 9800 + i);
+                            if (!res.active) continue;
+                            active++;
+                            if (res.count >= 2) atLeastTwo++;
+                            if (res.count >= 3) atLeastThree++;
+                        }
+
+                        float e2 = 1f - (1f - p2) * (1f - p3), e3 = p2 * p3;
+                        float f2 = active > 0 ? atLeastTwo / (float)active : 0f;
+                        float f3 = active > 0 ? atLeastThree / (float)active : 0f;
+                        float s2 = Mathf.Sqrt(e2 * (1f - e2) / Mathf.Max(1, active));
+                        float s3 = Mathf.Sqrt(e3 * (1f - e3) / Mathf.Max(1, active));
+                        bool rowOk = active == total && Mathf.Abs(f2 - e2) <= 4f * s2 + 0.03f
+                                     && Mathf.Abs(f3 - e3) <= 4f * s3 + 0.03f;
+                        if (!rowOk) ok = false;
+
+                        report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "      {0,4}  {1,4:F2}  {2,4:F2}  {3,4}   {4,5:F3} ({5,5:F3}±{6,5:F3})   {7,5:F3} ({8,5:F3}±{9,5:F3})  {10}",
+                            year, p2, p3, active, f2, e2, s2, f3, e3, s3, rowOk ? "" : "✘"));
+                    }
                 }
             }
             finally
@@ -15567,11 +15669,25 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// T3(판수 선형 1→5)의 p 풀이 — 연차1 동시1건 판수에서 연차5 동시2건 판수까지 판수가 선형으로 내려가게.
-        /// 연차2·3의 끝점은 연차3 칸(m31·m32), 연차4는 연차5 칸(m51·m52)을 쓴다. 연차1·5·6은 p 0·1·1 고정.
+        /// 연차 year의 끝점 표본(주기). 자기 칸이 있으면 그것(<paramref name="own"/> = true), 없으면 대표 칸 —
+        /// 연차2·3은 연차3 칸, 연차4~6은 연차5 칸(편성이 같고 규모는 끝점에 거의 안 보인다: 12시드에서 연차2~4의 동시2가
+        /// 306.8 · 306.9 · 307.0). 둘 다 없으면 null.
+        /// </summary>
+        private static float[] EndpointPool(Dictionary<(int year, int k), EndpointCellData> cells, int year, int k, out bool own)
+        {
+            own = cells.TryGetValue((year, k), out EndpointCellData data);
+            if (own) return data.Cycle.ToArray();
+
+            int rep = year <= 1 ? 1 : (year <= 3 ? 3 : 5);
+            return cells.TryGetValue((rep, k), out EndpointCellData repData) ? repData.Cycle.ToArray() : null;
+        }
+
+        /// <summary>
+        /// T3(판수 선형 1→5)의 p 풀이 — 연차1 동시1건 판수(m11)에서 연차5 동시2건 판수(m52)까지 판수가 선형으로 내려가게.
+        /// 사이 연차 y=2~4는 그 연차의 동시1·2건 끝점(m1[y] · m2[y])으로 풀고, 연차1·5·6은 p 0·1·1 고정.
         /// 반환 = 연차1~6의 「2건 롤이 참일 확률」.
         /// </summary>
-        private static float[] SolveT3(float summer, float m11, float m31, float m32, float m51, float m52,
+        private static float[] SolveT3(float summer, float m11, float[] m1, float[] m2, float m52,
                                        out float[] targetGames)
         {
             var p = new float[RampYearCount];
@@ -15585,24 +15701,21 @@ namespace Bushfire.EditorTools
                 if (y >= 5) { p[y - 1] = 1f; targetGames[y - 1] = y == 5 ? g5 : float.NaN; continue; }
 
                 float gy = g1 + (g5 - g1) * (y - 1) / 4f;
-                float c1 = y <= 3 ? m31 : m51;
-                float c2 = y <= 3 ? m32 : m52;
-                float span = c2 - c1;
-                p[y - 1] = span > 0.01f ? Mathf.Clamp01((summer / gy - c1) / span) : 0f;
+                float span = m2[y] - m1[y];
+                p[y - 1] = span > 0.01f ? Mathf.Clamp01((summer / gy - m1[y]) / span) : 0f;
                 targetGames[y - 1] = gy;
             }
 
             return p;
         }
 
-        /// <summary>p를 고정하고 끝점이 흔들릴 때 실제로 나오는 연차1~5 판/여름(6은 이번에 안 잰다).</summary>
-        private static float[] RealizedGames(float summer, float[] p, float m11, float m31, float m32, float m51, float m52)
+        /// <summary>p를 고정하고 끝점이 흔들릴 때 실제로 나오는 연차1~5 판/여름(연차6은 동시3건 칸이 따로다).</summary>
+        private static float[] RealizedGames(float summer, float[] p, float m11, float[] m1, float[] m2, float m52)
         {
             var g = new float[5];
             g[0] = summer / m11;
-            g[1] = summer / ((1f - p[1]) * m31 + p[1] * m32);
-            g[2] = summer / ((1f - p[2]) * m31 + p[2] * m32);
-            g[3] = summer / ((1f - p[3]) * m51 + p[3] * m52);
+            for (int y = 2; y <= 4; y++)
+                g[y - 1] = summer / ((1f - p[y - 1]) * m1[y] + p[y - 1] * m2[y]);
             g[4] = summer / m52;
             return g;
         }
@@ -15664,61 +15777,98 @@ namespace Bushfire.EditorTools
             }
 
             // ── T3 풀이 ───────────────────────────────────────────
-            bool haveAll = cells.ContainsKey((1, 1)) && cells.ContainsKey((3, 1)) && cells.ContainsKey((3, 2))
-                           && cells.ContainsKey((5, 1)) && cells.ContainsKey((5, 2));
+            // 필수 칸 (1,1) · (5,2). 연차2~4의 동시1·2건은 자기 칸이 있으면 그것, 없으면 대표 칸(연차2·3 → 연차3, 연차4 → 연차5).
+            float[] a11 = EndpointPool(cells, 1, 1, out _);
+            float[] a52 = EndpointPool(cells, 5, 2, out _);
+            var a1 = new float[RampYearCount + 1][];
+            var a2 = new float[RampYearCount + 1][];
+            var own1 = new bool[RampYearCount + 1];
+            var own2 = new bool[RampYearCount + 1];
+
+            bool haveAll = a11 != null && a52 != null;
+            for (int y = 2; y <= 4 && haveAll; y++)
+            {
+                a1[y] = EndpointPool(cells, y, 1, out own1[y]);
+                a2[y] = EndpointPool(cells, y, 2, out own2[y]);
+                if (a1[y] == null || a2[y] == null) haveAll = false;
+            }
+
             if (!haveAll)
             {
-                report.AppendLine("  (T3 풀이는 연차1·3·5 칸 (1,1)(3,1)(3,2)(5,1)(5,2)가 다 있어야 한다 — 이 모드는 건너뛴다.)");
+                report.AppendLine("  (T3 풀이는 연차1 동시1건 (1,1)과 연차5 동시2건 (5,2) 칸이, 그리고 연차2~4의 동시1·2건 칸(자기 것 또는 대표 연차3·5)이 있어야 한다 — 이 모드는 건너뛴다.)");
                 report.AppendLine();
                 return;
             }
 
-            float[] a11 = cells[(1, 1)].Cycle.ToArray(), a31 = cells[(3, 1)].Cycle.ToArray(),
-                    a32 = cells[(3, 2)].Cycle.ToArray(), a51 = cells[(5, 1)].Cycle.ToArray(),
-                    a52 = cells[(5, 2)].Cycle.ToArray();
-            float m11 = RampMean(a11), m31 = RampMean(a31), m32 = RampMean(a32), m51 = RampMean(a51), m52 = RampMean(a52);
+            // 연차6 — 3건 전환을 램프에 안 넣는다(연차6에서 한 번에). 동시3건 칸 (6,3)이 있을 때만 판수를 같이 낸다.
+            float[] a63 = cells.TryGetValue((6, 3), out EndpointCellData d63) ? d63.Cycle.ToArray() : null;
 
-            float[] pPoint = SolveT3(summer, m11, m31, m32, m51, m52, out float[] target);
-            float[] gPoint = RealizedGames(summer, pPoint, m11, m31, m32, m51, m52);
+            float m11 = RampMean(a11), m52 = RampMean(a52);
+            var m1 = new float[RampYearCount + 1];
+            var m2 = new float[RampYearCount + 1];
+            for (int y = 2; y <= 4; y++) { m1[y] = RampMean(a1[y]); m2[y] = RampMean(a2[y]); }
+
+            float[] pPoint = SolveT3(summer, m11, m1, m2, m52, out float[] target);
+            float[] gPoint = RealizedGames(summer, pPoint, m11, m1, m2, m52);
+            float g6Point = a63 != null ? summer / RampMean(a63) : float.NaN;
 
             var pBoot = new List<float>[RampYearCount];
             var gReal = new List<float>[5];
             var dropBoot = new List<float>(B);
+            var g6Boot = new List<float>(B);
+            var drop56Boot = new List<float>(B);
             for (int y = 0; y < RampYearCount; y++) pBoot[y] = new List<float>(B);
             for (int y = 0; y < 5; y++) gReal[y] = new List<float>(B);
 
-            // 시드 짝지음 — 다섯 칸의 표본 수가 같으면 같은 순번의 시드를 함께 뽑는다(위 머리 설명). 다르면 칸별 독립(구간이 넓어진다).
+            // 시드 짝지음 — 쓰는 모든 칸의 표본 수가 같으면 같은 순번의 시드를 함께 뽑는다(위 머리 설명). 다르면 칸별 독립(구간이 넓어진다).
             int nPair = a11.Length;
-            bool paired = a31.Length == nPair && a32.Length == nPair && a51.Length == nPair && a52.Length == nPair;
+            bool paired = a52.Length == nPair && (a63 == null || a63.Length == nPair);
+            for (int y = 2; y <= 4; y++) paired &= a1[y].Length == nPair && a2[y].Length == nPair;
             var idx = new int[nPair];
+            var memo = new Dictionary<float[], float>();
+
+            // 같은 배열(대표 칸을 여러 연차가 같이 쓸 때)은 한 번의 재표본에서 같은 평균을 갖게 한다.
+            float Boot(float[] arr)
+            {
+                if (memo.TryGetValue(arr, out float cached)) return cached;
+                float v = paired ? MeanAt(arr, idx) : BootMean(arr, rng);
+                memo[arr] = v;
+                return v;
+            }
 
             for (int b = 0; b < B; b++)
             {
-                float b11, b31, b32, b51, b52;
-                if (paired)
-                {
-                    for (int i = 0; i < nPair; i++) idx[i] = rng.Next(nPair);
-                    b11 = MeanAt(a11, idx); b31 = MeanAt(a31, idx); b32 = MeanAt(a32, idx);
-                    b51 = MeanAt(a51, idx); b52 = MeanAt(a52, idx);
-                }
-                else
-                {
-                    b11 = BootMean(a11, rng); b31 = BootMean(a31, rng); b32 = BootMean(a32, rng);
-                    b51 = BootMean(a51, rng); b52 = BootMean(a52, rng);
-                }
+                memo.Clear();
+                if (paired) for (int i = 0; i < nPair; i++) idx[i] = rng.Next(nPair);
 
-                float[] pb = SolveT3(summer, b11, b31, b32, b51, b52, out _);
+                float b11 = Boot(a11), b52 = Boot(a52);
+                var bm1 = new float[RampYearCount + 1];
+                var bm2 = new float[RampYearCount + 1];
+                for (int y = 2; y <= 4; y++) { bm1[y] = Boot(a1[y]); bm2[y] = Boot(a2[y]); }
+
+                float[] pb = SolveT3(summer, b11, bm1, bm2, b52, out _);
                 for (int y = 0; y < RampYearCount; y++) pBoot[y].Add(pb[y]);
 
-                float[] gb = RealizedGames(summer, pPoint, b11, b31, b32, b51, b52);
+                float[] gb = RealizedGames(summer, pPoint, b11, bm1, bm2, b52);
                 for (int y = 0; y < 5; y++) gReal[y].Add(gb[y]);
                 dropBoot.Add(MaxDrop(gb));
+
+                if (a63 != null)
+                {
+                    float g6 = summer / Boot(a63);
+                    g6Boot.Add(g6);
+                    drop56Boot.Add(gb[4] / g6);
+                }
             }
 
             report.AppendLine();
-            report.AppendLine("  T3(판수 선형 1→5) 풀이 — 연차1 1건 판수 → 연차5 2건 판수, 연차2·3은 연차3 칸 · 연차4는 연차5 칸의 끝점");
+            report.AppendLine("  T3(판수 선형 1→5) 풀이 — 연차1 1건 판수 → 연차5 2건 판수, 사이 연차는 그 연차의 끝점으로 p를 푼다");
+            report.AppendLine("  끝점 칸 — 연차2: " + (own1[2] && own2[2] ? "자기 칸" : "대표(연차3) 칸") +
+                              " · 연차3: " + (own1[3] && own2[3] ? "자기 칸" : "대표(연차3) 칸") +
+                              " · 연차4: " + (own1[4] && own2[4] ? "자기 칸" : "대표(연차5) 칸") +
+                              (a63 != null ? " · 연차6 동시3건: 자기 칸" : ""));
             report.AppendLine(paired
-                ? $"  부트스트랩 {B}번 — 시드 짝지음(다섯 칸 n={nPair} 같음)"
+                ? $"  부트스트랩 {B}번 — 시드 짝지음(쓰는 칸 전부 n={nPair} 같음)"
                 : "  ⚠ 부트스트랩 — 칸마다 n이 달라 칸별 독립으로 뽑았다(시드 상관을 못 써서 구간이 부풀어 있다)");
             report.AppendLine("  연차  p(2건 확률)  p의 90% 부트스트랩(끝점이 흔들릴 때 p를 다시 풀면)   목표 판/여름   p 고정 시 실제 판/여름 [90%]");
             for (int y = 1; y <= 5; y++)
@@ -15728,13 +15878,74 @@ namespace Bushfire.EditorTools
                     y, pPoint[y - 1], Pct(pBoot[y - 1], 0.05f), Pct(pBoot[y - 1], 0.95f), Pct(pBoot[y - 1], 0.50f),
                     target[y - 1], gPoint[y - 1], Pct(gReal[y - 1], 0.05f), Pct(gReal[y - 1], 0.95f)));
             }
-            report.AppendLine("     6          1.000  (3건 전환은 램프에 안 넣는다 — 연차6에서 한 번에 · 웹 클로드 결정 3. 연차6 판수는 이번에 안 쟀다 — 12시드 5.7)");
+
+            if (a63 != null)
+            {
+                int to63 = 0;
+                foreach (bool caught in cells[(6, 3)].Caught) if (!caught) to63++;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}  {1,10:F3}  (3건 전환 — 램프에 안 넣고 연차6에서 한 번에 · 웹 클로드 결정 3)                    {2,10}   {3,8:F1} [{4,5:F1}, {5,5:F1}]   판제한 {6}/{7}",
+                    6, 1f, "-", g6Point, Pct(g6Boot, 0.05f), Pct(g6Boot, 0.95f), to63, a63.Length));
+            }
+            else
+            {
+                report.AppendLine("     6          1.000  (3건 전환은 램프에 안 넣는다 — 연차6에서 한 번에 · 웹 클로드 결정 3. 연차6 동시3건 칸 (6,3)이 없어 이번엔 판수를 못 냈다)");
+            }
+
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  최대 낙차(연차1~5 이웃 판수 비): 점추정 {0:F2}배 · 90% 부트스트랩 [{1:F2}, {2:F2}]",
                 MaxDrop(gPoint), Pct(dropBoot, 0.05f), Pct(dropBoot, 0.95f)));
+            if (a63 != null)
+            {
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  연차5 → 6 낙차(3건 전환 · 램프 없음): 점추정 {0:F2}배 · 90% 부트스트랩 [{1:F2}, {2:F2}]  — 위 연차1~5 최대 낙차와 대 볼 것",
+                    gPoint[4] / g6Point, Pct(drop56Boot, 0.05f), Pct(drop56Boot, 0.95f)));
+            }
             report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "  p 표(소수 둘) = {{ 0, {0:F2}, {1:F2}, {2:F2}, 1, 1 }} · 옛 12시드 T3 = {{ 0, .06, .16, .34, 1, 1 }}",
                 pPoint[1], pPoint[2], pPoint[3]));
+
+            // ── 재생(renewal) 시뮬 — 「판/여름」 근사와 실제로 시작되는 판 수 ──────────────────────
+            // 위의 판/여름은 여름 ÷ 평균 주기(벤치의 원래 추정량)인데 그것은 근사다. 주기가 이봉분포(잡으면 ~21 · 못 잡으면 500)면
+            // 창이 닫히기 전에 시작되는 판 수의 기대는 S/μ + E[X²]/(2μ²)로 더 크다(재생 이론 — 마지막으로 창 안에서 시작한 판이
+            // 얼마나 긴지가 들어온다). 그래서 같은 칸의 표본에서 주기를 되뽑아 여름 창을 실제로 채워 시작 수를 센다 —
+            // 실제 한 해를 도는 Measure Season Length의 「화재」 열과 댈 기준이다. 판들은 서로 독립이라고 본다(판마다 격자를 되돌린다).
+            {
+                var sim = new System.Random(20261003);
+                const int Trials = 20000;
+                report.AppendLine();
+                report.AppendLine("  실제로 시작되는 판 수 (재생 시뮬 · 주기를 칸 표본에서 되뽑아 여름 창을 채움 · 위 p 점추정으로)");
+                report.AppendLine("  연차   S/평균주기(위 근사)   재생 시뮬 평균 [5%, 95%]   차이(실제 − 근사)");
+                int simYears = a63 != null ? 6 : 5;
+                for (int y = 1; y <= simYears; y++)
+                {
+                    float py = y <= 5 ? pPoint[y - 1] : 1f;
+                    float[] c1 = y == 1 ? a11 : (y <= 4 ? a1[y] : null);
+                    float[] c2 = y == 6 ? a63 : (y == 5 ? a52 : (y >= 2 ? a2[y] : null));
+                    float approx = y <= 5 ? gPoint[y - 1] : g6Point;
+
+                    var counts = new List<float>(Trials);
+                    float sum = 0f;
+                    for (int t = 0; t < Trials; t++)
+                    {
+                        float clock = 0f;
+                        int starts = 0;
+                        while (clock < summer && starts < 1000)
+                        {
+                            starts++;
+                            float[] pool = py >= 1f ? c2 : (py <= 0f ? c1 : (sim.NextDouble() < py ? c2 : c1));
+                            clock += pool[sim.Next(pool.Length)];
+                        }
+                        counts.Add(starts);
+                        sum += starts;
+                    }
+                    float mean = sum / Trials;
+                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  {0,4}   {1,17:F1}   {2,13:F1} [{3,4:F0}, {4,4:F0}]        {5,7:+0.0;-0.0}",
+                        y, approx, mean, Pct(counts, 0.05f), Pct(counts, 0.95f), mean - approx));
+                }
+            }
+
             report.AppendLine();
         }
 

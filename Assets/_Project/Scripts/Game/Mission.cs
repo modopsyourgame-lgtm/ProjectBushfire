@@ -292,8 +292,9 @@ namespace Bushfire.Game
             if (!grid.TryIgnite(cell.x, cell.y)) return;
             IgnitionCount = 1;
 
-            // 동시 발화도 연차의 함수다(candidate B, 계단형이라 확정값 — 램프 없음).
-            // rng는 진단용 램프 후보(SimConfig.DebugYearRamp)가 켜졌을 때만 뽑힌다 — 평소엔 안 건드린다.
+            // 동시 발화도 연차의 함수다 — 연차마다 「2건 이상이 될 확률」을 고정한 표(SimConfig의 yearTwoIgnitionChance ·
+            // yearThreeIgnitionChance, T3 · 2026-10-02)를 읽는다. 해 안에서는 확률이 안 변하고(계단형의 뜻), 확률이
+            // (0,1) 안인 해만 rng를 뽑는다 — 첫 발화 자리는 이 줄 앞에서 이미 뽑혔으므로 표가 바뀌어도 같다.
             int wanted = config.SimultaneousIgnitionsAtYear(Season.Year, rng);
             for (int attempt = 0; attempt < 60 && IgnitionCount < wanted; attempt++)
             {

@@ -43,6 +43,20 @@ MonoBehaviour:
   twoIgnitionMission: 7
   threeIgnitionMission: 11
   ignitionRampMissions: 4
+  yearTwoIgnitionChance:
+  - 0
+  - 0.08
+  - 0.17
+  - 0.62
+  - 1
+  - 1
+  yearThreeIgnitionChance:
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 1
   lightHeliWater: 900
   mediumHeliWater: 3000
   seatRetardant: 3000

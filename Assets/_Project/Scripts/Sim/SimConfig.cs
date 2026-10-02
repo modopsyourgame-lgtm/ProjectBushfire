@@ -212,6 +212,24 @@ namespace Bushfire.Sim
         // 감당된다"는 학습 구간이 세 판에 걸친다.
         [SerializeField] private int ignitionRampMissions = 4;
 
+        // ── 연차 축 동시 발화 확률표 (2026-10-02 · 웹 클로드 결정 2 — T3 「판수 선형 1→5」) ─────
+        // 연차 축(candidate B 6단)으로 옮기며 동시 발화를 확정값 {1,1,1,2,2,3}으로 못박았더니 연차3→4에서 판 수가
+        // 35.1 → 7.0으로 한 해에 떨어졌다(Probe Year Cliff Decomposition — 100%가 동시 발화 1→2 전환이고 규모는 기여 0).
+        // 옛 미션 축의 램프(RollIgnitionStep)가 바로 이 절벽을 셋에 나눠 풀려고 만든 것이었다 — 연차 축에서도 같은
+        // 방식으로 「연차마다 2건이 될 확률」을 고정한다. 해 안에서는 확률이 안 변한다(계단형의 뜻 — 해 안에서 난이도가
+        // 오르지 않는다 — 과 충돌하지 않는다). 건수 = 1 + [2건 롤] + [3건 롤], 두 롤은 독립이다. 확률이 0이나 1인 해는
+        // 난수를 안 뽑는다(첫 발화 자리가 확정값 시절과 자리 하나까지 같다).
+        //
+        // 값은 「연차1 1건 판수에서 연차5 2건 판수까지 판수가 선형으로 내려간다」는 목표 곡선(T3)에서 거꾸로 푼 것이다 —
+        // Measure Year Endpoint Sample이 푼다(값·근거는 CLAUDE.md 「T3 확정」 절). 3건 전환은 램프에 안 넣는다(연차6에서
+        // 한 번에 — 8.2 → 5.7 = 1.4배라 절벽이 아니다).
+        [Tooltip("연차 1~6에서 동시 발화가 2건 이상이 될 확률(0~1). 건수 = 1 + [2건 롤] + [3건 롤], 두 롤은 독립. " +
+                 "해 안에서는 변하지 않는다. 0이나 1인 해는 난수를 안 뽑는다. 값을 정한 근거는 CLAUDE.md 「T3 확정」.")]
+        [SerializeField] private float[] yearTwoIgnitionChance = { 0f, 0.08f, 0.17f, 0.62f, 1f, 1f };
+
+        [Tooltip("연차 1~6에서 동시 발화가 3건이 될 확률(0~1, 2건 롤과 독립). 연차6에서 한 번에 100%(3건 전환은 램프에 안 넣는다).")]
+        [SerializeField] private float[] yearThreeIgnitionChance = { 0f, 0f, 0f, 0f, 0f, 1f };
+
         [Header("항공")]
         // 헬기는 물, 고정익 SEAT는 지연제만 싣는다. 기체가 곧 전술이다(기획서 4장).
         // 물은 지금 타는 불을 끄고, 지연제는 아직 안 탄 곳을 못 타게 한다 — 사고방식이 반대다.
@@ -2010,29 +2028,52 @@ namespace Bushfire.Sim
             return count;
         }
 
-        /// <summary>
-        /// candidate B — 연차 축 동시 발화 수. 확정값이고 램프(확률적 전환 구간)가 없다 — "계단형"으로
-        /// 고른 것 자체가 그 해 안에서는 난이도가 안 흔들린다는 뜻이라 동시 발화도 같이 확정된다.
-        /// 옛 미션 축의 램프(<see cref="RollIgnitionStep"/>)는 그대로 남아 있다(벤치 전용, 위 참조) —
-        /// 실제 게임에서 "가끔 두 곳"이 사라지는 것은 계단형을 고른 결과다.
-        /// </summary>
-        private static readonly int[] YearSimultaneousIgnitions = { 1, 1, 1, 2, 2, 3 };
+        /// <summary>연차 y에서 동시 발화가 「2건 이상」이 될 확률(0~1). 표는 <see cref="yearTwoIgnitionChance"/> — 연차 밖은 가장자리 값.</summary>
+        public float TwoIgnitionChanceAtYear(int year) => Mathf.Clamp01(YearChanceAt(yearTwoIgnitionChance, year));
+
+        /// <summary>연차 y에서 동시 발화가 「3건」이 될 확률(0~1, 2건 롤과 독립).</summary>
+        public float ThreeIgnitionChanceAtYear(int year) => Mathf.Clamp01(YearChanceAt(yearThreeIgnitionChance, year));
+
+        private static float YearChanceAt(float[] table, int year)
+        {
+            if (table == null || table.Length == 0) return 0f;
+            return table[Mathf.Clamp(year, 1, table.Length) - 1];
+        }
+
+        /// <summary>연차 y에서 나올 수 있는 가장 적은 동시 발화 건수(확률이 100%인 롤만 센다) — 시작 화면 표시·벤치용.</summary>
+        public int MinSimultaneousIgnitionsAtYear(int year) =>
+            1 + (TwoIgnitionChanceAtYear(year) >= 1f ? 1 : 0) + (ThreeIgnitionChanceAtYear(year) >= 1f ? 1 : 0);
+
+        /// <summary>연차 y에서 나올 수 있는 가장 많은 동시 발화 건수(확률이 0보다 큰 롤을 다 센다) — 시작 화면 표시·벤치용.</summary>
+        public int MaxSimultaneousIgnitionsAtYear(int year) =>
+            1 + (TwoIgnitionChanceAtYear(year) > 0f ? 1 : 0) + (ThreeIgnitionChanceAtYear(year) > 0f ? 1 : 0);
+
+        /// <summary>시작 화면 미리보기용 글자 — 확률 구간이면 「1~2건」, 확정이면 「2건」.</summary>
+        public string SimultaneousIgnitionsLabelAtYear(int year)
+        {
+            int min = MinSimultaneousIgnitionsAtYear(year), max = MaxSimultaneousIgnitionsAtYear(year);
+            return min == max ? $"{max}건" : $"{min}~{max}건";
+        }
 
         /// <summary>
-        /// 진단 전용 — 연차별 판수 절벽(연차3→4)이 규모 몫인지 동시 발화 몫인지 가르는 실험에서만
-        /// 쓴다(<c>Probe Year Cliff Decomposition</c>). null이면 평소대로 <see cref="YearSimultaneousIgnitions"/>를
-        /// 쓴다. 값을 넣으면 연차와 무관하게 그 값을 강제한다 — 실제 플레이 경로(<c>Mission.TickStandby</c>)는
-        /// 이 값을 모르고 그대로 <see cref="YearSimultaneousIgnitions"/>를 읽는다.
+        /// 진단 전용 — 연차별 판수 절벽(연차3→4)이 규모 몫인지 동시 발화 몫인지 가르는 실험과 끝점 측정에서만
+        /// 쓴다(<c>Probe Year Cliff Decomposition</c> · <c>Measure Year Endpoint Sample</c>). null이면 평소대로
+        /// 확률표(<see cref="yearTwoIgnitionChance"/> · <see cref="yearThreeIgnitionChance"/>)를 쓴다. 값을 넣으면 연차와
+        /// 무관하게 그 값을 강제한다 — 실제 플레이 경로(<c>Mission.TickStandby</c>)는 이 값을 모르고 표를 읽는다.
         /// </summary>
         public static int? DebugForceSimultaneous = null;
 
+        /// <summary>
+        /// rng 없는 판 — 확률 구간은 올림해 <b>최대치</b>를 돌려준다(옛 <see cref="SimultaneousIgnitionsAt"/>과 같은 규칙 ·
+        /// 벤치·표시용). 실제 발화는 rng를 받는 판이 정한다.
+        /// </summary>
         public int SimultaneousIgnitionsAtYear(int year) =>
-            DebugForceSimultaneous ?? YearSimultaneousIgnitions[Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1];
+            DebugForceSimultaneous ?? MaxSimultaneousIgnitionsAtYear(year);
 
         /// <summary>
-        /// 진단 전용 — 연차 축에 확률 램프를 넣으면 판 수 곡선이 어떻게 퍼지는지 후보별로 재는 실험에서만
-        /// 쓴다(<c>Measure Year Ignition Mixture</c> · <c>Probe Year Ramp Wiring</c>). null이면 평소대로
-        /// 확정값(<see cref="YearSimultaneousIgnitions"/>)이다 — 후보를 고르기 전까지 실제 게임은 안 바뀐다.
+        /// 진단 전용 — 확률표를 갈아 끼워 다른 램프 모양의 판 수 곡선을 재는 실험에서만 쓴다
+        /// (<c>Measure Year Ignition Mixture</c> · <c>Probe Year Ramp Wiring</c>). null이면 평소대로 확률표다.
+        /// 값이 있으면 확률표 대신 이것을 읽는다 — 정한 표(2026-10-02 T3)와 다른 모양을 시험할 때 코드·애셋을 안 건드리려는 것이다.
         ///
         /// 연차마다 「2건 이상이 될 확률」·「3건이 될 확률」을 고정한다(옛 <see cref="RollIgnitionStep"/>과
         /// 같은 방식 — 해 안에서는 확률이 안 변한다). 건수 = 1 + [2건 롤] + [3건 롤]이고 두 롤은 독립이다.
@@ -2052,20 +2093,22 @@ namespace Bushfire.Sim
         public static YearIgnitionRamp DebugYearRamp = null;
 
         /// <summary>
-        /// rng를 받는 판. <see cref="DebugYearRamp"/>가 없거나 <see cref="DebugForceSimultaneous"/>가 걸려 있으면
-        /// 확정값 판(<see cref="SimultaneousIgnitionsAtYear(int)"/>)과 같고 rng를 안 뽑는다. 램프가 있어도
-        /// 확률이 (0,1) 안일 때만 rng를 뽑는다 — 0이나 1인 해는 난수 흐름을 안 건드려 첫 발화 자리가
-        /// 확정값과 자리 하나까지 같다(옛 <see cref="RollIgnitionStep"/>과 같은 성질).
+        /// rng를 받는 판 — <b>실제 게임이 부르는 것</b>(<c>Mission.TickStandby</c>). <see cref="DebugForceSimultaneous"/>가 걸려
+        /// 있으면 그 값이고 rng를 안 뽑는다. 아니면 건수 = 1 + [2건 롤] + [3건 롤] — 확률은 <see cref="DebugYearRamp"/>가 있으면
+        /// 그것, 없으면 확률표다. 확률이 (0,1) 안일 때만 rng를 뽑는다 — 0이나 1인 해는 난수 흐름을 안 건드려 첫 발화 자리가
+        /// 확정값 시절과 자리 하나까지 같다(옛 <see cref="RollIgnitionStep"/>과 같은 성질).
         /// </summary>
         public int SimultaneousIgnitionsAtYear(int year, System.Random rng)
         {
-            YearIgnitionRamp ramp = DebugYearRamp;
-            if (ramp == null || DebugForceSimultaneous != null) return SimultaneousIgnitionsAtYear(year);
+            if (DebugForceSimultaneous != null) return DebugForceSimultaneous.Value;
 
-            int i = Mathf.Clamp(year, 1, YearSimultaneousIgnitions.Length) - 1;
+            YearIgnitionRamp ramp = DebugYearRamp;
+            float two = ramp != null ? YearChanceAt(ramp.TwoChance, year) : TwoIgnitionChanceAtYear(year);
+            float three = ramp != null ? YearChanceAt(ramp.ThreeChance, year) : ThreeIgnitionChanceAtYear(year);
+
             int count = 1;
-            if (RollChance(ramp.TwoChance[i], rng)) count++;
-            if (RollChance(ramp.ThreeChance[i], rng)) count++;
+            if (RollChance(two, rng)) count++;
+            if (RollChance(three, rng)) count++;
             return count;
         }
 

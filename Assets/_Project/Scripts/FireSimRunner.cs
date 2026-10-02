@@ -1112,7 +1112,7 @@ namespace Bushfire
             int previewYear = config.YearForMissionEquivalent(missionNumber);
             GUILayout.Label($"      → 미션 {missionNumber}(연차 {previewYear}) · 화재 규모 " +
                             $"×{config.FireScaleAtYear(previewYear):F2} · " +
-                            $"동시 발화 {config.SimultaneousIgnitionsAtYear(previewYear)}건");
+                            $"동시 발화 {config.SimultaneousIgnitionsLabelAtYear(previewYear)}");
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
