@@ -15452,8 +15452,15 @@ namespace Bushfire.EditorTools
         private static int EnvIntOr(string name, int fallback) =>
             int.TryParse(System.Environment.GetEnvironmentVariable(name), out int v) ? v : fallback;
 
+        /// <param name="keepShadow">
+        /// false(기본)면 방치 그림자(<see cref="NeglectShadow"/> — 정산의 수익 시간 계수용 자, 판당 최대 480게임분을 한 번
+        /// 더 시뮬)를 끈다. 이 측정은 <b>주기</b>(<c>CycleGameMinutes</c>)만 보고 점수는 안 쓰는데, 그림자가 판당 스레드
+        /// 시간의 대부분(~90초 중 ~80초)을 먹었다(2026-10-02 첫 시도에서 시간당 ~330판 대신 ~16판). 그림자는 시뮬 상태를
+        /// 안 건드리는 반사실이라(Mission 난수 · 격자 · 유닛과 무관) 주기가 같아야 한다 — 같은 시드의 켬/끔 주기가 자리 하나까지
+        /// 같은지 <c>ENDPOINT_SHADOW=1</c>로 대조해 확인했다(CLAUDE.md 「끝점 큰 표본」).
+        /// </param>
         private static ScoreParts[] RunEndpointBatch(Game.ShopCatalog catalog, int year, int k, bool gameMap,
-                                                     int baseSeed, int n, int wave)
+                                                     int baseSeed, int n, int wave, bool keepShadow)
         {
             SimConfig.DebugForceSimultaneous = k;
             SimConfig.DebugYearRamp = null;
@@ -15469,6 +15476,12 @@ namespace Bushfire.EditorTools
                     seeds[i] = seed;
                     // game: 지도는 애셋 시드(-1 = 안 덮음) 그대로, 발화 시드만 seed. wide: 지도 시드 = 발화 시드 = seed.
                     configs[i] = BuildMissionConfig(gameMap ? -1 : seed, 1f, 6f, 0.55f, true);
+                    if (!keepShadow)
+                    {
+                        var shadowOff = new SerializedObject(configs[i]);
+                        shadowOff.FindProperty("revenueTimeScaleFraction").floatValue = 0f;
+                        shadowOff.ApplyModifiedPropertiesWithoutUndo();
+                    }
                     profiles[i] = SeasonFleet.ProfileForYear(catalog, year);
                 }
 
@@ -15763,6 +15776,7 @@ namespace Bushfire.EditorTools
 
                 int baseSeed = EnvIntOr("ENDPOINT_BASE", gameMap ? 20001 : 1001);
                 int wave = EnvIntOr("ENDPOINT_WAVE", 32);
+                bool keepShadow = EnvIntOr("ENDPOINT_SHADOW", 0) == 1;   // 1 = 방치 그림자 켬(대조용) — RunEndpointBatch 주석 참조
                 string cellsSpec = EnvOr("ENDPOINT_CELLS", "1:1:64,3:1:64,3:2:64,5:1:64,5:2:64");
 
                 var plan = new List<(int year, int k, int n)>();
@@ -15788,7 +15802,7 @@ namespace Bushfire.EditorTools
                 Debug.Log($"[끝점] 모드={mode} (" +
                           (gameMap ? $"지도 = 애셋 시드 {gameMapProbe.Seed} 고정 · 발화 시드 {baseSeed}~"
                                    : $"지도 시드 = 발화 시드 = {baseSeed}~") +
-                          $") · 병렬도 {BenchParallelDegree} · 묶음 {wave} · 칸 {plan.Count}개 \"{cellsSpec}\"");
+                          $") · 병렬도 {BenchParallelDegree} · 묶음 {wave} · 방치 그림자 {(keepShadow ? "켬" : "끔")} · 칸 {plan.Count}개 \"{cellsSpec}\"");
 
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var cells = new Dictionary<(int year, int k), EndpointCellData>();
@@ -15796,7 +15810,7 @@ namespace Bushfire.EditorTools
 
                 foreach ((int year, int k, int n) cell in plan)
                 {
-                    ScoreParts[] runs = RunEndpointBatch(catalog, cell.year, cell.k, gameMap, baseSeed, cell.n, wave);
+                    ScoreParts[] runs = RunEndpointBatch(catalog, cell.year, cell.k, gameMap, baseSeed, cell.n, wave, keepShadow);
 
                     var data = new EndpointCellData();
                     var raw = new StringBuilder();
