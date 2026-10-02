@@ -75,6 +75,11 @@ namespace Bushfire.EditorTools
         /// 옛(버그 있던 세계) T20 3바퀴 수렴값 17943,17951,23353,20973,11635,15437과 비교하면
         /// 연차2·3·4만 달라졌다(18171·18177·14443) — 물탱크·살수가 이제 연차2부터 정상적으로
         /// 팔리면서 편성이 나아진 몫이다. lap2를 돌려 수렴을 확인할 차례.
+        ///
+        /// ⚠ <b>연차4 칸(14,443)은 낡았다 — 헬기 없는 편성으로 쟀다.</b> 이 파일이 겨울 게이트를 게임보다 한 해
+        /// 늦게 읽던 때(2026-10-02 정렬 전)의 값이라 연차4 편성이 경헬·중형 0이었다. 정렬 뒤 연차4 편성은
+        /// 헬기가 있으므로 판당 획득이 달라질 것이다 — <c>Measure Season Budget</c>을 다시 돌려야 채워진다
+        /// (웹 클로드 순서: 램프·큰 표본이 정해진 뒤 한 번만). 연차1~3·5·6은 안 바뀐다(게이트 품목이 헬기뿐).
         /// </summary>
         private static readonly float[] EarnedPerMissionAtBoundary = { 17943f, 18171f, 18177f, 14443f, 21852f, 15437f };
 
@@ -85,8 +90,14 @@ namespace Bushfire.EditorTools
         /// 크게 다르다(24.7·15.1 → 35.1·35.1). 연차3→4 절벽(35.1→7.0)은 규모가 아니라 동시 발화
         /// 1→2건 전환이 전부다(Probe Year Cliff Decomposition 실측 — 규모만 올리면 35.1 그대로,
         /// 동시 발화만 올리면 7.0 그대로).
+        ///
+        /// ⚠ <b>연차4 = 8.4(옛 7.0)</b> — 이 파일의 게이트를 게임에 맞춘 뒤의 값이다(2026-10-02). v4의 7.0은 헬기
+        /// 없는 편성으로 쟀다. 8.4는 같은 추정량(여름 ÷ 평균 주기)을 연차4 규모·동시2건에 <b>헬기 편성</b>
+        /// (연차5의 것 = 정렬 뒤 연차4의 것)으로 돌린 what-if 실측(<c>RAMP_YEARS=4 RAMP_FLEET_SHIFT=1</c>,
+        /// 주기 257.2게임분)이다 — 시드 12개 부트스트랩 구간은 7.0의 [5.1, 11.3]과 같은 폭이다. 큰 표본·램프 확정
+        /// (웹 클로드 순서)이 끝나면 이 줄 전체가 램프 혼합 곡선으로 바뀐다.
         /// </summary>
-        private static readonly float[] GamesPerYear = { 34.5f, 35.1f, 35.1f, 7.0f, 8.2f, 5.7f };
+        private static readonly float[] GamesPerYear = { 34.5f, 35.1f, 35.1f, 8.4f, 8.2f, 5.7f };
 
         /// <summary>
         /// 연차별 한 해 총 획득 = 그 연차 경계 미션의 판당 획득 × 그 연차의 판수.
@@ -182,6 +193,24 @@ namespace Bushfire.EditorTools
         /// </summary>
         public static PlayerProfile ProfileForYear(ShopCatalog catalog, int year)
         {
+            return BuildFleet(catalog, year,
+                done => SeasonClock.ShopUnlockYearFor(fireSeason: false, done));
+        }
+
+        /// <summary>
+        /// <see cref="ProfileForYear"/>의 몸통. 겨울 구매가 어느 연차 게이트를 보는지(<paramref name="winterGateYear"/>)만
+        /// 바깥에서 받는다 — <b>실제 경로는 <see cref="SeasonClock.ShopUnlockYearFor"/>뿐이다.</b> 인자로 뺀 것은
+        /// <c>Probe Fleet Gate Alignment</c>가 「일부러 한 해 늦은 규칙」 대조군을 같은 몸통에 태워, 그 프로브가
+        /// 어긋남을 실제로 잡는지 보이게 하려는 것이다(통과만 보면 계기가 도는지 모른다).
+        ///
+        /// 2026-10-02 정정 — 옛 코드는 겨울 구매에 <c>profile.CurrentYear = done</c>을 넣었다. 게임
+        /// (<see cref="SeasonClock.ShopUnlockYear"/>)은 2026-09-30에 겨울 게이트를 <c>Year + 1</c>로 고쳤는데
+        /// 여기는 안 따라가서, 벤치가 게임보다 <b>한 해 늦게</b> 헬기를 샀다(연차4 편성 = 경헬·중형 0,
+        /// 연차5에야 3/2 — Season Budget lap2). 그 사이 문서가 「이미 같은 가정」이라고 적었던 것은 코드를
+        /// 읽지 않고 추론으로 쓴 거짓이었다.
+        /// </summary>
+        internal static PlayerProfile BuildFleet(ShopCatalog catalog, int year, System.Func<int, int> winterGateYear)
+        {
             var profile = new PlayerProfile(catalog);
             if (catalog == null) return profile;
 
@@ -190,14 +219,15 @@ namespace Bushfire.EditorTools
 
             for (int done = 1; done < upTo; done++)
             {
-                // 그 해가 끝나는 시점의 연차를 채운다 — 해금 게이트(ShopItem.unlockYear)가
-                // SpendAll 중에 "지금 연차에서 이게 열렸나"를 이걸로 본다.
-                profile.CurrentYear = done;
+                // 연차 done이 끝난 뒤의 겨울에 산다. 해금 게이트(ShopItem.unlockYear)가 SpendAll 중에
+                // "지금 연차에서 이게 열렸나"를 이 값으로 본다 — 겨울이라 done이 아니라 다음 연차다.
+                profile.CurrentYear = winterGateYear(done);
                 profile.Earn(EarnedPerYear[done - 1]);
                 SpendAll(profile, ref prefixIndex);
             }
 
-            profile.CurrentYear = upTo;
+            // 연차 upTo 여름이 막 시작한 시점 — 게이트 연차는 연차 자체다.
+            profile.CurrentYear = SeasonClock.ShopUnlockYearFor(fireSeason: true, upTo);
             return profile;
         }
 
@@ -215,7 +245,7 @@ namespace Bushfire.EditorTools
         /// 살 수 있는 만큼 산다. 앞 순서를 먼저 훑고, 그 뒤로는 가장 싼 다음
         /// 레벨을 계속 집는다 — 남은 점수를 놀리지 않기 위한 규칙이다.
         /// </summary>
-        private static void SpendAll(PlayerProfile profile, ref int prefixIndex)
+        internal static void SpendAll(PlayerProfile profile, ref int prefixIndex)
         {
             // 1) 정해 둔 순서. 앞엣것을 못 사면 뒤로 안 넘어간다 — 순서가 정책이다.
             while (prefixIndex < Prefix.Length)

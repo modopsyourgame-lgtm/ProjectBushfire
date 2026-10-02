@@ -5120,6 +5120,119 @@ namespace Bushfire.EditorTools
             Debug.Log(report.ToString());
         }
 
+        /// <summary>
+        /// SeasonFleet(벤치)과 실제 게임이 <b>같은 연차에 같은 편성</b>을 내는지 댄다
+        /// (2026-10-02 · 웹 클로드 결정 1 — 「SeasonFleet을 게임에 맞춘다」).
+        ///
+        /// 왜 필요한가 — 겨울 상점이 다음 연차 게이트를 본다는 규칙을 게임(<c>SeasonClock.ShopUnlockYear</c>)과
+        /// 벤치(<c>SeasonFleet.ProfileForYear</c>의 겨울 구매)가 각자 알고 있다가, 2026-09-30에 게임만 고쳐서
+        /// 벤치가 헬기를 한 해 늦게 사는 채로 남았다. 그것을 잡는 계기가 아무것도 없었다(Probe Year Unlock Gate는
+        /// 게임 경로만 본다).
+        ///
+        /// 어떻게 — <b>게임 경로</b>는 실제 <c>SeasonClock</c>을 <c>Advance()</c>로 굴려(여름 → 겨울 → 여름 …) 겨울마다
+        /// 러너의 겨울 상점이 읽는 값(<c>clock.ShopUnlockYear</c>)을 프로필에 넣고 같은 구매 정책(SpendAll)을 돌린다.
+        /// <b>벤치 경로</b>는 <c>SeasonFleet.ProfileForYear</c> 그대로. 둘의 연차별 편성(전 품목 레벨 + 게이트 연차)이 같아야 한다.
+        /// 거기에 <b>대조군</b> — 옛 규칙(겨울에도 <c>CurrentYear = done</c>)을 같은 몸통(<c>BuildFleet</c>)에 태워, 이 프로브가
+        /// 한 해 늦은 규칙을 실제로 잡는지(연차4에서 어긋나야 한다) 매번 같이 보인다. 통과만 보면 계기가 도는지 모른다.
+        /// 마지막으로 설계 의도 — 헬기는 연차4부터 편성에 있어야 하고(unlockYear 4) 그 전에는 없어야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fleet Gate Alignment")]
+        public static void RunFleetGateAlignmentProbe()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>(
+                "Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) { Debug.LogError("[편성 게이트] ShopCatalog.asset을 못 찾았다."); return; }
+
+            SimConfig config = BuildMissionConfig(LargeFireSeeds[0], 1f, 6f, 0.55f, true);
+            if (config == null) return;
+
+            var kinds = (Game.UpgradeKind[])System.Enum.GetValues(typeof(Game.UpgradeKind));
+
+            // 전 품목 레벨 + 게이트 연차 — 편성이 한 칸이라도 다르면 문자열이 달라진다.
+            string Signature(Game.PlayerProfile p)
+            {
+                var sb = new StringBuilder();
+                foreach (Game.UpgradeKind kind in kinds)
+                    sb.Append(kind).Append('=').Append(p.LevelOf(kind)).Append(' ');
+                sb.Append("gate=").Append(p.CurrentYear);
+                return sb.ToString();
+            }
+
+            // 표에 찍는 짧은 모양 — Season Budget 표의 열 순서(소방차/대원/경헬/중형/물탱크/살수/이동).
+            string Fleet(Game.PlayerProfile p) => string.Format(CultureInfo.InvariantCulture,
+                "{0}/{1}/{2}/{3}/{4}/{5}/{6}",
+                p.TruckCountFor(config), p.CrewSquadCount, p.LightHeliCount, p.MediumHeliCount,
+                p.LevelOf(Game.UpgradeKind.TankCapacity), p.LevelOf(Game.UpgradeKind.SprayRate),
+                p.LevelOf(Game.UpgradeKind.MoveSpeed));
+
+            // 게임 경로 — 실제 SeasonClock을 굴려 러너의 겨울 상점이 읽는 값으로 산다.
+            Game.PlayerProfile GamePath(int year)
+            {
+                var clock = new Game.SeasonClock(config);          // 연차1 여름
+                var p = new Game.PlayerProfile(catalog);
+                int prefixIndex = 0;
+
+                for (int done = 1; done < year; done++)
+                {
+                    clock.Advance();                               // 여름 done → 겨울 done
+                    p.CurrentYear = clock.ShopUnlockYear;          // FireSimRunner.DrawShop이 읽는 그 값
+                    p.Earn(SeasonFleet.EarnedPerYear[done - 1]);
+                    SeasonFleet.SpendAll(p, ref prefixIndex);
+                    clock.Advance();                               // 겨울 done → 여름 done+1
+                }
+
+                p.CurrentYear = clock.ShopUnlockYear;              // 연차 year 여름이 막 시작한 시점
+                return p;
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine("[편성 게이트] 게임 경로(실제 SeasonClock → 겨울 상점) 대 벤치 경로(SeasonFleet.ProfileForYear) · " +
+                              "대조군 = 옛 규칙(겨울에도 CurrentYear = 연차 · 한 해 늦음)");
+            report.AppendLine("  연차   게임 경로            벤치 경로            옛 규칙(대조군)       게임=벤치  헬기 기대  대조군");
+            report.AppendLine("        (소방차/대원/경헬/중형/물탱크/살수/이동)");
+
+            bool allOk = true;
+            bool controlCaught = false;
+
+            for (int y = 1; y <= SeasonFleet.MaxYear; y++)
+            {
+                Game.PlayerProfile game = GamePath(y);
+                Game.PlayerProfile bench = SeasonFleet.ProfileForYear(catalog, y);
+                Game.PlayerProfile lagged = SeasonFleet.BuildFleet(catalog, y, done => done);
+
+                bool same = Signature(game) == Signature(bench);
+                bool hasHeli = bench.LightHeliCount + bench.MediumHeliCount > 0;
+                bool heliExpected = y >= 4;                        // unlockYear 4(candidate B — 미션7 문턱)
+                bool heliOk = hasHeli == heliExpected;
+                bool laggedDiffers = Signature(lagged) != Signature(game);
+
+                // 대조군은 헬기가 처음 열리는 연차(4)에서 어긋나야 한다 — 거기서 안 어긋나면 이 프로브가 눈이 먼 것이다.
+                if (y == 4) controlCaught = laggedDiffers;
+
+                allOk &= same && heliOk;
+
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  {0,4}   {1,-19}  {2,-19}  {3,-19}   {4,-8}  {5,-8}  {6}",
+                    y, Fleet(game), Fleet(bench), Fleet(lagged),
+                    same ? "같음 ✔" : "✘ 다름",
+                    heliOk ? $"{(heliExpected ? "있음" : "없음")} ✔" : $"✘ ({(hasHeli ? "있음" : "없음")})",
+                    y == 4 ? (laggedDiffers ? "어긋남(잡힘 ✔)" : "✘ 안 잡힘") : (laggedDiffers ? "어긋남" : "같음")));
+            }
+
+            report.AppendLine();
+            report.AppendLine(allOk
+                ? "  ✔ 게임 경로와 벤치 경로가 연차1~6 전부 같은 편성을 낸다 · 헬기는 연차4부터 있다."
+                : "  ✘ 게임과 벤치의 편성이 어긋난다 — SeasonFleet이 SeasonClock.ShopUnlockYearFor를 안 읽거나 SeasonClock이 바뀌었다.");
+            report.AppendLine(controlCaught
+                ? "  ✔ 대조군(옛 규칙)이 연차4에서 어긋나 이 프로브가 한 해 늦은 규칙을 실제로 잡는다."
+                : "  ✘ 대조군이 연차4에서 안 어긋난다 — 이 프로브가 한 해 늦은 규칙을 못 잡는다. 위 ✔를 믿지 말 것.");
+
+            if (!allOk || !controlCaught)
+                Debug.LogError(report.ToString());
+            else
+                Debug.Log(report.ToString());
+        }
+
         /// <remarks>
         /// 편성 무관 — 클릭 판정만 본다. 유닛은 발판이다.
         /// </remarks>
@@ -14934,7 +15047,11 @@ namespace Bushfire.EditorTools
             report.AppendLine("── 1. 끝점 — 연차 y의 규모·편성에서 동시 발화를 k건으로 강제했을 때 ──");
             report.AppendLine("  연차  규모  동시   평균주기  ±SD(시드)  판/여름  잡은판/전체   v4 기준선(확정값 대각)");
 
-            float[] v4Diagonal = { 34.5f, 35.1f, 35.1f, 7.0f, 8.2f, 5.7f };
+            // 기준선 — 연차4는 SeasonFleet이 게이트를 게임에 맞춘 뒤(2026-10-02) 8.4다. v4의 7.0은 헬기 없는 편성으로
+            // 쟀다(RAMP_FLEET_SHIFT what-if 실측이 8.4). 정렬 전 편성으로 돈 옛 원자료 로그를 RAMP_REPLAY로 재생하면
+            // 연차4가 7.0으로 나오므로 그것도 통과로 받되 이름을 붙여 읽는다(어느 편성의 값인지 숨기지 않는다).
+            float[] v4Diagonal = { 34.5f, 35.1f, 35.1f, 8.4f, 8.2f, 5.7f };
+            const float LaggedFleetYear4 = 7.0f;
             int[] diagonalK = { 1, 1, 1, 2, 2, 3 };
             bool diagonalOk = true;
 
@@ -14956,9 +15073,13 @@ namespace Bushfire.EditorTools
                     if (diagonalK[y - 1] == k)
                     {
                         bool same = Mathf.Abs(games - v4Diagonal[y - 1]) <= 0.06f;
-                        if (!same) diagonalOk = false;
-                        baseline = string.Format(CultureInfo.InvariantCulture,
-                            "{0:F1} {1}", v4Diagonal[y - 1], same ? "✔" : "✘");
+                        bool laggedMatch = y == 4 && !same && Mathf.Abs(games - LaggedFleetYear4) <= 0.06f;
+                        if (!same && !laggedMatch) diagonalOk = false;
+                        baseline = laggedMatch
+                            ? string.Format(CultureInfo.InvariantCulture,
+                                "{0:F1} ✔ (정렬 전 헬기 없는 편성 · 정렬 뒤 기준선 {1:F1})", LaggedFleetYear4, v4Diagonal[y - 1])
+                            : string.Format(CultureInfo.InvariantCulture,
+                                "{0:F1} {1}", v4Diagonal[y - 1], same ? "✔" : "✘");
                     }
 
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,

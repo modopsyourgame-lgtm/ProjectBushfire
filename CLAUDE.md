@@ -528,7 +528,7 @@ Light·Dark의 잡음 바닥이다.** 최대 확대에서는 반대로 Light가 
 | Perlin은 0.5 근처에 몰린다 | `forestPatchThreshold` 툴팁 | 연료 밴드 누적표 | 건물 0채 |
 | 표시 과장 하한이 0.05다 | `SimConfig.cs`의 Clamp | 애셋·인스펙터 | 0.1이 0.2로 |
 | `Total`은 `Max(0,…)`로 잘린다 | `Measure Unit Speed` 주석 | 벤치 26곳 | 0점 오독 |
-| 겨울 상점은 다음 연차 게이트를 본다(연차 y 편성 = 연차 y-1 겨울에 산 것) | `SeasonClock.ShopUnlockYear`(게임 — 고친 뒤) | `SeasonFleet.ProfileForYear`(`CurrentYear = done`, 벤치 — 안 고침) | 벤치 편성이 게임보다 한 해 늦게 헬기를 산다 — 연차4 수치가 헬기 없는 편성으로 잰 값(2026-09-30, 게임만 고쳐서 생겼다. 처음엔 방향을 반대로 적었다) |
+| 겨울 상점은 다음 연차 게이트를 본다(연차 y 편성 = 연차 y-1 겨울에 산 것) | `SeasonClock.ShopUnlockYear`(게임 — 9/30에 고침) | `SeasonFleet.ProfileForYear`(벤치 — 10/02까지 `CurrentYear = done`으로 **따로** 알았다) | 벤치 편성이 게임보다 한 해 늦게 헬기를 산다 — 연차4 수치가 헬기 없는 편성으로 잰 값(2026-09-30, 게임만 고쳐서 생겼다. 처음엔 방향을 반대로 적었다). **10/02에 규칙을 `SeasonClock.ShopUnlockYearFor` 하나로 올려 닫았다** — 어긋남은 `Probe Fleet Gate Alignment`가 잡는다(대조군 포함) |
 
 **고치는 방향은 주석을 늘리는 것이 아니라 아는 곳을 하나로 만드는 것이다.**
 - 값이면 프로퍼티 하나로 모은다(`NetTotal`이 그것이다)
@@ -1623,7 +1623,7 @@ v4로 다시 돌렸다 — **v3와 v4가 자리 하나까지 같다.** 연차 �
 갱신했다 — 더는 자리표시자가 아니다.
 
 **⚠ 같은 날 저녁 정정 둘 (아래 「연차 축 동시 발화 램프 후보」·「겨울 상점이 한 해 늦게 열렸다」 절).** (1) 연차4의 7.0은 **헬기 없는 편성** 값이다 —
-`SeasonFleet`이 게이트를 한 해 늦게 열어서다. 헬기 편성 what-if는 8.4판. (2) 연차1~3의 35는 **판제한까지 가는 시드 1개(시드 5)가 정한 값**이라 시드 12개 복원추출 90% 구간이 15~101이다
+`SeasonFleet`이 게이트를 한 해 늦게 열어서다(**2026-10-02에 게임에 맞춰 닫았다** — 정렬 뒤 연차4 = 8.4판, `GamesPerYear[3]` 갱신). 헬기 편성 what-if는 8.4판. (2) 연차1~3의 35는 **판제한까지 가는 시드 1개(시드 5)가 정한 값**이라 시드 12개 복원추출 90% 구간이 15~101이다
 (판제한 확률 8.3% = 1/12에서 나온 35판이 4%면 53판, 16%면 22판). 이 표의 절대 수준을 인용할 때는 그 구간을 같이 적을 것.
 
 ### 연차3→4 절벽 — 100%가 동시 발화 전환이고 규모는 기여 0이다 (2026-09-30 · `Probe Year Cliff Decomposition`)
@@ -1659,8 +1659,9 @@ v4로 다시 돌렸다 — **v3와 v4가 자리 하나까지 같다.** 연차 �
 될 확률」을 고정해 여러 해에 나눠 올리자 — 후보(연차2~5에 확률을 어떻게 배분하나, 3건 전환도)를 내고 각각 판 수 곡선을
 `Summer Length`로 재라. **후보만 냈다. 어느 것도 고르지 않았고 게임 코드의 확정값(`YearSimultaneousIgnitions`)은 안 바꿨다.**
 
-**⚠ 이 절의 연차4 칸(끝점 · 후보 곡선)은 헬기 없는 편성으로 잰 값이다.** `SeasonFleet`이 헬기 게이트를 게임보다 한 해 늦게 열기 때문이다
-(아래 「겨울 상점이 한 해 늦게 열렸다」 절의 정정 — 처음 이 절을 쓸 때 몰랐다). 연차4에 헬기 편성을 넣은 what-if는 이 절 끝의
+**⚠ 이 절의 연차4 칸(끝점 · 후보 곡선)은 헬기 없는 편성으로 잰 값이다.** `SeasonFleet`이 헬기 게이트를 게임보다 한 해 늦게 열기 때문이었다
+(아래 「겨울 상점이 한 해 늦게 열렸다」 절의 정정 — 처음 이 절을 쓸 때 몰랐다. **그 정렬은 2026-10-02에 끝났다** — 이 절의 연차4 칸은 정렬 전 값으로
+남고, 정렬 뒤 값은 큰 표본 측정이 채운다). 연차4에 헬기 편성을 넣은 what-if는 이 절 끝의
 「연차4 편성 what-if」에 있다. 연차1~3·5·6은 안 바뀐다.
 
 **옛 램프는 바로 이 절벽을 풀려고 만든 것이다.** 3cd8b58(8/21 「동시 발화를 규모에서 분리한다: 계단을 경사로로」)이
@@ -1786,7 +1787,7 @@ T 후보의 연차4 p뿐이다(연차4 조회표 행이 연차5·6 행과 같아
 `RAMP_FLEET_SHIFT=1`이면 편성만 한 해 뒤 것을 쓴다(what-if). `Measure Year Ignition Mixture (real-path check)` · `Probe Year Ramp Wiring`.
 이번 실측은 복사본 둘에 나눠 돌렸다(연차1~4 68분 · 연차5·6 30분, 실제 경로 검증 33분, 연차4 what-if 13분).
 
-### 겨울 상점이 한 해 늦게 열렸다 — 게임 쪽은 `SeasonClock.ShopUnlockYear`로 고쳤고, ⚠ 벤치(`SeasonFleet`) 쪽은 아직 한 해 늦다 (2026-09-30 · 같은 날 저녁 정정)
+### 겨울 상점이 한 해 늦게 열렸다 — 게임은 9/30에, 벤치(`SeasonFleet`)는 10/02에 같은 함수 `SeasonClock.ShopUnlockYearFor`를 읽게 고쳤다 (2026-09-30 발견 · 2026-10-02 닫음)
 
 **증상.** Season Budget lap2 편성 표에서 경헬·중형이 게이트가 열리는 연차4가 아니라 연차5에야 나타났다
 (연차4 편성 6/4/0/0/5/4/4 · 연차5 6/4/3/2/5/4/4).
@@ -1796,23 +1797,47 @@ T 후보의 연차4 p뿐이다(연차4 조회표 행이 연차5·6 행과 같아
    여름으로 돌아갈 때만 오르므로(`SeasonClock.Advance()`), "겨울 연차3"(다음 여름이 연차4인 그 겨울)에도
    `CurrentYear`가 여전히 3이라 연차4 게이트가 겨울 내내 안 열렸다 — 겨울이 통째로 "다음 해를 준비하는 자리"라는
    뜻과 어긋났다. **고쳤다.**
-2. **벤치 쪽** — `SeasonFleet.ProfileForYear`가 연차 `done`이 끝난 겨울의 구매에 `profile.CurrentYear = done`을 넣는다
-   (`SeasonFleet.cs:195`). 표의 증상은 이쪽 것이다 — `DrawShop`은 벤치가 안 지나므로 (1)을 고쳐도 표는 안 움직인다.
-   **아직 안 고쳤다.**
+2. **벤치 쪽** — `SeasonFleet.ProfileForYear`가 연차 `done`이 끝난 겨울의 구매에 `profile.CurrentYear = done`을 넣었다.
+   표의 증상은 이쪽 것이다 — `DrawShop`은 벤치가 안 지나므로 (1)을 고쳐도 표는 안 움직인다.
+   **고쳤다(2026-10-02 · 웹 클로드 결정 1)** — 아래 「고친 모양」.
 
 고치기 전에는 (1)과 (2)가 같은 쪽(한 해 늦게)으로 일치했다. (1)만 고쳐서 **둘이 어긋났다** — 처음에 「`SeasonFleet`는 이미 같은 가정이라
 저절로 맞다」고 적은 것은 틀렸다(코드를 읽지 않고 추론으로 「확인했다」고 적었다. 2026-09-30 저녁 램프 후보 보고를 검토하다 편성표의
 `경헬 0 · 중형 0` 연차4 행과 끝점의 연차4→5 변화가 안 맞는 것으로 잡혔다).
 
 ```
-SeasonClock.ShopUnlockYear        IsFireSeason ? Year : Year + 1. 겨울엔 다음 연차를 본다           (게임 — 고침)
-FireSimRunner.DrawShop()          profile.CurrentYear = mission.Season.ShopUnlockYear             (게임 — 고침)
-SeasonFleet.ProfileForYear        for done: CurrentYear = done; Earn; SpendAll  → 한 해 늦다      (벤치 — 안 고침)
+SeasonClock.ShopUnlockYearFor(fireSeason, year)   fireSeason ? year : year + 1 — 규칙의 주인. 아는 곳은 여기 하나(정적)  (10/02)
+SeasonClock.ShopUnlockYear                         => ShopUnlockYearFor(IsFireSeason, Year)                              (게임)
+FireSimRunner.DrawShop()                           profile.CurrentYear = mission.Season.ShopUnlockYear                  (게임)
+SeasonFleet.ProfileForYear → BuildFleet            겨울 구매 = ShopUnlockYearFor(false, done) · 시작 시점 = ShopUnlockYearFor(true, 연차)  (벤치 — 10/02)
 ```
 
 `Probe Year Unlock Gate`에 겨울 연차3 도달 확인 줄을 더했다(`SeasonClock.Advance()`를 5번 불러 실제 플레이
 경로로 도달 — 테스트 전용 세터를 새로 안 만들었다). 실측 — 계절=겨울 연차=3(도달 ✔) · ShopUnlockYear=4 ·
-경헬 2호기 구매 성공. **이 프로브는 게임 경로만 본다 — 벤치 편성이 그것과 같은지는 아무 계기도 안 본다.**
+경헬 2호기 구매 성공. 그 프로브는 **게임 경로만** 본다 — 벤치 편성이 그것과 같은지는 아무 계기도 안 봤다.
+
+**고친 모양(2026-10-02).** 값이 아니라 **규칙**을 한 곳으로 올렸다 — `SeasonClock.ShopUnlockYearFor(fireSeason, year)`.
+`ShopUnlockYear`와 `SeasonFleet.BuildFleet`(= `ProfileForYear`의 몸통)이 둘 다 그것을 읽는다. 어긋남을 잡는 계기는
+**`Probe Fleet Gate Alignment`** 새 프로브다 — 게임 경로(실제 `SeasonClock`을 `Advance()`로 굴려 겨울마다 `clock.ShopUnlockYear`로
+같은 구매 정책을 돌림)와 벤치 경로(`ProfileForYear`)의 편성(전 품목 레벨 + 게이트 연차)을 연차1~6에서 대고,
+**대조군**(옛 규칙 `CurrentYear = done`을 같은 몸통에 태움)이 연차4에서 어긋나는지까지 매번 보인다.
+
+```
+연차   게임 경로        벤치 경로        옛 규칙(대조군)   게임=벤치  헬기 기대  대조군
+  1    3/1/0/0/0/0/0   3/1/0/0/0/0/0   3/1/0/0/0/0/0     ✔          없음 ✔     같음
+  2    6/4/0/0/5/4/4   6/4/0/0/5/4/4   6/4/0/0/5/4/4     ✔          없음 ✔     같음
+  3    6/4/0/0/5/4/4   6/4/0/0/5/4/4   6/4/0/0/5/4/4     ✔          없음 ✔     같음
+  4    6/4/3/2/5/4/4   6/4/3/2/5/4/4   6/4/0/0/5/4/4     ✔          있음 ✔     어긋남(잡힘 ✔)
+  5    6/4/3/2/5/4/4   6/4/3/2/5/4/4   6/4/3/2/5/4/4     ✔          있음 ✔     같음
+  6    6/4/3/2/5/4/4   6/4/3/2/5/4/4   6/4/3/2/5/4/4     ✔          있음 ✔     같음
+(소방차/대원/경헬/중형/물탱크/살수/이동 · 컴파일 에러 0 · Validate Assets ✔ · Probe Year Unlock Gate ✔ 그대로)
+```
+
+**연차4 편성이 이제 헬기를 가진다**(옛: 6/4/0/0/…). 이에 맞춰 `SeasonFleet.GamesPerYear[3]`을 7.0 → **8.4**로 바꿨다(아래 what-if 실측과 같은
+추정량 · 정렬 뒤 편성) — 큰 표본·램프 확정(웹 클로드 순서)이 끝나면 그 줄 전체가 램프 혼합 곡선으로 바뀐다. `EarnedPerMissionAtBoundary[3]`
+(14,443)은 **헬기 없는 편성으로 쟀던 낡은 값**이라 코드 주석에 ⚠를 붙였고, `Measure Season Budget`을 다시 돌려야 채워진다(웹 클로드 순서: 램프가 정해진 뒤 한 번만).
+`Measure Year Ignition Mixture`의 v4 대각 검사도 연차4 기준선을 8.4로 옮겼다(정렬 전 편성으로 돈 옛 원자료 로그를 재생하면 7.0으로 나오는데 그것도
+통과로 받되 「정렬 전 헬기 없는 편성」이라고 이름을 붙여 읽는다).
 
 **영향** — 연차4 수치 전부가 헬기 없는 편성으로 잰 값이다: v4 연차4 7.0판 · `GamesPerYear[3]` · `EarnedPerMissionAtBoundary[3]`(14,443) ·
 램프 끝점의 연차4 칸 · 절벽 분해(둘 다 연차4 편성 = 헬기 없음 — 「규모 기여 0」과 「동시 발화 100%」 결론은 그 편성 안에서 선다).
@@ -1824,10 +1849,8 @@ SeasonFleet.ProfileForYear        for done: CurrentYear = done; Earn; SpendAll  
 | 지금 벤치(헬기 없음) | 61.5 · 35.1판 | 307.0 · 7.0판 · 판제한 7/12 | 500.1 · 4.3판 · 12/12 |
 | 헬기 편성(what-if) | 61.5 · 35.1판 | **257.2 · 8.4판** · 5/12 | **382.3 · 5.6판** · 9/12 |
 
-절벽 3→4가 5.0배 → 4.2배(35.1 → 8.4), 연차4→5는 8.4 → 8.2로 평평. **안 고쳤다** — 판 수와 돈 숫자가 움직이므로 결정이 필요하다.
-후보(아는 곳을 하나로): `SeasonClock`에 정적 `ShopUnlockYearFor(fireSeason, year)`를 두고 `ShopUnlockYear`와 `SeasonFleet.ProfileForYear`
-(겨울 구매는 `ShopUnlockYearFor(false, done)`)가 같은 것을 읽게 한다 + 게임 경로와 벤치 경로가 같은 연차에 같은 편성을 내는지 대는 프로브.
-고친 뒤 다시 재야 하는 것: 연차4 판 수(v4) · `GamesPerYear[3]` · `Measure Season Budget` 한 번(웹 클로드 순서에 이미 있다).
+절벽 3→4가 5.0배 → 4.2배(35.1 → 8.4), 연차4→5는 8.4 → 8.2로 평평. 이 what-if의 편성이 곧 정렬 뒤 연차4 편성이다(위 「고친 모양」).
+**아직 안 한 것** — 연차4 판 수의 큰 표본 재측정(웹 클로드 순서 4) · `EarnedPerMissionAtBoundary[3]`와 `Measure Season Budget` 한 번 · 램프 확정 뒤 Summer Length 혼합 확인.
 
 ### 돈 병목 후보 — 수치만. 값은 안 정했다 (2026-09-30)
 

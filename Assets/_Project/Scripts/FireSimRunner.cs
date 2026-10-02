@@ -1031,8 +1031,9 @@ namespace Bushfire
         {
             // 해금 게이트(ShopItem.unlockYear)가 여기서 채운 연차를 본다. 계절을 아는 쪽(Mission.Season)이
             // 채운다 — PlayerProfile 자신은 계절을 모른다(화재를 넘어 유지되는 상태만 담는 설계).
-            // 겨울에는 다음 연차 게이트를 보여준다(SeasonClock.ShopUnlockYear) — 겨울이 "다음 연차를
-            // 준비하는 자리"라는 뜻과 SeasonFleet의 가정(연차 y 편성 = 연차 y-1 겨울에 산 것)을 맞춘다.
+            // 겨울에는 다음 연차 게이트를 보여준다(SeasonClock.ShopUnlockYear → 규칙은 ShopUnlockYearFor 하나) —
+            // 겨울이 "다음 연차를 준비하는 자리"라는 뜻이다. 벤치의 SeasonFleet(연차 y 편성 = 연차 y-1 겨울에 산 것)도
+            // 같은 함수를 읽는다(2026-10-02 · 전에는 각자 알고 있다가 어긋났다 — Probe Fleet Gate Alignment).
             profile.CurrentYear = mission.Season.ShopUnlockYear;
 
             const float width = 560f, height = 460f;
