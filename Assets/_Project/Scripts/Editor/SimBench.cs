@@ -13040,6 +13040,9 @@ namespace Bushfire.EditorTools
             /// </summary>
             public List<float> gameCycles;
             public List<int> gameKs;
+
+            /// <summary>창이 대기 2분 안에 닫혀 불이 안 붙은 시작(0 또는 1). 「화재」 = 시작 수이고 「정산」 = 불이 난 판 수라 둘의 차가 이것이다.</summary>
+            public int phantomStarts;
         }
 
         /// <summary>
@@ -13233,6 +13236,11 @@ namespace Bushfire.EditorTools
                     {
                         run.gameCycles.Add((run.simSeconds - lastCycleEventSim) * config.FireTimeScale / 60f);
                         run.gameKs.Add(currentK);
+                    }
+                    else if (lastPhase == Game.MissionPhase.Standby)
+                    {
+                        // 창이 새 판의 대기 2분 안에 닫혔다 — NextFire는 셌지만 불이 안 붙은 시작이다(정산 수가 화재 수보다 하나 적다).
+                        run.phantomStarts++;
                     }
 
                     run.overflowGameMinutes = overflowNow;
@@ -13926,7 +13934,7 @@ namespace Bushfire.EditorTools
                     float firstOrderSum = 0f;
                     int firstOrderN = 0;
                     float netScore = 0f, assetLost = 0f, deaths = 0f;
-                    int summerHold = 0, winterHold = 0, badSettle = 0, badPoints = 0;
+                    int summerHold = 0, winterHold = 0, badSettle = 0, badPoints = 0, phantom = 0;
                     float endMission = 0f, endScale = 0f, endSimul = 0f;
                     var overflow = new List<float>();
                     var realMinutes = new List<float>();
@@ -13953,7 +13961,8 @@ namespace Bushfire.EditorTools
                         assetLost += r.assetLostCells;
                         deaths += r.crewDeaths;
 
-                        if (r.settlements != r.nextFireSteps + 1) badSettle++;
+                        phantom += r.phantomStarts;
+                        if (r.settlements != r.nextFireSteps + 1 - r.phantomStarts) badSettle++;
                         if (!Mathf.Approximately(r.pointsAtWinter, r.pointsAtEnd)) badPoints++;
                     }
 
@@ -13992,6 +14001,9 @@ namespace Bushfire.EditorTools
                             "      ✘ 첫 명령 평균 {0:F1}분인데 지연은 {1:F0}분이다 " +
                             "— 지연이 의도대로 안 걸렸다",
                             firstOrderSum / firstOrderN, delay));
+
+                    if (phantom > 0)
+                        report.AppendLine($"      · 불이 안 붙은 시작 {phantom}개(창이 새 판의 대기 2분 안에 닫힘) — 「화재」 열은 시작 수, 「정산」 열이 불이 난 판 수다");
 
                     if (badSettle > 0)
                         report.AppendLine($"      ✘ 정산 수가 화재 수와 안 맞는 시드 {badSettle}개 " +
