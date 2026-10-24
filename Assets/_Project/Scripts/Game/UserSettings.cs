@@ -18,8 +18,10 @@ namespace Bushfire.Game
         public const string FileName = "settings.json";
         public const int CurrentVersion = 1;
 
-        /// <summary>배속 칸 수 — <c>FireSimRunner.timeScaleOptions</c>(1·2·4·8)의 인덱스 범위. 러너가 길이를 알려 준다.</summary>
-        public const int TimeScaleSlots = 4;
+        /// <summary>플레이와 설정 화면이 함께 쓰는 유일한 배속 목록. 정적 필드이므로 설정 JSON에는 넣지 않는다.</summary>
+        public static readonly float[] SpeedOptions = { 1f, 2f, 4f, 8f };
+
+        public static int TimeScaleSlots => SpeedOptions.Length;
 
         public int version = CurrentVersion;
 
@@ -63,18 +65,23 @@ namespace Bushfire.Game
             return loaded;
         }
 
-        /// <summary>쓴다. 실패해도 게임을 막지 않는다(설정 한 번 못 남기는 것으로 판을 멈추지 않는다) — 경고만.</summary>
+        /// <summary>임시 파일을 완성한 뒤 원본과 바꾼다. 실패하면 이전 설정을 보존하고 호출자에게 거짓을 돌려준다.</summary>
         public static bool Save()
         {
+            string path = SettingsPath;
+            string tmp = path + ".tmp";
             try
             {
                 Current.Clamp();
                 Directory.CreateDirectory(SaveService.Directory);
-                File.WriteAllText(SettingsPath, JsonUtility.ToJson(Current, prettyPrint: true), new UTF8Encoding(false));
+                File.WriteAllText(tmp, JsonUtility.ToJson(Current, prettyPrint: true), new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
+                else File.Move(tmp, path);
                 return true;
             }
             catch (Exception e)
             {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 원래 저장 오류를 보존한다. */ }
                 Debug.LogWarning($"[설정] 설정을 저장하지 못했다: {e.Message}");
                 return false;
             }

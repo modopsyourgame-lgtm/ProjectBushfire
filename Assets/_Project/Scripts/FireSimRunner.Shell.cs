@@ -34,6 +34,8 @@ namespace Bushfire
         private bool settingsOpen;
         private bool confirmNewGame;
         private bool settingsDirty;
+        private bool quitCheckpointSaved;
+        private Vector2 yearPurchasesScroll;
 
         /// <summary>
         /// 자동 저장 규칙(Game/AutoSaver.cs) — 프로브가 같은 클래스를 지난다. <c>Enabled</c>는 타이틀 · 개발용 시작에서 꺼져 있다:
@@ -55,8 +57,18 @@ namespace Bushfire
         private float shellScale = 1f;
         private GUIStyle shTitle, shHeading, shButton, shLabel, shSmall, shCenter;
 
-        /// <summary>에디터 · 개발 빌드. 개발 키(R · M · K · L · B) · Shift+클릭 착화 · 진단 로그 · 「개발용 시작 설정」 버튼이 이때만 산다.</summary>
+        /// <summary>에디터 · 개발 빌드의 개발 키와 진단 기능. 개발용 시작 설정은 타이틀에 표시하지 않는다.</summary>
         private static bool DevToolsAvailable => Application.isEditor || Debug.isDebugBuild;
+
+        /// <summary>테스트 시작 설정은 개발자가 인스펙터 메뉴로만 연다. 타이틀의 네 버튼에는 섞지 않는다.</summary>
+        [ContextMenu("개발/테스트 시작 설정 열기")]
+        private void OpenDeveloperStartSettings()
+        {
+            if (!Application.isPlaying || !DevToolsAvailable || !showStartScreen || session == null || shellMode != ShellMode.Title) return;
+            startScreenOpen = true;
+            settingsOpen = false;
+            confirmNewGame = false;
+        }
 
         /// <summary>셸 화면(또는 개발용 시작 화면)이 떠 있어 게임 입력 · 시뮬이 막혀야 하는가.</summary>
         private bool ShellBlocksGame => shellMode != ShellMode.Playing || startScreenOpen;
@@ -213,10 +225,10 @@ namespace Bushfire
             shCenter = new GUIStyle(GUI.skin.box) { fontSize = 18, alignment = TextAnchor.MiddleCenter, wordWrap = true };
         }
 
-        /// <summary>새 메뉴만 해상도에 맞춰 키운다. 720p를 1배로 보고 그 위로만 키운다(기존 HUD는 픽셀 고정이라 안 건드린다).</summary>
+        /// <summary>새 메뉴만 해상도에 맞춘다. 작은 창에서도 설정과 아래쪽 버튼이 화면 안에 남는다.</summary>
         private Vector2 BeginShellGui()
         {
-            shellScale = Mathf.Max(1f, Screen.height / 720f);
+            shellScale = Mathf.Max(0.5f, Mathf.Min(Screen.width / 960f, Screen.height / 720f));
             GUI.matrix = Matrix4x4.Scale(new Vector3(shellScale, shellScale, 1f));
             return new Vector2(Screen.width / shellScale, Screen.height / shellScale);
         }
@@ -234,7 +246,7 @@ namespace Bushfire
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
             GUILayout.Space(20f);
-            GUILayout.Label("ProjectBushfire", shTitle);
+            GUILayout.Label("산불 진화", shTitle);
             GUILayout.Space(24f);
 
             if (confirmNewGame)
@@ -274,13 +286,6 @@ namespace Bushfire
                 GUI.contentColor = new Color(1f, 0.55f, 0.45f);
                 GUILayout.Label(titleMessage, shSmall);
                 GUI.contentColor = previous;
-            }
-
-            // 개발용 시작 설정(소지금 · 시작 미션 번호)은 에디터 · 개발 빌드의 타이틀에서만 열린다.
-            if (showStartScreen && DevToolsAvailable)
-            {
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("개발용 시작 설정", GUILayout.Height(24f))) startScreenOpen = true;
             }
 
             GUILayout.EndArea();
@@ -328,7 +333,9 @@ namespace Bushfire
             GUILayout.Space(12f);
             GUILayout.Label(mission.Phase == MissionPhase.Active
                 ? "진행 중인 판은 저장되지 않는다. 지금 나가면 이 판은 처음부터 다시 시작하고, 마지막 자동 저장(이 판이 시작된 시점)이 남는다."
-                : "판 사이에는 자동으로 저장된다. 저장하고 나가면 지금 상태에서 이어한다.", shSmall);
+                : mission.Phase == MissionPhase.OffSeason
+                    ? "나가거나 종료하면 지금 상태가 저장된다. 이미 판 방화선 · 소지금 · 상점 레벨은 이어지지만, 대원이 하던 방화선 명령(남은 계획)은 저장되지 않는다."
+                    : "판 사이에는 자동으로 저장되고, 나가거나 종료하면 지금 상태가 저장된다.", shSmall);
 
             GUILayout.EndArea();
         }
@@ -386,21 +393,42 @@ namespace Bushfire
             int count = timeScaleOptions != null ? timeScaleOptions.Length : 0;
             speedLabels = new string[Mathf.Max(1, count)];
             for (int i = 0; i < speedLabels.Length; i++)
-                speedLabels[i] = count > 0 ? $"{timeScaleOptions[i]:F0}x" : "1x";
+                speedLabels[i] = count > 0 ? $"{timeScaleOptions[i]:F0}배" : "1배";
             return speedLabels;
         }
 
-        private void CloseSettings()
+        private bool CloseSettings()
         {
+            if (settingsDirty && !UserSettings.Save())
+            {
+                ShowShellToast("설정을 저장하지 못했다. 저장 폴더를 확인해 주세요.", error: true);
+                return false;
+            }
+
             settingsOpen = false;
-            if (!settingsDirty) return;
             settingsDirty = false;
-            UserSettings.Save();
+            return true;
         }
 
+        /// <summary>
+        /// 종료(메뉴 「종료」 · 창 닫기 · Alt+F4)에서 지금 상태를 저장한다 — 겨울에 대원이 판 방화선은 어떤 체크포인트에도 안
+        /// 잡혀서(구매가 없으면) 그냥 끄면 마지막 체크포인트로 되돌아간다. 판 도중(Active)은 <c>Capture</c>가 null이라 저장하지 않는다.
+        /// 자체 검사(-m1selftest)는 비교 기준 저장을 덮지 않게 건너뛴다. 크래시 · 강제 종료는 이 훅으로 못 막는다.
+        /// </summary>
         private void OnApplicationQuit()
         {
             if (settingsDirty) UserSettings.Save();
+            if (!quitCheckpointSaved && selfTestMode == null && autoSaver != null && autoSaver.Enabled && session != null && session.CanCapture)
+                autoSaver.SaveNow();
+        }
+
+        /// <summary>개발 키(R 리셋 · M 측정 모드)는 지도 · 방화선을 깨뜨린다 — 그 상태가 실제 저장을 덮지 않게 이 세션의 자동 저장을 끈다.</summary>
+        private void DisableAutosaveForDevKey(string key)
+        {
+            if (autoSaver == null || !autoSaver.Enabled) return;
+            autoSaver.Enabled = false;
+            ShowShellToast($"개발 키({key}) — 이 세션의 자동 저장을 껐다", error: true);
+            Debug.LogWarning($"[저장] 개발 키 {key}로 지도/방화선이 바뀌어 자동 저장을 껐다(실제 저장 보호).");
         }
 
         // ── 한 해 결과 ─────────────────────────────────────────────
@@ -415,13 +443,14 @@ namespace Bushfire
             GUILayout.Label($"{yearSummary.Year}년차 결과", shHeading);
             GUILayout.Space(12f);
 
-            GUILayout.Label($"판 수        {yearSummary.Fires:N0}판", shLabel);
-            GUILayout.Label($"잃은 땅      {yearSummary.LostCells:N0}셀", shLabel);
-            GUILayout.Label($"순직        {yearSummary.CrewDeaths:N0}명", shLabel);
-            GUILayout.Label($"번 돈        {yearSummary.EarnedPoints:N0}점", shLabel);
+            GUILayout.Label($"판 수: {yearSummary.Fires:N0}판", shLabel);
+            GUILayout.Label($"잃은 땅: {yearSummary.LostCells:N0}셀", shLabel);
+            GUILayout.Label($"순직: {yearSummary.CrewDeaths:N0}명", shLabel);
+            GUILayout.Label($"번 돈: {yearSummary.EarnedPoints:N0}점", shLabel);
 
             GUILayout.Space(8f);
             GUILayout.Label("산 것", shLabel);
+            yearPurchasesScroll = GUILayout.BeginScrollView(yearPurchasesScroll);
             if (yearSummary.Purchases.Count == 0)
             {
                 GUILayout.Label("   없음", shSmall);
@@ -429,10 +458,10 @@ namespace Bushfire
             else
             {
                 foreach (PurchaseLine line in yearSummary.Purchases)
-                    GUILayout.Label($"   {line.Name}   Lv {line.FromLevel} → {line.ToLevel}   (−{line.Cost:N0}점)", shSmall);
+                    GUILayout.Label($"   {line.Name}   레벨 {line.FromLevel} → {line.ToLevel}   (−{line.Cost:N0}점)", shSmall);
             }
+            GUILayout.EndScrollView();
 
-            GUILayout.FlexibleSpace();
             if (GUILayout.Button($"{yearSummary.Year + 1}년차 시작", shButton, GUILayout.Height(52f)))
                 DismissYearResult();
 
@@ -441,7 +470,12 @@ namespace Bushfire
 
         private void ResumeFromPause() => shellMode = ShellMode.Playing;
 
-        private void DismissYearResult() => shellMode = ShellMode.Playing;
+        private void DismissYearResult()
+        {
+            session.AcknowledgeYearSummary();
+            yearSummary = null;
+            shellMode = ShellMode.Playing;
+        }
 
         /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
         private bool BuyItem(ShopItem item)
@@ -457,12 +491,20 @@ namespace Bushfire
         /// <summary>달력이 넘어간 틱의 뒤처리. 새 해로 넘어갔으면(겨울 끝) 방금 끝난 해의 결과 화면을 연다.</summary>
         private void OnCalendarStep(CalendarStep step)
         {
-            if (step != CalendarStep.EnterFireSeason || mission.LastYearSummary == null) return;
+            if (step == CalendarStep.EnterFireSeason) OpenPendingYearResult();
+        }
+
+        /// <summary>아직 확인하지 않은 한 해 결과는 다시 실행한 뒤에도 같은 화면으로 보여 준다.</summary>
+        private bool OpenPendingYearResult()
+        {
+            if (mission.LastYearSummary == null) return false;
 
             yearSummary = mission.LastYearSummary;
+            yearPurchasesScroll = Vector2.zero;
             shellMode = ShellMode.YearResult;
             settingsOpen = false;
             shopOpen = false;
+            return true;
         }
 
         // ── 새 게임 · 이어하기 · 저장 ──────────────────────────────
@@ -484,6 +526,7 @@ namespace Bushfire
             Debug.Log($"[새 게임] 지도 시드 {config.Seed} · 발화 시드 {IgnitionSeed}");
         }
 
+        /// <summary>저장한 지도·달력·발화 난수 상태를 복원하고, 미확인 연간 결과가 있으면 먼저 보여 준다.</summary>
         private void ContinueGame()
         {
             LoadResult loaded = SaveService.TryLoad();
@@ -513,11 +556,13 @@ namespace Bushfire
             titleMessage = "";
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
-            ShowShellToast(string.IsNullOrEmpty(result.Notice) ? "이어하기 — Space로 재개" : result.Notice, result.FirebreaksDropped);
+            bool pendingYearResult = OpenPendingYearResult();
+            string continued = pendingYearResult ? "이어하기 — 한 해 결과를 확인한 뒤 Space로 재개" : "이어하기 — Space로 재개";
+            ShowShellToast(string.IsNullOrEmpty(result.Notice) ? continued : result.Notice, result.FirebreaksDropped);
 
             Debug.Log($"[이어하기] {loaded.Snapshot.calendar.year}년차 " +
                       $"{(loaded.Snapshot.calendar.season == (int)Season.OffSeason ? "겨울" : "여름")} · " +
-                      $"보유 {profile.Points:N0}점 · 방화선 {grid.FirebreakCount}셀 · 발화 시드 {IgnitionSeed}(새로 뽑음)" +
+                      $"보유 {profile.Points:N0}점 · 방화선 {grid.FirebreakCount}셀 · 발화 시드 {IgnitionSeed}(복원)" +
                       (string.IsNullOrEmpty(result.Notice) ? "" : $" · {result.Notice}"));
         }
 
@@ -537,7 +582,7 @@ namespace Bushfire
             if (autoSaver.Enabled && session.CanCapture && !autoSaver.SaveNow())
                 return;
 
-            if (settingsDirty) CloseSettings();
+            if (settingsDirty && !CloseSettings()) return;
             Scene scene = SceneManager.GetActiveScene();
             if (scene.buildIndex >= 0) SceneManager.LoadScene(scene.buildIndex);
             else SceneManager.LoadScene(scene.name);   // 에디터에서 빌드 목록에 없는 씬을 직접 연 경우
@@ -545,7 +590,12 @@ namespace Bushfire
 
         private void QuitGame()
         {
-            if (settingsDirty) CloseSettings();
+            if (settingsDirty && !CloseSettings()) return;
+            if (autoSaver != null && autoSaver.Enabled && session != null && session.CanCapture)
+            {
+                if (!autoSaver.SaveNow()) return;
+                quitCheckpointSaved = true;
+            }
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

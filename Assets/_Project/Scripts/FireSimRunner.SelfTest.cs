@@ -47,6 +47,15 @@ namespace Bushfire
             selfTestMode = CommandLineValue("-m1selftest");
             if (selfTestMode == null) return;
 
+            // 저장 폴더가 따로 지정되지 않으면 실제 save.json이 덮인다 — 검사는 거부한다.
+            if (string.IsNullOrEmpty(SaveService.DirectoryOverride))
+            {
+                Debug.LogError("[자체 검사] -m1savedir <폴더>가 없다 — 실제 저장을 덮어쓰지 않도록 검사를 거부한다.");
+                selfTestMode = null;
+                Application.Quit(2);
+                return;
+            }
+
             Application.runInBackground = true;   // 창에 포커스가 없어도 시간이 흐르게
 
             SetPrivate(config, "intensitySampleLogCount", 0);
@@ -67,7 +76,30 @@ namespace Bushfire
 
         private void SelfTestStart()
         {
-            if (selfTestMode != null) StartCoroutine(SelfTestRoutine());
+            if (selfTestMode == null) return;
+
+            // 처음 단계에서 옛 결과 파일을 지운다 — 이번 실행이 끝나지 않았는데 지난 통과 결과가 남아 있으면 안 된다.
+            if (selfTestStage == 0)
+            {
+                foreach (string name in new[] { "selftest_result.txt", "selftest_partial.txt" })
+                {
+                    try { File.Delete(Path.Combine(SaveService.Directory, name)); } catch { /* 없으면 그만 */ }
+                }
+            }
+
+            StartCoroutine(SelfTestRoutine());
+            StartCoroutine(SelfTestWatchdog());
+        }
+
+        /// <summary>
+        /// 코루틴이 예외로 죽거나 어딘가에서 안 끝나면 검사가 영영 안 끝난다 — 시간 제한 뒤에 실패로 끝낸다
+        /// (종료 코드 1 · 결과 파일에 이유).
+        /// </summary>
+        private IEnumerator SelfTestWatchdog()
+        {
+            float limit = Time.realtimeSinceStartup + 330f;
+            while (Time.realtimeSinceStartup < limit) yield return null;
+            SelfTestFinish(new StringBuilder("[자체 검사] ✘ 시간 제한(330초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
         }
 
         private IEnumerator SelfTestRoutine()
@@ -168,7 +200,12 @@ namespace Bushfire
             // ═══ 이어하기 단계: 새로 뜬 타이틀에서 이어하기 → 직전 상태와 비교 ═══
             // write 모드의 둘째 단계(씬 다시 불러온 뒤)와 read 모드(새 프로세스)가 같은 길이다.
             string partial = Path.Combine(SaveService.Directory, "selftest_partial.txt");
-            if (selfTestMode == "write" && File.Exists(partial)) log.Insert(0, File.ReadAllText(partial));
+            if (selfTestMode == "write" && File.Exists(partial))
+            {
+                string first = File.ReadAllText(partial);
+                log.Insert(0, first);
+                if (first.Contains("✘")) ok = false;   // 첫 단계의 실패가 둘째 단계의 통과에 묻히지 않게
+            }
 
             Check(shellMode == ShellMode.Title, "타이틀로 돌아왔다(또는 새로 떴다)");
             Check(titleSave.Ok, "이어하기가 켜져 있다(저장을 읽었다)");

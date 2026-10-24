@@ -63,10 +63,10 @@ namespace Bushfire
         [SerializeField] private float[] milestoneGameMinutes = { 30f, 60f, 120f };
 
 
-        [Header("배속")]
-        [Tooltip("숫자키 1~4에 대응하는 배속.")]
-        [SerializeField] private float[] timeScaleOptions = { 1f, 2f, 4f, 8f };
+        // 숫자키와 설정 화면의 배속 목록은 UserSettings 한 곳에서 정한다.
+        private static readonly float[] timeScaleOptions = UserSettings.SpeedOptions;
 
+        [Header("배속")]
         [Tooltip("이 배속 이상에서 명령을 내리면 자동으로 1x로 떨어진다. 0이면 끔.\n" +
                  "8배속에서는 소방차가 초당 80셀을 움직여 조준할 틈이 없다.")]
         [SerializeField] private float slowDownAboveScale = 4f;
@@ -97,6 +97,7 @@ namespace Bushfire
         // 맡고, 「틱 하나 + 달력 + 판 재구성」과 저장 · 불러오기는 세션이 한 곳에서 한다 — 프로브가 같은 코드를 지난다.
         // 아래 넷은 이름을 그대로 둔 읽기 창구라 이 파일의 나머지 코드는 안 바뀐다.
         private GameSession session;
+        private SimConfig ownedStartupConfig;
         private FireGrid grid => session.Grid;
         private UnitManager unitManager { get => session.Units; set => session.Units = value; }
         private Mission mission => session.Mission;
@@ -206,10 +207,10 @@ namespace Bushfire
 
         // 개발용 시작 설정 화면. 테스트용이다 — 항공기를 살 때까지 미션을 반복하지 않고
         // 소지금·시작 미션을 지정해 바로 그 상황부터 볼 수 있어야 한다.
-        // (M1 이후: 타이틀 화면이 첫 화면이고, 이 화면은 에디터 · 개발 빌드의 타이틀에 「개발용 시작 설정」 버튼으로만 열린다.)
+        // (M1 이후: 타이틀에서는 숨긴다. Play 중 타이틀 상태에서 인스펙터의 「개발/테스트 시작 설정 열기」 메뉴로 연다.)
         [Header("시작 화면")]
-        [Tooltip("켜면 에디터 · 개발 빌드의 타이틀 화면에 「개발용 시작 설정」 버튼(소지금·상점·시작 미션 번호)이 보인다. " +
-                 "릴리스 빌드에서는 이 값과 무관하게 숨는다.")]
+        [Tooltip("켜면 Play 중 인스펙터의 「개발/테스트 시작 설정 열기」 메뉴에서 소지금·상점·시작 미션을 지정할 수 있다. " +
+                 "플레이어용 타이틀에는 항상 숨긴다.")]
         [SerializeField] private bool showStartScreen = true;
 
         /// <summary>개발용 시작 설정 화면이 열려 있다(타이틀 위에 뜬다). 열려 있는 동안 시뮬은 얼어 있다.</summary>
@@ -266,6 +267,9 @@ namespace Bushfire
             // 안 먹는다"로 시간을 크게 썼다. 한 블록만 보면 바로 갈린다.
             Debug.Log(config.DescribeBalance(), config);
 
+            // 자체 검사/저장 지도 복원이 프로젝트 원본 애셋을 바꾸지 않도록 런타임 사본을 사용한다.
+            ownedStartupConfig = Instantiate(config);
+            config = ownedStartupConfig;
             InitShellSettings();   // 설정 파일 → 저장 경로 · 볼륨 · 화면 모드 (세션보다 먼저 — 자체 검사가 경로를 바꾼다)
 
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
@@ -826,7 +830,7 @@ namespace Bushfire
             GUILayout.Label($"포인트 보유 {profile.Points:N0}  (누적 {profile.LifetimePoints:N0})");
             GUILayout.Label(measuring
                 ? $"경과   게임 {GameMinutes:F0}분  (실시간 {simTime:F0}초)"
-                : "경과   —  (Shift+좌클릭 착화)");
+                : DevToolsAvailable ? "경과   —  (Shift+좌클릭 착화)" : "경과   —");
             GUILayout.Label($"연소중 {grid.BurningCount}  " +
                             $"({grid.GradeCount(FireIntensityGrade.Low)}/" +
                             $"{grid.GradeCount(FireIntensityGrade.Moderate)}/" +
@@ -1306,8 +1310,15 @@ namespace Bushfire
         /// </summary>
         private void SyncRenderAfterRebuild()
         {
+            bool replacedWorld = !ReferenceEquals(config, session.Config) || !ReferenceEquals(gridRenderer.BoundGrid, grid);
+            if (replacedWorld)
+            {
+                config = session.Config;
+                gridRenderer.Bind(grid, config);
+                FitCameraToGrid();
+            }
+            else gridRenderer.RebuildTerrain();
             gridRenderer.BindUnits(unitManager);
-            gridRenderer.RebuildTerrain();
             gridRenderer.Refresh();
 
             // 새 유닛 매니저가 생겼으므로 이전 판 유닛을 쫓던 카메라 참조를 놓는다.
@@ -1318,6 +1329,12 @@ namespace Bushfire
             simTime = 0f;
             nextMilestone = 0;
             accumulator = 0f;
+        }
+
+        private void OnDestroy()
+        {
+            session?.Dispose();
+            if (ownedStartupConfig != null) Destroy(ownedStartupConfig);
         }
 
         /// <summary>
@@ -2003,14 +2020,17 @@ namespace Bushfire
                     : "우드래그 ▶ 화면 이동");
             GUILayout.Label("헬기: 우클릭 목표 → 자동 왕복");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
-            GUILayout.Label("[G] 목표 선택 내역을 Console에");
-            GUILayout.Label("[F] 나무 켜기/끄기 (프레임 비용을 Console에)");
-            GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 Console에)");
-            GUILayout.Label("[; '] 기울기  [- =] 시야각  [, .] 지형 과장  [K L] 유닛 속도");
+            // 개발 키(G · B · K L · R · M · Shift+클릭 착화)는 릴리스 빌드에서 안 먹는다 — 안내도 같이 뺀다.
+            if (DevToolsAvailable) GUILayout.Label("[G] 목표 선택 내역을 Console에");
+            GUILayout.Label("[F] 나무 켜기/끄기");
+            if (DevToolsAvailable) GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 Console에)");
+            GUILayout.Label(DevToolsAvailable
+                ? "[; '] 기울기  [- =] 시야각  [, .] 지형 과장  [K L] 유닛 속도"
+                : "[; '] 기울기  [- =] 시야각  [, .] 지형 과장");
             GUILayout.Label($"시점 고정 — 기울기 {config.CameraTiltDegrees:F0}도 · " +
                             $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("중클릭드래그 / WASD / 가장자리 = 이동");
-            GUILayout.Label("휠 줌  Space 정지  1~4 배속");
+            GUILayout.Label("휠 줌  Space 정지  1~4 배속  [Esc] 메뉴");
 
             // 플레이 조작과 측정·디버그를 나눈다. 섞어 두면 목록이 길어져
             // 정작 자주 쓰는 줄이 묻힌다.
@@ -2018,7 +2038,7 @@ namespace Bushfire
             GUILayout.Label("── 측정 ──");
             GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
             GUILayout.Label("[Tab] 뷰 순환  [Q/E] 레이어");
-            GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
+            if (DevToolsAvailable) GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
 
             GUILayout.EndScrollView();
             GUILayout.EndArea();
@@ -2072,6 +2092,7 @@ namespace Bushfire
             // M = 측정 모드. 바람 0 · 비화 끔 · 평지 · 단일 연료로 지형을 다시 만든다.
             if (keyboard.mKey.wasPressedThisFrame)
             {
+                DisableAutosaveForDevKey("M 측정 모드");
                 grid.SetMeasurementMode(!grid.MeasurementMode);
                 unitManager = new UnitManager(grid, config, profile);
                 gridRenderer.BindUnits(unitManager);
@@ -2179,7 +2200,11 @@ namespace Bushfire
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // R = 지형 재생성 + 방화선 전부 삭제. 개발 키 — 릴리스에서 누르면 저장 대상(방화선)이 날아간다.
-            if (keyboard.rKey.wasPressedThisFrame) ResetMap();
+            if (keyboard.rKey.wasPressedThisFrame)
+            {
+                DisableAutosaveForDevKey("R 리셋");
+                ResetMap();
+            }
 #endif
 
             if (keyboard.spaceKey.wasPressedThisFrame)
@@ -2241,6 +2266,10 @@ namespace Bushfire
             // 셸 화면(타이틀 · 일시정지 · 한 해 결과 · 개발용 시작)이 떠 있을 때도 같다.
             if (ShellBlocksGame || mission.Phase == MissionPhase.Report)
             {
+                // 메뉴가 중클릭 패닝 · 방화선 드래그 도중에 열려도 상태가 남아 닫은 뒤 화면이 커서에 달라붙지 않게 같이 놓는다.
+                middleDragging = false;
+                rightDragBuildsFirebreak = rightDragSpraysAerial = false;
+                firebreakPlan = null;
                 leftDragging = rightDragging = false;
                 gridRenderer.SelectionBox = null;
                 gridRenderer.FirebreakPreview = null;
