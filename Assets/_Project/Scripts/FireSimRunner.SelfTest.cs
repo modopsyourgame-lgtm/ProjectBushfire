@@ -301,9 +301,7 @@ namespace Bushfire
 
             string previous = File.Exists(Path.Combine(dir, "log.txt")) ? File.ReadAllText(Path.Combine(dir, "log.txt")) : "";
             File.WriteAllText(Path.Combine(dir, "log.txt"), previous + log);
-            SelfTestFinish(new StringBuilder("[자체 검사 shots] 화면 12장
-" + previous + log + "▶ 통과
-"), true);
+            SelfTestFinish(new StringBuilder("[자체 검사 shots] 화면 12장" + System.Environment.NewLine + previous + log + "▶ 통과" + System.Environment.NewLine), true);
         }
 
         private void SelfTestFinish(StringBuilder log, bool ok)
