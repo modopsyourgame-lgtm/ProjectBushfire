@@ -71,16 +71,24 @@ namespace Bushfire.Game
     /// <summary>
     /// 상점 판매 목록. 가격·효과량을 코드에서 분리한다.
     ///
-    /// 가격 기준: 화재 3~5판을 잘 처리하면 소방차 1대를 살 수 있는 정도.
+    /// <b>가격 ×14.5 (2026-10-05 · 웹 클로드 보고 8 결정 Q2 (가) — 가격 전체 인상).</b> 아래 옛 기준
+    /// (소방차 6,000점 = 판당 획득 약 1,520 기준)은 낡았다 — 점수식이 바뀌어(수익 × 시간 계수 · 수익 배율 6 · 난이도 배율)
+    /// 게임 지도에서 판당 획득이 16~26천이고 한 해에 판이 15~62판이라, 연차1 한 해 총액(≈102만)만으로
+    /// 연차1~3 해금 풀(185,912)의 5.5배를 번다. 가격을 올리고 점수는 그대로 둔다 — 수익 배율을 내리면 물값 ·
+    /// 임차료 · 감점의 비중이 커져 음수 판이 늘기 때문이다. 배수는 「한 해 예산이 그 해 열린 품목 총액과 같은 자릿수」라는
+    /// 원칙에서 나왔다: 연차1~3 누계 예산(≈270만) ÷ 연차1~3 해금 풀 ≈ 14.5배 — ×5.5면 연차1 한 해로 1~3년치를 다 사서 돈이
+    /// 다시 뜻을 잃는다. 각 basePrice는 6000 → 87,000처럼 ×14.5에 가장 가까운 <b>500 단위</b>로 반올림했다(실효 배수 14.47).
+    /// priceGrowth · maxLevel · unlockYear는 안 건드렸다. 값의 근거와 연차별 예산/풀 표는 CLAUDE.md 「가격 ×14.5」.
     ///
-    /// 진행 벤치(Tools > ProjectBushfire > Run Progression Bench) 실측 기준이다.
-    /// 기여도 게이트가 들어간 뒤 판당 획득이 973~3,458점(중앙값 약 1,520)이 됐다.
+    /// <b>⚠ 다시 내릴 자리 — (다) 돈 쓸 곳 늘림.</b> 소방서 다중 기지(미구현)가 들어오면 그것이 돈의 주된 지출처가 된다.
+    /// 그때 이 가격을 다시 내린다(웹 클로드 결정). 그 전에 가격을 만지면 이 결정과 어긋난다 — 먼저 CLAUDE.md 「가격 ×14.5」를 볼 것.
     ///
-    /// 소방차 6,000점 = 중앙값 기준 약 4판. 초반 판(973점)이면 6판, 후반 판(3,458점)이면
-    /// 2판이면 산다 — "초반에는 못 사고 후반에 살 수 있다"가 이 간격에서 나온다.
-    /// 나머지 품목은 그 비율에 맞췄다.
+    /// 옛 기준(×1 · 2026-09 이전): 화재 3~5판을 잘 처리하면 소방차 1대를 살 수 있는 정도 — 소방차 6,000점 =
+    /// 진행 벤치 실측 중앙값 기준 약 4판("초반에는 못 사고 후반에 살 수 있다"). 나머지 품목은 그 비율에 맞췄다.
     ///
     /// 밸런스가 바뀌면 벤치를 다시 돌리고 basePrice만 고칠 것 — 코드는 안 건드려도 된다.
+    /// 애셋(ShopCatalog.asset)과 아래 DefaultItems()는 <b>같은 값이어야 한다</b> — CreateInstance로 상점을 만드는 벤치는 코드
+    /// 기본 목록을 쓴다(「테스트 훅이 우회하는 경로」 표).
     /// </summary>
     [CreateAssetMenu(fileName = "ShopCatalog", menuName = "Bushfire/Shop Catalog")]
     public class ShopCatalog : ScriptableObject
@@ -145,14 +153,14 @@ namespace Bushfire.Game
                 kind = UpgradeKind.ExtraTruck,
                 displayName = "소방차 추가",
                 description = "출동 대수가 1대 늘어난다. 전선을 둘로 나눌 수 있게 되는 가장 큰 변화.",
-                basePrice = 6000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                basePrice = 87000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.ExtraCrew,
                 displayName = "대원 분대 추가",
                 description = "방화선을 두 곳에서 동시에 팔 수 있다. 물을 쓰지 않는 전력.",
-                basePrice = 3000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                basePrice = 43500, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
             },
             new ShopItem
             {
@@ -160,35 +168,35 @@ namespace Bushfire.Game
                 displayName = "불도저 추가",
                 description = "방화선을 대원의 10배 속도로 판다. 대신 이동이 대원보다도 느려 " +
                               "불이 닿기 한참 전에 보내야 한다. 진화는 못 하고, 놀려도 시간당 비용이 나간다.",
-                basePrice = 4500, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                basePrice = 65000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.TankCapacity,
                 displayName = "물탱크 증설",
                 description = "소방차 1대당 탱크 용량 +1000L. 급수 왕복 횟수가 줄어든다.",
-                basePrice = 1700, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
+                basePrice = 24500, priceGrowth = 1.5f, maxLevel = 5, effectPerLevel = 1000f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.SprayRate,
                 displayName = "살수 속도 개선",
                 description = "방수 유량이 늘어 셀당 진화 시간이 줄어든다. 쓰는 물의 총량은 그대로.",
-                basePrice = 2000, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
+                basePrice = 29000, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.25f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.MoveSpeed,
                 displayName = "이동 속도 개선",
                 description = "소방차와 대원 모두 빨라진다. 출동 지연과 급수 왕복이 함께 줄어든다.",
-                basePrice = 1900, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
+                basePrice = 27500, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.15f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.FirebreakSpeed,
                 displayName = "방화선 작업 속도 개선",
                 description = "대원이 셀 하나를 파는 시간이 줄어든다. 앞을 막는 전술의 성패를 가른다.",
-                basePrice = 1700, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
+                basePrice = 24500, priceGrowth = 1.6f, maxLevel = 4, effectPerLevel = 0.20f,
             },
             new ShopItem
             {
@@ -196,7 +204,7 @@ namespace Bushfire.Game
                 displayName = "\uacbd\ud5ec\uae30",
                 description = "\ubb3c 900L\ub97c \ud55c \ubc88\uc5d0 \ubd80\uc5c8\ub2e4\uac00 \uae30\uc9c0\ub85c \ub3cc\uc544\uac00 \ub2e4\uc2dc \ucc44\uc6b4\ub2e4. " +
                               "\uc9c0\ud615\uc744 \uac00\ub9ac\uc9c0 \uc54a\uc73c\ub098 \uc655\ubcf5 \ub300\uae30\uac00 \uc2e4\uc81c \uc81c\uc57d\uc774\ub2e4. \ucd9c\uaca9\ud560 \ub54c\ub9c8\ub2e4 \ube44\uc6a9\uc774 \ubd99\ub294\ub2e4.",
-                basePrice = 5000, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
+                basePrice = 72500, priceGrowth = 1.6f, maxLevel = 3, effectPerLevel = 1f,
                 unlockYear = 4,   // candidate B \uc5f0\ucc284 = \ubbf8\uc1587 \uc0c1\ub2f9 \u2014 \u300c\ubbf8\uc158 7\ubd80\ud130 \ud56d\uacf5\uae30\uac00 \uac12\uc744 \ud55c\ub2e4\u300d \ubb38\ud131
             },
             new ShopItem
@@ -205,7 +213,7 @@ namespace Bushfire.Game
                 displayName = "\uc911\ud615 \ud5ec\uae30",
                 description = "\ubb3c 3,000L. \ud55c \ubc88 \ud22c\ud558\ub85c \ub113\uc740 \uad6c\uac04\uc744 \uc801\uc2e0\ub2e4. " +
                               "\uacbd\ud5ec\uae30\ubcf4\ub2e4 \ube44\uc2f8\uace0 \ucd9c\uaca9\ub8cc\ub3c4 \ub192\ub2e4.",
-                basePrice = 9000, priceGrowth = 1.6f, maxLevel = 2, effectPerLevel = 1f,
+                basePrice = 130500, priceGrowth = 1.6f, maxLevel = 2, effectPerLevel = 1f,
                 unlockYear = 4,   // candidate B \uc5f0\ucc284 = \ubbf8\uc1587 \uc0c1\ub2f9 \u2014 \uac19\uc740 \ubb38\ud131
             },
             new ShopItem
@@ -216,7 +224,7 @@ namespace Bushfire.Game
                               "\ubd88\uc744 \ub044\ub294 \uac83\uc774 \uc544\ub2c8\ub77c \ud558\ub298\uc5d0\uc11c \ubc29\ud654\uc120\uc744 \uae0b\ub294 \uac83\uc774\ub2e4. \uba87 \uc2dc\uac04 \uc9c0\uc18d\ub41c\ub2e4.",
                 // 2026-09-22 \uc0c1\uc810\uc5d0\uc11c \ube90\ub2e4(maxLevel 0) \u2014 \uc120 \uc815\ucc45(\ud654\ub450 \uc55e 8\uc140)\uc774 \ub450 \ubbf8\uc158 \ub2e4 \ud3c9\uade0\uc744
                 // \uae4e\ub294\ub2e4\ub294 \uc2e4\uce21 \ub54c\ubb38\uc774\ub2e4. \u300c\uc9c0\uae08\uc740\u300d\uc774\uc9c0 \u300c\uc601\uc601\u300d\uc774 \uc544\ub2c8\ub2e4 \u2014 \uc120 \uc815\ucc45\uc744 \uace0\uce5c \ub4a4 \ub2e4\uc2dc \ubcfc \uac83.
-                basePrice = 14000, priceGrowth = 1.7f, maxLevel = 0, effectPerLevel = 1f,
+                basePrice = 203000, priceGrowth = 1.7f, maxLevel = 0, effectPerLevel = 1f,
             },
             new ShopItem
             {
@@ -224,7 +232,7 @@ namespace Bushfire.Game
                 displayName = "\ub300\ud615 \uace0\uc815\uc775 LAT",
                 description = "\ubb3c 15,000L\ub97c \uc120\uc73c\ub85c \uc3df\uc544 \ud654\uc120\uc744 \ud1b5\uc9f8\ub85c \uc801\uc2e0\ub2e4. " +
                               "\ud55c \ubc88\uc5d0 \ub113\uac8c \ub4e3\uc9c0\ub9cc \uae30\uc9c0 \ubcf5\uadc0\uc640 \uc7ac\uc801\uc7ac\uac00 \uae38\uc5b4 \ud310\ub2f9 \ub450\uc138 \ubc88\uc774 \ub05d\uc774\ub2e4.",
-                basePrice = 15000, priceGrowth = 1.8f, maxLevel = 2, effectPerLevel = 1f,
+                basePrice = 217500, priceGrowth = 1.8f, maxLevel = 2, effectPerLevel = 1f,
             },
         };
 
