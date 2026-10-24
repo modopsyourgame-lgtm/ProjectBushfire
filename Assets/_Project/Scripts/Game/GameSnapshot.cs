@@ -12,7 +12,7 @@ namespace Bushfire.Game
     ///
     /// <b>「판을 넘어 유지되는 것」과 정산 체크포인트를 담는다.</b> 판마다 새로 만들어지거나(유닛 · 격자의 화재 흔적) 다른
     /// 상태에서 파생되는 것(<c>PlayerProfile.CurrentYear</c> · 능력치 접근자 · <c>FirebreakCount</c>)은 안 담는다.
-    /// 発화와 비화의 난수 스트림은 같은 수열을 유지하는 <c>CheckpointRandom</c>의 상태를 저장한다.
+    /// 발화와 비화의 난수 스트림은 같은 수열을 유지하는 <c>CheckpointRandom</c>의 상태를 저장한다.
     ///
     /// <b>형식은 <see cref="version"/>이 정한다.</b> 필드를 더하면 <c>CurrentVersion</c>을 올리고
     /// <see cref="SaveService"/>에 옛 버전을 읽는 길을 둔다. <c>JsonUtility</c>는 사전 · 다형성 · 배열 속 배열을 못

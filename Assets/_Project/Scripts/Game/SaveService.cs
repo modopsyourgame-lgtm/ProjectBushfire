@@ -69,6 +69,8 @@ namespace Bushfire.Game
             string path = SavePath;
             string tmp = path + ".tmp";
             string json = JsonUtility.ToJson(snapshot, prettyPrint: true);
+            LoadResult validation = Parse(json);
+            if (!validation.Ok) throw new InvalidDataException("저장할 상태를 검증하지 못했다: " + validation.Message);
 
             try
             {
@@ -138,9 +140,11 @@ namespace Bushfire.Game
             Migrate(snapshot);
             if (snapshot.pendingYear != null)
             {
-                if (snapshot.pendingYear.Year < 1)
+                // JsonUtility는 null인 일반 클래스를 기본값 객체로 되살릴 수 있다. 연차 0은 '미확인 결과 없음'이다.
+                if (snapshot.pendingYear.Year == 0) snapshot.pendingYear = null;
+                else if (snapshot.pendingYear.Year < 0)
                     return new LoadResult(LoadStatus.Corrupt, null, "저장된 한 해 결과의 연차가 비정상이다.");
-                snapshot.pendingYear.Purchases ??= new System.Collections.Generic.List<PurchaseLine>();
+                else snapshot.pendingYear.Purchases ??= new System.Collections.Generic.List<PurchaseLine>();
             }
             if (snapshot.grid == null || snapshot.mission == null || !FiniteFields(snapshot)
                 || snapshot.calendar.clockGameMinutes < 0f || snapshot.calendar.phaseClock < 0f

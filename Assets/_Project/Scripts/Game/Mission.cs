@@ -297,7 +297,11 @@ namespace Bushfire.Game
             revenueShadow = null; // 완료된 정산 결과를 읽기 위해 워커를 다시 돌리지 않는다.
         }
 
-        public void ImportPendingYearSummary(YearSummary summary) => LastYearSummary = summary;
+        public void ImportPendingYearSummary(YearSummary summary)
+        {
+            LastYearSummary = summary != null && summary.Year > 0 ? summary : null;
+            if (LastYearSummary != null) LastYearSummary.Purchases ??= new System.Collections.Generic.List<PurchaseLine>();
+        }
         public void AcknowledgeYearSummary() => LastYearSummary = null;
 
         /// <summary>배너를 눌렀다. <b>처음 한 번만</b> 시각을 남긴다.</summary>

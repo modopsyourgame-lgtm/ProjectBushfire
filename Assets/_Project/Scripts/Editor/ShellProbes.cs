@@ -130,6 +130,7 @@ namespace Bushfire.EditorTools
             ok &= CheckFieldAudit(report, config, catalog);
             ok &= CheckRoundtripAlongRun(report, config, catalog);
             ok &= CheckCheckpointMoments(report, config, catalog);
+            ok &= CheckReportPurchaseRoundtrip(report, config, catalog);
             ok &= CheckLockstep(report, config, catalog);
             return ok;
         }
@@ -532,14 +533,17 @@ namespace Bushfire.EditorTools
                     a.AcknowledgeYearSummary();
                 }
 
-                // 체크포인트마다 하나씩 사 본다(구매 체크포인트도 왕복해 본다).
-                if (shoppingIndex < shopping.Length && step != CalendarStep.EnterFireSeason)
+                // 실제 UI의 상점이 열리는 겨울에서만 산다. Standby 구매는 다음 판 편성을 늦게 바꿔 실제 UI에 없는 상태를 만든다.
+                if (step == CalendarStep.EnterOffSeason)
                 {
                     a.SyncShopYear();
-                    if (a.Profile.TryBuy(shopping[shoppingIndex++], out _))
+                    while (shoppingIndex < shopping.Length)
                     {
-                        log.Purchases++;
-                        a.NotifyCheckpoint(CheckpointReason.Purchase);
+                        if (a.Profile.TryBuy(shopping[shoppingIndex++], out _))
+                        {
+                            log.Purchases++;
+                            a.NotifyCheckpoint(CheckpointReason.Purchase);
+                        }
                     }
                 }
             }
@@ -659,6 +663,55 @@ namespace Bushfire.EditorTools
             clean.NewGame(707);
             ok &= Expect(report, SessionSignature.Diff(SessionSignature.Of(source), SessionSignature.Of(clean)).Count == 0,
                          "쓰던 세션의 새 게임과 새 세션의 새 게임이 전 항목 같다");
+            return ok;
+        }
+
+        private static bool CheckReportPurchaseRoundtrip(StringBuilder report, SimConfig config, ShopCatalog catalog)
+        {
+            report.AppendLine("── 정산 상점 구매 → 자동 저장 → 불러오기 → 다음 화재 편성 수렴");
+            using var source = new GameSession(config, catalog, 619);
+            source.Profile.Earn(500000f);
+            source.Mission.Ledger.Open(source.Profile);
+            int guard = 0;
+            while (source.Mission.Phase != MissionPhase.Report && guard++ < 20000) Tick(source);
+            if (source.Mission.Phase != MissionPhase.Report) return Expect(report, false, "정산 상점 구매를 위한 Report에 도달한다");
+
+            bool ok = true;
+            int trucksBefore = source.Units.Trucks.Count;
+            source.SyncShopYear();
+            bool bought = source.Profile.TryBuy(UpgradeKind.ExtraTruck, out _);
+            ok &= Expect(report, bought && source.Units.Trucks.Count == trucksBefore,
+                         "정산 상점에서 소방차를 사도 끝난 판의 실제 유닛 수는 즉시 바뀌지 않는다");
+            var saver = new AutoSaver(source) { Enabled = true };
+            source.NotifyCheckpoint(CheckpointReason.Purchase);
+            LoadResult read = SaveService.TryLoad();
+            if (!read.Ok) return Expect(report, false, "정산 구매의 자동 저장을 읽는다 — " + read.Message);
+            ok &= Expect(report, saver.SaveCount == 1 && read.Snapshot.calendar.phase == (int)MissionPhase.Report,
+                         "구매 체크포인트가 Report 상태를 한 번 자동 저장했다");
+
+            using var loaded = new GameSession(config, catalog, 999);
+            loaded.Apply(read.Snapshot, 123);
+            List<string> beforeNextFire = SessionSignature.Diff(SessionSignature.Of(source), SessionSignature.Of(loaded),
+                                                               skip: SessionSignature.IsUnitCount);
+            ok &= Expect(report, beforeNextFire.Count == 0,
+                         "구매 후 왕복은 실제 유닛 수만 제외하고 저장 항목 전체가 같다"
+                         + (beforeNextFire.Count == 0 ? "" : " — " + string.Join(" | ", beforeNextFire)));
+            ok &= Expect(report, loaded.Units.Trucks.Count == trucksBefore + 1 && SessionSignature.UnitsMatchProfile(loaded) == null,
+                         "불러온 유닛 수는 구매된 프로필의 정규 편성과 같다");
+
+            CalendarStep originalStep = CalendarStep.None, loadedStep = CalendarStep.None;
+            guard = 0;
+            while (originalStep == CalendarStep.None && loadedStep == CalendarStep.None && guard++ < 10000)
+            {
+                originalStep = Tick(source);
+                loadedStep = Tick(loaded);
+            }
+            ok &= Expect(report, originalStep == CalendarStep.NextFire && loadedStep == CalendarStep.NextFire,
+                         "원본과 불러온 세션이 같은 틱에 다음 화재로 넘어간다");
+            List<string> converged = SessionSignature.Diff(SessionSignature.Of(source), SessionSignature.Of(loaded));
+            ok &= Expect(report, converged.Count == 0 && SessionSignature.UnitsMatchProfile(source) == null,
+                         "다음 화재에서는 유닛 수도 포함한 전체 상태가 수렴한다"
+                         + (converged.Count == 0 ? "" : " — " + string.Join(" | ", converged)));
             return ok;
         }
 
