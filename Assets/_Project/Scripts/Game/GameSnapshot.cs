@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Bushfire.Sim;
+using UnityEngine;
 
 namespace Bushfire.Game
 {
@@ -8,10 +10,9 @@ namespace Bushfire.Game
     /// (<see cref="GameSession.Apply"/>), 왕복 검사(<c>Probe Save Roundtrip</c>)가 전부 이 클래스의 필드를 읽고
     /// 쓴다 — 목록을 다른 데서 따로 적지 않는다(「같은 사실을 두 곳에서 계산하지 말 것」).
     ///
-    /// <b>「판을 넘어 유지되는 것」만 담는다.</b> 판마다 새로 만들어지거나(유닛 · 격자의 화재 흔적 · 점수 · 난이도) 다른
+    /// <b>「판을 넘어 유지되는 것」과 정산 체크포인트를 담는다.</b> 판마다 새로 만들어지거나(유닛 · 격자의 화재 흔적) 다른
     /// 상태에서 파생되는 것(<c>PlayerProfile.CurrentYear</c> · 능력치 접근자 · <c>FirebreakCount</c>)은 안 담는다.
-    /// 난수 스트림(<c>Mission.rng</c> · <c>FireGrid.spotRng</c>)은 <c>System.Random</c>이라 중간 상태를 저장할 수 없고,
-    /// 이어하기 때 발화 시드를 새로 뽑으므로 저장하지 않는다 — <see cref="CalendarState.ignitionSeed"/>는 기록용이다.
+    /// 発화와 비화의 난수 스트림은 같은 수열을 유지하는 <c>CheckpointRandom</c>의 상태를 저장한다.
     ///
     /// <b>형식은 <see cref="version"/>이 정한다.</b> 필드를 더하면 <c>CurrentVersion</c>을 올리고
     /// <see cref="SaveService"/>에 옛 버전을 읽는 길을 둔다. <c>JsonUtility</c>는 사전 · 다형성 · 배열 속 배열을 못
@@ -21,7 +22,7 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
 
         public int version = CurrentVersion;
 
@@ -35,6 +36,12 @@ namespace Bushfire.Game
         public CalendarState calendar = new();
         public ProfileState profile = new();
         public LedgerState ledger = new();
+        public GridCheckpointState grid = new();
+        public MissionCheckpointState mission = new();
+        public YearSummary pendingYear;
+
+        /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
+        [NonSerialized] public bool migratedFromVersion1;
 
         /// <summary>방화선이 깔린 셀의 인덱스(<c>y × 격자 폭 + x</c>), 오름차순. 판을 넘어 남는 유일한 지도 변경분.</summary>
         public int[] firebreaks = Array.Empty<int>();
@@ -67,8 +74,42 @@ namespace Bushfire.Game
         public int missionIndex;
         public int phase;
 
-        /// <summary>저장 시점 Play의 발화 시드. <b>기록용</b> — 이어하기는 새 시드를 뽑는다.</summary>
+        /// <summary>발화 스트림의 시작 시드. 이어하기에서도 유지하며 정확한 위치는 ignitionRandom이 정한다.</summary>
         public int ignitionSeed;
+        public float phaseClock;
+        public bool armed = true;
+        public RandomState ignitionRandom;
+    }
+
+    [Serializable]
+    public sealed class GridCheckpointState
+    {
+        public float simulationSeconds;
+        public float fireScale = 1f;
+        public RandomState spotRandom;
+    }
+
+    /// <summary>정산 화면을 재계산 없이 재현하는 결과. 발화 대기/겨울에서는 기존 표시값도 함께 보존한다.</summary>
+    [Serializable]
+    public sealed class MissionCheckpointState
+    {
+        public bool arrived;
+        public float fireScale = 1f;
+        public int ignitionCount;
+        public Vector2Int ignitionCell;
+        public float arrivalGameMinutes = -1f;
+        public MissionDifficulty difficulty;
+        public bool contained;
+        public float containedGameMinutes = -1f;
+        public float reportGameMinutes;
+        public float reportContainmentFraction;
+        public MissionScore score;
+        public float revenueTimeScaleMinutes = -1f;
+        public bool revenueTimeScaleFromShadow;
+        public bool hasFreshAlert;
+        public float alertClickGameMinutes = -1f;
+        public bool hasFirstCommand;
+        public float firstCommandGameMinutes;
     }
 
     /// <summary>플레이어의 진행 — 포인트 셋과 상점 레벨. 셋 다 그대로 저장한다(파생 재계산은 float 누적 오차로 어긋난다).</summary>

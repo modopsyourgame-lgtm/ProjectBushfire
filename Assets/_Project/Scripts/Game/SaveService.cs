@@ -1,7 +1,10 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Collections;
+using System.Reflection;
 using UnityEngine;
+using Bushfire.Sim;
 
 namespace Bushfire.Game
 {
@@ -70,7 +73,9 @@ namespace Bushfire.Game
             try
             {
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                if (File.Exists(path)) File.Replace(tmp, path, null);
+                // 이전 저장은 한 세대 .bak으로 남긴다 — 읽기 실패 · 형식 불일치 · 보정된 불러오기(최대 레벨로 자름 · 방화선 버림) 뒤의
+                // 자동 저장이 원본을 백업 없이 덮어쓰지 않게.
+                if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
                 else File.Move(tmp, path);
             }
             catch
@@ -114,7 +119,11 @@ namespace Bushfire.Game
             if (snapshot.world == null || snapshot.calendar == null || snapshot.profile == null || snapshot.ledger == null)
                 return new LoadResult(LoadStatus.Corrupt, null, "저장 파일에 필수 항목이 없다.");
 
-            if (snapshot.world.gridWidth <= 0 || snapshot.world.gridHeight <= 0 || snapshot.calendar.year < 1)
+            if (snapshot.world.gridWidth <= 0 || snapshot.world.gridHeight <= 0
+                || (long)snapshot.world.gridWidth * snapshot.world.gridHeight > 1000000 || snapshot.calendar.year < 1
+                || !Enum.IsDefined(typeof(Season), snapshot.calendar.season)
+                || !Enum.IsDefined(typeof(MissionPhase), snapshot.calendar.phase)
+                || snapshot.calendar.phase == (int)MissionPhase.Active || snapshot.calendar.missionIndex < 0)
                 return new LoadResult(LoadStatus.Corrupt, null, "저장 파일의 값이 비정상이다.");
 
             // 비유한 float(NaN · ∞)은 Mathf.Max/Clamp를 그대로 통과해 시계 · 포인트를 망가뜨린다 — 읽는 문에서 깨진 파일로 막는다.
@@ -127,18 +136,61 @@ namespace Bushfire.Game
             snapshot.ledger.levelsAtOpen ??= new System.Collections.Generic.List<LevelEntry>();
 
             Migrate(snapshot);
+            if (snapshot.pendingYear != null)
+            {
+                if (snapshot.pendingYear.Year < 1)
+                    return new LoadResult(LoadStatus.Corrupt, null, "저장된 한 해 결과의 연차가 비정상이다.");
+                snapshot.pendingYear.Purchases ??= new System.Collections.Generic.List<PurchaseLine>();
+            }
+            if (snapshot.grid == null || snapshot.mission == null || !FiniteFields(snapshot)
+                || snapshot.calendar.clockGameMinutes < 0f || snapshot.calendar.phaseClock < 0f
+                || snapshot.grid.simulationSeconds < 0f || snapshot.grid.fireScale <= 0f
+                || !CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom)
+                || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))
+                return new LoadResult(LoadStatus.Corrupt, null, "저장 파일의 시계·난수·결과 상태가 비정상이다.");
+
+            long cells = (long)snapshot.world.gridWidth * snapshot.world.gridHeight;
+            foreach (int index in snapshot.firebreaks)
+                if (index < 0 || index >= cells)
+                    return new LoadResult(LoadStatus.Corrupt, null, "저장된 방화선 위치가 지도 범위를 벗어났다.");
             return new LoadResult(LoadStatus.Ok, snapshot, "");
         }
 
         private static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
 
+        // 결과 자료형의 float 목록을 별도로 복사하지 않는다. 새 결과 필드도 같은 검사를 자동으로 지난다.
+        private static bool FiniteFields(object value)
+        {
+            if (value == null) return true;
+            if (value is float single) return Finite(single);
+            if (value is double number) return !double.IsNaN(number) && !double.IsInfinity(number);
+            Type type = value.GetType();
+            if (type.IsPrimitive || type.IsEnum || value is string) return true;
+            if (value is IEnumerable sequence)
+            {
+                foreach (object item in sequence) if (!FiniteFields(item)) return false;
+                return true;
+            }
+            foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public))
+                if (!field.IsNotSerialized && !FiniteFields(field.GetValue(value))) return false;
+            return true;
+        }
+
         /// <summary>
-        /// 옛 형식을 지금 형식으로 올린다. 아직 형식 1뿐이라 할 일이 없다. <b>필드를 더하거나 뜻을 바꿀 때</b> 여기에
+        /// 형식 1을 형식 2로 올린다. 옛 파일에는 난수 진행과 정산 결과가 없으므로 안전한 초기 상태로 안내한다. <b>필드를 더하거나 뜻을 바꿀 때</b> 여기에
         /// <c>if (s.version &lt; 2) { … s.version = 2; }</c>를 쌓는다 — 옛 파일이 새 빌드에서 이어하기가 되어야 한다.
         /// </summary>
         private static void Migrate(GameSnapshot snapshot)
         {
-            // 형식 1 → 1: 없음.
+            if (snapshot.version != 1) return;
+            snapshot.migratedFromVersion1 = true;
+            snapshot.calendar.phaseClock = 0f;
+            snapshot.calendar.armed = snapshot.calendar.phase == (int)MissionPhase.Standby;
+            snapshot.calendar.ignitionRandom = new CheckpointRandom(snapshot.calendar.ignitionSeed).ExportState();
+            snapshot.grid = new GridCheckpointState { spotRandom = new CheckpointRandom(9137).ExportState() };
+            snapshot.mission = new MissionCheckpointState();
+            snapshot.pendingYear = null;
+            snapshot.version = GameSnapshot.CurrentVersion;
         }
     }
 }

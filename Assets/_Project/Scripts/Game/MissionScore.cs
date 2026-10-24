@@ -33,39 +33,40 @@ namespace Bushfire.Game
     /// 감점에는 난이도 배율을 곱하지 않는다. 어려운 불이었다고 순직이 덜 무거워지지 않는다.
     /// 배율을 곱하면 오히려 어려운 판에서 손실이 상대적으로 가벼워진다.
     /// </summary>
-    public readonly struct MissionScore
+    [System.Serializable]
+    public struct MissionScore
     {
-        public readonly int SuppressedCells, ProtectedCells, CrewAlive, CrewTotal;
-        public readonly int CrewDeaths, TrucksLost;
-        public readonly float SuppressedPoints, ProtectedPoints, ArrivalBonus;
+        public int SuppressedCells, ProtectedCells, CrewAlive, CrewTotal;
+        public int CrewDeaths, TrucksLost;
+        public float SuppressedPoints, ProtectedPoints, ArrivalBonus;
 
         /// <summary>플레이어가 실제로 한 일(진화 셀 + 방화선 셀).</summary>
-        public readonly float ContributionCells;
+        public float ContributionCells;
 
         /// <summary>그 작업량으로 결과 기반 보너스를 깎는 계수(0~1).</summary>
-        public readonly float ContributionGate;
+        public float ContributionGate;
 
         /// <summary>둘레 기준 통제율(0~1). 실제 소방의 "% contained"와 같은 척도다.</summary>
-        public readonly float ContainmentFraction;
-        public readonly float ContainmentFractionBonus;
-        public readonly float RawScore, Multiplier, WaterUsedLitres, WaterCost;
-        public readonly float LostCells, LostLossWeight, LostPenaltyBeforeCap;
+        public float ContainmentFraction;
+        public float ContainmentFractionBonus;
+        public float RawScore, Multiplier, WaterUsedLitres, WaterCost;
+        public float LostCells, LostLossWeight, LostPenaltyBeforeCap;
 
         /// <summary>
         /// 판 전체 통제 시각(착화 뒤 게임분) — 모든 발화 건의 화선이 0이 된 시각. 하나라도 못 잡았으면 판 제한.
         /// 수익에 곱하는 시간 계수 = 판 제한 ÷ (판 제한 + 통제 시각): 즉시 잡으면 1, 판 제한이면 0.5.
         /// 2026-09-16 「점수는 오래 싸운 판을 따른다」 진단의 처방(CLAUDE.md 「점수 구조 진단」).
         /// </summary>
-        public readonly float ControlGameMinutes, RevenueTimeFactor;
+        public float ControlGameMinutes, RevenueTimeFactor;
 
         /// <summary>수익 시간 계수의 자(게임분) — 그림자 T(비율) 또는 판 제한. 계수 = 자 ÷ (자 + 통제 시각).</summary>
-        public readonly float RevenueTimeScaleMinutes;
+        public float RevenueTimeScaleMinutes;
 
         /// <summary>통제 비율 = 진화 ÷ (진화 + 소실). 불의 몇 %를 막았는가.</summary>
-        public readonly float ContainmentRatio;
+        public float ContainmentRatio;
 
         /// <summary>진화 점수에 실제로 곱해진 완화 계수. 지수 0.5면 비율의 제곱근이다.</summary>
-        public readonly float ContainmentFactor;
+        public float ContainmentFactor;
 
         /// <summary>
         /// 화재 규모 비용 = 물 비용 + 소실 감점, 성과의 일정 비율로 상한.
@@ -73,31 +74,31 @@ namespace Bushfire.Game
         /// 대형 화재에서 물값(실측 4,826)이 혼자 성과를 지운다.
         /// 순직·차량은 규모가 아니라 실책이므로 이 상한 밖에서 따로 뺀다.
         /// </summary>
-        public readonly float ScaleCost, ScaleCostBeforeCap;
+        public float ScaleCost, ScaleCostBeforeCap;
 
         /// <summary>불도저 시간당 대여료. 놀려도 나가므로 필요 이상 사 두면 손해다.</summary>
-        public readonly float DozerHireCost;
+        public float DozerHireCost;
 
         /// <summary>항공 출격료 합계. 왕복마다 붙으므로 몇 번 부를지가 판단이 된다.</summary>
-        public readonly float SortieCost;
+        public float SortieCost;
 
         /// <summary>이번 판의 총 출격 횟수.</summary>
-        public readonly int Sorties;
+        public int Sorties;
 
         /// <summary>불도저가 판 방화선 셀 수. 방화선 전술의 성과 표시용.</summary>
-        public readonly int DozerCellsCut;
+        public int DozerCellsCut;
 
         /// <summary>상한이 실제로 개입했는지. 결과 화면에서 이유를 보여주기 위함이다.</summary>
         public bool ScaleCostCapped => ScaleCostBeforeCap > ScaleCost + 0.5f;
 
-        public readonly float CrewDeathPenalty, TruckLossPenalty, Total;
+        public float CrewDeathPenalty, TruckLossPenalty, Total;
 
         /// <summary>
         /// 마을(건물) 소실. <b>규모 상한 밖</b>이다 — 순직·차량과 같은 층이다.
         /// 상한 안은 불과 싸운 대가이고, 이쪽은 지켜야 할 것을 잃은 것이다.
         /// </summary>
-        public readonly int AssetLostCells;
-        public readonly float AssetLostWeight, AssetLossPenalty;
+        public int AssetLostCells;
+        public float AssetLostWeight, AssetLossPenalty;
 
         /// <summary>
         /// 바닥에 자르기 <b>전</b>의 최종 점수. 음수가 될 수 있다.
@@ -114,13 +115,13 @@ namespace Bushfire.Game
         /// 이미 "성과 × 배율"(감점 전)을 뜻한다. 같은 이름이 두 뜻을 가지면
         /// 표를 읽을 때마다 어느 쪽인지 되짚어야 한다.
         /// </summary>
-        public readonly float NetTotal;
+        public float NetTotal;
 
         /// <summary>통제 완료한 화재들의 수익 합계. 화면에는 안 띄운다.</summary>
-        public readonly float FireRevenue;
+        public float FireRevenue;
 
         /// <summary>통제 완료한 화재 수 / 전체 화재 수. 진단용이다.</summary>
-        public readonly int FiresControlled, FiresTotal;
+        public int FiresControlled, FiresTotal;
 
         /// <summary>
         /// 손실 감점 합계. 난이도 배율이 곱해지지 않는 부분이다.

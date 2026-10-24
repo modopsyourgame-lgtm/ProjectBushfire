@@ -70,8 +70,8 @@ namespace Bushfire.EditorTools
         // ── 장비 ───────────────────────────────────────────────────
 
         /// <summary>
-        /// 짧은 계절 · 짧은 판 · 방치 그림자 끔(안 끄면 판마다 ~14초 대기) · 비화 끔(불러온 세션과 새 세션이 같은 길을 가는지 보려면
-        /// 난수 스트림이 둘 다 같아야 하는데 격자의 비화 난수는 이어받을 수 없다).
+        /// 기본 형식/장부 시나리오는 짧은 계절 · 짧은 판 · 방치 그림자와 비화 끔으로 빠르게 돈다.
+        /// 실제 비화 난수의 이어짐은 CheckLockstep이 별도 사본에서 비화를 켜고 원본 연속 실행과 직접 대조한다.
         /// </summary>
         private static SimConfig NewConfig(SimConfig source)
         {
@@ -125,16 +125,18 @@ namespace Bushfire.EditorTools
             if (!Load(report, out SimConfig config, out ShopCatalog catalog)) return false;
             bool ok = true;
 
-            ok &= CheckFormat(report);
+            ok &= CheckRandomSequences(report);
+            ok &= CheckFormat(report, config, catalog);
             ok &= CheckFieldAudit(report, config, catalog);
             ok &= CheckRoundtripAlongRun(report, config, catalog);
+            ok &= CheckCheckpointMoments(report, config, catalog);
             ok &= CheckLockstep(report, config, catalog);
             return ok;
         }
 
         // ── (가) 형식 · 파일 ──────────────────────────────────────
 
-        private static bool CheckFormat(StringBuilder report)
+        private static bool CheckFormat(StringBuilder report, SimConfig config, ShopCatalog catalog)
         {
             bool ok = true;
             report.AppendLine("── 형식 · 파일");
@@ -144,8 +146,7 @@ namespace Bushfire.EditorTools
 
             // 부동소수가 JSON을 건너 비트까지 같은가(JsonUtility 정밀도는 확인된 적이 없다)
             float[] tricky = { 0.1f, 123456.789f, 16777216f, 3.14159274f, 2690610.5f, 1e-7f, 0f };
-            var snap = new GameSnapshot();
-            snap.world.gridWidth = 200; snap.world.gridHeight = 200;
+            GameSnapshot snap = new GameSession(config, catalog, 717).Capture();
             snap.profile.points = tricky[1]; snap.profile.lifetimePoints = tricky[2]; snap.profile.spentPoints = tricky[3];
             snap.calendar.clockGameMinutes = tricky[0]; snap.ledger.earnedPoints = tricky[4]; snap.ledger.spentAtOpen = tricky[5];
             LoadResult back = SaveService.Parse(JsonUtility.ToJson(snap));
@@ -162,6 +163,8 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, File.Exists(SaveService.SavePath) && !File.Exists(SaveService.SavePath + ".tmp"), "저장 파일이 생기고 임시 파일이 안 남는다(덮어쓰기 두 번)");
             LoadResult reread = SaveService.TryLoad();
             ok &= Expect(report, reread.Ok && reread.Snapshot.calendar.year == 2, "덮어쓴 값이 읽힌다(연차 2)");
+            LoadResult backup = SaveService.Parse(File.Exists(SaveService.SavePath + ".bak") ? File.ReadAllText(SaveService.SavePath + ".bak") : "");
+            ok &= Expect(report, backup.Ok && backup.Snapshot.calendar.year == 1, "이전 저장이 .bak으로 한 세대 남는다(연차 1)");
 
             // 더 새로운 형식 · 깨진 파일 · 필수 항목 없음
             var tooNew = new GameSnapshot { version = GameSnapshot.CurrentVersion + 1 };
@@ -171,16 +174,28 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, SaveService.Parse("{}").Status == LoadStatus.Corrupt, "필수 값이 빈 파일({})은 Corrupt");
             var noVersion = new GameSnapshot { version = 0 };
             ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(noVersion)).Status == LoadStatus.Corrupt, "형식 번호 0은 Corrupt");
+            const string legacyJson = "{\"version\":1,\"world\":{\"mapSeed\":12345,\"gridWidth\":200,\"gridHeight\":200,\"mapSignature\":1},"
+                + "\"calendar\":{\"season\":0,\"year\":2,\"clockGameMinutes\":12.5,\"missionIndex\":3,\"phase\":0,\"ignitionSeed\":777},"
+                + "\"profile\":{\"points\":123,\"lifetimePoints\":456,\"spentPoints\":333,\"levels\":[]},"
+                + "\"ledger\":{\"fires\":2,\"lostCells\":7,\"crewDeaths\":0,\"earnedPoints\":456,\"spentAtOpen\":0,\"levelsAtOpen\":[]},\"firebreaks\":[]}";
+            LoadResult legacy = SaveService.Parse(legacyJson);
+            ok &= Expect(report, legacy.Ok && legacy.Snapshot.version == GameSnapshot.CurrentVersion && legacy.Snapshot.migratedFromVersion1
+                && legacy.Snapshot.profile.points == 123f && legacy.Snapshot.calendar.clockGameMinutes == 12.5f,
+                "형식 1은 진행을 보존해 형식 2로 한 번 이관한다(옛 파일에 없던 난수는 시드 초기 상태)");
+            GameSnapshot active = Copy(snap); active.calendar.phase = (int)MissionPhase.Active;
+            ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(active)).Status == LoadStatus.Corrupt, "판 도중으로 표시된 저장은 읽지 않는다");
+            GameSnapshot invalidRng = Copy(snap); invalidRng.grid.spotRandom.values = null;
+            ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(invalidRng)).Status == LoadStatus.Corrupt, "비화 난수 상태가 없는 형식 2는 Corrupt");
+            GameSnapshot invalidClock = Copy(snap); invalidClock.calendar.phaseClock = -1f;
+            ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(invalidClock)).Status == LoadStatus.Corrupt, "음수 단계 시계는 Corrupt");
 
             // 비유한 숫자는 읽는 문에서 막는다(NaN은 Mathf.Max/Clamp를 그대로 통과한다)
             foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
             {
-                var nan = new GameSnapshot();
-                nan.world.gridWidth = 200; nan.world.gridHeight = 200;
+                GameSnapshot nan = Copy(snap);
                 nan.calendar.clockGameMinutes = bad;
                 ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(nan)).Status == LoadStatus.Corrupt, $"시계가 {bad}이면 Corrupt");
-                var nanPoints = new GameSnapshot();
-                nanPoints.world.gridWidth = 200; nanPoints.world.gridHeight = 200;
+                GameSnapshot nanPoints = Copy(snap);
                 nanPoints.profile.points = bad;
                 ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(nanPoints)).Status == LoadStatus.Corrupt, $"포인트가 {bad}이면 Corrupt");
             }
@@ -215,6 +230,49 @@ namespace Bushfire.EditorTools
             return ok;
         }
 
+        private static GameSnapshot Copy(GameSnapshot snapshot) =>
+            JsonUtility.FromJson<GameSnapshot>(JsonUtility.ToJson(snapshot));
+
+        /// <summary>밸런스 측정이 아닌 난수 API 호환성 검사. 기존 시드의 수열을 바꾸지 않았는지 직접 대조한다.</summary>
+        private static bool CheckRandomSequences(StringBuilder report)
+        {
+            report.AppendLine("── 난수 API 호환 · 상태 복원(표본의 게임 성과는 측정하지 않는다)");
+            bool ok = true;
+            foreach (int seed in new[] { 0, 1, -1, int.MinValue, 9137, 777 })
+            {
+                var legacy = new System.Random(seed);
+                var saved = new CheckpointRandom(seed);
+                bool same = true;
+                for (int i = 0; i < 1000; i++)
+                {
+                    switch (i % 6)
+                    {
+                        case 0: same &= legacy.Next() == saved.Next(); break;
+                        case 1: same &= legacy.Next(100000) == saved.Next(100000); break;
+                        case 2: same &= legacy.Next(-100000, 100000) == saved.Next(-100000, 100000); break;
+                        case 3:
+                            same &= BitConverter.DoubleToInt64Bits(legacy.NextDouble()) == BitConverter.DoubleToInt64Bits(saved.NextDouble());
+                            break;
+                        case 4: same &= legacy.Next(int.MinValue, int.MaxValue) == saved.Next(int.MinValue, int.MaxValue); break;
+                        default:
+                            var a = new byte[11]; var b = new byte[11];
+                            legacy.NextBytes(a); saved.NextBytes(b); same &= BytesEqual(a, b);
+                            break;
+                    }
+                }
+                ok &= Expect(report, same, $"시드 {seed}: System.Random의 Next/NextDouble/NextBytes와 1,000번 API 결과가 같다");
+
+                RandomState state = saved.ExportState();
+                var resumed = new CheckpointRandom(123);
+                resumed.ImportState(state);
+                bool resumedSame = true;
+                for (int i = 0; i < 200; i++)
+                    resumedSame &= BitConverter.DoubleToInt64Bits(saved.NextDouble()) == BitConverter.DoubleToInt64Bits(resumed.NextDouble());
+                ok &= Expect(report, resumedSame, $"시드 {seed}: 다른 시드의 새 객체에 상태를 넣어 다음 200회가 같다");
+            }
+            return ok;
+        }
+
         // ── (나) 리플렉션 필드 감사 ───────────────────────────────
 
         // 필드 이름은 자동 속성의 백킹 필드(<X>k__BackingField)를 X로 줄여 쓴다.
@@ -232,30 +290,31 @@ namespace Bushfire.EditorTools
             {
                 ["config"] = "비저장: 애셋 참조",
                 ["profile"] = "비저장: 같은 프로필 객체(제자리 복원)",
-                ["rng"] = "비저장: System.Random은 상태를 못 읽는다 — 이어하기는 새 발화 시드를 뽑는다(calendar.ignitionSeed는 기록용)",
-                ["phaseClock"] = "비저장: 단계마다 0으로 시작 — 복원 단계가 정한다",
-                ["arrived"] = "비저장: 판 안의 상태",
-                ["armed"] = "비저장: 단계에서 파생(Standby=참 · Report/OffSeason=거짓)",
+                ["rng"] = "저장: calendar.ignitionRandom",
+                ["phaseClock"] = "저장: calendar.phaseClock",
+                ["arrived"] = "저장: mission.arrived",
+                ["armed"] = "저장: calendar.armed",
                 ["revenueShadow"] = "비저장: 판마다 만드는 방치 그림자",
                 ["MissionIndex"] = "저장: calendar.missionIndex",
-                ["FireScale"] = "비저장: 발화 때 연차에서 다시 정해진다",
-                ["IgnitionCount"] = "비저장: 판 안의 상태",
+                ["FireScale"] = "저장: mission.fireScale",
+                ["IgnitionCount"] = "저장: mission.ignitionCount",
                 ["Phase"] = "저장: calendar.phase(Active는 저장하지 않는다)",
-                ["IgnitionCell"] = "비저장: 판 안의 상태",
-                ["ArrivalGameMinutes"] = "비저장: 판 안의 상태",
-                ["Difficulty"] = "비저장: 발화 때 계산",
-                ["Contained"] = "비저장: 판 안의 상태",
-                ["ContainedGameMinutes"] = "비저장: 판 안의 상태",
-                ["ReportGameMinutes"] = "비저장: 정산 결과(다음 정산이 덮는다)",
-                ["ReportContainmentFraction"] = "비저장: 정산 결과",
-                ["Score"] = "비저장: 정산 결과 — 정산 중 저장은 불러올 때 다음 단계로 넘긴다",
-                ["HasFreshAlert"] = "비저장: 계기",
-                ["AlertClickGameMinutes"] = "비저장: 계기",
-                ["FirstCommandGameMinutes"] = "비저장: 계기",
-                ["RevenueTimeScaleMinutes"] = "비저장: 정산 결과",
+                ["IgnitionCell"] = "저장: mission.ignitionCell",
+                ["ArrivalGameMinutes"] = "저장: mission.arrivalGameMinutes",
+                ["Difficulty"] = "저장: mission.difficulty",
+                ["Contained"] = "저장: mission.contained",
+                ["ContainedGameMinutes"] = "저장: mission.containedGameMinutes",
+                ["ReportGameMinutes"] = "저장: mission.reportGameMinutes",
+                ["ReportContainmentFraction"] = "저장: mission.reportContainmentFraction",
+                ["Score"] = "저장: mission.score",
+                ["HasFreshAlert"] = "저장: mission.hasFreshAlert",
+                ["AlertClickGameMinutes"] = "저장: mission.alertClickGameMinutes",
+                ["FirstCommandGameMinutes"] = "저장: mission.firstCommandGameMinutes",
+                ["RevenueTimeScaleMinutes"] = "저장: mission.revenueTimeScaleMinutes",
+                ["RevenueTimeScaleFromShadow"] = "저장: mission.revenueTimeScaleFromShadow",
                 ["Season"] = "저장: SeasonClock(위)",
                 ["Ledger"] = "저장: ledger",
-                ["LastYearSummary"] = "비저장: 연말 화면용 일회 값(저장 전에 화면이 소비한다)",
+                ["LastYearSummary"] = "저장: pendingYear",
             },
             [typeof(PlayerProfile)] = new()
             {
@@ -279,11 +338,12 @@ namespace Bushfire.EditorTools
             {
                 ["Config"] = "비저장: 애셋 참조",
                 ["Catalog"] = "비저장: 애셋 참조",
-                ["Grid"] = "저장: world(검증) + firebreaks — 나머지는 시드에서 재생성",
+                ["ownsRuntimeConfig"] = "비저장: 불러오기용 복제 설정의 자원 소유권",
+                ["Grid"] = "저장: grid + world + firebreaks — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",
                 ["Mission"] = "저장: calendar + ledger",
                 ["Units"] = "비저장: 판마다 프로필에서 새로 만든다",
-                ["IgnitionSeed"] = "저장: calendar.ignitionSeed(기록용)",
+                ["IgnitionSeed"] = "저장: calendar.ignitionSeed",
                 ["Checkpoint"] = "비저장: 이벤트",
             },
         };
@@ -381,8 +441,6 @@ namespace Bushfire.EditorTools
             a.Mission.Ledger.Open(a.Profile);
             var log = new RunLog { LifetimeAtYearOpen = a.Profile.LifetimePoints };
 
-            SortedDictionary<string, string> reportSig = null;      // 정산 중 저장 직전의 A
-            GameSession reportLoaded = null;                         // 그 스냅샷을 불러온 B
             bool inHandler = false;
 
             a.Checkpoint += reason =>
@@ -410,39 +468,15 @@ namespace Bushfire.EditorTools
                     b.Apply(parsed.Snapshot, 999);
                     SortedDictionary<string, string> before = SessionSignature.Of(a);
 
-                    if (a.Mission.Phase == MissionPhase.Report)
-                    {
-                        // 정산 중 저장: 불러올 때 다음 단계로 넘어가므로 단계 · 경과분 · 판 번호는 달라진다 — 핵심만 대 보고,
-                        // 다음 체크포인트에서 A가 따라오는지 본다.
-                        List<string> core = SessionSignature.Diff(before, SessionSignature.Of(b), coreOnly: true);
-                        log.ReportRoundtrips++;
-                        if (core.Count > 0) log.Failures.Add($"{reason}(정산 중): 핵심 항목 불일치 {string.Join(" | ", core)}");
-                        if (b.Mission.Phase == MissionPhase.Report || b.Mission.Phase == MissionPhase.Active)
-                            log.Failures.Add($"정산 중 저장을 불러온 직후 단계가 {b.Mission.Phase}(Standby/OffSeason이어야 한다)");
-                        reportSig = before;
-                        reportLoaded = b;
-                        string unitsMismatch = SessionSignature.UnitsMatchProfile(b);
-                        if (unitsMismatch != null) log.Failures.Add($"{reason}(정산 중) 불러온 유닛 편성: {unitsMismatch}");
-                    }
-                    else
-                    {
-                        // 구매 체크포인트에서는 A의 유닛이 아직 구매 전 편성이다(「구매는 다음 화재부터 적용」). 불러온 B는 판을 다시 세워
-                        // 새 편성이므로 유닛 수만 A와 비교하지 않는다 — 대신 B의 유닛 수가 프로필 능력치와 같은지 따로 본다(아래).
-                        bool purchase = reason == CheckpointReason.Purchase;
-                        List<string> diffs = SessionSignature.Diff(before, SessionSignature.Of(b), skip: purchase ? SessionSignature.IsUnitCount : null);
-                        log.Roundtrips++;
-                        if (diffs.Count > 0) log.Failures.Add($"{reason}({a.Mission.Phase}): 불일치 {diffs.Count}개 — {string.Join(" | ", diffs)}");
-                        string mismatch = SessionSignature.UnitsMatchProfile(b);
-                        if (mismatch != null) log.Failures.Add($"{reason}({a.Mission.Phase}) 불러온 유닛 편성: {mismatch}");
-
-                        // 정산 중 저장을 불러온 B가 A와 같은 곳으로 갔는지(A가 유예를 끝낸 지금)
-                        if (reportLoaded != null)
-                        {
-                            List<string> followed = SessionSignature.Diff(SessionSignature.Of(reportLoaded), before, coreOnly: true);
-                            if (followed.Count > 0) log.Failures.Add($"정산 중 저장 → 불러온 B가 이후 A와 갈라졌다 — {string.Join(" | ", followed)}");
-                            reportLoaded = null;
-                        }
-                    }
+                    // 형식 2는 Report의 단계·남은 유예·정산 값도 그대로 되돌린다. 핵심만 비교하는 예외는 두지 않는다.
+                    bool purchase = reason == CheckpointReason.Purchase;
+                    List<string> diffs = SessionSignature.Diff(before, SessionSignature.Of(b), skip: purchase ? SessionSignature.IsUnitCount : null);
+                    log.Roundtrips++;
+                    if (a.Mission.Phase == MissionPhase.Report) log.ReportRoundtrips++;
+                    if (diffs.Count > 0) log.Failures.Add($"{reason}({a.Mission.Phase}): 불일치 {diffs.Count}개 — {string.Join(" | ", diffs)}");
+                    string mismatch = SessionSignature.UnitsMatchProfile(b);
+                    if (mismatch != null) log.Failures.Add($"{reason}({a.Mission.Phase}) 불러온 유닛 편성: {mismatch}");
+                    b.Dispose();
 
                     // 3) 장부 검산 — 판 하나가 끝날 때마다 점수를 따로 센다
                     if (reason == CheckpointReason.FireEnded)
@@ -495,6 +529,7 @@ namespace Bushfire.EditorTools
                     log.FireEndedThisYear = 0;
                     log.ScoreSumThisYear = 0f;
                     log.LifetimeAtYearOpen = a.Profile.LifetimePoints;
+                    a.AcknowledgeYearSummary();
                 }
 
                 // 체크포인트마다 하나씩 사 본다(구매 체크포인트도 왕복해 본다).
@@ -512,7 +547,7 @@ namespace Bushfire.EditorTools
             if (ticks >= maxTicks) log.Failures.Add($"틱 {maxTicks}에 두 해를 못 끝냈다(연차 {a.Mission.Season.Year})");
 
             report.AppendLine($"  체크포인트 {log.Checkpoints}회(" + string.Join(", ", ByReasonText(log)) + $") · 단계 {string.Join("/", log.PhasesSeen)} · 한 해 {log.YearsClosed}회 마감 · 구매 {log.Purchases}회");
-            report.AppendLine($"  전체 항목 비교 {log.Roundtrips}회, 정산 중 저장(정규화) {log.ReportRoundtrips}회, 비교 항목 {SessionSignature.Of(a).Count}개/회");
+            report.AppendLine($"  전체 항목 비교 {log.Roundtrips}회, 정산 중 저장(단계·유예 포함) {log.ReportRoundtrips}회, 비교 항목 {SessionSignature.Of(a).Count}개/회");
             bool ok = log.Failures.Count == 0;
             ok &= Expect(report, log.Roundtrips >= 6, "전체 비교가 여섯 번 이상 돌았다(너무 적으면 시나리오가 안 도는 것)");
             ok &= Expect(report, log.ReportRoundtrips >= 1, "정산 중 저장(FireEnded)이 한 번 이상 돌았다");
@@ -549,6 +584,10 @@ namespace Bushfire.EditorTools
             ok &= Control(report, "계절 경과분 +1", want, baseSnap, s => s.calendar.clockGameMinutes += 1f, config, catalog);
             ok &= Control(report, "장부 판 수 +1", want, baseSnap, s => s.ledger.fires += 1, config, catalog);
             ok &= Control(report, "장부 연초 레벨 누락", want, baseSnap, s => s.ledger.levelsAtOpen.Clear(), config, catalog, expectDiff: baseSnap.ledger.levelsAtOpen.Count > 0);
+            ok &= Control(report, "단계 경과초 +0.1", want, baseSnap, s => s.calendar.phaseClock += 0.1f, config, catalog);
+            ok &= Control(report, "격자 시계 +0.1", want, baseSnap, s => s.grid.simulationSeconds += 0.1f, config, catalog);
+            ok &= Control(report, "발화 난수 한 항목", want, baseSnap, s => s.calendar.ignitionRandom.values[1] = (s.calendar.ignitionRandom.values[1] + 1) % int.MaxValue, config, catalog);
+            ok &= Control(report, "비화 난수 한 항목", want, baseSnap, s => s.grid.spotRandom.values[1] = (s.grid.spotRandom.values[1] + 1) % int.MaxValue, config, catalog);
             return ok;
         }
 
@@ -560,65 +599,154 @@ namespace Bushfire.EditorTools
             var b = new GameSession(config, catalog, 1);
             b.Apply(copy, 2);
             int diffs = SessionSignature.Diff(want, SessionSignature.Of(b)).Count;
+            b.Dispose();
             if (!expectDiff) { report.AppendLine($"  · 대조군 「{what}」 — 해당 없음(원본에 항목이 없다)"); return true; }
             return Expect(report, diffs > 0, $"대조군 「{what}」를 비교기가 잡는다(불일치 {diffs}개)");
+        }
+
+        private static bool StrictRoundtrip(StringBuilder report, GameSession source, string label)
+        {
+            GameSnapshot snapshot = source.Capture();
+            if (snapshot == null) return Expect(report, false, label + ": 저장 가능한 체크포인트여야 한다");
+            LoadResult parsed = SaveService.Parse(JsonUtility.ToJson(snapshot));
+            if (!parsed.Ok) return Expect(report, false, label + ": JSON을 다시 읽는다 — " + parsed.Message);
+            using var loaded = new GameSession(source.Config, source.Catalog, -777);
+            loaded.Apply(parsed.Snapshot, 123456);
+            List<string> differences = SessionSignature.Diff(SessionSignature.Of(source), SessionSignature.Of(loaded));
+            return Expect(report, differences.Count == 0, label + ": 시계·난수·정산·연말을 포함한 전 항목 동일"
+                + (differences.Count == 0 ? "" : " — " + string.Join(" | ", differences)));
+        }
+
+        private static bool CheckCheckpointMoments(StringBuilder report, SimConfig config, ShopCatalog catalog)
+        {
+            report.AppendLine("── 체크포인트 중간 시각 · 남은 정산 유예 · 미확인 한 해 결과");
+            bool ok = true;
+            using var source = new GameSession(config, catalog, 909);
+            source.NewGame(909);
+            int guard = 0;
+            float initialWait = source.Mission.MinutesUntilIgnition;
+            while (source.Mission.Phase == MissionPhase.Standby
+                   && source.Mission.MinutesUntilIgnition > initialWait * .5f && guard++ < 1000) Tick(source);
+            ok &= Expect(report, source.Mission.Phase == MissionPhase.Standby && source.Mission.PhaseClockSeconds > 0f,
+                         "발화 대기 중간에 멈췄다(단계 시계가 0이 아님)");
+            ok &= StrictRoundtrip(report, source, "발화 카운트다운 중간");
+
+            guard = 0;
+            while (source.Mission.Phase != MissionPhase.Report && guard++ < 20000) Tick(source);
+            if (source.Mission.Phase != MissionPhase.Report) return Expect(report, false, "정산 체크포인트에 도달한다");
+            Tick(source);
+            ok &= Expect(report, source.Mission.Phase == MissionPhase.Report && source.Mission.PhaseClockSeconds > 0f,
+                         "남은 유예가 있는 정산 중간에 멈췄다");
+            ok &= StrictRoundtrip(report, source, "정산 유예 중간");
+
+            guard = 0;
+            while (source.Mission.Phase != MissionPhase.OffSeason && guard++ < 30000) Tick(source);
+            if (source.Mission.Phase != MissionPhase.OffSeason) return Expect(report, false, "겨울 체크포인트에 도달한다");
+            Tick(source); CarvePatch(source, 50, 50, 12, 2);
+            ok &= StrictRoundtrip(report, source, "겨울 시계와 방화선");
+
+            guard = 0;
+            while (source.Mission.LastYearSummary == null && guard++ < 20000) Tick(source);
+            ok &= Expect(report, source.Mission.LastYearSummary != null, "미확인 한 해 결과가 생겼다");
+            ok &= StrictRoundtrip(report, source, "한 해 결과를 확인하기 전");
+            source.AcknowledgeYearSummary();
+            ok &= Expect(report, source.Mission.LastYearSummary == null, "확인한 한 해 결과는 세션에서 소비된다");
+            ok &= StrictRoundtrip(report, source, "한 해 결과를 확인한 뒤(재등장 없음)");
+
+            // 같은 새 게임은 과거 플레이의 비화 난수/규모/계절을 물려받지 않아야 한다.
+            source.NewGame(707);
+            using var clean = new GameSession(config, catalog, 707);
+            clean.NewGame(707);
+            ok &= Expect(report, SessionSignature.Diff(SessionSignature.Of(source), SessionSignature.Of(clean)).Count == 0,
+                         "쓰던 세션의 새 게임과 새 세션의 새 게임이 전 항목 같다");
+            return ok;
         }
 
         // ── (라) 숨은 상태 누출: 쓰던 세션에 불러온 것 vs 새 세션에 불러온 것 ──
 
         private static bool CheckLockstep(StringBuilder report, SimConfig config, ShopCatalog catalog)
         {
-            report.AppendLine("── 같은 스냅샷에서 같은 길을 가는가(쓰던 세션에 불러오기 vs 새 세션에 불러오기)");
+            report.AppendLine("── 비화가 켜진 연속 플레이 vs 새 세션 이어하기(다음 발화·난수·격자 락스텝)");
+
+            // 테스트 사본만 비화가 실제로 일어나기 쉬운 짧은 조건으로 만든다. 애셋·밸런스 표는 바꾸거나 측정하지 않는다.
+            SimConfig withSpots = UnityEngine.Object.Instantiate(config);
+            var settings = new SerializedObject(withSpots);
+            settings.FindProperty("spotFireEnabled").boolValue = true;
+            settings.FindProperty("spotFireMinIntensity").floatValue = 1f;
+            settings.FindProperty("spotFireMinWindSpeed").floatValue = 0f;
+            settings.FindProperty("spotFireChancePerSecond").floatValue = 0.5f;
+            settings.FindProperty("spotFireBaseDistanceCells").floatValue = 2f;
+            settings.FindProperty("spotFireMaxDistanceCells").floatValue = 12f;
+            settings.ApplyModifiedPropertiesWithoutUndo();
 
             // 한참 쓴 세션 — 판을 여럿 돌려 격자 · 유닛 · 난수에 흔적을 남긴다
-            var used = new GameSession(config, catalog, 31);
+            using var used = new GameSession(withSpots, catalog, 31);
+            string initialSpotState = RandomText(used.Grid.ExportSpotRandomState());
             used.Profile.Earn(300000f);
             used.Profile.TryBuy(UpgradeKind.ExtraTruck, out _);
             CarvePatch(used, 60, 60, 20, 3);
             int guard = 0;
             int checkpoints = 0;
             used.Checkpoint += _ => checkpoints++;
-            while (checkpoints < 5 && guard++ < 80000) Tick(used);
+            while (checkpoints < 5 && guard++ < 80000)
+            {
+                Tick(used);
+                if (used.Mission.LastYearSummary != null) used.AcknowledgeYearSummary();
+            }
             while (used.Mission.Phase == MissionPhase.Active && guard++ < 160000) Tick(used);
 
             GameSnapshot snapshot = used.Capture();
             if (snapshot == null) { report.AppendLine("  ✘ 스냅샷을 못 만들었다"); return false; }
 
-            var fresh = new GameSession(config, catalog, 5);
-            used.Apply(snapshot, 12345);
+            using var fresh = new GameSession(withSpots, catalog, 5);
+            // used에는 Apply하지 않는다. 원본까지 다시 불러오면 잘못된 재시드가 양쪽에 똑같이 생겨 검사가 거짓으로 통과한다.
             fresh.Apply(snapshot, 12345);
 
             bool ok = true;
+            ok &= Expect(report, initialSpotState != RandomText(used.Grid.ExportSpotRandomState()), "체크포인트 전에 비화 난수 상태가 실제로 소비됐다");
             List<string> start = SessionSignature.Diff(SessionSignature.Of(used), SessionSignature.Of(fresh));
             ok &= Expect(report, start.Count == 0, "불러온 직후 두 세션의 항목이 같다" + (start.Count > 0 ? " — " + string.Join(" | ", start) : ""));
 
-            // 같은 발화 시드 · 같은 틱 수 — 비화는 끈 설정이라 난수 스트림이 둘 다 발화 시드 하나다.
+            // 발화와 비화 두 난수 스트림이 실제 연속 실행과 같아야 한다.
             int fires = 0, divergedAt = -1;
             string note = "";
             for (int i = 0; i < 6000 && divergedAt < 0; i++)
             {
-                used.Advance(config.TickInterval);
-                fresh.Advance(config.TickInterval);
+                used.Advance(withSpots.TickInterval);
+                fresh.Advance(withSpots.TickInterval);
 
                 string x = Dyn(used), y = Dyn(fresh);
                 if (x != y) { divergedAt = i; note = $"쓰던 세션 {x} / 새 세션 {y}"; }
                 if (used.Mission.Phase == MissionPhase.Active) fires++;
+                if (used.Mission.LastYearSummary != null) used.AcknowledgeYearSummary();
+                if (fresh.Mission.LastYearSummary != null) fresh.AcknowledgeYearSummary();
             }
 
             ok &= Expect(report, divergedAt < 0, divergedAt < 0
                 ? $"6,000틱 동안 두 세션이 같은 길을 간다(그중 {fires}틱이 불이 난 판)"
                 : $"틱 {divergedAt}에서 갈라졌다 — {note}");
             ok &= Expect(report, fires > 0, "그 사이 실제로 불이 났다(불이 안 나면 같은 길이 아무것도 안 잰 것)");
+            UnityEngine.Object.DestroyImmediate(withSpots);
             return ok;
         }
+
+        private static string RandomText(RandomState state) =>
+            state.index + "/" + state.partner + "/" + string.Join(",", state.values);
 
         /// <summary>시뮬의 동적 상태 한 줄 — 단계 · 격자 카운터 · 유닛 위치 합.</summary>
         private static string Dyn(GameSession s)
         {
+            string clocks = $"{s.Mission.Phase}/{s.Mission.MissionIndex}/{F(s.Grid.SimClock)}/{F(s.Grid.FireScale)}/"
+                            + $"{F(s.Mission.PhaseClockSeconds)}/{F(s.Mission.Season.ElapsedGameMinutes)}/"
+                            + RandomText(s.Mission.ExportRandomState()) + "/" + RandomText(s.Grid.ExportSpotRandomState());
+            // 정산 뒤의 화재 그림/유닛 위치는 저장 대상이 아니다. Report는 세션이 정지시켜 후속 난수에 영향을 주지 않는다.
+            if (s.Mission.Phase != MissionPhase.Active) return clocks;
             float x = 0f, y = 0f;
             foreach (var t in s.Units.Trucks) { x += t.Position.x; y += t.Position.y; }
-            return $"{s.Mission.Phase}/{s.Mission.MissionIndex}/{s.Grid.BurningCount}/{s.Grid.SuppressedCount}/{s.Grid.BurntCount}/{s.Grid.TotalIgnitions}/" +
-                   $"{s.Grid.ActiveFrontCells}/{F(s.Grid.SimClock)}/{F(x)}/{F(y)}/{F(s.Mission.Season.ElapsedGameMinutes)}";
+            string origins = "";
+            foreach (var fire in s.Grid.Fires) origins += "/" + fire.Cell.x + "," + fire.Cell.y;
+            return clocks + $"/{s.Grid.BurningCount}/{s.Grid.SuppressedCount}/{s.Grid.BurntCount}/{s.Grid.TotalIgnitions}/"
+                   + $"{s.Grid.ActiveFrontCells}/{F(x)}/{F(y)}" + origins;
         }
 
         // ══════════════════════════════════════════════════════════
@@ -684,13 +812,12 @@ namespace Bushfire.EditorTools
             // 사용자가 창을 닫기 전 마지막 순간의 상태를 저장하고(메뉴 「저장하고 타이틀로」), 그 상태를 기억한다.
             saverA.SaveNow();
             SortedDictionary<string, string> sigQuit = SessionSignature.Of(sessionA);
-            bool quitInReport = sessionA.Mission.Phase == MissionPhase.Report;
             YearSummary lastYear = sessionA.Mission.LastYearSummary;
             ok &= Expect(report, lastYear != null && lastYear.Fires >= 1, $"한 해 요약이 나왔다(판 {lastYear?.Fires} · 잃은 땅 {lastYear?.LostCells} · 순직 {lastYear?.CrewDeaths} · 번 돈 {lastYear?.EarnedPoints:N0} · 산 것 {lastYear?.Purchases.Count}종)");
 
             // ── 4. 종료 → 재시작
             report.AppendLine("── 종료 → 재시작 → 이어하기");
-            sessionA = null; saverA = null;   // 프로세스가 끝난다 — 메모리의 모든 것이 사라진다
+            sessionA.Dispose(); sessionA = null; saverA = null;   // 프로세스가 끝난다 — 메모리의 모든 것이 사라진다
 
             LoadResult onDisk = SaveService.TryLoad();
             ok &= Expect(report, onDisk.Ok, "다시 켠 타이틀에서 이어하기가 켜진다(저장을 읽었다)");
@@ -705,10 +832,15 @@ namespace Bushfire.EditorTools
             GameSession.ApplyResult applied = sessionB.Apply(onDisk.Snapshot, 303);
             saverB.Enabled = true;
             ok &= Expect(report, applied.Notice == "" && !applied.FirebreaksDropped, "같은 지도라 방화선이 그대로 불러와진다(경고 없음)");
-            ok &= Expect(report, sessionB.IgnitionSeed == 303, "이어하기는 발화 시드를 새로 뽑는다(저장 값은 기록용)");
+            ok &= Expect(report, sessionB.IgnitionSeed == onDisk.Snapshot.calendar.ignitionSeed, "이어하기는 저장한 발화 시드를 유지한다");
 
-            List<string> after = SessionSignature.Diff(sigQuit, SessionSignature.Of(sessionB), coreOnly: quitInReport);
-            ok &= Expect(report, after.Count == 0, "이어한 상태가 종료 직전과 항목별로 같다" + (quitInReport ? "(정산 중 종료 — 핵심 항목)" : "") + (after.Count > 0 ? " — " + string.Join(" | ", after) : ""));
+            List<string> after = SessionSignature.Diff(sigQuit, SessionSignature.Of(sessionB));
+            ok &= Expect(report, after.Count == 0, "이어한 상태가 종료 직전과 모든 항목이 같다(정산·남은 유예·미확인 연말 포함)"
+                         + (after.Count > 0 ? " — " + string.Join(" | ", after) : ""));
+            ok &= Expect(report, sessionB.Mission.LastYearSummary != null, "이어하기에서도 미확인 한 해 결과가 남아 있다");
+            sessionB.AcknowledgeYearSummary();
+            ok &= Expect(report, sessionB.Mission.LastYearSummary == null && SaveService.TryLoad().Snapshot.pendingYear == null,
+                         "한 해 결과를 확인하면 그 사실도 자동 저장돼 다음 이어하기에서 재등장하지 않는다");
 
             // ── 5. 이어한 게임이 실제로 굴러간다
             int fireBefore = sessionB.Mission.Ledger.Fires;
@@ -743,14 +875,34 @@ namespace Bushfire.EditorTools
                                  && overwritten.Snapshot.firebreaks.Length == 0 && overwritten.Snapshot.ledger.fires == 0,
                          "새 게임 뒤 저장은 1년차 · 포인트 0 · 방화선 0 · 장부 0 — 이전 게임 상태가 새지 않는다");
 
-            // ── 7. 지도가 달라진 빌드에서 불러오기
-            report.AppendLine("── 지도가 다른 저장");
-            GameSnapshot foreign = JsonUtility.FromJson<GameSnapshot>(JsonUtility.ToJson(onDisk.Snapshot));
-            foreign.world.mapSignature ^= 0x5A5A5A5A;
-            var c = new GameSession(config, catalog, 9);
-            GameSession.ApplyResult dropped = c.Apply(foreign, 10);
-            ok &= Expect(report, dropped.FirebreaksDropped && dropped.Notice.Length > 0 && c.Grid.FirebreakCount == 0 && c.Profile.Points == foreign.profile.points,
-                         "지도 서명이 다르면 방화선만 버리고 나머지(포인트 · 달력)는 불러온다");
+            // ── 7. 다른 지도에서 이어하기: 저장한 지도 시드/크기를 복원하고, 재현 불가능한 서명은 거부한다.
+            report.AppendLine("── 저장한 지도 복원 · 호환되지 않는 서명 거부");
+            SimConfig different = UnityEngine.Object.Instantiate(config);
+            var mapSettings = new SerializedObject(different);
+            mapSettings.FindProperty("seed").intValue = config.Seed + 37;
+            mapSettings.FindProperty("gridWidth").intValue = config.GridWidth + 4;
+            mapSettings.FindProperty("gridHeight").intValue = config.GridHeight + 4;
+            mapSettings.ApplyModifiedPropertiesWithoutUndo();
+            using (var c = new GameSession(different, catalog, 9))
+            {
+                c.Apply(onDisk.Snapshot, 10);
+                ok &= Expect(report, c.Config.Seed == onDisk.Snapshot.world.mapSeed
+                    && c.Grid.Width == onDisk.Snapshot.world.gridWidth && c.Grid.Height == onDisk.Snapshot.world.gridHeight
+                    && c.Grid.MapSignature() == onDisk.Snapshot.world.mapSignature
+                    && c.Grid.FirebreakCount == onDisk.Snapshot.firebreaks.Length,
+                    "현재 지도 시드·크기가 달라도 저장한 지도를 재생성해 방화선을 보존한다");
+                SortedDictionary<string, string> beforeFailure = SessionSignature.Of(c);
+                byte[] saveBeforeFailure = File.ReadAllBytes(SaveService.SavePath);
+                GameSnapshot foreign = Copy(onDisk.Snapshot); foreign.world.mapSignature ^= 0x5A5A5A5A;
+                bool refused = false;
+                try { c.Apply(foreign, 11); }
+                catch (InvalidOperationException) { refused = true; }
+                ok &= Expect(report, refused && SessionSignature.Diff(beforeFailure, SessionSignature.Of(c)).Count == 0
+                    && BytesEqual(saveBeforeFailure, File.ReadAllBytes(SaveService.SavePath)),
+                    "재현 불가능한 지도는 오류로 거부하고 살아 있는 진행과 저장 파일을 그대로 보존한다");
+            }
+            UnityEngine.Object.DestroyImmediate(different);
+            sessionB.Dispose();
             return ok;
         }
 

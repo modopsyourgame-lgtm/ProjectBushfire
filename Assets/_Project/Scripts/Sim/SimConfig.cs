@@ -17,6 +17,15 @@ namespace Bushfire.Sim
     [CreateAssetMenu(fileName = "SimConfig", menuName = "Bushfire/Sim Config")]
     public class SimConfig : ScriptableObject
     {
+        /// <summary>저장한 지도 식별자만 런타임 사본에 복원한다. 밸런스/지형 규칙의 값은 바꾸지 않는다.</summary>
+        public void RestoreWorldIdentity(int mapSeed, int width, int height)
+        {
+            if (width < 1 || height < 1 || (long)width * height > 1000000)
+                throw new ArgumentOutOfRangeException(nameof(width), "저장된 지도 크기가 비정상이다.");
+            seed = mapSeed;
+            gridWidth = width;
+            gridHeight = height;
+        }
         [Header("격자")]
         [SerializeField] private int gridWidth = 200;
         [SerializeField] private int gridHeight = 200;

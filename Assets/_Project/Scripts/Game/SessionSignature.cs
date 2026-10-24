@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Collections;
+using System.Reflection;
 
 namespace Bushfire.Game
 {
@@ -34,6 +36,13 @@ namespace Bushfire.Game
             d["달력.경과분"] = Bits(m.Season.ElapsedGameMinutes);
             d["달력.판번호"] = m.MissionIndex.ToString();
             d["달력.단계"] = m.Phase.ToString();
+            d["달력.단계경과초"] = Bits(m.PhaseClockSeconds);
+            d["달력.발화허가"] = m.IsArmed.ToString();
+            d["난수.발화시드"] = s.IgnitionSeed.ToString(CultureInfo.InvariantCulture);
+            AddFields(d, "난수.발화", m.ExportRandomState());
+            AddFields(d, "난수.비화", s.Grid.ExportSpotRandomState());
+            d["격자.시계"] = Bits(s.Grid.SimClock);
+            d["격자.규모"] = Bits(s.Grid.FireScale);
 
             d["장부.판수"] = m.Ledger.Fires.ToString();
             d["장부.잃은땅"] = m.Ledger.LostCells.ToString();
@@ -53,6 +62,27 @@ namespace Bushfire.Game
             d["방화선.카운터"] = s.Grid.FirebreakCount.ToString();   // 마스크에서 다시 센 값 — 위와 같아야 한다
 
             d["지도.서명"] = s.Grid.MapSignature().ToString();
+            d["지도.시드"] = s.Config.Seed.ToString(CultureInfo.InvariantCulture);
+            d["지도.폭"] = s.Grid.Width.ToString(CultureInfo.InvariantCulture);
+            d["지도.높이"] = s.Grid.Height.ToString(CultureInfo.InvariantCulture);
+            AddFields(d, "연말.미확인결과", m.LastYearSummary);
+
+            if (m.Phase == MissionPhase.Report)
+            {
+                AddFields(d, "정산.점수", m.Score);
+                AddFields(d, "정산.난이도", m.Difficulty);
+                d["정산.통제"] = m.Contained.ToString();
+                d["정산.통제시각"] = Bits(m.ContainedGameMinutes);
+                d["정산.도달시각"] = Bits(m.ArrivalGameMinutes);
+                d["정산.경과분"] = Bits(m.ReportGameMinutes);
+                d["정산.통제율"] = Bits(m.ReportContainmentFraction);
+                d["정산.발화X"] = m.IgnitionCell.x.ToString(CultureInfo.InvariantCulture);
+                d["정산.발화Y"] = m.IgnitionCell.y.ToString(CultureInfo.InvariantCulture);
+                d["정산.발화건수"] = m.IgnitionCount.ToString(CultureInfo.InvariantCulture);
+                d["정산.규모"] = Bits(m.FireScale);
+                d["정산.수익자"] = Bits(m.RevenueTimeScaleMinutes);
+                d["정산.그림자사용"] = m.RevenueTimeScaleFromShadow.ToString();
+            }
 
             // 파생값 — 저장하지 않지만 불러온 뒤 같아야 한다(레벨 · 계절에서 다시 서는지).
             d["파생.상점연차"] = p.CurrentYear.ToString();
@@ -65,18 +95,33 @@ namespace Bushfire.Game
             return d;
         }
 
-        /// <summary>정산 중에 저장한 경우 불러올 때 다음 단계로 넘어가 단계 · 경과분 · 판 번호가 달라진다 — 그때 대 보는 「핵심」.</summary>
-        private static readonly string[] CoreKeyPrefixes =
+        /// <summary>
+        /// 저장 DTO를 읽지 않고 실제 공개 필드를 펼친다. 점수/난이도/연말 결과의 필드를 비교기에 손으로 복제하지 않아,
+        /// 필드가 늘어도 그 항목이 비교에서 조용히 빠지지 않는다. 배열과 목록은 요소별로 비교한다.
+        /// </summary>
+        private static void AddFields(SortedDictionary<string, string> into, string path, object value)
         {
-            "포인트.", "상점레벨.", "달력.연차", "장부.", "방화선.", "지도.",
-        };
-
-        public static bool IsCore(string key)
-        {
-            foreach (string prefix in CoreKeyPrefixes)
-                if (key.StartsWith(prefix, StringComparison.Ordinal)) return true;
-            return false;
+            if (value == null) { into[path] = "(없음)"; return; }
+            if (value is float single) { into[path] = Bits(single); return; }
+            if (value is double number) { into[path] = BitConverter.DoubleToInt64Bits(number).ToString(CultureInfo.InvariantCulture); return; }
+            Type type = value.GetType();
+            if (type.IsPrimitive || type.IsEnum || value is string)
+            {
+                into[path] = Convert.ToString(value, CultureInfo.InvariantCulture);
+                return;
+            }
+            if (value is IList list)
+            {
+                into[path + ".개수"] = list.Count.ToString(CultureInfo.InvariantCulture);
+                for (int i = 0; i < list.Count; i++) AddFields(into, path + "[" + i + "]", list[i]);
+                return;
+            }
+            foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public))
+                AddFields(into, path + "." + field.Name, field.GetValue(value));
         }
+
+        /// <summary>형식 2는 Report도 그대로 복원한다. 옛 coreOnly 호출도 누락 없이 전 항목을 비교한다.</summary>
+        public static bool IsCore(string key) => true;
 
         /// <summary>구매 직후에는 판 안의 유닛이 아직 구매 전 편성이다(「구매는 다음 화재부터 적용」). 그 넷은 그때 같지 않아도 된다.</summary>
         public static bool IsUnitCount(string key) =>

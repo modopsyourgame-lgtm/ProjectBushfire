@@ -40,7 +40,24 @@ namespace Bushfire.Sim
         private float peakDistanceSqr;
 
         // 비화 판정용 난수. 지형 생성용과 분리해야 리셋해도 지형이 같게 나온다.
-        private readonly System.Random spotRng = new(9137);
+        private readonly CheckpointRandom spotRng = new(9137);
+
+        public RandomState ExportSpotRandomState() => spotRng.ExportState();
+
+        /// <summary>판 사이 저장의 시각·규모·비화 수열. 연료를 다시 곱하는 SetFireScale을 지나지 않는다.</summary>
+        public void RestoreCheckpoint(float simulationSeconds, float fireScale, RandomState random)
+        {
+            SimClock = simulationSeconds;
+            FireScale = fireScale;
+            spotRng.ImportState(random);
+        }
+
+        public void ResetForNewGame()
+        {
+            Reset();
+            FireScale = 1f;
+            spotRng.Reset(9137);
+        }
         private readonly List<SpotFireEvent> pendingSpotFires = new();
 
         /// <summary>시뮬 경과 시간(초). 확산 속도 계산의 기준 시계.</summary>

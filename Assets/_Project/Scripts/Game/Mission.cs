@@ -46,7 +46,7 @@ namespace Bushfire.Game
     {
         private readonly SimConfig config;
         private readonly PlayerProfile profile;
-        private readonly System.Random rng;
+        private readonly CheckpointRandom rng;
 
         private float phaseClock;          // 현재 단계에 머문 시뮬 시간
         private bool arrived;
@@ -192,7 +192,7 @@ namespace Bushfire.Game
         public float RevenueTimeScaleMinutes { get; private set; } = -1f;
 
         /// <summary>정산 화면·계기용 — 이 판의 자가 그림자에서 왔나(참) 판 제한인가(거짓).</summary>
-        public bool RevenueTimeScaleFromShadow => revenueShadow != null;
+        public bool RevenueTimeScaleFromShadow { get; private set; }
 
         /// <summary>그림자가 실제로 돈 벽시계 초. 게임에서 정산이 얼마나 기다렸는지의 자릿수(계기).</summary>
         public double RevenueShadowWallSeconds => revenueShadow?.WallSeconds ?? 0.0;
@@ -226,19 +226,15 @@ namespace Bushfire.Game
         {
             this.config = config;
             this.profile = profile;
-            rng = new System.Random(seed);
+            rng = new CheckpointRandom(seed);
             Season = new SeasonClock(config);
             Ledger.Open(profile);
         }
 
         /// <summary>
         /// 불러오기 전용 — 저장한 달력 · 판 번호 · 단계를 되돌린다. <b>판 사이 체크포인트만</b> 받는다:
-        /// Standby(발화 허가 · 카운트다운 0부터) · OffSeason · Report. Active는 저장하지 않는다.
-        ///
-        /// Report는 <c>Score</c>가 없어서(판마다 덮어쓰는 결과값이라 저장 대상이 아니다) 그대로 두면 정산 화면이
-        /// null을 읽는다. 그래서 「유예가 끝난 Report」로 되돌리고(<see cref="GraceExpired"/>가 참) 부른 쪽
-        /// (<c>GameSession.Apply</c>)이 곧바로 <see cref="TryAdvanceCalendar"/>를 불러 다음 단계로 넘긴다 — 겨울 진입 ·
-        /// 다음 화재 판단을 새로 만들지 않고 기존 한 곳을 다시 쓰기 위해서다.
+        /// Standby의 남은 카운트다운·OffSeason·Report의 남은 유예를 그대로 복원한다. Active는 받지 않는다.
+        /// 점수와 정산 화면 자료는 ImportDetails로 함께 복원한다.
         /// </summary>
         public void ImportCheckpoint(CalendarState calendar)
         {
@@ -259,25 +255,50 @@ namespace Bushfire.Game
             revenueShadow = null;
             RevenueTimeScaleMinutes = -1f;
 
-            switch ((MissionPhase)calendar.phase)
-            {
-                case MissionPhase.Report:
-                    Phase = MissionPhase.Report;
-                    phaseClock = config.ReportGraceSeconds;
-                    armed = false;
-                    break;
-                case MissionPhase.OffSeason:
-                    Phase = MissionPhase.OffSeason;
-                    phaseClock = 0f;
-                    armed = false;
-                    break;
-                default:
-                    Phase = MissionPhase.Standby;
-                    phaseClock = 0f;
-                    armed = true;
-                    break;
-            }
+            Phase = (MissionPhase)calendar.phase;
+            phaseClock = calendar.phaseClock;
+            armed = calendar.armed;
+            rng.ImportState(calendar.ignitionRandom);
         }
+
+        public float PhaseClockSeconds => phaseClock;
+        public RandomState ExportRandomState() => rng.ExportState();
+
+        public MissionCheckpointState ExportDetails() => new()
+        {
+            arrived = arrived, fireScale = FireScale, ignitionCount = IgnitionCount,
+            ignitionCell = IgnitionCell, arrivalGameMinutes = ArrivalGameMinutes,
+            difficulty = Difficulty, contained = Contained, containedGameMinutes = ContainedGameMinutes,
+            reportGameMinutes = ReportGameMinutes, reportContainmentFraction = ReportContainmentFraction,
+            score = Score, revenueTimeScaleMinutes = RevenueTimeScaleMinutes,
+            revenueTimeScaleFromShadow = RevenueTimeScaleFromShadow, hasFreshAlert = HasFreshAlert,
+            alertClickGameMinutes = AlertClickGameMinutes, hasFirstCommand = HasFirstCommand,
+            firstCommandGameMinutes = HasFirstCommand ? FirstCommandGameMinutes : 0f,
+        };
+
+        public void ImportDetails(MissionCheckpointState state)
+        {
+            arrived = state.arrived;
+            FireScale = state.fireScale;
+            IgnitionCount = state.ignitionCount;
+            IgnitionCell = state.ignitionCell;
+            ArrivalGameMinutes = state.arrivalGameMinutes;
+            Difficulty = state.difficulty;
+            Contained = state.contained;
+            ContainedGameMinutes = state.containedGameMinutes;
+            ReportGameMinutes = state.reportGameMinutes;
+            ReportContainmentFraction = state.reportContainmentFraction;
+            Score = state.score;
+            RevenueTimeScaleMinutes = state.revenueTimeScaleMinutes;
+            RevenueTimeScaleFromShadow = state.revenueTimeScaleFromShadow;
+            HasFreshAlert = state.hasFreshAlert;
+            AlertClickGameMinutes = state.alertClickGameMinutes;
+            FirstCommandGameMinutes = state.hasFirstCommand ? state.firstCommandGameMinutes : float.NaN;
+            revenueShadow = null; // 완료된 정산 결과를 읽기 위해 워커를 다시 돌리지 않는다.
+        }
+
+        public void ImportPendingYearSummary(YearSummary summary) => LastYearSummary = summary;
+        public void AcknowledgeYearSummary() => LastYearSummary = null;
 
         /// <summary>배너를 눌렀다. <b>처음 한 번만</b> 시각을 남긴다.</summary>
         public void ConsumeAlert()
@@ -372,11 +393,13 @@ namespace Bushfire.Game
             // 방치 그림자 — 발화가 다 붙은 지금의 지도(방화선 · 규모 · 발화 셀)로 잡아 미리 돌린다.
             // 정산에서 자(尺)로 쓴다. 비율 0이면 옛 식(판 제한)이라 안 만든다.
             revenueShadow = null;
+            RevenueTimeScaleFromShadow = false;
             RevenueTimeScaleMinutes = -1f;
             if (config.RevenueTimeScaleFraction > 0f)
             {
                 revenueShadow = NeglectShadow.Capture(grid, config, IgnitionWaitSeconds, config.RevenueTimeScaleFraction);
                 revenueShadow.StartAsync();
+                RevenueTimeScaleFromShadow = true;
             }
 
             Phase = MissionPhase.Active;

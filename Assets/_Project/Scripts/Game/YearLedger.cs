@@ -4,14 +4,15 @@ using System.Collections.Generic;
 namespace Bushfire.Game
 {
     /// <summary>「산 것」 한 줄 — 한 해 동안 품목 하나가 from → to 레벨로 올랐고 그 값어치가 얼마였나.</summary>
-    public readonly struct PurchaseLine
+    [Serializable]
+    public struct PurchaseLine
     {
-        public readonly UpgradeKind Kind;
-        public readonly string Name;
-        public readonly int FromLevel, ToLevel;
+        public UpgradeKind Kind;
+        public string Name;
+        public int FromLevel, ToLevel;
 
         /// <summary>from..to−1 레벨의 <c>ShopCatalog.PriceAt</c> 합. 실제로 낸 값과 같다(가격표가 그 해에 안 바뀌었다면).</summary>
-        public readonly int Cost;
+        public int Cost;
 
         public PurchaseLine(UpgradeKind kind, string name, int fromLevel, int toLevel, int cost)
         {
@@ -23,6 +24,7 @@ namespace Bushfire.Game
     /// 한 해가 끝났을 때 한 해 결과 화면에 보이는 값. <see cref="YearLedger.Close"/>가 값 복사본으로 낸다 — 그 뒤 장부는
     /// 이미 새 해의 것이라 화면이 장부를 직접 읽으면 안 된다.
     /// </summary>
+    [Serializable]
     public sealed class YearSummary
     {
         /// <summary>끝난 연차. 장부는 연차를 따로 들지 않고 닫는 순간의 <c>Season.Year</c>를 찍는다(이중 사실 방지).</summary>
