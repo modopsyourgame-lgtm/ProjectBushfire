@@ -468,13 +468,17 @@ namespace Bushfire
             GUILayout.EndArea();
         }
 
-        private void ResumeFromPause() => shellMode = ShellMode.Playing;
+        private void ResumeFromPause()
+        {
+            paused = false;
+            shellMode = ShellMode.Playing;
+        }
 
         private void DismissYearResult()
         {
             session.AcknowledgeYearSummary();
             yearSummary = null;
-            shellMode = ShellMode.Playing;
+            ResumeFromPause();
         }
 
         /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
@@ -551,13 +555,13 @@ namespace Bushfire
 
             SyncRenderAfterRebuild();
             ApplyDefaultSpeed();
-            paused = true;   // 이어하기 직후 곧바로(약 5초) 불이 붙지 않게 멈춘 채 시작한다 — Space로 재개
+            paused = true;   // 이어하기 직후에는 멈춘 채 시작한다. Space 또는 Esc 메뉴의 계속으로 재개한다.
 
             titleMessage = "";
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
             bool pendingYearResult = OpenPendingYearResult();
-            string continued = pendingYearResult ? "이어하기 — 한 해 결과를 확인한 뒤 Space로 재개" : "이어하기 — Space로 재개";
+            string continued = pendingYearResult ? "이어하기 — 한 해 결과에서 다음 해 시작을 누르면 재개" : "이어하기 — Space 또는 메뉴의 계속으로 재개";
             ShowShellToast(string.IsNullOrEmpty(result.Notice) ? continued : result.Notice, result.FirebreaksDropped);
 
             Debug.Log($"[이어하기] {loaded.Snapshot.calendar.year}년차 " +

@@ -140,15 +140,22 @@ namespace Bushfire
 
                 // 몇 판: 짧은 계절로 새 해(결과 화면)까지. 겨울에 방화선 · 구매.
                 bool bought = false;
+                bool checkedReportResume = false;
                 int fireEnded = 0;
                 session.Checkpoint += r => { if (r == CheckpointReason.FireEnded) fireEnded++; };
                 session.Profile.Earn(700000f);   // 구매를 시험하려고 쥐어 준다(개발용 지급)
 
                 while (shellMode != ShellMode.YearResult && Time.realtimeSinceStartup < deadline)
                 {
+                    bool inspectReport = false;
                     for (int i = 0; i < 400 && shellMode == ShellMode.Playing; i++)
                     {
                         CalendarStep step = TickOnce(config.TickInterval);
+                        if (!checkedReportResume && mission.Phase == MissionPhase.Report)
+                        {
+                            inspectReport = true;
+                            break;
+                        }
                         if (step != CalendarStep.EnterOffSeason) continue;
 
                         for (int y = 0; y < 3; y++)
@@ -159,9 +166,15 @@ namespace Bushfire
                         ShopItem item = shopCatalog.Find(UpgradeKind.ExtraTruck);
                         bought = item != null && BuyItem(item);
                     }
+                    if (inspectReport)
+                    {
+                        checkedReportResume = true;
+                        yield return VerifyReportPauseResume(Check);
+                    }
                     yield return null;
                 }
 
+                Check(checkedReportResume, "정산 중 이어하기의 정지·재개를 검사했다");
                 Check(shellMode == ShellMode.YearResult && yearSummary != null, "한 해가 끝나 결과 화면이 열렸다");
                 if (yearSummary != null)
                 {
@@ -173,8 +186,18 @@ namespace Bushfire
                 Check(bought, "겨울 상점에서 구매했다");
                 Check(grid.FirebreakCount >= 90, $"방화선이 깔려 있다({grid.FirebreakCount}셀)");
 
+                if (yearSummary != null && autoSaver.SaveNow())
+                {
+                    int finishedYear = yearSummary.Year;
+                    ContinueGame();
+                    Check(shellMode == ShellMode.YearResult && yearSummary != null && yearSummary.Year == finishedYear && paused,
+                        "미확인 한 해 결과를 저장하고 이어하면 결과 화면과 정지가 복원된다");
+                }
+                else Check(false, "미확인 한 해 결과를 저장했다");
+
                 DismissYearResult();
-                Check(shellMode == ShellMode.Playing, "결과 화면을 닫으면 플레이로 돌아온다");
+                Check(shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f,
+                    "저장한 한 해 결과의 다음 해 시작은 실제로 시뮬을 재개한다");
 
                 // Esc 메뉴
                 bool consumed = HandleEscape();
@@ -183,7 +206,7 @@ namespace Bushfire
                 yield return null; yield return null;
                 Check(Mathf.Approximately(frozenAt, session.Mission.Season.ElapsedGameMinutes), "메뉴가 떠 있는 동안 시뮬이 멈춰 있다");
                 ResumeFromPause();
-                Check(shellMode == ShellMode.Playing, "메뉴 「계속」 → 플레이");
+                Check(shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f, "메뉴 「계속」 → 실제 플레이 재개");
 
                 // 마지막 상태를 저장하고 기억한다 — 코루틴이 양보하는 사이 Update가 시뮬을 돌리지 않게 멈춘 채로.
                 paused = true;
@@ -232,7 +255,11 @@ namespace Bushfire
             string keep = SaveService.SavePath + ".keep";
             if (selfTestMode == "write") File.Copy(SaveService.SavePath, keep, true);
             int savesBefore = autoSaver.SaveCount;
-            paused = false;
+            HandleEscape();
+            Check(shellMode == ShellMode.Paused, "이어하기 뒤 Esc로 메뉴를 연다");
+            ResumeFromPause();
+            Check(shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f,
+                "이어하기 뒤 메뉴의 계속으로 실제 시뮬을 재개한다");
             bool sawActive = false;
             while (Time.realtimeSinceStartup < deadline && (autoSaver.SaveCount == savesBefore || !sawActive))
             {
@@ -349,7 +376,7 @@ namespace Bushfire
 
         /// <summary>
         /// 실제 InputSystem 상태 이벤트 → 정상 프레임의 HandleKeys → HandleEscape 배선을 확인한다.
-        /// HandleKeys/HandleEscape를 직접 부르지 않고, 시뮬 시간은 잠시 정지하여 저장 비교 상태를 흐트러뜨리지 않는다.
+        /// HandleKeys/HandleEscape를 직접 부르지 않는다. 메뉴가 열려 있을 때의 정지와 닫은 뒤 실제 재개를 각각 확인한다.
         /// </summary>
         private IEnumerator VerifyEscapeInputPipeline(Action<bool, string> check)
         {
@@ -386,18 +413,18 @@ namespace Bushfire
                 yield return null; yield return null;
                 check(!keyboard.escapeKey.isPressed && shellMode == ShellMode.Paused,
                     "입력 배선: Esc 해제 뒤에도 일시정지 메뉴가 유지된다");
+                check(Mathf.Approximately(clockBefore, session.Mission.Season.ElapsedGameMinutes),
+                    "입력 배선: 일시정지 메뉴가 열린 동안 계절 시계가 변하지 않는다");
 
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
                 yield return null; yield return null;
-                check(keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing,
-                    "입력 배선: 두 번째 Esc 이벤트가 정상 프레임을 거쳐 메뉴를 닫는다");
+                check(keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f,
+                    "입력 배선: 두 번째 Esc가 메뉴를 닫고 실제 시뮬을 재개한다");
 
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 yield return null; yield return null;
                 check(!keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing,
                     "입력 배선: 키 해제 뒤 플레이 상태가 유지된다");
-                check(Mathf.Approximately(clockBefore, session.Mission.Season.ElapsedGameMinutes),
-                    "입력 배선: 검사 중 계절 시계가 변하지 않는다");
             }
             finally
             {
@@ -406,6 +433,33 @@ namespace Bushfire
                 sprayAimMode = originalAim;
                 shellMode = originalMode;
             }
+        }
+
+        /// <summary>정산 체크포인트도 이어하기 직후에는 정지하고, 메뉴에서 재개하면 유예가 1배로 흐른다.</summary>
+        private IEnumerator VerifyReportPauseResume(Action<bool, string> check)
+        {
+            bool saved = autoSaver.SaveNow();
+            check(saved, "정산 재개: 정산 체크포인트를 저장했다");
+            if (!saved) yield break;
+
+            ContinueGame();
+            check(mission.Phase == MissionPhase.Report && paused && CurrentTimeScale == 0f,
+                "정산 재개: 이어하기 직후 정산 유예도 정지한다");
+            float seasonBefore = mission.Season.ElapsedGameMinutes;
+            float phaseBefore = mission.PhaseClockSeconds;
+            yield return null; yield return null;
+            check(Mathf.Approximately(seasonBefore, mission.Season.ElapsedGameMinutes)
+                  && Mathf.Approximately(phaseBefore, mission.PhaseClockSeconds),
+                "정산 재개: 실제 프레임이 지나도 계절·정산 시계가 멈춰 있다");
+
+            HandleEscape();
+            check(shellMode == ShellMode.Paused, "정산 재개: Esc 메뉴를 연다");
+            ResumeFromPause();
+            check(shellMode == ShellMode.Playing && !paused && Mathf.Approximately(CurrentTimeScale, 1f),
+                "정산 재개: 메뉴의 계속으로 1배속 유예를 재개한다");
+            TickOnce(config.TickInterval);
+            check(mission.Phase != MissionPhase.Report || mission.PhaseClockSeconds > phaseBefore,
+                "정산 재개: 재개 뒤 정산 시계가 전진한다");
         }
 
         private void SelfTestFinish(StringBuilder log, bool ok)

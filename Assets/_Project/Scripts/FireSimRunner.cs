@@ -195,12 +195,10 @@ namespace Bushfire
         {
             get
             {
-                // 잠금은 저장된 값을 안 건드리고 여기서만 덮는다. 그래서 유예가
-                // 끝나면 원래 배속(일시정지였으면 일시정지)으로 저절로 돌아간다 —
-                // 복원 코드가 없으니 복원을 빠뜨릴 자리도 없다.
-                if (SpeedLocked) return 1f;
-
                 if (paused || timeScaleOptions == null || timeScaleOptions.Length == 0) return 0f;
+
+                // 정산 이어하기의 초기 정지는 지킨다. 재개한 정산 유예만 1배로 흐른다.
+                if (SpeedLocked) return 1f;
                 return timeScaleOptions[Mathf.Clamp(timeScaleIndex, 0, timeScaleOptions.Length - 1)];
             }
         }
@@ -789,7 +787,7 @@ namespace Bushfire
 
             GUILayout.BeginArea(new Rect(10f, 10f, 280f, StatsPanelHeight), GUI.skin.box);
             GUILayout.Label(SpeedLocked
-                ? "배속   1x 고정 — 정산 유예 중"
+                ? paused ? "배속   ▮▮ 일시정지 — Space 또는 메뉴의 계속으로 재개" : "배속   1x 고정 — 정산 유예 중"
                 : paused
                     ? "배속   ▮▮ 일시정지 — 명령 가능"
                     : $"배속   {CurrentTimeScale:F0}x");
@@ -959,7 +957,9 @@ namespace Bushfire
             // 남은 유예. 이게 없으면 정산을 읽다가 갑자기 다음 불이 난다.
             float grace = mission.SecondsUntilNextFire;
             if (grace >= 0f)
-                GUILayout.Label($"다음 화재까지 {grace:F0}초 — 배속·일시정지 잠김");
+                GUILayout.Label(paused
+                    ? $"다음 화재까지 {grace:F0}초 — Space 또는 메뉴의 계속으로 재개"
+                    : $"다음 화재까지 {grace:F0}초 — 배속·일시정지 잠김");
 
 
             // 상점은 결과 화면을 덮는다. 나란히 띄우면 좁은 화면에서 서로 겹친다.
@@ -2209,7 +2209,7 @@ namespace Bushfire
 
             if (keyboard.spaceKey.wasPressedThisFrame)
             {
-                if (SpeedLocked) Debug.Log("[배속] 정산 유예 중 — 일시정지 잠김");
+                if (SpeedLocked && !paused) Debug.Log("[배속] 정산 유예 중 — 일시정지 잠김");
                 else
                 {
                     paused = !paused;
