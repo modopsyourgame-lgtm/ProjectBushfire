@@ -86,6 +86,12 @@ namespace Bushfire
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
 
+            if (selfTestMode == "shots")
+            {
+                yield return ShotsRoutine(log);
+                yield break;
+            }
+
             // ═══ 처음 단계(write): 타이틀 → 새 게임 → 한 해+ → 저장 → 타이틀로 ═══
             if (selfTestMode == "write" && selfTestStage == 0)
             {
@@ -181,6 +187,10 @@ namespace Bushfire
             Check(grid.FirebreakCount > 0, "방화선이 살아 있다");
 
             // 이어한 게임이 굴러간다: 일시정지를 풀고 판 하나를 지나 자동 저장이 이어진다.
+            // 굴리는 동안 자동 저장이 save.json을 덮어쓰므로, write 모드는 그 전의 저장을 따로 보관했다가 되돌려 놓는다 —
+            // 안 그러면 다음 프로세스(read)가 selftest_expected.txt와 다른 시점의 저장을 읽어 가짜 실패가 난다.
+            string keep = SaveService.SavePath + ".keep";
+            if (selfTestMode == "write") File.Copy(SaveService.SavePath, keep, true);
             int savesBefore = autoSaver.SaveCount;
             paused = false;
             bool sawActive = false;
@@ -196,8 +206,104 @@ namespace Bushfire
             }
             Check(sawActive, "이어한 뒤 불이 났다");
             Check(autoSaver.SaveCount > savesBefore, "이어한 뒤에도 자동 저장이 이어진다");
+            if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
 
             SelfTestFinish(log, ok);
+        }
+
+        /// <summary>
+        /// <c>-m1selftest shots</c> — 화면을 PNG로 남긴다(그래픽이 있는 실행에서만; <c>-nographics</c>면 빈 이미지).
+        /// 사람이 빌드를 켜지 않아도 한글 글리프 · 레이아웃 · 해상도 스케일을 눈으로 볼 수 있게 한다.
+        /// 화면별로 한 장씩: 타이틀 · 설정 · 플레이 · 정산 · 상점 · 겨울 · 한 해 결과 · 일시정지 · 이어하기가 켜진 타이틀 · 덮어쓰기 확인.
+        /// </summary>
+        private IEnumerator ShotsRoutine(StringBuilder log)
+        {
+            string dir = Path.Combine(SaveService.Directory, "shots");
+            Directory.CreateDirectory(dir);
+            float deadline = Time.realtimeSinceStartup + 300f;
+
+            IEnumerator Shot(string name)
+            {
+                yield return null; yield return null;
+                yield return new WaitForEndOfFrame();
+                Texture2D texture = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(dir, name + ".png"), texture.EncodeToPNG());
+                Destroy(texture);
+                log.AppendLine($"  · {name}.png ({Screen.width}x{Screen.height})");
+            }
+
+            if (selfTestStage == 0)
+            {
+                yield return Shot("01_title_nosave");
+                settingsOpen = true;
+                yield return Shot("02_settings");
+                settingsOpen = false;
+
+                StartNewGame();
+                paused = true;
+                yield return Shot("03_playing");
+                paused = false;
+
+                session.Profile.Earn(900000f);   // 상점 화면에 살 수 있는 것이 보이게
+                // 첫 판 정산까지
+                while (session.Mission.Phase != MissionPhase.Report && Time.realtimeSinceStartup < deadline)
+                {
+                    for (int i = 0; i < 400; i++) { TickOnce(config.TickInterval); if (session.Mission.Phase == MissionPhase.Report) break; }
+                    yield return null;
+                }
+                paused = true;
+                yield return Shot("04_report");
+                shopOpen = true;
+                yield return Shot("05_shop");
+                shopOpen = false;
+                paused = false;
+
+                // 겨울까지
+                while (session.Mission.Phase != MissionPhase.OffSeason && Time.realtimeSinceStartup < deadline)
+                {
+                    for (int i = 0; i < 400; i++) { TickOnce(config.TickInterval); if (session.Mission.Phase == MissionPhase.OffSeason) break; }
+                    yield return null;
+                }
+                paused = true;
+                yield return Shot("06_winter");
+                paused = false;
+
+                // 새 해 — 한 해 결과 화면
+                while (shellMode != ShellMode.YearResult && Time.realtimeSinceStartup < deadline)
+                {
+                    for (int i = 0; i < 400 && shellMode == ShellMode.Playing; i++) TickOnce(config.TickInterval);
+                    yield return null;
+                }
+                yield return Shot("07_yearresult");
+                DismissYearResult();
+                paused = true;
+
+                HandleEscape();
+                yield return Shot("08_pause");
+                settingsOpen = true;
+                yield return Shot("09_pause_settings");
+                settingsOpen = false;
+                ResumeFromPause();
+
+                selfTestStage = 1;
+                File.WriteAllText(Path.Combine(dir, "log.txt"), log.ToString());
+                SaveAndReturnToTitle();
+                yield break;
+            }
+
+            // 씬을 다시 불러온 뒤: 저장이 있는 타이틀
+            yield return Shot("10_title_with_save");
+            confirmNewGame = true;
+            yield return Shot("11_title_confirm");
+            confirmNewGame = false;
+            ContinueGame();
+            yield return Shot("12_continued");
+
+            string previous = File.Exists(Path.Combine(dir, "log.txt")) ? File.ReadAllText(Path.Combine(dir, "log.txt")) : "";
+            File.WriteAllText(Path.Combine(dir, "log.txt"), previous + log);
+            SelfTestFinish(new StringBuilder("[자체 검사 shots] 화면 12장
+" + previous + log + "▶ 통과
+"), true);
         }
 
         private void SelfTestFinish(StringBuilder log, bool ok)
