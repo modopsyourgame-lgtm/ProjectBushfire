@@ -839,7 +839,7 @@ namespace Bushfire
             GUILayout.Label($"비화   {grid.SpotFireCount}회 / 최대 " +
                             $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
             GUILayout.Label($"진화   {grid.SuppressedCount}  잔불 {grid.SmoulderingCount}");
-            GUILayout.Label($"속도   진화 {suppressionsPerMinute:F0}/분  vs  착화 {ignitionsPerMinute:F0}/분" +
+            GUILayout.Label($"속도   진화 {suppressionsPerMinute:F0}/분  대  착화 {ignitionsPerMinute:F0}/분" +
                             (suppressionsPerMinute < ignitionsPerMinute ? "  ← 지는 중" : "  ← 이기는 중"));
             GUILayout.Label($"화선   둘레 {grid.PerimeterCells}셀 " +
                             $"({grid.PerimeterCells * config.CellSizeMeters:N0}m)");
@@ -858,7 +858,7 @@ namespace Bushfire
             GUILayout.Label($"풍하   {grid.MaxDownwindCells:F1}셀 / 풍상 {grid.MaxUpwindCells:F1}셀");
             GUILayout.Label($"측면   좌 {grid.LateralLeftCells:F1} / 우 {grid.LateralRightCells:F1}셀");
             GUILayout.Label($"장축   {grid.LengthCells:F1} / 단축 {grid.BreadthCells:F1}셀");
-            GUILayout.Label($"LBR    {grid.LengthToBreadthRatio:F2} : 1");
+            GUILayout.Label($"장단비 {grid.LengthToBreadthRatio:F2} : 1");
             GUILayout.Label($"오르막 {grid.MaxUphillCells:F1} / 내리막 {grid.MaxDownhillCells:F1}셀");
             GUILayout.Label($"경사비 {grid.SlopeSpreadRatio:F2} : 1");
             GUILayout.Label($"오르막 {grid.MaxUphillCells * config.CellSizeMeters:F0}m " +
@@ -1095,7 +1095,7 @@ namespace Bushfire
                                          (Screen.height - height) * 0.5f, width, height),
                                 GUI.skin.box);
 
-            GUILayout.Label("── ProjectBushfire ──   테스트 시작 설정");
+            GUILayout.Label("── 산불 진화 ──   테스트 시작 설정");
             GUILayout.Space(8f);
 
             GUILayout.BeginHorizontal();
@@ -1238,7 +1238,7 @@ namespace Bushfire
                 ? shopCatalog.Items : System.Array.Empty<ShopItem>();
 
             if (items.Count == 0)
-                GUILayout.Label("판매 목록이 비어 있다. ShopCatalog 애셋을 확인할 것.");
+                GUILayout.Label("판매 목록이 비어 있다. 상점 설정을 확인해 주세요.");
 
             shopScroll = GUILayout.BeginScrollView(shopScroll, GUILayout.Height(listHeight));
             foreach (ShopItem item in items)
@@ -1263,7 +1263,7 @@ namespace Bushfire
             GUILayout.BeginVertical(GUI.skin.box);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"{item.displayName}   Lv {level}/{item.maxLevel}",
+            GUILayout.Label($"{item.displayName}   레벨 {level}/{item.maxLevel}",
                             GUILayout.Width(230f));
             GUILayout.Label($"현재 {profile.CurrentEffectText(item.kind, config)}",
                             GUILayout.Width(150f));
@@ -2021,9 +2021,9 @@ namespace Bushfire
             GUILayout.Label("헬기: 우클릭 목표 → 자동 왕복");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             // 개발 키(G · B · K L · R · M · Shift+클릭 착화)는 릴리스 빌드에서 안 먹는다 — 안내도 같이 뺀다.
-            if (DevToolsAvailable) GUILayout.Label("[G] 목표 선택 내역을 Console에");
+            if (DevToolsAvailable) GUILayout.Label("[G] 목표 선택 내역을 콘솔에");
             GUILayout.Label("[F] 나무 켜기/끄기");
-            if (DevToolsAvailable) GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 Console에)");
+            if (DevToolsAvailable) GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 콘솔에)");
             GUILayout.Label(DevToolsAvailable
                 ? "[; '] 기울기  [- =] 시야각  [, .] 지형 과장  [K L] 유닛 속도"
                 : "[; '] 기울기  [- =] 시야각  [, .] 지형 과장");
