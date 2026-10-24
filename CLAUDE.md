@@ -1,86 +1,42 @@
 # ProjectBushfire
 
-## ★ M1 — 게임 껍데기 (2026-10-24 · 개발 방식 전환: 밸런스 측정은 동결, 게임을 끝까지 플레이 가능하게)
+## ★ M1 — 게임 껍데기 (2026-10-24)
 
-**밸런스 벤치는 더 안 돌린다(사용자 결정 2026-10-24).** 아래 「지금 진행 중인 작업」의 남은 재측정(연차5·6 한 해 러너 · 연차2 · Season Budget · 보고 9)은 동결이다 — `.24`와 가격 ×14.5는 이미 코드·애셋에 반영돼 있다. 이 절은 **타이틀 → 새 게임 → 몇 판 → 저장 → 종료 → 이어하기**가 끊김 없이 되게 만든 M1이다. 브랜치 `feat/m1-game-shell`(`feat/year-ramp-t3` 위에 쌓였다 — PR 하나에 둘이 같이 올라간다).
+현재 브랜치는 `feat/m1-game-shell`이다. GitHub의 `feat/year-ramp-t3`가 `b956f3e`임을 확인하고 클로드의 기존 M1 커밋/미커밋 작업을 이어서 보완했다. 보고 8의 연차5 3건 확률 `.24`와 전체 가격 ×14.5(보기 좋은 수 반올림)는 이미 반영돼 있다. **밸런스 벤치·판 수·돈 재측정은 동결이다.** 아래 역사 기록의 재측정/보고 9 순서는 이번 M1에서 실행하지 않는다.
 
-### 구조 — 저장·불러오기는 씬 없이 도는 순수 C#이다
+구조·저장 대상 목록·가정·빌드/검증 결과는 **[docs/M1_HANDOFF.md](docs/M1_HANDOFF.md)**가 현재 인계서다. 저장 필드의 코드 정의는 `Game/GameSnapshot.cs` 한 곳이며, 계산 규칙을 문서나 프로브에 다시 구현하지 않는다.
 
-```
-Game/GameSnapshot.cs    저장 대상의 <b>유일한 정의</b>(JsonUtility용 DTO · version 필드). 캡처 · 적용 · 왕복 검사가 전부 이 필드를 읽고 쓴다
-Game/GameSession.cs     격자 · 프로필 · 미션 · 유닛 + 「틱 하나 + 달력 + 판 재구성」(Advance) + Capture/Apply/NewGame. 러너와 프로브가 같은 코드를 지난다
-Game/SaveService.cs     save.json(슬롯 하나) · 임시 파일 후 교체 · Missing/Corrupt/TooNew · 비유한 float 거부 · Migrate 자리
-Game/AutoSaver.cs       체크포인트마다 저장하는 규칙(Enabled 게이트는 이 클래스가 쥔다). 러너와 프로브 공용
-Game/UserSettings.cs    settings.json(마스터 볼륨 · 기본 배속 · 전체화면/창) — 게임 저장과 다른 파일
-Game/YearLedger.cs      한 해 장부(판 수 · 잃은 땅 · 순직 · 번 돈 · 산 것). Mission이 들고 BeginFireSeason에서 닫는다
-Game/SessionSignature.cs  저장 코드를 안 부르고 공개 getter로만 읽는 항목별 비교기(프로브와 플레이어 자체 검사가 공용)
-FireSimRunner.Shell.cs  타이틀 · Esc 메뉴 · 설정 · 한 해 결과 · 토스트(IMGUI, 새 메뉴만 해상도 스케일)
-FireSimRunner.SelfTest.cs  -m1selftest write|read|shots (빌드한 플레이어의 자체 검사)
-Editor/ShellProbes.cs   Probe Save Roundtrip · Probe Shell Flow
-Editor/BuildTools.cs    Build Windows Player · Setup Build Shader Keepers
-```
+### 현재 동작
 
-`FireSimRunner`의 `grid`/`unitManager`/`mission`/`profile`은 이제 `session`의 읽기 창구(프로퍼티)다 — 이름이 그대로라 파일의 나머지는 안 바뀌었다.
+- 한국어 타이틀: 새 게임 / 이어하기(저장 없음·손상·새 형식이면 잠김) / 설정 / 종료.
+- Esc: 계속 / 설정 / 저장하고 타이틀로 / 종료. Active 중에는 마지막 판 사이 저장을 보존하고 지금 판을 저장하지 않는다.
+- 설정: 마스터 볼륨 / 기본 배속(1·2·4·8배) / 전체화면·창. 설정 파일은 게임 저장과 별개이며 임시 파일 후 교체와 한 세대 `.bak`을 사용한다.
+- 단일 `save.json`에 자동 저장: 새 게임, 판 정산 직후, 다음 판/계절 전환, 구매, 연말 결과 확인. 메뉴로 나갈 때와 종료할 때도 저장 가능한 단계만 저장한다.
+- 형식 **2**: 지도 식별자와 방화선, 달력과 단계 시계, 발화/비화 난수 진행, 격자 시각·규모, 소지금/누적점수/지출/레벨, 진행 중인 해 장부, 정산 결과와 남은 유예, 미확인 연말 결과를 복원한다. 형식 1은 호환 안내와 함께 안전한 체크포인트로 읽는다.
+- 저장한 지도는 시드/크기로 다시 만들고 서명을 검증한다. 재현할 수 없으면 이어하기를 거부하고 현재 게임/파일을 보존한다. 방화선을 조용히 버리지 않는다.
+- `CheckpointRandom`은 Unity Mono의 시드형 `System.Random`과 동일한 수열을 내며 내부 상태를 직렬화한다. 게임 밸런스 재측정 대신 API 수열 호환 및 연속 실행/이어하기 비교로 검증한다.
+- 정산 중에는 Grid/Units를 멈추고 계절·정산 유예만 진행한다. 아직 확인하지 않은 연말 결과는 재실행 후에도 나타나며, 확인하면 그 사실도 저장한다.
+- 개발용 시작 설정은 타이틀에 없다. Play 중 타이틀 상태에서 FireSimRunner 인스펙터 컨텍스트 메뉴 `개발/테스트 시작 설정 열기`로 연다(에디터/개발 빌드 전용).
+- 생성 렌더 자원은 재바인딩·씬 종료 때 해제한다. 팔레트·나무 라이브러리·임포트 소방차 메시 같은 빌린 애셋은 해제하지 않는다.
 
-### 저장 대상 (코드에서 뽑은 「판을 넘어 유지되는 것」 — 표는 `ShellProbes.Audit`가 리플렉션으로 지킨다)
+### 검사 명령과 저장 안전
 
-| 저장한다 | 어디서 | 복원 |
-|---|---|---|
-| 계절 · 연차 · **계절 안 경과 분**(여름 2,160분은 판 사이에도 흘러 소모된다 — 빠지면 해가 안 끝난다) | `SeasonClock` | `ImportState` |
-| 판 번호 · 단계(Standby/Report/OffSeason — **Active는 저장 안 함**) | `Mission` | `ImportCheckpoint` |
-| 포인트 셋(보유/누적/지출 — 파생 재계산은 float 오차로 어긋나 그대로 저장) · 상점 레벨(kind,level 목록) | `PlayerProfile` | `ImportState`(제자리 · 최대 레벨로 자름) |
-| 방화선(`y×폭+x` 인덱스 목록) | `FireGrid.firebreakMask` | `Reset()` 후 `ImportFirebreaks` → `BuildFirebreak` 경유 |
-| 한 해 장부(숫자 넷 + 연초 지출 + 연초 레벨) | `YearLedger` | `ImportState` |
-| 지도 시드 · 격자 크기 · 지도 서명(FNV) · 발화 시드 | 검증용 · 기록용 | 지도가 다르면 **방화선만 버리고** 나머지는 불러온다. 발화 시드는 이어하기 때 **새로 뽑는다** |
+- 컴파일 / Validate Assets: `Bushfire.EditorTools.AssetValidator.Validate`
+- 저장 왕복: `Bushfire.EditorTools.ShellProbes.RunSaveRoundtrip`
+- 타이틀→이어하기: `Bushfire.EditorTools.ShellProbes.RunShellFlow`
+- Windows 빌드: `Bushfire.EditorTools.BuildTools.BuildWindows -m1out <폴더>` (설치된 Mono 백엔드)
+- 플레이어의 두 프로세스 검사: `-batchmode -nographics -m1selftest write|read -m1savedir <격리 폴더>`
+- 그래픽 화면 검사: `-m1selftest shots -m1savedir <격리 폴더>`
 
-**저장하지 않는 것**: 지형(시드로 재생성) · 화재 흔적 · 유닛(판마다 프로필에서 새로 만든다) · 점수/난이도 · `CurrentYear`(계절 시계에서 파생 — `GameSession.SyncShopYear`) · **난수 스트림**(`System.Random`은 상태를 못 읽는다. `FireGrid.spotRng`는 재생도 불가).
+프로브는 임시 저장 폴더를 사용한다. 플레이어 자체 검사는 `-m1savedir`가 없으면 거부한다. 실제 사용자 저장은 `%USERPROFILE%\AppData\LocalLow\DefaultCompany\ProjectBushfire`다. companyName을 바꾸면 저장 경로가 바뀌므로 임의로 변경하지 않는다.
 
-### 자동 저장 시점 (모두 `GameSession.Checkpoint` → `AutoSaver`)
+### 그래픽 종료 문제와 현재 대기 상태
 
-판이 끝나 정산에 들어간 직후 · 달력이 넘어가 판을 새로 세운 뒤(다음 화재 · 겨울 진입 · 여름 복귀 · 새 게임) · 상점 구매 직후. **판 도중은 안 한다.** 정산 중에 저장하면 불러올 때 「유예가 끝난 Report」로 되돌려 곧바로 `TryAdvanceCalendar`로 다음 단계(겨울 진입이 먼저)로 넘긴다 — 판단을 새로 만들지 않고 기존 한 곳을 다시 쓴다(경과 분이 최대 18게임분 줄 수 있다).
+컴파일·Validate Assets·저장 왕복·셸 흐름·Windows 빌드·실제 InputSystem Esc 배선 검사는 통과했다. 그러나 실제 그래픽 창의 종료는 `UnityPlayer.dll` 접근 위반으로 실패한다. `-force-gfx-direct`도 해결하지 못했다. 설치된 엔진의 PDB로 `PlatformAccessibilityManager::StaticDestroy`와 `PlatformAccessibilityNodeRoot::get_BoundingRectangle`을 확인했고, 공식 6000.3.21f1의 UUM-146676 수정과 일치하는 접근성 종료 문제다. 상세 로그는 인계서에 있다.
 
-### 화면 흐름 · 입력
-
-타이틀(새 게임 / 이어하기 — 저장이 없거나 못 읽으면 잠김 / 설정 / 종료) → 플레이 ⇄ Esc 메뉴(계속 / 설정 / 저장하고 타이틀로 / 종료). **Esc 우선순위**: 살수 조준 중이면 조준만 풀고, 아니면 메뉴. 새 해로 넘어가는 순간 한 해 결과 화면(시뮬 정지, 버튼으로만 닫힘). 시뮬은 `return`이 아니라 **scale 0으로** 얼린다(Refresh가 계속 불려 지도가 배경으로 산다). 셸 화면 동안 `HandleKeys`/`HandleMouse`는 막힌다.
-
-**개발 기능 게이트**(`UNITY_EDITOR || DEVELOPMENT_BUILD`): R · M · K · L · B 키, Shift+클릭 착화, 진단 로그, 타이틀의 「개발용 시작 설정」 버튼(`showStartScreen` 씬 값은 이제 「그 버튼을 보일지」). 개발용 시작은 **자동 저장이 꺼진다**(임의 상태가 실제 저장을 덮지 않게).
-
-### 검사 — 돌리는 법
-
-```
-Probe Save Roundtrip     형식 · float 비트 · 설정 · 필드 감사 · 체크포인트마다 저장→불러오기→46항목 비교 · 대조군 7종 · 쓰던 세션 vs 새 세션 락스텝
-Probe Shell Flow         타이틀 → 새 게임 → 몇 판 → 저장 → 종료 → 재시작 → 이어하기 → 새 게임이 덮어쓰기
-Validate Assets          + 빌드 목록 첫 씬이 FirePrototype · 셰이더 보존 재질이 Preloaded Assets에 있는지
-```
-플레이어: `ProjectBushfire.exe -batchmode -nographics -m1selftest write -m1savedir <폴더>` 다음 `… -m1selftest read …`(두 프로세스 — 프로세스 경계를 넘은 이어하기). `-m1selftest shots`는 그래픽 있는 실행에서 화면별 PNG 12장. 프로브는 **씬을 안 지나므로** IMGUI 버튼 배선 · 씬 직렬화 참조 · 플레이어 전용 문제는 못 잰다 — 자체 검사와 사람이 한 바퀴 도는 것이 보완한다.
-빌드: 복사본에서 `-buildTarget Win64 -executeMethod Bushfire.EditorTools.BuildTools.BuildWindows -m1out C:\Unity\ProjectBushfire\Builds\Windows`(`Builds/`는 .gitignore). **Mono 전용**(IL2CPP · Windows SDK 없음). 처음 빌드는 ~3분.
-
-### 가정 목록 (사용자가 플레이하고 고친다)
-
-- 이어하기는 **일시정지 상태로 시작**한다(곧바로 ~5초 뒤 불이 붙지 않게) — Space로 재개. 새 게임은 바로 달린다(전과 같다).
-- 새 게임은 저장 파일이 있으면(읽을 수 없는 것도) **덮어쓰기 확인**을 묻는다. 새 게임은 지형 재생성 · 포인트 0 · 새 장부로 완전히 깨끗하게 시작한다.
-- 저장하고 타이틀로: **Active 중에는 저장하지 않는다** — 마지막 자동 저장(그 판 시작)이 남고 그 판은 처음부터 다시. 메뉴 문구가 그렇게 말한다. 「종료」는 확인 없이 끝낸다.
-- 메뉴 일시정지는 **정산 유예 중에도 허용**한다(유예 일시정지 금지 규칙을 메뉴가 우회한다).
-- 한 해 결과는 **겨울이 끝나 새 해 여름으로 넘어갈 때** 뜬다(겨울 구매 포함). 결과 화면을 보는 중에 종료하면 다음 이어하기에서는 그 결과 화면이 안 뜬다. 판이 0인 해도 0으로 뜬다. 「잃은 땅」은 `MissionScore.LostCells`(발화점 둘레 반경, 건물 포함), 「번 돈」은 판 점수(`Total`, 음수 판은 0)의 합.
-- 기본 배속 8x여도 4배속 이상에서 명령을 내리면 1x로 떨어지는 기존 규칙은 그대로다.
-- 설정의 「창」은 1280×720(`windowedWidth/Height`), 전환은 플레이어에서만(에디터에서는 건드리지 않는다). 볼륨은 `AudioListener.volume` — 사운드가 아직 없어 효과는 없다.
-- 저장 폴더는 `Application.persistentDataPath`(`%USERPROFILE%\AppData\LocalLow\DefaultCompany\ProjectBushfire`). 에디터와 빌드가 같은 폴더를 쓴다.
-
-### 알려진 문제
-
-- **그래픽 모드에서 플레이어를 닫으면 `UnityPlayer.dll` 접근 위반(0xC0000005)으로 종료된다**(창 닫기 · `Application.Quit` 모두, D3D11/D3D12 모두, 타이틀에서 아무것도 안 해도). 배치모드(`-nographics`)는 정상 종료. 원인 미확정 — M1 이전 코드의 같은 빌드와 비교한 결과는 아래 한 줄에 적는다(「종료 크래시 베이스라인」).
-- 개발용 통계 패널(`showStats`)이 릴리스 빌드에도 그대로 보인다(기존 HUD — M1이 안 건드렸다).
-- `companyName`이 `DefaultCompany`라 저장 경로에 들어간다 — 바꾸면 기존 저장이 고아가 된다(첫 저장 전에 정할 것).
-- `runInBackground` 0 — 창이 포커스를 잃으면 게임이 멈춘다. `vSyncCount` 0 — 프레임 제한이 없다.
-- 이어하기에서 비화(`spotRng`) 스트림이 이어지지 않는다(쓰던 격자에 불러오면 스트림 위치가 다르다). 재현이 필요하면 씬을 다시 불러와야 한다 — 프로브는 비화를 끄고 비교한다.
-- 설정 화면의 볼륨 슬라이더 트랙이 기본 스킨이라 어둡다. 한 해 결과의 정렬이 공백이라 비례 폰트에서 들쭉날쭉하다(기능에는 영향 없음).
-
-### 종료 크래시 베이스라인
-
-(아직 안 적었다 — M1 이전 코드로 만든 빌드의 그래픽 모드 종료를 확인하면 여기에 적는다.)
+6000.3.21f1 공식 설치 파일 다운로드·Unity 서명 검증은 완료했으나, 추가 설치의 Windows 관리자 승인(UAC)이 취소되어 사용자 승인 대기 중이다. 기존 6000.3.14f1은 보존했다. **새 엔진에서 정상 종료가 확인되기 전에는 M1 전체 통과나 최종 PR 완료로 보고하지 않는다.** 밸런스 벤치는 계속 동결한다.
 
 ---
-
 ## ⚠ 지금 진행 중인 작업 — 이 저장소를 새 컴퓨터에서 열었다면 먼저 읽을 것 (2026-10-02)
 
 ### 한 줄 상태
