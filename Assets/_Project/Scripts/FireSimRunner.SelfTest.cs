@@ -4,6 +4,8 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using Bushfire.Game;
 
 namespace Bushfire
@@ -134,6 +136,7 @@ namespace Bushfire
                 StartNewGame();
                 Check(shellMode == ShellMode.Playing && autoSaver.Enabled, "새 게임 → 플레이 중, 자동 저장 켜짐");
                 Check(SaveService.Exists, "새 게임이 첫 저장을 만들었다");
+                yield return VerifyEscapeInputPipeline(Check);
 
                 // 몇 판: 짧은 계절로 새 해(결과 화면)까지. 겨울에 방화선 · 구매.
                 bool bought = false;
@@ -277,6 +280,8 @@ namespace Bushfire
                 settingsOpen = false;
 
                 StartNewGame();
+                yield return VerifyEscapeInputPipeline((condition, what) =>
+                    log.AppendLine((condition ? "  ✔ " : "  ✘ ") + what));
                 paused = true;
                 yield return Shot("03_playing");
                 paused = false;
@@ -337,8 +342,70 @@ namespace Bushfire
             yield return Shot("12_continued");
 
             string previous = File.Exists(Path.Combine(dir, "log.txt")) ? File.ReadAllText(Path.Combine(dir, "log.txt")) : "";
-            File.WriteAllText(Path.Combine(dir, "log.txt"), previous + log);
-            SelfTestFinish(new StringBuilder("[자체 검사 shots] 화면 12장" + System.Environment.NewLine + previous + log + "▶ 통과" + System.Environment.NewLine), true);
+            string completeLog = previous + log;
+            File.WriteAllText(Path.Combine(dir, "log.txt"), completeLog);
+            SelfTestFinish(new StringBuilder("[자체 검사 shots] 화면 12장" + System.Environment.NewLine + completeLog), !completeLog.Contains("✘"));
+        }
+
+        /// <summary>
+        /// 실제 InputSystem 상태 이벤트 → 정상 프레임의 HandleKeys → HandleEscape 배선을 확인한다.
+        /// HandleKeys/HandleEscape를 직접 부르지 않고, 시뮬 시간은 잠시 정지하여 저장 비교 상태를 흐트러뜨리지 않는다.
+        /// </summary>
+        private IEnumerator VerifyEscapeInputPipeline(Action<bool, string> check)
+        {
+            Keyboard keyboard = Keyboard.current;
+            check(keyboard != null, "입력 배선: InputSystem 키보드가 있다");
+            if (keyboard == null) yield break;
+
+            check(shellMode == ShellMode.Playing, "입력 배선: 새 게임의 플레이 상태에서 검사한다");
+            if (shellMode != ShellMode.Playing) yield break;
+
+            var pressedKeys = new System.Collections.Generic.List<Key>();
+            foreach (var key in keyboard.allKeys)
+                if (key.isPressed) pressedKeys.Add(key.keyCode);
+            var originalKeys = new KeyboardState(keyboard.imeSelected.isPressed, pressedKeys.ToArray());
+            bool originalPaused = paused;
+            bool originalAim = sprayAimMode;
+            ShellMode originalMode = shellMode;
+            float clockBefore = session.Mission.Season.ElapsedGameMinutes;
+
+            paused = true;
+            sprayAimMode = false;
+            try
+            {
+                // 이전 키 상태를 놓고 정상 프레임을 진행해야 다음 Esc가 새 눌림으로 처리된다.
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null; yield return null;
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                yield return null; yield return null;
+                check(keyboard.escapeKey.isPressed && shellMode == ShellMode.Paused,
+                    "입력 배선: Esc 이벤트가 정상 프레임을 거쳐 일시정지 메뉴를 연다");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null; yield return null;
+                check(!keyboard.escapeKey.isPressed && shellMode == ShellMode.Paused,
+                    "입력 배선: Esc 해제 뒤에도 일시정지 메뉴가 유지된다");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                yield return null; yield return null;
+                check(keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing,
+                    "입력 배선: 두 번째 Esc 이벤트가 정상 프레임을 거쳐 메뉴를 닫는다");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null; yield return null;
+                check(!keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing,
+                    "입력 배선: 키 해제 뒤 플레이 상태가 유지된다");
+                check(Mathf.Approximately(clockBefore, session.Mission.Season.ElapsedGameMinutes),
+                    "입력 배선: 검사 중 계절 시계가 변하지 않는다");
+            }
+            finally
+            {
+                if (keyboard.added) InputSystem.QueueStateEvent(keyboard, originalKeys);
+                paused = originalPaused;
+                sprayAimMode = originalAim;
+                shellMode = originalMode;
+            }
         }
 
         private void SelfTestFinish(StringBuilder log, bool ok)
