@@ -384,9 +384,11 @@ namespace Bushfire.Render
             return group;
         }
 
-                public void Bind(FireGrid target, SimConfig simConfig, TreeLibrary treeLibrary,
+        public void Bind(FireGrid target, SimConfig simConfig, TreeLibrary treeLibrary,
                          Transform terrainTransform, float exaggeration)
         {
+            // 판/씬을 다시 묶을 때 EnsureMaterials가 앞 재질을 잃어버리지 않게 먼저 해제한다.
+            Dispose();
             grid = target;
             config = simConfig;
             library = treeLibrary;
@@ -404,6 +406,44 @@ namespace Bushfire.Render
             EnsureMeshes();
             EnsureMaterials();
             BuildChunkGrid();
+        }
+
+        /// <summary>직접 만든 나무 메시·재질만 해제한다. 라이브러리·연료 애셋은 소유하지 않는다.</summary>
+        public void Dispose()
+        {
+            Release(cylinderMesh);
+            Release(sphereMesh);
+            if (coneMeshes != null)
+                foreach (Mesh mesh in coneMeshes) Release(mesh);
+            Release(trunkMaterial);
+            Release(blobMaterial);
+            if (canopyMaterials != null)
+                foreach (Material material in canopyMaterials) Release(material);
+
+            cylinderMesh = sphereMesh = null;
+            coneMeshes = null;
+            trunkMaterial = blobMaterial = null;
+            canopyMaterials = null;
+            chunks = null;
+            scratch = null;
+            scratchSeen = false;
+            cellFade = null;
+            cellFadeStep = null;
+            kindByFuel.Clear();
+            grid = null;
+            config = null;
+            library = null;
+            terrain = null;
+            Active = false;
+            DrawnTrees = DrawnInstances = ScannedCells = DrawCalls = 0;
+            TrianglesSubmitted = 0;
+        }
+
+        private static void Release(UnityEngine.Object owned)
+        {
+            if (owned == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(owned);
+            else UnityEngine.Object.DestroyImmediate(owned);
         }
 
         /// <summary>

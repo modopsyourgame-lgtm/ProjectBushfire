@@ -290,12 +290,64 @@ namespace Bushfire.Render
         /// </param>
         public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null)
         {
+            // 재시작/불러오기로 다시 묶을 때도 앞 세션의 네이티브 자원을 남기지 않는다.
+            Dispose();
             palette = firePalette;
             fireTruckMeshAsset = fireTruckMesh;
             if (palette == null) return;
 
             EnsureMaterials();
             EnsureModels();
+        }
+
+        /// <summary>
+        /// 이 렌더러가 코드로 만든 메시·재질만 해제한다. 소방차 임포트 메시와 팔레트는
+        /// 빌려 쓰는 애셋이므로 지우지 않는다. 씬 왕복과 Bind 양쪽에서 불러도 안전하다.
+        /// </summary>
+        public void Dispose()
+        {
+            var meshes = new HashSet<Mesh>();
+            foreach (Model model in models.Values)
+            {
+                meshes.Add(model.body);
+                meshes.Add(model.blades);
+                meshes.Add(model.disc);
+            }
+            meshes.Add(truckModel?.mesh);
+            meshes.Add(dozerModel?.mesh);
+            meshes.Add(crewModel?.mesh);
+            meshes.Add(helmetMesh);
+            foreach (Mesh mesh in meshes)
+                if (mesh != null && mesh != fireTruckMeshAsset) Release(mesh);
+
+            var materials = new HashSet<Material>
+            {
+                bodyMaterial, rotorMaterial, discMaterial, dozerMaterial, crewMaterial, helmetMaterial,
+            };
+            if (truckMaterials != null)
+                foreach (Material material in truckMaterials) materials.Add(material);
+            // 선택 발광 복제본은 별도 소유 자원이다. 원본과 구분하되 한 번씩만 해제한다.
+            foreach (Material material in glowing.Values) materials.Add(material);
+            foreach (Material material in materials)
+                if (material != null) Release(material);
+
+            models.Clear();
+            visuals.Clear();
+            glowing.Clear();
+            groundDraws.Clear();
+            airDraws.Clear();
+            truckModel = dozerModel = crewModel = null;
+            helmetMesh = null;
+            bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = null;
+            truckMaterials = null;
+            palette = null;
+            fireTruckMeshAsset = null;
+        }
+
+        private static void Release(UnityEngine.Object owned)
+        {
+            if (Application.isPlaying) UnityEngine.Object.Destroy(owned);
+            else UnityEngine.Object.DestroyImmediate(owned);
         }
 
         /// <summary>

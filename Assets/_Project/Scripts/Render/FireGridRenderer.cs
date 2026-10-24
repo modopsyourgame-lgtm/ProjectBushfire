@@ -74,6 +74,7 @@ namespace Bushfire.Render
         private UnitManager units;
         private SimConfig simConfig;
         private FireGrid grid;
+        public FireGrid BoundGrid => grid;
         // 고도는 지형 생성 때만 바뀌므로 등고선을 미리 구워 둔다.
         // 음영은 코드로 계산하지 않는다 — 지형 메시 노멀에 Unity 조명이 걸린다.
         private bool[] contourMask;
@@ -133,6 +134,8 @@ namespace Bushfire.Render
                     Debug.LogError("[FireGridRenderer] FirePalette를 찾지 못했다. 격자가 안 보인다.", this);
             }
 
+            // Bind도 여러 번 호출된다. 기존 텍스처는 이 컴포넌트가 만든 사본이다.
+            Release(texture);
             texture = new Texture2D(grid.Width, grid.Height, TextureFormat.RGBA32, false)
             {
                 name = "FireGridTexture",
@@ -1342,8 +1345,22 @@ namespace Bushfire.Render
 
         private void OnDestroy()
         {
-            if (texture != null) Destroy(texture);
-            if (instancedMaterial != null) Destroy(instancedMaterial);
+            trees.Dispose();
+            unitModels.Dispose();
+            overlayLines.Dispose();
+            Release(terrainMesh);
+            Release(texture);
+            Release(instancedMaterial);
+            terrainMesh = null;
+            texture = null;
+            instancedMaterial = null;
+        }
+
+        private static void Release(UnityEngine.Object owned)
+        {
+            if (owned == null) return;
+            if (Application.isPlaying) Destroy(owned);
+            else DestroyImmediate(owned);
         }
     }
 }
