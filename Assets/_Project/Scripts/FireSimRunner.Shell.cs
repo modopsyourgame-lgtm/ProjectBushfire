@@ -1,0 +1,570 @@
+using System;
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Bushfire.Game;
+
+namespace Bushfire
+{
+    /// <summary>
+    /// <b>게임 껍데기(M1)</b> — 타이틀 · 일시정지 메뉴(Esc) · 설정 · 한 해 결과 · 자동 저장/불러오기의 화면 쪽 글루.
+    /// <c>FireSimRunner</c>의 <c>partial</c>이다: 격자 · 카메라 · 입력 상태가 private이라 접근자 없이 쓰려고 갈랐다.
+    ///
+    /// <b>저장 로직은 여기 없다.</b> 무엇을 저장하는지는 <see cref="GameSnapshot"/> 한 곳, 어떻게 담고 되돌리는지는
+    /// <see cref="GameSession"/>, 파일은 <see cref="SaveService"/>다. 여기는 「언제 저장하고 어느 버튼이 무엇을 부르는가」뿐이다.
+    ///
+    /// <b>화면은 IMGUI다</b>(프로젝트 전체가 그렇다 — Canvas · EventSystem · 한글 TMP 폰트 없이 동작한다). 새 메뉴만
+    /// <c>GUI.matrix</c>로 해상도에 맞춰 키운다(기존 HUD는 안 건드린다).
+    /// </summary>
+    public partial class FireSimRunner
+    {
+        private enum ShellMode
+        {
+            /// <summary>타이틀. 시뮬은 얼어 있고 지도만 배경으로 보인다.</summary>
+            Title,
+            /// <summary>게임 중.</summary>
+            Playing,
+            /// <summary>Esc 일시정지 메뉴. 시뮬이 얼어 있다.</summary>
+            Paused,
+            /// <summary>한 해가 끝나 결과를 보는 중. 새 해의 첫 불은 armed 상태라 시뮬을 얼려야 한다.</summary>
+            YearResult,
+        }
+
+        private ShellMode shellMode = ShellMode.Title;
+        private bool settingsOpen;
+        private bool confirmNewGame;
+        private bool settingsDirty;
+
+        /// <summary>
+        /// 자동 저장 규칙(Game/AutoSaver.cs) — 프로브가 같은 클래스를 지난다. <c>Enabled</c>는 타이틀 · 개발용 시작에서 꺼져 있다:
+        /// 개발용 시작(소지금 · 미션 번호를 임의로 정한 상태)이 실제 저장을 덮으면 안 된다.
+        /// </summary>
+        private AutoSaver autoSaver;
+
+        private string titleMessage = "";
+
+        /// <summary>타이틀이 보여 줄 저장 상태(읽기 결과 캐시). 이어하기 버튼이 이것으로 잠긴다.</summary>
+        private LoadResult titleSave;
+
+        private YearSummary yearSummary;
+
+        private string toastText = "";
+        private float toastUntil;
+        private bool toastError;
+
+        private float shellScale = 1f;
+        private GUIStyle shTitle, shHeading, shButton, shLabel, shSmall, shCenter;
+
+        /// <summary>에디터 · 개발 빌드. 개발 키(R · M · K · L · B) · Shift+클릭 착화 · 진단 로그 · 「개발용 시작 설정」 버튼이 이때만 산다.</summary>
+        private static bool DevToolsAvailable => Application.isEditor || Debug.isDebugBuild;
+
+        /// <summary>셸 화면(또는 개발용 시작 화면)이 떠 있어 게임 입력 · 시뮬이 막혀야 하는가.</summary>
+        private bool ShellBlocksGame => shellMode != ShellMode.Playing || startScreenOpen;
+
+        // ── 시작 ───────────────────────────────────────────────────
+
+        /// <summary>
+        /// 세션보다 <b>먼저</b>: 명령행 덮어쓰기(저장 폴더) → 설정 파일 → 볼륨 · 화면 모드. 플레이어 자체 검사가
+        /// 실제 저장을 건드리지 않게 하려면 경로가 세션 · 설정보다 먼저 정해져야 한다.
+        /// </summary>
+        private void InitShellSettings()
+        {
+            ApplyCommandLineOverrides();
+            SelfTestPrepare();   // -m1selftest가 있을 때만: 계절 · 판을 메모리 안에서 줄인다
+            UserSettings.Load().Apply();
+        }
+
+        /// <summary>세션이 만들어진 뒤: 타이틀 상태로 시작하고 체크포인트를 자동 저장에 묶는다.</summary>
+        private void InitShell()
+        {
+            shellMode = ShellMode.Title;
+            startScreenOpen = false;
+            settingsOpen = false;
+            confirmNewGame = false;
+            ApplyDefaultSpeed();
+
+            autoSaver = new AutoSaver(session) { Enabled = false };   // 타이틀에서는 저장하지 않는다
+            autoSaver.Saved += reason =>
+            {
+                ShowShellToast("자동 저장됨");
+                Debug.Log($"[저장] 자동 저장 — {reason} · {mission.Season.Year}년차 {mission.Season.Name}");
+            };
+            autoSaver.Failed += e =>
+            {
+                Debug.LogError($"[저장] 실패: {e}");
+                ShowShellToast($"저장하지 못했다: {e.Message}", error: true);
+            };
+            RefreshTitleSave();
+
+            SelfTestStart();   // -m1selftest가 있을 때만
+        }
+
+        private void RefreshTitleSave() => titleSave = SaveService.TryLoad();
+
+        /// <summary>설정의 기본 배속을 건다(새 게임 · 이어하기가 시작할 때). 4배속 이상에서 명령하면 1x로 떨어지는 규칙은 그대로다.</summary>
+        private void ApplyDefaultSpeed()
+        {
+            int last = timeScaleOptions != null && timeScaleOptions.Length > 0 ? timeScaleOptions.Length - 1 : 0;
+            timeScaleIndex = Mathf.Clamp(UserSettings.Current.defaultTimeScaleIndex, 0, last);
+            paused = false;
+        }
+
+        // ── Esc ────────────────────────────────────────────────────
+
+        /// <summary>Esc를 셸이 쓰는가. 쓰면 참 — 호출한 쪽은 이 프레임의 나머지 키 처리를 하지 않는다.</summary>
+        private bool HandleEscape()
+        {
+            switch (shellMode)
+            {
+                case ShellMode.Title:
+                    if (settingsOpen) CloseSettings();
+                    else if (startScreenOpen) startScreenOpen = false;
+                    else confirmNewGame = false;
+                    return true;
+
+                case ShellMode.Paused:
+                    if (settingsOpen) CloseSettings();
+                    else ResumeFromPause();
+                    return true;
+
+                case ShellMode.YearResult:
+                    return true;   // 버튼으로만 닫는다 — Esc로 지나치면 결과를 못 본다
+
+                default:
+                    // 살수 조준 중이면 조준만 푼다(화면 문구 「우클릭/Esc 해제」와 같다). 그다음 Esc가 메뉴를 연다.
+                    if (sprayAimMode) { sprayAimMode = false; return true; }
+                    shellMode = ShellMode.Paused;
+                    settingsOpen = false;
+                    return true;
+            }
+        }
+
+        // ── 그리기 ─────────────────────────────────────────────────
+
+        /// <summary>셸 화면을 그렸으면 참 — <c>OnGUI</c>는 나머지(HUD)를 그리지 않는다.</summary>
+        private bool DrawShell()
+        {
+            if (startScreenOpen) { DrawStartScreen(); return true; }
+            if (shellMode == ShellMode.Playing) return false;
+
+            EnsureShellStyles();
+            Vector2 view = BeginShellGui();
+
+            // 메뉴 뒤 지도를 어둡게. 지도는 계속 그려지고(Update가 Refresh를 부른다) 틱만 얼어 있다.
+            Color previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, shellMode == ShellMode.Title ? 0.45f : 0.6f);
+            GUI.DrawTexture(new Rect(0f, 0f, view.x, view.y), Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            if (settingsOpen) DrawSettings(view);
+            else switch (shellMode)
+            {
+                case ShellMode.Title: DrawTitle(view); break;
+                case ShellMode.Paused: DrawPauseMenu(view); break;
+                case ShellMode.YearResult: DrawYearResult(view); break;
+            }
+
+            DrawToastInto(view);
+            EndShellGui();
+            return true;
+        }
+
+        /// <summary>HUD 위에 잠깐 뜨는 알림(자동 저장됨 · 저장 실패 · 불러오기 안내). 게임 중 OnGUI가 부른다.</summary>
+        private void DrawShellToast()
+        {
+            if (Time.unscaledTime >= toastUntil) return;
+            EnsureShellStyles();
+            Vector2 view = BeginShellGui();
+            DrawToastInto(view);
+            EndShellGui();
+        }
+
+        private void DrawToastInto(Vector2 view)
+        {
+            if (Time.unscaledTime >= toastUntil || string.IsNullOrEmpty(toastText)) return;
+
+            const float width = 520f, height = 44f;
+            var rect = new Rect((view.x - width) * 0.5f, view.y - height - 24f, width, height);
+            Color previous = GUI.contentColor;
+            GUI.contentColor = toastError ? new Color(1f, 0.55f, 0.45f) : Color.white;
+            GUI.Box(rect, toastText, shCenter);
+            GUI.contentColor = previous;
+        }
+
+        private void ShowShellToast(string text, bool error = false)
+        {
+            toastText = text;
+            toastError = error;
+            toastUntil = Time.unscaledTime + (error ? 7f : 3f);
+        }
+
+        private void EnsureShellStyles()
+        {
+            if (shButton != null) return;
+
+            // GUI.skin은 OnGUI 안에서만 읽을 수 있다 — 그래서 첫 호출 때 만든다(필드 초기화에서 만들면 안 된다).
+            shTitle = new GUIStyle(GUI.skin.label)
+                { fontSize = 46, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            shHeading = new GUIStyle(GUI.skin.label)
+                { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            shButton = new GUIStyle(GUI.skin.button) { fontSize = 22 };
+            shLabel = new GUIStyle(GUI.skin.label) { fontSize = 20, wordWrap = true };
+            shSmall = new GUIStyle(GUI.skin.label) { fontSize = 16, wordWrap = true };
+            shCenter = new GUIStyle(GUI.skin.box) { fontSize = 18, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+        }
+
+        /// <summary>새 메뉴만 해상도에 맞춰 키운다. 720p를 1배로 보고 그 위로만 키운다(기존 HUD는 픽셀 고정이라 안 건드린다).</summary>
+        private Vector2 BeginShellGui()
+        {
+            shellScale = Mathf.Max(1f, Screen.height / 720f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(shellScale, shellScale, 1f));
+            return new Vector2(Screen.width / shellScale, Screen.height / shellScale);
+        }
+
+        private void EndShellGui() => GUI.matrix = Matrix4x4.identity;
+
+        private static Rect Centered(Vector2 view, float width, float height) =>
+            new Rect((view.x - width) * 0.5f, Mathf.Max(8f, (view.y - height) * 0.5f), width, height);
+
+        // ── 타이틀 ─────────────────────────────────────────────────
+
+        private void DrawTitle(Vector2 view)
+        {
+            const float width = 560f, height = 520f;
+            GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
+
+            GUILayout.Space(20f);
+            GUILayout.Label("ProjectBushfire", shTitle);
+            GUILayout.Space(24f);
+
+            if (confirmNewGame)
+            {
+                GUILayout.Label("저장된 게임이 있다. 새 게임을 시작하면 그 저장을 덮어쓴다.", shLabel);
+                GUILayout.Space(12f);
+                if (GUILayout.Button("덮어쓰고 새 게임", shButton, GUILayout.Height(52f))) StartNewGame();
+                if (GUILayout.Button("취소", shButton, GUILayout.Height(52f))) confirmNewGame = false;
+                GUILayout.EndArea();
+                return;
+            }
+
+            if (GUILayout.Button("새 게임", shButton, GUILayout.Height(52f)))
+            {
+                // 파일이 있으면(읽을 수 있든 없든) 덮어쓰기 전에 한 번 묻는다. 더 새로운 빌드의 저장이면 특히.
+                if (SaveService.Exists) confirmNewGame = true;
+                else StartNewGame();
+            }
+
+            GUILayout.Space(8f);
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = titleSave.Ok;
+            if (GUILayout.Button("이어하기", shButton, GUILayout.Height(52f))) ContinueGame();
+            GUI.enabled = wasEnabled;
+            GUILayout.Label(DescribeTitleSave(), shSmall);
+
+            GUILayout.Space(8f);
+            if (GUILayout.Button("설정", shButton, GUILayout.Height(52f))) settingsOpen = true;
+
+            GUILayout.Space(8f);
+            if (GUILayout.Button("종료", shButton, GUILayout.Height(52f))) QuitGame();
+
+            if (!string.IsNullOrEmpty(titleMessage))
+            {
+                GUILayout.Space(8f);
+                Color previous = GUI.contentColor;
+                GUI.contentColor = new Color(1f, 0.55f, 0.45f);
+                GUILayout.Label(titleMessage, shSmall);
+                GUI.contentColor = previous;
+            }
+
+            // 개발용 시작 설정(소지금 · 시작 미션 번호)은 에디터 · 개발 빌드의 타이틀에서만 열린다.
+            if (showStartScreen && DevToolsAvailable)
+            {
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("개발용 시작 설정", GUILayout.Height(24f))) startScreenOpen = true;
+            }
+
+            GUILayout.EndArea();
+        }
+
+        /// <summary>이어하기 버튼 아래 한 줄 — 어떤 저장인지, 못 읽는다면 왜인지.</summary>
+        private string DescribeTitleSave()
+        {
+            switch (titleSave.Status)
+            {
+                case LoadStatus.Ok:
+                {
+                    GameSnapshot s = titleSave.Snapshot;
+                    string season = s.calendar.season == (int)Season.OffSeason ? "겨울" : "여름";
+                    string when = "";
+                    if (DateTime.TryParse(s.savedAtUtc, CultureInfo.InvariantCulture,
+                                          DateTimeStyles.RoundtripKind, out DateTime utc))
+                        when = " · " + utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                    return $"{s.calendar.year}년차 {season} · 보유 {s.profile.points:N0}점{when}";
+                }
+                case LoadStatus.Missing: return "저장된 게임이 없다.";
+                default: return titleSave.Message;   // 깨짐 · 더 새로운 형식
+            }
+        }
+
+        // ── 일시정지 메뉴 ──────────────────────────────────────────
+
+        private void DrawPauseMenu(Vector2 view)
+        {
+            const float width = 520f, height = 470f;
+            GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
+
+            GUILayout.Space(16f);
+            GUILayout.Label("일시정지", shHeading);
+            GUILayout.Space(16f);
+
+            if (GUILayout.Button("계속", shButton, GUILayout.Height(52f))) ResumeFromPause();
+            GUILayout.Space(8f);
+            if (GUILayout.Button("설정", shButton, GUILayout.Height(52f))) settingsOpen = true;
+            GUILayout.Space(8f);
+            if (GUILayout.Button("저장하고 타이틀로", shButton, GUILayout.Height(52f))) SaveAndReturnToTitle();
+            GUILayout.Space(8f);
+            if (GUILayout.Button("종료", shButton, GUILayout.Height(52f))) QuitGame();
+
+            GUILayout.Space(12f);
+            GUILayout.Label(mission.Phase == MissionPhase.Active
+                ? "진행 중인 판은 저장되지 않는다. 지금 나가면 이 판은 처음부터 다시 시작하고, 마지막 자동 저장(이 판이 시작된 시점)이 남는다."
+                : "판 사이에는 자동으로 저장된다. 저장하고 나가면 지금 상태에서 이어한다.", shSmall);
+
+            GUILayout.EndArea();
+        }
+
+        // ── 설정 ───────────────────────────────────────────────────
+
+        private void DrawSettings(Vector2 view)
+        {
+            const float width = 600f, height = 440f;
+            UserSettings settings = UserSettings.Current;
+            GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
+
+            GUILayout.Space(16f);
+            GUILayout.Label("설정", shHeading);
+            GUILayout.Space(16f);
+
+            GUILayout.Label($"마스터 볼륨   {Mathf.RoundToInt(settings.masterVolume * 100f)}%", shLabel);
+            float volume = GUILayout.HorizontalSlider(settings.masterVolume, 0f, 1f, GUILayout.Height(24f));
+            if (!Mathf.Approximately(volume, settings.masterVolume))
+            {
+                settings.masterVolume = volume;
+                AudioListener.volume = volume;   // 슬라이더를 끄는 동안 바로 들린다
+                settingsDirty = true;
+            }
+
+            GUILayout.Space(16f);
+            GUILayout.Label("기본 배속   (새 게임 · 이어하기를 시작할 때)", shLabel);
+            int speed = GUILayout.Toolbar(settings.defaultTimeScaleIndex, SpeedLabels(), shButton, GUILayout.Height(44f));
+            if (speed != settings.defaultTimeScaleIndex)
+            {
+                settings.defaultTimeScaleIndex = speed;
+                settingsDirty = true;
+            }
+
+            GUILayout.Space(16f);
+            GUILayout.Label("화면", shLabel);
+            int screen = GUILayout.Toolbar(settings.fullscreen ? 0 : 1, new[] { "전체화면", "창" }, shButton, GUILayout.Height(44f));
+            if ((screen == 0) != settings.fullscreen)
+            {
+                settings.fullscreen = screen == 0;
+                settings.Apply();
+                settingsDirty = true;
+            }
+
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("닫기", shButton, GUILayout.Height(48f))) CloseSettings();
+
+            GUILayout.EndArea();
+        }
+
+        private string[] speedLabels;
+        private string[] SpeedLabels()
+        {
+            if (speedLabels != null) return speedLabels;
+            int count = timeScaleOptions != null ? timeScaleOptions.Length : 0;
+            speedLabels = new string[Mathf.Max(1, count)];
+            for (int i = 0; i < speedLabels.Length; i++)
+                speedLabels[i] = count > 0 ? $"{timeScaleOptions[i]:F0}x" : "1x";
+            return speedLabels;
+        }
+
+        private void CloseSettings()
+        {
+            settingsOpen = false;
+            if (!settingsDirty) return;
+            settingsDirty = false;
+            UserSettings.Save();
+        }
+
+        private void OnApplicationQuit()
+        {
+            if (settingsDirty) UserSettings.Save();
+        }
+
+        // ── 한 해 결과 ─────────────────────────────────────────────
+
+        private void DrawYearResult(Vector2 view)
+        {
+            const float width = 640f;
+            float height = Mathf.Min(view.y - 40f, 560f);
+            GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
+
+            GUILayout.Space(14f);
+            GUILayout.Label($"{yearSummary.Year}년차 결과", shHeading);
+            GUILayout.Space(12f);
+
+            GUILayout.Label($"판 수        {yearSummary.Fires:N0}판", shLabel);
+            GUILayout.Label($"잃은 땅      {yearSummary.LostCells:N0}셀", shLabel);
+            GUILayout.Label($"순직        {yearSummary.CrewDeaths:N0}명", shLabel);
+            GUILayout.Label($"번 돈        {yearSummary.EarnedPoints:N0}점", shLabel);
+
+            GUILayout.Space(8f);
+            GUILayout.Label("산 것", shLabel);
+            if (yearSummary.Purchases.Count == 0)
+            {
+                GUILayout.Label("   없음", shSmall);
+            }
+            else
+            {
+                foreach (PurchaseLine line in yearSummary.Purchases)
+                    GUILayout.Label($"   {line.Name}   Lv {line.FromLevel} → {line.ToLevel}   (−{line.Cost:N0}점)", shSmall);
+            }
+
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button($"{yearSummary.Year + 1}년차 시작", shButton, GUILayout.Height(52f)))
+                DismissYearResult();
+
+            GUILayout.EndArea();
+        }
+
+        private void ResumeFromPause() => shellMode = ShellMode.Playing;
+
+        private void DismissYearResult() => shellMode = ShellMode.Playing;
+
+        /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
+        private bool BuyItem(ShopItem item)
+        {
+            bool bought = profile.TryBuy(item.kind, out shopMessage);
+            Debug.Log($"[상점] {shopMessage}");
+
+            // 정산 중 · 겨울 구매는 마지막 자동 저장 뒤에 생긴다 — 산 즉시 체크포인트.
+            if (bought) session.NotifyCheckpoint(CheckpointReason.Purchase);
+            return bought;
+        }
+
+        /// <summary>달력이 넘어간 틱의 뒤처리. 새 해로 넘어갔으면(겨울 끝) 방금 끝난 해의 결과 화면을 연다.</summary>
+        private void OnCalendarStep(CalendarStep step)
+        {
+            if (step != CalendarStep.EnterFireSeason || mission.LastYearSummary == null) return;
+
+            yearSummary = mission.LastYearSummary;
+            shellMode = ShellMode.YearResult;
+            settingsOpen = false;
+            shopOpen = false;
+        }
+
+        // ── 새 게임 · 이어하기 · 저장 ──────────────────────────────
+
+        private void StartNewGame()
+        {
+            confirmNewGame = false;
+            startScreenOpen = false;
+            titleMessage = "";
+
+            session.NewGame(NewRandomIgnitionSeed());
+            SyncRenderAfterRebuild();
+            ApplyDefaultSpeed();
+
+            autoSaver.Enabled = true;
+            shellMode = ShellMode.Playing;
+            session.NotifyCheckpoint(CheckpointReason.Calendar);   // 첫 저장 — 새 게임이 이전 저장을 덮어쓴다
+
+            Debug.Log($"[새 게임] 지도 시드 {config.Seed} · 발화 시드 {IgnitionSeed}");
+        }
+
+        private void ContinueGame()
+        {
+            LoadResult loaded = SaveService.TryLoad();
+            titleSave = loaded;   // 방금 읽은 결과로 버튼 상태도 맞춘다
+            if (!loaded.Ok)
+            {
+                titleMessage = loaded.Message;
+                return;
+            }
+
+            GameSession.ApplyResult result;
+            try
+            {
+                result = session.Apply(loaded.Snapshot, NewRandomIgnitionSeed());
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[이어하기] 실패: {e}");
+                titleMessage = $"이어하기에 실패했다: {e.Message}";
+                return;
+            }
+
+            SyncRenderAfterRebuild();
+            ApplyDefaultSpeed();
+            paused = true;   // 이어하기 직후 곧바로(약 5초) 불이 붙지 않게 멈춘 채 시작한다 — Space로 재개
+
+            titleMessage = "";
+            autoSaver.Enabled = true;
+            shellMode = ShellMode.Playing;
+            ShowShellToast(string.IsNullOrEmpty(result.Notice) ? "이어하기 — Space로 재개" : result.Notice, result.FirebreaksDropped);
+
+            Debug.Log($"[이어하기] {loaded.Snapshot.calendar.year}년차 " +
+                      $"{(loaded.Snapshot.calendar.season == (int)Season.OffSeason ? "겨울" : "여름")} · " +
+                      $"보유 {profile.Points:N0}점 · 방화선 {grid.FirebreakCount}셀 · 발화 시드 {IgnitionSeed}(새로 뽑음)" +
+                      (string.IsNullOrEmpty(result.Notice) ? "" : $" · {result.Notice}"));
+        }
+
+        /// <summary>개발용 시작 화면에서 게임을 시작했다 — 타이틀에서 플레이로. 자동 저장은 끈다(임의로 정한 상태가 실제 저장을 덮으면 안 된다).</summary>
+        private void EnterPlayingFromDevStart()
+        {
+            autoSaver.Enabled = false;
+            ApplyDefaultSpeed();
+            shellMode = ShellMode.Playing;
+            ShowShellToast("개발용 시작 — 자동 저장이 꺼져 있다");
+        }
+
+        private void SaveAndReturnToTitle()
+        {
+            // 판 도중이면 Capture가 null이라 저장하지 않는다 — 마지막 자동 저장이 그대로 남는다(메뉴 문구가 그렇게 말한다).
+            // 저장하려 했는데 실패했으면 나가지 않는다 — 토스트가 이유를 보인다.
+            if (autoSaver.Enabled && session.CanCapture && !autoSaver.SaveNow())
+                return;
+
+            if (settingsDirty) CloseSettings();
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.buildIndex >= 0) SceneManager.LoadScene(scene.buildIndex);
+            else SceneManager.LoadScene(scene.name);   // 에디터에서 빌드 목록에 없는 씬을 직접 연 경우
+        }
+
+        private void QuitGame()
+        {
+            if (settingsDirty) CloseSettings();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        // ── 명령행 ─────────────────────────────────────────────────
+
+        /// <summary>
+        /// <c>-m1savedir &lt;폴더&gt;</c> — 저장 · 설정 폴더를 바꾼다(플레이어 자체 검사가 실제 저장을 덮어쓰지 않게).
+        /// 평소 실행에는 인자가 없어 아무 일도 안 한다.
+        /// </summary>
+        private static void ApplyCommandLineOverrides()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == "-m1savedir")
+                    SaveService.DirectoryOverride = args[i + 1];
+        }
+    }
+}

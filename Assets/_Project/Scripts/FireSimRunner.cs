@@ -19,7 +19,7 @@ namespace Bushfire
     /// <c>Bind</c>한다. 그래서 <b>이 클래스에만 있는 배선</b>(HUD · 입력 · 배속 ·
     /// 정산 유예 · [첫 명령] 계기)은 벤치로 검증되지 않는다.
     /// </summary>
-    public class FireSimRunner : MonoBehaviour, ITreeBenchHost
+    public partial class FireSimRunner : MonoBehaviour, ITreeBenchHost
     {
         [SerializeField] private SimConfig config;
         [SerializeField] private ShopCatalog shopCatalog;
@@ -93,10 +93,14 @@ namespace Bushfire
         [Tooltip("작업 완료가 불 도달보다 이만큼(게임분) 빨라야 '여유'로 본다.")]
         [SerializeField] private float firebreakComfortableMarginGameMinutes = 15f;
 
-        private FireGrid grid;
-        private UnitManager unitManager;
-        private Mission mission;
-        private PlayerProfile profile;
+        // 격자 · 프로필 · 미션 · 유닛은 <b>세션이 쥔다</b>(Game/GameSession.cs). 러너는 화면(렌더러 · 카메라 · UI)과 입력을
+        // 맡고, 「틱 하나 + 달력 + 판 재구성」과 저장 · 불러오기는 세션이 한 곳에서 한다 — 프로브가 같은 코드를 지난다.
+        // 아래 넷은 이름을 그대로 둔 읽기 창구라 이 파일의 나머지 코드는 안 바뀐다.
+        private GameSession session;
+        private FireGrid grid => session.Grid;
+        private UnitManager unitManager { get => session.Units; set => session.Units = value; }
+        private Mission mission => session.Mission;
+        private PlayerProfile profile => session.Profile;
         private float accumulator;
 
         // 상점. 결과 화면에서만 연다.
@@ -200,12 +204,15 @@ namespace Bushfire
             }
         }
 
-        // 시작 화면. 테스트용이다 — 항공기를 살 때까지 미션을 반복하지 않고
+        // 개발용 시작 설정 화면. 테스트용이다 — 항공기를 살 때까지 미션을 반복하지 않고
         // 소지금·시작 미션을 지정해 바로 그 상황부터 볼 수 있어야 한다.
+        // (M1 이후: 타이틀 화면이 첫 화면이고, 이 화면은 에디터 · 개발 빌드의 타이틀에 「개발용 시작 설정」 버튼으로만 열린다.)
         [Header("시작 화면")]
-        [Tooltip("켜면 게임 시작 전에 소지금·상점·시작 미션을 정하는 화면이 뜬다.")]
+        [Tooltip("켜면 에디터 · 개발 빌드의 타이틀 화면에 「개발용 시작 설정」 버튼(소지금·상점·시작 미션 번호)이 보인다. " +
+                 "릴리스 빌드에서는 이 값과 무관하게 숨는다.")]
         [SerializeField] private bool showStartScreen = true;
 
+        /// <summary>개발용 시작 설정 화면이 열려 있다(타이틀 위에 뜬다). 열려 있는 동안 시뮬은 얼어 있다.</summary>
         private bool startScreenOpen;
         private string startPointsText = "0";
         private string startMissionText = "1";
@@ -226,7 +233,7 @@ namespace Bushfire
         /// 시드를 직접 넘기므로 안 흔들린다. 재현하려면 [발화 시드] 로그의 값을 시작 화면 칸에 넣는다 —
         /// <c>Probe Human Seed</c>도 같은 값을 받는다(<c>SimBench.HumanIgnitionSeed</c>).
         /// </summary>
-        public int IgnitionSeed { get; private set; }
+        public int IgnitionSeed => session.IgnitionSeed;
 
         /// <summary>Play마다 새 값. 시각 둘을 섞어 0이 아닌 양수로 — 같은 초에 두 번 눌러도 다르게.</summary>
         private static int NewRandomIgnitionSeed()
@@ -259,22 +266,20 @@ namespace Bushfire
             // 안 먹는다"로 시간을 크게 썼다. 한 블록만 보면 바로 갈린다.
             Debug.Log(config.DescribeBalance(), config);
 
-            grid = new FireGrid(config);
-            if (shopCatalog != null) shopCatalog.WarnMissingItems();
-            profile = new PlayerProfile(shopCatalog);
-            unitManager = new UnitManager(grid, config, profile);
+            InitShellSettings();   // 설정 파일 → 저장 경로 · 볼륨 · 화면 모드 (세션보다 먼저 — 자체 검사가 경로를 바꾼다)
 
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
-            IgnitionSeed = NewRandomIgnitionSeed();
-            mission = new Mission(config, IgnitionSeed, profile);
-            Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 시작 화면 「발화 시드」 칸에 이 값을 넣는다");
+            // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
+            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed());
+            if (shopCatalog != null) shopCatalog.WarnMissingItems();
+            Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 
             gridRenderer.ViewCamera = viewCamera;   // 나무를 보이는 범위만 그리려면 필요하다
             gridRenderer.Bind(grid, config);   // 텍스처 + 지형 메시 생성
             gridRenderer.BindUnits(unitManager);
             gridRenderer.Refresh();
 
-            startScreenOpen = showStartScreen;
+            InitShell();   // 타이틀로 시작한다 — 세션 이벤트 구독 · 저장 확인
 
             if (fitCameraOnStart) FitCameraToGrid();
 
@@ -282,8 +287,9 @@ namespace Bushfire
             // 각도·시야각·담기는 범위를 눈으로 대조할 수 있어야 한다.
             Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()}");
             ApplyBackgroundColor();
-            if (logDiagnostics) LogViewDiagnostics();
-            if (logDiagnostics) LogRenderPathDiagnostics();
+            // 진단 로그는 에디터 · 개발 빌드에서만 — LogRenderPathDiagnostics가 렌더러마다 mesh.triangles를 통째로 복사해서
+            // 릴리스 빌드의 시작이 그만큼 느려진다.
+            if (logDiagnostics && DevToolsAvailable) { LogViewDiagnostics(); LogRenderPathDiagnostics(); }
 
             Debug.Log("[조작] 좌클릭: 유닛 선택 / 좌드래그: 박스 선택 / " +
                       "우클릭: 이동·살수·헬기 투하 / " +
@@ -587,13 +593,14 @@ namespace Bushfire
             HandleMouse();
             UpdateFollow();
 
-            // 시작 화면이 떠 있는 동안은 시뮬을 돌리지 않는다.
+            // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면이 떠 있는 동안은 시뮬을 돌리지 않는다.
             // Mission은 armed 상태로 시작하므로, 안 막으면 "게임 시작"을 누르기 전에
             // 화면 뒤에서 이미 불이 붙어 판이 진행된다.
-            if (startScreenOpen) return;
-
+            //
+            // <b>return이 아니라 scale 0이다.</b> 여기서 return하면 아래 Refresh()가 안 불려 나무와 유닛 몸통(매 프레임
+            // 다시 제출한다)이 화면에서 사라진다. 틱만 얼리고 그리기는 계속 한다 — 타이틀 배경과 메뉴 뒤 지도가 산다.
             float step = config.TickInterval;
-            float scale = CurrentTimeScale;
+            float scale = ShellBlocksGame ? 0f : CurrentTimeScale;
 
             // 배속은 '틱을 더 많이 돌리는' 방식이다. 스텝 크기를 키우면 확산 수치가
             // 달라지지만, 틱 수를 늘리면 확산과 유닛이 똑같이 빨라져 밸런스가 유지된다.
@@ -604,21 +611,13 @@ namespace Bushfire
             while (accumulator >= step && ticks < tickCap)
             {
                 accumulator -= step;
-                grid.Tick(step);
-                unitManager.Tick(step, grid);   // 유닛도 같은 스텝으로 돌려야 재현된다
-                mission.Tick(step, grid, unitManager, unitManager.Station);
-                ticks++;
 
-                // 달력이 넘어가면 판을 새로 세운다. Mission이 스스로 안 넘어가는
-                // 이유는 그쪽 주석에 있다 — 격자 초기화·유닛 재배치와 한 몸이다.
-                //
-                // 다음 화재·겨울 진입·여름 복귀 셋이 같은 관문을 지난다.
-                // 판단은 TryAdvanceCalendar 하나에 있고 여기는 그 결과로 판만 세운다.
-                if (mission.TryAdvanceCalendar() != Game.CalendarStep.None)
-                {
-                    RebuildForNewFire();
+                // 격자 → 유닛(같은 스텝으로 돌려야 재현된다) → 미션 → 달력. 달력이 넘어가면 세션이 판을 새로 세운다 —
+                // Mission이 스스로 안 넘어가는 이유는 그쪽 주석에 있다(격자 초기화·유닛 재배치와 한 몸이다).
+                // 다음 화재·겨울 진입·여름 복귀 셋이 같은 관문을 지나고, 판단은 TryAdvanceCalendar 하나에 있다.
+                ticks++;
+                if (TickOnce(step) != CalendarStep.None)
                     break;   // 이번 프레임의 남은 스텝은 새 판에 쓰지 않는다
-                }
 
                 if (measuring)
                 {
@@ -637,6 +636,21 @@ namespace Bushfire
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             gridRenderer.PredictedFrontCells = BuildPredictedFront();
             gridRenderer.Refresh();
+        }
+
+        /// <summary>
+        /// 시뮬 한 틱 — <c>Update</c>의 틱 본문이다. 격자 → 유닛(같은 스텝으로 돌려야 재현된다) → 미션 → 달력은 세션이 하고,
+        /// 달력이 넘어갔으면(다음 화재 · 겨울 진입 · 여름 복귀) 세션이 이미 판을 세웠으므로 여기서 렌더러를 새 유닛에 다시 묶고
+        /// 새 해로 넘어갔으면 한 해 결과 화면을 연다. 플레이어 자체 검사(<c>-m1selftest</c>)도 이 함수를 불러 같은 경로를 지난다.
+        /// </summary>
+        private CalendarStep TickOnce(float step)
+        {
+            CalendarStep calendarStep = session.Advance(step);
+            if (calendarStep == CalendarStep.None) return calendarStep;
+
+            SyncRenderAfterRebuild();
+            OnCalendarStep(calendarStep);
+            return calendarStep;
         }
 
         /// <summary>
@@ -755,11 +769,14 @@ namespace Bushfire
 
         private void OnGUI()
         {
-            if (grid == null) return;
+            if (session == null) return;
 
-            // 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야 하는지
-            // 헷갈리고, 어차피 판이 시작되기 전이라 볼 것도 없다.
-            if (startScreenOpen) { DrawStartScreen(); return; }
+            // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야
+            // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
+            if (DrawShell()) return;
+
+            // 저장 · 불러오기 알림은 HUD 위에 잠깐 뜬다. 아래 분기들이 일찍 return하므로 그 앞에서 그린다.
+            DrawShellToast();
 
             // 툴팁은 통계 패널과 독립이다. 분석 모드에서도 그대로 뜬다.
             DrawCellTooltip();
@@ -1034,7 +1051,7 @@ namespace Bushfire
             // 겨울에는 다음 연차 게이트를 보여준다(SeasonClock.ShopUnlockYear → 규칙은 ShopUnlockYearFor 하나) —
             // 겨울이 "다음 연차를 준비하는 자리"라는 뜻이다. 벤치의 SeasonFleet(연차 y 편성 = 연차 y-1 겨울에 산 것)도
             // 같은 함수를 읽는다(2026-10-02 · 전에는 각자 알고 있다가 어긋났다 — Probe Fleet Gate Alignment).
-            profile.CurrentYear = mission.Season.ShopUnlockYear;
+            session.SyncShopYear();
 
             const float width = 560f, height = 460f;
             GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
@@ -1146,6 +1163,8 @@ namespace Bushfire
                 BeginFromStartScreen(missionNumber);
             }
 
+            if (GUILayout.Button("← 타이틀로", GUILayout.Height(24f))) startScreenOpen = false;
+
             GUILayout.EndArea();
         }
 
@@ -1176,8 +1195,7 @@ namespace Bushfire
             // 잃는 것이 없다. 비어 있으면 Awake에서 뽑은 무작위 값 그대로다.
             if (int.TryParse(startSeedText.Trim(), out int fixedSeed))
             {
-                IgnitionSeed = fixedSeed;
-                mission = new Mission(config, IgnitionSeed, profile);
+                session.ReplaceMission(fixedSeed);
                 Debug.Log($"[발화 시드] {IgnitionSeed} (시작 화면에서 고정 · 지도 시드 {config.Seed})");
             }
 
@@ -1194,6 +1212,7 @@ namespace Bushfire
             startScreenOpen = false;
             startShopOpen = false;
             RebuildForNewFire();
+            EnterPlayingFromDevStart();   // 타이틀 → 플레이. 개발용 시작은 실제 저장을 덮지 않는다(자동 저장 끔)
 
             Debug.Log($"[시작] 미션 {missionNumber} · 발화 시드 {IgnitionSeed} · 소지금 {profile.Points:N0} · " +
                       $"소방차 {profile.TruckCountFor(config)} · 대원 {profile.CrewSquadCount} · " +
@@ -1250,8 +1269,7 @@ namespace Bushfire
             string label = maxed ? "최대" : $"{price:N0}점";
             if (GUILayout.Button(label, GUILayout.Width(90f), GUILayout.Height(24f)))
             {
-                profile.TryBuy(item.kind, out shopMessage);
-                Debug.Log($"[상점] {shopMessage}");
+                BuyItem(item);
             }
             GUI.enabled = wasEnabled;
             GUILayout.EndHorizontal();
@@ -1262,8 +1280,8 @@ namespace Bushfire
 
         private void StartNextFire()
         {
-            mission.BeginNextFire();
-            RebuildForNewFire();
+            session.StartNextFire();        // 번호를 올리고 판을 세운다(+ 체크포인트)
+            SyncRenderAfterRebuild();
         }
 
         /// <summary>
@@ -1272,25 +1290,28 @@ namespace Bushfire
         /// 첫 화재는 Mission이 armed 상태로 시작하므로 BeginNextFire 없이 붙는다.
         /// 그래서 번호를 올리는 일과 판을 세우는 일을 나눠 둔다 — 붙여 두면
         /// 시작 화면에서 미션 1을 골라도 2로 시작한다.
+        ///
+        /// 지형과 방화선은 남기고 유닛을 새로 배치하는 <b>시뮬 쪽 일은 세션이 한다</b>
+        /// (<see cref="GameSession.RebuildForNewFire"/>) — 여기는 그 뒤 렌더러 · UI를 맞춘다.
         /// </summary>
         private void RebuildForNewFire()
         {
-            // 지형과 방화선은 남긴다. 비화재 계절에 판 방화선이 여름 첫 불에
-            // 지워지면 그 계절에 할 일이 없어진다.
-            grid.ResetForNextFire();
+            session.RebuildForNewFire();
+            SyncRenderAfterRebuild();
+        }
 
-            // 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
-            unitManager = new UnitManager(grid, config, profile);
-
-            // 계절을 아는 것은 여기다. 유닛 레이어는 결과값만 받는다.
-            // 겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다.
-            unitManager.PlanHoldSeconds =
-                config.PlanHoldSecondsFor(mission.Season.IsFireSeason);
-            unitManager.CrewFirebreakWidth =
-                config.CrewFirebreakWidthFor(mission.Season.IsFireSeason);
+        /// <summary>
+        /// 세션이 판을 새로 세운 뒤 렌더러 · UI 쪽을 맞춘다. 달력이 넘어간 틱(<c>session.Advance</c>)과 불러오기 ·
+        /// 버튼 경로가 모두 여기를 지난다.
+        /// </summary>
+        private void SyncRenderAfterRebuild()
+        {
             gridRenderer.BindUnits(unitManager);
             gridRenderer.RebuildTerrain();
             gridRenderer.Refresh();
+
+            // 새 유닛 매니저가 생겼으므로 이전 판 유닛을 쫓던 카메라 참조를 놓는다.
+            followTarget = null;
 
             shopOpen = false;
             measuring = false;
@@ -2010,6 +2031,14 @@ namespace Bushfire
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return;
 
+            // Esc는 셸이 먼저 받는다 — 타이틀 · 일시정지 · 한 해 결과에서는 그것이 전부이고, 게임 중에는 살수 조준 해제가
+            // 먼저, 그다음이 일시정지 메뉴다(HUD 문구 「우클릭/Esc 해제」와 맞는다).
+            if (keyboard.escapeKey.wasPressedThisFrame && HandleEscape()) return;
+
+            // 셸 화면이 떠 있으면 나머지 키(배속 · 패닝 · 개발 키)는 안 먹는다. 전에는 HandleKeys가 화면과 무관하게 돌아
+            // 시작 화면 숫자칸에 소지금을 치다 1~4가 배속으로 읽혔고 R이 방화선을 지웠다.
+            if (ShellBlocksGame) return;
+
             if (keyboard.tabKey.wasPressedThisFrame)
             {
                 gridRenderer.CycleView();
@@ -2036,8 +2065,10 @@ namespace Bushfire
                 }
             }
 
-            if (keyboard.escapeKey.wasPressedThisFrame) sprayAimMode = false;
+            // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // ── 개발 키 — 릴리스 빌드에는 없다. 저장 대상 상태(지도 · 방화선)나 밸런스를 런타임에 깨뜨리기 때문이다.
             // M = 측정 모드. 바람 0 · 비화 끔 · 평지 · 단일 연료로 지형을 다시 만든다.
             if (keyboard.mKey.wasPressedThisFrame)
             {
@@ -2053,6 +2084,7 @@ namespace Bushfire
                     ? "[측정모드] ON — 바람 0 · 비화 끔 · 평지 · 단일 연료. Shift+좌클릭으로 착화할 것."
                     : "[측정모드] OFF — 일반 지형으로 복귀.");
             }
+#endif
 
             // 시점 세 손잡이. 서로 얽혀 있어 따로 고르면 조합을 못 고르므로
             // HUD에 셋과 현재 그루 수를 같이 띄운다.
@@ -2086,8 +2118,9 @@ namespace Bushfire
                           "(과장은 표시 전용 — 확산·이동·경로탐색은 원래 고도를 쓴다)");
             }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             // K L = 유닛 이동 속도 배율. 시점 손잡이와 달리 <b>시뮬 값</b>이라
-            // 낮추면 진화·소실이 실제로 나빠진다. 눈으로 고르라고 열어 둔 것이다.
+            // 낮추면 진화·소실이 실제로 나빠진다. 눈으로 고르라고 열어 둔 것이다. (개발 키 — 릴리스 빌드에는 없다)
             if (keyboard.kKey.wasPressedThisFrame || keyboard.lKey.wasPressedThisFrame)
             {
                 float scale = config.StepUnitSpeedScale(
@@ -2098,6 +2131,7 @@ namespace Bushfire
                           $"(게임 시속 {SpeedKmh(config.TruckSpeedCellsPerSecond * scale):F0}km) · " +
                           "밸런스가 함께 바뀐다");
             }
+#endif
 
             if (keyboard.leftBracketKey.wasPressedThisFrame)
                 Debug.Log($"[등고선] 간격 {gridRenderer.StepContourInterval(-1f):F0}m");
@@ -2118,12 +2152,15 @@ namespace Bushfire
             // B = 나무 비용 자동 측정. 정지 5곳 · 이동 · 화재 · 확대도 40 세 곳을
             // 차례로 돌며 각 구간마다 켠 값과 끈 값을 300프레임씩 잰다.
             // 측정 중에는 히스테리시스를 무시하고 강제로 켜고, 끝나면 되돌린다.
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // (개발 키 — 약 2분 조작을 막는 측정이라 릴리스 빌드에는 없다)
             if (keyboard.bKey.wasPressedThisFrame && !treeBenchmark.Running)
             {
                 Debug.Log("[나무 측정] 시작 — 2분쯤 걸린다. 끝나면 표가 한 번에 찍힌다. " +
                           "그동안 조작은 막힌다.");
                 treeBenchmark.Begin(this);
             }
+#endif
 
             if (keyboard.hKey.wasPressedThisFrame) showKeyHelp = !showKeyHelp;
 
@@ -2140,7 +2177,10 @@ namespace Bushfire
             // 소방차의 목표 선택 내역을 Console에 찍는다.
             if (keyboard.gKey.wasPressedThisFrame) LogTargetPicks();
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // R = 지형 재생성 + 방화선 전부 삭제. 개발 키 — 릴리스에서 누르면 저장 대상(방화선)이 날아간다.
             if (keyboard.rKey.wasPressedThisFrame) ResetMap();
+#endif
 
             if (keyboard.spaceKey.wasPressedThisFrame)
             {
@@ -2198,7 +2238,8 @@ namespace Bushfire
 
             // 결과 화면·상점이 떠 있는 동안은 지도 입력을 막는다. 안 막으면 버튼을 누른
             // 같은 클릭이 뒤쪽 지도에서 선택 박스로도 해석된다.
-            if (startScreenOpen || mission.Phase == MissionPhase.Report)
+            // 셸 화면(타이틀 · 일시정지 · 한 해 결과 · 개발용 시작)이 떠 있을 때도 같다.
+            if (ShellBlocksGame || mission.Phase == MissionPhase.Report)
             {
                 leftDragging = rightDragging = false;
                 gridRenderer.SelectionBox = null;
@@ -2246,7 +2287,8 @@ namespace Bushfire
             // ── 좌버튼: 선택 ──
             if (mouse.leftButton.wasPressedThisFrame)
             {
-                if (shiftHeld)
+                // Shift+좌클릭 강제 착화는 개발 기능이다 — 릴리스 빌드에서는 그냥 선택으로 읽는다.
+                if (shiftHeld && DevToolsAvailable)
                 {
                     ForceIgnite(point);
                 }
