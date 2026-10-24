@@ -172,6 +172,19 @@ namespace Bushfire.EditorTools
             var noVersion = new GameSnapshot { version = 0 };
             ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(noVersion)).Status == LoadStatus.Corrupt, "형식 번호 0은 Corrupt");
 
+            // 비유한 숫자는 읽는 문에서 막는다(NaN은 Mathf.Max/Clamp를 그대로 통과한다)
+            foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                var nan = new GameSnapshot();
+                nan.world.gridWidth = 200; nan.world.gridHeight = 200;
+                nan.calendar.clockGameMinutes = bad;
+                ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(nan)).Status == LoadStatus.Corrupt, $"시계가 {bad}이면 Corrupt");
+                var nanPoints = new GameSnapshot();
+                nanPoints.world.gridWidth = 200; nanPoints.world.gridHeight = 200;
+                nanPoints.profile.points = bad;
+                ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(nanPoints)).Status == LoadStatus.Corrupt, $"포인트가 {bad}이면 Corrupt");
+            }
+
             // 깨진 파일이 디스크에 있을 때도 예외 없이 상태로 말한다
             File.WriteAllText(SaveService.SavePath, "garbage \u0000 \u0001");
             ok &= Expect(report, SaveService.TryLoad().Status == LoadStatus.Corrupt, "디스크의 깨진 파일은 Corrupt(예외 없음)");
@@ -632,6 +645,7 @@ namespace Bushfire.EditorTools
             var saverA = new AutoSaver(sessionA) { Enabled = false };
             sessionA.NotifyCheckpoint(CheckpointReason.Calendar);
             ok &= Expect(report, !SaveService.Exists && saverA.SaveCount == 0, "타이틀(자동 저장 꺼짐)에서는 체크포인트가 서도 저장하지 않는다");
+            ok &= Expect(report, !saverA.SaveNow() && !SaveService.Exists, "자동 저장이 꺼져 있으면 SaveNow도 저장하지 않는다(게이트는 AutoSaver가 쥔다)");
 
             saverA.Enabled = true;
             sessionA.NewGame(102);

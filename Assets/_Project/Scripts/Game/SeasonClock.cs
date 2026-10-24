@@ -143,9 +143,13 @@ namespace Bushfire.Game
         /// </summary>
         public void ImportState(Season season, int year, float elapsedGameMinutes)
         {
-            Season = season;
+            Season = System.Enum.IsDefined(typeof(Season), season) ? season : Season.Fire;
             Year = Mathf.Max(1, year);
-            clock = Mathf.Max(0f, elapsedGameMinutes);
+
+            // NaN은 Mathf.Max/Clamp를 그대로 통과한다 — 비유한 값은 명시적으로 0으로. 상한은 창의 4배(넘침은 창 + 판 제한 + 유예 정도다).
+            clock = float.IsNaN(elapsedGameMinutes) || float.IsInfinity(elapsedGameMinutes)
+                ? 0f
+                : Mathf.Clamp(elapsedGameMinutes, 0f, WindowGameMinutes * 4f);
         }
     }
 }

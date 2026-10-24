@@ -41,6 +41,8 @@ namespace Bushfire.Game
         /// <summary>지금 상태를 저장한다(메뉴의 「저장하고 타이틀로」). 판 도중이거나 쓰기가 실패하면 거짓.</summary>
         public bool SaveNow()
         {
+            // 게이트는 이 클래스가 쥔다 — 타이틀 · 개발용 시작이 호출 지점마다 따로 확인하다 빠뜨려 실제 저장을 덮는 일이 없게.
+            if (!Enabled) return false;
             if (!Write()) return false;
             Saved?.Invoke(CheckpointReason.Calendar);
             return true;

@@ -117,6 +117,11 @@ namespace Bushfire.Game
             if (snapshot.world.gridWidth <= 0 || snapshot.world.gridHeight <= 0 || snapshot.calendar.year < 1)
                 return new LoadResult(LoadStatus.Corrupt, null, "저장 파일의 값이 비정상이다.");
 
+            // 비유한 float(NaN · ∞)은 Mathf.Max/Clamp를 그대로 통과해 시계 · 포인트를 망가뜨린다 — 읽는 문에서 깨진 파일로 막는다.
+            if (!Finite(snapshot.calendar.clockGameMinutes) || !Finite(snapshot.profile.points) || !Finite(snapshot.profile.lifetimePoints)
+                || !Finite(snapshot.profile.spentPoints) || !Finite(snapshot.ledger.earnedPoints) || !Finite(snapshot.ledger.spentAtOpen))
+                return new LoadResult(LoadStatus.Corrupt, null, "저장 파일에 비정상 숫자(NaN/무한)가 있다.");
+
             snapshot.firebreaks ??= Array.Empty<int>();
             snapshot.profile.levels ??= new System.Collections.Generic.List<LevelEntry>();
             snapshot.ledger.levelsAtOpen ??= new System.Collections.Generic.List<LevelEntry>();
@@ -124,6 +129,8 @@ namespace Bushfire.Game
             Migrate(snapshot);
             return new LoadResult(LoadStatus.Ok, snapshot, "");
         }
+
+        private static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
 
         /// <summary>
         /// 옛 형식을 지금 형식으로 올린다. 아직 형식 1뿐이라 할 일이 없다. <b>필드를 더하거나 뜻을 바꿀 때</b> 여기에

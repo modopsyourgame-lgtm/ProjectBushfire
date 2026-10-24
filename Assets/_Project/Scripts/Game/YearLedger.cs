@@ -154,13 +154,16 @@ namespace Bushfire.Game
             return state;
         }
 
+        private static float Sanitize(float v) =>
+            float.IsNaN(v) || float.IsInfinity(v) ? 0f : Math.Max(0f, v);
+
         public void ImportState(LedgerState state)
         {
             Fires = Math.Max(0, state.fires);
             LostCells = Math.Max(0, state.lostCells);
             CrewDeaths = Math.Max(0, state.crewDeaths);
-            EarnedPoints = float.IsNaN(state.earnedPoints) ? 0f : Math.Max(0f, state.earnedPoints);
-            spentAtOpen = float.IsNaN(state.spentAtOpen) ? 0f : Math.Max(0f, state.spentAtOpen);
+            EarnedPoints = Sanitize(state.earnedPoints);
+            spentAtOpen = Sanitize(state.spentAtOpen);
 
             levelsAtOpen.Clear();
             if (state.levelsAtOpen == null) return;
