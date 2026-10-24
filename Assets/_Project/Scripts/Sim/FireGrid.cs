@@ -2183,6 +2183,70 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
+        /// 저장용 — 방화선이 깔린 셀의 인덱스(<c>y × Width + x</c>)를 오름차순으로 낸다. <b>판을 넘어 남는 유일한 지도
+        /// 변경분</b>(<see cref="firebreakMask"/>)이라 저장 대상은 이것 하나다. 마스크가 한 번도 안 쓰였으면 빈 배열.
+        /// </summary>
+        public int[] ExportFirebreaks()
+        {
+            if (firebreakMask == null) return System.Array.Empty<int>();
+
+            var list = new List<int>();
+            for (int i = 0; i < firebreakMask.Length; i++)
+                if (firebreakMask[i]) list.Add(i);
+            return list.ToArray();
+        }
+
+        /// <summary>
+        /// 불러오기용 — <see cref="ExportFirebreaks"/>가 낸 인덱스를 다시 깐다. <b>셀마다 <see cref="BuildFirebreak"/>를
+        /// 지나므로</b> 마스크 · 연료 0 · <see cref="FirebreakCount"/>가 같은 규칙으로 선다(마스크를 직접 쓰지 않는다).
+        /// <c>BuildFirebreak</c>는 미착화 셀에서만 듣기 때문에 <see cref="Reset"/>한 직후나 새 격자에서 불러야 한다.
+        /// 범위 밖 인덱스는 건너뛰고, 실제로 새로 깔린 셀 수를 돌려준다.
+        /// </summary>
+        public int ImportFirebreaks(IEnumerable<int> indices)
+        {
+            if (indices == null) return 0;
+
+            int applied = 0;
+            int total = Width * Height;
+            foreach (int index in indices)
+            {
+                if (index < 0 || index >= total) continue;
+                if (BuildFirebreak(index % Width, index / Width)) applied++;
+            }
+            return applied;
+        }
+
+        /// <summary>
+        /// 지도 서명 — 연료 이름과 수면 여부를 셀마다 FNV-1a로 섞은 값. 저장 파일의 방화선 좌표는 <b>같은 지도에서만</b>
+        /// 뜻이 있으므로(연료 밴드 · 마을 수 같은 밸런스가 바뀌면 같은 시드라도 지도가 달라진다) 불러올 때 대 본다.
+        /// <c>string.GetHashCode()</c>는 실행 간에 안정적이지 않아 안 쓰고, 고도(float)는 플랫폼별 마지막 비트 차이로
+        /// 오검출할 수 있어 뺐다.
+        /// </summary>
+        public int MapSignature()
+        {
+            unchecked
+            {
+                uint hash = 2166136261u;
+                var nameHash = new Dictionary<FuelType, uint>();
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    FuelType fuel = cells[i].fuel;
+                    uint fuelHash = 0u;
+                    if (fuel != null && !nameHash.TryGetValue(fuel, out fuelHash))
+                    {
+                        fuelHash = 2166136261u;
+                        foreach (char c in fuel.name) fuelHash = (fuelHash ^ c) * 16777619u;
+                        nameHash[fuel] = fuelHash;
+                    }
+
+                    hash = (hash ^ fuelHash) * 16777619u;
+                    hash = (hash ^ (cells[i].isWater ? 1u : 0u)) * 16777619u;
+                }
+                return (int)hash;
+            }
+        }
+
+        /// <summary>
         /// 참이면 확산·강도 표본 로그를 안 찍는다. 방치 그림자가 켠다 — 실제 판의 로그와 섞이면
         /// 「[강도샘플]」이 두 벌 나와 어느 것이 실제인지 알 수 없다.
         /// </summary>

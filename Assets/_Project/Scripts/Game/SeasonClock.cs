@@ -135,5 +135,17 @@ namespace Bushfire.Game
         /// 실제 플레이 경로(겨울→여름 전환)는 <see cref="Advance"/> 하나만 쓴다 — 여기를 안 지난다.
         /// </summary>
         public void SetYearForTesting(int year) => Year = Mathf.Max(1, year);
+
+        /// <summary>
+        /// 불러오기 전용 — 저장한 시계를 그대로 되돌린다. <see cref="Advance"/>를 반복하거나 <see cref="SetYearForTesting"/>
+        /// 으로 흉내 내면 계절 안의 경과 분(<see cref="ElapsedGameMinutes"/>)을 못 되돌려 해마다 여름이 처음부터 다시
+        /// 시작한다(여름 2,160분이 판 사이에도 흘러 소모되므로 이 값이 빠지면 해가 끝나지 않는다).
+        /// </summary>
+        public void ImportState(Season season, int year, float elapsedGameMinutes)
+        {
+            Season = season;
+            Year = Mathf.Max(1, year);
+            clock = Mathf.Max(0f, elapsedGameMinutes);
+        }
     }
 }

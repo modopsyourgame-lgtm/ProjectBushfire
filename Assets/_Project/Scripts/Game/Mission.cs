@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -208,12 +209,74 @@ namespace Bushfire.Game
         /// </summary>
         public SeasonClock Season { get; }
 
+        /// <summary>
+        /// 이번 해의 장부(판 수 · 잃은 땅 · 순직 · 번 돈 · 연초 레벨). 판이 끝나는 순간 <see cref="YearLedger.RecordFire"/>,
+        /// 겨울이 끝나 새 해로 넘어갈 때 <see cref="YearLedger.Close"/>가 불린다. <b>저장에 들어간다</b> — 판 사이 자동 저장이
+        /// 일상이라 해 중간 저장이 곧 일반 경우다.
+        /// </summary>
+        public YearLedger Ledger { get; } = new YearLedger();
+
+        /// <summary>
+        /// 방금 끝난 해의 요약. <see cref="BeginFireSeason"/>이 채운다(그 직전까지 <c>null</c>). 한 해 결과 화면이 읽는다 —
+        /// 장부는 닫힌 뒤 새 해의 것이라 화면이 장부를 직접 읽으면 안 된다.
+        /// </summary>
+        public YearSummary LastYearSummary { get; private set; }
+
         public Mission(SimConfig config, int seed, PlayerProfile profile = null)
         {
             this.config = config;
             this.profile = profile;
             rng = new System.Random(seed);
             Season = new SeasonClock(config);
+            Ledger.Open(profile);
+        }
+
+        /// <summary>
+        /// 불러오기 전용 — 저장한 달력 · 판 번호 · 단계를 되돌린다. <b>판 사이 체크포인트만</b> 받는다:
+        /// Standby(발화 허가 · 카운트다운 0부터) · OffSeason · Report. Active는 저장하지 않는다.
+        ///
+        /// Report는 <c>Score</c>가 없어서(판마다 덮어쓰는 결과값이라 저장 대상이 아니다) 그대로 두면 정산 화면이
+        /// null을 읽는다. 그래서 「유예가 끝난 Report」로 되돌리고(<see cref="GraceExpired"/>가 참) 부른 쪽
+        /// (<c>GameSession.Apply</c>)이 곧바로 <see cref="TryAdvanceCalendar"/>를 불러 다음 단계로 넘긴다 — 겨울 진입 ·
+        /// 다음 화재 판단을 새로 만들지 않고 기존 한 곳을 다시 쓰기 위해서다.
+        /// </summary>
+        public void ImportCheckpoint(CalendarState calendar)
+        {
+            var season = Enum.IsDefined(typeof(Bushfire.Game.Season), calendar.season)
+                ? (Bushfire.Game.Season)calendar.season
+                : Bushfire.Game.Season.Fire;
+            Season.ImportState(season, calendar.year, calendar.clockGameMinutes);
+
+            MissionIndex = Mathf.Max(0, calendar.missionIndex);
+
+            Contained = false;
+            ContainedGameMinutes = -1f;
+            arrived = false;
+            ArrivalGameMinutes = -1f;
+            HasFreshAlert = false;
+            AlertClickGameMinutes = -1f;
+            FirstCommandGameMinutes = float.NaN;
+            revenueShadow = null;
+            RevenueTimeScaleMinutes = -1f;
+
+            switch ((MissionPhase)calendar.phase)
+            {
+                case MissionPhase.Report:
+                    Phase = MissionPhase.Report;
+                    phaseClock = config.ReportGraceSeconds;
+                    armed = false;
+                    break;
+                case MissionPhase.OffSeason:
+                    Phase = MissionPhase.OffSeason;
+                    phaseClock = 0f;
+                    armed = false;
+                    break;
+                default:
+                    Phase = MissionPhase.Standby;
+                    phaseClock = 0f;
+                    armed = true;
+                    break;
+            }
         }
 
         /// <summary>배너를 눌렀다. <b>처음 한 번만</b> 시각을 남긴다.</summary>
@@ -375,6 +438,7 @@ namespace Bushfire.Game
 
             Score = MissionScore.Evaluate(config, grid, units, this);
             profile?.Earn(Score.Total);
+            Ledger.RecordFire(Score);   // 판당 정확히 한 번 — 이 블록은 Phase를 Report로 뒤집어 다시 못 들어온다
 
             Phase = MissionPhase.Report;
             phaseClock = 0f;
@@ -466,6 +530,8 @@ namespace Bushfire.Game
         /// <summary>겨울이 끝나 다음 해 여름으로. 그 여름의 첫 불이 다음 미션이다.</summary>
         public void BeginFireSeason()
         {
+            // 한 해가 여기서 끝난다 — 장부는 <b>Advance 전에</b> 닫는다(뒤에 닫으면 연차가 N+1로 찍힌다).
+            LastYearSummary = Ledger.Close(Season.Year, profile);
             Season.Advance();
             BeginNextFire();
         }
