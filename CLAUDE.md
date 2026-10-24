@@ -30,11 +30,11 @@
 
 프로브는 임시 저장 폴더를 사용한다. 플레이어 자체 검사는 `-m1savedir`가 없으면 거부한다. 실제 사용자 저장은 `%USERPROFILE%\AppData\LocalLow\DefaultCompany\ProjectBushfire`다. companyName을 바꾸면 저장 경로가 바뀌므로 임의로 변경하지 않는다.
 
-### 그래픽 종료 문제와 현재 대기 상태
+### 검증 완료와 그래픽 종료 결함 해결
 
-컴파일·Validate Assets·저장 왕복·셸 흐름·Windows 빌드·실제 InputSystem Esc 배선 검사는 통과했다. 그러나 실제 그래픽 창의 종료는 `UnityPlayer.dll` 접근 위반으로 실패한다. `-force-gfx-direct`도 해결하지 못했다. 설치된 엔진의 PDB로 `PlatformAccessibilityManager::StaticDestroy`와 `PlatformAccessibilityNodeRoot::get_BoundingRectangle`을 확인했고, 공식 6000.3.21f1의 UUM-146676 수정과 일치하는 접근성 종료 문제다. 상세 로그는 인계서에 있다.
+Unity **6000.3.21f1**에서 컴파일·Validate Assets·저장 왕복(22회/기본173항목)·셸 흐름·Windows 빌드·실제 InputSystem Esc 배선 검사가 통과했다. 최종 Windows Mono 빌드는 `Builds/WindowsM1_6000.3.21/ProjectBushfire.exe`(99MB, 경고0/오류0)다. 그래픽 write/read/shots 세 프로세스 모두 종료 코드0이며, UI Automation 연결 후 새 게임 창 닫기와 최종 타이틀 종료도0이었다. 이어하기/정산/미확인 연말 결과에서 메뉴가 실제로 시뮬을 재개하는 회귀 검사도 통과했다. 상세 로그·물리 키보드/사람 플레이 확인 범위는 인계서에 있다.
 
-6000.3.21f1 공식 설치 파일 다운로드·Unity 서명 검증은 완료했으나, 추가 설치의 Windows 관리자 승인(UAC)이 취소되어 사용자 승인 대기 중이다. 기존 6000.3.14f1은 보존했다. **새 엔진에서 정상 종료가 확인되기 전에는 M1 전체 통과나 최종 PR 완료로 보고하지 않는다.** 밸런스 벤치는 계속 동결한다.
+기존 6000.3.14f1의 `UnityPlayer.dll` 접근 위반은 PDB에서 접근성 종료 경로로 확인됐다. 단일 렌더 스레드로도 재현됐고, 공식 UUM-146676 수정이 포함된 6000.3.21f1을 사용자 UAC 승인 후 추가 설치해 해결했다. 기존 에디터는 보존했다. 에디터가 갱신한 표준 패키지 manifest/lock도 함께 기록했다. **밸런스 벤치는 계속 동결하며, 최종 사용자 플레이와 PR 머지는 사람이 한다.**
 
 ---
 ## ⚠ 지금 진행 중인 작업 — 이 저장소를 새 컴퓨터에서 열었다면 먼저 읽을 것 (2026-10-02)

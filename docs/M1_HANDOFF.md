@@ -30,13 +30,13 @@
 - 슬롯 하나 `save.json`을 자동 저장과 메뉴 저장이 같이 사용한다. 판 도중 메뉴로 나가면 마지막 판 사이 저장으로 돌아간다.
 - 정산은 끝난 판이다. 정산 중에는 Grid/Units를 추가 진행하지 않고 Mission의 계절·유예 시계만 진행한다. 재개 후 남은 정산 시간이 동일하게 이어지도록 하기 위함이다.
 - 한 해 결과는 겨울이 끝나 다음 여름으로 넘어갈 때 보여 겨울 구매까지 포함한다. 확인 전 종료하면 이어하기에서 다시 보여 준다.
-- 이어하기는 일시정지로 시작한다. 실제 시뮬 재개는 Space/계속으로 한다.
+- 이어하기는 정산 중인 저장도 일시정지로 시작한다. Space 또는 Esc 메뉴의 계속으로 재개한다. 미확인 연말 결과는 다음 연차 시작 버튼으로 재개한다.
 - 겨울에도 완성된 방화선만 저장한다. 진행 중인 방화선 명령과 유닛 위치는 이어하기에서 초기화한다(메뉴에도 안내).
 - 한 해 결과는 다음 연차 버튼으로만 닫고 Esc는 무시한다.
 - 기본 창 크기는 1280×720이다. 사용자 저장 위치는 `%USERPROFILE%\AppData\LocalLow\DefaultCompany\ProjectBushfire`이며 회사명을 임의로 바꾸지 않는다.
 - 이전 미출시 형식 1을 읽는 호환 경로를 남기고 형식 2로 한 번만 확장한다. 형식 1에는 없던 정밀 RNG/정산 상태를 소급 복구할 수는 없으므로 안내하고 안전한 체크포인트로 전환한다. 이후 형식을 다시 바꿀 필요가 생기면 먼저 사용자에게 묻는다.
 - 사용자 저장과 설정을 검사에서 덮지 않는다. 모든 프로브/플레이어 자체 검사는 전용 저장 디렉터리를 지정한다.
-- 빌드는 설치된 Windows Mono 백엔드를 사용한다. 그래픽 종료 크래시는 기존 코드에서도 기록돼 있으나, M1 완료 판단에서는 실제 새 빌드 실행/종료 결과를 따로 남긴다.
+- 빌드는 Unity 6000.3.21f1의 Windows Mono 백엔드를 사용한다. 기존 6000.3.14f1은 보존했고, 추가 설치 경로는 `C:\Users\jongh\AppData\Local\Unity\Editors\6000.3.21f1\Editor\Unity.exe`다. 에디터가 갱신한 직접 패키지 4개와 간접 패키지 3개는 manifest/lock에 기록했다. URP 버전은 유지했다.
 
 ## 검증·빌드 결과
 
@@ -44,20 +44,20 @@
 
 | 검사 | 결과 | 증거 |
 |---|---|---|
-| 컴파일 · Validate Assets | **통과**, 에디터 종료 코드 0 | `Builds/M1Verification/compile_validate_final.log` |
-| 저장→불러오기 왕복 | **통과**. 체크포인트 22회(Calendar 11 · FireEnded 6 · Purchase 5), 기본 비교 항목 173개. Report 6회도 단계·남은 유예·결과를 포함해 비교 | `Builds/M1Verification/save_roundtrip_final.log` |
-| 난수 호환·연속성 | **통과**. 기존 System.Random API 수열 대조와 상태 복원, 비화를 켠 연속 실행 대 이어하기 6,000틱 동일(실제 화재 900틱 포함) | 같은 `save_roundtrip_final.log` |
-| 타이틀→이어하기 세션 흐름 | **통과**. 정산 3판 뒤 연차2 도달, 자동 저장 8회 + 새 게임 첫 저장 1회, 설정·방화선·프로필·미확인 한 해 결과의 재시작 보존 | `Builds/M1Verification/shell_flow.log` |
-| Windows 릴리스 빌드(Mono) | **성공**. 98MB, 39초, 경고 1·오류 0 | `Builds/M1Verification/build_windows_final.log` |
-| 빌드 플레이어의 두 프로세스 저장/이어하기 | **headless write/read 통과**, 각각 종료 코드 0, 저장 전후 173항목 동일 | `Builds/M1Verification/player_write.log`, `player_read.log`, `PlayerRoundtrip/` |
-| 실제 그래픽 플레이어 화면·입력 배선 | 타이틀·설정·플레이·정산·상점·겨울·한 해 결과·일시정지·이어하기를 포함한 **PNG 12장 생성**, 실제 InputSystem Esc 이벤트 검사 통과 | `Builds/M1Verification/PlayerFinalShots/selftest_result.txt`, 같은 폴더 PNG |
-| 실제 그래픽 플레이어의 네이티브 종료 | **실패: 0xC0000005**. 화면 검사 결과가 통과여도 프로세스 전체 종료 통과로 해석하지 않는다 | PlayerFinalShots 실행의 종료 결과 |
+| 컴파일 · Validate Assets | **통과**, 에디터 종료 코드 0 | `Builds/M1Verification/compile_validate_lts21_final.log` |
+| 저장→불러오기 왕복 | **통과**. 체크포인트 22회(Calendar 11 · FireEnded 6 · Purchase 5), 기본 비교 항목 173개. Report 6회도 단계·남은 유예·결과를 포함해 비교 | `Builds/M1Verification/save_roundtrip_lts21.log` |
+| 난수 호환·연속성 | **통과**. 기존 System.Random API 수열 대조와 상태 복원, 비화를 켠 연속 실행 대 이어하기 6,000틱 동일(실제 화재 900틱 포함) | 같은 `save_roundtrip_lts21.log` |
+| 타이틀→이어하기 세션 흐름 | **통과**. 정산 3판 뒤 연차2 도달, 자동 저장 8회 + 새 게임 첫 저장 1회, 설정·방화선·프로필·미확인 한 해 결과의 재시작 보존 | `Builds/M1Verification/shell_flow_lts21.log` |
+| Windows 릴리스 빌드(Mono) | **성공**. 99MB, 53초, 경고 0·오류 0 | `Builds/M1Verification/build_windows_lts21_final.log` |
+| 최종 그래픽 플레이어의 두 프로세스 저장/이어하기 | **write/read 통과**, 각각 실제 프로세스 종료 코드 0, 저장 전후 173항목 동일. 정산 저장의 프레임 간 정지/1배속 재개와 미확인 연말 결과의 실제 재개도 통과 | `Builds/M1Verification/player_lts21_write.log`, `player_lts21_read.log`, `player_lts21_results.json` |
+| 최종 그래픽 플레이어 화면·입력 배선 | 타이틀·설정·플레이·정산·상점·겨울·한 해 결과·일시정지·이어하기를 포함한 **PNG 12장**, 정상 프레임의 InputSystem Esc 열기/정지/재개 통과. shots 프로세스 종료 코드 0 | `Builds/M1Verification/PlayerLts21Shots/shots/`, `player_lts21_shots.log` |
+| 실제 UI Automation 연결 후 종료 | 새 게임 뒤 창 닫기 **종료 코드 0**. 최종 빌드에서 실제 전체화면→창 전환, 설정 저장, 타이틀 종료 버튼도 **종료 코드 0** | `Builds/M1Verification/player_lts21_manual_ui.log`, `player_lts21_settings_ui_result.json`, `PlayerLts21SettingsUI/settings.json` |
 
-현재 생성된 빌드는 **`C:\Unity\ProjectBushfire\Builds\WindowsM1Final\ProjectBushfire.exe`**다. 이 경로의 Unity 6000.3.14f1 빌드는 실행·화면 흐름·저장 검사를 했지만 아래 그래픽 종료 문제 때문에 M1의 ‘정상 종료 후 재시작’까지 모두 통과한 최종 납품이라고 표시하지 않는다.
+최종 빌드는 **`C:\Unity\ProjectBushfire\Builds\WindowsM1_6000.3.21\ProjectBushfire.exe`**다. 같은 폴더의 `_Data`와 DLL을 함께 보존해야 한다. `WindowsM1`·`WindowsM1Final` 폴더의 이전 6000.3.14f1 빌드는 최종 납품이 아니다.
 
-## 알려진 문제와 최종 확인 대기
+## 종료 결함 해결과 검증의 한계
 
-- Unity **6000.3.14f1**의 그래픽 플레이어가 종료 과정에서 **0xC0000005**로 끝난다. UI 자동 검사에서 PNG 12장과 `▶ 통과`가 나와도 네이티브 종료 결과는 별개의 실패다. 그래픽 없는 write/read 실행은 종료 코드 0이었다.
-- 접근성/UI Automation 종료 경로의 엔진 결함 **UUM-146676**을 확인했다. Unity의 [6000.3.21f1 공식 릴리스 노트](https://unity.com/releases/editor/whats-new/6000.3.21f1)는 UI Automation 클라이언트가 접근한 Windows 플레이어의 종료 크래시 수정을 명시한다. 실행 플래그를 직접 지정한 우회로는 이 환경의 종료 문제를 해결하지 못했다.
-- **6000.3.21f1 공식 설치 파일 다운로드와 Unity 서명 검증은 완료**했다. 기존 에디터를 보존하고 사용자 전용 새 경로에 추가 설치를 시도했으나 Windows 관리자 승인(UAC)이 취소되어 설치되지 않았다. 새 엔진에서 컴파일·빌드·그래픽 실행/종료를 확인하는 최종 검증은 **사용자의 설치 승인 대기 중**이다. 아직 새 버전에서 종료가 정상이라는 결과는 없다. 설치 파일: `Builds/M1Verification/UnitySetup64-6000.3.21f1.exe`. 예정 설치 경로: `C:\Users\jongh\AppData\Local\Unity\Editors\6000.3.21f1`.
-- 사람이 직접 빌드를 켜서 새 게임→몇 판→저장→종료→이어하기의 화면 흐름과 체감을 확인하는 검사는 별도로 남아 있다.
+- 6000.3.14f1에서 UI Automation 연결 후 `UnityPlayer.dll` 종료 접근 위반을 재현했다. 설치된 PDB로 `PlatformAccessibilityManager::StaticDestroy`와 `PlatformAccessibilityNodeRoot::get_BoundingRectangle`을 확인했으며, 단일 렌더 스레드도 해결하지 못했다. Unity의 [6000.3.21f1 공식 릴리스 노트](https://unity.com/releases/editor/whats-new/6000.3.21f1)에 같은 접근성 종료 결함 **UUM-146676** 수정이 명시돼 있다. 사용자 UAC 승인 후 추가 설치·재빌드하여 위 일반 실행과 자동 검사 모두 정상 종료를 확인했다. 단일 렌더 스레드 플래그는 최종 빌드에 사용하지 않는다.
+- 형식 1에 원래 없던 정밀 난수/정산 상태는 소급 복구할 수 없다. 형식 2 새 저장부터 정확한 이어하기를 보장하며, 구형 저장은 안내 후 안전한 체크포인트로 읽는다.
+- 화면 도구가 운영체제로 주입한 Esc/Space는 이 환경에서 전달을 확인하지 못했다. InputSystem 상태 이벤트를 정상 프레임으로 처리하는 검사는 통과했다. 실제 물리 키보드 조작과 화면 흐름·체감은 사람이 최종 확인해야 한다.
+- 사람 확인 순서: 빌드 실행 → 새 게임 → 몇 판/상점/계절 전환 → Esc에서 저장하고 타이틀로 또는 종료 → 다시 실행해 이어하기 → Space 또는 메뉴의 계속으로 재개. 이 사용자 플레이 확인과 PR 머지는 사람이 맡는다.
