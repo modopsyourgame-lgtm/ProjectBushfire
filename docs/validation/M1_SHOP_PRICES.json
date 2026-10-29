@@ -1,0 +1,238 @@
+{
+  "history": "a206713^",
+  "roundingUnit": 100,
+  "items": [
+    {
+      "kind": 0,
+      "kindName": "ExtraTruck",
+      "name": "소방차 추가",
+      "originalBase": 6000,
+      "beforeBase": 87000,
+      "beforeGrowth": 1.6,
+      "maxLevel": 3,
+      "targetSum": 448920,
+      "basePrice": 6000,
+      "root": 8.10639297266863,
+      "growth": 8.106392860412598,
+      "growthLiteral": "8.10639286",
+      "prices": [
+        6000,
+        48600,
+        394300
+      ],
+      "afterSum": 448900,
+      "delta": -20
+    },
+    {
+      "kind": 1,
+      "kindName": "ExtraCrew",
+      "name": "대원 분대 추가",
+      "originalBase": 3000,
+      "beforeBase": 43500,
+      "beforeGrowth": 1.6,
+      "maxLevel": 3,
+      "targetSum": 224460,
+      "basePrice": 3000,
+      "root": 8.10639297266863,
+      "growth": 8.106392860412598,
+      "growthLiteral": "8.10639286",
+      "prices": [
+        3000,
+        24300,
+        197100
+      ],
+      "afterSum": 224400,
+      "delta": -60
+    },
+    {
+      "kind": 2,
+      "kindName": "ExtraDozer",
+      "name": "불도저 추가",
+      "originalBase": 4500,
+      "beforeBase": 65000,
+      "beforeGrowth": 1.6,
+      "maxLevel": 3,
+      "targetSum": 335400,
+      "basePrice": 4500,
+      "root": 8.08972254111466,
+      "growth": 8.089722633361816,
+      "growthLiteral": "8.08972263",
+      "prices": [
+        4500,
+        36400,
+        294500
+      ],
+      "afterSum": 335400,
+      "delta": 0
+    },
+    {
+      "kind": 3,
+      "kindName": "TankCapacity",
+      "name": "물탱크 증설",
+      "originalBase": 1700,
+      "beforeBase": 24500,
+      "beforeGrowth": 1.5,
+      "maxLevel": 5,
+      "targetSum": 323094,
+      "basePrice": 1700,
+      "root": 3.4057837733149157,
+      "growth": 3.4057838916778564,
+      "growthLiteral": "3.40578389",
+      "prices": [
+        1700,
+        5800,
+        19700,
+        67200,
+        228700
+      ],
+      "afterSum": 323100,
+      "delta": 6
+    },
+    {
+      "kind": 4,
+      "kindName": "SprayRate",
+      "name": "살수 속도 개선",
+      "originalBase": 2000,
+      "beforeBase": 29000,
+      "beforeGrowth": 1.6,
+      "maxLevel": 4,
+      "targetSum": 268424,
+      "basePrice": 2000,
+      "root": 4.733674692078013,
+      "growth": 4.7336745262146,
+      "growthLiteral": "4.73367453",
+      "prices": [
+        2000,
+        9500,
+        44800,
+        212100
+      ],
+      "afterSum": 268400,
+      "delta": -24
+    },
+    {
+      "kind": 5,
+      "kindName": "MoveSpeed",
+      "name": "이동 속도 개선",
+      "originalBase": 1900,
+      "beforeBase": 27500,
+      "beforeGrowth": 1.6,
+      "maxLevel": 4,
+      "targetSum": 254540,
+      "basePrice": 1900,
+      "root": 4.730537514340355,
+      "growth": 4.730537414550781,
+      "growthLiteral": "4.73053741",
+      "prices": [
+        1900,
+        9000,
+        42500,
+        201100
+      ],
+      "afterSum": 254500,
+      "delta": -40
+    },
+    {
+      "kind": 6,
+      "kindName": "FirebreakSpeed",
+      "name": "방화선 작업 속도 개선",
+      "originalBase": 1700,
+      "beforeBase": 24500,
+      "beforeGrowth": 1.6,
+      "maxLevel": 4,
+      "targetSum": 226772,
+      "basePrice": 1700,
+      "root": 4.723140678387621,
+      "growth": 4.723140716552734,
+      "growthLiteral": "4.72314072",
+      "prices": [
+        1700,
+        8000,
+        37900,
+        179100
+      ],
+      "afterSum": 226700,
+      "delta": -72
+    },
+    {
+      "kind": 7,
+      "kindName": "LightHeli",
+      "name": "경헬기",
+      "originalBase": 5000,
+      "beforeBase": 72500,
+      "beforeGrowth": 1.6,
+      "maxLevel": 3,
+      "targetSum": 374100,
+      "basePrice": 5000,
+      "root": 8.10639297266863,
+      "growth": 8.106392860412598,
+      "growthLiteral": "8.10639286",
+      "prices": [
+        5000,
+        40500,
+        328600
+      ],
+      "afterSum": 374100,
+      "delta": 0
+    },
+    {
+      "kind": 8,
+      "kindName": "MediumHeli",
+      "name": "중형 헬기",
+      "originalBase": 9000,
+      "beforeBase": 130500,
+      "beforeGrowth": 1.6,
+      "maxLevel": 2,
+      "targetSum": 339300,
+      "basePrice": 9000,
+      "root": 36.7,
+      "growth": 36.70000076293945,
+      "growthLiteral": "36.7000008",
+      "prices": [
+        9000,
+        330300
+      ],
+      "afterSum": 339300,
+      "delta": 0
+    },
+    {
+      "kind": 9,
+      "kindName": "Seat",
+      "name": "고정익 SEAT (지연제)",
+      "originalBase": 14000,
+      "beforeBase": 203000,
+      "beforeGrowth": 1.7,
+      "maxLevel": 0,
+      "targetSum": 0,
+      "basePrice": 203000,
+      "root": 1.7,
+      "growth": 1.7000000476837158,
+      "growthLiteral": "1.7",
+      "prices": [],
+      "afterSum": 0,
+      "delta": 0
+    },
+    {
+      "kind": 10,
+      "kindName": "Lat",
+      "name": "대형 고정익 LAT",
+      "originalBase": 15000,
+      "beforeBase": 217500,
+      "beforeGrowth": 1.8,
+      "maxLevel": 2,
+      "targetSum": 609000,
+      "basePrice": 15000,
+      "root": 39.599999999999994,
+      "growth": 39.599998474121094,
+      "growthLiteral": "39.5999985",
+      "prices": [
+        15000,
+        594000
+      ],
+      "afterSum": 609000,
+      "delta": 0
+    }
+  ],
+  "beforeTotal": 3404010,
+  "afterTotal": 3403800
+}
