@@ -84,6 +84,7 @@ namespace Bushfire
             ApplyCommandLineOverrides();
             SelfTestPrepare();   // -m1selftest가 있을 때만: 계절 · 판을 메모리 안에서 줄인다
             UserSettings.Load().Apply();
+            PerformancePrepare();
         }
 
         /// <summary>세션이 만들어진 뒤: 타이틀 상태로 시작하고 체크포인트를 자동 저장에 묶는다.</summary>
@@ -109,6 +110,7 @@ namespace Bushfire
             RefreshTitleSave();
 
             SelfTestStart();   // -m1selftest가 있을 때만
+            PerformanceStart();
         }
 
         private void RefreshTitleSave() => titleSave = SaveService.TryLoad();

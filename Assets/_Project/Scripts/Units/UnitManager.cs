@@ -186,6 +186,7 @@ namespace Bushfire.Units
 
         public void Tick(float dt, FireGrid grid)
         {
+            using var frameSample = Bushfire.Diagnostics.FrameProfile.Units.Auto();
             if (planHoldSeconds > 0f) PlanHoldActiveTicks++;
 
             SampleCrewExposure();

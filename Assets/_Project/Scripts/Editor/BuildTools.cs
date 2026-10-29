@@ -78,7 +78,7 @@ namespace Bushfire.EditorTools
                 locationPathName = Path.Combine(outDir, "ProjectBushfire.exe"),
                 target = BuildTarget.StandaloneWindows64,
                 targetGroup = BuildTargetGroup.Standalone,
-                options = development ? BuildOptions.Development : BuildOptions.None,
+                options = development ? BuildOptions.Development | BuildOptions.ConnectWithProfiler : BuildOptions.None,
             };
 
             BuildReport report = BuildPipeline.BuildPlayer(options);

@@ -1723,9 +1723,8 @@ namespace Bushfire.Sim
         /// 부르기 전에 <see cref="spotGateOpen"/>을 봐야 한다. 틱 불변 조건
         /// (측정모드·비화 켜짐·풍속 임계)은 CacheSpotFireGate가 이미 봤다.
         /// </summary>
-        private void TrySpotFire(int x, int y, int i, float dt)
+        private void TrySpotFire(int x, int y, int i, float dt, float intensity)
         {
-            float intensity = CurrentIntensity(cells[i]);
             if (intensity < spotMinIntensity) return;
             if (spotRng.NextDouble() > config.SpotFireChancePerSecond * dt) return;
 
@@ -2602,6 +2601,7 @@ namespace Bushfire.Sim
 
         public void Tick(float dt)
         {
+            using var frameSample = Bushfire.Diagnostics.FrameProfile.GridForThread.Auto();
             SimClock += dt;
 
             // 계측을 켜도 <호출 순서가 하나>여야 한다. 예전에는 프로파일용
@@ -2987,12 +2987,14 @@ namespace Bushfire.Sim
                 for (int x = 0; x < Width; x++)
                 {
                     int i = y * Width + x;
-                    FuelType fuel = cells[i].fuel;
+                    // Alias the existing array element: no copied state and no changed visit order.
+                    ref Cell cell = ref cells[i];
+                    FuelType fuel = cell.fuel;
                     if (fuel == null) continue;
 
                     if (ProfileEnabled) ProfCellVisits++;
 
-                    switch (cells[i].state)
+                    switch (cell.state)
                     {
                         case CellState.Unburnt:
                             // ── 아무것도 안 바뀔 셀은 건너뛴다 ──────────────
@@ -3011,8 +3013,8 @@ namespace Bushfire.Sim
                             //
                             // 집계 스위치는 이 아래 따로 있으므로 지켜낸 땅 계산에는
                             // 영향이 없다. break는 이 전이 스위치만 빠져나간다.
-                            if (cells[i].heat <= 0f && cells[i].moisture <= baseMoisture
-                                && cells[i].retardant <= 0f && cells[i].wetBlockSeconds <= 0f
+                            if (cell.heat <= 0f && cell.moisture <= baseMoisture
+                                && cell.retardant <= 0f && cell.wetBlockSeconds <= 0f
                                 && fuel.IgnitionEnergy > 0f)
                             {
                                 if (ProfileEnabled) ProfInertVisits++;
@@ -3023,29 +3025,29 @@ namespace Bushfire.Sim
 
                             // 뉴턴 냉각. 이게 없으면 아무리 느린 유입도 결국 임계치에 닿아
                             // 옆구리가 계속 번지고 화선이 두꺼워진다.
-                            if (dissipation > 0f && cells[i].heat > 0f)
-                                cells[i].heat -= cells[i].heat * dissipation * dt;
+                            if (dissipation > 0f && cell.heat > 0f)
+                                cell.heat -= cell.heat * dissipation * dt;
 
                             // 예방 살수로 올라간 수분은 시간이 지나면 마른다.
-                            if (cells[i].moisture > baseMoisture)
-                                cells[i].moisture = Mathf.Max(
-                                    baseMoisture, cells[i].moisture - moistureDecay * dt);
+                            if (cell.moisture > baseMoisture)
+                                cell.moisture = Mathf.Max(
+                                    baseMoisture, cell.moisture - moistureDecay * dt);
 
                             // 농도가 충분하면 아예 안 붙는다 — 하늘에서 그은 방화선.
                             // 물 띠(LAT)도 같은 축이다. 마르기 전까지만 막는다.
                             bool sealed_ = (blockConcentration > 0f
-                                            && cells[i].retardant >= blockConcentration)
-                                           || cells[i].wetBlockSeconds > 0f;
+                                            && cell.retardant >= blockConcentration)
+                                           || cell.wetBlockSeconds > 0f;
 
-                            if (!sealed_ && IsCellFlammable(cells[i])
-                                && cells[i].heat >= IgnitionEnergyOf(cells[i]))
+                            if (!sealed_ && IsCellFlammable(cell)
+                                && cell.heat >= IgnitionEnergyOf(cell))
                             {
-                                cells[i].state = CellState.Igniting;
+                                cell.state = CellState.Igniting;
                                 RecordIgnition(x, y, i);
                             }
-                            else if (cells[i].retardant > 0f && cells[i].fuel != null
-                                     && IsCellFlammable(cells[i])
-                                     && cells[i].heat >= cells[i].fuel.IgnitionEnergy)
+                            else if (cell.retardant > 0f && cell.fuel != null
+                                     && IsCellFlammable(cell)
+                                     && cell.heat >= cell.fuel.IgnitionEnergy)
                             {
                                 // 지연제가 아니었으면 지금 붙었을 셀이다.
                                 // 할당은 여기서 한다 — Reset()에만 두면 벤치처럼
@@ -3059,11 +3061,11 @@ namespace Bushfire.Sim
                             }
 
                             // 후보 지표 둘. 상태를 안 바꾸고 세기만 한다.
-                            if (cells[i].retardant > 0f && cells[i].fuel != null)
+                            if (cell.retardant > 0f && cell.fuel != null)
                             {
                                 retardantHeatedOnce ??= new bool[cells.Length];
                                 if (!retardantHeatedOnce[i]
-                                    && cells[i].heat >= cells[i].fuel.IgnitionEnergy * 0.5f)
+                                    && cell.heat >= cell.fuel.IgnitionEnergy * 0.5f)
                                 {
                                     retardantHeatedOnce[i] = true;
                                     heatedCount++;
@@ -3080,66 +3082,67 @@ namespace Bushfire.Sim
                             break;
 
                         case CellState.Igniting:
-                            cells[i].state = CellState.Burning;
-                            cells[i].burnTimer = fuel.BurnSeconds;
+                            cell.state = CellState.Burning;
+                            cell.burnTimer = fuel.BurnSeconds;
                             break;
 
                         case CellState.Burning:
-                            cells[i].burnTimer -= dt;
-                            cells[i].fuelAmount = Mathf.Max(
-                                0f, cells[i].fuelAmount - fuel.FuelAmount * dt / fuel.BurnSeconds);
+                            cell.burnTimer -= dt;
+                            cell.fuelAmount = Mathf.Max(
+                                0f, cell.fuelAmount - fuel.FuelAmount * dt / fuel.BurnSeconds);
 
-                            if (cells[i].burnTimer <= 0f)
+                            if (cell.burnTimer <= 0f)
                             {
-                                cells[i].state = CellState.Burnt;
-                                cells[i].fuelAmount = 0f;
+                                cell.state = CellState.Burnt;
+                                cell.fuelAmount = 0f;
                             }
                             break;
 
                         case CellState.Smouldering:
                             // 잔불도 연료를 갉아먹는다. 다 타면 그냥 소진.
-                            cells[i].burnTimer -= dt * config.SmoulderHeatFraction;
-                            if (cells[i].burnTimer <= 0f)
+                            cell.burnTimer -= dt * config.SmoulderHeatFraction;
+                            if (cell.burnTimer <= 0f)
                             {
-                                cells[i].state = CellState.Burnt;
-                                cells[i].fuelAmount = 0f;
+                                cell.state = CellState.Burnt;
+                                cell.fuelAmount = 0f;
                                 break;
                             }
 
                             // 방치하면 되살아난다. 진행도를 잃으므로 처음부터 다시 꺼야 한다.
-                            cells[i].reigniteTimer -= dt;
-                            if (cells[i].reigniteTimer <= 0f)
+                            cell.reigniteTimer -= dt;
+                            if (cell.reigniteTimer <= 0f)
                             {
-                                cells[i].state = CellState.Burning;
-                                cells[i].suppression = 0f;
+                                cell.state = CellState.Burning;
+                                cell.suppression = 0f;
                                 ReignitionsTotal++;
                             }
                             break;
                     }
 
                     // 물 띠는 마른다. 지연제와 달리 몇십 분이면 끝난다.
-                    if (cells[i].wetBlockSeconds > 0f)
+                    if (cell.wetBlockSeconds > 0f)
                     {
-                        cells[i].wetBlockSeconds -= dt;
-                        if (cells[i].wetBlockSeconds < 0f) cells[i].wetBlockSeconds = 0f;
+                        cell.wetBlockSeconds -= dt;
+                        if (cell.wetBlockSeconds < 0f) cell.wetBlockSeconds = 0f;
                         else wetBlockCount++;
                     }
 
                     // 지연제는 시간이 지나며 약해진다. 물이 마르는 것과 같다.
-                    if (cells[i].retardant > 0f)
+                    if (cell.retardant > 0f)
                     {
-                        cells[i].retardant -= dt / config.RetardantSimSeconds;
-                        if (cells[i].retardant <= 0f) cells[i].retardant = 0f;
+                        cell.retardant -= dt / config.RetardantSimSeconds;
+                        if (cell.retardant <= 0f) cell.retardant = 0f;
                         else retardantCount++;
                     }
 
                     // 전이 후 상태로 집계한다.
-                    switch (cells[i].state)
+                    switch (cell.state)
                     {
                         case CellState.Igniting:
                         case CellState.Burning:
                             burning++;
-                            gradeCounts[(int)config.GradeOf(CurrentIntensity(cells[i]))]++;
+                            float intensity = CurrentIntensity(cell);
+                            gradeCounts[(int)config.GradeOf(intensity)]++;
                             bool touchesUnburnt;
 
                             if (ProfileEnabled)
@@ -3168,13 +3171,13 @@ namespace Bushfire.Sim
                                 if (ProfileEnabled)
                                 {
                                     ProfSpot.Start();
-                                    TrySpotFire(x, y, i, dt);
+                                    TrySpotFire(x, y, i, dt, intensity);
                                     ProfSpot.Stop();
                                     ProfSpotCalls++;
                                 }
                                 else
                                 {
-                                    TrySpotFire(x, y, i, dt);
+                                    TrySpotFire(x, y, i, dt, intensity);
                                 }
                             }
                             AddLoss(i, ref lost, ref lostLossWeight);
@@ -3194,14 +3197,14 @@ namespace Bushfire.Sim
                             break;
                         default:
                             // 미착화. 지켜낸 땅으로 세고, 반경 계산 대상에서는 뺀다.
-                            if (IsCellFlammable(cells[i])) unburntFlammable++;
+                            if (IsCellFlammable(cell)) unburntFlammable++;
                             continue;
                     }
 
                     if (HasUnburntNeighbourAny(x, y)) boundary++;
 
                     touchedSumX += x; touchedSumY += y; touchedSamples++;
-                    if (cells[i].state is CellState.Igniting or CellState.Burning)
+                    if (cell.state is CellState.Igniting or CellState.Burning)
                     {
                         burningSumX += x; burningSumY += y; burningSamples++;
                     }
@@ -3212,7 +3215,7 @@ namespace Bushfire.Sim
 
                     // 비화 계보는 확산 속도와 무관하므로 반경에서 제외한다.
                     float radiusSqr = dx * dx + dy * dy;
-                    if (!cells[i].fromSpotFire && radiusSqr > maxRadiusSqr) maxRadiusSqr = radiusSqr;
+                    if (!cell.fromSpotFire && radiusSqr > maxRadiusSqr) maxRadiusSqr = radiusSqr;
 
                     // 착화점에서의 변위를 풍향축에 투영한다. 양수면 풍하, 음수면 풍상.
                     float along = dx * windDirection.x + dy * windDirection.y;
@@ -3225,7 +3228,7 @@ namespace Bushfire.Sim
                     if (-across > maxLateralLeft) maxLateralLeft = -across;
 
                     // 고도 지표. 비율만 보면 "내리막이 0이라 비율이 커진" 경우를 구분할 수 없다.
-                    float elevation = cells[i].elevation;
+                    float elevation = cell.elevation;
                     if (elevation > maxElevation)
                     {
                         maxElevation = elevation;
@@ -3244,12 +3247,12 @@ namespace Bushfire.Sim
                     if (alongSlope > maxUphill)
                     {
                         maxUphill = alongSlope;
-                        uphillFrontElevation = cells[i].elevation;
+                        uphillFrontElevation = cell.elevation;
                     }
                     if (-alongSlope > maxDownhill)
                     {
                         maxDownhill = -alongSlope;
-                        downhillFrontElevation = cells[i].elevation;
+                        downhillFrontElevation = cell.elevation;
                     }
                 }
             }

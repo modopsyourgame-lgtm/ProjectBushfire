@@ -591,9 +591,12 @@ namespace Bushfire
                 return;
             }
 
-            HandleKeys();
-            HandleMouse();
-            UpdateFollow();
+            if (!performanceRunning)
+            {
+                HandleKeys();
+                HandleMouse();
+                UpdateFollow();
+            }
 
             // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면이 떠 있는 동안은 시뮬을 돌리지 않는다.
             // Mission은 armed 상태로 시작하므로, 안 막으면 "게임 시작"을 누르기 전에
@@ -771,6 +774,7 @@ namespace Bushfire
 
         private void OnGUI()
         {
+            using var frameSample = Bushfire.Diagnostics.FrameProfile.UI.Auto();
             if (session == null) return;
 
             // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야

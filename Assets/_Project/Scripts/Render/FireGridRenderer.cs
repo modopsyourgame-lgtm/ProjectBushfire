@@ -260,8 +260,11 @@ namespace Bushfire.Render
             if (!Mathf.Approximately(palette.ContourIntervalMeters, bakedContourInterval))
                 RebuildContourMask();
 
-            if (AnalysisMode) DrawBlueprintBase();
-            else DrawNormalBase();
+            using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
+            {
+                if (AnalysisMode) DrawBlueprintBase();
+                else DrawNormalBase();
+            }
 
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
                 DrawWindStreamlines();
@@ -270,6 +273,7 @@ namespace Bushfire.Render
             // 이번 프레임에 실제로 그려진 자리」(UnitModels.GroundMarkerCell)를
             // 읽으므로 몸통이 먼저 그려져 있어야 한 프레임 지연이 없다. RenderMesh는
             // 제출 순서와 무관하게 깊이로 가려지므로 화면은 순서를 안 탄다.
+            using (Bushfire.Diagnostics.FrameProfile.Meshes.Auto())
             if (units != null)
             {
                 unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
@@ -281,22 +285,31 @@ namespace Bushfire.Render
             }
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
-            overlayLines.Begin(ViewCamera, ViewZoomCells);
-            DrawUnitOverlay();
+            using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
+            {
+                overlayLines.Begin(ViewCamera, ViewZoomCells);
+                DrawUnitOverlay();
+            }
 
-            texture.SetPixels32(buffer);
-            texture.Apply(false);
+            using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
+            {
+                texture.SetPixels32(buffer);
+                texture.Apply(false);
+            }
 
             // 나무는 텍스처와 무관하게 매 프레임 다시 넘긴다. 카메라가 움직이면
             // 보이는 범위가 바뀌므로 캐시해 둘 것이 없다.
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
+            using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
+            {
             bool hasRect = TryVisibleCellRect(ViewCamera,
                                               out int rx0, out int ry0, out int rx1, out int ry1);
             trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
                        hasRect, rx0, ry0, rx1, ry1);
+            }
 
-            overlayLines.End();
+            using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto()) overlayLines.End();
         }
 
         // 유닛 표식을 판(빌보드)으로 세우던 DrawUnitMarkers를 걷어냈다.

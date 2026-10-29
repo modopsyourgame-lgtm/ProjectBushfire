@@ -1,0 +1,262 @@
+{
+    "captures": [
+        {
+            "label": "before",
+            "thread": "Main Thread",
+            "frames": 90,
+            "frameOffset": -3006,
+            "cellAlignmentErrorMs": 0.0010800378190146553,
+            "inclusiveMarkers": [
+                {
+                    "name": "Main Thread",
+                    "meanMs": 18.765782250298395
+                },
+                {
+                    "name": "PlayerLoop",
+                    "meanMs": 15.597638856261297
+                },
+                {
+                    "name": "UpdateScene",
+                    "meanMs": 10.428013271755642
+                },
+                {
+                    "name": "Update.ScriptRunBehaviourUpdate",
+                    "meanMs": 9.872853321499294
+                },
+                {
+                    "name": "BehaviourUpdate",
+                    "meanMs": 9.871624406178793
+                },
+                {
+                    "name": "Assembly-CSharp.dll!Bushfire::FireSimRunner.Update() [Invoke]",
+                    "meanMs": 9.839858881632488
+                },
+                {
+                    "name": "Bushfire.Render.Cells",
+                    "meanMs": 7.387572175595495
+                },
+                {
+                    "name": "RenderPlayModeViewCameras",
+                    "meanMs": 5.1684599876403809
+                },
+                {
+                    "name": "UnityEngine.CoreModule.dll!UnityEngine.Rendering::RenderPipelineManager.DoRenderLoop_Internal() [Invoke]",
+                    "meanMs": 4.901926657888624
+                },
+                {
+                    "name": "Inl_UniversalRenderTotal",
+                    "meanMs": 4.868505557378133
+                },
+                {
+                    "name": "Inl_RenderCameraStack",
+                    "meanMs": 4.808753310309516
+                },
+                {
+                    "name": "Inl_ScriptableRenderContext.Submit",
+                    "meanMs": 3.7193022198147247
+                },
+                {
+                    "name": "UniversalRenderPipeline.RenderSingleCameraInternal: Main Camera",
+                    "meanMs": 3.6291255315144856
+                },
+                {
+                    "name": "ExecuteRenderGraph",
+                    "meanMs": 3.5928333388434519
+                },
+                {
+                    "name": "RenderLoop.ScheduleDraw",
+                    "meanMs": 3.566059997471813
+                },
+                {
+                    "name": "EditorLoop",
+                    "meanMs": 2.9314610982106794
+                },
+                {
+                    "name": "Bushfire.Render.Trees",
+                    "meanMs": 1.7671344412697688
+                },
+                {
+                    "name": "RenderLoop.Draw",
+                    "meanMs": 1.680150000254313
+                },
+                {
+                    "name": "DrawScreenSpaceUI",
+                    "meanMs": 1.5687833290702354
+                },
+                {
+                    "name": "GUI.Repaint",
+                    "meanMs": 1.5530788858731588
+                },
+                {
+                    "name": "BatchRenderer.Flush",
+                    "meanMs": 1.4875211076603996
+                },
+                {
+                    "name": "DrawOpaqueObjects",
+                    "meanMs": 1.0084055516454909
+                },
+                {
+                    "name": "Inl_UniversalRenderPipeline.RenderSingleCameraInternal: Main Camera",
+                    "meanMs": 0.993077779478497
+                },
+                {
+                    "name": "Assembly-CSharp.dll!Bushfire::FireSimRunner.OnGUI() [Invoke]",
+                    "meanMs": 0.9120199970073171
+                },
+                {
+                    "name": "Bushfire.UI.IMGUI",
+                    "meanMs": 0.9070755523112085
+                },
+                {
+                    "name": "DrawDepthNormalPrepass",
+                    "meanMs": 0.7846111102236641
+                },
+                {
+                    "name": "UnityEngine.IMGUIModule.dll!UnityEngine::GUIUtility.EndGUI() [Invoke]",
+                    "meanMs": 0.47756111078326488
+                },
+                {
+                    "name": "Inl_RecordRenderGraph",
+                    "meanMs": 0.3035255561272303
+                },
+                {
+                    "name": "Inl_On Record Render Graph",
+                    "meanMs": 0.2949711099267006
+                },
+                {
+                    "name": "Bushfire.Grid.Tick",
+                    "meanMs": 0.2873133301734924
+                }
+            ]
+        },
+        {
+            "label": "after",
+            "thread": "Main Thread",
+            "frames": 90,
+            "frameOffset": -3,
+            "cellAlignmentErrorMs": 0.001041126913494534,
+            "inclusiveMarkers": [
+                {
+                    "name": "Main Thread",
+                    "meanMs": 16.10548666848077
+                },
+                {
+                    "name": "PlayerLoop",
+                    "meanMs": 12.884316649230217
+                },
+                {
+                    "name": "UpdateScene",
+                    "meanMs": 6.9251610808902319
+                },
+                {
+                    "name": "Update.ScriptRunBehaviourUpdate",
+                    "meanMs": 6.278775548934936
+                },
+                {
+                    "name": "BehaviourUpdate",
+                    "meanMs": 6.277222209506565
+                },
+                {
+                    "name": "Assembly-CSharp.dll!Bushfire::FireSimRunner.Update() [Invoke]",
+                    "meanMs": 6.241695520612929
+                },
+                {
+                    "name": "RenderPlayModeViewCameras",
+                    "meanMs": 5.957897795571221
+                },
+                {
+                    "name": "UnityEngine.CoreModule.dll!UnityEngine.Rendering::RenderPipelineManager.DoRenderLoop_Internal() [Invoke]",
+                    "meanMs": 5.678963332706028
+                },
+                {
+                    "name": "Inl_UniversalRenderTotal",
+                    "meanMs": 5.639817751778496
+                },
+                {
+                    "name": "Inl_RenderCameraStack",
+                    "meanMs": 5.572235536575318
+                },
+                {
+                    "name": "Inl_ScriptableRenderContext.Submit",
+                    "meanMs": 4.316143314043681
+                },
+                {
+                    "name": "UniversalRenderPipeline.RenderSingleCameraInternal: Main Camera",
+                    "meanMs": 4.207331095801459
+                },
+                {
+                    "name": "ExecuteRenderGraph",
+                    "meanMs": 4.171319988038805
+                },
+                {
+                    "name": "RenderLoop.ScheduleDraw",
+                    "meanMs": 4.160325551896434
+                },
+                {
+                    "name": "Bushfire.Render.Cells",
+                    "meanMs": 3.3216655406686996
+                },
+                {
+                    "name": "EditorLoop",
+                    "meanMs": 2.959325545695093
+                },
+                {
+                    "name": "Bushfire.Render.Trees",
+                    "meanMs": 2.1976299948162505
+                },
+                {
+                    "name": "RenderLoop.Draw",
+                    "meanMs": 1.9332266595628527
+                },
+                {
+                    "name": "DrawScreenSpaceUI",
+                    "meanMs": 1.7747444378781237
+                },
+                {
+                    "name": "GUI.Repaint",
+                    "meanMs": 1.753067770269182
+                },
+                {
+                    "name": "BatchRenderer.Flush",
+                    "meanMs": 1.7003066608889235
+                },
+                {
+                    "name": "DrawOpaqueObjects",
+                    "meanMs": 1.2188688847753738
+                },
+                {
+                    "name": "Inl_UniversalRenderPipeline.RenderSingleCameraInternal: Main Camera",
+                    "meanMs": 1.13936888244417
+                },
+                {
+                    "name": "Assembly-CSharp.dll!Bushfire::FireSimRunner.OnGUI() [Invoke]",
+                    "meanMs": 1.0372811107171907
+                },
+                {
+                    "name": "Bushfire.UI.IMGUI",
+                    "meanMs": 1.0308022196094196
+                },
+                {
+                    "name": "DrawDepthNormalPrepass",
+                    "meanMs": 0.874299998415841
+                },
+                {
+                    "name": "UnityEngine.IMGUIModule.dll!UnityEngine::GUIUtility.EndGUI() [Invoke]",
+                    "meanMs": 0.5177588909735076
+                },
+                {
+                    "name": "Inl_RecordRenderGraph",
+                    "meanMs": 0.3421177766389317
+                },
+                {
+                    "name": "Bushfire.Render.Overlays",
+                    "meanMs": 0.33701777706543609
+                },
+                {
+                    "name": "Inl_On Record Render Graph",
+                    "meanMs": 0.332798889444934
+                }
+            ]
+        }
+    ]
+}
