@@ -464,6 +464,8 @@ namespace Bushfire.Game
                 : config.MissionLimitGameHours * 60f;
 
             Score = MissionScore.Evaluate(config, grid, units, this);
+            if (!ScoreReceipt.CheckIdentity(Score, out string receiptError))
+                Debug.LogError("[정산 항등식] " + receiptError);
             profile?.Earn(Score.Total);
             Ledger.RecordFire(Score);   // 판당 정확히 한 번 — 이 블록은 Phase를 Report로 뒤집어 다시 못 들어온다
 

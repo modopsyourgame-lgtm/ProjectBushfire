@@ -2,9 +2,11 @@
 
 ## M1 사람 플레이 수정 (2026-10-29)
 
-사용자의 세 단계 수정 중 **1단계 성능 측정·수정·동일성 검사를 마쳤다.** 상세 표·가정·남은 목표는 [docs/M1_PLAYTEST_FIXES.md](docs/M1_PLAYTEST_FIXES.md). 큰 화재 8배속 개발 빌드는 평균 51.79→23.62ms(P95 31.91ms), 1배속 큰 화재 60fps는 아직 미달(55.9fps)이다. 일반/큰 화재 각 12,053틱의 40,000셀×19필드 및 저장 상태 동일성이 통과했다. **밸런스 벤치는 동결**이며 성능/셀 동일성 검사만 실행했다.
+사용자의 **세 단계 구현·검증을 마쳤다.** 상세 표·가정·남은 목표는 [docs/M1_PLAYTEST_FIXES.md](docs/M1_PLAYTEST_FIXES.md). 큰 화재 8배속 개발 빌드는 평균 51.79→23.62ms(P95 31.91ms), 1배속 큰 화재 60fps는 아직 미달(55.9fps)이다. 일반/큰 화재 각 12,053틱의 40,000셀×19필드 및 저장 상태 동일성이 통과했다. **밸런스 벤치는 동결**이며 성능/셀 동일성/가격 산술/기능 검사만 실행했다.
 
-**2단계 가격도 검사 완료:** 첫 구매는 `a206713^`의 원래 base, 성장률은 `a206713` 총액으로 풀고 100점 단위로 반올림했다. 11품목 총액 3,404,010→3,403,800점(-210점, -0.0062%). 사용자 선택대로 마지막 레벨 차액 보정은 하지 않는다. ShopCatalog.asset을 직접 편집했고 Resave하지 않았다. 다음은 3단계 영수증이다. 각 단계 검사 후 커밋하고, 기존 열린 PR #3 하나에 추가한다. 최종 빌드와 저장 왕복/화면 검사는 3단계 후 다시 한다.
+**가격:** 첫 구매는 `a206713^`의 원래 base, 성장률은 `a206713` 총액으로 풀고 100점 단위로 반올림했다. 11품목 총액 3,404,010→3,403,800점(-210점, -0.0062%). 사용자 선택대로 마지막 레벨 차액 보정은 하지 않는다. ShopCatalog.asset을 직접 편집했고 Resave하지 않았다.
+
+**영수증:** 기존 MissionScore 값을 읽고 실제/표시 항등식을 검사한다. 합성 515건(음수 435), 저장 왕복 22회/173항목, 두 그래픽 프로세스 이어하기, 1920×1080 실제 펼침/접기와 1024×768 화면 검사가 통과했다. 저장 형식은 2 그대로다. **최신 빌드는 `Builds/WindowsM1_PlaytestFixes_6000.3.21/ProjectBushfire.exe`**, 릴리스 99MB, 경고/오류 0이다. 단계별 커밋을 기존 PR #3 하나에 추가하며 머지는 사람이 한다.
 
 ## ★ M1 — 게임 껍데기 (2026-10-24)
 
@@ -31,7 +33,7 @@
 - 저장 왕복: `Bushfire.EditorTools.ShellProbes.RunSaveRoundtrip`
 - 타이틀→이어하기: `Bushfire.EditorTools.ShellProbes.RunShellFlow`
 - Windows 빌드: `Bushfire.EditorTools.BuildTools.BuildWindows -m1out <폴더>` (설치된 Mono 백엔드)
-- 플레이어의 두 프로세스 검사: `-batchmode -nographics -m1selftest write|read -m1savedir <격리 폴더>`
+- 플레이어의 두 프로세스 검사: `-m1selftest write|read -m1savedir <격리 폴더>` — 실제 키보드 입력 검사 때문에 그래픽 실행한다. headless에서는 장치가 없어 실패할 수 있다.
 - 그래픽 화면 검사: `-m1selftest shots -m1savedir <격리 폴더>`
 
 프로브는 임시 저장 폴더를 사용한다. 플레이어 자체 검사는 `-m1savedir`가 없으면 거부한다. 실제 사용자 저장은 `%USERPROFILE%\AppData\LocalLow\DefaultCompany\ProjectBushfire`다. companyName을 바꾸면 저장 경로가 바뀌므로 임의로 변경하지 않는다.

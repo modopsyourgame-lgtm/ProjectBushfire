@@ -53,7 +53,7 @@
 | 최종 그래픽 플레이어 화면·입력 배선 | 타이틀·설정·플레이·정산·상점·겨울·한 해 결과·일시정지·이어하기를 포함한 **PNG 12장**, 정상 프레임의 InputSystem Esc 열기/정지/재개 통과. shots 프로세스 종료 코드 0 | `Builds/M1Verification/PlayerLts21Shots/shots/`, `player_lts21_shots.log` |
 | 실제 UI Automation 연결 후 종료 | 새 게임 뒤 창 닫기 **종료 코드 0**. 최종 빌드에서 실제 전체화면→창 전환, 설정 저장, 타이틀 종료 버튼도 **종료 코드 0** | `Builds/M1Verification/player_lts21_manual_ui.log`, `player_lts21_settings_ui_result.json`, `PlayerLts21SettingsUI/settings.json` |
 
-최종 빌드는 **`C:\Unity\ProjectBushfire\Builds\WindowsM1_6000.3.21\ProjectBushfire.exe`**다. 같은 폴더의 `_Data`와 DLL을 함께 보존해야 한다. `WindowsM1`·`WindowsM1Final` 폴더의 이전 6000.3.14f1 빌드는 최종 납품이 아니다.
+**2026-10-29 최신 빌드는 `C:\Unity\ProjectBushfire\Builds\WindowsM1_PlaytestFixes_6000.3.21\ProjectBushfire.exe`다.** 성능·가격·영수증 수정과 재검증은 [M1_PLAYTEST_FIXES.md](M1_PLAYTEST_FIXES.md)를 따른다. 위 표는 10/24 기초 M1의 검증 기록이다. 같은 폴더의 `_Data`와 DLL을 함께 보존해야 한다. 이전 빌드 폴더는 최신 납품이 아니다.
 
 ## 종료 결함 해결과 검증의 한계
 

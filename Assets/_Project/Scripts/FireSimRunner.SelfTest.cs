@@ -120,7 +120,7 @@ namespace Bushfire
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
 
-            if (selfTestMode == "shots")
+            if (selfTestMode == "shots" || selfTestMode == "receipt-ui")
             {
                 yield return ShotsRoutine(log);
                 yield break;
@@ -322,6 +322,36 @@ namespace Bushfire
                 }
                 paused = true;
                 yield return Shot("04_report");
+                if (selfTestMode == "receipt-ui")
+                {
+                    File.WriteAllText(Path.Combine(SaveService.Directory, "receipt_ui_ready.txt"), "expand then collapse");
+                    while (!receiptDetails && Time.realtimeSinceStartup < deadline) yield return null;
+                    log.AppendLine(receiptDetails ? "  ✔ 실제 버튼으로 영수증 펼침" : "  ✘ 영수증 펼침 대기 시간 초과");
+                    while (receiptDetails && Time.realtimeSinceStartup < deadline) yield return null;
+                    log.AppendLine(!receiptDetails ? "  ✔ 실제 버튼으로 영수증 접음" : "  ✘ 영수증 접기 대기 시간 초과");
+                }
+                receiptDetails = true;
+                yield return Shot("04a_report_details");
+                reportScroll = new Vector2(0f, 10000f);
+                yield return Shot("04b_report_details_bottom");
+                autoSaver.SaveNow();
+                var beforeReceipt = new ScoreReceipt(mission.Score);
+                ContinueGame();
+                var afterReceipt = new ScoreReceipt(mission.Score);
+                bool receiptRestored = !receiptDetails && beforeReceipt.EarnedText == afterReceipt.EarnedText && beforeReceipt.ExpenseText == afterReceipt.ExpenseText && beforeReceipt.NetText == afterReceipt.NetText;
+                log.AppendLine(receiptRestored ? "  ✔ 정산 이어하기: 같은 영수증 · 접힌 상태" : "  ✘ 정산 영수증 복원 불일치");
+                yield return Shot("04c_report_restored");
+                var originalReport = mission.ExportDetails();
+                var negativeReport = mission.ExportDetails();
+                float extra = Mathf.Max(0f, negativeReport.score.NetTotal) + 1000f;
+                negativeReport.score.CrewDeathPenalty += extra;
+                negativeReport.score.NetTotal -= extra;
+                negativeReport.score.Total = 0f;
+                mission.ImportDetails(negativeReport);
+                ResetReceipt();
+                yield return Shot("04d_report_negative");
+                mission.ImportDetails(originalReport);
+                ResetReceipt();
                 shopOpen = true;
                 yield return Shot("05_shop");
                 shopOpen = false;
@@ -371,7 +401,7 @@ namespace Bushfire
             string previous = File.Exists(Path.Combine(dir, "log.txt")) ? File.ReadAllText(Path.Combine(dir, "log.txt")) : "";
             string completeLog = previous + log;
             File.WriteAllText(Path.Combine(dir, "log.txt"), completeLog);
-            SelfTestFinish(new StringBuilder("[자체 검사 shots] 화면 12장" + System.Environment.NewLine + completeLog), !completeLog.Contains("✘"));
+            SelfTestFinish(new StringBuilder("[자체 검사 shots] 영수증 펼침/복원/음수 포함" + System.Environment.NewLine + completeLog), !completeLog.Contains("✘"));
         }
 
         /// <summary>

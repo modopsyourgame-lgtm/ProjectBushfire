@@ -954,99 +954,7 @@ namespace Bushfire
         }
 
         /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
-        private void DrawReport()
-        {
-            if (mission.Phase != MissionPhase.Report) return;
-
-            // 남은 유예. 이게 없으면 정산을 읽다가 갑자기 다음 불이 난다.
-            float grace = mission.SecondsUntilNextFire;
-            if (grace >= 0f)
-                GUILayout.Label(paused
-                    ? $"다음 화재까지 {grace:F0}초 — Space 또는 메뉴의 계속으로 재개"
-                    : $"다음 화재까지 {grace:F0}초 — 배속·일시정지 잠김");
-
-
-            // 상점은 결과 화면을 덮는다. 나란히 띄우면 좁은 화면에서 서로 겹친다.
-            if (shopOpen) { DrawShop(); return; }
-
-            MissionScore s = mission.Score;
-
-            // 항목이 늘면서 창이 화면을 넘어 버튼이 잘렸다. 화면 높이에 맞춰 줄이고
-            // 내역만 스크롤시킨다. 버튼은 스크롤 밖 하단에 고정해 항상 보이게 한다.
-            const float width = 440f;
-            float height = Mathf.Min(560f, Screen.height - 60f);
-            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f,
-                                         (Screen.height - height) * 0.5f,
-                                         width, height), GUI.skin.box);
-
-            GUILayout.Label(mission.Contained ? "── 통제 완료 ──" : "── 통제 실패 (시간 초과) ──");
-            GUILayout.Space(4f);
-
-            // 버튼 두 줄과 안내 한 줄을 뺀 나머지가 내역 영역이다.
-            reportScroll = GUILayout.BeginScrollView(reportScroll,
-                                                    GUILayout.Height(height - 108f));
-
-            GUILayout.Label($"진화한 셀      {s.SuppressedCells,6}   {s.SuppressedPoints,8:N0}");
-            GUILayout.Label($"통제율(둘레)  {s.ContainmentFraction,6:P0}   {s.ContainmentFractionBonus,8:N0}");
-            GUILayout.Label($"  └ 구제율 {s.ContainmentRatio,6:P0} → ×{s.ContainmentFactor:F2}" +
-                            $"   (진화 {s.SuppressedCells} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
-            GUILayout.Label($"지켜낸 가연지  {s.ProtectedCells,6}   {s.ProtectedPoints,8:N0}" +
-                            $"   (화선 {config.ProtectedBandCells}셀 이내 × 기여도)");
-            GUILayout.Label($"도달 보너스    {(mission.ArrivalGameMinutes >= 0f ? $"{mission.ArrivalGameMinutes,4:F1}분" : "  미도달")}   {s.ArrivalBonus,8:N0}");
-            GUILayout.Label($"  └ 기여도 {s.ContributionGate,6:P0}" +
-                            $"   (진화 {s.SuppressedCells} + 방화선 {grid.FirebreakCount}셀)");
-            // 수익 금액은 화면에 안 보인다(설계). 시간 계수만 보인다 — 오래 끌면 준다는 것을 알게.
-            GUILayout.Label($"통제 시각 {s.ControlGameMinutes,6:F0}분   → 수익 계수 ×{s.RevenueTimeFactor:F2} (자 {s.RevenueTimeScaleMinutes:F0}분{(mission.RevenueTimeScaleFromShadow ? " · 방치 그림자" : " · 판 제한")})" +
-                            (s.FiresControlled < s.FiresTotal ? "   (못 잡은 불이 있어 판 제한으로)" : ""));
-            GUILayout.Space(6f);
-
-            GUILayout.Label($"성과 합계               {s.RawScore,8:N0}");
-            GUILayout.Label($"난이도 배율             ×{s.Multiplier,7:F2}   [{mission.DifficultyBreakdown}]");
-            GUILayout.Label($"물 사용 {s.WaterUsedLitres,7:N0}L      (−{s.WaterCost,6:N0})");
-            if (s.DozerHireCost > 0f)
-                GUILayout.Label($"불도저 {s.DozerCellsCut,5:N0}셀 절단   (−{s.DozerHireCost,6:N0})");
-            GUILayout.Label($"화재 규모 비용 합계       −{s.ScaleCost,7:N0}" +
-                            (s.ScaleCostCapped ? $"  ※성과의 {config.LostPenaltyCapFraction:P0} 상한" : ""));
-
-            // ── 상한 밖 ────────────────────────────────────────────
-            // 여기부터는 규모 상한이 안 덮는다. 「싸운 비용」이 아니라
-            // 「지켜야 할 것을 잃은 것」이라 보호받지 않는다.
-            //
-            // <b>마을 줄이 없었다.</b> 최종 포인트에서는 빠지는데 내역
-            // 어디에도 안 보여서 항목을 다 더해도 합이 안 맞았다.
-            if (s.CrewDeaths > 0)
-                GUILayout.Label($"대원 순직 {s.CrewDeaths}명           −{s.CrewDeathPenalty,7:N0}");
-            if (s.TrucksLost > 0)
-                GUILayout.Label($"차량 소실 {s.TrucksLost}대           −{s.TruckLossPenalty,7:N0}");
-            if (s.AssetLostCells > 0)
-                GUILayout.Label($"마을 소실 {s.AssetLostCells,4}셀        −{s.AssetLossPenalty,7:N0}" +
-                                "   (지도 전체 · 상한 밖)");
-            // 소실 감점도 상한 밖이다(2026-09-16). 상한 안에 두면 물값과 함께 상한에 눌려 거의 사라졌다.
-            // 배율은 안 받는다. 건물은 안 들어 있다 — 마을은 위 줄에 따로.
-            GUILayout.Label($"잃은 땅 {s.LostCells,7:N0}셀     −{s.LostPenaltyBeforeCap,7:N0}" +
-                            (s.AssetLostCells > 0 ? "   (마을 제외 · 상한 밖)" : "   (상한 밖)"));
-            GUILayout.Label($"대원 생환      {s.CrewAlive,3}/{s.CrewTotal}");
-            GUILayout.Space(6f);
-
-            GUILayout.Label($"최종 포인트             {s.Total,8:N0}");
-            GUILayout.Label($"보유 포인트             {profile.Points,8:N0}   " +
-                            $"(누적 {profile.LifetimePoints:N0})");
-
-            GUILayout.EndScrollView();
-            GUILayout.Space(4f);
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("다음 화재로", GUILayout.Height(30f))) StartNextFire();
-            if (GUILayout.Button("상점", GUILayout.Height(30f), GUILayout.Width(120f)))
-            {
-                shopOpen = true;
-                shopMessage = "";
-            }
-            GUILayout.EndHorizontal();
-
-            GUILayout.Label("※ '다음 화재로'를 누를 때까지 발화하지 않는다.");
-            GUILayout.EndArea();
-        }
+        private void DrawReport() => DrawReceipt();
 
         /// <summary>
         /// 상점. 결과 화면에서만 연다.
@@ -1314,6 +1222,7 @@ namespace Bushfire
         /// </summary>
         private void SyncRenderAfterRebuild()
         {
+            ResetReceipt();
             bool replacedWorld = !ReferenceEquals(config, session.Config) || !ReferenceEquals(gridRenderer.BoundGrid, grid);
             if (replacedWorld)
             {
@@ -1337,6 +1246,7 @@ namespace Bushfire
 
         private void OnDestroy()
         {
+            DisposeReceipt();
             session?.Dispose();
             if (ownedStartupConfig != null) Destroy(ownedStartupConfig);
         }
