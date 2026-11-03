@@ -425,7 +425,7 @@ namespace Bushfire.EditorTools
         /// 수평으로 <paramref name="length"/>칸 이어진 투하 선 자리. 위아래 한 줄까지(물 띠 폭 3) 도로·수면이 없는 곳을
         /// 한 줄씩 위로 훑어 처음 맞는 곳 — 도로·수면은 불에 안 타서 <c>DropWaterLine</c>이 건너뛴다.
         /// </summary>
-        private static List<Vector2Int> FindDropLine(FireGrid grid, int length)
+        internal static List<Vector2Int> FindDropLine(FireGrid grid, int length)
         {
             for (int y = 100; y < grid.Height - 2; y++)
             {
