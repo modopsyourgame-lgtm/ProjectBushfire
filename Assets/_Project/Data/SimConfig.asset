@@ -85,6 +85,11 @@ MonoBehaviour:
   latLitresPerCell: 250
   latWetBlockGameMinutes: 45
   latMoistureGain: 60
+  scooperWater: 6000
+  scooperSpeedCellsPerSecond: 100
+  scooperScoopSeconds: 12
+  scooperSkimSpeedCellsPerSecond: 1.7
+  scooperHireCostPerGameHour: 140
   lightHeliScoopLitresPerSecond: 112.5
   mediumHeliScoopLitresPerSecond: 375
   aircraftRetargetRadiusCells: 25

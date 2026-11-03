@@ -152,15 +152,20 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// 사지 않는 품목.
         ///
-        /// 앞 셋은 벤치가 명령할 줄 모르는 유닛이다(위 설명 참조).
+        /// 앞 셋은 벤치가 명령할 줄 모르는 유닛이다(위 설명 참조). 스쿠퍼도 같다 —
+        /// 선을 받아야 움직이는 기체인데 벤치에 선을 긋는 코드가 없다(2026-11-03 추가).
         /// 방화선 작업 속도는 벤치가 방화선을 아예 안 파므로 효과가 0이다 —
         /// 돈만 쓰고 아무것도 안 바뀌면 그 판의 예산만 줄인다.
+        ///
+        /// <b>이 목록이 「벤치 편성에 안 넣는다」의 유일한 자리다.</b> 스쿠퍼는 시간당 임차라 놀려도
+        /// 과금되므로 사 놓고 못 띄우면 순손실이다 — 여기 한 줄로 막고 다른 곳에 같은 사실을 다시 적지 않는다.
         /// </summary>
         private static readonly HashSet<UpgradeKind> Excluded = new()
         {
             UpgradeKind.ExtraDozer,
             UpgradeKind.Seat,
             UpgradeKind.Lat,
+            UpgradeKind.Scooper,
             UpgradeKind.FirebreakSpeed,
         };
 
