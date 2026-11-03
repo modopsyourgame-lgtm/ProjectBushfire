@@ -1,12 +1,24 @@
 # ProjectBushfire
 
+## 고정익 두 종류 확정 — 대형 공중급수기와 스쿠퍼 (2026-11-03)
+
+상세·급수 구간 목록·가정 목록·검사 결과는 **[docs/SCOOPER_AIRCRAFT.md](docs/SCOOPER_AIRCRAFT.md)**. 브랜치 `feat/scooper-aircraft`(PR #3 위에 쌓음 — **#3가 먼저 머지돼야 한다**). **밸런스 벤치는 동결이다** — 판을 돌려 점수·돈을 재지 않았고, 아래 스쿠퍼 수치는 전부 **임시**(툴팁에 「임시」, M5 밸런스에서 다시 본다). **최신 빌드는 `Builds/WindowsScooper_6000.3.21/ProjectBushfire.exe`**(릴리스 99MB · 경고/오류 0) — 사람 확인용 연차 5 저장은 같은 빌드 폴더의 `ScooperCheck/ScooperCheck.cmd`로 연다.
+
+- **대형 공중급수기 = 기존 LAT.** 「물을 한 번 선으로 긋고 → 기지 귀환 → 재적재 → 명령 대기」가 코드대로임을 확인했고(`Aircraft.TickLineSpray`→`TickReturn`→`TickLoad`) 동작은 안 건드렸다. 상점·HUD·기체 이름만 바꿨다 — 내부 식별자(`AircraftKind.Lat` · `UpgradeKind.Lat`)와 진단 표의 「LAT」는 그대로.
+- **스쿠퍼(`AircraftKind.Scooper` · `UpgradeKind.Scooper` = 11, 둘 다 열거형 맨 끝).** 투하 선 한 번 → 투하(LAT과 같은 물 띠, 적재만 6,000L = 24칸) → 가장 가까운 급수 구간 입구로 → 구간을 활주하며 채움(달린 거리에 비례, 빈 탱크 12초) → 선으로 … 취소(긴급 이탈 `[X]`)하거나 판이 끝날 때까지. 탱크가 비면 멈춘 칸에서 이어 긋고 선 끝이면 처음으로 감는다. 연차 5 해금 · 12,000 · 최대 2단계(2단계 440,400 — M1 가격표와 같은 방식, `g = 14.5 × 2.6 − 1`) · 시간당 임차료. 가격 프로브 11품목 M1 값 그대로.
+- **급수 구간(`Sim/ScoopRuns.cs`).** 「지나는 셀이 전부 수면이고 더 늘릴 수 없는 선분」, 64방향 격자 순회, 양끝 0.25 트림, 양옆 0.15셀도 수면. 최소 길이는 따로 두지 않고 **활주 속도 × 급수 시간 = 1.7 × 12 = 20.4셀**(`SimConfig.ScooperMinRunCells`)이 유일한 정의다. 게임 지도(12345)에는 11개(최장 44.5셀)가 있다. 없으면 스쿠퍼 명령만 거부하고 이유를 토스트로 띄운다(`CommandAerialLine(grid, cells, out refusal)`). **처음 만든 탐색(16방향 · 0.5셀 표본)은 틀렸다** — 독립 파이썬 대조에서 9개 중 5개가 모서리를 치는 선이었다. 구간을 다시 만질 때는 `Probe Scoop Runs`가 로그에 남기는 `RUNRAW`/`WATER`로 같은 대조를 해 볼 것.
+- **저장 형식은 그대로 2다.** 레벨 0은 안 적히므로 옛 저장은 스쿠퍼 레벨 0으로 읽힌다. 벤치 편성 제외는 `SeasonFleet.Excluded` 한 줄이 유일한 자리.
+- **화면.** 납품 메시를 소방차처럼 슬롯별 팔레트 색(`FirePalette.scooper*`)으로 그린다(몸통 호박 노랑 — 라벤더 항공기들과 보색). 급수 때 수면 위 2m로 낮아지고 물보라 원반 다섯, 다 차면 다시 오른다. 메시가 씬에 안 꽂히면 임시 상자 + 경고, `Validate Assets`가 씬 파일의 `scooperMesh:` guid와 **메시 fileID**를 읽어 잡는다(소방차도 같은 검사).
+- **검사.** `Probe Scooper Model` · `Probe Scoop Runs` · `Probe Scooper`(반복 · 물 · 거부 · 저장 · 그리기) · `Render Scooper Sheet`(화면 필요 · `-sheetdir` — 지형·나무·불 없는 정지 화면 6장, 판정용이 아니라 눈에 띄게 틀린 것을 거르는 사전 점검) · `ShopPriceProbes.Run`(= `Validate Assets`) · `Probe Save Roundtrip` · `Probe Shell Flow`. 사람 확인용 연차 5 저장은 `Write Scooper Check Save`(`-checksavedir`)로 만들고 플레이어를 `-m1savedir <그 폴더>`로 띄워 「이어하기」한다 — 릴리스 빌드에는 개발용 시작 설정이 없어 스쿠퍼에 닿으려면 4년을 놀아야 해서다.
+- **측정 도구 함정 둘.** 미러 프로젝트에서 유니티를 띄울 때 PowerShell 5.1의 `Start-Process -Wait`는 자손(Roslyn 서버 `VBCSCompiler`)까지 기다려 몇 분씩 멈춘다 — `-PassThru` + `WaitForExit()`를 쓸 것. `ShopCatalog.asset` · `SimConfig.asset` · `FirePalette.asset` · 씬은 **CRLF**다 — 파이썬으로 고칠 때 `newline=''`로 읽고 줄바꿈을 감지해 그대로 쓸 것(안 그러면 한 줄 바꾸고 파일 전체가 바뀐 것으로 보인다).
+
 ## M1 사람 플레이 수정 (2026-10-29)
 
 사용자의 **세 단계 구현·검증을 마쳤다.** 상세 표·가정·남은 목표는 [docs/M1_PLAYTEST_FIXES.md](docs/M1_PLAYTEST_FIXES.md). 큰 화재 8배속 개발 빌드는 평균 51.79→23.62ms(P95 31.91ms), 1배속 큰 화재 60fps는 아직 미달(55.9fps)이다. 일반/큰 화재 각 12,053틱의 40,000셀×19필드 및 저장 상태 동일성이 통과했다. **밸런스 벤치는 동결**이며 성능/셀 동일성/가격 산술/기능 검사만 실행했다.
 
 **가격:** 첫 구매는 `a206713^`의 원래 base, 성장률은 `a206713` 총액으로 풀고 100점 단위로 반올림했다. 11품목 총액 3,404,010→3,403,800점(-210점, -0.0062%). 사용자 선택대로 마지막 레벨 차액 보정은 하지 않는다. ShopCatalog.asset을 직접 편집했고 Resave하지 않았다.
 
-**영수증:** 기존 MissionScore 값을 읽고 실제/표시 항등식을 검사한다. 합성 515건(음수 435), 저장 왕복 22회/173항목, 두 그래픽 프로세스 이어하기, 1920×1080 실제 펼침/접기와 1024×768 화면 검사가 통과했다. 저장 형식은 2 그대로다. **최신 빌드는 `Builds/WindowsM1_PlaytestFixes_6000.3.21/ProjectBushfire.exe`**, 릴리스 99MB, 경고/오류 0이다. 단계별 커밋을 기존 PR #3 하나에 추가하며 머지는 사람이 한다.
+**영수증:** 기존 MissionScore 값을 읽고 실제/표시 항등식을 검사한다. 합성 515건(음수 435), 저장 왕복 22회/173항목, 두 그래픽 프로세스 이어하기, 1920×1080 실제 펼침/접기와 1024×768 화면 검사가 통과했다. 저장 형식은 2 그대로다. **PR #3 시점의 빌드는 `Builds/WindowsM1_PlaytestFixes_6000.3.21/ProjectBushfire.exe`**(최신 빌드는 위 스쿠퍼 절), 릴리스 99MB, 경고/오류 0이다. 단계별 커밋을 기존 PR #3 하나에 추가하며 머지는 사람이 한다.
 
 ## ★ M1 — 게임 껍데기 (2026-10-24)
 
