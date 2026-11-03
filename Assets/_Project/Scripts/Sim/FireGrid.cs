@@ -322,6 +322,12 @@ namespace Bushfire.Sim
 
         public FireIntensityGrade GradeAt(int x, int y) => config.GradeOf(IntensityAt(x, y));
 
+        /// <summary>셀의 수분(0~100). 범위 밖이면 0. 읽기만 하는 질의다 — 투하가 셀에 물을 실제로 넣었는지 프로브가 본다.</summary>
+        public float MoistureAt(int x, int y) => InBounds(x, y) ? cells[y * Width + x].moisture : 0f;
+
+        /// <summary>셀에 남은 물 띠(착화 차단)의 시뮬 초. 범위 밖이면 0. 읽기만 하는 질의다.</summary>
+        public float WetBlockSecondsAt(int x, int y) => InBounds(x, y) ? cells[y * Width + x].wetBlockSeconds : 0f;
+
         /// <summary>
         /// 지점이 받는 위협을 잰다. 셀마다 자기 강도 등급에 맞는 위험 반경을 갖고,
         /// 그 반경 안이면 가까울수록 노출도가 1에 가까워진다.
@@ -2399,6 +2405,68 @@ namespace Bushfire.Sim
         public bool IsLinearFeature(int x, int y) =>
             InBounds(x, y) && cells[y * Width + x].fuel == config.LinearFeatureFuel;
 
+        /// <summary>
+        /// 해당 셀이 수면(하천)인지. 도로가 하천을 가로지른 다리 셀은 수면이 아니다
+        /// (<c>SetFuel</c>이 <c>isWater</c>를 내린다). 스쿠퍼 급수 구간 탐색이 쓴다.
+        /// </summary>
+        public bool IsWater(int x, int y) => InBounds(x, y) && cells[y * Width + x].isWater;
+
+        // ── 스쿠퍼 급수 구간 ────────────────────────────────────────
+        // 수면은 지도가 만들어질 때 정해지고 판이 바뀌어도 그대로다(ResetForNextFire가 지도를 보존한다).
+        // 그래서 한 번 구하면 된다. 처음 필요할 때 구하고(벤치처럼 스쿠퍼가 없는 쪽은 비용이 0이다)
+        // 지형을 새로 만들면 Generate가 지운다.
+        private List<ScoopRun> scoopRunCache;
+        private float scoopRunCacheMinLength = -1f;
+        private float longestStraightWaterCache = -1f;
+
+        /// <summary>
+        /// 지도에서 가장 긴 곧은 수면의 길이(셀). 수면이 없으면 0. 급수 구간이 하나도 없을 때
+        /// 「가장 긴 곧은 수면이 N셀뿐」을 거부 이유에 적으려고 쓴다.
+        /// </summary>
+        public float LongestStraightWater()
+        {
+            if (longestStraightWaterCache < 0f) longestStraightWaterCache = ScoopRunFinder.LongestLength(this);
+            return longestStraightWaterCache;
+        }
+
+        /// <summary>
+        /// 스쿠퍼가 수면을 스칠 수 있는 직선 구간 목록(길이 <paramref name="minLengthCells"/> 이상).
+        /// 긴 것부터. 없으면 빈 목록 — 그때 스쿠퍼 명령은 거부된다(<c>UnitManager.CommandAerialLine</c>).
+        /// 정의와 방법은 <see cref="ScoopRunFinder"/>.
+        /// </summary>
+        public IReadOnlyList<ScoopRun> ScoopRuns(float minLengthCells)
+        {
+            if (scoopRunCache == null || !Mathf.Approximately(scoopRunCacheMinLength, minLengthCells))
+            {
+                scoopRunCache = ScoopRunFinder.Find(this, minLengthCells);
+                scoopRunCacheMinLength = minLengthCells;
+            }
+
+            return scoopRunCache;
+        }
+
+        /// <summary>
+        /// <paramref name="from"/>에서 가장 가까운 쪽 끝으로 들어가는 급수 구간. 돌려주는 구간은
+        /// 들어가는 끝이 <c>start</c>가 되도록 필요하면 뒤집어 놓았다. 구간이 없으면 false.
+        /// </summary>
+        public bool TryFindScoopRun(Vector2 from, float minLengthCells, out ScoopRun run)
+        {
+            run = default;
+            IReadOnlyList<ScoopRun> runs = ScoopRuns(minLengthCells);
+
+            float best = float.MaxValue;
+            foreach (ScoopRun candidate in runs)
+            {
+                float toStart = (candidate.start - from).sqrMagnitude;
+                float toEnd = (candidate.end - from).sqrMagnitude;
+
+                if (toStart < best) { best = toStart; run = candidate; }
+                if (toEnd < best) { best = toEnd; run = candidate.Reversed; }
+            }
+
+            return best < float.MaxValue;
+        }
+
         /// <summary>마지막 조회 이후 격자가 바뀌었으면 true를 반환하고 플래그를 내린다.</summary>
         public bool ConsumeDirty()
         {
@@ -3317,6 +3385,8 @@ namespace Bushfire.Sim
         // 도로를 마지막에 두어 숲과 하천을 가로지르게 한다(다리 취급).
         private void Generate()
         {
+            scoopRunCache = null;   // 수면이 바뀐다 — 스쿠퍼 급수 구간을 다시 구해야 한다
+            longestStraightWaterCache = -1f;
             var rng = new System.Random(config.Seed);
 
             // 측정 모드는 단일 연료 평지다. 지형이 매번 다르면 값을 비교할 수 없다.
