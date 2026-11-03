@@ -102,7 +102,7 @@ namespace Bushfire.Units
             {
                 AircraftKind.LightHeli => "경헬기",
                 AircraftKind.MediumHeli => "중형 헬기",
-                AircraftKind.Lat => "LAT",
+                AircraftKind.Lat => "대형 공중급수기",
                 _ => "SEAT",
             };
         }

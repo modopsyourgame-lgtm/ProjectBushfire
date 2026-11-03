@@ -209,6 +209,7 @@ namespace Bushfire.Game
             UpgradeKind.LightHeli => $"경헬기 {LightHeliCount}기",
             UpgradeKind.MediumHeli => $"중형 헬기 {MediumHeliCount}기",
             UpgradeKind.Seat => $"SEAT {SeatCount}기",
+            UpgradeKind.Lat => $"대형 공중급수기 {LatCount}기",
             UpgradeKind.TankCapacity =>
                 $"탱크 {config.TruckWaterCapacity + WaterCapacityBonus:N0}L",
             UpgradeKind.SprayRate =>

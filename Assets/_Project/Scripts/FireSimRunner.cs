@@ -1928,7 +1928,7 @@ namespace Bushfire
             GUILayout.Label("더블 우클릭 직선 이동");
             // SEAT가 섞이면 살포가 우선이다. 실제 판정 순서와 같은 순서로 보여 준다.
             GUILayout.Label(unitManager.HasLineAircraftSelected
-                ? "우드래그 ▶ 항공 살포 선 (SEAT·LAT 선택 중)"
+                ? "우드래그 ▶ 항공 살포 선 (SEAT·대형 공중급수기 선택 중)"
                 : unitManager.HasCrewSelected
                     ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
                     : "우드래그 ▶ 화면 이동");

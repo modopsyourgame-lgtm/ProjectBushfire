@@ -108,7 +108,7 @@ MonoBehaviour:
     effectPerLevel: 1
     unlockYear: 1
   - kind: 10
-    displayName: "\uB300\uD615 \uACE0\uC815\uC775 LAT"
+    displayName: "\uB300\uD615 \uACF5\uC911\uAE09\uC218\uAE30"
     description: "\uBB3C 15,000L\uB97C \uC120\uC73C\uB85C \uC3DF\uC544 \uD654\uC120\uC744 \uD1B5\uC9F8\uB85C \uC801\uC2E0\uB2E4. \uD55C \uBC88\uC5D0 \uB113\uAC8C \uB4E3\uC9C0\uB9CC \uAE30\uC9C0 \uBCF5\uADC0\uC640 \uC7AC\uC801\uC7AC\uAC00 \uAE38\uC5B4 \uD310\uB2F9 \uB450\uC138 \uBC88\uC774 \uB05D\uC774\uB2E4."
     basePrice: 15000
     priceGrowth: 39.5999985

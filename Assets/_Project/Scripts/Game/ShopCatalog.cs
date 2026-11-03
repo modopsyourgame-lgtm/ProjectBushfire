@@ -221,7 +221,7 @@ namespace Bushfire.Game
             new ShopItem
             {
                 kind = UpgradeKind.Lat,
-                displayName = "\ub300\ud615 \uace0\uc815\uc775 LAT",
+                displayName = "\ub300\ud615 \uacf5\uc911\uae09\uc218\uae30",
                 description = "\ubb3c 15,000L\ub97c \uc120\uc73c\ub85c \uc3df\uc544 \ud654\uc120\uc744 \ud1b5\uc9f8\ub85c \uc801\uc2e0\ub2e4. " +
                               "\ud55c \ubc88\uc5d0 \ub113\uac8c \ub4e3\uc9c0\ub9cc \uae30\uc9c0 \ubcf5\uadc0\uc640 \uc7ac\uc801\uc7ac\uac00 \uae38\uc5b4 \ud310\ub2f9 \ub450\uc138 \ubc88\uc774 \ub05d\uc774\ub2e4.",
                 basePrice = 15000, priceGrowth = 39.5999985f, maxLevel = 2, effectPerLevel = 1f,
