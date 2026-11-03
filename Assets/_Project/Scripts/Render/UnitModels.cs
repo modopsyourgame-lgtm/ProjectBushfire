@@ -41,6 +41,19 @@ namespace Bushfire.Render
         /// <summary>급수 중 수면 위 높이(m). 호버링이라 낮게 뜬다.</summary>
         private const float HoverAltitude = 8f;
 
+        /// <summary>
+        /// 스쿠퍼가 수면을 스칠 때 수면 위 높이(m). 선체 바닥(메시 y=0)과 수면 사이의 간격이다.
+        /// 기울기 75도에서 높이는 cos75° ≈ 0.26배로만 화면에 나타나 순항 45m와의 차이가 12m(약 13px)쯤 보인다 —
+        /// 고도 하나로는 약해서 같은 때 수면에 물보라를 낸다.
+        /// </summary>
+        private const float SkimAltitude = 2f;
+
+        /// <summary>스쿠퍼 고도가 오르내리는 속도(m/초, 실시간). 순항 45m ↔ 수면 2m가 0.5초다.</summary>
+        private const float ClimbRate = 86f;
+
+        /// <summary>스쿠퍼가 급수 구간 입구에 이 거리(셀) 안으로 들어오면 내려오기 시작한다. 순항 100셀/초면 0.4초 전이다.</summary>
+        private const float DescentLeadCells = 40f;
+
         /// <summary>로터가 서고 도는 데 걸리는 시간(초). 툭 끊기지 않을 만큼만.</summary>
         private const float SpinRate = 1.5f;
 
@@ -108,6 +121,12 @@ namespace Bushfire.Render
         {
             /// <summary>0이면 멈춘 날개, 1이면 도는 원반.</summary>
             public float spin;
+
+            /// <summary>
+            /// 지금 그리는 고도(m). 스쿠퍼만 쓴다 — 수면으로 내려오고 다시 오르는 것을 부드럽게 잇는다.
+            /// NaN이면 아직 못 정했다(처음 본 프레임은 목표 고도로 바로 앉는다).
+            /// </summary>
+            public float altitude = float.NaN;
 
             /// <summary>기수 방향(도). 목표를 향해 매 프레임 조금씩 돌아간다.</summary>
             public float heading;
@@ -226,6 +245,12 @@ namespace Bushfire.Render
         private GroundModel dozerModel;
         private GroundModel crewModel;
 
+        /// <summary>
+        /// 스쿠퍼 몸통. 소방차와 같은 모양(애셋 메시 + 슬롯별 재질)이라 <see cref="GroundModel"/>을 쓰지만
+        /// 그려지는 곳은 <see cref="DrawAircraft"/>다 — 지상 유닛 목록(<see cref="GroundModels"/>)에는 안 든다.
+        /// </summary>
+        private GroundModel scooperModel;
+
         /// <summary>탑승 표식. 지상 유닛과 달리 지표가 아니라 소방차에 얹힌다.</summary>
         private Mesh helmetMesh;
 
@@ -235,6 +260,13 @@ namespace Bushfire.Render
 
         /// <summary>소방차 슬롯별 재질. 번호는 <see cref="FireTruckSlotNames"/>를 따른다.</summary>
         private Material[] truckMaterials;
+
+        /// <summary>스쿠퍼 슬롯별 재질. 번호는 <see cref="ScooperSlotNames"/>를 따른다.</summary>
+        private Material[] scooperMaterials;
+
+        /// <summary>수면 물보라 — 납작한 단위 원반(반지름 1m)과 반투명 재질. 크기·알파는 그릴 때 준다.</summary>
+        private Mesh splashMesh;
+        private Material splashMaterial;
 
         private Material dozerMaterial;
         private Material crewMaterial;
@@ -247,6 +279,12 @@ namespace Bushfire.Render
         /// null이면 <see cref="EnsureGroundModels"/>가 옛 상자 메시로 대신 그리고 경고한다.
         /// </summary>
         private Mesh fireTruckMeshAsset;
+
+        /// <summary>
+        /// 스쿠퍼 메시 애셋(ScooperAircraft). <see cref="Bind"/>에서 받는다.
+        /// null이면 <see cref="EnsureScooperModel"/>이 임시 상자로 대신 그리고 경고한다.
+        /// </summary>
+        private Mesh scooperMeshAsset;
 
         /// <summary>
         /// 소방차 메시(BrigadeTanker_B)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
@@ -302,12 +340,17 @@ namespace Bushfire.Render
         /// 소방차 메시 애셋. 게임에서는 FireGridRenderer의 인스펙터 참조가 들어오고,
         /// 프로브는 UnitModelImport.LoadTruckMesh()로 읽어 넘긴다. null이면 옛 상자다.
         /// </param>
-        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null)
+        /// <param name="scooperAircraftMesh">
+        /// 스쿠퍼 메시 애셋. 소방차와 같은 경로로 들어온다 — 게임에서는 FireGridRenderer의 인스펙터 참조,
+        /// 프로브는 UnitModelImport.LoadScooperMesh(). null이면 임시 상자다.
+        /// </param>
+        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null, Mesh scooperAircraftMesh = null)
         {
             // 재시작/불러오기로 다시 묶을 때도 앞 세션의 네이티브 자원을 남기지 않는다.
             Dispose();
             palette = firePalette;
             fireTruckMeshAsset = fireTruckMesh;
+            scooperMeshAsset = scooperAircraftMesh;
             if (palette == null) return;
 
             EnsureMaterials();
@@ -331,15 +374,19 @@ namespace Bushfire.Render
             meshes.Add(dozerModel?.mesh);
             meshes.Add(crewModel?.mesh);
             meshes.Add(helmetMesh);
+            meshes.Add(scooperModel?.mesh);
+            meshes.Add(splashMesh);
             foreach (Mesh mesh in meshes)
-                if (mesh != null && mesh != fireTruckMeshAsset) Release(mesh);
+                if (mesh != null && mesh != fireTruckMeshAsset && mesh != scooperMeshAsset) Release(mesh);
 
             var materials = new HashSet<Material>
             {
-                bodyMaterial, rotorMaterial, discMaterial, dozerMaterial, crewMaterial, helmetMaterial,
+                bodyMaterial, rotorMaterial, discMaterial, dozerMaterial, crewMaterial, helmetMaterial, splashMaterial,
             };
             if (truckMaterials != null)
                 foreach (Material material in truckMaterials) materials.Add(material);
+            if (scooperMaterials != null)
+                foreach (Material material in scooperMaterials) materials.Add(material);
             // 선택 발광 복제본은 별도 소유 자원이다. 원본과 구분하되 한 번씩만 해제한다.
             foreach (Material material in glowing.Values) materials.Add(material);
             foreach (Material material in materials)
@@ -350,12 +397,15 @@ namespace Bushfire.Render
             glowing.Clear();
             groundDraws.Clear();
             airDraws.Clear();
-            truckModel = dozerModel = crewModel = null;
+            truckModel = dozerModel = crewModel = scooperModel = null;
             helmetMesh = null;
-            bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = null;
+            splashMesh = null;
+            bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = splashMaterial = null;
             truckMaterials = null;
+            scooperMaterials = null;
             palette = null;
             fireTruckMeshAsset = null;
+            scooperMeshAsset = null;
         }
 
         private static void Release(UnityEngine.Object owned)
@@ -383,11 +433,14 @@ namespace Bushfire.Render
         public IEnumerable<(string name, Mesh mesh)> DebugMeshes()
         {
             EnsureGroundModels();
+            EnsureScooperModel();
 
             yield return ("소방차", truckModel?.mesh);
             yield return ("불도저", dozerModel?.mesh);
             yield return ("대원분대", crewModel?.mesh);
             yield return ("탑승헬멧", helmetMesh);
+            yield return ("스쿠퍼", scooperModel?.mesh);
+            yield return ("물보라 원반", splashMesh);
 
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
@@ -405,6 +458,7 @@ namespace Bushfire.Render
             AircraftKind.LightHeli => "경헬기",
             AircraftKind.MediumHeli => "중형헬기",
             AircraftKind.Seat => "SEAT",
+            AircraftKind.Scooper => "스쿠퍼",
             _ => "LAT",
         };
 
@@ -757,6 +811,34 @@ namespace Bushfire.Render
             helmetMesh = UnitMeshes.BuildCrewHelmet(HelmetRadius, HelmetHeight, 8);
         }
 
+        /// <summary>
+        /// 스쿠퍼 메시(애셋)와 물보라 원반을 처음 필요할 때 만든다.
+        ///
+        /// <b>애셋이 안 꽂혀 있으면 임시 상자로 그리고 경고한다.</b> 소방차와 같은 두 겹이다 — 조용히 상자로 돌아가는 것은
+        /// Validate Assets가 씬 파일의 <c>scooperMesh:</c> 참조를 직접 읽어 따로 잡는다. 표시 배율은 소방차·헬기와 같은
+        /// <see cref="DisplayScale"/>(1.5)이다 — 납품 메시는 배율을 굽지 않았다(전폭 28m → 화면 42m).
+        /// </summary>
+        private void EnsureScooperModel()
+        {
+            if (scooperModel != null || scooperMaterials == null) return;
+
+            Mesh mesh = scooperMeshAsset;
+            if (mesh == null)
+            {
+                Debug.LogWarning("[UnitModels] 스쿠퍼 메시 애셋(scooperMesh)이 안 꽂혀 있다. " +
+                                 "임시 상자로 그린다 — Tools > ProjectBushfire > Wire Unit Meshes를 돌릴 것.");
+                mesh = UnitMeshes.BuildPlaceholderBox(28f, 9f, 20f);
+            }
+            else if (mesh.subMeshCount != scooperMaterials.Length)
+            {
+                Debug.LogWarning($"[UnitModels] 스쿠퍼 메시 서브메시 {mesh.subMeshCount}개 · " +
+                                 $"슬롯 재질 {scooperMaterials.Length}개 — 어긋난다. 앞의 것만 그린다.");
+            }
+
+            scooperModel = MakeGround(mesh, scooperMaterials, ScooperSlotNames);
+            splashMesh ??= UnitMeshes.BuildRotorDisc(16, 1f);
+        }
+
         private static GroundModel MakeGround(Mesh mesh, Material material,
                                               float scale = DisplayScale) =>
             MakeGround(mesh, new[] { material }, null, scale);
@@ -959,6 +1041,18 @@ namespace Bushfire.Render
                 Opaque(lit, "UnitTruckBeacon", palette.FireTruckBeaconColor),    // 3 Beacon
             };
 
+            // 순서가 곧 서브메시 번호다 — ScooperSlotNames와 같은 순서.
+            scooperMaterials = new[]
+            {
+                Opaque(lit, "UnitScooper", palette.ScooperColor),                // 0 Body
+                Opaque(lit, "UnitScooperStripe", palette.ScooperStripeColor),    // 1 Light
+                Opaque(lit, "UnitScooperDark", palette.ScooperDarkColor),        // 2 Dark
+                Opaque(lit, "UnitScooperBeacon", palette.ScooperBeaconColor),    // 3 Beacon
+            };
+
+            // 물보라는 반투명이다. 알파는 그릴 때 거리에 따라 곱한다(Draw의 alpha).
+            splashMaterial = Transparent(lit, "UnitScooperSplash", palette.ScooperSplashColor);
+
             dozerMaterial = Opaque(lit, "UnitDozer", palette.BulldozerColor);
             crewMaterial = Opaque(lit, "UnitCrew", palette.CrewSquadColor);
             helmetMaterial = Opaque(lit, "UnitCrewHelmet", palette.CrewHelmetColor);
@@ -1051,6 +1145,14 @@ namespace Bushfire.Render
             foreach (Aircraft craft in aircraft)
             {
                 if (craft.Lost) continue;
+
+                // 스쿠퍼는 로터·프로펠러 원반 대신 애셋 메시(슬롯 넷)와 수면 물보라를 그린다.
+                if (craft.IsScooper)
+                {
+                    DrawScooper(craft, aircraft, camera, terrain, config, deltaTime, surfaceHeight, isSelected);
+                    continue;
+                }
+
                 if (!models.TryGetValue(craft.Kind, out Model model)) continue;
 
                 Visual visual = VisualFor(craft, deltaTime);
@@ -1130,6 +1232,107 @@ namespace Bushfire.Render
             // 정리는 지상까지 다 그린 뒤에 한다. 여기서 하면 아직 안 그린
             // 지상 유닛이 "이번 프레임에 못 본 것"으로 잘려 나간다.
         }
+
+        /// <summary>
+        /// 스쿠퍼 하나를 그린다.
+        ///
+        /// <b>고도</b> — 기지(Idle · Loading)는 0, 급수 구간에 가까워지거나 수면을 스치는 동안은 수면 위 <see cref="SkimAltitude"/>,
+        /// 나머지는 순항 고도다. 목표 고도로 <see cref="ClimbRate"/>의 속도로 부드럽게 오르내린다(실시간 — 배속과 무관해야
+        /// 보이는 애니메이션이 일시정지에서 얼어붙지 않는다). 다 차면 시뮬이 활주를 끝내므로(<c>Aircraft.IsSkimming</c> 거짓)
+        /// 저절로 다시 오른다.
+        ///
+        /// <b>물보라</b> — 수면을 스치는 동안만, 선체 아래에서 뒤로 번지는 납작한 반투명 원반 다섯 개다(뒤로 갈수록 커지고
+        /// 옅어진다). 색은 팔레트의 <c>ScooperSplashColor</c>. 그 이상의 연출은 넣지 않았다.
+        ///
+        /// 스치는 동안은 겹침 회피 밀기(<c>Separation</c>)를 안 건다 — 하천 위를 정확히 따라가야 한다.
+        /// </summary>
+        private void DrawScooper(Aircraft craft, IReadOnlyList<Aircraft> all, Camera camera,
+                                 Transform terrain, SimConfig config, float deltaTime,
+                                 System.Func<float, float, float> surfaceHeight,
+                                 System.Func<Unit, bool> isSelected)
+        {
+            EnsureScooperModel();
+            if (scooperModel == null) return;
+
+            Visual visual = VisualFor(craft, deltaTime);
+
+            bool onGround = craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
+            bool low = craft.IsSkimming || craft.ScoopEntryDistance < DescentLeadCells;
+            float wanted = onGround ? 0f : low ? SkimAltitude : CruiseAltitude;
+
+            visual.altitude = float.IsNaN(visual.altitude)
+                ? wanted
+                : Mathf.MoveTowards(visual.altitude, wanted, deltaTime * ClimbRate);
+
+            Vector2 drawPosition = craft.IsSkimming
+                ? craft.Position
+                : craft.Position + Separation(craft, all, config.UnitSpacingCells, deltaTime, visual);
+
+            float cellSize = config.CellSizeMeters;
+            float groundY = surfaceHeight(drawPosition.x, drawPosition.y);
+            float lift = scooperModel.groundClearance * scooperModel.scale;
+
+            var local = new Vector3(drawPosition.x * cellSize,
+                                    groundY + visual.altitude + lift,
+                                    drawPosition.y * cellSize);
+
+            Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
+            Quaternion rotation = Quaternion.Euler(0f, visual.heading, 0f);
+            var matrix = Matrix4x4.TRS(world, rotation, Vector3.one * scooperModel.scale);
+
+            visual.lastDraw = matrix;
+            visual.lastDrawnCell = drawPosition;
+
+            // 서브메시마다 한 번씩 — 소방차와 같다. 선택 발광은 슬롯마다 자기 색을 얹는다.
+            int slots = Mathf.Min(scooperModel.mesh.subMeshCount, scooperModel.materials.Length);
+            for (int slot = 0; slot < slots; slot++)
+            {
+                Material material = Lit(scooperModel.materials[slot], isSelected, craft);
+                string slotName = scooperModel.slotNames != null && slot < scooperModel.slotNames.Length
+                    ? scooperModel.slotNames[slot] : "";
+
+                airDraws.Add(new DrawRecord(craft, "몸통", scooperModel.mesh, material, matrix, slot, slotName));
+                Draw(scooperModel.mesh, material, matrix, camera, subMesh: slot);
+            }
+
+            // 물보라 — 수면을 스치는 동안만, 그리고 이미 수면 가까이 내려온 뒤에만(내려오는 도중에는 공중이다).
+            if (!craft.IsSkimming || visual.altitude > SkimAltitude + 6f) return;
+
+            float surfaceY = world.y - visual.altitude - lift + SplashLift;
+            Vector3 back = -(rotation * Vector3.forward);
+            float pulse = Time.unscaledTime * SplashPulseRate;
+
+            for (int i = 0; i < SplashDiscs; i++)
+            {
+                float t = i / (float)SplashDiscs;
+                Vector3 at = new Vector3(world.x, surfaceY, world.z) + back * (i * SplashSpacing);
+
+                float radius = (SplashRadius + SplashGrowth * i) * (1f + 0.1f * Mathf.Sin(pulse + i * 1.7f));
+                var discMatrix = Matrix4x4.TRS(at, Quaternion.identity, new Vector3(radius, 1f, radius));
+
+                airDraws.Add(new DrawRecord(craft, "물보라", splashMesh, splashMaterial, discMatrix));
+                Draw(splashMesh, splashMaterial, discMatrix, camera, SplashOpacity * (1f - t));
+            }
+        }
+
+        /// <summary>물보라 원반 개수. 선체 아래에서 뒤로 줄지어 번진다.</summary>
+        private const int SplashDiscs = 5;
+
+        /// <summary>원반 사이 간격(m). 표시 선체 길이 30m의 한 부분 안에서 이어져 한 덩어리 물보라로 읽힌다.</summary>
+        private const float SplashSpacing = 7f;
+
+        /// <summary>맨 앞 원반 반지름(m)과 뒤로 갈 때마다 커지는 양(m).</summary>
+        private const float SplashRadius = 4f;
+        private const float SplashGrowth = 2.2f;
+
+        /// <summary>맨 앞 원반의 불투명도. 뒤로 갈수록 선형으로 옅어진다.</summary>
+        private const float SplashOpacity = 0.7f;
+
+        /// <summary>수면에서 물보라를 띄우는 높이(m). 0이면 물 셀과 같은 면에서 깜빡거린다(z-파이팅).</summary>
+        private const float SplashLift = 0.5f;
+
+        /// <summary>물보라 크기가 출렁이는 속도(라디안/초). 실시간.</summary>
+        private const float SplashPulseRate = 13f;
 
         /// <summary>
         /// 가까이 붙은 기체끼리 서로 밀어내는 양(셀). 그리기 전용 보정이다.

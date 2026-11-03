@@ -256,6 +256,28 @@ namespace Bushfire.Render
                  "5px 막대를 물로 읽을 자리는 없다. 발광·점멸은 없다.")]
         [SerializeField] private Color fireTruckBeacon = new Color(0.035f, 0.25f, 0.66f);
 
+        // ── 스쿠퍼(ScooperAircraft 메시, 슬롯 넷 — UnitModels.ScooperSlotNames) ──────────────────────────
+        // 나머지 항공기 넷(경헬기·중형·SEAT·LAT)은 라벤더 하나(aircraft)를 같이 쓴다. 스쿠퍼는 그것과 <b>보색인 노랑</b>이라
+        // 대형 공중급수기(LAT)와 한눈에 갈린다 — 같은 고정익 형태에 크기도 비슷해서 색이 가르는 몫을 진다.
+        // MTL의 색은 납품자의 미리보기(빨간 소방차 견본)였고 실제 색은 이 필드가 정한다.
+        [Tooltip("스쿠퍼 선체·주익·꼬리·보조 플로트(Body 슬롯). 라벤더 항공기 넷과 보색인 호박빛 노랑. 불도저 노랑(0.95, 0.80, 0.15)과 " +
+                 "이웃한 색이지만 불도저는 지상의 작은 상자라 형태와 높이로 갈린다.")]
+        [SerializeField] private Color scooper = new Color(1.00f, 0.72f, 0.06f);
+
+        [Tooltip("스쿠퍼 동체 양쪽 띠·앞 창(Light 슬롯). 노랑 몸통 위에서 갈리는 밝은 흰색.")]
+        [SerializeField] private Color scooperStripe = new Color(0.96f, 0.96f, 0.94f);
+
+        [Tooltip("스쿠퍼 엔진·프로펠러·플로트 지지대·선체 바닥 용골(Dark 슬롯). 거의 검정에 가까운 짙은 회색 — 선택 발광(자기 색 × 1.6)이 " +
+                 "걸려도 어두운 채라 노랑 몸통과 갈린다.")]
+        [SerializeField] private Color scooperDark = new Color(0.10f, 0.11f, 0.13f);
+
+        [Tooltip("스쿠퍼 꼬리 위 경광등(Beacon 슬롯). 빨강 — 항공기 충돌 방지등의 색이다. 소방차 경광등(파랑)과 다르다.")]
+        [SerializeField] private Color scooperBeacon = new Color(0.95f, 0.12f, 0.08f);
+
+        [Tooltip("스쿠퍼가 수면을 스칠 때 수면에 번지는 물보라. 파란 하천 위에서 읽혀야 해서 물색(waterPoint)이 아니라 거품 흰색이다. " +
+                 "알파는 코드가 거리에 따라 곱한다.")]
+        [SerializeField] private Color scooperSplash = new Color(0.92f, 0.98f, 1.00f);
+
         // 대원은 주황. 노랑이었는데 불도저를 노랑으로 잡으면서 갈라 놓았다.
         [SerializeField] private Color crewSquad = new Color(1.00f, 0.55f, 0.15f);
 
@@ -316,6 +338,21 @@ namespace Bushfire.Render
 
         /// <summary>소방차 경광등 바(Beacon 슬롯).</summary>
         public Color32 FireTruckBeaconColor => fireTruckBeacon;
+
+        /// <summary>스쿠퍼 선체·주익·꼬리(Body 슬롯). 라벤더 항공기들과 보색인 노랑 — 왜 그런지는 필드 툴팁에.</summary>
+        public Color32 ScooperColor => scooper;
+
+        /// <summary>스쿠퍼 동체 띠·앞 창(Light 슬롯).</summary>
+        public Color32 ScooperStripeColor => scooperStripe;
+
+        /// <summary>스쿠퍼 엔진·프로펠러·플로트 지지대·용골(Dark 슬롯).</summary>
+        public Color32 ScooperDarkColor => scooperDark;
+
+        /// <summary>스쿠퍼 꼬리 경광등(Beacon 슬롯).</summary>
+        public Color32 ScooperBeaconColor => scooperBeacon;
+
+        /// <summary>스쿠퍼가 수면을 스칠 때의 물보라(거품 흰색).</summary>
+        public Color32 ScooperSplashColor => scooperSplash;
 
         public Color32 CrewSquadColor => crewSquad;
 

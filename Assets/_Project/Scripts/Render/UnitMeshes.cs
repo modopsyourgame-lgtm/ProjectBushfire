@@ -561,5 +561,22 @@ namespace Bushfire.Render
 
             return Finish(verts, tris, "RotorDisc");
         }
+
+        /// <summary>
+        /// 임시 상자 — 폭 × 높이 × 길이, 바닥이 y=0이고 앞이 +Z다(애셋 메시와 같은 규약).
+        /// 스쿠퍼 메시 애셋이 씬에 안 꽂혔을 때 <see cref="UnitModels"/>가 경고와 함께 대신 쓴다.
+        /// 서브메시가 하나뿐이라 슬롯 재질 중 첫째(Body 색)로만 칠해진다.
+        /// </summary>
+        public static Mesh BuildPlaceholderBox(float width, float height, float length)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            AddBox(verts, tris,
+                   new Vector3(0f, height * 0.5f, 0f),
+                   new Vector3(width * 0.5f, height * 0.5f, length * 0.5f));
+
+            return Finish(verts, tris, "PlaceholderBox");
+        }
     }
 }

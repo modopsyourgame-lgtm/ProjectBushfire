@@ -350,6 +350,10 @@ namespace Bushfire.EditorTools
             foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(spec.path))
                 detail.AppendLine($"    {sub.GetType().Name,-12} {sub.name}");
 
+            // 씬 파일에 적히는 참조값(`{fileID: …, guid: …, type: 3}`). 씬을 손으로 고칠 때와 Validate Assets의 대조가 이 값을 쓴다.
+            if (AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mesh, out string meshGuid, out long meshFileId))
+                detail.AppendLine($"  씬 참조값  guid {meshGuid} · 메시 fileID {meshFileId}");
+
             // ── 경계 ──
             Bounds bounds = mesh.bounds;
             float scale = spec.displayScale;
