@@ -282,6 +282,20 @@ namespace Bushfire.Render
         /// </summary>
         public static readonly string[] FireStationSlotNames = { "Roof", "Wall", "BayDoor", "Trim" };
 
+        /// <summary>
+        /// 스쿠퍼 메시(ScooperAircraft)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
+        /// 소방차와 같은 이유로 이름을 아는 곳은 여기 하나다 — 임포트 프로브와 검증기가 읽어
+        /// 파일과 대조하고, 재질 배열(<c>scooperMaterials</c>)도 같은 순서다.
+        ///
+        ///   0 Body    선체·주익·날개 연결부·꼬리·보조 플로트        192 삼각형   ScooperColor
+        ///   1 Light   동체 양쪽 밝은 띠·앞 창                         36          ScooperStripeColor
+        ///   2 Dark    엔진·프로펠러·플로트 지지대·선체 바닥 용골       196          ScooperDarkColor
+        ///   3 Beacon  꼬리 위 경광등                                   12          ScooperBeaconColor
+        ///
+        /// MTL의 색은 납품자의 미리보기용(빨간 소방차 견본)이고 실제 색은 팔레트가 정한다.
+        /// </summary>
+        public static readonly string[] ScooperSlotNames = { "Body", "Light", "Dark", "Beacon" };
+
         public bool Ready => bodyMaterial != null;
 
         /// <param name="fireTruckMesh">

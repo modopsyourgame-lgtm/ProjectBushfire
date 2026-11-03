@@ -52,6 +52,7 @@ namespace Bushfire.EditorTools
 
         public const string TruckModelPath = "Assets/_Project/Art/Models/BrigadeTanker_B.obj";
         public const string StationModelPath = "Assets/_Project/Art/Models/FireStation_ThreeBay.obj";
+        public const string ScooperModelPath = "Assets/_Project/Art/Models/ScooperAircraft.obj";
 
         // ── 어느 메시의 값인지가 붙은 상수들 ─────────────────────────────
         // 삼각형 수·열린 모서리 수는 메시마다 다르다. 현재 메시의 기대값은
@@ -126,8 +127,34 @@ namespace Bushfire.EditorTools
             boundaryNote = "지붕 앞 붉은 띠와 차고 문 패널 구분선(외피에 띄운 단면)의 경계 합",
         };
 
+        /// <summary>현재 스쿠퍼 메시 — 고익 쌍발 소방 비행정(Deliverables/ScooperAircraft). validation.json과 같다.</summary>
+        private const int ScooperExpectedTriangles = 436;
+
+        /// <summary>
+        /// 스쿠퍼 메시의 열린 모서리 수. 소방차·소방서와 달리 <b>0이 정상이다</b> —
+        /// 24개 부품이 전부 닫힌 셸이고 얹힌 단면 패널이 없다(인계서 「기하 검사」).
+        /// 0이 아니면 다른 메시이거나 임포터가 면을 바꾼 것이다.
+        /// </summary>
+        public const int ScooperExpectedBoundaryEdges = 0;
+
+        /// <summary>
+        /// 스쿠퍼 규약. 전폭 28 × 높이 9 × 길이 20m · 앞 +Z · 표시 배율은 굽지 않았다(1.0).
+        /// 렌더러가 <see cref="Render.UnitModels"/>의 기체 표시 배율(1.5)을 한 번만 곱한다.
+        /// </summary>
+        public static readonly ModelSpec Scooper = new()
+        {
+            label = "스쿠퍼",
+            path = ScooperModelPath,
+            expectedSize = new Vector3(28.00f, 9.00f, 20.00f),
+            expectedTriangles = ScooperExpectedTriangles,
+            expectedBoundaryEdges = ScooperExpectedBoundaryEdges,
+            slotNames = Render.UnitModels.ScooperSlotNames,
+            displayScale = 1.5f,
+            boundaryNote = "없음 — 24개 부품이 전부 닫힌 셸이다",
+        };
+
         /// <summary>임포트 설정을 거는 메시 전부. 새 납품이 오면 여기에 한 줄.</summary>
-        private static readonly ModelSpec[] All = { Truck, Station };
+        private static readonly ModelSpec[] All = { Truck, Station, Scooper };
 
         /// <summary>실측 열린 모서리 수가 어느 소방차 메시의 값인지를 이름으로 말한다. 진단 출력용.</summary>
         public static string DescribeBoundaryEdges(int measured)
@@ -239,10 +266,14 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/Probe Station Model")]
         public static void ProbeStationModel() => ProbeModel(Station);
 
+        /// <summary>스쿠퍼 메시의 같은 검사 + 열린 모서리 0. 삼각형 436 · 슬롯 넷 · 크기 28 × 9 × 20m를 본다.</summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Scooper Model")]
+        public static void ProbeScooperModel() => ProbeModel(Scooper);
+
         private static void ProbeModel(ModelSpec spec)
         {
             var detail = new StringBuilder();
-            List<string> problems = CheckModel(spec, detail);
+            List<string> problems = spec == Scooper ? CheckScooperModel(detail) : CheckModel(spec, detail);
 
             var report = new StringBuilder();
             report.AppendLine($"[유닛메시] {Path.GetFileNameWithoutExtension(spec.path)} 임포트 검사 ({spec.label})");
@@ -266,6 +297,26 @@ namespace Bushfire.EditorTools
 
         /// <summary>소방서 건물 검사. 검증기가 부른다.</summary>
         public static List<string> CheckStationModel(StringBuilder detail) => CheckModel(Station, detail);
+
+        /// <summary>
+        /// 스쿠퍼 검사. 공통 검사(<see cref="CheckModel"/>) 뒤에 열린 모서리가 0인지를 더 본다 —
+        /// 소방차·소방서는 의도된 단면 패널 때문에 0이 아니지만 이 메시는 전부 닫힌 셸이라
+        /// 0이 아니면 그 자체로 다른 메시다. 검증기가 부른다.
+        /// </summary>
+        public static List<string> CheckScooperModel(StringBuilder detail)
+        {
+            List<string> problems = CheckModel(Scooper, detail);
+
+            Mesh mesh = LoadMesh(Scooper);
+            if (mesh == null) return problems;
+
+            int boundary = SimBench.CountBoundaryEdges(mesh);
+            detail.AppendLine($"  열린 모서리 {boundary} (기대 {ScooperExpectedBoundaryEdges} — {Scooper.boundaryNote})");
+            if (boundary != ScooperExpectedBoundaryEdges)
+                problems.Add($"열린 모서리가 {boundary}개다 (기대 {ScooperExpectedBoundaryEdges}) — 다른 메시이거나 임포터가 면을 바꿨다.");
+
+            return problems;
+        }
 
         /// <summary>
         /// 임포트 결과를 인계서 규약과 대조한다. 문제를 돌려주고, 표는 <paramref name="detail"/>에 쓴다.
@@ -467,5 +518,6 @@ namespace Bushfire.EditorTools
 
         public static Mesh LoadTruckMesh() => LoadMesh(Truck);
         public static Mesh LoadStationMesh() => LoadMesh(Station);
+        public static Mesh LoadScooperMesh() => LoadMesh(Scooper);
     }
 }
