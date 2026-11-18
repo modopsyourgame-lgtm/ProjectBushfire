@@ -1,8 +1,40 @@
 # ProjectBushfire
 
+## 소화 규칙 개편 — 단계 진압 · 등급 색과 증기 · 이동속도 절반 (2026-11-18)
+
+> ### ⚠ 이 시점 이전의 밸런스 실측은 전부 옛 진화 규칙 위의 값이다
+>
+> **옛 규칙** = 극한 등급은 진화 불가(물이 증발) · 중간 이하는 등급별 물량을 채우면 한 번에 꺼짐(절반을 넘으면 잔불) · 이동속도 1.0.
+> **새 규칙** = 물이 쌓이면 강도 등급이 한 칸씩 내려간다(극한 포함) · 잔불 없음 · 이동속도 전역 0.5.
+> 판 길이 이봉분포 · 연간 판 수(`GamesPerYear`) · 표준 편성 예산(`SeasonFleet.EarnedPerMission`) · 수익 시간 계수 자(T20)와 통제 시각 ·
+> 진화 단가 3과 기여도 게이트 · T3 확률표 · 「극한 목표에 뿌린 물」 진단 · 사람 로그의 이동 몫과 도달 시각 · 겨울 값어치 · 사다리(첫 명령 시각)가
+> 전부 옛 규칙 위에 선다. **밸런스 벤치는 동결이다** — 이번에 돌린 것은 기능·체감 지표(판 제한 안 통제된 판 수 · 분당 새로 붙는/꺼지는 셀)뿐이고 점수·돈·상점 가격은
+> 다시 재지 않았다. 다시 잴 때는 `BENCH_SPEED_GLOBAL=1`로 옛 속도를 쓸 수 있지만 **진화 규칙은 옛 값으로 못 돌린다**(코드가 바뀌었다) — 옛 값과 대 보려면 `04c8d36`을 꺼내 돌릴 것.
+
+상세·가정 목록·전후 표·검사 결과는 **[docs/EXTINGUISH_STAGES.md](docs/EXTINGUISH_STAGES.md)**. 브랜치 `feat/extinguish-stages`(PR #4 위에 쌓음 — **머지 순서 #3 → #4 → 이 PR**).
+**Windows 릴리스:** `Builds/WindowsExtinguish_6000.3.21/ProjectBushfire.exe` (Unity 6000.3.21f1, 99MB, 경고 0 · 오류 0). 연차 5 확인 저장은 같은 폴더의 `ScooperCheck/ScooperCheck.cmd`로 연다.
+
+- **단계 진압.** 연소 셀이 맞은 물(`Cell.suppression` — 단위 = 셀당 살수량 200L, 옛 0~1 진행도가 아니다)이 쌓일수록 강도가 사다리를 내려오고(`FireGrid.CurrentIntensity`),
+  등급은 그 강도를 **기존 `SimConfig.GradeOf` 하나**로 읽는다(「물로 낮춘 등급」을 따로 계산하는 곳이 없다). 한 칸의 물 = 현행 표(낮음 1.25 · 중간 2.5 · 높음 6)
+  + **새 극한 칸 12**(2,400L · 가장 큼 · `suppressionWaterExtreme`). 칸 비용은 대역 안에서 강도에 비례(연속)하고 극한은 14,000 kW/m 이상에서 전액이다. 내려간 셀은 이웃에 주는 열도
+  (낮아진 강도 ÷ 자연 강도)만큼 준다. 물이 안 와도 불이 약해져 사다리 바닥에 닿으면 꺼진다(`AdvanceStates`). **물을 안 맞은 불은 옛 규칙과 비트까지 같다**(`suppression` 0이면 두 가지를 안 탄다).
+  `SuppressionWaterFor(등급)` = 한 칸의 물(0이 아니다) · `RemainingWaterLitres` = 끄는 데 남은 총량 · `FireTruck.SprayingExtremeTarget`은 실제로 물을 뿌린 틱에서 물이 닿기 전 목표가 극한인지 센다.
+- **항공.** 헬기 · 대형 공중급수기 · 스쿠퍼 물은 소방차와 같은 `ApplySuppressionWater`를 지나 1단계 규칙 그대로다. `DropWater`가 불에 닿으면 반경 안 안 탄 가연 셀을 기존 살수 수분 값(40)으로 적신다
+  (마르는 속도도 기존 값 · `WettedCount`에는 안 센다). 극한 셀이 물을 받으니 극한뿐인 반경에 떨어진 투하가 더는 0을 돌려주지 않는다(전에는 항공기가 틱마다 다시 겨눴다).
+- **화면.** 연소 셀 색 = 등급 색(`FirePalette.ColorFor(cell, grade)` — 극한 `igniting` · 높음 `burning` · 중간 둘의 중간 · 낮음 `smouldering` + 옛 진행도 페이드), 물 맞은 셀 위 흰 증기
+  (`steam` · `steamStrength` 0.65 · `steamSeconds` 0.9 **실시간** — 렌더러 소유 배열 둘이 `Cell.suppression`이 프레임 사이에 오른 것을 본다 → 시뮬에 필드 · 난수 · 시간 없음).
+- **이동속도.** `SimConfig.globalSpeedMultiplier` 0.5(임시) 한 값을 두 원시 함수(`Unit.MoveToward` · `AdvanceToward`)에서 정확히 한 번 곱한다(`EffectiveUnitSpeedScale` = 전역 × 개발 키 K/L). **이동에만** 걸린다 —
+  굴착 · 급수 지점 급수 · 호버 급수 · 재적재 · 살수는 그대로라 스쿠퍼 급수는 12초 → 24초, 긴급 이탈도 절반 속도다. 벤치는 애셋값을 따르고 `BENCH_SPEED_GLOBAL=1`로 핀한다(스쿠퍼의 급수 반복 검사는 출하 애셋의 배율을 사용).
+- **검사.** `Probe Water Ladder`(판을 안 돌림 · 수식 · 격자 등급 순서 · 열 출력 비율 · 자연 감쇠 · 결정성 · 투하 적심) · `Probe Fire Look`(등급 색 · 증기 · 팔레트 줄) · `Probe Unit Speeds (measured)`(이동 12종이 배율을 정확히 한 번 받는지) ·
+  `Measure Extinguish (as shipped)` / `(speed pinned 1.0)`(전후 측정 — 출하 설정 · 규칙 효과만) · `Validate Assets`(애셋 파일에서 새 값 줄을 직접 읽는다).
+- **죽은 값.** `smoulderThreshold` · `smoulderReigniteSeconds` · `smoulderHeatFraction` · `suppressionAt*`(이미 무효) — 「애셋에 있고 코드에 있는데 실행되지 않는 것」 표에 올렸다. 커버리지 「잔불」 행은 전제 없음으로 내렸고
+  「물 맞은 셀」 · 「등급 내림」 행이 그 자리를 맡는다.
+- **함정.** 새 직렬화 필드(`globalSpeedMultiplier` · `steam*`)는 애셋 파일에 줄을 **직접** 넣었다(CRLF 보존 — 없으면 코드 초기값이 조용히 적용값). `Validate Assets`가 파일을 읽어 확인하고, 일부러 한 줄을 지워 ✘가 나오는 것까지 봤다.
+  측정 도구: 배치 러너에서 `Start-Process -Wait` 금지(`-PassThru` + `WaitForExit()`), 미러 프로젝트에서 새 `.cs`를 만들면 미러가 만든 `.meta`를 메인으로 복사할 것, 인라인 heredoc 파이썬에 백슬래시 금지(파일로 써서 돌릴 것).
+
 ## 고정익 두 종류 확정 — 대형 공중급수기와 스쿠퍼 (2026-11-03)
 
-상세·급수 구간 목록·가정 목록·검사 결과는 **[docs/SCOOPER_AIRCRAFT.md](docs/SCOOPER_AIRCRAFT.md)**. 브랜치 `feat/scooper-aircraft`(PR #3 위에 쌓음 — **#3가 먼저 머지돼야 한다**). **밸런스 벤치는 동결이다** — 판을 돌려 점수·돈을 재지 않았고, 아래 스쿠퍼 수치는 전부 **임시**(툴팁에 「임시」, M5 밸런스에서 다시 본다). **최신 빌드는 `Builds/WindowsScooper_6000.3.21/ProjectBushfire.exe`**(릴리스 99MB · 경고/오류 0) — 사람 확인용 연차 5 저장은 같은 빌드 폴더의 `ScooperCheck/ScooperCheck.cmd`로 연다.
+상세·급수 구간 목록·가정 목록·검사 결과는 **[docs/SCOOPER_AIRCRAFT.md](docs/SCOOPER_AIRCRAFT.md)**. 브랜치 `feat/scooper-aircraft`(PR #3 위에 쌓음 — **#3가 먼저 머지돼야 한다**). **밸런스 벤치는 동결이다** — 판을 돌려 점수·돈을 재지 않았고, 아래 스쿠퍼 수치는 전부 **임시**(툴팁에 「임시」, M5 밸런스에서 다시 본다). **스쿠퍼 도입 빌드는 `Builds/WindowsScooper_6000.3.21/ProjectBushfire.exe`**(릴리스 99MB · 경고/오류 0) — 사람 확인용 연차 5 저장은 같은 빌드 폴더의 `ScooperCheck/ScooperCheck.cmd`로 연다.
 
 - **대형 공중급수기 = 기존 LAT.** 「물을 한 번 선으로 긋고 → 기지 귀환 → 재적재 → 명령 대기」가 코드대로임을 확인했고(`Aircraft.TickLineSpray`→`TickReturn`→`TickLoad`) 동작은 안 건드렸다. 상점·HUD·기체 이름만 바꿨다 — 내부 식별자(`AircraftKind.Lat` · `UpgradeKind.Lat`)와 진단 표의 「LAT」는 그대로.
 - **스쿠퍼(`AircraftKind.Scooper` · `UpgradeKind.Scooper` = 11, 둘 다 열거형 맨 끝).** 투하 선 한 번 → 투하(LAT과 같은 물 띠, 적재만 6,000L = 24칸) → 가장 가까운 급수 구간 입구로 → 구간을 활주하며 채움(달린 거리에 비례, 빈 탱크 12초) → 선으로 … 취소(긴급 이탈 `[X]`)하거나 판이 끝날 때까지. 탱크가 비면 멈춘 칸에서 이어 긋고 선 끝이면 처음으로 감는다. 연차 5 해금 · 12,000 · 최대 2단계(2단계 440,400 — M1 가격표와 같은 방식, `g = 14.5 × 2.6 − 1`) · 시간당 임차료. 가격 프로브 11품목 M1 값 그대로.
@@ -18,7 +50,7 @@
 
 **가격:** 첫 구매는 `a206713^`의 원래 base, 성장률은 `a206713` 총액으로 풀고 100점 단위로 반올림했다. 11품목 총액 3,404,010→3,403,800점(-210점, -0.0062%). 사용자 선택대로 마지막 레벨 차액 보정은 하지 않는다. ShopCatalog.asset을 직접 편집했고 Resave하지 않았다.
 
-**영수증:** 기존 MissionScore 값을 읽고 실제/표시 항등식을 검사한다. 합성 515건(음수 435), 저장 왕복 22회/173항목, 두 그래픽 프로세스 이어하기, 1920×1080 실제 펼침/접기와 1024×768 화면 검사가 통과했다. 저장 형식은 2 그대로다. **PR #3 시점의 빌드는 `Builds/WindowsM1_PlaytestFixes_6000.3.21/ProjectBushfire.exe`**(최신 빌드는 위 스쿠퍼 절), 릴리스 99MB, 경고/오류 0이다. 단계별 커밋을 기존 PR #3 하나에 추가하며 머지는 사람이 한다.
+**영수증:** 기존 MissionScore 값을 읽고 실제/표시 항등식을 검사한다. 합성 515건(음수 435), 저장 왕복 22회/173항목, 두 그래픽 프로세스 이어하기, 1920×1080 실제 펼침/접기와 1024×768 화면 검사가 통과했다. 저장 형식은 2 그대로다. **PR #3 시점의 빌드는 `Builds/WindowsM1_PlaytestFixes_6000.3.21/ProjectBushfire.exe`**, 릴리스 99MB, 경고/오류 0이다. 단계별 커밋을 기존 PR #3 하나에 추가하며 머지는 사람이 한다.
 
 ## ★ M1 — 게임 껍데기 (2026-10-24)
 
@@ -610,6 +642,9 @@ Light·Dark의 잡음 바닥이다.** 최대 확대에서는 반대로 Light가 
 | `WaterPointColor` | 급수점 사각(「가는 곳」) | 물줄기 선 · 항공기 적재 게이지(「지금 쓰는 중」) | 셋 다 「물」이라 뜻이 이어진다. 그대로 |
 | `RangeRingColor` | 선택 원 | 살수 사거리 원 | **일부러다.** 사거리 원 커밋에 「같은 색이라 한 식구 · 굵기로 가른다」. 툴팁(「작업 가능 범위 테두리」)은 선택 원 쪽을 안 덮는다. 그대로 |
 | `DangerZoneColor` | 위험 구역 채움 | 방화선 미리보기 경고색(앵커 안 걸릴 때) | 「경고」로 빌려 쓴 것. 주석에 「금지가 아니라 경고」. 그대로 |
+| `igniting` | 갓 붙은 셀(`Igniting` 한 틱) | **극한 등급 연소 셀**(2026-11 등급 색) | 가장 밝은 호박이라 「갓 붙음」과 「가장 센 불」이 같은 색 — 그 한 틱은 어차피 극한 취급이라 충돌이 없다. 불도저 색(0.95, 0.80, 0.15)과 거의 같아 불 안쪽 불도저의 대비가 떨어질 수 있다(육안 확인) |
+| `smouldering` | 잔불(`Smouldering` — 단계 진압 뒤 안 생긴다) | **낮음 등급 연소 셀** | 잔불이 안 생겨 비어 있던 색을 쓴다. 다시 잔불을 만들면 둘이 겹친다 |
+| `burning` | 옛 연소중 색 | **높음 등급** 연소 셀 | 같은 뜻 — 등급을 안 주는 옛 호출(`ColorFor(cell)`)은 높음 색을 돌려준다 |
 
 **반대 방향도 하나 있다** — 한 뜻에 항목 둘. 「선택」이 드래그 상자는
 `SelectionColor`(흰색), 선택 원은 `RangeRingColor`(하늘색)다. 안 고쳤다.
@@ -5917,6 +5952,9 @@ grep -rEn "(전부|모든|유일|하나뿐)" Assets/_Project/Scripts --include=*
 | `zoneFreeChaseAfterSeconds` | 소비처 **0곳**. 툴팁은 「구역에 불이 없으면 30초 뒤 구역을 벗어나 자유롭게 불을 찾아간다」인데 그 동작이 코드에 없다 — 소방차는 앵커 반경 `redeployRangeCells` 밖으로 스스로 안 나간다 | 위와 같다 | **안 건드렸다** |
 | `approachMarginCells` (2) · `minApproachCells` (3) | 소비처 **0곳**(2026-09-16). standoff가 「위험 반경 + 여유를 하한~사거리로 자름」에서 「사거리 끝」으로 바뀌며 죽었다 — `UnitManager.StandoffFor`. 접근자 `ApproachMarginCells` · `MinApproachCells`만 남아 있다 | standoff 진단(e867891) | **안 건드렸다** — 툴팁에 「소비처 0」을 적었다. 애셋에서 빼면 다른 필드의 직렬화를 흔든다 |
 | **물탱크 증설·살수 속도 개선의 `unlockYear`** | **반대 방향** — 애셋 파일에는 그 필드가 아예 없는데 런타임에는 4(경헬·중형 값)로 읽혔다. `ShopCatalog.cs`의 `DefaultItems()` 배열 순서가 애셋의 kind 저장 순서(0~10)와 달라서(경헬·중형이 인덱스 3·4, 물탱크·살수가 훨씬 뒤였다), Unity가 애셋에 없는 필드를 역직렬화할 때 "인덱스가 같은 DefaultItems() 원소"의 값을 물려받은 것이다 — 연차4 전까지 상점에서 안 팔리는 버그로, 벤치뿐 아니라 main(실제 게임)에서도 재현됐다 | Season Budget lap1이 물탱크·살수 0으로 나와서(2026-09-28) — `DefaultItems()`를 직접 호출해 unlockYear를 찍어 보니 코드는 정상(1)인데 애셋에서 로드하면 4였다 | 고쳤다 — `DefaultItems()` 순서를 kind 순으로 재배열, 애셋 11품목 전부에 unlockYear를 명시. `Validate Assets`에 `DefaultItems()[i].kind == i` 검사 추가(아래 「코딩 규칙」 4-1) |
+| `smoulderThreshold` (0.5) · `smoulderReigniteSeconds` (225) · `smoulderHeatFraction` (0.12) | **소비처가 사라졌다(2026-11)** — 잔불(`Smouldering`)은 물 경로(`ApplySuppressionWater`)에서만 생겼는데 단계 진압에서 물이 잔불을 더는 안 만든다. 상태 · 재발화 코드 · 팔레트 `smouldering` 색은 남았다(`smouldering` 색은 「낮음」 등급이 빌려 쓴다) | 소화 규칙 개편 | **안 건드렸다** — 열거형은 정수 직렬화라 지우면 흔들린다. 커버리지 「잔불」 행은 전제 없음으로 내렸다(전제를 두면 모든 벤치 끝줄에 ✘가 도배된다) |
+| 옛 `FireTruck.HoldingLine` | 2026-11 제거. 극한도 진화되므로 직전 살수의 극한 목표 여부는 `FireTruck.SprayingExtremeTarget`으로 센다 | 소화 규칙 개편 | 과거의 화선 유지와 현재의 극한 목표 진압은 뜻이 다르다 |
+| `suppressionAtLow/Moderate/High/Extreme` | `SuppressionEffectiveness`가 `ApplyWater`의 열 감소 인자에만 들어가는데 **연소 셀의 `heat`은 안 읽혀** 시뮬 효과가 없다(미착화 셀만 `heat`을 읽는다) | 소화 규칙 개편 조사 | **안 건드렸다** |
 
 > **덤프에 찍히는 것과 쓰이는 것은 다르다.** `DescribeBalance()`는 애셋의 값을
 > 그대로 읽어 찍으므로, **소비처가 0곳이어도 정상으로 보인다.** 「적용값을 확인했다」가
