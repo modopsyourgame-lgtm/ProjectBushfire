@@ -48,6 +48,7 @@ namespace Bushfire.EditorTools
             LadderHeatOutput(config, report, Check);
             LadderNaturalDecay(config, report, Check);
             LadderDeterminism(config, report, Check);
+            LadderDropWetting(config, report, Check);
 
             Object.DestroyImmediate(config);
 
@@ -405,6 +406,68 @@ namespace Bushfire.EditorTools
             check(burningAfterWater, "총량의 97%에서는 아직 안 꺼졌다(연소 그대로)");
             check(state == CellState.Suppressed, "물이 더 안 와도 불이 스스로 약해지면 쌓인 물이 마지막 칸을 채워 진화됨이 된다");
             check(!zombie, "강도 0인 채 타는 셀이 한 틱도 없었다");
+            report.AppendLine();
+        }
+
+        // ── F 항공 투하 둘레 적심 ─────────────────────────────────────────────────────────
+        private static void LadderDropWetting(SimConfig config, StringBuilder report, System.Action<bool, string> check)
+        {
+            report.AppendLine("── F 항공 투하 — 불에 물을 붓고 둘레 안 탄 셀을 적신다 ──");
+
+            FireGrid grid = MakeLadderGrid(config, 20000f, out int x, out int y);
+            if (grid == null) { check(false, "셀을 못 만들었다"); return; }
+
+            float radius = config.AerialDropRadiusCells;
+            float gain = config.SprayMoistureGain;
+            int box = Mathf.CeilToInt(radius) + 1;
+
+            float[,] before = new float[2 * box + 1, 2 * box + 1];
+            for (int dy = -box; dy <= box; dy++)
+                for (int dx = -box; dx <= box; dx++)
+                    before[dx + box, dy + box] = grid.MoistureAt(x + dx, y + dy);
+
+            int workBefore = grid.WettedCount;
+            int returned = grid.DropWater(new Vector2(x + 0.5f, y + 0.5f), radius, 900f);
+
+            int inside = 0, insideWet = 0, outside = 0, outsideChanged = 0, wrongAmount = 0;
+            for (int dy = -box; dy <= box; dy++)
+            {
+                for (int dx = -box; dx <= box; dx++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+
+                    Cell c = grid.GetCell(x + dx, y + dy);
+                    float delta = grid.MoistureAt(x + dx, y + dy) - before[dx + box, dy + box];
+                    bool inDisc = dx * dx + dy * dy <= radius * radius;
+                    bool dry = c.state == CellState.Unburnt && FireGrid.IsCellFlammable(c);
+
+                    if (inDisc && dry)
+                    {
+                        inside++;
+                        float expected = Mathf.Min(gain, 100f - before[dx + box, dy + box]);
+                        if (delta > 0f) insideWet++;
+                        if (Mathf.Abs(delta - expected) > 0.01f) wrongAmount++;
+                    }
+                    else if (!inDisc)
+                    {
+                        outside++;
+                        if (Mathf.Abs(delta) > 1e-6f) outsideChanged++;
+                    }
+                }
+            }
+
+            report.AppendLine($"  900L를 반경 {radius:F0}셀에 투하 → 반환 {returned} · 반경 안 안 탄 가연 셀 {inside}개 중 {insideWet}개가 젖음 (수분 +{gain:F0}) · 반경 밖 {outside}칸 중 변한 것 {outsideChanged}");
+
+            check(returned > 0 && grid.GetCell(x, y).suppression > 0f, "불 셀이 단계 진압의 물을 받았다");
+            check(inside > 0 && insideWet == inside && wrongAmount == 0, "반경 안 안 탄 가연 셀이 전부 기존 살수 수분 값만큼 젖었다");
+            check(outsideChanged == 0, "반경 밖은 안 젖었다");
+            check(grid.WettedCount == workBefore, "예방 살수 작업량(WettedCount)은 안 올랐다 — 점수 기여도 규칙은 안 바꾼다");
+
+            // 불이 없는 곳에 떨어지면 붓지 않고 0을 돌려준다(항공기가 다시 겨누는 약속).
+            FireGrid quiet = NewGrid(config);
+            float quietBefore = quiet.MoistureAt(10, 10);
+            int none = quiet.DropWater(new Vector2(10.5f, 10.5f), radius, 900f);
+            check(none == 0 && Mathf.Abs(quiet.MoistureAt(10, 10) - quietBefore) < 1e-6f, "불이 없는 곳 투하는 0을 돌려주고 아무것도 안 적신다");
             report.AppendLine();
         }
 

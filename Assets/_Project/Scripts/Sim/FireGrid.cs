@@ -1993,6 +1993,8 @@ namespace Bushfire.Sim
             public float needLitres, litresOnNeed;
             /// <summary>위와 같되 호출 직전 <b>극한이 아니던</b> 셀만. 옛 규칙의 「필요량 대비」와 같은 모집단이라 전후 비교가 된다.</summary>
             public float needLitresNonExtreme, litresOnNonExtreme;
+            /// <summary>이 투하가 적신 범위 안 안 탄 가연 셀 수(반경 투하만). 단계 진압 이전에는 늘 0이었다.</summary>
+            public int dryCellsWetted;
             /// <summary>받은 셀의 강도(kW/m) 합 — 호출 직전 / 직후.</summary>
             public float intensityBefore, intensityAfter;
         }
@@ -2070,8 +2072,9 @@ namespace Bushfire.Sim
             float radiusSqr = radiusCells * radiusCells;
 
             // 반경 안 연소 셀을 먼저 세어 물을 고르게 나눈다. 한 셀에 다 부으면
-            // 남는 물이 낭비되고, 나누면 넓게 진행도가 오른다.
+            // 남는 물이 낭비되고, 나누면 넓게 퍼진다.
             var targets = new List<int>();
+            List<int> dryCells = null;   // 반경 안 안 탄 가연 셀 — 투하가 불에 닿았을 때만 적신다
             int cx = Mathf.FloorToInt(center.x), cy = Mathf.FloorToInt(center.y);
 
             for (int oy = -r; oy <= r; oy++)
@@ -2086,12 +2089,17 @@ namespace Bushfire.Sim
                     int i = ny * Width + nx;
                     CellState st = cells[i].state;
                     if (st != CellState.Burning && st != CellState.Igniting &&
-                        st != CellState.Smouldering) continue;
+                        st != CellState.Smouldering)
+                    {
+                        if (st == CellState.Unburnt && IsCellFlammable(cells[i])) (dryCells ??= new List<int>()).Add(i);
+                        continue;
+                    }
 
                     targets.Add(i);
                 }
             }
 
+            // 불이 없으면 붓지 않고 돌아간다 — 항공기가 다시 겨누게 하는 약속이라 안 적신다.
             if (targets.Count == 0) return 0;
 
             float perCell = litres / targets.Count;
@@ -2113,8 +2121,26 @@ namespace Bushfire.Sim
                 if (RecordAerial) NoteAerialCell(i, perCell, before, ref record);
             }
 
-            if (RecordAerial) aerialLog.Add(record);
+            // 투하 범위 둘레의 안 탄 셀도 젖는다 — 수분을 올려 한동안 열을 덜 받고 잘 안 붙는다. 마르면 원래대로
+            // (살수 수분 값 · 수분이 마르는 속도 모두 기존 값이다). 예방 살수 작업량(WettedCount)에는 안 센다 —
+            // 항공 투하가 점수 기여도를 올리는 규칙 변경은 이번 범위가 아니다.
+            if (dryCells != null)
+                foreach (int i in dryCells) WetUnburntCell(i, config.SprayMoistureGain);
+
+            if (RecordAerial)
+            {
+                record.dryCellsWetted = dryCells != null ? dryCells.Count : 0;
+                aerialLog.Add(record);
+            }
+
             return extinguished;
+        }
+
+        /// <summary>안 탄 셀의 수분만 올린다. 작업량 계수(WettedCount)를 안 건드린다.</summary>
+        private void WetUnburntCell(int i, float moistureGain)
+        {
+            cells[i].moisture = Mathf.Clamp(cells[i].moisture + moistureGain, 0f, 100f);
+            dirty = true;
         }
 
         /// <summary>
