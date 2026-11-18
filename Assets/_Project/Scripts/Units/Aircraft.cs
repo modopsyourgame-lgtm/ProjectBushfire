@@ -438,7 +438,7 @@ namespace Bushfire.Units
             }
             else
             {
-                // LAT는 물이다. 지금 타는 셀에는 진화 진행도를, 안 탄 셀에는 수분을 준다.
+                // LAT는 물이다. 지금 타는 셀에는 단계 진압의 물을, 안 탄 셀에는 수분을 준다.
                 oneCell[0] = cell;
                 grid.DropWaterLine(oneCell, config.LatLineWidth,
                                    config.LatLitresPerCell, config.LatMoistureGain,

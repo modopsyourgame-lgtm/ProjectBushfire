@@ -104,7 +104,7 @@ namespace Bushfire.EditorTools
             public bool line;
             public float litres;
             public int targets, extinguished, steppedDown, extremeTargets;
-            public float need, litresOnNeed, intensityBefore, intensityAfter;
+            public float need, litresOnNeed, needNonExtreme, litresOnNonExtreme, intensityBefore, intensityAfter;
         }
 
         /// <summary>
@@ -150,6 +150,8 @@ namespace Bushfire.EditorTools
                 d.extremeTargets += r.extremeTargets;
                 d.need += r.needLitres;
                 d.litresOnNeed += r.litresOnNeed;
+                d.needNonExtreme += r.needLitresNonExtreme;
+                d.litresOnNonExtreme += r.litresOnNonExtreme;
                 d.intensityBefore += r.intensityBefore;
                 d.intensityAfter += r.intensityAfter;
                 return d;
@@ -301,8 +303,9 @@ namespace Bushfire.EditorTools
         private static void AppendExtinguishDrops(StringBuilder report, Dictionary<int, ExtinguishRun[]> all)
         {
             report.AppendLine("── ② 항공기 투하 한 번이 낸 일 (한 번 = 헬기 1회 / 선 살수는 한 번 긋는 통과) ──");
-            report.AppendLine("  필요량 대비 = 끌 수 있는 상태였던 셀이 받은 물 ÷ 그 셀들의 남은 필요 물. 강도 감소 = 받은 셀 강도 합이 줄어든 비율.");
-            report.AppendLine("  연차   종류          투하 수   받은 연소 셀   끈 셀   등급 내림 셀   극한 셀   필요량 대비   강도 감소   받은 물(L)");
+            report.AppendLine("  필요량 대비 = 끌 수 있는 상태였던 셀이 받은 물 ÷ 그 셀들의 남은 필요 물(끄는 데 드는 총량). 강도 감소 = 받은 셀 강도 합이 줄어든 비율.");
+            report.AppendLine("  (극한 제외) = 투하 직전 극한이 아니던 셀만 — 옛 규칙의 「필요량 대비」와 같은 모집단이다. 옛 규칙에서는 극한 셀의 필요 물이 0이라 (전체)와 (극한 제외)가 같았다.");
+            report.AppendLine("  연차   종류          투하 수   받은 연소 셀   끈 셀   등급 내림 셀   극한 셀   필요량 대비(전체)   (극한 제외)   강도 감소   받은 물(L)");
 
             foreach (int year in ExtinguishYears)
             {
@@ -325,13 +328,15 @@ namespace Bushfire.EditorTools
                     if (group.Count == 0) continue;
 
                     double need = group.Sum(d => (double)d.need), onNeed = group.Sum(d => (double)d.litresOnNeed);
+                    double needNx = group.Sum(d => (double)d.needNonExtreme), onNx = group.Sum(d => (double)d.litresOnNonExtreme);
                     double before = group.Sum(d => (double)d.intensityBefore), after = group.Sum(d => (double)d.intensityAfter);
                     report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "  {0,4}   {1}  {2,5}    {3,9:F1}      {4,6:F2}   {5,8:F2}       {6,6:F2}   {7,8:F1}%    {8,7:F1}%   {9,8:F0}",
+                        "  {0,4}   {1}  {2,5}    {3,9:F1}      {4,6:F2}   {5,8:F2}       {6,6:F2}   {7,12:F1}%      {8,9:F1}%    {9,7:F1}%   {10,8:F0}",
                         year, name, group.Count,
                         group.Average(d => (double)d.targets), group.Average(d => (double)d.extinguished),
                         group.Average(d => (double)d.steppedDown), group.Average(d => (double)d.extremeTargets),
                         need > 0 ? 100.0 * onNeed / need : 0,
+                        needNx > 0 ? 100.0 * onNx / needNx : 0,
                         before > 0 ? 100.0 * (before - after) / before : 0,
                         group.Average(d => (double)d.litres)));
                 }

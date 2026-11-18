@@ -281,7 +281,7 @@ namespace Bushfire.Sim
         [Tooltip("LAT 속도(셀/시뮬초). 0이면 공통 기본값.")]
         [SerializeField] private float latSpeedCellsPerSecond = 0f;
 
-        [Tooltip("헬기 물 투하 한 번이 올리는 진화 진행도(L 기준).\n" +
+        [Tooltip("헬기 물 투하 한 번의 반경(셀). 반경 안 연소 셀에 탱크의 물을 고르게 나눠 붓는다 — 단계 진압 규칙 그대로.\n" +
                  "탱크를 한 번에 비운다 — 왕복 대기가 실제 제약이다.")]
         [SerializeField] private float aerialDropRadiusCells = 2f;
 
@@ -713,31 +713,41 @@ namespace Bushfire.Sim
         [SerializeField] private float intensityHighThreshold = 3000f;
         [SerializeField] private float intensityExtremeThreshold = 7000f;
 
-        [Header("진화 — 필요 물량")]
-        // 한 셀을 완전히 끄는 데 드는 물 = Spray Water Per Cell × 아래 배수.
-        // 0이면 그 등급은 진화 불가다(물이 닿기 전에 증발).
-        [Tooltip("낮음 등급: 1.25면 250L.")]
-        [SerializeField] private float suppressionWaterLow = 1.25f;
-
-        [Tooltip("중간 등급: 2.5면 500L. 초지·관목이 너무 쉽게 꺼지지 않도록.")]
-        [SerializeField] private float suppressionWaterModerate = 2.5f;
-
-        [Tooltip("높음 등급: 6이면 1200L. 여러 대가 붙어야 감당된다.")]
-        [SerializeField] private float suppressionWaterHigh = 6f;
-
-        // 0 = 진화 불가. 기획서 원래 설계다 — 극한 화선은 못 끄고 앞을 막는 수밖에 없다.
+        [Header("진화 — 단계 진압 (물이 쌓이면 강도 등급이 한 칸씩 내려간다)")]
+        // <b>단계 진압 (2026-11).</b> 연소 셀에 물이 쌓일수록 그 셀의 강도(kW/m)가 낮아지고, 등급은 낮아진
+        // 강도를 기존 등급 함수(GradeOf)에 넣어 그대로 읽는다 — 「물로 낮춘 등급」을 따로 계산하는 곳이 없다.
+        // 극한 → 높음 → 중간 → 낮음 → 꺼짐. 아래 네 값은 <b>그 등급에서 한 칸 내려가는 데 드는 물</b>이고
+        // 단위는 Spray Water Per Cell(셀당 살수량)이다. 낮음의 한 칸은 곧 꺼짐이다.
         //
-        // 15(3,000L)로 열어 봤다가 되돌렸다. 산수로 불가능하다: 극한 옆에서는 위험도가
-        // 초당 100씩 올라 1초면 죽는데, 살수 250L/s로는 250L밖에 못 붓는다.
-        // 필요량의 12분의 1이다. 실측에서도 물 4,560L를 남긴 채 소실된 로그만 나왔다.
+        // 한 칸의 비용은 등급 대역 안에서 강도에 비례해 나눈다 — 대역 위쪽에서 시작하면 한 칸 전액,
+        // 아래쪽이면 그 일부다. 그래서 물이 쌓이는 동안 강도는 끊기지 않고 부드럽게 내려간다.
         //
-        // 열었던 두 이유도 사라졌다:
-        //   "비화 때문에 판이 안 끝난다" → 화선 통제 판정(ActiveFrontCells)으로 해결됐다.
-        //   "초반에 잡으면 가능해야 한다" → 이미 성립한다. 극한은 불이 커진 뒤의 등급이라
-        //   초반에 잡으면 그 셀은 낮음/중간이다.
-        [SerializeField] private float suppressionWaterExtreme = 0f;
+        // <b>옛 규칙(이 시점 이전 모든 밸런스 실측)은 이렇지 않았다.</b> 등급별 값은 「그 셀을 한 번에 완전히
+        // 끄는 물」이었고, 극한은 0 = 진화 불가(물이 증발)였다. 낮음·중간·높음 값은 그대로 두고 칸 비용으로
+        // 읽는다 — 그래서 중간 셀을 끄는 총량은 옛 500L가 아니라 500 + 250L, 높음은 옛 1,200L가 아니라
+        // 1,200 + 500 + 250L이다(단계별로 다 내려야 꺼지므로). 극한 칸은 새로 둔 값이다.
+        [Tooltip("낮음 → 꺼짐. 1.25면 250L.")]
+        [Min(0.05f)] [SerializeField] private float suppressionWaterLow = 1.25f;
 
-        [Tooltip("진화 진행도가 이 값을 넘으면 불길이 잡혀 잔불이 된다.")]
+        [Tooltip("중간 → 낮음. 2.5면 500L.")]
+        [Min(0.05f)] [SerializeField] private float suppressionWaterModerate = 2.5f;
+
+        [Tooltip("높음 → 중간. 6이면 1200L. 여러 대가 붙어야 감당된다.")]
+        [Min(0.05f)] [SerializeField] private float suppressionWaterHigh = 6f;
+
+        // 극한 → 높음. <b>가장 큰 칸이다.</b> 새로 둔 값이라 근거는 「높음의 두 배」뿐이다(가정 목록).
+        // 극한도 이제 내려가지만 큰 불은 소방차 한두 대로는 감당이 안 되고 항공 투하가 값을 한다.
+        //
+        // 옛 설명(2026-11 이전): 0 = 진화 불가 — 15(3,000L)로 열어 봤다가 되돌렸다. 「극한 옆에서는 위험도가
+        // 초당 100씩 올라 1초면 죽는데 살수 250L/s로는 필요량의 12분의 1밖에 못 붓는다」가 이유였다.
+        // 칸 단위로 쪼개면 그 산수가 통째로 필요량이 아니라 「한 칸」이 되고, 아무리 부어도 안 변하던 불이
+        // 부은 만큼은 내려간다. 위험 구역 안 유량(Holding Spray Litres Per Second)과 방어 살수는 안 건드렸다.
+        [Tooltip("극한 → 높음. 12면 2400L. 가장 큰 칸이다(새로 둔 값 — 높음의 두 배).")]
+        [Min(0.05f)] [SerializeField] private float suppressionWaterExtreme = 12f;
+
+        // 아래 셋은 <b>죽은 값</b>이다(2026-11) — 물이 더는 잔불을 만들지 않는다. 잔불 상태와 재발화 코드는
+        // 남아 있지만 아무도 그 상태로 만들지 않아 도는 일이 없다. 지우면 애셋 직렬화가 흔들려 남겼다.
+        [Tooltip("(죽은 값) 옛 규칙에서 진화 진행도가 이 값을 넘으면 잔불이 됐다. 단계 진압에서는 안 쓰인다.")]
         [Range(0.1f, 0.95f)]
         [SerializeField] private float smoulderThreshold = 0.5f;
 
@@ -745,7 +755,7 @@ namespace Bushfire.Sim
         [Range(0f, 1f)]
         [SerializeField] private float smoulderHeatFraction = 0.12f;
 
-        [Tooltip("잔불을 방치했을 때 재발화까지 걸리는 시간(초).")]
+        [Tooltip("(죽은 값) 잔불을 방치했을 때 재발화까지 걸리는 시간(초). 잔불이 안 생기므로 안 쓰인다.")]
         [SerializeField] private float smoulderReigniteSeconds = 225f;
 
         [Header("강도 게이트 — 진화 효율")]
@@ -841,12 +851,12 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float sprayDampRadiusCells = 2f;
 
-        // 못 끄는 등급에 뿌릴 때는 유량을 낮춘다. 진화 진행도를 쌓는 것이 아니라
-        // 물커튼을 유지하는 것이므로 같은 유량을 쓸 이유가 없다.
+        // 위험 구역 안에서는 같은 물줄기를 차체 보호와 화선 쪽으로 나눠 쓰므로 유량을 낮춘다.
+        // (단계 진압 이전에는 못 끄는 등급에 뿌릴 때도 이 유량이었다 — 물커튼 유지였다.)
         //
         // 이 값이 곧 "마을 앞을 몇 초 지킬 수 있나"를 정한다. 실측에서 진화용 유량
         // (약 180L/s)을 그대로 쓰자 5,000L가 36초에 바닥났다.
-        [Tooltip("위험 구역 안에서 쓰는 물(L/초). 화선 유지와 위험 구역 내 진화 모두.\n" +
+        [Tooltip("위험 구역 안에서 쓰는 물(L/초). 극한 옆처럼 위험 구역 안에서 하는 진화 모두.\n" +
                  "물탱크 나누기 이 값이 버틸 수 있는 시간이다 — 5,000L에 60이면 83초.\n" +
                  "낮추면 오래 지키고, 높이면 금방 물이 떨어진다.")]
         [Min(1f)]
@@ -2264,7 +2274,7 @@ namespace Bushfire.Sim
         /// <summary>기여도 게이트가 1.0에 닿는 작업량. 덤프·툴팁 표시용.</summary>
         public float ContributionReferenceCells => contributionReferenceCells;
 
-        /// <summary>극한 등급 진화 물량 배수. 0이면 진화 불가.</summary>
+        /// <summary>극한 → 높음 한 칸의 물(셀당 살수량의 배수). 단계 진압 이후 0이 아니다 — 극한도 내려간다.</summary>
         public float SuppressionWaterExtremeMultiplier => suppressionWaterExtreme;
 
         /// <summary>
@@ -2292,10 +2302,13 @@ namespace Bushfire.Sim
                           $"2건 미션 {TwoIgnitionMission} · 3건 미션 {ThreeIgnitionMission} · " +
                           $"램프 {IgnitionRampMissions}판");
 
+            // 단계 진압: 한 칸 = 그 등급에서 한 등급 내려가는 물(셀당 살수량의 배수). 낮음의 한 칸은 곧 꺼짐이다.
             sb.AppendLine($"[밸런스] 진화: 단가 {PointsPerSuppressedCell:G} / " +
                           $"기여도기준 {ContributionReferenceCells:G} / " +
-                          $"극한배수 {SuppressionWaterExtremeMultiplier:G}" +
-                          (SuppressionWaterExtremeMultiplier <= 0f ? " (극한 진화 불가)" : ""));
+                          $"단계 진압 한 칸(×{SprayWaterPerCell:G}L) 낮음 {StepWaterUnits(FireIntensityGrade.Low):G} · " +
+                          $"중간 {StepWaterUnits(FireIntensityGrade.Moderate):G} · " +
+                          $"높음 {StepWaterUnits(FireIntensityGrade.High):G} · " +
+                          $"극한 {StepWaterUnits(FireIntensityGrade.Extreme):G}");
 
             // 목표 선택은 "왜 저기로 갔지?"가 가장 자주 나오는 곳이다. 값이 안 먹는
             // 함정에 네 번 걸렸으므로 적용값을 직접 찍는다.
@@ -2466,22 +2479,106 @@ namespace Bushfire.Sim
             return FireIntensityGrade.Low;
         }
 
+        /// <summary>
+        /// 등급 경계(kW/m). 등급을 정하는 곳은 <see cref="GradeOf"/> 하나다 — 이 셋은 단계 진압 사다리의 눈금과
+        /// 검사가 읽는 값이지 등급을 따로 계산하라는 것이 아니다.
+        /// </summary>
+        public float GradeThresholdModerate => intensityModerateThreshold;
+        public float GradeThresholdHigh => intensityHighThreshold;
+        public float GradeThresholdExtreme => intensityExtremeThreshold;
+
         public float SmoulderThreshold => smoulderThreshold;
         public float SmoulderHeatFraction => smoulderHeatFraction;
         public float SmoulderReigniteSeconds => smoulderReigniteSeconds;
 
-        /// <summary>한 셀 완전 진화에 필요한 물(L). 0을 반환하면 진화 불가.</summary>
-        public float SuppressionWaterFor(FireIntensityGrade grade)
-        {
-            float multiplier = grade switch
-            {
-                FireIntensityGrade.Low => suppressionWaterLow,
-                FireIntensityGrade.Moderate => suppressionWaterModerate,
-                FireIntensityGrade.High => suppressionWaterHigh,
-                _ => suppressionWaterExtreme,
-            };
+        // ── 단계 진압 사다리 ─────────────────────────────────────────────
+        // 연소 셀의 강도(kW/m)를 한 줄 사다리 위의 자리로 본다. 사다리의 눈금은 등급 경계(500 · 3000 · 7000)고
+        // 칸 비용은 위 표(낮음 1.25 · 중간 2.5 · 높음 6 · 극한 12 — 단위는 셀당 살수량)다.
+        //
+        //   자리(물 단위)  0 ─ 낮음 ─ 1.25 ─ 중간 ─ 3.75 ─ 높음 ─ 9.75 ─ 극한 ─ 21.75
+        //   강도(kW/m)     0 ─ 500 ──────── 3000 ────────── 7000 ───────── 14000 이상
+        //
+        // 셀이 가진 물이 쌓이면(Cell.suppression, 단위 그대로) 자리가 그만큼 내려가고, 내려간 자리를 강도로
+        // 되돌린 값이 그 셀의 현재 강도다. 등급은 그 강도를 GradeOf에 넣어 읽는다 — 등급을 정하는 곳은 여전히
+        // GradeOf 하나다. 극한 칸의 꼭대기는 강도 14,000(= 극한 경계의 두 배)에서 전액이고, 그보다 약한 극한은
+        // 비례해 싸다. 이렇게 해야 사다리가 경계에서 끊기지 않아, 자연 감쇠로 경계를 넘는 셀이 갑자기 뛰지 않는다.
 
-            return multiplier <= 0f ? 0f : SprayWaterPerCell * multiplier;
+        /// <summary>사다리 한 칸 비용의 하한(단위). 0이면 그 칸이 공짜라 사다리가 무너진다.</summary>
+        private const float MinLadderStepUnits = 0.05f;
+
+        /// <summary>
+        /// 그 등급에서 한 칸 내려가는 데 드는 물(단위 = <see cref="SprayWaterPerCell"/>).
+        /// 낮음의 한 칸은 곧 꺼짐이다.
+        /// </summary>
+        public float StepWaterUnits(FireIntensityGrade grade) => Mathf.Max(MinLadderStepUnits, grade switch
+        {
+            FireIntensityGrade.Low => suppressionWaterLow,
+            FireIntensityGrade.Moderate => suppressionWaterModerate,
+            FireIntensityGrade.High => suppressionWaterHigh,
+            _ => suppressionWaterExtreme,
+        });
+
+        /// <summary>그 등급에서 한 칸 내려가는 데 드는 물(L). 0이 아니다 — 극한도 내려간다.</summary>
+        public float SuppressionWaterFor(FireIntensityGrade grade) =>
+            SprayWaterPerCell * StepWaterUnits(grade);
+
+        /// <summary>
+        /// 이 강도(kW/m)의 불을 <b>완전히 끄는 데</b> 드는 물(단위). 사다리 위의 자리다.
+        /// 강도가 0이면 0 — 이미 꺼진 것과 같다.
+        /// </summary>
+        public float LadderUnitsFor(float intensity)
+        {
+            if (intensity <= 0f) return 0f;
+
+            float t1 = intensityModerateThreshold;
+            float t2 = Mathf.Max(t1 + 1f, intensityHighThreshold);
+            float t3 = Mathf.Max(t2 + 1f, intensityExtremeThreshold);
+            float low = StepWaterUnits(FireIntensityGrade.Low);
+            float moderate = StepWaterUnits(FireIntensityGrade.Moderate);
+            float high = StepWaterUnits(FireIntensityGrade.High);
+            float extreme = StepWaterUnits(FireIntensityGrade.Extreme);
+
+            if (intensity < t1) return low * intensity / Mathf.Max(1f, t1);
+
+            float atModerate = low;
+            if (intensity < t2) return atModerate + moderate * (intensity - t1) / (t2 - t1);
+
+            float atHigh = atModerate + moderate;
+            if (intensity < t3) return atHigh + high * (intensity - t2) / (t3 - t2);
+
+            float atExtreme = atHigh + high;
+            return atExtreme + extreme * Mathf.Clamp01((intensity - t3) / t3);
+        }
+
+        /// <summary>
+        /// 자연 강도 <paramref name="naturalIntensity"/>인 불이 물을 <paramref name="spentUnits"/>(단위)만큼
+        /// 맞은 뒤의 강도(kW/m). 물이 0이면 자연 강도 그대로고, 사다리 바닥까지 내려가면 0(꺼짐)이다.
+        /// 물이 늘수록 줄기만 한다.
+        /// </summary>
+        public float WaterLoweredIntensity(float naturalIntensity, float spentUnits)
+        {
+            if (naturalIntensity <= 0f || spentUnits <= 0f) return naturalIntensity;
+
+            float t1 = intensityModerateThreshold;
+            float t2 = Mathf.Max(t1 + 1f, intensityHighThreshold);
+            float t3 = Mathf.Max(t2 + 1f, intensityExtremeThreshold);
+            float low = StepWaterUnits(FireIntensityGrade.Low);
+            float moderate = StepWaterUnits(FireIntensityGrade.Moderate);
+            float high = StepWaterUnits(FireIntensityGrade.High);
+
+            float total = LadderUnitsFor(naturalIntensity);
+            float p = total - spentUnits;   // 남은 자리
+            if (p <= 0f) return 0f;
+
+            float atModerate = low;
+            float atHigh = atModerate + moderate;
+            float atExtreme = atHigh + high;
+
+            // 극한 칸 안 — 강도는 이 셀의 자연 강도에서 극한 경계까지 선형으로 내려간다.
+            if (p >= atExtreme) return t3 + (naturalIntensity - t3) * (p - atExtreme) / (total - atExtreme);
+            if (p >= atHigh) return t2 + (t3 - t2) * (p - atHigh) / high;
+            if (p >= atModerate) return t1 + (t2 - t1) * (p - atModerate) / moderate;
+            return t1 * p / low;
         }
 
         /// <summary>등급별 살수 효율. 강도가 높을수록 물이 닿아도 소용이 없다.</summary>

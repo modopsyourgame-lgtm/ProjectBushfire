@@ -35,7 +35,12 @@ namespace Bushfire.Sim
         /// <summary>연소 잔여 시간(초). 0 이하가 되면 소진.</summary>
         public float burnTimer;
 
-        /// <summary>진화 진행도 0~1. 1이 되면 완전 진화, 중간에 멈추면 잔불로 남는다.</summary>
+        /// <summary>
+        /// 이 셀이 맞은 물의 누계. 단위는 <see cref="SimConfig.SprayWaterPerCell"/>(셀당 살수량)이다 —
+        /// 200L를 맞았으면 1. 쌓일수록 강도가 사다리를 내려오고(<see cref="FireGrid.CurrentIntensity"/>),
+        /// 그 불을 끄는 데 드는 물(<see cref="SimConfig.LadderUnitsFor"/>)에 닿으면 진화된다.
+        /// 옛 규칙에서는 0~1 진행도였다(1 = 진화, 중간에 멈추면 잔불) — 뜻이 바뀌었다.
+        /// </summary>
         public float suppression;
 
         /// <summary>잔불이 재발화하기까지 남은 시간(초).</summary>
@@ -68,7 +73,8 @@ namespace Bushfire.Sim
         /// <summary>
         /// 살수로 열 출력이 눌려 있는 남은 시간(시뮬 초).
         /// 매 틱 갱신되므로 물을 끊으면 곧바로 0이 되어 원래 출력으로 돌아간다.
-        /// 진화가 불가능한 극한 셀도 이 값으로 확산만은 늦출 수 있다.
+        /// 물을 맞아 강도가 내려간 영구적인 효과(<see cref="suppression"/>)와는 별개로,
+        /// 지금 물줄기가 닿고 있는 동안만 더해지는 눌림이다.
         /// </summary>
         public float sprayDampSeconds;
 

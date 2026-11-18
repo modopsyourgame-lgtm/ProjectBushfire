@@ -1491,8 +1491,7 @@ namespace Bushfire
             // 살수 조준 중임을 화면에서 반드시 알 수 있어야 한다.
             if (sprayAimMode)
             {
-                // 조준 대상의 강도와 필요 물량을 미리 보여준다. 극한이면 헛수고라는 걸
-                // 물을 쓰기 전에 알아야 한다.
+                // 조준 대상의 강도와 끄는 데 남은 물, 한 단계 내리는 물을 미리 보여준다.
                 string target = "목표 셀을 좌클릭";
                 if (hasHoveredCell)
                 {
@@ -1506,11 +1505,8 @@ namespace Bushfire
                     else if (cell.state == CellState.Burning || cell.state == CellState.Igniting ||
                              cell.state == CellState.Smouldering)
                     {
-                        float required = config.SuppressionWaterFor(grade);
-                        target = required > 0f
-                            ? $"[{FireIntensityNames.Of(grade)}] 남은 물량 " +
-                              $"{required * (1f - cell.suppression):N0}L"
-                            : $"[{FireIntensityNames.Of(grade)}] 진화 불가 — 앞을 막을 것";
+                        target = $"[{FireIntensityNames.Of(grade)}] 끄는 데 " +
+                                 $"{grid.RemainingWaterLitres(cell):N0}L · 한 단계 {config.SuppressionWaterFor(grade):N0}L";
                     }
                 }
 
@@ -1563,11 +1559,8 @@ namespace Bushfire
                 // 방어 살수 중이면 물이 곧 생존 시간이다. 남은 물과 지속 시간을 같이
                 // 보여줘야 "물이 바닥나기 전에 뺀다"는 판단이 선다.
                 if (unit is Units.FireTruck { DefensiveSpray: true } defended)
-                    margin += defended.HoldingLine
-                        ? $" · 화선 유지 중 물 {defended.Water:N0}L " +
-                          $"(약 {defended.DefensiveSecondsLeft:F0}초)"
-                        : $" · 방어 살수 중 물 {defended.Water:N0}L " +
-                          $"(약 {defended.DefensiveSecondsLeft:F0}초)";
+                    margin += $" · 방어 살수 중 물 {defended.Water:N0}L " +
+                              $"(약 {defended.DefensiveSecondsLeft:F0}초)";
 
                 // 라벨이 아니라 버튼이다. 위험한 유닛을 화면에서 찾아 헤매지 않도록
                 // 클릭하면 그 유닛을 선택하고 카메라를 옮긴다. 자동 후퇴가 없으니
@@ -1627,13 +1620,16 @@ namespace Bushfire
                 cell.state == CellState.Smouldering)
             {
                 float intensity = grid.CurrentIntensity(cell);
+                float natural = grid.NaturalIntensity(cell);
                 FireIntensityGrade grade = config.GradeOf(intensity);
-                float required = config.SuppressionWaterFor(grade);
 
-                GUILayout.Label($"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
-                GUILayout.Label(required > 0f
-                    ? $"진화 {cell.suppression * 100f:F0}%  (총 {required:N0}L 필요)"
-                    : "진화 불가 — 물이 증발한다");
+                // 물을 맞았으면 자연 강도에서 얼마나 내려왔는지도 같이 보인다.
+                GUILayout.Label(cell.suppression > 0f
+                    ? $"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]  (물 맞기 전 {natural:N0})"
+                    : $"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
+                GUILayout.Label(
+                    $"끄는 데 {grid.RemainingWaterLitres(cell):N0}L 남음  " +
+                    $"(한 단계 {config.SuppressionWaterFor(grade):N0}L · 지금까지 {cell.suppression * config.SprayWaterPerCell:N0}L)");
 
                 if (cell.state == CellState.Smouldering)
                     GUILayout.Label($"잔불 — {cell.reigniteTimer:F0}초 후 재발화");

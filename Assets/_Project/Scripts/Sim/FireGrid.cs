@@ -300,8 +300,11 @@ namespace Bushfire.Sim
             return true;
         }
 
-        /// <summary>현재 화재선 강도(kW/m). 연소중이 아니면 0.</summary>
-        public float CurrentIntensity(in Cell cell)
+        /// <summary>
+        /// 물을 맞기 전의 화재선 강도(kW/m) — 연료가 타는 대로의 값이다. 연소중이 아니면 0.
+        /// 등급·열 출력·사다리의 기준이고, 시간이 지나면 연소 진행도를 따라 줄기만 한다.
+        /// </summary>
+        public float NaturalIntensity(in Cell cell)
         {
             if (cell.fuel == null) return 0f;
 
@@ -315,6 +318,20 @@ namespace Bushfire.Sim
 
             float progress = 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds);
             return cell.peakIntensity * config.BurnOutputFraction(progress) * scale;
+        }
+
+        /// <summary>
+        /// 현재 화재선 강도(kW/m). 연소중이 아니면 0.
+        ///
+        /// <b>물이 낮춘 값이다.</b> 셀이 맞은 물(<see cref="Cell.suppression"/>)만큼 사다리를 내려온 강도라서,
+        /// 등급은 이 값을 <see cref="SimConfig.GradeOf"/>에 넣어 읽는다 — 「물로 낮춘 등급」을 따로 계산하는
+        /// 곳이 없다. 물을 안 맞은 셀은 <see cref="NaturalIntensity"/>와 같다(비트까지).
+        /// </summary>
+        public float CurrentIntensity(in Cell cell)
+        {
+            float natural = NaturalIntensity(cell);
+            if (natural <= 0f || cell.suppression <= 0f) return natural;
+            return config.WaterLoweredIntensity(natural, cell.suppression);
         }
 
         public float IntensityAt(int x, int y) =>
@@ -1020,16 +1037,11 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 진화 가능한 가장 가까운 불을 찾는다. 극한 등급은 물이 증발하므로 제외한다.
-        /// 소방차가 한 셀을 끄고 다음 불로 스스로 옮겨갈 때 쓴다.
-        /// </summary>
-        /// <summary>
         /// 사거리 안에서 '곧 착화될' 미착화 셀을 찾는다. 간접공격(확산 억제) 목표다.
         ///
-        /// 극한 화선은 물을 부어도 증발해서 못 끈다. 그럴 때 실제 소방은 불을 끄는 대신
-        /// 앞쪽 미착화 지역에 물을 뿌려 착화를 늦춘다. 진화가 불가능하다고 손 놓고
-        /// 있으면 안 된다 — 실측에서 소방차가 "극한이라 불가"로 대기만 하며
-        /// 진화 3셀에 멈춰 있었다.
+        /// 큰 불은 물을 부어도 한 칸 내려가는 데 오래 걸려 직접 끄는 것이 따라가지 못할 때가 있다. 그럴 때
+        /// 실제 소방은 앞쪽 미착화 지역에 물을 뿌려 착화를 늦춘다. (단계 진압 이전에는 극한이 못 끄는 등급이라
+        /// 소방차가 "극한이라 불가"로 대기만 하며 진화 3셀에 멈춘 적이 있어 이 자리가 생겼다.)
         ///
         /// 열 축적이 착화 임계에 가장 가까운 셀을 고른다. 거기가 다음에 붙을 자리이므로
         /// 수분을 넣어 가장 크게 벌 수 있는 지점이다.
@@ -1177,7 +1189,7 @@ namespace Bushfire.Sim
 
         /// <summary>
         /// 살수 감쇠 계기 — 이웃으로 실제 전달된 열의 누계와, 감쇠(sprayHeatDampFactor)가 없었다면
-        /// 더 갔을 열의 누계. 막은 열은 <b>열원 셀의 등급</b>으로 가른다 — 극한(진화 불가, 화선 유지)과
+        /// 더 갔을 열의 누계. 막은 열은 <b>열원 셀의 등급</b>으로 가른다 — 극한과
         /// 그 밖. 「극한 목표에 뿌린 물이 무엇을 하나」에 답하는 값이다(Probe Hold Water).
         /// 더하기만 하므로 시뮬 결과는 안 바뀐다 — emitted 식은 그대로 둔다.
         /// </summary>
@@ -1769,12 +1781,16 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 연소중·잔불 셀에 물을 부어 진화 진행도를 올린다.
-        ///   진행도 1.0  → 진화됨 (연료 침수, 영구히 재발화 없음)
-        ///   임계값 이상 → 잔불 (불길은 잡혔지만 방치하면 되살아난다)
-        /// 극한 등급은 필요 물량이 0으로 정의되어 진행도가 오르지 않는다 — 물이 증발한다.
+        /// 연소중 셀에 물을 부어 강도를 한 칸씩 내린다 (단계 진압).
+        ///   물이 쌓일수록 셀의 강도가 낮아지고, 강도를 읽은 등급이 극한 → 높음 → 중간 → 낮음으로 내려간다.
+        ///   쌓인 물이 그 불을 끄는 데 드는 물(<see cref="SimConfig.LadderUnitsFor"/>)에 닿으면 진화됨
+        ///   (연료 침수, 영구히 재발화 없음).
+        /// 극한도 내려간다 — 칸 비용이 가장 클 뿐 못 끄는 등급은 없다. 잔불 상태는 더 만들지 않는다.
+        ///
+        /// 불을 안 맞은 셀(시간이 지나며 스스로 약해지는 것)이 사다리 바닥에 닿는 경우는
+        /// <see cref="AdvanceStates"/>가 매 틱 본다 — 물이 안 와도 이미 쌓인 물이 마지막 칸을 채울 수 있다.
         /// </summary>
-        /// <returns>진행도가 실제로 올랐으면 true. false면 물만 버린 것이다.</returns>
+        /// <returns>물이 셀에 반영됐으면 true(연소 셀이고 물이 있었다). false면 불이 아니다.</returns>
         public bool ApplySuppressionWater(int x, int y, float liters)
         {
             if (!InBounds(x, y)) return false;
@@ -1783,30 +1799,59 @@ namespace Bushfire.Sim
             CellState state = cells[i].state;
             if (state != CellState.Burning && state != CellState.Igniting &&
                 state != CellState.Smouldering) return false;
+            if (liters <= 0f) return false;
 
-            float required = config.SuppressionWaterFor(config.GradeOf(CurrentIntensity(cells[i])));
-            if (required <= 0f) return false;   // 극한 — 진화 불가
+            // 착화 직후 한 틱은 진행도가 아직 안 서 강도가 0으로 읽힌다 — 그 셀은 곧 타오를 최대 강도로 센다.
+            float natural = state == CellState.Igniting ? cells[i].peakIntensity : NaturalIntensity(cells[i]);
 
-            cells[i].suppression += liters / required;
+            // 계기(커버리지) — 등급이 실제로 내려갔는지를 세려고 물 맞기 전 등급을 읽어 둔다. 시뮬을 안 바꾼다.
+            FireIntensityGrade gradeBefore = config.GradeOf(CurrentIntensity(cells[i]));
+            if (cells[i].suppression <= 0f) WaterHitCellsTotal++;
+
+            cells[i].suppression += liters / Mathf.Max(0.01f, config.SprayWaterPerCell);
             dirty = true;
 
-            if (cells[i].suppression >= 1f)
+            if (cells[i].suppression >= config.LadderUnitsFor(natural))
             {
-                cells[i].state = CellState.Suppressed;
-                cells[i].fuelAmount = 0f;      // 침수된 연료는 다시 안 붙는다
-                cells[i].heat = 0f;
-                cells[i].peakIntensity = 0f;
-                return true;
+                ExtinguishCell(i);
+                GradeStepDownsTotal++;
             }
-
-            if (cells[i].suppression >= config.SmoulderThreshold && state != CellState.Smouldering)
+            else if (config.GradeOf(CurrentIntensity(cells[i])) < gradeBefore)
             {
-                cells[i].state = CellState.Smouldering;
-                cells[i].reigniteTimer = config.SmoulderReigniteSeconds;
-                SmoulderedCellsTotal++;
+                GradeStepDownsTotal++;
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 이번 판에 물을 처음 맞은 연소 셀의 누계(셀당 한 번). 커버리지 계기 — 물이 불에 닿기는 했나.
+        /// 판이 끝난 뒤의 상태가 아니라 누계라서 진화된 셀도 센다.
+        /// </summary>
+        public int WaterHitCellsTotal { get; private set; }
+
+        /// <summary>
+        /// 물 때문에 강도 등급이 한 칸 이상 내려갔거나(극한 → 높음 …) 꺼진 횟수의 누계. 한 번의 물이 여러 칸을
+        /// 내려도 한 번으로 센다. 커버리지 계기 — 단계 진압이 실제로 등급을 내렸나.
+        /// </summary>
+        public int GradeStepDownsTotal { get; private set; }
+
+        /// <summary>
+        /// 벤치 전용. 연소 셀의 최대 강도(kW/m)를 정해 둔 값으로 바꾼다 — 단계 진압 사다리를 강도별로 재려고.
+        /// 게임 코드는 부르지 않는다.
+        /// </summary>
+        public void SetPeakIntensityForTest(int x, int y, float kilowattsPerMeter)
+        {
+            if (InBounds(x, y)) cells[y * Width + x].peakIntensity = kilowattsPerMeter;
+        }
+
+        /// <summary>물이 사다리 바닥까지 닿은 셀을 끈다. 침수된 연료는 다시 안 붙는다.</summary>
+        private void ExtinguishCell(int i)
+        {
+            cells[i].state = CellState.Suppressed;
+            cells[i].fuelAmount = 0f;
+            cells[i].heat = 0f;
+            cells[i].peakIntensity = 0f;
         }
 
         /// <summary>
@@ -1943,8 +1988,11 @@ namespace Bushfire.Sim
             public int extremeTargets;
             /// <summary>연소 셀에 간 물(L).</summary>
             public float litres;
-            /// <summary>호출 직전에 끌 수 있는 상태였던 셀이 가진 남은 필요 물(L)의 합 / 그 셀들에 간 물(L)의 합.</summary>
+            /// <summary>호출 직전에 끌 수 있는 상태였던 셀이 가진 남은 필요 물(L)의 합 / 그 셀들에 간 물(L)의 합.
+            /// 옛 규칙에서는 극한 셀이 빠졌다(필요 물 0). 단계 진압 뒤에는 모든 연소 셀이 들어간다.</summary>
             public float needLitres, litresOnNeed;
+            /// <summary>위와 같되 호출 직전 <b>극한이 아니던</b> 셀만. 옛 규칙의 「필요량 대비」와 같은 모집단이라 전후 비교가 된다.</summary>
+            public float needLitresNonExtreme, litresOnNonExtreme;
             /// <summary>받은 셀의 강도(kW/m) 합 — 호출 직전 / 직후.</summary>
             public float intensityBefore, intensityAfter;
         }
@@ -1979,6 +2027,11 @@ namespace Bushfire.Sim
             record.litres += litres;
             if (before.grade == FireIntensityGrade.Extreme) record.extremeTargets++;
             if (before.needLitres > 0f) { record.needLitres += before.needLitres; record.litresOnNeed += litres; }
+            if (before.needLitres > 0f && before.grade != FireIntensityGrade.Extreme)
+            {
+                record.needLitresNonExtreme += before.needLitres;
+                record.litresOnNonExtreme += litres;
+            }
 
             float afterIntensity = CurrentIntensity(cells[i]);
             record.intensityBefore += before.intensity;
@@ -1989,7 +2042,8 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 이 셀을 끄는 데 남은 물(L). 연소중·잔불·착화 셀만 뜻이 있고, 끌 수 없는 등급이거나 불이 아니면 0이다.
+        /// 이 셀을 <b>완전히 끄는 데</b> 남은 물(L). 연소중·잔불·착화 셀만 뜻이 있고, 불이 아니면 0이다.
+        /// 한 칸이 아니라 바닥까지의 총량이다 — 한 칸은 <see cref="SimConfig.SuppressionWaterFor"/>다.
         /// HUD · 명령 문구 · 투하 계기가 같은 값을 읽는다.
         /// </summary>
         public float RemainingWaterLitres(in Cell cell)
@@ -1997,8 +2051,9 @@ namespace Bushfire.Sim
             if (cell.state != CellState.Burning && cell.state != CellState.Igniting &&
                 cell.state != CellState.Smouldering) return 0f;
 
-            float required = config.SuppressionWaterFor(config.GradeOf(CurrentIntensity(cell)));
-            return required <= 0f ? 0f : required * Mathf.Max(0f, 1f - cell.suppression);
+            float natural = cell.state == CellState.Igniting ? cell.peakIntensity : NaturalIntensity(cell);
+            float units = Mathf.Max(0f, config.LadderUnitsFor(natural) - cell.suppression);
+            return units * config.SprayWaterPerCell;
         }
 
         /// <summary>좌표판 <see cref="RemainingWaterLitres"/>. 범위 밖이면 0.</summary>
@@ -2006,7 +2061,7 @@ namespace Bushfire.Sim
             InBounds(x, y) ? RemainingWaterLitres(cells[y * Width + x]) : 0f;
 
         /// <summary>
-        /// 항공 물 투하. 반경 안의 연소 셀에 진화 진행도를 한꺼번에 붓는다.
+        /// 항공 물 투하. 반경 안의 연소 셀에 물을 한꺼번에 붓는다 — 단계 진압 규칙 그대로(<see cref="ApplySuppressionWater"/>).
         /// 지상 살수와 달리 한 번에 끝나고 지속되지 않는다 — 왕복이 곧 제약이다.
         /// </summary>
         public int DropWater(Vector2 center, float radiusCells, float litres)
@@ -2067,7 +2122,7 @@ namespace Bushfire.Sim
         ///
         /// 대형 고정익(LAT)이 하는 일이다. 반경 투하와 달리 <b>길게</b> 적신다 —
         /// 실제 LAT 드롭도 불을 끄는 것이 아니라 1~2km 띠를 적셔 화선을 눌러 놓는다.
-        /// 그래서 연소 셀에는 진화 진행도를, 미착화 셀에는 수분을 준다.
+        /// 그래서 연소 셀에는 단계 진압의 물을, 미착화 셀에는 수분을 준다.
         /// </summary>
         /// <returns>물이 닿은 셀 수.</returns>
         public int DropWaterLine(IReadOnlyList<Vector2Int> path, int width,
@@ -2200,8 +2255,8 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 살수 중인 셀의 열 출력을 일정 시간 눌러 둔다. 진화 진행도와는 별개다 —
-        /// 못 끄는 극한 셀도 이걸로 확산만은 늦출 수 있다.
+        /// 살수 중인 셀의 열 출력을 일정 시간 눌러 둔다. 쌓인 물로 강도가 내려간 몫과는 별개로
+        /// 물줄기가 닿고 있는 동안만 더해지는 눌림이다 — 큰 불도 이걸로 확산만은 늦출 수 있다.
         /// </summary>
         public void ApplySprayDamping(int x, int y, float seconds, float radiusCells)
         {
@@ -2616,7 +2671,7 @@ namespace Bushfire.Sim
         ///     마르는데 판 사이 유예는 그보다 짧을 수 있다. 경과 시간만큼 깎으면
         ///     "얼마나 쉬었나"에 따라 다음 판 조건이 달라져 재현성이 깨진다.
         ///     계절 시계가 들어오면 그때 경과분 감소로 바꿀 자리다.
-        ///   수분·열·진화 진행도·잔불 타이머·화재 번호·비화 계보 — 전부 초기화
+        ///   수분·열·맞은 물(suppression)·잔불 타이머·화재 번호·비화 계보 — 전부 초기화
         /// </summary>
         private void ResetFireState()
         {
@@ -2655,6 +2710,8 @@ namespace Bushfire.Sim
             SmoulderingCount = 0;
             SmoulderedCellsTotal = 0;
             ReignitionsTotal = 0;
+            WaterHitCellsTotal = 0;
+            GradeStepDownsTotal = 0;
             InnerCells = 0;
             InnerCellsMax = 0;
             InnerCellsSum = 0.0;
@@ -3034,8 +3091,8 @@ namespace Bushfire.Sim
                     // 잔불은 열을 거의 안 뿜는다. 그래서 옆으로 잘 안 번진다.
                     float outputScale = smouldering ? config.SmoulderHeatFraction : 1f;
 
-                    // 살수 중이면 이웃으로 가는 열이 줄어든다. 진화 진행도와는 별개라
-                    // 극한 셀처럼 못 끄는 불도 확산만은 늦출 수 있다.
+                    // 살수 중이면 이웃으로 가는 열이 줄어든다. 쌓인 물로 강도가 내려간 몫(아래 강도 비율)과는
+                    // 별개라 큰 불도 물줄기가 닿는 동안은 확산이 눌린다.
                     // 타이머는 매 틱 갱신되므로 물을 끊으면 곧바로 원래 출력으로 돌아간다.
                     //
                     // 계기: 감쇠가 막은 열 = 전달된 열 × (1/계수 − 1). 열원이 극한이면 따로 센다.
@@ -3052,6 +3109,16 @@ namespace Bushfire.Sim
                             blockedPerDelivered = 1f / damp - 1f;
                             sourceExtreme = config.GradeOf(CurrentIntensity(cells[i])) == FireIntensityGrade.Extreme;
                         }
+                    }
+
+                    // 물로 강도가 내려간 셀은 그만큼 덜 뿜는다 — 등급만 내려가고 번지는 힘은 그대로이면
+                    // 물이 화면 색만 바꾼 것이다. 내려간 강도 ÷ 자연 강도가 곧 남은 출력 비율이다.
+                    // 물을 안 맞은 셀(suppression 0)은 이 가지를 안 타서 옛 결과와 비트까지 같다.
+                    if (cells[i].suppression > 0f)
+                    {
+                        float natural = NaturalIntensity(cells[i]);
+                        if (natural > 0f)
+                            outputScale *= Mathf.Clamp01(CurrentIntensity(cells[i]) / natural);
                     }
 
                     // 열전달량 = 기본계수 × 강도곡선 × 바람계수 × 경사계수 × 연료계수 × (1 - 수분/100)
@@ -3263,6 +3330,13 @@ namespace Bushfire.Sim
                             {
                                 cell.state = CellState.Burnt;
                                 cell.fuelAmount = 0f;
+                            }
+                            else if (cell.suppression > 0f &&
+                                     cell.suppression >= config.LadderUnitsFor(NaturalIntensity(cell)))
+                            {
+                                // 이미 쌓인 물이 사다리 바닥까지 닿았다. 물이 안 와도 불이 스스로 약해지면
+                                // 필요한 물이 줄어 마지막 칸을 대신 채운다 — 강도 0인 채 타는 셀을 안 남긴다.
+                                ExtinguishCell(i);
                             }
                             break;
 

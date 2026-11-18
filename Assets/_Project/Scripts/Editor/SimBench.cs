@@ -9219,6 +9219,8 @@ namespace Bushfire.EditorTools
                 spotFires = grid.SpotOrigins.Count,
                 smouldered = grid.SmoulderedCellsTotal,
                 reignitions = grid.ReignitionsTotal,
+                waterHitCells = grid.WaterHitCellsTotal,
+                gradeStepDowns = grid.GradeStepDownsTotal,
                 retardantCells = grid.RetardantCellsApplied,
                 wetBlockCells = grid.WetBlockCellsApplied,
                 dozerCellsCut = units.DozerCellsCut,
@@ -9275,6 +9277,8 @@ namespace Bushfire.EditorTools
                 total.spotFires += c.spotFires;
                 total.smouldered += c.smouldered;
                 total.reignitions += c.reignitions;
+                total.waterHitCells += c.waterHitCells;
+                total.gradeStepDowns += c.gradeStepDowns;
                 total.retardantCells += c.retardantCells;
                 total.wetBlockCells += c.wetBlockCells;
                 total.dozerCellsCut += c.dozerCellsCut;
@@ -9327,9 +9331,15 @@ namespace Bushfire.EditorTools
             Row("착화", total.ignitions, true, "판을 돌렸으면 반드시");
             Row("화선", total.frontCellsSeen, false, "끝난 시점 값이라 0일 수 있다");
             Row("비화", total.spotFires, spotEnabled, spotEnabled ? "비화 켬 — 대형 화재면 대개 튄다" : "비화 끔");
-            Row("잔불", total.smouldered, true, "불을 끄면 대개 거친다");
+            // 「잔불」 행은 단계 진압(2026-11)에서 죽었다 — 물이 잔불을 안 만든다(SimConfig smoulder* 죽은 값).
+            // 전제를 true로 두면 모든 벤치 끝줄에 ✘가 도배돼 진짜 결함과 섞이므로 전제 없음으로 내린다.
+            // 대신 같은 자리를 새 규칙의 계기가 맡는다 — 물이 불에 닿았나 · 등급이 실제로 내려갔나.
+            Row("잔불", total.smouldered, false, "단계 진압 이후 물이 잔불을 안 만든다 — 죽은 경로");
             Row("잔불 재발화", total.reignitions, total.smouldered > 0,
                 "잔불이 생긴 적 있음");
+            Row("물 맞은 셀", total.waterHitCells, false, "소방차·항공기가 불에 물을 줬을 때만");
+            Row("등급 내림", total.gradeStepDowns, total.waterHitCells > 0,
+                "물이 닿았으면 등급이 내려가거나 꺼져야 한다");
             Row("급수 왕복", total.refillTrips, true, "물이 유한하므로");
             Row("건물 소실", total.assetLostCells, false,
                 "불이 마을에 안 닿으면 0");
@@ -19823,8 +19833,10 @@ namespace Bushfire.EditorTools
             {
                 public int ignitions;          // 착화
                 public int spotFires;          // 비화
-                public int smouldered;         // 잔불이 된 셀 (재발화의 전제)
-                public int reignitions;        // 잔불 재발화
+                public int smouldered;         // 잔불이 된 셀 (재발화의 전제) — 단계 진압 이후 늘 0(죽은 경로)
+                public int reignitions;        // 잔불 재발화 — 같음
+                public int waterHitCells;      // 물을 처음 맞은 연소 셀 (누계)
+                public int gradeStepDowns;     // 물 때문에 등급이 내려가거나 꺼진 횟수 (누계)
                 public int retardantCells;     // 지연제
                 public int wetBlockCells;      // 물 띠 (선 살수)
                 public int dozerCellsCut;      // 불도저 방화선

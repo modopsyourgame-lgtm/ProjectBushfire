@@ -691,7 +691,7 @@ namespace Bushfire.Units
 
         /// <summary>
         /// 우클릭 한 번으로 갈린다. 연소중이면 진화 임무, 아니면 이동.
-        /// 극한 등급은 물이 증발하므로 임무를 받지 않고 경고만 낸다.
+        /// 극한도 임무를 받는다 — 물이 쌓이면 한 칸씩 내려간다(단계 진압). 칸 비용이 가장 클 뿐이다.
         /// </summary>
         /// <param name="cell">플레이어가 찍은 셀. 임무 종류와 접근 거리를 정한다.</param>
         /// <param name="destination">
@@ -723,12 +723,11 @@ namespace Bushfire.Units
 
             if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
 
+            // 한 칸(등급 하나)을 내리는 물과 완전히 끄는 물을 같이 보여준다 — 극한도 내려가지만 큰 칸이다.
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
-            return config.SuppressionWaterFor(grade) <= 0f
-                ? $"{truck.Name}: ({cell.x},{cell.y}) 배치 — 단 강도 {FireIntensityNames.Of(grade)}는 " +
-                  "진화 불가라 건너뛴다. 주변에 끌 수 있는 불이 있으면 그걸 잡는다."
-                : $"{truck.Name}: ({cell.x},{cell.y}) 사거리 배치 — 도착 후 자동 살수 " +
-                  $"[{FireIntensityNames.Of(grade)}, 필요 {config.SuppressionWaterFor(grade):N0}L]";
+            return $"{truck.Name}: ({cell.x},{cell.y}) 사거리 배치 — 도착 후 자동 살수 " +
+                   $"[{FireIntensityNames.Of(grade)}, 한 단계 {config.SuppressionWaterFor(grade):N0}L · " +
+                   $"끄는 데 {grid.RemainingWaterLitresAt(cell.x, cell.y):N0}L]";
         }
 
         /// <summary>
