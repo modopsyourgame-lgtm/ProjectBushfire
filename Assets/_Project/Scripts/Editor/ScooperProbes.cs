@@ -53,6 +53,33 @@ namespace Bushfire.EditorTools
             return config;
         }
 
+        /// <summary>
+        /// 연차 5 「스쿠퍼 확인 편성」 — 검사용 저장(<see cref="WriteCheckSave"/>)과 화면 점검, 소화 규칙 측정(<c>ExtinguishProbes</c>)이
+        /// 같은 편성을 쓴다. 기본 편성에 더한 구매 목록이 그 사실의 유일한 자리다.
+        /// 결과: 소방차 6 · 대원 3 · 경헬기 1 · 중형 헬기 1 · 대형 공중급수기 1 · 스쿠퍼 1.
+        /// </summary>
+        internal static readonly (UpgradeKind kind, int levels)[] CheckFleet =
+        {
+            (UpgradeKind.ExtraTruck, 3), (UpgradeKind.ExtraCrew, 2),
+            (UpgradeKind.LightHeli, 1), (UpgradeKind.MediumHeli, 1),
+            (UpgradeKind.Lat, 1), (UpgradeKind.Scooper, 1),
+        };
+
+        /// <summary>연차 5에서 <see cref="CheckFleet"/>을 산 프로필. 상점 경로(<c>TryBuy</c>)를 그대로 지난다.</summary>
+        internal static PlayerProfile BuildCheckProfile(ShopCatalog catalog)
+        {
+            var profile = new PlayerProfile(catalog);
+            profile.Earn(10_000_000f);
+            profile.CurrentYear = 5;
+
+            foreach ((UpgradeKind kind, int levels) in CheckFleet)
+                for (int i = 0; i < levels; i++)
+                    if (!profile.TryBuy(kind, out string why))
+                        throw new InvalidOperationException($"확인 편성을 만들다 {kind} 구매 실패: {why}");
+
+            return profile;
+        }
+
         /// <summary>항목마다 ✔/✘를 쌓는 보고서. 실패 수를 센다.</summary>
         private sealed class Report
         {
@@ -192,12 +219,7 @@ namespace Bushfire.EditorTools
                 session.SyncShopYear();
                 session.Profile.Earn(10_000_000f);
 
-                foreach ((UpgradeKind kind, int levels) in new[]
-                         {
-                             (UpgradeKind.ExtraTruck, 3), (UpgradeKind.ExtraCrew, 2),
-                             (UpgradeKind.LightHeli, 1), (UpgradeKind.MediumHeli, 1),
-                             (UpgradeKind.Lat, 1), (UpgradeKind.Scooper, 1),
-                         })
+                foreach ((UpgradeKind kind, int levels) in CheckFleet)
                     for (int i = 0; i < levels; i++)
                         if (!session.Profile.TryBuy(kind, out string why))
                             throw new InvalidOperationException($"검사용 저장을 만들다 {kind} 구매 실패: {why}");

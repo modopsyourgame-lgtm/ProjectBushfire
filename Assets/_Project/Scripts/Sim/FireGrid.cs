@@ -1922,6 +1922,89 @@ namespace Bushfire.Sim
             return true;
         }
 
+        // ── 계기: 항공 투하 기록 (더하기만 한다 — 시뮬 결과를 안 바꾼다) ─────────────────────────────
+        //
+        // 「투하 한 번이 몇 셀을 끄나 · 필요량의 몇 %를 채우나」를 재려는 것이다. 꺼 두면 비용은 분기 하나라
+        // 게임은 안 켠다. 벤치(ExtinguishProbes)가 prepare에서 켜고 판이 끝난 뒤 읽는다.
+
+        /// <summary>항공 투하 한 번(<see cref="DropWater"/> 호출 하나 / <see cref="DropWaterLine"/>은 선의 한 칸)의 결과.</summary>
+        public struct AerialRecord
+        {
+            public float simTime;
+            /// <summary>거짓 = 반경 투하(헬기), 참 = 선 살수 한 칸(대형 공중급수기 · 스쿠퍼).</summary>
+            public bool line;
+            /// <summary>물을 받은 연소 셀 수.</summary>
+            public int targets;
+            /// <summary>이 호출로 진화됨(Suppressed)이 된 셀.</summary>
+            public int extinguished;
+            /// <summary>진화는 안 됐지만 강도 등급이 한 단계 이상 내려간 셀.</summary>
+            public int steppedDown;
+            /// <summary>호출 직전에 극한 등급이던 셀.</summary>
+            public int extremeTargets;
+            /// <summary>연소 셀에 간 물(L).</summary>
+            public float litres;
+            /// <summary>호출 직전에 끌 수 있는 상태였던 셀이 가진 남은 필요 물(L)의 합 / 그 셀들에 간 물(L)의 합.</summary>
+            public float needLitres, litresOnNeed;
+            /// <summary>받은 셀의 강도(kW/m) 합 — 호출 직전 / 직후.</summary>
+            public float intensityBefore, intensityAfter;
+        }
+
+        /// <summary>켜면 투하마다 <see cref="AerialLog"/>에 기록을 남긴다. 기본 꺼짐.</summary>
+        public bool RecordAerial { get; set; }
+
+        private readonly List<AerialRecord> aerialLog = new();
+
+        public IReadOnlyList<AerialRecord> AerialLog => aerialLog;
+
+        private struct AerialCellProbe
+        {
+            public FireIntensityGrade grade;
+            public float intensity, needLitres;
+        }
+
+        private AerialCellProbe ProbeAerialCell(int i)
+        {
+            float intensity = CurrentIntensity(cells[i]);
+            return new AerialCellProbe
+            {
+                grade = config.GradeOf(intensity),
+                intensity = intensity,
+                needLitres = RemainingWaterLitres(cells[i]),
+            };
+        }
+
+        private void NoteAerialCell(int i, float litres, in AerialCellProbe before, ref AerialRecord record)
+        {
+            record.targets++;
+            record.litres += litres;
+            if (before.grade == FireIntensityGrade.Extreme) record.extremeTargets++;
+            if (before.needLitres > 0f) { record.needLitres += before.needLitres; record.litresOnNeed += litres; }
+
+            float afterIntensity = CurrentIntensity(cells[i]);
+            record.intensityBefore += before.intensity;
+            record.intensityAfter += afterIntensity;
+
+            if (cells[i].state == CellState.Suppressed) record.extinguished++;
+            else if (config.GradeOf(afterIntensity) < before.grade) record.steppedDown++;
+        }
+
+        /// <summary>
+        /// 이 셀을 끄는 데 남은 물(L). 연소중·잔불·착화 셀만 뜻이 있고, 끌 수 없는 등급이거나 불이 아니면 0이다.
+        /// HUD · 명령 문구 · 투하 계기가 같은 값을 읽는다.
+        /// </summary>
+        public float RemainingWaterLitres(in Cell cell)
+        {
+            if (cell.state != CellState.Burning && cell.state != CellState.Igniting &&
+                cell.state != CellState.Smouldering) return 0f;
+
+            float required = config.SuppressionWaterFor(config.GradeOf(CurrentIntensity(cell)));
+            return required <= 0f ? 0f : required * Mathf.Max(0f, 1f - cell.suppression);
+        }
+
+        /// <summary>좌표판 <see cref="RemainingWaterLitres"/>. 범위 밖이면 0.</summary>
+        public float RemainingWaterLitresAt(int x, int y) =>
+            InBounds(x, y) ? RemainingWaterLitres(cells[y * Width + x]) : 0f;
+
         /// <summary>
         /// 항공 물 투하. 반경 안의 연소 셀에 진화 진행도를 한꺼번에 붓는다.
         /// 지상 살수와 달리 한 번에 끝나고 지속되지 않는다 — 왕복이 곧 제약이다.
@@ -1959,15 +2042,23 @@ namespace Bushfire.Sim
             float perCell = litres / targets.Count;
             int extinguished = 0;
 
+            AerialRecord record = default;
+            if (RecordAerial) record.simTime = SimClock;
+
             foreach (int i in targets)
             {
                 int x = i % Width, y = i / Width;
+                AerialCellProbe before = RecordAerial ? ProbeAerialCell(i) : default;
+
                 if (ApplySuppressionWater(x, y, perCell)) extinguished++;
 
                 // 투하는 수분도 함께 올린다. 젖은 셀은 열을 덜 받는다.
                 ApplyWater(x, y, config.SprayMoistureGain, config.SprayHeatReduction);
+
+                if (RecordAerial) NoteAerialCell(i, perCell, before, ref record);
             }
 
+            if (RecordAerial) aerialLog.Add(record);
             return extinguished;
         }
 
@@ -1987,6 +2078,9 @@ namespace Bushfire.Sim
 
             int half = Mathf.Max(0, width / 2);
             int touched = 0;
+
+            AerialRecord record = default;
+            if (RecordAerial) { record.simTime = SimClock; record.line = true; }
 
             for (int step = 0; step < path.Count; step++)
             {
@@ -2016,7 +2110,10 @@ namespace Bushfire.Sim
                     bool burning = st == CellState.Burning || st == CellState.Igniting ||
                                    st == CellState.Smouldering;
 
+                    AerialCellProbe before = RecordAerial && burning ? ProbeAerialCell(i) : default;
                     if (burning) ApplySuppressionWater(nx, ny, perCell);
+                    if (RecordAerial && burning) NoteAerialCell(i, perCell, before, ref record);
+
                     if (burning || st == CellState.Unburnt)
                     {
                         ApplyWater(nx, ny, moistureGain, config.SprayHeatReduction);
@@ -2033,6 +2130,8 @@ namespace Bushfire.Sim
                     }
                 }
             }
+
+            if (RecordAerial && record.targets > 0) aerialLog.Add(record);
 
             dirty = true;
             return touched;
@@ -2601,6 +2700,7 @@ namespace Bushfire.Sim
                 System.Array.Clear(retardantHeatedOnce, 0, retardantHeatedOnce.Length);
             WettedCount = 0;
             if (wettedOnce != null) System.Array.Clear(wettedOnce, 0, wettedOnce.Length);
+            aerialLog.Clear();
 
             // 방화선은 마스크에서 다시 센다. 0으로 두면 남겨 놓고도 "판 적 없음"이 된다.
             FirebreakCount = 0;

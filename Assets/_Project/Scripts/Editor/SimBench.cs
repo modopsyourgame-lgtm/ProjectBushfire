@@ -16,7 +16,7 @@ namespace Bushfire.EditorTools
     ///
     ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.Run
     /// </summary>
-    public static class SimBench
+    public static partial class SimBench
     {
         /// <summary>
         /// 벤치는 방치 그림자를 <b>그 자리에서</b> 돌린다 — 워커 8개가 이미 코어를 다 쓰고, 워커 안에서 또 Task를 띄우면

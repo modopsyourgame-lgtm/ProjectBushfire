@@ -99,6 +99,15 @@ namespace Bushfire.Units
         /// <summary>못 끄는 등급에 뿌려 확산만 늦추는 중인지. HUD 문구를 가른다.</summary>
         public bool HoldingLine { get; private set; }
 
+        /// <summary>
+        /// 계기 — 이번 틱에 불(직접공격)에 물을 뿌렸나. 판정은 <see cref="Tick"/>이 다음 틱 시작에 지우므로
+        /// 틱이 끝난 뒤 읽으면 「방금 틱」의 값이다. 시뮬을 안 바꾼다.
+        /// </summary>
+        public bool SprayedThisTick => sprayedThisTick;
+
+        /// <summary>계기 — 직전 직접공격이 겨눈 셀의 <b>물이 닿기 전</b> 강도 등급. 「살수 시간 중 극한 목표 비율」을 규칙과 무관하게 잰다.</summary>
+        public FireIntensityGrade LastSprayGrade { get; private set; }
+
         /// <summary>통제 후 잔불정리 중인지. 화면에 "진화 중"과 구분해 적는다.</summary>
         public bool MoppingUp { get; private set; }
 
@@ -595,6 +604,7 @@ namespace Bushfire.Units
             }
 
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
+            LastSprayGrade = grade;
             grid.ApplySuppressionWater(cell.x, cell.y, used);
             grid.ApplyWater(cell.x, cell.y,
                             config.SprayMoistureGain * fraction,
