@@ -97,3 +97,6 @@ MonoBehaviour:
   aircraft: {r: 0.85, g: 0.55, b: 1, a: 1}
   retardant: {r: 0.85, g: 0.3, b: 0.35, a: 1}
   retardantOpacity: 0.55
+  steam: {r: 0.96, g: 0.97, b: 1, a: 1}
+  steamStrength: 0.65
+  steamSeconds: 0.9

@@ -94,6 +94,14 @@ namespace Bushfire.Render
         private Color32[] buffer;
         private Material instancedMaterial;
 
+        // 물을 맞은 셀 위의 흰 증기. 렌더러가 혼자 들고 있다 — 시뮬에는 필드도 난수도 시간도 안 들어가서
+        // 결정성이 그대로고, 증기는 실시간이라 배속·일시정지와 무관하다. 칸마다 [남은 증기(실시간 초) · 지난
+        // 프레임에 본 cell.suppression]. 소방차 살수 · 헬기 · 선 살수 · 스쿠퍼가 전부 ApplySuppressionWater를
+        // 지나 suppression을 올리므로 「프레임 사이에 올랐다」 하나로 다 잡힌다.
+        private float[] steamLeft;
+        private float[] steamSeenWater;
+        private float steamDt;
+
         // 나무는 텍스처가 아니라 3D 인스턴스라 별도로 그린다. 격자 색과 같은
         // 데이터를 읽지만 출력이 다르므로 클래스를 나눠 둔다.
         private readonly TreeScatter trees = new();
@@ -147,6 +155,8 @@ namespace Bushfire.Render
                 wrapMode = TextureWrapMode.Clamp,
             };
             buffer = new Color32[grid.Width * grid.Height];
+            steamLeft = new float[buffer.Length];       // 새 격자면 증기도 새로 — 옛 판의 증기가 안 남는다
+            steamSeenWater = new float[buffer.Length];
             RebuildTerrain();
             BindTrees();
 
@@ -264,6 +274,9 @@ namespace Bushfire.Render
             if (!Mathf.Approximately(palette.ContourIntervalMeters, bakedContourInterval))
                 RebuildContourMask();
 
+            // 첫 프레임이나 정지 뒤의 큰 간격이 증기를 한 번에 지우지 않게 상한을 둔다.
+            steamDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
                 if (AnalysisMode) DrawBlueprintBase();
@@ -359,7 +372,12 @@ namespace Bushfire.Render
             if (!palette.DrawsNormalContour || contourMask == null)
             {
                 for (int i = 0; i < buffer.Length; i++)
-                    buffer[i] = palette.ColorFor(grid.GetCell(i % grid.Width, i / grid.Width));
+                {
+                    Cell cell = grid.GetCell(i % grid.Width, i / grid.Width);
+                    Color32 color = CellColor(cell);
+                    float steam = SteamAmount(i, cell);
+                    buffer[i] = steam > 0f ? palette.BlendSteam(color, steam) : color;
+                }
 
                 return;
             }
@@ -370,7 +388,7 @@ namespace Bushfire.Render
                 {
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
-                    Color32 color = palette.ColorFor(cell);
+                    Color32 color = CellColor(cell);
 
                     // 등고선은 아직 안 탄 땅에만 얹는다.
                     //
@@ -381,9 +399,41 @@ namespace Bushfire.Render
                     if (cell.state == CellState.Unburnt && contourMask[index])
                         color = palette.BlendNormalContour(color);
 
-                    buffer[index] = color;
+                    float steam = SteamAmount(index, cell);
+                    buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
+        }
+
+        /// <summary>
+        /// 셀 하나의 표시색. 연소 셀은 <b>지금 강도 등급</b>에 맞는 색이고 나머지는 팔레트 그대로다.
+        /// 등급은 <see cref="SimConfig.GradeOf"/>에 물로 낮춘 강도를 넣어 읽는다 — 렌더러가 따로 판정하는 등급은 없다.
+        /// 연소 셀만 강도를 계산하므로(4만 칸 전부가 아니라) 비용은 불 크기에 비례한다.
+        /// </summary>
+        private Color32 CellColor(in Cell cell)
+        {
+            if (cell.state == CellState.Burning && simConfig != null)
+                return palette.ColorFor(cell, simConfig.GradeOf(grid.CurrentIntensity(cell)));
+
+            return palette.ColorFor(cell);
+        }
+
+        /// <summary>
+        /// 이 칸의 증기 농도(0 = 없음 ~ 1 = 방금 물을 맞음). 프레임 사이에 cell.suppression이 올랐으면 새로 채우고
+        /// 아니면 실시간으로 줄인다. 모든 칸에서 불러야 한다 — 일부만 부르면 안 부른 동안 오른 물이 나중에 한꺼번에
+        /// 증기로 보인다.
+        /// </summary>
+        private float SteamAmount(int index, in Cell cell)
+        {
+            float water = cell.suppression;
+            if (water > steamSeenWater[index]) steamLeft[index] = palette.SteamSeconds;
+            steamSeenWater[index] = water;
+
+            float left = steamLeft[index];
+            if (left <= 0f) return 0f;
+
+            steamLeft[index] = left - steamDt;
+            return left / palette.SteamSeconds;
         }
 
         /// <summary>
@@ -398,16 +448,21 @@ namespace Bushfire.Render
                 {
                     Cell cell = grid.GetCell(x, y);
                     Color32 color = LayerFill(cell);
+                    int index = y * grid.Width + x;
+                    float steam = SteamAmount(index, cell);
 
-                    if (contourMask != null && contourMask[y * grid.Width + x])
+                    if (contourMask != null && contourMask[index])
                         color = palette.BlueprintContourColor;
                     if (grid.IsLinearFeature(x, y)) color = palette.BlueprintLinearFeatureColor;
 
-                    // 불은 항상 보이되 채도를 낮춘다.
+                    // 불은 항상 보이되 채도를 낮춘다. 증기는 그 위에 얹어 분석 모드에서도 읽힌다.
                     if (cell.state != CellState.Unburnt)
-                        color = palette.Fade(palette.ColorFor(cell));
+                    {
+                        color = palette.Fade(CellColor(cell));
+                        if (steam > 0f) color = palette.BlendSteam(color, steam);
+                    }
 
-                    buffer[y * grid.Width + x] = color;
+                    buffer[index] = color;
                 }
             }
         }
