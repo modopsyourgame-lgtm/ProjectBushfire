@@ -182,7 +182,9 @@ namespace Bushfire.EditorTools
                 SimConfig config = BuildScoringConfig(-1);   // 애셋 시드 12345 = 게임 지도
                 var so = new SerializedObject(config);
                 so.FindProperty("revenueTimeScaleFraction").floatValue = 0f;   // 방치 그림자 끔
-                if (speedPin.HasValue) ExTryTweak(so, "globalSpeedMultiplier", speedPin.Value);
+                // 핀이 안 먹으면(필드 이름이 다르면) 조용히 0.5로 돌아 「속도 고정 1.0」 열이 거짓이 된다 — 크게 실패한다.
+                if (speedPin.HasValue && !ExTryTweak(so, "globalSpeedMultiplier", speedPin.Value))
+                    throw new System.InvalidOperationException("globalSpeedMultiplier 필드를 못 찾았다 — 속도 핀이 안 걸린다.");
                 so.ApplyModifiedPropertiesWithoutUndo();
 
                 configs[k] = config;

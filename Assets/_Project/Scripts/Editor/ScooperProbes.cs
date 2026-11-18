@@ -33,7 +33,13 @@ namespace Bushfire.EditorTools
         private const string ShopPath = "Assets/_Project/Data/ShopCatalog.asset";
 
         /// <summary>애셋 SimConfig의 복제본. 로그가 시끄럽지 않게 표본 로그를 끄고, 호출자가 더 고칠 수 있다.</summary>
-        internal static SimConfig LoadConfig(int mapSeed = -1, bool river = true, Action<SerializedObject> tweak = null)
+        /// <param name="globalSpeed">
+        /// 전역 이동 속도 배율. <b>기본 1로 고정한다</b> — 이 프로브들은 스쿠퍼의 동작(급수 12초 · 선 이어 긋기 · 취소 · 저장)을
+        /// 재는 것이라 이동 속도와 무관해야 하고, 출하 배율 0.5로 돌리면 시간 기준 단언이 두 배로 어긋난다.
+        /// 배율이 이동에 정확히 한 번 걸리는지는 Probe Unit Speeds (measured)가 따로 본다.
+        /// </param>
+        internal static SimConfig LoadConfig(int mapSeed = -1, bool river = true, Action<SerializedObject> tweak = null,
+                                             float globalSpeed = 1f)
         {
             var source = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
             if (source == null)
@@ -48,6 +54,7 @@ namespace Bushfire.EditorTools
             so.FindProperty("macroSpreadLogInterval").floatValue = 0f;
             if (mapSeed >= 0) so.FindProperty("seed").intValue = mapSeed;
             if (!river) so.FindProperty("generateRiver").boolValue = false;
+            so.FindProperty("globalSpeedMultiplier").floatValue = globalSpeed;   // 없으면 NullReference — 조용히 0.5로 도는 것보다 낫다
             tweak?.Invoke(so);
             so.ApplyModifiedPropertiesWithoutUndo();
             return config;

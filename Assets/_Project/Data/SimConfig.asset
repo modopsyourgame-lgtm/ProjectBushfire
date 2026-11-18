@@ -299,3 +299,4 @@ MonoBehaviour:
   waterPointRadiusCells: 4
   waterPointRefillPerSecond: 900
   ignitionRevenueMultiplier: 6
+  globalSpeedMultiplier: 0.5

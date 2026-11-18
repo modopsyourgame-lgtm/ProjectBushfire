@@ -7354,7 +7354,8 @@ namespace Bushfire.EditorTools
                         cost += dist / Mathf.Max(0.01f, grid.VehicleSpeedMultiplierAt(c.x, c.y));
                         prev = c;
                     }
-                    float predicted = cost / config.TruckSpeedCellsPerSecond;
+                    // 이동 속도 배율(전역 × 개발 키)이 걸린 실제 속도로 나눈다 — 안 곱하면 배율이 1이 아닐 때 계획과 이동이 어긋난 것으로 읽힌다.
+                    float predicted = cost / (config.TruckSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
 
                     truck.OrderMove(t, route, 0f);
                     var goal = new Vector2(t.x + 0.5f, t.y + 0.5f);
@@ -8551,13 +8552,19 @@ namespace Bushfire.EditorTools
                               $"대원 {config.CrewSpeedCellsPerSecond:G} · 불도저 {config.DozerSpeedCellsPerSecond:G}(도로 배율 {config.DozerRoadSpeedMultiplier:G}) · " +
                               $"항공기 공통 {config.AircraftSpeedCellsPerSecond:G} · 기종별 경 {config.AircraftSpeedFor(Units.AircraftKind.LightHeli):G} · " +
                               $"중 {config.AircraftSpeedFor(Units.AircraftKind.MediumHeli):G} · SEAT {config.AircraftSpeedFor(Units.AircraftKind.Seat):G} · " +
-                              $"LAT {config.AircraftSpeedFor(Units.AircraftKind.Lat):G} · 유닛 속도 배율 {config.UnitSpeedScale:G}");
+                              $"LAT {config.AircraftSpeedFor(Units.AircraftKind.Lat):G} · 유닛 속도 배율 {config.EffectiveUnitSpeedScale:G} " +
+                              $"(전역 {config.GlobalSpeedMultiplier:G} × 개발 키 {config.UnitSpeedScale:G})");
             // DescribeBalance가 실제로 찍는 줄 — 「적용값 확인은 DescribeBalance」 규칙. 항공 줄만 뽑는다.
             foreach (string line in config.DescribeBalance().Split('\n'))
                 if (line.Contains("속도 공통")) report.AppendLine("  DescribeBalance: " + line.Trim());
             report.AppendLine();
 
             var rows = new List<(string name, float cells, float sec)>();
+
+            // 행마다 「명목 속도 × 이동 배율」을 같이 적어 둔다. 잰 속도가 그것과 같은지가 곧 「배율이 이동에 정확히 한 번
+            // 걸린다」의 검사다 — 두 번 걸리면 0.25, 안 걸리면 1.0(배율 0.5일 때)으로 드러난다.
+            var expectedCps = new Dictionary<string, float>();
+            float eff = config.EffectiveUnitSpeedScale;
 
             // 시뮬 초를 세며 목표에 닿을 때까지 돌린다. 값은 <b>닿기 한 틱 전</b>까지의 이동 거리와
             // 시간이다 — 마지막 틱은 남은 거리만큼만 가서 붙으므로(MoveToward의 snap) 그 틱을 넣으면
@@ -8592,11 +8599,13 @@ namespace Bushfire.EditorTools
                 truck.OrderMove(goalStraight, null, 0f);
                 var m1 = RunUntil(grid, units, () => truck.Position, Center(goalStraight), 300f);
                 rows.Add(("소방차 오프로드 직선", m1.cells, m1.sec));
+                expectedCps["소방차 오프로드 직선"] = config.TruckSpeedCellsPerSecond * eff;
 
                 truck.TeleportForTest(Center(start));
                 truck.OrderMove(goalDiag, null, 0f);
                 var m2 = RunUntil(grid, units, () => truck.Position, Center(goalDiag), 300f);
                 rows.Add(("소방차 오프로드 대각", m2.cells, m2.sec));
+                expectedCps["소방차 오프로드 대각"] = config.TruckSpeedCellsPerSecond * eff;
 
                 if (units.Crews.Count > 0)
                 {
@@ -8605,6 +8614,7 @@ namespace Bushfire.EditorTools
                     crew.OrderMove(goalStraight);
                     var mc = RunUntil(grid, units, () => crew.Position, Center(goalStraight), 1200f);
                     rows.Add(("대원 분대 도보", mc.cells, mc.sec));
+                    expectedCps["대원 분대 도보"] = config.CrewSpeedCellsPerSecond * eff;
                 }
 
                 foreach (Units.AircraftKind kind in new[] { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
@@ -8618,6 +8628,7 @@ namespace Bushfire.EditorTools
                         craft.OrderDrop(goalStraight);
                     var ma = RunUntil(grid, units, () => craft.Position, Center(goalStraight), 300f);
                     rows.Add(($"{craft.Name}", ma.cells, ma.sec));
+                    expectedCps[craft.Name] = config.AircraftSpeedFor(kind) * eff;
                 }
 
                 // ── 선 살포 속도 — 선 60칸을 긋는 동안 적재가 주는 속도로 잰다(칸당 정해진 양) ──
@@ -8643,6 +8654,34 @@ namespace Bushfire.EditorTools
                     float cellsDone = (load0 - craft.Load) / perCell;
                     float dur = tLast - tFirst;
                     rows.Add(($"{craft.Name} 선 살포", cellsDone, dur > 0f ? dur : -1f));
+                    expectedCps[$"{craft.Name} 선 살포"] = config.AircraftSpeedFor(kind) * eff;
+                }
+            }
+
+            // ── 1b. 불도저 — 표준 편성에 없어 상점에서 산 프로필로 만든다 ──
+            {
+                var shop = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+                if (shop != null)
+                {
+                    var dozerProfile = new Game.PlayerProfile(shop);
+                    dozerProfile.Earn(10_000_000f);
+                    dozerProfile.CurrentYear = 6;
+                    if (dozerProfile.TryBuy(Game.UpgradeKind.ExtraDozer, out _))
+                    {
+                        var grid = NewMeasurementGrid(config);
+                        var units = new Units.UnitManager(grid, config, dozerProfile);
+                        if (units.Dozers.Count > 0)
+                        {
+                            var dozer = units.Dozers[0];
+                            var dozerStart = new Vector2Int(20, 100);
+                            var dozerGoal = new Vector2Int(60, 100);
+                            dozer.Position = Center(dozerStart);
+                            dozer.OrderMove(dozerGoal);
+                            var md = RunUntil(grid, units, () => dozer.Position, Center(dozerGoal), 600f);
+                            rows.Add(("불도저 오프로드", md.cells, md.sec));
+                            expectedCps["불도저 오프로드"] = config.DozerSpeedCellsPerSecond * eff;
+                        }
+                    }
                 }
             }
 
@@ -8672,6 +8711,7 @@ namespace Bushfire.EditorTools
                     truck.OrderMove(b, null, 0f);
                     var mr = RunUntil(grid, units, () => truck.Position, Center(b), 300f);
                     rows.Add(("소방차 도로 직선", mr.cells, mr.sec));
+                    expectedCps["소방차 도로 직선"] = config.TruckSpeedCellsPerSecond * config.RoadSpeedMultiplier * eff;
 
                     // 같은 구간을 도로 A* 경로로 — FollowRoute(진입 셀 배율)도 같은 값이어야 한다
                     truck.TeleportForTest(Center(a));
@@ -8679,6 +8719,7 @@ namespace Bushfire.EditorTools
                     truck.OrderMove(b, route, 0f);
                     var mr2 = RunUntil(grid, units, () => truck.Position, Center(b), 300f);
                     rows.Add(("소방차 도로 A* 경로", mr2.cells, mr2.sec));
+                    expectedCps["소방차 도로 A* 경로"] = config.TruckSpeedCellsPerSecond * config.RoadSpeedMultiplier * eff;
                 }
             }
 
@@ -8713,7 +8754,41 @@ namespace Bushfire.EditorTools
             report.AppendLine($"  불도저는 표준 편성에 없어 안 쟀다 — 같은 MoveToward를 지나는 상수 {config.DozerSpeedCellsPerSecond:G}셀/초(도로 ×{config.DozerRoadSpeedMultiplier:G}) = " +
                               $"{config.DozerSpeedCellsPerSecond / toGameMin:F1}셀/게임분(도로 {config.DozerSpeedCellsPerSecond * config.DozerRoadSpeedMultiplier / toGameMin:F1}).");
             report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/s는 1배속(1시뮬초 = 실시간 1초) 기준.");
-            Debug.Log(report.ToString());
+
+            // ── 이동 배율이 정확히 한 번 걸리나 — 잰 속도 ÷ (명목 속도 × 이동 배율) ──
+            int mismatches = 0, checkedRows = 0;
+            report.AppendLine();
+            report.AppendLine($"  이동 배율 검사 — 유효 배율 {eff:G}(전역 {config.GlobalSpeedMultiplier:G} × 개발 키 {config.UnitSpeedScale:G}). " +
+                              "잰 속도 ÷ (명목 속도 × 배율) = 1.00이면 정확히 한 번 걸린 것이다(오차 3%). 두 번 걸리면 배율의 제곱, 안 걸리면 1 ÷ 배율로 드러난다.");
+            foreach (var r in rows)
+            {
+                if (!expectedCps.TryGetValue(r.name, out float expected)) continue;
+                checkedRows++;
+
+                if (r.sec <= 0f)
+                {
+                    mismatches++;
+                    report.AppendLine($"    ✘ {r.name,-22} 목표에 못 닿아 못 쟀다");
+                    continue;
+                }
+
+                float ratio = r.cells / r.sec / expected;
+                bool ok = Mathf.Abs(ratio - 1f) <= 0.03f;
+                if (!ok) mismatches++;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0} {1,-22} 잰 {2,6:F2} ÷ 기대 {3,6:F2} = {4:F2}", ok ? "✔" : "✘", r.name, r.cells / r.sec, expected, ratio));
+            }
+
+            bool speedOk = mismatches == 0 && checkedRows >= 8;
+            report.AppendLine(speedOk ? $"  ✔ 이동 {checkedRows}종 전부 배율을 정확히 한 번 받는다"
+                                      : $"  ✘ 어긋남 {mismatches}건(검사 {checkedRows}행) — 배율이 두 번 걸렸거나 안 걸렸다");
+
+            if (speedOk) Debug.Log(report.ToString());
+            else
+            {
+                Debug.LogError(report.ToString());
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+            }
         }
 
         /// <summary>
@@ -9109,7 +9184,8 @@ namespace Bushfire.EditorTools
                 baseline != null ? baseline.FireTimeScale : 0f);
             Row("지형 과장", applied.terrainExaggeration,
                 baseline != null ? baseline.TerrainExaggeration : 0f, "배");
-            Row("유닛 속도 배율", applied.unitSpeedScale, 1f);
+            Row("유닛 속도 배율", applied.unitSpeedScale,
+                baseline != null ? baseline.GlobalSpeedMultiplier : 1f);
             Row("대원 자리보호 배율", applied.groundShelterMultiplier,
                 baseline != null ? baseline.CrewGroundShelterMultiplier : 0f);
 
@@ -9184,7 +9260,7 @@ namespace Bushfire.EditorTools
                 graceSeconds = config.ReportGraceSeconds,
                 timeScale = config.FireTimeScale,
                 terrainExaggeration = config.TerrainExaggeration,
-                unitSpeedScale = config.UnitSpeedScale,
+                unitSpeedScale = config.EffectiveUnitSpeedScale,
                 groundShelterMultiplier = config.CrewGroundShelterMultiplier,
                 crewPlanHoldSeconds = config.CrewPlanHoldSeconds,
                 crewPlanHoldSecondsOffSeason = config.CrewPlanHoldSecondsOffSeason,
@@ -23033,6 +23109,14 @@ namespace Bushfire.EditorTools
             so.FindProperty("intensitySampleLogCount").intValue = 0;
             so.FindProperty("macroSpreadLogInterval").floatValue = 0f;
             if (mapSeed >= 0) so.FindProperty("seed").intValue = mapSeed;
+
+            // 전역 이동 속도 배율은 애셋값(출하 속도)을 그대로 따른다 — 벤치는 출하된 게임을 잰다. 옛 속도(1) 기준으로
+            // 벤치를 코드 수정 없이 돌리려면 환경변수 BENCH_SPEED_GLOBAL=1. 설정 머리가 실제 적용값을 찍는다.
+            string speedPin = System.Environment.GetEnvironmentVariable("BENCH_SPEED_GLOBAL");
+            if (!string.IsNullOrEmpty(speedPin) &&
+                float.TryParse(speedPin, NumberStyles.Float, CultureInfo.InvariantCulture, out float pinnedSpeed))
+                so.FindProperty("globalSpeedMultiplier").floatValue = pinnedSpeed;
+
             so.ApplyModifiedPropertiesWithoutUndo();
             LogBalanceOnce(config);
             return config;

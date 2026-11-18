@@ -222,7 +222,7 @@ namespace Bushfire.Game
             UpgradeKind.SprayRate =>
                 $"셀당 {config.SprayDurationSeconds / SprayRateMultiplier:F2}초",
             UpgradeKind.MoveSpeed =>
-                $"소방차 {config.TruckSpeedCellsPerSecond * MoveSpeedMultiplier:F1}셀/초",
+                $"소방차 {config.TruckSpeedCellsPerSecond * MoveSpeedMultiplier * config.EffectiveUnitSpeedScale:F1}셀/초",
             UpgradeKind.FirebreakSpeed =>
                 $"셀당 {config.FirebreakSecondsPerCell / FirebreakSpeedMultiplier:F1}초",
             _ => "",

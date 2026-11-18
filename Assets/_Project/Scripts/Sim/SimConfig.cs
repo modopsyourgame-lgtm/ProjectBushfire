@@ -1781,12 +1781,39 @@ namespace Bushfire.Sim
         // 요약하면 비화가 드물지 않아서(47건 중 46건) 그 규칙이 상시 발동했고,
         // 수익이 확산량과 양의 상관이 됐다.
 
+        // ── 전역 이동 속도 배율 (2026-11 · 임시) ───────────────────────────────────────────────
+        // 사람이 놀아 보고 「이동속도가 전부 너무 빠르다」고 했다. 유닛마다 손대지 않고 이 한 값으로 모든 이동을 같은
+        // 비율로 줄인다 — 소방차 · 대원 · 불도저 · 헬기 · 고정익 · 스쿠퍼. 이동 속도의 두 원시 함수
+        // (Unit.MoveToward · Unit.AdvanceToward)가 이 값을 정확히 한 번 곱한다. 유닛별 속도 값(위 접근자들) · 도로 배율 ·
+        // 후퇴 배율 · dt는 안 건드린다 — 거기에 또 곱하면 이중 적용이다.
+        //
+        // 이동에만 걸린다: 굴착 · 급수 지점 급수 · 호버 급수 · 기지 재적재 · 살수 · 위험도는 시간 기준이라 그대로다.
+        // 그래서 왕복(급수 · 재적재 · 출격)은 이동 몫만 늘고, 스쿠퍼는 급수량이 달린 거리에 비례해 차므로 활주가 절반이면
+        // 급수가 두 배(12초 → 24초) 걸린다.
+        [Tooltip("임시 — 사람이 체감으로 다시 조정할 손잡이.\n" +
+                 "모든 유닛 이동 속도(소방차·대원·불도저·헬기·고정익·스쿠퍼)에 한 번 곱한다. 1 = 개편 전 속도.\n" +
+                 "이동에만 걸린다 — 굴착·급수 지점 급수·호버 급수·재적재·살수 시간은 그대로.\n" +
+                 "개발 키 K/L 값(런타임 전용)과 곱해진다. 너무 느리면 이 값만 올릴 것.")]
+        [Range(MinUnitSpeedScale, 1f)]
+        [SerializeField] private float globalSpeedMultiplier = 0.5f;
+
+        /// <summary>전역 이동 속도 배율(임시). 애셋 한 줄이 정한 출하 속도다.</summary>
+        public float GlobalSpeedMultiplier => Mathf.Clamp(globalSpeedMultiplier, MinUnitSpeedScale, 1f);
+
+        /// <summary>
+        /// 이동 두 원시 함수가 곱하는 <b>유효</b> 배율 = 전역 배율 × 개발 키(K/L) 배율. 캐시하지 않는다 — K/L이 바꾼다.
+        /// 이 값을 읽는 곳은 <c>Unit.MoveToward</c> · <c>Unit.AdvanceToward</c>와 화면·검사의 파생값(이동 예상 시간 ·
+        /// 스쿠퍼 급수 시간)뿐이어야 한다.
+        /// </summary>
+        public float EffectiveUnitSpeedScale => GlobalSpeedMultiplier * UnitSpeedScale;
+
         // 눈으로 고르는 값이라 애셋에 넣지 않는다. 직렬화하면 게임 중 키로
         // 만진 값이 .asset에 그대로 남아 벤치 기준이 조용히 바뀐다.
         [System.NonSerialized] private float unitSpeedScale = 1f;
 
         /// <summary>
-        /// 유닛 이동 속도 배율. 1이 지금까지 밸런싱한 속도다.
+        /// 개발 키(K/L)로 만지는 런타임 이동 속도 배율. 1 = 전역 배율(<see cref="GlobalSpeedMultiplier"/>)이 정한 출하 속도다.
+        /// 실제로 곱해지는 값은 둘의 곱(<see cref="EffectiveUnitSpeedScale"/>)이다.
         ///
         /// <b>시뮬 값이다 — 낮추면 판 결과가 바뀐다.</b> 표시만 늦추는 값이 아니다.
         /// 유닛이 늦게 도착하면 그만큼 불이 더 번진다.
@@ -1994,19 +2021,22 @@ namespace Bushfire.Sim
             Mathf.Max(0f, latWetBlockGameMinutes) * 60f / FireTimeScale;
         public float AircraftRetargetRadiusCells => Mathf.Max(0f, aircraftRetargetRadiusCells);
 
-        /// <summary>기체 종류별 급수 속도(초당 L). 헬기만 수면에서 퍼 올린다.</summary>
+        /// <summary>
+        /// 기체 종류별 급수 속도(초당 L). 헬기는 수면에서 퍼 올리는 속도고, 스쿠퍼는 활주하며 차는 속도다 —
+        /// 스쿠퍼는 달린 거리에 비례해 차므로 이동 배율(<see cref="EffectiveUnitSpeedScale"/>)이 그대로 곱해진다.
+        /// </summary>
         public float ScoopLitresPerSecondFor(Units.AircraftKind kind) => kind switch
         {
             Units.AircraftKind.MediumHeli => Mathf.Max(1f, mediumHeliScoopLitresPerSecond),
             // 스쿠퍼는 속도가 아니라 급수 시간으로 정해진다 — 탑재량을 그 시간에 채우는 속도(초당 L)가 파생값이다.
-            Units.AircraftKind.Scooper => ScooperWater / ScooperScoopSeconds,
+            Units.AircraftKind.Scooper => ScooperWater / ScooperScoopSeconds * EffectiveUnitSpeedScale,
             _ => Mathf.Max(1f, lightHeliScoopLitresPerSecond),
         };
 
-        /// <summary>기체 종류별 만재까지 걸리는 시뮬 초. 화면·덤프에 그대로 쓴다.</summary>
+        /// <summary>기체 종류별 만재까지 걸리는 시뮬 초. 화면·덤프에 그대로 쓴다. 스쿠퍼는 이동 배율만큼 늘어난다.</summary>
         public float ScoopFullSecondsFor(Units.AircraftKind kind)
         {
-            if (kind == Units.AircraftKind.Scooper) return ScooperScoopSeconds;
+            if (kind == Units.AircraftKind.Scooper) return ScooperScoopSeconds / EffectiveUnitSpeedScale;
 
             float capacity = kind == Units.AircraftKind.MediumHeli
                 ? MediumHeliWater : LightHeliWater;
@@ -2323,6 +2353,12 @@ namespace Bushfire.Sim
                           $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +
                           $" / 위험구역 유량 {HoldingSprayLitresPerSecond:G}L/s");
 
+            // 이동 배율은 소방차 · 대원 · 불도저 · 항공기 · 스쿠퍼 모두에 한 번 곱해진다 — 아래 속도 값들은 곱하기 전의 명목값이다.
+            sb.AppendLine($"[밸런스] 이동: 전역 배율 {GlobalSpeedMultiplier:G}(임시) × 개발 키 {UnitSpeedScale:G} = {EffectiveUnitSpeedScale:G} → " +
+                          $"소방차 {TruckSpeedCellsPerSecond * EffectiveUnitSpeedScale:G}셀/초 · 대원 {CrewSpeedCellsPerSecond * EffectiveUnitSpeedScale:G} · " +
+                          $"불도저 {DozerSpeedCellsPerSecond * EffectiveUnitSpeedScale:G} · " +
+                          $"항공 순항 경헬 {AircraftSpeedFor(Units.AircraftKind.LightHeli) * EffectiveUnitSpeedScale:G}셀/초");
+
             sb.AppendLine($"[밸런스] 바람: 기본 {WindSpeed:G} / 규모이득 {FireScaleWindGain:G} / " +
                           $"발생 {MissionStartHour:G}시 · 피크 {WindPeakHour:G}시 · " +
                           $"진폭 {WindDiurnalAmplitude:G}" +
@@ -2346,7 +2382,7 @@ namespace Bushfire.Sim
                           $"재조준 반경 {AircraftRetargetRadiusCells:G}");
 
             sb.AppendLine($"[밸런스] 스쿠퍼(수치 전부 임시): {ScooperWater:G}L · 순항 {AircraftSpeedFor(Units.AircraftKind.Scooper):G}셀/초 · " +
-                          $"급수 {ScooperScoopSeconds:G}초 · 활주 {ScooperSkimSpeedCellsPerSecond:G}셀/초 → 최소 급수 구간 {ScooperMinRunCells:G}셀 · " +
+                          $"급수 {ScooperScoopSeconds:G}초(이동 배율 반영 {ScoopFullSecondsFor(Units.AircraftKind.Scooper):F1}초) · 활주 {ScooperSkimSpeedCellsPerSecond:G}셀/초 → 최소 급수 구간 {ScooperMinRunCells:G}셀 · " +
                           $"임차 {ScooperHireCostPerGameHour:G}/게임시간 · 투하는 LAT 물 띠 방식(폭 {LatLineWidth} · 셀당 {LatLitresPerCell:G}L)");
 
             sb.AppendLine($"[밸런스] 지연제모델: 열감쇠 {RetardantHeatDampFactor:G} / " +

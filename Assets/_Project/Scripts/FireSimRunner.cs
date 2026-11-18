@@ -1402,7 +1402,7 @@ namespace Bushfire
                 if (unit is Bulldozer { Lost: false } dozer)
                 {
                     float travel = Vector2.Distance(dozer.Position, line[0]) /
-                                   config.DozerSpeedCellsPerSecond;
+                                   (config.DozerSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
                     float dig = line.Count * config.DozerFirebreakSecondsPerCell
                                 * config.DozerFirebreakWidthCells;
                     work = (travel + dig) * toGameMin;
@@ -1418,7 +1418,7 @@ namespace Bushfire
                     if (unit is not CrewSquad { Lost: false } crew) continue;
 
                     float travel = Vector2.Distance(crew.Position, line[0]) /
-                                   config.CrewSpeedCellsPerSecond;
+                                   (config.CrewSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
                     float dig = line.Count * config.FirebreakSecondsPerCell
                                 * config.CrewFirebreakWidthCells;
                     work = (travel + dig) * toGameMin;
@@ -1769,7 +1769,7 @@ namespace Bushfire
             $"기울기 {config.CameraTiltDegrees:F0}° · " +
             $"시야각 {config.CameraFieldOfView:F0}° · " +
             $"과장 {config.TerrainExaggeration:F1}배 · " +
-            $"유닛속도 {config.UnitSpeedScale:F1}배";
+            $"유닛속도 {config.EffectiveUnitSpeedScale:F2}배";
 
         /// <summary>지금 화면에 담기는 지면 범위. 시작 진단에 한 번 찍는다.</summary>
         private string DescribeFraming()
@@ -2067,10 +2067,11 @@ namespace Bushfire
             {
                 float scale = config.StepUnitSpeedScale(
                     keyboard.lKey.wasPressedThisFrame ? 1f : -1f);
+                float effective = config.EffectiveUnitSpeedScale;
 
-                Debug.Log($"[유닛 속도] {scale:F1}배 — " +
-                          $"소방차 {config.TruckSpeedCellsPerSecond * scale:F1}셀/초 " +
-                          $"(게임 시속 {SpeedKmh(config.TruckSpeedCellsPerSecond * scale):F0}km) · " +
+                Debug.Log($"[유닛 속도] 개발 키 {scale:F1}배 × 전역 {config.GlobalSpeedMultiplier:F2}배 = {effective:F2}배 — " +
+                          $"소방차 {config.TruckSpeedCellsPerSecond * effective:F1}셀/초 " +
+                          $"(게임 시속 {SpeedKmh(config.TruckSpeedCellsPerSecond * effective):F0}km) · " +
                           "밸런스가 함께 바뀐다");
             }
 #endif
