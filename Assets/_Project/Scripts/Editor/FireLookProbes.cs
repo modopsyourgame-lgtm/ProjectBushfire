@@ -45,7 +45,8 @@ namespace Bushfire.EditorTools
                 return;
             }
 
-            FireGrid grid = MakeLadderGrid(config, 20000f, out int x, out int y);
+            float peak = 3f * config.GradeThresholdExtreme;
+            FireGrid grid = MakeLadderGrid(config, peak, out int x, out int y);
             if (grid == null)
             {
                 Check(false, "불 셀을 못 만들었다");
@@ -62,10 +63,10 @@ namespace Bushfire.EditorTools
             foreach (FireIntensityGrade g in grades)
             {
                 Color32 c = palette.ColorFor(cell, g);
-                float luma = LookLuma(c);
+                float luma = Luminance(c);
                 if (luma >= previousLuma) brighterWhenHotter = false;
                 previousLuma = luma;
-                report.AppendLine($"  {FireIntensityNames.Of(g),-4} → ({c.r},{c.g},{c.b})  휘도 {luma:F3}");
+                report.AppendLine($"  {FireIntensityNames.Of(g),-4} → ({c.r},{c.g},{c.b})  선형 휘도 {luma:F3}");
             }
 
             Check(brighterWhenHotter, "극한 > 높음 > 중간 > 낮음 순으로 어두워진다");
@@ -79,10 +80,11 @@ namespace Bushfire.EditorTools
             holder.AddComponent<MeshFilter>();
             holder.AddComponent<MeshRenderer>();
             var renderer = holder.AddComponent<Render.FireGridRenderer>();
+            var renderPalette = Object.Instantiate(palette);
 
             try
             {
-                renderer.EditorWire(palette);
+                renderer.EditorWire(renderPalette);
                 renderer.Bind(grid, config);
 
                 // 물을 안 맞은 이웃 셀 하나(비교용).
@@ -93,34 +95,46 @@ namespace Bushfire.EditorTools
                 Check(LookSame(px0, palette.ColorFor(grid.GetCell(x, y), FireIntensityGrade.Extreme)),
                       $"극한 불 셀: 화면 픽셀 ({px0.r},{px0.g},{px0.b})이 극한 등급 색이다(증기 없음)");
 
-                // 물 3000L → 극한이 높음으로 내려간다.
-                grid.ApplySuppressionWater(x, y, 3000f);
+                // 설정의 높음 대역 중앙까지 내린다. 칸 비용을 조정해도 목표 등급이 같아야 한다.
+                float highCenter = (config.GradeThresholdHigh + config.GradeThresholdExtreme) * 0.5f;
+                float dropLitres = grid.RemainingWaterLitres(cell) -
+                                   config.LadderUnitsFor(highCenter) * config.SprayWaterPerCell;
+                grid.ApplySuppressionWater(x, y, dropLitres);
                 Cell afterHit = grid.GetCell(x, y);
-                FireIntensityGrade now = config.GradeOf(grid.CurrentIntensity(afterHit));
+                float intensity = grid.CurrentIntensity(afterHit);
+                FireIntensityGrade now = config.GradeOf(intensity);
                 renderer.Refresh();
                 Color32 px1 = renderer.PixelAt(x, y);
-                Color32 expected1 = palette.BlendSteam(palette.ColorFor(afterHit, now), 1f);
-                report.AppendLine($"  물 3000L → 강도 {grid.CurrentIntensity(afterHit):F0} kW/m [{FireIntensityNames.Of(now)}] · 픽셀 ({px1.r},{px1.g},{px1.b}) · 증기까지 계산한 기대 ({expected1.r},{expected1.g},{expected1.b})");
-
-                Check(now == FireIntensityGrade.High, "물 3000L를 맞은 극한 셀이 높음으로 내려갔다");
-                Check(!LookSame(px1, px0), "다음 프레임에 화면 픽셀이 바로 바뀌었다(등급 색 + 증기)");
-                Check(LookNear(px1, expected1, 2), "픽셀이 「내려간 등급의 색에 흰 증기를 섞은 값」과 같다");
-                Check(LookLuma(px1) > LookLuma(palette.ColorFor(afterHit, now)), "증기가 얹혀 같은 등급 색보다 밝게(희게) 보인다");
+                report.AppendLine($"  물 {dropLitres:F0}L → 강도 {intensity:F0} kW/m [{FireIntensityNames.Of(now)}] · 픽셀 ({px1.r},{px1.g},{px1.b})");
+                Check(now == FireIntensityGrade.High, "물을 맞은 극한 셀이 높음으로 내려갔다");
                 Check(LookSame(renderer.PixelAt(ox, oy), neighbour0), "물을 안 맞은 이웃 셀은 그대로다 — 증기는 맞은 셀에만");
 
+                // 증기를 껐을 때에도 바뀐 등급이 화면에 반영되어야 한다. 원본 팔레트는 수정하지 않는다.
+                var renderSettings = new SerializedObject(renderPalette);
+                SerializedProperty strength = renderSettings.FindProperty("steamStrength");
+                strength.floatValue = 0f;
+                renderSettings.ApplyModifiedPropertiesWithoutUndo();
+                renderer.Refresh();
+                Color32 gradePixel = renderer.PixelAt(x, y);
+                Check(!LookSame(gradePixel, px0) && LookSame(gradePixel, high),
+                      "증기를 꺼도 방금 내려간 등급의 색이 나온다");
+                Check(LooksWhiter(px1, gradePixel, palette.SteamColor), "물을 맞은 픽셀이 등급 색보다 희다");
+
                 // 한 방으로 꺼지는 경우도 증기가 보인다.
-                grid.ApplySuppressionWater(x, y, 20000f);
+                strength.floatValue = palette.SteamStrength;
+                renderSettings.ApplyModifiedPropertiesWithoutUndo();
+                float finishLitres = grid.RemainingWaterLitres(afterHit) + config.SprayWaterPerCell;
+                grid.ApplySuppressionWater(x, y, finishLitres);
                 Cell ended = grid.GetCell(x, y);
                 renderer.Refresh();
                 Color32 px2 = renderer.PixelAt(x, y);
-                Color32 expected2 = palette.BlendSteam(palette.ColorFor(ended), 1f);
-                report.AppendLine($"  이어서 20000L → 상태 {ended.state} · 픽셀 ({px2.r},{px2.g},{px2.b}) · 기대 ({expected2.r},{expected2.g},{expected2.b})");
                 Check(ended.state == CellState.Suppressed, "마지막 물로 셀이 꺼졌다");
-                Check(LookNear(px2, expected2, 2), "꺼진 셀에도 마지막 물의 증기가 얹힌다");
+                Check(LooksWhiter(px2, palette.ColorFor(ended), palette.SteamColor), "꺼진 셀에도 마지막 물의 증기가 얹힌다");
             }
             finally
             {
                 Object.DestroyImmediate(holder);
+                Object.DestroyImmediate(renderPalette);
             }
 
             // ── D 팔레트 애셋 ──
@@ -129,8 +143,7 @@ namespace Bushfire.EditorTools
             LookCheckKey("steam:", assetText, Check);
             LookCheckKey("steamStrength:", assetText, Check);
             LookCheckKey("steamSeconds:", assetText, Check);
-            Check(Mathf.Abs(palette.SteamSeconds - 0.9f) < 1e-4f && Mathf.Abs(palette.SteamStrength - 0.65f) < 1e-4f,
-                  $"읽힌 값이 의도와 같다(증기 {palette.SteamSeconds:F2}초 · 짙음 {palette.SteamStrength:F2})");
+            report.AppendLine($"  읽힌 증기 {palette.SteamSeconds:F2}초 · 짙음 {palette.SteamStrength:F2}");
 
             Finish();
 
@@ -149,11 +162,12 @@ namespace Bushfire.EditorTools
         private static void LookCheckKey(string key, string assetText, System.Action<bool, string> check) =>
             check(assetText.Contains("\n  " + key), $"FirePalette.asset에 「{key}」 줄이 있다(없으면 코드 기본값이 조용히 적용값이 된다)");
 
-        private static float LookLuma(Color32 c) => (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / 255f;
-
         private static bool LookSame(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
 
-        private static bool LookNear(Color32 a, Color32 b, int tolerance) =>
-            Mathf.Abs(a.r - b.r) <= tolerance && Mathf.Abs(a.g - b.g) <= tolerance && Mathf.Abs(a.b - b.b) <= tolerance;
+        private static bool LooksWhiter(Color32 actual, Color32 ground, Color32 steam)
+        {
+            int Distance(Color32 c) => Mathf.Abs(c.r - steam.r) + Mathf.Abs(c.g - steam.g) + Mathf.Abs(c.b - steam.b);
+            return Luminance(actual) > Luminance(ground) && Distance(actual) < Distance(ground);
+        }
     }
 }

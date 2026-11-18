@@ -24,19 +24,22 @@ namespace Bushfire.Render
         // 미착화 셀은 연료 타입 색을 그대로 쓴다(아래 Fuel Colors).
         // 초록 하나에 음영만 달리하던 방식은 조명 명암과 섞여 연료 구분이 불가능했다.
         [Header("화재 상태 색")]
+        [Tooltip("갓 붙은 불과 극한 등급의 연소 셀 색.")]
         [SerializeField] private Color igniting = new Color(1.00f, 0.75f, 0.20f);
+
+        [Tooltip("높음 등급의 연소 셀 색. 중간 등급은 낮음 등급의 색과 섞어 쓴다.")]
         [SerializeField] private Color burning = new Color(0.95f, 0.42f, 0.08f);
         [SerializeField] private Color burnt = new Color(0.08f, 0.07f, 0.07f);
 
         [Tooltip("완전 진화한 셀. 플레이어가 지켜낸 땅이라 한눈에 보여야 한다.")]
         [SerializeField] private Color suppressed = new Color(0.42f, 0.52f, 0.58f);
 
-        [Tooltip("잔불. 아직 안 끝났다는 게 읽혀야 한다.")]
+        [Tooltip("낮음 등급의 연소 셀 색. 옛 잔불 상태를 표시할 때에도 쓴다.")]
         [SerializeField] private Color smouldering = new Color(0.45f, 0.22f, 0.12f);
 
         [Tooltip("연소중 셀을 진행도에 따라 소진 색 쪽으로 섞는 정도.\n" +
                  "열 출력이 실제로 감쇠하므로 색도 같이 죽여야 활성 화선이 눈에 보인다. " +
-                 "0이면 연소중 전체가 같은 주황(예전 동작).")]
+                 "0이면 연소가 진행되어도 각 등급의 원래 색을 유지한다.")]
         [Range(0f, 1f)]
         [SerializeField] private float burningFadeStrength = 0.85f;
 

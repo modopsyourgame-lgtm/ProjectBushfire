@@ -96,12 +96,8 @@ namespace Bushfire.Units
         /// <summary>이번 틱에 불에 물을 뿌렸는지. 방어 살수와 물을 공유하는지 가른다.</summary>
         private bool sprayedThisTick;
 
-        /// <summary>
-        /// (죽은 값 — 단계 진압, 2026-11) 옛 규칙에서 못 끄는 등급(극한)에 뿌려 확산만 늦추는 중인지였다.
-        /// 이제 못 끄는 등급이 없어 늘 거짓이다. 옛 벤치가 읽어서 자리만 남겼다 —
-        /// 극한 목표를 세려면 <see cref="LastSprayGrade"/>를 쓴다.
-        /// </summary>
-        public bool HoldingLine => false;
+        /// <summary>이번 틱에 물을 뿌렸고, 물을 맞기 전 목표의 강도 등급이 극한이었다.</summary>
+        public bool SprayingExtremeTarget => SprayedThisTick && LastSprayGrade == FireIntensityGrade.Extreme;
 
         /// <summary>
         /// 계기 — 이번 틱에 불(직접공격)에 물을 뿌렸나. 판정은 <see cref="Tick"/>이 다음 틱 시작에 지우므로

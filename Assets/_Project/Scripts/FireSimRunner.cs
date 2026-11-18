@@ -712,7 +712,7 @@ namespace Bushfire
                           $"(평활 {grid.SmoothedSimSpreadRate:F2}), " +
                           $"반경 {grid.MaxRadiusCells:F1}셀, " +
                           $"연소중 {grid.BurningCount}, 진화 {grid.SuppressedCount}, " +
-                          $"잔불 {grid.SmoulderingCount}, 소진 {grid.BurntCount}, " +
+                          $"소진 {grid.BurntCount}, " +
                           $"영향 총계 {grid.AffectedCount}, " +
                           $"강도 낮음 {grid.GradeCount(FireIntensityGrade.Low)} / " +
                           $"중간 {grid.GradeCount(FireIntensityGrade.Moderate)} / " +
@@ -840,7 +840,7 @@ namespace Bushfire
                             $"{grid.GradeCount(FireIntensityGrade.Extreme)})");
             GUILayout.Label($"비화   {grid.SpotFireCount}회 / 최대 " +
                             $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
-            GUILayout.Label($"진화   {grid.SuppressedCount}  잔불 {grid.SmoulderingCount}");
+            GUILayout.Label($"진화   {grid.SuppressedCount}   (물로 등급을 내린 횟수 {grid.GradeStepDownsTotal})");
             GUILayout.Label($"속도   진화 {suppressionsPerMinute:F0}/분  대  착화 {ignitionsPerMinute:F0}/분" +
                             (suppressionsPerMinute < ignitionsPerMinute ? "  ← 지는 중" : "  ← 이기는 중"));
             GUILayout.Label($"화선   둘레 {grid.PerimeterCells}셀 " +
@@ -1392,6 +1392,12 @@ namespace Bushfire
                             grid.IsAnchorCell(line[^1].x, line[^1].y);
             gridRenderer.FirebreakPreviewAnchored = anchored;
 
+            // 두 유닛 모두 시작 칸으로 이동한 뒤, 계획의 다음 칸마다 걸음을 옮겨 작업한다.
+            Vector2 firstCellCenter = line[0] + new Vector2(0.5f, 0.5f);
+            float distanceAlongLine = 0f;
+            for (int i = 1; i < line.Count; i++)
+                distanceAlongLine += Vector2.Distance(line[i - 1], line[i]);
+
             // 실제로 이 일을 맡을 유닛을 찾는다. 불도저가 있으면 불도저가 우선이다.
             float toGameMin = config.FireTimeScale / 60f;
             float work = -1f;
@@ -1401,7 +1407,7 @@ namespace Bushfire
             {
                 if (unit is Bulldozer { Lost: false } dozer)
                 {
-                    float travel = Vector2.Distance(dozer.Position, line[0]) /
+                    float travel = (Vector2.Distance(dozer.Position, firstCellCenter) + distanceAlongLine) /
                                    (config.DozerSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
                     float dig = line.Count * config.DozerFirebreakSecondsPerCell
                                 * config.DozerFirebreakWidthCells;
@@ -1417,7 +1423,7 @@ namespace Bushfire
                 {
                     if (unit is not CrewSquad { Lost: false } crew) continue;
 
-                    float travel = Vector2.Distance(crew.Position, line[0]) /
+                    float travel = (Vector2.Distance(crew.Position, firstCellCenter) + distanceAlongLine) /
                                    (config.CrewSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
                     float dig = line.Count * config.FirebreakSecondsPerCell
                                 * config.CrewFirebreakWidthCells;

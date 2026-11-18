@@ -7232,11 +7232,18 @@ namespace Bushfire.EditorTools
                 }
 
                 backgrounds.Add(("착화", palette.ColorFor(Make(CellState.Igniting))));
-                backgrounds.Add(("연소중 앞머리", palette.ColorFor(Make(CellState.Burning, flammable.BurnSeconds))));
+                Cell freshFire = Make(CellState.Burning, flammable.BurnSeconds);
+                foreach (FireIntensityGrade grade in new[] { FireIntensityGrade.Extreme, FireIntensityGrade.High,
+                                                             FireIntensityGrade.Moderate, FireIntensityGrade.Low })
+                {
+                    string label = FireIntensityNames.Of(grade);
+                    Color32 fire = palette.ColorFor(freshFire, grade);
+                    backgrounds.Add(($"연소중 {label}", fire));
+                    backgrounds.Add(($"연소중 {label} + 증기", palette.BlendSteam(fire, 1f)));
+                }
                 backgrounds.Add(("연소중 끝", palette.ColorFor(Make(CellState.Burning, 0f))));
                 backgrounds.Add(("소진", palette.ColorFor(Make(CellState.Burnt))));
                 backgrounds.Add(("진화됨", palette.ColorFor(Make(CellState.Suppressed))));
-                backgrounds.Add(("잔불", palette.ColorFor(Make(CellState.Smouldering))));
 
                 Cell cut = Make(CellState.Unburnt);
                 cut.fuelAmount = 0f;
@@ -7408,8 +7415,8 @@ namespace Bushfire.EditorTools
             public float firstSprayMin = -1f, containMin = -1f;
             public int sprayTicks, sprayDangerTicks, sprayHoldTicks;
             public double sprayDistanceSum;
-            /// <summary>살수 틱 중 목표가 극한(HoldingLine — 진화 진행도 0)인 틱 / 끌 수 있는 목표인 틱.</summary>
-            public int sprayHoldLineTicks, spraySuppressibleTicks;
+            /// <summary>직접 살수 틱 중 목표가 물을 맞기 전에 극한인 틱 / 나머지 등급인 틱.</summary>
+            public int sprayExtremeTicks, sprayNonExtremeTicks;
             /// <summary>살수 틱의 목표 거리 띠 — ≤7.2(극한 절벽 안) / 7.2~9 / 9~10 / >10.</summary>
             public int bandCliff, bandMid, bandEdge, bandOut;
             /// <summary>도착(Moving → Suppressing) 순간 극한 셀의 위험 반경 안이었던 횟수 / 도착 횟수.</summary>
@@ -7423,11 +7430,11 @@ namespace Bushfire.EditorTools
             public float waterUsed;
 
             /// <summary>
-            /// 쓴 물을 그 틱의 일로 가른다 — 극한 목표(HoldingLine · 화선 유지) / 끌 수 있는 목표 /
+            /// 쓴 물을 그 틱의 일로 가른다 — 극한 목표 / 그 외 등급 /
             /// 확산 억제·예방(IndirectMode) / 그 밖(이동·이탈·대기 중 위험 구역의 방어 살수).
             /// 틱마다 TotalWaterUsed의 증분을 읽는다. 그밖 ≈ Σ DefensiveWaterLitres가 검산이다.
             /// </summary>
-            public double waterHold, waterSuppressible, waterIndirect, waterOther, waterDefensive;
+            public double waterExtreme, waterNonExtreme, waterIndirect, waterOther, waterDefensive;
             /// <summary>60게임분 국면별 살수 틱 / 그중 극한 목표 틱 — 「39~90% 폭이 시드인가 국면인가」.</summary>
             public const int PhaseCount = 8;
             public readonly int[] phaseSprayTicks = new int[PhaseCount], phaseHoldTicks = new int[PhaseCount];
@@ -7464,8 +7471,8 @@ namespace Bushfire.EditorTools
                     lastWaterUsed.TryGetValue(truck, out float wasWater);
                     float usedNow = truck.TotalWaterUsed - wasWater;
                     lastWaterUsed[truck] = truck.TotalWaterUsed;
-                    bool directSpray = truck.Activity == Units.TruckActivity.Suppressing && !truck.IndirectMode;
-                    if (directSpray) { if (truck.HoldingLine) waterHold += usedNow; else waterSuppressible += usedNow; }
+                    bool directSpray = truck.SprayedThisTick && !truck.IndirectMode;
+                    if (directSpray) { if (truck.SprayingExtremeTarget) waterExtreme += usedNow; else waterNonExtreme += usedNow; }
                     else if (truck.IndirectMode) waterIndirect += usedNow;
                     else waterOther += usedNow;
 
@@ -7477,11 +7484,11 @@ namespace Bushfire.EditorTools
                         sprayTicks++;
                         sprayDistanceSum += d;
                         if (truck.InDangerZone) sprayDangerTicks++;
-                        if (truck.InDangerZone || truck.HoldingLine) sprayHoldTicks++;
-                        if (truck.HoldingLine) sprayHoldLineTicks++; else spraySuppressibleTicks++;
+                        if (truck.InDangerZone || truck.SprayingExtremeTarget) sprayHoldTicks++;
+                        if (truck.SprayingExtremeTarget) sprayExtremeTicks++; else sprayNonExtremeTicks++;
                         int phase = Mathf.Clamp((int)(minutes / 60f), 0, PhaseCount - 1);
                         phaseSprayTicks[phase]++;
-                        if (truck.HoldingLine) phaseHoldTicks[phase]++;
+                        if (truck.SprayingExtremeTarget) phaseHoldTicks[phase]++;
                         if (d <= 7.2f) bandCliff++; else if (d <= 9f) bandMid++; else if (d <= 10f) bandEdge++; else bandOut++;
                         if (was == Units.TruckActivity.Moving)
                         {
@@ -7537,7 +7544,7 @@ namespace Bushfire.EditorTools
                 heatBlockedOther = grid.HeatBlockedByOtherSpray;
             }
 
-            public float HoldShare => sprayTicks > 0 ? (float)sprayHoldLineTicks / sprayTicks : 0f;
+            public float HoldShare => sprayTicks > 0 ? (float)sprayExtremeTicks / sprayTicks : 0f;
         }
 
         /// <summary>
@@ -7631,7 +7638,7 @@ namespace Bushfire.EditorTools
             report.AppendLine($"[standoff] 사람 standoff 식 진단 — {ScaleLabel(9)} · 표준 편성 · {SpotFireLabel(all[0].config)} · 수익 ×{all[0].config.IgnitionRevenueMultiplier:G}");
             report.AppendLine();
             report.AppendLine($"── A. 거리별 (시드 555 · 이탈 {EvacFastLabel}) — 가까울수록 좋은가 ──");
-            const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  보류유량%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
+            const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  위험·극한%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
             report.AppendLine(Head);
 
             void Row(StandoffStats st)
@@ -7661,7 +7668,7 @@ namespace Bushfire.EditorTools
                 foreach (StandoffStats st in all)
                     if (st.label == label && st.seed == LargeFireSeeds[0]) Row(st);
 
-            report.AppendLine("  위험구역% = 살수 틱 중 InDangerZone(유량 200 → 60L/s로 떨어지는 조건) 비율. 보류유량% = 그것 또는 화선 유지(극한).");
+            report.AppendLine("  위험구역% = 살수 틱 중 InDangerZone(유량 200 → 60L/s로 떨어지는 조건) 비율. 위험·극한% = 위험 구역 또는 극한 목표에 살수한 비율.");
             report.AppendLine("  도착거리 = Moving → Suppressing으로 바뀐 틱에 목표까지의 거리 — 실제로 쓰인 standoff. 사람식 = UnitManager.StandoffFor(2026-09-16부터 사거리 10 · 그전에는 위험 반경 + 2를 3~10으로 자른 값).");
 
             foreach (int seed in collapsed)
@@ -7857,7 +7864,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 {EvacFastLabel} · {SpotFireLabel(all[0].st.config)} · 판 하나씩");
-            report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  끌수있는목표틱  진화/끌틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
+            report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  그외등급틱  진화/그외틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
 
             foreach (BenchTargetSource source in new[] { BenchTargetSource.Truck, BenchTargetSource.Station })
             foreach (int seed in seeds)
@@ -7872,14 +7879,14 @@ namespace Bushfire.EditorTools
                     "  {0,-10} {1,-9} {2,5} {3,6} {4,6} {5,7:F0} {6,5} {7,7} {8,8:P0} {9,13} {10,9:F4}   {11,5}/{12,5}/{13,5}/{14,5}   {15,5}/{16,-5}   {17,5:F1}",
                     source == BenchTargetSource.Truck ? "차 위치" : "소방서", label, seed,
                     st.parts.suppressedCells, st.parts.lostCells, st.parts.Final, st.evacuations, st.sprayTicks,
-                    st.sprayTicks > 0 ? (float)st.sprayHoldLineTicks / st.sprayTicks : 0f,
-                    st.spraySuppressibleTicks,
-                    st.spraySuppressibleTicks > 0 ? (float)st.parts.suppressedCells / st.spraySuppressibleTicks : 0f,
+                    st.sprayTicks > 0 ? (float)st.sprayExtremeTicks / st.sprayTicks : 0f,
+                    st.sprayNonExtremeTicks,
+                    st.sprayNonExtremeTicks > 0 ? (float)st.parts.suppressedCells / st.sprayNonExtremeTicks : 0f,
                     st.bandCliff, st.bandMid, st.bandEdge, st.bandOut,
                     st.arrivalsInsideExtreme, st.arrivals, avgArr));
             }
 
-            report.AppendLine("  극한목표% = 살수 틱 중 목표가 극한(HoldingLine, 진화 진행도 0)인 비율. 진화/끌틱 = 진화 셀 ÷ 끌 수 있는 목표에 뿌린 틱.");
+            report.AppendLine("  극한목표% = 직접 살수에서 물이 닿기 전에 목표가 극한인 틱의 비율. 진화/그외틱 = 총 진화 셀 ÷ 그 외 등급 살수 틱.");
             report.AppendLine("  거리띠 = 살수 틱의 목표 거리 — ≤7.2(극한 I=8,000의 상승 상한 절벽 안) / 7.2~9 / 9~10 / 10 초과.");
             report.AppendLine("  도착 극한반경안 = Moving → Suppressing 순간 위협 셀이 극한(≥7,000)이고 그 반경 안이었던 도착 수.");
             Debug.Log(report.ToString());
@@ -7892,7 +7899,7 @@ namespace Bushfire.EditorTools
         /// 코드상 하나다 — 살수 감쇠(sprayHeatDampFactor 0.4 · 반경 2)로 그 셀 둘레의 열 출력을 누른다.
         /// 진화 진행도는 0(ApplySuppressionWater가 required ≤ 0이면 거부), 열 감소는 × suppressionAtExtreme 0.
         /// 그래서 셋을 잰다.
-        ///   물 갈라 재기   틱의 일(극한 목표 / 끌 수 있는 목표 / 억제·예방 / 그 밖 = 방어)로 나눈 리터.
+        ///   물 갈라 재기   틱의 일(극한 목표 / 그 외 등급 / 억제·예방 / 그 밖 = 방어)로 나눈 리터.
         ///   막은 열       격자 계기 — 감쇠가 막은 열을 열원 등급으로 갈라 전달된 열 대비 %로.
         ///   A/B          같은 12시드를 감쇠 없음(1.0)으로 한 번 더 — 감쇠 전체의 값어치(극한 살수가 얻는 것의 상한).
         /// 같이 찍는다 — 60게임분 국면별 극한 비율(시드 차이인가 판 국면인가) · 시드별 극한 비율 대 점수(순위상관).
@@ -8206,7 +8213,7 @@ namespace Bushfire.EditorTools
                 "[극한 물] 극한 목표에 뿌린 물이 무엇을 하나 — 12시드 · 미션 9 · 이탈 {2} · 벤치 출동 ③ · {1} · 감쇠 {0:G} 대 없음", dampOn, SpotFireLabel(stats[0].config), EvacFastLabel));
             report.AppendLine();
             report.AppendLine("── ① 물을 틱의 일로 가른다 (감쇠 켬) — 리터. 그밖 ≈ 방어(DefensiveWaterLitres)가 검산 ──");
-            report.AppendLine("  시드   점수    진화   소실   살수틱  극한목표%  물합계   극한목표   끌수있음   억제·예방   그밖    방어(검산)   막은열 극한/그밖 (전달 열 대비)   이탈  순직");
+            report.AppendLine("  시드   점수    진화   소실   살수틱  극한목표%  물합계   극한목표   그외등급   억제·예방   그밖    방어(검산)   막은열 극한/그밖 (전달 열 대비)   이탈  순직");
             var shares = new List<float>();
             var scores = new List<float>();
             for (int i = 0; i < n; i++)
@@ -8217,7 +8224,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,4} {1,7:F0} {2,6} {3,6} {4,7} {5,8:P0} {6,8:F0} {7,9:F0} {8,9:F0} {9,9:F0} {10,7:F0} {11,9:F0}   {12,6:P2} / {13,6:P2}   {14,4} {15,4}",
                     st.seed, st.parts.Final, st.parts.suppressedCells, st.parts.lostCells, st.sprayTicks, st.HoldShare,
-                    st.waterUsed, st.waterHold, st.waterSuppressible, st.waterIndirect, st.waterOther, st.waterDefensive,
+                    st.waterUsed, st.waterExtreme, st.waterNonExtreme, st.waterIndirect, st.waterOther, st.waterDefensive,
                     st.heatDelivered > 0 ? st.heatBlockedExtreme / st.heatDelivered : 0.0,
                     st.heatDelivered > 0 ? st.heatBlockedOther / st.heatDelivered : 0.0,
                     st.evacuations, st.parts.deathsDismounted + st.parts.deathsAboard));
@@ -8239,7 +8246,7 @@ namespace Bushfire.EditorTools
                     "  {0,4} {1,9:F0} {2,10:F0} {3,12:F0}   {4,5}/{5,-5}   {6,6}/{7,-6}   {8,5:P0}/{9,-5:P0}   {10,8:F0}/{11,-8:F0}",
                     on.seed, on.parts.Final, off.parts.Final, diff,
                     on.parts.suppressedCells, off.parts.suppressedCells, on.parts.lostCells, off.parts.lostCells,
-                    on.HoldShare, off.HoldShare, on.waterHold, off.waterHold));
+                    on.HoldShare, off.HoldShare, on.waterExtreme, off.waterExtreme));
             }
             int better = 0, worse = 0, same = 0;
             float diffSum = 0f;
@@ -17859,14 +17866,15 @@ namespace Bushfire.EditorTools
             float Kmh(float cellsPerSimSecond) => cellsPerSimSecond * cell / scale * 3.6f;
 
             var report = new StringBuilder();
-            report.AppendLine("[유닛 속도] 적용값 기준");
+            report.AppendLine($"[유닛 속도] 적용값 기준 · 유효 배율 {config.EffectiveUnitSpeedScale:G}");
             report.AppendLine($"  셀 {cell:F0}m · 틱 {config.TickInterval:F2}시뮬초 · " +
                               $"FireTimeScale {scale:G} (시뮬 1초 = 게임 {scale:G}초)");
             report.AppendLine();
             report.AppendLine("  유닛        셀/시뮬초  m/시뮬초  틱당 셀   게임 시속   도로 배율  도로 시속");
 
-            void Row(string name, float speed, float roadMultiplier)
+            void Row(string name, float nominalSpeed, float roadMultiplier)
             {
+                float speed = nominalSpeed * config.EffectiveUnitSpeedScale;
                 float perTick = speed * config.TickInterval;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
@@ -22257,7 +22265,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("[생존] 극한 화선 옆 소방차 생존 시간");
             report.AppendLine(config.DescribeBalance());
             report.AppendLine();
-            report.AppendLine("조건            생존(시뮬초)  쓴 물(L)  살수(초)  화선유지(초)  최대상승률");
+            report.AppendLine("조건            생존(시뮬초)  쓴 물(L)  살수(초)  극한살수(초)  최대상승률");
             report.AppendLine("(가장 뜨거운 셀에서 3칸 떨어진 자리에 고정)");
 
             foreach ((bool withWater, string label) in new[] {
@@ -22303,7 +22311,7 @@ namespace Bushfire.EditorTools
                 float survived = 0f;
                 float maxRise = 0f;
                 float sprayingSeconds = 0f;
-                float holdingSeconds = 0f;
+                float extremeSpraySeconds = 0f;
                 float startWater = truck.Water;
                 for (float t = 0f; t < 600f; t += step)
                 {
@@ -22317,9 +22325,9 @@ namespace Bushfire.EditorTools
                     if (truck.DangerRisePerSecond > maxRise) maxRise = truck.DangerRisePerSecond;
 
                     // 실제로 살수를 하고 있는지 센다. 가만히 서서 버틴 시간과
-                    // 화선을 붙잡으며 버틴 시간은 전혀 다른 값이다.
-                    if (truck.Activity == Units.TruckActivity.Suppressing) sprayingSeconds += step;
-                    if (truck.HoldingLine) holdingSeconds += step;
+                    // 극한 셀에 직접 살수한 시간은 전혀 다른 값이다.
+                    if (truck.SprayedThisTick) sprayingSeconds += step;
+                    if (truck.SprayingExtremeTarget) extremeSpraySeconds += step;
                     if (truck.Lost) break;
                     survived += step;
                 }
@@ -22327,7 +22335,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "{0,-16} {1,10:F1} {2,9:F0} {3,9:F1} {4,12:F1} {5,10:F1}{6}",
                     label, survived, startWater - truck.Water, sprayingSeconds,
-                    holdingSeconds, maxRise,
+                    extremeSpraySeconds, maxRise,
                     truck.Lost ? "" : "  (600초까지 생존)"));
             }
 

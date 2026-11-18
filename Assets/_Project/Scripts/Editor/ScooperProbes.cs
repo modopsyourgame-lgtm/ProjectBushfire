@@ -34,12 +34,10 @@ namespace Bushfire.EditorTools
 
         /// <summary>애셋 SimConfig의 복제본. 로그가 시끄럽지 않게 표본 로그를 끄고, 호출자가 더 고칠 수 있다.</summary>
         /// <param name="globalSpeed">
-        /// 전역 이동 속도 배율. <b>기본 1로 고정한다</b> — 이 프로브들은 스쿠퍼의 동작(급수 12초 · 선 이어 긋기 · 취소 · 저장)을
-        /// 재는 것이라 이동 속도와 무관해야 하고, 출하 배율 0.5로 돌리면 시간 기준 단언이 두 배로 어긋난다.
-        /// 배율이 이동에 정확히 한 번 걸리는지는 Probe Unit Speeds (measured)가 따로 본다.
+        /// 격리 검사에는 배율 1을 기본으로 쓰고, null이면 애셋 배율로 실행한다.
         /// </param>
         internal static SimConfig LoadConfig(int mapSeed = -1, bool river = true, Action<SerializedObject> tweak = null,
-                                             float globalSpeed = 1f)
+                                             float? globalSpeed = 1f)
         {
             var source = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
             if (source == null)
@@ -54,7 +52,7 @@ namespace Bushfire.EditorTools
             so.FindProperty("macroSpreadLogInterval").floatValue = 0f;
             if (mapSeed >= 0) so.FindProperty("seed").intValue = mapSeed;
             if (!river) so.FindProperty("generateRiver").boolValue = false;
-            so.FindProperty("globalSpeedMultiplier").floatValue = globalSpeed;   // 없으면 NullReference — 조용히 0.5로 도는 것보다 낫다
+            if (globalSpeed.HasValue) so.FindProperty("globalSpeedMultiplier").floatValue = globalSpeed.Value;
             tweak?.Invoke(so);
             so.ApplyModifiedPropertiesWithoutUndo();
             return config;
@@ -312,7 +310,8 @@ namespace Bushfire.EditorTools
         {
             report.Line("── 급수 → 투하 반복 (게임 지도 · 애셋 시드)");
 
-            SimConfig config = LoadConfig(tweak: so => so.FindProperty("aircraftMaxWindSpeed").floatValue = 1_000_000f);
+            SimConfig config = LoadConfig(tweak: so => so.FindProperty("aircraftMaxWindSpeed").floatValue = 1_000_000f,
+                                          globalSpeed: null);
             var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
             var profile = new PlayerProfile(catalog);
             profile.Earn(10_000_000f);
@@ -411,11 +410,12 @@ namespace Bushfire.EditorTools
                          $"활주가 끝날 때마다 탱크가 만재다(채운 뒤 적재 {string.Join(" / ", loadAfterSkim.Select(l => l.ToString("F0")))}L)");
             report.Check(offWaterSteps == 0, $"활주 중 기체 위치가 전부 수면 셀 위다(벗어난 틱 {offWaterSteps})");
 
-            // 첫 투하는 빈 탱크에서 만재까지 — 급수 시간(12초)이어야 하고, 두 번째는 6칸만 뿌린 뒤 모자란 만큼만 채우므로 짧다.
-            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[0] - config.ScooperScoopSeconds) <= 0.2f,
-                         $"빈 탱크에서 만재까지 활주 {(skimSeconds.Count > 0 ? skimSeconds[0] : 0f):F2}초 (설정 {config.ScooperScoopSeconds:G}초)");
-            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[1] - config.ScooperScoopSeconds * 0.25f) <= 0.2f,
-                         $"6칸만 뿌린 뒤 모자란 1/4만 채우는 활주 {(skimSeconds.Count > 1 ? skimSeconds[1] : 0f):F2}초 (기대 {config.ScooperScoopSeconds * 0.25f:F2}초)");
+            // 배율이 활주에 실제로 한 번 걸리는지 빈 탱크와 1/4 급수 양쪽에서 확인한다.
+            float fullSkimSeconds = config.ScoopFullSecondsFor(AircraftKind.Scooper);
+            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[0] - fullSkimSeconds) <= 0.2f,
+                         $"빈 탱크에서 만재까지 활주 {(skimSeconds.Count > 0 ? skimSeconds[0] : 0f):F2}초 (설정 {fullSkimSeconds:G}초)");
+            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[1] - fullSkimSeconds * 0.25f) <= 0.2f,
+                         $"6칸만 뿌린 뒤 모자란 1/4만 채우는 활주 {(skimSeconds.Count > 1 ? skimSeconds[1] : 0f):F2}초 (기대 {fullSkimSeconds * 0.25f:F2}초)");
 
             // 선 이어 긋기와 처음으로 감기: 30칸 선, 한 번에 24칸(6,000L ÷ 250L) → 24 다음은 끝까지 가서 0으로 감긴다.
             report.Check(indexWhenScoopBegins.Count >= 2 && indexWhenScoopBegins[0] == 24 && indexWhenScoopBegins[1] == 0,

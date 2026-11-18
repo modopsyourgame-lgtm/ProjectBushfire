@@ -408,8 +408,8 @@ namespace Bushfire.Sim
                  "수면을 스칠 때의 활주 속도는 아래 별도 값이다.")]
         [SerializeField] private float scooperSpeedCellsPerSecond = 100f;
 
-        [Tooltip("스쿠퍼가 수면을 스치며 탱크를 만재까지 채우는 시간(시뮬초). 임시 — M5 밸런스에서 다시 본다. " +
-                 "기지에서 다시 채울 때(긴급 이탈 뒤)도 같은 시간이 든다.")]
+        [Tooltip("스쿠퍼가 이동 배율 1에서 수면을 스치며 만재까지 채우는 시간(시뮬초). 임시 — M5 밸런스에서 다시 본다. " +
+                 "수면 급수에는 이동 배율이 적용된다(0.5면 두 배). 기지 재적재는 이 값 그대로다.")]
         [Min(0.1f)]
         [SerializeField] private float scooperScoopSeconds = 12f;
 
@@ -1315,9 +1315,8 @@ namespace Bushfire.Sim
         [Min(1f)]
         [SerializeField] private float dozerRoadSpeedMultiplier = 1.6f;
 
-        [Tooltip("불도저의 방화선 진행 속도를 이동 속도의 몇 배로 볼지.\n" +
-                 "0.5면 이동 3.5셀/초의 절반인 1.75셀/초 — 계획 셀당 약 0.57초.\n" +
-                 "낮추면 '언제 시작할지' 판단이 무거워지고, 높이면 아무 때나 그어도 된다.")]
+        [Tooltip("불도저의 방화선 굴착 속도를 기본 이동 속도의 몇 배로 볼지.\n" +
+                 "기본 3.5셀/초에 0.5면 계획 셀당 약 0.57초. 굴착에는 이동 배율이 적용되지 않는다.")]
         [Range(0.05f, 2f)]
         [SerializeField] private float dozerWorkSpeedFraction = 0.5f;
 
@@ -1792,7 +1791,7 @@ namespace Bushfire.Sim
         // 급수가 두 배(12초 → 24초) 걸린다.
         [Tooltip("임시 — 사람이 체감으로 다시 조정할 손잡이.\n" +
                  "모든 유닛 이동 속도(소방차·대원·불도저·헬기·고정익·스쿠퍼)에 한 번 곱한다. 1 = 개편 전 속도.\n" +
-                 "이동에만 걸린다 — 굴착·급수 지점 급수·호버 급수·재적재·살수 시간은 그대로.\n" +
+                 "굴착·급수 지점 급수·호버 급수·재적재·살수 시간은 그대로. 스쿠퍼 수면 급수는 활주가 느려진 만큼 오래 걸린다.\n" +
                  "개발 키 K/L 값(런타임 전용)과 곱해진다. 너무 느리면 이 값만 올릴 것.")]
         [Range(MinUnitSpeedScale, 1f)]
         [SerializeField] private float globalSpeedMultiplier = 0.5f;
@@ -1981,8 +1980,8 @@ namespace Bushfire.Sim
         /// <summary>기체 종류별 재출격 대기(시뮬 초).</summary>
         public float TurnaroundSecondsFor(Units.AircraftKind kind)
         {
-            // 스쿠퍼는 수면에서 채우는 기체라 기지에서 다시 찰 때(긴급 이탈 뒤)도 급수 시간만큼이면 된다.
-            // 재출격 대기 필드를 따로 두지 않는다 — 스쿠퍼의 제약은 기지 대기가 아니라 급수 구간이다.
+            // 스쿠퍼는 긴급 이탈 후 기지에서 기본 급수 시간만큼 기다린다.
+            // 기지 재적재는 시간 기준이고 수면 급수는 활주 거리 기준이다.
             if (kind == Units.AircraftKind.Scooper) return ScooperScoopSeconds;
 
             float gameMinutes = kind switch
@@ -2353,8 +2352,8 @@ namespace Bushfire.Sim
                           $" / 감쇠 {SprayHeatDampFactor:G} 반경 {SprayDampRadiusCells:G}" +
                           $" / 위험구역 유량 {HoldingSprayLitresPerSecond:G}L/s");
 
-            // 이동 배율은 소방차 · 대원 · 불도저 · 항공기 · 스쿠퍼 모두에 한 번 곱해진다 — 아래 속도 값들은 곱하기 전의 명목값이다.
-            sb.AppendLine($"[밸런스] 이동: 전역 배율 {GlobalSpeedMultiplier:G}(임시) × 개발 키 {UnitSpeedScale:G} = {EffectiveUnitSpeedScale:G} → " +
+            // 유효 속도는 이동 배율을 한 번 적용한 값이다. 다른 줄의 기본 속도는 배율 적용 전이다.
+            sb.AppendLine($"[밸런스] 이동 적용값: 전역 배율 {GlobalSpeedMultiplier:G}(임시) × 개발 키 {UnitSpeedScale:G} = {EffectiveUnitSpeedScale:G} → " +
                           $"소방차 {TruckSpeedCellsPerSecond * EffectiveUnitSpeedScale:G}셀/초 · 대원 {CrewSpeedCellsPerSecond * EffectiveUnitSpeedScale:G} · " +
                           $"불도저 {DozerSpeedCellsPerSecond * EffectiveUnitSpeedScale:G} · " +
                           $"항공 순항 경헬 {AircraftSpeedFor(Units.AircraftKind.LightHeli) * EffectiveUnitSpeedScale:G}셀/초");
@@ -2366,7 +2365,7 @@ namespace Bushfire.Sim
 
             sb.AppendLine($"[밸런스] 항공: 경헬기 {LightHeliWater:G}L / " +
                           $"중형 {MediumHeliWater:G}L / SEAT 지연제 {SeatRetardant:G}L / " +
-                          $"투하반경 {AerialDropRadiusCells:G} / 속도 공통 {AircraftSpeedCellsPerSecond:G} " +
+                          $"투하반경 {AerialDropRadiusCells:G} / 기본 속도 공통 {AircraftSpeedCellsPerSecond:G}셀/초 " +
                           $"(경 {AircraftSpeedFor(Units.AircraftKind.LightHeli):G} · 중 {AircraftSpeedFor(Units.AircraftKind.MediumHeli):G} · " +
                           $"SEAT {AircraftSpeedFor(Units.AircraftKind.Seat):G} · LAT {AircraftSpeedFor(Units.AircraftKind.Lat):G}) / " +
                           $"이륙한계 {AircraftMaxWindSpeed:G}");
@@ -2381,8 +2380,9 @@ namespace Bushfire.Sim
                           $"대기 {LatTurnaroundGameMinutes:G}분·물띠 {latWetBlockGameMinutes:G}분 / " +
                           $"재조준 반경 {AircraftRetargetRadiusCells:G}");
 
-            sb.AppendLine($"[밸런스] 스쿠퍼(수치 전부 임시): {ScooperWater:G}L · 순항 {AircraftSpeedFor(Units.AircraftKind.Scooper):G}셀/초 · " +
-                          $"급수 {ScooperScoopSeconds:G}초(이동 배율 반영 {ScoopFullSecondsFor(Units.AircraftKind.Scooper):F1}초) · 활주 {ScooperSkimSpeedCellsPerSecond:G}셀/초 → 최소 급수 구간 {ScooperMinRunCells:G}셀 · " +
+            sb.AppendLine($"[밸런스] 스쿠퍼(수치 전부 임시): {ScooperWater:G}L · 기본 순항 {AircraftSpeedFor(Units.AircraftKind.Scooper):G}셀/초 · " +
+                          $"기지 재적재 {ScooperScoopSeconds:G}초 · 수면 만재 {ScoopFullSecondsFor(Units.AircraftKind.Scooper):F1}초 · " +
+                          $"기본 활주 {ScooperSkimSpeedCellsPerSecond:G}셀/초 · 최소 급수 구간 {ScooperMinRunCells:G}셀 · " +
                           $"임차 {ScooperHireCostPerGameHour:G}/게임시간 · 투하는 LAT 물 띠 방식(폭 {LatLineWidth} · 셀당 {LatLitresPerCell:G}L)");
 
             sb.AppendLine($"[밸런스] 지연제모델: 열감쇠 {RetardantHeatDampFactor:G} / " +
@@ -2396,13 +2396,13 @@ namespace Bushfire.Sim
                           $"{MediumHeliHireCostPerGameHour:G} / " +
                           $"고정익 출격당 {SeatSortieCost:G}·{LatSortieCost:G}");
 
-            sb.AppendLine($"[밸런스] 불도저: 속도 {DozerSpeedCellsPerSecond:G} / " +
+            sb.AppendLine($"[밸런스] 불도저: 기본 속도 {DozerSpeedCellsPerSecond:G}셀/초 / " +
                           $"도로배율 {DozerRoadSpeedMultiplier:G} / " +
                           $"방화선 {CrewFirebreakWidthCells:G}폭");
 
             sb.AppendLine($"[밸런스] 유닛: 추격 {RedeployRangeCells:G} / " +
                           $"살수사거리 {SprayRangeCells:G} / " +
-                          $"트럭속도 {TruckSpeedCellsPerSecond:G} / " +
+                          $"트럭 기본 속도 {TruckSpeedCellsPerSecond:G}셀/초 / " +
                           $"물탱크 {TruckWaterCapacity:G}L");
 
             sb.AppendLine($"[밸런스] 후퇴: 위험임계 {TruckRetreatDanger:G} / " +

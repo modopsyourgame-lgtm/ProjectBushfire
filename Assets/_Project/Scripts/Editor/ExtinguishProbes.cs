@@ -25,8 +25,11 @@ namespace Bushfire.EditorTools
     ///   ③ 판 진행 곡선 — 게임분 구간마다 「분당 새로 붙는 셀」 대 「분당 꺼지는 셀」
     ///   ④ 판 제한 안에 모든 화재가 통제된 판 수
     ///
-    /// 같은 파일을 개편 전 코드(0단계 커밋)와 후 코드에서 돌린다 — 읽는 값은 둘 다에 있는 공개 질의뿐이다
-    /// (<c>FireGrid.AerialLog</c> · <c>RemainingWaterLitres</c> · <c>FireTruck.LastSprayGrade</c>).
+    /// 개편 전 숫자는 0단계 커밋(<c>04c8d36</c>)에서 이 프로브로 쟀고, 후 숫자는 같은 프로브로 쟀다 — 읽는 값은
+    /// 공개 질의(<c>FireGrid.AerialLog</c> · <c>RemainingWaterLitres</c> · <c>FireTruck.LastSprayGrade</c>)뿐이다.
+    /// 다만 <c>RemainingWaterLitres</c>의 <b>뜻이 규칙과 함께 바뀌었다</b>(옛: 그 등급을 한 번에 끄는 물 · 극한은 0 /
+    /// 새: 사다리 바닥까지의 총량). 그래서 ②는 「필요량 대비」를 두 모집단으로 낸다 — 전체와 「투하 직전 극한이 아니던 셀」(옛 규칙의
+    /// 모집단 — 옛 규칙에서는 두 값이 같았다). 후 측정은 두 번 낸다: 출하 설정 그대로(이동 속도 0.5)와 속도 1.0 고정(소화 규칙 효과만).
     /// </summary>
     public static partial class SimBench
     {
@@ -83,7 +86,7 @@ namespace Bushfire.EditorTools
 
                     if (truck.Lost || truck.IndirectMode || !truck.SprayedThisTick) continue;
 
-                    bool extreme = truck.LastSprayGrade == FireIntensityGrade.Extreme;
+                    bool extreme = truck.SprayingExtremeTarget;
                     sprayTicks++;
                     sprayLitres += used;
                     if (extreme) { sprayExtremeTicks++; sprayExtremeLitres += used; }
@@ -108,8 +111,8 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// 투하 기록을 한 번 단위로 묶는다. 헬기는 호출 하나가 투하 한 번이고, 선 살수는 칸마다 호출이 따로라
-        /// 시각이 붙은 호출(2 시뮬초 이내)을 한 번의 통과로 본다 — 대형 공중급수기 · 스쿠퍼가 한 번 긋는 선이다.
+        /// 헬기는 투하 호출별로 센다. 선 살수는 불에 닿은 기록을 2 시뮬초 간격으로 묶어 통과 횟수를 추정한다.
+        /// 같은 시간대에 다른 기체가 일하거나 불 사이에 긴 공백이 있으면 실제 통과 횟수와 다를 수 있다.
         /// </summary>
         private static List<ExtinguishDrop> GroupDrops(IReadOnlyList<FireGrid.AerialRecord> log)
         {
@@ -169,7 +172,7 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// 한 연차의 12판. 설정은 메인 스레드에서 먼저 다 만들고(애셋 · SerializedObject) 판은 병렬로 돈다.
         /// </summary>
-        private static ExtinguishRun[] RunExtinguishYear(int year, Game.ShopCatalog catalog, float? speedPin)
+        private static ExtinguishRun[] RunExtinguishYear(int year, Game.ShopCatalog catalog, float? speedPin, float? extremeStep)
         {
             int mission = SeasonFleet.MissionEquivalentOf(year);
             int count = ExtinguishSeedCount;
@@ -185,6 +188,10 @@ namespace Bushfire.EditorTools
                 // 핀이 안 먹으면(필드 이름이 다르면) 조용히 0.5로 돌아 「속도 고정 1.0」 열이 거짓이 된다 — 크게 실패한다.
                 if (speedPin.HasValue && !ExTryTweak(so, "globalSpeedMultiplier", speedPin.Value))
                     throw new System.InvalidOperationException("globalSpeedMultiplier 필드를 못 찾았다 — 속도 핀이 안 걸린다.");
+
+                if (extremeStep.HasValue && !ExTryTweak(so, "suppressionWaterExtreme", extremeStep.Value))
+                    throw new System.InvalidOperationException("suppressionWaterExtreme 필드를 못 찾았다 — 극한 한 칸 핀이 안 걸린다.");
+
                 so.ApplyModifiedPropertiesWithoutUndo();
 
                 configs[k] = config;
@@ -228,7 +235,22 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/Measure Extinguish (speed pinned 1.0)")]
         public static void RunExtinguishMeasureSpeed1() => MeasureExtinguish(1f, "유닛 속도 전역 배율 1.0 고정");
 
-        private static void MeasureExtinguish(float? speedPin, string label)
+        /// <summary>
+        /// 극한 한 칸을 환경변수 <c>EXTINGUISH_EXTREME_STEP</c>로 덮어(출하 설정 그대로의 이동 속도) 잰다 — 손잡이 감도 참고용.
+        /// 환경변수에 유효한 양수를 지정해야 한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Measure Extinguish (extreme step from env)")]
+        public static void RunExtinguishMeasureExtremeStep()
+        {
+            string value = System.Environment.GetEnvironmentVariable("EXTINGUISH_EXTREME_STEP");
+            if (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float step) ||
+                !float.IsFinite(step) || step <= 0f)
+                throw new System.ArgumentException("EXTINGUISH_EXTREME_STEP에 유효한 양수를 지정하세요.");
+
+            MeasureExtinguish(null, $"극한 한 칸 = {step:G} (참고 — 이동 속도는 출하 그대로)", step);
+        }
+
+        private static void MeasureExtinguish(float? speedPin, string label, float? extremeStep = null)
         {
             var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             if (catalog == null) { Debug.LogError("[소화 측정] ShopCatalog를 찾지 못했다."); return; }
@@ -242,7 +264,7 @@ namespace Bushfire.EditorTools
             foreach (int year in ExtinguishYears)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                all[year] = RunExtinguishYear(year, catalog, speedPin);
+                all[year] = RunExtinguishYear(year, catalog, speedPin, extremeStep);
                 Debug.Log($"[소화 측정] 연차 {year} {ExtinguishSeedCount}판 끝 — {watch.Elapsed.TotalSeconds:F0}초");
             }
 
@@ -304,10 +326,10 @@ namespace Bushfire.EditorTools
 
         private static void AppendExtinguishDrops(StringBuilder report, Dictionary<int, ExtinguishRun[]> all)
         {
-            report.AppendLine("── ② 항공기 투하 한 번이 낸 일 (한 번 = 헬기 1회 / 선 살수는 한 번 긋는 통과) ──");
+            report.AppendLine("── ② 항공기 투하 기록당 효과 (헬기 투하 시도 / 선 살수는 불에 닿은 통과 묶음 추정) ──");
             report.AppendLine("  필요량 대비 = 끌 수 있는 상태였던 셀이 받은 물 ÷ 그 셀들의 남은 필요 물(끄는 데 드는 총량). 강도 감소 = 받은 셀 강도 합이 줄어든 비율.");
             report.AppendLine("  (극한 제외) = 투하 직전 극한이 아니던 셀만 — 옛 규칙의 「필요량 대비」와 같은 모집단이다. 옛 규칙에서는 극한 셀의 필요 물이 0이라 (전체)와 (극한 제외)가 같았다.");
-            report.AppendLine("  연차   종류          투하 수   받은 연소 셀   끈 셀   등급 내림 셀   극한 셀   필요량 대비(전체)   (극한 제외)   강도 감소   받은 물(L)");
+            report.AppendLine("  연차   종류          기록 수   받은 연소 셀   끈 셀   등급 내림 셀   극한 셀   필요량 대비(전체)   (극한 제외)   강도 감소   받은 물(L)");
 
             foreach (int year in ExtinguishYears)
             {

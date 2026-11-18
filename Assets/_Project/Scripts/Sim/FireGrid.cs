@@ -2066,6 +2066,7 @@ namespace Bushfire.Sim
         /// 항공 물 투하. 반경 안의 연소 셀에 물을 한꺼번에 붓는다 — 단계 진압 규칙 그대로(<see cref="ApplySuppressionWater"/>).
         /// 지상 살수와 달리 한 번에 끝나고 지속되지 않는다 — 왕복이 곧 제약이다.
         /// </summary>
+        /// <returns>물에 맞은 연소 셀 수. 0이면 항공기는 다시 겨눈다.</returns>
         public int DropWater(Vector2 center, float radiusCells, float litres)
         {
             int r = Mathf.CeilToInt(radiusCells);
@@ -2103,7 +2104,7 @@ namespace Bushfire.Sim
             if (targets.Count == 0) return 0;
 
             float perCell = litres / targets.Count;
-            int extinguished = 0;
+            int hitCells = 0;
 
             AerialRecord record = default;
             if (RecordAerial) record.simTime = SimClock;
@@ -2113,7 +2114,7 @@ namespace Bushfire.Sim
                 int x = i % Width, y = i / Width;
                 AerialCellProbe before = RecordAerial ? ProbeAerialCell(i) : default;
 
-                if (ApplySuppressionWater(x, y, perCell)) extinguished++;
+                if (ApplySuppressionWater(x, y, perCell)) hitCells++;
 
                 // 투하는 수분도 함께 올린다. 젖은 셀은 열을 덜 받는다.
                 ApplyWater(x, y, config.SprayMoistureGain, config.SprayHeatReduction);
@@ -2133,7 +2134,7 @@ namespace Bushfire.Sim
                 aerialLog.Add(record);
             }
 
-            return extinguished;
+            return hitCells;
         }
 
         /// <summary>안 탄 셀의 수분만 올린다. 작업량 계수(WettedCount)를 안 건드린다.</summary>

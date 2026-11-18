@@ -222,14 +222,14 @@ namespace Bushfire.EditorTools
         /// 소화 규칙 개편(2026-11)이 새로 만들거나 값을 바꾼 항목이 <b>애셋 파일에 실제로 적혀 있는가</b> — 위 확률표와 같은
         /// 「애셋에 없어서 코드 기본값이 적용값」 함정이다. 파일을 직접 읽어 키 줄이 있는지와 값이 말이 되는 범위인지만 본다
         /// (값의 크기를 정하지는 않는다 — 같은 값을 두 곳에 적으면 한쪽이 낡는다).
-        ///   SimConfig.asset  — suppressionWaterExtreme(극한 한 칸 · 0 이하면 사다리가 무너진다) · globalSpeedMultiplier(전역 이동 배율 0.1~1)
+        ///   SimConfig.asset  — suppressionWaterExtreme(극한 한 칸 · 0 이하면 사다리가 무너진다) · globalSpeedMultiplier(전역 이동 배율)
         ///   FirePalette.asset — steam · steamStrength · steamSeconds(물을 맞은 셀의 흰 증기)
         /// </summary>
         private static void ValidateExtinguishKeys(List<string> problems, List<string> notes)
         {
             var shown = new List<string>();
 
-            bool Read(string path, string key, out float value)
+            bool Read(string path, string key, out float value, bool isColor = false)
             {
                 value = 0f;
                 if (!File.Exists(path))
@@ -248,9 +248,14 @@ namespace Bushfire.EditorTools
                 }
 
                 string raw = lines[at].Substring(lines[at].IndexOf(':') + 1).Trim();
-                if (raw.StartsWith("{")) return true;   // 색 — 줄이 있는지만 본다
-                return float.TryParse(raw, System.Globalization.NumberStyles.Float,
-                                      System.Globalization.CultureInfo.InvariantCulture, out value);
+                if (isColor) return true;   // 색 — 줄이 있는지만 본다
+                if (float.TryParse(raw, System.Globalization.NumberStyles.Float,
+                                   System.Globalization.CultureInfo.InvariantCulture, out value) &&
+                    !float.IsNaN(value) && !float.IsInfinity(value))
+                    return true;
+
+                problems.Add($"{Path.GetFileName(path)}의 {key}에 유한한 숫자가 없다.");
+                return false;
             }
 
             const string config = "Assets/_Project/Data/SimConfig.asset";
@@ -265,12 +270,12 @@ namespace Bushfire.EditorTools
 
             if (Read(config, "globalSpeedMultiplier", out float speed))
             {
-                if (speed < 0.1f || speed > 1f)
-                    problems.Add($"SimConfig.asset의 globalSpeedMultiplier {speed:G}는 0.1~1 밖이다.");
+                if (speed < Sim.SimConfig.MinUnitSpeedScale || speed > 1f)
+                    problems.Add($"SimConfig.asset의 globalSpeedMultiplier {speed:G}는 {Sim.SimConfig.MinUnitSpeedScale:G}~1 밖이다.");
                 shown.Add($"전역 이동 배율 {speed:G}");
             }
 
-            Read(palette, "steam", out _);
+            Read(palette, "steam", out _, isColor: true);
             Read(palette, "steamStrength", out _);
             if (Read(palette, "steamSeconds", out float steamSeconds))
                 shown.Add($"증기 {steamSeconds:G}초");
