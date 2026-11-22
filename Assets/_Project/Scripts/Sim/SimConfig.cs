@@ -1784,23 +1784,13 @@ namespace Bushfire.Sim
         // 요약하면 비화가 드물지 않아서(47건 중 46건) 그 규칙이 상시 발동했고,
         // 수익이 확산량과 양의 상관이 됐다.
 
-        // ── 전역 이동 속도 배율 (2026-11 · 임시) ───────────────────────────────────────────────
-        // 사람이 놀아 보고 「이동속도가 전부 너무 빠르다」고 했다. 유닛마다 손대지 않고 이 한 값으로 모든 이동을 같은
-        // 비율로 줄인다 — 소방차 · 대원 · 불도저 · 헬기 · 고정익 · 스쿠퍼. 이동 속도의 두 원시 함수
-        // (Unit.MoveToward · Unit.AdvanceToward)가 이 값을 정확히 한 번 곱한다. 유닛별 속도 값(위 접근자들) · 도로 배율 ·
-        // 후퇴 배율 · dt는 안 건드린다 — 거기에 또 곱하면 이중 적용이다.
-        //
-        // 이동에만 걸린다: 굴착 · 급수 지점 급수 · 호버 급수 · 기지 재적재 · 살수 · 위험도는 시간 기준이라 그대로다.
-        // 그래서 왕복(급수 · 재적재 · 출격)은 이동 몫만 늘고, 스쿠퍼는 급수량이 달린 거리에 비례해 차므로 활주가 절반이면
-        // 급수가 두 배(12초 → 24초) 걸린다.
-        [Tooltip("임시 — 사람이 체감으로 다시 조정할 손잡이.\n" +
-                 "모든 유닛 이동 속도(소방차·대원·불도저·헬기·고정익·스쿠퍼)에 한 번 곱한다. 1 = 개편 전 속도.\n" +
-                 "굴착·급수 지점 급수·호버 급수·재적재·살수 시간은 그대로. 스쿠퍼 수면 급수는 활주가 느려진 만큼 오래 걸린다.\n" +
-                 "개발 키 K/L 값(런타임 전용)과 곱해진다. 너무 느리면 이 값만 올릴 것.")]
+        // 이동 배율은 Unit.MoveToward · Unit.AdvanceToward에서 한 번 곱한다.
+        [Tooltip("모든 유닛의 이동 속도에 한 번 곱하고 개발 키 K/L 배율과 함께 적용한다.\n" +
+                 "전체 재생 속도로 함께 느려지므로, 유닛이 불을 따라갈 수 있도록 이동 배율 기본값은 1.0이다.")]
         [Range(MinUnitSpeedScale, 1f)]
-        [SerializeField] private float globalSpeedMultiplier = 0.5f;
+        [SerializeField] private float globalSpeedMultiplier = 1.0f;
 
-        /// <summary>전역 이동 속도 배율(임시). 애셋 한 줄이 정한 출하 속도다.</summary>
+        /// <summary>시뮬 초당 유닛 이동 속도 배율.</summary>
         public float GlobalSpeedMultiplier => Mathf.Clamp(globalSpeedMultiplier, MinUnitSpeedScale, 1f);
 
         /// <summary>
