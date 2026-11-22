@@ -120,7 +120,12 @@ namespace Bushfire.Sim
         {
             if (task != null) return;
             if (Synchronous) { Run(); task = Task.CompletedTask; }
-            else task = Task.Run(Run);
+            else task = Task.Run(() =>
+            {
+                UnityEngine.Profiling.Profiler.BeginThreadProfiling("Bushfire", "NeglectShadow");
+                try { Run(); }
+                finally { UnityEngine.Profiling.Profiler.EndThreadProfiling(); }
+            });
         }
 
         /// <summary>결과. 아직 도는 중이면 끝날 때까지 기다린다.</summary>

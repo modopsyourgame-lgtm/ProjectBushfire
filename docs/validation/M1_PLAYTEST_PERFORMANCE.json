@@ -1,0 +1,516 @@
+{
+  "identity": [
+    {
+      "fixture": 0,
+      "checkpoints": 1206,
+      "cells": 40000,
+      "cellFields": 19,
+      "exact": true
+    },
+    {
+      "fixture": 1,
+      "checkpoints": 1206,
+      "cells": 40000,
+      "cellFields": 19,
+      "exact": true
+    }
+  ],
+  "captures": [
+    {
+      "source": "Builds\\M1Playtest_20261029\\before\\editor-before.json",
+      "metadata": {
+        "label": "before",
+        "environment": "editor",
+        "unity": "6000.3.21f1",
+        "cpu": "13th Gen Intel(R) Core(TM) i5-13500H",
+        "gpu": "Intel(R) Iris(R) Xe Graphics",
+        "width": 1920,
+        "height": 1080,
+        "seed": 73451,
+        "availableCounters": [
+          "Bushfire.Grid.Tick",
+          "Bushfire.Units.Tick",
+          "Bushfire.Render.Cells",
+          "Bushfire.Render.Meshes",
+          "Bushfire.Render.Trees",
+          "Bushfire.Render.Overlays",
+          "Bushfire.UI.IMGUI",
+          "GC Allocated In Frame",
+          "GC.Collect",
+          "Main Thread",
+          "Bushfire.Grid.Worker.Tick"
+        ]
+      },
+      "rows": [
+        {
+          "case": "1배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 17.831157709051062,
+            "gridMs": 0.23807962779645567,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.020519999966577246,
+            "cellsMs": 6.974494787498757,
+            "treesMs": 1.606567402901473,
+            "meshesMs": 0.07910740721832824,
+            "overlaysMs": 0.2752496299368364,
+            "uiMs": 0.8390222202848505,
+            "gcBytes": 46940.729629629626,
+            "gcMs": 0.0,
+            "mainMs": 17.801109582406504
+          },
+          "frameP95Ms": 21.459495544433594,
+          "frameMedianMs": 17.0251522064209,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 4.799996256828308,
+          "meanFps": 56.081608178049024
+        },
+        {
+          "case": "1배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 17.961328125,
+            "gridMs": 0.44969147752832483,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.018529259192722816,
+            "cellsMs": 7.192962948481242,
+            "treesMs": 1.2224133266343011,
+            "meshesMs": 0.06553518498937289,
+            "overlaysMs": 0.44366296121367704,
+            "uiMs": 0.9623311106805448,
+            "gcBytes": 68837.34074074074,
+            "gcMs": 0.0,
+            "mainMs": 17.932869243621827
+          },
+          "frameP95Ms": 23.242504119873047,
+          "frameMedianMs": 17.25314998626709,
+          "burningMin": 2001,
+          "burningMax": 2341,
+          "simSeconds": 4.900010585784912,
+          "meanFps": 55.67517017898697
+        },
+        {
+          "case": "8배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 19.82485928358855,
+            "gridMs": 1.9299511066189519,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.17021999974493626,
+            "cellsMs": 7.26632184099268,
+            "treesMs": 1.188354809416665,
+            "meshesMs": 0.06640592583075718,
+            "overlaysMs": 0.26886925884970914,
+            "uiMs": 0.8619907372527652,
+            "gcBytes": 50786.57037037037,
+            "gcMs": 0.0,
+            "mainMs": 19.79561143098054
+          },
+          "frameP95Ms": 24.440099716186523,
+          "frameMedianMs": 19.28099822998047,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 42.899800539016724,
+          "meanFps": 50.44171994843977
+        },
+        {
+          "case": "8배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 24.045911068386502,
+            "gridMs": 5.689909245349742,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.17412036960875546,
+            "cellsMs": 6.269892938048751,
+            "treesMs": 1.61792295994582,
+            "meshesMs": 0.053990740591177235,
+            "overlaysMs": 0.3779459242467527,
+            "uiMs": 1.4547859216177905,
+            "gcBytes": 158222.22962962964,
+            "gcMs": 0.0,
+            "mainMs": 24.021243257875796
+          },
+          "frameP95Ms": 30.87230110168457,
+          "frameMedianMs": 23.706849098205566,
+          "burningMin": 2312,
+          "burningMax": 4922,
+          "simSeconds": 51.99953651428223,
+          "meanFps": 41.58711213544802
+        }
+      ]
+    },
+    {
+      "source": "Builds\\M1Playtest_20261029\\after\\editor-after.json",
+      "metadata": {
+        "label": "after",
+        "environment": "editor",
+        "unity": "6000.3.21f1",
+        "cpu": "13th Gen Intel(R) Core(TM) i5-13500H",
+        "gpu": "Intel(R) Iris(R) Xe Graphics",
+        "width": 1920,
+        "height": 1080,
+        "seed": 73451,
+        "availableCounters": [
+          "Bushfire.Grid.Tick",
+          "Bushfire.Units.Tick",
+          "Bushfire.Render.Cells",
+          "Bushfire.Render.Meshes",
+          "Bushfire.Render.Trees",
+          "Bushfire.Render.Overlays",
+          "Bushfire.UI.IMGUI",
+          "GC Allocated In Frame",
+          "GC.Collect",
+          "Main Thread",
+          "Bushfire.Grid.Worker.Tick"
+        ]
+      },
+      "rows": [
+        {
+          "case": "1배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 16.956291438915112,
+            "gridMs": 0.27281888899979767,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.02513666652418949,
+            "cellsMs": 3.3785240632516365,
+            "treesMs": 2.093805549321351,
+            "meshesMs": 0.07957666641860096,
+            "overlaysMs": 0.3425029633221803,
+            "uiMs": 1.0730096262914164,
+            "gcBytes": 52490.78518518519,
+            "gcMs": 0.0,
+            "mainMs": 16.920342872760916
+          },
+          "frameP95Ms": 21.581504821777344,
+          "frameMedianMs": 15.359350204467773,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 4.59999692440033,
+          "meanFps": 58.975159963633025
+        },
+        {
+          "case": "1배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 16.249559614393448,
+            "gridMs": 0.4367251811204133,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.021144444523034274,
+            "cellsMs": 3.471629250491107,
+            "treesMs": 1.5215796223393192,
+            "meshesMs": 0.07067740712728765,
+            "overlaysMs": 0.5334255546331406,
+            "uiMs": 1.2141237000624339,
+            "gcBytes": 67210.95555555556,
+            "gcMs": 0.0,
+            "mainMs": 16.216231063560205
+          },
+          "frameP95Ms": 21.025602340698242,
+          "frameMedianMs": 15.5028977394104,
+          "burningMin": 2001,
+          "burningMax": 2297,
+          "simSeconds": 4.3000078201293945,
+          "meanFps": 61.54012931613392
+        },
+        {
+          "case": "8배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 17.174713618667038,
+            "gridMs": 1.9713014792512964,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.18814703720035375,
+            "cellsMs": 3.015853691101074,
+            "treesMs": 1.5000840725722135,
+            "meshesMs": 0.07594185152815448,
+            "overlaysMs": 0.32620555449415134,
+            "uiMs": 1.000585182066317,
+            "gcBytes": 49777.503703703704,
+            "gcMs": 0.0,
+            "mainMs": 17.140283351474338
+          },
+          "frameP95Ms": 20.66999626159668,
+          "frameMedianMs": 16.711599349975586,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 37.09988713264465,
+          "meanFps": 58.22513389178782
+        },
+        {
+          "case": "8배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 23.78106036716037,
+            "gridMs": 5.8068833077395405,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.23270814680942783,
+            "cellsMs": 3.344722213568511,
+            "treesMs": 2.0758696282351456,
+            "meshesMs": 0.06434111095688962,
+            "overlaysMs": 0.48023296219331246,
+            "uiMs": 1.7408003652537312,
+            "gcBytes": 161060.74444444446,
+            "gcMs": 0.0,
+            "mainMs": 23.754370682327835
+          },
+          "frameP95Ms": 28.534603118896484,
+          "frameMedianMs": 23.716099739074707,
+          "burningMin": 2319,
+          "burningMax": 4903,
+          "simSeconds": 51.29955291748047,
+          "meanFps": 42.05026960786472
+        }
+      ]
+    },
+    {
+      "source": "Builds\\M1Playtest_20261029\\before\\development-before.json",
+      "metadata": {
+        "label": "before",
+        "environment": "development",
+        "unity": "6000.3.21f1",
+        "cpu": "13th Gen Intel(R) Core(TM) i5-13500H",
+        "gpu": "Intel(R) Iris(R) Xe Graphics",
+        "width": 1920,
+        "height": 1080,
+        "seed": 73451,
+        "availableCounters": [
+          "Bushfire.Grid.Tick",
+          "Bushfire.Units.Tick",
+          "Bushfire.Render.Cells",
+          "Bushfire.Render.Meshes",
+          "Bushfire.Render.Trees",
+          "Bushfire.Render.Overlays",
+          "Bushfire.UI.IMGUI",
+          "GC Allocated In Frame",
+          "GC.Collect",
+          "Main Thread",
+          "Bushfire.Grid.Worker.Tick"
+        ]
+      },
+      "rows": [
+        {
+          "case": "1배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 15.247189970369693,
+            "gridMs": 0.2718481474452549,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.02995703700515959,
+            "cellsMs": 8.892170353289004,
+            "treesMs": 1.931238137351142,
+            "meshesMs": 0.06685740706269387,
+            "overlaysMs": 0.3176633322680438,
+            "uiMs": 0.9292318478778556,
+            "gcBytes": 33469.125925925924,
+            "gcMs": 0.05068666647981714,
+            "mainMs": 15.222181065877278
+          },
+          "frameP95Ms": 21.160898208618164,
+          "frameMedianMs": 14.007950782775879,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 4.099997639656067,
+          "meanFps": 65.58585561951605
+        },
+        {
+          "case": "1배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 16.827271500340213,
+            "gridMs": 0.7009685163144712,
+            "gridWorkerMs": 15.801340724803783,
+            "unitsMs": 0.03670592572953966,
+            "cellsMs": 9.748943664409497,
+            "treesMs": 1.513263330636201,
+            "meshesMs": 0.07081296286649175,
+            "overlaysMs": 0.5881537017998872,
+            "uiMs": 1.1907414740986295,
+            "gcBytes": 43987.07407407407,
+            "gcMs": 0.06661073962847391,
+            "mainMs": 16.798819269957367
+          },
+          "frameP95Ms": 23.22869873046875,
+          "frameMedianMs": 15.622002601623535,
+          "burningMin": 2001,
+          "burningMax": 2312,
+          "simSeconds": 4.500009059906006,
+          "meanFps": 59.42734090786983
+        },
+        {
+          "case": "8배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 18.47374409922847,
+            "gridMs": 2.9064810973626596,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.31706222086041064,
+            "cellsMs": 9.569702568760624,
+            "treesMs": 1.4955670369995966,
+            "meshesMs": 0.07535074037258271,
+            "overlaysMs": 0.3491481469737159,
+            "uiMs": 1.0244185143046909,
+            "gcBytes": 34064.066666666666,
+            "gcMs": 0.03032518536956222,
+            "mainMs": 18.443518861134848
+          },
+          "frameP95Ms": 23.569700241088867,
+          "frameMedianMs": 17.98604679107666,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 39.79984474182129,
+          "meanFps": 54.13087864748346
+        },
+        {
+          "case": "8배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 51.79367492817067,
+            "gridMs": 29.592276290610986,
+            "gridWorkerMs": 50.11176721078378,
+            "unitsMs": 1.0032081435124078,
+            "cellsMs": 9.935055549056441,
+            "treesMs": 3.261613691294635,
+            "meshesMs": 0.07895555532088987,
+            "overlaysMs": 0.630779258078999,
+            "uiMs": 2.2561918404367236,
+            "gcBytes": 80572.67407407408,
+            "gcMs": 0.12023518438692446,
+            "mainMs": 51.76063328495732
+          },
+          "frameP95Ms": 66.20490264892578,
+          "frameMedianMs": 52.196346282958984,
+          "burningMin": 2957,
+          "burningMax": 6967,
+          "simSeconds": 111.90037155151367,
+          "meanFps": 19.307376844505356
+        }
+      ]
+    },
+    {
+      "source": "Builds\\M1Playtest_20261029\\after\\development-after.json",
+      "metadata": {
+        "label": "after",
+        "environment": "development",
+        "unity": "6000.3.21f1",
+        "cpu": "13th Gen Intel(R) Core(TM) i5-13500H",
+        "gpu": "Intel(R) Iris(R) Xe Graphics",
+        "width": 1920,
+        "height": 1080,
+        "seed": 73451,
+        "availableCounters": [
+          "Bushfire.Grid.Tick",
+          "Bushfire.Units.Tick",
+          "Bushfire.Render.Cells",
+          "Bushfire.Render.Meshes",
+          "Bushfire.Render.Trees",
+          "Bushfire.Render.Overlays",
+          "Bushfire.UI.IMGUI",
+          "GC Allocated In Frame",
+          "GC.Collect",
+          "Main Thread",
+          "Bushfire.Grid.Worker.Tick"
+        ]
+      },
+      "rows": [
+        {
+          "case": "1배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 13.777720363051802,
+            "gridMs": 0.27923925938429656,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.033055555434138684,
+            "cellsMs": 4.2864640553792315,
+            "treesMs": 2.5253444424381963,
+            "meshesMs": 0.08489185149470965,
+            "overlaysMs": 0.40302185118198397,
+            "uiMs": 1.431303701577363,
+            "gcBytes": 33466.34074074074,
+            "gcMs": 0.05756777745706064,
+            "mainMs": 13.739836636296024
+          },
+          "frameP95Ms": 18.302997589111328,
+          "frameMedianMs": 13.497303485870361,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 3.799998015165329,
+          "meanFps": 72.58094762045943
+        },
+        {
+          "case": "1배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 17.89583408214428,
+            "gridMs": 0.9115892595714993,
+            "gridWorkerMs": 16.4144755186858,
+            "unitsMs": 0.06293518477016025,
+            "cellsMs": 6.096570348739624,
+            "treesMs": 2.2407925857437982,
+            "meshesMs": 0.10051999998589357,
+            "overlaysMs": 0.7782122203597316,
+            "uiMs": 2.413148878459577,
+            "gcBytes": 44155.892592592594,
+            "gcMs": 0.11509333319134182,
+            "mainMs": 17.858340704882586
+          },
+          "frameP95Ms": 26.997499465942383,
+          "frameMedianMs": 16.527901649475098,
+          "burningMin": 2001,
+          "burningMax": 2312,
+          "simSeconds": 4.900009632110596,
+          "meanFps": 55.87892664906625
+        },
+        {
+          "case": "8배·무화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 15.537476624382867,
+            "gridMs": 2.4720403644773694,
+            "gridWorkerMs": 0.0,
+            "unitsMs": 0.31310666578787344,
+            "cellsMs": 4.05082886395631,
+            "treesMs": 1.714291846310651,
+            "meshesMs": 0.08395851833952797,
+            "overlaysMs": 0.41283296048641205,
+            "uiMs": 1.4873403661780886,
+            "gcBytes": 34357.311111111114,
+            "gcMs": 0.04570925898022122,
+            "mainMs": 15.49961589883875
+          },
+          "frameP95Ms": 22.656497955322266,
+          "frameMedianMs": 14.379747867584229,
+          "burningMin": 0,
+          "burningMax": 0,
+          "simSeconds": 33.599910736083984,
+          "meanFps": 64.36051517082936
+        },
+        {
+          "case": "8배·큰 화재",
+          "frames": 270,
+          "mean": {
+            "wallMs": 23.61582549413045,
+            "gridMs": 8.393147382912812,
+            "gridWorkerMs": 22.43335107873987,
+            "unitsMs": 0.3900911095517653,
+            "cellsMs": 4.301805911240755,
+            "treesMs": 2.4590222155606307,
+            "meshesMs": 0.07085740737341069,
+            "overlaysMs": 0.6066851827833387,
+            "uiMs": 2.338440739666974,
+            "gcBytes": 75565.23333333334,
+            "gcMs": 0.0643188891587434,
+            "mainMs": 23.58228178377505
+          },
+          "frameP95Ms": 31.906803131103516,
+          "frameMedianMs": 23.29949951171875,
+          "burningMin": 2283,
+          "burningMax": 4918,
+          "simSeconds": 50.99957466125488,
+          "meanFps": 42.344486338135546
+        }
+      ]
+    }
+  ]
+}

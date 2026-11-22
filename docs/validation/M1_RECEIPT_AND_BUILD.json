@@ -1,0 +1,37 @@
+{
+  "balanceBenchmarksRun": false,
+  "unity": "6000.3.21f1",
+  "build": {
+    "assemblySha256": "77EEE0B994E55E367D004BABDC1482512A11E05DE280CB85684366E2BC1A41A9",
+    "warnings": 0,
+    "errors": 0,
+    "type": "Windows x64 Mono release",
+    "exeSha256": "48EFAB523AA684C653BD1254A6962D3410127B5C02DC1310F6F16F4810666556",
+    "path": "Builds/WindowsM1_PlaytestFixes_6000.3.21/ProjectBushfire.exe"
+  },
+  "player": {
+    "writeExit": 0,
+    "readExit": 0,
+    "uiWithRealClicksExit": 0,
+    "continuedStateItems": 173,
+    "smallUiExit": 0
+  },
+  "receipt": {
+    "rawLayerIdentity": true,
+    "corruptionControl": true,
+    "displayedIdentity": true,
+    "syntheticCases": 515,
+    "saveVersion": 2,
+    "negativeCases": 435,
+    "realButtonExpandCollapse": true,
+    "savedGameRoundtrip": true,
+    "reportRestoreCollapsed": true,
+    "scoreSerializationRoundtrip": true,
+    "resolutions": [
+      "1920x1080",
+      "1024x768"
+    ],
+    "saveRoundtripCheckpoints": 22,
+    "reportSnapshots": 6
+  }
+}

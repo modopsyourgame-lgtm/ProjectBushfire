@@ -16,24 +16,25 @@ namespace Bushfire.Game
     /// 원시값도 함께 들고 있다. 정규화 구간을 다시 잡으려면 실측 분포가 필요하고,
     /// 그 분포는 Run Difficulty Bench가 이 값들로 뽑는다.
     /// </summary>
-    public readonly struct MissionDifficulty
+    [System.Serializable]
+    public struct MissionDifficulty
     {
         // 원시 측정값
-        public readonly float DistanceCells;
-        public readonly float MeanFuelIntensity;
-        public readonly float MeanSlopeDegrees;
-        public readonly float AccessDistanceCells;
-        public readonly float WaterDistanceCells;
+        public float DistanceCells;
+        public float MeanFuelIntensity;
+        public float MeanSlopeDegrees;
+        public float AccessDistanceCells;
+        public float WaterDistanceCells;
 
         // 0~1 정규화 점수
-        public readonly float DistanceScore;
-        public readonly float FuelScore;
-        public readonly float SlopeScore;
-        public readonly float AccessScore;
-        public readonly float TerrainScore;
-        public readonly float ConditionScore;
+        public float DistanceScore;
+        public float FuelScore;
+        public float SlopeScore;
+        public float AccessScore;
+        public float TerrainScore;
+        public float ConditionScore;
 
-        public readonly float Multiplier;
+        public float Multiplier;
 
         /// <summary>잠재 규모(0~1). 연료 점수와 같은 값이다 — 불이 얼마나 커질 수 있는가.</summary>
         public float PotentialScale => FuelScore;

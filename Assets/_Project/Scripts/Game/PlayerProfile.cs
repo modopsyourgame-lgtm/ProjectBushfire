@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
@@ -104,6 +105,64 @@ namespace Bushfire.Game
                       "(다음 화재부터 적용)";
             return true;
         }
+
+        // ── 저장 · 불러오기 ────────────────────────────────────────
+        // 이 클래스의 저장 대상은 포인트 셋과 levels뿐이다 — CurrentYear는 계절 시계에서 파생되고
+        // (GameSession.SyncShopYear) 능력치 접근자는 levels에서 파생된다. 목록의 정의는 ProfileState 한 곳.
+
+        /// <summary>저장용 사본. 레벨 0인 품목은 담지 않는다(없는 것과 같다). 순서는 kind 오름차순이라 결정론적이다.</summary>
+        public ProfileState ExportState()
+        {
+            var state = new ProfileState
+            {
+                points = Points,
+                lifetimePoints = LifetimePoints,
+                spentPoints = SpentPoints,
+            };
+            state.levels = ExportLevels();
+            return state;
+        }
+
+        /// <summary>
+        /// 불러오기 — 저장한 값으로 <b>덮어쓴다</b>(제자리 복원: <c>Mission</c> · <c>UnitManager</c>가 이 객체를 쥐고
+        /// 있어서 새로 만들어 바꿔 끼우면 낡은 참조가 남는다). 포인트는 그대로 대입한다 — 세 값은 float 누적이라
+        /// <c>Points ≈ Lifetime − Spent</c>가 정확히 같지 않고, 파생 재계산은 값을 어긋나게 한다.
+        /// 레벨은 알려진 품목만, 상점의 현재 최대 레벨로 자른다 — 밸런스가 바뀐 빌드에서 효과가 과대하게 남는 것을 막는다
+        /// (<c>TotalEffect</c>는 레벨을 안 자른다).
+        /// </summary>
+        public void ImportState(ProfileState state)
+        {
+            Points = Sanitize(state.points);
+            LifetimePoints = Sanitize(state.lifetimePoints);
+            SpentPoints = Sanitize(state.spentPoints);
+
+            levels.Clear();
+            if (state.levels == null) return;
+            foreach (LevelEntry entry in state.levels)
+            {
+                if (entry == null || !Enum.IsDefined(typeof(UpgradeKind), entry.kind)) continue;
+
+                var kind = (UpgradeKind)entry.kind;
+                int max = MaxLevelOf(kind);
+                int level = Mathf.Clamp(entry.level, 0, max);
+                if (level > 0) levels[kind] = level;
+            }
+        }
+
+        /// <summary>현재 레벨을 (kind, level) 목록으로. 장부의 「연초 레벨」도 같은 모양이라 공용이다.</summary>
+        public List<LevelEntry> ExportLevels()
+        {
+            var list = new List<LevelEntry>();
+            foreach (UpgradeKind kind in Enum.GetValues(typeof(UpgradeKind)))
+            {
+                int level = LevelOf(kind);
+                if (level > 0) list.Add(new LevelEntry { kind = (int)kind, name = kind.ToString(), level = level });
+            }
+            return list;
+        }
+
+        private static float Sanitize(float value) =>
+            float.IsNaN(value) || float.IsInfinity(value) ? 0f : Mathf.Max(0f, value);
 
         // ── 파생 능력치. 유닛 생성 시점에 한 번 읽어 간다 ──────────
         /// <summary>이번 화재에 출동할 소방차 대수.</summary>

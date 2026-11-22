@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
 using Bushfire.Sim;
@@ -343,25 +344,35 @@ namespace Bushfire.Render
         public Color AircraftRotorDiscColor => aircraftRotorDisc;
         public Color32 RetardantColor => retardant;
 
+        private Dictionary<FuelType, Color32> debugLookup, naturalLookup;
+
+        private void OnEnable() => InvalidateFuelColors();
+        private void OnValidate() => InvalidateFuelColors();
+        private void InvalidateFuelColors() { debugLookup = null; naturalLookup = null; }
+
         /// <summary>분석 모드 연료 레이어용 색. 매핑에 없는 연료는 눈에 띄는 색으로 돌려준다.</summary>
-        public Color32 DebugColorFor(FuelType fuel) => LookUp(debugFuelColors, fuel, debugUnmappedFuel);
+        public Color32 DebugColorFor(FuelType fuel) => LookUp(debugFuelColors, fuel, debugUnmappedFuel, ref debugLookup);
 
         /// <summary>일반 모드용 자연 식생 색. 아직 안 채웠으면 디버그 색으로 대체한다.</summary>
         public Color32 NaturalColorFor(FuelType fuel)
         {
             if (naturalFuelColors != null && naturalFuelColors.Length > 0)
-                return LookUp(naturalFuelColors, fuel, debugUnmappedFuel);
+                return LookUp(naturalFuelColors, fuel, debugUnmappedFuel, ref naturalLookup);
             return DebugColorFor(fuel);
         }
 
-        private static Color32 LookUp(FuelDebugColor[] table, FuelType fuel, Color fallback)
+        private static Color32 LookUp(FuelDebugColor[] table, FuelType fuel, Color fallback,
+                                      ref Dictionary<FuelType, Color32> lookup)
         {
-            if (fuel != null && table != null)
+            if (fuel == null || table == null) return fallback;
+            if (lookup == null)
             {
+                lookup = new Dictionary<FuelType, Color32>(table.Length);
                 foreach (FuelDebugColor entry in table)
-                    if (entry.fuel == fuel) return entry.color;
+                    if (entry != null && entry.fuel != null && !lookup.ContainsKey(entry.fuel))
+                        lookup.Add(entry.fuel, entry.color); // Preserve the first matching entry.
             }
-            return fallback;
+            return lookup.TryGetValue(fuel, out Color32 color) ? color : (Color32)fallback;
         }
 
         /// <summary>

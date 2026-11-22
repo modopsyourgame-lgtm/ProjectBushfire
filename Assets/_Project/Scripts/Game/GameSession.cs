@@ -1,0 +1,290 @@
+using System;
+using UnityEngine;
+using Bushfire.Sim;
+using Bushfire.Units;
+
+namespace Bushfire.Game
+{
+    /// <summary>체크포인트가 선 이유. 자동 저장이 이 이름으로 로그를 남긴다.</summary>
+    public enum CheckpointReason
+    {
+        /// <summary>판이 끝났다(정산 진입 직후) — 방금 판의 소득이 마지막 저장 뒤에 생겼다.</summary>
+        FireEnded,
+        /// <summary>달력이 넘어가 판을 새로 세웠다(다음 화재 · 겨울 진입 · 여름 복귀 · 새 게임).</summary>
+        Calendar,
+        /// <summary>상점에서 샀다 — 정산 중 · 겨울 구매가 마지막 저장 뒤에 생겼다.</summary>
+        Purchase,
+    }
+
+    /// <summary>
+    /// 한 판을 넘어 이어지는 게임 상태를 한 덩어리로 쥔 순수 C# 세션(MonoBehaviour 아님). <b>격자 · 프로필 · 미션 · 유닛과
+    /// 「틱 하나 + 달력 + 판 재구성」을 한 곳에 둔다</b> — <c>FireSimRunner</c>(화면)와 프로브(씬 없이)가 같은 코드를 지나게 하려는 것이다.
+    /// 전에는 같은 루프가 러너와 여러 프로브에 손으로 복사돼 있어 러너가 바뀌면 프로브가 조용히 낡았다.
+    ///
+    /// 렌더러 · 카메라 · UI는 모른다. 판을 새로 세운 뒤 렌더러를 다시 묶는 것은 러너의 몫이다
+    /// (<see cref="Advance"/>가 <see cref="CalendarStep"/>을 돌려주는 이유).
+    ///
+    /// <b>저장은 두 함수가 전부다</b>: <see cref="Capture"/>(스냅샷 만들기) · <see cref="Apply"/>(되돌리기). 저장 대상 목록은
+    /// <see cref="GameSnapshot"/> 한 곳에 있고 여기는 그것을 채우고 비우기만 한다. <b>판 도중(Active)에는 저장하지 않는다</b>.
+    /// </summary>
+    public sealed class GameSession : IDisposable
+    {
+        public SimConfig Config { get; private set; }
+        public ShopCatalog Catalog { get; }
+        public FireGrid Grid { get; private set; }
+        private bool ownsRuntimeConfig;
+        public PlayerProfile Profile { get; }
+        public Mission Mission { get; private set; }
+
+        /// <summary>
+        /// 이번 판의 유닛. 판마다 새로 만든다(<see cref="RebuildForNewFire"/>). setter가 열린 것은 개발 키(R · M)가
+        /// 측정용으로 갈아 끼우기 때문이다 — 게임 규칙은 건드리지 않는다.
+        /// </summary>
+        public UnitManager Units { get; set; }
+
+        /// <summary>이 세션의 발화 시드. 이어하기에서는 시드와 현재 난수 상태를 함께 유지한다.</summary>
+        public int IgnitionSeed { get; private set; }
+
+        /// <summary>
+        /// 저장 가능한 순간이 왔다. 러너가 자동 저장을 걸고, 프로브가 같은 이벤트로 저장→불러오기를 시험한다.
+        /// <b>세션은 파일을 모른다</b> — 저장할지 · 어디에 쓸지는 구독자가 정한다.
+        /// </summary>
+        public event Action<CheckpointReason> Checkpoint;
+
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed)
+        {
+            Config = config;
+            Catalog = catalog;
+            Grid = new FireGrid(config);
+            Profile = new PlayerProfile(catalog);
+            Units = new UnitManager(Grid, config, Profile);
+            IgnitionSeed = ignitionSeed;
+            Mission = new Mission(config, ignitionSeed, Profile);
+        }
+
+        // ── 한 틱 ──────────────────────────────────────────────────
+
+        /// <summary>
+        /// 시뮬 한 틱: 격자 → 유닛 → 미션, 그다음 달력. 달력이 넘어가면 판을 새로 세운다(<see cref="RebuildForNewFire"/>).
+        /// 러너의 <c>Update</c> 틱 본문과 같은 순서다 — 둘이 갈라지면 프로브가 게임을 못 잰다.
+        /// </summary>
+        public CalendarStep Advance(float step)
+        {
+            MissionPhase before = Mission.Phase;
+
+            // 정산은 이미 끝난 판이다. 잔여 불/명령이 다음 체크포인트의 RNG나 방화선을 바꾸지 않게 한다.
+            if (Mission.Phase != MissionPhase.Report)
+            {
+                Grid.Tick(step);
+                Units.Tick(step, Grid);
+            }
+            Mission.Tick(step, Grid, Units, Units.Station);
+
+            if (before == MissionPhase.Active && Mission.Phase == MissionPhase.Report)
+                NotifyCheckpoint(CheckpointReason.FireEnded);
+
+            // 다음 화재 · 겨울 진입 · 여름 복귀 셋이 같은 관문을 지난다. 판단은 TryAdvanceCalendar 하나에 있다.
+            CalendarStep calendar = Mission.TryAdvanceCalendar();
+            if (calendar == CalendarStep.None) return calendar;
+
+            RebuildForNewFire();
+            NotifyCheckpoint(CheckpointReason.Calendar);
+            return calendar;
+        }
+
+        /// <summary>결과 화면의 「다음 화재로」 — 번호를 올리고 판을 새로 세운다.</summary>
+        public void StartNextFire()
+        {
+            Mission.BeginNextFire();
+            RebuildForNewFire();
+            NotifyCheckpoint(CheckpointReason.Calendar);
+        }
+
+        /// <summary>
+        /// 판을 새로 세운다(미션 번호는 안 건드린다). 지형과 방화선은 남기고 화재 흔적만 지운다 — 비화재 계절에 판 방화선이
+        /// 여름 첫 불에 지워지면 그 계절에 할 일이 없어진다. 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
+        /// 계절을 아는 것은 여기다 — 유닛 레이어는 결과값만 받는다(겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다).
+        /// </summary>
+        public void RebuildForNewFire()
+        {
+            Grid.ResetForNextFire();
+
+            Units = new UnitManager(Grid, Config, Profile);
+            Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
+            Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
+
+            SyncShopYear();
+        }
+
+        /// <summary>
+        /// 상점 해금 게이트가 볼 연차를 계절 시계에서 채운다(규칙은 <see cref="SeasonClock.ShopUnlockYearFor"/> 하나).
+        /// <c>PlayerProfile</c>은 계절을 모르므로 아는 쪽이 채운다. 전에는 상점을 그릴 때만 채워서 UI가 그려져야 게임 상태가
+        /// 갱신되는 구조였다 — 판을 세울 때도 채우면 불러오기 · 자동 저장이 상점 없이도 맞는 값을 본다.
+        /// </summary>
+        public void SyncShopYear() => Profile.CurrentYear = Mission.Season.ShopUnlockYear;
+
+        /// <summary>개발용 시작 화면이 발화 시드를 고정할 때 — 미션을 새 시드로 다시 만든다(시작 화면 동안은 틱이 안 돌아 잃는 상태가 없다).</summary>
+        public void ReplaceMission(int ignitionSeed)
+        {
+            IgnitionSeed = ignitionSeed;
+            Mission = new Mission(Config, ignitionSeed, Profile);
+        }
+
+        /// <summary>
+        /// 새 게임 — 판을 넘어 유지되는 것을 전부 처음으로 되돌린다(지형 재생성으로 방화선 삭제 · 포인트와 레벨 0 · 새 미션 ·
+        /// 새 장부). 객체는 그대로 두고 안을 바꾼다(<see cref="Apply"/>와 같은 이유). 타이틀에서 개발용 시작 설정이 포인트를
+        /// 미리 줬어도 새 게임은 깨끗하게 시작한다.
+        /// </summary>
+        public void NewGame(int newIgnitionSeed)
+        {
+            if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
+            Grid.ResetForNewGame();
+            Profile.ImportState(new ProfileState());
+
+            IgnitionSeed = newIgnitionSeed;
+            Mission = new Mission(Config, newIgnitionSeed, Profile);
+            RebuildForNewFire();
+        }
+
+        /// <summary>구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때.</summary>
+        public void NotifyCheckpoint(CheckpointReason reason) => Checkpoint?.Invoke(reason);
+
+        public void AcknowledgeYearSummary()
+        {
+            Mission.AcknowledgeYearSummary();
+            NotifyCheckpoint(CheckpointReason.Calendar);
+        }
+
+        // ── 저장 · 불러오기 ─────────────────────────────────────────
+
+        /// <summary>
+        /// 지금 저장할 수 있는가. <b>판 도중(Active)은 안 된다</b> — 40,000셀 화재 상태 · 유닛 · 방치 그림자 워커가 얽혀 있다.
+        /// 개발용 측정 모드(M)도 안 된다(지도가 다르다).
+        /// </summary>
+        public bool CanCapture => Mission.Phase != MissionPhase.Active && !Grid.MeasurementMode;
+
+        /// <summary>
+        /// 스냅샷을 만든다. <see cref="CanCapture"/>가 거짓이면 <c>null</c>.
+        /// Report의 결과와 남은 유예도 그대로 저장한다.
+        /// </summary>
+        public GameSnapshot Capture()
+        {
+            if (!CanCapture) return null;
+
+            return new GameSnapshot
+            {
+                version = GameSnapshot.CurrentVersion,
+                savedAtUtc = DateTime.UtcNow.ToString("o"),
+                appVersion = Application.version,
+                world = new WorldState
+                {
+                    mapSeed = Config.Seed,
+                    gridWidth = Grid.Width,
+                    gridHeight = Grid.Height,
+                    mapSignature = Grid.MapSignature(),
+                },
+                calendar = new CalendarState
+                {
+                    season = (int)Mission.Season.Season,
+                    year = Mission.Season.Year,
+                    clockGameMinutes = Mission.Season.ElapsedGameMinutes,
+                    missionIndex = Mission.MissionIndex,
+                    phase = (int)Mission.Phase,
+                    ignitionSeed = IgnitionSeed,
+                    phaseClock = Mission.PhaseClockSeconds,
+                    armed = Mission.IsArmed,
+                    ignitionRandom = Mission.ExportRandomState(),
+                },
+                profile = Profile.ExportState(),
+                ledger = Mission.Ledger.ExportState(),
+                grid = new GridCheckpointState
+                {
+                    simulationSeconds = Grid.SimClock, fireScale = Grid.FireScale,
+                    spotRandom = Grid.ExportSpotRandomState(),
+                },
+                mission = Mission.ExportDetails(),
+                pendingYear = Mission.LastYearSummary,
+                firebreaks = Grid.ExportFirebreaks(),
+            };
+        }
+
+        /// <summary>불러오기 결과. <see cref="Notice"/>가 있으면 화면에 한 줄 알린다(불러오기 자체는 성공이다).</summary>
+        public readonly struct ApplyResult
+        {
+            public readonly bool FirebreaksDropped;
+            public readonly string Notice;
+
+            public ApplyResult(bool firebreaksDropped, string notice)
+            {
+                FirebreaksDropped = firebreaksDropped; Notice = notice;
+            }
+        }
+
+        /// <summary>
+        /// 저장한 지도와 상태를 먼저 검증한 뒤 교체한다. 프로필 객체는 유지한다.
+        /// 두 번째 인자는 이전 호출부 호환용이며 형식 2의 저장된 발화 시드를 덮어쓰지 않는다.
+        /// </summary>
+        public ApplyResult Apply(GameSnapshot snapshot, int newIgnitionSeed)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            // 먼저 별도 후보 지도를 재생성/검증한다. 실패한 이어하기가 지금 상태를 지우지 않게 한다.
+            SimConfig candidateConfig = UnityEngine.Object.Instantiate(Config);
+            FireGrid candidate;
+            try
+            {
+                candidateConfig.RestoreWorldIdentity(snapshot.world.mapSeed, snapshot.world.gridWidth, snapshot.world.gridHeight);
+                candidate = new FireGrid(candidateConfig);
+                if (candidate.MapSignature() != snapshot.world.mapSignature)
+                    throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
+                if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))
+                    throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
+            }
+            catch
+            {
+                ReleaseConfig(candidateConfig);
+                throw;
+            }
+
+            if (ownsRuntimeConfig) ReleaseConfig(Config);
+            Config = candidateConfig;
+            ownsRuntimeConfig = true;
+            Grid = candidate;
+            Grid.ImportFirebreaks(snapshot.firebreaks);
+            Profile.ImportState(snapshot.profile);
+            IgnitionSeed = snapshot.calendar.ignitionSeed;
+            Mission = new Mission(Config, IgnitionSeed, Profile);
+            Mission.ImportCheckpoint(snapshot.calendar);
+            Mission.ImportDetails(snapshot.mission);
+            Mission.Ledger.ImportState(snapshot.ledger);
+            Mission.ImportPendingYearSummary(snapshot.pendingYear);
+
+            string notice = "";
+            if (snapshot.migratedFromVersion1)
+            {
+                notice = "이전 저장을 불러왔다. 이전 형식에 없던 난수 진행과 정산 세부값은 초기화했다.";
+                if (Mission.Phase == MissionPhase.Report)
+                {
+                    snapshot.calendar.phaseClock = Config.ReportGraceSeconds;
+                    Mission.ImportCheckpoint(snapshot.calendar);
+                    if (Mission.TryAdvanceCalendar() == CalendarStep.None) Mission.BeginNextFire();
+                }
+            }
+            RebuildForNewFire();
+            Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
+            return new ApplyResult(false, notice);
+        }
+
+        private static void ReleaseConfig(SimConfig config)
+        {
+            if (Application.isPlaying) UnityEngine.Object.Destroy(config);
+            else UnityEngine.Object.DestroyImmediate(config);
+        }
+
+        public void Dispose()
+        {
+            if (!ownsRuntimeConfig) return;
+            ReleaseConfig(Config);
+            ownsRuntimeConfig = false;
+        }
+    }
+}

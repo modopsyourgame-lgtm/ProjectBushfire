@@ -110,20 +110,23 @@ namespace Bushfire.Game
         public string Name => IsFireSeason ? "여름" : "겨울";
 
         /// <summary>
-        /// 상점 해금 게이트(<see cref="Game.ShopItem.unlockYear"/>)가 봐야 할 연차. 겨울에는
-        /// <see cref="Year"/> + 1이다 — 겨울은 "다음 연차를 준비하는 자리"이고(위 클래스 주석),
-        /// <see cref="SeasonFleet"/>가 이미 그렇게 가정하고 있었다(<c>ProfileForYear(y)</c>는
-        /// "연차 y 시작 시점의 편성"이고, 그 편성은 연차 y-1 겨울 동안 산 것이라 그때 이미
-        /// 연차 y 게이트가 열려 있어야 앞뒤가 맞는다).
+        /// 상점 해금 게이트(<see cref="Game.ShopItem.unlockYear"/>)가 봐야 할 연차 — <b>이 규칙을 아는 곳은
+        /// 여기 하나다.</b> 겨울에는 <paramref name="year"/> + 1이다. 겨울은 "다음 연차를 준비하는 자리"
+        /// (위 클래스 주석)라서, 연차 y 시작 시점의 편성은 연차 y-1 겨울 동안 산 것이고 그때 이미 연차 y
+        /// 게이트가 열려 있어야 앞뒤가 맞는다. 여름에는 그대로 <paramref name="year"/>다 — 게이트가 늦게
+        /// 열리는 것도(겨울에도 Year를 썼을 때) 일찍 열리는 것도(연중 Year+1을 썼을 때) 아니어야 한다.
         ///
-        /// 여름에는 그대로 <see cref="Year"/>다 — 게이트가 늦게 열리는 것도(겨울에도 Year를
-        /// 그대로 썼을 때) 아니고 일찍 열리는 것도(연중 내내 Year+1을 썼을 때) 아니어야 한다.
-        ///
-        /// 2026-09-30 발견 — 겨울에도 <see cref="Year"/>를 그대로 쓰고 있어서, 게이트가 실제로
-        /// 열리는 시점이 SeasonFleet가 가정한 것보다 꼬박 한 해 늦었다(연차4에 게이트가 열려도
-        /// 편성 표에는 연차5에야 반영됐다 — Season Budget lap2 실측).
+        /// 정적 함수로 올린 이유(2026-10-02) — 게임(<see cref="ShopUnlockYear"/> → 러너의 겨울 상점)과
+        /// 벤치(<c>SeasonFleet.ProfileForYear</c>의 겨울 구매)가 같은 규칙을 <b>각자</b> 알고 있다가 한쪽만
+        /// 고쳐져 어긋났다. 2026-09-30에 게임만 고쳐서(Year → Year+1) 벤치가 한 해 늦게 헬기를 사는 채로
+        /// 남았다 — 그날 이 주석이 "SeasonFleet가 이미 그렇게 가정하고 있었다"고 적었는데 코드를 읽지 않고
+        /// 추론으로 쓴 거짓이었다(Season Budget lap2 편성표가 연차4 = 경헬·중형 0, 연차5에야 3/2로 그 증거).
+        /// 이제 둘 다 이 함수를 읽는다 — 어긋남은 <c>Probe Fleet Gate Alignment</c>가 잡는다.
         /// </summary>
-        public int ShopUnlockYear => IsFireSeason ? Year : Year + 1;
+        public static int ShopUnlockYearFor(bool fireSeason, int year) => fireSeason ? year : year + 1;
+
+        /// <summary>지금 계절·연차에서 상점 해금 게이트가 봐야 할 연차. 규칙은 <see cref="ShopUnlockYearFor"/>.</summary>
+        public int ShopUnlockYear => ShopUnlockYearFor(IsFireSeason, Year);
 
         /// <summary>
         /// 시작 화면 「시작 미션 번호」 전용. 연차 축(2026-09-22) 뒤에는 난이도가 Year를 읽으므로,
@@ -132,5 +135,21 @@ namespace Bushfire.Game
         /// 실제 플레이 경로(겨울→여름 전환)는 <see cref="Advance"/> 하나만 쓴다 — 여기를 안 지난다.
         /// </summary>
         public void SetYearForTesting(int year) => Year = Mathf.Max(1, year);
+
+        /// <summary>
+        /// 불러오기 전용 — 저장한 시계를 그대로 되돌린다. <see cref="Advance"/>를 반복하거나 <see cref="SetYearForTesting"/>
+        /// 으로 흉내 내면 계절 안의 경과 분(<see cref="ElapsedGameMinutes"/>)을 못 되돌려 해마다 여름이 처음부터 다시
+        /// 시작한다(여름 2,160분이 판 사이에도 흘러 소모되므로 이 값이 빠지면 해가 끝나지 않는다).
+        /// </summary>
+        public void ImportState(Season season, int year, float elapsedGameMinutes)
+        {
+            Season = System.Enum.IsDefined(typeof(Season), season) ? season : Season.Fire;
+            Year = Mathf.Max(1, year);
+
+            // NaN은 Mathf.Max/Clamp를 그대로 통과한다 — 비유한 값은 명시적으로 0으로. 상한은 창의 4배(넘침은 창 + 판 제한 + 유예 정도다).
+            clock = float.IsNaN(elapsedGameMinutes) || float.IsInfinity(elapsedGameMinutes)
+                ? 0f
+                : Mathf.Clamp(elapsedGameMinutes, 0f, WindowGameMinutes * 4f);
+        }
     }
 }

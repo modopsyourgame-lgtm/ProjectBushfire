@@ -1,0 +1,523 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using Bushfire.Game;
+
+namespace Bushfire
+{
+    /// <summary>
+    /// <b>빌드한 플레이어의 자체 검사</b> — 명령행에 <c>-m1selftest write|read</c>가 있을 때만 돈다(평소 실행에는 인자가 없어 아무 일도
+    /// 안 한다). 에디터 프로브(<c>Probe Shell Flow</c>)가 못 재는 것을 잰다: <b>씬에 박힌 참조 · 러너의 버튼이 부르는 함수 ·
+    /// 플레이어에서의 JSON/파일 입출력 · 프로세스 경계</b>.
+    ///
+    /// <b>버튼이 부르는 함수를 그대로 부른다</b>(<c>StartNewGame</c> · <c>ContinueGame</c> · <c>HandleEscape</c> · <c>BuyItem</c> ·
+    /// <c>SaveAndReturnToTitle</c> · <c>TickOnce</c>) — 러너에만 있는 배선이 검사되는 유일한 길이다. IMGUI 버튼이 그 함수를 정확히
+    /// 부르는지(레이아웃 · 클릭)는 못 잰다 — 사람이 한 바퀴 돈다.
+    ///
+    /// 두 프로세스로 돈다 (같은 <c>-m1savedir</c>):
+    /// <list type="bullet">
+    /// <item><b>write</b> — 타이틀 → 새 게임 → 짧은 계절로 한 해+ (구매 · 방화선 · 일시정지 메뉴 · 한 해 결과) → 저장 → 「저장하고 타이틀로」(씬 다시 불러옴)
+    /// → 타이틀에서 이어하기 → 종료 직전 상태와 항목별 비교. 마지막 상태를 <c>selftest_expected.txt</c>로 남긴다.</item>
+    /// <item><b>read</b> — 새 프로세스의 타이틀에서 이어하기 → <c>selftest_expected.txt</c>와 비교(프로세스 경계를 넘은 이어하기).</item>
+    /// </list>
+    /// 결과는 <c>selftest_result.txt</c>와 <c>Player.log</c>에 남기고 <c>Application.Quit(0|1)</c>로 끝낸다.
+    /// 계절은 메모리의 <c>SimConfig</c> 사본에서만 줄인다(애셋 파일은 안 건드린다).
+    /// </summary>
+    public partial class FireSimRunner
+    {
+        private string selfTestMode;
+
+        /// <summary>씬을 다시 불러와도 프로세스 안에서는 산다 — 0 = 처음, 1 = 「저장하고 타이틀로」 뒤.</summary>
+        private static int selfTestStage;
+
+        private static string CommandLineValue(string key)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == key) return args[i + 1];
+            return null;
+        }
+
+        /// <summary>세션을 만들기 전에: 검사 모드를 읽고 계절 · 판을 짧게 줄인다(메모리 안에서만).</summary>
+        private void SelfTestPrepare()
+        {
+            selfTestMode = CommandLineValue("-m1selftest");
+            if (selfTestMode == null) return;
+
+            // 저장 폴더가 따로 지정되지 않으면 실제 save.json이 덮인다 — 검사는 거부한다.
+            if (string.IsNullOrEmpty(SaveService.DirectoryOverride))
+            {
+                Debug.LogError("[자체 검사] -m1savedir <폴더>가 없다 — 실제 저장을 덮어쓰지 않도록 검사를 거부한다.");
+                selfTestMode = null;
+                Application.Quit(2);
+                return;
+            }
+
+            Application.runInBackground = true;   // 창에 포커스가 없어도 시간이 흐르게
+
+            SetPrivate(config, "intensitySampleLogCount", 0);
+            SetPrivate(config, "macroSpreadLogInterval", 0f);
+            SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
+            SetPrivate(config, "spotFireEnabled", false);
+            SetPrivate(config, "summerGameMinutes", 60f);
+            SetPrivate(config, "winterGameMinutes", 30f);
+            SetPrivate(config, "missionLimitGameHours", 0.1f);
+        }
+
+        private static void SetPrivate(object target, string field, object value)
+        {
+            FieldInfo info = target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (info == null) throw new InvalidOperationException($"자체 검사: {target.GetType().Name}.{field} 필드를 못 찾았다.");
+            info.SetValue(target, value);
+        }
+
+        private void SelfTestStart()
+        {
+            if (selfTestMode == null) return;
+
+            // 처음 단계에서 옛 결과 파일을 지운다 — 이번 실행이 끝나지 않았는데 지난 통과 결과가 남아 있으면 안 된다.
+            if (selfTestStage == 0)
+            {
+                foreach (string name in new[] { "selftest_result.txt", "selftest_partial.txt" })
+                {
+                    try { File.Delete(Path.Combine(SaveService.Directory, name)); } catch { /* 없으면 그만 */ }
+                }
+            }
+
+            StartCoroutine(SelfTestRoutine());
+            StartCoroutine(SelfTestWatchdog());
+        }
+
+        /// <summary>
+        /// 코루틴이 예외로 죽거나 어딘가에서 안 끝나면 검사가 영영 안 끝난다 — 시간 제한 뒤에 실패로 끝낸다
+        /// (종료 코드 1 · 결과 파일에 이유).
+        /// </summary>
+        private IEnumerator SelfTestWatchdog()
+        {
+            float limit = Time.realtimeSinceStartup + 330f;
+            while (Time.realtimeSinceStartup < limit) yield return null;
+            SelfTestFinish(new StringBuilder("[자체 검사] ✘ 시간 제한(330초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
+        }
+
+        private IEnumerator SelfTestRoutine()
+        {
+            var log = new StringBuilder($"[자체 검사 {selfTestMode} · 단계 {selfTestStage}] 저장 폴더 {SaveService.Directory}\n");
+            bool ok = true;
+            void Check(bool condition, string what)
+            {
+                log.AppendLine((condition ? "  ✔ " : "  ✘ ") + what);
+                if (!condition) ok = false;
+            }
+
+            float deadline = Time.realtimeSinceStartup + 300f;
+            string expectedPath = Path.Combine(SaveService.Directory, "selftest_expected.txt");
+
+            yield return null;
+            yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
+
+            if (selfTestMode == "shots" || selfTestMode == "receipt-ui")
+            {
+                yield return ShotsRoutine(log);
+                yield break;
+            }
+
+            // ═══ 처음 단계(write): 타이틀 → 새 게임 → 한 해+ → 저장 → 타이틀로 ═══
+            if (selfTestMode == "write" && selfTestStage == 0)
+            {
+                Check(shellMode == ShellMode.Title, "타이틀로 시작한다");
+                Check(titleSave.Status == LoadStatus.Missing, "저장이 없으면 이어하기가 잠긴다(Missing)");
+                Check(!autoSaver.Enabled, "타이틀에서는 자동 저장이 꺼져 있다");
+
+                StartNewGame();
+                Check(shellMode == ShellMode.Playing && autoSaver.Enabled, "새 게임 → 플레이 중, 자동 저장 켜짐");
+                Check(SaveService.Exists, "새 게임이 첫 저장을 만들었다");
+                yield return VerifyEscapeInputPipeline(Check);
+
+                // 몇 판: 짧은 계절로 새 해(결과 화면)까지. 겨울에 방화선 · 구매.
+                bool bought = false;
+                bool checkedReportResume = false;
+                int fireEnded = 0;
+                session.Checkpoint += r => { if (r == CheckpointReason.FireEnded) fireEnded++; };
+                session.Profile.Earn(700000f);   // 구매를 시험하려고 쥐어 준다(개발용 지급)
+
+                while (shellMode != ShellMode.YearResult && Time.realtimeSinceStartup < deadline)
+                {
+                    bool inspectReport = false;
+                    for (int i = 0; i < 400 && shellMode == ShellMode.Playing; i++)
+                    {
+                        CalendarStep step = TickOnce(config.TickInterval);
+                        if (!checkedReportResume && mission.Phase == MissionPhase.Report)
+                        {
+                            inspectReport = true;
+                            break;
+                        }
+                        if (step != CalendarStep.EnterOffSeason) continue;
+
+                        for (int y = 0; y < 3; y++)
+                            for (int x = 0; x < 30; x++)
+                                grid.BuildFirebreak(40 + x, 40 + y);   // 겨울에 판 방화선 — 새 해 체크포인트에 들어 있어야 한다
+
+                        session.SyncShopYear();
+                        ShopItem item = shopCatalog.Find(UpgradeKind.ExtraTruck);
+                        bought = item != null && BuyItem(item);
+                    }
+                    if (inspectReport)
+                    {
+                        checkedReportResume = true;
+                        yield return VerifyReportPauseResume(Check);
+                    }
+                    yield return null;
+                }
+
+                Check(checkedReportResume, "정산 중 이어하기의 정지·재개를 검사했다");
+                Check(shellMode == ShellMode.YearResult && yearSummary != null, "한 해가 끝나 결과 화면이 열렸다");
+                if (yearSummary != null)
+                {
+                    log.AppendLine($"     {yearSummary.Year}년차: 판 {yearSummary.Fires} · 잃은 땅 {yearSummary.LostCells} · 순직 {yearSummary.CrewDeaths} · " +
+                                   $"번 돈 {yearSummary.EarnedPoints:N0} · 산 것 {yearSummary.Purchases.Count}종");
+                    Check(yearSummary.Year == 1 && yearSummary.Fires == fireEnded, "결과의 연차 · 판 수가 실제와 같다");
+                    Check(!bought || yearSummary.Purchases.Count == 1, "산 것이 결과에 나온다");
+                }
+                Check(bought, "겨울 상점에서 구매했다");
+                Check(grid.FirebreakCount >= 90, $"방화선이 깔려 있다({grid.FirebreakCount}셀)");
+
+                if (yearSummary != null && autoSaver.SaveNow())
+                {
+                    int finishedYear = yearSummary.Year;
+                    ContinueGame();
+                    Check(shellMode == ShellMode.YearResult && yearSummary != null && yearSummary.Year == finishedYear && paused,
+                        "미확인 한 해 결과를 저장하고 이어하면 결과 화면과 정지가 복원된다");
+                }
+                else Check(false, "미확인 한 해 결과를 저장했다");
+
+                DismissYearResult();
+                Check(shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f,
+                    "저장한 한 해 결과의 다음 해 시작은 실제로 시뮬을 재개한다");
+
+                // Esc 메뉴
+                bool consumed = HandleEscape();
+                Check(consumed && shellMode == ShellMode.Paused, "Esc → 일시정지 메뉴");
+                float frozenAt = session.Mission.Season.ElapsedGameMinutes;
+                yield return null; yield return null;
+                Check(Mathf.Approximately(frozenAt, session.Mission.Season.ElapsedGameMinutes), "메뉴가 떠 있는 동안 시뮬이 멈춰 있다");
+                ResumeFromPause();
+                Check(shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f, "메뉴 「계속」 → 실제 플레이 재개");
+
+                // 마지막 상태를 저장하고 기억한다 — 코루틴이 양보하는 사이 Update가 시뮬을 돌리지 않게 멈춘 채로.
+                paused = true;
+                bool saved = autoSaver.SaveNow();
+                Check(saved, "지금 상태를 저장했다");
+                File.WriteAllLines(expectedPath, ToLines(SessionSignature.Of(session)));
+                log.AppendLine("     종료 직전 상태를 selftest_expected.txt에 남겼다");
+
+                selfTestStage = 1;
+                Check(ok, "(첫 단계 소계)");
+                log.AppendLine("     → 저장하고 타이틀로(씬 다시 불러옴)");
+                File.WriteAllText(Path.Combine(SaveService.Directory, "selftest_partial.txt"), log.ToString());
+                SaveAndReturnToTitle();
+                yield break;   // 씬이 다시 불러와지면 새 러너가 이어서 한다
+            }
+
+            // ═══ 이어하기 단계: 새로 뜬 타이틀에서 이어하기 → 직전 상태와 비교 ═══
+            // write 모드의 둘째 단계(씬 다시 불러온 뒤)와 read 모드(새 프로세스)가 같은 길이다.
+            string partial = Path.Combine(SaveService.Directory, "selftest_partial.txt");
+            if (selfTestMode == "write" && File.Exists(partial))
+            {
+                string first = File.ReadAllText(partial);
+                log.Insert(0, first);
+                if (first.Contains("✘")) ok = false;   // 첫 단계의 실패가 둘째 단계의 통과에 묻히지 않게
+            }
+
+            Check(shellMode == ShellMode.Title, "타이틀로 돌아왔다(또는 새로 떴다)");
+            Check(titleSave.Ok, "이어하기가 켜져 있다(저장을 읽었다)");
+            Check(File.Exists(expectedPath), "비교할 selftest_expected.txt가 있다");
+            if (!titleSave.Ok || !File.Exists(expectedPath)) { SelfTestFinish(log, false); yield break; }
+
+            ContinueGame();
+            Check(shellMode == ShellMode.Playing && paused, "이어하기 → 플레이(일시정지 상태로 시작)");
+            Check(autoSaver.Enabled, "이어한 게임은 자동 저장이 켜져 있다");
+
+            var want = FromLines(File.ReadAllLines(expectedPath));
+            var got = SessionSignature.Of(session);
+            var diffs = SessionSignature.Diff(want, got);
+            Check(diffs.Count == 0, $"이어한 상태가 종료 직전과 {got.Count}개 항목 전부 같다" + (diffs.Count > 0 ? " — " + string.Join(" | ", diffs) : ""));
+            Check(SessionSignature.UnitsMatchProfile(session) == null, "이어한 유닛 편성이 프로필 능력치와 같다");
+            Check(grid.FirebreakCount > 0, "방화선이 살아 있다");
+
+            // 이어한 게임이 굴러간다: 일시정지를 풀고 판 하나를 지나 자동 저장이 이어진다.
+            // 굴리는 동안 자동 저장이 save.json을 덮어쓰므로, write 모드는 그 전의 저장을 따로 보관했다가 되돌려 놓는다 —
+            // 안 그러면 다음 프로세스(read)가 selftest_expected.txt와 다른 시점의 저장을 읽어 가짜 실패가 난다.
+            string keep = SaveService.SavePath + ".keep";
+            if (selfTestMode == "write") File.Copy(SaveService.SavePath, keep, true);
+            int savesBefore = autoSaver.SaveCount;
+            HandleEscape();
+            Check(shellMode == ShellMode.Paused, "이어하기 뒤 Esc로 메뉴를 연다");
+            ResumeFromPause();
+            Check(shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f,
+                "이어하기 뒤 메뉴의 계속으로 실제 시뮬을 재개한다");
+            bool sawActive = false;
+            while (Time.realtimeSinceStartup < deadline && (autoSaver.SaveCount == savesBefore || !sawActive))
+            {
+                for (int i = 0; i < 400 && shellMode == ShellMode.Playing; i++)
+                {
+                    TickOnce(config.TickInterval);
+                    if (session.Mission.Phase == MissionPhase.Active) sawActive = true;
+                }
+                if (shellMode != ShellMode.Playing) DismissYearResult();   // 결과 화면이 뜨면 닫고 계속
+                yield return null;
+            }
+            Check(sawActive, "이어한 뒤 불이 났다");
+            Check(autoSaver.SaveCount > savesBefore, "이어한 뒤에도 자동 저장이 이어진다");
+            if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
+
+            SelfTestFinish(log, ok);
+        }
+
+        /// <summary>
+        /// <c>-m1selftest shots</c> — 화면을 PNG로 남긴다(그래픽이 있는 실행에서만; <c>-nographics</c>면 빈 이미지).
+        /// 사람이 빌드를 켜지 않아도 한글 글리프 · 레이아웃 · 해상도 스케일을 눈으로 볼 수 있게 한다.
+        /// 화면별로 한 장씩: 타이틀 · 설정 · 플레이 · 정산 · 상점 · 겨울 · 한 해 결과 · 일시정지 · 이어하기가 켜진 타이틀 · 덮어쓰기 확인.
+        /// </summary>
+        private IEnumerator ShotsRoutine(StringBuilder log)
+        {
+            string dir = Path.Combine(SaveService.Directory, "shots");
+            Directory.CreateDirectory(dir);
+            float deadline = Time.realtimeSinceStartup + 300f;
+
+            IEnumerator Shot(string name)
+            {
+                yield return null; yield return null;
+                yield return new WaitForEndOfFrame();
+                Texture2D texture = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(dir, name + ".png"), texture.EncodeToPNG());
+                Destroy(texture);
+                log.AppendLine($"  · {name}.png ({Screen.width}x{Screen.height})");
+            }
+
+            if (selfTestStage == 0)
+            {
+                yield return Shot("01_title_nosave");
+                settingsOpen = true;
+                yield return Shot("02_settings");
+                settingsOpen = false;
+
+                StartNewGame();
+                yield return VerifyEscapeInputPipeline((condition, what) =>
+                    log.AppendLine((condition ? "  ✔ " : "  ✘ ") + what));
+                paused = true;
+                yield return Shot("03_playing");
+                paused = false;
+
+                session.Profile.Earn(900000f);   // 상점 화면에 살 수 있는 것이 보이게
+                // 첫 판 정산까지
+                while (session.Mission.Phase != MissionPhase.Report && Time.realtimeSinceStartup < deadline)
+                {
+                    for (int i = 0; i < 400; i++) { TickOnce(config.TickInterval); if (session.Mission.Phase == MissionPhase.Report) break; }
+                    yield return null;
+                }
+                paused = true;
+                yield return Shot("04_report");
+                if (selfTestMode == "receipt-ui")
+                {
+                    File.WriteAllText(Path.Combine(SaveService.Directory, "receipt_ui_ready.txt"), "expand then collapse");
+                    while (!receiptDetails && Time.realtimeSinceStartup < deadline) yield return null;
+                    log.AppendLine(receiptDetails ? "  ✔ 실제 버튼으로 영수증 펼침" : "  ✘ 영수증 펼침 대기 시간 초과");
+                    while (receiptDetails && Time.realtimeSinceStartup < deadline) yield return null;
+                    log.AppendLine(!receiptDetails ? "  ✔ 실제 버튼으로 영수증 접음" : "  ✘ 영수증 접기 대기 시간 초과");
+                }
+                receiptDetails = true;
+                yield return Shot("04a_report_details");
+                reportScroll = new Vector2(0f, 10000f);
+                yield return Shot("04b_report_details_bottom");
+                autoSaver.SaveNow();
+                var beforeReceipt = new ScoreReceipt(mission.Score);
+                ContinueGame();
+                var afterReceipt = new ScoreReceipt(mission.Score);
+                bool receiptRestored = !receiptDetails && beforeReceipt.EarnedText == afterReceipt.EarnedText && beforeReceipt.ExpenseText == afterReceipt.ExpenseText && beforeReceipt.NetText == afterReceipt.NetText;
+                log.AppendLine(receiptRestored ? "  ✔ 정산 이어하기: 같은 영수증 · 접힌 상태" : "  ✘ 정산 영수증 복원 불일치");
+                yield return Shot("04c_report_restored");
+                var originalReport = mission.ExportDetails();
+                var negativeReport = mission.ExportDetails();
+                float extra = Mathf.Max(0f, negativeReport.score.NetTotal) + 1000f;
+                negativeReport.score.CrewDeathPenalty += extra;
+                negativeReport.score.NetTotal -= extra;
+                negativeReport.score.Total = 0f;
+                mission.ImportDetails(negativeReport);
+                ResetReceipt();
+                yield return Shot("04d_report_negative");
+                mission.ImportDetails(originalReport);
+                ResetReceipt();
+                shopOpen = true;
+                yield return Shot("05_shop");
+                shopOpen = false;
+                paused = false;
+
+                // 겨울까지
+                while (session.Mission.Phase != MissionPhase.OffSeason && Time.realtimeSinceStartup < deadline)
+                {
+                    for (int i = 0; i < 400; i++) { TickOnce(config.TickInterval); if (session.Mission.Phase == MissionPhase.OffSeason) break; }
+                    yield return null;
+                }
+                paused = true;
+                yield return Shot("06_winter");
+                paused = false;
+
+                // 새 해 — 한 해 결과 화면
+                while (shellMode != ShellMode.YearResult && Time.realtimeSinceStartup < deadline)
+                {
+                    for (int i = 0; i < 400 && shellMode == ShellMode.Playing; i++) TickOnce(config.TickInterval);
+                    yield return null;
+                }
+                yield return Shot("07_yearresult");
+                DismissYearResult();
+                paused = true;
+
+                HandleEscape();
+                yield return Shot("08_pause");
+                settingsOpen = true;
+                yield return Shot("09_pause_settings");
+                settingsOpen = false;
+                ResumeFromPause();
+
+                selfTestStage = 1;
+                File.WriteAllText(Path.Combine(dir, "log.txt"), log.ToString());
+                SaveAndReturnToTitle();
+                yield break;
+            }
+
+            // 씬을 다시 불러온 뒤: 저장이 있는 타이틀
+            yield return Shot("10_title_with_save");
+            confirmNewGame = true;
+            yield return Shot("11_title_confirm");
+            confirmNewGame = false;
+            ContinueGame();
+            yield return Shot("12_continued");
+
+            string previous = File.Exists(Path.Combine(dir, "log.txt")) ? File.ReadAllText(Path.Combine(dir, "log.txt")) : "";
+            string completeLog = previous + log;
+            File.WriteAllText(Path.Combine(dir, "log.txt"), completeLog);
+            SelfTestFinish(new StringBuilder("[자체 검사 shots] 영수증 펼침/복원/음수 포함" + System.Environment.NewLine + completeLog), !completeLog.Contains("✘"));
+        }
+
+        /// <summary>
+        /// 실제 InputSystem 상태 이벤트 → 정상 프레임의 HandleKeys → HandleEscape 배선을 확인한다.
+        /// HandleKeys/HandleEscape를 직접 부르지 않는다. 메뉴가 열려 있을 때의 정지와 닫은 뒤 실제 재개를 각각 확인한다.
+        /// </summary>
+        private IEnumerator VerifyEscapeInputPipeline(Action<bool, string> check)
+        {
+            Keyboard keyboard = Keyboard.current;
+            check(keyboard != null, "입력 배선: InputSystem 키보드가 있다");
+            if (keyboard == null) yield break;
+
+            check(shellMode == ShellMode.Playing, "입력 배선: 새 게임의 플레이 상태에서 검사한다");
+            if (shellMode != ShellMode.Playing) yield break;
+
+            var pressedKeys = new System.Collections.Generic.List<Key>();
+            foreach (var key in keyboard.allKeys)
+                if (key.isPressed) pressedKeys.Add(key.keyCode);
+            var originalKeys = new KeyboardState(keyboard.imeSelected.isPressed, pressedKeys.ToArray());
+            bool originalPaused = paused;
+            bool originalAim = sprayAimMode;
+            ShellMode originalMode = shellMode;
+            float clockBefore = session.Mission.Season.ElapsedGameMinutes;
+
+            paused = true;
+            sprayAimMode = false;
+            try
+            {
+                // 이전 키 상태를 놓고 정상 프레임을 진행해야 다음 Esc가 새 눌림으로 처리된다.
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null; yield return null;
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                yield return null; yield return null;
+                check(keyboard.escapeKey.isPressed && shellMode == ShellMode.Paused,
+                    "입력 배선: Esc 이벤트가 정상 프레임을 거쳐 일시정지 메뉴를 연다");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null; yield return null;
+                check(!keyboard.escapeKey.isPressed && shellMode == ShellMode.Paused,
+                    "입력 배선: Esc 해제 뒤에도 일시정지 메뉴가 유지된다");
+                check(Mathf.Approximately(clockBefore, session.Mission.Season.ElapsedGameMinutes),
+                    "입력 배선: 일시정지 메뉴가 열린 동안 계절 시계가 변하지 않는다");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                yield return null; yield return null;
+                check(keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing && !paused && CurrentTimeScale > 0f,
+                    "입력 배선: 두 번째 Esc가 메뉴를 닫고 실제 시뮬을 재개한다");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null; yield return null;
+                check(!keyboard.escapeKey.isPressed && shellMode == ShellMode.Playing,
+                    "입력 배선: 키 해제 뒤 플레이 상태가 유지된다");
+            }
+            finally
+            {
+                if (keyboard.added) InputSystem.QueueStateEvent(keyboard, originalKeys);
+                paused = originalPaused;
+                sprayAimMode = originalAim;
+                shellMode = originalMode;
+            }
+        }
+
+        /// <summary>정산 체크포인트도 이어하기 직후에는 정지하고, 메뉴에서 재개하면 유예가 1배로 흐른다.</summary>
+        private IEnumerator VerifyReportPauseResume(Action<bool, string> check)
+        {
+            bool saved = autoSaver.SaveNow();
+            check(saved, "정산 재개: 정산 체크포인트를 저장했다");
+            if (!saved) yield break;
+
+            ContinueGame();
+            check(mission.Phase == MissionPhase.Report && paused && CurrentTimeScale == 0f,
+                "정산 재개: 이어하기 직후 정산 유예도 정지한다");
+            float seasonBefore = mission.Season.ElapsedGameMinutes;
+            float phaseBefore = mission.PhaseClockSeconds;
+            yield return null; yield return null;
+            check(Mathf.Approximately(seasonBefore, mission.Season.ElapsedGameMinutes)
+                  && Mathf.Approximately(phaseBefore, mission.PhaseClockSeconds),
+                "정산 재개: 실제 프레임이 지나도 계절·정산 시계가 멈춰 있다");
+
+            HandleEscape();
+            check(shellMode == ShellMode.Paused, "정산 재개: Esc 메뉴를 연다");
+            ResumeFromPause();
+            check(shellMode == ShellMode.Playing && !paused && Mathf.Approximately(CurrentTimeScale, 1f),
+                "정산 재개: 메뉴의 계속으로 1배속 유예를 재개한다");
+            TickOnce(config.TickInterval);
+            check(mission.Phase != MissionPhase.Report || mission.PhaseClockSeconds > phaseBefore,
+                "정산 재개: 재개 뒤 정산 시계가 전진한다");
+        }
+
+        private void SelfTestFinish(StringBuilder log, bool ok)
+        {
+            log.AppendLine(ok ? "▶ 통과" : "▶ 실패");
+            string text = log.ToString();
+            try { File.WriteAllText(Path.Combine(SaveService.Directory, "selftest_result.txt"), text); } catch { /* 결과 파일 실패는 로그로 */ }
+            if (ok) Debug.Log(text); else Debug.LogError(text);
+            Application.Quit(ok ? 0 : 1);
+        }
+
+        private static string[] ToLines(System.Collections.Generic.SortedDictionary<string, string> signature)
+        {
+            var lines = new string[signature.Count];
+            int index = 0;
+            foreach (var pair in signature) lines[index++] = pair.Key + "\t" + pair.Value;
+            return lines;
+        }
+
+        private static System.Collections.Generic.SortedDictionary<string, string> FromLines(string[] lines)
+        {
+            var result = new System.Collections.Generic.SortedDictionary<string, string>();
+            foreach (string line in lines)
+            {
+                int tab = line.IndexOf('\t');
+                if (tab > 0) result[line.Substring(0, tab)] = line.Substring(tab + 1);
+            }
+            return result;
+        }
+    }
+}

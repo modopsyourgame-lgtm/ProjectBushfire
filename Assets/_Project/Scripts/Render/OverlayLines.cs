@@ -158,6 +158,34 @@ namespace Bushfire.Render
                 yield return ($"리본{index++}", ribbon.mesh);
         }
 
+        /// <summary>색별로 만든 리본 메시·재질을 소유자가 씬을 떠날 때 해제한다.</summary>
+        public void Dispose()
+        {
+            foreach (Ribbon ribbon in ribbons.Values)
+            {
+                Release(ribbon.mesh);
+                Release(ribbon.material);
+            }
+            ribbons.Clear();
+            points.Clear();
+            cumulative.Clear();
+            palette = null;
+            config = null;
+            grid = null;
+            terrain = null;
+            surfaceHeight = null;
+            shader = null;
+            activeCamera = null;
+            Triangles = DrawCalls = 0;
+        }
+
+        private static void Release(UnityEngine.Object owned)
+        {
+            if (owned == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(owned);
+            else UnityEngine.Object.DestroyImmediate(owned);
+        }
+
         public void Bind(FirePalette firePalette, SimConfig simConfig, FireGrid fireGrid,
                          Transform terrainTransform, System.Func<float, float, float> heightAt)
         {

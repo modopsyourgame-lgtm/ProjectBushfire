@@ -157,6 +157,67 @@ namespace Bushfire.EditorTools
                              $"그 연료의 모든 값(감점 배수·수익·연소 시간)이 죽은 코드다.");
         }
 
+        /// <summary>
+        /// 연차 축 동시 발화 확률표(<c>yearTwoIgnitionChance</c> · <c>yearThreeIgnitionChance</c>, T3 · 2026-10-02)가
+        /// <b>애셋 파일에 실제로 적혀 있는가.</b>
+        ///
+        /// 이 프로젝트가 반복해서 걸리는 함정의 새 각도다 — 「애셋에 없어서 코드 기본값이 적용값」. 새 직렬화 배열 필드를
+        /// 코드에만 넣고 <c>SimConfig.asset</c>에 줄을 안 넣으면 유니티는 에러 없이 코드의 초기값을 읽는다. 그러면 밸런스를
+        /// 애셋에서 고쳐도 안 듣거나(애셋에 줄이 없으니), 코드 초기값을 바꿔도 애셋이 나중에 줄을 얻는 순간 뒤집힌다.
+        /// 그래서 <c>SerializedObject</c>가 아니라 <b>파일을 직접 읽어</b> 키와 원소 여섯 개가 있는지 본다
+        /// (값의 크기는 여기서 안 정한다 — 같은 값을 두 곳에 적으면 한쪽이 낡는다). 범위(0~1)만 같이 본다.
+        /// </summary>
+        private static void ValidateYearIgnitionTable(List<string> problems, List<string> notes)
+        {
+            const string path = "Assets/_Project/Data/SimConfig.asset";
+            var config = AssetDatabase.LoadAssetAtPath<Sim.SimConfig>(path);
+            if (config == null)
+            {
+                problems.Add("SimConfig.asset을 못 찾아 동시 발화 확률표 검사를 건너뛰었다.");
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path);
+            var so = new SerializedObject(config);
+            var shown = new List<string>();
+
+            foreach (string key in new[] { "yearTwoIgnitionChance", "yearThreeIgnitionChance" })
+            {
+                int at = Array.FindIndex(lines, l => l.TrimEnd() == $"  {key}:");
+                if (at < 0)
+                {
+                    problems.Add($"SimConfig.asset에 \"{key}\" 줄이 없다 — 코드 초기값이 조용히 적용값이 된다" +
+                                 "(「애셋에 없어서 코드가 적용값」). Resave 하거나 줄을 직접 넣을 것.");
+                    continue;
+                }
+
+                int count = 0;
+                for (int i = at + 1; i < lines.Length && lines[i].StartsWith("  - "); i++) count++;
+                if (count != 6)
+                    problems.Add($"SimConfig.asset의 \"{key}\"가 원소 {count}개다 — 연차 1~6이므로 6개여야 한다.");
+
+                SerializedProperty prop = so.FindProperty(key);
+                if (prop == null || !prop.isArray)
+                {
+                    problems.Add($"SimConfig에 \"{key}\" 배열 필드가 없다 — 코드와 애셋이 어긋났다.");
+                    continue;
+                }
+
+                var values = new List<string>();
+                for (int i = 0; i < prop.arraySize; i++)
+                {
+                    float v = prop.GetArrayElementAtIndex(i).floatValue;
+                    values.Add(v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+                    if (v < 0f || v > 1f)
+                        problems.Add($"\"{key}\"[{i}] = {v}는 확률이 아니다(0~1).");
+                }
+                shown.Add($"{key} = {{ {string.Join(", ", values)} }}");
+            }
+
+            if (shown.Count > 0)
+                notes.Add("동시 발화 확률표(애셋 파일에서 직접 확인) — " + string.Join(" · ", shown));
+        }
+
         private static void ValidateStaticUnityObjects(List<string> problems, List<string> notes)
         {
             string[] files = Directory.GetFiles(ScriptRoot, "*.cs", SearchOption.AllDirectories);
@@ -322,8 +383,10 @@ namespace Bushfire.EditorTools
             ValidateShopCatalog(problems, notes);
             ValidateStaticUnityObjects(problems, notes);
             ValidateFuelsAppear(problems, notes);
+            ValidateYearIgnitionTable(problems, notes);
             ValidateUnitModels(problems, notes);
             ValidateBeginNextFireCentralized(problems, notes);
+            ValidateBuildSettings(problems, notes);
 
             var report = new StringBuilder();
             report.AppendLine("[검증] 코드 ↔ 애셋 일치 검사");
@@ -348,6 +411,52 @@ namespace Bushfire.EditorTools
         }
 
         private const string ScenePath = "Assets/_Project/Scenes/FirePrototype.unity";
+
+        /// <summary>
+        /// 플레이어 빌드가 게임 씬으로 뜨는지, 빌드에서만 깨지는 셰이더 변종을 붙잡는 보존 재질이 올라가 있는지.
+        ///
+        /// <c>EditorBuildSettings</c>에 <c>SampleScene</c>만 있으면 빌드가 빈 씬을 낸다(에디터 재생은 영향이 없어 한동안 안 드러났다 —
+        /// CLAUDE.md 「빌드 설정에는 이 씬이 없다」). 씬 이동(<c>SceneManager.LoadScene</c>, 「저장하고 타이틀로」)도 빌드 목록에 있어야 한다.
+        /// 보존 재질은 <c>BuildTools.SetupShaderKeepers</c>가 만들고, 여기서는 파일을 직접 읽어 Preloaded Assets에 올라갔는지만 본다.
+        /// </summary>
+        private static void ValidateBuildSettings(List<string> problems, List<string> notes)
+        {
+            string settingsPath = Path.GetFullPath("ProjectSettings/EditorBuildSettings.asset");
+            if (!File.Exists(settingsPath))
+            {
+                problems.Add("ProjectSettings/EditorBuildSettings.asset 를 찾지 못했다 — 빌드 목록을 검사하지 못했다.");
+            }
+            else
+            {
+                string firstEnabled = null;
+                bool enabled = false;
+                foreach (string raw in File.ReadLines(settingsPath))
+                {
+                    string line = raw.Trim();
+                    if (line.StartsWith("- enabled:")) enabled = line.EndsWith("1");
+                    else if (line.StartsWith("path:") && enabled) { firstEnabled = line.Substring("path:".Length).Trim(); break; }
+                }
+
+                if (firstEnabled == ScenePath)
+                    notes.Add($"빌드 목록 — 첫 활성 씬이 {ScenePath}");
+                else
+                    problems.Add($"빌드 목록의 첫 활성 씬이 {ScenePath}가 아니다(지금 {firstEnabled ?? "없음"}) — 플레이어가 빈 씬으로 뜬다. " +
+                                 "ProjectSettings/EditorBuildSettings.asset을 고칠 것.");
+            }
+
+            string projectSettings = Path.GetFullPath("ProjectSettings/ProjectSettings.asset");
+            string projectText = File.Exists(projectSettings) ? File.ReadAllText(projectSettings) : "";
+            foreach (string name in new[] { "Keep_Lit_Emission_Instanced", "Keep_Lit_Transparent", "Keep_Unlit" })
+            {
+                string guid = AssetDatabase.AssetPathToGUID($"Assets/_Project/Art/Materials/{name}.mat");
+                if (string.IsNullOrEmpty(guid))
+                    problems.Add($"셰이더 보존 재질 {name} 이 없다 — Tools > ProjectBushfire > Setup Build Shader Keepers 를 돌릴 것.");
+                else if (!projectText.Contains(guid))
+                    problems.Add($"셰이더 보존 재질 {name} 이 Preloaded Assets(ProjectSettings.asset)에 안 올라가 있다 — 빌드에서 변종이 빠진다.");
+            }
+            if (problems.Count == 0 || !problems.Any(x => x.Contains("셰이더 보존")))
+                notes.Add("셰이더 보존 재질 셋이 Preloaded Assets에 올라가 있다(오버레이 Unlit · _EMISSION · 인스턴싱 · 투명)");
+        }
 
         /// <summary>
         /// 애셋 메시(소방차 BrigadeTanker_B)가 <b>실제로 그려질 수 있는 상태</b>인지.

@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -45,7 +46,7 @@ namespace Bushfire.Game
     {
         private readonly SimConfig config;
         private readonly PlayerProfile profile;
-        private readonly System.Random rng;
+        private readonly CheckpointRandom rng;
 
         private float phaseClock;          // 현재 단계에 머문 시뮬 시간
         private bool arrived;
@@ -191,7 +192,7 @@ namespace Bushfire.Game
         public float RevenueTimeScaleMinutes { get; private set; } = -1f;
 
         /// <summary>정산 화면·계기용 — 이 판의 자가 그림자에서 왔나(참) 판 제한인가(거짓).</summary>
-        public bool RevenueTimeScaleFromShadow => revenueShadow != null;
+        public bool RevenueTimeScaleFromShadow { get; private set; }
 
         /// <summary>그림자가 실제로 돈 벽시계 초. 게임에서 정산이 얼마나 기다렸는지의 자릿수(계기).</summary>
         public double RevenueShadowWallSeconds => revenueShadow?.WallSeconds ?? 0.0;
@@ -208,13 +209,100 @@ namespace Bushfire.Game
         /// </summary>
         public SeasonClock Season { get; }
 
+        /// <summary>
+        /// 이번 해의 장부(판 수 · 잃은 땅 · 순직 · 번 돈 · 연초 레벨). 판이 끝나는 순간 <see cref="YearLedger.RecordFire"/>,
+        /// 겨울이 끝나 새 해로 넘어갈 때 <see cref="YearLedger.Close"/>가 불린다. <b>저장에 들어간다</b> — 판 사이 자동 저장이
+        /// 일상이라 해 중간 저장이 곧 일반 경우다.
+        /// </summary>
+        public YearLedger Ledger { get; } = new YearLedger();
+
+        /// <summary>
+        /// 방금 끝난 해의 요약. <see cref="BeginFireSeason"/>이 채운다(그 직전까지 <c>null</c>). 한 해 결과 화면이 읽는다 —
+        /// 장부는 닫힌 뒤 새 해의 것이라 화면이 장부를 직접 읽으면 안 된다.
+        /// </summary>
+        public YearSummary LastYearSummary { get; private set; }
+
         public Mission(SimConfig config, int seed, PlayerProfile profile = null)
         {
             this.config = config;
             this.profile = profile;
-            rng = new System.Random(seed);
+            rng = new CheckpointRandom(seed);
             Season = new SeasonClock(config);
+            Ledger.Open(profile);
         }
+
+        /// <summary>
+        /// 불러오기 전용 — 저장한 달력 · 판 번호 · 단계를 되돌린다. <b>판 사이 체크포인트만</b> 받는다:
+        /// Standby의 남은 카운트다운·OffSeason·Report의 남은 유예를 그대로 복원한다. Active는 받지 않는다.
+        /// 점수와 정산 화면 자료는 ImportDetails로 함께 복원한다.
+        /// </summary>
+        public void ImportCheckpoint(CalendarState calendar)
+        {
+            var season = Enum.IsDefined(typeof(Bushfire.Game.Season), calendar.season)
+                ? (Bushfire.Game.Season)calendar.season
+                : Bushfire.Game.Season.Fire;
+            Season.ImportState(season, calendar.year, calendar.clockGameMinutes);
+
+            MissionIndex = Mathf.Max(0, calendar.missionIndex);
+
+            Contained = false;
+            ContainedGameMinutes = -1f;
+            arrived = false;
+            ArrivalGameMinutes = -1f;
+            HasFreshAlert = false;
+            AlertClickGameMinutes = -1f;
+            FirstCommandGameMinutes = float.NaN;
+            revenueShadow = null;
+            RevenueTimeScaleMinutes = -1f;
+
+            Phase = (MissionPhase)calendar.phase;
+            phaseClock = calendar.phaseClock;
+            armed = calendar.armed;
+            rng.ImportState(calendar.ignitionRandom);
+        }
+
+        public float PhaseClockSeconds => phaseClock;
+        public RandomState ExportRandomState() => rng.ExportState();
+
+        public MissionCheckpointState ExportDetails() => new()
+        {
+            arrived = arrived, fireScale = FireScale, ignitionCount = IgnitionCount,
+            ignitionCell = IgnitionCell, arrivalGameMinutes = ArrivalGameMinutes,
+            difficulty = Difficulty, contained = Contained, containedGameMinutes = ContainedGameMinutes,
+            reportGameMinutes = ReportGameMinutes, reportContainmentFraction = ReportContainmentFraction,
+            score = Score, revenueTimeScaleMinutes = RevenueTimeScaleMinutes,
+            revenueTimeScaleFromShadow = RevenueTimeScaleFromShadow, hasFreshAlert = HasFreshAlert,
+            alertClickGameMinutes = AlertClickGameMinutes, hasFirstCommand = HasFirstCommand,
+            firstCommandGameMinutes = HasFirstCommand ? FirstCommandGameMinutes : 0f,
+        };
+
+        public void ImportDetails(MissionCheckpointState state)
+        {
+            arrived = state.arrived;
+            FireScale = state.fireScale;
+            IgnitionCount = state.ignitionCount;
+            IgnitionCell = state.ignitionCell;
+            ArrivalGameMinutes = state.arrivalGameMinutes;
+            Difficulty = state.difficulty;
+            Contained = state.contained;
+            ContainedGameMinutes = state.containedGameMinutes;
+            ReportGameMinutes = state.reportGameMinutes;
+            ReportContainmentFraction = state.reportContainmentFraction;
+            Score = state.score;
+            RevenueTimeScaleMinutes = state.revenueTimeScaleMinutes;
+            RevenueTimeScaleFromShadow = state.revenueTimeScaleFromShadow;
+            HasFreshAlert = state.hasFreshAlert;
+            AlertClickGameMinutes = state.alertClickGameMinutes;
+            FirstCommandGameMinutes = state.hasFirstCommand ? state.firstCommandGameMinutes : float.NaN;
+            revenueShadow = null; // 완료된 정산 결과를 읽기 위해 워커를 다시 돌리지 않는다.
+        }
+
+        public void ImportPendingYearSummary(YearSummary summary)
+        {
+            LastYearSummary = summary != null && summary.Year > 0 ? summary : null;
+            if (LastYearSummary != null) LastYearSummary.Purchases ??= new System.Collections.Generic.List<PurchaseLine>();
+        }
+        public void AcknowledgeYearSummary() => LastYearSummary = null;
 
         /// <summary>배너를 눌렀다. <b>처음 한 번만</b> 시각을 남긴다.</summary>
         public void ConsumeAlert()
@@ -292,8 +380,10 @@ namespace Bushfire.Game
             if (!grid.TryIgnite(cell.x, cell.y)) return;
             IgnitionCount = 1;
 
-            // 동시 발화도 연차의 함수다(candidate B, 계단형이라 확정값 — 램프 없음).
-            int wanted = config.SimultaneousIgnitionsAtYear(Season.Year);
+            // 동시 발화도 연차의 함수다 — 연차마다 「2건 이상이 될 확률」을 고정한 표(SimConfig의 yearTwoIgnitionChance ·
+            // yearThreeIgnitionChance, T3 · 2026-10-02)를 읽는다. 해 안에서는 확률이 안 변하고(계단형의 뜻), 확률이
+            // (0,1) 안인 해만 rng를 뽑는다 — 첫 발화 자리는 이 줄 앞에서 이미 뽑혔으므로 표가 바뀌어도 같다.
+            int wanted = config.SimultaneousIgnitionsAtYear(Season.Year, rng);
             for (int attempt = 0; attempt < 60 && IgnitionCount < wanted; attempt++)
             {
                 if (!grid.TryPickNaturalIgnition(rng, out Vector2Int extra)) break;
@@ -307,11 +397,13 @@ namespace Bushfire.Game
             // 방치 그림자 — 발화가 다 붙은 지금의 지도(방화선 · 규모 · 발화 셀)로 잡아 미리 돌린다.
             // 정산에서 자(尺)로 쓴다. 비율 0이면 옛 식(판 제한)이라 안 만든다.
             revenueShadow = null;
+            RevenueTimeScaleFromShadow = false;
             RevenueTimeScaleMinutes = -1f;
             if (config.RevenueTimeScaleFraction > 0f)
             {
                 revenueShadow = NeglectShadow.Capture(grid, config, IgnitionWaitSeconds, config.RevenueTimeScaleFraction);
                 revenueShadow.StartAsync();
+                RevenueTimeScaleFromShadow = true;
             }
 
             Phase = MissionPhase.Active;
@@ -372,7 +464,10 @@ namespace Bushfire.Game
                 : config.MissionLimitGameHours * 60f;
 
             Score = MissionScore.Evaluate(config, grid, units, this);
+            if (!ScoreReceipt.CheckIdentity(Score, out string receiptError))
+                Debug.LogError("[정산 항등식] " + receiptError);
             profile?.Earn(Score.Total);
+            Ledger.RecordFire(Score);   // 판당 정확히 한 번 — 이 블록은 Phase를 Report로 뒤집어 다시 못 들어온다
 
             Phase = MissionPhase.Report;
             phaseClock = 0f;
@@ -464,6 +559,8 @@ namespace Bushfire.Game
         /// <summary>겨울이 끝나 다음 해 여름으로. 그 여름의 첫 불이 다음 미션이다.</summary>
         public void BeginFireSeason()
         {
+            // 한 해가 여기서 끝난다 — 장부는 <b>Advance 전에</b> 닫는다(뒤에 닫으면 연차가 N+1로 찍힌다).
+            LastYearSummary = Ledger.Close(Season.Year, profile);
             Season.Advance();
             BeginNextFire();
         }

@@ -19,7 +19,7 @@ MonoBehaviour:
       \uC804\uC120\uC744 \uB458\uB85C \uB098\uB20C \uC218 \uC788\uAC8C \uB418\uB294
       \uAC00\uC7A5 \uD070 \uBCC0\uD654."
     basePrice: 6000
-    priceGrowth: 1.6
+    priceGrowth: 8.10639286
     maxLevel: 3
     effectPerLevel: 1
     unlockYear: 1
@@ -28,7 +28,7 @@ MonoBehaviour:
     description: "\uBC29\uD654\uC120\uC744 \uB450 \uACF3\uC5D0\uC11C \uB3D9\uC2DC\uC5D0
       \uD314 \uC218 \uC788\uB2E4. \uBB3C\uC744 \uC4F0\uC9C0 \uC54A\uB294 \uC804\uB825."
     basePrice: 3000
-    priceGrowth: 1.6
+    priceGrowth: 8.10639286
     maxLevel: 3
     effectPerLevel: 1
     unlockYear: 1
@@ -40,7 +40,7 @@ MonoBehaviour:
       \uD55C\uB2E4. \uC9C4\uD654\uB294 \uBABB \uD558\uACE0, \uB180\uB824\uB3C4 \uC2DC\uAC04\uB2F9
       \uBE44\uC6A9\uC774 \uB098\uAC04\uB2E4."
     basePrice: 4500
-    priceGrowth: 1.6
+    priceGrowth: 8.08972263
     maxLevel: 3
     effectPerLevel: 1
     unlockYear: 1
@@ -49,7 +49,7 @@ MonoBehaviour:
     description: "\uC18C\uBC29\uCC28 1\uB300\uB2F9 \uD0F1\uD06C \uC6A9\uB7C9 +1000L.
       \uAE09\uC218 \uC655\uBCF5 \uD69F\uC218\uAC00 \uC904\uC5B4\uB4E0\uB2E4."
     basePrice: 1700
-    priceGrowth: 1.5
+    priceGrowth: 3.40578389
     maxLevel: 5
     effectPerLevel: 1000
     unlockYear: 1
@@ -59,7 +59,7 @@ MonoBehaviour:
       \uC2DC\uAC04\uC774 \uC904\uC5B4\uB4E0\uB2E4. \uC4F0\uB294 \uBB3C\uC758 \uCD1D\uB7C9\uC740
       \uADF8\uB300\uB85C."
     basePrice: 2000
-    priceGrowth: 1.6
+    priceGrowth: 4.73367453
     maxLevel: 4
     effectPerLevel: 0.25
     unlockYear: 1
@@ -69,7 +69,7 @@ MonoBehaviour:
       \uCD9C\uB3D9 \uC9C0\uC5F0\uACFC \uAE09\uC218 \uC655\uBCF5\uC774 \uD568\uAED8
       \uC904\uC5B4\uB4E0\uB2E4."
     basePrice: 1900
-    priceGrowth: 1.6
+    priceGrowth: 4.73053741
     maxLevel: 4
     effectPerLevel: 0.15
     unlockYear: 1
@@ -79,7 +79,7 @@ MonoBehaviour:
       \uC904\uC5B4\uB4E0\uB2E4. \uC55E\uC744 \uB9C9\uB294 \uC804\uC220\uC758 \uC131\uD328\uB97C
       \uAC00\uB978\uB2E4."
     basePrice: 1700
-    priceGrowth: 1.6
+    priceGrowth: 4.72314072
     maxLevel: 4
     effectPerLevel: 0.2
     unlockYear: 1
@@ -87,7 +87,7 @@ MonoBehaviour:
     displayName: "\uACBD\uD5EC\uAE30"
     description: "\uBB3C 900L\uB97C \uD55C \uBC88\uC5D0 \uBD80\uC5C8\uB2E4\uAC00 \uAE30\uC9C0\uB85C \uB3CC\uC544\uAC00 \uB2E4\uC2DC \uCC44\uC6B4\uB2E4. \uC9C0\uD615\uC744 \uAC00\uB9AC\uC9C0 \uC54A\uC73C\uB098 \uC7AC\uCD9C\uACA9 \uB300\uAE30\uAC00 \uC2E4\uC81C \uC81C\uC57D\uC774\uB2E4. \uCD9C\uACA9\uD560 \uB54C\uB9C8\uB2E4 \uBE44\uC6A9\uC774 \uBD99\uB294\uB2E4."
     basePrice: 5000
-    priceGrowth: 1.6
+    priceGrowth: 8.10639286
     maxLevel: 3
     effectPerLevel: 1
     unlockYear: 4
@@ -95,14 +95,14 @@ MonoBehaviour:
     displayName: "\uC911\uD615 \uD5EC\uAE30"
     description: "\uBB3C 3,000L. \uD55C \uBC88 \uD22C\uD558\uB85C \uB113\uC740 \uAD6C\uAC04\uC744 \uC801\uC2E0\uB2E4. \uACBD\uD5EC\uAE30\uBCF4\uB2E4 \uBE44\uC2F8\uACE0 \uCD9C\uACA9\uB8CC\uB3C4 \uB192\uB2E4."
     basePrice: 9000
-    priceGrowth: 1.6
+    priceGrowth: 36.7000008
     maxLevel: 2
     effectPerLevel: 1
     unlockYear: 4
   - kind: 9
     displayName: "\uACE0\uC815\uC775 SEAT (\uC9C0\uC5F0\uC81C)"
     description: "\uC9C0\uC5F0\uC81C 3,000L\uB97C \uC120\uC73C\uB85C \uC0B4\uD3EC\uD574 \uBBF8\uCC29\uD654 \uC9C0\uB300\uAC00 \uC548 \uD0C0\uAC8C \uB9CC\uB4E0\uB2E4. \uBD88\uC744 \uB044\uB294 \uAC83\uC774 \uC544\uB2C8\uB77C \uD558\uB298\uC5D0\uC11C \uBC29\uD654\uC120\uC744 \uAE0B\uB294 \uAC83\uC774\uB2E4. \uBA87 \uC2DC\uAC04 \uC9C0\uC18D\uB41C\uB2E4."
-    basePrice: 14000
+    basePrice: 203000
     priceGrowth: 1.7
     maxLevel: 0
     effectPerLevel: 1
@@ -111,7 +111,7 @@ MonoBehaviour:
     displayName: "\uB300\uD615 \uACE0\uC815\uC775 LAT"
     description: "\uBB3C 15,000L\uB97C \uC120\uC73C\uB85C \uC3DF\uC544 \uD654\uC120\uC744 \uD1B5\uC9F8\uB85C \uC801\uC2E0\uB2E4. \uD55C \uBC88\uC5D0 \uB113\uAC8C \uB4E3\uC9C0\uB9CC \uAE30\uC9C0 \uBCF5\uADC0\uC640 \uC7AC\uC801\uC7AC\uAC00 \uAE38\uC5B4 \uD310\uB2F9 \uB450\uC138 \uBC88\uC774 \uB05D\uC774\uB2E4."
     basePrice: 15000
-    priceGrowth: 1.8
+    priceGrowth: 39.5999985
     maxLevel: 2
     effectPerLevel: 1
     unlockYear: 1
