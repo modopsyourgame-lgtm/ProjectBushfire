@@ -436,9 +436,9 @@ namespace Bushfire.Game
             //   1단계 통제 완료 — 활성 화선 0. 더 번질 곳이 없다. 알림만 뜨고 계속한다.
             //   2단계 진압 완료 — 연소중·잔불 0. 이때 판이 끝난다.
             //
-            // 통제만으로 끝내면 안이 아직 타는데 완료가 떠서 어색하다. 그리고 잔불은
-            // 방치하면 SmoulderReigniteSeconds(225초) 뒤 되살아나므로, 통제 상태로
-            // 끝내는 것은 실제로 다시 붙을 수 있는 판을 남기고 끝내는 셈이다.
+            // 통제만으로 끝내면 안이 아직 타는데 완료가 떠서 어색하다. (단계 진압 이전에는 물이 반쯤 닿은 셀이
+            // 잔불이 되어 방치하면 되살아났다 — 이제 물은 잔불을 안 만들고, 안쪽에 남은 불은 Burning 그대로
+            // 낮은 등급으로 타다 꺼지거나 소진된다. 잔불 상태는 코드에만 남은 죽은 경로다.)
             //
             // 예전에 655게임분까지 늘어졌던 것은 유칼립투스림 한 셀이 1200 시뮬초를
             // 타는 동안 플레이어가 손댈 방법이 없어 그냥 기다렸기 때문이다. 지금은
@@ -448,7 +448,7 @@ namespace Bushfire.Game
                 Contained = true;
                 ContainedGameMinutes = ElapsedGameMinutes;
                 Debug.Log($"[통제 완료] 게임 {ContainedGameMinutes:F1}분 · " +
-                          $"남은 연소 {grid.BurningCount} · 잔불 {grid.SmoulderingCount} — " +
+                          $"남은 연소 {grid.BurningCount} — " +
                           "잔불정리로 넘어간다.");
             }
 

@@ -96,8 +96,17 @@ namespace Bushfire.Units
         /// <summary>이번 틱에 불에 물을 뿌렸는지. 방어 살수와 물을 공유하는지 가른다.</summary>
         private bool sprayedThisTick;
 
-        /// <summary>못 끄는 등급에 뿌려 확산만 늦추는 중인지. HUD 문구를 가른다.</summary>
-        public bool HoldingLine { get; private set; }
+        /// <summary>이번 틱에 물을 뿌렸고, 물을 맞기 전 목표의 강도 등급이 극한이었다.</summary>
+        public bool SprayingExtremeTarget => SprayedThisTick && LastSprayGrade == FireIntensityGrade.Extreme;
+
+        /// <summary>
+        /// 계기 — 이번 틱에 불(직접공격)에 물을 뿌렸나. 판정은 <see cref="Tick"/>이 다음 틱 시작에 지우므로
+        /// 틱이 끝난 뒤 읽으면 「방금 틱」의 값이다. 시뮬을 안 바꾼다.
+        /// </summary>
+        public bool SprayedThisTick => sprayedThisTick;
+
+        /// <summary>계기 — 직전 직접공격이 겨눈 셀의 <b>물이 닿기 전</b> 강도 등급. 「살수 시간 중 극한 목표 비율」을 규칙과 무관하게 잰다.</summary>
+        public FireIntensityGrade LastSprayGrade { get; private set; }
 
         /// <summary>통제 후 잔불정리 중인지. 화면에 "진화 중"과 구분해 적는다.</summary>
         public bool MoppingUp { get; private set; }
@@ -164,16 +173,12 @@ namespace Bushfire.Units
 
                 return Activity switch
                 {
-                    // 못 끄는 등급에 뿌리는 중이면 "진화"가 아니다. 열 출력을 눌러
-                    // 확산을 늦추는 것이므로 화면에도 그렇게 적는다.
                     TruckActivity.Suppressing => IndirectMode
                         ? $"예방 살수 ({targetCell.x},{targetCell.y})"
-                        : HoldingLine
-                            ? $"화선 유지 중 — 확산 억제 ({targetCell.x},{targetCell.y})" +
-                              (DefensiveSpray ? $" · 약 {DefensiveSecondsLeft:F0}초" : "")
-                            : MoppingUp
-                                ? $"잔불정리 중 ({targetCell.x},{targetCell.y})"
-                                : $"진화 중 ({targetCell.x},{targetCell.y})",
+                        : MoppingUp
+                            ? $"잔불정리 중 ({targetCell.x},{targetCell.y})"
+                            : $"진화 중 ({targetCell.x},{targetCell.y})" +
+                              (DefensiveSpray ? $" · 약 {DefensiveSecondsLeft:F0}초" : ""),
                     TruckActivity.Slowing => $"확산 억제 중 ({targetCell.x},{targetCell.y})",
                     TruckActivity.Moving => $"이동 중 → ({targetCell.x},{targetCell.y})",
                     TruckActivity.Refilling => $"급수 중 {Water:F0}L",
@@ -339,7 +344,6 @@ namespace Bushfire.Units
         private void TickAuto(float dt, FireGrid grid, SimConfig config)
         {
             IndirectMode = false;
-            HoldingLine = false;
             MoppingUp = false;
 
             if (Water <= 0f)
@@ -397,9 +401,6 @@ namespace Bushfire.Units
             {
                 Activity = TruckActivity.Suppressing;
                 MoppingUp = moppingUp;
-
-                // 등급은 여기서만 쓴다 — 끌 수 있으면 진화, 없으면 화선 유지다.
-                HoldingLine = config.SuppressionWaterFor(grid.GradeAt(fire.x, fire.y)) <= 0f;
 
                 path.Clear();
                 SprayAt(fire, dt, grid, config, false);
@@ -573,14 +574,13 @@ namespace Bushfire.Units
 
             // 위험 구역 안에서는 유량이 낮아진다. 같은 물줄기를 차체 보호와 화선 쪽으로
             // 나눠 쓰기 때문이다 — 방어용 물을 따로 빼지 않는 것과 짝을 이룬다.
-            // 못 끄는 등급(화선 유지)도 같은 유량을 쓴다. 진화 진행도가 안 쌓이므로
-            // 전력으로 뿌릴 이유가 없다.
             //
             // 이 값이 "마을 앞을 몇 초 지키나"를 정한다. 진화용 유량(약 180L/s)을 그대로
             // 쓰면 5,000L가 45초에 바닥나 버티는 플레이가 성립하지 않는다.
-            bool holding = !preventive &&
-                           config.SuppressionWaterFor(grid.GradeAt(cell.x, cell.y)) <= 0f;
-            if (holding || InDangerZone)
+            //
+            // 단계 진압(2026-11) 전에는 못 끄는 등급(극한)에 뿌릴 때도 이 유량을 썼다. 이제 극한도 물이
+            // 쌓이면 내려가지만, 극한 옆은 위험 구역이라 어차피 이 유량이다 — 안 건드렸다.
+            if (InDangerZone)
                 perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
             float used = Mathf.Min(Water, perSecond * dt);
             Water -= used;
@@ -595,15 +595,15 @@ namespace Bushfire.Units
             }
 
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
+            LastSprayGrade = grade;
             grid.ApplySuppressionWater(cell.x, cell.y, used);
             grid.ApplyWater(cell.x, cell.y,
                             config.SprayMoistureGain * fraction,
                             config.SprayHeatReduction * fraction
                                 * config.SuppressionEffectiveness(grade));
 
-            // 진화가 되든 안 되든 살수 중인 셀은 이웃으로 열을 덜 보낸다.
-            // 극한 셀은 진화 진행도가 전혀 안 쌓이지만 이 감쇠만은 걸린다 —
-            // 못 끄는 불을 붙잡아 두는 것이 대형 화재에서 소방차가 하는 일이다.
+            // 물이 닿고 있는 동안 그 셀은 이웃으로 열을 덜 보낸다. 쌓인 물로 강도가 내려간 몫
+            // (FireGrid.AccumulateHeat의 강도 비율)과는 별개로 더해지는, 지금 맞고 있는 동안만의 눌림이다.
             grid.ApplySprayDamping(cell.x, cell.y, config.SprayDampRefreshSeconds,
                                    config.SprayDampRadiusCells);
             sprayedThisTick = true;

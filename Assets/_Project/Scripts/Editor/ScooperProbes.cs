@@ -33,7 +33,11 @@ namespace Bushfire.EditorTools
         private const string ShopPath = "Assets/_Project/Data/ShopCatalog.asset";
 
         /// <summary>애셋 SimConfig의 복제본. 로그가 시끄럽지 않게 표본 로그를 끄고, 호출자가 더 고칠 수 있다.</summary>
-        internal static SimConfig LoadConfig(int mapSeed = -1, bool river = true, Action<SerializedObject> tweak = null)
+        /// <param name="globalSpeed">
+        /// 격리 검사에는 배율 1을 기본으로 쓰고, null이면 애셋 배율로 실행한다.
+        /// </param>
+        internal static SimConfig LoadConfig(int mapSeed = -1, bool river = true, Action<SerializedObject> tweak = null,
+                                             float? globalSpeed = 1f)
         {
             var source = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
             if (source == null)
@@ -48,9 +52,37 @@ namespace Bushfire.EditorTools
             so.FindProperty("macroSpreadLogInterval").floatValue = 0f;
             if (mapSeed >= 0) so.FindProperty("seed").intValue = mapSeed;
             if (!river) so.FindProperty("generateRiver").boolValue = false;
+            if (globalSpeed.HasValue) so.FindProperty("globalSpeedMultiplier").floatValue = globalSpeed.Value;
             tweak?.Invoke(so);
             so.ApplyModifiedPropertiesWithoutUndo();
             return config;
+        }
+
+        /// <summary>
+        /// 연차 5 「스쿠퍼 확인 편성」 — 검사용 저장(<see cref="WriteCheckSave"/>)과 화면 점검, 소화 규칙 측정(<c>ExtinguishProbes</c>)이
+        /// 같은 편성을 쓴다. 기본 편성에 더한 구매 목록이 그 사실의 유일한 자리다.
+        /// 결과: 소방차 6 · 대원 3 · 경헬기 1 · 중형 헬기 1 · 대형 공중급수기 1 · 스쿠퍼 1.
+        /// </summary>
+        internal static readonly (UpgradeKind kind, int levels)[] CheckFleet =
+        {
+            (UpgradeKind.ExtraTruck, 3), (UpgradeKind.ExtraCrew, 2),
+            (UpgradeKind.LightHeli, 1), (UpgradeKind.MediumHeli, 1),
+            (UpgradeKind.Lat, 1), (UpgradeKind.Scooper, 1),
+        };
+
+        /// <summary>연차 5에서 <see cref="CheckFleet"/>을 산 프로필. 상점 경로(<c>TryBuy</c>)를 그대로 지난다.</summary>
+        internal static PlayerProfile BuildCheckProfile(ShopCatalog catalog)
+        {
+            var profile = new PlayerProfile(catalog);
+            profile.Earn(10_000_000f);
+            profile.CurrentYear = 5;
+
+            foreach ((UpgradeKind kind, int levels) in CheckFleet)
+                for (int i = 0; i < levels; i++)
+                    if (!profile.TryBuy(kind, out string why))
+                        throw new InvalidOperationException($"확인 편성을 만들다 {kind} 구매 실패: {why}");
+
+            return profile;
         }
 
         /// <summary>항목마다 ✔/✘를 쌓는 보고서. 실패 수를 센다.</summary>
@@ -192,12 +224,7 @@ namespace Bushfire.EditorTools
                 session.SyncShopYear();
                 session.Profile.Earn(10_000_000f);
 
-                foreach ((UpgradeKind kind, int levels) in new[]
-                         {
-                             (UpgradeKind.ExtraTruck, 3), (UpgradeKind.ExtraCrew, 2),
-                             (UpgradeKind.LightHeli, 1), (UpgradeKind.MediumHeli, 1),
-                             (UpgradeKind.Lat, 1), (UpgradeKind.Scooper, 1),
-                         })
+                foreach ((UpgradeKind kind, int levels) in CheckFleet)
                     for (int i = 0; i < levels; i++)
                         if (!session.Profile.TryBuy(kind, out string why))
                             throw new InvalidOperationException($"검사용 저장을 만들다 {kind} 구매 실패: {why}");
@@ -283,7 +310,8 @@ namespace Bushfire.EditorTools
         {
             report.Line("── 급수 → 투하 반복 (게임 지도 · 애셋 시드)");
 
-            SimConfig config = LoadConfig(tweak: so => so.FindProperty("aircraftMaxWindSpeed").floatValue = 1_000_000f);
+            SimConfig config = LoadConfig(tweak: so => so.FindProperty("aircraftMaxWindSpeed").floatValue = 1_000_000f,
+                                          globalSpeed: null);
             var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
             var profile = new PlayerProfile(catalog);
             profile.Earn(10_000_000f);
@@ -382,11 +410,12 @@ namespace Bushfire.EditorTools
                          $"활주가 끝날 때마다 탱크가 만재다(채운 뒤 적재 {string.Join(" / ", loadAfterSkim.Select(l => l.ToString("F0")))}L)");
             report.Check(offWaterSteps == 0, $"활주 중 기체 위치가 전부 수면 셀 위다(벗어난 틱 {offWaterSteps})");
 
-            // 첫 투하는 빈 탱크에서 만재까지 — 급수 시간(12초)이어야 하고, 두 번째는 6칸만 뿌린 뒤 모자란 만큼만 채우므로 짧다.
-            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[0] - config.ScooperScoopSeconds) <= 0.2f,
-                         $"빈 탱크에서 만재까지 활주 {(skimSeconds.Count > 0 ? skimSeconds[0] : 0f):F2}초 (설정 {config.ScooperScoopSeconds:G}초)");
-            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[1] - config.ScooperScoopSeconds * 0.25f) <= 0.2f,
-                         $"6칸만 뿌린 뒤 모자란 1/4만 채우는 활주 {(skimSeconds.Count > 1 ? skimSeconds[1] : 0f):F2}초 (기대 {config.ScooperScoopSeconds * 0.25f:F2}초)");
+            // 배율이 활주에 실제로 한 번 걸리는지 빈 탱크와 1/4 급수 양쪽에서 확인한다.
+            float fullSkimSeconds = config.ScoopFullSecondsFor(AircraftKind.Scooper);
+            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[0] - fullSkimSeconds) <= 0.2f,
+                         $"빈 탱크에서 만재까지 활주 {(skimSeconds.Count > 0 ? skimSeconds[0] : 0f):F2}초 (설정 {fullSkimSeconds:G}초)");
+            report.Check(skimSeconds.Count >= 2 && Mathf.Abs(skimSeconds[1] - fullSkimSeconds * 0.25f) <= 0.2f,
+                         $"6칸만 뿌린 뒤 모자란 1/4만 채우는 활주 {(skimSeconds.Count > 1 ? skimSeconds[1] : 0f):F2}초 (기대 {fullSkimSeconds * 0.25f:F2}초)");
 
             // 선 이어 긋기와 처음으로 감기: 30칸 선, 한 번에 24칸(6,000L ÷ 250L) → 24 다음은 끝까지 가서 0으로 감긴다.
             report.Check(indexWhenScoopBegins.Count >= 2 && indexWhenScoopBegins[0] == 24 && indexWhenScoopBegins[1] == 0,

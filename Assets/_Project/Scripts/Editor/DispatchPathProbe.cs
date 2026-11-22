@@ -294,7 +294,7 @@ namespace Bushfire.EditorTools
         /// </summary>
         private static float ModelSeconds(FireGrid grid, SimConfig config, Units.FireTruck truck)
         {
-            float speed = config.TruckSpeedCellsPerSecond;
+            float speed = config.TruckSpeedCellsPerSecond * config.EffectiveUnitSpeedScale;   // 이동 배율이 곱해진 실제 속도
             IReadOnlyList<Vector2Int> path = truck.Path;
             if (path == null || path.Count == 0)
                 return Vector2.Distance(truck.Position, Centre(truck.OrderTarget)) / speed;

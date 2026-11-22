@@ -51,7 +51,7 @@ namespace Bushfire.Render
         /// <summary>스쿠퍼 고도가 오르내리는 속도(m/초, 실시간). 순항 45m ↔ 수면 2m가 0.5초다.</summary>
         private const float ClimbRate = 86f;
 
-        /// <summary>스쿠퍼가 급수 구간 입구에 이 거리(셀) 안으로 들어오면 내려오기 시작한다. 순항 100셀/초면 0.4초 전이다.</summary>
+        /// <summary>스쿠퍼가 급수 구간 입구에 이 거리(셀) 안으로 들어오면 내려오기 시작한다. 실제 순항 속도가 낮을수록 일찍 내려온다.</summary>
         private const float DescentLeadCells = 40f;
 
         /// <summary>로터가 서고 도는 데 걸리는 시간(초). 툭 끊기지 않을 만큼만.</summary>

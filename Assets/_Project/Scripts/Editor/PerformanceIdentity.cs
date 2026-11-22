@@ -19,6 +19,12 @@ namespace Bushfire.EditorTools
         {
             string[] args=Environment.GetCommandLineArgs();
             string output=args[Array.IndexOf(args,"-identityout")+1];
+            int ticksArg = Array.IndexOf(args, "-identityticks");
+            int tickLimit = 100000;
+            if (ticksArg >= 0 &&
+                (ticksArg + 1 == args.Length || !int.TryParse(args[ticksArg + 1], out tickLimit) || tickLimit <= 0))
+                throw new ArgumentException("-identityticks에는 양의 틱 수를 지정하세요.");
+            bool prefix = ticksArg >= 0;
             var original=AssetDatabase.LoadAssetAtPath<SimConfig>("Assets/_Project/Data/SimConfig.asset");
             var catalog=AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             Directory.CreateDirectory(output);
@@ -33,7 +39,7 @@ namespace Bushfire.EditorTools
                 var checkpoints=new StringBuilder();
                 bool prepared=false;
                 int tick=0;
-                while(session.Mission.Phase!=MissionPhase.Report && tick<100000)
+                while(session.Mission.Phase!=MissionPhase.Report && tick<tickLimit)
                 {
                     session.Advance(config.TickInterval);
                     tick++;
@@ -42,7 +48,7 @@ namespace Bushfire.EditorTools
                         if(fixture==1) PerformanceFixture.MakeLargeFire(session.Grid,config);
                         prepared=true;
                     }
-                    if(tick%10==0 || session.Mission.Phase==MissionPhase.Report)
+                    if(tick%10==0 || session.Mission.Phase==MissionPhase.Report || tick==tickLimit)
                     {
                         buffer.SetLength(0); buffer.Position=0;
                         for(int y=0;y<session.Grid.Height;y++)
@@ -52,10 +58,13 @@ namespace Bushfire.EditorTools
                         checkpoints.Append(tick).Append(' ').Append(BitConverter.ToString(hash).Replace("-","")).Append('\n');
                     }
                 }
-                if(!prepared || session.Mission.Phase!=MissionPhase.Report) throw new InvalidOperationException("동일성 판이 끝나지 않았습니다.");
+                bool finished = session.Mission.Phase == MissionPhase.Report;
+                if(!prepared || (!prefix && !finished))
+                    throw new InvalidOperationException("동일성 판이 필요한 단계까지 진행되지 않았습니다.");
                 File.WriteAllText(Path.Combine(output,"round-"+fixture+".hashes"),checkpoints.ToString());
                 File.WriteAllBytes(Path.Combine(output,"round-"+fixture+".cells"),buffer.ToArray());
-                File.WriteAllText(Path.Combine(output,"round-"+fixture+".state.json"),JsonUtility.ToJson(session.Capture(),true));
+                if (finished)
+                    File.WriteAllText(Path.Combine(output,"round-"+fixture+".state.json"),JsonUtility.ToJson(session.Capture(),true));
                 UnityEngine.Object.DestroyImmediate(config);
                 Debug.Log("[셀 동일성] fixture="+fixture+" ticks="+tick+" fields="+typeof(Cell).GetFields().Length);
             }

@@ -16,7 +16,7 @@ namespace Bushfire.EditorTools
     ///
     ///   Unity.exe -batchmode -quit -projectPath . -executeMethod Bushfire.EditorTools.SimBench.Run
     /// </summary>
-    public static class SimBench
+    public static partial class SimBench
     {
         /// <summary>
         /// 벤치는 방치 그림자를 <b>그 자리에서</b> 돌린다 — 워커 8개가 이미 코어를 다 쓰고, 워커 안에서 또 Task를 띄우면
@@ -7232,11 +7232,18 @@ namespace Bushfire.EditorTools
                 }
 
                 backgrounds.Add(("착화", palette.ColorFor(Make(CellState.Igniting))));
-                backgrounds.Add(("연소중 앞머리", palette.ColorFor(Make(CellState.Burning, flammable.BurnSeconds))));
+                Cell freshFire = Make(CellState.Burning, flammable.BurnSeconds);
+                foreach (FireIntensityGrade grade in new[] { FireIntensityGrade.Extreme, FireIntensityGrade.High,
+                                                             FireIntensityGrade.Moderate, FireIntensityGrade.Low })
+                {
+                    string label = FireIntensityNames.Of(grade);
+                    Color32 fire = palette.ColorFor(freshFire, grade);
+                    backgrounds.Add(($"연소중 {label}", fire));
+                    backgrounds.Add(($"연소중 {label} + 증기", palette.BlendSteam(fire, 1f)));
+                }
                 backgrounds.Add(("연소중 끝", palette.ColorFor(Make(CellState.Burning, 0f))));
                 backgrounds.Add(("소진", palette.ColorFor(Make(CellState.Burnt))));
                 backgrounds.Add(("진화됨", palette.ColorFor(Make(CellState.Suppressed))));
-                backgrounds.Add(("잔불", palette.ColorFor(Make(CellState.Smouldering))));
 
                 Cell cut = Make(CellState.Unburnt);
                 cut.fuelAmount = 0f;
@@ -7354,7 +7361,8 @@ namespace Bushfire.EditorTools
                         cost += dist / Mathf.Max(0.01f, grid.VehicleSpeedMultiplierAt(c.x, c.y));
                         prev = c;
                     }
-                    float predicted = cost / config.TruckSpeedCellsPerSecond;
+                    // 이동 속도 배율(전역 × 개발 키)이 걸린 실제 속도로 나눈다 — 안 곱하면 배율이 1이 아닐 때 계획과 이동이 어긋난 것으로 읽힌다.
+                    float predicted = cost / (config.TruckSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
 
                     truck.OrderMove(t, route, 0f);
                     var goal = new Vector2(t.x + 0.5f, t.y + 0.5f);
@@ -7407,8 +7415,8 @@ namespace Bushfire.EditorTools
             public float firstSprayMin = -1f, containMin = -1f;
             public int sprayTicks, sprayDangerTicks, sprayHoldTicks;
             public double sprayDistanceSum;
-            /// <summary>살수 틱 중 목표가 극한(HoldingLine — 진화 진행도 0)인 틱 / 끌 수 있는 목표인 틱.</summary>
-            public int sprayHoldLineTicks, spraySuppressibleTicks;
+            /// <summary>직접 살수 틱 중 목표가 물을 맞기 전에 극한인 틱 / 나머지 등급인 틱.</summary>
+            public int sprayExtremeTicks, sprayNonExtremeTicks;
             /// <summary>살수 틱의 목표 거리 띠 — ≤7.2(극한 절벽 안) / 7.2~9 / 9~10 / >10.</summary>
             public int bandCliff, bandMid, bandEdge, bandOut;
             /// <summary>도착(Moving → Suppressing) 순간 극한 셀의 위험 반경 안이었던 횟수 / 도착 횟수.</summary>
@@ -7422,11 +7430,11 @@ namespace Bushfire.EditorTools
             public float waterUsed;
 
             /// <summary>
-            /// 쓴 물을 그 틱의 일로 가른다 — 극한 목표(HoldingLine · 화선 유지) / 끌 수 있는 목표 /
+            /// 쓴 물을 그 틱의 일로 가른다 — 극한 목표 / 그 외 등급 /
             /// 확산 억제·예방(IndirectMode) / 그 밖(이동·이탈·대기 중 위험 구역의 방어 살수).
             /// 틱마다 TotalWaterUsed의 증분을 읽는다. 그밖 ≈ Σ DefensiveWaterLitres가 검산이다.
             /// </summary>
-            public double waterHold, waterSuppressible, waterIndirect, waterOther, waterDefensive;
+            public double waterExtreme, waterNonExtreme, waterIndirect, waterOther, waterDefensive;
             /// <summary>60게임분 국면별 살수 틱 / 그중 극한 목표 틱 — 「39~90% 폭이 시드인가 국면인가」.</summary>
             public const int PhaseCount = 8;
             public readonly int[] phaseSprayTicks = new int[PhaseCount], phaseHoldTicks = new int[PhaseCount];
@@ -7463,8 +7471,8 @@ namespace Bushfire.EditorTools
                     lastWaterUsed.TryGetValue(truck, out float wasWater);
                     float usedNow = truck.TotalWaterUsed - wasWater;
                     lastWaterUsed[truck] = truck.TotalWaterUsed;
-                    bool directSpray = truck.Activity == Units.TruckActivity.Suppressing && !truck.IndirectMode;
-                    if (directSpray) { if (truck.HoldingLine) waterHold += usedNow; else waterSuppressible += usedNow; }
+                    bool directSpray = truck.SprayedThisTick && !truck.IndirectMode;
+                    if (directSpray) { if (truck.SprayingExtremeTarget) waterExtreme += usedNow; else waterNonExtreme += usedNow; }
                     else if (truck.IndirectMode) waterIndirect += usedNow;
                     else waterOther += usedNow;
 
@@ -7476,11 +7484,11 @@ namespace Bushfire.EditorTools
                         sprayTicks++;
                         sprayDistanceSum += d;
                         if (truck.InDangerZone) sprayDangerTicks++;
-                        if (truck.InDangerZone || truck.HoldingLine) sprayHoldTicks++;
-                        if (truck.HoldingLine) sprayHoldLineTicks++; else spraySuppressibleTicks++;
+                        if (truck.InDangerZone || truck.SprayingExtremeTarget) sprayHoldTicks++;
+                        if (truck.SprayingExtremeTarget) sprayExtremeTicks++; else sprayNonExtremeTicks++;
                         int phase = Mathf.Clamp((int)(minutes / 60f), 0, PhaseCount - 1);
                         phaseSprayTicks[phase]++;
-                        if (truck.HoldingLine) phaseHoldTicks[phase]++;
+                        if (truck.SprayingExtremeTarget) phaseHoldTicks[phase]++;
                         if (d <= 7.2f) bandCliff++; else if (d <= 9f) bandMid++; else if (d <= 10f) bandEdge++; else bandOut++;
                         if (was == Units.TruckActivity.Moving)
                         {
@@ -7536,7 +7544,7 @@ namespace Bushfire.EditorTools
                 heatBlockedOther = grid.HeatBlockedByOtherSpray;
             }
 
-            public float HoldShare => sprayTicks > 0 ? (float)sprayHoldLineTicks / sprayTicks : 0f;
+            public float HoldShare => sprayTicks > 0 ? (float)sprayExtremeTicks / sprayTicks : 0f;
         }
 
         /// <summary>
@@ -7630,7 +7638,7 @@ namespace Bushfire.EditorTools
             report.AppendLine($"[standoff] 사람 standoff 식 진단 — {ScaleLabel(9)} · 표준 편성 · {SpotFireLabel(all[0].config)} · 수익 ×{all[0].config.IgnitionRevenueMultiplier:G}");
             report.AppendLine();
             report.AppendLine($"── A. 거리별 (시드 555 · 이탈 {EvacFastLabel}) — 가까울수록 좋은가 ──");
-            const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  보류유량%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
+            const string Head = "  standoff    이탈     최초방수  통제(분)  진화   소실   점수    순직  차량  이탈  급수왕복  물(L)   살수틱  위험구역%  위험·극한%  살수평균거리  도착거리(평균/최소/최대)  최대위험도";
             report.AppendLine(Head);
 
             void Row(StandoffStats st)
@@ -7660,7 +7668,7 @@ namespace Bushfire.EditorTools
                 foreach (StandoffStats st in all)
                     if (st.label == label && st.seed == LargeFireSeeds[0]) Row(st);
 
-            report.AppendLine("  위험구역% = 살수 틱 중 InDangerZone(유량 200 → 60L/s로 떨어지는 조건) 비율. 보류유량% = 그것 또는 화선 유지(극한).");
+            report.AppendLine("  위험구역% = 살수 틱 중 InDangerZone(유량 200 → 60L/s로 떨어지는 조건) 비율. 위험·극한% = 위험 구역 또는 극한 목표에 살수한 비율.");
             report.AppendLine("  도착거리 = Moving → Suppressing으로 바뀐 틱에 목표까지의 거리 — 실제로 쓰인 standoff. 사람식 = UnitManager.StandoffFor(2026-09-16부터 사거리 10 · 그전에는 위험 반경 + 2를 3~10으로 자른 값).");
 
             foreach (int seed in collapsed)
@@ -7856,7 +7864,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[standoff 짝] 원인이 거리인가 목표 선택인가 — 시드 20·33·56 · 미션 9 · 이탈 {EvacFastLabel} · {SpotFireLabel(all[0].st.config)} · 판 하나씩");
-            report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  끌수있는목표틱  진화/끌틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
+            report.AppendLine("  목표 기준   standoff   시드   진화   소실    점수   이탈  살수틱  극한목표%  그외등급틱  진화/그외틱  거리띠 ≤7.2/~9/~10/10+   도착 극한반경안/도착  도착거리 평균");
 
             foreach (BenchTargetSource source in new[] { BenchTargetSource.Truck, BenchTargetSource.Station })
             foreach (int seed in seeds)
@@ -7871,14 +7879,14 @@ namespace Bushfire.EditorTools
                     "  {0,-10} {1,-9} {2,5} {3,6} {4,6} {5,7:F0} {6,5} {7,7} {8,8:P0} {9,13} {10,9:F4}   {11,5}/{12,5}/{13,5}/{14,5}   {15,5}/{16,-5}   {17,5:F1}",
                     source == BenchTargetSource.Truck ? "차 위치" : "소방서", label, seed,
                     st.parts.suppressedCells, st.parts.lostCells, st.parts.Final, st.evacuations, st.sprayTicks,
-                    st.sprayTicks > 0 ? (float)st.sprayHoldLineTicks / st.sprayTicks : 0f,
-                    st.spraySuppressibleTicks,
-                    st.spraySuppressibleTicks > 0 ? (float)st.parts.suppressedCells / st.spraySuppressibleTicks : 0f,
+                    st.sprayTicks > 0 ? (float)st.sprayExtremeTicks / st.sprayTicks : 0f,
+                    st.sprayNonExtremeTicks,
+                    st.sprayNonExtremeTicks > 0 ? (float)st.parts.suppressedCells / st.sprayNonExtremeTicks : 0f,
                     st.bandCliff, st.bandMid, st.bandEdge, st.bandOut,
                     st.arrivalsInsideExtreme, st.arrivals, avgArr));
             }
 
-            report.AppendLine("  극한목표% = 살수 틱 중 목표가 극한(HoldingLine, 진화 진행도 0)인 비율. 진화/끌틱 = 진화 셀 ÷ 끌 수 있는 목표에 뿌린 틱.");
+            report.AppendLine("  극한목표% = 직접 살수에서 물이 닿기 전에 목표가 극한인 틱의 비율. 진화/그외틱 = 총 진화 셀 ÷ 그 외 등급 살수 틱.");
             report.AppendLine("  거리띠 = 살수 틱의 목표 거리 — ≤7.2(극한 I=8,000의 상승 상한 절벽 안) / 7.2~9 / 9~10 / 10 초과.");
             report.AppendLine("  도착 극한반경안 = Moving → Suppressing 순간 위협 셀이 극한(≥7,000)이고 그 반경 안이었던 도착 수.");
             Debug.Log(report.ToString());
@@ -7891,7 +7899,7 @@ namespace Bushfire.EditorTools
         /// 코드상 하나다 — 살수 감쇠(sprayHeatDampFactor 0.4 · 반경 2)로 그 셀 둘레의 열 출력을 누른다.
         /// 진화 진행도는 0(ApplySuppressionWater가 required ≤ 0이면 거부), 열 감소는 × suppressionAtExtreme 0.
         /// 그래서 셋을 잰다.
-        ///   물 갈라 재기   틱의 일(극한 목표 / 끌 수 있는 목표 / 억제·예방 / 그 밖 = 방어)로 나눈 리터.
+        ///   물 갈라 재기   틱의 일(극한 목표 / 그 외 등급 / 억제·예방 / 그 밖 = 방어)로 나눈 리터.
         ///   막은 열       격자 계기 — 감쇠가 막은 열을 열원 등급으로 갈라 전달된 열 대비 %로.
         ///   A/B          같은 12시드를 감쇠 없음(1.0)으로 한 번 더 — 감쇠 전체의 값어치(극한 살수가 얻는 것의 상한).
         /// 같이 찍는다 — 60게임분 국면별 극한 비율(시드 차이인가 판 국면인가) · 시드별 극한 비율 대 점수(순위상관).
@@ -8205,7 +8213,7 @@ namespace Bushfire.EditorTools
                 "[극한 물] 극한 목표에 뿌린 물이 무엇을 하나 — 12시드 · 미션 9 · 이탈 {2} · 벤치 출동 ③ · {1} · 감쇠 {0:G} 대 없음", dampOn, SpotFireLabel(stats[0].config), EvacFastLabel));
             report.AppendLine();
             report.AppendLine("── ① 물을 틱의 일로 가른다 (감쇠 켬) — 리터. 그밖 ≈ 방어(DefensiveWaterLitres)가 검산 ──");
-            report.AppendLine("  시드   점수    진화   소실   살수틱  극한목표%  물합계   극한목표   끌수있음   억제·예방   그밖    방어(검산)   막은열 극한/그밖 (전달 열 대비)   이탈  순직");
+            report.AppendLine("  시드   점수    진화   소실   살수틱  극한목표%  물합계   극한목표   그외등급   억제·예방   그밖    방어(검산)   막은열 극한/그밖 (전달 열 대비)   이탈  순직");
             var shares = new List<float>();
             var scores = new List<float>();
             for (int i = 0; i < n; i++)
@@ -8216,7 +8224,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,4} {1,7:F0} {2,6} {3,6} {4,7} {5,8:P0} {6,8:F0} {7,9:F0} {8,9:F0} {9,9:F0} {10,7:F0} {11,9:F0}   {12,6:P2} / {13,6:P2}   {14,4} {15,4}",
                     st.seed, st.parts.Final, st.parts.suppressedCells, st.parts.lostCells, st.sprayTicks, st.HoldShare,
-                    st.waterUsed, st.waterHold, st.waterSuppressible, st.waterIndirect, st.waterOther, st.waterDefensive,
+                    st.waterUsed, st.waterExtreme, st.waterNonExtreme, st.waterIndirect, st.waterOther, st.waterDefensive,
                     st.heatDelivered > 0 ? st.heatBlockedExtreme / st.heatDelivered : 0.0,
                     st.heatDelivered > 0 ? st.heatBlockedOther / st.heatDelivered : 0.0,
                     st.evacuations, st.parts.deathsDismounted + st.parts.deathsAboard));
@@ -8238,7 +8246,7 @@ namespace Bushfire.EditorTools
                     "  {0,4} {1,9:F0} {2,10:F0} {3,12:F0}   {4,5}/{5,-5}   {6,6}/{7,-6}   {8,5:P0}/{9,-5:P0}   {10,8:F0}/{11,-8:F0}",
                     on.seed, on.parts.Final, off.parts.Final, diff,
                     on.parts.suppressedCells, off.parts.suppressedCells, on.parts.lostCells, off.parts.lostCells,
-                    on.HoldShare, off.HoldShare, on.waterHold, off.waterHold));
+                    on.HoldShare, off.HoldShare, on.waterExtreme, off.waterExtreme));
             }
             int better = 0, worse = 0, same = 0;
             float diffSum = 0f;
@@ -8551,13 +8559,19 @@ namespace Bushfire.EditorTools
                               $"대원 {config.CrewSpeedCellsPerSecond:G} · 불도저 {config.DozerSpeedCellsPerSecond:G}(도로 배율 {config.DozerRoadSpeedMultiplier:G}) · " +
                               $"항공기 공통 {config.AircraftSpeedCellsPerSecond:G} · 기종별 경 {config.AircraftSpeedFor(Units.AircraftKind.LightHeli):G} · " +
                               $"중 {config.AircraftSpeedFor(Units.AircraftKind.MediumHeli):G} · SEAT {config.AircraftSpeedFor(Units.AircraftKind.Seat):G} · " +
-                              $"LAT {config.AircraftSpeedFor(Units.AircraftKind.Lat):G} · 유닛 속도 배율 {config.UnitSpeedScale:G}");
+                              $"LAT {config.AircraftSpeedFor(Units.AircraftKind.Lat):G} · 유닛 속도 배율 {config.EffectiveUnitSpeedScale:G} " +
+                              $"(전역 {config.GlobalSpeedMultiplier:G} × 개발 키 {config.UnitSpeedScale:G})");
             // DescribeBalance가 실제로 찍는 줄 — 「적용값 확인은 DescribeBalance」 규칙. 항공 줄만 뽑는다.
             foreach (string line in config.DescribeBalance().Split('\n'))
                 if (line.Contains("속도 공통")) report.AppendLine("  DescribeBalance: " + line.Trim());
             report.AppendLine();
 
             var rows = new List<(string name, float cells, float sec)>();
+
+            // 행마다 「명목 속도 × 이동 배율」을 같이 적어 둔다. 잰 속도가 그것과 같은지가 곧 「배율이 이동에 정확히 한 번
+            // 걸린다」의 검사다 — 두 번 걸리면 0.25, 안 걸리면 1.0(배율 0.5일 때)으로 드러난다.
+            var expectedCps = new Dictionary<string, float>();
+            float eff = config.EffectiveUnitSpeedScale;
 
             // 시뮬 초를 세며 목표에 닿을 때까지 돌린다. 값은 <b>닿기 한 틱 전</b>까지의 이동 거리와
             // 시간이다 — 마지막 틱은 남은 거리만큼만 가서 붙으므로(MoveToward의 snap) 그 틱을 넣으면
@@ -8592,11 +8606,13 @@ namespace Bushfire.EditorTools
                 truck.OrderMove(goalStraight, null, 0f);
                 var m1 = RunUntil(grid, units, () => truck.Position, Center(goalStraight), 300f);
                 rows.Add(("소방차 오프로드 직선", m1.cells, m1.sec));
+                expectedCps["소방차 오프로드 직선"] = config.TruckSpeedCellsPerSecond * eff;
 
                 truck.TeleportForTest(Center(start));
                 truck.OrderMove(goalDiag, null, 0f);
                 var m2 = RunUntil(grid, units, () => truck.Position, Center(goalDiag), 300f);
                 rows.Add(("소방차 오프로드 대각", m2.cells, m2.sec));
+                expectedCps["소방차 오프로드 대각"] = config.TruckSpeedCellsPerSecond * eff;
 
                 if (units.Crews.Count > 0)
                 {
@@ -8605,6 +8621,7 @@ namespace Bushfire.EditorTools
                     crew.OrderMove(goalStraight);
                     var mc = RunUntil(grid, units, () => crew.Position, Center(goalStraight), 1200f);
                     rows.Add(("대원 분대 도보", mc.cells, mc.sec));
+                    expectedCps["대원 분대 도보"] = config.CrewSpeedCellsPerSecond * eff;
                 }
 
                 foreach (Units.AircraftKind kind in new[] { Units.AircraftKind.LightHeli, Units.AircraftKind.MediumHeli,
@@ -8618,6 +8635,7 @@ namespace Bushfire.EditorTools
                         craft.OrderDrop(goalStraight);
                     var ma = RunUntil(grid, units, () => craft.Position, Center(goalStraight), 300f);
                     rows.Add(($"{craft.Name}", ma.cells, ma.sec));
+                    expectedCps[craft.Name] = config.AircraftSpeedFor(kind) * eff;
                 }
 
                 // ── 선 살포 속도 — 선 60칸을 긋는 동안 적재가 주는 속도로 잰다(칸당 정해진 양) ──
@@ -8643,6 +8661,34 @@ namespace Bushfire.EditorTools
                     float cellsDone = (load0 - craft.Load) / perCell;
                     float dur = tLast - tFirst;
                     rows.Add(($"{craft.Name} 선 살포", cellsDone, dur > 0f ? dur : -1f));
+                    expectedCps[$"{craft.Name} 선 살포"] = config.AircraftSpeedFor(kind) * eff;
+                }
+            }
+
+            // ── 1b. 불도저 — 표준 편성에 없어 상점에서 산 프로필로 만든다 ──
+            {
+                var shop = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+                if (shop != null)
+                {
+                    var dozerProfile = new Game.PlayerProfile(shop);
+                    dozerProfile.Earn(10_000_000f);
+                    dozerProfile.CurrentYear = 6;
+                    if (dozerProfile.TryBuy(Game.UpgradeKind.ExtraDozer, out _))
+                    {
+                        var grid = NewMeasurementGrid(config);
+                        var units = new Units.UnitManager(grid, config, dozerProfile);
+                        if (units.Dozers.Count > 0)
+                        {
+                            var dozer = units.Dozers[0];
+                            var dozerStart = new Vector2Int(20, 100);
+                            var dozerGoal = new Vector2Int(60, 100);
+                            dozer.Position = Center(dozerStart);
+                            dozer.OrderMove(dozerGoal);
+                            var md = RunUntil(grid, units, () => dozer.Position, Center(dozerGoal), 600f);
+                            rows.Add(("불도저 오프로드", md.cells, md.sec));
+                            expectedCps["불도저 오프로드"] = config.DozerSpeedCellsPerSecond * eff;
+                        }
+                    }
                 }
             }
 
@@ -8672,6 +8718,7 @@ namespace Bushfire.EditorTools
                     truck.OrderMove(b, null, 0f);
                     var mr = RunUntil(grid, units, () => truck.Position, Center(b), 300f);
                     rows.Add(("소방차 도로 직선", mr.cells, mr.sec));
+                    expectedCps["소방차 도로 직선"] = config.TruckSpeedCellsPerSecond * config.RoadSpeedMultiplier * eff;
 
                     // 같은 구간을 도로 A* 경로로 — FollowRoute(진입 셀 배율)도 같은 값이어야 한다
                     truck.TeleportForTest(Center(a));
@@ -8679,6 +8726,7 @@ namespace Bushfire.EditorTools
                     truck.OrderMove(b, route, 0f);
                     var mr2 = RunUntil(grid, units, () => truck.Position, Center(b), 300f);
                     rows.Add(("소방차 도로 A* 경로", mr2.cells, mr2.sec));
+                    expectedCps["소방차 도로 A* 경로"] = config.TruckSpeedCellsPerSecond * config.RoadSpeedMultiplier * eff;
                 }
             }
 
@@ -8713,7 +8761,41 @@ namespace Bushfire.EditorTools
             report.AppendLine($"  불도저는 표준 편성에 없어 안 쟀다 — 같은 MoveToward를 지나는 상수 {config.DozerSpeedCellsPerSecond:G}셀/초(도로 ×{config.DozerRoadSpeedMultiplier:G}) = " +
                               $"{config.DozerSpeedCellsPerSecond / toGameMin:F1}셀/게임분(도로 {config.DozerSpeedCellsPerSecond * config.DozerRoadSpeedMultiplier / toGameMin:F1}).");
             report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/s는 1배속(1시뮬초 = 실시간 1초) 기준.");
-            Debug.Log(report.ToString());
+
+            // ── 이동 배율이 정확히 한 번 걸리나 — 잰 속도 ÷ (명목 속도 × 이동 배율) ──
+            int mismatches = 0, checkedRows = 0;
+            report.AppendLine();
+            report.AppendLine($"  이동 배율 검사 — 유효 배율 {eff:G}(전역 {config.GlobalSpeedMultiplier:G} × 개발 키 {config.UnitSpeedScale:G}). " +
+                              "잰 속도 ÷ (명목 속도 × 배율) = 1.00이면 정확히 한 번 걸린 것이다(오차 3%). 두 번 걸리면 배율의 제곱, 안 걸리면 1 ÷ 배율로 드러난다.");
+            foreach (var r in rows)
+            {
+                if (!expectedCps.TryGetValue(r.name, out float expected)) continue;
+                checkedRows++;
+
+                if (r.sec <= 0f)
+                {
+                    mismatches++;
+                    report.AppendLine($"    ✘ {r.name,-22} 목표에 못 닿아 못 쟀다");
+                    continue;
+                }
+
+                float ratio = r.cells / r.sec / expected;
+                bool ok = Mathf.Abs(ratio - 1f) <= 0.03f;
+                if (!ok) mismatches++;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "    {0} {1,-22} 잰 {2,6:F2} ÷ 기대 {3,6:F2} = {4:F2}", ok ? "✔" : "✘", r.name, r.cells / r.sec, expected, ratio));
+            }
+
+            bool speedOk = mismatches == 0 && checkedRows >= 8;
+            report.AppendLine(speedOk ? $"  ✔ 이동 {checkedRows}종 전부 배율을 정확히 한 번 받는다"
+                                      : $"  ✘ 어긋남 {mismatches}건(검사 {checkedRows}행) — 배율이 두 번 걸렸거나 안 걸렸다");
+
+            if (speedOk) Debug.Log(report.ToString());
+            else
+            {
+                Debug.LogError(report.ToString());
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+            }
         }
 
         /// <summary>
@@ -9109,7 +9191,8 @@ namespace Bushfire.EditorTools
                 baseline != null ? baseline.FireTimeScale : 0f);
             Row("지형 과장", applied.terrainExaggeration,
                 baseline != null ? baseline.TerrainExaggeration : 0f, "배");
-            Row("유닛 속도 배율", applied.unitSpeedScale, 1f);
+            Row("유닛 속도 배율", applied.unitSpeedScale,
+                baseline != null ? baseline.GlobalSpeedMultiplier : 1f);
             Row("대원 자리보호 배율", applied.groundShelterMultiplier,
                 baseline != null ? baseline.CrewGroundShelterMultiplier : 0f);
 
@@ -9184,7 +9267,7 @@ namespace Bushfire.EditorTools
                 graceSeconds = config.ReportGraceSeconds,
                 timeScale = config.FireTimeScale,
                 terrainExaggeration = config.TerrainExaggeration,
-                unitSpeedScale = config.UnitSpeedScale,
+                unitSpeedScale = config.EffectiveUnitSpeedScale,
                 groundShelterMultiplier = config.CrewGroundShelterMultiplier,
                 crewPlanHoldSeconds = config.CrewPlanHoldSeconds,
                 crewPlanHoldSecondsOffSeason = config.CrewPlanHoldSecondsOffSeason,
@@ -9219,6 +9302,8 @@ namespace Bushfire.EditorTools
                 spotFires = grid.SpotOrigins.Count,
                 smouldered = grid.SmoulderedCellsTotal,
                 reignitions = grid.ReignitionsTotal,
+                waterHitCells = grid.WaterHitCellsTotal,
+                gradeStepDowns = grid.GradeStepDownsTotal,
                 retardantCells = grid.RetardantCellsApplied,
                 wetBlockCells = grid.WetBlockCellsApplied,
                 dozerCellsCut = units.DozerCellsCut,
@@ -9275,6 +9360,8 @@ namespace Bushfire.EditorTools
                 total.spotFires += c.spotFires;
                 total.smouldered += c.smouldered;
                 total.reignitions += c.reignitions;
+                total.waterHitCells += c.waterHitCells;
+                total.gradeStepDowns += c.gradeStepDowns;
                 total.retardantCells += c.retardantCells;
                 total.wetBlockCells += c.wetBlockCells;
                 total.dozerCellsCut += c.dozerCellsCut;
@@ -9327,9 +9414,15 @@ namespace Bushfire.EditorTools
             Row("착화", total.ignitions, true, "판을 돌렸으면 반드시");
             Row("화선", total.frontCellsSeen, false, "끝난 시점 값이라 0일 수 있다");
             Row("비화", total.spotFires, spotEnabled, spotEnabled ? "비화 켬 — 대형 화재면 대개 튄다" : "비화 끔");
-            Row("잔불", total.smouldered, true, "불을 끄면 대개 거친다");
+            // 「잔불」 행은 단계 진압(2026-11)에서 죽었다 — 물이 잔불을 안 만든다(SimConfig smoulder* 죽은 값).
+            // 전제를 true로 두면 모든 벤치 끝줄에 ✘가 도배돼 진짜 결함과 섞이므로 전제 없음으로 내린다.
+            // 대신 같은 자리를 새 규칙의 계기가 맡는다 — 물이 불에 닿았나 · 등급이 실제로 내려갔나.
+            Row("잔불", total.smouldered, false, "단계 진압 이후 물이 잔불을 안 만든다 — 죽은 경로");
             Row("잔불 재발화", total.reignitions, total.smouldered > 0,
                 "잔불이 생긴 적 있음");
+            Row("물 맞은 셀", total.waterHitCells, false, "소방차·항공기가 불에 물을 줬을 때만");
+            Row("등급 내림", total.gradeStepDowns, total.waterHitCells > 0,
+                "물이 닿았으면 등급이 내려가거나 꺼져야 한다");
             Row("급수 왕복", total.refillTrips, true, "물이 유한하므로");
             Row("건물 소실", total.assetLostCells, false,
                 "불이 마을에 안 닿으면 0");
@@ -17773,14 +17866,15 @@ namespace Bushfire.EditorTools
             float Kmh(float cellsPerSimSecond) => cellsPerSimSecond * cell / scale * 3.6f;
 
             var report = new StringBuilder();
-            report.AppendLine("[유닛 속도] 적용값 기준");
+            report.AppendLine($"[유닛 속도] 적용값 기준 · 유효 배율 {config.EffectiveUnitSpeedScale:G}");
             report.AppendLine($"  셀 {cell:F0}m · 틱 {config.TickInterval:F2}시뮬초 · " +
                               $"FireTimeScale {scale:G} (시뮬 1초 = 게임 {scale:G}초)");
             report.AppendLine();
             report.AppendLine("  유닛        셀/시뮬초  m/시뮬초  틱당 셀   게임 시속   도로 배율  도로 시속");
 
-            void Row(string name, float speed, float roadMultiplier)
+            void Row(string name, float nominalSpeed, float roadMultiplier)
             {
+                float speed = nominalSpeed * config.EffectiveUnitSpeedScale;
                 float perTick = speed * config.TickInterval;
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
@@ -19823,8 +19917,10 @@ namespace Bushfire.EditorTools
             {
                 public int ignitions;          // 착화
                 public int spotFires;          // 비화
-                public int smouldered;         // 잔불이 된 셀 (재발화의 전제)
-                public int reignitions;        // 잔불 재발화
+                public int smouldered;         // 잔불이 된 셀 (재발화의 전제) — 단계 진압 이후 늘 0(죽은 경로)
+                public int reignitions;        // 잔불 재발화 — 같음
+                public int waterHitCells;      // 물을 처음 맞은 연소 셀 (누계)
+                public int gradeStepDowns;     // 물 때문에 등급이 내려가거나 꺼진 횟수 (누계)
                 public int retardantCells;     // 지연제
                 public int wetBlockCells;      // 물 띠 (선 살수)
                 public int dozerCellsCut;      // 불도저 방화선
@@ -22169,7 +22265,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("[생존] 극한 화선 옆 소방차 생존 시간");
             report.AppendLine(config.DescribeBalance());
             report.AppendLine();
-            report.AppendLine("조건            생존(시뮬초)  쓴 물(L)  살수(초)  화선유지(초)  최대상승률");
+            report.AppendLine("조건            생존(시뮬초)  쓴 물(L)  살수(초)  극한살수(초)  최대상승률");
             report.AppendLine("(가장 뜨거운 셀에서 3칸 떨어진 자리에 고정)");
 
             foreach ((bool withWater, string label) in new[] {
@@ -22215,7 +22311,7 @@ namespace Bushfire.EditorTools
                 float survived = 0f;
                 float maxRise = 0f;
                 float sprayingSeconds = 0f;
-                float holdingSeconds = 0f;
+                float extremeSpraySeconds = 0f;
                 float startWater = truck.Water;
                 for (float t = 0f; t < 600f; t += step)
                 {
@@ -22229,9 +22325,9 @@ namespace Bushfire.EditorTools
                     if (truck.DangerRisePerSecond > maxRise) maxRise = truck.DangerRisePerSecond;
 
                     // 실제로 살수를 하고 있는지 센다. 가만히 서서 버틴 시간과
-                    // 화선을 붙잡으며 버틴 시간은 전혀 다른 값이다.
-                    if (truck.Activity == Units.TruckActivity.Suppressing) sprayingSeconds += step;
-                    if (truck.HoldingLine) holdingSeconds += step;
+                    // 극한 셀에 직접 살수한 시간은 전혀 다른 값이다.
+                    if (truck.SprayedThisTick) sprayingSeconds += step;
+                    if (truck.SprayingExtremeTarget) extremeSpraySeconds += step;
                     if (truck.Lost) break;
                     survived += step;
                 }
@@ -22239,7 +22335,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "{0,-16} {1,10:F1} {2,9:F0} {3,9:F1} {4,12:F1} {5,10:F1}{6}",
                     label, survived, startWater - truck.Water, sprayingSeconds,
-                    holdingSeconds, maxRise,
+                    extremeSpraySeconds, maxRise,
                     truck.Lost ? "" : "  (600초까지 생존)"));
             }
 
@@ -23021,6 +23117,14 @@ namespace Bushfire.EditorTools
             so.FindProperty("intensitySampleLogCount").intValue = 0;
             so.FindProperty("macroSpreadLogInterval").floatValue = 0f;
             if (mapSeed >= 0) so.FindProperty("seed").intValue = mapSeed;
+
+            // 전역 이동 속도 배율은 애셋값(출하 속도)을 그대로 따른다 — 벤치는 출하된 게임을 잰다. 옛 속도(1) 기준으로
+            // 벤치를 코드 수정 없이 돌리려면 환경변수 BENCH_SPEED_GLOBAL=1. 설정 머리가 실제 적용값을 찍는다.
+            string speedPin = System.Environment.GetEnvironmentVariable("BENCH_SPEED_GLOBAL");
+            if (!string.IsNullOrEmpty(speedPin) &&
+                float.TryParse(speedPin, NumberStyles.Float, CultureInfo.InvariantCulture, out float pinnedSpeed))
+                so.FindProperty("globalSpeedMultiplier").floatValue = pinnedSpeed;
+
             so.ApplyModifiedPropertiesWithoutUndo();
             LogBalanceOnce(config);
             return config;

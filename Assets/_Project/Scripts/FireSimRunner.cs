@@ -712,7 +712,7 @@ namespace Bushfire
                           $"(평활 {grid.SmoothedSimSpreadRate:F2}), " +
                           $"반경 {grid.MaxRadiusCells:F1}셀, " +
                           $"연소중 {grid.BurningCount}, 진화 {grid.SuppressedCount}, " +
-                          $"잔불 {grid.SmoulderingCount}, 소진 {grid.BurntCount}, " +
+                          $"소진 {grid.BurntCount}, " +
                           $"영향 총계 {grid.AffectedCount}, " +
                           $"강도 낮음 {grid.GradeCount(FireIntensityGrade.Low)} / " +
                           $"중간 {grid.GradeCount(FireIntensityGrade.Moderate)} / " +
@@ -840,7 +840,7 @@ namespace Bushfire
                             $"{grid.GradeCount(FireIntensityGrade.Extreme)})");
             GUILayout.Label($"비화   {grid.SpotFireCount}회 / 최대 " +
                             $"{grid.MaxSpotDistanceCells * config.CellSizeMeters:F0}m");
-            GUILayout.Label($"진화   {grid.SuppressedCount}  잔불 {grid.SmoulderingCount}");
+            GUILayout.Label($"진화   {grid.SuppressedCount}   (물로 등급을 내린 횟수 {grid.GradeStepDownsTotal})");
             GUILayout.Label($"속도   진화 {suppressionsPerMinute:F0}/분  대  착화 {ignitionsPerMinute:F0}/분" +
                             (suppressionsPerMinute < ignitionsPerMinute ? "  ← 지는 중" : "  ← 이기는 중"));
             GUILayout.Label($"화선   둘레 {grid.PerimeterCells}셀 " +
@@ -1392,6 +1392,12 @@ namespace Bushfire
                             grid.IsAnchorCell(line[^1].x, line[^1].y);
             gridRenderer.FirebreakPreviewAnchored = anchored;
 
+            // 두 유닛 모두 시작 칸으로 이동한 뒤, 계획의 다음 칸마다 걸음을 옮겨 작업한다.
+            Vector2 firstCellCenter = line[0] + new Vector2(0.5f, 0.5f);
+            float distanceAlongLine = 0f;
+            for (int i = 1; i < line.Count; i++)
+                distanceAlongLine += Vector2.Distance(line[i - 1], line[i]);
+
             // 실제로 이 일을 맡을 유닛을 찾는다. 불도저가 있으면 불도저가 우선이다.
             float toGameMin = config.FireTimeScale / 60f;
             float work = -1f;
@@ -1401,8 +1407,8 @@ namespace Bushfire
             {
                 if (unit is Bulldozer { Lost: false } dozer)
                 {
-                    float travel = Vector2.Distance(dozer.Position, line[0]) /
-                                   config.DozerSpeedCellsPerSecond;
+                    float travel = (Vector2.Distance(dozer.Position, firstCellCenter) + distanceAlongLine) /
+                                   (config.DozerSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
                     float dig = line.Count * config.DozerFirebreakSecondsPerCell
                                 * config.DozerFirebreakWidthCells;
                     work = (travel + dig) * toGameMin;
@@ -1417,8 +1423,8 @@ namespace Bushfire
                 {
                     if (unit is not CrewSquad { Lost: false } crew) continue;
 
-                    float travel = Vector2.Distance(crew.Position, line[0]) /
-                                   config.CrewSpeedCellsPerSecond;
+                    float travel = (Vector2.Distance(crew.Position, firstCellCenter) + distanceAlongLine) /
+                                   (config.CrewSpeedCellsPerSecond * config.EffectiveUnitSpeedScale);
                     float dig = line.Count * config.FirebreakSecondsPerCell
                                 * config.CrewFirebreakWidthCells;
                     work = (travel + dig) * toGameMin;
@@ -1491,8 +1497,7 @@ namespace Bushfire
             // 살수 조준 중임을 화면에서 반드시 알 수 있어야 한다.
             if (sprayAimMode)
             {
-                // 조준 대상의 강도와 필요 물량을 미리 보여준다. 극한이면 헛수고라는 걸
-                // 물을 쓰기 전에 알아야 한다.
+                // 조준 대상의 강도와 끄는 데 남은 물, 한 단계 내리는 물을 미리 보여준다.
                 string target = "목표 셀을 좌클릭";
                 if (hasHoveredCell)
                 {
@@ -1506,11 +1511,8 @@ namespace Bushfire
                     else if (cell.state == CellState.Burning || cell.state == CellState.Igniting ||
                              cell.state == CellState.Smouldering)
                     {
-                        float required = config.SuppressionWaterFor(grade);
-                        target = required > 0f
-                            ? $"[{FireIntensityNames.Of(grade)}] 남은 물량 " +
-                              $"{required * (1f - cell.suppression):N0}L"
-                            : $"[{FireIntensityNames.Of(grade)}] 진화 불가 — 앞을 막을 것";
+                        target = $"[{FireIntensityNames.Of(grade)}] 끄는 데 " +
+                                 $"{grid.RemainingWaterLitres(cell):N0}L · 한 단계 {config.SuppressionWaterFor(grade):N0}L";
                     }
                 }
 
@@ -1563,11 +1565,8 @@ namespace Bushfire
                 // 방어 살수 중이면 물이 곧 생존 시간이다. 남은 물과 지속 시간을 같이
                 // 보여줘야 "물이 바닥나기 전에 뺀다"는 판단이 선다.
                 if (unit is Units.FireTruck { DefensiveSpray: true } defended)
-                    margin += defended.HoldingLine
-                        ? $" · 화선 유지 중 물 {defended.Water:N0}L " +
-                          $"(약 {defended.DefensiveSecondsLeft:F0}초)"
-                        : $" · 방어 살수 중 물 {defended.Water:N0}L " +
-                          $"(약 {defended.DefensiveSecondsLeft:F0}초)";
+                    margin += $" · 방어 살수 중 물 {defended.Water:N0}L " +
+                              $"(약 {defended.DefensiveSecondsLeft:F0}초)";
 
                 // 라벨이 아니라 버튼이다. 위험한 유닛을 화면에서 찾아 헤매지 않도록
                 // 클릭하면 그 유닛을 선택하고 카메라를 옮긴다. 자동 후퇴가 없으니
@@ -1627,13 +1626,16 @@ namespace Bushfire
                 cell.state == CellState.Smouldering)
             {
                 float intensity = grid.CurrentIntensity(cell);
+                float natural = grid.NaturalIntensity(cell);
                 FireIntensityGrade grade = config.GradeOf(intensity);
-                float required = config.SuppressionWaterFor(grade);
 
-                GUILayout.Label($"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
-                GUILayout.Label(required > 0f
-                    ? $"진화 {cell.suppression * 100f:F0}%  (총 {required:N0}L 필요)"
-                    : "진화 불가 — 물이 증발한다");
+                // 물을 맞았으면 자연 강도에서 얼마나 내려왔는지도 같이 보인다.
+                GUILayout.Label(cell.suppression > 0f
+                    ? $"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]  (물 맞기 전 {natural:N0})"
+                    : $"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
+                GUILayout.Label(
+                    $"끄는 데 {grid.RemainingWaterLitres(cell):N0}L 남음  " +
+                    $"(한 단계 {config.SuppressionWaterFor(grade):N0}L · 지금까지 {cell.suppression * config.SprayWaterPerCell:N0}L)");
 
                 if (cell.state == CellState.Smouldering)
                     GUILayout.Label($"잔불 — {cell.reigniteTimer:F0}초 후 재발화");
@@ -1773,7 +1775,7 @@ namespace Bushfire
             $"기울기 {config.CameraTiltDegrees:F0}° · " +
             $"시야각 {config.CameraFieldOfView:F0}° · " +
             $"과장 {config.TerrainExaggeration:F1}배 · " +
-            $"유닛속도 {config.UnitSpeedScale:F1}배";
+            $"유닛속도 {config.EffectiveUnitSpeedScale:F2}배";
 
         /// <summary>지금 화면에 담기는 지면 범위. 시작 진단에 한 번 찍는다.</summary>
         private string DescribeFraming()
@@ -2071,10 +2073,11 @@ namespace Bushfire
             {
                 float scale = config.StepUnitSpeedScale(
                     keyboard.lKey.wasPressedThisFrame ? 1f : -1f);
+                float effective = config.EffectiveUnitSpeedScale;
 
-                Debug.Log($"[유닛 속도] {scale:F1}배 — " +
-                          $"소방차 {config.TruckSpeedCellsPerSecond * scale:F1}셀/초 " +
-                          $"(게임 시속 {SpeedKmh(config.TruckSpeedCellsPerSecond * scale):F0}km) · " +
+                Debug.Log($"[유닛 속도] 개발 키 {scale:F1}배 × 전역 {config.GlobalSpeedMultiplier:F2}배 = {effective:F2}배 — " +
+                          $"소방차 {config.TruckSpeedCellsPerSecond * effective:F1}셀/초 " +
+                          $"(게임 시속 {SpeedKmh(config.TruckSpeedCellsPerSecond * effective):F0}km) · " +
                           "밸런스가 함께 바뀐다");
             }
 #endif

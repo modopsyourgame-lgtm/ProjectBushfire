@@ -24,19 +24,22 @@ namespace Bushfire.Render
         // 미착화 셀은 연료 타입 색을 그대로 쓴다(아래 Fuel Colors).
         // 초록 하나에 음영만 달리하던 방식은 조명 명암과 섞여 연료 구분이 불가능했다.
         [Header("화재 상태 색")]
+        [Tooltip("갓 붙은 불과 극한 등급의 연소 셀 색.")]
         [SerializeField] private Color igniting = new Color(1.00f, 0.75f, 0.20f);
+
+        [Tooltip("높음 등급의 연소 셀 색. 중간 등급은 낮음 등급의 색과 섞어 쓴다.")]
         [SerializeField] private Color burning = new Color(0.95f, 0.42f, 0.08f);
         [SerializeField] private Color burnt = new Color(0.08f, 0.07f, 0.07f);
 
         [Tooltip("완전 진화한 셀. 플레이어가 지켜낸 땅이라 한눈에 보여야 한다.")]
         [SerializeField] private Color suppressed = new Color(0.42f, 0.52f, 0.58f);
 
-        [Tooltip("잔불. 아직 안 끝났다는 게 읽혀야 한다.")]
+        [Tooltip("낮음 등급의 연소 셀 색. 옛 잔불 상태를 표시할 때에도 쓴다.")]
         [SerializeField] private Color smouldering = new Color(0.45f, 0.22f, 0.12f);
 
         [Tooltip("연소중 셀을 진행도에 따라 소진 색 쪽으로 섞는 정도.\n" +
                  "열 출력이 실제로 감쇠하므로 색도 같이 죽여야 활성 화선이 눈에 보인다. " +
-                 "0이면 연소중 전체가 같은 주황(예전 동작).")]
+                 "0이면 연소가 진행되어도 각 등급의 원래 색을 유지한다.")]
         [Range(0f, 1f)]
         [SerializeField] private float burningFadeStrength = 0.85f;
 
@@ -327,6 +330,29 @@ namespace Bushfire.Render
         [Range(0f, 1f)]
         [SerializeField] private float retardantOpacity = 0.55f;
 
+        [Tooltip("물을 맞은 셀 위에 잠깐 얹는 흰 증기. 주황 불 위에서 한눈에 읽혀야 하므로 흰색에 가깝다.\n" +
+                 "소방서 채움(흰색)과는 크기(140m 대 20m)와 깜빡이는 시간으로 갈린다.")]
+        [SerializeField] private Color steam = new Color(0.96f, 0.97f, 1.00f);
+
+        [Tooltip("증기가 가장 짙을 때 바탕에 섞는 정도. 낮으면 불 색(등급)이 비쳐 어느 등급인지 읽히고, 높으면 흰 얼룩이 된다.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float steamStrength = 0.65f;
+
+        [Tooltip("증기가 사라지기까지 걸리는 <b>실시간</b> 초 — 배속·일시정지와 무관하다. 물이 계속 닿는 동안은 다시 채워진다.")]
+        [Min(0.05f)]
+        [SerializeField] private float steamSeconds = 0.9f;
+
+        public Color32 SteamColor => steam;
+        public float SteamStrength => steamStrength;
+        public float SteamSeconds => Mathf.Max(0.05f, steamSeconds);
+
+        /// <summary>
+        /// 증기를 바탕에 섞는다. <paramref name="amount01"/>은 남은 증기(1 = 방금 물을 맞음 → 0 = 사라짐).
+        /// 호박색 불 위에서도 읽히도록 흰색을 섞는 방식이다 — 불 색을 덮지 않아 등급이 비친다.
+        /// </summary>
+        public Color32 BlendSteam(Color32 ground, float amount01) =>
+            Color32.Lerp(ground, steam, steamStrength * Mathf.Clamp01(amount01));
+
         /// <summary>소방차 차체(Body 슬롯). 빨강 — 산호였다가 되돌렸다. 두 근거 다 필드 툴팁에.</summary>
         public Color32 FireTruckColor => fireTruck;
 
@@ -418,19 +444,52 @@ namespace Bushfire.Render
         /// </summary>
         public Color32 ColorFor(in Cell cell)
         {
+            // 등급을 모르는 호출(벤치 · 대비 검사)은 옛 연소중 색 그대로 = 높음 등급 색이다.
+            if (cell.state == CellState.Burning) return BurningColorFor(cell, FireIntensityGrade.High);
+            return ColorForNonBurning(cell);
+        }
+
+        /// <summary>
+        /// 셀 하나의 표시색 — <b>연소 셀은 지금 강도 등급에 맞는 색</b>이다. 등급은 이미 읽은 쪽(렌더러)이
+        /// <see cref="SimConfig.GradeOf"/>로 읽어 넘긴다 — 여기서 다시 판정하지 않는다(등급을 정하는 곳은 하나).
+        /// 물을 맞아 등급이 내려가면 다음 프레임에 색이 바로 바뀐다.
+        /// </summary>
+        public Color32 ColorFor(in Cell cell, FireIntensityGrade grade)
+        {
+            if (cell.state == CellState.Burning) return BurningColorFor(cell, grade);
+            return ColorForNonBurning(cell);
+        }
+
+        // 등급 색은 새 필드 없이 기존 불 색에서 고른다: 극한 = igniting(가장 밝은 호박) · 높음 = burning(옛 연소중 색 그대로) ·
+        // 중간 = burning과 smouldering의 중간 · 낮음 = smouldering. 단계마다 휘도가 대략 반으로 줄어 구분된다
+        // (선형 휘도 Y 0.59 / 0.30 / 0.16 / 0.07). smouldering은 옛 잔불 색인데 물이 잔불을 더는 안 만들어 비어 있던 자리를 쓴다.
+        private const float ModerateBlend = 0.5f;
+
+        private Color32 BurningColorFor(in Cell cell, FireIntensityGrade grade)
+        {
+            Color baseColor = grade switch
+            {
+                FireIntensityGrade.Extreme => igniting,
+                FireIntensityGrade.High => burning,
+                FireIntensityGrade.Moderate => Color.Lerp(burning, smouldering, ModerateBlend),
+                _ => smouldering,
+            };
+
+            // 오래 탄 셀일수록 검게. 앞머리만 밝아서 화선이 링으로 보인다.
+            float progress = cell.fuel != null
+                ? 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds)
+                : 0f;
+            return Color.Lerp(baseColor, burnt, progress * burningFadeStrength);
+        }
+
+        private Color32 ColorForNonBurning(in Cell cell)
+        {
             switch (cell.state)
             {
                 case CellState.Igniting: return igniting;
                 case CellState.Burnt: return burnt;
                 case CellState.Suppressed: return suppressed;
                 case CellState.Smouldering: return smouldering;
-
-                case CellState.Burning:
-                    // 오래 탄 셀일수록 검게. 앞머리만 밝아서 화선이 링으로 보인다.
-                    float progress = cell.fuel != null
-                        ? 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds)
-                        : 0f;
-                    return Color.Lerp(burning, burnt, progress * burningFadeStrength);
             }
 
             if (cell.isWater) return water;

@@ -224,9 +224,11 @@ namespace Bushfire.Units
                 // 도로가 아니면 보너스가 없다. 도로면 유닛별 배율을 우선한다.
                 if (onRoad > 1f) terrain = roadMultiplier > 0f ? roadMultiplier : onRoad;
             }
-            // 속도 배율은 여기 한 곳에만 건다. 소방차·불도저·대원·항공기가
-            // 전부 이 함수를 지나므로 여기서 곱하면 전부에 똑같이 걸린다.
-            float step = speedCellsPerSecond * terrain * config.UnitSpeedScale * dt;
+            // 속도 배율은 이 함수와 AdvanceToward 두 곳에만 건다. 소방차·불도저·대원·항공기·스쿠퍼가
+            // 전부 둘 중 하나를 지나므로 여기서 곱하면 전부에 정확히 한 번 걸린다.
+            // 곱하는 값은 전역 배율 × 개발 키 배율(SimConfig.EffectiveUnitSpeedScale)이다. 유닛별 SpeedOf나
+            // 접근자에 또 곱하면 이중 적용이다.
+            float step = speedCellsPerSecond * terrain * config.EffectiveUnitSpeedScale * dt;
 
             if (step >= distance) { Position = target; return true; }
 
@@ -251,7 +253,7 @@ namespace Bushfire.Units
             float distance = delta.magnitude;
             if (distance < 0.01f) return true;
 
-            float rate = speedCellsPerSecond * terrain * config.UnitSpeedScale;
+            float rate = speedCellsPerSecond * terrain * config.EffectiveUnitSpeedScale;
             float step = rate * budgetSeconds;
 
             if (step >= distance)

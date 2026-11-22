@@ -147,7 +147,7 @@ MonoBehaviour:
   suppressionWaterLow: 1.25
   suppressionWaterModerate: 2.5
   suppressionWaterHigh: 6
-  suppressionWaterExtreme: 0
+  suppressionWaterExtreme: 12
   smoulderThreshold: 0.5
   smoulderHeatFraction: 0.12
   smoulderReigniteSeconds: 225
@@ -299,3 +299,4 @@ MonoBehaviour:
   waterPointRadiusCells: 4
   waterPointRefillPerSecond: 900
   ignitionRevenueMultiplier: 6
+  globalSpeedMultiplier: 0.5
