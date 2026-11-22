@@ -388,9 +388,41 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float latWetBlockGameMinutes = 45f;
 
-        [Tooltip("LAT 라인 살수의 수분 상승량. 적셔서 못 붙게 하는 것이 주 효과다.")]
+        [Tooltip("LAT 라인 살수의 수분 상승량. 적셔서 못 붙게 하는 것이 주 효과다. 스쿠퍼의 투하도 이 값을 쓴다.")]
         [Min(0f)]
         [SerializeField] private float latMoistureGain = 60f;
+
+        // ── 스쿠퍼 (물 퍼 오는 고정익) ──────────────────────────────────
+        // ★ 이 절의 수치는 전부 <b>임시</b>다. 적재 6,000L · 순항 100셀/초 · 급수 12초는 2026-11-03에 사용자가 정한 값이고,
+        // 활주 속도와 임차료는 거기서 따라 나온 값이다. 밸런스 벤치를 돌려 정한 것이 아니며 M5 밸런스에서 다시 본다.
+        //
+        // 투하는 LAT과 같은 물 띠 방식이다 — 폭(latLineWidth) · 셀당 물(latLitresPerCell) · 수분 상승(latMoistureGain) ·
+        // 착화 차단 시간(latWetBlockGameMinutes)을 LAT 값 그대로 쓴다. 같은 방식의 같은 값을 두 번 적지 않으려고 스쿠퍼용
+        // 사본을 두지 않았다. 달라지는 것은 한 번에 싣는 양뿐이다 — 셀당 250L면 6,000L는 24칸이고 LAT(15,000L)은 60칸이다.
+        [Tooltip("스쿠퍼 물 탑재량(L). 임시 — M5 밸런스에서 다시 본다. 실제 CL-415급 소방 비행정이 6,000L대다. " +
+                 "투하는 LAT과 같은 물 띠 방식이라 탑재량 ÷ LAT 셀당 물(latLitresPerCell)이 한 번에 긋는 선의 길이다.")]
+        [Min(1f)]
+        [SerializeField] private float scooperWater = 6000f;
+
+        [Tooltip("스쿠퍼 순항 속도(셀/시뮬초). 임시 — M5 밸런스에서 다시 본다. 0이면 공통 기본값(aircraftSpeedCellsPerSecond). " +
+                 "수면을 스칠 때의 활주 속도는 아래 별도 값이다.")]
+        [SerializeField] private float scooperSpeedCellsPerSecond = 100f;
+
+        [Tooltip("스쿠퍼가 수면을 스치며 탱크를 만재까지 채우는 시간(시뮬초). 임시 — M5 밸런스에서 다시 본다. " +
+                 "기지에서 다시 채울 때(긴급 이탈 뒤)도 같은 시간이 든다.")]
+        [Min(0.1f)]
+        [SerializeField] private float scooperScoopSeconds = 12f;
+
+        // 활주 속도 × 급수 시간 = 만재까지 달려야 하는 수면의 길이다. 이 곱이 곧 「충분히 긴 직선 구간」의 정의라서
+        // 구간 최소 길이를 따로 두지 않는다(ScooperMinRunCells). 값은 실제 소방 비행정의 급수 활주(약 410m ≈ 20셀 · 12초)에서 잡았다.
+        [Tooltip("스쿠퍼가 수면을 스치는 활주 속도(셀/시뮬초). 임시 — M5 밸런스에서 다시 본다. 급수 시간 동안 이 속도로 달리므로 " +
+                 "<b>이 값 × 급수 시간이 곧 필요한 직선 수면의 길이</b>(최소 급수 구간)다. 지도에 그만큼 곧은 수면이 없으면 스쿠퍼 명령은 거부된다.")]
+        [Min(0.1f)]
+        [SerializeField] private float scooperSkimSpeedCellsPerSecond = 1.7f;
+
+        [Tooltip("스쿠퍼 시간당 임차료(점수). 임시 — M5 밸런스에서 다시 본다. 헬기처럼 계속 일하는 기체라 출격당이 아니라 시간당이고, " +
+                 "놀려도 나간다. 중형 헬기(140)와 같은 값에서 시작했다.")]
+        [SerializeField] private float scooperHireCostPerGameHour = 140f;
 
         // 헬기는 기지로 안 돌아온다. 가까운 물에서 퍼 올려 바로 되돌아간다.
         // 그래서 왕복 거리가 유일한 제약이고, 계속 일하는 유닛이 된다.
@@ -1885,6 +1917,7 @@ namespace Bushfire.Sim
                 Units.AircraftKind.MediumHeli => mediumHeliSpeedCellsPerSecond,
                 Units.AircraftKind.Seat => seatSpeedCellsPerSecond,
                 Units.AircraftKind.Lat => latSpeedCellsPerSecond,
+                Units.AircraftKind.Scooper => scooperSpeedCellsPerSecond,
                 _ => 0f,
             };
             return own > 0f ? own : AircraftSpeedCellsPerSecond;
@@ -1911,6 +1944,10 @@ namespace Bushfire.Sim
         /// <summary>기체 종류별 재출격 대기(시뮬 초).</summary>
         public float TurnaroundSecondsFor(Units.AircraftKind kind)
         {
+            // 스쿠퍼는 수면에서 채우는 기체라 기지에서 다시 찰 때(긴급 이탈 뒤)도 급수 시간만큼이면 된다.
+            // 재출격 대기 필드를 따로 두지 않는다 — 스쿠퍼의 제약은 기지 대기가 아니라 급수 구간이다.
+            if (kind == Units.AircraftKind.Scooper) return ScooperScoopSeconds;
+
             float gameMinutes = kind switch
             {
                 Units.AircraftKind.LightHeli => lightHeliTurnaroundGameMinutes,
@@ -1930,6 +1967,18 @@ namespace Bushfire.Sim
         public float LatLitresPerCell => Mathf.Max(1f, latLitresPerCell);
         public float LatMoistureGain => Mathf.Max(0f, latMoistureGain);
 
+        // ── 스쿠퍼 (수치는 전부 임시 — 필드 툴팁 참조) ──
+        public float ScooperWater => Mathf.Max(1f, scooperWater);
+        public float ScooperScoopSeconds => Mathf.Max(0.1f, scooperScoopSeconds);
+        public float ScooperSkimSpeedCellsPerSecond => Mathf.Max(0.1f, scooperSkimSpeedCellsPerSecond);
+
+        /// <summary>
+        /// 스쿠퍼가 만재까지 달려야 하는 수면의 길이(셀) = 활주 속도 × 급수 시간. <b>최소 급수 구간 길이의 유일한 정의</b>다 —
+        /// 지도에서 구간을 찾는 쪽(<see cref="FireGrid.ScoopRuns"/>)과 스쿠퍼가 채우는 쪽(<c>Aircraft</c>)이 둘 다 이 값을 읽는다.
+        /// </summary>
+        public float ScooperMinRunCells => ScooperSkimSpeedCellsPerSecond * ScooperScoopSeconds;
+        public float ScooperHireCostPerGameHour => scooperHireCostPerGameHour;
+
         /// <summary>LAT 물 띠가 착화를 막는 시간(시뮬 초).</summary>
         public float LatWetBlockSeconds =>
             Mathf.Max(0f, latWetBlockGameMinutes) * 60f / FireTimeScale;
@@ -1939,12 +1988,16 @@ namespace Bushfire.Sim
         public float ScoopLitresPerSecondFor(Units.AircraftKind kind) => kind switch
         {
             Units.AircraftKind.MediumHeli => Mathf.Max(1f, mediumHeliScoopLitresPerSecond),
+            // 스쿠퍼는 속도가 아니라 급수 시간으로 정해진다 — 탑재량을 그 시간에 채우는 속도(초당 L)가 파생값이다.
+            Units.AircraftKind.Scooper => ScooperWater / ScooperScoopSeconds,
             _ => Mathf.Max(1f, lightHeliScoopLitresPerSecond),
         };
 
         /// <summary>기체 종류별 만재까지 걸리는 시뮬 초. 화면·덤프에 그대로 쓴다.</summary>
         public float ScoopFullSecondsFor(Units.AircraftKind kind)
         {
+            if (kind == Units.AircraftKind.Scooper) return ScooperScoopSeconds;
+
             float capacity = kind == Units.AircraftKind.MediumHeli
                 ? MediumHeliWater : LightHeliWater;
             return capacity / ScoopLitresPerSecondFor(kind);
@@ -2002,6 +2055,7 @@ namespace Bushfire.Sim
         {
             Units.AircraftKind.LightHeli => lightHeliHireCostPerGameHour,
             Units.AircraftKind.MediumHeli => mediumHeliHireCostPerGameHour,
+            Units.AircraftKind.Scooper => scooperHireCostPerGameHour,
             _ => 0f,
         };
 
@@ -2277,6 +2331,10 @@ namespace Bushfire.Sim
                           $"LAT {LatWater:G}L·폭{LatLineWidth}·셀당{LatLitresPerCell:G}L·" +
                           $"대기 {LatTurnaroundGameMinutes:G}분·물띠 {latWetBlockGameMinutes:G}분 / " +
                           $"재조준 반경 {AircraftRetargetRadiusCells:G}");
+
+            sb.AppendLine($"[밸런스] 스쿠퍼(수치 전부 임시): {ScooperWater:G}L · 순항 {AircraftSpeedFor(Units.AircraftKind.Scooper):G}셀/초 · " +
+                          $"급수 {ScooperScoopSeconds:G}초 · 활주 {ScooperSkimSpeedCellsPerSecond:G}셀/초 → 최소 급수 구간 {ScooperMinRunCells:G}셀 · " +
+                          $"임차 {ScooperHireCostPerGameHour:G}/게임시간 · 투하는 LAT 물 띠 방식(폭 {LatLineWidth} · 셀당 {LatLitresPerCell:G}L)");
 
             sb.AppendLine($"[밸런스] 지연제모델: 열감쇠 {RetardantHeatDampFactor:G} / " +
                           $"차단농도 {RetardantBlockConcentration:G}" +

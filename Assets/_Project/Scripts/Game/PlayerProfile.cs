@@ -181,8 +181,14 @@ namespace Bushfire.Game
 
         public int SeatCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.Seat));
 
-        /// <summary>대형 고정익(LAT) 대수. 후반 해금이라 대개 0이다.</summary>
+        /// <summary>대형 공중급수기(LAT) 대수. 후반 해금이라 대개 0이다.</summary>
         public int LatCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.Lat));
+
+        /// <summary>
+        /// 스쿠퍼 대수. 연차 5 해금이라 그전에는 0이다. <b>옛 저장에는 이 품목의 줄이 없어 0으로 읽힌다</b> —
+        /// <see cref="ImportState"/>가 목록에 있는 품목만 복원하고 나머지는 레벨 0이다(저장 형식 번호는 안 바꾼다).
+        /// </summary>
+        public int ScooperCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.Scooper));
 
         /// <summary>소방차 1대당 추가 탱크 용량(L).</summary>
         public float WaterCapacityBonus => TotalEffect(UpgradeKind.TankCapacity);
@@ -209,6 +215,8 @@ namespace Bushfire.Game
             UpgradeKind.LightHeli => $"경헬기 {LightHeliCount}기",
             UpgradeKind.MediumHeli => $"중형 헬기 {MediumHeliCount}기",
             UpgradeKind.Seat => $"SEAT {SeatCount}기",
+            UpgradeKind.Lat => $"대형 공중급수기 {LatCount}기",
+            UpgradeKind.Scooper => $"스쿠퍼 {ScooperCount}기",
             UpgradeKind.TankCapacity =>
                 $"탱크 {config.TruckWaterCapacity + WaterCapacityBonus:N0}L",
             UpgradeKind.SprayRate =>

@@ -32,6 +32,10 @@ namespace Bushfire.Render
                  "돌아간 것을 못 잡는다.")]
         [SerializeField] private Mesh fireTruckMesh;
 
+        [Tooltip("스쿠퍼 몸통 메시(Art/Models/ScooperAircraft). Setup Prototype Scene · Wire Unit Meshes가 꽂는다.\n" +
+                 "비어 있으면 임시 상자로 그리고 경고한다 — Validate Assets가 씬 파일에서 이 참조가 빠진 것을 잡는다.")]
+        [SerializeField] private Mesh scooperMesh;
+
         [Tooltip("적재량 게이지의 길이 기준(셀). 예전 유닛 사각형의 한 변이었다.")]
         [SerializeField] private int unitMarkerSize = 3;
 
@@ -342,7 +346,7 @@ namespace Bushfire.Render
             // 안 두는 이유 — 메시는 ScriptableObject가 아니라 t:Mesh 검색이 패키지
             // 메시까지 잡는다. 비어 있으면 UnitModels가 옛 상자로 그리고 경고하며,
             // Validate Assets가 씬 파일의 참조를 따로 본다.
-            unitModels.Bind(palette, fireTruckMesh);
+            unitModels.Bind(palette, fireTruckMesh, scooperMesh);
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
@@ -1337,7 +1341,7 @@ namespace Bushfire.Render
 #if UNITY_EDITOR
         /// <summary>씬 생성 전용. SerializedProperty를 거치지 않고 필드에 직접 대입한다.</summary>
         public void EditorWire(FirePalette firePalette, TreeLibrary library = null,
-                               Mesh truckMesh = null)
+                               Mesh truckMesh = null, Mesh scooperAircraftMesh = null)
         {
             palette = firePalette;
 
@@ -1347,6 +1351,9 @@ namespace Bushfire.Render
 
             // 소방차 메시도 같은 이유로 씬에 박는다. 폴백이 아예 없으므로 더 그렇다.
             if (truckMesh != null) fireTruckMesh = truckMesh;
+
+            // 스쿠퍼 메시도 같다. 빠지면 임시 상자로 그린다.
+            if (scooperAircraftMesh != null) scooperMesh = scooperAircraftMesh;
         }
 
         /// <summary>씬 생성 후 검증용.</summary>
@@ -1354,6 +1361,9 @@ namespace Bushfire.Render
 
         /// <summary>씬 생성 후 검증용. 비어 있으면 게임이 옛 상자 메시로 소방차를 그린다.</summary>
         public bool HasFireTruckMesh => fireTruckMesh != null;
+
+        /// <summary>씬 생성 후 검증용. 비어 있으면 게임이 임시 상자로 스쿠퍼를 그린다.</summary>
+        public bool HasScooperMesh => scooperMesh != null;
 #endif
 
         private void OnDestroy()

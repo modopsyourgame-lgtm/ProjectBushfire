@@ -9,11 +9,14 @@ namespace Bushfire.Units
     ///
     ///   헬기(경·중형) — 물. 가까운 수면에서 퍼 올려 계속 왕복한다. 지속 유닛.
     ///   SEAT          — 지연제. 선으로 뿌려 안 탄 곳을 못 타게 한다.
-    ///   LAT           — 물. 선으로 대량 살수해 화선을 적신다. 판당 두세 번의 결정타.
+    ///   LAT           — 물(상점·화면 이름은 「대형 공중급수기」). 선으로 대량 살수해 화선을 적신다.
+    ///                   한 번 긋고 기지로 돌아가 재적재한다. 판당 두세 번의 결정타.
+    ///   Scooper       — 물. 선을 한 번 받으면 가까운 강의 곧은 구간을 스치며 스스로 급수해
+    ///                   같은 선에 되풀이해 투하한다. 취소하거나 판이 끝날 때까지 기지로 안 돌아간다.
     ///
     /// 새 기종은 반드시 끝에 추가할 것.
     /// </summary>
-    public enum AircraftKind { LightHeli, MediumHeli, Seat, Lat }
+    public enum AircraftKind { LightHeli, MediumHeli, Seat, Lat, Scooper }
 
     /// <summary>HUD에 그대로 찍히는 항공기 상태.</summary>
     public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading, Scooping }
@@ -46,6 +49,15 @@ namespace Bushfire.Units
         private bool standingOrder;
         private Vector2Int waterTarget;
 
+        // ── 스쿠퍼 ──────────────────────────────────────────────────
+        // 선 하나를 받으면 「선에 투하 → 급수 구간 활주 → 다시 선」을 되풀이한다. 상태는 AircraftActivity를 그대로 쓴다:
+        //   Outbound  투하 선의 다음 칸으로 날아간다     Dropping  선을 따라 뿌린다
+        //   Scooping  급수 구간으로 날아가 수면을 스치며 채운다 (skimming이 참인 동안이 활주)
+        //   Returning/Loading  취소(긴급 이탈) 뒤 기지로 돌아가 다시 찬다
+        private ScoopRun scoopRun;          // 지금 향하는 급수 구간. 들어가는 끝이 start다
+        private bool skimming;              // 구간 안에서 수면을 스치는 중
+        private bool sprayedThisPass;       // 이번 투하 구간에서 한 칸이라도 뿌렸는지 — 출격 집계용
+
         /// <summary>남은 적재량(L). 물이거나 지연제다.</summary>
         public float Load { get; private set; }
 
@@ -77,10 +89,34 @@ namespace Bushfire.Units
         public bool CarriesRetardant => kind == AircraftKind.Seat;
 
         /// <summary>선으로 뿌리는 기체인지. 우드래그를 받는 쪽이다.</summary>
-        public bool UsesLine => kind is AircraftKind.Seat or AircraftKind.Lat;
+        public bool UsesLine => kind is AircraftKind.Seat or AircraftKind.Lat or AircraftKind.Scooper;
 
-        /// <summary>수면에서 퍼 올리는 기체인지. 기지로 안 돌아간다.</summary>
+        /// <summary>수면에서 퍼 올리는 헬기인지. 기지로 안 돌아간다. 스쿠퍼는 <see cref="IsScooper"/>가 따로 가른다.</summary>
         public bool ScoopsWater => kind is AircraftKind.LightHeli or AircraftKind.MediumHeli;
+
+        /// <summary>
+        /// 스쿠퍼인지. 선을 되풀이해 투하하고 곧은 수면 구간을 스치며 급수한다.
+        /// 선 기체지만 한 번 긋고 기지로 돌아가는 SEAT·LAT과 다르다 — 그 가름이 이 값 하나다.
+        /// </summary>
+        public bool IsScooper => kind == AircraftKind.Scooper;
+
+        /// <summary>기지(주기 자리)에 서 있는지. 강풍이 이륙만 막는다는 것을 가를 때 쓴다.</summary>
+        public bool AtBase => Vector2.Distance(Position, basePosition) < 1f;
+
+        /// <summary>
+        /// 수면을 스치는 중인지(급수 구간 안을 활주하는 동안). 렌더러가 이 동안 고도를 낮추고 수면에 물보라를 낸다.
+        /// 구간으로 날아가는 동안이나 다 차서 다시 오르는 동안은 거짓이다.
+        /// </summary>
+        public bool IsSkimming => skimming;
+
+        /// <summary>
+        /// 급수 구간 입구까지 남은 거리(셀). 구간으로 날아가는 중이 아니면 <see cref="float.MaxValue"/>.
+        /// 렌더러가 입구에 닿기 전에 미리 고도를 낮추려고 읽는다 — 순항 속도가 빨라 닿은 뒤에 내려오면 이미 활주가 시작돼 있다.
+        /// </summary>
+        public float ScoopEntryDistance =>
+            IsScooper && Activity == AircraftActivity.Scooping && !skimming
+                ? Vector2.Distance(Position, scoopRun.start)
+                : float.MaxValue;
 
         public Aircraft(AircraftKind kind, Vector2 basePosition, SimConfig config,
                         string label = null)
@@ -94,6 +130,7 @@ namespace Bushfire.Units
                 AircraftKind.LightHeli => config.LightHeliWater,
                 AircraftKind.MediumHeli => config.MediumHeliWater,
                 AircraftKind.Lat => config.LatWater,
+                AircraftKind.Scooper => config.ScooperWater,
                 _ => config.SeatRetardant,
             };
             Load = Capacity;
@@ -102,7 +139,8 @@ namespace Bushfire.Units
             {
                 AircraftKind.LightHeli => "경헬기",
                 AircraftKind.MediumHeli => "중형 헬기",
-                AircraftKind.Lat => "LAT",
+                AircraftKind.Lat => "대형 공중급수기",
+                AircraftKind.Scooper => "스쿠퍼",
                 _ => "SEAT",
             };
         }
@@ -126,8 +164,25 @@ namespace Bushfire.Units
                 string load = CarriesRetardant
                     ? $"지연제 {Load:F0}L" : $"물 {Load:F0}L";
 
-                if (WindGrounded && Activity is AircraftActivity.Idle or AircraftActivity.Outbound)
+                // 스쿠퍼는 선을 되풀이하는 동안 계속 떠 있다 — 강풍은 이륙만 막으므로 기지에 서 있을 때만 「이륙 불가」다.
+                if (WindGrounded && Activity is AircraftActivity.Idle or AircraftActivity.Outbound &&
+                    (!IsScooper || AtBase))
                     return $"이륙 불가 — {IdleReason} · {load}";
+
+                // 스쿠퍼: 선을 받은 동안은 「투하 → 급수 → 투하」를 되풀이하는 중이라고 적는다.
+                if (IsScooper && hasTarget)
+                {
+                    switch (Activity)
+                    {
+                        case AircraftActivity.Outbound:
+                            return $"투하 선으로 이동 → ({OrderTarget.x},{OrderTarget.y}) · {load} · 반복 중";
+                        case AircraftActivity.Dropping:
+                            return $"라인 살수 중 ({OrderTarget.x},{OrderTarget.y}) · {load} · 반복 중";
+                        case AircraftActivity.Scooping:
+                            return (skimming ? "수면 활주 급수 중" : "급수 구간으로 이동 중") +
+                                   $" · 물 {Load:F0}/{Capacity:F0}L · 반복 중";
+                    }
+                }
 
                 return Activity switch
                 {
@@ -193,12 +248,23 @@ namespace Bushfire.Units
             planIndex = 0;
             hasTarget = plannedLine.Count > 0;
 
+            // 스쿠퍼는 이 선을 취소할 때까지 되풀이한다(선을 쥔 동안 hasTarget이 참이다). 새 선이 오면 하던
+            // 급수·투하 구간은 버리고 새 선의 처음부터다.
+            if (IsScooper)
+            {
+                skimming = false;
+                sprayedThisPass = false;
+            }
+
             // 재정비 중이면 예약만 해 둔다. 이유는 OrderDrop 주석 참조.
             if (Activity != AircraftActivity.Loading)
                 Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
         }
 
-        /// <summary>플레이어의 긴급 이탈. 항공기는 기지로 돌아간다.</summary>
+        /// <summary>
+        /// 플레이어의 긴급 이탈. 항공기는 기지로 돌아간다.
+        /// 스쿠퍼에게는 이것이 <b>반복 투하의 취소</b>다 — 선을 접고 기지로 돌아가 다시 찬 뒤 새 명령을 기다린다.
+        /// </summary>
         public override void OrderEmergencyRetreat(FireGrid grid, SimConfig config)
         {
             if (Lost) return;
@@ -207,6 +273,8 @@ namespace Bushfire.Units
             planIndex = 0;
             hasTarget = false;
             standingOrder = false;
+            skimming = false;
+            sprayedThisPass = false;
             Activity = AircraftActivity.Returning;
         }
 
@@ -224,7 +292,10 @@ namespace Bushfire.Units
             {
                 case AircraftActivity.Outbound: TickOutbound(dt, grid, config); break;
                 case AircraftActivity.Dropping: TickDrop(dt, grid, config); break;
-                case AircraftActivity.Scooping: TickScoop(dt, grid, config); break;
+                case AircraftActivity.Scooping:
+                    if (IsScooper) TickSkim(dt, grid, config);
+                    else TickScoop(dt, grid, config);
+                    break;
                 case AircraftActivity.Returning: TickReturn(dt, grid, config); break;
                 case AircraftActivity.Loading: TickLoad(dt, config); break;
                 default:
@@ -309,6 +380,9 @@ namespace Bushfire.Units
             {
                 if (planIndex >= plannedLine.Count || Load <= 0f)
                 {
+                    // 스쿠퍼는 선을 그대로 두고 물을 다시 퍼 온다. SEAT·LAT은 선을 접고 기지로 돌아간다.
+                    if (IsScooper) { EndScooperPass(grid, config); return; }
+
                     hasTarget = false;
                     Activity = AircraftActivity.Returning;
                     return;
@@ -318,8 +392,30 @@ namespace Bushfire.Units
                 if (!AdvanceToward(CellCenter(cell), SpeedOf(config), 1f, ref budget, config)) return;
 
                 SprayLineCell(cell, grid, config);
+                sprayedThisPass = true;
                 planIndex++;
             }
+        }
+
+        /// <summary>
+        /// 스쿠퍼의 투하 구간이 끝났다 — 선 끝까지 갔거나 탱크가 비었다. 선은 그대로 두고 급수하러 간다.
+        ///
+        /// <b>선 끝까지 갔으면 처음으로 감는다.</b> 탱크가 선보다 먼저 비면(250L × 24칸 = 6,000L) 다음 투하는 멈춘
+        /// 칸에서 이어 가므로 여러 번에 걸쳐 선 전체를 덮고, 그다음에 처음부터 다시 돈다. 선이 짧아 탱크가 남은 채로
+        /// 끝났으면 모자란 만큼만 채우고(활주가 그만큼 짧다) 처음부터 다시 뿌린다. 같은 칸에 연달아 다시 뿌리는 일은
+        /// 없다 — 어느 쪽이든 사이에 급수가 끼므로 이미 뿌린 칸에 바로 되풀이하지 않는다.
+        ///
+        /// 출격은 <b>뿌린 구간 하나</b>가 한 번이다(헬기가 물 한 번 붓는 것을 한 번으로 세는 것과 같다) —
+        /// 한 칸도 못 뿌리고 끝난 구간은 세지 않는다.
+        /// </summary>
+        private void EndScooperPass(FireGrid grid, SimConfig config)
+        {
+            if (sprayedThisPass) Sorties++;
+            sprayedThisPass = false;
+
+            if (planIndex >= plannedLine.Count) planIndex = 0;
+
+            BeginRefill(grid, config);
         }
 
         /// <summary>선의 한 칸에 뿌린다 — 지연제는 폭만큼 <c>ApplyRetardant</c>, LAT는 <c>DropWaterLine</c>.</summary>
@@ -364,7 +460,7 @@ namespace Bushfire.Units
             return d.sqrMagnitude < 0.01f ? Vector2.right : d.normalized;
         }
 
-        /// <summary>물을 채우러 간다. 헬기는 가까운 수면, 고정익은 기지다.</summary>
+        /// <summary>물을 채우러 간다. 헬기는 가까운 수면, 스쿠퍼는 가까운 급수 구간, 다른 고정익은 기지다.</summary>
         private void BeginRefill(FireGrid grid, SimConfig config)
         {
             if (ScoopsWater && grid.TryFindNearestWater(Position, out Vector2Int water))
@@ -374,7 +470,64 @@ namespace Bushfire.Units
                 return;
             }
 
+            if (IsScooper)
+            {
+                if (grid.TryFindScoopRun(Position, config.ScooperMinRunCells, out scoopRun))
+                {
+                    skimming = false;
+                    waterTarget = new Vector2Int(Mathf.FloorToInt(scoopRun.start.x), Mathf.FloorToInt(scoopRun.start.y));
+                    Activity = AircraftActivity.Scooping;
+                    return;
+                }
+
+                // 급수 구간이 없다. 명령을 받을 때 이미 걸렀으니(UnitManager.CommandAerialLine) 여기 오는 일은 없어야 한다 —
+                // 지도가 바뀌는 판 중간이 아니면. 물 없이 선을 되풀이할 수는 없으므로 선을 접고 기지로 돌아간다.
+                plannedLine.Clear();
+                planIndex = 0;
+                hasTarget = false;
+                standingOrder = false;
+            }
+
             Activity = AircraftActivity.Returning;
+        }
+
+        /// <summary>
+        /// 스쿠퍼의 급수. 구간 입구까지 순항 속도로 날아가 수면에 내려앉아(고도는 렌더러가 낮춘다) 구간을 따라 활주하며 채운다.
+        ///
+        /// <b>채우는 양은 시간이 아니라 달린 거리에 비례한다</b> — 최소 구간 길이(활주 속도 × 급수 시간)를 다 달리면 만재다.
+        /// 활주 속도에 <c>UnitSpeedScale</c> 같은 배율이 걸려도 「구간을 달리면 찬다」가 그대로여야 해서다. 배율 1에서는 정확히
+        /// 급수 시간(12초)이다. 이미 물이 있으면(선 끝에서 남은 채 온 경우) 모자란 만큼만 달리고 다 차면 구간 끝을 기다리지 않고 오른다.
+        /// </summary>
+        private void TickSkim(float dt, FireGrid grid, SimConfig config)
+        {
+            if (!skimming)
+            {
+                // 구간 입구까지 순항으로. 닿은 틱의 남은 시간은 버린다(한 틱 이하다).
+                if (MoveToward(scoopRun.start, SpeedOf(config), dt, grid, config, false))
+                    skimming = true;
+                return;
+            }
+
+            float budget = dt;
+            Vector2 before = Position;
+            bool reachedEnd = AdvanceToward(scoopRun.end, config.ScooperSkimSpeedCellsPerSecond, 1f, ref budget, config);
+
+            float travelled = Vector2.Distance(before, Position);
+            Load = Mathf.Min(Capacity, Load + Capacity * travelled / config.ScooperMinRunCells);
+
+            // HUD가 「언제 다시 뜨나」로 읽는다 — 헬기 급수와 같은 의미의 게임 분.
+            float rate = config.ScoopLitresPerSecondFor(kind);
+            ReadyInGameMinutes = (Capacity - Load) / rate * config.FireTimeScale / 60f;
+
+            // 구간 끝에 닿았는데 덜 찼다면 구간이 최소 길이보다 짧은 것이다 — 구간 목록이 그럴 수 없게 만들지만,
+            // 부동소수 오차로 만재 직전에 끝날 수 있어 만재로 맞춘다.
+            if (!reachedEnd && Load < Capacity - 0.001f * Capacity) return;
+
+            Load = Capacity;
+            ReadyInGameMinutes = 0f;
+            skimming = false;
+            Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;
+            IdleReason = hasTarget ? "" : "명령 없음";
         }
 
         private void TickScoop(float dt, FireGrid grid, SimConfig config)
@@ -417,7 +570,10 @@ namespace Bushfire.Units
             if (reloadTimer > 0f) return;
 
             Load = Capacity;
-            if (UsesLine) Sorties++;       // 고정익은 한 번 나갔다 오는 것이 출격이다
+
+            // 고정익은 한 번 나갔다 오는 것이 출격이다. 스쿠퍼는 기지로 돌아오지 않고 뿌린 구간마다 세므로
+            // (EndScooperPass) 여기서 또 세면 취소 뒤 재적재마다 한 번씩 부풀어 오른다.
+            if (UsesLine && !IsScooper) Sorties++;
 
             // 정비 중에 받아 둔 목표가 있으면 바로 나간다.
             Activity = hasTarget ? AircraftActivity.Outbound : AircraftActivity.Idle;

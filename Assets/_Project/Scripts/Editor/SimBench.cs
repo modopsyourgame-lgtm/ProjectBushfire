@@ -3679,7 +3679,7 @@ namespace Bushfire.EditorTools
         /// 모서리를 정확히 지날 때 한 번으로 세어져 멀쩡한 면도 뚫린 것처럼 나온다 —
         /// 실제로 구 메시에서 자오선을 따라 그 무늬가 나왔다.
         /// </summary>
-        private static int CountBoundaryEdges(Mesh mesh)
+        internal static int CountBoundaryEdges(Mesh mesh)
         {
             Vector3[] verts = mesh.vertices;
             int[] tris = mesh.triangles;

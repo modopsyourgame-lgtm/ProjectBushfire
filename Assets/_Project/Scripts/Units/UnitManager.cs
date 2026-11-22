@@ -981,7 +981,7 @@ namespace Bushfire.Units
 
         /// <summary>
         /// <summary>
-        /// 선으로 뿌리는 기체(SEAT·LAT)가 선택돼 있는지. 우드래그의 의미를 가른다.
+        /// 선으로 뿌리는 기체(SEAT·대형 공중급수기·스쿠퍼)가 선택돼 있는지. 우드래그의 의미를 가른다.
         /// </summary>
         public bool HasLineAircraftSelected
         {
@@ -999,25 +999,56 @@ namespace Bushfire.Units
         /// 같은 드래그지만 싣는 것이 다르다 — SEAT는 지연제라 안 탄 곳을 못 타게 하고,
         /// LAT는 물이라 지금 타는 화선을 적신다. 그래서 어디에 긋느냐도 달라진다.
         /// 방화선과 달리 불 위를 지나도 거부하지 않는다.
+        ///
+        /// <b>스쿠퍼는 곧은 수면 구간이 지도에 있어야 선을 받는다.</b> 없으면 스쿠퍼만 거부하고 이유를
+        /// <paramref name="refusal"/>에 돌려준다 — 같이 고른 SEAT·대형 공중급수기는 그대로 받는다. 거부는 명령이
+        /// 아니므로 돌려주는 메시지에 안 든다(부른 쪽이 메시지가 있을 때만 「명령 냄」으로 센다).
         /// </summary>
-        public string CommandAerialLine(IReadOnlyList<Vector2Int> cells)
+        public string CommandAerialLine(FireGrid grid, IReadOnlyList<Vector2Int> cells, out string refusal)
         {
+            refusal = null;
             var messages = new List<string>();
+            bool scooperRefused = false;
 
             foreach (Unit unit in selected)
             {
                 if (unit is not Aircraft { Lost: false, UsesLine: true } craft) continue;
 
+                if (craft.IsScooper && grid.ScoopRuns(config.ScooperMinRunCells).Count == 0)
+                {
+                    scooperRefused = true;
+                    continue;
+                }
+
                 bool waiting = craft.Activity == AircraftActivity.Loading;
                 craft.OrderLine(cells);
 
-                string what = craft.CarriesRetardant ? "지연제 살포" : "라인 살수";
+                string what = craft.CarriesRetardant ? "지연제 살포"
+                    : craft.IsScooper ? "라인 살수를 되풀이(급수 → 투하)"
+                    : "라인 살수";
                 messages.Add(waiting
                     ? $"{craft.Name}: {cells.Count}셀 예약 — {craft.ReadyInGameMinutes:F0}분 뒤 출격"
                     : $"{craft.Name}: {cells.Count}셀 {what}");
             }
 
+            if (scooperRefused) refusal = ScooperRefusal(grid);
+
             return messages.Count > 0 ? string.Join(" / ", messages) : null;
+        }
+
+        /// <summary>
+        /// 스쿠퍼 명령을 거부하는 이유 한 줄 — 화면에 그대로 뜬다. 수면이 아예 없는 지도와, 수면은 있으나 곧게
+        /// 이어진 곳이 모자란 지도를 갈라 적는다(전자는 지도의 문제, 후자는 하천이 너무 굽은 것이다).
+        /// </summary>
+        private string ScooperRefusal(FireGrid grid)
+        {
+            float need = config.ScooperMinRunCells;
+            float longest = grid.LongestStraightWater();
+
+            return longest <= 0f
+                ? "스쿠퍼 명령 거부 — 이 지도에는 물을 퍼 올릴 수면(강·호수)이 없다."
+                : $"스쿠퍼 명령 거부 — 물을 퍼 올리려면 수면이 곧게 {need:F1}셀 이상 이어진 구간이 있어야 하는데, " +
+                  $"이 지도에서 가장 긴 곧은 수면은 {longest:F1}셀이다.";
         }
 
         /// 우드래그. 선택된 유닛에게 그 경로를 방화선으로 파게 한다.
@@ -1146,6 +1177,7 @@ namespace Bushfire.Units
             AddAircraft(AircraftKind.MediumHeli, profile.MediumHeliCount, basePosition);
             AddAircraft(AircraftKind.Seat, profile.SeatCount, basePosition);
             AddAircraft(AircraftKind.Lat, profile.LatCount, basePosition);
+            AddAircraft(AircraftKind.Scooper, profile.ScooperCount, basePosition);
         }
 
         /// <summary>
@@ -1204,7 +1236,8 @@ namespace Bushfire.Units
                 {
                     AircraftKind.LightHeli => "경헬기",
                     AircraftKind.MediumHeli => "중형 헬기",
-                    AircraftKind.Lat => "LAT",
+                    AircraftKind.Lat => "대형 공중급수기",
+                    AircraftKind.Scooper => "스쿠퍼",
                     _ => "SEAT",
                 };
                 string label = count > 1 ? $"{baseName} {i + 1}" : baseName;

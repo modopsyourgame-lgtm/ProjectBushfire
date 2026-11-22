@@ -181,7 +181,8 @@ namespace Bushfire.EditorTools
             // SerializedProperty를 쓰지 않고 필드에 직접 대입한다.
             gridRenderer.EditorWire(palette,
                 AssetDatabase.LoadAssetAtPath<TreeLibrary>(TreeLibraryPath),
-                LoadTruckMeshOrWarn());
+                LoadTruckMeshOrWarn(),
+                LoadScooperMeshOrWarn());
             runner.EditorWire(config, gridRenderer, camera, shop);
             EditorUtility.SetDirty(gridRenderer);
             EditorUtility.SetDirty(runner);
@@ -214,13 +215,14 @@ namespace Bushfire.EditorTools
                 return;
             }
 
-            if (runner.IsFullyWired && gridRenderer.HasPalette && gridRenderer.HasFireTruckMesh)
-                Debug.Log("[ProjectBushfire] 프로토타입 씬 생성 완료. 저장된 씬에서 참조 5개 재확인됨. " +
+            if (runner.IsFullyWired && gridRenderer.HasPalette && gridRenderer.HasFireTruckMesh &&
+                gridRenderer.HasScooperMesh)
+                Debug.Log("[ProjectBushfire] 프로토타입 씬 생성 완료. 저장된 씬에서 참조 6개 재확인됨. " +
                           "Play를 눌러 좌클릭하면 착화한다.");
             else
                 Debug.LogError("[ProjectBushfire] 저장된 씬에 빈 참조가 남았다 — " +
                                $"runner:{runner.IsFullyWired} palette:{gridRenderer.HasPalette} " +
-                               $"fireTruckMesh:{gridRenderer.HasFireTruckMesh}");
+                               $"fireTruckMesh:{gridRenderer.HasFireTruckMesh} scooperMesh:{gridRenderer.HasScooperMesh}");
         }
 
         /// <summary>
@@ -233,6 +235,16 @@ namespace Bushfire.EditorTools
             if (mesh == null)
                 Debug.LogWarning($"[ProjectBushfire] {UnitModelImport.TruckModelPath} 에서 메시를 못 읽었다. " +
                                  "씬에 소방차 메시가 안 꽂힌다.");
+            return mesh;
+        }
+
+        /// <summary>스쿠퍼 메시 애셋. 없으면 경고하고 null — 게임은 임시 상자로 그리고 Validate Assets가 씬의 빈 참조를 잡는다.</summary>
+        private static Mesh LoadScooperMeshOrWarn()
+        {
+            Mesh mesh = UnitModelImport.LoadScooperMesh();
+            if (mesh == null)
+                Debug.LogWarning($"[ProjectBushfire] {UnitModelImport.ScooperModelPath} 에서 메시를 못 읽었다. " +
+                                 "씬에 스쿠퍼 메시가 안 꽂힌다.");
             return mesh;
         }
 
@@ -254,7 +266,8 @@ namespace Bushfire.EditorTools
             }
 
             Mesh mesh = LoadTruckMeshOrWarn();
-            if (mesh == null)
+            Mesh scooperAircraftMesh = LoadScooperMeshOrWarn();
+            if (mesh == null || scooperAircraftMesh == null)
             {
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 return;
@@ -272,7 +285,7 @@ namespace Bushfire.EditorTools
                 return;
             }
 
-            gridRenderer.EditorWire(palette, truckMesh: mesh);
+            gridRenderer.EditorWire(palette, truckMesh: mesh, scooperAircraftMesh: scooperAircraftMesh);
             EditorUtility.SetDirty(gridRenderer);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -281,10 +294,11 @@ namespace Bushfire.EditorTools
             // 디스크에서 다시 열어 확인한다. 대입이 조용히 null로 저장된 적이 있다.
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             var reloaded = Object.FindFirstObjectByType<FireGridRenderer>();
-            bool wired = reloaded != null && reloaded.HasFireTruckMesh;
+            bool wired = reloaded != null && reloaded.HasFireTruckMesh && reloaded.HasScooperMesh;
 
-            Debug.Log($"[ProjectBushfire] {ScenePath} 에 소방차 메시를 꽂았다 — " +
-                      $"다시 연 씬에서 fireTruckMesh {(wired ? "있음" : "없음 ✘")}");
+            Debug.Log($"[ProjectBushfire] {ScenePath} 에 소방차·스쿠퍼 메시를 꽂았다 — 다시 연 씬에서 " +
+                      $"fireTruckMesh {(reloaded != null && reloaded.HasFireTruckMesh ? "있음" : "없음 ✘")} · " +
+                      $"scooperMesh {(reloaded != null && reloaded.HasScooperMesh ? "있음" : "없음 ✘")}");
             if (!wired && Application.isBatchMode) EditorApplication.Exit(1);
         }
 

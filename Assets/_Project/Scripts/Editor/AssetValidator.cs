@@ -498,8 +498,20 @@ namespace Bushfire.EditorTools
                   $"서브메시 {stationMesh.subMeshCount} · 규약 문제 {stationProblems.Count}건 (아직 안 그린다 — 씬 참조 검사 없음)"
                 : $"소방서 메시 {UnitModelImport.StationModelPath} — 못 읽었다");
 
+            // 스쿠퍼 메시. 같은 규약 검사에 열린 모서리 0까지 본다(24개 부품이 전부 닫힌 셸이다).
+            // 소방서와 달리 이것은 그려지므로 아래에서 씬 참조도 소방차와 같은 방식으로 본다.
+            var scooperDetail = new StringBuilder();
+            List<string> scooperProblems = UnitModelImport.CheckScooperModel(scooperDetail);
+            foreach (string problem in scooperProblems)
+                problems.Add($"스쿠퍼 메시: {problem}");
+
+            Mesh scooperMesh = UnitModelImport.LoadScooperMesh();
+            notes.Add(scooperMesh != null
+                ? $"스쿠퍼 메시 {UnitModelImport.ScooperModelPath} — 삼각형 {scooperMesh.triangles.Length / 3} · " +
+                  $"서브메시 {scooperMesh.subMeshCount} · 규약 문제 {scooperProblems.Count}건"
+                : $"스쿠퍼 메시 {UnitModelImport.ScooperModelPath} — 못 읽었다");
+
             // ── 씬 참조 ──
-            string guid = AssetDatabase.AssetPathToGUID(UnitModelImport.TruckModelPath);
             string fullScenePath = Path.GetFullPath(ScenePath);
 
             if (!File.Exists(fullScenePath))
@@ -508,29 +520,55 @@ namespace Bushfire.EditorTools
                 return;
             }
 
-            // 씬 YAML에서 FireGridRenderer 블록의 fireTruckMesh 줄만 본다. 다른 컴포넌트에
-            // 같은 guid가 있어도(없어야 하지만) 그것으로 통과시키지 않는다.
+            CheckSceneMeshReference(fullScenePath, "fireTruckMesh", UnitModelImport.TruckModelPath, mesh,
+                                    "소방차", "옛 상자 메시", problems, notes);
+            CheckSceneMeshReference(fullScenePath, "scooperMesh", UnitModelImport.ScooperModelPath, scooperMesh,
+                                    "스쿠퍼", "임시 상자", problems, notes);
+        }
+
+        /// <summary>
+        /// 씬 YAML에서 FireGridRenderer 블록의 <paramref name="field"/> 줄이 그 OBJ의 guid <b>와 그 안의 메시 fileID</b>를
+        /// 가리키는지 본다. 다른 컴포넌트에 같은 guid가 있어도(없어야 하지만) 그것으로 통과시키지 않는다.
+        /// 소방차와 스쿠퍼가 같은 검사를 지난다 — 「조용히 대체품으로 돌아간」 상태를 두 겹으로 막는 두 번째 겹이다.
+        ///
+        /// guid만 맞고 fileID가 틀린 줄(손으로 고치다 틀린 경우)은 유니티가 참조를 못 찾아 null로 읽는다 — 줄은 있고 guid도
+        /// 맞는데 게임은 대체품으로 그린다. 그래서 fileID까지 본다.
+        /// </summary>
+        private static void CheckSceneMeshReference(string fullScenePath, string field, string modelPath, Mesh mesh,
+                                                    string label, string fallbackName,
+                                                    List<string> problems, List<string> notes)
+        {
+            string guid = AssetDatabase.AssetPathToGUID(modelPath);
+
+            // 메시의 지역 fileID. 못 읽으면(메시가 없다는 문제는 위에서 이미 올렸다) guid만 본다.
+            string fileIdText = null;
+            if (mesh != null &&
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mesh, out string meshGuid, out long localId) &&
+                meshGuid == guid)
+                fileIdText = "fileID: " + localId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",";
+
             bool inRenderer = false, wired = false, fieldSeen = false;
             foreach (string line in File.ReadLines(fullScenePath))
             {
                 if (line.StartsWith("--- !u!")) inRenderer = false;
                 if (line.Contains("m_EditorClassIdentifier:") && line.Contains("Bushfire.Render.FireGridRenderer"))
                     inRenderer = true;
-                if (!inRenderer || !line.TrimStart().StartsWith("fireTruckMesh:")) continue;
+                if (!inRenderer || !line.TrimStart().StartsWith(field + ":")) continue;
 
                 fieldSeen = true;
-                wired = !string.IsNullOrEmpty(guid) && line.Contains(guid);
+                wired = !string.IsNullOrEmpty(guid) && line.Contains(guid) &&
+                        (fileIdText == null || line.Contains(fileIdText));
                 break;
             }
 
             if (wired)
-                notes.Add("씬 FirePrototype.unity — FireGridRenderer.fireTruckMesh가 그 OBJ를 가리킨다");
+                notes.Add($"씬 FirePrototype.unity — FireGridRenderer.{field}가 그 OBJ를 가리킨다");
             else if (!fieldSeen)
-                problems.Add("씬의 FireGridRenderer에 fireTruckMesh 줄이 없다 — 게임이 옛 상자 메시로 소방차를 그린다. " +
+                problems.Add($"씬의 FireGridRenderer에 {field} 줄이 없다 — 게임이 {fallbackName}로 {label}를 그린다. " +
                              "Tools > ProjectBushfire > Wire Unit Meshes를 돌릴 것.");
             else
-                problems.Add("씬의 FireGridRenderer.fireTruckMesh가 비었거나 다른 애셋을 가리킨다 — " +
-                             "게임이 옛 상자 메시로 소방차를 그린다. Wire Unit Meshes를 돌릴 것.");
+                problems.Add($"씬의 FireGridRenderer.{field}가 비었거나 다른 애셋을 가리킨다 — " +
+                             $"게임이 {fallbackName}로 {label}를 그린다. Wire Unit Meshes를 돌릴 것.");
         }
 
         private static void ValidateShopCatalog(List<string> problems, List<string> notes)

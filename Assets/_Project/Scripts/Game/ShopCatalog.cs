@@ -25,8 +25,10 @@ namespace Bushfire.Game
         MediumHeli,
         Seat,
         Lat,
+        /// <summary>스쿠퍼 1기 — 곧은 수면을 스치며 스스로 급수해 같은 선에 되풀이해 투하한다. 연차 5 해금. 수치 임시.</summary>
+        Scooper,
 
-        // ── 새 항목은 반드시 여기, 끝(Lat 뒤)에 붙일 것 ─────────────
+        // ── 새 항목은 반드시 여기, 끝(Scooper 뒤)에 붙일 것 ─────────────
         // 애셋은 이 열거형을 정수로 저장한다. 중간에 끼워 넣으면 그 뒤 품목이
         // 전부 한 칸씩 밀려 다른 것으로 읽힌다. 실제로 항공기를 가운데 넣었다가
         // 물탱크 증설이 경헬기로 읽혀 헬기 1,000대가 생기는 상태가 됐다.
@@ -221,10 +223,23 @@ namespace Bushfire.Game
             new ShopItem
             {
                 kind = UpgradeKind.Lat,
-                displayName = "\ub300\ud615 \uace0\uc815\uc775 LAT",
+                displayName = "\ub300\ud615 \uacf5\uc911\uae09\uc218\uae30",
                 description = "\ubb3c 15,000L\ub97c \uc120\uc73c\ub85c \uc3df\uc544 \ud654\uc120\uc744 \ud1b5\uc9f8\ub85c \uc801\uc2e0\ub2e4. " +
                               "\ud55c \ubc88\uc5d0 \ub113\uac8c \ub4e3\uc9c0\ub9cc \uae30\uc9c0 \ubcf5\uadc0\uc640 \uc7ac\uc801\uc7ac\uac00 \uae38\uc5b4 \ud310\ub2f9 \ub450\uc138 \ubc88\uc774 \ub05d\uc774\ub2e4.",
                 basePrice = 15000, priceGrowth = 39.5999985f, maxLevel = 2, effectPerLevel = 1f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.Scooper,
+                displayName = "스쿠퍼 (물 퍼 오는 비행기)",
+                description = "물 6,000L를 투하 선에 쏟고, 가까운 강의 곧은 구간을 낮게 스치며 스스로 다시 퍼 와서 같은 선에 되풀이해 투하한다. " +
+                              "기지로 안 돌아가고, 취소하거나 판이 끝날 때까지 계속한다. " +
+                              "곧게 길게 이어진 강이 없는 지도에서는 쓸 수 없다. 시간당 임차료가 든다. (수치는 임시)",
+                // ★ 임시 수치 — M5 밸런스에서 다시 본다. 첫 구매 12,000과 최대 2단계, 연차 5 해금은 사용자가 정한 값이다.
+                // 성장률은 M1 플레이테스트 가격표와 같은 방식으로 풀었다: 2단계 품목의 옛 곡선 base × (1 + 1.6)을 14.5배한 총액에
+                // 두 단계 합이 맞도록 g = 14.5 × (1 + 1.6) − 1 = 36.7 (중형 헬기와 같은 값). 2단계 가격 = 12,000 × 36.7 = 440,400.
+                basePrice = 12000, priceGrowth = 36.7000008f, maxLevel = 2, effectPerLevel = 1f,
+                unlockYear = 5,
             },
         };
 

@@ -295,7 +295,7 @@ namespace Bushfire
 
             Debug.Log("[조작] 좌클릭: 유닛 선택 / 좌드래그: 박스 선택 / " +
                       "우클릭: 이동·살수·헬기 투하 / " +
-                      "우드래그: 방화선(대원)·지연제 살포(SEAT) / " +
+                      "우드래그: 방화선(대원)·항공 살포 선(SEAT·대형 공중급수기·스쿠퍼) / " +
                       "Shift+좌클릭: 강제 착화 / F: 나무 켜기·끄기 / R: 리셋");
         }
 
@@ -1133,7 +1133,8 @@ namespace Bushfire
             Debug.Log($"[시작] 미션 {missionNumber} · 발화 시드 {IgnitionSeed} · 소지금 {profile.Points:N0} · " +
                       $"소방차 {profile.TruckCountFor(config)} · 대원 {profile.CrewSquadCount} · " +
                       $"불도저 {profile.DozerCount} · 경헬기 {profile.LightHeliCount} · " +
-                      $"중형 {profile.MediumHeliCount} · SEAT {profile.SeatCount}");
+                      $"중형 {profile.MediumHeliCount} · SEAT {profile.SeatCount} · " +
+                      $"대형 공중급수기 {profile.LatCount} · 스쿠퍼 {profile.ScooperCount}");
         }
 
         /// <summary>
@@ -1847,15 +1848,24 @@ namespace Bushfire
                         // 실시간으로 올라간다.
                         GUILayout.Label($"   {(craft.CarriesRetardant ? "지연제" : "물")} " +
                                         $"{craft.Load:F0} / {craft.Capacity:F0} L");
-                        GUILayout.Label(craft.WindGrounded
+                        // 스쿠퍼는 선을 되풀이하는 동안 떠 있다 — 강풍은 이륙만 막으므로 기지에 서 있을 때만 「이륙 불가」다.
+                        GUILayout.Label(craft.WindGrounded && (!craft.IsScooper || craft.AtBase)
                             ? "     ⛔ 강풍 — 이륙 불가"
                             : craft.Activity == AircraftActivity.Idle
-                                ? "     ▶ 출격 가능 — 우클릭 목표 지정"
+                                // 선 기체(SEAT·대형 공중급수기·스쿠퍼)는 우클릭이 아니라 우드래그로 선을 받는다.
+                                ? (craft.UsesLine ? "     ▶ 출격 가능 — 우드래그로 선 지정"
+                                                  : "     ▶ 출격 가능 — 우클릭 목표 지정")
                                 : craft.Activity == AircraftActivity.Scooping
-                                    ? $"     ⏳ 급수 중 {craft.LoadFraction * 100f:F0}%"
+                                    ? (craft.IsScooper
+                                        ? $"     ⏳ {(craft.IsSkimming ? "수면 활주" : "급수 구간으로")} {craft.LoadFraction * 100f:F0}%"
+                                        : $"     ⏳ 급수 중 {craft.LoadFraction * 100f:F0}%")
                                     : craft.Activity == AircraftActivity.Loading
                                         ? $"     ⏳ 다음 출격까지 {craft.ReadyInGameMinutes:F0}분"
                                         : "     … 임무 중");
+
+                        // 스쿠퍼는 선을 받으면 취소할 때까지 되풀이한다 — 어떻게 멈추는지가 화면에 있어야 한다.
+                        if (craft.IsScooper && craft.HasOrderTarget)
+                            GUILayout.Label($"     ↻ 반복 투하 중 {craft.Sorties}회 — [X] 긴급 이탈로 취소");
                     }
                 }
             }
@@ -1928,11 +1938,12 @@ namespace Bushfire
             GUILayout.Label("더블 우클릭 직선 이동");
             // SEAT가 섞이면 살포가 우선이다. 실제 판정 순서와 같은 순서로 보여 준다.
             GUILayout.Label(unitManager.HasLineAircraftSelected
-                ? "우드래그 ▶ 항공 살포 선 (SEAT·LAT 선택 중)"
+                ? "우드래그 ▶ 항공 살포 선 (SEAT·대형 공중급수기·스쿠퍼 선택 중)"
                 : unitManager.HasCrewSelected
                     ? "우드래그 ▶ 방화선 (대원·불도저 선택 중)"
                     : "우드래그 ▶ 화면 이동");
             GUILayout.Label("헬기: 우클릭 목표 → 자동 왕복");
+            GUILayout.Label("스쿠퍼: 우드래그 선 → 급수·투하 반복 (취소 [X])");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
             // 개발 키(G · B · K L · R · M · Shift+클릭 착화)는 릴리스 빌드에서 안 먹는다 — 안내도 같이 뺀다.
             if (DevToolsAvailable) GUILayout.Label("[G] 목표 선택 내역을 콘솔에");
@@ -2293,7 +2304,16 @@ namespace Bushfire
                 else if (rightDragSpraysAerial)
                 {
                     message = unitManager.CommandAerialLine(
-                        LineCells(ToCell(rightDragStart), ToCell(point)));
+                        grid, LineCells(ToCell(rightDragStart), ToCell(point)), out string refusal);
+
+                    // 스쿠퍼는 곧은 수면 구간이 없는 지도에서 명령을 거부한다. 이유가 화면에 떠야 한다 —
+                    // 로그만 남기면 「선을 그었는데 아무 일도 안 일어난다」로 보인다. 거부는 명령이 아니라서
+                    // 아래 NotifyCommandIssued는 message(받은 명령)가 있을 때만 불린다.
+                    if (!string.IsNullOrEmpty(refusal))
+                    {
+                        Debug.Log($"[명령 거부] {refusal}");
+                        ShowShellToast(refusal, error: true);
+                    }
                 }
                 else if (rightDragBuildsFirebreak)
                 {

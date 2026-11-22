@@ -1,0 +1,26 @@
+{
+  "bounds_min": [
+    -14.0,
+    0.0,
+    -10.0
+  ],
+  "bounds_max": [
+    14.0,
+    9.0,
+    10.0
+  ],
+  "triangles": 436,
+  "triangles_by_slot": {
+    "Body": 192,
+    "Dark": 196,
+    "Light": 36,
+    "Beacon": 12
+  },
+  "component_count": 24,
+  "components_with_nonpositive_signed_volume": 0,
+  "open_edges_by_component": 0,
+  "nonmanifold_edges_by_component": 0,
+  "inconsistent_winding_edges": 0,
+  "normals_opposed": 0,
+  "degenerate_triangles": 0
+}
