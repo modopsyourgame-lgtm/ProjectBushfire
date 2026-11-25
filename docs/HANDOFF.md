@@ -1,5 +1,11 @@
 # HANDOFF — 두 AI(코덱스 · Claude Code)가 번갈아 이어받는 인계 메모
 
+> ## 진행 규칙 (Codex · Claude Code 공통, 필수)
+>
+> 1. 합의한 순서대로 한 단계씩 진행한다. 착수 전에 사용자에게 권장 추론 강도와 이유를 한 줄로 알린다. 웹 Claude의 지시에 강도가 명시된 경우는 `CLAUDE.md`의 모드 규칙을 따른다.
+> 2. 사용자 플레이·결정·조작이 필요한 시점에 지금 할 일과 완료 후 알려줄 내용을 짧게 안내한다. 사용자가 완료를 알려주면 해당 단계의 코딩을 시작하거나 이어간다.
+> 3. 작업 중 추론 강도나 모델 변경이 필요해지면 즉시 이유와 권장 설정을 알린다. 사용자 확인을 받은 뒤 변경이 필요한 작업을 이어간다.
+
 > ## 갱신 규칙 (작업 시작 · 끝에 반드시)
 >
 > **작업 시작 체크**
@@ -24,10 +30,10 @@
 ## 1. 지금 상태 (2026-11-25 · 갱신하는 칸)
 
 - **코드 상태** · M1 구현 완료. 로컬 `main`과 `origin/main`은 `df8bfd3`으로 일치한다. `gh`에서 #6·#7 모두 `OPEN`으로 확인했다. #6 머지 뒤 #7의 base가 `main`인지 확인하고 필요하면 바꾼다. [열린 PR](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pulls?q=is%3Apr+is%3Aopen)
-- **사람이 바로 할 일** · `Builds/WindowsPlaybackRate_6000.3.21/ScooperCheck/ScooperCheck.cmd` 실행 → **이어하기**. 새 1배속 체감, 화선 대응 여유, 숫자 키 1~4 배속을 확인한다.
-- **실행 AI가 이어갈 일** · 다음 기능은 M2 다중 기지다. 기지 구상은 6절, 착수 전에 정할 네 가지는 9절에 있다. 작업을 시작하기 전에 4절의 추론 강도 안내 규칙을 따른다. 속도 조정 지시가 오면 `Assets/_Project/Data/SimConfig.asset`의 `playbackRate`를 본다.
+- **현재 단계 · 사용자 플레이 대기** · `Builds/WindowsPlaybackRate_6000.3.21/ScooperCheck/ScooperCheck.cmd` 실행 → **이어하기**. 1배속이 적당한지, 화선에 대응할 여유가 있는지, 숫자 키 1~4가 편한지 알려준다.
+- **실행 AI가 이어갈 일** · 플레이 결과를 받으면 유지 또는 조정 요청을 확인하고 합의한 다음 단계로 진행한다. 속도를 조정할 경우 `Assets/_Project/Data/SimConfig.asset`의 `playbackRate`를 본다. M2 기지 구상은 6절, 착수 전에 정할 네 가지는 9절에 있다.
 - **동결** · M5 전까지 점수·경제·난이도 밸런스 벤치는 실행하지 않는다. 세부 범위는 8절을 본다.
-- **미푸시 커밋** · 웹 Claude와 보강한 인계 메모와 추론 강도 안내 규칙은 로컬 `docs/handoff`에 있다. 미푸시 목록은 `git log --oneline origin/docs/handoff..docs/handoff`로 확인한다. 보강분을 #7에 포함하려면 머지 전에 해당 커밋을 푸시해야 한다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
+- **미푸시 커밋** · 웹 Claude와 보강한 인계 메모와 공통 진행 규칙은 로컬 `docs/handoff`에 있다. 미푸시 목록은 `git log --oneline origin/docs/handoff..docs/handoff`로 확인한다. 보강분을 #7에 포함하려면 머지 전에 해당 커밋을 푸시해야 한다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
 
 ## 2. 프로젝트 · 환경 · 역할 분담
 
@@ -92,7 +98,7 @@
 | 정산 창 = 영수증(획득 + · 지출 − · 순이익 =), 「세부 정보」로 나머지 펼침 | 「항목이 너무 많아 안 읽힌다」 | 2026-10-29 |
 | 에셋 도구 = 3D 모델 **Meshy Pro** · 효과음 **Freesound(CC0 필터)** 먼저, 없는 것만 **ElevenLabs Starter** · 배경음악 **Suno Pro** · 필요한 달에만 구독. 모델 조각내기 · 임포트 같은 후처리는 코덱스/Claude | 모델 표현을 개선하려는 목적과 당시 무료 플랜의 상업 이용 조건이 불확실하다는 판단. [스쿠퍼 메시 기록](SCOOPER_AIRCRAFT.md) | 2026-11-10 |
 | 실행 AI = 기본 Claude Code, Claude Code 주간 한도 80%가 넘으면 코덱스. 두 AI 사이 인계는 이 파일 | 한도 | 2026-11-25 |
-| 작업을 시작하기 전에 사용자에게 권장 추론 강도와 이유를 한 줄로 안내한다. 웹 Claude의 지시에 강도가 명시된 경우는 CLAUDE.md의 모드 규칙을 따른다. | 사용자가 작업에 맞는 강도를 고를 수 있게 한다. | 2026-11-25 |
+| 단계별 진행, 사용자 완료 확인 뒤 코딩 재개, 추론 강도·모델 변경 필요 시 안내는 문서 맨 위의 「진행 규칙」을 따른다. | 사용자 판단이 필요한 시점에 함께 결정한다. | 2026-11-25 |
 | 머지는 사람만 · 밸런스 벤치는 M5 전까지 동결 | 사용자가 플레이로 확인하고 M5에서 밸런스를 판단한다. | 2026-11-25 재확인 |
 
 ## 5. 한 일 (PR · 커밋 단위)
@@ -152,6 +158,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
+| 2026-11-25 | Codex | 사용자 완료 확인 뒤 코딩을 이어가고, 모델·추론 강도 조정이 필요하면 알리는 절차를 공통 진행 규칙으로 기록했다. | 로컬 `docs/handoff` 진행 규칙 커밋 | 연차 5 플레이 결과를 받아 다음 단계 진행. | 사용자 플레이 확인 대기. |
 | 2026-11-25 | Codex | #6·#7이 열린 상태와 연차 5 확인 빌드·저장을 확인했다. 플레이부터 M5까지 사용자 할 일과 권장 추론 강도를 안내하고, 착수 전 강도 안내 요청을 4절에 기록했다. | 로컬 `docs/handoff` 인계 갱신 · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | 연차 5 플레이 · PR 정리 · M2 범위 결정. | #6·#7 및 M2 착수 결정 대기. |
 | 2026-11-25 밤 | 웹 Claude · Codex | 웹 Claude가 사용자와 정한 플레이 이력·결정·M2 기지·M4 나무 가림·착수 질문을 보탰다. Codex가 인계 규칙과 GitHub 상태를 대조해 검토하고 커밋했다. | 로컬 `docs/handoff` 인계 보강 커밋 · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | 보강분의 PR 반영 여부 및 M2 착수 범위 결정. | #6·#7 머지 대기. |
 | 2026-11-25 | Codex | 머지 완료 보고를 GitHub와 원격 이력으로 대조했다. #6·#7은 두 조회에서 모두 열려 있었다. 로컬 `main`을 `origin/main`에 맞추고 인계를 갱신했다. | `main` `df8bfd3` · 로컬 `docs/handoff` 인계 갱신 · [#6](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/6) · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | GitHub 머지 상태 재확인 · M2 착수 결정. | 원격 `main`에 #6·#7이 반영되지 않았다. |
