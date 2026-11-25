@@ -23,11 +23,11 @@
 
 ## 1. 지금 상태 (2026-11-25 · 갱신하는 칸)
 
-- **코드 상태** · M1 구현 완료. `main`은 `df8bfd3`이며 PR #3~#5가 머지됐다. 재생 속도 변경은 열린 PR #6(`codex/simulation-playback-rate`, `4b07cc1`)에 있다.
+- **코드 상태** · M1 구현 완료. 로컬 `main`과 `origin/main`은 `df8bfd3`으로 일치한다. 사용자가 #6·#7 머지 완료를 알렸으나 `gh` 재조회에서 둘 다 `OPEN`이며 원격 `main`은 #5까지다. [열린 PR](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pulls?q=is%3Apr+is%3Aopen)
 - **사람이 바로 할 일** · `Builds/WindowsPlaybackRate_6000.3.21/ScooperCheck/ScooperCheck.cmd` 실행 → **이어하기**. 새 1배속 체감, 화선 대응 여유, 숫자 키 1~4 배속을 확인한다.
-- **실행 AI가 이어갈 일** · 속도 조정 지시가 오면 `Assets/_Project/Data/SimConfig.asset`의 `playbackRate`를 본다. 다음 기능은 M2 다중 기지다. 구매·배치, 비행시설, 건물 렌더의 착수 범위는 6절과 9절을 본다.
+- **실행 AI가 이어갈 일** · PR 상태와 원격 `main`을 다시 대조한다. 다음 기능은 M2 다중 기지다. 첫 구현의 소방서 범위, 항공시설 운영 방식, 첫 추가 소방서의 목표 구매 연차를 확인한다. 속도 조정 지시가 오면 `Assets/_Project/Data/SimConfig.asset`의 `playbackRate`를 본다.
 - **동결** · M5 전까지 점수·경제·난이도 밸런스 벤치는 실행하지 않는다. 세부 범위는 8절을 본다.
-- **머지 순서** · 인계 PR은 #6 위에 있다. 사용자가 #6을 먼저 머지한 뒤 인계 PR의 base가 `main`인지 확인하고 필요하면 바꾼다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
+- **미푸시 커밋** · 이 인계 갱신은 로컬 `docs/handoff`에 있다. 커밋은 `git log -1 docs/handoff -- docs/HANDOFF.md`로 확인한다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
 
 ## 2. 프로젝트 · 환경 · 역할 분담
 
@@ -130,6 +130,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
+| 2026-11-25 | Codex | 머지 완료 보고를 GitHub와 원격 이력으로 대조했다. #6·#7은 두 조회에서 모두 열려 있었다. 로컬 `main`을 `origin/main`에 맞추고 인계를 갱신했다. | `main` `df8bfd3` · 로컬 `docs/handoff` 인계 갱신 · [#6](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/6) · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | GitHub 머지 상태 재확인 · M2 착수 결정. | 원격 `main`에 #6·#7이 반영되지 않았다. |
 | 2026-11-25 | Claude Code + 코덱스 | 같은 체크아웃에서 작성하던 두 초안을 합쳤다. 두 진입 지침을 연결하고 이 문서만 읽는 모의 인수인계로 다음 행동과 대기 항목을 확인했다. | `c66586c` · `13bf278` · `0e4dafd` · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | 사람은 #6 플레이와 머지. 실행 AI는 피드백 또는 M2 지시를 받는다. | #6 체감 결과와 M2 상세 명세 대기. |
 | 2026-11-23 | 코덱스 | PR #6: 재생 속도 1/3 · 이동 배율 1.0 복원 · 셀 동일성 · 확인 빌드. 사용자가 #3 · #4 · #5 머지 | `2e15bff` `bad5533` `4b07cc1` · #6 | 사용자 플레이 | 체감 판단 · 머지 대기 |
 | 2026-11-18 | Claude Code(이후 보정 누가 했는지 확인 필요) | PR #5: 단계 진압 · 등급 색 + 증기 · 이동 배율 · 전후 측정 · 리뷰 지적 보정 · 문서. 한도로 한 번 중단 | `04c8d36` `f7dad79` `abd7b2d` `fa7b910` `3a99b29` `458d365` `7cf1af8` `d99d16b` | (머지됨) | 한도 |
