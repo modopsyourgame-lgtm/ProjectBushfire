@@ -5,7 +5,12 @@
 > **시작 체크 3줄** — ① `git status` ② `gh pr list` ③ 아래 「1. 지금 상태」 읽기.
 >
 > **끝날 때(또는 한도로 멈추기 전)** — ① 「1. 지금 상태」를 **고쳐 쓴다**(덧붙이지 않는다) ② 「10. 작업 로그」 맨 위에 한 항목을 추가한다
-> ③ 결정 · 문제 · 사람 대기 항목을 해당 칸(4 · 7 · 9)으로 옮긴다 ④ 커밋한다.
+> ③ 결정 · 문제 · 사람 대기 항목을 해당 칸(4 · 7 · 9)으로 옮긴다 ④ 커밋한다. **푸시 · PR은 사용자 지시가 있을 때만** — 지시가 없으면 커밋만 남기고
+> 「1」에 「미푸시 커밋: 브랜치 · 커밋」을 적는다(다음 에이전트가 같은 체크아웃인지 알 수 없으므로).
+>
+> **작업 중 표시** — 시작할 때 「1」 맨 위에 `작업 중: 누가 · 브랜치 · 시작 시각` 한 줄을 적고 끝날 때 지운다(동시 작업 방지의 유일한 표시다).
+>
+> **문서만 고치는 정리**(낡은 문장 바로잡기 등)는 지시 없이 해도 된다. 게임 코드 · 애셋 · 새 기능은 사용자 지시가 있어야 한다.
 >
 > - 한도 때문에 갑자기 멈출 것 같으면 **코드 작업을 멈추고 인계 메모부터 갱신**한다.
 > - 사용자가 에이전트에게 직접 결정을 말하면 「4. 결정된 것」에 **날짜와 함께** 옮겨 적는다.
@@ -21,7 +26,8 @@
 - **main = `df8bfd3`** (PR #3 · #4 · #5가 2026-11-23 KST에 머지됨). 열린 PR은 **#6 하나**: 「시뮬레이션 재생을 1/3로 늦추고 유닛 이동 배율 복원」
   (`codex/simulation-playback-rate` `4b07cc1` → main · OPEN · 충돌 없음 · CI 설정 없음). 머지는 **사람만** 한다.
 - 이 인계 체계(HANDOFF.md · AGENTS.md · CLAUDE.md 맨 위 두 줄)는 `docs/handoff` 브랜치(= PR #6 위, 문서 전용)에 있다. 코덱스도 같은 일을 병행해
-  `codex/shared-handoff`(= #6 끝 커밋)를 만들어 두었으나 내용은 이 브랜치로 합쳤다. #6이 머지되면 인계 PR의 base를 `main`으로 바꾼다.
+  `codex/shared-handoff`(= #6 끝 커밋, 내용 없음)를 만들어 두었다 — 내용은 이 브랜치로 합쳤고 그 브랜치는 지워도 된다(사람 판단). #6이 머지되면 인계 PR의 base를 `main`으로 바꾼다.
+- 인계 PR: (아직 안 열림)
 - **에이전트가 지금 바로 할 일은 없다 — 사람 대기다.** ① 사람이 연차 5 확인 저장으로 PR #6 체감 확인 · 머지 ② M2(다중 기지) 착수 지시와 범위.
   지시 전에는 새 기능을 시작하지 않는다(범위는 좁게). 지시가 오면 「6」의 M2부터 설계를 사람에게 먼저 보인다.
 - 최신 Windows 빌드: `Builds/WindowsPlaybackRate_6000.3.21/ProjectBushfire.exe` · 연차 5 확인 저장은 같은 폴더 `ScooperCheck/ScooperCheck.cmd` → 「이어하기」.
@@ -38,6 +44,8 @@
 | 역할 | 기획 · 판단 = 웹의 Claude. 실행 = Claude Code 또는 코덱스(**한도에 따라 번갈아**). 머지 = 사람 |
 | 에셋 도구(사용자 말) | 3D 모델 Meshy · 소리 Freesound(CC0) → ElevenLabs · 음악 Suno(필요한 달만 구독) · 모델 후처리 코덱스/Claude. 저장소에는 근거가 없다 — 구독 · 사용 상태 **확인 필요** |
 | 게임 띄우기 | `Assets/_Project/Scenes/FirePrototype.unity`를 열고 Play(빌드 목록에도 등록돼 있다: [EditorBuildSettings](../ProjectSettings/EditorBuildSettings.asset)). 씬을 안 열면 빈 씬이 돈다 |
+| 먼저 볼 CLAUDE.md 절 | 맨 위 「전역 재생 속도」 · 「소화 규칙 개편」 → 「게임을 어떻게 띄우나」 → 「되풀이하지 말 것」 → 「애셋에 있고 코드에 있는데 실행되지 않는 것」 → 「코딩 규칙」 · 「벤치 기준」. 나머지(수천 줄)는 해당 주제를 건드릴 때 검색해서 본다 |
+| 도구 경로 | Unity `C:\Program Files\Unity\Hub\Editor\6000.3.21f1\Editor\Unity.exe`. 검사 = `-batchmode -executeMethod Bushfire.EditorTools.AssetValidator.Validate` 등. Windows 빌드 = `Bushfire.EditorTools.BuildTools.BuildWindows -m1out <폴더>`. 복사본 만드는 법(`robocopy /MIR`)은 CLAUDE.md 「벤치용 복사본」 |
 | 벤치 · 검사 | 에디터가 프로젝트를 잠그므로 **복사본**(`C:\Unity\_probebench` 등)에서 배치모드로. `Start-Process -Wait` 금지(`-PassThru` + `WaitForExit()`). 유니티를 **동시에 둘** 띄우지 않는다(메모리 부족) |
 
 ## 3. 기획 요약
@@ -69,7 +77,7 @@
 | 저장 형식 2 · 단일 `save.json` 자동 저장 · 타이틀 새 게임/이어하기/설정/종료 | M1 | 2026-10-24 |
 | 구 LAT는 「대형 공중급수기」로 표시(코드 이름 `Lat` 유지) · 스쿠퍼는 연차 5 해금, 수치 전부 임시 | [SCOOPER_AIRCRAFT.md](SCOOPER_AIRCRAFT.md) | 2026-11-03 |
 | 물이 쌓이면 극한 포함 강도 등급이 한 칸씩 내려감(극한 한 칸 12) · 물 맞은 셀은 흰 증기 | 「불이 너무 안 꺼진다 · 줄어드는 게 안 보인다」 [EXTINGUISH_STAGES.md](EXTINGUISH_STAGES.md) | 2026-11-18 |
-| 전체 재생 속도 `playbackRate` 1/3(임시) · 유닛 이동 배율 1.0 복원 | 화재와 유닛 시계를 함께 늦추고 대응 여유 확보 [PLAYBACK_RATE.md](PLAYBACK_RATE.md) | 2026-11-23(PR #6, 미머지) |
+| 전체 재생 속도 `playbackRate` 1/3(임시) · 유닛 이동 배율 1.0 복원 | 화재와 유닛 시계를 함께 늦추고 대응 여유 확보 [PLAYBACK_RATE.md](PLAYBACK_RATE.md) | 2026-11-23(PR #6 작성일 · 미머지) |
 | 머지는 사람만 · 밸런스 벤치는 M5 전까지 동결 | 사용자 지시 | 확인 필요(날짜) |
 
 ## 5. 한 일 (PR · 커밋 단위)
