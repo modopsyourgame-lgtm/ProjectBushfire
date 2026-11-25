@@ -12,7 +12,7 @@
 
 - **프로젝트** · 호주 산불 소방 RTS. 로컬 `C:\Unity\ProjectBushfire`, Unity **6000.3.21f1**와 **URP 17.3.0**. 에디터에서 시험할 때는 `Assets/_Project/Scenes/FirePrototype.unity`를 연다. 현재 빌드 목록에도 이 씬이 등록돼 있다. [에디터 버전](../ProjectSettings/ProjectVersion.txt) · [패키지](../Packages/manifest.json) · [빌드 씬](../ProjectSettings/EditorBuildSettings.asset)
 - **저장소** · 비공개 `modopsyourgame-lgtm/ProjectBushfire`, 기본 브랜치 `main`. PR 머지는 사용자만 한다. [GitHub 저장소](https://github.com/modopsyourgame-lgtm/ProjectBushfire)
-- **기획과 실행** · 웹 Claude는 기획·판단, Claude Code와 Codex는 한도에 따라 번갈아 구현·검증·인계를 맡는다. 사용자가 직접 준 결정도 인계에 남긴다. 사용자는 플레이로 최종 판단한다. 보고는 한국어로 쓰고 사람이 할 조작은 짧게 적는다.
+- **기획과 실행** · 바이브 코딩 방식이며 코드 작업은 AI가 맡는다. 웹 Claude는 기획·판단, Claude Code와 Codex는 한도에 따라 번갈아 구현·검증·인계를 맡는다. 사용자가 직접 준 결정도 인계에 남긴다. 사용자는 플레이로 최종 판단한다. 보고는 한국어로 쓰고 사람이 할 조작은 짧게 적는다.
 - **에셋 제작 분담** · 사용자 제공 작업 방식은 3D 모델 Meshy, 후처리 Codex·Claude Code, 효과음 Freesound(CC0) → ElevenLabs, 음악 Suno(필요한 달만 구독)다.
 
 ## 3. 기획 요약
