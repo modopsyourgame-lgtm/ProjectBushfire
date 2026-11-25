@@ -287,3 +287,10 @@ Unity 6000.3.21f1 Windows x64 Mono 릴리스 빌드가 성공했다. 총 99MB, �
 - **Firefighting Simulator: Ignite**는 상황에 따라 직사·분무·포말을 고르게 한다. ProjectBushfire에서 하나의 항공기로 집중 진압과 넓은 방어를 선택하게 하는 아이디어에 참고할 수 있다. [astragon의 플레이 공개 자료](https://www.astragon.com/press-releases/detail/firefighting-simulator-ignite-reveals-action-packed-coop-gameplay-reveal-trailer-during-future-games-show-pr)
 - 추천안은 대형 공중급수기에 **짧은 선 집중 투하**와 **긴 선 방어 살수**를 준다. 집중 투하는 같은 총량을 좁게 써 강한 화선의 강도를 즉시 내리고 약한 셀은 한 번에 끌 수 있게 한다. 긴 선은 앞으로 번질 구역을 넓게 적셔 소방차가 접근할 시간을 번다. 헬기는 국소 지점을 반복 공격하고, 스쿠퍼는 하천 가까운 긴 화선을 반복 공격한다. 소방차는 접근 가능한 셀에 지속 방수해 남은 불을 마무리한다.
 - 먼저 같은 화선에서 투하 직후 약해진 셀과 꺼진 셀을 숨김 없이 보여 주고, 멀거나 접근이 어려운 화선에서 첫 대응이 필요한 순간에 항공기의 역할을 플레이로 확인한다. 집중 투하의 분배량·선 길이와 비용은 승인 후 정하며, 정밀 밸런스 측정은 M5에 둔다.
+
+### 검사 및 테스트 빌드
+
+- `Probe Water Ladder`는 세로선 옆 연소 셀에서 필요량이 4,350.0L에서 4,266.7L로 줄고 지표 수분은 100에 머무는 것을 확인했다. 선회 중 새 명령까지 살수하지 않음, 정확히 절반에서 선회, 새 선으로 절반 미만이 된 뒤 복귀, `[X]` 복귀도 통과했다.
+- 투하 방향을 고정하고 절반에서 복귀하도록 바꿔 오류를 검출하는지 확인했다. `Validate Assets`도 선회 반경의 직렬화 값을 뺀 상태에서 실패했고 복원 뒤 통과했다. `Probe Scooper`가 급수·반복 투하·저장 검사를 통과했다. 로그는 `Logs/AircraftLoiter/`에 있다.
+- Unity 6000.3.21f1 Windows x64 릴리스의 위치는 `Builds/WindowsAircraftLoiter_6000.3.21/ProjectBushfire.exe`다. 연차 5 확인 저장을 생성해 두 고정익과 연차를 다시 읽었다. 같은 폴더의 `ScooperCheck/ScooperCheck.cmd`를 실행해 **이어하기**를 누른다.
+- 빌드한 플레이어의 그래픽 모드에서 두 프로세스 사이의 저장 왕복 검사(`-m1selftest write`와 `read`)를 통과했다. 키보드 입력 검사에는 그래픽 모드가 필요하다.
