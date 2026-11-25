@@ -27,10 +27,10 @@
 
 ---
 
-## 1. 지금 상태 (2026-11-25 · 갱신하는 칸)
+## 1. 지금 상태 (2026-11-26 · 갱신하는 칸)
 
 - **코드 상태** · M1 구현 완료. 로컬 `main`과 `origin/main`은 `df8bfd3`으로 일치한다. `gh`에서 #6·#7 모두 `OPEN`으로 확인했다. #6 머지 뒤 #7의 base가 `main`인지 확인하고 필요하면 바꾼다. [열린 PR](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pulls?q=is%3Apr+is%3Aopen)
-- **현재 단계 · 사용자 플레이 대기** · `Builds/WindowsPlaybackRate_6000.3.21/ScooperCheck/ScooperCheck.cmd` 실행 → **이어하기**. 1배속이 적당한지, 화선에 대응할 여유가 있는지, 숫자 키 1~4가 편한지 알려준다.
+- **현재 단계 · 사용자 플레이 대기** · 에디터의 빈 `Untitled` 씬에서 하늘만 보인다는 보고를 받았다. 별도 **ProjectBushfire** Windows 플레이어를 연차 5 확인 저장 경로로 실행하고 초기화 로그를 확인했다. 게임 창에서 **이어하기**를 누른 뒤 1배속 체감·화선 대응 여유·숫자 키 1~4의 편의성을 알려준다. 다시 열 때는 `Builds/WindowsPlaybackRate_6000.3.21/ScooperCheck/ScooperCheck.cmd`를 사용한다.
 - **실행 AI가 이어갈 일** · 플레이 결과를 받으면 유지 또는 조정 요청을 확인하고 합의한 다음 단계로 진행한다. 속도를 조정할 경우 `Assets/_Project/Data/SimConfig.asset`의 `playbackRate`를 본다. M2 기지 구상은 6절, 착수 전에 정할 네 가지는 9절에 있다.
 - **동결** · M5 전까지 점수·경제·난이도 밸런스 벤치는 실행하지 않는다. 세부 범위는 8절을 본다.
 - **미푸시 커밋** · 웹 Claude와 보강한 인계 메모와 공통 진행 규칙은 로컬 `docs/handoff`에 있다. 미푸시 목록은 `git log --oneline origin/docs/handoff..docs/handoff`로 확인한다. 보강분을 #7에 포함하려면 머지 전에 해당 커밋을 푸시해야 한다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
@@ -158,6 +158,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
+| 2026-11-26 | Codex | 사용자 화면과 실행 중인 Unity 창에서 빈 `Untitled` 씬을 확인했다. 연차 5 테스트용 저장 경로를 지정해 별도 Windows 플레이어를 실행하고 게임 창과 초기화 로그를 확인했다. | 로컬 `docs/handoff` 인계 갱신 · [#6](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/6) | 사용자가 게임 창에서 이어하기로 플레이. | 사용자 플레이 결과 대기. |
 | 2026-11-25 | Codex | 사용자 완료 확인 뒤 코딩을 이어가고, 모델·추론 강도 조정이 필요하면 알리는 절차를 공통 진행 규칙으로 기록했다. | 로컬 `docs/handoff` 진행 규칙 커밋 | 연차 5 플레이 결과를 받아 다음 단계 진행. | 사용자 플레이 확인 대기. |
 | 2026-11-25 | Codex | #6·#7이 열린 상태와 연차 5 확인 빌드·저장을 확인했다. 플레이부터 M5까지 사용자 할 일과 권장 추론 강도를 안내하고, 착수 전 강도 안내 요청을 4절에 기록했다. | 로컬 `docs/handoff` 인계 갱신 · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | 연차 5 플레이 · PR 정리 · M2 범위 결정. | #6·#7 및 M2 착수 결정 대기. |
 | 2026-11-25 밤 | 웹 Claude · Codex | 웹 Claude가 사용자와 정한 플레이 이력·결정·M2 기지·M4 나무 가림·착수 질문을 보탰다. Codex가 인계 규칙과 GitHub 상태를 대조해 검토하고 커밋했다. | 로컬 `docs/handoff` 인계 보강 커밋 · [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) | 보강분의 PR 반영 여부 및 M2 착수 범위 결정. | #6·#7 머지 대기. |
