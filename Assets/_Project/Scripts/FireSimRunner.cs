@@ -1601,9 +1601,10 @@ namespace Bushfire
             if (showStats && hoveredScreenPosition.x < 300f && guiY < 700f) return;
 
             Cell cell = grid.GetCell(hoveredCell.x, hoveredCell.y);
+            bool activeFire = cell.state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
 
-            const float width = 210f;
-            const float height = 132f;
+            const float width = 250f;
+            float height = activeFire ? 175f : 132f;
             float x = Mathf.Min(hoveredScreenPosition.x + 18f, Screen.width - width - 4f);
             float y = Mathf.Min(guiY + 18f, Screen.height - height - 4f);
 
@@ -1614,33 +1615,29 @@ namespace Bushfire
                 : cell.fuel != null ? cell.fuel.DisplayName : "없음";
 
             GUILayout.Label($"({hoveredCell.x}, {hoveredCell.y})  {fuelName}");
-            GUILayout.Label($"고도 {cell.elevation:F0}m   경사 {cell.slope:F1}°");
             GUILayout.Label($"상태 {StateName(cell)}");
-            GUILayout.Label($"수분 {cell.moisture:F0}   연료 {cell.fuelAmount:F1}");
 
-            // 축적 에너지는 모든 셀에 같은 자로 찍는다. 미착화 셀끼리, 그리고
-            // 불붙은 셀과 나란히 비교돼야 "다음에 어디가 붙겠구나"가 읽힌다.
-            float needed = cell.fuel != null ? cell.fuel.IgnitionEnergy : 0f;
-            GUILayout.Label($"에너지 {cell.heat:N0} / {needed:N0} kJ/㎡");
-
-            if (cell.state == CellState.Burning || cell.state == CellState.Igniting ||
-                cell.state == CellState.Smouldering)
+            if (activeFire)
             {
                 float intensity = grid.CurrentIntensity(cell);
-                float natural = grid.NaturalIntensity(cell);
                 FireIntensityGrade grade = config.GradeOf(intensity);
-
-                // 물을 맞았으면 자연 강도에서 얼마나 내려왔는지도 같이 보인다.
-                GUILayout.Label(cell.suppression > 0f
-                    ? $"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]  (물 맞기 전 {natural:N0})"
-                    : $"강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
-                GUILayout.Label(
-                    $"끄는 데 {grid.RemainingWaterLitres(cell):N0}L 남음  " +
-                    $"(한 단계 {config.SuppressionWaterFor(grade):N0}L · 지금까지 {cell.suppression * config.SprayWaterPerCell:N0}L)");
+                GUILayout.Label($"화재 강도 {intensity:N0} kW/m  [{FireIntensityNames.Of(grade)}]");
+                float remaining = grid.RemainingWaterLitres(cell);
+                GUILayout.Label($"끄는 데 {Mathf.CeilToInt(remaining):N0}L 남음");
+                if (cell.suppression > 0f)
+                    GUILayout.Label($"지금까지 받은 물 {cell.suppression * config.SprayWaterPerCell:N0}L");
 
                 if (cell.state == CellState.Smouldering)
                     GUILayout.Label($"잔불 — {cell.reigniteTimer:F0}초 후 재발화");
             }
+            else
+            {
+                float needed = cell.fuel != null ? cell.fuel.IgnitionEnergy : 0f;
+                GUILayout.Label($"착화 에너지 {cell.heat:N0} / {needed:N0} kJ/㎡");
+            }
+
+            GUILayout.Label($"지표 수분 {cell.moisture:F0}   연료 {cell.fuelAmount:F1}");
+            GUILayout.Label($"고도 {cell.elevation:F0}m   경사 {cell.slope:F1}°");
 
             GUILayout.EndArea();
         }
@@ -1851,8 +1848,8 @@ namespace Bushfire
                         // 실시간으로 올라간다.
                         GUILayout.Label($"   {(craft.CarriesRetardant ? "지연제" : "물")} " +
                                         $"{craft.Load:F0} / {craft.Capacity:F0} L");
-                        // 스쿠퍼는 선을 되풀이하는 동안 떠 있다 — 강풍은 이륙만 막으므로 기지에 서 있을 때만 「이륙 불가」다.
-                        GUILayout.Label(craft.WindGrounded && (!craft.IsScooper || craft.AtBase)
+                        GUILayout.Label(craft.WindGrounded && craft.AtBase &&
+                                        craft.Activity is AircraftActivity.Idle or AircraftActivity.Outbound
                             ? "     ⛔ 강풍 — 이륙 불가"
                             : craft.Activity == AircraftActivity.Idle
                                 // 선 기체(SEAT·대형 공중급수기·스쿠퍼)는 우클릭이 아니라 우드래그로 선을 받는다.
@@ -1864,6 +1861,8 @@ namespace Bushfire
                                         : $"     ⏳ 급수 중 {craft.LoadFraction * 100f:F0}%")
                                     : craft.Activity == AircraftActivity.Loading
                                         ? $"     ⏳ 다음 출격까지 {craft.ReadyInGameMinutes:F0}분"
+                                        : craft.Activity == AircraftActivity.Loitering
+                                            ? "     ↻ 우드래그 재투하 · [X] 기지 복귀"
                                         : "     … 임무 중");
 
                         // 스쿠퍼는 선을 받으면 취소할 때까지 되풀이한다 — 어떻게 멈추는지가 화면에 있어야 한다.

@@ -10,7 +10,7 @@ namespace Bushfire.Units
     ///   헬기(경·중형) — 물. 가까운 수면에서 퍼 올려 계속 왕복한다. 지속 유닛.
     ///   SEAT          — 지연제. 선으로 뿌려 안 탄 곳을 못 타게 한다.
     ///   LAT           — 물(상점·화면 이름은 「대형 공중급수기」). 선으로 대량 살수해 화선을 적신다.
-    ///                   한 번 긋고 기지로 돌아가 재적재한다. 판당 두세 번의 결정타.
+    ///                   한 번 긋고 물이 절반 이상이면 선회하며 새 명령을 기다린다.
     ///   Scooper       — 물. 선을 한 번 받으면 가까운 강의 곧은 구간을 스치며 스스로 급수해
     ///                   같은 선에 되풀이해 투하한다. 취소하거나 판이 끝날 때까지 기지로 안 돌아간다.
     ///
@@ -19,7 +19,7 @@ namespace Bushfire.Units
     public enum AircraftKind { LightHeli, MediumHeli, Seat, Lat, Scooper }
 
     /// <summary>HUD에 그대로 찍히는 항공기 상태.</summary>
-    public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading, Scooping }
+    public enum AircraftActivity { Idle, Outbound, Dropping, Returning, Loading, Scooping, Loitering }
 
     /// <summary>
     /// 항공 유닛 1기.
@@ -43,6 +43,9 @@ namespace Bushfire.Units
         private Vector2Int dropTarget;
         private bool hasTarget;
         private float reloadTimer;
+        private Vector2 orbitCenter;
+        private float orbitRadius;
+        private float orbitAngle;
 
         // 헬기는 명령을 한 번 받으면 물을 채워 가며 계속 그 자리를 때린다.
         // 플레이어가 새 목표를 주거나 그 일대에 불이 없어질 때까지 유지된다.
@@ -96,7 +99,7 @@ namespace Bushfire.Units
 
         /// <summary>
         /// 스쿠퍼인지. 선을 되풀이해 투하하고 곧은 수면 구간을 스치며 급수한다.
-        /// 선 기체지만 한 번 긋고 기지로 돌아가는 SEAT·LAT과 다르다 — 그 가름이 이 값 하나다.
+        /// SEAT·LAT과 달리 새 명령 없이도 급수하고 다시 투하한다.
         /// </summary>
         public bool IsScooper => kind == AircraftKind.Scooper;
 
@@ -164,9 +167,7 @@ namespace Bushfire.Units
                 string load = CarriesRetardant
                     ? $"지연제 {Load:F0}L" : $"물 {Load:F0}L";
 
-                // 스쿠퍼는 선을 되풀이하는 동안 계속 떠 있다 — 강풍은 이륙만 막으므로 기지에 서 있을 때만 「이륙 불가」다.
-                if (WindGrounded && Activity is AircraftActivity.Idle or AircraftActivity.Outbound &&
-                    (!IsScooper || AtBase))
+                if (WindGrounded && AtBase && Activity is AircraftActivity.Idle or AircraftActivity.Outbound)
                     return $"이륙 불가 — {IdleReason} · {load}";
 
                 // 스쿠퍼: 선을 받은 동안은 「투하 → 급수 → 투하」를 되풀이하는 중이라고 적는다.
@@ -196,6 +197,7 @@ namespace Bushfire.Units
                         $"급수 중 ({waterTarget.x},{waterTarget.y}) · " +
                         $"물 {Load:F0}/{Capacity:F0}L",
                     AircraftActivity.Returning => $"기지 복귀 중 · {load}",
+                    AircraftActivity.Loitering => $"선회 대기 · {load}",
                     AircraftActivity.Loading => hasTarget
                         ? $"재정비 중 — {ReadyInGameMinutes:F0}분 뒤 " +
                           $"({OrderTarget.x},{OrderTarget.y})로 출격"
@@ -298,6 +300,7 @@ namespace Bushfire.Units
                     break;
                 case AircraftActivity.Returning: TickReturn(dt, grid, config); break;
                 case AircraftActivity.Loading: TickLoad(dt, config); break;
+                case AircraftActivity.Loitering: TickLoiter(dt, config); break;
                 default:
                     Activity = AircraftActivity.Idle;
                     IdleReason = WindGrounded ? $"강풍 {grid.EffectiveWindSpeed:F0}"
@@ -380,11 +383,16 @@ namespace Bushfire.Units
             {
                 if (planIndex >= plannedLine.Count || Load <= 0f)
                 {
-                    // 스쿠퍼는 선을 그대로 두고 물을 다시 퍼 온다. SEAT·LAT은 선을 접고 기지로 돌아간다.
+                    // 스쿠퍼는 선을 그대로 두고 물을 다시 퍼 온다.
                     if (IsScooper) { EndScooperPass(grid, config); return; }
 
                     hasTarget = false;
-                    Activity = AircraftActivity.Returning;
+                    plannedLine.Clear();
+                    planIndex = 0;
+                    if (LoadFraction >= config.FixedWingLoiterMinLoadFraction)
+                        BeginLoiter(grid, config);
+                    else
+                        Activity = AircraftActivity.Returning;
                     return;
                 }
 
@@ -392,9 +400,33 @@ namespace Bushfire.Units
                 if (!AdvanceToward(CellCenter(cell), SpeedOf(config), 1f, ref budget, config)) return;
 
                 SprayLineCell(cell, grid, config);
-                sprayedThisPass = true;
+                if (IsScooper) sprayedThisPass = true;
                 planIndex++;
             }
+        }
+
+        private void BeginLoiter(FireGrid grid, SimConfig config)
+        {
+            // 마지막 투하점 근처에서 지도 안으로 선회한다. 가장자리에서는 원의 중심을 안쪽으로 옮긴다.
+            orbitRadius = Mathf.Min(config.FixedWingLoiterRadiusCells, Mathf.Min(grid.Width, grid.Height) * 0.5f);
+            orbitCenter = new Vector2(Mathf.Clamp(Position.x, orbitRadius, grid.Width - orbitRadius),
+                                      Mathf.Clamp(Position.y, orbitRadius, grid.Height - orbitRadius));
+            Vector2 radial = Position - orbitCenter;
+            orbitAngle = Mathf.Atan2(radial.y, radial.x);
+            Activity = AircraftActivity.Loitering;
+        }
+
+        private void TickLoiter(float dt, SimConfig config)
+        {
+            Vector2 OrbitPoint() => orbitCenter + orbitRadius * new Vector2(Mathf.Cos(orbitAngle), Mathf.Sin(orbitAngle));
+
+            float budget = dt;
+            float speed = SpeedOf(config);
+            if (!AdvanceToward(OrbitPoint(), speed, 1f, ref budget, config)) return;
+
+            orbitAngle = Mathf.Repeat(orbitAngle + speed * config.EffectiveUnitSpeedScale * budget / orbitRadius,
+                                      2f * Mathf.PI);
+            Position = OrbitPoint();
         }
 
         /// <summary>
@@ -418,7 +450,7 @@ namespace Bushfire.Units
             BeginRefill(grid, config);
         }
 
-        /// <summary>선의 한 칸에 뿌린다 — 지연제는 폭만큼 <c>ApplyRetardant</c>, LAT는 <c>DropWaterLine</c>.</summary>
+        /// <summary>선의 한 칸에 뿌린다 — 지연제는 <c>ApplyRetardant</c>, 물은 <c>DropWaterLineCell</c>.</summary>
         private void SprayLineCell(Vector2Int cell, FireGrid grid, SimConfig config)
         {
             if (CarriesRetardant)
@@ -438,17 +470,12 @@ namespace Bushfire.Units
             }
             else
             {
-                // LAT는 물이다. 지금 타는 셀에는 단계 진압의 물을, 안 탄 셀에는 수분을 준다.
-                oneCell[0] = cell;
-                grid.DropWaterLine(oneCell, config.LatLineWidth,
-                                   config.LatLitresPerCell, config.LatMoistureGain,
-                                   config.LatWetBlockSeconds);
-                Load = Mathf.Max(0f, Load - config.LatLitresPerCell);
+                float litres = Mathf.Min(Load, config.LatLitresPerCell);
+                grid.DropWaterLineCell(cell, PlanDirection(), config.LatLineWidth, litres,
+                                       config.LatMoistureGain, config.LatWetBlockSeconds);
+                Load -= litres;
             }
         }
-
-        // 한 칸씩 뿌리므로 매 틱 리스트를 새로 만들지 않는다.
-        private readonly Vector2Int[] oneCell = new Vector2Int[1];
 
         /// <summary>계획 목록에서 지금 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
         private Vector2 PlanDirection()

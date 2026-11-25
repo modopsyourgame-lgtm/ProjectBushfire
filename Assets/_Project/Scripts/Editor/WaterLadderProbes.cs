@@ -3,6 +3,7 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using Bushfire.Sim;
+using Bushfire.Units;
 
 namespace Bushfire.EditorTools
 {
@@ -49,6 +50,7 @@ namespace Bushfire.EditorTools
             LadderNaturalDecay(config, report, Check);
             LadderDeterminism(config, report, Check);
             LadderDropWetting(config, report, Check);
+            LadderFixedWing(config, report, Check);
 
             Object.DestroyImmediate(config);
 
@@ -469,6 +471,64 @@ namespace Bushfire.EditorTools
             int none = quiet.DropWater(new Vector2(10.5f, 10.5f), radius, 900f);
             check(none == 0 && Mathf.Abs(quiet.MoistureAt(10, 10) - quietBefore) < 1e-6f, "불이 없는 곳 투하는 0을 돌려주고 아무것도 안 적신다");
             report.AppendLine();
+        }
+
+        private static void LadderFixedWing(SimConfig config, StringBuilder report, System.Action<bool, string> check)
+        {
+            report.AppendLine("── G 대형 공중급수기 — 물 띠 방향과 선회 대기 ──");
+            FireGrid grid = MakeLadderGrid(config, 20000f, out int x, out int y);
+            if (grid == null) { check(false, "셀을 못 만들었다"); return; }
+
+            grid.ApplyWater(x, y, 100f, config.SprayHeatReduction);
+            float needed = grid.RemainingWaterLitresAt(x, y);
+            var basePosition = new Vector2(10.5f, 10.5f);
+            var tanker = new Aircraft(AircraftKind.Lat, basePosition, config);
+
+            void FlyLine(Aircraft craft, Vector2Int[] line)
+            {
+                craft.OrderLine(line);
+                for (int tick = 0; tick < 300 &&
+                     craft.Activity is AircraftActivity.Outbound or AircraftActivity.Dropping; tick++)
+                    craft.Tick(config.TickInterval, grid, config);
+            }
+
+            // 세로선 바로 왼쪽에 있는 불은 투하 방향이 동서로 고정되면 물을 못 받는다.
+            FlyLine(tanker, new[] { new Vector2Int(x + 1, y - 1), new Vector2Int(x + 1, y) });
+            Cell fire = grid.GetCell(x, y);
+            float after = grid.RemainingWaterLitres(fire);
+            float delivered = config.LatLitresPerCell / config.LatLineWidth;
+            check(Mathf.Abs(needed - after - delivered) < 0.01f &&
+                  Mathf.Abs(fire.suppression * config.SprayWaterPerCell - delivered) < 0.01f,
+                  $"세로선 옆 연소 셀에 {delivered:F1}L가 실제 반영됨 ({needed:F1} → {after:F1}L 남음)");
+            check(fire.moisture == 100f && fire.state == CellState.Burning && after > 0f,
+                  "수분이 100이어도 진화에 필요한 물이 남으면 연소 중이다");
+            check(grid.GetCell(x, y - 1).wetBlockSeconds > 0f && grid.GetCell(x - 1, y).wetBlockSeconds == 0f,
+                  "예방 살수도 진행 방향 옆에 깔리고 띠 밖에는 깔리지 않는다");
+
+            float load = tanker.Load;
+            Vector2 dropEnd = tanker.Position;
+            for (int tick = 0; tick < 20; tick++) tanker.Tick(config.TickInterval, grid, config);
+            check(tanker.Activity == AircraftActivity.Loitering && !tanker.HasOrderTarget &&
+                  tanker.Load == load && tanker.Position != dropEnd &&
+                  grid.RemainingWaterLitresAt(x, y) == after,
+                  "짧은 선 뒤 선회하면서 새 명령을 기다리고 추가 투하하지 않는다");
+
+            int halfTankSteps = Mathf.FloorToInt(config.LatWater / (2f * config.LatLitresPerCell));
+            var halfLine = new Vector2Int[halfTankSteps];
+            for (int i = 0; i < halfLine.Length; i++) halfLine[i] = new Vector2Int(40 + i, 40);
+
+            var halfTanker = new Aircraft(AircraftKind.Lat, basePosition, config);
+            FlyLine(halfTanker, halfLine);
+            check(halfTanker.Activity == AircraftActivity.Loitering && halfTanker.LoadFraction == 0.5f,
+                  "정확히 절반이 남으면 선회한다");
+            FlyLine(halfTanker, new[] { halfLine[0] });
+            check(halfTanker.Activity == AircraftActivity.Returning &&
+                  Mathf.Abs(halfTanker.Load - (0.5f * halfTanker.Capacity - config.LatLitresPerCell)) < 0.01f,
+                  "선회 중 새 선을 받아 남은 물로 투하하고 절반 미만이면 복귀한다");
+
+            tanker.OrderEmergencyRetreat(grid, config);
+            check(tanker.Activity == AircraftActivity.Returning && !tanker.HasOrderTarget,
+                  "선회 중 긴급 이탈 명령으로 즉시 기지에 복귀한다");
         }
 
         // ── E 결정성 ──────────────────────────────────────────────────────────────────────
