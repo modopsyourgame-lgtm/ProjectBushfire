@@ -27,7 +27,7 @@
   (`codex/simulation-playback-rate` `4b07cc1` → main · OPEN · 충돌 없음 · CI 설정 없음). 머지는 **사람만** 한다.
 - 이 인계 체계(HANDOFF.md · AGENTS.md · CLAUDE.md 맨 위 두 줄)는 `docs/handoff` 브랜치(= PR #6 위, 문서 전용)에 있다. 코덱스도 같은 일을 병행해
   `codex/shared-handoff`(= #6 끝 커밋, 내용 없음)를 만들어 두었다 — 내용은 이 브랜치로 합쳤고 그 브랜치는 지워도 된다(사람 판단). #6이 머지되면 인계 PR의 base를 `main`으로 바꾼다.
-- 인계 PR: (아직 안 열림)
+- 인계 PR: [#7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) (base = `codex/simulation-playback-rate`, OPEN). 머지는 사람.
 - **에이전트가 지금 바로 할 일은 없다 — 사람 대기다.** ① 사람이 연차 5 확인 저장으로 PR #6 체감 확인 · 머지 ② M2(다중 기지) 착수 지시와 범위.
   지시 전에는 새 기능을 시작하지 않는다(범위는 좁게). 지시가 오면 「6」의 M2부터 설계를 사람에게 먼저 보인다.
 - 최신 Windows 빌드: `Builds/WindowsPlaybackRate_6000.3.21/ProjectBushfire.exe` · 연차 5 확인 저장은 같은 폴더 `ScooperCheck/ScooperCheck.cmd` → 「이어하기」.
