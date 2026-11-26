@@ -479,10 +479,31 @@ namespace Bushfire.Render
 
         private RectInt clearing;
         private bool hasClearing;
+        private HashSet<Vector2Int> garageClearings = new();
+
+        public void SetGarageClearings(IEnumerable<Vector2Int> cells)
+        {
+            var next = new HashSet<Vector2Int>(cells);
+            if (garageClearings.SetEquals(next)) return;
+
+            if (chunks != null)
+            {
+                var changed = new HashSet<Vector2Int>(garageClearings);
+                changed.SymmetricExceptWith(next);
+                foreach (Vector2Int cell in changed)
+                {
+                    var rect = new RectInt(cell.x, cell.y, 1, 1);
+                    foreach (Chunk chunk in chunks)
+                        if (Overlaps(chunk, rect)) chunk.dirty = true;
+                }
+            }
+            garageClearings = next;
+        }
 
         private bool IsCleared(int x, int y) =>
-            hasClearing && x >= clearing.xMin && x < clearing.xMax &&
-            y >= clearing.yMin && y < clearing.yMax;
+            (hasClearing && x >= clearing.xMin && x < clearing.xMax &&
+             y >= clearing.yMin && y < clearing.yMax) ||
+            (garageClearings.Count > 0 && garageClearings.Contains(new Vector2Int(x, y)));
 
         private static bool Overlaps(Chunk chunk, RectInt rect) =>
             chunk.maxX >= rect.xMin && chunk.minX < rect.xMax &&

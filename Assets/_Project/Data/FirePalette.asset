@@ -47,6 +47,10 @@ MonoBehaviour:
   debugUnmappedFuel: {r: 1, g: 0, b: 1, a: 1}
   fireStation: {r: 0.95, g: 0.95, b: 0.98, a: 1}
   fireStationOutline: {r: 0.12, g: 0.16, b: 0.45, a: 1}
+  stationRoof: {r: 0.46, g: 0.19, b: 0.14, a: 1}
+  stationWall: {r: 0.67, g: 0.64, b: 0.58, a: 1}
+  stationBayDoor: {r: 0.07, g: 0.09, b: 0.12, a: 1}
+  stationTrim: {r: 0.78, g: 0.8, b: 0.81, a: 1}
   water: {r: 0.16, g: 0.38, b: 0.72, a: 1}
   firebreak: {r: 0.42, g: 0.33, b: 0.24, a: 1}
   contourIntervalMeters: 100

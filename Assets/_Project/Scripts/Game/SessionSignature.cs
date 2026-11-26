@@ -30,6 +30,11 @@ namespace Bushfire.Game
             d["포인트.지출"] = Bits(p.SpentPoints);
             foreach (UpgradeKind kind in Enum.GetValues(typeof(UpgradeKind)))
                 d["상점레벨." + kind] = p.LevelOf(kind).ToString();
+            d["소방서.개수"] = p.Garages.Count.ToString();
+            for (int i = 0; i < p.Garages.Count; i++)
+                d[$"소방서.위치.{i + 1}"] = p.Garages[i].ToString();
+            for (int truck = 0; truck < p.TruckCountFor(s.Config); truck++)
+                d[$"소방차.배정.{truck + 1}"] = p.TruckStationOf(truck).ToString();
 
             d["달력.연차"] = m.Season.Year.ToString();
             d["달력.계절"] = m.Season.Season.ToString();

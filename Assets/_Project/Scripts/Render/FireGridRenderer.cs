@@ -35,6 +35,7 @@ namespace Bushfire.Render
         [Tooltip("스쿠퍼 몸통 메시(Art/Models/ScooperAircraft). Setup Prototype Scene · Wire Unit Meshes가 꽂는다.\n" +
                  "비어 있으면 임시 상자로 그리고 경고한다 — Validate Assets가 씬 파일에서 이 참조가 빠진 것을 잡는다.")]
         [SerializeField] private Mesh scooperMesh;
+        [SerializeField] private Mesh garageStationMesh;
 
         [Tooltip("적재량 게이지의 길이 기준(셀). 예전 유닛 사각형의 한 변이었다.")]
         [SerializeField] private int unitMarkerSize = 3;
@@ -299,6 +300,7 @@ namespace Bushfire.Render
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
+                unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
@@ -359,7 +361,7 @@ namespace Bushfire.Render
             // 안 두는 이유 — 메시는 ScriptableObject가 아니라 t:Mesh 검색이 패키지
             // 메시까지 잡는다. 비어 있으면 UnitModels가 옛 상자로 그리고 경고하며,
             // Validate Assets가 씬 파일의 참조를 따로 본다.
-            unitModels.Bind(palette, fireTruckMesh, scooperMesh);
+            unitModels.Bind(palette, fireTruckMesh, scooperMesh, garageStationMesh);
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
@@ -664,6 +666,11 @@ namespace Bushfire.Render
         public void BindUnits(UnitManager unitManager)
         {
             units = unitManager;
+            var garages = new List<Vector2Int>();
+            if (units != null)
+                foreach (var station in units.Stations)
+                    if (station != null && station != units.Station) garages.Add(station.GarageCell);
+            trees.SetGarageClearings(garages);
 
             // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
             // 같은 크기를 넘긴다 — 크기를 아는 곳은 여기 하나다.
@@ -736,6 +743,12 @@ namespace Bushfire.Render
                 overlayLines.Layer(OverlayLines.LayerStation);
                 overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor),
                                               units.Station.Cell, StationSquareCells + 2);
+            }
+            foreach (var station in units.Stations)
+            {
+                if (station == null || station == units.Station) continue;
+                overlayLines.Layer(OverlayLines.LayerStation);
+                overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor), station.GarageCell, 3);
             }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
@@ -1396,7 +1409,7 @@ namespace Bushfire.Render
 #if UNITY_EDITOR
         /// <summary>씬 생성 전용. SerializedProperty를 거치지 않고 필드에 직접 대입한다.</summary>
         public void EditorWire(FirePalette firePalette, TreeLibrary library = null,
-                               Mesh truckMesh = null, Mesh scooperAircraftMesh = null)
+                               Mesh truckMesh = null, Mesh scooperAircraftMesh = null, Mesh stationMesh = null)
         {
             palette = firePalette;
 
@@ -1409,6 +1422,7 @@ namespace Bushfire.Render
 
             // 스쿠퍼 메시도 같다. 빠지면 임시 상자로 그린다.
             if (scooperAircraftMesh != null) scooperMesh = scooperAircraftMesh;
+            if (stationMesh != null) garageStationMesh = stationMesh;
         }
 
         /// <summary>씬 생성 후 검증용.</summary>
@@ -1419,6 +1433,7 @@ namespace Bushfire.Render
 
         /// <summary>씬 생성 후 검증용. 비어 있으면 게임이 임시 상자로 스쿠퍼를 그린다.</summary>
         public bool HasScooperMesh => scooperMesh != null;
+        public bool HasGarageStationMesh => garageStationMesh != null;
 #endif
 
         private void OnDestroy()

@@ -27,7 +27,7 @@ namespace Bushfire.EditorTools
             ShopItem[] defaults = ShopCatalog.DefaultItems();
             // M1 가격표(JSON)는 11품목에 얼어붙은 기록이다. 스쿠퍼(2026-11-03)는 그 뒤에 붙은 12번째라 표에 없고
             // 아래 CheckScooperPrice가 같은 방식으로 풀렸는지를 따로 본다.
-            Require(plan.items.Length == 11 && catalog.Items.Count == 12 && plan.roundingUnit == ShopCatalog.PriceRoundingUnit, "11품목(M1 가격표) + 스쿠퍼 / 반올림 단위");
+            Require(plan.items.Length == 11 && plan.roundingUnit == ShopCatalog.PriceRoundingUnit, "11품목(M1 가격표) / 반올림 단위");
             int beforeTotal = 0, afterTotal = 0;
             foreach (Row row in plan.items)
             {

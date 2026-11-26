@@ -28,6 +28,8 @@ namespace Bushfire.Units
 
         /// <summary>소방차가 대기하는 고정 지점.</summary>
         public Game.FireStation Station { get; private set; }
+        private readonly List<Game.FireStation> stations = new();
+        public IReadOnlyList<Game.FireStation> Stations => stations;
 
         /// <summary>대원을 태우는 선두 차량.</summary>
         public FireTruck Truck { get; private set; }
@@ -1108,6 +1110,15 @@ namespace Bushfire.Units
 
             // 소방차는 소방서에서 대기한다. 출동 명령을 받아야 움직인다.
             Station = new Game.FireStation(grid);
+            stations.Add(Station);
+            if (profile != null)
+            {
+                foreach (Vector2Int entrance in profile.Garages)
+                {
+                    Game.FireStation.TryFindGarage(grid, config, entrance, out Game.FireStation garage);
+                    stations.Add(garage);
+                }
+            }
             Vector2 start = Station.Center;
 
             var rng = new System.Random(config.Seed ^ 0x5EED);
@@ -1117,10 +1128,19 @@ namespace Bushfire.Units
             int crewCount = profile != null ? profile.CrewSquadCount : 1;
 
             // 여러 대를 같은 자리에 겹쳐 놓으면 클릭으로 못 고른다. 조금씩 벌려 놓는다.
+            var parked = new int[stations.Count];
+            var truckHomes = new Game.FireStation[truckCount];
             for (int i = 0; i < truckCount; i++)
             {
-                var offset = new Vector2((i % 3) * 4f - 4f, (i / 3) * 4f);
-                var truck = new FireTruck(start + offset, config, rng, waterPoints, pathfinder, profile);
+                int station = profile?.TruckStationOf(i) ?? 0;
+                if (station >= stations.Count || station < 0 || stations[station] == null) station = 0;
+                int slot = parked[station]++;
+                Game.FireStation home = stations[station];
+                truckHomes[i] = home;
+                Vector2 position = station == 0
+                    ? start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f)
+                    : home.ParkingPosition(slot, profile.GarageCapacity);
+                var truck = new FireTruck(position, config, rng, waterPoints, pathfinder, profile);
                 trucks.Add(truck);
                 units.Add(truck);
             }
@@ -1140,11 +1160,14 @@ namespace Bushfire.Units
             // 자리는 소방차 줄(+y 쪽) 반대편으로 뺀다. 겹쳐 놓으면 클릭으로 못 고른다.
             for (int i = 0; i < crewCount; i++)
             {
-                FireTruck carrier = trucks[i % trucks.Count];
+                int carrierIndex = i % trucks.Count;
+                FireTruck carrier = trucks[carrierIndex];
+                Game.FireStation home = truckHomes[carrierIndex];
                 string label = crewCount > 1 ? $"대원 분대 {i + 1}" : "대원 분대";
                 var offset = new Vector2((i % 3) * 3f - 3f, -4f - (i / 3) * 3f);
 
-                crews.Add(new CrewSquad(start + offset, carrier, 4, rng, profile, label));
+                Vector2 position = home == Station ? start + offset : carrier.Position + offset * 0.25f;
+                crews.Add(new CrewSquad(position, carrier, 4, rng, profile, label));
             }
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.

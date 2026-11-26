@@ -38,6 +38,42 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/Probe Shell Flow")]
         public static void RunShellFlow() => Run("셸 흐름(타이틀→이어하기)", ShellFlow);
 
+        public static void VerifyGarageStage()
+        {
+            AssetValidator.Validate();
+            RunSaveRoundtrip();
+            ScooperProbes.ProbeScooper();
+            WriteGarageCheckSave();
+        }
+
+        private static void WriteGarageCheckSave()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-checksavedir");
+            if (at < 0 || at + 1 >= args.Length) return;
+
+            string previous = SaveService.DirectoryOverride;
+            try
+            {
+                SaveService.DirectoryOverride = args[at + 1];
+                var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+                var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+                using var session = new GameSession(config, catalog, 20261126);
+                session.Profile.Earn(60_000f);
+                GameSnapshot snapshot = session.Capture();
+                snapshot.calendar.phase = (int)MissionPhase.Report;
+                SaveService.Save(snapshot);
+                LoadResult load = SaveService.TryLoad();
+                if (!load.Ok) throw new InvalidOperationException(load.Message);
+                session.Apply(load.Snapshot, 0);
+                if (session.Mission.Phase != MissionPhase.Report || session.Profile.CurrentYear != 1 ||
+                    session.Profile.Points != 60_000f || session.GarageSites.Count < 2)
+                    throw new InvalidOperationException("차고 확인 저장이 연차 1 정산 화면으로 이어지지 않는다.");
+                Debug.Log($"[M2 차고 확인 저장] {SaveService.SavePath} · 연차 1 정산 · {session.GarageSites.Count}곳 · 60,000점");
+            }
+            finally { SaveService.DirectoryOverride = previous; }
+        }
+
         private static void Run(string title, Func<StringBuilder, bool> body)
         {
             Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
@@ -131,7 +167,67 @@ namespace Bushfire.EditorTools
             ok &= CheckRoundtripAlongRun(report, config, catalog);
             ok &= CheckCheckpointMoments(report, config, catalog);
             ok &= CheckReportPurchaseRoundtrip(report, config, catalog);
+            ok &= CheckGarageStations(report, config, catalog);
             ok &= CheckLockstep(report, config, catalog);
+            return ok;
+        }
+
+        private static bool CheckGarageStations(StringBuilder report, SimConfig config, ShopCatalog catalog)
+        {
+            report.AppendLine("── M2 소방서 구매 · 배정 이동 · 저장");
+            using var session = new GameSession(config, catalog, 671);
+            if (!Expect(report, session.GarageSites.Count >= 2, "게임 지도에 서로 다른 소방서 후보지가 있다")) return false;
+
+            GameSnapshot setup = session.Capture();
+            setup.calendar.phase = (int)MissionPhase.Report;
+            session.Apply(setup, 0);
+            Vector2Int first = session.GarageSites[0].Cell;
+            Vector2Int second = session.GarageSites[1].Cell;
+            bool ok = Expect(report, !session.TryBuyGarage(first, out _) && session.Profile.Garages.Count == 0,
+                             "포인트가 부족하면 차고가 생기지 않는다");
+            int price = session.Profile.PriceOf(UpgradeKind.GarageStation);
+            session.Profile.Earn(price * 2 + session.Profile.PriceOf(UpgradeKind.ExtraTruck));
+            float before = session.Profile.Points;
+            int purchases = 0, changes = 0;
+            session.Checkpoint += reason =>
+            {
+                if (reason == CheckpointReason.Purchase) purchases++;
+                if (reason == CheckpointReason.StationAssignment) changes++;
+            };
+
+            ok &= Expect(report, !session.TryBuyGarage(session.Units.Station.Cell, out _) && session.Profile.Points == before,
+                         "후보지 밖에서는 포인트를 쓰지 않는다");
+            ok &= Expect(report, session.Profile.CurrentYear == 1 && session.TryBuyGarage(first, out _) &&
+                         !session.TryBuyGarage(first, out _) && session.Profile.Points == before - price,
+                         "1년 차에 후보지를 살 수 있고 중복 구매는 차감하지 않는다");
+            if (!Expect(report, session.TryBuyGarage(second, out _) && session.Profile.TryBuy(UpgradeKind.ExtraTruck, out _),
+                        "두 번째 후보지와 시험용 소방차도 살 수 있다")) return false;
+
+            int capacity = session.Profile.GarageCapacity;
+            if (!Expect(report, session.Profile.TruckCountFor(config) > capacity, "만차를 검사할 추가 소방차가 있다")) return false;
+            for (int truck = 0; truck < capacity; truck++) ok &= session.TryAssignTruck(truck, 1, out _);
+            ok &= Expect(report, !session.TryAssignTruck(capacity, 1, out _) && session.TryAssignTruck(0, 2, out _) &&
+                         session.TryAssignTruck(capacity, 1, out _) && purchases == 2 && changes == capacity + 2,
+                         "만차는 거부하고 재배정으로 빈 자리가 생기면 받을 수 있다");
+            ok &= Expect(report, session.Units.Stations.Count == 1, "정산에서 배정을 바꿔도 종료된 판의 배치는 그대로다");
+
+            SaveService.Save(session.Capture());
+            LoadResult load = SaveService.TryLoad();
+            if (!Expect(report, load.Ok, "차고와 재배정이 든 저장 파일을 다시 읽는다")) return false;
+            using var restored = new GameSession(config, catalog, 0);
+            restored.Apply(load.Snapshot, 0);
+            restored.StartNextFire();
+            ok &= Expect(report, restored.Profile.TruckStationOf(0) == 2 && restored.Profile.Points == session.Profile.Points &&
+                         restored.Units.Stations.Count == 3 && restored.Units.Trucks[0].CurrentCell == second &&
+                         restored.Units.Trucks[capacity].CurrentCell == first,
+                         "다음 화재에 저장한 도로 입구에서 출동하고 남은 포인트도 같다");
+
+            setup.version = 2;
+            LoadResult legacy = SaveService.Parse(JsonUtility.ToJson(setup));
+            if (!Expect(report, legacy.Ok, "형식 2 저장도 읽는다")) return false;
+            restored.Apply(legacy.Snapshot, 0);
+            ok &= Expect(report, restored.Units.Stations.Count == 1 && restored.Profile.TruckStationOf(0) == 0,
+                         "이전 저장은 본부 배정에서 시작한다");
             return ok;
         }
 
@@ -182,7 +278,7 @@ namespace Bushfire.EditorTools
             LoadResult legacy = SaveService.Parse(legacyJson);
             ok &= Expect(report, legacy.Ok && legacy.Snapshot.version == GameSnapshot.CurrentVersion && legacy.Snapshot.migratedFromVersion1
                 && legacy.Snapshot.profile.points == 123f && legacy.Snapshot.calendar.clockGameMinutes == 12.5f,
-                "형식 1은 진행을 보존해 형식 2로 한 번 이관한다(옛 파일에 없던 난수는 시드 초기 상태)");
+                "형식 1을 현재 형식으로 이관한다(옛 파일에 없던 난수는 시드 초기 상태)");
             GameSnapshot active = Copy(snap); active.calendar.phase = (int)MissionPhase.Active;
             ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(active)).Status == LoadStatus.Corrupt, "판 도중으로 표시된 저장은 읽지 않는다");
             GameSnapshot invalidRng = Copy(snap); invalidRng.grid.spotRandom.values = null;
@@ -321,6 +417,8 @@ namespace Bushfire.EditorTools
             {
                 ["catalog"] = "비저장: 애셋 참조",
                 ["levels"] = "저장: profile.levels",
+                ["garages"] = "저장: profile.garages",
+                ["truckStations"] = "저장: profile.truckStations",
                 ["Points"] = "저장: profile.points",
                 ["LifetimePoints"] = "저장: profile.lifetimePoints",
                 ["SpentPoints"] = "저장: profile.spentPoints",
@@ -340,6 +438,7 @@ namespace Bushfire.EditorTools
                 ["Config"] = "비저장: 애셋 참조",
                 ["Catalog"] = "비저장: 애셋 참조",
                 ["ownsRuntimeConfig"] = "비저장: 불러오기용 복제 설정의 자원 소유권",
+                ["garageSites"] = "비저장: 지형 시드에서 파생되는 도로변 후보지",
                 ["Grid"] = "저장: grid + world + firebreaks — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",
                 ["Mission"] = "저장: calendar + ledger",

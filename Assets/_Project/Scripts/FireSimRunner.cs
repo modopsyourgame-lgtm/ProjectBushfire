@@ -105,6 +105,9 @@ namespace Bushfire
 
         // 상점. 결과 화면에서만 연다.
         private bool shopOpen;
+        private bool stationManagementOpen;
+        private Vector2 stationManagementScroll;
+        private int truckToReassign = -1;
         private Vector2 reportScroll;
         private string shopMessage = "";
 
@@ -615,7 +618,7 @@ namespace Bushfire
             // 화면 뒤에서 이미 불이 붙어 판이 진행된다.
             //
             // 이 함수에서만 멈추므로 Update의 그리기는 계속된다.
-            if (ShellBlocksGame || paused) return;
+            if (ShellBlocksGame || paused || (shopOpen && stationManagementOpen)) return;
 
             // 프레임의 실시간만 시뮬 시간으로 환산한다. 모든 틱의 스텝 크기는 같다.
             float scale = config.PlaybackRate * CurrentTimeScale;
@@ -781,6 +784,12 @@ namespace Bushfire
             // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
+
+            if (shopOpen && stationManagementOpen)
+            {
+                DrawShop();
+                return;
+            }
 
             // 저장 · 불러오기 알림은 HUD 위에 잠깐 뜬다. 아래 분기들이 일찍 return하므로 그 앞에서 그린다.
             DrawShellToast();
@@ -970,14 +979,24 @@ namespace Bushfire
             // 같은 함수를 읽는다(2026-10-02 · 전에는 각자 알고 있다가 어긋났다 — Probe Fleet Gate Alignment).
             session.SyncShopYear();
 
-            const float width = 560f, height = 460f;
-            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f,
+            float width = Mathf.Min(560f, stationManagementOpen ? Screen.width * 0.44f : Screen.width - 32f);
+            const float height = 460f;
+            float x = stationManagementOpen ? 16f : (Screen.width - width) * 0.5f;
+            if (stationManagementOpen) DrawGarageMapLabels();
+            GUILayout.BeginArea(new Rect(x, (Screen.height - height) * 0.5f,
                                          width, height), GUI.skin.box);
 
-            DrawShopBody(300f);
+            if (stationManagementOpen) DrawStationManagement();
+            else DrawShopBody(300f);
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("닫기", GUILayout.Height(30f))) shopOpen = false;
+            if (GUILayout.Button(stationManagementOpen ? "장비 상점" : "기지 관리", GUILayout.Height(30f)))
+            {
+                stationManagementOpen = !stationManagementOpen;
+                shopMessage = "";
+                truckToReassign = -1;
+            }
 
             // "다음 화재로"는 여름 정산에서만 뜬다. 겨울에 누르면 계절을
             // 건너뛰게 되고, 그건 달력을 UI에서 넘기는 것이라 TryAdvanceCalendar
@@ -992,6 +1011,115 @@ namespace Bushfire
 
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
+        }
+
+        private static string StationName(int station) => station == 0 ? "본부" : $"소방서 {station}";
+
+        private void DrawStationManagement()
+        {
+            GUILayout.Label($"기지 관리 · 보유 포인트 {profile.Points:N0}");
+            GUILayout.Label("구매와 소방차 재배정은 다음 화재부터 적용됩니다.");
+            stationManagementScroll = GUILayout.BeginScrollView(stationManagementScroll, GUILayout.Height(300f));
+
+            int price = profile.PriceOf(UpgradeKind.GarageStation);
+            bool hasGarages = profile.Garages.Count > 0;
+            var sites = session.GarageSites;
+            for (int candidate = 0; candidate < sites.Count; candidate++)
+            {
+                Vector2Int entrance = sites[candidate].Cell;
+                int station = profile.GarageIndexAt(entrance);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(station > 0
+                    ? $"{StationName(station)} · 소방차 {profile.TrucksAtStation(station, config)}/{profile.GarageCapacity}대"
+                    : $"후보지 {candidate + 1} · {profile.GarageCapacity}대 차고");
+                if (GUILayout.Button("위치 보기", GUILayout.Width(100f))) FocusOnGarage(sites[candidate]);
+                if (station == 0)
+                {
+                    using (new GuiEnabledScope(price >= 0 && profile.Points >= price))
+                    {
+                        string text = price >= 0 ? $"{price:N0}점 구매" : "구매 완료";
+                        if (GUILayout.Button(text, GUILayout.Width(112f))) session.TryBuyGarage(entrance, out shopMessage);
+                    }
+                }
+                GUILayout.EndHorizontal();
+            }
+            if (sites.Count == 0) GUILayout.Label("이 지도에 소방서 후보지가 없습니다.");
+
+            if (hasGarages)
+            {
+                GUILayout.Space(4f);
+                GUILayout.Label("소방차 배정 변경");
+                for (int truck = 0; truck < profile.TruckCountFor(config); truck++)
+                {
+                    int station = profile.TruckStationOf(truck);
+                    bool choosing = truckToReassign == truck;
+                    string vehicle = truck < unitManager.Trucks.Count ? unitManager.Trucks[truck].Name : $"새 소방차 {truck + 1}";
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label($"{vehicle} · {StationName(station)}");
+                    if (GUILayout.Button(choosing ? "닫기" : "옮기기", GUILayout.Width(100f)))
+                        truckToReassign = choosing ? -1 : truck;
+                    GUILayout.EndHorizontal();
+                    if (choosing) DrawTruckDestinations(truck, station);
+                }
+            }
+
+            GUILayout.EndScrollView();
+            GUILayout.Label(string.IsNullOrEmpty(shopMessage) ? " " : shopMessage);
+        }
+
+        private void DrawTruckDestinations(int truck, int current)
+        {
+            for (int station = 0; station <= profile.Garages.Count; station++)
+            {
+                if (station == current) continue;
+                bool full = station > 0 && profile.TrucksAtStation(station, config) >= profile.GarageCapacity;
+                using (new GuiEnabledScope(!full))
+                {
+                    string text = full ? $"{StationName(station)} · 만차" : $"{StationName(station)}로 배정";
+                    if (GUILayout.Button(text) && session.TryAssignTruck(truck, station, out shopMessage))
+                        truckToReassign = -1;
+                }
+            }
+        }
+
+        private void DrawGarageMapLabels()
+        {
+            var sites = session.GarageSites;
+            for (int i = 0; i < sites.Count; i++)
+            {
+                FireStation site = sites[i];
+                Vector3 world = GarageWorldPosition(site);
+                Vector3 point = viewCamera.WorldToScreenPoint(world + Vector3.up * 6f);
+                if (point.z <= 0f || point.x < 0f || point.x > Screen.width || point.y < 0f || point.y > Screen.height) continue;
+                int station = profile.GarageIndexAt(site.Cell);
+                GUI.Box(new Rect(point.x - 58f, Screen.height - point.y - 26f, 116f, 24f),
+                        station > 0 ? StationName(station) : $"후보지 {i + 1}");
+            }
+        }
+
+        private Vector3 GarageWorldPosition(FireStation site) => gridRenderer.transform.TransformPoint(
+            new Vector3(site.Center.x * config.CellSizeMeters, gridRenderer.SurfaceHeightAtGrid(site.Center.x, site.Center.y),
+                        site.Center.y * config.CellSizeMeters));
+
+        private void FocusOnGarage(FireStation site)
+        {
+            cameraFocus = GarageWorldPosition(site);
+            cameraFocus.y = gridRenderer.transform.position.y;
+            zoomVisibleCells = Mathf.Clamp(24f, config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible);
+            ApplyCamera();
+        }
+
+        private readonly struct GuiEnabledScope : System.IDisposable
+        {
+            private readonly bool previous;
+
+            public GuiEnabledScope(bool enabled)
+            {
+                previous = GUI.enabled;
+                GUI.enabled = previous && enabled;
+            }
+
+            public void Dispose() => GUI.enabled = previous;
         }
 
         /// <summary>
@@ -1157,7 +1285,7 @@ namespace Bushfire
             shopScroll = GUILayout.BeginScrollView(shopScroll, GUILayout.Height(listHeight));
             foreach (ShopItem item in items)
             {
-                if (item == null || item.maxLevel <= 0) continue;
+                if (item == null || item.maxLevel <= 0 || item.kind == UpgradeKind.GarageStation) continue;
                 DrawShopRow(item);
             }
             GUILayout.EndScrollView();

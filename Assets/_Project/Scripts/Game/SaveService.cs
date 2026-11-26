@@ -135,6 +135,8 @@ namespace Bushfire.Game
 
             snapshot.firebreaks ??= Array.Empty<int>();
             snapshot.profile.levels ??= new System.Collections.Generic.List<LevelEntry>();
+            snapshot.profile.garages ??= new System.Collections.Generic.List<UnityEngine.Vector2Int>();
+            snapshot.profile.truckStations ??= Array.Empty<int>();
             snapshot.ledger.levelsAtOpen ??= new System.Collections.Generic.List<LevelEntry>();
 
             Migrate(snapshot);
@@ -181,19 +183,26 @@ namespace Bushfire.Game
         }
 
         /// <summary>
-        /// 형식 1을 형식 2로 올린다. 옛 파일에는 난수 진행과 정산 결과가 없으므로 안전한 초기 상태로 안내한다. <b>필드를 더하거나 뜻을 바꿀 때</b> 여기에
+        /// 형식 1의 난수·정산을 안전한 초기값으로 채운다. 형식 1·2의 차고와 배정은 빈 목록에서 시작한다. <b>필드를 더하거나 뜻을 바꿀 때</b> 여기에
         /// <c>if (s.version &lt; 2) { … s.version = 2; }</c>를 쌓는다 — 옛 파일이 새 빌드에서 이어하기가 되어야 한다.
         /// </summary>
         private static void Migrate(GameSnapshot snapshot)
         {
-            if (snapshot.version != 1) return;
-            snapshot.migratedFromVersion1 = true;
-            snapshot.calendar.phaseClock = 0f;
-            snapshot.calendar.armed = snapshot.calendar.phase == (int)MissionPhase.Standby;
-            snapshot.calendar.ignitionRandom = new CheckpointRandom(snapshot.calendar.ignitionSeed).ExportState();
-            snapshot.grid = new GridCheckpointState { spotRandom = new CheckpointRandom(9137).ExportState() };
-            snapshot.mission = new MissionCheckpointState();
-            snapshot.pendingYear = null;
+            if (snapshot.version == 1)
+            {
+                snapshot.migratedFromVersion1 = true;
+                snapshot.calendar.phaseClock = 0f;
+                snapshot.calendar.armed = snapshot.calendar.phase == (int)MissionPhase.Standby;
+                snapshot.calendar.ignitionRandom = new CheckpointRandom(snapshot.calendar.ignitionSeed).ExportState();
+                snapshot.grid = new GridCheckpointState { spotRandom = new CheckpointRandom(9137).ExportState() };
+                snapshot.mission = new MissionCheckpointState();
+                snapshot.pendingYear = null;
+            }
+            if (snapshot.version < 3)
+            {
+                snapshot.profile.garages.Clear();
+                snapshot.profile.truckStations = Array.Empty<int>();
+            }
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

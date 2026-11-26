@@ -125,6 +125,11 @@ namespace Bushfire
                 yield return ShotsRoutine(log);
                 yield break;
             }
+            if (selfTestMode == "garage")
+            {
+                yield return GarageCheckRoutine(log);
+                yield break;
+            }
 
             // ═══ 처음 단계(write): 타이틀 → 새 게임 → 한 해+ → 저장 → 타이틀로 ═══
             if (selfTestMode == "write" && selfTestStage == 0)
@@ -276,6 +281,45 @@ namespace Bushfire
             if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
 
             SelfTestFinish(log, ok);
+        }
+
+        private IEnumerator GarageCheckRoutine(StringBuilder log)
+        {
+            ContinueGame();
+            if (mission.Phase != MissionPhase.Report || session.GarageSites.Count == 0)
+            {
+                log.AppendLine("  ✘ 연차 1의 차고 확인 저장을 열 수 없다.");
+                SelfTestFinish(log, false);
+                yield break;
+            }
+
+            FireStation site = session.GarageSites[0];
+            shopOpen = true;
+            stationManagementOpen = true;
+            FocusOnGarage(site);
+            yield return new WaitForEndOfFrame();
+            CaptureGarageCheck("garage-shop.png");
+
+            bool bought = session.TryBuyGarage(site.Cell, out string purchase);
+            bool assigned = session.TryAssignTruck(0, 1, out string assignment);
+            log.AppendLine($"  {(bought ? "✔" : "✘")} {purchase}");
+            log.AppendLine($"  {(assigned ? "✔" : "✘")} {assignment}");
+            shopOpen = false;
+            StartNextFire();
+            paused = true;
+            FocusOnGarage(site);
+            bool atGarage = unitManager.Stations.Count == 2 && unitManager.Trucks[0].CurrentCell == site.Cell;
+            log.AppendLine($"  {(atGarage ? "✔" : "✘")} 다음 화재에서 소방차가 지정한 기지 입구에 있다");
+            yield return new WaitForEndOfFrame();
+            CaptureGarageCheck("garage-dispatch.png");
+            SelfTestFinish(log, bought && assigned && atGarage);
+        }
+
+        private static void CaptureGarageCheck(string fileName)
+        {
+            Texture2D frame = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(SaveService.Directory, fileName), frame.EncodeToPNG());
+            Destroy(frame);
         }
 
         /// <summary>

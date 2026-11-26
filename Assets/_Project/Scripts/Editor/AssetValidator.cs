@@ -573,8 +573,7 @@ namespace Bushfire.EditorTools
                   $"서브메시 {mesh.subMeshCount} · 규약 문제 {modelProblems.Count}건"
                 : $"소방차 메시 {UnitModelImport.TruckModelPath} — 못 읽었다");
 
-            // 소방서 건물 메시. 같은 규약 검사를 지난다. 씬 참조 검사는 아직 없다 —
-            // 그리기 단계에서 렌더러에 꽂을 때 소방차와 같은 guid 검사를 붙일 것.
+            // 소방서 건물 메시. 같은 규약과 씬 참조 검사를 지난다.
             var stationDetail = new StringBuilder();
             List<string> stationProblems = UnitModelImport.CheckStationModel(stationDetail);
             foreach (string problem in stationProblems)
@@ -583,11 +582,10 @@ namespace Bushfire.EditorTools
             Mesh stationMesh = UnitModelImport.LoadStationMesh();
             notes.Add(stationMesh != null
                 ? $"소방서 메시 {UnitModelImport.StationModelPath} — 삼각형 {stationMesh.triangles.Length / 3} · " +
-                  $"서브메시 {stationMesh.subMeshCount} · 규약 문제 {stationProblems.Count}건 (아직 안 그린다 — 씬 참조 검사 없음)"
+                  $"서브메시 {stationMesh.subMeshCount} · 규약 문제 {stationProblems.Count}건"
                 : $"소방서 메시 {UnitModelImport.StationModelPath} — 못 읽었다");
 
             // 스쿠퍼 메시. 같은 규약 검사에 열린 모서리 0까지 본다(24개 부품이 전부 닫힌 셸이다).
-            // 소방서와 달리 이것은 그려지므로 아래에서 씬 참조도 소방차와 같은 방식으로 본다.
             var scooperDetail = new StringBuilder();
             List<string> scooperProblems = UnitModelImport.CheckScooperModel(scooperDetail);
             foreach (string problem in scooperProblems)
@@ -612,6 +610,8 @@ namespace Bushfire.EditorTools
                                     "소방차", "옛 상자 메시", problems, notes);
             CheckSceneMeshReference(fullScenePath, "scooperMesh", UnitModelImport.ScooperModelPath, scooperMesh,
                                     "스쿠퍼", "임시 상자", problems, notes);
+            CheckSceneMeshReference(fullScenePath, "garageStationMesh", UnitModelImport.StationModelPath, stationMesh,
+                                    "소방서", "지도 테두리", problems, notes);
         }
 
         /// <summary>

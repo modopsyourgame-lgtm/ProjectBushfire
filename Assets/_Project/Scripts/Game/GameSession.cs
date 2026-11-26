@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -14,6 +15,8 @@ namespace Bushfire.Game
         Calendar,
         /// <summary>상점에서 샀다 — 정산 중 · 겨울 구매가 마지막 저장 뒤에 생겼다.</summary>
         Purchase,
+        /// <summary>판 사이에 소방차의 출동 기지를 바꿨다.</summary>
+        StationAssignment,
     }
 
     /// <summary>
@@ -33,8 +36,11 @@ namespace Bushfire.Game
         public ShopCatalog Catalog { get; }
         public FireGrid Grid { get; private set; }
         private bool ownsRuntimeConfig;
+        private List<FireStation> garageSites;
         public PlayerProfile Profile { get; }
         public Mission Mission { get; private set; }
+
+        public IReadOnlyList<FireStation> GarageSites => garageSites ??= FireStation.FindGarageSites(Grid, Config, Units.Station);
 
         /// <summary>
         /// 이번 판의 유닛. 판마다 새로 만든다(<see cref="RebuildForNewFire"/>). setter가 열린 것은 개발 키(R · M)가
@@ -139,6 +145,7 @@ namespace Bushfire.Game
         {
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
             Grid.ResetForNewGame();
+            garageSites = null;
             Profile.ImportState(new ProfileState());
 
             IgnitionSeed = newIgnitionSeed;
@@ -148,6 +155,36 @@ namespace Bushfire.Game
 
         /// <summary>구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때.</summary>
         public void NotifyCheckpoint(CheckpointReason reason) => Checkpoint?.Invoke(reason);
+
+        public bool TryBuyGarage(Vector2Int entrance, out string message)
+        {
+            if (!CanManageStations(out message)) return false;
+            _ = GarageSites;
+            if (!garageSites.Exists(site => site.Cell == entrance))
+            {
+                message = "지도에 표시된 소방서 후보지에서 골라 주세요.";
+                return false;
+            }
+
+            if (!Profile.TryBuyGarage(entrance, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
+        public bool TryAssignTruck(int truck, int station, out string message)
+        {
+            if (!CanManageStations(out message) || !Profile.TryAssignTruck(truck, station, Config, out message))
+                return false;
+            NotifyCheckpoint(CheckpointReason.StationAssignment);
+            return true;
+        }
+
+        private bool CanManageStations(out string message)
+        {
+            bool canManage = Mission.Phase is MissionPhase.Report or MissionPhase.OffSeason;
+            message = canManage ? "" : "소방서 관리는 정산과 겨울에 할 수 있다.";
+            return canManage;
+        }
 
         public void AcknowledgeYearSummary()
         {
@@ -238,6 +275,7 @@ namespace Bushfire.Game
                     throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
                 if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
+                ValidateStations(snapshot.profile, candidate, candidateConfig);
             }
             catch
             {
@@ -249,6 +287,7 @@ namespace Bushfire.Game
             Config = candidateConfig;
             ownsRuntimeConfig = true;
             Grid = candidate;
+            garageSites = null;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
             IgnitionSeed = snapshot.calendar.ignitionSeed;
@@ -272,6 +311,28 @@ namespace Bushfire.Game
             RebuildForNewFire();
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             return new ApplyResult(false, notice);
+        }
+
+        private void ValidateStations(ProfileState state, FireGrid grid, SimConfig config)
+        {
+            if ((state.garages == null || state.garages.Count == 0) &&
+                (state.truckStations == null || state.truckStations.Length == 0)) return;
+
+            var profile = new PlayerProfile(Catalog);
+            profile.ImportState(state);
+            var main = new FireStation(grid);
+            var seen = new HashSet<Vector2Int>();
+            foreach (Vector2Int entrance in profile.Garages)
+                if (!seen.Add(entrance) || entrance == main.Cell || !FireStation.TryFindGarage(grid, config, entrance, out _))
+                    throw new InvalidOperationException("저장한 소방서 위치가 유효하지 않다.");
+
+            foreach (int station in state.truckStations ?? Array.Empty<int>())
+                if (station < 0 || station > seen.Count)
+                    throw new InvalidOperationException("저장한 소방차의 소속 기지가 유효하지 않다.");
+
+            for (int station = 1; station <= seen.Count; station++)
+                if (profile.TrucksAtStation(station, config) > profile.GarageCapacity)
+                    throw new InvalidOperationException("저장한 차고의 수용량을 초과한다.");
         }
 
         private static void ReleaseConfig(SimConfig config)

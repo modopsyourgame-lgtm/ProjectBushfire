@@ -16,6 +16,8 @@ namespace Bushfire.Game
     {
         private readonly ShopCatalog catalog;
         private readonly Dictionary<UpgradeKind, int> levels = new();
+        private readonly List<Vector2Int> garages = new();
+        private int[] truckStations = Array.Empty<int>();
 
         /// <summary>지금 쓸 수 있는 포인트.</summary>
         public float Points { get; private set; }
@@ -48,7 +50,48 @@ namespace Bushfire.Game
             LifetimePoints += points;
         }
 
-        public int LevelOf(UpgradeKind kind) => levels.TryGetValue(kind, out int level) ? level : 0;
+        public int LevelOf(UpgradeKind kind) => kind == UpgradeKind.GarageStation ? garages.Count
+            : levels.TryGetValue(kind, out int level) ? level : 0;
+
+        public IReadOnlyList<Vector2Int> Garages => garages;
+        public int GarageIndexAt(Vector2Int entrance) => garages.IndexOf(entrance) + 1;
+        public int GarageCapacity => Mathf.Max(1, Mathf.RoundToInt(catalog?.Find(UpgradeKind.GarageStation)?.effectPerLevel ?? 1f));
+
+        public int TruckStationOf(int truck) => truck >= 0 && truck < truckStations.Length ? truckStations[truck] : 0;
+
+        public int TrucksAtStation(int station, SimConfig config)
+        {
+            int count = 0;
+            for (int truck = 0; truck < TruckCountFor(config); truck++)
+                if (TruckStationOf(truck) == station) count++;
+            return count;
+        }
+
+        internal bool TryAssignTruck(int truck, int station, SimConfig config, out string message)
+        {
+            if (truck < 0 || truck >= TruckCountFor(config) || station < 0 || station > garages.Count)
+            {
+                message = "소방차와 보유 기지를 선택해 주세요.";
+                return false;
+            }
+
+            if (station == TruckStationOf(truck))
+            {
+                message = "이미 이 기지에 배정되어 있다.";
+                return false;
+            }
+
+            if (station > 0 && TrucksAtStation(station, config) >= GarageCapacity)
+            {
+                message = "선택한 차고에 빈 자리가 없다.";
+                return false;
+            }
+
+            if (truck >= truckStations.Length) Array.Resize(ref truckStations, truck + 1);
+            truckStations[truck] = station;
+            message = "소방차 배정을 변경했다. 다음 화재부터 반영된다.";
+            return true;
+        }
 
         public int MaxLevelOf(UpgradeKind kind)
         {
@@ -69,6 +112,26 @@ namespace Bushfire.Game
 
         /// <summary>구매. 실패해도 이유를 문자열로 돌려준다 — 버튼을 잠그는 대신 이유를 보여준다.</summary>
         public bool TryBuy(UpgradeKind kind, out string message)
+        {
+            if (kind != UpgradeKind.GarageStation) return TryBuyItem(kind, out message);
+            message = "소방서가 들어설 후보지를 먼저 선택해 주세요.";
+            return false;
+        }
+
+        internal bool TryBuyGarage(Vector2Int site, out string message)
+        {
+            if (garages.Contains(site))
+            {
+                message = "이미 구매한 소방서다.";
+                return false;
+            }
+
+            if (!TryBuyItem(UpgradeKind.GarageStation, out message)) return false;
+            garages.Add(site);
+            return true;
+        }
+
+        private bool TryBuyItem(UpgradeKind kind, out string message)
         {
             ShopItem item = catalog != null ? catalog.Find(kind) : null;
             if (item == null)
@@ -99,7 +162,7 @@ namespace Bushfire.Game
 
             Points -= price;
             SpentPoints += price;
-            levels[kind] = level + 1;
+            if (kind != UpgradeKind.GarageStation) levels[kind] = level + 1;
 
             message = $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} " +
                       "(다음 화재부터 적용)";
@@ -118,6 +181,8 @@ namespace Bushfire.Game
                 points = Points,
                 lifetimePoints = LifetimePoints,
                 spentPoints = SpentPoints,
+                garages = new List<Vector2Int>(garages),
+                truckStations = (int[])truckStations.Clone(),
             };
             state.levels = ExportLevels();
             return state;
@@ -137,12 +202,16 @@ namespace Bushfire.Game
             SpentPoints = Sanitize(state.spentPoints);
 
             levels.Clear();
+            garages.Clear();
+            if (state.garages != null) garages.AddRange(state.garages);
+            truckStations = state.truckStations != null ? (int[])state.truckStations.Clone() : Array.Empty<int>();
             if (state.levels == null) return;
             foreach (LevelEntry entry in state.levels)
             {
                 if (entry == null || !Enum.IsDefined(typeof(UpgradeKind), entry.kind)) continue;
 
                 var kind = (UpgradeKind)entry.kind;
+                if (kind == UpgradeKind.GarageStation) continue;
                 int max = MaxLevelOf(kind);
                 int level = Mathf.Clamp(entry.level, 0, max);
                 if (level > 0) levels[kind] = level;

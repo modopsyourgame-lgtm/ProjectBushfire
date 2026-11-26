@@ -285,6 +285,8 @@ namespace Bushfire.Render
         /// null이면 <see cref="EnsureScooperModel"/>이 임시 상자로 대신 그리고 경고한다.
         /// </summary>
         private Mesh scooperMeshAsset;
+        private Mesh stationMeshAsset;
+        private Material[] stationMaterials;
 
         /// <summary>
         /// 소방차 메시(BrigadeTanker_B)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
@@ -304,8 +306,7 @@ namespace Bushfire.Render
         /// <summary>
         /// 소방서 건물 메시(FireStation_ThreeBay)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
         /// 소방차와 같은 이유로 이름을 아는 곳은 여기 하나다 — 임포트 프로브와 검증기가
-        /// 읽어 파일과 대조한다. <b>아직 그리지는 않는다</b>(납품 1단계: 임포트·검사만).
-        /// 재질·팔레트 연결은 그리기 단계에서 이 순서로 붙인다.
+        /// 읽어 파일과 대조한다. 재질과 팔레트도 같은 순서로 붙인다.
         ///
         /// <b>색은 인계서의 후보 B로 확정했다(2026-09-15)</b> — 적갈 지붕 (0.46, 0.19, 0.14) Y 0.061 ·
         /// 밝은 석재 벽 (0.67, 0.64, 0.58) Y 0.370 · 문 (0.07, 0.09, 0.12) Y 0.008 · 밝은 띠 (0.78, 0.80, 0.81) Y 0.598.
@@ -344,13 +345,15 @@ namespace Bushfire.Render
         /// 스쿠퍼 메시 애셋. 소방차와 같은 경로로 들어온다 — 게임에서는 FireGridRenderer의 인스펙터 참조,
         /// 프로브는 UnitModelImport.LoadScooperMesh(). null이면 임시 상자다.
         /// </param>
-        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null, Mesh scooperAircraftMesh = null)
+        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null, Mesh scooperAircraftMesh = null,
+                         Mesh stationMesh = null)
         {
             // 재시작/불러오기로 다시 묶을 때도 앞 세션의 네이티브 자원을 남기지 않는다.
             Dispose();
             palette = firePalette;
             fireTruckMeshAsset = fireTruckMesh;
             scooperMeshAsset = scooperAircraftMesh;
+            stationMeshAsset = stationMesh;
             if (palette == null) return;
 
             EnsureMaterials();
@@ -387,6 +390,8 @@ namespace Bushfire.Render
                 foreach (Material material in truckMaterials) materials.Add(material);
             if (scooperMaterials != null)
                 foreach (Material material in scooperMaterials) materials.Add(material);
+            if (stationMaterials != null)
+                foreach (Material material in stationMaterials) materials.Add(material);
             // 선택 발광 복제본은 별도 소유 자원이다. 원본과 구분하되 한 번씩만 해제한다.
             foreach (Material material in glowing.Values) materials.Add(material);
             foreach (Material material in materials)
@@ -403,9 +408,11 @@ namespace Bushfire.Render
             bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = splashMaterial = null;
             truckMaterials = null;
             scooperMaterials = null;
+            stationMaterials = null;
             palette = null;
             fireTruckMeshAsset = null;
             scooperMeshAsset = null;
+            stationMeshAsset = null;
         }
 
         private static void Release(UnityEngine.Object owned)
@@ -945,6 +952,32 @@ namespace Bushfire.Render
             Prune();
         }
 
+        public void DrawGarageStations(IReadOnlyList<Bushfire.Game.FireStation> stations, Camera camera, Transform terrain,
+                                       SimConfig config, System.Func<float, float, float> surfaceHeight)
+        {
+            if (!Ready || camera == null || stationMeshAsset == null || stationMaterials == null) return;
+
+            float cellSize = config.CellSizeMeters;
+            float footprint = Mathf.Max(stationMeshAsset.bounds.size.x, stationMeshAsset.bounds.size.z);
+            float scale = Mathf.Min(1f, cellSize * 0.95f / footprint);
+            for (int i = 1; i < stations.Count; i++)
+            {
+                var station = stations[i];
+                if (station == null) continue;
+                Vector2Int cell = station.GarageCell;
+                var center = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+                Vector2Int entrance = station.Cell - cell;
+                var local = new Vector3(center.x * cellSize,
+                                        surfaceHeight(center.x, center.y) - stationMeshAsset.bounds.min.y * scale,
+                                        center.y * cellSize);
+                var heading = Quaternion.LookRotation(new Vector3(entrance.x, 0f, entrance.y));
+                var matrix = terrain.localToWorldMatrix * Matrix4x4.TRS(local, heading, Vector3.one * scale);
+                int slots = Mathf.Min(stationMeshAsset.subMeshCount, stationMaterials.Length);
+                for (int slot = 0; slot < slots; slot++)
+                    Draw(stationMeshAsset, stationMaterials[slot], matrix, camera, subMesh: slot);
+            }
+        }
+
         /// <summary>
         /// 대원을 태운 소방차에 안전헬멧 표식을 얹는다.
         ///
@@ -1029,6 +1062,16 @@ namespace Bushfire.Render
             }
 
             bodyMaterial = Opaque(lit, "UnitBody", palette.AircraftColor);
+            if (stationMeshAsset != null)
+            {
+                stationMaterials = new[]
+                {
+                    Opaque(lit, "StationRoof", palette.StationRoofColor),
+                    Opaque(lit, "StationWall", palette.StationWallColor),
+                    Opaque(lit, "StationBayDoor", palette.StationBayDoorColor),
+                    Opaque(lit, "StationTrim", palette.StationTrimColor),
+                };
+            }
 
             // 순서가 곧 서브메시 번호다 — FireTruckSlotNames와 같은 순서.
             // 이름 "UnitTruck"은 그대로 둔다. 진단 표의 「재질」 열이 이 이름으로
