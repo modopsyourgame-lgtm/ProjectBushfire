@@ -35,9 +35,9 @@
 
 - **코드 상태** · M1 구현 완료. 로컬 `main`과 `origin/main`은 `df8bfd3`으로 일치한다. `gh`에서 #6·#7 모두 `OPEN`으로 확인했다. #6 머지 뒤 #7의 base가 `main`인지 확인하고 필요하면 바꾼다. [열린 PR](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pulls?q=is%3Apr+is%3Aopen)
 - **현재 단계 · 항공기 플레이 후속** · 사용자가 전체 속도는 좋았다고 확인했다. 플레이에서 연소 중 수분 100과 고정익의 즉시 귀환을 지적해 투하 띠 방향·툴팁·선회 대기를 수정했다. 적용 범위와 소화 체계 개편 제안은 [단계 진압 기록의 후속 항목](EXTINGUISH_STAGES.md#2026-11-26-플레이-후속--고정익-투하와-선회-대기)을 본다.
-- **실행 AI가 이어갈 일** · 사용자가 [연차 5 테스트 빌드](EXTINGUISH_STAGES.md#검사-및-테스트-빌드)에서 선회·다시 투하·툴팁을 확인한 뒤 집중 투하와 방어 살수 제안의 채택 여부를 정한다. M2 기지 구상은 6절, 착수 전에 정할 네 가지는 9절에 있다.
+- **실행 AI가 이어갈 일** · 사용자가 [연차 5 테스트 빌드](EXTINGUISH_STAGES.md#검사-및-테스트-빌드)에서 선회·다시 투하·툴팁을 확인한 뒤 집중 투하와 방어 살수 제안의 채택 여부를 정한다. M2 기지 구상은 6절, 착수 전에 정할 네 가지는 9절에 있다. 3D 에셋 제작 도구는 4절을 따른다.
 - **동결** · M5 전까지 점수·경제·난이도 밸런스 벤치는 실행하지 않는다. 세부 범위는 8절을 본다.
-- **미푸시 커밋** · 항공 플레이 후속과 최신 추론 강도 규칙은 로컬 `codex/aircraft-loiter`에 있다. 이전 인계 규칙 보강은 상위 브랜치 `docs/handoff`에 있다. 두 범위는 각각 `git log --oneline docs/handoff..codex/aircraft-loiter`와 `git log --oneline origin/docs/handoff..docs/handoff`로 확인한다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
+- **미푸시 커밋** · 항공 플레이 후속, 최신 추론 강도 규칙과 3D 제작 도구 결정은 로컬 `codex/aircraft-loiter`에 있다. 이전 인계 규칙 보강은 상위 브랜치 `docs/handoff`에 있다. 두 범위는 각각 `git log --oneline docs/handoff..codex/aircraft-loiter`와 `git log --oneline origin/docs/handoff..docs/handoff`로 확인한다. [인계 PR #7](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7)
 
 ## 2. 프로젝트 · 환경 · 역할 분담
 
@@ -48,7 +48,7 @@
 | 저장소 | GitHub **비공개** `modopsyourgame-lgtm/ProjectBushfire` · 기본 브랜치 `main` |
 | 사용자 | 코딩을 모르는 「바이브 코딩」 — 구현은 전부 AI. 코드를 안 보고 **플레이로 확인**한다. **한국어**로 보고하고 사람이 할 일은 짧게(명령 · 눌러야 할 버튼) |
 | 역할 | 기획 · 판단 = 웹의 Claude. 실행 = Claude Code 또는 코덱스(**한도에 따라 번갈아**). 머지 = 사람 |
-| 에셋 도구(사용자 말) | 3D 모델 Meshy · 소리 Freesound(CC0) → ElevenLabs · 음악 Suno(필요한 달만 구독) · 모델 후처리 코덱스/Claude. 저장소에는 근거가 없다 — 구독 · 사용 상태 **확인 필요** |
+| 에셋 도구 | 도구와 모델 후처리 분담은 4절을 따른다. 현재 구독 등급과 오디오 도구 연결 상태는 **확인 필요**. |
 | 게임 띄우기 | `Assets/_Project/Scenes/FirePrototype.unity`를 열고 Play(빌드 목록에도 등록돼 있다: [EditorBuildSettings](../ProjectSettings/EditorBuildSettings.asset)). 씬을 안 열면 빈 씬이 돈다 |
 | 먼저 볼 CLAUDE.md 절 | 맨 위 「전역 재생 속도」 · 「소화 규칙 개편」 → 「게임을 어떻게 띄우나」 → 「되풀이하지 말 것」 → 「애셋에 있고 코드에 있는데 실행되지 않는 것」 → 「코딩 규칙」 · 「벤치 기준」. 나머지(수천 줄)는 해당 주제를 건드릴 때 검색해서 본다 |
 | 도구 경로 | Unity `C:\Program Files\Unity\Hub\Editor\6000.3.21f1\Editor\Unity.exe`. 검사 = `-batchmode -executeMethod Bushfire.EditorTools.AssetValidator.Validate` 등. Windows 빌드 = `Bushfire.EditorTools.BuildTools.BuildWindows -m1out <폴더>`. 복사본 만드는 법(`robocopy /MIR`)은 CLAUDE.md 「벤치용 복사본」 |
@@ -102,7 +102,8 @@
 | 개발 방식 = 밸런스 정밀 측정 동결 · 마일스톤(M1~M5)을 하나씩 통째로 맡기고 각 끝은 **사람이 플레이할 수 있는 빌드** | 구조가 바뀔 때마다 밸런스 측정을 다시 해 느렸다. 가장 값진 입력은 사람 플레이였다 | 2026-10-24 |
 | 상점 가격 = 첫 레벨은 싸게 · 레벨이 오를수록 지수적으로 비싸게. 반올림 단위를 지키고 총액의 작은 오차는 허용 | 「초반 가격이 너무 높다」. 마지막 레벨만 이상한 숫자가 되는 것보다 낫다 | 2026-10-29 |
 | 정산 창 = 영수증(획득 + · 지출 − · 순이익 =), 「세부 정보」로 나머지 펼침 | 「항목이 너무 많아 안 읽힌다」 | 2026-10-29 |
-| 에셋 도구 = 3D 모델 **Meshy Pro** · 효과음 **Freesound(CC0 필터)** 먼저, 없는 것만 **ElevenLabs Starter** · 배경음악 **Suno Pro** · 필요한 달에만 구독. 모델 조각내기 · 임포트 같은 후처리는 코덱스/Claude | 모델 표현을 개선하려는 목적과 당시 무료 플랜의 상업 이용 조건이 불확실하다는 판단. [스쿠퍼 메시 기록](SCOOPER_AIRCRAFT.md) | 2026-11-10 |
+| 3D 모델 제작에는 **사용자가 연결한 Meshy**를 쓴다. 모델 조각내기 · Unity 임포트 같은 후처리는 Codex 또는 Claude Code가 맡는다. | 사용자 지정. [스쿠퍼 메시 기록](SCOOPER_AIRCRAFT.md) | 2026-11-10 · 2026-11-26 연결 확인(사용자) |
+| 효과음은 **Freesound(CC0 필터)** 먼저, 없는 것만 **ElevenLabs Starter**. 배경음악은 **Suno Pro**. 유료 플랜은 필요한 달에만 구독한다. | 당시 무료 플랜의 상업 이용 조건이 불확실하다는 판단. | 2026-11-10 |
 | 실행 AI = 기본 Claude Code, Claude Code 주간 한도 80%가 넘으면 코덱스. 두 AI 사이 인계는 이 파일 | 한도 | 2026-11-25 |
 | 단계별 진행, 사용자 완료 확인 뒤 코딩 재개, 추론 강도·모델 전환은 문서 맨 위의 「진행 규칙」을 따른다. | 가벼운 강도 하향으로 작업을 끊지 않고, 큰 차이가 나면 사용자 확인 후 진행한다. | 2026-11-25 · 11-26 갱신 |
 | 머지는 사람만 · 밸런스 벤치는 M5 전까지 동결 | 사용자가 플레이로 확인하고 M5에서 밸런스를 판단한다. | 2026-11-25 재확인 |
@@ -165,6 +166,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
+| 2026-11-26 | Codex | 사용자가 연결한 Meshy를 3D 모델 제작에 쓰기로 한 결정을 기록했다. | 로컬 `codex/aircraft-loiter` 인계 커밋 | 3D 모델 제작 범위가 확정되면 Meshy를 사용한다. | 항공기 플레이 결과와 개편 결정 대기. |
 | 2026-11-26 | Codex | 사용자 요청에 따라 추론 강도 안내·중단 기준을 갱신하고 CLAUDE.md의 릴레이 지침을 공통 규칙에 연결했다. | 로컬 `codex/aircraft-loiter` 인계 규칙 커밋 | 연차 5 플레이 피드백을 받아 다음 작업에 새 규칙을 적용한다. | 사용자 플레이 결과와 개편 결정 대기. |
 | 2026-11-26 | Codex | 재생 속도 플레이 결과를 기록했다. 고정익 선회 대기, 물 띠 방향, 진화 물량 툴팁을 수정하고 검사·연차 5 Windows 빌드·개편 제안을 남겼다. | `f103ab6` · 로컬 `codex/aircraft-loiter` | 연차 5에서 항공기 조작을 확인한 뒤 소화 체계 개편을 결정한다. | 사용자 플레이 결과와 개편 결정 대기. |
 | 2026-11-26 | Codex | 사용자 화면과 실행 중인 Unity 창에서 빈 `Untitled` 씬을 확인했다. 연차 5 테스트용 저장 경로를 지정해 별도 Windows 플레이어를 실행하고 게임 창과 초기화 로그를 확인했다. | 로컬 `docs/handoff` 인계 갱신 · [#6](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/6) | 사용자가 게임 창에서 이어하기로 플레이. | 사용자 플레이 결과 대기. |
