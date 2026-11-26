@@ -109,8 +109,23 @@ namespace Bushfire
             };
             RefreshTitleSave();
 
+            OpenGarageCheck();
             SelfTestStart();   // -m1selftest가 있을 때만
             PerformanceStart();
+        }
+
+        private void OpenGarageCheck()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-garagecheck") < 0 ||
+                string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok ||
+                titleSave.Snapshot.calendar.phase != (int)MissionPhase.Report) return;
+
+            ContinueGame();
+            if (shellMode != ShellMode.Playing || mission.Phase != MissionPhase.Report) return;
+
+            shopOpen = true;
+            stationManagementOpen = true;
+            Debug.Log($"[차고 확인] 기지 관리 열림 · 후보지 {session.GarageSites.Count}곳 · 보유 {profile.Points:N0}점");
         }
 
         private void RefreshTitleSave() => titleSave = SaveService.TryLoad();
