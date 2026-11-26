@@ -133,7 +133,7 @@ Unity **6000.3.21f1**에서 컴파일·Validate Assets·저장 왕복(22회/기�
 **한 것 (전부 로컬 커밋, 푸시 안 함)**
 - `.24`를 `SimConfig.asset` · `SimConfig.cs`(기본값 · 툴팁 · 연차4 의도 주석)에 반영 — 커밋 `62f1121`.
 - 가격 ×14.5를 `ShopCatalog.asset` **11개 · `ShopCatalog.cs`의 `DefaultItems()` 11개 둘 다**(같은 값이어야 한다) 반영, 클래스 주석에 (다) 재인하 메모. basePrice: 87000 · 43500 · 65000 · 24500 · 29000 · 27500 · 24500 · 72500 · 130500 · 203000(SEAT, 안 팜) · 217500. 실효 배수 **14.47**(풀 185,912 → 2,690,610). priceGrowth · maxLevel · unlockYear는 그대로. **아직 컴파일 · `Validate Assets` 안 돌렸다.**
-- 분석 스크립트를 `tools/`에 저장(예전엔 스크래치패드에서 사라졌다): `money_analysis.py`(칸 풀 혼합 · 재생 시뮬 · 부트스트랩) · `year_pool_analysis.py`(한 해 러너 `[판 주기]` 풀 · p 재풀이) · `shop_prices.py`(`PriceAt` 재현 · 풀 합) · `shop_fleet_table.py`(가격별 편성 · 예산/풀 비). 로그 경로가 `C:/Unity/_probebench/_logs/…` 하드코딩이다 — 새 컴퓨터에서는 경로를 확인할 것.
+- 분석 스크립트를 `tools/`에 저장(예전엔 스크래치패드에서 사라졌다): `money_analysis.py`(칸 풀 혼합 · 재생 시뮬 · 부트스트랩) · `year_pool_analysis.py`(한 해 러너 `[판 주기]` 풀 · p 재풀이) · `shop_prices.py`(`PriceAt` 재현 · 풀 합) · `shop_fleet_table.py`(가격별 편성 · 예산/풀 비). 로그 경로가 `D:/Unity/_probebench/_logs/…` 하드코딩이다 — 새 컴퓨터에서는 경로를 확인할 것.
 
 **가격 ×14.5의 분석(이미 냈다 — `tools/shop_fleet_table.py`로 재현)**
 - 연차별 한 해 예산 1,026,125 · 903,430 · 769,076 · 929,011 · 676,308 · 398,468(누계 1.03 · 1.93 · 2.70 · 3.63 · 4.30 · 4.70백만, 판 수 × E[R]).
@@ -194,7 +194,7 @@ main 154923d ← PR #1(open) ← PR #2 fix/year-cliff-diagnosis-winter-gate (ope
 
 벤치는 프로젝트 복사본에서 배치모드로 돈다(에디터가 메인을 잠근다). 컴퓨터마다 새로 만든다 —
 `robocopy Assets <복사본>\Assets /MIR /XD Library`(Git Bash라면 앞에 `MSYS2_ARG_CONV_EXCL="*"`) + `Packages` · `ProjectSettings`를 미러링하고, Unity를 그 경로로 한 번 열어 Library가 새로 만들어지게 둔다
-(이 컴퓨터에는 `C:\Unity\_probebench` · `_scorebench` · `_t3check`가 있다). Unity.exe는 PowerShell의 `&`로 부르면 안 기다린다 —
+(이 컴퓨터에는 `D:\Unity\_probebench` · `_scorebench` · `_t3check`가 있다). Unity.exe는 PowerShell의 `&`로 부르면 안 기다린다 —
 `Start-Process -Wait -PassThru` 또는 띄운 뒤 `Wait-Process`(메모리 `unity-batch-launch-powershell.md`).
 
 ### 이 작업의 맥락 — 웹 클로드와의 릴레이
@@ -224,7 +224,7 @@ main 154923d ← PR #1(open) ← PR #2 fix/year-cliff-diagnosis-winter-gate (ope
 ## 환경
 
 - Unity 6.3 LTS (6000.3.14f1), **URP (Universal 3D 템플릿)**
-- 경로: `C:\Unity\ProjectBushfire`
+- 경로: `D:\Unity\ProjectBushfire`
 - 개발자 핸들: SUL
 
 ---
@@ -272,8 +272,8 @@ FireSimRunner는 `Awake`에서 참조를 못 찾으면 오류를 찍고 스스�
 
 ### 벤치가 도는 중에도 재생해도 된다
 
-벤치는 **복사본** `C:\Unity\_scorebench`에서 돈다(`-projectPath`가 그것이다).
-Library가 따로라 `C:\Unity\ProjectBushfire`를 잠그지 않는다. 다만 코어 하나를
+벤치는 **복사본** `D:\Unity\_scorebench`에서 돈다(`-projectPath`가 그것이다).
+Library가 따로라 `D:\Unity\ProjectBushfire`를 잠그지 않는다. 다만 코어 하나를
 꽉 쓰므로 프레임이 떨어질 수 있다.
 
 ---
@@ -6030,7 +6030,7 @@ Unity가 애셋에서 배열을 역직렬화할 때, 애셋 파일에 없는 필
 
 ### 판정을 요청하기 전에 메인 체크아웃까지 반영할 것
 
-**유저가 보는 것은 언제나 `C:\Unity\ProjectBushfire` 체크아웃이다.** 워크트리에서
+**유저가 보는 것은 언제나 `D:\Unity\ProjectBushfire` 체크아웃이다.** 워크트리에서
 작업했으면 커밋·머지해서 그 체크아웃까지 올린 뒤에 "눈으로 봐 달라"고 할 것.
 
 한 번 크게 겪었다. 고정익 3D와 대원 하차 배치를 워크트리에만 두고 판정을
@@ -6101,7 +6101,7 @@ Tools > ProjectBushfire > Validate Assets
 
 ## 벤치 기준 (필수)
 
-에디터는 프로젝트를 잠그므로 **복사본 `C:\Unity\_scorebench`에서** 배치모드로 돌린다.
+에디터는 프로젝트를 잠그므로 **복사본 `D:\Unity\_scorebench`에서** 배치모드로 돌린다.
 `robocopy`로 Assets를 밀어 넣고 `-executeMethod`로 실행.
 
 ### 판 제한

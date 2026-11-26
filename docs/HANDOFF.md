@@ -44,7 +44,7 @@
 | 항목 | 내용 |
 |---|---|
 | 프로젝트 | ProjectBushfire — 호주 깁스랜드 배경 산불 진화 실시간 전술(RTS). 기획 [DESIGN.md](DESIGN.md) · 요약은 아래 3 |
-| 엔진 · 경로 | Unity **6000.3.21f1** · URP **17.3.0** · `C:\Unity\ProjectBushfire` · 개발자 핸들 SUL. [버전](../ProjectSettings/ProjectVersion.txt) · [패키지](../Packages/manifest.json) |
+| 엔진 · 경로 | Unity **6000.3.21f1** · URP **17.3.0** · `D:\Unity\ProjectBushfire` · 개발자 핸들 SUL. [버전](../ProjectSettings/ProjectVersion.txt) · [패키지](../Packages/manifest.json) |
 | 저장소 | GitHub **비공개** `modopsyourgame-lgtm/ProjectBushfire` · 기본 브랜치 `main` |
 | 사용자 | 코딩을 모르는 「바이브 코딩」 — 구현은 전부 AI. 코드를 안 보고 **플레이로 확인**한다. **한국어**로 보고하고 사람이 할 일은 짧게(명령 · 눌러야 할 버튼) |
 | 역할 | 기획 · 판단 = 웹의 Claude. 실행 = Claude Code 또는 코덱스(**한도에 따라 번갈아**). 머지 = 사람 |
@@ -54,7 +54,7 @@
 | 도구 경로 | Unity `C:\Program Files\Unity\Hub\Editor\6000.3.21f1\Editor\Unity.exe`. 검사 = `-batchmode -executeMethod Bushfire.EditorTools.AssetValidator.Validate` 등. Windows 빌드 = `Bushfire.EditorTools.BuildTools.BuildWindows -m1out <폴더>`. 복사본 만드는 법(`robocopy /MIR`)은 CLAUDE.md 「벤치용 복사본」 |
 | 일하는 규칙(사용자 말) | 확정 범위는 한 번에 맡긴다 — 단계마다 검사 통과 → 커밋 → 다음 단계. 미확정 기획은 범위에서 뺀다. 명세에 없는 모양 · 배치 · 문구는 **추측으로 꾸미지 말고** 가장 단순하게 만든 뒤 「가정 목록」에 적는다. 사람에게는 육안 · 취향 판단만 맡기고 컴파일 · 로그 · 수치는 AI가 직접 확인한다. 사람 확인 항목은 보고 맨 끝 체크리스트로 |
 | 막혔을 때 | **같은 버그를 두 번 고쳤는데도 안 고쳐지면 더 시도하지 말고 사용자에게 알린다**(사용자가 더 강한 모델로 다시 돌린다) |
-| 벤치 · 검사 | 에디터가 프로젝트를 잠그므로 **복사본**(`C:\Unity\_probebench` 등)에서 배치모드로. `Start-Process -Wait` 금지(`-PassThru` + `WaitForExit()`). 유니티를 **동시에 둘** 띄우지 않는다(메모리 부족) |
+| 벤치 · 검사 | 에디터가 프로젝트를 잠그므로 **복사본**(`D:\Unity\_probebench` 등)에서 배치모드로. `Start-Process -Wait` 금지(`-PassThru` + `WaitForExit()`). 유니티를 **동시에 둘** 띄우지 않는다(메모리 부족) |
 
 ## 3. 기획 요약
 
