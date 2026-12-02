@@ -78,6 +78,7 @@ namespace Bushfire.Render
 
         private UnitManager units;
         private IReadOnlyList<Bushfire.Game.FireStation> garagePreviews;
+        private const float GarageConnectorWidthCells = 0.5f;
 
         public void SetGaragePreviews(IReadOnlyList<Bushfire.Game.FireStation> sites) => garagePreviews = sites;
         private SimConfig simConfig;
@@ -673,7 +674,10 @@ namespace Bushfire.Render
             if (units != null)
                 foreach (var station in units.Stations)
                     if (station != null && station != units.Station)
+                    {
                         foreach (Vector2Int cell in station.GarageFootprint.allPositionsWithin) garages.Add(cell);
+                        if (station.NeedsConnector) garages.AddRange(station.AccessPath);
+                    }
             trees.SetGarageClearings(garages);
 
             // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
@@ -748,6 +752,13 @@ namespace Bushfire.Render
                 overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor),
                                               units.Station.Cell, StationSquareCells + 2);
             }
+            overlayLines.Layer(OverlayLines.LayerStation);
+            Color32 roadColor = AnalysisMode ? palette.BlueprintLinearFeatureColor
+                                             : palette.NaturalColorFor(simConfig.LinearFeatureFuel);
+            foreach (var station in units.Stations)
+                if (station != null && station.NeedsConnector)
+                    overlayLines.AddGarageConnector(roadColor, station, GarageConnectorWidthCells);
+
             foreach (var station in garagePreviews ?? units.Stations)
             {
                 if (station == null || !station.HasGarageFootprint) continue;
@@ -810,8 +821,17 @@ namespace Bushfire.Render
             overlayLines.Layer(OverlayLines.LayerPath);
 
             foreach (FireTruck truck in units.Trucks)
+            {
+                var exit = truck.PendingGarageExit;
+                Vector2 head = truck.Position;
+                if (exit != null)
+                {
+                    overlayLines.AddCellPath(palette.MovePathColor, exit, truck.GarageExitIndex, head: head);
+                    head = (Vector2)exit[exit.Count - 1] + Vector2.one * 0.5f;
+                }
                 overlayLines.AddCellPath(palette.MovePathColor, truck.Path, truck.PathIndex,
-                                         head: truck.Position, lane: true);
+                                         head: head, lane: true);
+            }
 
             // 소방차에서 지금 물을 대는 셀까지 물줄기 한 줄.
             //

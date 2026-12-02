@@ -22,6 +22,19 @@ namespace Bushfire.Units
         private readonly int[] heap;        // 셀 인덱스를 담는 이진 힙
         private readonly float[] fScore;
         private int heapCount;
+        private readonly HashSet<Vector2Int> garageRoads = new();
+        private readonly HashSet<Vector2Int> garageBuildings = new();
+
+        internal void AddGarageConnector(Game.FireStation garage)
+        {
+            foreach (Vector2Int cell in garage.GarageFootprint.allPositionsWithin) garageBuildings.Add(cell);
+            if (!garage.NeedsConnector) return;
+            foreach (Vector2Int cell in garage.AccessPath) garageRoads.Add(cell);
+        }
+
+        public float VehicleSpeedMultiplierAt(FireGrid grid, SimConfig config, Vector2Int cell) =>
+            garageRoads.Count > 0 && garageRoads.Contains(cell)
+                ? config.RoadSpeedMultiplier : grid.VehicleSpeedMultiplierAt(cell.x, cell.y);
 
         public RoadPathfinder(FireGrid grid)
         {
@@ -82,6 +95,9 @@ namespace Bushfire.Units
                         if (ox == 0 && oy == 0) continue;
                         int nx = cx + ox;
                         if (nx < 0 || nx >= width) continue;
+                        if (garageBuildings.Count > 0 && (garageBuildings.Contains(new Vector2Int(nx, ny)) ||
+                            (ox != 0 && oy != 0 && (garageBuildings.Contains(new Vector2Int(nx, cy)) ||
+                                                    garageBuildings.Contains(new Vector2Int(cx, ny)))))) continue;
 
                         int neighbour = ny * width + nx;
                         if (closed[neighbour]) continue;
@@ -89,7 +105,7 @@ namespace Bushfire.Units
                         // 진입 비용 = 거리 ÷ 그 셀에서의 이동 속도 배율.
                         // 도로면 배율이 커서 비용이 싸진다.
                         float distance = (ox != 0 && oy != 0) ? 1.41421f : 1f;
-                        float speed = Mathf.Max(0.01f, grid.VehicleSpeedMultiplierAt(nx, ny));
+                        float speed = Mathf.Max(0.01f, VehicleSpeedMultiplierAt(grid, config, new Vector2Int(nx, ny)));
                         float tentative = gScore[current] + distance / speed;
 
                         if (tentative >= gScore[neighbour]) continue;

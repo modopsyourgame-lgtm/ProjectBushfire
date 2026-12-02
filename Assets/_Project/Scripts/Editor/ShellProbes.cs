@@ -39,6 +39,92 @@ namespace Bushfire.EditorTools
         public static void RunShellFlow() => Run("셸 흐름(타이틀→이어하기)", ShellFlow);
 
         public static void RunGarageLayout() => Run("차고 배치", CheckGarageLayout);
+        public static void RunGarageAccess() => Run("차고 출입로", CheckGarageAccess);
+
+        private static bool CheckGarageAccess(StringBuilder report)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            using var session = new GameSession(config, catalog, 671);
+            GameSnapshot setup = session.Capture();
+            setup.calendar.phase = (int)MissionPhase.Report;
+            session.Apply(setup, 0);
+            var sites = session.GarageSites;
+            var blocked = new List<string>();
+            bool ok = Expect(report, sites.Count == 4, "기본 지도 후보지가 네 곳이다");
+            session.Profile.Earn(60_000f);
+
+            for (int i = 0; i < sites.Count; i++)
+            {
+                FireStation site = sites[i];
+                string name = $"후보지 {i + 1} {site.Cell}";
+                var path = site.AccessPath;
+                if (!Expect(report, site.HasGarageAccess, $"{name} 입구에서 기존 도로에 닿는다"))
+                {
+                    blocked.Add(name);
+                    ok = false;
+                    continue;
+                }
+                Vector2Int road = path[path.Count - 1];
+                bool clear = site.EntranceCell.y == site.GarageFootprint.yMin - 1 &&
+                             session.Grid.IsRoad(road.x, road.y);
+                for (int j = 0; j < path.Count; j++)
+                {
+                    Vector2Int cell = path[j];
+                    clear &= session.Grid.InBounds(cell.x, cell.y) && !session.Grid.IsWater(cell.x, cell.y) &&
+                             session.Grid.GetCell(cell.x, cell.y).fuel != config.BuildingFuel;
+                    foreach (FireStation building in sites) clear &= !building.GarageFootprint.Contains(cell);
+                    if (j > 0) clear &= (cell - path[j - 1]).sqrMagnitude == 1;
+                }
+                ok &= Expect(report, clear, $"{name} 연결 경로 {site.EntranceCell} → {road}, 건물 칸 비경유");
+                bool behind = site.Cell.y > site.GarageCell.y;
+                ok &= Expect(report, site.NeedsConnector == behind,
+                             $"{name} {(behind ? "뒤쪽 도로에 연결로" : "기존 도로로 바로 출입")}");
+                ok &= Expect(report, session.TryBuyGarage(site.Cell, out _), $"{name} 구매 가능");
+            }
+            report.AppendLine("  막힌 후보지: " + (blocked.Count == 0 ? "없음" : string.Join(", ", blocked)));
+            if (!ok) return false;
+
+            GameSnapshot purchased = session.Capture();
+            ok &= Expect(report, purchased.version == 3, "출입로를 저장하지 않고 형식 3을 유지한다");
+            for (int i = 0; i < sites.Count; i++)
+            {
+                session.Apply(purchased, 0);
+                if (!Expect(report, session.TryAssignTruck(0, i + 1, out _), $"후보지 {i + 1} 차량 배정"))
+                    return false;
+                session.StartNextFire();
+                FireStation site = session.Units.Stations[i + 1];
+                var truck = session.Units.Trucks[0];
+                Vector2 parking = truck.Position;
+                ok &= Expect(report, truck.CurrentCell == site.EntranceCell, $"후보지 {i + 1} 입구 앞 칸에 배치");
+                Vector2Int road = site.AccessPath[site.AccessPath.Count - 1];
+                Vector2Int target = road + Vector2Int.right * 5;
+                session.Units.SelectOnly(truck);
+                session.Units.CommandAt(session.Grid, target, true);
+                var exitCells = new HashSet<Vector2Int> { truck.CurrentCell };
+                for (int tick = 0; tick < 500; tick++)
+                {
+                    truck.Tick(0.01f, session.Grid, session.Config);
+                    exitCells.Add(truck.CurrentCell);
+                }
+                bool exit = !site.GarageFootprint.Contains(truck.CurrentCell) &&
+                            Vector2.Distance(truck.Position, (Vector2)target + Vector2.one * 0.5f) <= 0.61f;
+                foreach (Vector2Int cell in site.AccessPath) exit &= exitCells.Contains(cell);
+                ok &= Expect(report, exit, $"후보지 {i + 1} 출동 차량이 입구부터 기존 도로까지 모든 출입 칸을 지난다");
+
+                session.Units.CommandAt(session.Grid, site.GarageCell, true);
+                var returnCells = new HashSet<Vector2Int> { truck.CurrentCell };
+                for (int tick = 0; tick < 500; tick++)
+                {
+                    truck.Tick(0.01f, session.Grid, session.Config);
+                    returnCells.Add(truck.CurrentCell);
+                }
+                bool returned = Vector2.Distance(truck.Position, parking) < 0.01f;
+                foreach (Vector2Int cell in site.AccessPath) returned &= returnCells.Contains(cell);
+                ok &= Expect(report, returned, $"후보지 {i + 1} 복귀 차량이 같은 출입로로 주차한다");
+            }
+            return ok;
+        }
 
         private static bool CheckGarageLayout(StringBuilder report)
         {
@@ -86,6 +172,8 @@ namespace Bushfire.EditorTools
             AssetValidator.Validate();
             RunSaveRoundtrip();
             ScooperProbes.ProbeScooper();
+            RunGarageLayout();
+            RunGarageAccess();
             WriteGarageCheckSave();
         }
 
@@ -261,8 +349,9 @@ namespace Bushfire.EditorTools
             restored.Apply(load.Snapshot, 0);
             restored.StartNextFire();
             ok &= Expect(report, restored.Profile.TruckStationOf(0) == 2 && restored.Profile.Points == session.Profile.Points &&
-                         restored.Units.Stations.Count == 3 && restored.Units.Trucks[0].CurrentCell == second &&
-                         restored.Units.Trucks[capacity].CurrentCell == first,
+                         restored.Units.Stations.Count == 3 &&
+                         restored.Units.Trucks[0].CurrentCell == restored.Units.Stations[2].EntranceCell &&
+                         restored.Units.Trucks[capacity].CurrentCell == restored.Units.Stations[1].EntranceCell,
                          "다음 화재에 저장한 도로 입구에서 출동하고 남은 포인트도 같다");
 
             setup.version = 2;

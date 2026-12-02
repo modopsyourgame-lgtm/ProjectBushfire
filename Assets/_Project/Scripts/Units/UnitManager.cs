@@ -663,8 +663,13 @@ namespace Bushfire.Units
             {
                 switch (unit)
                 {
+                    case FireTruck truck when truck.IsOwnGarage(cell):
+                        truck.OrderReturnToGarage(grid, config);
+                        messages.Add($"{truck.Name}: 소방서로 복귀");
+                        break;
+
                     case FireTruck truck when point != null:
-                        truck.OrderRefill(point, Route(grid, truck.CurrentCell, point.Cell, useRoads));
+                        truck.OrderRefill(point, Route(grid, truck.RouteStart, point.Cell, useRoads));
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 
@@ -715,6 +720,9 @@ namespace Bushfire.Units
         private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
                                   Vector2Int destination, bool useRoads)
         {
+            for (int i = 1; i < stations.Count; i++)
+                if (stations[i] is { HasGarageAccess: true } garage && garage.GarageFootprint.Contains(destination))
+                    destination = garage.EntranceCell;
             bool onFire = IsOnFire(grid, cell);
 
             // 불을 찍었으면 사거리 끝에 세운다. 불 위로 몰고 들어가면 죽는다.
@@ -726,7 +734,7 @@ namespace Bushfire.Units
             // 이 거부는 route가 null(직선)일 때만 걸린다 — 도로 경로(useRoads)는 A*가 셀을
             // 골라 주므로 여기서 안 본다. 벤치를 도로 경로로 옮기면서 그 사실을 확인했고
             // 따로 검사하지 않기로 했다(2026-09-15).
-            IReadOnlyList<Vector2Int> route = Route(grid, truck.CurrentCell, destination, useRoads);
+            IReadOnlyList<Vector2Int> route = Route(grid, truck.RouteStart, destination, useRoads);
             Vector2 arrival = new Vector2(destination.x + 0.5f, destination.y + 0.5f);
             if (route == null && !grid.IsPathClearOfFire(truck.Position, arrival))
                 return $"{truck.Name}: 그 직선 경로가 불을 통과한다 — 우회하거나 도로로 갈 것";
@@ -761,7 +769,7 @@ namespace Bushfire.Units
             {
                 if (unit is not FireTruck truck || truck.Lost) continue;
 
-                truck.OrderPreventiveSpray(cell, Route(grid, truck.CurrentCell, cell, true));
+                truck.OrderPreventiveSpray(cell, Route(grid, truck.RouteStart, cell, true));
 
                 bool preventive = grid.InBounds(cell.x, cell.y) &&
                                   grid.GetCell(cell.x, cell.y).state == CellState.Unburnt;
@@ -1126,7 +1134,9 @@ namespace Bushfire.Units
             {
                 foreach (Vector2Int entrance in profile.Garages)
                 {
-                    stations.Add(GetGarageSites(grid).Find(site => site.Cell == entrance));
+                    Game.FireStation garage = GetGarageSites(grid).Find(site => site.Cell == entrance);
+                    stations.Add(garage);
+                    if (garage != null) pathfinder.AddGarageConnector(garage);
                 }
             }
             Vector2 start = Station.Center;
@@ -1150,7 +1160,8 @@ namespace Bushfire.Units
                 Vector2 position = station == 0
                     ? start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f)
                     : home.ParkingPosition(slot, profile.GarageCapacity);
-                var truck = new FireTruck(position, config, rng, waterPoints, pathfinder, profile);
+                var truck = new FireTruck(position, config, rng, waterPoints, pathfinder, profile,
+                                          station != 0 && home.HasGarageAccess ? home : null);
                 trucks.Add(truck);
                 units.Add(truck);
             }

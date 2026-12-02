@@ -354,7 +354,7 @@ namespace Bushfire
             StartNextFire();
             paused = true;
             FocusOnGarage(site);
-            bool atGarage = unitManager.Stations.Count == 2 && unitManager.Trucks[0].CurrentCell == site.Cell;
+            bool atGarage = unitManager.Stations.Count == 2 && unitManager.Trucks[0].CurrentCell == site.EntranceCell;
             log.AppendLine($"  {(atGarage ? "✔" : "✘")} 다음 화재에서 소방차가 지정한 기지 입구에 있다");
             yield return new WaitForEndOfFrame();
             CaptureGarageCheck("garage-dispatch.png");

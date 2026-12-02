@@ -369,6 +369,28 @@ namespace Bushfire.Render
             Emit(color, solid: true);
         }
 
+        public void AddGarageConnector(Color32 color, Game.FireStation garage, float widthCells)
+        {
+            if (!Ready || !garage.NeedsConnector) return;
+
+            float previousWidth = halfWidthCells;
+            halfWidthCells = widthCells * 0.5f;
+            Vector2 entrance = (Vector2)garage.EntranceCell + Vector2.one * 0.5f;
+            points.Clear();
+            points.Add(new Vector2(entrance.x, garage.GarageBounds.yMin));
+            foreach (Vector2Int cell in garage.AccessPath)
+                points.Add((Vector2)cell + Vector2.one * 0.5f);
+            Emit(color, solid: true);
+
+            // 사각 접합부를 채워 직각 코너 바깥쪽이 비지 않게 한다.
+            Ribbon ribbon = For(color);
+            Vector2 half = Vector2.right * halfWidthCells;
+            for (int i = 1; i < points.Count - 1; i++)
+                if (Vector2.Dot((points[i] - points[i - 1]).normalized, (points[i + 1] - points[i]).normalized) < 0.5f)
+                    Quad(ribbon, points[i] - half, points[i] + half);
+            halfWidthCells = previousWidth;
+        }
+
         /// <summary>
         /// 폴리라인 전체를 좌측통행 차선으로 민다.
         ///

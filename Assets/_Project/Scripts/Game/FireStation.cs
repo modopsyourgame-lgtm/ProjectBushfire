@@ -20,6 +20,10 @@ namespace Bushfire.Game
         public RectInt GarageFootprint { get; private set; }
         public bool HasGarageFootprint => GarageFootprint.width > 0;
         public Vector2Int GarageFront => Vector2Int.down; // 고정 카메라는 지도 -Z 쪽에 있다.
+        public IReadOnlyList<Vector2Int> AccessPath { get; private set; } = System.Array.Empty<Vector2Int>();
+        public bool HasGarageAccess => AccessPath.Count > 0;
+        public bool NeedsConnector => AccessPath.Count > 2;
+        public Vector2Int EntranceCell => HasGarageAccess ? AccessPath[0] : Cell;
 
         public const float GarageMeshWidthMeters = 24f;
         public const float GarageMeshDepthMeters = 14f;
@@ -150,7 +154,50 @@ namespace Bushfire.Game
                 }
                 foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin) occupied.Add(cell);
             }
+
+            foreach (FireStation site in sites)
+                if (site.HasGarageFootprint) site.ConnectGarage(grid, config, occupied);
         }
+
+        private void ConnectGarage(FireGrid grid, SimConfig config, HashSet<Vector2Int> occupied)
+        {
+            var entrance = new Vector2Int(Mathf.FloorToInt(GarageBounds.center.x), GarageFootprint.yMin - 1);
+            if (!CanPassGarageAccess(entrance, grid, config, occupied)) return;
+
+            // 네 방향 탐색이므로 길은 건물 모서리를 대각선으로 가로지르지 않는다.
+            var queue = new Queue<Vector2Int>();
+            var previous = new Dictionary<Vector2Int, Vector2Int> { [entrance] = entrance };
+            queue.Enqueue(entrance);
+            while (queue.Count > 0)
+            {
+                Vector2Int cell = queue.Dequeue();
+                if (grid.IsRoad(cell.x, cell.y))
+                {
+                    var path = new List<Vector2Int> { cell };
+                    while (cell != entrance)
+                    {
+                        cell = previous[cell];
+                        path.Add(cell);
+                    }
+                    path.Reverse();
+                    AccessPath = path;
+                    return;
+                }
+
+                foreach (Vector2Int direction in Directions)
+                {
+                    Vector2Int next = cell + direction;
+                    if (previous.ContainsKey(next) || !CanPassGarageAccess(next, grid, config, occupied)) continue;
+                    previous.Add(next, cell);
+                    queue.Enqueue(next);
+                }
+            }
+        }
+
+        private static bool CanPassGarageAccess(Vector2Int cell, FireGrid grid, SimConfig config,
+                                                HashSet<Vector2Int> occupied) =>
+            grid.InBounds(cell.x, cell.y) && !grid.IsWater(cell.x, cell.y) &&
+            grid.GetCell(cell.x, cell.y).fuel != config.BuildingFuel && !occupied.Contains(cell);
 
         private static bool FitsGarage(RectInt footprint, FireGrid grid, SimConfig config, HashSet<Vector2Int> occupied)
         {
@@ -164,6 +211,9 @@ namespace Bushfire.Game
         /// <summary>추가 차고의 차량은 한 도로 셀 안에서 입구 쪽에 나란히 선다.</summary>
         public Vector2 ParkingPosition(int index, int capacity)
         {
+            if (HasGarageAccess)
+                return (Vector2)EntranceCell + Vector2.one * 0.5f +
+                       Vector2.right * ((index + 0.5f) / capacity - 0.5f);
             Vector2 towardRoad = Cell - GarageCell;
             var across = new Vector2(-towardRoad.y, towardRoad.x);
             return Center - towardRoad * 0.25f + across * ((index + 0.5f) / capacity - 0.5f);

@@ -157,9 +157,15 @@ namespace Bushfire.Game
         public bool TryBuyGarage(Vector2Int entrance, out string message)
         {
             if (!CanManageStations(out message)) return false;
-            if (!Units.GetGarageSites(Grid).Exists(site => site.Cell == entrance))
+            FireStation site = Units.GetGarageSites(Grid).Find(candidate => candidate.Cell == entrance);
+            if (site == null)
             {
                 message = "지도에 표시된 소방서 후보지에서 골라 주세요.";
+                return false;
+            }
+            if (!site.HasGarageAccess)
+            {
+                message = "이 후보지는 차고 출입로를 확보할 수 없습니다.";
                 return false;
             }
 
