@@ -753,11 +753,9 @@ namespace Bushfire.Render
                                               units.Station.Cell, StationSquareCells + 2);
             }
             overlayLines.Layer(OverlayLines.LayerStation);
-            Color32 roadColor = AnalysisMode ? palette.BlueprintLinearFeatureColor
-                                             : palette.NaturalColorFor(simConfig.LinearFeatureFuel);
             foreach (var station in units.Stations)
                 if (station != null && station.NeedsConnector)
-                    overlayLines.AddGarageConnector(roadColor, station, GarageConnectorWidthCells);
+                    overlayLines.AddGarageConnector(instancedMaterial, station, GarageConnectorWidthCells);
 
             foreach (var station in garagePreviews ?? units.Stations)
             {

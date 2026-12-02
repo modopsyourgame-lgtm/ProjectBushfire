@@ -100,6 +100,8 @@ namespace Bushfire.Render
         }
 
         private readonly Dictionary<Color32, Ribbon> ribbons = new();
+        private Ribbon garageRoad;
+        private readonly List<Vector2> garageRoadUvs = new();
 
         // 폴리라인을 만드는 동안 쓰는 작업 버퍼. 매 프레임 새로 할당하면
         // 경로가 긴 판에서 GC가 튄다.
@@ -156,6 +158,7 @@ namespace Bushfire.Render
             int index = 0;
             foreach (Ribbon ribbon in ribbons.Values)
                 yield return ($"리본{index++}", ribbon.mesh);
+            if (garageRoad != null) yield return ("차고 연결로", garageRoad.mesh);
         }
 
         /// <summary>색별로 만든 리본 메시·재질을 소유자가 씬을 떠날 때 해제한다.</summary>
@@ -167,6 +170,9 @@ namespace Bushfire.Render
                 Release(ribbon.material);
             }
             ribbons.Clear();
+            Release(garageRoad?.mesh);
+            garageRoad = null;
+            garageRoadUvs.Clear();
             points.Clear();
             cumulative.Clear();
             palette = null;
@@ -226,6 +232,8 @@ namespace Bushfire.Render
             if (!Ready || camera == null) return;
 
             foreach (Ribbon ribbon in ribbons.Values) ribbon.Clear();
+            garageRoad?.Clear();
+            garageRoadUvs.Clear();
 
             float screenHeight = ScreenHeightOverride > 0f
                 ? ScreenHeightOverride
@@ -266,31 +274,35 @@ namespace Bushfire.Render
         {
             if (!Ready || activeCamera == null) return;
 
-            foreach (Ribbon ribbon in ribbons.Values)
+            if (garageRoad != null) DrawRibbon(garageRoad, terrainSurface: true);
+            foreach (Ribbon ribbon in ribbons.Values) DrawRibbon(ribbon, terrainSurface: false);
+        }
+
+        private void DrawRibbon(Ribbon ribbon, bool terrainSurface)
+        {
+            ribbon.mesh.Clear();
+            if (ribbon.verts.Count == 0) return;
+
+            ribbon.mesh.SetVertices(ribbon.verts);
+            ribbon.mesh.SetTriangles(ribbon.tris, 0);
+            if (terrainSurface)
             {
-                ribbon.mesh.Clear();
-
-                if (ribbon.verts.Count == 0) continue;
-
-                ribbon.mesh.SetVertices(ribbon.verts);
-                ribbon.mesh.SetTriangles(ribbon.tris, 0);
-                ribbon.mesh.RecalculateBounds();
-
-                Triangles += ribbon.tris.Count / 3;
-                DrawCalls++;
-
-                var parameters = new RenderParams(ribbon.material)
-                {
-                    camera = activeCamera,
-                    shadowCastingMode = ShadowCastingMode.Off,
-                    receiveShadows = false,
-                    worldBounds = ribbon.mesh.bounds,
-                };
-
-                Graphics.RenderMesh(parameters, ribbon.mesh, 0,
-                                    terrain != null ? terrain.localToWorldMatrix
-                                                    : Matrix4x4.identity);
+                ribbon.mesh.SetUVs(0, garageRoadUvs);
+                ribbon.mesh.RecalculateNormals();
             }
+            ribbon.mesh.RecalculateBounds();
+            Triangles += ribbon.tris.Count / 3;
+            DrawCalls++;
+
+            var parameters = new RenderParams(ribbon.material)
+            {
+                camera = activeCamera,
+                shadowCastingMode = ShadowCastingMode.Off,
+                receiveShadows = terrainSurface,
+                worldBounds = ribbon.mesh.bounds,
+            };
+            Graphics.RenderMesh(parameters, ribbon.mesh, 0,
+                                terrain != null ? terrain.localToWorldMatrix : Matrix4x4.identity);
         }
 
         // ── 모양 ────────────────────────────────────────────────────
@@ -369,10 +381,16 @@ namespace Bushfire.Render
             Emit(color, solid: true);
         }
 
-        public void AddGarageConnector(Color32 color, Game.FireStation garage, float widthCells)
+        public void AddGarageConnector(Material terrainMaterial, Game.FireStation garage, float widthCells)
         {
-            if (!Ready || !garage.NeedsConnector) return;
+            if (!Ready || terrainMaterial == null || !garage.NeedsConnector) return;
 
+            if (garageRoad == null)
+            {
+                garageRoad = new Ribbon { mesh = new Mesh { name = "GarageAccessRibbon" } };
+                garageRoad.mesh.MarkDynamic();
+            }
+            garageRoad.material = terrainMaterial;
             float previousWidth = halfWidthCells;
             halfWidthCells = widthCells * 0.5f;
             Vector2 entrance = (Vector2)garage.EntranceCell + Vector2.one * 0.5f;
@@ -380,14 +398,19 @@ namespace Bushfire.Render
             points.Add(new Vector2(entrance.x, garage.GarageBounds.yMin));
             foreach (Vector2Int cell in garage.AccessPath)
                 points.Add((Vector2)cell + Vector2.one * 0.5f);
-            Emit(color, solid: true);
+            for (int i = 1; i < points.Count; i++)
+                Span(garageRoad, points[i - 1], points[i]);
 
             // 사각 접합부를 채워 직각 코너 바깥쪽이 비지 않게 한다.
-            Ribbon ribbon = For(color);
             Vector2 half = Vector2.right * halfWidthCells;
             for (int i = 1; i < points.Count - 1; i++)
                 if (Vector2.Dot((points[i] - points[i - 1]).normalized, (points[i + 1] - points[i]).normalized) < 0.5f)
-                    Quad(ribbon, points[i] - half, points[i] + half);
+                    Quad(garageRoad, points[i] - half, points[i] + half);
+
+            // 지형 재질로 합류한 도로 픽셀을 읽는다. 분석 모드의 도로색도 같이 바뀐다.
+            Vector2 join = points[points.Count - 1];
+            var uv = new Vector2(join.x / grid.Width, join.y / grid.Height);
+            while (garageRoadUvs.Count < garageRoad.verts.Count) garageRoadUvs.Add(uv);
             halfWidthCells = previousWidth;
         }
 
