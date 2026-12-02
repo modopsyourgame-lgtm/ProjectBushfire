@@ -340,8 +340,11 @@ namespace Bushfire
             }
 
             FireStation site = session.GarageSites[0];
-            shopOpen = true;
-            stationManagementOpen = true;
+            yield return new WaitForEndOfFrame();
+            CaptureGarageCheck("garage-entry.png");
+            OpenShop(manageStations: true);
+            bool opened = shopOpen && stationManagementOpen;
+            log.AppendLine($"  {(opened ? "✔" : "✘")} 기지 관리 직접 진입");
             FocusOnGarage(site);
             yield return new WaitForEndOfFrame();
             CaptureGarageCheck("garage-shop.png");
@@ -358,7 +361,7 @@ namespace Bushfire
             log.AppendLine($"  {(atGarage ? "✔" : "✘")} 다음 화재에서 소방차가 지정한 기지 입구에 있다");
             yield return new WaitForEndOfFrame();
             CaptureGarageCheck("garage-dispatch.png");
-            SelfTestFinish(log, bought && assigned && atGarage);
+            SelfTestFinish(log, opened && bought && assigned && atGarage);
         }
 
         private static void CaptureGarageCheck(string fileName)

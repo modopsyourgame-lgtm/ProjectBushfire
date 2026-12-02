@@ -111,6 +111,8 @@ namespace Bushfire
             if (GUILayout.Button("다음 화재로", receiptButton, GUILayout.Height(36f))) StartNextFire();
             if (GUILayout.Button("상점", receiptButton, GUILayout.Height(36f), GUILayout.Width(130f)))
                 OpenShop();
+            if (GUILayout.Button("기지 관리", receiptButton, GUILayout.Height(36f), GUILayout.Width(130f)))
+                OpenShop(manageStations: true);
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
         }

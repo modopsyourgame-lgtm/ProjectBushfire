@@ -123,8 +123,7 @@ namespace Bushfire
             ContinueGame();
             if (shellMode != ShellMode.Playing || mission.Phase != MissionPhase.Report) return;
 
-            shopOpen = true;
-            stationManagementOpen = true;
+            OpenShop(manageStations: true);
             Debug.Log($"[차고 확인] 기지 관리 열림 · 후보지 {session.GarageSites.Count}곳 · 보유 {profile.Points:N0}점");
         }
 

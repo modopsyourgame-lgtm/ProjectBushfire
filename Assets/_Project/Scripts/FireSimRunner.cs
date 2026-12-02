@@ -955,8 +955,10 @@ namespace Bushfire
                             $"/{mission.Season.WindowGameMinutes:F0})");
             GUILayout.Label("대원에게 방화선을 시켜 두면 계절을 넘어 남는다.");
 
-            if (GUILayout.Button("상점", GUILayout.Height(26f)))
-                OpenShop();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("상점", GUILayout.Height(26f))) OpenShop();
+            if (GUILayout.Button("기지 관리", GUILayout.Height(26f))) OpenShop(manageStations: true);
+            GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
         }
@@ -964,9 +966,10 @@ namespace Bushfire
         /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
         private void DrawReport() => DrawReceipt();
 
-        private void OpenShop()
+        private void OpenShop(bool manageStations = false)
         {
             shopOpen = true;
+            stationManagementOpen = manageStations;
             shopMessage = "";
         }
 
@@ -1044,11 +1047,13 @@ namespace Bushfire
                 GUILayout.BeginHorizontal();
                 GUILayout.Label(station > 0
                     ? $"{StationName(station)} · 소방차 {profile.TrucksAtStation(station, config)}/{profile.GarageCapacity}대"
-                    : $"후보지 {candidate + 1} · {profile.GarageCapacity}대 차고");
+                    : sites[candidate].HasGarageAccess
+                        ? $"후보지 {candidate + 1} · {profile.GarageCapacity}대 차고"
+                        : $"후보지 {candidate + 1} · 출입로 없음");
                 if (GUILayout.Button("위치 보기", GUILayout.Width(100f))) FocusOnGarage(sites[candidate]);
                 if (station == 0)
                 {
-                    using (new GuiEnabledScope(price >= 0 && profile.Points >= price))
+                    using (new GuiEnabledScope(sites[candidate].HasGarageAccess && price >= 0 && profile.Points >= price))
                     {
                         string text = price >= 0 ? $"{price:N0}점 구매" : "구매 완료";
                         if (GUILayout.Button(text, GUILayout.Width(112f))) session.TryBuyGarage(entrance, out shopMessage);
