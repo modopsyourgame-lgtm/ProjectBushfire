@@ -314,17 +314,21 @@ namespace Bushfire.Render
         /// <summary>셀 하나를 감싸는 정사각 테두리. 예전 DrawSquareOutline과 같은 크기다.</summary>
         public void AddSquareOutline(Color32 color, Vector2Int cell, float sizeCells)
         {
+            var centre = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+            Vector2 size = Vector2.one * sizeCells;
+            AddRectOutline(color, new Rect(centre - size * 0.5f, size));
+        }
+
+        public void AddRectOutline(Color32 color, Rect bounds)
+        {
             if (!Ready) return;
 
-            var centre = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
-            float half = sizeCells * 0.5f;
-
             points.Clear();
-            points.Add(centre + new Vector2(-half, -half));
-            points.Add(centre + new Vector2(half, -half));
-            points.Add(centre + new Vector2(half, half));
-            points.Add(centre + new Vector2(-half, half));
-            points.Add(centre + new Vector2(-half, -half));
+            points.Add(bounds.min);
+            points.Add(new Vector2(bounds.xMax, bounds.yMin));
+            points.Add(bounds.max);
+            points.Add(new Vector2(bounds.xMin, bounds.yMax));
+            points.Add(bounds.min);
 
             Emit(color, solid: true);
         }

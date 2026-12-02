@@ -958,24 +958,29 @@ namespace Bushfire.Render
             if (!Ready || camera == null || stationMeshAsset == null || stationMaterials == null) return;
 
             float cellSize = config.CellSizeMeters;
-            float footprint = Mathf.Max(stationMeshAsset.bounds.size.x, stationMeshAsset.bounds.size.z);
-            float scale = Mathf.Min(1f, cellSize * 0.95f / footprint);
             for (int i = 1; i < stations.Count; i++)
             {
                 var station = stations[i];
-                if (station == null) continue;
-                Vector2Int cell = station.GarageCell;
-                var center = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
-                Vector2Int entrance = station.Cell - cell;
-                var local = new Vector3(center.x * cellSize,
-                                        surfaceHeight(center.x, center.y) - stationMeshAsset.bounds.min.y * scale,
-                                        center.y * cellSize);
-                var heading = Quaternion.LookRotation(new Vector3(entrance.x, 0f, entrance.y));
-                var matrix = terrain.localToWorldMatrix * Matrix4x4.TRS(local, heading, Vector3.one * scale);
+                if (station == null || !station.HasGarageFootprint) continue;
+                Vector2 center = station.GarageBounds.center;
+                var matrix = terrain.localToWorldMatrix * GarageModelMatrix(station, stationMeshAsset.bounds, cellSize,
+                                                                             surfaceHeight(center.x, center.y));
                 int slots = Mathf.Min(stationMeshAsset.subMeshCount, stationMaterials.Length);
                 for (int slot = 0; slot < slots; slot++)
                     Draw(stationMeshAsset, stationMaterials[slot], matrix, camera, subMesh: slot);
             }
+        }
+
+        public static Matrix4x4 GarageModelMatrix(Bushfire.Game.FireStation station, Bounds meshBounds,
+                                                    float cellSize, float groundHeight)
+        {
+            float scale = Bushfire.Game.FireStation.GarageModelScale(cellSize);
+            Vector2 center = station.GarageBounds.center;
+            Vector2Int front = station.GarageFront;
+            var heading = Quaternion.LookRotation(new Vector3(front.x, 0f, front.y));
+            var local = new Vector3(center.x * cellSize, groundHeight - meshBounds.min.y * scale, center.y * cellSize);
+            local -= heading * new Vector3(meshBounds.center.x, 0f, meshBounds.center.z) * scale;
+            return Matrix4x4.TRS(local, heading, Vector3.one * scale);
         }
 
         /// <summary>

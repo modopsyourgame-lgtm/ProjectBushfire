@@ -608,6 +608,7 @@ namespace Bushfire
             grid.ConsumeDirty();
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             gridRenderer.PredictedFrontCells = BuildPredictedFront();
+            gridRenderer.SetGaragePreviews(shopOpen && stationManagementOpen ? session.GarageSites : null);
             gridRenderer.Refresh();
         }
 
@@ -1109,9 +1110,12 @@ namespace Bushfire
             }
         }
 
-        private Vector3 GarageWorldPosition(FireStation site) => gridRenderer.transform.TransformPoint(
-            new Vector3(site.Center.x * config.CellSizeMeters, gridRenderer.SurfaceHeightAtGrid(site.Center.x, site.Center.y),
-                        site.Center.y * config.CellSizeMeters));
+        private Vector3 GarageWorldPosition(FireStation site)
+        {
+            Vector2 center = site.HasGarageFootprint ? site.GarageBounds.center : site.Center;
+            return gridRenderer.transform.TransformPoint(new Vector3(center.x * config.CellSizeMeters,
+                gridRenderer.SurfaceHeightAtGrid(center.x, center.y), center.y * config.CellSizeMeters));
+        }
 
         private void FocusOnGarage(FireStation site)
         {

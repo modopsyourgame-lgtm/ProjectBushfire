@@ -16,6 +16,19 @@ namespace Bushfire.Game
         public Vector2Int Cell { get; }
         public Vector2 Center => new Vector2(Cell.x + 0.5f, Cell.y + 0.5f);
         public Vector2Int GarageCell { get; }
+        public Rect GarageBounds { get; private set; }
+        public RectInt GarageFootprint { get; private set; }
+        public bool HasGarageFootprint => GarageFootprint.width > 0;
+        public Vector2Int GarageFront => Vector2Int.down; // 고정 카메라는 지도 -Z 쪽에 있다.
+
+        public const float GarageMeshWidthMeters = 24f;
+        public const float GarageMeshDepthMeters = 14f;
+        public const float GarageSizeMultiplier = 2f;
+
+        public static float GarageModelScale(float cellSizeMeters) =>
+            GarageSizeMultiplier * Mathf.Min(1f, cellSizeMeters * 0.95f / GarageMeshWidthMeters);
+
+        private static readonly float[] GarageOffsets = { 0f, -0.25f, 0.25f, -0.475f, 0.475f };
 
         public FireStation(Vector2Int entrance, Vector2Int garageCell)
         {
@@ -109,6 +122,43 @@ namespace Bushfire.Game
                 }
             }
             return sites;
+        }
+
+        public static void PlaceGarages(List<FireStation> sites, FireGrid grid, SimConfig config,
+                                        IEnumerable<Vector2Int> facilityCells)
+        {
+            var occupied = new HashSet<Vector2Int>(facilityCells);
+            float scale = GarageModelScale(config.CellSizeMeters) / config.CellSizeMeters;
+            var half = new Vector2(GarageMeshWidthMeters, GarageMeshDepthMeters) * (0.5f * scale);
+            foreach (FireStation site in sites)
+            {
+                var pad = (Vector2)site.GarageCell + Vector2.one * 0.5f;
+                float closest = float.PositiveInfinity;
+                foreach (float dy in GarageOffsets)
+                foreach (float dx in GarageOffsets)
+                {
+                    var offset = new Vector2(dx, dy);
+                    if (offset.sqrMagnitude >= closest) continue;
+                    var bounds = new Rect(pad + offset - half, half * 2f);
+                    var min = new Vector2Int(Mathf.FloorToInt(bounds.xMin), Mathf.FloorToInt(bounds.yMin));
+                    var max = new Vector2Int(Mathf.CeilToInt(bounds.xMax), Mathf.CeilToInt(bounds.yMax));
+                    var footprint = new RectInt(min, max - min);
+                    if (!FitsGarage(footprint, grid, config, occupied)) continue;
+                    closest = offset.sqrMagnitude;
+                    site.GarageBounds = bounds;
+                    site.GarageFootprint = footprint;
+                }
+                foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin) occupied.Add(cell);
+            }
+        }
+
+        private static bool FitsGarage(RectInt footprint, FireGrid grid, SimConfig config, HashSet<Vector2Int> occupied)
+        {
+            foreach (Vector2Int cell in footprint.allPositionsWithin)
+                if (!grid.InBounds(cell.x, cell.y) || grid.IsLinearFeature(cell.x, cell.y) ||
+                    grid.GetCell(cell.x, cell.y).fuel == config.BuildingFuel || occupied.Contains(cell))
+                    return false;
+            return true;
         }
 
         /// <summary>추가 차고의 차량은 한 도로 셀 안에서 입구 쪽에 나란히 선다.</summary>

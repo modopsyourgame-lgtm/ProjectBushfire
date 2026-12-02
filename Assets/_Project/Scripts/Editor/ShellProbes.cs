@@ -38,6 +38,49 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/Probe Shell Flow")]
         public static void RunShellFlow() => Run("셸 흐름(타이틀→이어하기)", ShellFlow);
 
+        public static void RunGarageLayout() => Run("차고 배치", CheckGarageLayout);
+
+        private static bool CheckGarageLayout(StringBuilder report)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            using var session = new GameSession(config, catalog, 671);
+            Mesh mesh = UnitModelImport.LoadStationMesh();
+            Vector3[] vertices = mesh.vertices;
+            int[] doors = mesh.GetTriangles(2);
+            float doorZ = 0f;
+            foreach (int index in doors) doorZ += vertices[index].z - mesh.bounds.center.z;
+            bool ok = Expect(report, doors.Length > 0 && doorZ > 0f, "임포트한 차고 문 서브메시가 모델 +Z에 있다");
+            var expected = new[] { new Vector2Int(50, 60), new Vector2Int(150, 60),
+                                   new Vector2Int(50, 154), new Vector2Int(150, 154) };
+            if (!Expect(report, session.GarageSites.Count == expected.Length, "기본 지도 후보지가 네 곳이다"))
+                return false;
+            var occupied = new HashSet<Vector2Int> { session.Units.Station.Cell };
+            foreach (var point in session.Units.WaterPoints) occupied.Add(point.Cell);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                FireStation site = session.GarageSites[i];
+                string name = $"후보지 {i + 1} {site.Cell}";
+                ok &= Expect(report, site.Cell == expected[i], $"{name} 기존 좌표");
+                bool clear = site.HasGarageFootprint;
+                foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin)
+                    clear &= occupied.Add(cell) && !session.Grid.IsLinearFeature(cell.x, cell.y) &&
+                             session.Grid.GetCell(cell.x, cell.y).fuel != config.BuildingFuel;
+                ok &= Expect(report, clear, $"{name} 건물이 도로·수면·시설과 분리된다");
+
+                var matrix = Bushfire.Render.UnitModels.GarageModelMatrix(site, mesh.bounds, config.CellSizeMeters, 0f);
+                float oldScale = Mathf.Min(1f, config.CellSizeMeters * 0.95f / mesh.bounds.size.x);
+                Vector3 x = matrix.MultiplyVector(Vector3.right);
+                Vector3 y = matrix.MultiplyVector(Vector3.up);
+                Vector3 z = matrix.MultiplyVector(Vector3.forward);
+                ok &= Expect(report, Mathf.Approximately(x.magnitude, oldScale * 2f) &&
+                                     Mathf.Approximately(y.magnitude, x.magnitude) &&
+                                     Mathf.Approximately(z.magnitude, x.magnitude), $"{name} 균일한 2배 확대");
+                ok &= Expect(report, Vector3.Dot(z.normalized, Vector3.back) > 0.9999f, $"{name} 입구가 카메라 쪽이다");
+            }
+            return ok;
+        }
+
         public static void VerifyGarageStage()
         {
             AssetValidator.Validate();

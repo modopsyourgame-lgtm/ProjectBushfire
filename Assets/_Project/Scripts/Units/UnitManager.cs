@@ -30,6 +30,17 @@ namespace Bushfire.Units
         public Game.FireStation Station { get; private set; }
         private readonly List<Game.FireStation> stations = new();
         public IReadOnlyList<Game.FireStation> Stations => stations;
+        private List<Game.FireStation> garageSites;
+
+        internal List<Game.FireStation> GetGarageSites(FireGrid grid)
+        {
+            if (garageSites != null) return garageSites;
+            garageSites = Game.FireStation.FindGarageSites(grid, config, Station);
+            var facilities = new List<Vector2Int> { Station.Cell };
+            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            Game.FireStation.PlaceGarages(garageSites, grid, config, facilities);
+            return garageSites;
+        }
 
         /// <summary>대원을 태우는 선두 차량.</summary>
         public FireTruck Truck { get; private set; }
@@ -1115,8 +1126,7 @@ namespace Bushfire.Units
             {
                 foreach (Vector2Int entrance in profile.Garages)
                 {
-                    Game.FireStation.TryFindGarage(grid, config, entrance, out Game.FireStation garage);
-                    stations.Add(garage);
+                    stations.Add(GetGarageSites(grid).Find(site => site.Cell == entrance));
                 }
             }
             Vector2 start = Station.Center;

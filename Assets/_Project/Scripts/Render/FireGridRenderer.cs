@@ -77,6 +77,9 @@ namespace Bushfire.Render
         [SerializeField] private float windFlowSpeed = 6f;
 
         private UnitManager units;
+        private IReadOnlyList<Bushfire.Game.FireStation> garagePreviews;
+
+        public void SetGaragePreviews(IReadOnlyList<Bushfire.Game.FireStation> sites) => garagePreviews = sites;
         private SimConfig simConfig;
         private FireGrid grid;
         public FireGrid BoundGrid => grid;
@@ -669,7 +672,8 @@ namespace Bushfire.Render
             var garages = new List<Vector2Int>();
             if (units != null)
                 foreach (var station in units.Stations)
-                    if (station != null && station != units.Station) garages.Add(station.GarageCell);
+                    if (station != null && station != units.Station)
+                        foreach (Vector2Int cell in station.GarageFootprint.allPositionsWithin) garages.Add(cell);
             trees.SetGarageClearings(garages);
 
             // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
@@ -744,11 +748,11 @@ namespace Bushfire.Render
                 overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor),
                                               units.Station.Cell, StationSquareCells + 2);
             }
-            foreach (var station in units.Stations)
+            foreach (var station in garagePreviews ?? units.Stations)
             {
-                if (station == null || station == units.Station) continue;
+                if (station == null || !station.HasGarageFootprint) continue;
                 overlayLines.Layer(OverlayLines.LayerStation);
-                overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor), station.GarageCell, 3);
+                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.GarageBounds);
             }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.

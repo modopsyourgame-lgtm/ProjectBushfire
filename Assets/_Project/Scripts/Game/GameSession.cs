@@ -36,11 +36,10 @@ namespace Bushfire.Game
         public ShopCatalog Catalog { get; }
         public FireGrid Grid { get; private set; }
         private bool ownsRuntimeConfig;
-        private List<FireStation> garageSites;
         public PlayerProfile Profile { get; }
         public Mission Mission { get; private set; }
 
-        public IReadOnlyList<FireStation> GarageSites => garageSites ??= FireStation.FindGarageSites(Grid, Config, Units.Station);
+        public IReadOnlyList<FireStation> GarageSites => Units.GetGarageSites(Grid);
 
         /// <summary>
         /// 이번 판의 유닛. 판마다 새로 만든다(<see cref="RebuildForNewFire"/>). setter가 열린 것은 개발 키(R · M)가
@@ -145,7 +144,6 @@ namespace Bushfire.Game
         {
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
             Grid.ResetForNewGame();
-            garageSites = null;
             Profile.ImportState(new ProfileState());
 
             IgnitionSeed = newIgnitionSeed;
@@ -159,8 +157,7 @@ namespace Bushfire.Game
         public bool TryBuyGarage(Vector2Int entrance, out string message)
         {
             if (!CanManageStations(out message)) return false;
-            _ = GarageSites;
-            if (!garageSites.Exists(site => site.Cell == entrance))
+            if (!Units.GetGarageSites(Grid).Exists(site => site.Cell == entrance))
             {
                 message = "지도에 표시된 소방서 후보지에서 골라 주세요.";
                 return false;
@@ -287,7 +284,6 @@ namespace Bushfire.Game
             Config = candidateConfig;
             ownsRuntimeConfig = true;
             Grid = candidate;
-            garageSites = null;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
             IgnitionSeed = snapshot.calendar.ignitionSeed;
