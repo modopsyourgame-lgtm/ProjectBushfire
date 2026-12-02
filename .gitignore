@@ -59,3 +59,4 @@ crashlytics-build.properties
 
 # 납품물 폴더의 파이썬 캐시
 /Deliverables/**/__pycache__/
+.codex-attachments/
