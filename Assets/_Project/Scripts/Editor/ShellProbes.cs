@@ -228,7 +228,59 @@ namespace Bushfire.EditorTools
             restored.Apply(legacy.Snapshot, 0);
             ok &= Expect(report, restored.Units.Stations.Count == 1 && restored.Profile.TruckStationOf(0) == 0,
                          "이전 저장은 본부 배정에서 시작한다");
+            ok &= CheckSavedGarageSites(report, session, restored);
             return ok;
+        }
+
+        private static bool CheckSavedGarageSites(StringBuilder report, GameSession session, GameSession restored)
+        {
+            if (!Expect(report, session.GarageSites.Count == 4, "기본 지도에 후보지 네 곳이 있다")) return false;
+
+            var saved = session.Capture();
+            saved.profile.truckStations = Array.Empty<int>();
+            saved.profile.garages.Clear();
+            var candidateCells = new HashSet<Vector2Int>();
+            foreach (FireStation site in session.GarageSites)
+            {
+                candidateCells.Add(site.Cell);
+                saved.profile.garages.Add(site.Cell);
+            }
+            restored.Apply(saved, 0);
+            bool ok = Expect(report, restored.Profile.Garages.Count == 4, "후보지 네 곳을 담은 저장은 허용한다");
+
+            Vector2Int otherEntrance = default;
+            bool found = false;
+            for (int y = 0; y < session.Grid.Height && !found; y++)
+            for (int x = 0; x < session.Grid.Width && !found; x++)
+            {
+                var cell = new Vector2Int(x, y);
+                if (cell == session.Units.Station.Cell || candidateCells.Contains(cell) ||
+                    !FireStation.TryFindGarage(session.Grid, session.Config, cell, out _)) continue;
+                otherEntrance = cell;
+                found = true;
+            }
+            if (!Expect(report, found, "도로에 붙었지만 후보지가 아닌 차고 입구가 있다")) return false;
+
+            saved.profile.garages.Add(otherEntrance);
+            ok &= Expect(report, RejectsSavedGarageSites(restored, saved), "서로 다른 차고 다섯 곳을 담은 저장을 거부한다");
+            saved.profile.garages.Clear();
+            saved.profile.garages.Add(otherEntrance);
+            ok &= Expect(report, RejectsSavedGarageSites(restored, saved), "도로에 붙어도 후보지가 아닌 차고 저장은 거부한다");
+            return ok;
+        }
+
+        private static bool RejectsSavedGarageSites(GameSession session, GameSnapshot saved)
+        {
+            SaveService.Save(saved);
+            LoadResult load = SaveService.TryLoad();
+            if (!load.Ok) return false; // 파일 구문이 아니라 지도 검증에서 거부되어야 한다.
+            FireGrid current = session.Grid;
+            try { session.Apply(load.Snapshot, 0); }
+            catch (InvalidOperationException e)
+            {
+                return e.Message == "저장한 소방서 위치가 유효하지 않다." && session.Grid == current;
+            }
+            return false;
         }
 
         // ── (가) 형식 · 파일 ──────────────────────────────────────

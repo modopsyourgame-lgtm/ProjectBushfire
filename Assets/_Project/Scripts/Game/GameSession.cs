@@ -320,10 +320,13 @@ namespace Bushfire.Game
 
             var profile = new PlayerProfile(Catalog);
             profile.ImportState(state);
-            var main = new FireStation(grid);
+            var candidates = FireStation.FindGarageSites(grid, config, new FireStation(grid));
+            if (profile.Garages.Count > candidates.Count)
+                throw new InvalidOperationException("저장한 소방서 위치가 유효하지 않다.");
+
             var seen = new HashSet<Vector2Int>();
             foreach (Vector2Int entrance in profile.Garages)
-                if (!seen.Add(entrance) || entrance == main.Cell || !FireStation.TryFindGarage(grid, config, entrance, out _))
+                if (!seen.Add(entrance) || !candidates.Exists(site => site.Cell == entrance))
                     throw new InvalidOperationException("저장한 소방서 위치가 유효하지 않다.");
 
             foreach (int station in state.truckStations ?? Array.Empty<int>())
