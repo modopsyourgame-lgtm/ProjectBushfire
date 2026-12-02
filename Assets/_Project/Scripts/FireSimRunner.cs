@@ -618,7 +618,7 @@ namespace Bushfire
             // 화면 뒤에서 이미 불이 붙어 판이 진행된다.
             //
             // 이 함수에서만 멈추므로 Update의 그리기는 계속된다.
-            if (ShellBlocksGame || paused || (shopOpen && stationManagementOpen)) return;
+            if (ShellBlocksGame || paused) return;
 
             // 프레임의 실시간만 시뮬 시간으로 환산한다. 모든 틱의 스텝 크기는 같다.
             float scale = config.PlaybackRate * CurrentTimeScale;

@@ -130,7 +130,7 @@ namespace Bushfire
                 yield return GarageCheckRoutine(log);
                 yield break;
             }
-            if (selfTestMode == "garage-reopen")
+            if (selfTestMode == "garage-reopen" || selfTestMode == "garage-grace")
             {
                 CheckGarageShop(log, Check);
                 yield break;
@@ -302,11 +302,31 @@ namespace Bushfire
             ToggleStationManagement();
             bool ok = shopOpen && stationManagementOpen;
             check(ok, "기지 관리를 열었다");
-            CloseShop();
-            OpenShop();
-            bool reopened = shopOpen && !stationManagementOpen;
-            check(reopened, "기지 관리 열기 → 닫기 → 상점 열기: 장비 상점이 열린다");
-            SelfTestFinish(log, ok && reopened);
+            if (selfTestMode == "garage-reopen")
+            {
+                CloseShop();
+                OpenShop();
+                bool reopened = shopOpen && !stationManagementOpen;
+                check(reopened, "기지 관리 열기 → 닫기 → 상점 열기: 장비 상점이 열린다");
+                SelfTestFinish(log, ok && reopened);
+                return;
+            }
+
+            paused = false; // 정산 이어하기의 초기 일시정지를 해제한다.
+            int missionIndex = mission.MissionIndex;
+            float before = mission.SecondsUntilNextFire;
+            float simulationSlice = config.TickInterval * 2f;
+            float frameSeconds = simulationSlice / config.PlaybackRate;
+            AdvanceSimulation(frameSeconds);
+            bool decreased = shopOpen && stationManagementOpen &&
+                             mission.Phase == MissionPhase.Report && mission.SecondsUntilNextFire < before;
+            check(decreased, "기지 관리 중 정산 유예가 줄어든다");
+
+            for (int i = 0; i < Mathf.CeilToInt(before / simulationSlice) + 1 && mission.Phase == MissionPhase.Report; i++)
+                AdvanceSimulation(frameSeconds);
+            bool advanced = mission.Phase == MissionPhase.Standby && mission.MissionIndex == missionIndex + 1 && !shopOpen;
+            check(advanced, "유예가 끝나면 상점이 닫히고 다음 화재 대기로 넘어간다");
+            SelfTestFinish(log, ok && decreased && advanced);
         }
 
         private IEnumerator GarageCheckRoutine(StringBuilder log)
