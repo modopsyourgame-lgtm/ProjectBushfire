@@ -955,16 +955,33 @@ namespace Bushfire
             GUILayout.Label("대원에게 방화선을 시켜 두면 계절을 넘어 남는다.");
 
             if (GUILayout.Button("상점", GUILayout.Height(26f)))
-            {
-                shopOpen = true;
-                shopMessage = "";
-            }
+                OpenShop();
 
             GUILayout.EndArea();
         }
 
         /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
         private void DrawReport() => DrawReceipt();
+
+        private void OpenShop()
+        {
+            shopOpen = true;
+            shopMessage = "";
+        }
+
+        private void CloseShop()
+        {
+            shopOpen = false;
+            stationManagementOpen = false;
+            truckToReassign = -1;
+        }
+
+        private void ToggleStationManagement()
+        {
+            stationManagementOpen = !stationManagementOpen;
+            shopMessage = "";
+            truckToReassign = -1;
+        }
 
         /// <summary>
         /// 상점. 결과 화면에서만 연다.
@@ -990,13 +1007,9 @@ namespace Bushfire
             else DrawShopBody(300f);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("닫기", GUILayout.Height(30f))) shopOpen = false;
+            if (GUILayout.Button("닫기", GUILayout.Height(30f))) CloseShop();
             if (GUILayout.Button(stationManagementOpen ? "장비 상점" : "기지 관리", GUILayout.Height(30f)))
-            {
-                stationManagementOpen = !stationManagementOpen;
-                shopMessage = "";
-                truckToReassign = -1;
-            }
+                ToggleStationManagement();
 
             // "다음 화재로"는 여름 정산에서만 뜬다. 겨울에 누르면 계절을
             // 건너뛰게 되고, 그건 달력을 UI에서 넘기는 것이라 TryAdvanceCalendar
@@ -1005,7 +1018,6 @@ namespace Bushfire
                 && GUILayout.Button("다음 화재로", GUILayout.Height(30f),
                                     GUILayout.Width(160f)))
             {
-                shopOpen = false;
                 StartNextFire();
             }
 
@@ -1367,7 +1379,7 @@ namespace Bushfire
             // 새 유닛 매니저가 생겼으므로 이전 판 유닛을 쫓던 카메라 참조를 놓는다.
             followTarget = null;
 
-            shopOpen = false;
+            CloseShop();
             measuring = false;
             simTime = 0f;
             nextMilestone = 0;

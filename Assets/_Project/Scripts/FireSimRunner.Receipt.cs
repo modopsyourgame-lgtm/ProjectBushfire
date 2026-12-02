@@ -110,7 +110,7 @@ namespace Bushfire
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("다음 화재로", receiptButton, GUILayout.Height(36f))) StartNextFire();
             if (GUILayout.Button("상점", receiptButton, GUILayout.Height(36f), GUILayout.Width(130f)))
-            { shopOpen = true; shopMessage = ""; }
+                OpenShop();
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
         }

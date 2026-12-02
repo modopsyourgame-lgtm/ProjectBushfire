@@ -130,6 +130,11 @@ namespace Bushfire
                 yield return GarageCheckRoutine(log);
                 yield break;
             }
+            if (selfTestMode == "garage-reopen")
+            {
+                CheckGarageShop(log, Check);
+                yield break;
+            }
 
             // ═══ 처음 단계(write): 타이틀 → 새 게임 → 한 해+ → 저장 → 타이틀로 ═══
             if (selfTestMode == "write" && selfTestStage == 0)
@@ -281,6 +286,27 @@ namespace Bushfire
             if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
 
             SelfTestFinish(log, ok);
+        }
+
+        private void CheckGarageShop(StringBuilder log, Action<bool, string> check)
+        {
+            ContinueGame();
+            if (shellMode != ShellMode.Playing || mission.Phase != MissionPhase.Report)
+            {
+                check(false, "정산 단계의 차고 확인 저장을 열었다");
+                SelfTestFinish(log, false);
+                return;
+            }
+
+            OpenShop();
+            ToggleStationManagement();
+            bool ok = shopOpen && stationManagementOpen;
+            check(ok, "기지 관리를 열었다");
+            CloseShop();
+            OpenShop();
+            bool reopened = shopOpen && !stationManagementOpen;
+            check(reopened, "기지 관리 열기 → 닫기 → 상점 열기: 장비 상점이 열린다");
+            SelfTestFinish(log, ok && reopened);
         }
 
         private IEnumerator GarageCheckRoutine(StringBuilder log)

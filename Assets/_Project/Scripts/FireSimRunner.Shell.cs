@@ -524,7 +524,7 @@ namespace Bushfire
             yearPurchasesScroll = Vector2.zero;
             shellMode = ShellMode.YearResult;
             settingsOpen = false;
-            shopOpen = false;
+            CloseShop();
             return true;
         }
 
