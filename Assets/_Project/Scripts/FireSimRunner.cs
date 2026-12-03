@@ -106,6 +106,7 @@ namespace Bushfire
         // 상점. 결과 화면에서만 연다.
         private bool shopOpen;
         private bool stationManagementOpen;
+        private bool ManagingStations => shopOpen && stationManagementOpen;
         private Vector2 stationManagementScroll;
         private int truckToReassign = -1;
         private Vector2 reportScroll;
@@ -971,10 +972,12 @@ namespace Bushfire
             shopOpen = true;
             stationManagementOpen = manageStations;
             shopMessage = "";
+            if (manageStations) PrepareStationMap();
         }
 
         private void CloseShop()
         {
+            if (ManagingStations) ResetMapPointer();
             shopOpen = false;
             stationManagementOpen = false;
             truckToReassign = -1;
@@ -985,6 +988,22 @@ namespace Bushfire
             stationManagementOpen = !stationManagementOpen;
             shopMessage = "";
             truckToReassign = -1;
+            if (ManagingStations) PrepareStationMap();
+            else ResetMapPointer();
+        }
+
+        private void PrepareStationMap()
+        {
+            followTarget = null;
+            ResetMapPointer();
+        }
+
+        private static Rect ShopPanelRect(bool manageStations)
+        {
+            float width = Mathf.Min(560f, manageStations ? Screen.width * 0.44f : Screen.width - 32f);
+            const float height = 460f;
+            float x = manageStations ? 16f : (Screen.width - width) * 0.5f;
+            return new Rect(x, (Screen.height - height) * 0.5f, width, height);
         }
 
         /// <summary>
@@ -1000,12 +1019,8 @@ namespace Bushfire
             // 같은 함수를 읽는다(2026-10-02 · 전에는 각자 알고 있다가 어긋났다 — Probe Fleet Gate Alignment).
             session.SyncShopYear();
 
-            float width = Mathf.Min(560f, stationManagementOpen ? Screen.width * 0.44f : Screen.width - 32f);
-            const float height = 460f;
-            float x = stationManagementOpen ? 16f : (Screen.width - width) * 0.5f;
             if (stationManagementOpen) DrawGarageMapLabels();
-            GUILayout.BeginArea(new Rect(x, (Screen.height - height) * 0.5f,
-                                         width, height), GUI.skin.box);
+            GUILayout.BeginArea(ShopPanelRect(stationManagementOpen), GUI.skin.box);
 
             if (stationManagementOpen) DrawStationManagement();
             else DrawShopBody(300f);
@@ -2338,20 +2353,15 @@ namespace Bushfire
             Mouse mouse = Mouse.current;
             if (mouse == null || viewCamera == null) return;
 
-            // 결과 화면·상점이 떠 있는 동안은 지도 입력을 막는다. 안 막으면 버튼을 누른
-            // 같은 클릭이 뒤쪽 지도에서 선택 박스로도 해석된다.
-            // 셸 화면(타이틀 · 일시정지 · 한 해 결과 · 개발용 시작)이 떠 있을 때도 같다.
-            if (ShellBlocksGame || mission.Phase == MissionPhase.Report)
+            if (ShellBlocksGame || (mission.Phase == MissionPhase.Report && !ManagingStations))
             {
-                // 메뉴가 중클릭 패닝 · 방화선 드래그 도중에 열려도 상태가 남아 닫은 뒤 화면이 커서에 달라붙지 않게 같이 놓는다.
-                middleDragging = false;
-                rightDragBuildsFirebreak = rightDragSpraysAerial = false;
-                firebreakPlan = null;
-                leftDragging = rightDragging = false;
-                gridRenderer.SelectionBox = null;
-                gridRenderer.FirebreakPreview = null;
-                gridRenderer.RetardantPreview = null;
-                hasHoveredCell = false;
+                ResetMapPointer();
+                return;
+            }
+
+            if (ManagingStations)
+            {
+                HandleStationMapMouse(mouse);
                 return;
             }
 
@@ -2503,6 +2513,38 @@ namespace Bushfire
                     DragPan(screen);
                 }
             }
+        }
+
+        private void ResetMapPointer()
+        {
+            middleDragging = leftDragging = rightDragging = false;
+            rightDragBuildsFirebreak = rightDragSpraysAerial = false;
+            firebreakPlan = null;
+            gridRenderer.SelectionBox = null;
+            gridRenderer.FirebreakPreview = null;
+            gridRenderer.RetardantPreview = null;
+            hasHoveredCell = false;
+        }
+
+        private void HandleStationMapMouse(Mouse mouse)
+        {
+            Vector2 screen = mouse.position.ReadValue();
+            if (ShopPanelRect(true).Contains(new Vector2(screen.x, Screen.height - screen.y)))
+            {
+                middleDragging = rightDragging = false;
+                return;
+            }
+
+            HandleZoom(mouse);
+            HandleMiddleDragPan(mouse);
+            HandleEdgeScroll(mouse);
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                rightDragging = true;
+                rightDragScreenStart = lastPanScreen = screen;
+            }
+            else if (mouse.rightButton.wasReleasedThisFrame) rightDragging = false;
+            else if (rightDragging) DragPan(screen);
         }
 
         /// <summary>중클릭 드래그. 선택 상태와 무관하게 항상 패닝이다.</summary>

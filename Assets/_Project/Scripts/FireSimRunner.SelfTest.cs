@@ -135,6 +135,12 @@ namespace Bushfire
                 CheckGarageShop(log, Check);
                 yield break;
             }
+            if (selfTestMode == "garage-camera")
+            {
+                yield return VerifyGarageCamera(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
 
             // ═══ 처음 단계(write): 타이틀 → 새 게임 → 한 해+ → 저장 → 타이틀로 ═══
             if (selfTestMode == "write" && selfTestStage == 0)
@@ -286,6 +292,56 @@ namespace Bushfire
             if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
 
             SelfTestFinish(log, ok);
+        }
+
+        private IEnumerator VerifyGarageCamera(Action<bool, string> check)
+        {
+            ContinueGame();
+            bool ready = mission.Phase == MissionPhase.Report && session.GarageSites.Count > 0;
+            check(ready, "정산 단계의 차고 확인 저장을 열었다");
+            if (!ready) yield break;
+            OpenShop(manageStations: true);
+            FocusOnGarage(session.GarageSites[0]);
+            float before = zoomVisibleCells;
+            check(Mathf.Approximately(before, Mathf.Clamp(24f, config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible)),
+                "위치 보기의 확대 배율을 유지한다");
+            Vector2 map = new(Screen.width * 0.7f, Screen.height * 0.5f);
+            Vector2 panel = new(32f, Screen.height * 0.5f);
+
+            Mouse mouse = InputSystem.AddDevice<Mouse>();
+            var previousBackground = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            try
+            {
+                yield return GarageMouseFrame(mouse, map, scroll: 120f);
+                check(zoomVisibleCells < before, "기지 관리 중 지도 위 휠이 확대한다");
+                float zoom = zoomVisibleCells;
+                Vector3 focus = cameraFocus;
+                yield return GarageMouseFrame(mouse, panel, scroll: 120f);
+                check(Mathf.Approximately(zoomVisibleCells, zoom) && cameraFocus == focus,
+                    "왼쪽 패널 위 휠은 카메라를 움직이지 않는다");
+
+                yield return GarageMouseFrame(mouse, map, button: MouseButton.Middle);
+                yield return GarageMouseFrame(mouse, map + Vector2.right * 70f, button: MouseButton.Middle);
+                yield return GarageMouseFrame(mouse, map + Vector2.right * 70f);
+                check(cameraFocus != focus, "기지 관리 중 중클릭 드래그로 지도를 이동한다");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.settings.backgroundBehavior = previousBackground;
+            }
+        }
+
+        private IEnumerator GarageMouseFrame(Mouse mouse, Vector2 position, MouseButton? button = null, float scroll = 0f)
+        {
+            yield return null;
+            var state = new MouseState { position = position, scroll = new Vector2(0f, scroll) };
+            if (button.HasValue) state = state.WithButton(button.Value);
+            InputSystem.QueueStateEvent(mouse, state);
+            InputSystem.Update();
+            mouse.MakeCurrent();
+            HandleMouse();
         }
 
         private void CheckGarageShop(StringBuilder log, Action<bool, string> check)
