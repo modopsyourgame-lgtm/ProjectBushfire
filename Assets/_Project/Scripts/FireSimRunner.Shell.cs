@@ -160,6 +160,7 @@ namespace Bushfire
 
                 default:
                     if (ManagingStations && CancelStationSelection()) return true;
+                    if (shopOpen) { CloseShop(); return true; }
                     if (storedTruckListStation != null)
                     {
                         storedTruckListStation = null;

@@ -103,10 +103,12 @@ namespace Bushfire
         private PlayerProfile profile => session.Profile;
         private float accumulator;
 
-        // 상점. 결과 화면에서만 연다.
+        // 상점과 기지 관리가 같은 패널을 쓴다.
         private bool shopOpen;
         private bool stationManagementOpen;
+        private bool activeShopWasPaused;
         private bool ManagingStations => shopOpen && stationManagementOpen;
+        private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private Vector2 stationManagementScroll;
         private int truckToReassign = -1;
         private int stationSelectedTruck = -1;
@@ -189,12 +191,12 @@ namespace Bushfire
         private float lastRightClickTime = -99f;
 
         /// <summary>
-        /// 정산 유예 동안은 배속과 일시정지를 잠근다.
+        /// 정산 유예와 화재 도중 상점을 보는 동안에는 배속과 일시정지를 잠근다.
         ///
         /// 유예는 <b>시뮬 초</b>다. 재개한 정산은 선택한 배속과 관계없이 1배속으로
         /// 흐르며, 유예 45시뮬초 동안 달력은 18게임분 간다(Fire Time Scale 24 기준).
         /// </summary>
-        private bool SpeedLocked => mission != null && mission.Phase == MissionPhase.Report;
+        private bool SpeedLocked => mission != null && (mission.Phase == MissionPhase.Report || ShopDuringFire);
 
         /// <summary>표시와 명령 자동 감속에 쓰는 상대 배속. 일시정지면 0.</summary>
         private float CurrentTimeScale
@@ -797,7 +799,9 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
-            if (shopOpen && stationManagementOpen)
+            if (mission.Phase == MissionPhase.Active && DrawActiveShopButtons()) return;
+
+            if (shopOpen)
             {
                 DrawShop();
                 return;
@@ -808,7 +812,7 @@ namespace Bushfire
 
             // 툴팁은 통계 패널과 독립이다. 분석 모드에서도 그대로 뜬다.
             DrawCellTooltip();
-            if (!shopOpen && mission.Phase != MissionPhase.Report) DrawStoredStations();
+            if (mission.Phase != MissionPhase.Report) DrawStoredStations();
 
             if (!showStats) return;
 
@@ -978,9 +982,33 @@ namespace Bushfire
         /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
         private void DrawReport() => DrawReceipt();
 
+        private static Rect ActiveShopButtonsRect() => new(Screen.width - 264f, 12f, 252f, 34f);
+
+        private bool DrawActiveShopButtons()
+        {
+            GUILayout.BeginArea(ActiveShopButtonsRect());
+            GUILayout.BeginHorizontal();
+            bool equipment = GUILayout.Button("장비 상점", GUILayout.Height(30f));
+            bool management = GUILayout.Button("기지 관리", GUILayout.Height(30f));
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+
+            if (!equipment && !management) return false;
+            if (!shopOpen) OpenShop(management);
+            else if (ManagingStations != management) ToggleStationManagement();
+            return true;
+        }
+
         private void OpenShop(bool manageStations = false)
         {
             storedTruckListStation = null;
+            if (!shopOpen && mission.Phase == MissionPhase.Active)
+            {
+                activeShopWasPaused = paused;
+                paused = false;
+                sprayAimMode = false;
+                ResetMapPointer();
+            }
             shopOpen = true;
             stationManagementOpen = manageStations;
             shopMessage = "";
@@ -990,6 +1018,8 @@ namespace Bushfire
         private void CloseShop()
         {
             storedTruckListStation = null;
+            if (ShopDuringFire && activeShopWasPaused) paused = true;
+            activeShopWasPaused = false;
             if (ManagingStations)
             {
                 CancelStationSelection();
@@ -1047,7 +1077,7 @@ namespace Bushfire
         }
 
         /// <summary>
-        /// 상점. 결과 화면에서만 연다.
+        /// 장비 상점과 기지 관리.
         /// 구매한 것은 다음 화재에서 유닛이 새로 배치될 때 반영된다 — 이번 판에 소급되지 않는다.
         /// </summary>
         private void DrawShop()
@@ -1111,7 +1141,7 @@ namespace Bushfire
                     using (new GuiEnabledScope(sites[candidate].HasGarageAccess && price >= 0 && profile.Points >= price))
                     {
                         string text = price >= 0 ? $"{price:N0}점 구매" : "구매 완료";
-                        if (GUILayout.Button(text, GUILayout.Width(112f))) session.TryBuyGarage(entrance, out shopMessage);
+                        if (GUILayout.Button(text, GUILayout.Width(112f))) BuyGarageFromPanel(entrance);
                     }
                 }
                 GUILayout.EndHorizontal();
@@ -1125,7 +1155,7 @@ namespace Bushfire
                 int station = profile.TruckStationOf(truck);
                 bool choosing = truckToReassign == truck;
                 bool selected = stationSelectedTruck == truck;
-                string vehicle = truck < unitManager.Trucks.Count ? unitManager.Trucks[truck].Name : $"새 소방차 {truck + 1}";
+                string vehicle = StationTruckName(truck);
                 GUILayout.BeginHorizontal();
                 if (GUILayout.Toggle(selected, $"{vehicle} · {StationName(station)}", GUI.skin.button) && !selected)
                     SelectStationTruck(truck);
@@ -1136,7 +1166,23 @@ namespace Bushfire
             }
 
             GUILayout.EndScrollView();
-            GUILayout.Label(string.IsNullOrEmpty(shopMessage) ? " " : shopMessage);
+            GUILayout.Label(StationManagementHint());
+        }
+
+        private string StationTruckName(int truck) =>
+            truck < unitManager.Trucks.Count ? unitManager.Trucks[truck].Name : $"새 소방차 {truck + 1}";
+
+        private string StationManagementHint()
+        {
+            if (!string.IsNullOrEmpty(shopMessage)) return shopMessage;
+            return stationSelectedTruck < 0 ? "옮길 소방차를 목록이나 지도에서 고르세요" :
+                $"{StationTruckName(stationSelectedTruck)} 선택됨 — 옮길 소방서를 지도에서 누르세요 (취소: Esc·우클릭)";
+        }
+
+        private void BuyGarageFromPanel(Vector2Int entrance)
+        {
+            if (session.TryBuyGarage(entrance, out shopMessage, allowDuringFire: true) && ShopDuringFire)
+                shopMessage = "구매한 소방서는 이번 불에는 나타나지 않습니다. 다음 화재부터 사용할 수 있습니다.";
         }
 
         private void DrawTruckDestinations(int truck, int current)
@@ -1148,7 +1194,7 @@ namespace Bushfire
                 using (new GuiEnabledScope(!full))
                 {
                     string text = full ? $"{StationName(station)} · 만차" : $"{StationName(station)}로 배정";
-                    if (GUILayout.Button(text) && session.TryAssignTruck(truck, station, out shopMessage))
+                    if (GUILayout.Button(text) && AssignStationTruck(truck, station))
                         truckToReassign = -1;
                 }
             }
@@ -2270,7 +2316,7 @@ namespace Bushfire
 
             // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
-            if (!ManagingStations && keyboard.tKey.wasPressedThisFrame)
+            if (!shopOpen && keyboard.tKey.wasPressedThisFrame)
             {
                 sprayAimMode = !sprayAimMode;
                 if (sprayAimMode && !unitManager.HasTruckSelected)
@@ -2357,10 +2403,10 @@ namespace Bushfire
 
             // 긴급 이탈. 자동 후퇴가 없으므로 이게 유일한 대피 수단이다.
             // Ctrl+A로 전체를 잡고 X를 누르면 전 유닛이 한 번에 빠진다.
-            if (!ManagingStations && keyboard.xKey.wasPressedThisFrame)
+            if (!shopOpen && keyboard.xKey.wasPressedThisFrame)
                 Debug.Log($"[명령] {unitManager.OrderEmergencyRetreat(grid)}");
 
-            if (!ManagingStations && keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
+            if (!shopOpen && keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
             {
                 unitManager.SelectAll();
                 Debug.Log($"[명령] 전체 선택 — {unitManager.Selected.Count}개 유닛");
@@ -2405,7 +2451,7 @@ namespace Bushfire
 
             if (keyboard.spaceKey.wasPressedThisFrame)
             {
-                if (SpeedLocked && !paused) Debug.Log("[배속] 정산 유예 중 — 일시정지 잠김");
+                if (SpeedLocked && !paused) Debug.Log("[배속] 일시정지 잠김");
                 else
                 {
                     paused = !paused;
@@ -2430,7 +2476,7 @@ namespace Bushfire
 
             // 누른 것을 저장도 안 한다. 저장하면 유예가 끝나는 순간 플레이어가
             // 잊은 배속으로 튄다 — "원래 배속으로 돌아간다"에 어긋난다.
-            if (SpeedLocked) { Debug.Log("[배속] 정산 유예 중 — 배속 잠김"); return; }
+            if (SpeedLocked) { Debug.Log("[배속] 배속 잠김"); return; }
 
             timeScaleIndex = index;
             paused = false;
@@ -2471,6 +2517,11 @@ namespace Bushfire
 
             Vector2 screen = mouse.position.ReadValue();
             Vector2 gui = new(screen.x, Screen.height - screen.y);
+            if (shopOpen || (mission.Phase == MissionPhase.Active && ActiveShopButtonsRect().Contains(gui)))
+            {
+                ResetMapPointer();
+                return;
+            }
             if (TryStoredTruckList(out Rect list) && list.Contains(gui))
             {
                 if (mouse.leftButton.wasPressedThisFrame) ClickStoredTruckList(list, gui);
@@ -2668,7 +2719,7 @@ namespace Bushfire
                 rightDragging = false;
             }
 
-            if (ShopPanelRect(true).Contains(gui))
+            if (ShopPanelRect(true).Contains(gui) || (ShopDuringFire && ActiveShopButtonsRect().Contains(gui)))
             {
                 middleDragging = leftDragging = false;
                 lastPanScreen = screen;
@@ -2795,12 +2846,37 @@ namespace Bushfire
         private void AssignGarageSelection(FireStation site)
         {
             int station = profile.GarageIndexAt(site.Cell);
-            if (station == 0) shopMessage = "아직 구매하지 않은 후보지다.";
-            else AssignStationSelection(station);
+            if (station > 0)
+            {
+                AssignStationSelection(station);
+                return;
+            }
+            var sites = session.GarageSites;
+            for (int i = 0; i < sites.Count; i++)
+                if (sites[i].Cell == site.Cell)
+                {
+                    shopMessage = $"소방서 {i + 1}은 아직 사지 않았습니다. 먼저 구매하세요";
+                    return;
+                }
         }
 
         private void AssignStationSelection(int station) =>
-            session.TryAssignTruck(stationSelectedTruck, station, out shopMessage);
+            AssignStationTruck(stationSelectedTruck, station);
+
+        private bool AssignStationTruck(int truck, int station)
+        {
+            TruckAssignmentResult result = session.AssignTruck(truck, station, allowDuringFire: true);
+            string name = StationTruckName(truck);
+            string destination = StationName(station);
+            shopMessage = result switch
+            {
+                TruckAssignmentResult.SameStation => $"{name}는 이미 {destination} 소속입니다",
+                TruckAssignmentResult.Full => $"{destination}은 자리가 없습니다 ({profile.TrucksAtStation(station, config)}/{profile.GarageCapacity}대). 다른 소방서를 누르세요",
+                TruckAssignmentResult.Assigned => $"{name} → {destination} (다음 화재부터)",
+                _ => "소방차와 보유 기지를 선택해 주세요.",
+            };
+            return result == TruckAssignmentResult.Assigned;
+        }
 
         /// <summary>중클릭 드래그. 선택 상태와 무관하게 항상 패닝이다.</summary>
         private void HandleMiddleDragPan(Mouse mouse)

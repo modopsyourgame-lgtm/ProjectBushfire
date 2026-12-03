@@ -161,9 +161,9 @@ namespace Bushfire.Game
         /// <summary>구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때.</summary>
         public void NotifyCheckpoint(CheckpointReason reason) => Checkpoint?.Invoke(reason);
 
-        public bool TryBuyGarage(Vector2Int entrance, out string message)
+        public bool TryBuyGarage(Vector2Int entrance, out string message, bool allowDuringFire = false)
         {
-            if (!CanManageStations(out message)) return false;
+            if (!CanManageStations(out message, allowDuringFire)) return false;
             FireStation site = Units.GetGarageSites(Grid).Find(candidate => candidate.Cell == entrance);
             if (site == null)
             {
@@ -183,15 +183,30 @@ namespace Bushfire.Game
 
         public bool TryAssignTruck(int truck, int station, out string message)
         {
-            if (!CanManageStations(out message) || !Profile.TryAssignTruck(truck, station, Config, out message))
-                return false;
-            NotifyCheckpoint(CheckpointReason.StationAssignment);
-            return true;
+            if (!CanManageStations(out message)) return false;
+            TruckAssignmentResult result = AssignTruck(truck, station);
+            message = result switch
+            {
+                TruckAssignmentResult.SameStation => "이미 이 기지에 배정되어 있다.",
+                TruckAssignmentResult.Full => "선택한 차고에 빈 자리가 없다.",
+                TruckAssignmentResult.Assigned => "소방차 배정을 변경했다. 다음 화재부터 반영된다.",
+                _ => "소방차와 보유 기지를 선택해 주세요.",
+            };
+            return result == TruckAssignmentResult.Assigned;
         }
 
-        private bool CanManageStations(out string message)
+        internal TruckAssignmentResult AssignTruck(int truck, int station, bool allowDuringFire = false)
         {
-            bool canManage = Mission.Phase is MissionPhase.Report or MissionPhase.OffSeason;
+            if (!CanManageStations(out _, allowDuringFire)) return TruckAssignmentResult.Invalid;
+            TruckAssignmentResult result = Profile.AssignTruck(truck, station, Config);
+            if (result == TruckAssignmentResult.Assigned) NotifyCheckpoint(CheckpointReason.StationAssignment);
+            return result;
+        }
+
+        private bool CanManageStations(out string message, bool allowDuringFire = false)
+        {
+            bool canManage = Mission.Phase is MissionPhase.Report or MissionPhase.OffSeason ||
+                             (allowDuringFire && Mission.Phase == MissionPhase.Active);
             message = canManage ? "" : "소방서 관리는 정산과 겨울에 할 수 있다.";
             return canManage;
         }

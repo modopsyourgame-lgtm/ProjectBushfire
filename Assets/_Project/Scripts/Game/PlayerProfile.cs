@@ -5,6 +5,8 @@ using Bushfire.Sim;
 
 namespace Bushfire.Game
 {
+    internal enum TruckAssignmentResult { Invalid, SameStation, Full, Assigned }
+
     /// <summary>
     /// 화재를 넘어 유지되는 플레이어 상태 — 보유 포인트와 구매한 업그레이드.
     ///
@@ -67,30 +69,20 @@ namespace Bushfire.Game
             return count;
         }
 
-        internal bool TryAssignTruck(int truck, int station, SimConfig config, out string message)
+        internal TruckAssignmentResult AssignTruck(int truck, int station, SimConfig config)
         {
             if (truck < 0 || truck >= TruckCountFor(config) || station < 0 || station > garages.Count)
-            {
-                message = "소방차와 보유 기지를 선택해 주세요.";
-                return false;
-            }
+                return TruckAssignmentResult.Invalid;
 
             if (station == TruckStationOf(truck))
-            {
-                message = "이미 이 기지에 배정되어 있다.";
-                return false;
-            }
+                return TruckAssignmentResult.SameStation;
 
             if (station > 0 && TrucksAtStation(station, config) >= GarageCapacity)
-            {
-                message = "선택한 차고에 빈 자리가 없다.";
-                return false;
-            }
+                return TruckAssignmentResult.Full;
 
             if (truck >= truckStations.Length) Array.Resize(ref truckStations, truck + 1);
             truckStations[truck] = station;
-            message = "소방차 배정을 변경했다. 다음 화재부터 반영된다.";
-            return true;
+            return TruckAssignmentResult.Assigned;
         }
 
         public int MaxLevelOf(UpgradeKind kind)

@@ -160,6 +160,12 @@ namespace Bushfire
                 SelfTestFinish(log, ok);
                 yield break;
             }
+            if (selfTestMode == "garage-live-shop")
+            {
+                yield return VerifyLiveShop(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
 
             // ═══ 처음 단계(write): 타이틀 → 새 게임 → 한 해+ → 저장 → 타이틀로 ═══
             if (selfTestMode == "write" && selfTestStage == 0)
@@ -538,6 +544,119 @@ namespace Bushfire
             }
         }
 
+        private IEnumerator VerifyLiveShop(Action<bool, string> check)
+        {
+            StartNewGame();
+            profile.Earn(60000f);
+            ExpireTestReport();
+            var sites = session.GarageSites;
+            bool ready = session.TryBuyGarage(sites[0].Cell, out _) && session.TryBuyGarage(sites[1].Cell, out _) &&
+                         profile.TryBuy(UpgradeKind.ExtraTruck, out _);
+            for (int i = 0; i < profile.GarageCapacity; i++) ready &= session.TryAssignTruck(i, 1, out _);
+            StartNextFire();
+            for (int i = 0; i < 500 && mission.Phase == MissionPhase.Standby; i++) TickOnce(config.TickInterval);
+            ready &= mission.Phase == MissionPhase.Active;
+            check(ready, "구매 차고 두 곳 중 한 곳을 채우고 실제 발화에 도달한다");
+            if (!ready) yield break;
+
+            timeScaleIndex = 2;
+            paused = true;
+            OpenShop();
+            check(SpeedLocked && CurrentTimeScale == 1f && !paused, "열면 기존 배속 잠금으로 1배속 진행한다");
+            float time = mission.ElapsedGameMinutes;
+            AdvanceSimulation(1f);
+            check(mission.Phase == MissionPhase.Active && mission.ElapsedGameMinutes > time, "진행 중 상점을 열어도 화재 시간이 흐른다");
+
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            Mouse mouse = InputSystem.AddDevice<Mouse>();
+            var previousBackground = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            void KeyFrame(params Key[] keys)
+            {
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys));
+                InputSystem.Update();
+                keyboard.MakeCurrent();
+                HandleKeys();
+            }
+            try
+            {
+                KeyFrame(Key.Space, Key.Digit4);
+                check(!paused && timeScaleIndex == 2 && CurrentTimeScale == 1f, "상점을 열어 둔 채 일시정지와 배속 바꾸기를 막는다");
+                KeyFrame();
+                var truck = unitManager.Trucks[0];
+                unitManager.SelectOnly(truck);
+                FocusOnGarage(unitManager.Stations[1]);
+                Vector2 map = new(Screen.width * 0.7f, Screen.height * 0.5f);
+                yield return GarageClick(mouse, map, MouseButton.Right);
+                check(!truck.HasOrderTarget && truck.Path.Count == 0, "장비 상점 뒤 지도에 출동 명령을 내리지 않는다");
+
+                CloseShop();
+                check(paused && timeScaleIndex == 2, "닫으면 열기 전의 일시정지와 선택 배속을 복원한다");
+                paused = false;
+                float original = CurrentTimeScale;
+                OpenShop(manageStations: true);
+                time = mission.ElapsedGameMinutes;
+                AdvanceSimulation(1f);
+                check(SpeedLocked && mission.ElapsedGameMinutes > time, "진행 중 기지 관리에서도 화재 시간이 흐른다");
+
+                MethodInfo hint = typeof(FireSimRunner).GetMethod("StationManagementHint", BindingFlags.Instance | BindingFlags.NonPublic);
+                string Hint() => hint?.Invoke(this, null) as string;
+                check(Hint() == "옮길 소방차를 목록이나 지도에서 고르세요", "선택 없음 안내");
+                int openTruck = profile.GarageCapacity;
+                string name = unitManager.Trucks[openTruck].Name;
+                SelectStationTruck(openTruck);
+                check(Hint() == $"{name} 선택됨 — 옮길 소방서를 지도에서 누르세요 (취소: Esc·우클릭)", "선택됨 안내");
+                AssignStationSelection(1);
+                check(profile.TruckStationOf(openTruck) == 0 &&
+                      Hint() == "소방서 1은 자리가 없습니다 (3/3대). 다른 소방서를 누르세요", "만차 안내와 변경 거부");
+                AssignGarageSelection(sites[2]);
+                check(profile.TruckStationOf(openTruck) == 0 &&
+                      Hint() == "소방서 3은 아직 사지 않았습니다. 먼저 구매하세요", "미구매 안내와 변경 거부");
+                AssignStationSelection(0);
+                check(profile.TruckStationOf(openTruck) == 0 && Hint() == $"{name}는 이미 본부 소속입니다", "같은 곳 안내와 변경 거부");
+                AssignStationSelection(2);
+                check(profile.TruckStationOf(openTruck) == 2 && Hint() == $"{name} → 소방서 2 (다음 화재부터)", "성공 안내와 다음 화재 배정");
+
+                float points = profile.Points;
+                int price = profile.PriceOf(UpgradeKind.GarageStation);
+                int stationsBefore = unitManager.Stations.Count;
+                MethodInfo buy = typeof(FireSimRunner).GetMethod("BuyGarageFromPanel", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (buy != null) buy.Invoke(this, new object[] { sites[2].Cell });
+                else session.TryBuyGarage(sites[2].Cell, out shopMessage);
+                check(profile.Points == points - price && profile.Garages.Count == stationsBefore &&
+                      unitManager.Stations.Count == stationsBefore &&
+                      shopMessage.Contains("이번 불에는 나타나지 않습니다"),
+                      "차고는 즉시 포인트 차감하고 건물은 다음 불까지 보류");
+                ShopItem tank = session.Catalog.Find(UpgradeKind.TankCapacity);
+                float beforeCapacity = truck.WaterCapacity;
+                points = profile.Points;
+                price = profile.PriceOf(tank.kind);
+                check(BuyItem(tank) && profile.Points == points - price && truck.WaterCapacity == beforeCapacity,
+                    "장비 구매도 즉시 포인트 차감하고 성능은 유지");
+                CloseShop();
+                check(!SpeedLocked && CurrentTimeScale == original, "진행 중 기지 관리를 닫으면 이전 배속으로 복원한다");
+
+                ExpireTestReportFromActive();
+                check(TickOnce(config.TickInterval) == CalendarStep.NextFire &&
+                      unitManager.Stations.Count == stationsBefore + 1 && unitManager.Truck.WaterCapacity > beforeCapacity &&
+                      unitManager.Trucks[openTruck].CurrentCell == unitManager.Stations[2].EntranceCell,
+                      "다음 불에 차고·장비 효과·새 배정이 반영된다");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.settings.backgroundBehavior = previousBackground;
+            }
+        }
+
+        private void ExpireTestReportFromActive()
+        {
+            // 실제 발화를 한 뒤 판 제한까지 진행해 정산 체크포인트를 얻는다.
+            for (int i = 0; i < 500 && mission.Phase == MissionPhase.Active; i++) TickOnce(config.TickInterval);
+            ExpireTestReport();
+        }
+
         private IEnumerator VerifyGarageCamera(Action<bool, string> check)
         {
             ContinueGame();
@@ -660,15 +779,15 @@ namespace Bushfire
                 SelectRow(extraTruck);
                 FocusOnGarage(sites[0]);
                 yield return GarageClick(mouse, LabelPoint(sites[0]));
-                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "선택한 차고에 빈 자리가 없다.",
+                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "소방서 1은 자리가 없습니다 (3/3대). 다른 소방서를 누르세요",
                     "만차는 배정을 거부하고 안내한다");
                 FocusOnGarage(sites[2]);
                 yield return GarageClick(mouse, LabelPoint(sites[2]));
-                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "아직 구매하지 않은 후보지다.",
+                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "소방서 3은 아직 사지 않았습니다. 먼저 구매하세요",
                     "미구매 후보지는 배정을 거부하고 안내한다");
                 FocusOnGarage(unitManager.Station);
                 yield return GarageClick(mouse, LabelPoint(unitManager.Station));
-                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "이미 이 기지에 배정되어 있다.",
+                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == $"{StationTruckName(extraTruck)}는 이미 본부 소속입니다",
                     "같은 기지는 배정을 거부하고 안내한다");
 
                 SelectRow(0);
