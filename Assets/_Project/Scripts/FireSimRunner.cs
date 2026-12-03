@@ -113,6 +113,9 @@ namespace Bushfire
         private const float StationTruckPickPixels = 14f;
         private Vector2 reportScroll;
         private string shopMessage = "";
+        private FireStation storedTruckListStation;
+        private const float StoredTruckRowHeight = 26f;
+        private const float StoredStationLabelWidth = 160f;
 
         /// <summary>조작키 안내를 펼칠지. 목록이 길어 화면을 넘기므로 기본은 접어 둔다.</summary>
         private bool showKeyHelp;
@@ -275,7 +278,7 @@ namespace Bushfire
 
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
-            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed());
+            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: true);
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 
@@ -805,6 +808,7 @@ namespace Bushfire
 
             // 툴팁은 통계 패널과 독립이다. 분석 모드에서도 그대로 뜬다.
             DrawCellTooltip();
+            if (!shopOpen && mission.Phase != MissionPhase.Report) DrawStoredStations();
 
             if (!showStats) return;
 
@@ -976,6 +980,7 @@ namespace Bushfire
 
         private void OpenShop(bool manageStations = false)
         {
+            storedTruckListStation = null;
             shopOpen = true;
             stationManagementOpen = manageStations;
             shopMessage = "";
@@ -984,6 +989,7 @@ namespace Bushfire
 
         private void CloseShop()
         {
+            storedTruckListStation = null;
             if (ManagingStations)
             {
                 CancelStationSelection();
@@ -1150,23 +1156,81 @@ namespace Bushfire
 
         private void DrawGarageMapLabels()
         {
-            if (TryGetStationLabel(unitManager.Station, out Rect headquarters))
-                GUI.Box(headquarters, StationName(0));
+            if (TryGetStationLabel(unitManager.Station, out Rect headquarters, StoredStationLabelWidth))
+                GUI.Box(headquarters, StoredStationLabel(0));
             var sites = session.GarageSites;
             for (int i = 0; i < sites.Count; i++)
             {
                 FireStation site = sites[i];
-                if (!TryGetStationLabel(site, out Rect label)) continue;
                 int station = profile.GarageIndexAt(site.Cell);
-                GUI.Box(label, station > 0 ? StationName(station) : $"후보지 {i + 1}");
+                if (!TryGetStationLabel(site, out Rect label, station > 0 ? StoredStationLabelWidth : 116f)) continue;
+                GUI.Box(label, station > 0 ? StoredStationLabel(station) : $"후보지 {i + 1}");
             }
         }
 
-        private bool TryGetStationLabel(FireStation site, out Rect label)
+        private bool TryGetStationLabel(FireStation site, out Rect label, float width = 116f)
         {
             Vector3 point = viewCamera.WorldToScreenPoint(GarageWorldPosition(site) + Vector3.up * 6f);
-            label = new Rect(point.x - 58f, Screen.height - point.y - 26f, 116f, 24f);
+            label = new Rect(point.x - width * 0.5f, Screen.height - point.y - 26f, width, 24f);
             return point.z > 0f && point.x >= 0f && point.x <= Screen.width && point.y >= 0f && point.y <= Screen.height;
+        }
+
+        private string StoredStationLabel(int station)
+        {
+            int count = station < unitManager.Stations.Count ? StoredTruckCount(unitManager.Stations[station]) : 0;
+            return $"{StationName(station)} · 대기 {count}대";
+        }
+
+        private int StoredTruckCount(FireStation station)
+        {
+            int count = 0;
+            foreach (FireTruck truck in unitManager.StoredTrucksAt(station)) count++;
+            return count;
+        }
+
+        private bool TryStoredTruckList(out Rect list)
+        {
+            list = default;
+            if (storedTruckListStation == null || !TryGetStationLabel(storedTruckListStation, out Rect label, StoredStationLabelWidth))
+                return false;
+            int count = StoredTruckCount(storedTruckListStation);
+            if (count == 0) return false;
+            const float width = 132f;
+            float height = count * StoredTruckRowHeight + 8f;
+            float x = label.xMax + width + 8f <= Screen.width ? label.xMax + 4f : label.xMin - width - 4f;
+            list = new Rect(Mathf.Max(4f, x), Mathf.Clamp(label.y, 4f, Mathf.Max(4f, Screen.height - height - 4f)), width, height);
+            return true;
+        }
+
+        private void DrawStoredStations()
+        {
+            for (int i = 0; i < unitManager.Stations.Count; i++)
+            {
+                FireStation station = unitManager.Stations[i];
+                if (station != null && TryGetStationLabel(station, out Rect label, StoredStationLabelWidth))
+                    GUI.Box(label, StoredStationLabel(i));
+            }
+
+            if (!TryStoredTruckList(out Rect list)) return;
+            GUI.Box(list, GUIContent.none);
+            var row = new Rect(list.x + 4f, list.y + 4f, list.width - 8f, StoredTruckRowHeight);
+            foreach (FireTruck truck in unitManager.StoredTrucksAt(storedTruckListStation))
+            {
+                GUI.Toggle(row, unitManager.IsSelected(truck), truck.Name, GUI.skin.button);
+                row.y += StoredTruckRowHeight;
+            }
+        }
+
+        private void ClickStoredTruckList(Rect list, Vector2 pointer)
+        {
+            int row = Mathf.FloorToInt((pointer.y - list.y - 4f) / StoredTruckRowHeight);
+            foreach (FireTruck truck in unitManager.StoredTrucksAt(storedTruckListStation))
+            {
+                if (row-- != 0) continue;
+                unitManager.SelectOnly(truck);
+                followTarget = null;
+                return;
+            }
         }
 
         private Vector3 GarageWorldPosition(FireStation site)
@@ -1775,9 +1839,10 @@ namespace Bushfire
                 // 라벨이 아니라 버튼이다. 위험한 유닛을 화면에서 찾아 헤매지 않도록
                 // 클릭하면 그 유닛을 선택하고 카메라를 옮긴다. 자동 후퇴가 없으니
                 // 경고에서 대응까지의 거리가 짧아야 한다 — 클릭 후 X면 이탈이다.
-                if (GUILayout.Button($"[{DangerLevelNames.Of(level)}] {unit.Name}  " +
-                                     $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:N0} kW/m  — " +
-                                     $"{action} ({margin})  ▶ 클릭해 이동"))
+                string warning = $"[{DangerLevelNames.Of(level)}] {unit.Name}  " +
+                                 $"위험도 {unit.Danger:F0}  주변 {unit.ThreatIntensity:N0} kW/m  — {action} ({margin})";
+                if (unit is FireTruck { IsStored: true }) GUILayout.Label(warning);
+                else if (GUILayout.Button(warning + "  ▶ 클릭해 이동"))
                 {
                     unitManager.SelectOnly(unit);
                     FollowSelection();   // 클릭한 유닛을 카메라가 따라간다
@@ -2404,11 +2469,21 @@ namespace Bushfire
                 return;
             }
 
+            Vector2 screen = mouse.position.ReadValue();
+            Vector2 gui = new(screen.x, Screen.height - screen.y);
+            if (TryStoredTruckList(out Rect list) && list.Contains(gui))
+            {
+                if (mouse.leftButton.wasPressedThisFrame) ClickStoredTruckList(list, gui);
+                ResetMapPointer();
+                return;
+            }
+            if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)
+                storedTruckListStation = null;
+
             HandleZoom(mouse);
             HandleMiddleDragPan(mouse);
             HandleEdgeScroll(mouse);
 
-            Vector2 screen = mouse.position.ReadValue();
             hoveredScreenPosition = screen;
 
             if (!TryGetGridPoint(screen, out Vector2 point))
@@ -2460,10 +2535,19 @@ namespace Bushfire
                 gridRenderer.SelectionBox = null;
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
+                {
+                    if (TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station))
+                    {
+                        storedTruckListStation = station;
+                        unitManager.SelectStoredTrucks(station);
+                        followTarget = null;
+                        return;
+                    }
                     unitManager.SelectAt(point, unitPickRadiusCells);
+                }
                 else
                     unitManager.SelectInBox(leftDragStart, point);
-                    FollowSelection();
+                FollowSelection();
             }
             else if (leftDragging)
             {
@@ -2500,7 +2584,10 @@ namespace Bushfire
                     // 더블 우클릭이면 도로를 무시하고 직선으로 간다.
                     bool useRoads = Time.unscaledTime - lastRightClickTime > doubleClickSeconds;
                     lastRightClickTime = Time.unscaledTime;
-                    message = unitManager.CommandAt(grid, ToCell(point), useRoads);
+                    message = unitManager.HasTruckSelected &&
+                              TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station)
+                        ? ReturnSelectedTrucks(station)
+                        : unitManager.CommandAt(grid, ToCell(point), useRoads);
                 }
                 else if (rightDragSpraysAerial)
                 {
@@ -2615,7 +2702,7 @@ namespace Bushfire
             for (int truck = 0; truck < unitManager.Trucks.Count; truck++)
             {
                 FireTruck unit = unitManager.Trucks[truck];
-                if (unit.Lost) continue;
+                if (unit.Lost || unit.IsStored) continue;
                 Vector3 point = viewCamera.WorldToScreenPoint(gridRenderer.TruckMarkerWorldPosition(unit));
                 float square = (screen - (Vector2)point).sqrMagnitude;
                 if (point.z <= 0f || square >= distance) continue;
@@ -2629,42 +2716,80 @@ namespace Bushfire
             }
             if (stationSelectedTruck < 0) return;
 
-            // 건물이나 이름표와 겹쳐 보이는 경우에도 차량을 바로 선택할 수 있게 한다.
-            if (TryGetStationLabel(unitManager.Station, out Rect mainLabel) && mainLabel.Contains(gui))
+            if (!TryGetStationMapHit(screen, gui, includeCandidates: true, out FireStation target)) return;
+            if (target == unitManager.Station) AssignStationSelection(0);
+            else AssignGarageSelection(target);
+        }
+
+        private bool TryGetStationMapHit(Vector2 screen, Vector2 gui, bool includeCandidates, out FireStation target)
+        {
+            target = null;
+            if (TryGetStationLabel(unitManager.Station, out Rect mainLabel, StoredStationLabelWidth) && mainLabel.Contains(gui))
             {
-                AssignStationSelection(0);
-                return;
+                target = unitManager.Station;
+                return true;
             }
-            foreach (FireStation site in session.GarageSites)
+            IReadOnlyList<FireStation> sites = includeCandidates ? session.GarageSites : unitManager.Stations;
+            int firstGarage = includeCandidates ? 0 : 1;
+            for (int i = firstGarage; i < sites.Count; i++)
             {
-                if (!TryGetStationLabel(site, out Rect label) || !label.Contains(gui)) continue;
-                AssignGarageSelection(site);
-                return;
+                FireStation site = sites[i];
+                if (site == null) continue;
+                float width = includeCandidates && profile.GarageIndexAt(site.Cell) == 0 ? 116f : StoredStationLabelWidth;
+                if (!TryGetStationLabel(site, out Rect label, width) || !label.Contains(gui)) continue;
+                target = site;
+                return true;
             }
 
             Ray ray = viewCamera.ScreenPointToRay(screen);
-            foreach (FireStation site in session.GarageSites)
+            for (int i = firstGarage; i < sites.Count; i++)
             {
-                if (!gridRenderer.GarageBuildingContainsRay(site, ray)) continue;
-                AssignGarageSelection(site);
-                return;
+                FireStation site = sites[i];
+                if (site == null || !gridRenderer.GarageBuildingContainsRay(site, ray)) continue;
+                target = site;
+                return true;
             }
 
-            if (!TryGetGridPoint(screen, out Vector2 ground)) return;
+            if (!TryGetGridPoint(screen, out Vector2 ground)) return false;
             Vector2Int cell = ToCell(ground);
             Vector2Int headquarters = cell - unitManager.Station.Cell;
             int half = gridRenderer.StationSquareCells / 2;
             if (Mathf.Abs(headquarters.x) <= half && Mathf.Abs(headquarters.y) <= half)
             {
-                AssignStationSelection(0);
-                return;
+                target = unitManager.Station;
+                return true;
             }
-            foreach (FireStation site in session.GarageSites)
+            for (int i = firstGarage; i < sites.Count; i++)
             {
-                if (!site.GarageFootprint.Contains(cell) && cell != site.GarageCell) continue;
-                AssignGarageSelection(site);
-                return;
+                FireStation site = sites[i];
+                if (site == null || (!site.GarageFootprint.Contains(cell) && cell != site.GarageCell)) continue;
+                target = site;
+                return true;
             }
+            return false;
+        }
+
+        private string ReturnSelectedTrucks(FireStation station)
+        {
+            bool returned = false;
+            string refusal = null;
+            foreach (Unit unit in unitManager.Selected)
+            {
+                if (unit is not FireTruck { Lost: false, StorageStation: not null } truck) continue;
+                if (truck.StorageStation == station)
+                {
+                    if (truck.IsStored) continue;
+                    truck.OrderReturnToStation(grid, config);
+                    returned = true;
+                }
+                else
+                {
+                    int home = profile.GarageIndexAt(truck.StorageStation.Cell);
+                    refusal ??= $"{truck.Name}는 {StationName(home)} 소속입니다. 소속 기지만 들어갈 수 있습니다";
+                }
+            }
+            if (refusal != null) ShowShellToast(refusal, error: true);
+            return returned ? "소방서로 복귀" : null;
         }
 
         private void AssignGarageSelection(FireStation site)

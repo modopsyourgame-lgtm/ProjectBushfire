@@ -884,6 +884,11 @@ namespace Bushfire.Render
             foreach (Unit unit in units)
             {
                 if (unit.Lost) continue;
+                if (unit is FireTruck { IsStored: true })
+                {
+                    if (visuals.TryGetValue(unit, out Visual parked)) parked.seen = true;
+                    continue;
+                }
 
                 GroundModel model = unit switch
                 {
@@ -1009,7 +1014,7 @@ namespace Bushfire.Render
                 if (unit is not CrewSquad { Lost: false, IsAboard: true } crew) continue;
 
                 FireTruck carrier = crew.Carrier;
-                if (carrier == null || carrier.Lost) continue;
+                if (carrier == null || carrier.Lost || carrier.IsStored) continue;
                 if (!visuals.TryGetValue(carrier, out Visual visual)) continue;
 
                 Vector2 drawn = visual.lastDrawnCell;
@@ -1527,7 +1532,7 @@ namespace Bushfire.Render
             noseGrid = default;
             travel = default;
 
-            if (!visuals.TryGetValue(unit, out Visual visual)) return false;
+            if (unit is FireTruck { IsStored: true } || !visuals.TryGetValue(unit, out Visual visual)) return false;
 
             drawnCell = visual.lastDrawnCell;
             travel = visual.facing;

@@ -140,12 +140,12 @@ namespace Bushfire.Units
         /// <summary>출동한 전 분대 인원(생존 + 순직).</summary>
         public int CrewTotal => CrewAlive + CrewDeaths;
 
-        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null)
+        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null, bool stationStorage = false)
         {
             this.config = config;
             this.profile = profile;
             pathfinder = new RoadPathfinder(grid);
-            Spawn(grid);
+            Spawn(grid, stationStorage);
 
             // 기본은 화재 계절 값이다. 계절을 아는 쪽이 겨울에만 덮어쓴다 —
             // 벤치처럼 계절을 안 넘기는 쪽은 여름 값(0 = 꺼짐)을 그대로 쓴다.
@@ -416,6 +416,7 @@ namespace Bushfire.Units
 
             foreach (Unit unit in units)
             {
+                if (unit is FireTruck { IsStored: true }) continue;
                 float distance = Vector2.Distance(unit.Position, gridPoint);
                 if (distance > radiusCells || distance >= best) continue;
 
@@ -430,6 +431,7 @@ namespace Bushfire.Units
             var tied = new List<Unit>();
             foreach (Unit unit in units)
             {
+                if (unit is FireTruck { IsStored: true }) continue;
                 if (Vector2.Distance(unit.Position, gridPoint) > best + SelectionTieCells) continue;
                 tied.Add(unit);
             }
@@ -462,13 +464,25 @@ namespace Bushfire.Units
             if (unit != null && !unit.Lost) selected.Add(unit);
         }
 
+        public void SelectStoredTrucks(Game.FireStation station)
+        {
+            selected.Clear();
+            foreach (FireTruck truck in StoredTrucksAt(station)) selected.Add(truck);
+        }
+
+        public IEnumerable<FireTruck> StoredTrucksAt(Game.FireStation station)
+        {
+            foreach (FireTruck truck in trucks)
+                if (truck.IsStored && truck.StorageStation == station) yield return truck;
+        }
+
         /// <summary>살아 있는 유닛 전부 선택. 긴급 이탈을 한 번에 내리기 위한 것이다.</summary>
         public void SelectAll()
         {
             selected.Clear();
             foreach (Unit unit in units)
             {
-                if (unit.Lost) continue;
+                if (unit.Lost || unit is FireTruck { IsStored: true }) continue;
                 // 탑승 중인 대원은 소방차와 함께 움직이므로 따로 잡지 않는다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
                 selected.Add(unit);
@@ -569,6 +583,7 @@ namespace Bushfire.Units
             var max = Vector2.Max(corner1, corner2);
 
             bool InBox(Unit unit) =>
+                unit is not FireTruck { IsStored: true } &&
                 unit.Position.x >= min.x && unit.Position.x <= max.x &&
                 unit.Position.y >= min.y && unit.Position.y <= max.y;
 
@@ -665,7 +680,7 @@ namespace Bushfire.Units
                 switch (unit)
                 {
                     case FireTruck truck when truck.IsOwnGarage(cell):
-                        truck.OrderReturnToGarage(grid, config);
+                        truck.OrderReturnToStation(grid, config);
                         messages.Add($"{truck.Name}: 소방서로 복귀");
                         break;
 
@@ -1104,7 +1119,7 @@ namespace Bushfire.Units
 
             foreach (FireTruck truck in trucks)
             {
-                if (truck.Lost) continue;
+                if (truck.Lost || truck.IsStored) continue;
                 float distance = Vector2.Distance(truck.Position, point);
                 if (distance > bestDistance) continue;
                 bestDistance = distance;
@@ -1157,7 +1172,7 @@ namespace Bushfire.Units
             }
         }
 
-        private void Spawn(FireGrid grid)
+        private void Spawn(FireGrid grid, bool stationStorage)
         {
             PlaceWaterPoints(grid);
 
@@ -1191,10 +1206,11 @@ namespace Bushfire.Units
                 Game.FireStation home = stations[station];
                 truckHomes.Add(home);
                 Vector2 position = station == 0
-                    ? start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f)
+                    ? stationStorage ? start : start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f)
                     : home.ParkingPosition(slot, profile.GarageCapacity);
                 var truck = new FireTruck(position, config, rng, waterPoints, pathfinder, profile,
-                                          station != 0 && home.HasGarageAccess ? home : null);
+                                          station != 0 && home.HasGarageAccess ? home : null,
+                                          stationStorage ? home : null);
                 trucks.Add(truck);
                 units.Add(truck);
             }

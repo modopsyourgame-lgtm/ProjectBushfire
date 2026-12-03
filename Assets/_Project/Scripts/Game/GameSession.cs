@@ -36,6 +36,7 @@ namespace Bushfire.Game
         public ShopCatalog Catalog { get; }
         public FireGrid Grid { get; private set; }
         private bool ownsRuntimeConfig;
+        private readonly bool stationStorage;
         public PlayerProfile Profile { get; }
         public Mission Mission { get; private set; }
 
@@ -56,13 +57,14 @@ namespace Bushfire.Game
         /// </summary>
         public event Action<CheckpointReason> Checkpoint;
 
-        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed)
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false)
         {
+            this.stationStorage = stationStorage;
             Config = config;
             Catalog = catalog;
             Grid = new FireGrid(config);
             Profile = new PlayerProfile(catalog);
-            Units = new UnitManager(Grid, config, Profile);
+            Units = new UnitManager(Grid, config, Profile, stationStorage);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
         }
@@ -118,7 +120,7 @@ namespace Bushfire.Game
             UnitManager previous = Units;
             Grid.ResetForNextFire();
 
-            Units = new UnitManager(Grid, Config, Profile);
+            Units = new UnitManager(Grid, Config, Profile, stationStorage);
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);

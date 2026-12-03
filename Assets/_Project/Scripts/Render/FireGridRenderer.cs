@@ -910,7 +910,7 @@ namespace Bushfire.Render
 
             foreach (FireTruck truck in units.Trucks)
             {
-                if (truck.Lost) continue;
+                if (truck.Lost || truck.IsStored) continue;
 
                 overlayLines.AddRing(palette.UnitShadowColor, unitModels.GroundMarkerCell(truck),
                                      TruckShadowRadiusCells);
@@ -920,7 +920,7 @@ namespace Bushfire.Render
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
             foreach (FireTruck truck in units.Trucks)
             {
-                if (truck.Lost || !units.IsSelected(truck) || simConfig == null || grid == null)
+                if (truck.Lost || truck.IsStored || !units.IsSelected(truck) || simConfig == null || grid == null)
                     continue;
 
                 if (showTargetCandidates)
@@ -944,6 +944,7 @@ namespace Bushfire.Render
 
             foreach (Unit unit in units.Units)
             {
+                if (unit is FireTruck { IsStored: true }) continue;
                 if (unit.HasOrderTarget)
                 {
                     overlayLines.Layer(OverlayLines.LayerOrder);

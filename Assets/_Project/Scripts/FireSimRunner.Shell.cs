@@ -160,6 +160,11 @@ namespace Bushfire
 
                 default:
                     if (ManagingStations && CancelStationSelection()) return true;
+                    if (storedTruckListStation != null)
+                    {
+                        storedTruckListStation = null;
+                        return true;
+                    }
                     // 살수 조준 중이면 조준만 푼다(화면 문구 「우클릭/Esc 해제」와 같다). 그다음 Esc가 메뉴를 연다.
                     if (sprayAimMode) { sprayAimMode = false; return true; }
                     shellMode = ShellMode.Paused;

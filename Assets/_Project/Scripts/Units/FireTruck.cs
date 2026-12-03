@@ -29,6 +29,11 @@ namespace Bushfire.Units
         private readonly Vector2 garageParking;
         private int garageExitIndex;
 
+        public Game.FireStation StorageStation { get; }
+        public bool IsStored => StorageStation != null && !Lost && mode == Mode.Auto &&
+                                !returningFromRefill && Activity == TruckActivity.Idle &&
+                                CurrentCell == StorageStation.EntranceCell;
+
         internal Vector2Int RouteStart => homeGarage != null && garageExitIndex < homeGarage.AccessPath.Count
             ? homeGarage.AccessPath[homeGarage.AccessPath.Count - 1] : CurrentCell;
 
@@ -139,7 +144,8 @@ namespace Bushfire.Units
 
         public FireTruck(Vector2 startPosition, SimConfig config, System.Random rng,
                          IReadOnlyList<WaterPoint> waterPoints, RoadPathfinder pathfinder,
-                         Game.PlayerProfile profile = null, Game.FireStation homeGarage = null)
+                         Game.PlayerProfile profile = null, Game.FireStation homeGarage = null,
+                         Game.FireStation storageStation = null)
         {
             Name = AussieNames.NextTanker(rng);
             Position = startPosition;
@@ -155,6 +161,7 @@ namespace Bushfire.Units
             this.waterPoints = waterPoints;
             this.pathfinder = pathfinder;
             this.homeGarage = homeGarage;
+            StorageStation = storageStation;
             garageParking = startPosition;
         }
 
@@ -241,22 +248,27 @@ namespace Bushfire.Units
             mode = Mode.PlayerMove;
         }
 
-        internal void OrderReturnToGarage(FireGrid grid, SimConfig config)
+        internal void OrderReturnToStation(FireGrid grid, SimConfig config)
         {
-            var access = homeGarage.AccessPath;
-            int entry = GarageAccessIndex(CurrentCell);
-            garageExitIndex = entry >= 0 ? entry : access.Count;
-            List<Vector2Int> route;
-            if (entry < 0)
+            targetCell = (homeGarage ?? StorageStation).EntranceCell;
+            if (homeGarage == null)
+                SetPath(pathfinder.FindPath(grid, config, CurrentCell, targetCell));
+            else
             {
-                entry = access.Count - 1;
-                route = pathfinder.FindPath(grid, config, CurrentCell, access[entry]);
+                var access = homeGarage.AccessPath;
+                int entry = GarageAccessIndex(CurrentCell);
+                garageExitIndex = entry >= 0 ? entry : access.Count;
+                List<Vector2Int> route;
+                if (entry < 0)
+                {
+                    entry = access.Count - 1;
+                    route = pathfinder.FindPath(grid, config, CurrentCell, access[entry]);
+                }
+                else route = new List<Vector2Int> { access[entry] };
+                while (--entry >= 0) route.Add(access[entry]);
+                SetPath(route);
             }
-            else route = new List<Vector2Int> { access[entry] };
-            while (--entry >= 0) route.Add(access[entry]);
-            SetPath(route);
             commandAnchor = garageParking;
-            targetCell = homeGarage.EntranceCell;
             returningFromRefill = false;
             refillPoint = null;
             mode = Mode.ReturningToGarage;
@@ -271,14 +283,18 @@ namespace Bushfire.Units
                 float terrain = pathfinder.VehicleSpeedMultiplierAt(grid, config, next);
                 if (!AdvanceToward(CellCenter(next), SpeedOf(config), terrain, ref dt, config)) return;
                 pathIndex++;
-                int accessIndex = GarageAccessIndex(next);
-                if (accessIndex >= 0) garageExitIndex = accessIndex;
+                if (homeGarage != null)
+                {
+                    int accessIndex = GarageAccessIndex(next);
+                    if (accessIndex >= 0) garageExitIndex = accessIndex;
+                }
             }
-            float parkingSpeed = pathfinder.VehicleSpeedMultiplierAt(grid, config, homeGarage.EntranceCell);
+            float parkingSpeed = pathfinder.VehicleSpeedMultiplierAt(grid, config, targetCell);
             if (!AdvanceToward(garageParking, SpeedOf(config), parkingSpeed, ref dt, config)) return;
             garageExitIndex = 0;
             path.Clear();
             mode = Mode.Auto;
+            if (StorageStation != null) Activity = TruckActivity.Idle;
         }
 
         private int GarageAccessIndex(Vector2Int cell)
@@ -615,7 +631,7 @@ namespace Bushfire.Units
                 {
                     if (homeGarage != null && refillReturnPoint == garageParking)
                     {
-                        OrderReturnToGarage(grid, config);
+                        OrderReturnToStation(grid, config);
                         return;
                     }
                     SetPath(pathfinder.FindPath(grid, config, CurrentCell,
