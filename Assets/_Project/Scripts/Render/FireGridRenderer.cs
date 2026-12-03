@@ -181,6 +181,24 @@ namespace Bushfire.Render
         /// <summary>HUD가 색을 참조할 수 있게 팔레트를 노출한다.</summary>
         public FirePalette Palette => palette;
 
+        internal Vector3 TruckMarkerWorldPosition(FireTruck truck)
+        {
+            Vector2 cell = unitModels.GroundMarkerCell(truck);
+            float size = simConfig.CellSizeMeters;
+            return transform.TransformPoint(new Vector3(cell.x * size, SurfaceHeightAtGrid(cell.x, cell.y), cell.y * size));
+        }
+
+        internal bool GarageBuildingContainsRay(Bushfire.Game.FireStation site, Ray ray)
+        {
+            if (garageStationMesh == null || !site.HasGarageFootprint) return false;
+            Vector2 center = site.GarageBounds.center;
+            Bounds bounds = garageStationMesh.bounds;
+            Matrix4x4 world = transform.localToWorldMatrix * UnitModels.GarageModelMatrix(
+                site, bounds, simConfig.CellSizeMeters, SurfaceHeightAtGrid(center.x, center.y));
+            Matrix4x4 local = world.inverse;
+            return bounds.IntersectRay(new Ray(local.MultiplyPoint3x4(ray.origin), local.MultiplyVector(ray.direction)));
+        }
+
         /// <summary>진단용. 런타임에 생성된 지형 메시.</summary>
         public Mesh TerrainMeshInstance => terrainMesh;
 

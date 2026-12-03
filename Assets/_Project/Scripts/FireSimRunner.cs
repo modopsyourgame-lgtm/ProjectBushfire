@@ -109,6 +109,8 @@ namespace Bushfire
         private bool ManagingStations => shopOpen && stationManagementOpen;
         private Vector2 stationManagementScroll;
         private int truckToReassign = -1;
+        private int stationSelectedTruck = -1;
+        private const float StationTruckPickPixels = 14f;
         private Vector2 reportScroll;
         private string shopMessage = "";
 
@@ -977,7 +979,11 @@ namespace Bushfire
 
         private void CloseShop()
         {
-            if (ManagingStations) ResetMapPointer();
+            if (ManagingStations)
+            {
+                CancelStationSelection();
+                ResetMapPointer();
+            }
             shopOpen = false;
             stationManagementOpen = false;
             truckToReassign = -1;
@@ -989,13 +995,36 @@ namespace Bushfire
             shopMessage = "";
             truckToReassign = -1;
             if (ManagingStations) PrepareStationMap();
-            else ResetMapPointer();
+            else
+            {
+                CancelStationSelection();
+                ResetMapPointer();
+            }
         }
 
         private void PrepareStationMap()
         {
             followTarget = null;
+            sprayAimMode = false;
+            unitManager.SelectOnly(null);
             ResetMapPointer();
+        }
+
+        private void SelectStationTruck(int truck)
+        {
+            stationSelectedTruck = truck;
+            truckToReassign = -1;
+            shopMessage = "";
+            unitManager.SelectOnly(truck < unitManager.Trucks.Count ? unitManager.Trucks[truck] : null);
+        }
+
+        private bool CancelStationSelection()
+        {
+            if (stationSelectedTruck < 0 && truckToReassign < 0) return false;
+            stationSelectedTruck = truckToReassign = -1;
+            unitManager.SelectOnly(null);
+            shopMessage = "";
+            return true;
         }
 
         private static Rect ShopPanelRect(bool manageStations)
@@ -1078,22 +1107,21 @@ namespace Bushfire
             }
             if (sites.Count == 0) GUILayout.Label("이 지도에 소방서 후보지가 없습니다.");
 
-            if (hasGarages)
+            GUILayout.Space(4f);
+            GUILayout.Label("소방차 배정 변경");
+            for (int truck = 0; truck < profile.TruckCountFor(config); truck++)
             {
-                GUILayout.Space(4f);
-                GUILayout.Label("소방차 배정 변경");
-                for (int truck = 0; truck < profile.TruckCountFor(config); truck++)
-                {
-                    int station = profile.TruckStationOf(truck);
-                    bool choosing = truckToReassign == truck;
-                    string vehicle = truck < unitManager.Trucks.Count ? unitManager.Trucks[truck].Name : $"새 소방차 {truck + 1}";
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label($"{vehicle} · {StationName(station)}");
-                    if (GUILayout.Button(choosing ? "닫기" : "옮기기", GUILayout.Width(100f)))
-                        truckToReassign = choosing ? -1 : truck;
-                    GUILayout.EndHorizontal();
-                    if (choosing) DrawTruckDestinations(truck, station);
-                }
+                int station = profile.TruckStationOf(truck);
+                bool choosing = truckToReassign == truck;
+                bool selected = stationSelectedTruck == truck;
+                string vehicle = truck < unitManager.Trucks.Count ? unitManager.Trucks[truck].Name : $"새 소방차 {truck + 1}";
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Toggle(selected, $"{vehicle} · {StationName(station)}", GUI.skin.button) && !selected)
+                    SelectStationTruck(truck);
+                if (hasGarages && GUILayout.Button(choosing ? "닫기" : "옮기기", GUILayout.Width(100f)))
+                    truckToReassign = choosing ? -1 : truck;
+                GUILayout.EndHorizontal();
+                if (choosing) DrawTruckDestinations(truck, station);
             }
 
             GUILayout.EndScrollView();
@@ -1117,17 +1145,23 @@ namespace Bushfire
 
         private void DrawGarageMapLabels()
         {
+            if (TryGetStationLabel(unitManager.Station, out Rect headquarters))
+                GUI.Box(headquarters, StationName(0));
             var sites = session.GarageSites;
             for (int i = 0; i < sites.Count; i++)
             {
                 FireStation site = sites[i];
-                Vector3 world = GarageWorldPosition(site);
-                Vector3 point = viewCamera.WorldToScreenPoint(world + Vector3.up * 6f);
-                if (point.z <= 0f || point.x < 0f || point.x > Screen.width || point.y < 0f || point.y > Screen.height) continue;
+                if (!TryGetStationLabel(site, out Rect label)) continue;
                 int station = profile.GarageIndexAt(site.Cell);
-                GUI.Box(new Rect(point.x - 58f, Screen.height - point.y - 26f, 116f, 24f),
-                        station > 0 ? StationName(station) : $"후보지 {i + 1}");
+                GUI.Box(label, station > 0 ? StationName(station) : $"후보지 {i + 1}");
             }
+        }
+
+        private bool TryGetStationLabel(FireStation site, out Rect label)
+        {
+            Vector3 point = viewCamera.WorldToScreenPoint(GarageWorldPosition(site) + Vector3.up * 6f);
+            label = new Rect(point.x - 58f, Screen.height - point.y - 26f, 116f, 24f);
+            return point.z > 0f && point.x >= 0f && point.x <= Screen.width && point.y >= 0f && point.y <= Screen.height;
         }
 
         private Vector3 GarageWorldPosition(FireStation site)
@@ -2166,7 +2200,7 @@ namespace Bushfire
 
             // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
-            if (keyboard.tKey.wasPressedThisFrame)
+            if (!ManagingStations && keyboard.tKey.wasPressedThisFrame)
             {
                 sprayAimMode = !sprayAimMode;
                 if (sprayAimMode && !unitManager.HasTruckSelected)
@@ -2253,10 +2287,10 @@ namespace Bushfire
 
             // 긴급 이탈. 자동 후퇴가 없으므로 이게 유일한 대피 수단이다.
             // Ctrl+A로 전체를 잡고 X를 누르면 전 유닛이 한 번에 빠진다.
-            if (keyboard.xKey.wasPressedThisFrame)
+            if (!ManagingStations && keyboard.xKey.wasPressedThisFrame)
                 Debug.Log($"[명령] {unitManager.OrderEmergencyRetreat(grid)}");
 
-            if (keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
+            if (!ManagingStations && keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
             {
                 unitManager.SelectAll();
                 Debug.Log($"[명령] 전체 선택 — {unitManager.Selected.Count}개 유닛");
@@ -2529,23 +2563,114 @@ namespace Bushfire
         private void HandleStationMapMouse(Mouse mouse)
         {
             Vector2 screen = mouse.position.ReadValue();
-            if (ShopPanelRect(true).Contains(new Vector2(screen.x, Screen.height - screen.y)))
+            Vector2 gui = new(screen.x, Screen.height - screen.y);
+            if (mouse.rightButton.wasPressedThisFrame)
             {
-                middleDragging = rightDragging = false;
+                rightDragging = true;
+                rightDragScreenStart = lastPanScreen = screen;
+            }
+            else if (mouse.rightButton.wasReleasedThisFrame)
+            {
+                if (rightDragging && Vector2.Distance(rightDragScreenStart, screen) < dragThresholdPixels)
+                    CancelStationSelection();
+                rightDragging = false;
+            }
+
+            if (ShopPanelRect(true).Contains(gui))
+            {
+                middleDragging = leftDragging = false;
+                lastPanScreen = screen;
                 return;
             }
 
             HandleZoom(mouse);
             HandleMiddleDragPan(mouse);
             HandleEdgeScroll(mouse);
-            if (mouse.rightButton.wasPressedThisFrame)
+            if (rightDragging && !mouse.rightButton.wasPressedThisFrame &&
+                !ShopPanelRect(true).Contains(new Vector2(rightDragScreenStart.x, Screen.height - rightDragScreenStart.y)))
+                DragPan(screen);
+
+            if (mouse.leftButton.wasPressedThisFrame)
             {
-                rightDragging = true;
-                rightDragScreenStart = lastPanScreen = screen;
+                leftDragging = true;
+                leftDragScreenStart = screen;
             }
-            else if (mouse.rightButton.wasReleasedThisFrame) rightDragging = false;
-            else if (rightDragging) DragPan(screen);
+            else if (mouse.leftButton.wasReleasedThisFrame && leftDragging)
+            {
+                leftDragging = false;
+                if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
+                    ClickStationMap(screen, gui);
+            }
         }
+
+        private void ClickStationMap(Vector2 screen, Vector2 gui)
+        {
+            int nearest = -1;
+            float distance = StationTruckPickPixels * StationTruckPickPixels;
+            for (int truck = 0; truck < unitManager.Trucks.Count; truck++)
+            {
+                FireTruck unit = unitManager.Trucks[truck];
+                if (unit.Lost) continue;
+                Vector3 point = viewCamera.WorldToScreenPoint(gridRenderer.TruckMarkerWorldPosition(unit));
+                float square = (screen - (Vector2)point).sqrMagnitude;
+                if (point.z <= 0f || square >= distance) continue;
+                distance = square;
+                nearest = truck;
+            }
+            if (nearest >= 0)
+            {
+                SelectStationTruck(nearest);
+                return;
+            }
+            if (stationSelectedTruck < 0) return;
+
+            // 건물이나 이름표와 겹쳐 보이는 경우에도 차량을 바로 선택할 수 있게 한다.
+            if (TryGetStationLabel(unitManager.Station, out Rect mainLabel) && mainLabel.Contains(gui))
+            {
+                AssignStationSelection(0);
+                return;
+            }
+            foreach (FireStation site in session.GarageSites)
+            {
+                if (!TryGetStationLabel(site, out Rect label) || !label.Contains(gui)) continue;
+                AssignGarageSelection(site);
+                return;
+            }
+
+            Ray ray = viewCamera.ScreenPointToRay(screen);
+            foreach (FireStation site in session.GarageSites)
+            {
+                if (!gridRenderer.GarageBuildingContainsRay(site, ray)) continue;
+                AssignGarageSelection(site);
+                return;
+            }
+
+            if (!TryGetGridPoint(screen, out Vector2 ground)) return;
+            Vector2Int cell = ToCell(ground);
+            Vector2Int headquarters = cell - unitManager.Station.Cell;
+            int half = gridRenderer.StationSquareCells / 2;
+            if (Mathf.Abs(headquarters.x) <= half && Mathf.Abs(headquarters.y) <= half)
+            {
+                AssignStationSelection(0);
+                return;
+            }
+            foreach (FireStation site in session.GarageSites)
+            {
+                if (!site.GarageFootprint.Contains(cell) && cell != site.GarageCell) continue;
+                AssignGarageSelection(site);
+                return;
+            }
+        }
+
+        private void AssignGarageSelection(FireStation site)
+        {
+            int station = profile.GarageIndexAt(site.Cell);
+            if (station == 0) shopMessage = "아직 구매하지 않은 후보지다.";
+            else AssignStationSelection(station);
+        }
+
+        private void AssignStationSelection(int station) =>
+            session.TryAssignTruck(stationSelectedTruck, station, out shopMessage);
 
         /// <summary>중클릭 드래그. 선택 상태와 무관하게 항상 패닝이다.</summary>
         private void HandleMiddleDragPan(Mouse mouse)
