@@ -1462,6 +1462,14 @@ namespace Bushfire.Render
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
         private const float TurnDegreesPerSecond = 180f;
 
+        public void RetainHeading(Unit previous, Unit next)
+        {
+            if (!visuals.TryGetValue(previous, out Visual visual)) return;
+            Visual retained = VisualFor(next, 0f);
+            retained.heading = retained.headingTarget = visual.heading;
+            retained.facing = visual.facing;
+        }
+
         private Visual VisualFor(Unit craft, float deltaTime)
         {
             if (!visuals.TryGetValue(craft, out Visual visual))

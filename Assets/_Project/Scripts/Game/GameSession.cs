@@ -73,7 +73,7 @@ namespace Bushfire.Game
         /// 시뮬 한 틱: 격자 → 유닛 → 미션, 그다음 달력. 달력이 넘어가면 판을 새로 세운다(<see cref="RebuildForNewFire"/>).
         /// 러너의 <c>Update</c> 틱 본문과 같은 순서다 — 둘이 갈라지면 프로브가 게임을 못 잰다.
         /// </summary>
-        public CalendarStep Advance(float step)
+        public CalendarStep Advance(float step, Action<Unit, Unit> retainUnitPose = null)
         {
             MissionPhase before = Mission.Phase;
 
@@ -92,16 +92,17 @@ namespace Bushfire.Game
             CalendarStep calendar = Mission.TryAdvanceCalendar();
             if (calendar == CalendarStep.None) return calendar;
 
-            RebuildForNewFire();
+            RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null);
             NotifyCheckpoint(CheckpointReason.Calendar);
             return calendar;
         }
 
         /// <summary>결과 화면의 「다음 화재로」 — 번호를 올리고 판을 새로 세운다.</summary>
-        public void StartNextFire()
+        public void StartNextFire(Action<Unit, Unit> retainUnitPose = null)
         {
+            bool betweenFires = Mission.Phase == MissionPhase.Report && Mission.Season.IsFireSeason && !Mission.Season.Expired;
             Mission.BeginNextFire();
-            RebuildForNewFire();
+            RebuildForNewFire(betweenFires ? retainUnitPose : null);
             NotifyCheckpoint(CheckpointReason.Calendar);
         }
 
@@ -110,11 +111,15 @@ namespace Bushfire.Game
         /// 여름 첫 불에 지워지면 그 계절에 할 일이 없어진다. 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
         /// 계절을 아는 것은 여기다 — 유닛 레이어는 결과값만 받는다(겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다).
         /// </summary>
-        public void RebuildForNewFire()
+        public void RebuildForNewFire() => RebuildForNewFire(null);
+
+        private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose)
         {
+            UnitManager previous = Units;
             Grid.ResetForNextFire();
 
             Units = new UnitManager(Grid, Config, Profile);
+            if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
 

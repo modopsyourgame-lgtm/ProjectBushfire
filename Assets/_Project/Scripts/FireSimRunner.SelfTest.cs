@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using Bushfire.Game;
+using Bushfire.Units;
 
 namespace Bushfire
 {
@@ -144,6 +145,12 @@ namespace Bushfire
             if (selfTestMode == "garage-map-assign")
             {
                 yield return VerifyGarageMapAssignment(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "fire-transition")
+            {
+                VerifyFireTransition(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -298,6 +305,104 @@ namespace Bushfire
             if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
 
             SelfTestFinish(log, ok);
+        }
+
+        private void VerifyFireTransition(Action<bool, string> check)
+        {
+            StartNewGame();
+            // SEAT는 현재 판매하지 않으므로 이 검사 프로세스에서만 한 대를 편성한다.
+            session.Catalog.Find(UpgradeKind.Seat).maxLevel = 1;
+            var state = session.Profile.ExportState();
+            foreach (var kind in new[] { UpgradeKind.ExtraDozer, UpgradeKind.LightHeli, UpgradeKind.MediumHeli,
+                                         UpgradeKind.Seat, UpgradeKind.Lat, UpgradeKind.Scooper })
+                state.levels.Add(new LevelEntry { kind = (int)kind, level = 1 });
+            state.points = state.lifetimePoints = 60000;
+            session.Profile.ImportState(state);
+            RebuildForNewFire();
+
+            void SetPhase(MissionPhase phase, float elapsed)
+            {
+                CalendarState calendar = session.Capture().calendar;
+                calendar.phase = (int)phase;
+                calendar.phaseClock = phase == MissionPhase.Report ? config.ReportGraceSeconds : 0f;
+                calendar.clockGameMinutes = elapsed;
+                calendar.armed = false;
+                mission.ImportCheckpoint(calendar);
+            }
+
+            var previous = unitManager;
+            var initial = new System.Collections.Generic.Dictionary<Unit, Vector2>();
+            foreach (Unit unit in previous.Units)
+            {
+                initial.Add(unit, unit.Position);
+                unit.Position += new Vector2(12f, 6f);
+            }
+            gridRenderer.Refresh();
+            previous.Truck.DrainForTest();
+            previous.Truck.OrderMove(previous.Truck.CurrentCell + Vector2Int.right, null, 0f);
+            typeof(Unit).GetProperty(nameof(Unit.Lost)).SetValue(previous.Trucks[1], true);
+            SetPhase(MissionPhase.Report, 0f);
+            check(session.TryBuyGarage(session.GarageSites[0].Cell, out _) &&
+                  session.TryAssignTruck(2, 1, out _) && profile.TryBuy(UpgradeKind.ExtraTruck, out _),
+                  "정산에서 차고 구매·재배정·차량 증차");
+
+            check(TickOnce(config.TickInterval) == CalendarStep.NextFire && previous != unitManager,
+                  "정산 유예 만료로 다음 불의 편성을 새로 생성한다");
+            check(unitManager.Trucks[0].Position == previous.Trucks[0].Position &&
+                  unitManager.Crew.Position == previous.Crew.Position &&
+                  unitManager.Dozers.Count > 0 && unitManager.Dozers[0].Position == previous.Dozers[0].Position &&
+                  unitManager.Aircraft.Count == 5, "소방차·대원·불도저의 위치를 유지하고 항공기 전 기종이 존재한다");
+            for (int i = 0; i < unitManager.Aircraft.Count; i++)
+                check(unitManager.Aircraft[i].Position == previous.Aircraft[i].Position &&
+                      unitManager.Aircraft[i].Kind == previous.Aircraft[i].Kind &&
+                      gridRenderer.UnitModels.TryLastDraw(unitManager.Aircraft[i], out _, out _, out Vector2 travel) &&
+                      Vector2.Dot(travel, new Vector2(12f, 6f).normalized) > 0.99f,
+                      $"{unitManager.Aircraft[i].Kind} 위치·방향 유지");
+            check(gridRenderer.UnitModels.TryLastDraw(unitManager.Truck, out _, out _, out Vector2 direction) &&
+                  Vector2.Dot(direction, new Vector2(12f, 6f).normalized) > 0.99f, "살아남은 소방차가 보던 방향 유지");
+            check(unitManager.Truck.Water == unitManager.Truck.WaterCapacity && !unitManager.Truck.HasOrderTarget &&
+                  unitManager.Truck.Path.Count == 0, "살아남은 소방차도 물·명령·경로는 초기화");
+            check(!unitManager.Trucks[1].Lost && unitManager.Trucks[1].Position == initial[previous.Trucks[1]],
+                  "소실 소방차는 기지에서 충원");
+            check(unitManager.Trucks[2].CurrentCell == unitManager.Stations[1].EntranceCell &&
+                  unitManager.Trucks.Count == previous.Trucks.Count + 1 &&
+                  unitManager.Trucks[3].Position != previous.Trucks[2].Position,
+                  "재배정 및 새 차량은 배정 기지에서 시작");
+
+            Vector2 field = new(32.5f, 34.5f);
+            unitManager.Trucks[2].Position = field;
+            SetPhase(MissionPhase.Report, 0f);
+            StartNextFire();
+            check(unitManager.Trucks[2].Position == field && unitManager.Trucks[2].RouteStart == unitManager.Trucks[2].CurrentCell,
+                  "다음 화재 버튼도 현장 좌표와 현장 출발 경로를 유지한다");
+
+            GameSnapshot save = session.Capture();
+            using (var benchmark = new GameSession(config, session.Catalog, session.IgnitionSeed))
+            {
+                benchmark.Apply(save, session.IgnitionSeed);
+                Vector2 home = benchmark.Units.Truck.Position;
+                benchmark.Units.Truck.Position += Vector2.right * 12f;
+                CalendarState calendar = benchmark.Capture().calendar;
+                calendar.phase = (int)MissionPhase.Report;
+                calendar.phaseClock = config.ReportGraceSeconds;
+                benchmark.Mission.ImportCheckpoint(calendar);
+                check(benchmark.Advance(config.TickInterval) == CalendarStep.NextFire &&
+                      benchmark.Units.Truck.Position == home, "러너 밖 세션의 기본 틱은 기존 기지 배치를 유지한다");
+                session.Apply(save, session.IgnitionSeed);
+                SyncRenderAfterRebuild();
+                check(unitManager.Truck.Position == home && save.version == GameSnapshot.CurrentVersion,
+                      "이어하기는 위치를 저장하지 않고 기지에서 시작한다");
+            }
+
+            Vector2 stationPosition = unitManager.Truck.Position;
+            unitManager.Truck.Position += Vector2.right * 12f;
+            SetPhase(MissionPhase.Report, mission.Season.WindowGameMinutes);
+            check(TickOnce(config.TickInterval) == CalendarStep.EnterOffSeason &&
+                  unitManager.Truck.Position == stationPosition, "겨울 진입은 기지 재배치");
+            unitManager.Truck.Position += Vector2.right * 12f;
+            SetPhase(MissionPhase.OffSeason, mission.Season.WindowGameMinutes);
+            check(TickOnce(config.TickInterval) == CalendarStep.EnterFireSeason &&
+                  unitManager.Truck.Position == stationPosition, "여름 진입은 기지 재배치");
         }
 
         private IEnumerator VerifyGarageCamera(Action<bool, string> check)

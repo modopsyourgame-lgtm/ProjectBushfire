@@ -658,13 +658,18 @@ namespace Bushfire
         /// </summary>
         private CalendarStep TickOnce(float step)
         {
-            CalendarStep calendarStep = session.Advance(step);
+            CalendarStep calendarStep = session.Advance(step, UnitPoseRetention);
             if (calendarStep == CalendarStep.None) return calendarStep;
 
             SyncRenderAfterRebuild();
             OnCalendarStep(calendarStep);
             return calendarStep;
         }
+
+        private System.Action<Unit, Unit> retainHeading;
+        private System.Action<Unit, Unit> UnitPoseRetention =>
+            measuring || performanceRunning || grid.MeasurementMode || gridRenderer == null
+                ? null : (retainHeading ??= gridRenderer.UnitModels.RetainHeading);
 
         /// <summary>
         /// 분당 착화 셀 수와 진화 셀 수를 잰다. 두 값의 비가 이 판의 승산이다.
@@ -1396,7 +1401,7 @@ namespace Bushfire
 
         private void StartNextFire()
         {
-            session.StartNextFire();        // 번호를 올리고 판을 세운다(+ 체크포인트)
+            session.StartNextFire(UnitPoseRetention);
             SyncRenderAfterRebuild();
         }
 

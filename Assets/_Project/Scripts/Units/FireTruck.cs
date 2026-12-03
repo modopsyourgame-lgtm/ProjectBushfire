@@ -161,6 +161,14 @@ namespace Bushfire.Units
         /// <summary>벤치 전용. 생존 시간을 통제된 조건에서 재기 위해 위치를 강제한다.</summary>
         public void TeleportForTest(Vector2 position) => Position = position;
 
+        internal void RestoreFieldPosition(Vector2 position)
+        {
+            Position = commandAnchor = position;
+            if (homeGarage == null) return;
+            int accessIndex = GarageAccessIndex(CurrentCell);
+            garageExitIndex = accessIndex >= 0 ? accessIndex : homeGarage.AccessPath.Count;
+        }
+
         /// <summary>
         /// 벤치 전용. 담당 구역 기준점을 옮긴다.
         /// TeleportForTest로 위치만 바꾸면 기준점은 소방서에 남아 InAssignedZone이

@@ -22,6 +22,7 @@ namespace Bushfire.Units
         public IReadOnlyList<Unit> Selected => selected;
 
         private readonly List<FireTruck> trucks = new();
+        private readonly List<Game.FireStation> truckHomes = new();
 
         /// <summary>출동한 소방차 전부.</summary>
         public IReadOnlyList<FireTruck> Trucks => trucks;
@@ -1123,6 +1124,39 @@ namespace Bushfire.Units
         }
 
         // ── 배치 ────────────────────────────────────────────────────
+        /// <summary>새 편성을 유지하면서 살아남은 유닛의 현장 좌표만 이어 붙인다.</summary>
+        internal void RetainSurvivorPositions(UnitManager previous, System.Action<Unit, Unit> retainHeading)
+        {
+            bool SameHome(int previousTruck, int nextTruck) =>
+                previous.truckHomes[previousTruck].Cell == truckHomes[nextTruck].Cell;
+
+            void Restore(Unit oldUnit, Unit newUnit)
+            {
+                if (oldUnit.Lost) return;
+                if (newUnit is FireTruck truck) truck.RestoreFieldPosition(oldUnit.Position);
+                else newUnit.Position = oldUnit.Position;
+                retainHeading(oldUnit, newUnit);
+            }
+
+            for (int i = 0; i < previous.trucks.Count && i < trucks.Count; i++)
+                if (SameHome(i, i)) Restore(previous.trucks[i], trucks[i]);
+
+            for (int i = 0; i < previous.crews.Count && i < crews.Count; i++)
+                if (SameHome(i % previous.trucks.Count, i % trucks.Count)) Restore(previous.crews[i], crews[i]);
+
+            for (int i = 0; i < previous.dozers.Count && i < dozers.Count; i++)
+                Restore(previous.dozers[i], dozers[i]);
+
+            foreach (AircraftKind kind in System.Enum.GetValues(typeof(AircraftKind)))
+            {
+                int oldIndex = previous.aircraft.FindIndex(craft => craft.Kind == kind);
+                int newIndex = aircraft.FindIndex(craft => craft.Kind == kind);
+                while (oldIndex >= 0 && oldIndex < previous.aircraft.Count && previous.aircraft[oldIndex].Kind == kind &&
+                       newIndex >= 0 && newIndex < aircraft.Count && aircraft[newIndex].Kind == kind)
+                    Restore(previous.aircraft[oldIndex++], aircraft[newIndex++]);
+            }
+        }
+
         private void Spawn(FireGrid grid)
         {
             PlaceWaterPoints(grid);
@@ -1149,14 +1183,13 @@ namespace Bushfire.Units
 
             // 여러 대를 같은 자리에 겹쳐 놓으면 클릭으로 못 고른다. 조금씩 벌려 놓는다.
             var parked = new int[stations.Count];
-            var truckHomes = new Game.FireStation[truckCount];
             for (int i = 0; i < truckCount; i++)
             {
                 int station = profile?.TruckStationOf(i) ?? 0;
                 if (station >= stations.Count || station < 0 || stations[station] == null) station = 0;
                 int slot = parked[station]++;
                 Game.FireStation home = stations[station];
-                truckHomes[i] = home;
+                truckHomes.Add(home);
                 Vector2 position = station == 0
                     ? start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f)
                     : home.ParkingPosition(slot, profile.GarageCapacity);
