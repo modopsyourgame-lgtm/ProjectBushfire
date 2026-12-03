@@ -117,14 +117,25 @@ namespace Bushfire
         private void OpenGarageCheck()
         {
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-garagecheck") < 0 ||
-                string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok ||
-                titleSave.Snapshot.calendar.phase != (int)MissionPhase.Report) return;
+                string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok) return;
+
+            var phase = (MissionPhase)titleSave.Snapshot.calendar.phase;
+            if (phase is not (MissionPhase.Report or MissionPhase.Standby)) return;
 
             ContinueGame();
-            if (shellMode != ShellMode.Playing || mission.Phase != MissionPhase.Report) return;
+            if (shellMode != ShellMode.Playing) return;
 
-            OpenShop(manageStations: true);
-            Debug.Log($"[차고 확인] 기지 관리 열림 · 후보지 {session.GarageSites.Count}곳 · 보유 {profile.Points:N0}점");
+            if (mission.Phase == MissionPhase.Report)
+            {
+                OpenShop(manageStations: true);
+                Debug.Log($"[차고 확인] 기지 관리 열림 · 후보지 {session.GarageSites.Count}곳 · 보유 {profile.Points:N0}점");
+            }
+            else if (mission.Phase == MissionPhase.Standby)
+            {
+                if (unitManager.Stations.Count > 1) FocusOnGarage(unitManager.Stations[1]);
+                paused = false;
+                Debug.Log($"[차고 확인] 출동 대기 · 소방서 {profile.Garages.Count}곳 · 보유 {profile.Points:N0}점");
+            }
         }
 
         private void RefreshTitleSave() => titleSave = SaveService.TryLoad();

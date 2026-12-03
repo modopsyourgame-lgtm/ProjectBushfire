@@ -280,7 +280,7 @@ namespace Bushfire
 
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
-            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: true);
+            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null);
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 
@@ -799,7 +799,7 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
-            if (mission.Phase == MissionPhase.Active && DrawActiveShopButtons()) return;
+            if (!performanceRunning && mission.Phase == MissionPhase.Active && DrawActiveShopButtons()) return;
 
             if (shopOpen)
             {
@@ -812,7 +812,7 @@ namespace Bushfire
 
             // 툴팁은 통계 패널과 독립이다. 분석 모드에서도 그대로 뜬다.
             DrawCellTooltip();
-            if (mission.Phase != MissionPhase.Report) DrawStoredStations();
+            if (!performanceRunning && mission.Phase != MissionPhase.Report) DrawStoredStations();
 
             if (!showStats) return;
 

@@ -547,6 +547,7 @@ namespace Bushfire
         private IEnumerator VerifyLiveShop(Action<bool, string> check)
         {
             StartNewGame();
+            session.ReplaceMission(20261126);
             profile.Earn(60000f);
             ExpireTestReport();
             var sites = session.GarageSites;
@@ -558,6 +559,16 @@ namespace Bushfire
             ready &= mission.Phase == MissionPhase.Active;
             check(ready, "구매 차고 두 곳 중 한 곳을 채우고 실제 발화에 도달한다");
             if (!ready) yield break;
+
+            // 표본 화점이 차고와 가까우면 자동 살수로 검증 도중 정산에 들어갈 수 있다.
+            Vector2Int fire = mission.IgnitionCell;
+            Vector2 distant = new(fire.x < grid.Width / 2 ? grid.Width - 12.5f : 12.5f,
+                                  fire.y < grid.Height / 2 ? grid.Height - 12.5f : 12.5f);
+            foreach (FireTruck vehicle in unitManager.Trucks)
+            {
+                vehicle.TeleportForTest(distant);
+                vehicle.SetAnchorForTest(distant);
+            }
 
             timeScaleIndex = 2;
             paused = true;
@@ -756,6 +767,7 @@ namespace Bushfire
             Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
             try
             {
+                yield return GarageMouseFrame(mouse, new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
                 FocusOnGarage(sites[0]);
                 SelectRow(0);
                 check(Selected(0), "목록에서 고른 소방차에 기존 지도 선택 표시를 건다");
