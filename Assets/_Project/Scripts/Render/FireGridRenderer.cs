@@ -84,8 +84,10 @@ namespace Bushfire.Render
         private SimConfig simConfig;
         private FireGrid grid;
         public FireGrid BoundGrid => grid;
-        // 고도는 지형 생성 때만 바뀌므로 등고선을 미리 구워 둔다.
-        // 음영은 코드로 계산하지 않는다 — 지형 메시 노멀에 Unity 조명이 걸린다.
+        // 고도는 지형 생성 때만 바뀌므로 등고선과 일반 화면 음영을 미리 구워 둔다.
+        private static readonly Vector3 TerrainSun = new Vector3(-.6f, .7f, .4f).normalized;
+        private const float TerrainLightStrength = .45f;
+        private float[] terrainLight;
         private bool[] contourMask;
         private float bakedContourInterval = -1f;
 
@@ -387,25 +389,9 @@ namespace Bushfire.Render
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
-        // 이 텍스처는 albedo로만 쓴다. 명암은 지형 메시 노멀에 걸리는 Unity 조명이 만든다.
         private void DrawNormalBase()
         {
-            // 등고선이 꺼져 있으면 루프를 통째로 가른다. 셀마다 bool 하나를 보는
-            // 것도 40,000번이면 공짜가 아니고, 무엇보다 "값만 0이고 계산은 계속
-            // 도는" 구조를 남기지 않기 위해서다.
-            if (!palette.DrawsNormalContour || contourMask == null)
-            {
-                for (int i = 0; i < buffer.Length; i++)
-                {
-                    Cell cell = grid.GetCell(i % grid.Width, i / grid.Width);
-                    Color32 color = CellColor(cell);
-                    float steam = SteamAmount(i, cell);
-                    buffer[i] = steam > 0f ? palette.BlendSteam(color, steam) : color;
-                }
-
-                return;
-            }
-
+            bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
@@ -414,17 +400,44 @@ namespace Bushfire.Render
                     Cell cell = grid.GetCell(x, y);
                     Color32 color = CellColor(cell);
 
-                    // 등고선은 아직 안 탄 땅에만 얹는다.
-                    //
-                    // 불이 지나간 셀에까지 섞으면 연소중·진화됨·잔불의 색이 미세하게
-                    // 흐려진다. 그 색들은 플레이어가 판을 읽는 주 정보라 보조선이
-                    // 건드리면 안 된다. 등고선은 "어디를 지킬까"를 고를 때 보는 것이고
-                    // 그건 아직 안 탄 땅에서 하는 판단이다.
-                    if (cell.state == CellState.Unburnt && contourMask[index])
-                        color = palette.BlendNormalContour(color);
+                    // 불과 진화 상태의 팔레트는 경사가 달라도 동일하게 읽힌다.
+                    if (cell.state == CellState.Unburnt && !cell.isWater)
+                    {
+                        color = ShadeTerrain(color, terrainLight[index]);
+                        if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
+                    }
 
                     float steam = SteamAmount(index, cell);
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
+                }
+            }
+        }
+
+        private static Color32 ShadeTerrain(Color32 color, float light)
+        {
+            int brightest = Mathf.Max((int)color.r, Mathf.Max((int)color.g, color.b));
+            if (brightest > 0) light = Mathf.Min(light, 255f / brightest);
+            return new Color32((byte)Mathf.RoundToInt(color.r * light), (byte)Mathf.RoundToInt(color.g * light),
+                (byte)Mathf.RoundToInt(color.b * light), color.a);
+        }
+
+        private void RebuildTerrainLight(float cellSize)
+        {
+            terrainLight ??= new float[grid.Width * grid.Height];
+            if (terrainLight.Length != grid.Width * grid.Height) terrainLight = new float[grid.Width * grid.Height];
+            for (int y = 0; y < grid.Height; y++)
+            {
+                int below = Mathf.Max(0, y - 1), above = Mathf.Min(grid.Height - 1, y + 1);
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    int left = Mathf.Max(0, x - 1), right = Mathf.Min(grid.Width - 1, x + 1);
+                    float dx = (grid.GetCell(right, y).elevation - grid.GetCell(left, y).elevation) /
+                        (Mathf.Max(1, right - left) * cellSize);
+                    float dz = (grid.GetCell(x, above).elevation - grid.GetCell(x, below).elevation) /
+                        (Mathf.Max(1, above - below) * cellSize);
+                    Vector3 normal = new Vector3(-dx, 1f, -dz).normalized;
+                    float illumination = 1f + TerrainLightStrength * (Vector3.Dot(normal, TerrainSun) - TerrainSun.y);
+                    terrainLight[y * grid.Width + x] = Mathf.Clamp(illumination, .78f, 1.14f);
                 }
             }
         }
@@ -544,6 +557,7 @@ namespace Bushfire.Render
             RebuildContourMask();
 
             float cellSize = simConfig != null ? simConfig.CellSizeMeters : 20f;
+            RebuildTerrainLight(cellSize);
 
             var meshFilter = GetComponent<MeshFilter>();
             if (meshFilter == null)

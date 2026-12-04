@@ -126,12 +126,9 @@ namespace Bushfire.Render
         [Tooltip("일반 화면 등고선 색. 분석 뷰와 따로 둔다.")]
         [SerializeField] private Color normalContour = new Color(0.16f, 0.13f, 0.10f);
 
-        // 0으로 꺼 뒀다. 플레이에서 눈에 안 띄는데 프레임에 0.85ms를 더했다.
-        // 과장 0.5에서도 지형 자체로 기울기 판단이 된다는 판정이라 켤 이유가 없다.
-        // 기능은 남겨 둔다 — 나중에 필요하면 이 값만 올리면 된다.
         [Tooltip("일반 화면 등고선 농도. 0이면 안 그리고 1이면 색을 통째로 덮는다.")]
         [Range(0f, 1f)]
-        [SerializeField] private float normalContourStrength = 0f;
+        [SerializeField] private float normalContourStrength = .10f;
 
         [Header("분석 모드 — 블루프린트")]
         [SerializeField] private Color blueprintBackground = new Color(0.04f, 0.11f, 0.13f);

@@ -135,6 +135,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "terrain-look")
+            {
+                yield return VerifyTerrainLook(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "shots" || selfTestMode == "receipt-ui")
             {
                 yield return ShotsRoutine(log);
