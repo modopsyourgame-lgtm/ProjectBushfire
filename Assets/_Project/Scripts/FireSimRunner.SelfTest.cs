@@ -121,6 +121,13 @@ namespace Bushfire
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
 
+            if (selfTestMode == "field-hud")
+            {
+                yield return VerifyFieldHud(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "continuous-flow")
             {
                 VerifyContinuousFlow(Check);

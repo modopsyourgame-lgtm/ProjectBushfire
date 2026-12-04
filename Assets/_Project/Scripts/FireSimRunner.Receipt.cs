@@ -90,15 +90,21 @@ namespace Bushfire
             return count;
         }
 
-        private static Rect MessageButtonRect() => new(Screen.width - 380f, 12f, 112f, 30f);
+        private Rect MessageButtonRect() => UsesFieldHud
+            ? new Rect(Screen.width - 128f, 8f, 120f, 26f)
+            : new Rect(Screen.width - 380f, 12f, 112f, 30f);
 
-        private static Rect ReceiptToastRect(int row) =>
-            new(Screen.width - 312f, 48f + row * (ReceiptToastHeight + ReceiptToastGap), 300f, ReceiptToastHeight);
+        private Rect ReceiptToastRect(int row)
+        {
+            float right = UsesFieldHud && openedStation >= 0 && !shopOpen ? HudStationRect.xMin : Screen.width;
+            return new Rect(right - 312f, 48f + row * (ReceiptToastHeight + ReceiptToastGap), 300f, ReceiptToastHeight);
+        }
 
-        private static Rect MessageArchiveRect()
+        private Rect MessageArchiveRect()
         {
             float width = Mathf.Min(530f, Screen.width - 24f);
-            return new Rect(Screen.width - width - 12f, 48f, width, Mathf.Max(0f, Screen.height - 60f));
+            float bottom = UsesFieldHud ? HudBottomHeight + 8f : 12f;
+            return new Rect(Screen.width - width - 12f, 48f, width, Mathf.Max(0f, Screen.height - 48f - bottom));
         }
 
         private bool BlocksIncidentHudPointer(Vector2 gui)
@@ -145,6 +151,87 @@ namespace Bushfire
                 }
             }
             return false;
+        }
+
+        private void DrawFieldMessages()
+        {
+            string label = unreadReceipts == 0 ? "메시지" : $"메시지 ({unreadReceipts})";
+            if (HudButton(MessageButtonRect(), label))
+            {
+                if (messageArchiveOpen) CloseMessageArchive();
+                else { CloseShop(); messageArchiveOpen = true; }
+            }
+
+            if (!messageArchiveOpen)
+            {
+                int visible = VisibleReceiptCount(Time.realtimeSinceStartupAsDouble);
+                for (int row = 0; row < visible; row++)
+                {
+                    Rect rect = ReceiptToastRect(row);
+                    if (rect.yMax > HudBottomRect.yMin) break;
+                    int index = incidentReceipts.Count - 1 - row;
+                    var amounts = new ScoreReceipt(incidentReceipts[index].Score);
+                    HudBackground(rect);
+                    if (GUI.Button(rect, GUIContent.none))
+                    {
+                        CloseShop();
+                        OpenIncidentReceipt(index);
+                    }
+                    Rect body = HudInset(rect, 5f);
+                    DrawHudValue(body, 0, "획득", "+ " + amounts.EarnedText);
+                    DrawHudValue(body, 21f, "지출", "− " + amounts.ExpenseText);
+                    DrawHudValue(body, 42f, "순이익", amounts.NetText);
+                }
+                return;
+            }
+
+            Rect panel = MessageArchiveRect();
+            HudBackground(panel);
+            Rect inner = HudInset(panel, 8f);
+            HudLabel(new Rect(inner.x, inner.y, inner.width - 74f, HudLine), "메시지 보관함");
+            if (HudButton(new Rect(inner.xMax - 68f, inner.y, 68f, HudLine), "닫기"))
+            {
+                CloseMessageArchive();
+                return;
+            }
+
+            var details = new List<(string label, string value)>();
+            if (selectedReceipt >= 0 && selectedReceipt < incidentReceipts.Count)
+            {
+                IncidentReceipt entry = incidentReceipts[selectedReceipt];
+                var amounts = new ScoreReceipt(entry.Score);
+                details.Add(("획득 포인트", "+ " + amounts.EarnedText));
+                details.Add(("지출", "− " + amounts.ExpenseText));
+                details.Add(("순이익", amounts.NetText));
+                if (amounts.Negative) details.Add(("보유 포인트에는 0으로 반영", null));
+                DrawReceiptDetails(entry, (k, v) => details.Add((k, v)), note => details.Add((note, null)), () => { });
+            }
+
+            var view = new Rect(inner.x, inner.y + 28f, inner.width, inner.height - 28f);
+            var content = new Rect(0, 0, view.width - 18f,
+                Mathf.Max(view.height, (incidentReceipts.Count + details.Count) * HudLine));
+            archiveScroll = GUI.BeginScrollView(view, archiveScroll, content);
+            int clicked = -1;
+            float y = 0;
+            for (int i = incidentReceipts.Count - 1; i >= 0; i--)
+            {
+                IncidentReceipt entry = incidentReceipts[i];
+                var amounts = new ScoreReceipt(entry.Score);
+                if (HudButton(new Rect(0, y, content.width, 22f), $"화재 {entry.Number} · 순이익 {amounts.NetText}"))
+                    clicked = i;
+                y += HudLine;
+                if (selectedReceipt != i) continue;
+                foreach (var detail in details)
+                {
+                    if (detail.value == null) HudLabel(HudRow(content, y), detail.label);
+                    else DrawHudValue(content, y, detail.label, detail.value);
+                    y += HudLine;
+                }
+            }
+            if (incidentReceipts.Count == 0) HudLabel(HudRow(content, 0f), "메시지가 없습니다.");
+            GUI.EndScrollView();
+            if (clicked == selectedReceipt && clicked >= 0) selectedReceipt = -1;
+            else if (clicked >= 0) OpenIncidentReceipt(clicked);
         }
 
         private bool DrawMessageArchive()
@@ -289,37 +376,41 @@ namespace Bushfire
             GUILayout.EndArea();
         }
 
-        private void DrawReceiptDetails(IncidentReceipt entry)
+        private void DrawReceiptDetails(IncidentReceipt entry, System.Action<string, string> row = null,
+            System.Action<string> note = null, System.Action rule = null)
         {
+            row ??= ReceiptRow;
+            note ??= ReceiptNote;
+            rule ??= ReceiptRule;
             MissionScore s = entry.Score;
-            ReceiptNote(entry.Contained ? "통제 완료" : "통제 실패 (시간 초과)");
-            ReceiptRow($"진화한 셀 {s.SuppressedCells:N0}셀", ReceiptPoints(s.SuppressedPoints));
-            ReceiptRow($"통제율(둘레) {s.ContainmentFraction:P0}", ReceiptPoints(s.ContainmentFractionBonus));
-            ReceiptNote($"구제율 {s.ContainmentRatio:P0} → ×{s.ContainmentFactor:F2} (진화 {s.SuppressedCells:N0} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
-            ReceiptRow($"지켜낸 가연지 {s.ProtectedCells:N0}셀", ReceiptPoints(s.ProtectedPoints));
-            ReceiptNote($"화선 {entry.PlanCells}셀 이내 × 기여도");
-            ReceiptRow(entry.Arrival >= 0f ? $"도달 보너스 {entry.Arrival:F1}분" : "도달 보너스 · 미도달", ReceiptPoints(s.ArrivalBonus));
-            ReceiptNote($"기여도 {s.ContributionGate:P0} (진화 {s.SuppressedCells:N0} + 방화선 {entry.FirebreakCells:N0}셀)");
-            ReceiptNote($"통제 시각 {s.ControlGameMinutes:F0}분 → 수익 계수 ×{s.RevenueTimeFactor:F2} (자 {s.RevenueTimeScaleMinutes:F0}분 · {(entry.FromShadow ? "방치 그림자" : "판 제한")})" + (s.FiresControlled < s.FiresTotal ? " · 못 잡은 불이 있어 판 제한으로" : ""));
-            ReceiptRule();
-            ReceiptRow("성과 합계", ReceiptPoints(s.RawScore));
-            ReceiptRow("난이도 배율", "× " + s.Multiplier.ToString("F2"));
-            ReceiptNote(entry.Difficulty);
-            ReceiptRow($"물 사용 {s.WaterUsedLitres:N0}L", "− " + ReceiptPoints(s.WaterCost));
-            ReceiptRow($"불도저 {s.DozerCellsCut:N0}셀 절단", "− " + ReceiptPoints(s.DozerHireCost));
-            ReceiptRow($"항공 출격 {s.Sorties:N0}회", "− " + ReceiptPoints(s.SortieCost));
-            ReceiptRow("화재 규모 비용", "− " + ReceiptPoints(s.ScaleCost));
-            ReceiptNote($"상한 적용 전 {s.ScaleCostBeforeCap:N0}" + (s.ScaleCostCapped ? $" · 성과의 {entry.LossCap:P0} 상한 적용" : ""));
-            ReceiptRule();
-            ReceiptRow($"대원 순직 {s.CrewDeaths:N0}명", "− " + ReceiptPoints(s.CrewDeathPenalty));
-            ReceiptRow($"차량 소실 {s.TrucksLost:N0}대", "− " + ReceiptPoints(s.TruckLossPenalty));
-            ReceiptRow($"마을 소실 {s.AssetLostCells:N0}셀", "− " + ReceiptPoints(s.AssetLossPenalty));
-            ReceiptNote("마을: 지도 전체 · 상한 밖");
-            ReceiptRow($"잃은 땅 {s.LostCells:N0}셀", "− " + ReceiptPoints(s.LostPenaltyBeforeCap));
-            ReceiptNote("잃은 땅: 마을 제외 · 상한 밖");
-            ReceiptRow("대원 생환", $"{s.CrewAlive:N0}/{s.CrewTotal:N0}");
-            ReceiptRow("최종 포인트", ReceiptPoints(s.Total));
-            ReceiptRow("누적 포인트", ReceiptPoints(entry.LifetimePoints));
+            note(entry.Contained ? "통제 완료" : "통제 실패 (시간 초과)");
+            row($"진화한 셀 {s.SuppressedCells:N0}셀", ReceiptPoints(s.SuppressedPoints));
+            row($"통제율(둘레) {s.ContainmentFraction:P0}", ReceiptPoints(s.ContainmentFractionBonus));
+            note($"구제율 {s.ContainmentRatio:P0} → ×{s.ContainmentFactor:F2} (진화 {s.SuppressedCells:N0} / 손댄 {s.SuppressedCells + s.LostCells:N0})");
+            row($"지켜낸 가연지 {s.ProtectedCells:N0}셀", ReceiptPoints(s.ProtectedPoints));
+            note($"화선 {entry.PlanCells}셀 이내 × 기여도");
+            row(entry.Arrival >= 0f ? $"도달 보너스 {entry.Arrival:F1}분" : "도달 보너스 · 미도달", ReceiptPoints(s.ArrivalBonus));
+            note($"기여도 {s.ContributionGate:P0} (진화 {s.SuppressedCells:N0} + 방화선 {entry.FirebreakCells:N0}셀)");
+            note($"통제 시각 {s.ControlGameMinutes:F0}분 → 수익 계수 ×{s.RevenueTimeFactor:F2} (자 {s.RevenueTimeScaleMinutes:F0}분 · {(entry.FromShadow ? "방치 그림자" : "판 제한")})" + (s.FiresControlled < s.FiresTotal ? " · 못 잡은 불이 있어 판 제한으로" : ""));
+            rule();
+            row("성과 합계", ReceiptPoints(s.RawScore));
+            row("난이도 배율", "× " + s.Multiplier.ToString("F2"));
+            note(entry.Difficulty);
+            row($"물 사용 {s.WaterUsedLitres:N0}L", "− " + ReceiptPoints(s.WaterCost));
+            row($"불도저 {s.DozerCellsCut:N0}셀 절단", "− " + ReceiptPoints(s.DozerHireCost));
+            row($"항공 출격 {s.Sorties:N0}회", "− " + ReceiptPoints(s.SortieCost));
+            row("화재 규모 비용", "− " + ReceiptPoints(s.ScaleCost));
+            note($"상한 적용 전 {s.ScaleCostBeforeCap:N0}" + (s.ScaleCostCapped ? $" · 성과의 {entry.LossCap:P0} 상한 적용" : ""));
+            rule();
+            row($"대원 순직 {s.CrewDeaths:N0}명", "− " + ReceiptPoints(s.CrewDeathPenalty));
+            row($"차량 소실 {s.TrucksLost:N0}대", "− " + ReceiptPoints(s.TruckLossPenalty));
+            row($"마을 소실 {s.AssetLostCells:N0}셀", "− " + ReceiptPoints(s.AssetLossPenalty));
+            note("마을: 지도 전체 · 상한 밖");
+            row($"잃은 땅 {s.LostCells:N0}셀", "− " + ReceiptPoints(s.LostPenaltyBeforeCap));
+            note("잃은 땅: 마을 제외 · 상한 밖");
+            row("대원 생환", $"{s.CrewAlive:N0}/{s.CrewTotal:N0}");
+            row("최종 포인트", ReceiptPoints(s.Total));
+            row("누적 포인트", ReceiptPoints(entry.LifetimePoints));
         }
     }
 }

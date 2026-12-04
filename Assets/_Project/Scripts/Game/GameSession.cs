@@ -188,6 +188,14 @@ namespace Bushfire.Game
             return true;
         }
 
+        internal bool TryBuyTruckForStation(int station, out string message)
+        {
+            if (!CanManageStations(out message, allowDuringSeason: true) ||
+                !Profile.TryBuyTruckForStation(station, Config, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
         public bool TryAssignTruck(int truck, int station, out string message)
         {
             if (!CanManageStations(out message)) return false;

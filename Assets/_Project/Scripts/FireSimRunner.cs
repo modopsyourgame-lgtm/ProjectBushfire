@@ -110,7 +110,7 @@ namespace Bushfire
         private bool ManagingStations => shopOpen && stationManagementOpen;
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
-            !grid.MeasurementMode && (selfTestMode == null || selfTestMode == "continuous-flow");
+            !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -589,6 +589,7 @@ namespace Bushfire
 
         private void Update()
         {
+            if (session != null && UsesFieldHud) gridRenderer.UnitModels.RenderPendingEquipmentThumbnails(viewCamera);
             // 배속·일시정지와 무관한 실제 프레임 시간을 모은다.
             frameSampleSeconds += Time.unscaledDeltaTime;
             frameSampleCount++;
@@ -621,7 +622,8 @@ namespace Bushfire
             grid.ConsumeDirty();
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             gridRenderer.PredictedFrontCells = BuildPredictedFront();
-            gridRenderer.SetGaragePreviews(shopOpen && stationManagementOpen ? session.GarageSites : null);
+            gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
+                ? session.GarageSites : null);
             gridRenderer.Refresh();
         }
 
@@ -807,6 +809,7 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
+            if (UsesFieldHud) { DrawFieldHud(); return; }
             if (ShowsShopButtons && DrawActiveShopButtons()) return;
             if (ContinuousIncidentPlay && DrawIncidentMessages()) return;
 
@@ -1019,6 +1022,7 @@ namespace Bushfire
         {
             CloseMessageArchive();
             storedTruckListStation = null;
+            hudOrder = HudOrder.None;
             if (!shopOpen && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active))
             {
                 activeShopWasPaused = paused;
@@ -1271,7 +1275,14 @@ namespace Bushfire
             {
                 FireStation station = unitManager.Stations[i];
                 if (station != null && TryGetStationLabel(station, out Rect label, StoredStationLabelWidth))
-                    GUI.Box(label, StoredStationLabel(i));
+                {
+                    if (UsesFieldHud)
+                    {
+                        HudBackground(label);
+                        HudLabel(HudInset(label, 1f), StoredStationLabel(i));
+                    }
+                    else GUI.Box(label, StoredStationLabel(i));
+                }
             }
 
             if (!TryStoredTruckList(out Rect list)) return;
@@ -2327,6 +2338,7 @@ namespace Bushfire
             // 시작 화면 숫자칸에 소지금을 치다 1~4가 배속으로 읽혔고 R이 방화선을 지웠다.
             if (ShellBlocksGame) return;
 
+            if (UsesFieldHud && keyboard.f3Key.wasPressedThisFrame) ToggleHudDebug();
             if (keyboard.tabKey.wasPressedThisFrame)
             {
                 gridRenderer.CycleView();
@@ -2343,15 +2355,7 @@ namespace Bushfire
 
             // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
-            if (!shopOpen && keyboard.tKey.wasPressedThisFrame)
-            {
-                sprayAimMode = !sprayAimMode;
-                if (sprayAimMode && !unitManager.HasTruckSelected)
-                {
-                    sprayAimMode = false;
-                    Debug.LogWarning("[명령] 살수하려면 먼저 소방차를 선택할 것.");
-                }
-            }
+            if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
 
             // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)
 
@@ -2430,8 +2434,7 @@ namespace Bushfire
 
             // 긴급 이탈. 자동 후퇴가 없으므로 이게 유일한 대피 수단이다.
             // Ctrl+A로 전체를 잡고 X를 누르면 전 유닛이 한 번에 빠진다.
-            if (!shopOpen && keyboard.xKey.wasPressedThisFrame)
-                Debug.Log($"[명령] {unitManager.OrderEmergencyRetreat(grid)}");
+            if (!shopOpen && keyboard.xKey.wasPressedThisFrame) RetreatSelection();
 
             if (!shopOpen && keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
             {
@@ -2538,7 +2541,7 @@ namespace Bushfire
 
             Vector2 screen = mouse.position.ReadValue();
             Vector2 gui = new(screen.x, Screen.height - screen.y);
-            if (BlocksIncidentHudPointer(gui))
+            if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
                 ResetMapPointer();
                 return;
@@ -2550,7 +2553,7 @@ namespace Bushfire
                 return;
             }
 
-            if (shopOpen || (ShowsShopButtons && ActiveShopButtonsRect().Contains(gui)))
+            if (shopOpen || (!UsesFieldHud && ShowsShopButtons && ActiveShopButtonsRect().Contains(gui)))
             {
                 ResetMapPointer();
                 return;
@@ -2578,6 +2581,7 @@ namespace Bushfire
 
             hoveredCell = ToCell(point);
             hasHoveredCell = grid.InBounds(hoveredCell.x, hoveredCell.y);
+            if (UsesFieldHud && ApplyHudOrder(mouse, point, screen)) return;
 
             bool shiftHeld = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
 
@@ -2620,6 +2624,21 @@ namespace Bushfire
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
                 {
+                    if (UsesFieldHud && TryGetStationMapHit(screen, gui, includeCandidates: pendingTransfer >= 0, out FireStation baseHit))
+                    {
+                        int index = baseHit == unitManager.Station ? 0 : profile.GarageIndexAt(baseHit.Cell);
+                        if (pendingTransfer >= 0)
+                        {
+                            if (index > 0 || baseHit == unitManager.Station) TransferHudTruck(pendingTransfer, index);
+                            else
+                            {
+                                AssignGarageSelection(baseHit);
+                                stationNotice = shopMessage;
+                            }
+                        }
+                        else OpenHudStation(index, focus: false);
+                        return;
+                    }
                     if (TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station))
                     {
                         storedTruckListStation = station;
@@ -2674,31 +2693,12 @@ namespace Bushfire
                         : unitManager.CommandAt(grid, ToCell(point), useRoads);
                 }
                 else if (rightDragSpraysAerial)
-                {
-                    message = unitManager.CommandAerialLine(
-                        grid, LineCells(ToCell(rightDragStart), ToCell(point)), out string refusal);
-
-                    // 스쿠퍼는 곧은 수면 구간이 없는 지도에서 명령을 거부한다. 이유가 화면에 떠야 한다 —
-                    // 로그만 남기면 「선을 그었는데 아무 일도 안 일어난다」로 보인다. 거부는 명령이 아니라서
-                    // 아래 NotifyCommandIssued는 message(받은 명령)가 있을 때만 불린다.
-                    if (!string.IsNullOrEmpty(refusal))
-                    {
-                        Debug.Log($"[명령 거부] {refusal}");
-                        ShowShellToast(refusal, error: true);
-                    }
-                }
+                    message = OrderFieldLine(HudOrder.AerialLine, rightDragStart, point);
                 else if (rightDragBuildsFirebreak)
-                {
-                    message = unitManager.CommandFirebreak(
-                        LineCells(ToCell(rightDragStart), ToCell(point)));
-                }
+                    message = OrderFieldLine(HudOrder.Firebreak, rightDragStart, point);
                 // 대원 미선택 상태의 우드래그는 패닝이었으므로 명령을 내리지 않는다.
 
-                if (!string.IsNullOrEmpty(message))
-                {
-                    Debug.Log($"[명령] {message}");
-                    NotifyCommandIssued();
-                }
+                ReportUnitOrder(message);
             }
             else if (rightDragging)
             {
@@ -2862,9 +2862,7 @@ namespace Bushfire
                 if (unit is not FireTruck { Lost: false, StorageStation: not null } truck) continue;
                 if (truck.StorageStation == station)
                 {
-                    if (truck.IsStored) continue;
-                    truck.OrderReturnToStation(grid, config);
-                    returned = true;
+                    returned |= ReturnHudTruck(truck, station);
                 }
                 else
                 {

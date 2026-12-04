@@ -110,6 +110,31 @@ namespace Bushfire.Game
             return false;
         }
 
+        internal bool TryBuyTruckForStation(int station, SimConfig config, out string message)
+        {
+            const UpgradeKind kind = UpgradeKind.ExtraTruck;
+            if (station < 0 || station > garages.Count)
+            {
+                message = "보유 기지를 선택해 주세요.";
+                return false;
+            }
+            ShopItem item = catalog?.Find(kind);
+            int first = TruckCountFor(config);
+            if (station > 0 && item != null)
+            {
+                int next = config.TruckCount + Mathf.RoundToInt((LevelOf(kind) + 1) * item.effectPerLevel);
+                if (TrucksAtStation(station, config) + next - first > GarageCapacity)
+                {
+                    message = $"소방서 {station}은 자리가 없습니다 ({TrucksAtStation(station, config)}/{GarageCapacity}대).";
+                    return false;
+                }
+            }
+            if (!TryBuy(kind, out message)) return false;
+            for (int truck = first; station > 0 && truck < TruckCountFor(config); truck++)
+                AssignTruck(truck, station, config);
+            return true;
+        }
+
         internal bool TryBuyGarage(Vector2Int site, out string message)
         {
             if (garages.Contains(site))

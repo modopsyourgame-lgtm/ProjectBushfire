@@ -173,6 +173,9 @@ namespace Bushfire
                     if (ManagingStations && CancelStationSelection()) return true;
                     if (shopOpen) { CloseShop(); return true; }
                     if (messageArchiveOpen) { CloseMessageArchive(); return true; }
+                    if (hudOrder != HudOrder.None) { SetHudOrder(HudOrder.None); return true; }
+                    if (pendingTransfer >= 0) { pendingTransfer = -1; return true; }
+                    if (openedStation >= 0) { openedStation = -1; return true; }
                     if (storedTruckListStation != null)
                     {
                         storedTruckListStation = null;
@@ -551,6 +554,7 @@ namespace Bushfire
         private void StartNewGame()
         {
             ClearIncidentMessages();
+            openedStation = -1;
             confirmNewGame = false;
             startScreenOpen = false;
             titleMessage = "";
@@ -592,6 +596,7 @@ namespace Bushfire
             }
 
             ClearIncidentMessages();
+            openedStation = -1;
             SyncRenderAfterRebuild();
             ApplyDefaultSpeed();
             paused = true;   // 이어하기 직후에는 멈춘 채 시작한다. Space 또는 Esc 메뉴의 계속으로 재개한다.

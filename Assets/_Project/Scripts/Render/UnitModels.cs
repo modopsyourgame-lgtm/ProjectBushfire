@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Bushfire.Sim;
 using Bushfire.Units;
+using Bushfire.Game;
 
 namespace Bushfire.Render
 {
@@ -257,6 +258,119 @@ namespace Bushfire.Render
         private Material bodyMaterial;
         private Material rotorMaterial;
         private Material discMaterial;
+        private Material thumbnailMaterial;
+        private readonly Dictionary<UpgradeKind, RenderTexture> equipmentThumbnails = new();
+        private readonly HashSet<UpgradeKind> pendingEquipmentThumbnails = new();
+
+        public Texture EquipmentThumbnail(UpgradeKind kind)
+        {
+            kind = kind switch
+            {
+                UpgradeKind.TankCapacity or UpgradeKind.SprayRate or UpgradeKind.MoveSpeed => UpgradeKind.ExtraTruck,
+                UpgradeKind.FirebreakSpeed => UpgradeKind.ExtraCrew,
+                _ => kind,
+            };
+            if (equipmentThumbnails.TryGetValue(kind, out RenderTexture previous)) return previous;
+            pendingEquipmentThumbnails.Add(kind);
+            return null;
+        }
+
+        public void RenderPendingEquipmentThumbnails(Camera sourceCamera)
+        {
+            if (sourceCamera == null || !Ready || pendingEquipmentThumbnails.Count == 0) return;
+            foreach (UpgradeKind kind in pendingEquipmentThumbnails) RenderEquipmentThumbnail(kind, sourceCamera);
+            pendingEquipmentThumbnails.Clear();
+        }
+
+        private void RenderEquipmentThumbnail(UpgradeKind kind, Camera sourceCamera)
+        {
+            EnsureGroundModels();
+            if (kind == UpgradeKind.Scooper) EnsureScooperModel();
+            var parts = new List<(Mesh mesh, Material[] materials, Vector3 offset)>();
+            void AddGround(GroundModel model)
+            {
+                if (model?.mesh != null) parts.Add((model.mesh, model.materials, Vector3.zero));
+            }
+            switch (kind)
+            {
+                case UpgradeKind.ExtraTruck: AddGround(truckModel); break;
+                case UpgradeKind.ExtraDozer: AddGround(dozerModel); break;
+                case UpgradeKind.ExtraCrew: AddGround(crewModel); break;
+                case UpgradeKind.Scooper: AddGround(scooperModel); break;
+                case UpgradeKind.GarageStation:
+                    if (stationMeshAsset != null) parts.Add((stationMeshAsset, stationMaterials, Vector3.zero));
+                    break;
+                default:
+                    AircraftKind aircraft = kind switch
+                    {
+                        UpgradeKind.LightHeli => AircraftKind.LightHeli,
+                        UpgradeKind.MediumHeli => AircraftKind.MediumHeli,
+                        UpgradeKind.Seat => AircraftKind.Seat,
+                        _ => AircraftKind.Lat,
+                    };
+                    if (models.TryGetValue(aircraft, out Model model))
+                    {
+                        if (model.body != null) parts.Add((model.body, new[] { bodyMaterial }, Vector3.zero));
+                        if (model.blades != null) parts.Add((model.blades, new[] { rotorMaterial }, model.rotorOffset));
+                    }
+                    break;
+            }
+            if (parts.Count == 0)
+            {
+                equipmentThumbnails.Add(kind, null);
+                return;
+            }
+
+            var surface = new RenderTexture(192, 144, 24, RenderTextureFormat.ARGB32)
+                { name = $"Equipment thumbnail {kind}", hideFlags = HideFlags.HideAndDontSave };
+            surface.Create();
+            Bounds bounds = parts[0].mesh.bounds;
+            foreach (var part in parts)
+            {
+                Bounds local = part.mesh.bounds;
+                local.center += part.offset;
+                bounds.Encapsulate(local);
+            }
+
+            Quaternion rotation = sourceCamera.transform.rotation;
+            float height = Mathf.Max(.1f, bounds.extents.magnitude) * 1.12f;
+            float width = height * surface.width / surface.height;
+            Vector3 eye = bounds.center - rotation * Vector3.forward * height * 4f;
+            Matrix4x4 view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(eye, rotation, Vector3.one).inverse;
+            Matrix4x4 projection = Matrix4x4.Ortho(-width, width, -height, height, .01f, height * 8f);
+            thumbnailMaterial ??= new Material(Shader.Find("Universal Render Pipeline/Unlit"))
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                name = "Equipment thumbnail material",
+            };
+            thumbnailMaterial.SetFloat("_Cull", (float)CullMode.Off);
+            using var commands = new CommandBuffer { name = "Equipment thumbnail" };
+            try
+            {
+                commands.SetRenderTarget(surface);
+                commands.SetViewport(new Rect(0, 0, surface.width, surface.height));
+                commands.ClearRenderTarget(true, true, palette.BlueprintBackgroundColor);
+                commands.SetViewProjectionMatrices(view, GL.GetGPUProjectionMatrix(projection, true));
+                var properties = new MaterialPropertyBlock();
+                foreach (var part in parts)
+                {
+                    for (int slot = 0; slot < part.mesh.subMeshCount; slot++)
+                    {
+                        Material source = part.materials[Mathf.Min(slot, part.materials.Length - 1)];
+                        properties.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+                        commands.DrawMesh(part.mesh, Matrix4x4.Translate(part.offset), thumbnailMaterial, slot, 0, properties);
+                    }
+                }
+                Graphics.ExecuteCommandBuffer(commands);
+                equipmentThumbnails.Add(kind, surface);
+            }
+            catch
+            {
+                surface.Release();
+                Release(surface);
+                throw;
+            }
+        }
 
         /// <summary>소방차 슬롯별 재질. 번호는 <see cref="FireTruckSlotNames"/>를 따른다.</summary>
         private Material[] truckMaterials;
@@ -366,6 +480,12 @@ namespace Bushfire.Render
         /// </summary>
         public void Dispose()
         {
+            foreach (RenderTexture thumbnail in equipmentThumbnails.Values)
+                if (thumbnail != null) { thumbnail.Release(); Release(thumbnail); }
+            equipmentThumbnails.Clear();
+            pendingEquipmentThumbnails.Clear();
+            Release(thumbnailMaterial);
+            thumbnailMaterial = null;
             var meshes = new HashSet<Mesh>();
             foreach (Model model in models.Values)
             {

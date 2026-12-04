@@ -1,0 +1,486 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using Bushfire.Game;
+using Bushfire.Units;
+using Bushfire.Render;
+
+namespace Bushfire
+{
+    public partial class FireSimRunner
+    {
+        private const float HudTopHeight = 42f;
+        private const float HudBottomHeight = 108f;
+        private const int HudMinimumFont = 14;
+        private const float HudTopOpacity = 0.72f;
+        private const float HudLine = 24f;
+        private const float HudGap = 6f;
+
+        private enum EquipmentTab { Ground, Air, Upgrades, Stations }
+        private enum HudOrder { None, Point, Firebreak, AerialLine }
+        private EquipmentTab equipmentTab;
+        private HudOrder hudOrder;
+        private bool showHudDebug;
+        private int openedStation = -1;
+        private int pendingTransfer = -1;
+        private int upgradeTruck = -1;
+        private bool bringTruck;
+        private string stationNotice = "";
+        private Vector2 equipmentScroll, stationScroll;
+        private GUIStyle hudLabel, hudValue, hudButton;
+        private string hudTooltip;
+        private bool auditHudText;
+        private int hudTextCount, hudEllipsisCount;
+        private string hudTextError;
+
+        private bool UsesFieldHud => ContinuousIncidentPlay && selfTestMode != "continuous-flow";
+        private static Rect HudTopRect => new(0f, 0f, Screen.width, HudTopHeight);
+        private static Rect HudBottomRect => new(0f, Screen.height - HudBottomHeight, Screen.width, HudBottomHeight);
+        private static Rect HudStationRect => new(Screen.width - 398f, HudTopHeight + 6f, 392f,
+            Mathf.Max(0f, Screen.height - HudTopHeight - HudBottomHeight - 12f));
+        private static Rect HudScoreRect => new(10f, HudTopHeight + 6f, 222f, HudLine * 4 + 12f);
+        private static Rect HudDebugRect => new(10f, 166f, 306f, 228f);
+        private static Rect HudShopRect
+        {
+            get
+            {
+                float width = Mathf.Min(970f, Screen.width - 342f);
+                float left = Mathf.Min((Screen.width - width) * .5f, Screen.width - width - 320f);
+                return new Rect(left, HudTopHeight + 16f, width,
+                    Screen.height - HudTopHeight - HudBottomHeight - 32f);
+            }
+        }
+
+        private static Rect HudInset(Rect rect, float amount) =>
+            new(rect.x + amount, rect.y + amount, rect.width - 2 * amount, rect.height - 2 * amount);
+
+        private static Rect HudRow(Rect rect, float y, float height = HudLine) =>
+            new(rect.x, rect.y + y, rect.width, height);
+
+        private static Rect HudColumn(Rect rect, int index, int count, float gap = HudGap)
+        {
+            float width = (rect.width - gap * (count - 1)) / count;
+            return new Rect(rect.x + index * (width + gap), rect.y, width, rect.height);
+        }
+
+        private void EnsureHudStyles()
+        {
+            if (hudLabel != null) return;
+            hudLabel = new GUIStyle(GUI.skin.label) { fontSize = HudMinimumFont, wordWrap = false,
+                clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, richText = false,
+                padding = new RectOffset(3, 3, 0, 0), fixedHeight = 0f };
+            hudValue = new GUIStyle(hudLabel) { alignment = TextAnchor.MiddleRight };
+            hudButton = new GUIStyle(GUI.skin.button) { fontSize = HudMinimumFont, wordWrap = false,
+                clipping = TextClipping.Clip, alignment = TextAnchor.MiddleCenter, richText = false,
+                padding = new RectOffset(6, 6, 0, 0), fixedHeight = 0f };
+        }
+
+        private GUIContent FitHudText(Rect slot, string full, GUIStyle style)
+        {
+            string text = full.Replace('\r', ' ').Replace('\n', ' ');
+            var content = new GUIContent(text);
+            Vector2 measured = style.CalcSize(content);
+            if (measured.x > slot.width)
+            {
+                int low = 0, high = text.Length;
+                while (low < high)
+                {
+                    int mid = (low + high + 1) / 2;
+                    content.text = text.Substring(0, mid) + "…";
+                    if (style.CalcSize(content).x <= slot.width) low = mid;
+                    else high = mid - 1;
+                }
+                if (low > 0 && char.IsHighSurrogate(text[low - 1])) low--;
+                content.text = text.Substring(0, low) + "…";
+                content.tooltip = full;
+                if (auditHudText) hudEllipsisCount++;
+            }
+
+            if (auditHudText && Event.current.type == EventType.Repaint)
+            {
+                hudTextCount++;
+                Vector2 size = style.CalcSize(content);
+                if (size.x > slot.width + .5f || size.y > slot.height + .5f ||
+                    content.text.Contains("\n") || (content.tooltip != null && content.tooltip.Length > 0 && !content.text.EndsWith("…")))
+                    hudTextError ??= $"{content.text} {size} / {slot}";
+            }
+            return content;
+        }
+
+        private void HudLabel(Rect rect, string text, bool number = false)
+        {
+            GUIStyle style = number ? hudValue : hudLabel;
+            GUI.Label(rect, FitHudText(rect, text, style), style);
+        }
+
+        private bool HudButton(Rect rect, string text, bool enabled = true)
+        {
+            using var control = new GuiEnabledScope(enabled);
+            return GUI.Button(rect, FitHudText(rect, text, hudButton), hudButton);
+        }
+
+        private void HudBackground(Rect rect, float opacity = 1f)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            Color saved = GUI.color;
+            Color background = gridRenderer.Palette.BlueprintBackgroundColor;
+            background.a = opacity;
+            GUI.color = background;
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = saved;
+        }
+
+        private bool BlocksFieldHudPointer(Vector2 point) => UsesFieldHud &&
+            (HudTopRect.Contains(point) || HudBottomRect.Contains(point) ||
+             (openedStation >= 0 && HudStationRect.Contains(point)) || HudScoreRect.Contains(point) ||
+             (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || BlocksIncidentHudPointer(point));
+
+        private bool ToggleHudDebug()
+        {
+            showHudDebug = !showHudDebug;
+            return showHudDebug;
+        }
+
+        private void DrawFieldHud()
+        {
+            EnsureHudStyles();
+            DrawHudTop();
+            if (!shopOpen)
+            {
+                DrawHudScore();
+                DrawStoredStations();
+                DrawHudBottom();
+                if (openedStation >= 0 && !messageArchiveOpen) DrawHudStation();
+                DrawAlerts();
+                DrawIgnitionAlert();
+                DrawFirebreakPlan();
+                if (showHudDebug) DrawHudDebug();
+            }
+            else
+            {
+                DrawHudBottom();
+                DrawEquipmentShop();
+            }
+            if (!shopOpen && Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText))
+            {
+                var toast = new Rect(10f, HudBottomRect.yMin - HudLine - 12f, 360f, HudLine + 4f);
+                HudBackground(toast);
+                DrawHudShellNotice(HudInset(toast, 2f));
+            }
+            DrawFieldMessages();
+            hudTooltip = GUI.tooltip;
+            if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
+            {
+                Vector2 cursor = Event.current.mousePosition;
+                float width = Mathf.Min(Screen.width - 20f, hudLabel.CalcSize(new GUIContent(hudTooltip)).x + 14f);
+                var tip = new Rect(Mathf.Clamp(cursor.x + 10f, 8f, Screen.width - width - 8f),
+                    Mathf.Clamp(cursor.y + 18f, 8f, Screen.height - HudLine - 12f), width, HudLine + 4f);
+                HudBackground(tip);
+                HudLabel(HudInset(tip, 2f), hudTooltip);
+            }
+        }
+
+        private void DrawHudShellNotice(Rect rect)
+        {
+            if (Time.unscaledTime >= toastUntil || string.IsNullOrEmpty(toastText)) return;
+            Color previous = GUI.contentColor;
+            if (toastError) GUI.contentColor = new Color(1f, .55f, .45f);
+            HudLabel(rect, toastText);
+            GUI.contentColor = previous;
+        }
+
+        private void DrawHudTop()
+        {
+            HudBackground(HudTopRect, HudTopOpacity);
+            Rect row = HudInset(HudTopRect, 8f);
+            var shop = new Rect(row.xMax - 250f, row.y, 122f, row.height);
+            var metrics = new Rect(row.x, row.y, shop.x - row.x - 10f, row.height);
+            string season = $"{mission.Season.Name} {mission.Season.Year}년차 · {mission.Season.RemainingGameMinutes:F0}분 남음";
+            string phase = mission.Phase switch
+            {
+                MissionPhase.Standby => $"발화 대기 {Mathf.Max(0f, mission.MinutesUntilIgnition):F1}분",
+                MissionPhase.Active => $"화재 진행 {mission.ElapsedGameMinutes:F1}분",
+                MissionPhase.OffSeason => "비화재 계절",
+                _ => "정산",
+            };
+            HudLabel(HudColumn(metrics, 0, 4), season);
+            HudLabel(HudColumn(metrics, 1, 4), phase);
+            HudLabel(HudColumn(metrics, 2, 4), $"{profile.Points:N0}점", number: true);
+            HudLabel(HudColumn(metrics, 3, 4), paused ? "일시정지" : $"배속 {CurrentTimeScale:F0}×", number: true);
+            if (HudButton(shop, "장비 상점"))
+            {
+                if (shopOpen) CloseShop();
+                else OpenShop();
+            }
+        }
+
+        private void DrawHudScore()
+        {
+            Rect box = HudScoreRect;
+            HudBackground(box);
+            var row = HudInset(box, 6f);
+            DrawHudValue(row, 0, "진화한 셀", $"{grid.SuppressedCount:N0}");
+            DrawHudValue(row, HudLine, "방화선", $"{grid.FirebreakCount:N0}셀");
+            DrawHudValue(row, HudLine * 2, "지켜낸 가연지", $"{grid.UnburntFlammableCount:N0}");
+            DrawHudValue(row, HudLine * 3, "대원 생환", $"{unitManager.CrewAlive}/{unitManager.CrewTotal}");
+        }
+
+        private void DrawHudDebug()
+        {
+            Rect box = HudDebugRect;
+            HudBackground(box);
+            Rect row = HudInset(box, 6f);
+            HudLabel(HudRow(row, 0), $"연소중 {grid.BurningCount} · 비화 {grid.SpotFireCount}회");
+            HudLabel(HudRow(row, HudLine), $"진화 {suppressionsPerMinute:F0}/분 · 착화 {ignitionsPerMinute:F0}/분");
+            HudLabel(HudRow(row, HudLine * 2), $"화선 {grid.PerimeterCells}셀 · 통제율 {grid.ContainmentFraction:P0}");
+            HudLabel(HudRow(row, HudLine * 3), $"소진 {grid.BurntCount}셀 · 영향 {grid.AffectedCount}셀");
+            HudLabel(HudRow(row, HudLine * 4), $"확산 {grid.InstantSpreadSimPerSecond:F2}m/시뮬초");
+            HudLabel(HudRow(row, HudLine * 5), $"풍하 {grid.MaxDownwindCells:F1}셀 · 반경 {grid.MaxRadiusCells:F1}셀");
+            HudLabel(HudRow(row, HudLine * 6), $"선택 {unitManager.Selected.Count}개 · {gridRenderer.ViewName}");
+            HudLabel(HudRow(row, HudLine * 7), DescribeView());
+            HudLabel(HudRow(row, HudLine * 8), DescribeWindNow());
+            DrawCellTooltip();
+        }
+
+        private void DrawHudValue(Rect box, float top, string label, string value)
+        {
+            Rect row = HudRow(box, top);
+            HudLabel(HudColumn(row, 0, 2), label);
+            HudLabel(HudColumn(row, 1, 2), value, number: true);
+        }
+
+        private void DrawHudBottom()
+        {
+            HudBackground(HudBottomRect);
+            Rect row = HudInset(HudBottomRect, 10f);
+            var bases = new Rect(row.x, row.y, row.width * .40f - 10f, row.height);
+            var selected = new Rect(row.x + row.width * .40f, row.y, row.width * .24f - 10f, row.height);
+            var tactics = new Rect(row.x + row.width * .64f, row.y, row.width * .36f, row.height);
+            HudLabel(HudRow(bases, 0f), "내 소방서");
+            HudLabel(HudRow(selected, 0f), "선택한 유닛");
+            HudLabel(HudRow(tactics, 0f), "전술");
+            for (int i = 0; i <= profile.Garages.Count; i++)
+            {
+                int index = i;
+                if (HudButton(HudColumn(HudRow(bases, HudLine + (i / 3) * 30f), i % 3, 3),
+                    StoredStationLabel(i), !shopOpen))
+                    OpenHudStation(index, focus: true);
+            }
+
+            var units = unitManager.Selected;
+            if (units.Count == 1)
+            {
+                Unit unit = units[0];
+                HudLabel(HudRow(selected, HudLine), $"{unit.Name} · {UnitTypeName(unit)}");
+                HudLabel(HudRow(selected, HudLine * 2), unit is FireTruck truck
+                    ? $"물 {truck.Water:N0}/{truck.WaterCapacity:N0}L · {unit.StatusText}"
+                    : unit is Aircraft aircraft ? $"적재 {aircraft.Load:N0}/{aircraft.Capacity:N0}L · {unit.StatusText}" : unit.StatusText);
+            }
+            else if (units.Count > 1)
+            {
+                HudLabel(HudRow(selected, HudLine), $"{units.Count}개 선택");
+                var counts = new Dictionary<string, int>();
+                foreach (var unit in units)
+                {
+                    string type = UnitTypeName(unit);
+                    counts.TryGetValue(type, out int count);
+                    counts[type] = count + 1;
+                }
+                HudLabel(HudRow(selected, HudLine * 2),
+                    string.Join(" · ", System.Linq.Enumerable.Select(counts, pair => $"{pair.Key} {pair.Value}")));
+            }
+            else HudLabel(HudRow(selected, HudLine), "선택 없음");
+
+            int iButton = 0;
+            void Command(string text, Action action, bool enabled = true)
+            {
+                int slot = iButton++;
+                if (HudButton(HudColumn(HudRow(tactics, HudLine + (slot / 3) * 30f), slot % 3, 3),
+                    text, !shopOpen && enabled)) action();
+            }
+            if (HasPointCommand()) Command("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point));
+            if (unitManager.HasTruckSelected)
+            {
+                Command("예방 살수 · T", ToggleSprayAim);
+                Command("귀소 · 기지 우클릭", ReturnHudSelection);
+            }
+            if (unitManager.HasCrewSelected) Command("방화선 · 우드래그", () => SetHudOrder(HudOrder.Firebreak));
+            if (unitManager.HasLineAircraftSelected) Command("선 투하 · 우드래그", () => SetHudOrder(HudOrder.AerialLine));
+            if (units.Count > 0) Command("긴급 이탈 · X", RetreatSelection);
+        }
+
+        private bool HasPointCommand()
+        {
+            foreach (Unit unit in unitManager.Selected)
+                if (!unit.Lost && unit is FireTruck or CrewSquad or Bulldozer or Aircraft { UsesLine: false }) return true;
+            return false;
+        }
+
+        private void SetHudOrder(HudOrder order)
+        {
+            sprayAimMode = false;
+            hudOrder = order;
+            ResetMapPointer();
+        }
+
+        private void ToggleSprayAim()
+        {
+            hudOrder = HudOrder.None;
+            if (!unitManager.HasTruckSelected && !sprayAimMode)
+                Debug.LogWarning("[명령] 살수하려면 먼저 소방차를 선택할 것.");
+            sprayAimMode = !sprayAimMode && unitManager.HasTruckSelected;
+        }
+
+        private void RetreatSelection() => Debug.Log($"[명령] {unitManager.OrderEmergencyRetreat(grid)}");
+
+        private void ReportUnitOrder(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            Debug.Log($"[명령] {message}");
+            NotifyCommandIssued();
+        }
+
+        private string OrderFieldLine(HudOrder order, Vector2 from, Vector2 to)
+        {
+            var line = LineCells(ToCell(from), ToCell(to));
+            if (order == HudOrder.Firebreak) return unitManager.CommandFirebreak(line);
+            string message = unitManager.CommandAerialLine(grid, line, out string refusal);
+            if (!string.IsNullOrEmpty(refusal)) ShowShellToast(refusal, error: true);
+            return message;
+        }
+
+        private bool ApplyHudOrder(Mouse mouse, Vector2 point, Vector2 screen)
+        {
+            if (hudOrder == HudOrder.None) return false;
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                hudOrder = HudOrder.None;
+                ResetMapPointer();
+                return true;
+            }
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                leftDragging = true;
+                leftDragStart = point;
+                leftDragScreenStart = screen;
+            }
+            if (leftDragging && mouse.leftButton.wasReleasedThisFrame)
+            {
+                if (hudOrder == HudOrder.Point)
+                    ReportUnitOrder(unitManager.CommandAt(grid, ToCell(point), useRoads: true));
+                else if (Vector2.Distance(leftDragScreenStart, screen) >= dragThresholdPixels)
+                    ReportUnitOrder(OrderFieldLine(hudOrder, leftDragStart, point));
+                hudOrder = HudOrder.None;
+                ResetMapPointer();
+            }
+            else if (leftDragging && hudOrder != HudOrder.Point)
+            {
+                var line = LineCells(ToCell(leftDragStart), ToCell(point));
+                if (hudOrder == HudOrder.Firebreak)
+                {
+                    gridRenderer.FirebreakPreview = line;
+                    UpdateFirebreakPlan(line);
+                }
+                else gridRenderer.RetardantPreview = line;
+            }
+            return true;
+        }
+
+        private static string UnitTypeName(Unit unit) => unit switch
+        {
+            FireTruck => "소방차",
+            Bulldozer => "불도저",
+            CrewSquad => "대원",
+            Aircraft aircraft => AircraftName(aircraft.Kind),
+            _ => "유닛",
+        };
+
+        private static string AircraftName(AircraftKind kind) => kind switch
+        {
+            AircraftKind.LightHeli => "경헬기",
+            AircraftKind.MediumHeli => "중형 헬기",
+            AircraftKind.Seat => "SEAT",
+            AircraftKind.Lat => "대형 공중급수기",
+            _ => "스쿠퍼",
+        };
+
+        private FireStation HudStation(int index)
+        {
+            if (index < 0 || index > profile.Garages.Count) return null;
+            if (index < unitManager.Stations.Count) return unitManager.Stations[index];
+            foreach (FireStation site in session.GarageSites)
+                if (site.Cell == profile.Garages[index - 1]) return site;
+            return null;
+        }
+
+        private void OpenHudStation(int index, bool focus)
+        {
+            FireStation station = HudStation(index);
+            if (station == null) return;
+            openedStation = index;
+            pendingTransfer = upgradeTruck = -1;
+            bringTruck = false;
+            stationScroll = Vector2.zero;
+            stationNotice = "";
+            unitManager.SelectStoredTrucks(station);
+            followTarget = null;
+            if (focus)
+            {
+                FocusOnGarage(station);
+                MoveCamera(new Vector3(zoomVisibleCells * config.CellSizeMeters * .24f, 0f, 0f));
+            }
+        }
+
+        private void ShowUnitLocation(Unit unit)
+        {
+            followTarget = null;
+            float size = config.CellSizeMeters;
+            var point = gridRenderer.transform.TransformPoint(new Vector3(unit.Position.x * size, 0f, unit.Position.y * size));
+            float offset = openedStation >= 0 ? zoomVisibleCells * size * .24f : 0f;
+            cameraFocus = new Vector3(point.x + offset, gridRenderer.transform.position.y, point.z);
+            ApplyCamera();
+        }
+
+        private bool ReturnHudTruck(FireTruck truck, FireStation station = null)
+        {
+            station ??= truck.StorageStation;
+            if (truck.Lost || truck.IsStored || station == null || truck.StorageStation != station) return false;
+            truck.OrderReturnToStation(grid, config);
+            return true;
+        }
+
+        private void ReturnHudSelection()
+        {
+            bool issued = false;
+            foreach (Unit unit in unitManager.Selected)
+                if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
+            if (issued) ReportUnitOrder("소방서로 복귀");
+        }
+
+        private int ReturnHudStationTrucks(int index)
+        {
+            FireStation station = HudStation(index);
+            if (station == null) return 0;
+            int count = 0;
+            foreach (FireTruck truck in unitManager.Trucks)
+                if (ReturnHudTruck(truck, station)) count++;
+            if (count > 0) ReportUnitOrder("소방서로 복귀");
+            return count;
+        }
+
+        private bool TransferHudTruck(int truck, int station)
+        {
+            bool changed = AssignStationTruck(truck, station);
+            stationNotice = shopMessage;
+            if (changed) { pendingTransfer = -1; bringTruck = false; }
+            return changed;
+        }
+
+        private bool BuyHudTruck(int station)
+        {
+            session.SyncShopYear();
+            return session.TryBuyTruckForStation(station, out stationNotice);
+        }
+    }
+}
