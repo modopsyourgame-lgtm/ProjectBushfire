@@ -512,10 +512,10 @@ namespace Bushfire.Game
         /// 판이 <b>Active</b>이면 아직 아니다. 판 중간에 계절이 바뀌면 점수
         /// 정산이 이상해진다(E1).
         /// </summary>
-        public bool WinterDue =>
-            Season.IsFireSeason && Season.Expired
-            && (Phase == MissionPhase.Standby
-                || (Phase == MissionPhase.Report && GraceExpired));
+        public bool WinterDue => IsWinterDue(GraceExpired);
+
+        private bool IsWinterDue(bool reportDone) =>
+            Season.IsFireSeason && Season.Expired && (Phase == MissionPhase.Standby || reportDone);
 
         /// <summary>여름으로 넘어갈 때다. 겨울은 기다릴 판이 없어 창이 닫히면 끝이다.</summary>
         public bool SummerDue => Phase == MissionPhase.OffSeason && Season.Expired;
@@ -531,11 +531,12 @@ namespace Bushfire.Game
         /// 러너와 벤치가 같은 함수를 지난다. 판단을 두 곳에 두면 한쪽만
         /// 고쳐지는 날이 온다.
         /// </summary>
-        public CalendarStep TryAdvanceCalendar()
+        public CalendarStep TryAdvanceCalendar(bool skipReportGrace = false)
         {
-            if (WinterDue) { BeginOffSeason(); return CalendarStep.EnterOffSeason; }
+            bool reportDone = GraceExpired || (skipReportGrace && Phase == MissionPhase.Report);
+            if (IsWinterDue(reportDone)) { BeginOffSeason(); return CalendarStep.EnterOffSeason; }
             if (SummerDue) { BeginFireSeason(); return CalendarStep.EnterFireSeason; }
-            if (GraceExpired) { BeginNextFire(); return CalendarStep.NextFire; }
+            if (reportDone) { BeginNextFire(); return CalendarStep.NextFire; }
             return CalendarStep.None;
         }
 

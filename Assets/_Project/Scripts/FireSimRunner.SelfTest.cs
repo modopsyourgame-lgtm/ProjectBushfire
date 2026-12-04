@@ -121,6 +121,13 @@ namespace Bushfire
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
 
+            if (selfTestMode == "continuous-flow")
+            {
+                VerifyContinuousFlow(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "shots" || selfTestMode == "receipt-ui")
             {
                 yield return ShotsRoutine(log);
@@ -317,6 +324,91 @@ namespace Bushfire
             if (selfTestMode == "write" && File.Exists(keep)) File.Copy(keep, SaveService.SavePath, true);
 
             SelfTestFinish(log, ok);
+        }
+
+        private void VerifyContinuousFlow(Action<bool, string> check)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            void EnterFirstFire()
+            {
+                session.ReplaceMission(20261126);
+                for (int i = 0; i < 500 && mission.Phase == MissionPhase.Standby; i++)
+                    TickOnce(config.TickInterval);
+            }
+
+            void TryBothPanels(MissionPhase expected)
+            {
+                foreach (bool management in new[] { false, true })
+                {
+                    paused = true;
+                    timeScaleIndex = 2;
+                    OpenShop(management);
+                    float clock = mission.PhaseClockSeconds;
+                    AdvanceSimulation(0.4f);
+                    check(mission.Phase == expected && shopOpen && ManagingStations == management &&
+                          !paused && SpeedLocked && CurrentTimeScale == 1f &&
+                          mission.PhaseClockSeconds > clock, $"{expected}에서 패널 열림·시계 진행·1배속 잠금 ({management})");
+                    CloseShop();
+                    check(paused && timeScaleIndex == 2 && !SpeedLocked, $"{expected}에서 원래 배속과 정지 상태 복귀 ({management})");
+                    paused = false;
+                }
+            }
+
+            StartNewGame();
+            TryBothPanels(MissionPhase.Standby);
+            profile.Earn(60000f);
+            BuyGarageFromPanel(session.GarageSites[0].Cell);
+            check(profile.Garages.Count == 1 && unitManager.Stations.Count == 1 &&
+                  AssignStationTruck(0, 1), "발화 대기 중 구매·재배정은 다음 편성에 반영");
+            EnterFirstFire();
+            check(mission.Phase == MissionPhase.Active, "실제 발화에 도달");
+            TryBothPanels(MissionPhase.Active);
+
+            grid.ResetForNextFire();
+            int previous = mission.MissionIndex;
+            check(TickOnce(config.TickInterval) == CalendarStep.NextFire &&
+                  mission.Phase == MissionPhase.Standby && mission.PhaseClockSeconds == 0f &&
+                  mission.MinutesUntilIgnition == config.IgnitionIntervalGameMinutes &&
+                  mission.MissionIndex == previous + 1 && !SpeedLocked && CurrentTimeScale > 1f,
+                  "정산한 틱에 기존 길이의 발화 대기로 전환하고 배속 잠금을 풀어 둔다");
+            check(session.Capture()?.version == GameSnapshot.CurrentVersion && unitManager.Stations.Count == 2 &&
+                  unitManager.Trucks[0].StorageStation == unitManager.Stations[1], "저장 형식 유지 및 다음 편성 적용");
+
+            var messages = GetType().GetField("incidentReceipts", flags)?.GetValue(this) as System.Collections.IList;
+            var visibleCount = GetType().GetMethod("VisibleReceiptCount", flags);
+            var openReceipt = GetType().GetMethod("OpenIncidentReceipt", flags);
+            bool visible = false, expired = false, opened = false, lifetime = false;
+            if (messages?.Count == 1 && visibleCount != null && openReceipt != null)
+            {
+                object receipt = messages[0];
+                double until = (double)receipt.GetType().GetField("VisibleUntil").GetValue(receipt);
+                lifetime = (double)GetType().GetField("ReceiptToastSeconds", flags | BindingFlags.Static)
+                    .GetRawConstantValue() == 8d;
+                visible = (int)visibleCount.Invoke(this, new object[] { until - 0.001 }) == 1;
+                expired = (int)visibleCount.Invoke(this, new object[] { until }) == 0;
+                openReceipt.Invoke(this, new object[] { 0 });
+                opened = (int)GetType().GetField("selectedReceipt", flags).GetValue(this) == 0;
+            }
+            check(lifetime && visible && expired && opened && messages.Count == 1, "8초 뒤 알림만 사라지고 보관함에서 영수증을 연다");
+
+            StartNewGame();
+            EnterFirstFire();
+            mission.Season.ImportState(Season.Fire, 1, mission.Season.WindowGameMinutes);
+            grid.ResetForNextFire();
+            previous = mission.MissionIndex;
+            check(TickOnce(config.TickInterval) == CalendarStep.EnterOffSeason &&
+                  mission.Phase == MissionPhase.OffSeason && mission.MissionIndex == previous && !SpeedLocked,
+                  "여름 종료 후 통제 시 겨울 진입이 다음 화재보다 먼저다");
+            TryBothPanels(MissionPhase.OffSeason);
+
+            StartNewGame();
+            GameSnapshot oldReport = session.Capture();
+            oldReport.calendar.phase = (int)MissionPhase.Report;
+            oldReport.calendar.phaseClock = 2f;
+            SaveService.Save(oldReport);
+            ContinueGame();
+            check(mission.Phase == MissionPhase.Standby && mission.MissionIndex == oldReport.calendar.missionIndex + 1 &&
+                  messages?.Count == 0 && !SpeedLocked, "이전 정산 저장을 유예 없이 발화 대기로 열며 메시지는 저장하지 않는다");
         }
 
         private void VerifyFireTransition(Action<bool, string> check)

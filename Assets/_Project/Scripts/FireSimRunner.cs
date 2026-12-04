@@ -109,6 +109,10 @@ namespace Bushfire
         private bool activeShopWasPaused;
         private bool ManagingStations => shopOpen && stationManagementOpen;
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
+        private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
+            !grid.MeasurementMode && (selfTestMode == null || selfTestMode == "continuous-flow");
+        private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
+        private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
         private int truckToReassign = -1;
         private int stationSelectedTruck = -1;
@@ -196,7 +200,8 @@ namespace Bushfire
         /// 유예는 <b>시뮬 초</b>다. 재개한 정산은 선택한 배속과 관계없이 1배속으로
         /// 흐르며, 유예 45시뮬초 동안 달력은 18게임분 간다(Fire Time Scale 24 기준).
         /// </summary>
-        private bool SpeedLocked => mission != null && (mission.Phase == MissionPhase.Report || ShopDuringFire);
+        private bool SpeedLocked => mission != null &&
+            (ShopLocksTime || (!ContinuousIncidentPlay && mission.Phase == MissionPhase.Report));
 
         /// <summary>표시와 명령 자동 감속에 쓰는 상대 배속. 일시정지면 0.</summary>
         private float CurrentTimeScale
@@ -663,15 +668,18 @@ namespace Bushfire
         /// </summary>
         private CalendarStep TickOnce(float step)
         {
-            CalendarStep calendarStep = session.Advance(step, UnitPoseRetention);
+            bool continuous = ContinuousIncidentPlay;
+            CalendarStep calendarStep = session.Advance(step, UnitPoseRetention,
+                continuous ? (publishReceipt ??= PublishIncidentReceipt) : null);
             if (calendarStep == CalendarStep.None) return calendarStep;
 
-            SyncRenderAfterRebuild();
+            SyncRenderAfterRebuild(keepShop: continuous && shopOpen && calendarStep != CalendarStep.EnterFireSeason);
             OnCalendarStep(calendarStep);
             return calendarStep;
         }
 
         private System.Action<Unit, Unit> retainHeading;
+        private System.Action publishReceipt;
         private System.Action<Unit, Unit> UnitPoseRetention =>
             measuring || performanceRunning || grid.MeasurementMode || gridRenderer == null
                 ? null : (retainHeading ??= gridRenderer.UnitModels.RetainHeading);
@@ -799,7 +807,8 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
-            if (!performanceRunning && mission.Phase == MissionPhase.Active && DrawActiveShopButtons()) return;
+            if (ShowsShopButtons && DrawActiveShopButtons()) return;
+            if (ContinuousIncidentPlay && DrawIncidentMessages()) return;
 
             if (shopOpen)
             {
@@ -818,7 +827,8 @@ namespace Bushfire
 
             GUILayout.BeginArea(new Rect(10f, 10f, 280f, StatsPanelHeight), GUI.skin.box);
             GUILayout.Label(SpeedLocked
-                ? paused ? "배속   ▮▮ 일시정지 — Space 또는 메뉴의 계속으로 재개" : "배속   1x 고정 — 정산 유예 중"
+                ? paused ? "배속   ▮▮ 일시정지 — Space 또는 메뉴의 계속으로 재개" :
+                    ShopLocksTime ? "배속   1x 고정 — 상점 열림" : "배속   1x 고정 — 정산 유예 중"
                 : paused
                     ? "배속   ▮▮ 일시정지 — 명령 가능"
                     : $"배속   {CurrentTimeScale:F0}x");
@@ -972,15 +982,21 @@ namespace Bushfire
             GUILayout.Label("대원에게 방화선을 시켜 두면 계절을 넘어 남는다.");
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("상점", GUILayout.Height(26f))) OpenShop();
-            if (GUILayout.Button("기지 관리", GUILayout.Height(26f))) OpenShop(manageStations: true);
+            if (!ContinuousIncidentPlay)
+            {
+                if (GUILayout.Button("상점", GUILayout.Height(26f))) OpenShop();
+                if (GUILayout.Button("기지 관리", GUILayout.Height(26f))) OpenShop(manageStations: true);
+            }
             GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
         }
 
         /// <summary>결과 화면. 다 못 껐어도 지킨 만큼이 점수로 남는다.</summary>
-        private void DrawReport() => DrawReceipt();
+        private void DrawReport()
+        {
+            if (!ContinuousIncidentPlay) DrawReceipt();
+        }
 
         private static Rect ActiveShopButtonsRect() => new(Screen.width - 264f, 12f, 252f, 34f);
 
@@ -1001,8 +1017,9 @@ namespace Bushfire
 
         private void OpenShop(bool manageStations = false)
         {
+            CloseMessageArchive();
             storedTruckListStation = null;
-            if (!shopOpen && mission.Phase == MissionPhase.Active)
+            if (!shopOpen && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active))
             {
                 activeShopWasPaused = paused;
                 paused = false;
@@ -1018,7 +1035,7 @@ namespace Bushfire
         private void CloseShop()
         {
             storedTruckListStation = null;
-            if (ShopDuringFire && activeShopWasPaused) paused = true;
+            if (ShopLocksTime && activeShopWasPaused) paused = true;
             activeShopWasPaused = false;
             if (ManagingStations)
             {
@@ -1103,7 +1120,7 @@ namespace Bushfire
             // "다음 화재로"는 여름 정산에서만 뜬다. 겨울에 누르면 계절을
             // 건너뛰게 되고, 그건 달력을 UI에서 넘기는 것이라 TryAdvanceCalendar
             // 하나가 달력을 쥔다는 규칙이 깨진다.
-            if (mission.Phase == MissionPhase.Report
+            if (!ContinuousIncidentPlay && mission.Phase == MissionPhase.Report
                 && GUILayout.Button("다음 화재로", GUILayout.Height(30f),
                                     GUILayout.Width(160f)))
             {
@@ -1181,7 +1198,7 @@ namespace Bushfire
 
         private void BuyGarageFromPanel(Vector2Int entrance)
         {
-            if (session.TryBuyGarage(entrance, out shopMessage, allowDuringFire: true) && ShopDuringFire)
+            if (session.TryBuyGarage(entrance, out shopMessage, allowDuringSeason: true) && ShopDuringFire)
                 shopMessage = "구매한 소방서는 이번 불에는 나타나지 않습니다. 다음 화재부터 사용할 수 있습니다.";
         }
 
@@ -1535,7 +1552,7 @@ namespace Bushfire
         /// 세션이 판을 새로 세운 뒤 렌더러 · UI 쪽을 맞춘다. 달력이 넘어간 틱(<c>session.Advance</c>)과 불러오기 ·
         /// 버튼 경로가 모두 여기를 지난다.
         /// </summary>
-        private void SyncRenderAfterRebuild()
+        private void SyncRenderAfterRebuild(bool keepShop = false)
         {
             ResetReceipt();
             bool replacedWorld = !ReferenceEquals(config, session.Config) || !ReferenceEquals(gridRenderer.BoundGrid, grid);
@@ -1552,7 +1569,13 @@ namespace Bushfire
             // 새 유닛 매니저가 생겼으므로 이전 판 유닛을 쫓던 카메라 참조를 놓는다.
             followTarget = null;
 
-            CloseShop();
+            if (keepShop)
+            {
+                storedTruckListStation = null;
+                CancelStationSelection();
+                ResetMapPointer();
+            }
+            else CloseShop();
             measuring = false;
             simTime = 0f;
             nextMilestone = 0;
@@ -1638,11 +1661,15 @@ namespace Bushfire
         /// <summary>다 못 껐어도 성과가 보여야 한다. 기획서의 부분 점수제.</summary>
         private void DrawScorePanel()
         {
+            if (ContinuousIncidentPlay && messageArchiveOpen) return;
             int trucksLost = 0;
             foreach (FireTruck truck in unitManager.Trucks) if (truck.Lost) trucksLost++;
 
             const float width = 250f;
-            GUILayout.BeginArea(new Rect(Screen.width - width - 12f, 78f, width, 132f), GUI.skin.box);
+            float top = 78f;
+            if (ContinuousIncidentPlay)
+                top = Mathf.Max(top, ReceiptToastRect(VisibleReceiptCount(Time.realtimeSinceStartupAsDouble)).y);
+            GUILayout.BeginArea(new Rect(Screen.width - width - 12f, top, width, 132f), GUI.skin.box);
             GUILayout.Label("── 성과 ──");
             GUILayout.Label($"진화한 셀     {grid.SuppressedCount}");
             GUILayout.Label($"방화선        {grid.FirebreakCount}셀" +
@@ -2503,7 +2530,15 @@ namespace Bushfire
             Mouse mouse = Mouse.current;
             if (mouse == null || viewCamera == null) return;
 
-            if (ShellBlocksGame || (mission.Phase == MissionPhase.Report && !ManagingStations))
+            if (ShellBlocksGame || (!ContinuousIncidentPlay && mission.Phase == MissionPhase.Report && !ManagingStations))
+            {
+                ResetMapPointer();
+                return;
+            }
+
+            Vector2 screen = mouse.position.ReadValue();
+            Vector2 gui = new(screen.x, Screen.height - screen.y);
+            if (BlocksIncidentHudPointer(gui))
             {
                 ResetMapPointer();
                 return;
@@ -2515,9 +2550,7 @@ namespace Bushfire
                 return;
             }
 
-            Vector2 screen = mouse.position.ReadValue();
-            Vector2 gui = new(screen.x, Screen.height - screen.y);
-            if (shopOpen || (mission.Phase == MissionPhase.Active && ActiveShopButtonsRect().Contains(gui)))
+            if (shopOpen || (ShowsShopButtons && ActiveShopButtonsRect().Contains(gui)))
             {
                 ResetMapPointer();
                 return;
@@ -2719,7 +2752,7 @@ namespace Bushfire
                 rightDragging = false;
             }
 
-            if (ShopPanelRect(true).Contains(gui) || (ShopDuringFire && ActiveShopButtonsRect().Contains(gui)))
+            if (ShopPanelRect(true).Contains(gui) || (ShowsShopButtons && ActiveShopButtonsRect().Contains(gui)))
             {
                 middleDragging = leftDragging = false;
                 lastPanScreen = screen;
@@ -2865,7 +2898,7 @@ namespace Bushfire
 
         private bool AssignStationTruck(int truck, int station)
         {
-            TruckAssignmentResult result = session.AssignTruck(truck, station, allowDuringFire: true);
+            TruckAssignmentResult result = session.AssignTruck(truck, station, allowDuringSeason: true);
             string name = StationTruckName(truck);
             string destination = StationName(station);
             shopMessage = result switch

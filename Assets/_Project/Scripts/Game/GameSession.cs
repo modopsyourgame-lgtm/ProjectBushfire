@@ -75,7 +75,7 @@ namespace Bushfire.Game
         /// 시뮬 한 틱: 격자 → 유닛 → 미션, 그다음 달력. 달력이 넘어가면 판을 새로 세운다(<see cref="RebuildForNewFire"/>).
         /// 러너의 <c>Update</c> 틱 본문과 같은 순서다 — 둘이 갈라지면 프로브가 게임을 못 잰다.
         /// </summary>
-        public CalendarStep Advance(float step, Action<Unit, Unit> retainUnitPose = null)
+        public CalendarStep Advance(float step, Action<Unit, Unit> retainUnitPose = null, Action publishReceipt = null)
         {
             MissionPhase before = Mission.Phase;
 
@@ -88,10 +88,17 @@ namespace Bushfire.Game
             Mission.Tick(step, Grid, Units, Units.Station);
 
             if (before == MissionPhase.Active && Mission.Phase == MissionPhase.Report)
+            {
+                publishReceipt?.Invoke();
                 NotifyCheckpoint(CheckpointReason.FireEnded);
+            }
 
-            // 다음 화재 · 겨울 진입 · 여름 복귀 셋이 같은 관문을 지난다. 판단은 TryAdvanceCalendar 하나에 있다.
-            CalendarStep calendar = Mission.TryAdvanceCalendar();
+            return AdvanceCalendar(publishReceipt != null, retainUnitPose);
+        }
+
+        internal CalendarStep AdvanceCalendar(bool skipReportGrace, Action<Unit, Unit> retainUnitPose = null)
+        {
+            CalendarStep calendar = Mission.TryAdvanceCalendar(skipReportGrace);
             if (calendar == CalendarStep.None) return calendar;
 
             RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null);
@@ -161,9 +168,9 @@ namespace Bushfire.Game
         /// <summary>구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때.</summary>
         public void NotifyCheckpoint(CheckpointReason reason) => Checkpoint?.Invoke(reason);
 
-        public bool TryBuyGarage(Vector2Int entrance, out string message, bool allowDuringFire = false)
+        public bool TryBuyGarage(Vector2Int entrance, out string message, bool allowDuringSeason = false)
         {
-            if (!CanManageStations(out message, allowDuringFire)) return false;
+            if (!CanManageStations(out message, allowDuringSeason)) return false;
             FireStation site = Units.GetGarageSites(Grid).Find(candidate => candidate.Cell == entrance);
             if (site == null)
             {
@@ -195,18 +202,18 @@ namespace Bushfire.Game
             return result == TruckAssignmentResult.Assigned;
         }
 
-        internal TruckAssignmentResult AssignTruck(int truck, int station, bool allowDuringFire = false)
+        internal TruckAssignmentResult AssignTruck(int truck, int station, bool allowDuringSeason = false)
         {
-            if (!CanManageStations(out _, allowDuringFire)) return TruckAssignmentResult.Invalid;
+            if (!CanManageStations(out _, allowDuringSeason)) return TruckAssignmentResult.Invalid;
             TruckAssignmentResult result = Profile.AssignTruck(truck, station, Config);
             if (result == TruckAssignmentResult.Assigned) NotifyCheckpoint(CheckpointReason.StationAssignment);
             return result;
         }
 
-        private bool CanManageStations(out string message, bool allowDuringFire = false)
+        private bool CanManageStations(out string message, bool allowDuringSeason = false)
         {
             bool canManage = Mission.Phase is MissionPhase.Report or MissionPhase.OffSeason ||
-                             (allowDuringFire && Mission.Phase == MissionPhase.Active);
+                             (allowDuringSeason && Mission.Phase is MissionPhase.Active or MissionPhase.Standby);
             message = canManage ? "" : "소방서 관리는 정산과 겨울에 할 수 있다.";
             return canManage;
         }
