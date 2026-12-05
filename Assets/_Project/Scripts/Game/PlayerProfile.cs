@@ -55,6 +55,13 @@ namespace Bushfire.Game
         public int LevelOf(UpgradeKind kind) => kind == UpgradeKind.GarageStation ? garages.Count
             : levels.TryGetValue(kind, out int level) ? level : 0;
 
+        /// <summary>
+        /// 편성에 닿는 변경(구매 · 재배정 · 불러오기)이 있을 때마다 오른다. 저장하지 않는다 — 판 안의 유닛이 어느 편성으로 만들어졌는지
+        /// 비교하는 용도다(<see cref="Bushfire.Units.UnitManager.BuiltFleetRevision"/>). 발화 대기 중에 산 것이 곧 붙을 불에 들어가는지
+        /// 판단하는 유일한 근거라서, 흩어진 변경 지점을 세지 않고 변경 자리에서 직접 올린다.
+        /// </summary>
+        public int FleetRevision { get; private set; }
+
         public IReadOnlyList<Vector2Int> Garages => garages;
         public int GarageIndexAt(Vector2Int entrance) => garages.IndexOf(entrance) + 1;
         public int GarageCapacity => Mathf.Max(1, Mathf.RoundToInt(catalog?.Find(UpgradeKind.GarageStation)?.effectPerLevel ?? 1f));
@@ -82,6 +89,7 @@ namespace Bushfire.Game
 
             if (truck >= truckStations.Length) Array.Resize(ref truckStations, truck + 1);
             truckStations[truck] = station;
+            FleetRevision++;
             return TruckAssignmentResult.Assigned;
         }
 
@@ -179,6 +187,7 @@ namespace Bushfire.Game
 
             Points -= price;
             SpentPoints += price;
+            FleetRevision++;
             if (kind != UpgradeKind.GarageStation) levels[kind] = level + 1;
 
             message = $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} " +
@@ -214,6 +223,7 @@ namespace Bushfire.Game
         /// </summary>
         public void ImportState(ProfileState state)
         {
+            FleetRevision++;
             Points = Sanitize(state.points);
             LifetimePoints = Sanitize(state.lifetimePoints);
             SpentPoints = Sanitize(state.spentPoints);

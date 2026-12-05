@@ -11,7 +11,15 @@ namespace Bushfire
     public partial class FireSimRunner
     {
         private const float HudTopHeight = 42f;
-        private const float HudBottomHeight = 108f;
+
+        // 하단 바 — 버튼이 구역 높이를 채운다. 1080p에서도 720p에서도 같은 픽셀 높이이며(IMGUI는 해상도에 비례하지 않는다)
+        // 바 높이는 「버튼 최소 높이 × 두 줄」에서 거꾸로 정한다 — 버튼을 얇게 만드는 값이 따로 있을 수 없게.
+        private const float HudBarButtonMinHeight = 38f;
+        private const int HudBarButtonRows = 2;
+        private const float HudBarPadding = 10f;
+        private const float HudBarHeaderGap = 4f;
+        private const float HudBottomHeight = HudBarPadding * 2f + HudLine + HudBarHeaderGap +
+            HudBarButtonRows * HudBarButtonMinHeight + (HudBarButtonRows - 1) * HudGap;
         private const int HudMinimumFont = 14;
         private const float HudTopOpacity = 0.72f;
         private const float HudLine = 24f;
@@ -32,6 +40,7 @@ namespace Bushfire
         private string hudTooltip;
         private bool auditHudText;
         private int hudTextCount, hudEllipsisCount;
+        private int hudBottomDrawn;   // 검사 전용 — 하단 바를 끝까지 그린 Repaint 수(그리는 도중 예외가 나면 안 오른다)
         private string hudTextError;
 
         private bool UsesFieldHud => ContinuousIncidentPlay && selfTestMode != "continuous-flow";
@@ -133,7 +142,7 @@ namespace Bushfire
 
         private bool BlocksFieldHudPointer(Vector2 point) => UsesFieldHud &&
             (HudTopRect.Contains(point) || HudBottomRect.Contains(point) ||
-             (openedStation >= 0 && HudStationRect.Contains(point)) || HudScoreRect.Contains(point) ||
+             (openedStation >= 0 && !messageArchiveOpen && HudStationRect.Contains(point)) || HudScoreRect.Contains(point) ||
              (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || BlocksIncidentHudPointer(point));
 
         private bool ToggleHudDebug()
@@ -250,22 +259,66 @@ namespace Bushfire
             HudLabel(HudColumn(row, 1, 2), value, number: true);
         }
 
+        /// <summary>하단 바의 세 구역(내 소방서 · 선택한 유닛 · 전술). 그리기와 검사가 같은 사각형을 쓴다.</summary>
+        private static void HudBarSections(out Rect bases, out Rect selected, out Rect tactics)
+        {
+            Rect row = HudInset(HudBottomRect, HudBarPadding);
+            bases = new Rect(row.x, row.y, row.width * .40f - 10f, row.height);
+            selected = new Rect(row.x + row.width * .40f, row.y, row.width * .24f - 10f, row.height);
+            tactics = new Rect(row.x + row.width * .64f, row.y, row.width * .36f, row.height);
+        }
+
+        /// <summary>
+        /// 구역 안의 버튼 사각형. 버튼은 머리줄 아래에서 구역 아래끝까지를 두 줄로 나눠 채운다(세 칸씩). 두 줄을 넘는 칸 번호는
+        /// 그릴 자리가 없으므로 빈 사각형을 돌려준다 — 바 높이를 늘리지 않고 버튼을 얇게 만들지도 않는다.
+        /// </summary>
+        private static Rect HudBarButton(Rect section, int slot, int columns = 3)
+        {
+            int rowIndex = slot / columns;
+            if (rowIndex >= HudBarButtonRows) return default;
+            float top = HudLine + HudBarHeaderGap;
+            float height = (section.height - top - HudGap * (HudBarButtonRows - 1)) / HudBarButtonRows;
+            var row = new Rect(section.x, section.y + top + rowIndex * (height + HudGap), section.width, height);
+            return HudColumn(row, slot % columns, columns);
+        }
+
+        private readonly struct HudTactic
+        {
+            public readonly string Text;
+            public readonly Action Action;
+            public readonly bool Enabled;
+            public HudTactic(string text, Action action, bool enabled = true) { Text = text; Action = action; Enabled = enabled; }
+        }
+
+        /// <summary>지금 선택으로 하단 바 전술 칸에 놓일 버튼들. 그리는 쪽과 검사가 같은 목록을 읽는다.</summary>
+        private List<HudTactic> HudTactics()
+        {
+            var tactics = new List<HudTactic>();
+            if (HasPointCommand()) tactics.Add(new HudTactic("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point)));
+            if (unitManager.HasTruckSelected)
+            {
+                tactics.Add(new HudTactic("예방 살수 · T", ToggleSprayAim));
+                tactics.Add(new HudTactic("귀소 · 기지 우클릭", ReturnHudSelection));
+            }
+            if (unitManager.HasCrewSelected) tactics.Add(new HudTactic("방화선 · 우드래그", () => SetHudOrder(HudOrder.Firebreak)));
+            if (unitManager.HasLineAircraftSelected) tactics.Add(new HudTactic("선 투하 · 우드래그", () => SetHudOrder(HudOrder.AerialLine)));
+            if (unitManager.Selected.Count > 0) tactics.Add(new HudTactic("긴급 이탈 · X", RetreatSelection));
+            return tactics;
+        }
+
         private void DrawHudBottom()
         {
             HudBackground(HudBottomRect);
-            Rect row = HudInset(HudBottomRect, 10f);
-            var bases = new Rect(row.x, row.y, row.width * .40f - 10f, row.height);
-            var selected = new Rect(row.x + row.width * .40f, row.y, row.width * .24f - 10f, row.height);
-            var tactics = new Rect(row.x + row.width * .64f, row.y, row.width * .36f, row.height);
+            HudBarSections(out Rect bases, out Rect selected, out Rect tactics);
             HudLabel(HudRow(bases, 0f), "내 소방서");
             HudLabel(HudRow(selected, 0f), "선택한 유닛");
             HudLabel(HudRow(tactics, 0f), "전술");
             for (int i = 0; i <= profile.Garages.Count; i++)
             {
                 int index = i;
-                if (HudButton(HudColumn(HudRow(bases, HudLine + (i / 3) * 30f), i % 3, 3),
-                    StoredStationLabel(i), !shopOpen))
-                    OpenHudStation(index, focus: true);
+                Rect button = HudBarButton(bases, i);
+                if (button.width <= 0f) break;
+                if (HudButton(button, StoredStationLabel(i), !shopOpen)) OpenHudStation(index, focus: true);
             }
 
             var units = unitManager.Selected;
@@ -292,22 +345,14 @@ namespace Bushfire
             }
             else HudLabel(HudRow(selected, HudLine), "선택 없음");
 
-            int iButton = 0;
-            void Command(string text, Action action, bool enabled = true)
+            List<HudTactic> commands = HudTactics();
+            for (int slot = 0; slot < commands.Count; slot++)
             {
-                int slot = iButton++;
-                if (HudButton(HudColumn(HudRow(tactics, HudLine + (slot / 3) * 30f), slot % 3, 3),
-                    text, !shopOpen && enabled)) action();
+                Rect button = HudBarButton(tactics, slot);
+                if (button.width <= 0f) break;
+                if (HudButton(button, commands[slot].Text, !shopOpen && commands[slot].Enabled)) commands[slot].Action();
             }
-            if (HasPointCommand()) Command("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point));
-            if (unitManager.HasTruckSelected)
-            {
-                Command("예방 살수 · T", ToggleSprayAim);
-                Command("귀소 · 기지 우클릭", ReturnHudSelection);
-            }
-            if (unitManager.HasCrewSelected) Command("방화선 · 우드래그", () => SetHudOrder(HudOrder.Firebreak));
-            if (unitManager.HasLineAircraftSelected) Command("선 투하 · 우드래그", () => SetHudOrder(HudOrder.AerialLine));
-            if (units.Count > 0) Command("긴급 이탈 · X", RetreatSelection);
+            if (auditHudText && Event.current.type == EventType.Repaint) hudBottomDrawn++;
         }
 
         private bool HasPointCommand()
@@ -456,6 +501,7 @@ namespace Bushfire
             foreach (Unit unit in unitManager.Selected)
                 if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
             if (issued) ReportUnitOrder("소방서로 복귀");
+            else ShowShellToast("돌아갈 소방차가 없습니다");
         }
 
         private int ReturnHudStationTrucks(int index)
@@ -480,7 +526,9 @@ namespace Bushfire
         private bool BuyHudTruck(int station)
         {
             session.SyncShopYear();
-            return session.TryBuyTruckForStation(station, out stationNotice);
+            bool bought = session.TryBuyTruckForStation(station, out stationNotice);
+            stationNotice = Retime(stationNotice);
+            return bought;
         }
     }
 }

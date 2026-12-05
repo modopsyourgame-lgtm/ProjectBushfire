@@ -93,6 +93,13 @@ namespace Bushfire.Game
                 NotifyCheckpoint(CheckpointReason.FireEnded);
             }
 
+            // 발화 대기 중에 한 구매 · 재배정 · 기지 구매는 곧 붙을 불에 넣는다. 달력이 넘어갈 때와 같은 편성 재구성(위치 유지 포함)을
+            // 부르되 지도는 건드리지 않는다 — 방금 붙은 불이 지워지면 안 된다. 편성이 바뀌지 않았으면 아무 일도 안 한다(대기 중 움직인
+            // 유닛의 명령을 헛되이 끊지 않는다). 유예를 없앤 연속 진행(publishReceipt가 있는 호출)에서만 쓴다 — 벤치와 옛 정산 흐름은 그대로다.
+            if (publishReceipt != null && before == MissionPhase.Standby && Mission.Phase == MissionPhase.Active &&
+                Units.BuiltFleetRevision != Profile.FleetRevision)
+                BuildUnits(retainUnitPose);
+
             return AdvanceCalendar(publishReceipt != null, retainUnitPose);
         }
 
@@ -124,9 +131,14 @@ namespace Bushfire.Game
 
         private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose)
         {
-            UnitManager previous = Units;
             Grid.ResetForNextFire();
+            BuildUnits(retainUnitPose);
+        }
 
+        /// <summary>편성(유닛)만 다시 세운다. 지도는 안 건드린다 — 다음 화재 · 겨울 · 여름 복귀는 <see cref="RebuildForNewFire"/>가, 발화 대기 중 변경의 반영은 발화 순간에 이 함수가 부른다.</summary>
+        private void BuildUnits(Action<Unit, Unit> retainUnitPose)
+        {
+            UnitManager previous = Units;
             Units = new UnitManager(Grid, Config, Profile, stationStorage);
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);

@@ -110,7 +110,8 @@ namespace Bushfire
         private bool ManagingStations => shopOpen && stationManagementOpen;
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
-            !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud");
+            !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or
+            "fire-transition" or "garage-storage" or "garage-live-shop");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -671,13 +672,33 @@ namespace Bushfire
         private CalendarStep TickOnce(float step)
         {
             bool continuous = ContinuousIncidentPlay;
+            UnitManager unitsBefore = unitManager;
             CalendarStep calendarStep = session.Advance(step, UnitPoseRetention,
                 continuous ? (publishReceipt ??= PublishIncidentReceipt) : null);
-            if (calendarStep == CalendarStep.None) return calendarStep;
+            if (calendarStep == CalendarStep.None)
+            {
+                // 달력은 안 넘어갔는데 유닛이 새로 세워졌다 = 발화 대기 중에 한 구매 · 재배정을 발화 순간에 편성에 넣었다.
+                if (!ReferenceEquals(unitsBefore, unitManager)) SyncRenderAfterUnitRebuild();
+                return calendarStep;
+            }
 
             SyncRenderAfterRebuild(keepShop: continuous && shopOpen && calendarStep != CalendarStep.EnterFireSeason);
             OnCalendarStep(calendarStep);
             return calendarStep;
+        }
+
+        /// <summary>
+        /// 발화 순간에 편성만 다시 세운 뒤 렌더러 · UI를 새 유닛에 맞춘다. 판을 새로 세우는 <see cref="SyncRenderAfterRebuild"/>와 달리
+        /// 영수증 · 측정 상태 · 열린 패널을 건드리지 않는다 — 이미 시작한 불 위에서 하는 일이라서다.
+        /// </summary>
+        private void SyncRenderAfterUnitRebuild()
+        {
+            gridRenderer.BindUnits(unitManager);
+            followTarget = null;
+            storedTruckListStation = null;
+            if (stationSelectedTruck >= 0 || truckToReassign >= 0) CancelStationSelection();
+            ResetMapPointer();
+            gridRenderer.Refresh();
         }
 
         private System.Action<Unit, Unit> retainHeading;
@@ -1137,10 +1158,20 @@ namespace Bushfire
 
         private static string StationName(int station) => station == 0 ? "본부" : $"소방서 {station}";
 
+        /// <summary>
+        /// 구매 · 재배정이 언제부터 편성에 들어가는지. 발화 대기 중이면 발화 순간에 편성을 다시 세우므로 「이번 화재부터」이고,
+        /// 화재 중이거나 정산 · 겨울이면 「다음 화재부터」다(<see cref="GameSession.Advance"/>).
+        /// </summary>
+        private string ApplyTimingText => mission.Phase == MissionPhase.Standby ? "이번 화재부터" : "다음 화재부터";
+
+        /// <summary>세션 · 프로필이 만든 문구의 「다음 화재부터」를 지금 단계에 맞게 바꾼다.</summary>
+        private string Retime(string message) =>
+            string.IsNullOrEmpty(message) ? message : message.Replace("다음 화재부터", ApplyTimingText);
+
         private void DrawStationManagement()
         {
             GUILayout.Label($"기지 관리 · 보유 포인트 {profile.Points:N0}");
-            GUILayout.Label("구매와 소방차 재배정은 다음 화재부터 적용됩니다.");
+            GUILayout.Label($"구매와 소방차 재배정은 {ApplyTimingText} 적용됩니다.");
             stationManagementScroll = GUILayout.BeginScrollView(stationManagementScroll, GUILayout.Height(300f));
 
             int price = profile.PriceOf(UpgradeKind.GarageStation);
@@ -1202,7 +1233,9 @@ namespace Bushfire
 
         private void BuyGarageFromPanel(Vector2Int entrance)
         {
-            if (session.TryBuyGarage(entrance, out shopMessage, allowDuringSeason: true) && ShopDuringFire)
+            bool bought = session.TryBuyGarage(entrance, out shopMessage, allowDuringSeason: true);
+            shopMessage = Retime(shopMessage);
+            if (bought && ShopDuringFire)
                 shopMessage = "구매한 소방서는 이번 불에는 나타나지 않습니다. 다음 화재부터 사용할 수 있습니다.";
         }
 
@@ -1486,7 +1519,7 @@ namespace Bushfire
         private void DrawShopBody(float listHeight)
         {
             GUILayout.Label($"── 상점 ──      보유 포인트 {profile.Points:N0}");
-            GUILayout.Label("구매한 업그레이드는 다음 화재부터 적용된다.");
+            GUILayout.Label($"구매한 업그레이드는 {ApplyTimingText} 적용된다.");
             GUILayout.Space(6f);
 
             IReadOnlyList<ShopItem> items = shopCatalog != null
@@ -2544,6 +2577,10 @@ namespace Bushfire
             if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
                 ResetMapPointer();
+                // 바 위여도 화면 끝 가장자리 안이면 지도는 밀린다. 클릭 · 휠 · 드래그는 여전히 지도로 안 샌다 —
+                // 버튼을 누르고 있는 동안에는 스크롤하지 않는다(UI를 끌다 지도가 흐르지 않게).
+                if (!mouse.leftButton.isPressed && !mouse.rightButton.isPressed && !mouse.middleButton.isPressed)
+                    HandleEdgeScroll(mouse);
                 return;
             }
 
@@ -2624,8 +2661,16 @@ namespace Bushfire
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
                 {
-                    if (UsesFieldHud && TryGetStationMapHit(screen, gui, includeCandidates: pendingTransfer >= 0, out FireStation baseHit))
+                    if (UsesFieldHud && TryGetStationMapHit(screen, gui, includeCandidates: pendingTransfer >= 0,
+                            out FireStation baseHit, out bool baseByLabel))
                     {
+                        // 기지 사각형 안이어도 보이는 유닛이 클릭 반경 안에 있으면 유닛이 먼저다. 이름표는 항상 기지 패널이고,
+                        // 기지로 보내는 중(pendingTransfer)에는 기지가 목적지라 유닛을 고르지 않는다.
+                        if (pendingTransfer < 0 && !baseByLabel && TrySelectUnitAt(point))
+                        {
+                            FollowSelection();
+                            return;
+                        }
                         int index = baseHit == unitManager.Station ? 0 : profile.GarageIndexAt(baseHit.Cell);
                         if (pendingTransfer >= 0)
                         {
@@ -2639,8 +2684,13 @@ namespace Bushfire
                         else OpenHudStation(index, focus: false);
                         return;
                     }
-                    if (TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station))
+                    if (TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station, out bool stationByLabel))
                     {
+                        if (!stationByLabel && TrySelectUnitAt(point))
+                        {
+                            FollowSelection();
+                            return;
+                        }
                         storedTruckListStation = station;
                         unitManager.SelectStoredTrucks(station);
                         followTarget = null;
@@ -2805,9 +2855,21 @@ namespace Bushfire
             else AssignGarageSelection(target);
         }
 
-        private bool TryGetStationMapHit(Vector2 screen, Vector2 gui, bool includeCandidates, out FireStation target)
+        /// <summary>클릭한 자리에서 보이는 유닛을 고른다(숨은 차는 대상이 아니다). 고른 게 있으면 참.</summary>
+        private bool TrySelectUnitAt(Vector2 point)
+        {
+            unitManager.SelectAt(point, unitPickRadiusCells);
+            return unitManager.Selected.Count > 0;
+        }
+
+        private bool TryGetStationMapHit(Vector2 screen, Vector2 gui, bool includeCandidates, out FireStation target) =>
+            TryGetStationMapHit(screen, gui, includeCandidates, out target, out _);
+
+        /// <param name="viaLabel">이름표를 눌러 닿았으면 참, 건물 · 본부 사각형으로 닿았으면 거짓.</param>
+        private bool TryGetStationMapHit(Vector2 screen, Vector2 gui, bool includeCandidates, out FireStation target, out bool viaLabel)
         {
             target = null;
+            viaLabel = true;
             if (TryGetStationLabel(unitManager.Station, out Rect mainLabel, StoredStationLabelWidth) && mainLabel.Contains(gui))
             {
                 target = unitManager.Station;
@@ -2825,6 +2887,7 @@ namespace Bushfire
                 return true;
             }
 
+            viaLabel = false;
             Ray ray = viewCamera.ScreenPointToRay(screen);
             for (int i = firstGarage; i < sites.Count; i++)
             {
@@ -2856,9 +2919,11 @@ namespace Bushfire
         private string ReturnSelectedTrucks(FireStation station)
         {
             bool returned = false;
+            bool others = false;
             string refusal = null;
             foreach (Unit unit in unitManager.Selected)
             {
+                if (unit is not FireTruck) { others |= !unit.Lost; continue; }
                 if (unit is not FireTruck { Lost: false, StorageStation: not null } truck) continue;
                 if (truck.StorageStation == station)
                 {
@@ -2871,6 +2936,7 @@ namespace Bushfire
                 }
             }
             if (refusal != null) ShowShellToast(refusal, error: true);
+            else if (others) ShowShellToast("소방차만 기지로 돌아갑니다");
             return returned ? "소방서로 복귀" : null;
         }
 
@@ -2903,7 +2969,7 @@ namespace Bushfire
             {
                 TruckAssignmentResult.SameStation => $"{name}는 이미 {destination} 소속입니다",
                 TruckAssignmentResult.Full => $"{destination}은 자리가 없습니다 ({profile.TrucksAtStation(station, config)}/{profile.GarageCapacity}대). 다른 소방서를 누르세요",
-                TruckAssignmentResult.Assigned => $"{name} → {destination} (다음 화재부터)",
+                TruckAssignmentResult.Assigned => $"{name} → {destination} ({ApplyTimingText})",
                 _ => "소방차와 보유 기지를 선택해 주세요.",
             };
             return result == TruckAssignmentResult.Assigned;

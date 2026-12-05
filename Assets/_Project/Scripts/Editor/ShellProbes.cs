@@ -607,6 +607,7 @@ namespace Bushfire.EditorTools
                 ["LifetimePoints"] = "저장: profile.lifetimePoints",
                 ["SpentPoints"] = "저장: profile.spentPoints",
                 ["CurrentYear"] = "비저장: 계절 시계에서 파생(GameSession.SyncShopYear)",
+                ["FleetRevision"] = "비저장: 편성이 바뀌었는지 비교하는 카운터(유닛이 어느 편성으로 만들어졌는지)",
             },
             [typeof(YearLedger)] = new()
             {

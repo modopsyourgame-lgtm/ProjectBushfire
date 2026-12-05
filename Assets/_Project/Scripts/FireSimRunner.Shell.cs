@@ -523,6 +523,7 @@ namespace Bushfire
         private bool BuyItem(ShopItem item)
         {
             bool bought = profile.TryBuy(item.kind, out shopMessage);
+            shopMessage = Retime(shopMessage);
             Debug.Log($"[상점] {shopMessage}");
 
             // 정산 중 · 겨울 구매는 마지막 자동 저장 뒤에 생긴다 — 산 즉시 체크포인트.

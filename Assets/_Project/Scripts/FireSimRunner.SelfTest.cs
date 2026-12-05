@@ -128,6 +128,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "field-flow")
+            {
+                yield return VerifyFieldFlow(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "continuous-flow")
             {
                 VerifyContinuousFlow(Check);
@@ -160,12 +167,6 @@ namespace Bushfire
             if (selfTestMode == "garage-camera")
             {
                 yield return VerifyGarageCamera(Check);
-                SelfTestFinish(log, ok);
-                yield break;
-            }
-            if (selfTestMode == "garage-map-assign")
-            {
-                yield return VerifyGarageMapAssignment(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -464,13 +465,14 @@ namespace Bushfire
             previous.Truck.DrainForTest();
             previous.Truck.OrderMove(previous.Truck.CurrentCell + Vector2Int.right, null, 0f);
             typeof(Unit).GetProperty(nameof(Unit.Lost)).SetValue(previous.Trucks[1], true);
-            SetPhase(MissionPhase.Report, 0f);
-            check(session.TryBuyGarage(session.GarageSites[0].Cell, out _) &&
-                  session.TryAssignTruck(2, 1, out _) && profile.TryBuy(UpgradeKind.ExtraTruck, out _),
-                  "정산에서 차고 구매·재배정·차량 증차");
+            // 연속 진행: 정산 화면 · 유예가 없다. 발화 대기 중의 구매 · 재배정은 곧 발화로 편성에 들어가지만, 이 검사는 불이
+            // 끝나는 전환 경로(통제 → 영수증 → 같은 틱 다음 화재)를 보므로 구매 뒤 불을 바로 끝낸다.
+            check(session.TryBuyGarage(session.GarageSites[0].Cell, out _, allowDuringSeason: true) &&
+                  AssignStationTruck(2, 1) && profile.TryBuy(UpgradeKind.ExtraTruck, out _),
+                  "화재 사이에 차고 구매·재배정·차량 증차");
 
-            check(TickOnce(config.TickInterval) == CalendarStep.NextFire && previous != unitManager,
-                  "정산 유예 만료로 다음 불의 편성을 새로 생성한다");
+            check(FinishFireNow() == CalendarStep.NextFire && previous != unitManager,
+                  "불 통제 → 같은 틱에 다음 불의 편성을 새로 생성한다 (정산 유예 없음)");
             check(unitManager.Trucks[0].Position == previous.Trucks[0].Position &&
                   unitManager.Crew.Position == previous.Crew.Position &&
                   unitManager.Dozers.Count > 0 && unitManager.Dozers[0].Position == previous.Dozers[0].Position &&
@@ -494,10 +496,9 @@ namespace Bushfire
 
             Vector2 field = new(32.5f, 34.5f);
             unitManager.Trucks[2].Position = field;
-            SetPhase(MissionPhase.Report, 0f);
-            StartNextFire();
-            check(unitManager.Trucks[2].Position == field && unitManager.Trucks[2].RouteStart == unitManager.Trucks[2].CurrentCell,
-                  "다음 화재 버튼도 현장 좌표와 현장 출발 경로를 유지한다");
+            check(FinishFireNow() == CalendarStep.NextFire &&
+                  unitManager.Trucks[2].Position == field && unitManager.Trucks[2].RouteStart == unitManager.Trucks[2].CurrentCell,
+                  "연달아 이어지는 다음 불도 현장 좌표와 현장 출발 경로를 유지한다");
 
             GameSnapshot save = session.Capture();
             using (var benchmark = new GameSession(config, session.Catalog, session.IgnitionSeed))
@@ -519,59 +520,46 @@ namespace Bushfire
 
             Vector2 stationPosition = unitManager.Truck.Position;
             unitManager.Truck.Position += Vector2.right * 12f;
-            SetPhase(MissionPhase.Report, mission.Season.WindowGameMinutes);
-            check(TickOnce(config.TickInterval) == CalendarStep.EnterOffSeason &&
-                  unitManager.Truck.Position == stationPosition, "겨울 진입은 기지 재배치");
+            check(FinishFireNow(summerWindowClosed: true) == CalendarStep.EnterOffSeason &&
+                  unitManager.Truck.Position == stationPosition, "여름 창이 닫힌 뒤 불이 끝나면 겨울 진입은 기지 재배치");
             unitManager.Truck.Position += Vector2.right * 12f;
             SetPhase(MissionPhase.OffSeason, mission.Season.WindowGameMinutes);
             check(TickOnce(config.TickInterval) == CalendarStep.EnterFireSeason &&
                   unitManager.Truck.Position == stationPosition, "여름 진입은 기지 재배치");
         }
 
-        private void ExpireTestReport()
-        {
-            CalendarState calendar = session.Capture().calendar;
-            calendar.phase = (int)MissionPhase.Report;
-            calendar.phaseClock = config.ReportGraceSeconds;
-            calendar.armed = false;
-            mission.ImportCheckpoint(calendar);
-        }
-
         private IEnumerator VerifyGarageStorage(Action<bool, string> check)
         {
             StartNewGame();
             profile.Earn(60000f);
-            ExpireTestReport();
             var site = session.GarageSites[0];
             var other = session.GarageSites[1];
-            bool ready = session.TryBuyGarage(site.Cell, out _) && session.TryBuyGarage(other.Cell, out _) &&
-                         session.TryAssignTruck(0, 1, out _) && session.TryAssignTruck(1, 1, out _);
+            bool ready = session.TryBuyGarage(site.Cell, out _, allowDuringSeason: true) &&
+                         session.TryBuyGarage(other.Cell, out _, allowDuringSeason: true) &&
+                         AssignStationTruck(0, 1) && AssignStationTruck(1, 1);
             check(ready, "차고 2곳과 구매 차고 소속 차량 2대를 준비했다");
             if (!ready) yield break;
-            StartNextFire();
+            RebuildForNewFire();
+            HoldMission();
             paused = true;
             FocusOnGarage(site);
 
             var truck = unitManager.Trucks[0];
             var wing = unitManager.Trucks[1];
             var headquartersTruck = unitManager.Trucks[2];
-            PropertyInfo stored = typeof(FireTruck).GetProperty("IsStored");
-            bool IsStored(FireTruck vehicle) => stored != null && (bool)stored.GetValue(vehicle);
+            bool IsStored(FireTruck vehicle) => vehicle.IsStored;
             Vector2 ScreenAt(Vector3 world) => viewCamera.WorldToScreenPoint(world);
-            Vector2 LabelAt(FireStation station) => ScreenAt(GarageWorldPosition(station) + Vector3.up * 6f) + new Vector2(0f, 14f);
+            Vector2 LabelAt(FireStation station)
+            {
+                // 실제 그려지는 이름표 자리 — 월드 위치를 거꾸로 추정하지 않는다.
+                return TryGetStationLabel(station, out Rect rect, StoredStationLabelWidth)
+                    ? new Vector2(rect.center.x, Screen.height - rect.center.y)
+                    : ScreenAt(GarageWorldPosition(station) + Vector3.up * 6f);
+            }
             Vector2 MapAt(Vector2 position) => ScreenAt(gridRenderer.transform.TransformPoint(new Vector3(
                 position.x * config.CellSizeMeters, gridRenderer.SurfaceHeightAtGrid(position.x, position.y),
                 position.y * config.CellSizeMeters)));
-            MethodInfo text = typeof(FireSimRunner).GetMethod("StoredStationLabel", BindingFlags.Instance | BindingFlags.NonPublic);
-            string Label(int station) => text?.Invoke(this, new object[] { station }) as string;
-            MethodInfo list = typeof(FireSimRunner).GetMethod("TryStoredTruckList", BindingFlags.Instance | BindingFlags.NonPublic);
-            bool ListRect(out Rect rect)
-            {
-                var args = new object[] { default(Rect) };
-                bool opened = (bool?)list?.Invoke(this, args) == true;
-                rect = (Rect)args[0];
-                return opened;
-            }
+            string Label(int station) => StoredStationLabel(station);
 
             unitManager.SelectAt(truck.Position, 0.15f);
             check(IsStored(truck) && IsStored(wing) && IsStored(headquartersTruck) &&
@@ -589,21 +577,14 @@ namespace Bushfire
             {
                 yield return GarageMouseFrame(mouse, new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
                 FocusOnGarage(site);
-                Vector2 building = ScreenAt(GarageWorldPosition(site) + Vector3.up * 2f);
-                Vector3 focus = cameraFocus;
-                bool hitBuilding = gridRenderer.GarageBuildingContainsRay(site, viewCamera.ScreenPointToRay(building));
-                yield return GarageClick(mouse, building);
-                check(unitManager.Selected.Count == 2 && unitManager.IsSelected(truck) && unitManager.IsSelected(wing),
-                    $"차고 건물 클릭으로 보관 차량 전부 선택 (건물 광선 {hitBuilding}, 카메라 고정 {cameraFocus == focus})");
-                bool opened = ListRect(out Rect bounds);
-                check(opened, "선택한 차고에 차량 이름 목록이 열린다");
-                if (opened)
-                {
-                    Vector2 row = new(bounds.center.x, Screen.height - bounds.yMin - 18f);
-                    yield return GarageClick(mouse, row);
-                }
-                check(unitManager.Selected.Count == 1 && unitManager.IsSelected(truck), "목록의 첫 차량을 클릭하면 그 차량만 선택");
+                yield return null;
+                yield return null;
+                // 현재 화면: 이름표 클릭 = 오른쪽 기지 패널 + 그 기지 보관 차량 전부 선택(옛 이름 목록 팝업은 없다).
+                yield return GarageClick(mouse, LabelAt(site));
+                check(openedStation == 1 && unitManager.Selected.Count == 2 && unitManager.IsSelected(truck) && unitManager.IsSelected(wing),
+                    $"기지 이름표 클릭으로 기지 패널이 열리고 보관 차량 전부 선택 (패널 {openedStation} · 선택 {unitManager.Selected.Count})");
 
+                unitManager.SelectOnly(truck);
                 Vector2 entrance = truck.Position;
                 Vector2 command = MapAt(site.Center + Vector2.right * 5f);
                 yield return GarageClick(mouse, command, MouseButton.Right);
@@ -613,10 +594,12 @@ namespace Bushfire
                     "출동 명령 직후 입구에서 모델이 다시 보이고 대기 대수가 내려간다");
                 for (int i = 0; i < 80; i++) unitManager.Tick(config.TickInterval, grid);
                 check(truck.Position != entrance, "출동 차량이 입구에서 실제로 이동한다");
+                for (int i = 0; i < 800 && truck.HasOrderTarget; i++) unitManager.Tick(config.TickInterval, grid);
 
+                // 연속 진행: 불이 끝나면(통제 → 같은 틱 다음 화재) 현장 차는 현장에, 보관 차는 숨겨진 채 이어진다.
                 Vector2 field = truck.Position;
-                ExpireTestReport();
-                StartNextFire();
+                check(FinishFireNow() == CalendarStep.NextFire, "불이 끝나면 같은 틱에 다음 화재 편성으로 넘어간다");
+                HoldMission();
                 truck = unitManager.Trucks[0];
                 wing = unitManager.Trucks[1];
                 check(truck.Position == field && !IsStored(truck) && IsStored(wing),
@@ -624,24 +607,23 @@ namespace Bushfire
 
                 unitManager.SelectOnly(truck);
                 FocusOnGarage(other);
+                yield return null;
+                yield return null;
                 yield return GarageClick(mouse, LabelAt(other), MouseButton.Right);
                 check(truck.Position == field && !truck.HasOrderTarget && !IsStored(truck) &&
                       toastText == $"{truck.Name}는 소방서 1 소속입니다. 소속 기지만 들어갈 수 있습니다",
                     "다른 기지의 이름표를 우클릭해도 이동하지 않는다");
                 FocusOnGarage(site);
+                yield return null;
+                yield return null;
                 yield return GarageClick(mouse, LabelAt(site), MouseButton.Right);
-                for (int i = 0; i < 350 && !IsStored(truck); i++) unitManager.Tick(config.TickInterval, grid);
+                for (int i = 0; i < 1200 && !IsStored(truck); i++) unitManager.Tick(config.TickInterval, grid);
                 gridRenderer.Refresh();
                 check(IsStored(truck) && truck.CurrentCell == site.EntranceCell && Label(1) == "소방서 1 · 대기 2대" &&
                       !gridRenderer.UnitModels.TryLastDraw(truck, out _, out _, out _),
                     "소속 기지 이름표로 도로 복귀한 뒤 다시 숨는다");
-                yield return GarageClick(mouse, LabelAt(site));
-                check(ListRect(out _), "이름표 클릭으로도 이름 목록을 연다");
-                yield return GarageClick(mouse, MapAt(site.Center + Vector2.left * 5f));
-                check(!ListRect(out _), "다른 지도 지점을 클릭하면 목록을 닫는다");
-                yield return GarageClick(mouse, LabelAt(site));
                 HandleEscape();
-                check(!ListRect(out _) && !ShellBlocksGame, "Esc가 이름 목록만 닫는다");
+                check(!ShellBlocksGame, "Esc는 게임을 막는 화면을 열지 않는다");
             }
             finally
             {
@@ -655,18 +637,18 @@ namespace Bushfire
             StartNewGame();
             session.ReplaceMission(20261126);
             profile.Earn(60000f);
-            ExpireTestReport();
             var sites = session.GarageSites;
-            bool ready = session.TryBuyGarage(sites[0].Cell, out _) && session.TryBuyGarage(sites[1].Cell, out _) &&
+            bool ready = session.TryBuyGarage(sites[0].Cell, out _, allowDuringSeason: true) &&
+                         session.TryBuyGarage(sites[1].Cell, out _, allowDuringSeason: true) &&
                          profile.TryBuy(UpgradeKind.ExtraTruck, out _);
-            for (int i = 0; i < profile.GarageCapacity; i++) ready &= session.TryAssignTruck(i, 1, out _);
-            StartNextFire();
+            for (int i = 0; i < profile.GarageCapacity; i++) ready &= AssignStationTruck(i, 1);
+            RebuildForNewFire();
             for (int i = 0; i < 500 && mission.Phase == MissionPhase.Standby; i++) TickOnce(config.TickInterval);
             ready &= mission.Phase == MissionPhase.Active;
             check(ready, "구매 차고 두 곳 중 한 곳을 채우고 실제 발화에 도달한다");
             if (!ready) yield break;
 
-            // 표본 화점이 차고와 가까우면 자동 살수로 검증 도중 정산에 들어갈 수 있다.
+            // 표본 화점이 차고와 가까우면 자동 살수로 검증 도중 불이 끝날 수 있다.
             Vector2Int fire = mission.IgnitionCell;
             Vector2 distant = new(fire.x < grid.Width / 2 ? grid.Width - 12.5f : 12.5f,
                                   fire.y < grid.Height / 2 ? grid.Height - 12.5f : 12.5f);
@@ -716,30 +698,20 @@ namespace Bushfire
                 AdvanceSimulation(1f);
                 check(SpeedLocked && mission.ElapsedGameMinutes > time, "진행 중 기지 관리에서도 화재 시간이 흐른다");
 
-                MethodInfo hint = typeof(FireSimRunner).GetMethod("StationManagementHint", BindingFlags.Instance | BindingFlags.NonPublic);
-                string Hint() => hint?.Invoke(this, null) as string;
-                check(Hint() == "옮길 소방차를 목록이나 지도에서 고르세요", "선택 없음 안내");
+                // 화재 중 재배정: 만차 · 같은 기지는 거부하고, 성공은 「다음 화재부터」다.
                 int openTruck = profile.GarageCapacity;
                 string name = unitManager.Trucks[openTruck].Name;
-                SelectStationTruck(openTruck);
-                check(Hint() == $"{name} 선택됨 — 옮길 소방서를 지도에서 누르세요 (취소: Esc·우클릭)", "선택됨 안내");
-                AssignStationSelection(1);
-                check(profile.TruckStationOf(openTruck) == 0 &&
-                      Hint() == "소방서 1은 자리가 없습니다 (3/3대). 다른 소방서를 누르세요", "만차 안내와 변경 거부");
-                AssignGarageSelection(sites[2]);
-                check(profile.TruckStationOf(openTruck) == 0 &&
-                      Hint() == "소방서 3은 아직 사지 않았습니다. 먼저 구매하세요", "미구매 안내와 변경 거부");
-                AssignStationSelection(0);
-                check(profile.TruckStationOf(openTruck) == 0 && Hint() == $"{name}는 이미 본부 소속입니다", "같은 곳 안내와 변경 거부");
-                AssignStationSelection(2);
-                check(profile.TruckStationOf(openTruck) == 2 && Hint() == $"{name} → 소방서 2 (다음 화재부터)", "성공 안내와 다음 화재 배정");
+                check(!AssignStationTruck(openTruck, 1) && profile.TruckStationOf(openTruck) == 0 &&
+                      shopMessage == "소방서 1은 자리가 없습니다 (3/3대). 다른 소방서를 누르세요", "만차 안내와 변경 거부");
+                check(!AssignStationTruck(openTruck, 0) && profile.TruckStationOf(openTruck) == 0 &&
+                      shopMessage == $"{name}는 이미 본부 소속입니다", "같은 곳 안내와 변경 거부");
+                check(AssignStationTruck(openTruck, 2) && profile.TruckStationOf(openTruck) == 2 &&
+                      shopMessage == $"{name} → 소방서 2 (다음 화재부터)", "성공 안내와 다음 화재 배정");
 
                 float points = profile.Points;
                 int price = profile.PriceOf(UpgradeKind.GarageStation);
                 int stationsBefore = unitManager.Stations.Count;
-                MethodInfo buy = typeof(FireSimRunner).GetMethod("BuyGarageFromPanel", BindingFlags.Instance | BindingFlags.NonPublic);
-                if (buy != null) buy.Invoke(this, new object[] { sites[2].Cell });
-                else session.TryBuyGarage(sites[2].Cell, out shopMessage);
+                BuyGarageFromPanel(sites[2].Cell);
                 check(profile.Points == points - price && profile.Garages.Count == stationsBefore &&
                       unitManager.Stations.Count == stationsBefore &&
                       shopMessage.Contains("이번 불에는 나타나지 않습니다"),
@@ -753,11 +725,10 @@ namespace Bushfire
                 CloseShop();
                 check(!SpeedLocked && CurrentTimeScale == original, "진행 중 기지 관리를 닫으면 이전 배속으로 복원한다");
 
-                ExpireTestReportFromActive();
-                check(TickOnce(config.TickInterval) == CalendarStep.NextFire &&
+                check(FinishFireNow() == CalendarStep.NextFire &&
                       unitManager.Stations.Count == stationsBefore + 1 && unitManager.Truck.WaterCapacity > beforeCapacity &&
                       unitManager.Trucks[openTruck].CurrentCell == unitManager.Stations[2].EntranceCell,
-                      "다음 불에 차고·장비 효과·새 배정이 반영된다");
+                      "불이 끝난 다음 불에 차고·장비 효과·새 배정이 반영된다");
             }
             finally
             {
@@ -765,13 +736,6 @@ namespace Bushfire
                 InputSystem.RemoveDevice(keyboard);
                 InputSystem.settings.backgroundBehavior = previousBackground;
             }
-        }
-
-        private void ExpireTestReportFromActive()
-        {
-            // 실제 발화를 한 뒤 판 제한까지 진행해 정산 체크포인트를 얻는다.
-            for (int i = 0; i < 500 && mission.Phase == MissionPhase.Active; i++) TickOnce(config.TickInterval);
-            ExpireTestReport();
         }
 
         private IEnumerator VerifyGarageCamera(Action<bool, string> check)
@@ -824,118 +788,6 @@ namespace Bushfire
             InputSystem.Update();
             mouse.MakeCurrent();
             HandleMouse();
-        }
-
-        private IEnumerator VerifyGarageMapAssignment(Action<bool, string> check)
-        {
-            ContinueGame();
-            var sites = session.GarageSites;
-            bool ready = mission.Phase == MissionPhase.Report && sites.Count >= 3 &&
-                         session.TryBuyGarage(sites[0].Cell, out _) && session.TryBuyGarage(sites[1].Cell, out _) &&
-                         profile.TryBuy(UpgradeKind.ExtraTruck, out _);
-            check(ready, "구매 차고 2곳·미구매 후보지·소방차 4대를 마련했다");
-            if (!ready) yield break;
-            // 진행 중 지도에서 선택하는 두 차량을 본부 앞 현장에 둔다. 보관 차량은 목록에서만 잡힌다.
-            unitManager.Trucks[0].Position += Vector2.left * 4f;
-            unitManager.Trucks[1].Position += Vector2.right * 4f;
-            gridRenderer.Refresh();
-            OpenShop(manageStations: true);
-            yield return null;
-            yield return null;
-
-            // 이전 빌드도 같은 프로브를 돌릴 수 있게 기존 「옮기기」 상태를 대조군으로 삼는다.
-            MethodInfo row = typeof(FireSimRunner).GetMethod("SelectStationTruck", BindingFlags.Instance | BindingFlags.NonPublic);
-            MethodInfo marker = gridRenderer.GetType().GetMethod("TruckMarkerWorldPosition", BindingFlags.Instance | BindingFlags.NonPublic);
-            void SelectRow(int truck)
-            {
-                if (row != null) row.Invoke(this, new object[] { truck });
-                else truckToReassign = truck;
-            }
-
-            bool Selected(int truck) => unitManager.Selected.Count == 1 && unitManager.Selected[0] == unitManager.Trucks[truck];
-            bool Cleared() => unitManager.Selected.Count == 0 && truckToReassign < 0;
-            Vector2 LabelPoint(FireStation site) =>
-                (Vector2)viewCamera.WorldToScreenPoint(GarageWorldPosition(site) + Vector3.up * 6f) + new Vector2(40f, 14f);
-            Vector2 TruckPoint(int index)
-            {
-                if (marker != null)
-                    return viewCamera.WorldToScreenPoint((Vector3)marker.Invoke(gridRenderer, new object[] { unitManager.Trucks[index] }));
-                Vector2 cell = unitManager.Trucks[index].Position;
-                Vector3 point = gridRenderer.transform.TransformPoint(new Vector3(
-                    cell.x * config.CellSizeMeters, gridRenderer.SurfaceHeightAtGrid(cell.x, cell.y),
-                    cell.y * config.CellSizeMeters));
-                return viewCamera.WorldToScreenPoint(point);
-            }
-
-            var previousBackground = InputSystem.settings.backgroundBehavior;
-            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
-            Mouse mouse = InputSystem.AddDevice<Mouse>();
-            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
-            try
-            {
-                yield return GarageMouseFrame(mouse, new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
-                FocusOnGarage(sites[0]);
-                SelectRow(0);
-                check(Selected(0), "목록에서 고른 소방차에 기존 지도 선택 표시를 건다");
-                Vector2 garagePoint = viewCamera.WorldToScreenPoint(GarageWorldPosition(sites[0]));
-                yield return GarageClick(mouse, garagePoint);
-                check(profile.TruckStationOf(0) == 1, $"목록 → 차고 위치 클릭으로 다음 화재 배정을 바꾼다 ({garagePoint}, {shopMessage})");
-                if (profile.TruckStationOf(0) != 1) session.TryAssignTruck(0, 1, out _);
-
-                FocusOnGarage(unitManager.Station);
-                Vector2 truckPoint = TruckPoint(1);
-                yield return GarageClick(mouse, truckPoint);
-                check(Selected(1), $"지도에서 다른 소방차를 클릭하면 선택을 바꾼다 ({truckPoint}, {shopMessage})");
-                yield return GarageClick(mouse, TruckPoint(0));
-                check(Selected(0), "지도에서 소방차를 클릭하면 선택한다");
-                yield return GarageClick(mouse, LabelPoint(unitManager.Station));
-                check(profile.TruckStationOf(0) == 0 && Selected(0), "지도 소방차 → 본부 이름표로 재배정한다");
-
-                for (int truck = 0; truck < profile.GarageCapacity; truck++)
-                    session.TryAssignTruck(truck, 1, out _);
-                int extraTruck = profile.GarageCapacity;
-                SelectRow(extraTruck);
-                FocusOnGarage(sites[0]);
-                yield return GarageClick(mouse, LabelPoint(sites[0]));
-                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "소방서 1은 자리가 없습니다 (3/3대). 다른 소방서를 누르세요",
-                    "만차는 배정을 거부하고 안내한다");
-                FocusOnGarage(sites[2]);
-                yield return GarageClick(mouse, LabelPoint(sites[2]));
-                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == "소방서 3은 아직 사지 않았습니다. 먼저 구매하세요",
-                    "미구매 후보지는 배정을 거부하고 안내한다");
-                FocusOnGarage(unitManager.Station);
-                yield return GarageClick(mouse, LabelPoint(unitManager.Station));
-                check(profile.TruckStationOf(extraTruck) == 0 && shopMessage == $"{StationTruckName(extraTruck)}는 이미 본부 소속입니다",
-                    "같은 기지는 배정을 거부하고 안내한다");
-
-                SelectRow(0);
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
-                InputSystem.Update();
-                keyboard.MakeCurrent();
-                HandleKeys();
-                check(ManagingStations && !ShellBlocksGame && Cleared(), "Esc는 기지 관리 화면에서 선택만 해제한다");
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                InputSystem.Update();
-                shellMode = ShellMode.Playing;
-
-                SelectRow(0);
-                yield return GarageClick(mouse, new Vector2(Screen.width * 0.7f, Screen.height * 0.5f), MouseButton.Right);
-                check(ManagingStations && Cleared(), "우클릭은 선택만 해제한다");
-
-                SelectRow(0);
-                bool selectedBeforeClose = Selected(0);
-                CloseShop();
-                OpenShop(manageStations: true);
-                yield return GarageClick(mouse, LabelPoint(unitManager.Station));
-                check(selectedBeforeClose && Cleared() && profile.TruckStationOf(0) == 1,
-                    "닫고 다시 열면 지도 선택이 해제돼 이름표 클릭으로 배정하지 않는다");
-            }
-            finally
-            {
-                InputSystem.RemoveDevice(keyboard);
-                InputSystem.RemoveDevice(mouse);
-                InputSystem.settings.backgroundBehavior = previousBackground;
-            }
         }
 
         private IEnumerator GarageClick(Mouse mouse, Vector2 position, MouseButton button = MouseButton.Left)

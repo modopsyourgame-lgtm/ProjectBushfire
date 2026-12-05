@@ -140,10 +140,17 @@ namespace Bushfire.Units
         /// <summary>출동한 전 분대 인원(생존 + 순직).</summary>
         public int CrewTotal => CrewAlive + CrewDeaths;
 
+        /// <summary>
+        /// 이 유닛들이 만들어질 때의 <see cref="Game.PlayerProfile.FleetRevision"/>. 지금 프로필의 값과 다르면 그 사이에
+        /// 구매나 재배정이 있었다는 뜻이다(발화 대기 중의 변경을 곧 붙을 불에 반영할지 가르는 근거).
+        /// </summary>
+        public int BuiltFleetRevision { get; }
+
         public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null, bool stationStorage = false)
         {
             this.config = config;
             this.profile = profile;
+            BuiltFleetRevision = profile?.FleetRevision ?? 0;
             pathfinder = new RoadPathfinder(grid);
             Spawn(grid, stationStorage);
 
@@ -205,6 +212,25 @@ namespace Bushfire.Units
 
             SampleCrewExposure();
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
+            if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
+        }
+
+        // 선택한 채 기지를 나갔던 소방차(나간 것을 본 차).
+        private readonly HashSet<FireTruck> selectedAway = new();
+
+        /// <summary>
+        /// 선택한 소방차가 기지에서 나갔다가 돌아와 다시 숨으면 선택에서 뺀다. 기지 버튼으로 보관 차를 골라 둔 상태(숨은 채 선택)는
+        /// 나간 적이 없으므로 그대로다 — 「나간 것을 본 차」만 대상이라 선택하자마자 풀리지 않는다.
+        /// </summary>
+        private void DropReturnedTrucksFromSelection()
+        {
+            if (selectedAway.Count > 0) selectedAway.RemoveWhere(truck => !selected.Contains(truck));
+            for (int i = selected.Count - 1; i >= 0; i--)
+            {
+                if (selected[i] is not FireTruck truck) continue;
+                if (!truck.IsStored) selectedAway.Add(truck);
+                else if (selectedAway.Remove(truck)) selected.RemoveAt(i);
+            }
         }
 
         /// <summary>실행 커버리지용. 대원이 판 방화선 셀 수 합계.</summary>
@@ -1150,7 +1176,7 @@ namespace Bushfire.Units
                 if (oldUnit.Lost) return;
                 if (newUnit is FireTruck truck) truck.RestoreFieldPosition(oldUnit.Position);
                 else newUnit.Position = oldUnit.Position;
-                retainHeading(oldUnit, newUnit);
+                retainHeading?.Invoke(oldUnit, newUnit);
             }
 
             for (int i = 0; i < previous.trucks.Count && i < trucks.Count; i++)

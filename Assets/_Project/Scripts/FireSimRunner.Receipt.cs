@@ -114,7 +114,12 @@ namespace Bushfire
             if (messageArchiveOpen) return MessageArchiveRect().Contains(gui);
             int visible = VisibleReceiptCount(Time.realtimeSinceStartupAsDouble);
             for (int i = 0; i < visible; i++)
-                if (ReceiptToastRect(i).Contains(gui)) return true;
+            {
+                // 그려지는 알림만 클릭을 막는다 — 그리는 쪽(DrawFieldMessages · DrawIncidentMessages)과 같은 잘림 규칙이다.
+                Rect rect = ReceiptToastRect(i);
+                if (rect.yMax > (UsesFieldHud ? HudBottomRect.yMin : Screen.height)) break;
+                if (rect.Contains(gui)) return true;
+            }
             return false;
         }
 
