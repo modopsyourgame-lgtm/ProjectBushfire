@@ -630,6 +630,7 @@ namespace Bushfire.EditorTools
                 ["Units"] = "비저장: 판마다 프로필과 지도에서 다시 만든다(차고 후보지·건물 배치·출입로 포함)",
                 ["IgnitionSeed"] = "저장: calendar.ignitionSeed",
                 ["Checkpoint"] = "비저장: 이벤트",
+                ["FleetPlaced"] = "비저장: 이벤트(새 장비 배치 알림)",
             },
         };
 

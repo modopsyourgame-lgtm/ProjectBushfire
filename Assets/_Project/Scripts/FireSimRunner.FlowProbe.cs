@@ -66,6 +66,8 @@ namespace Bushfire
         /// </summary>
         private void HoldMission(bool armed = false)
         {
+            // 앞 검사가 수천 틱을 돌리는 동안 무작위 발화 시드의 불이 붙어 있을 수 있다(저장 스냅샷은 화재 중에 null이다) — 먼저 대기로 되돌린다.
+            ReturnToStandby();
             mission.Season.ImportState(Season.Fire, 6, 0f);
             CalendarState calendar = session.Capture().calendar;
             calendar.phase = (int)MissionPhase.Standby;
