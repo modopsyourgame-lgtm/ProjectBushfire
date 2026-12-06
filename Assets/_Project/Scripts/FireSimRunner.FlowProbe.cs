@@ -50,6 +50,7 @@ namespace Bushfire
                 FlowStandbyPurchase(check);
                 yield return FlowPlacementNotices(check);
                 yield return FlowStationPanelColors(check);
+                yield return FlowTerrainShadeKey(check, key);
             }
             finally
             {

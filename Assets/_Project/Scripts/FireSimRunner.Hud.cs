@@ -52,7 +52,7 @@ namespace Bushfire
         private static Rect HudStationRect => new(Screen.width - 398f, HudTopHeight + 6f, 392f,
             Mathf.Max(0f, Screen.height - HudTopHeight - HudBottomHeight - 12f));
         private static Rect HudScoreRect => new(10f, HudTopHeight + 6f, 222f, HudLine * 4 + 12f);
-        private static Rect HudDebugRect => new(10f, 166f, 306f, 228f);
+        private static Rect HudDebugRect => new(10f, 166f, 306f, 252f);
         private static Rect HudShopRect
         {
             get
@@ -253,6 +253,7 @@ namespace Bushfire
             HudLabel(HudRow(row, HudLine * 6), $"선택 {unitManager.Selected.Count}개 · {gridRenderer.ViewName}");
             HudLabel(HudRow(row, HudLine * 7), DescribeView());
             HudLabel(HudRow(row, HudLine * 8), DescribeWindNow());
+            HudLabel(HudRow(row, HudLine * 9), $"지형 음영 {gridRenderer.TerrainShadeLevel}/{FireGridRenderer.TerrainShadeLevelCount}단계 · F4");
             DrawCellTooltip();
         }
 

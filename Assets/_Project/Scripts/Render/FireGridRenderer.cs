@@ -85,8 +85,43 @@ namespace Bushfire.Render
         private FireGrid grid;
         public FireGrid BoundGrid => grid;
         // 고도는 지형 생성 때만 바뀌므로 등고선과 일반 화면 음영을 미리 구워 둔다.
-        private static readonly Vector3 TerrainSun = new Vector3(-.6f, .7f, .4f).normalized;
-        private const float TerrainLightStrength = .45f;
+        // 12-07 플레이 확인 「언덕은 잘 구분이 안 감」 — 지형 음영 세 단계(F4로 돌린다). 바뀌는 것은 밝기뿐이다(연료·불·위험 색의 색상은 그대로).
+        //   1 = 12-04 값 그대로(태양 고도 ≈ 43° · 강도 0.45 · 밝기 0.78~1.14)
+        //   2 = 대비를 키우고 해를 낮춘다(고도 ≈ 24° · 강도 0.90 · 밝기 0.62~1.28) — 기본
+        //   3 = 2 + 높을수록 아주 조금 밝게(고도 ±4% · 평균 고도 기준)
+        public readonly struct TerrainShade
+        {
+            public readonly Vector3 Sun;
+            public readonly float Strength, Minimum, Maximum, HeightGain;
+            public TerrainShade(Vector3 sun, float strength, float minimum, float maximum, float heightGain)
+            { Sun = sun.normalized; Strength = strength; Minimum = minimum; Maximum = maximum; HeightGain = heightGain; }
+        }
+
+        public const int TerrainShadeLevelCount = 3;
+        public const int DefaultTerrainShadeLevel = 2;
+        public static TerrainShade TerrainShadeFor(int level) => level switch
+        {
+            1 => new TerrainShade(new Vector3(-.6f, .7f, .4f), .45f, .78f, 1.14f, 0f),
+            3 => new TerrainShade(new Vector3(-.75f, .4f, .5f), .9f, .62f, 1.28f, .04f),
+            _ => new TerrainShade(new Vector3(-.75f, .4f, .5f), .9f, .62f, 1.28f, 0f),
+        };
+
+        public int TerrainShadeLevel { get; private set; } = DefaultTerrainShadeLevel;
+
+        public void SetTerrainShadeLevel(int level)
+        {
+            level = Mathf.Clamp(level, 1, TerrainShadeLevelCount);
+            if (level == TerrainShadeLevel) return;
+            TerrainShadeLevel = level;
+            if (grid != null) RebuildTerrainLight(simConfig != null ? simConfig.CellSizeMeters : 20f);
+        }
+
+        public int CycleTerrainShadeLevel()
+        {
+            SetTerrainShadeLevel(TerrainShadeLevel % TerrainShadeLevelCount + 1);
+            return TerrainShadeLevel;
+        }
+
         private float[] terrainLight;
         private bool[] contourMask;
         private float bakedContourInterval = -1f;
@@ -425,6 +460,17 @@ namespace Bushfire.Render
         {
             terrainLight ??= new float[grid.Width * grid.Height];
             if (terrainLight.Length != grid.Width * grid.Height) terrainLight = new float[grid.Width * grid.Height];
+            TerrainShade shade = TerrainShadeFor(TerrainShadeLevel);
+            float lowest = float.PositiveInfinity, highest = float.NegativeInfinity;
+            if (shade.HeightGain > 0f)
+                for (int y = 0; y < grid.Height; y++)
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        float height = grid.GetCell(x, y).elevation;
+                        lowest = Mathf.Min(lowest, height);
+                        highest = Mathf.Max(highest, height);
+                    }
+            float heightMiddle = (lowest + highest) * .5f, heightHalf = Mathf.Max(1f, (highest - lowest) * .5f);
             for (int y = 0; y < grid.Height; y++)
             {
                 int below = Mathf.Max(0, y - 1), above = Mathf.Min(grid.Height - 1, y + 1);
@@ -436,8 +482,10 @@ namespace Bushfire.Render
                     float dz = (grid.GetCell(x, above).elevation - grid.GetCell(x, below).elevation) /
                         (Mathf.Max(1, above - below) * cellSize);
                     Vector3 normal = new Vector3(-dx, 1f, -dz).normalized;
-                    float illumination = 1f + TerrainLightStrength * (Vector3.Dot(normal, TerrainSun) - TerrainSun.y);
-                    terrainLight[y * grid.Width + x] = Mathf.Clamp(illumination, .78f, 1.14f);
+                    float illumination = 1f + shade.Strength * (Vector3.Dot(normal, shade.Sun) - shade.Sun.y);
+                    if (shade.HeightGain > 0f)
+                        illumination *= 1f + shade.HeightGain * Mathf.Clamp((grid.GetCell(x, y).elevation - heightMiddle) / heightHalf, -1f, 1f);
+                    terrainLight[y * grid.Width + x] = Mathf.Clamp(illumination, shade.Minimum, shade.Maximum);
                 }
             }
         }

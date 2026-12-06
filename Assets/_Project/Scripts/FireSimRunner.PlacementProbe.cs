@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Game;
 using Bushfire.Units;
+using Bushfire.Render;
 
 namespace Bushfire
 {
@@ -146,6 +147,32 @@ namespace Bushfire
                 ClearIncidentMessages();
             }
             openedStation = -1;
+        }
+
+        /// <summary>⑦ F4로 지형 음영 단계를 돌리고(2→3→1→2) 현재 단계가 F3 진단 패널에 보인다.</summary>
+        private IEnumerator FlowTerrainShadeKey(Action<bool, string> check, UnityEngine.InputSystem.Keyboard key)
+        {
+            gridRenderer.SetTerrainShadeLevel(FireGridRenderer.DefaultTerrainShadeLevel);
+            toastUntil = 0f;
+            var seen = new List<int> { gridRenderer.TerrainShadeLevel };
+            for (int press = 0; press < 3; press++)
+            {
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(key, new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.F4));
+                yield return null;
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(key, new UnityEngine.InputSystem.LowLevel.KeyboardState());
+                yield return null;
+                seen.Add(gridRenderer.TerrainShadeLevel);
+            }
+            check(string.Join("→", seen) == "2→3→1→2", $"⑦ F4는 지형 음영을 2→3→1→2로 돌린다 ({string.Join("→", seen)})");
+            check(toastText.StartsWith("지형 음영 2단계"), $"⑦ F4 안내 토스트 「{toastText}」");
+            showHudDebug = true;
+            auditHudText = true;
+            hudTextError = null;
+            for (int frame = 0; frame < 3; frame++) yield return null;
+            yield return new WaitForEndOfFrame();
+            check(hudTextError == null, $"⑦ F3 진단 패널(지형 음영 {gridRenderer.TerrainShadeLevel}/{FireGridRenderer.TerrainShadeLevelCount}단계 줄 포함)이 칸 안에 들어온다 ({hudTextError})");
+            showHudDebug = false;
+            auditHudText = false;
         }
 
         /// <summary>⑤ 기지 패널 색 — 배경 색상이 상점과 다르고, 기능 버튼 셋이 흑백으로도 갈리며, 글자 대비가 충분하다. 실제로 그려진 픽셀로 본다.</summary>

@@ -2375,6 +2375,8 @@ namespace Bushfire
             if (ShellBlocksGame) return;
 
             if (UsesFieldHud && keyboard.f3Key.wasPressedThisFrame) ToggleHudDebug();
+            if (UsesFieldHud && keyboard.f4Key.wasPressedThisFrame)
+                ShowShellToast($"지형 음영 {gridRenderer.CycleTerrainShadeLevel()}단계 (F4)");
             if (keyboard.tabKey.wasPressedThisFrame)
             {
                 gridRenderer.CycleView();
