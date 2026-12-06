@@ -147,5 +147,60 @@ namespace Bushfire
             }
             openedStation = -1;
         }
+
+        /// <summary>⑤ 기지 패널 색 — 배경 색상이 상점과 다르고, 기능 버튼 셋이 흑백으로도 갈리며, 글자 대비가 충분하다. 실제로 그려진 픽셀로 본다.</summary>
+        private IEnumerator FlowStationPanelColors(Action<bool, string> check)
+        {
+            Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            yield return null;
+            yield return null;
+            ClearIncidentMessages();
+            ReturnToStandby();
+            HoldMission(armed: true);
+            RebuildForNewFire();
+            paused = true;
+            CloseShop();
+
+            float[] lum = { HudLuminance(HudPurchaseColor), HudLuminance(HudAssignColor), HudLuminance(HudCommandColor) };
+            check(lum[0] - lum[1] >= .25f && lum[1] - lum[2] >= .15f,
+                $"⑤ 기능 버튼 셋은 흑백(휘도)으로도 갈린다 — 구매 {lum[0]:F3} · 배정 {lum[1]:F3} · 명령/보기 {lum[2]:F3}");
+            string contrasts = "";
+            bool readable = true;
+            foreach (HudFunction kind in new[] { HudFunction.Purchase, HudFunction.Assign, HudFunction.Command })
+            {
+                Color fill = HudFunctionColor(kind);
+                float ratio = HudContrast(HudTextOn(fill), fill);
+                readable &= ratio >= 4.5f;
+                contrasts += $"{kind} {ratio:F1} ";
+            }
+            float panelText = HudContrast(Color.white, HudPanelColor);
+            check(readable && panelText >= 7f, $"⑤ 글자 대비 ≥ 4.5 (버튼 {contrasts.Trim()} · 패널 위 흰 글자 {panelText:F1})");
+            check(HudContrast(HudInkColor, HudPaperColor) >= 12f && HudContrast(HudNetGainColor, HudPaperColor) >= 4.5f &&
+                  HudContrast(HudNetLossColor, HudPaperColor) >= 4.5f,
+                $"④ 흰 종이 위 글자 대비 — 잉크 {HudContrast(HudInkColor, HudPaperColor):F1} · 순이익+ {HudContrast(HudNetGainColor, HudPaperColor):F1} · 순이익− {HudContrast(HudNetLossColor, HudPaperColor):F1}");
+            Color.RGBToHSV(HudPanelColor, out float panelHue, out _, out _);
+            Color.RGBToHSV(gridRenderer.Palette.BlueprintBackgroundColor, out float shopHue, out _, out _);
+            float hueGap = Mathf.Abs(panelHue - shopHue); hueGap = Mathf.Min(hueGap, 1f - hueGap) * 360f;
+            check(hueGap >= 60f, $"⑤ 패널 배경 색상이 상점·보관함 배경과 다르다 (패널 {panelHue * 360f:F0}° · 상점 {shopHue * 360f:F0}° · 차이 {hueGap:F0}°)");
+
+            OpenHudStation(1, focus: false);
+            for (int frame = 0; frame < 4; frame++) yield return null;
+            yield return new WaitForEndOfFrame();
+            Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+            Rect outer = HudStationRect;
+            Rect body = HudInset(outer, 8f);
+            Color Near(Color a, Color b) => new(Mathf.Abs(a.r - b.r), Mathf.Abs(a.g - b.g), Mathf.Abs(a.b - b.b));
+            bool Same(Color a, Color b) { Color d = Near(a, b); return d.r < .02f && d.g < .02f && d.b < .02f; }
+            Color panelPixel = ScreenPixel(shot, outer.x + 3f, outer.y + 3f);
+            Color purchase = ScreenPixel(shot, body.x + 136f + 4f, body.y + 30f + 3f);
+            Color assign = ScreenPixel(shot, body.x + 279f + 4f, body.y + 30f + 3f);
+            Color command = ScreenPixel(shot, body.xMax - 62f + 3f, body.y + 3f);
+            Destroy(shot);
+            check(Same(panelPixel, HudPanelColor), $"⑤ 기지 패널이 보라 남색으로 그려진다 (화면 {panelPixel})");
+            check(Same(purchase, HudPurchaseColor), $"⑤ 구매 버튼은 금색이다 (화면 {purchase})");
+            check(Same(assign, HudAssignColor), $"⑤ 배정(가져오기) 버튼은 파랑이다 (화면 {assign})");
+            check(Same(command, HudCommandColor), $"⑤ 명령·보기(닫기) 버튼은 짙은 청회색이다 (화면 {command})");
+            openedStation = -1;
+        }
     }
 }

@@ -172,14 +172,14 @@ namespace Bushfire
             if (station == null) return;
             session.SyncShopYear();
             Rect outer = HudStationRect;
-            HudBackground(outer);
+            HudPanelBackground(outer);
             Rect body = HudInset(outer, 8f);
             int assigned = profile.TrucksAtStation(openedStation, config);
             HudLabel(new Rect(body.x, body.y, body.width - 180f, HudLine), openedStation == 0 ?
                 $"본부 · {assigned}대" : $"{StationName(openedStation)} · {assigned}/{profile.GarageCapacity}대");
-            if (HudButton(new Rect(body.xMax - 176f, body.y, 108f, HudLine), "전체 귀소", HasAwayTrucks(station)))
+            if (HudFunctionButton(new Rect(body.xMax - 176f, body.y, 108f, HudLine), "전체 귀소", HudFunction.Command, HasAwayTrucks(station)))
                 ReturnHudStationTrucks(openedStation);
-            if (HudButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기"))
+            if (HudFunctionButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기", HudFunction.Command))
             {
                 openedStation = pendingTransfer = upgradeTruck = -1;
                 bringTruck = false;
@@ -190,10 +190,10 @@ namespace Bushfire
             if (truckItem != null)
             {
                 HudLabel(new Rect(body.x, body.y + 30f, 136f, HudLine), "이 기지에 장비 구매");
-                if (HudButton(new Rect(body.x + 136f, body.y + 30f, 137f, HudLine), $"소방차 · {BuyStatus(truckItem)}"))
+                if (HudFunctionButton(new Rect(body.x + 136f, body.y + 30f, 137f, HudLine), $"소방차 · {BuyStatus(truckItem)}", HudFunction.Purchase))
                     BuyHudTruck(openedStation);
             }
-            if (HudButton(new Rect(body.x + 279f, body.y + 30f, body.width - 279f, HudLine), bringTruck ? "가져오기 닫기" : "가져오기"))
+            if (HudFunctionButton(new Rect(body.x + 279f, body.y + 30f, body.width - 279f, HudLine), bringTruck ? "가져오기 닫기" : "가져오기", HudFunction.Assign))
             {
                 bringTruck = !bringTruck;
                 pendingTransfer = upgradeTruck = -1;
@@ -224,11 +224,11 @@ namespace Bushfire
                 for (int i = 0; i <= profile.Garages.Count; i++)
                 {
                     if (i == openedStation) continue;
-                    if (HudButton(new Rect(0, y, width, 21f), $"{StationName(i)}로 보내기"))
+                    if (HudFunctionButton(new Rect(0, y, width, 21f), $"{StationName(i)}로 보내기", HudFunction.Assign))
                         TransferHudTruck(pendingTransfer, i);
                     y += HudLine;
                 }
-                if (HudButton(new Rect(0, y, width, 21f), "보내기 취소")) pendingTransfer = -1;
+                if (HudFunctionButton(new Rect(0, y, width, 21f), "보내기 취소", HudFunction.Assign)) pendingTransfer = -1;
                 y += HudLine;
             }
             if (upgradeTruck >= 0)
@@ -237,14 +237,14 @@ namespace Bushfire
                 {
                     ShopItem item = session.Catalog.Find(kind);
                     if (item == null) continue;
-                    if (HudButton(new Rect(0, y, width, 21f), $"{item.displayName} · {BuyStatus(item)}"))
+                    if (HudFunctionButton(new Rect(0, y, width, 21f), $"{item.displayName} · {BuyStatus(item)}", HudFunction.Purchase))
                     {
                         BuyItem(item);
                         stationNotice = shopMessage;
                     }
                     y += HudLine;
                 }
-                if (HudButton(new Rect(0, y, width, 21f), "업그레이드 닫기")) upgradeTruck = -1;
+                if (HudFunctionButton(new Rect(0, y, width, 21f), "업그레이드 닫기", HudFunction.Command)) upgradeTruck = -1;
                 y += HudLine;
             }
             foreach (var entry in roster)
@@ -265,7 +265,7 @@ namespace Bushfire
 
         private void DrawStationCard(Rect card, int truck, Unit unit, FireStation station)
         {
-            GUI.Box(card, GUIContent.none);
+            DrawFlat(card, HudPanelCardColor);
             Rect body = HudInset(card, 6f);
             var thumb = new Rect(body.x, body.y, 68f, 66f);
             UpgradeKind kind = ItemFor(unit);
@@ -282,30 +282,30 @@ namespace Bushfire
             Rect controls = HudRow(body, body.height - 22f, 22f);
             if (bringTruck)
             {
-                if (HudButton(controls, $"{StationName(profile.TruckStationOf(truck))}에서 가져오기"))
+                if (HudFunctionButton(controls, $"{StationName(profile.TruckStationOf(truck))}에서 가져오기", HudFunction.Assign))
                     TransferHudTruck(truck, openedStation);
                 return;
             }
             if (truck < 0)
             {
                 HudLabel(HudRow(body, 67f, 22f), "기지 이동은 아직 소방차만 가능");
-                if (HudButton(HudColumn(controls, 0, 2), "위치 보기", !unit.Lost)) ShowUnitLocation(unit);
-                if (HudButton(HudColumn(controls, 1, 2), "선택", !unit.Lost)) SelectHudUnit(unit);
+                if (HudFunctionButton(HudColumn(controls, 0, 2), "위치 보기", HudFunction.Command, !unit.Lost)) ShowUnitLocation(unit);
+                if (HudFunctionButton(HudColumn(controls, 1, 2), "선택", HudFunction.Command, !unit.Lost)) SelectHudUnit(unit);
                 return;
             }
             bool live = unit is FireTruck { Lost: false };
             Rect movement = HudRow(body, body.height - 48f, 22f);
-            if (HudButton(HudColumn(movement, 0, 3), "위치 보기", live)) ShowUnitLocation(unit);
-            if (HudButton(HudColumn(movement, 1, 3), "선택", live)) SelectHudUnit(unit);
-            if (HudButton(HudColumn(movement, 2, 3), "귀소", unit is FireTruck { IsStored: false, Lost: false } v && v.StorageStation == station)
+            if (HudFunctionButton(HudColumn(movement, 0, 3), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(unit);
+            if (HudFunctionButton(HudColumn(movement, 1, 3), "선택", HudFunction.Command, live)) SelectHudUnit(unit);
+            if (HudFunctionButton(HudColumn(movement, 2, 3), "귀소", HudFunction.Command, unit is FireTruck { IsStored: false, Lost: false } v && v.StorageStation == station)
                 && ReturnHudTruck((FireTruck)unit, station)) ReportUnitOrder("소방서로 복귀");
-            if (HudButton(HudColumn(controls, 0, 2), "다른 기지로 보내기", profile.Garages.Count > 0))
+            if (HudFunctionButton(HudColumn(controls, 0, 2), "다른 기지로 보내기", HudFunction.Assign, profile.Garages.Count > 0))
             {
                 pendingTransfer = truck;
                 upgradeTruck = -1;
                 stationScroll = Vector2.zero;
             }
-            if (HudButton(HudColumn(controls, 1, 2), "업그레이드"))
+            if (HudFunctionButton(HudColumn(controls, 1, 2), "업그레이드", HudFunction.Purchase))
             {
                 upgradeTruck = truck;
                 pendingTransfer = -1;

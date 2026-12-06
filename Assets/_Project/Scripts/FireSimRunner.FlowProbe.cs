@@ -49,6 +49,7 @@ namespace Bushfire
                 FlowReturnToasts(check);
                 FlowStandbyPurchase(check);
                 yield return FlowPlacementNotices(check);
+                yield return FlowStationPanelColors(check);
             }
             finally
             {
