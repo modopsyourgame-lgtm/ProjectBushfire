@@ -2692,7 +2692,7 @@ namespace Bushfire
                             return;
                         }
                         storedTruckListStation = station;
-                        unitManager.SelectStoredTrucks(station);
+                        SelectStoredTrucksKeepingEmpty(station, station == unitManager.Station ? 0 : profile.GarageIndexAt(station.Cell));
                         followTarget = null;
                         return;
                     }

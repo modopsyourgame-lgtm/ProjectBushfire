@@ -42,6 +42,7 @@ namespace Bushfire
             {
                 yield return FlowBottomBar(check);
                 yield return FlowDispatchKeepsSelection(check, mouse);
+                yield return FlowEmptyBaseClick(check, mouse);
                 yield return FlowEdgeScroll(check, mouse);
                 yield return FlowClickPriority(check, mouse);
                 FlowHiddenPanels(check);
@@ -93,7 +94,8 @@ namespace Bushfire
         // ── ① 하단 바 버튼 두께 ──────────────────────────────────
 
         /// <summary>검사가 요구하는 버튼 최소 높이 — 상수 <see cref="HudBarButtonMinHeight"/>와 따로 적어, 그 상수를 도로 줄이면 검사가 잡는다.</summary>
-        private const float RequiredBarButtonHeight = 38f;
+        private const float RequiredBarButtonHeight = 52f;
+        private const float RequiredBaseTileHeight = 100f;
 
         private IEnumerator FlowBottomBar(Action<bool, string> check)
         {
@@ -114,22 +116,28 @@ namespace Bushfire
                 check(Screen.width == width && Screen.height == height, $"{width}×{height} 실제 Windows 해상도");
 
                 HudBarSections(out Rect bases, out _, out Rect tactics);
-                bool thick = true, fills = true, inside = true;
-                foreach (Rect section in new[] { bases, tactics })
+                bool thick = true, fills = true, inside = true, tiles = true;
+                for (int slot = 0; slot < 6; slot++)
                 {
-                    for (int slot = 0; slot < 6; slot++)
-                    {
-                        Rect button = HudBarButton(section, slot);
-                        thick &= button.height >= RequiredBarButtonHeight - .01f && button.width > 20f;
-                        inside &= HudBottomRect.Contains(button.min) && HudBottomRect.Contains(button.max - Vector2.one * .01f);
-                    }
-                    fills &= Mathf.Abs(HudBarButton(section, 3).yMax - section.yMax) < .01f &&
-                             Mathf.Abs(HudBarButton(section, 0).yMin - (section.y + HudLine + HudBarHeaderGap)) < .01f;
+                    Rect button = HudBarButton(tactics, slot);
+                    thick &= button.height >= RequiredBarButtonHeight - .01f && button.width > 20f;
+                    inside &= HudBottomRect.Contains(button.min) && HudBottomRect.Contains(button.max - Vector2.one * .01f);
                 }
-                check(thick, $"{width}×{height} 하단 바 버튼은 어느 칸이든 높이 {RequiredBarButtonHeight}px 이상 (실제 {HudBarButton(bases, 0).height:F1}px)");
+                fills &= Mathf.Abs(HudBarButton(tactics, 3).yMax - tactics.yMax) < .01f &&
+                         Mathf.Abs(HudBarButton(tactics, 0).yMin - (tactics.y + HudLine + HudBarHeaderGap)) < .01f;
+                for (int slot = 0; slot < 5; slot++)
+                {
+                    Rect tile = HudBaseTile(bases, slot);
+                    tiles &= tile.height >= RequiredBaseTileHeight - .01f && tile.width > 60f &&
+                             Mathf.Abs(tile.yMax - bases.yMax) < .01f &&
+                             HudBottomRect.Contains(tile.min) && HudBottomRect.Contains(tile.max - Vector2.one * .01f);
+                }
+                check(thick, $"{width}×{height} 전술 버튼은 어느 칸이든 높이 {RequiredBarButtonHeight}px 이상 (실제 {HudBarButton(tactics, 0).height:F1}px)");
+                check(tiles, $"{width}×{height} 내 소방서 타일은 한 줄 · 높이 {RequiredBaseTileHeight}px 이상 · 구역 아래끝까지 (실제 {HudBaseTile(bases, 0).height:F1}×{HudBaseTile(bases, 0).width:F0}px)");
                 check(fills && inside && Mathf.Approximately(HudBottomHeight, HudBottomRect.height),
                     $"{width}×{height} 버튼이 구역 높이를 채우고 바 안에 들어간다 (바 {HudBottomHeight}px)");
-                check(HudBarButton(bases, 6).width <= 0f, "두 줄을 넘는 칸 번호는 그리지 않는다(바 높이를 늘리지 않는다)");
+                check(HudBarButton(tactics, 6).width <= 0f && HudBaseTile(bases, 5).width <= 0f,
+                    "칸 수를 넘는 번호는 그리지 않는다(바 높이를 늘리지 않는다)");
 
                 hudTextCount = hudEllipsisCount = 0;
                 hudTextError = null;
@@ -140,6 +148,62 @@ namespace Bushfire
                     $"{width}×{height} 하단 바 글자 맞춤 · {hudTextCount}칸 · {hudTextError ?? "넘침 없음"}");
             }
             auditHudText = false;
+            unitManager.SelectOnly(null);
+        }
+
+        // ── ②-b 대기 차량이 0대인 기지를 눌러도 선택 · 전술 칸이 유지된다 ─────
+
+        private IEnumerator FlowEmptyBaseClick(Action<bool, string> check, Mouse mouse)
+        {
+            Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            yield return null;
+            yield return null;
+            foreach (string path in new[] { "하단 바 버튼", "지도 기지 이름표" })
+            {
+                HoldMission();
+                RebuildForNewFire();
+                paused = true;
+                CloseShop();
+                openedStation = -1;
+                FireStation station = unitManager.Stations[1];
+                // 소방서 1의 차를 전부 밖으로 내보낸다(보관 상태가 풀리게 기지 입구에서 떨어뜨린다) — 사용자가 본 「모두 이탈」 상태.
+                FireTruck outside = null;
+                foreach (FireTruck truck in unitManager.Trucks)
+                    if (truck.StorageStation == station)
+                    {
+                        truck.TeleportForTest(truck.Position + Vector2.right * 9f);
+                        outside = truck;
+                    }
+                SelectHudUnit(outside);
+                int before = unitManager.Selected.Count, tacticsBefore = HudTactics().Count;
+                check(StoredTruckCount(station) == 0 && before == 1 && tacticsBefore > 0,
+                    $"[{path}] 준비: 소방서 1의 대기 차량 0대 · 선택 {before}개 · 전술 {tacticsBefore}칸");
+                toastUntil = 0f;
+                if (path == "하단 바 버튼") OpenHudStation(1, focus: true);
+                else
+                {
+                    FocusOnGarage(station);
+                    yield return null;
+                    TryGetStationLabel(station, out Rect label, StoredStationLabelWidth);
+                    yield return GarageClick(mouse, new Vector2(label.center.x, Screen.height - label.center.y));
+                }
+                check(unitManager.Selected.Count == before && unitManager.Selected[0] == outside && HudTactics().Count == tacticsBefore,
+                    $"[{path}] 대기 0대 기지를 눌러도 선택이 그대로다 ({unitManager.Selected.Count}개) · 전술 {HudTactics().Count}칸");
+                check(openedStation == 1, $"[{path}] 기지 패널은 열린다 (패널 {openedStation})");
+                check(Time.unscaledTime < toastUntil && toastText == "소방서 1 · 대기 중인 소방차 없음",
+                    $"[{path}] 안내 토스트 「{toastText}」");
+            }
+
+            // 대기 차량이 있으면 지금처럼 그 차들로 선택이 바뀐다.
+            HoldMission();
+            RebuildForNewFire();
+            toastUntil = 0f;
+            int stored = StoredTruckCount(unitManager.Stations[0]);
+            SelectHudUnit(unitManager.Trucks[0]);
+            OpenHudStation(0, focus: false);
+            check(stored >= 1 && unitManager.Selected.Count == stored && Time.unscaledTime >= toastUntil,
+                $"대기 차량이 있는 기지는 그 차들을 선택한다 ({unitManager.Selected.Count}/{stored}대) · 토스트 없음");
+            openedStation = -1;
             unitManager.SelectOnly(null);
         }
 

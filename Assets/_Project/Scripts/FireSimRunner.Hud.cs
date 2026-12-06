@@ -14,7 +14,10 @@ namespace Bushfire
 
         // 하단 바 — 버튼이 구역 높이를 채운다. 1080p에서도 720p에서도 같은 픽셀 높이이며(IMGUI는 해상도에 비례하지 않는다)
         // 바 높이는 「버튼 최소 높이 × 두 줄」에서 거꾸로 정한다 — 버튼을 얇게 만드는 값이 따로 있을 수 없게.
-        private const float HudBarButtonMinHeight = 38f;
+        // 12-07 플레이 확인 「버튼을 세로로 길게」: 전술 버튼 38 → 52px, 바 130 → 158px. 내 소방서 칸은 한 줄짜리 타일이 머리줄 아래 전체
+        // (158 − 20 − 28 = 110px)를 채운다.
+        private const float HudBarButtonMinHeight = 52f;
+        private const int HudBarBaseColumns = 5;   // 본부 + 후보지 넷(FireStation.FindGarageSites가 2×2)
         private const int HudBarButtonRows = 2;
         private const float HudBarPadding = 10f;
         private const float HudBarHeaderGap = 4f;
@@ -36,7 +39,7 @@ namespace Bushfire
         private bool bringTruck;
         private string stationNotice = "";
         private Vector2 equipmentScroll, stationScroll;
-        private GUIStyle hudLabel, hudValue, hudButton;
+        private GUIStyle hudLabel, hudValue, hudButton, hudBaseCenter;
         private string hudTooltip;
         private bool auditHudText;
         private int hudTextCount, hudEllipsisCount;
@@ -80,6 +83,7 @@ namespace Bushfire
                 clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, richText = false,
                 padding = new RectOffset(3, 3, 0, 0), fixedHeight = 0f };
             hudValue = new GUIStyle(hudLabel) { alignment = TextAnchor.MiddleRight };
+            hudBaseCenter = new GUIStyle(hudLabel) { alignment = TextAnchor.MiddleCenter };
             hudButton = new GUIStyle(GUI.skin.button) { fontSize = HudMinimumFont, wordWrap = false,
                 clipping = TextClipping.Clip, alignment = TextAnchor.MiddleCenter, richText = false,
                 padding = new RectOffset(6, 6, 0, 0), fixedHeight = 0f };
@@ -263,8 +267,8 @@ namespace Bushfire
         private static void HudBarSections(out Rect bases, out Rect selected, out Rect tactics)
         {
             Rect row = HudInset(HudBottomRect, HudBarPadding);
-            bases = new Rect(row.x, row.y, row.width * .40f - 10f, row.height);
-            selected = new Rect(row.x + row.width * .40f, row.y, row.width * .24f - 10f, row.height);
+            bases = new Rect(row.x, row.y, row.width * .42f - 10f, row.height);
+            selected = new Rect(row.x + row.width * .42f, row.y, row.width * .22f - 10f, row.height);
             tactics = new Rect(row.x + row.width * .64f, row.y, row.width * .36f, row.height);
         }
 
@@ -280,6 +284,17 @@ namespace Bushfire
             float height = (section.height - top - HudGap * (HudBarButtonRows - 1)) / HudBarButtonRows;
             var row = new Rect(section.x, section.y + top + rowIndex * (height + HudGap), section.width, height);
             return HudColumn(row, slot % columns, columns);
+        }
+
+        /// <summary>
+        /// 내 소방서 타일 — 한 줄짜리, 머리줄 아래에서 구역 아래끝까지 전부. 다섯 칸(본부 + 후보지 넷)이 고정 자리라
+        /// 기지를 사도 기존 타일이 옮겨 다니지 않는다. 범위 밖 번호는 빈 사각형.
+        /// </summary>
+        private static Rect HudBaseTile(Rect section, int slot)
+        {
+            if (slot < 0 || slot >= HudBarBaseColumns) return default;
+            float top = HudLine + HudBarHeaderGap;
+            return HudColumn(new Rect(section.x, section.y + top, section.width, section.height - top), slot, HudBarBaseColumns);
         }
 
         private readonly struct HudTactic
@@ -316,9 +331,9 @@ namespace Bushfire
             for (int i = 0; i <= profile.Garages.Count; i++)
             {
                 int index = i;
-                Rect button = HudBarButton(bases, i);
-                if (button.width <= 0f) break;
-                if (HudButton(button, StoredStationLabel(i), !shopOpen)) OpenHudStation(index, focus: true);
+                Rect tile = HudBaseTile(bases, i);
+                if (tile.width <= 0f) break;
+                if (HudBaseTileButton(tile, i, !shopOpen)) OpenHudStation(index, focus: true);
             }
 
             var units = unitManager.Selected;
@@ -353,6 +368,22 @@ namespace Bushfire
                 if (HudButton(button, commands[slot].Text, !shopOpen && commands[slot].Enabled)) commands[slot].Action();
             }
             if (auditHudText && Event.current.type == EventType.Repaint) hudBottomDrawn++;
+        }
+
+        /// <summary>내 소방서 타일 한 칸 — 윗줄 기지 이름, 아랫줄 대기 대수. 두 줄 다 칸에 맞춰 줄이고(…) 전체는 툴팁으로 둔다.</summary>
+        private bool HudBaseTileButton(Rect tile, int index, bool enabled)
+        {
+            using var control = new GuiEnabledScope(enabled);
+            bool clicked = GUI.Button(tile, GUIContent.none, hudButton);
+            Rect inner = HudInset(tile, 4f);
+            float half = inner.height * .5f;
+            GUIStyle centered = hudBaseCenter;
+            GUI.Label(new Rect(inner.x, inner.y + half - HudLine - 1f, inner.width, HudLine),
+                FitHudText(inner, StationName(index), centered), centered);
+            int count = index < unitManager.Stations.Count ? StoredTruckCount(unitManager.Stations[index]) : 0;
+            GUI.Label(new Rect(inner.x, inner.y + half + 1f, inner.width, HudLine),
+                FitHudText(inner, $"대기 {count}대", centered), centered);
+            return clicked;
         }
 
         private bool HasPointCommand()
@@ -468,13 +499,28 @@ namespace Bushfire
             bringTruck = false;
             stationScroll = Vector2.zero;
             stationNotice = "";
-            unitManager.SelectStoredTrucks(station);
+            SelectStoredTrucksKeepingEmpty(station, index);
             followTarget = null;
             if (focus)
             {
                 FocusOnGarage(station);
                 MoveCamera(new Vector3(zoomVisibleCells * config.CellSizeMeters * .24f, 0f, 0f));
             }
+        }
+
+        /// <summary>
+        /// 기지를 눌러 그 기지의 대기 차량을 선택한다. 12-07 플레이 확인 「소방서 1 → 모두 이탈 → 다시 소방서 1을 누르면 전술 칸이 사라진다」의
+        /// 원인은 <see cref="UnitManager.SelectStoredTrucks"/>가 선택을 먼저 비우고 대기 차량을 채우는데, 대기 차량이 0대면 빈 선택으로 바뀌는 것이었다.
+        /// 규칙: 대기 차량이 0대이면 선택을 그대로 두고 카메라 · 패널만 연다(호출한 쪽) — 토스트로 이유만 알린다.
+        /// </summary>
+        private void SelectStoredTrucksKeepingEmpty(FireStation station, int index)
+        {
+            if (StoredTruckCount(station) == 0)
+            {
+                ShowShellToast($"{StationName(index)} · 대기 중인 소방차 없음");
+                return;
+            }
+            unitManager.SelectStoredTrucks(station);
         }
 
         private void ShowUnitLocation(Unit unit)
