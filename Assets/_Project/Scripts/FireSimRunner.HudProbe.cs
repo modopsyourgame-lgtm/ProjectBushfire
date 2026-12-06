@@ -6,6 +6,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using Bushfire.Game;
 using Bushfire.Units;
+using Bushfire.Render;
 
 namespace Bushfire
 {
@@ -170,6 +171,8 @@ namespace Bushfire
             }
             Set("auditHudText", false);
 
+            check(UnitModels.EquipmentPreviewAzimuthDegrees is >= 20f and <= 60f && UnitModels.EquipmentPreviewElevationDegrees is >= 20f and <= 40f,
+                $"⑥ 장비 그림 카메라 — 앞에서 오른쪽 {UnitModels.EquipmentPreviewAzimuthDegrees}° · 위로 {UnitModels.EquipmentPreviewElevationDegrees}° (정면 0°·옆 90°·위 90° 사이)");
             object models = gridRenderer.UnitModels;
             MethodInfo preview = models.GetType().GetMethod("EquipmentThumbnail");
             UpgradeKind[] modelsToCheck = { UpgradeKind.ExtraTruck, UpgradeKind.ExtraCrew, UpgradeKind.ExtraDozer,
@@ -184,21 +187,58 @@ namespace Bushfire
                 var texture = (RenderTexture)preview.Invoke(models, new object[] { kind });
                 var previous = RenderTexture.active;
                 var pixels = new Texture2D(texture ? texture.width : 1, texture ? texture.height : 1, TextureFormat.RGBA32, false);
-                int painted = 0;
+                int painted = 0, onBorder = 0;
+                var shades = new System.Collections.Generic.HashSet<int>();
                 if (texture)
                 {
                     RenderTexture.active = texture;
                     pixels.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0);
                     Color32[] colors = pixels.GetPixels32();
                     Color32 backgroundColor = colors[0];
-                    foreach (Color32 color in colors)
+                    for (int index = 0; index < colors.Length; index++)
+                    {
+                        Color32 color = colors[index];
                         if (Math.Abs(color.r - backgroundColor.r) + Math.Abs(color.g - backgroundColor.g) +
-                            Math.Abs(color.b - backgroundColor.b) > 18) painted++;
+                            Math.Abs(color.b - backgroundColor.b) > 18)
+                        {
+                            painted++;
+                            shades.Add(color.r << 16 | color.g << 8 | color.b);
+                            int px = index % texture.width, py = index / texture.width;
+                            if (px == 0 || py == 0 || px == texture.width - 1 || py == texture.height - 1) onBorder++;
+                        }
+                    }
                 }
                 RenderTexture.active = previous;
+                if (texture) System.IO.File.WriteAllBytes(System.IO.Path.Combine(SaveService.Directory, $"thumb-{kind}.png"), pixels.EncodeToPNG());
                 Destroy(pixels);
                 check(painted > 50, $"{kind} 메시 이미지의 실제 픽셀 {painted:N0}개");
+                // ⑥ 3/4 각도 — 모델 전체가 화면 안에 있고(가장자리에 안 닿는다) 면마다 음영이 갈려 입체로 보인다(바닥만 보이는 평면 그림이 아니다).
+                check(onBorder == 0 && shades.Count >= 3, $"{kind} 3/4 각도 그림 — 가장자리 닿음 {onBorder}픽셀 · 음영 {shades.Count}단계");
             }
+
+            // ⑥-b 업그레이드 아이콘 — 네 항목이 각자 다른 파일에서 읽히고, 어두운 배경에서 보이게 칠해졌고, 라이선스 파일이 같이 있다.
+            var hashes = new System.Collections.Generic.HashSet<long>();
+            string iconReport = "";
+            bool iconsOk = true;
+            foreach (var entry in UpgradeIconFiles)
+            {
+                Texture2D icon = UpgradeIcon(entry.kind);
+                int inked = 0;
+                long hash = 17;
+                if (icon != null)
+                    foreach (Color32 pixel in icon.GetPixels32())
+                    {
+                        if (pixel.a > 128 && pixel.r > 200) inked++;
+                        hash = hash * 31 + pixel.a;
+                    }
+                hashes.Add(hash);
+                iconsOk &= icon != null && icon.width == 240 && inked > 300;
+                iconReport += $"{entry.kind} {inked}픽셀 ";
+            }
+            check(iconsOk && hashes.Count == 4, $"⑥ 업그레이드 아이콘 네 개를 읽었다 · 서로 다르다 · 밝게 칠해졌다 ({iconReport.Trim()})");
+            check(System.IO.File.Exists(System.IO.Path.Combine(UpgradeIconDirectory, "LICENSE-tabler-icons-MIT.txt")) &&
+                  System.IO.File.ReadAllText(System.IO.Path.Combine(UpgradeIconDirectory, "LICENSE-tabler-icons-MIT.txt")).StartsWith("MIT License"),
+                "⑥ 아이콘 라이선스 파일(MIT)이 같이 있다");
 
             void ShowUnitLocationForProbe(Unit unit)
             {

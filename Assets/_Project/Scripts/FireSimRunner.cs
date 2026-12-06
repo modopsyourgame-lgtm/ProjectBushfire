@@ -1631,6 +1631,7 @@ namespace Bushfire
         private void OnDestroy()
         {
             DisposeReceipt();
+            DisposeUpgradeIcons();
             session?.Dispose();
             if (ownedStartupConfig != null) Destroy(ownedStartupConfig);
         }

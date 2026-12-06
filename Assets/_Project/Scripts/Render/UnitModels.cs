@@ -332,12 +332,28 @@ namespace Bushfire.Render
                 bounds.Encapsulate(local);
             }
 
-            Quaternion rotation = sourceCamera.transform.rotation;
-            float height = Mathf.Max(.1f, bounds.extents.magnitude) * 1.12f;
-            float width = height * surface.width / surface.height;
-            Vector3 eye = bounds.center - rotation * Vector3.forward * height * 4f;
+            // 앞쪽 비스듬히 위에서 본 3/4 각도 — 모델은 앞이 +Z, 위가 +Y다. 방위각은 앞(+Z)에서 오른쪽(+X)으로, 고도는 수평에서 위로.
+            float azimuth = EquipmentPreviewAzimuthDegrees * Mathf.Deg2Rad, elevation = EquipmentPreviewElevationDegrees * Mathf.Deg2Rad;
+            Vector3 toEye = new(Mathf.Sin(azimuth) * Mathf.Cos(elevation), Mathf.Sin(elevation), Mathf.Cos(azimuth) * Mathf.Cos(elevation));
+            Quaternion rotation = Quaternion.LookRotation(-toEye, Vector3.up);
+            // 모델 전체가 들어오도록 경계 상자의 여덟 모서리를 화면 축에 투영해 맞춘다.
+            Quaternion inverse = Quaternion.Inverse(rotation);
+            float halfX = .05f, halfY = .05f;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 offset = new((corner & 1) == 0 ? -bounds.extents.x : bounds.extents.x,
+                    (corner & 2) == 0 ? -bounds.extents.y : bounds.extents.y, (corner & 4) == 0 ? -bounds.extents.z : bounds.extents.z);
+                Vector3 projected = inverse * offset;
+                halfX = Mathf.Max(halfX, Mathf.Abs(projected.x));
+                halfY = Mathf.Max(halfY, Mathf.Abs(projected.y));
+            }
+            float aspect = (float)surface.width / surface.height;
+            float height = Mathf.Max(halfY, halfX / aspect) * 1.08f;
+            float width = height * aspect;
+            float distance = bounds.extents.magnitude * 4f + 1f;
+            Vector3 eye = bounds.center + toEye * distance;
             Matrix4x4 view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(eye, rotation, Vector3.one).inverse;
-            Matrix4x4 projection = Matrix4x4.Ortho(-width, width, -height, height, .01f, height * 8f);
+            Matrix4x4 projection = Matrix4x4.Ortho(-width, width, -height, height, .01f, distance + bounds.extents.magnitude * 2f);
             thumbnailMaterial ??= new Material(Shader.Find("Universal Render Pipeline/Unlit"))
             {
                 hideFlags = HideFlags.HideAndDontSave,
@@ -345,20 +361,35 @@ namespace Bushfire.Render
             };
             thumbnailMaterial.SetFloat("_Cull", (float)CullMode.Off);
             using var commands = new CommandBuffer { name = "Equipment thumbnail" };
+            var shadedMeshes = new List<Mesh>();
             try
             {
                 commands.SetRenderTarget(surface);
                 commands.SetViewport(new Rect(0, 0, surface.width, surface.height));
                 commands.ClearRenderTarget(true, true, palette.BlueprintBackgroundColor);
-                commands.SetViewProjectionMatrices(view, GL.GetGPUProjectionMatrix(projection, true));
-                var properties = new MaterialPropertyBlock();
+                // 깊이 방향을 앞으로 되돌린다 — 반전 깊이(reversed-Z) 플랫폼의 투영 행렬을 그대로 쓰면 이 명령 버퍼에서는 깊이 비교가 거꾸로 돼
+                // 먼저 그린 가장 먼 면(바닥)만 남는다. 12-07 플레이 확인 「상점 그림이 바닥만 보임」의 원인이 이것이었다.
+                Matrix4x4 gpuProjection = GL.GetGPUProjectionMatrix(projection, false);
+                if (SystemInfo.usesReversedZBuffer) gpuProjection.SetRow(2, gpuProjection.GetRow(3) - gpuProjection.GetRow(2));
+                commands.SetViewProjectionMatrices(view, gpuProjection);
                 foreach (var part in parts)
                 {
-                    for (int slot = 0; slot < part.mesh.subMeshCount; slot++)
+                    // 조명 하나(위쪽 · 약간 앞오른쪽) — 평면 음영. 셰이더 없이 삼각형을 밝기 단계별 서브메시로 나눠 단계마다 색을 곱한다.
+                    Mesh shaded = BuildShadedPreviewMesh(part.mesh, out float[] bandShade);
+                    shadedMeshes.Add(shaded);
+                    int slots = part.mesh.subMeshCount;
+                    for (int slot = 0; slot < slots; slot++)
                     {
-                        Material source = part.materials[Mathf.Min(slot, part.materials.Length - 1)];
-                        properties.SetColor("_BaseColor", source.GetColor("_BaseColor"));
-                        commands.DrawMesh(part.mesh, Matrix4x4.Translate(part.offset), thumbnailMaterial, slot, 0, properties);
+                        Color baseColor = part.materials[Mathf.Min(slot, part.materials.Length - 1)].GetColor("_BaseColor");
+                        for (int band = 0; band < EquipmentPreviewBands; band++)
+                        {
+                            int sub = slot * EquipmentPreviewBands + band;
+                            if (shaded.GetIndexCount(sub) == 0) continue;
+                            float level = bandShade[band];
+                            var properties = new MaterialPropertyBlock();
+                            properties.SetColor("_BaseColor", new Color(baseColor.r * level, baseColor.g * level, baseColor.b * level, baseColor.a));
+                            commands.DrawMesh(shaded, Matrix4x4.Translate(part.offset), thumbnailMaterial, sub, 0, properties);
+                        }
                     }
                 }
                 Graphics.ExecuteCommandBuffer(commands);
@@ -370,6 +401,57 @@ namespace Bushfire.Render
                 Release(surface);
                 throw;
             }
+            finally
+            {
+                foreach (Mesh temporary in shadedMeshes) Release(temporary);
+            }
+        }
+
+        /// <summary>상점 · 기지 패널 그림의 카메라 각도(도). 앞(+Z)에서 오른쪽으로 방위각, 수평에서 위로 고도 — 정면도 옆면도 위에서 본 그림도 아닌 중간.</summary>
+        public const float EquipmentPreviewAzimuthDegrees = 35f;
+        public const float EquipmentPreviewElevationDegrees = 28f;
+        public const int EquipmentPreviewBands = 6;
+        private static readonly Vector3 EquipmentPreviewLight = new Vector3(.25f, 1f, .35f).normalized;
+
+        /// <summary>
+        /// 삼각형을 면 법선과 조명의 각도로 <see cref="EquipmentPreviewBands"/>단계 서브메시로 나눈 임시 메시. 서브메시 번호 = 원래 번호 × 단계 수 + 단계.
+        /// 읽을 수 없는 메시(Read/Write 꺼짐)면 전부 가장 밝은 단계에 둔다 — 그림이 평평해질 뿐 안 그려지지는 않는다.
+        /// </summary>
+        private static Mesh BuildShadedPreviewMesh(Mesh source, out float[] bandShade)
+        {
+            const float ambient = .45f;
+            bandShade = new float[EquipmentPreviewBands];
+            for (int band = 0; band < EquipmentPreviewBands; band++)
+                bandShade[band] = ambient + (1f - ambient) * band / (EquipmentPreviewBands - 1);
+            int slots = source.subMeshCount;
+            var mesh = new Mesh { name = "Equipment preview shaded", hideFlags = HideFlags.HideAndDontSave, subMeshCount = slots * EquipmentPreviewBands };
+            if (!source.isReadable)
+            {
+                mesh.vertices = new Vector3[3];
+                for (int sub = 0; sub < mesh.subMeshCount; sub++) mesh.SetTriangles(new int[0], sub);
+                return mesh;
+            }
+            Vector3[] vertices = source.vertices, normals = source.normals;
+            mesh.vertices = vertices;
+            for (int slot = 0; slot < slots; slot++)
+            {
+                int[] triangles = source.GetTriangles(slot);
+                var perBand = new List<int>[EquipmentPreviewBands];
+                for (int band = 0; band < perBand.Length; band++) perBand[band] = new List<int>();
+                for (int i = 0; i + 2 < triangles.Length; i += 3)
+                {
+                    Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
+                    Vector3 face = Vector3.Cross(b - a, c - a);
+                    // 감는 방향에 상관없이 바깥을 향하게 — 정점 법선과 같은 쪽을 고른다.
+                    if (normals.Length == vertices.Length && Vector3.Dot(face, normals[triangles[i]] + normals[triangles[i + 1]] + normals[triangles[i + 2]]) < 0f)
+                        face = -face;
+                    float lit = face.sqrMagnitude > 1e-12f ? Mathf.Clamp01(Vector3.Dot(face.normalized, EquipmentPreviewLight)) : 0f;
+                    int index = Mathf.Clamp(Mathf.RoundToInt(lit * (EquipmentPreviewBands - 1)), 0, EquipmentPreviewBands - 1);
+                    perBand[index].Add(triangles[i]); perBand[index].Add(triangles[i + 1]); perBand[index].Add(triangles[i + 2]);
+                }
+                for (int band = 0; band < perBand.Length; band++) mesh.SetTriangles(perBand[band], slot * EquipmentPreviewBands + band);
+            }
+            return mesh;
         }
 
         /// <summary>소방차 슬롯별 재질. 번호는 <see cref="FireTruckSlotNames"/>를 따른다.</summary>

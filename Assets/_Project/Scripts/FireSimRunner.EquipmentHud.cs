@@ -85,6 +85,15 @@ namespace Bushfire
 
         private void DrawEquipmentImage(Rect rect, UpgradeKind kind)
         {
+            Texture2D icon = UpgradeIcon(kind);
+            if (icon != null)
+            {
+                // 업그레이드 항목은 그 기능의 아이콘 — 모델 그림과 같은 청사진 배경 위에 가운데로.
+                DrawFlat(rect, gridRenderer.Palette.BlueprintBackgroundColor);
+                float side = Mathf.Min(rect.width, rect.height) * .78f;
+                GUI.DrawTexture(new Rect(rect.center.x - side * .5f, rect.center.y - side * .5f, side, side), icon, ScaleMode.ScaleToFit, true);
+                return;
+            }
             Texture thumbnail = gridRenderer.UnitModels.EquipmentThumbnail(kind);
             if (thumbnail != null) GUI.DrawTexture(rect, thumbnail, ScaleMode.ScaleToFit, false);
         }
