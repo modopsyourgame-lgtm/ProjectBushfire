@@ -375,6 +375,7 @@ namespace Bushfire
         {
             using var control = new GuiEnabledScope(enabled);
             bool clicked = GUI.Button(tile, GUIContent.none, hudButton);
+            DrawStationHighlight(tile, index);
             Rect inner = HudInset(tile, 4f);
             float half = inner.height * .5f;
             GUIStyle centered = hudBaseCenter;

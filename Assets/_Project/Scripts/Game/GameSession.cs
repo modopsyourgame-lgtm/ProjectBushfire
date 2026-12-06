@@ -98,7 +98,7 @@ namespace Bushfire.Game
             // 유닛의 명령을 헛되이 끊지 않는다). 유예를 없앤 연속 진행(publishReceipt가 있는 호출)에서만 쓴다 — 벤치와 옛 정산 흐름은 그대로다.
             if (publishReceipt != null && before == MissionPhase.Standby && Mission.Phase == MissionPhase.Active &&
                 Units.BuiltFleetRevision != Profile.FleetRevision)
-                BuildUnits(retainUnitPose);
+                BuildUnits(retainUnitPose, announce: true);
 
             return AdvanceCalendar(publishReceipt != null, retainUnitPose);
         }
@@ -108,7 +108,7 @@ namespace Bushfire.Game
             CalendarStep calendar = Mission.TryAdvanceCalendar(skipReportGrace);
             if (calendar == CalendarStep.None) return calendar;
 
-            RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null);
+            RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null, announce: true);
             NotifyCheckpoint(CheckpointReason.Calendar);
             return calendar;
         }
@@ -129,22 +129,30 @@ namespace Bushfire.Game
         /// </summary>
         public void RebuildForNewFire() => RebuildForNewFire(null);
 
-        private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose)
+        private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {
             Grid.ResetForNextFire();
-            BuildUnits(retainUnitPose);
+            BuildUnits(retainUnitPose, announce);
         }
 
+        /// <summary>
+        /// 진행 중 편성이 다시 세워질 때 — 지난 편성 · 새 편성. 그 사이에 구매 · 재배정이 있었을 때만(= 어디에 새 장비가 놓였는지 알릴 일이
+        /// 있을 때만) 불린다. 새 게임 · 불러오기 · 검사의 직접 재구성은 알리지 않는다.
+        /// </summary>
+        public event Action<UnitManager, UnitManager> FleetPlaced;
+
         /// <summary>편성(유닛)만 다시 세운다. 지도는 안 건드린다 — 다음 화재 · 겨울 · 여름 복귀는 <see cref="RebuildForNewFire"/>가, 발화 대기 중 변경의 반영은 발화 순간에 이 함수가 부른다.</summary>
-        private void BuildUnits(Action<Unit, Unit> retainUnitPose)
+        private void BuildUnits(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {
             UnitManager previous = Units;
+            bool changed = previous.BuiltFleetRevision != Profile.FleetRevision;
             Units = new UnitManager(Grid, Config, Profile, stationStorage);
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
 
             SyncShopYear();
+            if (announce && changed) FleetPlaced?.Invoke(previous, Units);
         }
 
         /// <summary>

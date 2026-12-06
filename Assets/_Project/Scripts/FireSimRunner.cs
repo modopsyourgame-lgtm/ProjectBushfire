@@ -287,6 +287,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null);
+            session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 
@@ -1312,6 +1313,7 @@ namespace Bushfire
                     if (UsesFieldHud)
                     {
                         HudBackground(label);
+                        DrawStationHighlight(label, i);
                         HudLabel(HudInset(label, 1f), StoredStationLabel(i));
                     }
                     else GUI.Box(label, StoredStationLabel(i));

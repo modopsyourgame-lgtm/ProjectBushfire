@@ -48,6 +48,7 @@ namespace Bushfire
                 FlowHiddenPanels(check);
                 FlowReturnToasts(check);
                 FlowStandbyPurchase(check);
+                yield return FlowPlacementNotices(check);
             }
             finally
             {
