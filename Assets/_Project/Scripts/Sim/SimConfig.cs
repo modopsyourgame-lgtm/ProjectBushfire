@@ -397,6 +397,14 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float latMoistureGain = 60f;
 
+        [Tooltip("기지 재적재형 고정익이 투하 뒤 선회 대기할 최소 잔량 비율(0~1). 이보다 낮으면 기지로 복귀한다.")]
+        [Range(0.01f, 1f)]
+        [SerializeField] private float fixedWingLoiterMinLoadFraction = 0.5f;
+
+        [Tooltip("고정익 선회 반경(셀). 임시 — 플레이로 선회 위치와 읽기 쉬운지 확인한다.")]
+        [Min(1f)]
+        [SerializeField] private float fixedWingLoiterRadiusCells = 30f;
+
         // ── 스쿠퍼 (물 퍼 오는 고정익) ──────────────────────────────────
         // ★ 이 절의 수치는 전부 <b>임시</b>다. 적재 6,000L · 순항 100셀/초 · 급수 12초는 2026-11-03에 사용자가 정한 값이고,
         // 활주 속도와 임차료는 거기서 따라 나온 값이다. 밸런스 벤치를 돌려 정한 것이 아니며 M5 밸런스에서 다시 본다.
@@ -1996,6 +2004,8 @@ namespace Bushfire.Sim
         public int LatLineWidth => Mathf.Max(1, latLineWidth);
         public float LatLitresPerCell => Mathf.Max(1f, latLitresPerCell);
         public float LatMoistureGain => Mathf.Max(0f, latMoistureGain);
+        public float FixedWingLoiterMinLoadFraction => Mathf.Clamp(fixedWingLoiterMinLoadFraction, 0.01f, 1f);
+        public float FixedWingLoiterRadiusCells => Mathf.Max(1f, fixedWingLoiterRadiusCells);
 
         // ── 스쿠퍼 (수치는 전부 임시 — 필드 툴팁 참조) ──
         public float ScooperWater => Mathf.Max(1f, scooperWater);

@@ -2145,78 +2145,53 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 라인 살수. 경로를 따라가며 폭만큼 물을 뿌린다.
+        /// 라인 살수의 한 지점. 비행 경로와 직각으로 폭만큼 물을 나눠 뿌린다.
         ///
         /// 대형 고정익(LAT)이 하는 일이다. 반경 투하와 달리 <b>길게</b> 적신다 —
         /// 실제 LAT 드롭도 불을 끄는 것이 아니라 1~2km 띠를 적셔 화선을 눌러 놓는다.
         /// 그래서 연소 셀에는 단계 진압의 물을, 미착화 셀에는 수분을 준다.
         /// </summary>
-        /// <returns>물이 닿은 셀 수.</returns>
-        public int DropWaterLine(IReadOnlyList<Vector2Int> path, int width,
-                                 float litresPerCell, float moistureGain,
-                                 float wetBlockSeconds = 0f)
+        public void DropWaterLineCell(Vector2Int cell, Vector2 along, int width,
+                                      float litres, float moistureGain, float wetBlockSeconds)
         {
-            if (path == null || path.Count == 0) return 0;
-
-            int half = Mathf.Max(0, width / 2);
-            int touched = 0;
+            var across = new Vector2(-along.y, along.x);
+            int first = -width / 2;
+            float perCell = litres / width;
 
             AerialRecord record = default;
             if (RecordAerial) { record.simTime = SimClock; record.line = true; }
 
-            for (int step = 0; step < path.Count; step++)
+            for (int w = first; w < first + width; w++)
             {
-                Vector2Int cell = path[step];
+                int nx = cell.x + Mathf.RoundToInt(across.x * w);
+                int ny = cell.y + Mathf.RoundToInt(across.y * w);
+                if (!InBounds(nx, ny)) continue;
 
-                // 진행 방향의 직각으로 폭을 준다. 마지막 칸은 앞 칸 방향을 그대로 쓴다.
-                int previous = Mathf.Max(0, step - 1);
-                Vector2 along = step > 0
-                    ? (Vector2)(cell - path[previous])
-                    : (path.Count > 1 ? (Vector2)(path[1] - path[0]) : Vector2.right);
-                if (along.sqrMagnitude < 0.01f) along = Vector2.right;
-                along.Normalize();
-                var across = new Vector2(-along.y, along.x);
+                int i = ny * Width + nx;
+                if (!IsCellFlammable(cells[i])) continue;
 
-                float perCell = litresPerCell / Mathf.Max(1, width);
+                CellState st = cells[i].state;
+                bool burning = st == CellState.Burning || st == CellState.Igniting ||
+                               st == CellState.Smouldering;
 
-                for (int w = -half; w <= half; w++)
+                AerialCellProbe before = RecordAerial && burning ? ProbeAerialCell(i) : default;
+                if (burning) ApplySuppressionWater(nx, ny, perCell);
+                if (RecordAerial && burning) NoteAerialCell(i, perCell, before, ref record);
+
+                if (burning || st == CellState.Unburnt)
+                    ApplyWater(nx, ny, moistureGain, config.SprayHeatReduction);
+
+                // 안 탄 셀에만 아직 불이 번지지 않도록 젖은 띠를 깐다.
+                if (wetBlockSeconds > 0f && st == CellState.Unburnt)
                 {
-                    int nx = cell.x + Mathf.RoundToInt(across.x * w);
-                    int ny = cell.y + Mathf.RoundToInt(across.y * w);
-                    if (!InBounds(nx, ny)) continue;
-
-                    int i = ny * Width + nx;
-                    if (!IsCellFlammable(cells[i])) continue;
-
-                    CellState st = cells[i].state;
-                    bool burning = st == CellState.Burning || st == CellState.Igniting ||
-                                   st == CellState.Smouldering;
-
-                    AerialCellProbe before = RecordAerial && burning ? ProbeAerialCell(i) : default;
-                    if (burning) ApplySuppressionWater(nx, ny, perCell);
-                    if (RecordAerial && burning) NoteAerialCell(i, perCell, before, ref record);
-
-                    if (burning || st == CellState.Unburnt)
-                    {
-                        ApplyWater(nx, ny, moistureGain, config.SprayHeatReduction);
-                        touched++;
-                    }
-
-                    // 안 탄 셀에만 띠를 깐다. 이미 타는 셀은 물로 눌러야지
-                    // 막는다고 될 일이 아니다.
-                    if (wetBlockSeconds > 0f && st == CellState.Unburnt)
-                    {
-                        if (cells[i].wetBlockSeconds <= 0f) WetBlockCellsApplied++;
-                        cells[i].wetBlockSeconds = Mathf.Max(cells[i].wetBlockSeconds,
-                                                             wetBlockSeconds);
-                    }
+                    if (cells[i].wetBlockSeconds <= 0f) WetBlockCellsApplied++;
+                    cells[i].wetBlockSeconds = Mathf.Max(cells[i].wetBlockSeconds, wetBlockSeconds);
                 }
             }
 
             if (RecordAerial && record.targets > 0) aerialLog.Add(record);
 
             dirty = true;
-            return touched;
         }
 
         /// <summary>

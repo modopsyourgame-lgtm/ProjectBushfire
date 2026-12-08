@@ -86,6 +86,8 @@ MonoBehaviour:
   latLitresPerCell: 250
   latWetBlockGameMinutes: 45
   latMoistureGain: 60
+  fixedWingLoiterMinLoadFraction: 0.5
+  fixedWingLoiterRadiusCells: 30
   scooperWater: 6000
   scooperSpeedCellsPerSecond: 100
   scooperScoopSeconds: 12
