@@ -78,6 +78,13 @@ namespace Bushfire.Render
 
         private UnitManager units;
         private IReadOnlyList<Bushfire.Game.FireStation> garagePreviews;
+        private IReadOnlyList<Bushfire.Game.FireStation> airSites;
+        private Bushfire.Game.PlayerProfile airSiteOwner;
+        public void SetOwnedAirStations(IReadOnlyList<Bushfire.Game.FireStation> sites, Bushfire.Game.PlayerProfile profile)
+        {
+            airSites = sites;
+            airSiteOwner = profile;
+        }
         private const float GarageConnectorWidthCells = 0.5f;
 
         public void SetGaragePreviews(IReadOnlyList<Bushfire.Game.FireStation> sites) => garagePreviews = sites;
@@ -98,7 +105,7 @@ namespace Bushfire.Render
         }
 
         public const int TerrainShadeLevelCount = 3;
-        public const int DefaultTerrainShadeLevel = 2;
+        public const int DefaultTerrainShadeLevel = 1;
         public static TerrainShade TerrainShadeFor(int level) => level switch
         {
             1 => new TerrainShade(new Vector3(-.6f, .7f, .4f), .45f, .78f, 1.14f, 0f),
@@ -360,6 +367,10 @@ namespace Bushfire.Render
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
                 unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
+                if (airSites != null)
+                    foreach (var site in airSites)
+                        if (airSiteOwner.OwnsAirStation(site.AirStationId))
+                            unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
@@ -839,9 +850,9 @@ namespace Bushfire.Render
 
             foreach (var station in garagePreviews ?? units.Stations)
             {
-                if (station == null || !station.HasGarageFootprint) continue;
+                if (station == null || !(station.HasGarageFootprint || station.IsAirStation)) continue;
                 overlayLines.Layer(OverlayLines.LayerStation);
-                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.GarageBounds);
+                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.SiteBounds);
             }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.

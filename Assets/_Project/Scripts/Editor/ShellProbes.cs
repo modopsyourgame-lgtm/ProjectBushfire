@@ -86,7 +86,7 @@ namespace Bushfire.EditorTools
             if (!ok) return false;
 
             GameSnapshot purchased = session.Capture();
-            ok &= Expect(report, purchased.version == 3, "출입로를 저장하지 않고 형식 3을 유지한다");
+            ok &= Expect(report, purchased.version == GameSnapshot.CurrentVersion, "출입로 대신 차고 후보 위치를 저장한다");
             for (int i = 0; i < sites.Count; i++)
             {
                 session.Apply(purchased, 0);
@@ -603,6 +603,8 @@ namespace Bushfire.EditorTools
                 ["levels"] = "저장: profile.levels",
                 ["garages"] = "저장: profile.garages",
                 ["truckStations"] = "저장: profile.truckStations",
+                ["airStations"] = "저장: profile.airStations",
+                ["aircraftHomes"] = "저장: profile.aircraftHomes",
                 ["Points"] = "저장: profile.points",
                 ["LifetimePoints"] = "저장: profile.lifetimePoints",
                 ["SpentPoints"] = "저장: profile.spentPoints",
@@ -624,6 +626,7 @@ namespace Bushfire.EditorTools
                 ["Catalog"] = "비저장: 애셋 참조",
                 ["ownsRuntimeConfig"] = "비저장: 불러오기용 복제 설정의 자원 소유권",
                 ["stationStorage"] = "비저장: 플레이어 러너의 차고 표시와 입구 배치 활성화",
+                ["UsesAirBases"] = "비저장: 게임 러너에서만 항공 기지 편성을 적용하는 실행 모드",
                 ["Grid"] = "저장: grid + world + firebreaks — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",
                 ["Mission"] = "저장: calendar + ledger",

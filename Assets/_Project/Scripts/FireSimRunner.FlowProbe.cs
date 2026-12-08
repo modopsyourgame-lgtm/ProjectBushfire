@@ -584,7 +584,7 @@ namespace Bushfire
             for (int tick = 0; tick < 4000 && mission.Phase == MissionPhase.Standby; tick++) TickOnce(config.TickInterval);
             check(mission.Phase == MissionPhase.Active && ReferenceEquals(untouched, unitManager),
                 "구매 · 재배정이 없었으면 발화 순간에 편성을 다시 세우지 않는다");
-            check(session.Capture() == null && GameSnapshot.CurrentVersion == 3, "저장 형식 3 그대로");
+            check(session.Capture() == null, "화재 중에는 저장하지 않는다");
         }
     }
 }

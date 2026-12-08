@@ -22,7 +22,7 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
 
         public int version = CurrentVersion;
 
@@ -122,6 +122,24 @@ namespace Bushfire.Game
         public List<LevelEntry> levels = new();
         public List<Vector2Int> garages = new();
         public int[] truckStations = Array.Empty<int>();
+        public List<AirStationRecord> airStations = new();
+        public List<AircraftHomeRecord> aircraftHomes = new();
+    }
+
+    [Serializable]
+    public sealed class AirStationRecord
+    {
+        public int id;
+        public int kind;
+        public Vector2Int cell;
+    }
+
+    [Serializable]
+    public sealed class AircraftHomeRecord
+    {
+        public int kind;
+        public int ordinal;
+        public int station;
     }
 
     /// <summary>상점 품목 하나의 레벨. <c>name</c>은 사람이 파일을 열어 볼 때를 위한 것 — 읽을 때는 <c>kind</c>만 쓴다.</summary>

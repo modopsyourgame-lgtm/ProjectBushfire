@@ -74,6 +74,7 @@ namespace Bushfire
 
         private void OpenIncidentReceipt(int index)
         {
+            ClearStationCardOrders();
             IncidentReceipt entry = incidentReceipts[index];
             if (!entry.Read)
             {
@@ -169,7 +170,12 @@ namespace Bushfire
             if (HudButton(MessageButtonRect(), label))
             {
                 if (messageArchiveOpen) CloseMessageArchive();
-                else { CloseShop(); messageArchiveOpen = true; }
+                else
+                {
+                    ClearStationCardOrders();
+                    CloseShop();
+                    messageArchiveOpen = true;
+                }
             }
 
             if (!messageArchiveOpen)

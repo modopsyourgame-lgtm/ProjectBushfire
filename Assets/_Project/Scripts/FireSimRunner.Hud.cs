@@ -291,11 +291,14 @@ namespace Bushfire
         /// 내 소방서 타일 — 한 줄짜리, 머리줄 아래에서 구역 아래끝까지 전부. 다섯 칸(본부 + 후보지 넷)이 고정 자리라
         /// 기지를 사도 기존 타일이 옮겨 다니지 않는다. 범위 밖 번호는 빈 사각형.
         /// </summary>
-        private static Rect HudBaseTile(Rect section, int slot)
+        private Rect HudBaseTile(Rect section, int slot, int row = 0)
         {
             if (slot < 0 || slot >= HudBarBaseColumns) return default;
             float top = HudLine + HudBarHeaderGap;
-            return HudColumn(new Rect(section.x, section.y + top, section.width, section.height - top), slot, HudBarBaseColumns);
+            float height = section.height - top;
+            if (profile.HasAirStations) height = (height - HudGap) * .5f;
+            return HudColumn(new Rect(section.x, section.y + top + row * (height + HudGap), section.width, height),
+                slot, HudBarBaseColumns);
         }
 
         private readonly struct HudTactic
@@ -312,10 +315,9 @@ namespace Bushfire
             var tactics = new List<HudTactic>();
             if (HasPointCommand()) tactics.Add(new HudTactic("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point)));
             if (unitManager.HasTruckSelected)
-            {
                 tactics.Add(new HudTactic("예방 살수 · T", ToggleSprayAim));
+            if (unitManager.HasTruckSelected || HasSelectedStationAircraft())
                 tactics.Add(new HudTactic("귀소 · 기지 우클릭", ReturnHudSelection));
-            }
             if (unitManager.HasCrewSelected) tactics.Add(new HudTactic("방화선 · 우드래그", () => SetHudOrder(HudOrder.Firebreak)));
             if (unitManager.HasLineAircraftSelected) tactics.Add(new HudTactic("선 투하 · 우드래그", () => SetHudOrder(HudOrder.AerialLine)));
             if (unitManager.Selected.Count > 0) tactics.Add(new HudTactic("긴급 이탈 · X", RetreatSelection));
@@ -335,6 +337,14 @@ namespace Bushfire
                 Rect tile = HudBaseTile(bases, i);
                 if (tile.width <= 0f) break;
                 if (HudBaseTileButton(tile, i, !shopOpen)) OpenHudStation(index, focus: true);
+            }
+            if (profile.HasAirStations)
+            {
+                foreach (FireStation site in session.AirSites)
+                    if (profile.OwnsAirStation(site.AirStationId) &&
+                        HudBaseTileButton(HudBaseTile(bases, site.AirStationId - FireStation.FirstAirStation, 1),
+                            site.AirStationId, !shopOpen))
+                        OpenHudStation(site.AirStationId, focus: true);
             }
 
             var units = unitManager.Selected;
@@ -379,12 +389,13 @@ namespace Bushfire
             DrawStationHighlight(tile, index);
             Rect inner = HudInset(tile, 4f);
             float half = inner.height * .5f;
+            float line = Mathf.Min(HudLine, half - 1f);
             GUIStyle centered = hudBaseCenter;
-            GUI.Label(new Rect(inner.x, inner.y + half - HudLine - 1f, inner.width, HudLine),
-                FitHudText(inner, StationName(index), centered), centered);
-            int count = index < unitManager.Stations.Count ? StoredTruckCount(unitManager.Stations[index]) : 0;
-            GUI.Label(new Rect(inner.x, inner.y + half + 1f, inner.width, HudLine),
-                FitHudText(inner, $"대기 {count}대", centered), centered);
+            Rect title = new(inner.x, inner.y + half - line - 1f, inner.width, line);
+            Rect status = new(inner.x, inner.y + half + 1f, inner.width, line);
+            GUI.Label(title, FitHudText(title, StationName(index), centered), centered);
+            int count = StationReadyCount(index);
+            GUI.Label(status, FitHudText(status, $"대기 {count}대", centered), centered);
             return clicked;
         }
 
@@ -397,6 +408,7 @@ namespace Bushfire
 
         private void SetHudOrder(HudOrder order)
         {
+            stationCardOrderPending = false;
             sprayAimMode = false;
             hudOrder = order;
             ResetMapPointer();
@@ -404,6 +416,7 @@ namespace Bushfire
 
         private void ToggleSprayAim()
         {
+            stationCardOrderPending = false;
             hudOrder = HudOrder.None;
             if (!unitManager.HasTruckSelected && !sprayAimMode)
                 Debug.LogWarning("[명령] 살수하려면 먼저 소방차를 선택할 것.");
@@ -485,6 +498,9 @@ namespace Bushfire
 
         private FireStation HudStation(int index)
         {
+            if (index >= FireStation.FirstAirStation && profile.OwnsAirStation(index))
+                foreach (FireStation site in session.AirSites)
+                    if (site.AirStationId == index) return site;
             if (index < 0 || index > profile.Garages.Count) return null;
             if (index < unitManager.Stations.Count) return unitManager.Stations[index];
             foreach (FireStation site in session.GarageSites)
@@ -496,12 +512,14 @@ namespace Bushfire
         {
             FireStation station = HudStation(index);
             if (station == null) return;
+            ClearStationCardOrders();
             openedStation = index;
             pendingTransfer = upgradeTruck = -1;
             bringTruck = false;
             stationScroll = Vector2.zero;
             stationNotice = "";
-            SelectStoredTrucksKeepingEmpty(station, index);
+            airTransfer = null;
+            if (!station.IsAirStation) SelectStoredTrucksKeepingEmpty(station, index);
             followTarget = null;
             if (focus)
             {
@@ -545,10 +563,13 @@ namespace Bushfire
 
         private void ReturnHudSelection()
         {
-            bool issued = false;
+            bool issued = false, airIssued = false;
             foreach (Unit unit in unitManager.Selected)
                 if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
-            if (issued) ReportUnitOrder("소방서로 복귀");
+                else if (unit is Aircraft aircraft) airIssued |= ReturnStationAircraft(aircraft);
+            if (airIssued) ReportUnitOrder("소속 기지로 복귀");
+            else if (issued) ReportUnitOrder("소방서로 복귀");
+            else if (HasSelectedStationAircraft()) ShowShellToast("돌아갈 항공기가 없습니다");
             else ShowShellToast("돌아갈 소방차가 없습니다");
         }
 
@@ -567,7 +588,12 @@ namespace Bushfire
         {
             bool changed = AssignStationTruck(truck, station);
             stationNotice = shopMessage;
-            if (changed) { pendingTransfer = -1; bringTruck = false; }
+            if (changed)
+            {
+                ClearStationCardOrders();
+                pendingTransfer = -1;
+                bringTruck = false;
+            }
             return changed;
         }
 

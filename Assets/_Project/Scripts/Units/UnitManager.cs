@@ -32,6 +32,25 @@ namespace Bushfire.Units
         private readonly List<Game.FireStation> stations = new();
         public IReadOnlyList<Game.FireStation> Stations => stations;
         private List<Game.FireStation> garageSites;
+        private List<Game.FireStation> airSites;
+        private List<Game.FireStation> stationSites;
+
+        internal List<Game.FireStation> GetStationSites(FireGrid grid)
+        {
+            if (stationSites != null) return stationSites;
+            stationSites = new List<Game.FireStation>(GetGarageSites(grid));
+            stationSites.AddRange(GetAirSites(grid));
+            return stationSites;
+        }
+
+        internal List<Game.FireStation> GetAirSites(FireGrid grid)
+        {
+            if (airSites != null) return airSites;
+            var facilities = new List<Vector2Int>();
+            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            airSites = Game.FireStation.FindAirSites(grid, config, Station, GetGarageSites(grid), facilities);
+            return airSites;
+        }
 
         internal List<Game.FireStation> GetGarageSites(FireGrid grid)
         {
@@ -146,13 +165,13 @@ namespace Bushfire.Units
         /// </summary>
         public int BuiltFleetRevision { get; }
 
-        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null, bool stationStorage = false)
+        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null, bool stationStorage = false, bool airBases = false)
         {
             this.config = config;
             this.profile = profile;
             BuiltFleetRevision = profile?.FleetRevision ?? 0;
             pathfinder = new RoadPathfinder(grid);
-            Spawn(grid, stationStorage);
+            Spawn(grid, stationStorage, airBases);
 
             // 기본은 화재 계절 값이다. 계절을 아는 쪽이 겨울에만 덮어쓴다 —
             // 벤치처럼 계절을 안 넘기는 쪽은 여름 값(0 = 꺼짐)을 그대로 쓴다.
@@ -488,6 +507,13 @@ namespace Bushfire.Units
         {
             selected.Clear();
             if (unit != null && !unit.Lost) selected.Add(unit);
+        }
+
+        internal void SelectCheckedUnits(HashSet<Unit> checkedUnits)
+        {
+            selected.Clear();
+            foreach (Unit unit in units)
+                if (!unit.Lost && checkedUnits.Contains(unit)) selected.Add(unit);
         }
 
         public void SelectStoredTrucks(Game.FireStation station)
@@ -1188,6 +1214,16 @@ namespace Bushfire.Units
             for (int i = 0; i < previous.dozers.Count && i < dozers.Count; i++)
                 Restore(previous.dozers[i], dozers[i]);
 
+            if (aircraft.Exists(craft => craft.HomeStation != null))
+            {
+                foreach (Aircraft craft in aircraft)
+                {
+                    Aircraft old = previous.aircraft.Find(unit => unit.Kind == craft.Kind && unit.FleetOrdinal == craft.FleetOrdinal);
+                    if (old != null && !old.AtBase && old.HomeStation?.AirStationId == craft.HomeStation?.AirStationId)
+                        Restore(old, craft);
+                }
+                return;
+            }
             foreach (AircraftKind kind in System.Enum.GetValues(typeof(AircraftKind)))
             {
                 int oldIndex = previous.aircraft.FindIndex(craft => craft.Kind == kind);
@@ -1198,7 +1234,7 @@ namespace Bushfire.Units
             }
         }
 
-        private void Spawn(FireGrid grid, bool stationStorage)
+        private void Spawn(FireGrid grid, bool stationStorage, bool airBases)
         {
             PlaceWaterPoints(grid);
 
@@ -1280,7 +1316,8 @@ namespace Bushfire.Units
                 units.Add(dozer);
             }
 
-            SpawnAircraft(start);
+            if (airBases) SpawnStationAircraft(grid);
+            else SpawnAircraft(start);
         }
 
         /// <summary>
@@ -1296,6 +1333,29 @@ namespace Bushfire.Units
             AddAircraft(AircraftKind.Seat, profile.SeatCount, basePosition);
             AddAircraft(AircraftKind.Lat, profile.LatCount, basePosition);
             AddAircraft(AircraftKind.Scooper, profile.ScooperCount, basePosition);
+        }
+
+        private void SpawnStationAircraft(FireGrid grid)
+        {
+            if (profile == null || !profile.HasAirStations) return;
+            var parked = new Dictionary<int, int>();
+            foreach (AircraftKind kind in Game.PlayerProfile.AircraftKinds)
+            {
+                int count = profile.AircraftCount(kind);
+                for (int ordinal = 0; ordinal < count; ordinal++)
+                {
+                    int home = profile.AircraftStationOf(kind, ordinal);
+                    if (!profile.StationAcceptsAircraft(home, kind)) continue;
+                    Game.FireStation site = GetAirSites(grid).Find(candidate => candidate.AirStationId == home);
+                    if (site == null) continue;
+                    parked.TryGetValue(home, out int slot);
+                    parked[home] = slot + 1;
+                    Vector2 along = site.AirAxisIsHorizontal ? Vector2.right : Vector2.down;
+                    Vector2 across = new(-along.y, along.x);
+                    Vector2 position = site.SiteCenter + (slot - .5f) * AircraftPadSpacingCells * along - .35f * across;
+                    AddAircraftUnit(kind, position, count, ordinal, site);
+                }
+            }
         }
 
         /// <summary>
@@ -1350,21 +1410,24 @@ namespace Bushfire.Units
                 int slot = aircraft.Count;
                 Vector2 offset = AircraftPadOffset(slot);
 
-                string baseName = kind switch
-                {
-                    AircraftKind.LightHeli => "경헬기",
-                    AircraftKind.MediumHeli => "중형 헬기",
-                    AircraftKind.Lat => "대형 공중급수기",
-                    AircraftKind.Scooper => "스쿠퍼",
-                    _ => "SEAT",
-                };
-                string label = count > 1 ? $"{baseName} {i + 1}" : baseName;
-
-                var craft = new Aircraft(kind, basePosition + offset, config, label);
-
-                aircraft.Add(craft);
-                units.Add(craft);
+                AddAircraftUnit(kind, basePosition + offset, count, i);
             }
+        }
+
+        private void AddAircraftUnit(AircraftKind kind, Vector2 position, int count, int ordinal, Game.FireStation home = null)
+        {
+            string baseName = kind switch
+            {
+                AircraftKind.LightHeli => "경헬기",
+                AircraftKind.MediumHeli => "중형 헬기",
+                AircraftKind.Lat => "대형 공중급수기",
+                AircraftKind.Scooper => "스쿠퍼",
+                _ => "SEAT",
+            };
+            string label = count > 1 ? $"{baseName} {ordinal + 1}" : baseName;
+            var craft = new Aircraft(kind, position, config, label, home, ordinal);
+            aircraft.Add(craft);
+            units.Add(craft);
         }
 
         /// <summary>벤치 전용. 항공기를 강제로 배치해 유무 대조를 만든다.</summary>

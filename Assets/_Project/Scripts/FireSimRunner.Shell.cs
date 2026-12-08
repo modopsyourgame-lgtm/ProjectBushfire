@@ -116,7 +116,9 @@ namespace Bushfire
 
         private void OpenGarageCheck()
         {
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-garagecheck") < 0 ||
+            string[] args = Environment.GetCommandLineArgs();
+            bool airCheck = Array.IndexOf(args, "-aircheck") >= 0;
+            if ((!airCheck && Array.IndexOf(args, "-garagecheck") < 0) ||
                 string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok) return;
 
             var phase = (MissionPhase)titleSave.Snapshot.calendar.phase;
@@ -124,6 +126,12 @@ namespace Bushfire
 
             ContinueGame();
             if (shellMode != ShellMode.Playing) return;
+
+            if (airCheck && mission.Phase == MissionPhase.Standby)
+            {
+                Debug.Log($"[항공 기지 확인] {mission.Season.Year}년 차 발화 대기 · 일시정지 · 보유 {profile.Points:N0}점");
+                return;
+            }
 
             if (mission.Phase == MissionPhase.Report)
             {
@@ -173,9 +181,15 @@ namespace Bushfire
                     if (ManagingStations && CancelStationSelection()) return true;
                     if (shopOpen) { CloseShop(); return true; }
                     if (messageArchiveOpen) { CloseMessageArchive(); return true; }
+                    if (stationCardOrderPending || checkedStationUnits.Count != 0)
+                    {
+                        ClearStationCardOrders();
+                        ResetMapPointer();
+                        return true;
+                    }
                     if (hudOrder != HudOrder.None) { SetHudOrder(HudOrder.None); return true; }
                     if (pendingTransfer >= 0) { pendingTransfer = -1; return true; }
-                    if (openedStation >= 0) { openedStation = -1; return true; }
+                    if (openedStation >= 0) { CloseHudStation(); return true; }
                     if (storedTruckListStation != null)
                     {
                         storedTruckListStation = null;
@@ -522,12 +536,14 @@ namespace Bushfire
         /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
         private bool BuyItem(ShopItem item)
         {
-            bool bought = profile.TryBuy(item.kind, out shopMessage);
+            bool airPurchase = session.UsesAirBases && PlayerProfile.IsAircraftItem(item.kind);
+            bool bought = airPurchase ? session.TryBuyAircraft(item.kind, 0, out shopMessage)
+                : profile.TryBuy(item.kind, out shopMessage);
             shopMessage = Retime(shopMessage);
             Debug.Log($"[상점] {shopMessage}");
 
             // 정산 중 · 겨울 구매는 마지막 자동 저장 뒤에 생긴다 — 산 즉시 체크포인트.
-            if (bought) session.NotifyCheckpoint(CheckpointReason.Purchase);
+            if (bought && !airPurchase) session.NotifyCheckpoint(CheckpointReason.Purchase);
             return bought;
         }
 

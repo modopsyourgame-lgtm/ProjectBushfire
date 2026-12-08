@@ -29,6 +29,8 @@ namespace Bushfire.Game
         Scooper,
         /// <summary>도로변 후보지에 마련하는 차고형 소방서.</summary>
         GarageStation,
+        HelipadStation,
+        RunwayStation,
 
         // ── 새 항목은 반드시 여기, 맨 끝에 붙일 것 ─────────────
         // 애셋은 이 열거형을 정수로 저장한다. 중간에 끼워 넣으면 그 뒤 품목이
@@ -249,6 +251,18 @@ namespace Bushfire.Game
                 displayName = "차고형 소방서",
                 description = "도로변 후보지에 차고를 짓고 소방차를 배정한다. (가격 임시)",
                 basePrice = 12000, priceGrowth = 1f, maxLevel = 4, effectPerLevel = 3f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.HelipadStation, displayName = "헬기장",
+                description = "헬기가 출격하는 기지다. (가격·수용 대수 임시)",
+                basePrice = 15000, priceGrowth = 1f, maxLevel = FireStation.HelipadSiteCount, effectPerLevel = 2f,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.RunwayStation, displayName = "활주로",
+                description = "비행기가 출격하는 기지다. (가격·수용 대수 임시)",
+                basePrice = 25000, priceGrowth = 1f, maxLevel = FireStation.RunwaySiteCount, effectPerLevel = 2f,
             },
         };
 

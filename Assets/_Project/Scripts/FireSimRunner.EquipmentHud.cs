@@ -15,7 +15,7 @@ namespace Bushfire
         {
             UpgradeKind.ExtraTruck or UpgradeKind.ExtraCrew or UpgradeKind.ExtraDozer => EquipmentTab.Ground,
             UpgradeKind.LightHeli or UpgradeKind.MediumHeli or UpgradeKind.Seat or UpgradeKind.Lat or UpgradeKind.Scooper => EquipmentTab.Air,
-            UpgradeKind.GarageStation => EquipmentTab.Stations,
+            UpgradeKind.GarageStation or UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => EquipmentTab.Stations,
             _ => EquipmentTab.Upgrades,
         };
 
@@ -52,6 +52,7 @@ namespace Bushfire
             UpgradeKind.Lat => $"보유 {profile.LatCount:N0}대",
             UpgradeKind.Scooper => $"보유 {profile.ScooperCount:N0}대",
             UpgradeKind.GarageStation => $"보유 {profile.Garages.Count:N0}곳",
+            UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => $"보유 {profile.LevelOf(kind):N0}곳",
             _ => $"보유 단계 {profile.LevelOf(kind)}",
         };
 
@@ -72,6 +73,7 @@ namespace Bushfire
                 UpgradeKind.Lat => Air(AircraftKind.Lat, config.LatWater),
                 UpgradeKind.Scooper => Air(AircraftKind.Scooper, config.ScooperWater),
                 UpgradeKind.GarageStation => ($"소방차 {profile.GarageCapacity}대 수용", ""),
+            UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => ($"항공기 {profile.AirStationCapacity(kind)}대 수용", ""),
                 _ => (profile.CurrentEffectText(kind, config), ""),
             };
         }
@@ -117,7 +119,7 @@ namespace Bushfire
             float width = view.width - 18f;
             int count = 0;
             List<ShopItem> items = new();
-            var sites = session.GarageSites;
+            var sites = equipmentTab == EquipmentTab.Stations ? session.StationSites : null;
             if (equipmentTab == EquipmentTab.Stations) count = sites.Count;
             else
                 foreach (ShopItem item in session.Catalog.Items)
@@ -132,7 +134,7 @@ namespace Bushfire
                     i % columns, columns);
                 if (equipmentTab == EquipmentTab.Stations)
                 {
-                    ShopItem garage = session.Catalog.Find(UpgradeKind.GarageStation);
+                    ShopItem garage = session.Catalog.Find(sites[i].FacilityItem);
                     if (garage != null) DrawEquipmentCard(card, garage, i, sites[i]);
                 }
                 else DrawEquipmentCard(card, items[i]);
@@ -150,9 +152,10 @@ namespace Bushfire
             Rect thumb = new(body.x, body.y, 86f, 62f);
             DrawEquipmentImage(thumb, item.kind);
             Rect specs = new(thumb.xMax + 8f, body.y, body.xMax - thumb.xMax - 8f, body.height);
-            bool bought = site != null && profile.GarageIndexAt(site.Cell) > 0;
+            int siteId = site != null ? StationId(site) : 0;
+            bool bought = site != null && (site.IsAirStation ? profile.OwnsAirStation(siteId) : siteId > 0);
             string name = site == null ? item.displayName :
-                bought ? StationName(profile.GarageIndexAt(site.Cell)) : $"소방서 후보지 {candidate + 1}";
+                site.IsAirStation ? site.AirStationName : bought ? StationName(siteId) : $"소방서 후보지 {candidate + 1}";
             HudLabel(HudRow(specs, 0), name);
             var stats = EquipmentStats(item.kind);
             HudLabel(HudRow(specs, HudLine), stats.first);
@@ -160,7 +163,8 @@ namespace Bushfire
             DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "구매 완료" : BuyStatus(item));
 
             int price = profile.PriceOf(item.kind);
-            bool available = price >= 0 && price <= profile.Points && !bought && (site == null || site.HasGarageAccess);
+            bool blockedGarage = site is { Kind: StationKind.Garage, HasGarageAccess: false };
+            bool available = price >= 0 && price <= profile.Points && !bought && !blockedGarage;
             Rect actions = HudRow(body, HudLine * 5 - 2f, 24f);
             if (site != null && HudButton(HudColumn(actions, 0, 2), "위치 보기"))
             {
@@ -168,9 +172,10 @@ namespace Bushfire
                 CloseShop();
             }
             Rect purchase = site == null ? actions : HudColumn(actions, 1, 2);
-            if (HudButton(purchase, site is { HasGarageAccess: false } ? "출입로 없음" : "구매", available))
+            if (HudButton(purchase, blockedGarage ? "출입로 없음" : "구매", available))
             {
-                if (site != null) BuyGarageFromPanel(site.Cell);
+                if (site is { IsAirStation: true }) { session.TryBuyAirStation(siteId, out shopMessage); shopMessage = Retime(shopMessage); }
+                else if (site != null) BuyGarageFromPanel(site.Cell);
                 else BuyItem(item);
             }
         }
@@ -183,6 +188,12 @@ namespace Bushfire
             Rect outer = HudStationRect;
             HudPanelBackground(outer);
             Rect body = HudInset(outer, 8f);
+            DrawStationCardOrderHeader(body);
+            if (station.IsAirStation)
+            {
+                DrawAirStationContents(body, station);
+                return;
+            }
             int assigned = profile.TrucksAtStation(openedStation, config);
             HudLabel(new Rect(body.x, body.y, body.width - 180f, HudLine), openedStation == 0 ?
                 $"본부 · {assigned}대" : $"{StationName(openedStation)} · {assigned}/{profile.GarageCapacity}대");
@@ -190,8 +201,7 @@ namespace Bushfire
                 ReturnHudStationTrucks(openedStation);
             if (HudFunctionButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기", HudFunction.Command))
             {
-                openedStation = pendingTransfer = upgradeTruck = -1;
-                bringTruck = false;
+                CloseHudStation();
                 return;
             }
 
@@ -204,13 +214,14 @@ namespace Bushfire
             }
             if (HudFunctionButton(new Rect(body.x + 279f, body.y + 30f, body.width - 279f, HudLine), bringTruck ? "가져오기 닫기" : "가져오기", HudFunction.Assign))
             {
+                ClearStationCardOrders();
                 bringTruck = !bringTruck;
                 pendingTransfer = upgradeTruck = -1;
                 stationScroll = Vector2.zero;
             }
             HudLabel(HudRow(body, body.height - HudLine), stationNotice);
 
-            Rect view = new(body.x, body.y + 62f, body.width, body.height - 92f);
+            Rect view = StationCardScrollRect(body);
             var roster = new List<(int index, Unit unit)>();
             for (int i = 0; i < profile.TruckCountFor(config); i++)
             {
@@ -220,7 +231,7 @@ namespace Bushfire
             }
             if (openedStation == 0 && !bringTruck)
                 foreach (Unit unit in unitManager.Units)
-                    if (unit is not FireTruck) roster.Add((-1, unit));
+                    if (HeadquartersPanelUnit(unit)) roster.Add((-1, unit));
 
             float width = view.width - 17f;
             float transferHeight = pendingTransfer >= 0 ? HudLine * (profile.Garages.Count + 1) : 0;
@@ -272,14 +283,16 @@ namespace Bushfire
             return false;
         }
 
+        private static bool HeadquartersPanelUnit(Unit unit) => unit is not FireTruck and not Aircraft { HomeStation: not null };
+
         private void DrawStationCard(Rect card, int truck, Unit unit, FireStation station)
         {
             DrawFlat(card, HudPanelCardColor);
             Rect body = HudInset(card, 6f);
-            var thumb = new Rect(body.x, body.y, 68f, 66f);
+            Rect thumb = StationCardImageRect(body);
             UpgradeKind kind = ItemFor(unit);
             DrawEquipmentImage(thumb, kind);
-            Rect info = new(thumb.xMax + 6f, body.y, body.xMax - thumb.xMax - 6f, body.height);
+            Rect info = StationCardTextRect(body, thumb);
             string state = unit is FireTruck vehicle ?
                 vehicle.Lost ? "소실" : vehicle.StorageStation != station ? "다음 편성" : vehicle.IsStored ? "대기" : "출타"
                 : unit == null ? "다음 편성" : unit.StatusText;
@@ -298,15 +311,15 @@ namespace Bushfire
             if (truck < 0)
             {
                 HudLabel(HudRow(body, 67f, 22f), "기지 이동은 아직 소방차만 가능");
-                if (HudFunctionButton(HudColumn(controls, 0, 2), "위치 보기", HudFunction.Command, !unit.Lost)) ShowUnitLocation(unit);
-                if (HudFunctionButton(HudColumn(controls, 1, 2), "선택", HudFunction.Command, !unit.Lost)) SelectHudUnit(unit);
+                DrawStationCardSelection(card, body, controls.y, unit);
+                if (HudFunctionButton(controls, "위치 보기", HudFunction.Command, !unit.Lost)) ShowUnitLocation(unit);
                 return;
             }
             bool live = unit is FireTruck { Lost: false };
             Rect movement = HudRow(body, body.height - 48f, 22f);
-            if (HudFunctionButton(HudColumn(movement, 0, 3), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(unit);
-            if (HudFunctionButton(HudColumn(movement, 1, 3), "선택", HudFunction.Command, live)) SelectHudUnit(unit);
-            if (HudFunctionButton(HudColumn(movement, 2, 3), "귀소", HudFunction.Command, unit is FireTruck { IsStored: false, Lost: false } v && v.StorageStation == station)
+            DrawStationCardSelection(card, body, movement.y, unit);
+            if (HudFunctionButton(HudColumn(movement, 0, 2), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(unit);
+            if (HudFunctionButton(HudColumn(movement, 1, 2), "귀소", HudFunction.Command, unit is FireTruck { IsStored: false, Lost: false } v && v.StorageStation == station)
                 && ReturnHudTruck((FireTruck)unit, station)) ReportUnitOrder("소방서로 복귀");
             if (HudFunctionButton(HudColumn(controls, 0, 2), "다른 기지로 보내기", HudFunction.Assign, profile.Garages.Count > 0))
             {
@@ -326,6 +339,81 @@ namespace Bushfire
         {
             unitManager.SelectOnly(unit);
             followTarget = null;
+        }
+
+        private readonly HashSet<Unit> checkedStationUnits = new();
+        private bool stationCardOrderPending;
+
+        private static Rect StationCardScrollRect(Rect panel) =>
+            new(panel.x, panel.y + 86f, panel.width, panel.height - 116f);
+
+        private void DrawStationCardOrderHeader(Rect panel)
+        {
+            Rect row = HudRow(panel, 56f);
+            if (stationCardOrderPending)
+                HudLabel(new Rect(row.x, row.y, row.width - 74f, row.height), "지도를 클릭해 이동 위치 지정 (취소: Esc)");
+            if (checkedStationUnits.Count != 0)
+                HudLabel(new Rect(row.xMax - 68f, row.y, 68f, row.height), $"{checkedStationUnits.Count}대 선택");
+        }
+
+        private static Rect StationCardImageRect(Rect body) => new(body.x, body.y + 20f, 68f, 66f);
+
+        private static Rect StationCardTextRect(Rect body, Rect image) =>
+            new(image.xMax + 6f, body.y, body.xMax - image.xMax - 6f, body.height);
+
+        private static Rect StationCardCheckboxRect(Rect body) => new(body.x, body.y, 18f, 18f);
+
+        private static Rect StationCardClickRect(Rect card, float firstButtonY) =>
+            new(card.x, card.y, card.width, firstButtonY - card.y);
+
+        private void DrawStationCardSelection(Rect card, Rect body, float firstButtonY, Unit unit)
+        {
+            if (unit == null || unit.Lost) return;
+            if (unitManager.IsSelected(unit)) DrawFrame(card, HudOpenedFrameColor, 2f);
+
+            bool wasChecked = checkedStationUnits.Contains(unit);
+            bool isChecked = GUI.Toggle(StationCardCheckboxRect(body), wasChecked, GUIContent.none);
+            if (wasChecked != isChecked) ToggleStationCard(unit, isChecked);
+
+            // 버튼 행을 카드 본문 클릭 영역에서 제외한다. 체크박스는 별도 IMGUI 컨트롤이 먼저 입력을 받는다.
+            if (GUI.Button(StationCardClickRect(card, firstButtonY), GUIContent.none, GUIStyle.none))
+                SelectStationCard(unit);
+        }
+
+        private void SelectStationCard(Unit unit)
+        {
+            checkedStationUnits.Clear();
+            SelectHudUnit(unit);
+            ArmStationCardOrder();
+        }
+
+        private void ToggleStationCard(Unit unit, bool isChecked)
+        {
+            if (isChecked) checkedStationUnits.Add(unit);
+            else checkedStationUnits.Remove(unit);
+            unitManager.SelectCheckedUnits(checkedStationUnits);
+            followTarget = null;
+            ArmStationCardOrder();
+        }
+
+        private void ArmStationCardOrder()
+        {
+            SetHudOrder(HudOrder.None);
+            stationCardOrderPending = unitManager.Selected.Count != 0;
+        }
+
+        private void ClearStationCardOrders()
+        {
+            checkedStationUnits.Clear();
+            stationCardOrderPending = false;
+        }
+
+        private void CloseHudStation()
+        {
+            ClearStationCardOrders();
+            openedStation = pendingTransfer = upgradeTruck = -1;
+            bringTruck = false;
+            airTransfer = null;
         }
     }
 }

@@ -203,6 +203,14 @@ namespace Bushfire.Game
                 snapshot.profile.garages.Clear();
                 snapshot.profile.truckStations = Array.Empty<int>();
             }
+            if (snapshot.version < 4)
+            {
+                // Keep owned aircraft. Missing assignments mean they are waiting for a suitable facility.
+                snapshot.profile.airStations = new();
+                snapshot.profile.aircraftHomes = new();
+            }
+            snapshot.profile.airStations ??= new();
+            snapshot.profile.aircraftHomes ??= new();
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

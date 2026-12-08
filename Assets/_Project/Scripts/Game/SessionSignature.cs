@@ -35,6 +35,11 @@ namespace Bushfire.Game
                 d[$"소방서.위치.{i + 1}"] = p.Garages[i].ToString();
             for (int truck = 0; truck < p.TruckCountFor(s.Config); truck++)
                 d[$"소방차.배정.{truck + 1}"] = p.TruckStationOf(truck).ToString();
+            foreach (int station in p.OwnedAirStationIds)
+                d[$"항공기지.위치.{station}"] = p.AirStationCell(station).ToString();
+            foreach (var kind in PlayerProfile.AircraftKinds)
+                for (int ordinal = 0; ordinal < p.AircraftCount(kind); ordinal++)
+                    d[$"항공기.배정.{kind}.{ordinal}"] = p.AircraftStationOf(kind, ordinal).ToString();
 
             d["달력.연차"] = m.Season.Year.ToString();
             d["달력.계절"] = m.Season.Season.ToString();
@@ -154,7 +159,10 @@ namespace Bushfire.Game
         public static string UnitsMatchProfile(GameSession s)
         {
             PlayerProfile p = s.Profile;
-            int aircraft = p.LightHeliCount + p.MediumHeliCount + p.SeatCount + p.LatCount;
+            int aircraft = 0;
+            foreach (var kind in PlayerProfile.AircraftKinds)
+                for (int ordinal = 0; ordinal < p.AircraftCount(kind); ordinal++)
+                    if (!s.UsesAirBases || p.AircraftStationOf(kind, ordinal) != 0) aircraft++;
             if (s.Units.Trucks.Count != p.TruckCountFor(s.Config)) return $"소방차 {s.Units.Trucks.Count} ≠ 프로필 {p.TruckCountFor(s.Config)}";
             if (s.Units.Crews.Count != p.CrewSquadCount) return $"대원 분대 {s.Units.Crews.Count} ≠ 프로필 {p.CrewSquadCount}";
             if (s.Units.Dozers.Count != p.DozerCount) return $"불도저 {s.Units.Dozers.Count} ≠ 프로필 {p.DozerCount}";

@@ -4,6 +4,8 @@ using Bushfire.Sim;
 
 namespace Bushfire.Game
 {
+    public enum StationKind { Headquarters, Garage, Helipad, Runway }
+
     /// <summary>
     /// 소방서. 소방차가 대기하는 고정 지점이다.
     /// 여기서 발화점까지의 거리가 난이도 배율의 거리 항이다(MissionDifficulty.Evaluate).
@@ -11,7 +13,7 @@ namespace Bushfire.Game
     /// 시간(Mission.ArrivalGameMinutes)이고, 소방서는 소방차의 이동 시간을 통해서만 간접으로 든다.
     /// 판마다 UnitManager.Spawn이 새로 만든다(같은 격자면 같은 셀). 판을 넘어 남는 상태는 없다.
     /// </summary>
-    public class FireStation
+    public partial class FireStation
     {
         public Vector2Int Cell { get; }
         public Vector2 Center => new Vector2(Cell.x + 0.5f, Cell.y + 0.5f);
@@ -36,6 +38,7 @@ namespace Bushfire.Game
 
         public FireStation(Vector2Int entrance, Vector2Int garageCell)
         {
+            Kind = StationKind.Garage;
             Cell = entrance;
             GarageCell = garageCell;
         }

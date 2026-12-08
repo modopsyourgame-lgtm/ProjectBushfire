@@ -166,7 +166,6 @@ namespace Bushfire.EditorTools
             UpgradeKind.Seat,
             UpgradeKind.Lat,
             UpgradeKind.Scooper,
-            UpgradeKind.GarageStation,
             UpgradeKind.FirebreakSpeed,
         };
 
@@ -175,7 +174,7 @@ namespace Bushfire.EditorTools
         /// SimBench.cs의 「돈 분해」가 같은 목록을 독립적으로 다시 선언하고 있었다(「같은 사실 두 곳」 패턴,
         /// 2026-09-22에 잡힘) — 이제 이 접근자 하나로 합쳤다.
         /// </summary>
-        public static bool IsExcludedFromBench(UpgradeKind kind) => Excluded.Contains(kind);
+        public static bool IsExcludedFromBench(UpgradeKind kind) => Excluded.Contains(kind) || FireStation.IsFacilityItem(kind);
 
         /// <summary>이 표가 다루는 마지막 연차.</summary>
         public static int MaxYear => EarnedPerYear.Length;
@@ -273,7 +272,7 @@ namespace Bushfire.EditorTools
             {
                 UpgradeKind kind = Prefix[prefixIndex];
 
-                if (Excluded.Contains(kind) || profile.IsMaxed(kind)) { prefixIndex++; continue; }
+                if (IsExcludedFromBench(kind) || profile.IsMaxed(kind)) { prefixIndex++; continue; }
 
                 int price = profile.PriceOf(kind);
                 if (price < 0) { prefixIndex++; continue; }
@@ -291,7 +290,7 @@ namespace Bushfire.EditorTools
 
                 foreach (UpgradeKind kind in System.Enum.GetValues(typeof(UpgradeKind)))
                 {
-                    if (Excluded.Contains(kind) || profile.IsMaxed(kind)) continue;
+                    if (IsExcludedFromBench(kind) || profile.IsMaxed(kind)) continue;
 
                     int price = profile.PriceOf(kind);
                     if (price < 0 || price > profile.Points || price >= best) continue;

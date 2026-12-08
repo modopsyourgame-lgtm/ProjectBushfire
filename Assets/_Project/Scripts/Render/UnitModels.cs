@@ -300,6 +300,10 @@ namespace Bushfire.Render
                 case UpgradeKind.GarageStation:
                     if (stationMeshAsset != null) parts.Add((stationMeshAsset, stationMaterials, Vector3.zero));
                     break;
+                case UpgradeKind.HelipadStation:
+                case UpgradeKind.RunwayStation:
+                    parts.Add((AirFacilityMesh(kind == UpgradeKind.RunwayStation), airFacilityMaterials, Vector3.zero));
+                    break;
                 default:
                     AircraftKind aircraft = kind switch
                     {
@@ -483,6 +487,11 @@ namespace Bushfire.Render
         private Mesh scooperMeshAsset;
         private Mesh stationMeshAsset;
         private Material[] stationMaterials;
+        private Material[] airFacilityMaterials;
+        private Mesh helipadMesh, runwayMesh;
+        private Mesh AirFacilityMesh(bool runway) => runway
+            ? (runwayMesh ??= UnitMeshes.BuildAirFacility(true))
+            : (helipadMesh ??= UnitMeshes.BuildAirFacility(false));
 
         /// <summary>
         /// 소방차 메시(BrigadeTanker_B)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
@@ -581,6 +590,9 @@ namespace Bushfire.Render
             meshes.Add(helmetMesh);
             meshes.Add(scooperModel?.mesh);
             meshes.Add(splashMesh);
+            meshes.Add(helipadMesh);
+            meshes.Add(runwayMesh);
+            helipadMesh = runwayMesh = null;
             foreach (Mesh mesh in meshes)
                 if (mesh != null && mesh != fireTruckMeshAsset && mesh != scooperMeshAsset) Release(mesh);
 
@@ -594,6 +606,9 @@ namespace Bushfire.Render
                 foreach (Material material in scooperMaterials) materials.Add(material);
             if (stationMaterials != null)
                 foreach (Material material in stationMaterials) materials.Add(material);
+            if (airFacilityMaterials != null)
+                foreach (Material material in airFacilityMaterials) materials.Add(material);
+            airFacilityMaterials = null;
             // 선택 발광 복제본은 별도 소유 자원이다. 원본과 구분하되 한 번씩만 해제한다.
             foreach (Material material in glowing.Values) materials.Add(material);
             foreach (Material material in materials)
@@ -650,6 +665,8 @@ namespace Bushfire.Render
             yield return ("탑승헬멧", helmetMesh);
             yield return ("스쿠퍼", scooperModel?.mesh);
             yield return ("물보라 원반", splashMesh);
+            yield return ("헬기장", AirFacilityMesh(false));
+            yield return ("활주로", AirFacilityMesh(true));
 
             foreach (KeyValuePair<AircraftKind, Model> pair in models)
             {
@@ -1178,6 +1195,43 @@ namespace Bushfire.Render
             }
         }
 
+        public void DrawAirStation(FireStation station, Camera camera, Transform terrain, SimConfig config,
+                                   System.Func<float, float, float> surfaceHeight)
+        {
+            if (!Ready || camera == null || airFacilityMaterials == null) return;
+            Vector2 center = station.SiteCenter;
+            float cell = config.CellSizeMeters;
+            (float high, float low) = AirDeckRange(station, surfaceHeight);
+            var position = new Vector3(center.x * cell, high, center.y * cell);
+            Quaternion turn = station.AirAxisIsHorizontal ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
+            float length = station.AirAxisIsHorizontal ? station.AirFootprint.width : station.AirFootprint.height;
+            float width = station.AirAxisIsHorizontal ? station.AirFootprint.height : station.AirFootprint.width;
+            var matrix = terrain.localToWorldMatrix * Matrix4x4.TRS(position, turn,
+                new Vector3(cell * length / 200f, 1f, cell * width / 100f));
+            Mesh mesh = AirFacilityMesh(station.Kind == StationKind.Runway);
+            for (int slot = 0; slot < airFacilityMaterials.Length; slot++)
+            {
+                Matrix4x4 placement = slot == 0
+                    ? matrix * Matrix4x4.Scale(new Vector3(1f, Mathf.Max(1f, (high - low) / 3f), 1f))
+                    : matrix;
+                Draw(mesh, airFacilityMaterials[slot], placement, camera, subMesh: slot);
+            }
+        }
+
+        private static (float high, float low) AirDeckRange(FireStation station, System.Func<float, float, float> surfaceHeight)
+        {
+            float high = float.NegativeInfinity, low = float.PositiveInfinity;
+            RectInt footprint = station.AirFootprint;
+            for (int y = footprint.yMin; y <= footprint.yMax; y++)
+                for (int x = footprint.xMin; x <= footprint.xMax; x++)
+                {
+                    float surface = surfaceHeight(x, y);
+                    high = Mathf.Max(high, surface);
+                    low = Mathf.Min(low, surface);
+                }
+            return (high, low);
+        }
+
         public static Matrix4x4 GarageModelMatrix(Bushfire.Game.FireStation station, Bounds meshBounds,
                                                     float cellSize, float groundHeight)
         {
@@ -1274,6 +1328,12 @@ namespace Bushfire.Render
             }
 
             bodyMaterial = Opaque(lit, "UnitBody", palette.AircraftColor);
+            airFacilityMaterials = new[]
+            {
+                Opaque(lit, "AirFacilityDeck", palette.StationBayDoorColor),
+                Opaque(lit, "AirFacilityBuilding", palette.StationWallColor),
+                Opaque(lit, "AirFacilityPaint", palette.FireStationColor),
+            };
             if (stationMeshAsset != null)
             {
                 stationMaterials = new[]
@@ -1432,7 +1492,7 @@ namespace Bushfire.Render
                 Vector2 drawPosition = craft.Position +
                     Separation(craft, aircraft, config.UnitSpacingCells, deltaTime, visual);
 
-                float groundY = surfaceHeight(drawPosition.x, drawPosition.y);
+                float groundY = AircraftGround(craft, drawPosition, surfaceHeight);
 
                 // 착륙했을 때 동체 바닥이 지표에 닿게 띄운다. 안 띄우면 원점이
                 // 동체 한가운데라 절반이 땅에 묻힌다.
@@ -1524,7 +1584,7 @@ namespace Bushfire.Render
                 : craft.Position + Separation(craft, all, config.UnitSpacingCells, deltaTime, visual);
 
             float cellSize = config.CellSizeMeters;
-            float groundY = surfaceHeight(drawPosition.x, drawPosition.y);
+            float groundY = AircraftGround(craft, drawPosition, surfaceHeight);
             float lift = scooperModel.groundClearance * scooperModel.scale;
 
             var local = new Vector3(drawPosition.x * cellSize,
@@ -1664,7 +1724,11 @@ namespace Bushfire.Render
         /// 그게 실제로 맞는 그림이다. 착륙장이 생기면 여기 한 줄만 고치면
         /// 멈춘 날개 표현이 그대로 살아난다. 표현을 지우지 않고 남겨 둔 이유다.
         /// </summary>
-        private static bool ParkedAtPad(Aircraft craft) => false;
+        private static bool ParkedAtPad(Aircraft craft) =>
+            craft.HomeStation != null && craft.AtBase && craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
+
+        private static float AircraftGround(Aircraft craft, Vector2 point, System.Func<float, float, float> surfaceHeight) =>
+            ParkedAtPad(craft) ? AirDeckRange(craft.HomeStation, surfaceHeight).high : surfaceHeight(point.x, point.y);
 
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
         private const float TurnDegreesPerSecond = 180f;
