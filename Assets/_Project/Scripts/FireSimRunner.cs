@@ -111,7 +111,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -290,7 +290,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons"));
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey"));
             session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");

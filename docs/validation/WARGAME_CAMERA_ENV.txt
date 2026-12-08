@@ -1,0 +1,11 @@
+unity=6000.3.21f1  development=False  os=Windows 11  (10.0.26300)
+cpu=Intel(R) Core(TM) Ultra 5 225H  logical_cores=14  ram_mb=15808
+gpu=Intel(R) Arc(TM) 130T GPU (8GB)  driver=Direct3D 12 [level 12.2]  api=Direct3D12
+resolution=1920x1080 Windowed  vsync=0  target_fps=-1
+map_seed=12345  units=3 moving trucks and 3 moving squads after a unit tick, 1 stored truck excluded  fire=5 real igniting cells per site  paused=True
+samples_per_pose=32  clock=end-of-frame to end-of-frame Stopwatch  warmup=20 frames and 0.4s, or 4s after tree visibility changes
+occlusion=3D targets inside view frustum. terrain and trees include both, which counts their intersection. unit_icons counts visible HUD icons.
+sites=flat minimizes 12-cell relief, ridge maximizes local height above nearby minimum, forest maximizes local forest coverage
+flat=(109,73)  elevation_m=317.7
+ridge=(67,103)  elevation_m=841.2
+forest=(167,145)  elevation_m=502.3

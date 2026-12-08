@@ -815,6 +815,26 @@ namespace Bushfire.Render
             }
         }
 
+        // 측정 호출 때만 직전 Draw가 실제로 제출한 묶음을 읽는다. 배열에서 count 뒤는 예전 데이터다.
+        internal void VisitDrawnTreeGroups(System.Action<Bounds, Mesh, Matrix4x4[], int> visit)
+        {
+            if (DrawnInstances == 0 && DrawnTrees == 0) return;
+            int trees = 0, instances = 0;
+            foreach (Chunk chunk in chunks)
+            {
+                if (chunk.lastSeenFrame != frameCounter) continue;
+                trees += chunk.treeCount;
+                foreach (ChunkGroup group in chunk.groups)
+                {
+                    if (group == null || group.count == 0) continue;
+                    visit(chunk.bounds, group.mesh, group.matrices, group.count);
+                    instances += group.count;
+                }
+            }
+            if (trees != DrawnTrees || instances != DrawnInstances)
+                throw new System.InvalidOperationException($"나무 제출 수와 가림 표본이 다름: {trees}/{DrawnTrees}그루, {instances}/{DrawnInstances} 행렬");
+        }
+
         /// <summary>
         /// 벤치 전용. 청크 캐시를 거치지 않고 사각형 하나를 직접 만들어 그루 수를 낸다.
         /// 소멸 추적처럼 셀 한 칸만 보고 싶을 때 청크 단위로는 못 본다.

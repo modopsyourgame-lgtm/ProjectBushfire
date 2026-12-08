@@ -100,9 +100,10 @@ namespace Bushfire
         /// </summary>
         private IEnumerator SelfTestWatchdog()
         {
-            float limit = Time.realtimeSinceStartup + 330f;
+            float timeout = selfTestMode == "wargame-survey" ? 1800f : 330f;
+            float limit = Time.realtimeSinceStartup + timeout;
             while (Time.realtimeSinceStartup < limit) yield return null;
-            SelfTestFinish(new StringBuilder("[자체 검사] ✘ 시간 제한(330초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
+            SelfTestFinish(new StringBuilder($"[자체 검사] ✘ 시간 제한({timeout:0}초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
         }
 
         private IEnumerator SelfTestRoutine()
@@ -120,6 +121,13 @@ namespace Bushfire
 
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
+
+            if (selfTestMode == "wargame-survey")
+            {
+                yield return VerifyWargameSurvey(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
 
             if (selfTestMode == "wargame-icons")
             {
