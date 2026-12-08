@@ -189,8 +189,7 @@ namespace Bushfire
             Rect body = HudInset(outer, 8f);
             if (station.IsAirStation)
             {
-                HudLabel(HudRow(body, 0), station.AirStationName);
-                if (HudButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기")) openedStation = -1;
+                DrawAirStationContents(body, station);
                 return;
             }
             int assigned = profile.TrucksAtStation(openedStation, config);

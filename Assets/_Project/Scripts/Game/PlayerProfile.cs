@@ -14,7 +14,7 @@ namespace Bushfire.Game
     /// 여기는 "이 플레이어가 지금까지 뭘 샀다"는 진행 상태다. 세이브 대상은 이쪽뿐이고,
     /// 밸런스 패치로 SimConfig가 바뀌어도 플레이어 데이터는 그대로 살아남아야 한다.
     /// </summary>
-    public class PlayerProfile
+    public partial class PlayerProfile
     {
         private readonly ShopCatalog catalog;
         private readonly Dictionary<UpgradeKind, int> levels = new();
@@ -170,6 +170,7 @@ namespace Bushfire.Game
             }
             if (!TryBuyItem(site.FacilityItem, out message)) return false;
             airStations.Add(site.AirStationId, site.FacilityItem);
+            AssignWaitingAircraft(site);
             return true;
         }
 
@@ -248,6 +249,7 @@ namespace Bushfire.Game
             levels.Clear();
             garages.Clear();
             airStations.Clear();
+            aircraftHomes.Clear();
             if (state.garages != null) garages.AddRange(state.garages);
             truckStations = state.truckStations != null ? (int[])state.truckStations.Clone() : Array.Empty<int>();
             if (state.levels == null) return;

@@ -1201,15 +1201,7 @@ namespace Bushfire.Render
             if (!Ready || camera == null || airFacilityMaterials == null) return;
             Vector2 center = station.SiteCenter;
             float cell = config.CellSizeMeters;
-            float high = float.NegativeInfinity, low = float.PositiveInfinity;
-            RectInt footprint = station.AirFootprint;
-            for (int y = footprint.yMin; y <= footprint.yMax; y++)
-                for (int x = footprint.xMin; x <= footprint.xMax; x++)
-                {
-                    float surface = surfaceHeight(x, y);
-                    high = Mathf.Max(high, surface);
-                    low = Mathf.Min(low, surface);
-                }
+            (float high, float low) = AirDeckRange(station, surfaceHeight);
             var position = new Vector3(center.x * cell, high, center.y * cell);
             Quaternion turn = station.AirAxisIsHorizontal ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
             float length = station.AirAxisIsHorizontal ? station.AirFootprint.width : station.AirFootprint.height;
@@ -1224,6 +1216,20 @@ namespace Bushfire.Render
                     : matrix;
                 Draw(mesh, airFacilityMaterials[slot], placement, camera, subMesh: slot);
             }
+        }
+
+        private static (float high, float low) AirDeckRange(FireStation station, System.Func<float, float, float> surfaceHeight)
+        {
+            float high = float.NegativeInfinity, low = float.PositiveInfinity;
+            RectInt footprint = station.AirFootprint;
+            for (int y = footprint.yMin; y <= footprint.yMax; y++)
+                for (int x = footprint.xMin; x <= footprint.xMax; x++)
+                {
+                    float surface = surfaceHeight(x, y);
+                    high = Mathf.Max(high, surface);
+                    low = Mathf.Min(low, surface);
+                }
+            return (high, low);
         }
 
         public static Matrix4x4 GarageModelMatrix(Bushfire.Game.FireStation station, Bounds meshBounds,
@@ -1486,7 +1492,7 @@ namespace Bushfire.Render
                 Vector2 drawPosition = craft.Position +
                     Separation(craft, aircraft, config.UnitSpacingCells, deltaTime, visual);
 
-                float groundY = surfaceHeight(drawPosition.x, drawPosition.y);
+                float groundY = AircraftGround(craft, drawPosition, surfaceHeight);
 
                 // 착륙했을 때 동체 바닥이 지표에 닿게 띄운다. 안 띄우면 원점이
                 // 동체 한가운데라 절반이 땅에 묻힌다.
@@ -1578,7 +1584,7 @@ namespace Bushfire.Render
                 : craft.Position + Separation(craft, all, config.UnitSpacingCells, deltaTime, visual);
 
             float cellSize = config.CellSizeMeters;
-            float groundY = surfaceHeight(drawPosition.x, drawPosition.y);
+            float groundY = AircraftGround(craft, drawPosition, surfaceHeight);
             float lift = scooperModel.groundClearance * scooperModel.scale;
 
             var local = new Vector3(drawPosition.x * cellSize,
@@ -1718,7 +1724,11 @@ namespace Bushfire.Render
         /// 그게 실제로 맞는 그림이다. 착륙장이 생기면 여기 한 줄만 고치면
         /// 멈춘 날개 표현이 그대로 살아난다. 표현을 지우지 않고 남겨 둔 이유다.
         /// </summary>
-        private static bool ParkedAtPad(Aircraft craft) => false;
+        private static bool ParkedAtPad(Aircraft craft) =>
+            craft.HomeStation != null && craft.AtBase && craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
+
+        private static float AircraftGround(Aircraft craft, Vector2 point, System.Func<float, float, float> surfaceHeight) =>
+            ParkedAtPad(craft) ? AirDeckRange(craft.HomeStation, surfaceHeight).high : surfaceHeight(point.x, point.y);
 
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
         private const float TurnDegreesPerSecond = 180f;

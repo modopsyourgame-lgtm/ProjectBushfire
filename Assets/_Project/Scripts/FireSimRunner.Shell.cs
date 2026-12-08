@@ -522,12 +522,14 @@ namespace Bushfire
         /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
         private bool BuyItem(ShopItem item)
         {
-            bool bought = profile.TryBuy(item.kind, out shopMessage);
+            bool airPurchase = session.UsesAirBases && PlayerProfile.IsAircraftItem(item.kind);
+            bool bought = airPurchase ? session.TryBuyAircraft(item.kind, 0, out shopMessage)
+                : profile.TryBuy(item.kind, out shopMessage);
             shopMessage = Retime(shopMessage);
             Debug.Log($"[상점] {shopMessage}");
 
             // 정산 중 · 겨울 구매는 마지막 자동 저장 뒤에 생긴다 — 산 즉시 체크포인트.
-            if (bought) session.NotifyCheckpoint(CheckpointReason.Purchase);
+            if (bought && !airPurchase) session.NotifyCheckpoint(CheckpointReason.Purchase);
             return bought;
         }
 

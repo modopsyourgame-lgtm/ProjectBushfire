@@ -110,7 +110,7 @@ namespace Bushfire
         private bool ManagingStations => shopOpen && stationManagementOpen;
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
-            !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or
+            !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
             "fire-transition" or "garage-storage" or "garage-live-shop");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
@@ -286,7 +286,8 @@ namespace Bushfire
 
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
-            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null);
+            session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases"));
             session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
@@ -1288,7 +1289,7 @@ namespace Bushfire
 
         private string StoredStationLabel(int station)
         {
-            int count = station < unitManager.Stations.Count ? StoredTruckCount(unitManager.Stations[station]) : 0;
+            int count = StationReadyCount(station);
             return $"{StationName(station)} · 대기 {count}대";
         }
 
@@ -2763,9 +2764,10 @@ namespace Bushfire
                     // 더블 우클릭이면 도로를 무시하고 직선으로 간다.
                     bool useRoads = Time.unscaledTime - lastRightClickTime > doubleClickSeconds;
                     lastRightClickTime = Time.unscaledTime;
-                    message = unitManager.HasTruckSelected &&
+                    message = (unitManager.HasTruckSelected || HasSelectedStationAircraft()) &&
                               TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station)
-                        ? ReturnSelectedTrucks(station)
+                        ? station.IsAirStation ? ReturnSelectedAircraftTo(station)
+                            : unitManager.HasTruckSelected ? ReturnSelectedTrucks(station) : "항공기는 소속 항공 기지에만 귀소할 수 있습니다."
                         : unitManager.CommandAt(grid, ToCell(point), useRoads);
                 }
                 else if (rightDragSpraysAerial)

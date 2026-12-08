@@ -315,10 +315,9 @@ namespace Bushfire
             var tactics = new List<HudTactic>();
             if (HasPointCommand()) tactics.Add(new HudTactic("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point)));
             if (unitManager.HasTruckSelected)
-            {
                 tactics.Add(new HudTactic("예방 살수 · T", ToggleSprayAim));
+            if (unitManager.HasTruckSelected || HasSelectedStationAircraft())
                 tactics.Add(new HudTactic("귀소 · 기지 우클릭", ReturnHudSelection));
-            }
             if (unitManager.HasCrewSelected) tactics.Add(new HudTactic("방화선 · 우드래그", () => SetHudOrder(HudOrder.Firebreak)));
             if (unitManager.HasLineAircraftSelected) tactics.Add(new HudTactic("선 투하 · 우드래그", () => SetHudOrder(HudOrder.AerialLine)));
             if (unitManager.Selected.Count > 0) tactics.Add(new HudTactic("긴급 이탈 · X", RetreatSelection));
@@ -395,7 +394,7 @@ namespace Bushfire
             Rect title = new(inner.x, inner.y + half - line - 1f, inner.width, line);
             Rect status = new(inner.x, inner.y + half + 1f, inner.width, line);
             GUI.Label(title, FitHudText(title, StationName(index), centered), centered);
-            int count = index < unitManager.Stations.Count ? StoredTruckCount(unitManager.Stations[index]) : 0;
+            int count = StationReadyCount(index);
             GUI.Label(status, FitHudText(status, $"대기 {count}대", centered), centered);
             return clicked;
         }
@@ -516,6 +515,7 @@ namespace Bushfire
             bringTruck = false;
             stationScroll = Vector2.zero;
             stationNotice = "";
+            airTransfer = null;
             if (!station.IsAirStation) SelectStoredTrucksKeepingEmpty(station, index);
             followTarget = null;
             if (focus)
@@ -560,10 +560,13 @@ namespace Bushfire
 
         private void ReturnHudSelection()
         {
-            bool issued = false;
+            bool issued = false, airIssued = false;
             foreach (Unit unit in unitManager.Selected)
                 if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
-            if (issued) ReportUnitOrder("소방서로 복귀");
+                else if (unit is Aircraft aircraft) airIssued |= ReturnStationAircraft(aircraft);
+            if (airIssued) ReportUnitOrder("소속 기지로 복귀");
+            else if (issued) ReportUnitOrder("소방서로 복귀");
+            else if (HasSelectedStationAircraft()) ShowShellToast("돌아갈 항공기가 없습니다");
             else ShowShellToast("돌아갈 소방차가 없습니다");
         }
 

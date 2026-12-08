@@ -37,6 +37,7 @@ namespace Bushfire.Game
         public FireGrid Grid { get; private set; }
         private bool ownsRuntimeConfig;
         private readonly bool stationStorage;
+        public bool UsesAirBases { get; }
         public PlayerProfile Profile { get; }
         public Mission Mission { get; private set; }
 
@@ -59,14 +60,15 @@ namespace Bushfire.Game
         /// </summary>
         public event Action<CheckpointReason> Checkpoint;
 
-        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false)
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false, bool airBases = false)
         {
             this.stationStorage = stationStorage;
+            UsesAirBases = airBases;
             Config = config;
             Catalog = catalog;
             Grid = new FireGrid(config);
             Profile = new PlayerProfile(catalog);
-            Units = new UnitManager(Grid, config, Profile, stationStorage);
+            Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
         }
@@ -148,7 +150,7 @@ namespace Bushfire.Game
         {
             UnitManager previous = Units;
             bool changed = previous.BuiltFleetRevision != Profile.FleetRevision;
-            Units = new UnitManager(Grid, Config, Profile, stationStorage);
+            Units = new UnitManager(Grid, Config, Profile, stationStorage, UsesAirBases);
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
@@ -229,6 +231,22 @@ namespace Bushfire.Game
             }
             if (!Profile.TryBuyAirStation(site, out message)) return false;
             NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
+        internal bool TryBuyAircraft(UpgradeKind kind, int station, out string message)
+        {
+            if (!CanManageStations(out message, allowDuringSeason: true) ||
+                !Profile.TryBuyAircraft(kind, station, AirSites, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
+        internal bool TryAssignAircraft(AircraftKind kind, int ordinal, int station, out string message)
+        {
+            if (!CanManageStations(out message, allowDuringSeason: true) ||
+                !Profile.TryAssignAircraft(kind, ordinal, station, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.StationAssignment);
             return true;
         }
 

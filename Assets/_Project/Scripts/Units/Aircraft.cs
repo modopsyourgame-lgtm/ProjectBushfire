@@ -105,6 +105,9 @@ namespace Bushfire.Units
 
         /// <summary>기지(주기 자리)에 서 있는지. 강풍이 이륙만 막는다는 것을 가를 때 쓴다.</summary>
         public bool AtBase => Vector2.Distance(Position, basePosition) < 1f;
+        public Vector2 HomePosition => basePosition;
+        public Game.FireStation HomeStation { get; }
+        public int FleetOrdinal { get; }
 
         /// <summary>
         /// 수면을 스치는 중인지(급수 구간 안을 활주하는 동안). 렌더러가 이 동안 고도를 낮추고 수면에 물보라를 낸다.
@@ -122,10 +125,12 @@ namespace Bushfire.Units
                 : float.MaxValue;
 
         public Aircraft(AircraftKind kind, Vector2 basePosition, SimConfig config,
-                        string label = null)
+                        string label = null, Game.FireStation home = null, int fleetOrdinal = 0)
         {
             this.kind = kind;
             this.basePosition = basePosition;
+            HomeStation = home;
+            FleetOrdinal = fleetOrdinal;
             Position = basePosition;
 
             Capacity = kind switch

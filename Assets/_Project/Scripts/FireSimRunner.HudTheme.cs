@@ -204,12 +204,22 @@ namespace Bushfire
                 int station = StationIndexOf(next, truck.StorageStation);
                 if (!had.Contains((truck.Name, station))) Add(station, truck.Name);
             }
+            foreach (Aircraft craft in next.Aircraft)
+            {
+                if (craft.HomeStation == null) continue;
+                int id = craft.HomeStation.AirStationId;
+                bool wasPlaced = false;
+                foreach (Aircraft old in previous.Aircraft)
+                    if (old.Kind == craft.Kind && old.FleetOrdinal == craft.FleetOrdinal &&
+                        old.HomeStation?.AirStationId == id) { wasPlaced = true; break; }
+                if (!wasPlaced) Add(id, craft.Name);
+            }
             var counts = new Dictionary<string, int>();
             foreach (Unit unit in previous.Units)
-                if (unit is not FireTruck) { string type = UnitTypeName(unit); counts.TryGetValue(type, out int n); counts[type] = n + 1; }
+                if (unit is not FireTruck and not Aircraft { HomeStation: not null }) { string type = UnitTypeName(unit); counts.TryGetValue(type, out int n); counts[type] = n + 1; }
             var nowCounts = new Dictionary<string, int>();
             foreach (Unit unit in next.Units)
-                if (unit is not FireTruck) { string type = UnitTypeName(unit); nowCounts.TryGetValue(type, out int n); nowCounts[type] = n + 1; }
+                if (unit is not FireTruck and not Aircraft { HomeStation: not null }) { string type = UnitTypeName(unit); nowCounts.TryGetValue(type, out int n); nowCounts[type] = n + 1; }
             foreach (var pair in nowCounts)
             {
                 counts.TryGetValue(pair.Key, out int was);
