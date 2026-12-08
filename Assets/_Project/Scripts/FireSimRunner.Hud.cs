@@ -177,7 +177,7 @@ namespace Bushfire
             }
             if (!shopOpen && Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText))
             {
-                var toast = new Rect(10f, HudBottomRect.yMin - HudLine - 12f, 360f, HudLine + 4f);
+                Rect toast = HudShellNoticeRect;
                 HudBackground(toast);
                 DrawHudShellNotice(HudInset(toast, 2f));
             }
@@ -524,7 +524,7 @@ namespace Bushfire
             if (focus)
             {
                 FocusOnGarage(station);
-                MoveCamera(new Vector3(zoomVisibleCells * config.CellSizeMeters * .24f, 0f, 0f));
+                MoveCamera(CameraHeading * Vector3.right * (zoomVisibleCells * config.CellSizeMeters * .24f));
             }
         }
 
@@ -549,7 +549,7 @@ namespace Bushfire
             float size = config.CellSizeMeters;
             var point = gridRenderer.transform.TransformPoint(new Vector3(unit.Position.x * size, 0f, unit.Position.y * size));
             float offset = openedStation >= 0 ? zoomVisibleCells * size * .24f : 0f;
-            cameraFocus = new Vector3(point.x + offset, gridRenderer.transform.position.y, point.z);
+            cameraFocus = point + CameraHeading * Vector3.right * offset;
             ApplyCamera();
         }
 

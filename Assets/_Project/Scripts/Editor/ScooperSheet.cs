@@ -106,8 +106,9 @@ namespace Bushfire.EditorTools
                 // 화면 중앙 축척으로 「세로 N셀」이 되게 카메라를 놓는다(CLAUDE.md의 줌 정의와 같다).
                 void Aim(Vector2 at, float cellsVisible, float height)
                 {
-                    camera.transform.rotation = Quaternion.Euler(config.CameraTiltDegrees, 0f, 0f);
-                    float distance = cellsVisible * cell * 0.5f / Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                    float pitch = config.CameraTiltForVisibleCells(cellsVisible);
+                    camera.transform.rotation = Quaternion.Euler(pitch, 0f, 0f);
+                    float distance = config.CameraHeightForVisibleCells(cellsVisible, pitch) / Mathf.Sin(pitch * Mathf.Deg2Rad);
                     var focus = new Vector3(at.x * cell, height, at.y * cell);
                     camera.transform.position = focus - camera.transform.forward * distance;
                 }

@@ -2227,7 +2227,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine($"[카메라 프로브] 시드 {config.Seed} · " +
-                              $"기울기 {config.CameraTiltDegrees:F1}도 · " +
+                              $"48셀 기준 기울기 {config.CameraTiltForVisibleCells(48f):F1}도 · " +
                               $"시야각 {config.CameraFieldOfView:F1}도 · 원근");
 
             // ── 기울기 × 줌별로 화면에 담기는 범위 ────────────────────
@@ -2235,18 +2235,12 @@ namespace Bushfire.EditorTools
             report.AppendLine("── 화면에 담기는 지면 범위 (기준 세로 = 화면 중앙 축척) ──");
             report.AppendLine("기울기  기준세로   높이     가까운끝   먼끝    실제세로");
 
-            var so = new SerializedObject(config);
-            float originalTilt = config.CameraTiltDegrees;
-
             foreach (float tilt in new[] { 25f, 35f, 45f })
             {
-                so.FindProperty("cameraTiltDegrees").floatValue = tilt;
-                so.ApplyModifiedPropertiesWithoutUndo();
-
                 foreach (float cells in new[] { config.ZoomMinCellsVisible, config.ZoomMaxCellsVisible })
                 {
-                    float height = config.CameraHeightForVisibleCells(cells);
-                    config.GroundSpanAt(height, out float near, out float far);
+                    float height = config.CameraHeightForVisibleCells(cells, tilt);
+                    config.GroundSpanAt(height, tilt, out float near, out float far);
 
                     float cellSize = config.CellSizeMeters;
                     string farText = float.IsInfinity(far) ? "지평선" : $"{far / cellSize,8:F0}";
@@ -2268,10 +2262,7 @@ namespace Bushfire.EditorTools
 
             foreach (float tilt in new[] { 15f, 25f, 35f, 45f, 60f, 75f, 90f })
             {
-                so.FindProperty("cameraTiltDegrees").floatValue = tilt;
-                so.ApplyModifiedPropertiesWithoutUndo();
-
-                MeasureClickError(config, tilt, out float tiltWorst, out int tiltBlocked);
+                MeasureClickError(config, out float tiltWorst, out int tiltBlocked, tilt);
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "{0,5:F0}도 {1,12:F4} {2,6:F2} {3,10} {4}",
@@ -2282,16 +2273,14 @@ namespace Bushfire.EditorTools
             report.AppendLine("  오차가 셀 반 칸(0.5) 미만이면 의도한 칸을 찍는다.");
             report.AppendLine("  '가림'은 능선에 막혀 클릭 자체가 안 되는 지점 수다(7곳 중).");
 
-            so.FindProperty("cameraTiltDegrees").floatValue = originalTilt;
-            so.ApplyModifiedPropertiesWithoutUndo();
-
             // ── 최대 확대에서 무엇이 얼마나 크게 보이는가 ────────────
             //
             // "나무를 알아볼 수 있는가"는 셀 수가 아니라 화면에서 몇 픽셀이냐로
             // 판단해야 한다. 1080p 기준으로 환산해 둔다.
             {
                 float cells = config.ZoomMinCellsVisible;
-                float height = config.CameraHeightForVisibleCells(cells);
+                float tilt = config.CameraTiltForVisibleCells(cells);
+                float height = config.CameraHeightForVisibleCells(cells, tilt);
                 float clamped = Mathf.Max(config.CameraMinHeightMeters, height);
                 float groundSpan = cells * config.CellSizeMeters;
 
@@ -2402,7 +2391,7 @@ namespace Bushfire.EditorTools
         /// 배치모드라 화면이 없으므로 카메라 하나를 임시로 만들어 쓴다.
         /// </summary>
         private static float RoundTripError(FireGrid grid, SimConfig config,
-                                            int cellX, int cellY, out Vector2 back)
+                                            int cellX, int cellY, out Vector2 back, float? fixedPitch = null)
         {
             back = Vector2.zero;
 
@@ -2420,10 +2409,10 @@ namespace Bushfire.EditorTools
                 renderer.Bind(grid, config);
 
                 float cellSize = config.CellSizeMeters;
-                float tilt = config.CameraTiltDegrees;
+                float tilt = fixedPitch ?? config.CameraTiltForVisibleCells(config.ZoomMinCellsVisible * 2f);
 
                 // 그 셀을 화면 정중앙에 두는 카메라 자세.
-                float height = config.CameraHeightForVisibleCells(config.ZoomMinCellsVisible * 2f);
+                float height = config.CameraHeightForVisibleCells(config.ZoomMinCellsVisible * 2f, tilt);
                 float back2 = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
 
                 // 게임과 같은 규칙으로 세운다 — 높이는 지표에서 잰다.
@@ -2482,7 +2471,7 @@ namespace Bushfire.EditorTools
             var grid = NewGrid(config);
 
             var report = new StringBuilder();
-            report.AppendLine($"[나무 가시성] 기울기 {config.CameraTiltDegrees:F0}도 · " +
+            report.AppendLine($"[나무 가시성] 48셀 기준 기울기 {config.CameraTiltForVisibleCells(48f):F0}도 · " +
                               $"시야각 {config.CameraFieldOfView:F0}도 · 원근");
             report.AppendLine($"  켜짐 임계 확대도 {config.TreeShowZoomLevel:G} · " +
                               $"꺼짐 임계 확대도 {config.TreeHideZoomLevel:G}");
@@ -2519,7 +2508,6 @@ namespace Bushfire.EditorTools
                 report.AppendLine();
 
                 float cellSize = config.CellSizeMeters;
-                float tilt = config.CameraTiltDegrees;
 
                 // 한 자리만 재면 안 된다. 화면에 담기는 범위는 카메라가 어디에
                 // 서 있느냐에 따라 크게 달라진다 — 오르막을 보면 광선이 금방 막히고
@@ -2534,7 +2522,8 @@ namespace Bushfire.EditorTools
                 foreach (float targetLevel in new[] { 100f, 70f, 40f })
                 {
                     float cells = config.VisibleCellsAtZoomLevel(targetLevel);
-                    float height = config.CameraHeightForVisibleCells(cells);
+                    float tilt = config.CameraTiltForVisibleCells(cells);
+                    float height = config.CameraHeightForVisibleCells(cells, tilt);
                     float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
 
                     var cellCounts = new List<float>();
@@ -2587,7 +2576,8 @@ namespace Bushfire.EditorTools
                 // 판정 재료는 표와 따로 한 줄. 확대도 → 임계 비교의 좌변·우변이다.
                 {
                     float cells = config.VisibleCellsAtZoomLevel(100f);
-                    float height = config.CameraHeightForVisibleCells(cells);
+                    float tilt = config.CameraTiltForVisibleCells(cells);
+                    float height = config.CameraHeightForVisibleCells(cells, tilt);
                     float surface = renderer.SurfaceHeightAtGrid(grid.Width * 0.5f,
                                                                  grid.Height * 0.5f);
 
@@ -2604,7 +2594,8 @@ namespace Bushfire.EditorTools
                 // 확인한 뒤에 잰다.
                 {
                     float cells = config.VisibleCellsAtZoomLevel(100f);
-                    float height = config.CameraHeightForVisibleCells(cells);
+                    float tilt = config.CameraTiltForVisibleCells(cells);
+                    float height = config.CameraHeightForVisibleCells(cells, tilt);
                     float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
 
                     // 지도 한가운데. CPU 비용은 자리에 따라 그루 수만큼만 달라지므로
@@ -2716,13 +2707,13 @@ namespace Bushfire.EditorTools
                 scatter.Bind(grid, config, library, terrainHolder.transform, config.TerrainExaggeration);
 
                 float cellSize = config.CellSizeMeters;
-                float tilt = config.CameraTiltDegrees;
 
                 float CellsAt(float level) => config.VisibleCellsAtZoomLevel(level);
 
                 void Place(float gx, float gy, float level)
                 {
-                    float height = config.CameraHeightForVisibleCells(CellsAt(level));
+                    float tilt = config.CameraTiltForVisibleCells(CellsAt(level));
+                    float height = config.CameraHeightForVisibleCells(CellsAt(level), tilt);
                     float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
                     float surface = renderer.SurfaceHeightAtGrid(gx, gy);
 
@@ -2984,9 +2975,9 @@ namespace Bushfire.EditorTools
                 zoomLevel = level;
 
                 float cellSize = config.CellSizeMeters;
-                float tilt = config.CameraTiltDegrees;
                 float cells = config.VisibleCellsAtZoomLevel(level);
-                float height = config.CameraHeightForVisibleCells(cells);
+                float tilt = config.CameraTiltForVisibleCells(cells);
+                float height = config.CameraHeightForVisibleCells(cells, tilt);
                 float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
                 float surface = renderer.SurfaceHeightAtGrid(focusCell.x, focusCell.y);
 
@@ -3097,9 +3088,9 @@ namespace Bushfire.EditorTools
                 scatter.Bind(grid, config, library, terrainHolder.transform, config.TerrainExaggeration);
 
                 float cellSize = config.CellSizeMeters;
-                float tilt = config.CameraTiltDegrees;
                 float cells = config.VisibleCellsAtZoomLevel(68f);
-                float height = config.CameraHeightForVisibleCells(cells);
+                float tilt = config.CameraTiltForVisibleCells(cells);
+                float height = config.CameraHeightForVisibleCells(cells, tilt);
                 float back = height / Mathf.Tan(tilt * Mathf.Deg2Rad);
 
                 void Place(float gx, float gy)
@@ -3269,7 +3260,7 @@ namespace Bushfire.EditorTools
                 }
 
                 // ── 클릭 좌표 ───────────────────────────────────────
-                MeasureClickError(config, exaggeration, out float worst, out int blocked);
+                MeasureClickError(config, out float worst, out int blocked);
 
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "{0,4:F1} {1,7} {2,7}   ({3,6:F2},{4,6:F2}) {5,8:F0} | {6,10:F4} {7,6}",
@@ -3286,8 +3277,8 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>그 배율에서 화면 클릭 ↔ 격자 좌표 왕복 오차의 최댓값.</summary>
-        private static void MeasureClickError(SimConfig config, float exaggeration,
-                                              out float worst, out int blocked)
+        private static void MeasureClickError(SimConfig config,
+                                              out float worst, out int blocked, float? fixedPitch = null)
         {
             worst = 0f;
             blocked = 0;
@@ -3318,7 +3309,7 @@ namespace Bushfire.EditorTools
 
             foreach ((int sx, int sy) in samples)
             {
-                float error = RoundTripError(grid, config, sx, sy, out _);
+                float error = RoundTripError(grid, config, sx, sy, out _, fixedPitch);
 
                 // 능선에 가려 안 보이는 지점은 변환 오차가 아니다.
                 if (error > 1.5f) { blocked++; continue; }
@@ -3648,7 +3639,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("── 항공·지상 배치 (지형에 묻히거나 뜨지 않는가) ──");
             report.Append(unitModels.DescribePlacement(config.CellSizeMeters,
                                                        config.ZoomMinCellsVisible,
-                                                       config.CameraTiltDegrees));
+                                                       config.CameraTiltForVisibleCells(config.ZoomMinCellsVisible)));
             report.AppendLine("  최저점-지표가 0이면 딱 닿는다. 음수면 묻힌 것이다.");
             report.AppendLine("  동체바닥이 그보다 위면 착륙 장치만큼 뜬 것이다 — 고정익은");
             report.AppendLine("  프로펠러가 동체보다 아래로 내려오므로 그렇게 선다.");
@@ -3752,9 +3743,9 @@ namespace Bushfire.EditorTools
                 units.SpawnAircraftForTest(Units.AircraftKind.Lat, 2, units.Station.Center);
 
                 float cellSize = config.CellSizeMeters;
-                float tilt = config.CameraTiltDegrees;
                 float cells = config.VisibleCellsAtZoomLevel(60f);
-                float height = config.CameraHeightForVisibleCells(cells);
+                float tilt = config.CameraTiltForVisibleCells(cells);
+                float height = config.CameraHeightForVisibleCells(cells, tilt);
 
                 camera.orthographic = false;
                 camera.fieldOfView = config.CameraFieldOfView;
@@ -5677,7 +5668,7 @@ namespace Bushfire.EditorTools
 
             var report = new StringBuilder();
             report.AppendLine("[유닛표시] 무엇이 몇 개 그려지고 화면에서 몇 px인가");
-            report.AppendLine($"  기울기 {config.CameraTiltDegrees:F0}도 · 시야각 {config.CameraFieldOfView:F0}도 · " +
+            report.AppendLine($"  48셀 기준 기울기 {config.CameraTiltForVisibleCells(48f):F0}도 · 시야각 {config.CameraFieldOfView:F0}도 · " +
                               $"화면비 {ProbeAspect:F3} 고정 · 세로 1080px 기준");
             report.AppendLine();
 
@@ -6064,8 +6055,8 @@ namespace Bushfire.EditorTools
                                            Render.FireGridRenderer renderer, float visibleCells)
         {
             float cellSize = config.CellSizeMeters;
-            float tilt = config.CameraTiltDegrees;
-            float height = config.CameraHeightForVisibleCells(visibleCells);
+            float tilt = config.CameraTiltForVisibleCells(visibleCells);
+            float height = config.CameraHeightForVisibleCells(visibleCells, tilt);
 
             const float CentreX = 100f, CentreZ = 100f;
             float surface = renderer.SurfaceHeightAtGrid(CentreX, CentreZ);
@@ -6220,14 +6211,14 @@ namespace Bushfire.EditorTools
         ///          왼쪽으로 roadLaneOffsetCells(0.25셀 = 5m)까지 벌어진다. <b>고리·선택 원은 이제
         ///          같은 drawn(UnitModels.GroundMarkerCell)을 쓴다</b> — 「새」 열이 0이어야 한다.
         ///          옛 식(unit.Position)도 「옛」 열로 같이 찍어 무엇이 사라졌는지 보이게 한다
-        ///   투영   기울기 75도라 높이 h의 점은 지면 위 자리보다 h·cot(75°)만큼 화면 위쪽
-        ///          (월드 +Z)에 찍힌다. 지붕 3.9m면 1.0m. 고리는 지면이라 안 밀린다 — 안 맞춘다
+        ///   투영   기울기 θ에서 높이 h의 점은 지면 위 자리보다 h·cot(θ)만큼 화면 위쪽
+        ///          (이 측정의 북향 카메라에서는 월드 +Z)에 찍힌다. 고리의 지면 원점은 그대로다.
         ///   반지름 고리 7m 대 차 외접 6.4m — 여유 0.6m
         ///   지연   차를 실제로 움직여 놓고(명령 + 틱) 몸통을 그린 뒤 고리 중심을 읽는다.
         ///          Refresh와 같은 순서(몸통 → 지면 표시)라 원점−고리중심이 0이어야 하고,
         ///          「한 프레임 전 자리」와의 거리가 순서를 거꾸로 뒀을 때 보였을 지연이다
         /// 화면 px는 1080p 세로 기준, 고리 반지름은 화면 가로·세로 방향으로 따로 낸다
-        /// (세로는 sin(75°)로 눌린다).
+        /// (세로는 카메라 기울기의 사인에 따라 줄어든다).
         /// </summary>
         private static void AppendShadowRingAlignment(StringBuilder report, Camera camera,
                                                       Render.UnitModels unitModels,
@@ -6264,7 +6255,7 @@ namespace Bushfire.EditorTools
 
             float cellSize = config.CellSizeMeters;
             float radiusM = Render.FireGridRenderer.TruckShadowRadiusCells * cellSize;
-            float tiltRad = config.CameraTiltDegrees * Mathf.Deg2Rad;
+            float tiltRad = camera.transform.eulerAngles.x * Mathf.Deg2Rad;
 
             report.AppendLine();
             report.AppendLine($"── 4b. 밑그림자 고리 ↔ 소방차 어긋남 (화면 세로 {cells:F0}셀 = {cells * cellSize:F0}m · 실제 자리 · px는 1080p) ──");
@@ -6281,7 +6272,7 @@ namespace Bushfire.EditorTools
                 break;
             }
 
-            report.AppendLine($"  고리 반지름 {radiusM:F1}m · 차 반길이 {halfLengthM:F2}m · 지붕 높이 {roofM:F1}m → 투영 밀림 {roofM / Mathf.Tan(tiltRad):F2}m(월드 +Z 쪽)");
+            report.AppendLine($"  고리 반지름 {radiusM:F1}m · 차 반길이 {halfLengthM:F2}m · 지붕 높이 {roofM:F1}m → 투영 밀림 {roofM / Mathf.Tan(tiltRad):F2}m(화면 위쪽)");
             report.AppendLine();
             report.AppendLine("  유닛        도로?  차선오프셋(셀 → m)   원점−고리중심 px 새(dx,dy) 옛(dx,dy)   지붕−원점 px(dx,dy)  앞범퍼−고리중심 m / px   뒤범퍼 m   고리반지름 px(가로,세로)  판정");
 
@@ -6316,9 +6307,10 @@ namespace Bushfire.EditorTools
                 Vector2 roofPx = ScreenPx(camera, roofWorld);
                 Vector2 frontPx = ScreenPx(camera, frontWorld);
 
-                // 고리 반지름의 화면 크기 — 가로(월드 +X)와 세로(월드 +Z) 방향.
-                Vector2 radiusPxX = ScreenPx(camera, ringWorld + new Vector3(radiusM, 0f, 0f)) - ringPx;
-                Vector2 radiusPxZ = ScreenPx(camera, ringWorld + new Vector3(0f, 0f, radiusM)) - ringPx;
+                // 고리의 화면 가로·세로 반지름을 지면 위 카메라 방향에서 잰다.
+                Vector2 radiusPxX = ScreenPx(camera, ringWorld + camera.transform.right * radiusM) - ringPx;
+                Vector3 forwardOnGround = Vector3.Cross(camera.transform.right, Vector3.up);
+                Vector2 radiusPxZ = ScreenPx(camera, ringWorld + forwardOnGround * radiusM) - ringPx;
 
                 // 지면 거리(m)는 화면과 무관한 진실이다 — 고리의 뜻이 「지면 어디」이므로.
                 Vector3 ringGround = new Vector3(ringWorld.x, 0f, ringWorld.z);
@@ -7114,8 +7106,8 @@ namespace Bushfire.EditorTools
             mesh.RecalculateBounds();
 
             float cellSize = config.CellSizeMeters;
-            float height = config.CameraHeightForVisibleCells(visibleCells);
-            float tilt = config.CameraTiltDegrees;
+            float tilt = config.CameraTiltForVisibleCells(visibleCells);
+            float height = config.CameraHeightForVisibleCells(visibleCells, tilt);
 
             camera.orthographic = false;
             camera.fieldOfView = config.CameraFieldOfView;

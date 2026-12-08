@@ -14,7 +14,7 @@ namespace Bushfire.Render
         /// <param name="verticalExaggeration">
         /// 표시용 수직 과장. 메시 높이만 부풀린다 — 확산 계산은 실제 고도를 쓰므로 영향이 없다.
         /// </param>
-        public static void Rebuild(Mesh mesh, FireGrid grid, float cellSize, float verticalExaggeration)
+        public static Vector3[] Rebuild(Mesh mesh, FireGrid grid, float cellSize, float verticalExaggeration)
         {
             int vertsX = grid.Width + 1;
             int vertsY = grid.Height + 1;
@@ -66,6 +66,7 @@ namespace Bushfire.Render
             mesh.triangles = triangles;
             mesh.RecalculateNormals();   // 조명이 걸릴 대상이 바로 이것
             mesh.RecalculateBounds();
+            return vertices;
         }
 
         private static float CornerElevation(FireGrid grid, int i, int j)

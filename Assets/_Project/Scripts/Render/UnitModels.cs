@@ -156,6 +156,7 @@ namespace Bushfire.Render
 
             /// <summary>직전에 그린 자리(격자). 시뮬 좌표와 얼마나 어긋났는지 본다.</summary>
             public Vector2 lastDrawnCell;
+            public Vector3 bodyWorldCenter;
 
             public Vector2 lastPosition;
             public bool seen;
@@ -835,9 +836,7 @@ namespace Bushfire.Render
         /// <summary>
         /// 표식을 소방차에서 얼마나 밀어 놓나(m). 화면 기준 오른쪽·위다.
         ///
-        /// <b>소방차의 회전을 따라가지 않는다.</b> 카메라에 방위각 회전이 없어서
-        /// 월드 +X가 언제나 화면 오른쪽, +Z가 화면 위다. 차에 붙여 돌리면 차가
-        /// 남쪽으로 달릴 때 표식이 왼쪽 아래로 가서 "우측 위"가 깨진다.
+        /// 가로와 세로 오프셋은 카메라 방위를 따라간다. 높이는 지면 기준이다.
         ///
         /// Y는 차 지붕(3.9m) 위로 올린다. 안 올리면 차체에 가려 안 보인다.
         /// </summary>
@@ -1149,6 +1148,7 @@ namespace Bushfire.Render
 
                 visual.lastDraw = matrix;
                 visual.lastDrawnCell = drawn;
+                visual.bodyWorldCenter = matrix.MultiplyPoint3x4(model.mesh.bounds.center);
 
                 // 서브메시마다 한 번씩 넘긴다. 소방차는 슬롯 넷이라 드로우 넷이고,
                 // 불도저·대원은 하나다. 유닛은 수십 개뿐이라 인스턴싱으로 묶을
@@ -1276,13 +1276,11 @@ namespace Bushfire.Render
                 Vector2 drawn = visual.lastDrawnCell;
                 float groundY = surfaceHeight(drawn.x, drawn.y);
 
-                var local = new Vector3(drawn.x * cellSize + HelmetOffset.x,
-                                        groundY + HelmetOffset.y,
-                                        drawn.y * cellSize + HelmetOffset.z);
-
+                var local = new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize);
                 Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
-
-                // 회전을 안 준다. 위 HelmetOffset 주석 참조 — 화면 기준 자리다.
+                Vector3 right = Vector3.ProjectOnPlane(camera.transform.right, Vector3.up).normalized;
+                world += right * HelmetOffset.x + Vector3.up * HelmetOffset.y
+                       + Vector3.Cross(right, Vector3.up) * HelmetOffset.z;
                 var matrix = Matrix4x4.TRS(world, Quaternion.identity, Vector3.one);
 
                 groundDraws.Add(new DrawRecord(crew, "헬멧", helmetMesh, helmetMaterial, matrix));
@@ -1507,6 +1505,7 @@ namespace Bushfire.Render
                 Vector3 scale = Vector3.one * DisplayScale;
 
                 Matrix4x4 matrix = Matrix4x4.TRS(world, rotation, scale);
+                visual.bodyWorldCenter = matrix.MultiplyPoint3x4(model.body.bounds.center);
 
                 Material material = Lit(bodyMaterial, isSelected, craft);
 
@@ -1597,6 +1596,7 @@ namespace Bushfire.Render
 
             visual.lastDraw = matrix;
             visual.lastDrawnCell = drawPosition;
+            visual.bodyWorldCenter = matrix.MultiplyPoint3x4(scooperModel.mesh.bounds.center);
 
             // 서브메시마다 한 번씩 — 소방차와 같다. 선택 발광은 슬롯마다 자기 색을 얹는다.
             int slots = Mathf.Min(scooperModel.mesh.subMeshCount, scooperModel.materials.Length);
@@ -1806,6 +1806,26 @@ namespace Bushfire.Render
             Vector3 nose = visual.lastDraw.MultiplyVector(Vector3.forward);
             noseGrid = new Vector2(nose.x, nose.z).normalized;
 
+            return true;
+        }
+
+        internal bool TryBodyWorldCenter(Unit unit, out Vector3 world)
+        {
+            world = default;
+            if (unit.Lost || unit is FireTruck { IsStored: true }) return false;
+            if (unit is CrewSquad { IsAboard: true } crew)
+            {
+                if (crew.Carrier == null || crew.Carrier.IsStored || crew.Carrier.Lost) return false;
+                foreach (DrawRecord part in groundDraws)
+                    if (part.unit == crew)
+                    {
+                        world = part.matrix.MultiplyPoint3x4(part.mesh.bounds.center);
+                        return true;
+                    }
+                return false;
+            }
+            if (!visuals.TryGetValue(unit, out Visual visual)) return false;
+            world = visual.bodyWorldCenter;
             return true;
         }
 

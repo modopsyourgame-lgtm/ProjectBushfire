@@ -21,7 +21,7 @@ namespace Bushfire.Game
         public Rect GarageBounds { get; private set; }
         public RectInt GarageFootprint { get; private set; }
         public bool HasGarageFootprint => GarageFootprint.width > 0;
-        public Vector2Int GarageFront => Vector2Int.down; // 고정 카메라는 지도 -Z 쪽에 있다.
+        public Vector2Int GarageFront => Vector2Int.down; // 메시 정면과 출입로는 지도 남쪽(-Z)을 향한다.
         public IReadOnlyList<Vector2Int> AccessPath { get; private set; } = System.Array.Empty<Vector2Int>();
         public bool HasGarageAccess => AccessPath.Count > 0;
         public bool NeedsConnector => AccessPath.Count > 2;
