@@ -33,11 +33,10 @@
 
 ## 1. 지금 상태 (2026-12-08 · 갱신하는 칸)
 
-- **코드 상태** · 차고형 소방서, 연속 화재 진행, 상·하단 바·기지 패널·탭형 상점, 지형 음영에 12월 7일 플레이 수정 7건이 반영됐다. 사람 확인은 9절을 따른다.
-- **검증** · 정산 단계에 의존하던 `garage`·`garage-grace`를 정리했다(`db93834`). 컴파일·Validate Assets·저장 왕복과 Windows 플레이어 자체 검사 13개 모드가 통과했다. 로그는 `Logs/RetireGarageChecksDec08/`에 있다.
-- **열린 PR과 머지 순서** · [#6 재생 속도](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/6) → [#7 인계 문서](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/7) → [#8 항공기](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/8) → [#9 차고·연속 진행](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/9). 사용자가 하나씩 `--merge`로 머지하고 브랜치를 보존한다. 아래 PR의 머지 완료 후 다음 PR을 `gh pr edit <번호> --base main`으로 바꾼다. 병합 후 자동 브랜치 삭제는 꺼져 있다. [GitHub의 base 자동 변경 조건](https://docs.github.com/en/pull-requests/how-tos/commit-changes/managing-branches-within-your-repository#deleting-a-branch)
-- **푸시 상태** · `codex/aircraft-loiter`는 원격과 일치하고 `codex/m2-garage-stations`에는 검사 정리와 이번 인계 갱신까지 푸시했다. 네 PR은 사용자 머지 대기다.
-- **동결** · 밸런스 벤치는 M5까지 동결한다(8절).
+- **기준 브랜치** · 사용자가 12월 8일 #6~#9를 main에 머지했다. origin/main 4df40f8을 받은 뒤 codex/m2-air-bases에서 M2 후반 작업을 시작했다.
+- **항공기 조사 (준비 완료)** · 새 프로필은 다섯 기종 모두 0기다. 구매한 항공기는 UnitManager.AddAircraft가 본부 중심과 AircraftPadOffset으로 주기 자리를 잡는다. 그 자리가 출격 시작점이자 Returning의 목적지이며, 도착 시 Loading에서 기종별 시간으로 적재한다. 스쿠퍼는 작전 중 수면에서 반복 급수한다.
+- **현재 상점** · 대형 공중급수기는 1년 차, 경·중형 헬기는 4년 차, 스쿠퍼는 5년 차에 해금된다. SEAT는 품목 데이터가 있지만 최대 구매 횟수 0으로 판매가 꺼져 있다.
+- **다음 단계** · 기존 차고 구조에 항공 기지 유형과 지도 후보지를 추가한다. 점수·경제·난이도 벤치는 M5까지 동결한다.
 
 ## 2. 프로젝트 · 환경 · 역할 분담
 
