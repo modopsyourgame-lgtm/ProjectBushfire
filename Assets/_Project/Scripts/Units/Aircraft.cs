@@ -586,7 +586,8 @@ namespace Bushfire.Units
 
         private void TickReturn(float dt, FireGrid grid, SimConfig config)
         {
-            if (MoveToward(basePosition, SpeedOf(config), dt, grid, config, false))
+            // The live roster supplies the assigned facility's pad. Bench aircraft still supply the HQ pad.
+            if (MoveToward(HomePosition, SpeedOf(config), dt, grid, config, false))
             {
                 Activity = AircraftActivity.Loading;
                 reloadTimer = config.TurnaroundSecondsFor(kind);
