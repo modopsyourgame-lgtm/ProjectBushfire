@@ -72,7 +72,7 @@ namespace Bushfire.EditorTools
         }
 
         // Captures every public field, including new ones; does not call any derived grid-stat getters.
-        private static Action<BinaryWriter,Cell> MakeCellWriter()
+        internal static Action<BinaryWriter,Cell> MakeCellWriter()
         {
             var writer=Expression.Parameter(typeof(BinaryWriter),"writer");
             var cell=Expression.Parameter(typeof(Cell),"cell");

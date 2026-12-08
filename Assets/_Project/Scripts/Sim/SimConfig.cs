@@ -34,8 +34,13 @@ namespace Bushfire.Sim
         [SerializeField] private float cellSizeMeters = 20f;
 
         [Header("시간")]
-        [Tooltip("확산 틱 간격(초).")]
+        [Tooltip("확산 틱 간격(시뮬 초).")]
         [SerializeField] private float tickInterval = 0.1f;
+
+        private const float DefaultPlaybackRate = 1f / 3f;
+
+        [Tooltip("임시 — 1배속에서 실시간 1초에 흐르는 시뮬 초. 모든 배속은 이 값에 곱한다.")]
+        [SerializeField] private float playbackRate = DefaultPlaybackRate;
 
         [Header("확산")]
         [Tooltip("열전달 기본계수 (kJ/㎡·초). 연소 셀이 이웃에 붓는 에너지 유량이다.\n" +
@@ -82,12 +87,12 @@ namespace Bushfire.Sim
         [SerializeField] private float minIgnitionHeadroomCells = 100f;
 
         [Tooltip("이 게임 시간(시간)이 지나면 진압 실패로 종료한다.\n" +
-                 "Fire Time Scale 24 기준 8시간 = 실시간 20분(1배속). 배속을 쓰면 더 짧다.")]
+                 "실시간 길이는 게임 시간 환산(Fire Time Scale)과 재생 배율에 따라 달라진다.")]
         [SerializeField] private float missionLimitGameHours = 8f;
 
         [Tooltip("정산 화면에 머무를 수 있는 시간(시뮬 초). 지나면 다음 화재가 " +
                  "자동으로 시작된다. 무한 화재의 유예다. " +
-                 "1배속에서는 이 값이 곧 실시간 초다 — 45초면 게임 18분.")]
+                 "45시뮬초면 게임 18분이다(Fire Time Scale 24 기준). 유예는 1배속으로 흐른다.")]
         [Min(0f)]
         [SerializeField] private float reportGraceSeconds = 45f;
 
@@ -140,14 +145,14 @@ namespace Bushfire.Sim
         [SerializeField] private float crewPlanHoldSecondsOffSeason = 300f;
 
         [Header("게임 루프 — 계절 시계")]
-        // 여름 2,160은 Measure Summer Length 역산으로 정했다. 기준은 1배속
-        // 실시간 90분이다 — 배속은 플레이어가 시간을 줄이는 수단이므로 설계
+        // 여름 2,160은 Measure Summer Length 역산으로 정했다. 당시 1배속
+        // 기준은 실시간 90분이었다 — 배속은 플레이어가 시간을 줄이는 수단이므로 설계
         // 기준은 배속 없이 잡는다. 비대칭이 이유다: 배속 기준으로 설계하면
         // 1배속 플레이어의 여름이 4배로 늘고 그건 되돌릴 수 없다.
         //
         // 이 값이 코드에 사는 것은 이번이 처음이다. 그전에는 CLAUDE.md에만
         // 있는 결정이었다.
-        [Tooltip("여름(화재 계절) 길이(게임 분). 2,160 = 36게임시간 = 1배속 실시간 90분.\n" +
+        [Tooltip("여름(화재 계절) 길이(게임 분). 2,160 = 36게임시간.\n" +
                  "이것은 판의 총 길이가 아니라 새 발화를 허가하는 창이다 — " +
                  "창이 닫혀도 진행 중인 판은 끝까지 간다.")]
         [Min(1f)]
@@ -162,7 +167,7 @@ namespace Bushfire.Sim
         //
         // 초반(1~2분대)에는 한 겨울에 다 못 두른다. 그게 정상이다 —
         // 방화선은 계절을 넘어 남으므로 몇 계절에 걸쳐 두른다.
-        [Tooltip("겨울(비화재 계절) 길이(게임 분). 480 = 8게임시간 = 1배속 실시간 20분.\n" +
+        [Tooltip("겨울(비화재 계절) 길이(게임 분). 480 = 8게임시간.\n" +
                  "겨울 전체가 판 하나다 — 판 제한을 안 지난다.")]
         [Min(1f)]
         [SerializeField] private float winterGameMinutes = 480f;
@@ -679,8 +684,7 @@ namespace Bushfire.Sim
         [SerializeField] private float highPotentialThreshold = 0.75f;
 
         [Header("화재 강도 (Byram)")]
-        [Tooltip("시뮬 1초가 실제 화재 몇 초에 해당하는지. 확산 속도를 실제 단위로 환산할 때 쓴다.\n" +
-                 "기획서의 '게임 1시간 = 실시간 1분'이면 60이다.")]
+        [Tooltip("시뮬 1초가 게임상 몇 초에 해당하는지. 확산 속도를 화재의 물리 단위로 환산할 때도 쓴다.")]
         [SerializeField] private float fireTimeScale = 12f;
 
         [Tooltip("연료 발열량 H (kJ/kg). 식생은 대체로 18,600 근처다.")]
@@ -1780,23 +1784,13 @@ namespace Bushfire.Sim
         // 요약하면 비화가 드물지 않아서(47건 중 46건) 그 규칙이 상시 발동했고,
         // 수익이 확산량과 양의 상관이 됐다.
 
-        // ── 전역 이동 속도 배율 (2026-11 · 임시) ───────────────────────────────────────────────
-        // 사람이 놀아 보고 「이동속도가 전부 너무 빠르다」고 했다. 유닛마다 손대지 않고 이 한 값으로 모든 이동을 같은
-        // 비율로 줄인다 — 소방차 · 대원 · 불도저 · 헬기 · 고정익 · 스쿠퍼. 이동 속도의 두 원시 함수
-        // (Unit.MoveToward · Unit.AdvanceToward)가 이 값을 정확히 한 번 곱한다. 유닛별 속도 값(위 접근자들) · 도로 배율 ·
-        // 후퇴 배율 · dt는 안 건드린다 — 거기에 또 곱하면 이중 적용이다.
-        //
-        // 이동에만 걸린다: 굴착 · 급수 지점 급수 · 호버 급수 · 기지 재적재 · 살수 · 위험도는 시간 기준이라 그대로다.
-        // 그래서 왕복(급수 · 재적재 · 출격)은 이동 몫만 늘고, 스쿠퍼는 급수량이 달린 거리에 비례해 차므로 활주가 절반이면
-        // 급수가 두 배(12초 → 24초) 걸린다.
-        [Tooltip("임시 — 사람이 체감으로 다시 조정할 손잡이.\n" +
-                 "모든 유닛 이동 속도(소방차·대원·불도저·헬기·고정익·스쿠퍼)에 한 번 곱한다. 1 = 개편 전 속도.\n" +
-                 "굴착·급수 지점 급수·호버 급수·재적재·살수 시간은 그대로. 스쿠퍼 수면 급수는 활주가 느려진 만큼 오래 걸린다.\n" +
-                 "개발 키 K/L 값(런타임 전용)과 곱해진다. 너무 느리면 이 값만 올릴 것.")]
+        // 이동 배율은 Unit.MoveToward · Unit.AdvanceToward에서 한 번 곱한다.
+        [Tooltip("모든 유닛의 이동 속도에 한 번 곱하고 개발 키 K/L 배율과 함께 적용한다.\n" +
+                 "전체 재생 속도로 함께 느려지므로, 유닛이 불을 따라갈 수 있도록 이동 배율 기본값은 1.0이다.")]
         [Range(MinUnitSpeedScale, 1f)]
-        [SerializeField] private float globalSpeedMultiplier = 0.5f;
+        [SerializeField] private float globalSpeedMultiplier = 1.0f;
 
-        /// <summary>전역 이동 속도 배율(임시). 애셋 한 줄이 정한 출하 속도다.</summary>
+        /// <summary>시뮬 초당 유닛 이동 속도 배율.</summary>
         public float GlobalSpeedMultiplier => Mathf.Clamp(globalSpeedMultiplier, MinUnitSpeedScale, 1f);
 
         /// <summary>
@@ -1853,6 +1847,9 @@ namespace Bushfire.Sim
         public int GridHeight => Mathf.Max(1, gridHeight);
         public float CellSizeMeters => Mathf.Max(0.01f, cellSizeMeters);
         public float TickInterval => Mathf.Max(0.001f, tickInterval);
+
+        /// <summary>1배속의 실시간 1초에 해당하는 시뮬 초.</summary>
+        public float PlaybackRate => float.IsFinite(playbackRate) && playbackRate > 0f ? playbackRate : DefaultPlaybackRate;
         public float BaseHeatTransfer => baseHeatTransfer;
         public float DiagonalFactor => diagonalFactor;
         public float HeatDissipationRate => heatDissipationRate;
@@ -1861,10 +1858,7 @@ namespace Bushfire.Sim
 
         /// <summary>
         /// 정산 유예(시뮬 초). 이 시간이 지나면 다음 화재가 온다.
-        ///
-        /// <b>실시간으로 잡는다.</b> 설계 목표가 "진압되면 30~60초 안에 다음 불"이라
-        /// 플레이어가 느끼는 시간이 기준이기 때문이다. 게임 분으로 잡으면
-        /// FireTimeScale을 건드릴 때마다 체감이 달라진다.
+        /// 실시간 길이는 1배속 재생 배율로 정한다.
         /// </summary>
         public float ReportGraceSeconds => Mathf.Max(0f, reportGraceSeconds);
 
@@ -2325,6 +2319,8 @@ namespace Bushfire.Sim
                           $"fireTimeScale {FireTimeScale:G} / " +
                           $"판제한 {MissionLimitGameHours:G}시간 / " +
                           $"정산유예 {ReportGraceSeconds:G}초(게임 {ReportGraceGameMinutes:G}분)");
+
+            sb.AppendLine($"[재생] 1배속에서 실시간 1초당 {PlaybackRate:G}시뮬초");
 
             sb.AppendLine($"[밸런스] 규모: 미션당 +{FireScaleStepPerMission:G} / " +
                           $"상한 {FireScaleMax:G} / " +

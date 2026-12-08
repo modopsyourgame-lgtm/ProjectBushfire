@@ -172,7 +172,8 @@ namespace Bushfire.EditorTools
         /// <summary>
         /// 한 연차의 12판. 설정은 메인 스레드에서 먼저 다 만들고(애셋 · SerializedObject) 판은 병렬로 돈다.
         /// </summary>
-        private static ExtinguishRun[] RunExtinguishYear(int year, Game.ShopCatalog catalog, float? speedPin, float? extremeStep)
+        private static ExtinguishRun[] RunExtinguishYear(int year, Game.ShopCatalog catalog, float? speedPin, float? extremeStep,
+                                                       bool captureDetails = true)
         {
             int mission = SeasonFleet.MissionEquivalentOf(year);
             int count = ExtinguishSeedCount;
@@ -182,7 +183,8 @@ namespace Bushfire.EditorTools
 
             for (int k = 0; k < count; k++)
             {
-                SimConfig config = BuildScoringConfig(-1);   // 애셋 시드 12345 = 게임 지도
+                // 통제 판 수만 확인할 때는 환경 변수로 이동 배율을 고정하는 벤치 설정을 거치지 않는다.
+                SimConfig config = captureDetails ? BuildScoringConfig(-1) : ScooperProbes.LoadConfig(globalSpeed: null);
                 var so = new SerializedObject(config);
                 so.FindProperty("revenueTimeScaleFraction").floatValue = 0f;   // 방치 그림자 끔
                 // 핀이 안 먹으면(필드 이름이 다르면) 조용히 0.5로 돌아 「속도 고정 1.0」 열이 거짓이 된다 — 크게 실패한다.
@@ -213,8 +215,9 @@ namespace Bushfire.EditorTools
                     ExtinguishRun run = runs[k];
                     run.parts = RunMissionWith(configs[k], run.seed, mission, 0, profiles[k],
                                                orderLines: true, evacMargin: EvacFastMargin,
-                                               prepare: grid => grid.RecordAerial = true,
-                                               tickProbe: run.Sample, crewProbe: run.Finish);
+                                               prepare: captureDetails ? grid => grid.RecordAerial = true : null,
+                                               tickProbe: captureDetails ? run.Sample : null,
+                                               crewProbe: captureDetails ? run.Finish : null);
                 }
                 catch (System.Exception e)
                 {
@@ -226,6 +229,24 @@ namespace Bushfire.EditorTools
 
             for (int k = 0; k < count; k++) Object.DestroyImmediate(configs[k]);
             return runs;
+        }
+
+        /// <summary>소화 개편 보고와 같은 조건에서 연차 1·5의 통제 판 수만 확인한다.</summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Extinguish Control Count")]
+        public static void RunExtinguishControlCheck()
+        {
+            QuietLogs();
+            var catalog = AssetDatabase.LoadAssetAtPath<Game.ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            if (catalog == null) throw new System.InvalidOperationException("통제 판 수 검사에 필요한 ShopCatalog를 찾지 못했다.");
+
+            Debug.Log($"[통제 판 수] 게임 지도 · 발화 시드 {ExtinguishSeedFirst}~{ExtinguishSeedFirst + ExtinguishSeedCount - 1} · 출하 이동 배율");
+            foreach (int year in new[] { 1, 5 })
+            {
+                ExtinguishRun[] runs = RunExtinguishYear(year, catalog, null, null, captureDetails: false);
+                int controlled = runs.Count(run => run.AllControlled);
+                string missed = string.Join(", ", runs.Where(run => !run.AllControlled).Select(run => run.seed));
+                Debug.Log($"[통제 판 수] 연차 {year} {controlled}/{runs.Length} · 미통제 시드 {(missed.Length == 0 ? "없음" : missed)}");
+            }
         }
 
         [MenuItem("Tools/ProjectBushfire/Measure Extinguish (as shipped)")]

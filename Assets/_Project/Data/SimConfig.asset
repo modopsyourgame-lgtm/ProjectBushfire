@@ -16,6 +16,7 @@ MonoBehaviour:
   gridHeight: 200
   cellSizeMeters: 20
   tickInterval: 0.1
+  playbackRate: 0.33333334
   baseHeatTransfer: 8
   diagonalFactor: 0.707
   burnIntensityFalloff: 2
@@ -299,4 +300,4 @@ MonoBehaviour:
   waterPointRadiusCells: 4
   waterPointRefillPerSecond: 900
   ignitionRevenueMultiplier: 6
-  globalSpeedMultiplier: 0.5
+  globalSpeedMultiplier: 1

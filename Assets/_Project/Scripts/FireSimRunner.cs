@@ -67,8 +67,7 @@ namespace Bushfire
         private static readonly float[] timeScaleOptions = UserSettings.SpeedOptions;
 
         [Header("배속")]
-        [Tooltip("이 배속 이상에서 명령을 내리면 자동으로 1x로 떨어진다. 0이면 끔.\n" +
-                 "8배속에서는 소방차가 초당 80셀을 움직여 조준할 틈이 없다.")]
+        [Tooltip("이 배속 이상에서 명령을 내리면 자동으로 1x로 떨어진다. 0이면 끔.")]
         [SerializeField] private float slowDownAboveScale = 4f;
 
         [Tooltip("같은 버튼을 이 시간(초) 안에 두 번 누르면 더블클릭으로 본다.")]
@@ -183,14 +182,12 @@ namespace Bushfire
         /// <summary>
         /// 정산 유예 동안은 배속과 일시정지를 잠근다.
         ///
-        /// 유예는 <b>시뮬 초</b>다. 잠그지 않으면 8배속에서 45시뮬초가 실시간
-        /// 5.6초라 상점을 볼 시간이 없고, 일시정지를 걸면 유예가 영영 안 끝나
-        /// 방치 억제가 통째로 사라진다. 잠그면 시뮬 45초 = 실시간 45초가 되고
-        /// 달력도 18게임분을 그대로 먹는다.
+        /// 유예는 <b>시뮬 초</b>다. 재개한 정산은 선택한 배속과 관계없이 1배속으로
+        /// 흐르며, 유예 45시뮬초 동안 달력은 18게임분 간다(Fire Time Scale 24 기준).
         /// </summary>
         private bool SpeedLocked => mission != null && mission.Phase == MissionPhase.Report;
 
-        /// <summary>확산과 유닛에 똑같이 곱해지는 배속. 일시정지면 0.</summary>
+        /// <summary>표시와 명령 자동 감속에 쓰는 상대 배속. 일시정지면 0.</summary>
         private float CurrentTimeScale
         {
             get
@@ -598,18 +595,32 @@ namespace Bushfire
                 UpdateFollow();
             }
 
+            AdvanceSimulation(Time.unscaledDeltaTime);
+
+            DrainSpotFireAlerts();
+            DrainFrontPredictions();
+            UpdateRates();
+
+            // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
+            grid.ConsumeDirty();
+            gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
+            gridRenderer.PredictedFrontCells = BuildPredictedFront();
+            gridRenderer.Refresh();
+        }
+
+        private void AdvanceSimulation(float realSeconds)
+        {
             // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면이 떠 있는 동안은 시뮬을 돌리지 않는다.
             // Mission은 armed 상태로 시작하므로, 안 막으면 "게임 시작"을 누르기 전에
             // 화면 뒤에서 이미 불이 붙어 판이 진행된다.
             //
-            // <b>return이 아니라 scale 0이다.</b> 여기서 return하면 아래 Refresh()가 안 불려 나무와 유닛 몸통(매 프레임
-            // 다시 제출한다)이 화면에서 사라진다. 틱만 얼리고 그리기는 계속 한다 — 타이틀 배경과 메뉴 뒤 지도가 산다.
-            float step = config.TickInterval;
-            float scale = ShellBlocksGame ? 0f : CurrentTimeScale;
+            // 이 함수에서만 멈추므로 Update의 그리기는 계속된다.
+            if (ShellBlocksGame || paused) return;
 
-            // 배속은 '틱을 더 많이 돌리는' 방식이다. 스텝 크기를 키우면 확산 수치가
-            // 달라지지만, 틱 수를 늘리면 확산과 유닛이 똑같이 빨라져 밸런스가 유지된다.
-            accumulator += Time.deltaTime * scale;
+            // 프레임의 실시간만 시뮬 시간으로 환산한다. 모든 틱의 스텝 크기는 같다.
+            float scale = config.PlaybackRate * CurrentTimeScale;
+            float step = config.TickInterval;
+            accumulator += realSeconds * scale;
 
             int tickCap = maxTicksPerFrame * Mathf.Max(1, Mathf.CeilToInt(scale));
             int ticks = 0;
@@ -631,16 +642,6 @@ namespace Bushfire
                 }
             }
             if (ticks >= tickCap) accumulator = 0f;   // 밀린 시간은 버린다
-
-            DrainSpotFireAlerts();
-            DrainFrontPredictions();
-            UpdateRates();
-
-            // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
-            grid.ConsumeDirty();
-            gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
-            gridRenderer.PredictedFrontCells = BuildPredictedFront();
-            gridRenderer.Refresh();
         }
 
         /// <summary>
@@ -831,7 +832,7 @@ namespace Bushfire
             });
             GUILayout.Label($"포인트 보유 {profile.Points:N0}  (누적 {profile.LifetimePoints:N0})");
             GUILayout.Label(measuring
-                ? $"경과   게임 {GameMinutes:F0}분  (실시간 {simTime:F0}초)"
+                ? $"경과   게임 {GameMinutes:F0}분  (시뮬 {simTime:F0}초)"
                 : DevToolsAvailable ? "경과   —  (Shift+좌클릭 착화)" : "경과   —");
             GUILayout.Label($"연소중 {grid.BurningCount}  " +
                             $"({grid.GradeCount(FireIntensityGrade.Low)}/" +

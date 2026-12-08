@@ -8535,7 +8535,7 @@ namespace Bushfire.EditorTools
         /// 안 느껴진다」(2026-09-17)에 답하는 자다. 항공기 속도는 코드에 기종 구분이 없다
         /// (<c>Aircraft.SpeedOf</c> = <c>aircraftSpeedCellsPerSecond</c> 하나) — 네 기종을 다 재어
         /// 그것을 숫자로 보인다. 화면 px/s는 일반 줌(화면 세로 48셀 · 1080p → 22.5px/셀)과
-        /// 최대 확대(6셀 → 180px/셀) 둘, 1배속 기준(1시뮬초 = 실시간 1초).
+        /// 최대 확대(6셀 → 180px/셀) 둘, 애셋의 1배속 재생 배율 기준.
         ///
         /// 오프로드·대각·항공기는 측정 격자(단일 연료 평지 · 도로 0)에서, 도로는 실제 지도
         /// (시드 555)의 가장 긴 가로 도로 구간에서 잰다 — 직선 이동은 현재 셀 배율을 읽으므로
@@ -8553,8 +8553,8 @@ namespace Bushfire.EditorTools
             float toGameMin = config.FireTimeScale / 60f;   // 게임분 / 시뮬초
             float cellM = config.CellSizeMeters;
             var report = new StringBuilder();
-            report.AppendLine("[유닛 속도] 실제 이동으로 잰 실효 속도 · 1배속 실시간 = 시뮬초 · " +
-                              $"시간 배율 {config.FireTimeScale:G} · 셀 {cellM:G}m · 틱 {step:G}초");
+            report.AppendLine($"[유닛 속도] 실제 이동으로 잰 실효 속도 · 1배속에서 실시간 초당 {config.PlaybackRate:G}시뮬초 · " +
+                              $"시뮬 초당 게임 {config.FireTimeScale:G}초 · 셀 {cellM:G}m · 틱 {step:G}시뮬초");
             report.AppendLine($"  애셋 — 소방차 {config.TruckSpeedCellsPerSecond:G}셀/초 · 도로 배율 {config.RoadSpeedMultiplier:G} · " +
                               $"대원 {config.CrewSpeedCellsPerSecond:G} · 불도저 {config.DozerSpeedCellsPerSecond:G}(도로 배율 {config.DozerRoadSpeedMultiplier:G}) · " +
                               $"항공기 공통 {config.AircraftSpeedCellsPerSecond:G} · 기종별 경 {config.AircraftSpeedFor(Units.AircraftKind.LightHeli):G} · " +
@@ -8733,7 +8733,7 @@ namespace Bushfire.EditorTools
             // ── 표 ──
             const float pxNormal = 1080f / 48f, pxMax = 1080f / 6f;
             report.AppendLine();
-            report.AppendLine("  유닛                    거리(셀)  시간(초)  셀/초   셀/게임분   m/게임분   게임시간 km/h   화면 px/s 48셀 / 6셀");
+            report.AppendLine("  유닛                    거리(셀)   시뮬초  셀/시뮬초  셀/게임분   m/게임분   게임시간 km/h   화면 px/실시간초 48셀 / 6셀");
             float truckRoad = -1f, truckOff = -1f, air = -1f;
             foreach (var r in rows)
             {
@@ -8748,7 +8748,8 @@ namespace Bushfire.EditorTools
                 float kmh = mpg * 60f / 1000f;
                 report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "  {0,-22}  {1,8:F1}  {2,8:F1}  {3,6:F2}  {4,9:F1}  {5,9:F0}  {6,13:F1}  {7,9:F0} / {8,5:F0}",
-                    r.name, r.cells, r.sec, cps, cpg, mpg, kmh, cps * pxNormal, cps * pxMax));
+                    r.name, r.cells, r.sec, cps, cpg, mpg, kmh,
+                    cps * config.PlaybackRate * pxNormal, cps * config.PlaybackRate * pxMax));
                 if (r.name == "소방차 도로 직선") truckRoad = cps;
                 if (r.name == "소방차 오프로드 직선") truckOff = cps;
                 if (air < 0f && (r.name.StartsWith("경헬") || r.name.StartsWith("Light"))) air = cps;
@@ -8760,7 +8761,7 @@ namespace Bushfire.EditorTools
             report.AppendLine("  「선 살포」 행 = 선 60칸을 긋는 속도(칸/초). 고치기 전(틱당 한 칸)은 비행 속도와 무관하게 10이었다.");
             report.AppendLine($"  불도저는 표준 편성에 없어 안 쟀다 — 같은 MoveToward를 지나는 상수 {config.DozerSpeedCellsPerSecond:G}셀/초(도로 ×{config.DozerRoadSpeedMultiplier:G}) = " +
                               $"{config.DozerSpeedCellsPerSecond / toGameMin:F1}셀/게임분(도로 {config.DozerSpeedCellsPerSecond * config.DozerRoadSpeedMultiplier / toGameMin:F1}).");
-            report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/s는 1배속(1시뮬초 = 실시간 1초) 기준.");
+            report.AppendLine("  게임시간 km/h = 셀/게임분 × 셀 크기 × 60 ÷ 1000. 화면 px/실시간초는 1배속 기준.");
 
             // ── 이동 배율이 정확히 한 번 걸리나 — 잰 속도 ÷ (명목 속도 × 이동 배율) ──
             int mismatches = 0, checkedRows = 0;

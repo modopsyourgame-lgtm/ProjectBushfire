@@ -219,13 +219,13 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// 소화 규칙 개편(2026-11)이 새로 만들거나 값을 바꾼 항목이 <b>애셋 파일에 실제로 적혀 있는가</b> — 위 확률표와 같은
+        /// 소화 규칙과 재생 설정의 값이 <b>애셋 파일에 실제로 적혀 있는가</b> — 위 확률표와 같은
         /// 「애셋에 없어서 코드 기본값이 적용값」 함정이다. 파일을 직접 읽어 키 줄이 있는지와 값이 말이 되는 범위인지만 본다
         /// (값의 크기를 정하지는 않는다 — 같은 값을 두 곳에 적으면 한쪽이 낡는다).
-        ///   SimConfig.asset  — suppressionWaterExtreme(극한 한 칸 · 0 이하면 사다리가 무너진다) · globalSpeedMultiplier(전역 이동 배율)
+        ///   SimConfig.asset  — suppressionWaterExtreme(극한 한 칸 · 0 이하면 사다리가 무너진다) · globalSpeedMultiplier(전역 이동 배율) · playbackRate(1배속 재생 배율)
         ///   FirePalette.asset — steam · steamStrength · steamSeconds(물을 맞은 셀의 흰 증기)
         /// </summary>
-        private static void ValidateExtinguishKeys(List<string> problems, List<string> notes)
+        private static void ValidateExtinguishAndPlaybackKeys(List<string> problems, List<string> notes)
         {
             var shown = new List<string>();
 
@@ -234,7 +234,7 @@ namespace Bushfire.EditorTools
                 value = 0f;
                 if (!File.Exists(path))
                 {
-                    problems.Add($"{path}을 못 찾아 소화 규칙 값 검사를 건너뛰었다.");
+                    problems.Add($"{path}을 못 찾아 소화와 재생 설정 검사를 건너뛰었다.");
                     return false;
                 }
 
@@ -275,13 +275,20 @@ namespace Bushfire.EditorTools
                 shown.Add($"전역 이동 배율 {speed:G}");
             }
 
+            if (Read(config, "playbackRate", out float playback))
+            {
+                if (playback <= 0f)
+                    problems.Add("SimConfig.asset의 playbackRate는 양수여야 한다.");
+                shown.Add($"1배속 재생 {playback:G}시뮬초/실시간초");
+            }
+
             Read(palette, "steam", out _, isColor: true);
             Read(palette, "steamStrength", out _);
             if (Read(palette, "steamSeconds", out float steamSeconds))
                 shown.Add($"증기 {steamSeconds:G}초");
 
             if (shown.Count > 0)
-                notes.Add("소화 규칙 값(애셋 파일에서 직접 확인) — " + string.Join(" · ", shown));
+                notes.Add("소화와 재생 설정(애셋 파일에서 직접 확인) — " + string.Join(" · ", shown));
         }
 
         private static void ValidateStaticUnityObjects(List<string> problems, List<string> notes)
@@ -450,7 +457,7 @@ namespace Bushfire.EditorTools
             ValidateStaticUnityObjects(problems, notes);
             ValidateFuelsAppear(problems, notes);
             ValidateYearIgnitionTable(problems, notes);
-            ValidateExtinguishKeys(problems, notes);
+            ValidateExtinguishAndPlaybackKeys(problems, notes);
             ValidateUnitModels(problems, notes);
             ValidateBeginNextFireCentralized(problems, notes);
             ValidateBuildSettings(problems, notes);
