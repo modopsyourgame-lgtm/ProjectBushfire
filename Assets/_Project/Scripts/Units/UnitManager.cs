@@ -22,12 +22,26 @@ namespace Bushfire.Units
         public IReadOnlyList<Unit> Selected => selected;
 
         private readonly List<FireTruck> trucks = new();
+        private readonly List<Game.FireStation> truckHomes = new();
 
         /// <summary>출동한 소방차 전부.</summary>
         public IReadOnlyList<FireTruck> Trucks => trucks;
 
         /// <summary>소방차가 대기하는 고정 지점.</summary>
         public Game.FireStation Station { get; private set; }
+        private readonly List<Game.FireStation> stations = new();
+        public IReadOnlyList<Game.FireStation> Stations => stations;
+        private List<Game.FireStation> garageSites;
+
+        internal List<Game.FireStation> GetGarageSites(FireGrid grid)
+        {
+            if (garageSites != null) return garageSites;
+            garageSites = Game.FireStation.FindGarageSites(grid, config, Station);
+            var facilities = new List<Vector2Int> { Station.Cell };
+            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            Game.FireStation.PlaceGarages(garageSites, grid, config, facilities);
+            return garageSites;
+        }
 
         /// <summary>대원을 태우는 선두 차량.</summary>
         public FireTruck Truck { get; private set; }
@@ -126,12 +140,19 @@ namespace Bushfire.Units
         /// <summary>출동한 전 분대 인원(생존 + 순직).</summary>
         public int CrewTotal => CrewAlive + CrewDeaths;
 
-        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null)
+        /// <summary>
+        /// 이 유닛들이 만들어질 때의 <see cref="Game.PlayerProfile.FleetRevision"/>. 지금 프로필의 값과 다르면 그 사이에
+        /// 구매나 재배정이 있었다는 뜻이다(발화 대기 중의 변경을 곧 붙을 불에 반영할지 가르는 근거).
+        /// </summary>
+        public int BuiltFleetRevision { get; }
+
+        public UnitManager(FireGrid grid, SimConfig config, Game.PlayerProfile profile = null, bool stationStorage = false)
         {
             this.config = config;
             this.profile = profile;
+            BuiltFleetRevision = profile?.FleetRevision ?? 0;
             pathfinder = new RoadPathfinder(grid);
-            Spawn(grid);
+            Spawn(grid, stationStorage);
 
             // 기본은 화재 계절 값이다. 계절을 아는 쪽이 겨울에만 덮어쓴다 —
             // 벤치처럼 계절을 안 넘기는 쪽은 여름 값(0 = 꺼짐)을 그대로 쓴다.
@@ -191,6 +212,25 @@ namespace Bushfire.Units
 
             SampleCrewExposure();
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
+            if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
+        }
+
+        // 선택한 채 기지를 나갔던 소방차(나간 것을 본 차).
+        private readonly HashSet<FireTruck> selectedAway = new();
+
+        /// <summary>
+        /// 선택한 소방차가 기지에서 나갔다가 돌아와 다시 숨으면 선택에서 뺀다. 기지 버튼으로 보관 차를 골라 둔 상태(숨은 채 선택)는
+        /// 나간 적이 없으므로 그대로다 — 「나간 것을 본 차」만 대상이라 선택하자마자 풀리지 않는다.
+        /// </summary>
+        private void DropReturnedTrucksFromSelection()
+        {
+            if (selectedAway.Count > 0) selectedAway.RemoveWhere(truck => !selected.Contains(truck));
+            for (int i = selected.Count - 1; i >= 0; i--)
+            {
+                if (selected[i] is not FireTruck truck) continue;
+                if (!truck.IsStored) selectedAway.Add(truck);
+                else if (selectedAway.Remove(truck)) selected.RemoveAt(i);
+            }
         }
 
         /// <summary>실행 커버리지용. 대원이 판 방화선 셀 수 합계.</summary>
@@ -402,6 +442,7 @@ namespace Bushfire.Units
 
             foreach (Unit unit in units)
             {
+                if (unit is FireTruck { IsStored: true }) continue;
                 float distance = Vector2.Distance(unit.Position, gridPoint);
                 if (distance > radiusCells || distance >= best) continue;
 
@@ -416,6 +457,7 @@ namespace Bushfire.Units
             var tied = new List<Unit>();
             foreach (Unit unit in units)
             {
+                if (unit is FireTruck { IsStored: true }) continue;
                 if (Vector2.Distance(unit.Position, gridPoint) > best + SelectionTieCells) continue;
                 tied.Add(unit);
             }
@@ -448,13 +490,25 @@ namespace Bushfire.Units
             if (unit != null && !unit.Lost) selected.Add(unit);
         }
 
+        public void SelectStoredTrucks(Game.FireStation station)
+        {
+            selected.Clear();
+            foreach (FireTruck truck in StoredTrucksAt(station)) selected.Add(truck);
+        }
+
+        public IEnumerable<FireTruck> StoredTrucksAt(Game.FireStation station)
+        {
+            foreach (FireTruck truck in trucks)
+                if (truck.IsStored && truck.StorageStation == station) yield return truck;
+        }
+
         /// <summary>살아 있는 유닛 전부 선택. 긴급 이탈을 한 번에 내리기 위한 것이다.</summary>
         public void SelectAll()
         {
             selected.Clear();
             foreach (Unit unit in units)
             {
-                if (unit.Lost) continue;
+                if (unit.Lost || unit is FireTruck { IsStored: true }) continue;
                 // 탑승 중인 대원은 소방차와 함께 움직이므로 따로 잡지 않는다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
                 selected.Add(unit);
@@ -555,6 +609,7 @@ namespace Bushfire.Units
             var max = Vector2.Max(corner1, corner2);
 
             bool InBox(Unit unit) =>
+                unit is not FireTruck { IsStored: true } &&
                 unit.Position.x >= min.x && unit.Position.x <= max.x &&
                 unit.Position.y >= min.y && unit.Position.y <= max.y;
 
@@ -650,8 +705,13 @@ namespace Bushfire.Units
             {
                 switch (unit)
                 {
+                    case FireTruck truck when truck.IsOwnGarage(cell):
+                        truck.OrderReturnToStation(grid, config);
+                        messages.Add($"{truck.Name}: 소방서로 복귀");
+                        break;
+
                     case FireTruck truck when point != null:
-                        truck.OrderRefill(point, Route(grid, truck.CurrentCell, point.Cell, useRoads));
+                        truck.OrderRefill(point, Route(grid, truck.RouteStart, point.Cell, useRoads));
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 
@@ -702,6 +762,9 @@ namespace Bushfire.Units
         private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
                                   Vector2Int destination, bool useRoads)
         {
+            for (int i = 1; i < stations.Count; i++)
+                if (stations[i] is { HasGarageAccess: true } garage && garage.GarageFootprint.Contains(destination))
+                    destination = garage.EntranceCell;
             bool onFire = IsOnFire(grid, cell);
 
             // 불을 찍었으면 사거리 끝에 세운다. 불 위로 몰고 들어가면 죽는다.
@@ -713,7 +776,7 @@ namespace Bushfire.Units
             // 이 거부는 route가 null(직선)일 때만 걸린다 — 도로 경로(useRoads)는 A*가 셀을
             // 골라 주므로 여기서 안 본다. 벤치를 도로 경로로 옮기면서 그 사실을 확인했고
             // 따로 검사하지 않기로 했다(2026-09-15).
-            IReadOnlyList<Vector2Int> route = Route(grid, truck.CurrentCell, destination, useRoads);
+            IReadOnlyList<Vector2Int> route = Route(grid, truck.RouteStart, destination, useRoads);
             Vector2 arrival = new Vector2(destination.x + 0.5f, destination.y + 0.5f);
             if (route == null && !grid.IsPathClearOfFire(truck.Position, arrival))
                 return $"{truck.Name}: 그 직선 경로가 불을 통과한다 — 우회하거나 도로로 갈 것";
@@ -748,7 +811,7 @@ namespace Bushfire.Units
             {
                 if (unit is not FireTruck truck || truck.Lost) continue;
 
-                truck.OrderPreventiveSpray(cell, Route(grid, truck.CurrentCell, cell, true));
+                truck.OrderPreventiveSpray(cell, Route(grid, truck.RouteStart, cell, true));
 
                 bool preventive = grid.InBounds(cell.x, cell.y) &&
                                   grid.GetCell(cell.x, cell.y).state == CellState.Unburnt;
@@ -1082,7 +1145,7 @@ namespace Bushfire.Units
 
             foreach (FireTruck truck in trucks)
             {
-                if (truck.Lost) continue;
+                if (truck.Lost || truck.IsStored) continue;
                 float distance = Vector2.Distance(truck.Position, point);
                 if (distance > bestDistance) continue;
                 bestDistance = distance;
@@ -1102,12 +1165,55 @@ namespace Bushfire.Units
         }
 
         // ── 배치 ────────────────────────────────────────────────────
-        private void Spawn(FireGrid grid)
+        /// <summary>새 편성을 유지하면서 살아남은 유닛의 현장 좌표만 이어 붙인다.</summary>
+        internal void RetainSurvivorPositions(UnitManager previous, System.Action<Unit, Unit> retainHeading)
+        {
+            bool SameHome(int previousTruck, int nextTruck) =>
+                previous.truckHomes[previousTruck].Cell == truckHomes[nextTruck].Cell;
+
+            void Restore(Unit oldUnit, Unit newUnit)
+            {
+                if (oldUnit.Lost) return;
+                if (newUnit is FireTruck truck) truck.RestoreFieldPosition(oldUnit.Position);
+                else newUnit.Position = oldUnit.Position;
+                retainHeading?.Invoke(oldUnit, newUnit);
+            }
+
+            for (int i = 0; i < previous.trucks.Count && i < trucks.Count; i++)
+                if (SameHome(i, i)) Restore(previous.trucks[i], trucks[i]);
+
+            for (int i = 0; i < previous.crews.Count && i < crews.Count; i++)
+                if (SameHome(i % previous.trucks.Count, i % trucks.Count)) Restore(previous.crews[i], crews[i]);
+
+            for (int i = 0; i < previous.dozers.Count && i < dozers.Count; i++)
+                Restore(previous.dozers[i], dozers[i]);
+
+            foreach (AircraftKind kind in System.Enum.GetValues(typeof(AircraftKind)))
+            {
+                int oldIndex = previous.aircraft.FindIndex(craft => craft.Kind == kind);
+                int newIndex = aircraft.FindIndex(craft => craft.Kind == kind);
+                while (oldIndex >= 0 && oldIndex < previous.aircraft.Count && previous.aircraft[oldIndex].Kind == kind &&
+                       newIndex >= 0 && newIndex < aircraft.Count && aircraft[newIndex].Kind == kind)
+                    Restore(previous.aircraft[oldIndex++], aircraft[newIndex++]);
+            }
+        }
+
+        private void Spawn(FireGrid grid, bool stationStorage)
         {
             PlaceWaterPoints(grid);
 
             // 소방차는 소방서에서 대기한다. 출동 명령을 받아야 움직인다.
             Station = new Game.FireStation(grid);
+            stations.Add(Station);
+            if (profile != null)
+            {
+                foreach (Vector2Int entrance in profile.Garages)
+                {
+                    Game.FireStation garage = GetGarageSites(grid).Find(site => site.Cell == entrance);
+                    stations.Add(garage);
+                    if (garage != null) pathfinder.AddGarageConnector(garage);
+                }
+            }
             Vector2 start = Station.Center;
 
             var rng = new System.Random(config.Seed ^ 0x5EED);
@@ -1117,10 +1223,20 @@ namespace Bushfire.Units
             int crewCount = profile != null ? profile.CrewSquadCount : 1;
 
             // 여러 대를 같은 자리에 겹쳐 놓으면 클릭으로 못 고른다. 조금씩 벌려 놓는다.
+            var parked = new int[stations.Count];
             for (int i = 0; i < truckCount; i++)
             {
-                var offset = new Vector2((i % 3) * 4f - 4f, (i / 3) * 4f);
-                var truck = new FireTruck(start + offset, config, rng, waterPoints, pathfinder, profile);
+                int station = profile?.TruckStationOf(i) ?? 0;
+                if (station >= stations.Count || station < 0 || stations[station] == null) station = 0;
+                int slot = parked[station]++;
+                Game.FireStation home = stations[station];
+                truckHomes.Add(home);
+                Vector2 position = station == 0
+                    ? stationStorage ? start : start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f)
+                    : home.ParkingPosition(slot, profile.GarageCapacity);
+                var truck = new FireTruck(position, config, rng, waterPoints, pathfinder, profile,
+                                          station != 0 && home.HasGarageAccess ? home : null,
+                                          stationStorage ? home : null);
                 trucks.Add(truck);
                 units.Add(truck);
             }
@@ -1140,11 +1256,14 @@ namespace Bushfire.Units
             // 자리는 소방차 줄(+y 쪽) 반대편으로 뺀다. 겹쳐 놓으면 클릭으로 못 고른다.
             for (int i = 0; i < crewCount; i++)
             {
-                FireTruck carrier = trucks[i % trucks.Count];
+                int carrierIndex = i % trucks.Count;
+                FireTruck carrier = trucks[carrierIndex];
+                Game.FireStation home = truckHomes[carrierIndex];
                 string label = crewCount > 1 ? $"대원 분대 {i + 1}" : "대원 분대";
                 var offset = new Vector2((i % 3) * 3f - 3f, -4f - (i / 3) * 3f);
 
-                crews.Add(new CrewSquad(start + offset, carrier, 4, rng, profile, label));
+                Vector2 position = home == Station ? start + offset : carrier.Position + offset * 0.25f;
+                crews.Add(new CrewSquad(position, carrier, 4, rng, profile, label));
             }
 
             // 순서가 중요하다. 소방차를 먼저 갱신해야 탑승한 대원이 같은 틱에 따라온다.

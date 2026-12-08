@@ -1,5 +1,5 @@
 import re,statistics as st,collections
-FILES=['C:/Unity/_probebench/_logs/direct_t3_m1_3.log','C:/Unity/_t3check/_logs/direct_t3_m5_7.log','C:/Unity/_scorebench/_logs/direct_t3_m9_11.log']
+FILES=['D:/Unity/_probebench/_logs/direct_t3_m1_3.log','D:/Unity/_t3check/_logs/direct_t3_m5_7.log','D:/Unity/_scorebench/_logs/direct_t3_m9_11.log']
 d=collections.defaultdict(lambda: collections.defaultdict(list))
 for f in FILES:
     for line in open(f,encoding='utf-8',errors='replace'):

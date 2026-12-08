@@ -1,6 +1,6 @@
 import re,sys,random,statistics as st,collections
 random.seed(7)
-LOGS=['C:/Unity/_probebench/_logs/money_a_y123.log','C:/Unity/_t3check/_logs/money_b_y456.log']
+LOGS=['D:/Unity/_probebench/_logs/money_a_y123.log','D:/Unity/_t3check/_logs/money_b_y456.log']
 cyc={};mon={}
 for f in LOGS:
     for line in open(f,encoding='utf-8',errors='replace'):
@@ -53,7 +53,7 @@ for y in range(1,7):
 # ---- renewal 재생 시뮬 vs 한 해 러너 직접 ----
 import re as _re,math
 direct={}
-for f in ['C:/Unity/_probebench/_logs/direct_t3_m1_3.log','C:/Unity/_t3check/_logs/direct_t3_m5_7.log','C:/Unity/_scorebench/_logs/direct_t3_m9_11.log']:
+for f in ['D:/Unity/_probebench/_logs/direct_t3_m1_3.log','D:/Unity/_t3check/_logs/direct_t3_m5_7.log','D:/Unity/_scorebench/_logs/direct_t3_m9_11.log']:
     grp=[];cur=[]
     for line in open(f,encoding='utf-8',errors='replace'):
         m=_re.match(r'\[한 해\] (\d+)/\d+ · 시드 (\d+) · 화재 (\d+) · 정산 (\d+)',line)

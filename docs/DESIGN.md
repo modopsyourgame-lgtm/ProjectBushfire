@@ -1265,7 +1265,7 @@ if (셀.열축적 >= 셀.착화임계) → 착화
 ## 완료
 - 기획 확정 (위 Part 1 전체)
 - Unity 6.3 LTS 설치, Universal 3D (URP) 프로젝트 생성
-- 프로젝트 경로: `C:\Unity\ProjectBushfire`
+- 프로젝트 경로: `D:\Unity\ProjectBushfire`
 
 ## 다음 작업 — 1단계 프로토타입
 

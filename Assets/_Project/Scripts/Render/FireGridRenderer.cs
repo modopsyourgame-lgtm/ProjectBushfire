@@ -35,6 +35,7 @@ namespace Bushfire.Render
         [Tooltip("스쿠퍼 몸통 메시(Art/Models/ScooperAircraft). Setup Prototype Scene · Wire Unit Meshes가 꽂는다.\n" +
                  "비어 있으면 임시 상자로 그리고 경고한다 — Validate Assets가 씬 파일에서 이 참조가 빠진 것을 잡는다.")]
         [SerializeField] private Mesh scooperMesh;
+        [SerializeField] private Mesh garageStationMesh;
 
         [Tooltip("적재량 게이지의 길이 기준(셀). 예전 유닛 사각형의 한 변이었다.")]
         [SerializeField] private int unitMarkerSize = 3;
@@ -76,11 +77,52 @@ namespace Bushfire.Render
         [SerializeField] private float windFlowSpeed = 6f;
 
         private UnitManager units;
+        private IReadOnlyList<Bushfire.Game.FireStation> garagePreviews;
+        private const float GarageConnectorWidthCells = 0.5f;
+
+        public void SetGaragePreviews(IReadOnlyList<Bushfire.Game.FireStation> sites) => garagePreviews = sites;
         private SimConfig simConfig;
         private FireGrid grid;
         public FireGrid BoundGrid => grid;
-        // 고도는 지형 생성 때만 바뀌므로 등고선을 미리 구워 둔다.
-        // 음영은 코드로 계산하지 않는다 — 지형 메시 노멀에 Unity 조명이 걸린다.
+        // 고도는 지형 생성 때만 바뀌므로 등고선과 일반 화면 음영을 미리 구워 둔다.
+        // 12-07 플레이 확인 「언덕은 잘 구분이 안 감」 — 지형 음영 세 단계(F4로 돌린다). 바뀌는 것은 밝기뿐이다(연료·불·위험 색의 색상은 그대로).
+        //   1 = 12-04 값 그대로(태양 고도 ≈ 43° · 강도 0.45 · 밝기 0.78~1.14)
+        //   2 = 대비를 키우고 해를 낮춘다(고도 ≈ 24° · 강도 0.90 · 밝기 0.62~1.28) — 기본
+        //   3 = 2 + 높을수록 아주 조금 밝게(고도 ±4% · 평균 고도 기준)
+        public readonly struct TerrainShade
+        {
+            public readonly Vector3 Sun;
+            public readonly float Strength, Minimum, Maximum, HeightGain;
+            public TerrainShade(Vector3 sun, float strength, float minimum, float maximum, float heightGain)
+            { Sun = sun.normalized; Strength = strength; Minimum = minimum; Maximum = maximum; HeightGain = heightGain; }
+        }
+
+        public const int TerrainShadeLevelCount = 3;
+        public const int DefaultTerrainShadeLevel = 2;
+        public static TerrainShade TerrainShadeFor(int level) => level switch
+        {
+            1 => new TerrainShade(new Vector3(-.6f, .7f, .4f), .45f, .78f, 1.14f, 0f),
+            3 => new TerrainShade(new Vector3(-.75f, .4f, .5f), .9f, .62f, 1.28f, .04f),
+            _ => new TerrainShade(new Vector3(-.75f, .4f, .5f), .9f, .62f, 1.28f, 0f),
+        };
+
+        public int TerrainShadeLevel { get; private set; } = DefaultTerrainShadeLevel;
+
+        public void SetTerrainShadeLevel(int level)
+        {
+            level = Mathf.Clamp(level, 1, TerrainShadeLevelCount);
+            if (level == TerrainShadeLevel) return;
+            TerrainShadeLevel = level;
+            if (grid != null) RebuildTerrainLight(simConfig != null ? simConfig.CellSizeMeters : 20f);
+        }
+
+        public int CycleTerrainShadeLevel()
+        {
+            SetTerrainShadeLevel(TerrainShadeLevel % TerrainShadeLevelCount + 1);
+            return TerrainShadeLevel;
+        }
+
+        private float[] terrainLight;
         private bool[] contourMask;
         private float bakedContourInterval = -1f;
 
@@ -175,6 +217,24 @@ namespace Bushfire.Render
 
         /// <summary>HUD가 색을 참조할 수 있게 팔레트를 노출한다.</summary>
         public FirePalette Palette => palette;
+
+        internal Vector3 TruckMarkerWorldPosition(FireTruck truck)
+        {
+            Vector2 cell = unitModels.GroundMarkerCell(truck);
+            float size = simConfig.CellSizeMeters;
+            return transform.TransformPoint(new Vector3(cell.x * size, SurfaceHeightAtGrid(cell.x, cell.y), cell.y * size));
+        }
+
+        internal bool GarageBuildingContainsRay(Bushfire.Game.FireStation site, Ray ray)
+        {
+            if (garageStationMesh == null || !site.HasGarageFootprint) return false;
+            Vector2 center = site.GarageBounds.center;
+            Bounds bounds = garageStationMesh.bounds;
+            Matrix4x4 world = transform.localToWorldMatrix * UnitModels.GarageModelMatrix(
+                site, bounds, simConfig.CellSizeMeters, SurfaceHeightAtGrid(center.x, center.y));
+            Matrix4x4 local = world.inverse;
+            return bounds.IntersectRay(new Ray(local.MultiplyPoint3x4(ray.origin), local.MultiplyVector(ray.direction)));
+        }
 
         /// <summary>진단용. 런타임에 생성된 지형 메시.</summary>
         public Mesh TerrainMeshInstance => terrainMesh;
@@ -299,6 +359,7 @@ namespace Bushfire.Render
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
+                unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
@@ -359,29 +420,13 @@ namespace Bushfire.Render
             // 안 두는 이유 — 메시는 ScriptableObject가 아니라 t:Mesh 검색이 패키지
             // 메시까지 잡는다. 비어 있으면 UnitModels가 옛 상자로 그리고 경고하며,
             // Validate Assets가 씬 파일의 참조를 따로 본다.
-            unitModels.Bind(palette, fireTruckMesh, scooperMesh);
+            unitModels.Bind(palette, fireTruckMesh, scooperMesh, garageStationMesh);
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
-        // 이 텍스처는 albedo로만 쓴다. 명암은 지형 메시 노멀에 걸리는 Unity 조명이 만든다.
         private void DrawNormalBase()
         {
-            // 등고선이 꺼져 있으면 루프를 통째로 가른다. 셀마다 bool 하나를 보는
-            // 것도 40,000번이면 공짜가 아니고, 무엇보다 "값만 0이고 계산은 계속
-            // 도는" 구조를 남기지 않기 위해서다.
-            if (!palette.DrawsNormalContour || contourMask == null)
-            {
-                for (int i = 0; i < buffer.Length; i++)
-                {
-                    Cell cell = grid.GetCell(i % grid.Width, i / grid.Width);
-                    Color32 color = CellColor(cell);
-                    float steam = SteamAmount(i, cell);
-                    buffer[i] = steam > 0f ? palette.BlendSteam(color, steam) : color;
-                }
-
-                return;
-            }
-
+            bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
@@ -390,17 +435,57 @@ namespace Bushfire.Render
                     Cell cell = grid.GetCell(x, y);
                     Color32 color = CellColor(cell);
 
-                    // 등고선은 아직 안 탄 땅에만 얹는다.
-                    //
-                    // 불이 지나간 셀에까지 섞으면 연소중·진화됨·잔불의 색이 미세하게
-                    // 흐려진다. 그 색들은 플레이어가 판을 읽는 주 정보라 보조선이
-                    // 건드리면 안 된다. 등고선은 "어디를 지킬까"를 고를 때 보는 것이고
-                    // 그건 아직 안 탄 땅에서 하는 판단이다.
-                    if (cell.state == CellState.Unburnt && contourMask[index])
-                        color = palette.BlendNormalContour(color);
+                    // 불과 진화 상태의 팔레트는 경사가 달라도 동일하게 읽힌다.
+                    if (cell.state == CellState.Unburnt && !cell.isWater)
+                    {
+                        color = ShadeTerrain(color, terrainLight[index]);
+                        if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
+                    }
 
                     float steam = SteamAmount(index, cell);
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
+                }
+            }
+        }
+
+        private static Color32 ShadeTerrain(Color32 color, float light)
+        {
+            int brightest = Mathf.Max((int)color.r, Mathf.Max((int)color.g, color.b));
+            if (brightest > 0) light = Mathf.Min(light, 255f / brightest);
+            return new Color32((byte)Mathf.RoundToInt(color.r * light), (byte)Mathf.RoundToInt(color.g * light),
+                (byte)Mathf.RoundToInt(color.b * light), color.a);
+        }
+
+        private void RebuildTerrainLight(float cellSize)
+        {
+            terrainLight ??= new float[grid.Width * grid.Height];
+            if (terrainLight.Length != grid.Width * grid.Height) terrainLight = new float[grid.Width * grid.Height];
+            TerrainShade shade = TerrainShadeFor(TerrainShadeLevel);
+            float lowest = float.PositiveInfinity, highest = float.NegativeInfinity;
+            if (shade.HeightGain > 0f)
+                for (int y = 0; y < grid.Height; y++)
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        float height = grid.GetCell(x, y).elevation;
+                        lowest = Mathf.Min(lowest, height);
+                        highest = Mathf.Max(highest, height);
+                    }
+            float heightMiddle = (lowest + highest) * .5f, heightHalf = Mathf.Max(1f, (highest - lowest) * .5f);
+            for (int y = 0; y < grid.Height; y++)
+            {
+                int below = Mathf.Max(0, y - 1), above = Mathf.Min(grid.Height - 1, y + 1);
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    int left = Mathf.Max(0, x - 1), right = Mathf.Min(grid.Width - 1, x + 1);
+                    float dx = (grid.GetCell(right, y).elevation - grid.GetCell(left, y).elevation) /
+                        (Mathf.Max(1, right - left) * cellSize);
+                    float dz = (grid.GetCell(x, above).elevation - grid.GetCell(x, below).elevation) /
+                        (Mathf.Max(1, above - below) * cellSize);
+                    Vector3 normal = new Vector3(-dx, 1f, -dz).normalized;
+                    float illumination = 1f + shade.Strength * (Vector3.Dot(normal, shade.Sun) - shade.Sun.y);
+                    if (shade.HeightGain > 0f)
+                        illumination *= 1f + shade.HeightGain * Mathf.Clamp((grid.GetCell(x, y).elevation - heightMiddle) / heightHalf, -1f, 1f);
+                    terrainLight[y * grid.Width + x] = Mathf.Clamp(illumination, shade.Minimum, shade.Maximum);
                 }
             }
         }
@@ -520,6 +605,7 @@ namespace Bushfire.Render
             RebuildContourMask();
 
             float cellSize = simConfig != null ? simConfig.CellSizeMeters : 20f;
+            RebuildTerrainLight(cellSize);
 
             var meshFilter = GetComponent<MeshFilter>();
             if (meshFilter == null)
@@ -664,6 +750,15 @@ namespace Bushfire.Render
         public void BindUnits(UnitManager unitManager)
         {
             units = unitManager;
+            var garages = new List<Vector2Int>();
+            if (units != null)
+                foreach (var station in units.Stations)
+                    if (station != null && station != units.Station)
+                    {
+                        foreach (Vector2Int cell in station.GarageFootprint.allPositionsWithin) garages.Add(cell);
+                        if (station.NeedsConnector) garages.AddRange(station.AccessPath);
+                    }
+            trees.SetGarageClearings(garages);
 
             // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
             // 같은 크기를 넘긴다 — 크기를 아는 곳은 여기 하나다.
@@ -737,6 +832,17 @@ namespace Bushfire.Render
                 overlayLines.AddSquareOutline(Tint(palette.FireStationOutlineColor),
                                               units.Station.Cell, StationSquareCells + 2);
             }
+            overlayLines.Layer(OverlayLines.LayerStation);
+            foreach (var station in units.Stations)
+                if (station != null && station.NeedsConnector)
+                    overlayLines.AddGarageConnector(instancedMaterial, station, GarageConnectorWidthCells);
+
+            foreach (var station in garagePreviews ?? units.Stations)
+            {
+                if (station == null || !station.HasGarageFootprint) continue;
+                overlayLines.Layer(OverlayLines.LayerStation);
+                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.GarageBounds);
+            }
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
             overlayLines.Layer(OverlayLines.LayerPlan);
@@ -793,8 +899,17 @@ namespace Bushfire.Render
             overlayLines.Layer(OverlayLines.LayerPath);
 
             foreach (FireTruck truck in units.Trucks)
+            {
+                var exit = truck.PendingGarageExit;
+                Vector2 head = truck.Position;
+                if (exit != null)
+                {
+                    overlayLines.AddCellPath(palette.MovePathColor, exit, truck.GarageExitIndex, head: head);
+                    head = (Vector2)exit[exit.Count - 1] + Vector2.one * 0.5f;
+                }
                 overlayLines.AddCellPath(palette.MovePathColor, truck.Path, truck.PathIndex,
-                                         head: truck.Position, lane: true);
+                                         head: head, lane: true);
+            }
 
             // 소방차에서 지금 물을 대는 셀까지 물줄기 한 줄.
             //
@@ -857,7 +972,7 @@ namespace Bushfire.Render
 
             foreach (FireTruck truck in units.Trucks)
             {
-                if (truck.Lost) continue;
+                if (truck.Lost || truck.IsStored) continue;
 
                 overlayLines.AddRing(palette.UnitShadowColor, unitModels.GroundMarkerCell(truck),
                                      TruckShadowRadiusCells);
@@ -867,7 +982,7 @@ namespace Bushfire.Render
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
             foreach (FireTruck truck in units.Trucks)
             {
-                if (truck.Lost || !units.IsSelected(truck) || simConfig == null || grid == null)
+                if (truck.Lost || truck.IsStored || !units.IsSelected(truck) || simConfig == null || grid == null)
                     continue;
 
                 if (showTargetCandidates)
@@ -891,6 +1006,7 @@ namespace Bushfire.Render
 
             foreach (Unit unit in units.Units)
             {
+                if (unit is FireTruck { IsStored: true }) continue;
                 if (unit.HasOrderTarget)
                 {
                     overlayLines.Layer(OverlayLines.LayerOrder);
@@ -1396,7 +1512,7 @@ namespace Bushfire.Render
 #if UNITY_EDITOR
         /// <summary>씬 생성 전용. SerializedProperty를 거치지 않고 필드에 직접 대입한다.</summary>
         public void EditorWire(FirePalette firePalette, TreeLibrary library = null,
-                               Mesh truckMesh = null, Mesh scooperAircraftMesh = null)
+                               Mesh truckMesh = null, Mesh scooperAircraftMesh = null, Mesh stationMesh = null)
         {
             palette = firePalette;
 
@@ -1409,6 +1525,7 @@ namespace Bushfire.Render
 
             // 스쿠퍼 메시도 같다. 빠지면 임시 상자로 그린다.
             if (scooperAircraftMesh != null) scooperMesh = scooperAircraftMesh;
+            if (stationMesh != null) garageStationMesh = stationMesh;
         }
 
         /// <summary>씬 생성 후 검증용.</summary>
@@ -1419,6 +1536,7 @@ namespace Bushfire.Render
 
         /// <summary>씬 생성 후 검증용. 비어 있으면 게임이 임시 상자로 스쿠퍼를 그린다.</summary>
         public bool HasScooperMesh => scooperMesh != null;
+        public bool HasGarageStationMesh => garageStationMesh != null;
 #endif
 
         private void OnDestroy()

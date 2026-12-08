@@ -1,0 +1,208 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+using Bushfire.Render;
+using Bushfire.Sim;
+
+namespace Bushfire
+{
+    public partial class FireSimRunner
+    {
+        private IEnumerator VerifyTerrainLook(Action<bool, string> check)
+        {
+            const BindingFlags privateMember = BindingFlags.Instance | BindingFlags.NonPublic;
+            StartNewGame();
+            paused = true;
+            toastUntil = 0f;
+            Screen.SetResolution(1440, 900, FullScreenMode.Windowed);
+            float deadline = Time.realtimeSinceStartup + 8f;
+            while ((Screen.width != 1440 || Screen.height != 900) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            check(Screen.width == 1440 && Screen.height == 900, "1440×900 Windows 캡처 해상도");
+
+            Vector2Int ridge = TerrainProbeView();
+            cameraFocus = gridRenderer.transform.TransformPoint(new Vector3(ridge.x + .5f, 0f, ridge.y + .5f) * config.CellSizeMeters);
+            zoomVisibleCells = 64f;
+            ApplyCamera();
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            CaptureGarageCheck("terrain-normal.png");
+            gridRenderer.CycleView();
+            gridRenderer.StepLayer(1);
+            ApplyBackgroundColor();
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            CaptureGarageCheck("terrain-analysis.png");
+            gridRenderer.CycleView();
+            gridRenderer.CycleView();
+            ApplyBackgroundColor();
+            check(true, $"고정 비교 위치 · 지도 시드 {config.Seed} · 중심 {ridge} · 확대 {zoomVisibleCells:G}셀");
+
+            Type render = typeof(FireGridRenderer);
+            var palette = (FirePalette)render.GetField("palette", privateMember).GetValue(gridRenderer);
+            var cells = (Cell[])typeof(FireGrid).GetField("cells", privateMember).GetValue(grid);
+            var fuel = Array.Find(cells, cell => !cell.isWater && cell.fuel != null && cell.fuel.BurnSeconds > 0).fuel;
+            Cell sample = new() { fuel = fuel, fuelAmount = 1f, state = CellState.Unburnt, elevation = 450f };
+            int PrepareSlope(int x, float riseX, float riseZ)
+            {
+                const int row = 8;
+                for (int y = -1; y <= 1; y++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        Cell point = sample;
+                        point.elevation += (riseX * dx + riseZ * y) * config.CellSizeMeters;
+                        cells[(row + y) * grid.Width + x + dx] = point;
+                    }
+                return row * grid.Width + x;
+            }
+
+            int flat = PrepareSlope(8, 0f, 0f);
+            int sunny = PrepareSlope(16, .6f / .7f, -.4f / .7f);
+            int dark = PrepareSlope(24, -3.6f, 2.4f);
+            gridRenderer.RebuildTerrain();
+            var buffer = (Color32[])render.GetField("buffer", privateMember).GetValue(gridRenderer);
+            var contourMask = (bool[])render.GetField("contourMask", privateMember).GetValue(gridRenderer);
+            MethodInfo drawNormal = render.GetMethod("DrawNormalBase", privateMember);
+            MethodInfo drawAnalysis = render.GetMethod("DrawBlueprintBase", privateMember);
+
+            // First verify the production colour path independently of the contour blend.
+            contourMask[flat] = contourMask[sunny] = contourMask[dark] = false;
+            drawNormal.Invoke(gridRenderer, null);
+            Color32 bare = palette.ColorFor(sample);
+            int Brightness(Color32 color) => color.r * 3 + color.g * 6 + color.b;
+            check(buffer[flat].Equals(bare), $"평지 표시색이 기존 팔레트와 동일 · {buffer[flat]}");
+            check(Brightness(buffer[sunny]) > Brightness(bare) && Brightness(buffer[dark]) < Brightness(bare),
+                $"같은 연료의 맞은편 경사 밝기 · 양지 {Brightness(buffer[sunny])} / 평지 {Brightness(bare)} / 그늘 {Brightness(buffer[dark])}");
+
+            contourMask[flat] = true;
+            drawNormal.Invoke(gridRenderer, null);
+            check(palette.DrawsNormalContour && palette.ContourIntervalMeters == 100f &&
+                  buffer[flat].Equals(palette.BlendNormalContour(bare)) && !buffer[flat].Equals(bare),
+                "일반 등고선의 기존 100m 간격과 옅은 혼합이 실제 버퍼에 반영된다");
+            drawAnalysis.Invoke(gridRenderer, null);
+            check(buffer[flat].Equals(palette.BlueprintContourColor), "분석 화면의 등고선 색은 그대로다");
+
+            contourMask[sunny] = contourMask[dark] = true;
+            float[] targets = { config.GradeThresholdModerate * .5f, config.GradeThresholdModerate * 1.1f,
+                config.GradeThresholdHigh * 1.1f, config.GradeThresholdExtreme * 1.1f };
+            var grades = new HashSet<Color32>();
+            for (int i = 0; i < targets.Length; i++)
+            {
+                Cell burning = sample;
+                burning.state = CellState.Burning;
+                burning.burnTimer = fuel.BurnSeconds * .5f;
+                burning.peakIntensity = targets[i] / config.BurnOutputFraction(.5f);
+                cells[sunny] = cells[dark] = burning;
+                drawNormal.Invoke(gridRenderer, null);
+                FireIntensityGrade grade = grid.GradeAt(sunny % grid.Width, sunny / grid.Width);
+                Color32 original = palette.ColorFor(burning, grade);
+                check((int)grade == i && buffer[sunny].Equals(original) && buffer[dark].Equals(original) && grades.Add(original),
+                    $"{grade} 단계는 두 경사와 등고선에서 같은 색으로 유지되고 다른 단계와 구별된다 · {original}");
+            }
+
+            foreach (CellState state in new[] { CellState.Smouldering, CellState.Suppressed })
+            {
+                sample.state = state;
+                cells[sunny] = cells[dark] = sample;
+                drawNormal.Invoke(gridRenderer, null);
+                check(buffer[sunny].Equals(palette.ColorFor(sample)) && buffer[dark].Equals(palette.ColorFor(sample)),
+                    $"{state} 상태색은 음영과 등고선의 영향을 받지 않는다");
+            }
+
+            // ⑦ 지형 음영 세 단계 — 밝기만 바뀌고(색상은 그대로) 불 등급 색은 세 단계 모두에서 지형과 구별된다.
+            check(gridRenderer.TerrainShadeLevel == 2 && FireGridRenderer.DefaultTerrainShadeLevel == 2, "⑦ 기본 지형 음영은 2단계다");
+            sample.state = CellState.Unburnt;
+            Cell burningBase = sample;
+            burningBase.state = CellState.Burning;
+            burningBase.burnTimer = fuel.BurnSeconds * .5f;
+            int flatL = PrepareSlope(8, 0f, 0f), sunnyL = PrepareSlope(16, .6f / .7f, -.4f / .7f), darkL = PrepareSlope(24, -3.6f, 2.4f);
+            int Plateau(int x, float elevation)
+            {
+                const int row = 8;
+                for (int y = -1; y <= 1; y++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        Cell point = sample;
+                        point.elevation = elevation;
+                        cells[(row + y) * grid.Width + x + dx] = point;
+                    }
+                return row * grid.Width + x;
+            }
+            int lowL = Plateau(32, 100f), highL = Plateau(40, 900f);
+            foreach (int index in new[] { flatL, sunnyL, darkL, lowL, highL }) contourMask[index] = false;
+            var spreads = new Dictionary<int, int>();
+            var heightGaps = new Dictionary<int, int>();
+            var gaps = new Dictionary<int, float>();
+            foreach (int level in new[] { 1, 3, 2 })
+            {
+                gridRenderer.SetTerrainShadeLevel(level);
+                drawNormal.Invoke(gridRenderer, null);
+                Color32 bareL = palette.ColorFor(sample);
+                Color32 flatColor = buffer[flatL], sunnyColor = buffer[sunnyL], darkColor = buffer[darkL];
+                int spread = Brightness(sunnyColor) - Brightness(darkColor);
+                spreads[level] = spread;
+                heightGaps[level] = Brightness(buffer[highL]) - Brightness(buffer[lowL]);
+                float HueDegrees(Color32 color) { Color.RGBToHSV(color, out float hue, out _, out _); return hue * 360f; }
+                float HueGap(Color32 a, Color32 c) { float d = Mathf.Abs(HueDegrees(a) - HueDegrees(c)); return Mathf.Min(d, 360f - d); }
+                float hueGap = Mathf.Max(HueGap(sunnyColor, bareL), Mathf.Max(HueGap(darkColor, bareL), HueGap(buffer[highL], bareL)));
+                check(hueGap <= 3f, $"⑦ {level}단계 — 밝기만 바뀌고 색상은 그대로다 (최대 색상 차이 {hueGap:F1}°)");
+                check(Brightness(sunnyColor) > Brightness(darkColor),
+                    $"⑦ {level}단계 — 양지 {Brightness(sunnyColor)} · 평지 {Brightness(flatColor)} (기본색 {Brightness(bareL)}) · 그늘 {Brightness(darkColor)} · 대비 {spread} · 고도 낮음→높음 {Brightness(buffer[lowL])}→{Brightness(buffer[highL])}");
+
+                float minGap = float.MaxValue;
+                var shown = new HashSet<Color32>();
+                bool equalEverywhere = true;
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    Cell burning = burningBase;
+                    burning.peakIntensity = targets[i] / config.BurnOutputFraction(.5f);
+                    cells[sunnyL] = cells[darkL] = burning;
+                    drawNormal.Invoke(gridRenderer, null);
+                    Color32 original = palette.ColorFor(burning, grid.GradeAt(sunnyL % grid.Width, sunnyL / grid.Width));
+                    equalEverywhere &= buffer[sunnyL].Equals(original) && buffer[darkL].Equals(original) && shown.Add(original);
+                    foreach (Color32 terrain in new[] { sunnyColor, darkColor, flatColor })
+                    {
+                        float distance = Mathf.Sqrt(Mathf.Pow(original.r - terrain.r, 2) + Mathf.Pow(original.g - terrain.g, 2) + Mathf.Pow(original.b - terrain.b, 2));
+                        minGap = Mathf.Min(minGap, distance);
+                    }
+                }
+                cells[sunnyL] = cells[darkL] = sample;
+                // 불 등급 색은 지형 음영과 무관하게 그려진다. 어두운 그늘 · 밝은 양지 어느 쪽과도 가까워지면 안 된다.
+                gaps[level] = minGap;
+                check(equalEverywhere && minGap >= 50f,
+                    $"⑦ {level}단계 — 불 등급 네 색이 두 경사에서 그대로이고 서로 다르며 지형 음영(양지·평지·그늘)과 RGB 거리 {minGap:F0} ≥ 50 (12-04 값인 1단계 기준 이상)");
+            }
+            check(gaps[2] >= gaps[1] - 5f && gaps[3] >= gaps[1] - 5f,
+                $"⑦ 2·3단계의 불 색 ↔ 지형 최소 거리가 1단계(12-04 값)보다 나빠지지 않았다 ({gaps[1]:F0} → {gaps[2]:F0} · {gaps[3]:F0})");
+            check(spreads[2] > spreads[1] * 1.5f && spreads[3] >= spreads[2] * .9f,
+                $"⑦ 2단계는 1단계보다 대비가 크다 (대비 1단계 {spreads[1]} → 2단계 {spreads[2]} → 3단계 {spreads[3]})");
+            check(heightGaps[1] == 0 && heightGaps[2] == 0 && heightGaps[3] > 0 && heightGaps[3] <= 120,
+                $"⑦ 높이 밝기는 3단계에서만, 높을수록 아주 조금 밝다 (낮음 100m → 높음 900m 밝기 차이 1단계 {heightGaps[1]} · 2단계 {heightGaps[2]} · 3단계 {heightGaps[3]})");
+            check(gridRenderer.TerrainShadeLevel == 2, "⑦ 확인을 마치고 기본 2단계로 돌아왔다");
+        }
+
+        private Vector2Int TerrainProbeView()
+        {
+            Vector2Int chosen = new(grid.Width / 2, grid.Height / 2);
+            float bestRange = -1f;
+            for (int y = 32; y < grid.Height - 32; y += 16)
+                for (int x = 32; x < grid.Width - 32; x += 16)
+                {
+                    float minimum = float.PositiveInfinity, maximum = float.NegativeInfinity;
+                    for (int dy = -24; dy <= 24; dy += 4)
+                        for (int dx = -28; dx <= 28; dx += 4)
+                        {
+                            float height = grid.GetCell(x + dx, y + dy).elevation;
+                            minimum = Mathf.Min(minimum, height);
+                            maximum = Mathf.Max(maximum, height);
+                        }
+                    if (maximum - minimum <= bestRange) continue;
+                    bestRange = maximum - minimum;
+                    chosen = new Vector2Int(x, y);
+                }
+            return chosen;
+        }
+    }
+}

@@ -38,6 +38,173 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/Probe Shell Flow")]
         public static void RunShellFlow() => Run("셸 흐름(타이틀→이어하기)", ShellFlow);
 
+        public static void RunGarageLayout() => Run("차고 배치", CheckGarageLayout);
+        public static void RunGarageAccess() => Run("차고 출입로", CheckGarageAccess);
+
+        private static bool CheckGarageAccess(StringBuilder report)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            using var session = new GameSession(config, catalog, 671);
+            GameSnapshot setup = session.Capture();
+            setup.calendar.phase = (int)MissionPhase.Report;
+            session.Apply(setup, 0);
+            var sites = session.GarageSites;
+            var blocked = new List<string>();
+            bool ok = Expect(report, sites.Count == 4, "기본 지도 후보지가 네 곳이다");
+            session.Profile.Earn(60_000f);
+
+            for (int i = 0; i < sites.Count; i++)
+            {
+                FireStation site = sites[i];
+                string name = $"후보지 {i + 1} {site.Cell}";
+                var path = site.AccessPath;
+                if (!Expect(report, site.HasGarageAccess, $"{name} 입구에서 기존 도로에 닿는다"))
+                {
+                    blocked.Add(name);
+                    ok = false;
+                    continue;
+                }
+                Vector2Int road = path[path.Count - 1];
+                bool clear = site.EntranceCell.y == site.GarageFootprint.yMin - 1 &&
+                             session.Grid.IsRoad(road.x, road.y);
+                for (int j = 0; j < path.Count; j++)
+                {
+                    Vector2Int cell = path[j];
+                    clear &= session.Grid.InBounds(cell.x, cell.y) && !session.Grid.IsWater(cell.x, cell.y) &&
+                             session.Grid.GetCell(cell.x, cell.y).fuel != config.BuildingFuel;
+                    foreach (FireStation building in sites) clear &= !building.GarageFootprint.Contains(cell);
+                    if (j > 0) clear &= (cell - path[j - 1]).sqrMagnitude == 1;
+                }
+                ok &= Expect(report, clear, $"{name} 연결 경로 {site.EntranceCell} → {road}, 건물 칸 비경유");
+                bool behind = site.Cell.y > site.GarageCell.y;
+                ok &= Expect(report, site.NeedsConnector == behind,
+                             $"{name} {(behind ? "뒤쪽 도로에 연결로" : "기존 도로로 바로 출입")}");
+                ok &= Expect(report, session.TryBuyGarage(site.Cell, out _), $"{name} 구매 가능");
+            }
+            report.AppendLine("  막힌 후보지: " + (blocked.Count == 0 ? "없음" : string.Join(", ", blocked)));
+            if (!ok) return false;
+
+            GameSnapshot purchased = session.Capture();
+            ok &= Expect(report, purchased.version == 3, "출입로를 저장하지 않고 형식 3을 유지한다");
+            for (int i = 0; i < sites.Count; i++)
+            {
+                session.Apply(purchased, 0);
+                if (!Expect(report, session.TryAssignTruck(0, i + 1, out _), $"후보지 {i + 1} 차량 배정"))
+                    return false;
+                session.StartNextFire();
+                FireStation site = session.Units.Stations[i + 1];
+                var truck = session.Units.Trucks[0];
+                Vector2 parking = truck.Position;
+                ok &= Expect(report, truck.CurrentCell == site.EntranceCell, $"후보지 {i + 1} 입구 앞 칸에 배치");
+                Vector2Int road = site.AccessPath[site.AccessPath.Count - 1];
+                Vector2Int target = road + Vector2Int.right * 5;
+                session.Units.SelectOnly(truck);
+                session.Units.CommandAt(session.Grid, target, true);
+                var exitCells = new HashSet<Vector2Int> { truck.CurrentCell };
+                for (int tick = 0; tick < 500; tick++)
+                {
+                    truck.Tick(0.01f, session.Grid, session.Config);
+                    exitCells.Add(truck.CurrentCell);
+                }
+                bool exit = !site.GarageFootprint.Contains(truck.CurrentCell) &&
+                            Vector2.Distance(truck.Position, (Vector2)target + Vector2.one * 0.5f) <= 0.61f;
+                foreach (Vector2Int cell in site.AccessPath) exit &= exitCells.Contains(cell);
+                ok &= Expect(report, exit, $"후보지 {i + 1} 출동 차량이 입구부터 기존 도로까지 모든 출입 칸을 지난다");
+
+                session.Units.CommandAt(session.Grid, site.GarageCell, true);
+                var returnCells = new HashSet<Vector2Int> { truck.CurrentCell };
+                for (int tick = 0; tick < 500; tick++)
+                {
+                    truck.Tick(0.01f, session.Grid, session.Config);
+                    returnCells.Add(truck.CurrentCell);
+                }
+                bool returned = Vector2.Distance(truck.Position, parking) < 0.01f;
+                foreach (Vector2Int cell in site.AccessPath) returned &= returnCells.Contains(cell);
+                ok &= Expect(report, returned, $"후보지 {i + 1} 복귀 차량이 같은 출입로로 주차한다");
+            }
+            return ok;
+        }
+
+        private static bool CheckGarageLayout(StringBuilder report)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            using var session = new GameSession(config, catalog, 671);
+            Mesh mesh = UnitModelImport.LoadStationMesh();
+            Vector3[] vertices = mesh.vertices;
+            int[] doors = mesh.GetTriangles(2);
+            float doorZ = 0f;
+            foreach (int index in doors) doorZ += vertices[index].z - mesh.bounds.center.z;
+            bool ok = Expect(report, doors.Length > 0 && doorZ > 0f, "임포트한 차고 문 서브메시가 모델 +Z에 있다");
+            var expected = new[] { new Vector2Int(50, 60), new Vector2Int(150, 60),
+                                   new Vector2Int(50, 154), new Vector2Int(150, 154) };
+            if (!Expect(report, session.GarageSites.Count == expected.Length, "기본 지도 후보지가 네 곳이다"))
+                return false;
+            var occupied = new HashSet<Vector2Int> { session.Units.Station.Cell };
+            foreach (var point in session.Units.WaterPoints) occupied.Add(point.Cell);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                FireStation site = session.GarageSites[i];
+                string name = $"후보지 {i + 1} {site.Cell}";
+                ok &= Expect(report, site.Cell == expected[i], $"{name} 기존 좌표");
+                bool clear = site.HasGarageFootprint;
+                foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin)
+                    clear &= occupied.Add(cell) && !session.Grid.IsLinearFeature(cell.x, cell.y) &&
+                             session.Grid.GetCell(cell.x, cell.y).fuel != config.BuildingFuel;
+                ok &= Expect(report, clear, $"{name} 건물이 도로·수면·시설과 분리된다");
+
+                var matrix = Bushfire.Render.UnitModels.GarageModelMatrix(site, mesh.bounds, config.CellSizeMeters, 0f);
+                float oldScale = Mathf.Min(1f, config.CellSizeMeters * 0.95f / mesh.bounds.size.x);
+                Vector3 x = matrix.MultiplyVector(Vector3.right);
+                Vector3 y = matrix.MultiplyVector(Vector3.up);
+                Vector3 z = matrix.MultiplyVector(Vector3.forward);
+                ok &= Expect(report, Mathf.Approximately(x.magnitude, oldScale * 2f) &&
+                                     Mathf.Approximately(y.magnitude, x.magnitude) &&
+                                     Mathf.Approximately(z.magnitude, x.magnitude), $"{name} 균일한 2배 확대");
+                ok &= Expect(report, Vector3.Dot(z.normalized, Vector3.back) > 0.9999f, $"{name} 입구가 카메라 쪽이다");
+            }
+            return ok;
+        }
+
+        public static void VerifyGarageStage()
+        {
+            AssetValidator.Validate();
+            RunSaveRoundtrip();
+            ScooperProbes.ProbeScooper();
+            RunGarageLayout();
+            RunGarageAccess();
+            WriteGarageCheckSave();
+        }
+
+        private static void WriteGarageCheckSave()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-checksavedir");
+            if (at < 0 || at + 1 >= args.Length) return;
+
+            string previous = SaveService.DirectoryOverride;
+            try
+            {
+                SaveService.DirectoryOverride = args[at + 1];
+                var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+                var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+                using var session = new GameSession(config, catalog, 20261126);
+                session.Profile.Earn(60_000f);
+                GameSnapshot snapshot = session.Capture();
+                snapshot.calendar.phase = (int)MissionPhase.Report;
+                SaveService.Save(snapshot);
+                LoadResult load = SaveService.TryLoad();
+                if (!load.Ok) throw new InvalidOperationException(load.Message);
+                session.Apply(load.Snapshot, 0);
+                if (session.Mission.Phase != MissionPhase.Report || session.Profile.CurrentYear != 1 ||
+                    session.Profile.Points != 60_000f || session.GarageSites.Count < 2)
+                    throw new InvalidOperationException("차고 확인 저장이 연차 1 정산 화면으로 이어지지 않는다.");
+                Debug.Log($"[M2 차고 확인 저장] {SaveService.SavePath} · 연차 1 정산 · {session.GarageSites.Count}곳 · 60,000점");
+            }
+            finally { SaveService.DirectoryOverride = previous; }
+        }
+
         private static void Run(string title, Func<StringBuilder, bool> body)
         {
             Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
@@ -131,8 +298,121 @@ namespace Bushfire.EditorTools
             ok &= CheckRoundtripAlongRun(report, config, catalog);
             ok &= CheckCheckpointMoments(report, config, catalog);
             ok &= CheckReportPurchaseRoundtrip(report, config, catalog);
+            ok &= CheckGarageStations(report, config, catalog);
             ok &= CheckLockstep(report, config, catalog);
             return ok;
+        }
+
+        private static bool CheckGarageStations(StringBuilder report, SimConfig config, ShopCatalog catalog)
+        {
+            report.AppendLine("── M2 소방서 구매 · 배정 이동 · 저장");
+            using var session = new GameSession(config, catalog, 671);
+            if (!Expect(report, session.GarageSites.Count >= 2, "게임 지도에 서로 다른 소방서 후보지가 있다")) return false;
+
+            GameSnapshot setup = session.Capture();
+            setup.calendar.phase = (int)MissionPhase.Report;
+            session.Apply(setup, 0);
+            Vector2Int first = session.GarageSites[0].Cell;
+            Vector2Int second = session.GarageSites[1].Cell;
+            bool ok = Expect(report, !session.TryBuyGarage(first, out _) && session.Profile.Garages.Count == 0,
+                             "포인트가 부족하면 차고가 생기지 않는다");
+            int price = session.Profile.PriceOf(UpgradeKind.GarageStation);
+            session.Profile.Earn(price * 2 + session.Profile.PriceOf(UpgradeKind.ExtraTruck));
+            float before = session.Profile.Points;
+            int purchases = 0, changes = 0;
+            session.Checkpoint += reason =>
+            {
+                if (reason == CheckpointReason.Purchase) purchases++;
+                if (reason == CheckpointReason.StationAssignment) changes++;
+            };
+
+            ok &= Expect(report, !session.TryBuyGarage(session.Units.Station.Cell, out _) && session.Profile.Points == before,
+                         "후보지 밖에서는 포인트를 쓰지 않는다");
+            ok &= Expect(report, session.Profile.CurrentYear == 1 && session.TryBuyGarage(first, out _) &&
+                         !session.TryBuyGarage(first, out _) && session.Profile.Points == before - price,
+                         "1년 차에 후보지를 살 수 있고 중복 구매는 차감하지 않는다");
+            if (!Expect(report, session.TryBuyGarage(second, out _) && session.Profile.TryBuy(UpgradeKind.ExtraTruck, out _),
+                        "두 번째 후보지와 시험용 소방차도 살 수 있다")) return false;
+
+            int capacity = session.Profile.GarageCapacity;
+            if (!Expect(report, session.Profile.TruckCountFor(config) > capacity, "만차를 검사할 추가 소방차가 있다")) return false;
+            for (int truck = 0; truck < capacity; truck++) ok &= session.TryAssignTruck(truck, 1, out _);
+            ok &= Expect(report, !session.TryAssignTruck(capacity, 1, out _) && session.TryAssignTruck(0, 2, out _) &&
+                         session.TryAssignTruck(capacity, 1, out _) && purchases == 2 && changes == capacity + 2,
+                         "만차는 거부하고 재배정으로 빈 자리가 생기면 받을 수 있다");
+            ok &= Expect(report, session.Units.Stations.Count == 1, "정산에서 배정을 바꿔도 종료된 판의 배치는 그대로다");
+
+            SaveService.Save(session.Capture());
+            LoadResult load = SaveService.TryLoad();
+            if (!Expect(report, load.Ok, "차고와 재배정이 든 저장 파일을 다시 읽는다")) return false;
+            using var restored = new GameSession(config, catalog, 0);
+            restored.Apply(load.Snapshot, 0);
+            restored.StartNextFire();
+            ok &= Expect(report, restored.Profile.TruckStationOf(0) == 2 && restored.Profile.Points == session.Profile.Points &&
+                         restored.Units.Stations.Count == 3 &&
+                         restored.Units.Trucks[0].CurrentCell == restored.Units.Stations[2].EntranceCell &&
+                         restored.Units.Trucks[capacity].CurrentCell == restored.Units.Stations[1].EntranceCell,
+                         "다음 화재에 저장한 도로 입구에서 출동하고 남은 포인트도 같다");
+
+            setup.version = 2;
+            LoadResult legacy = SaveService.Parse(JsonUtility.ToJson(setup));
+            if (!Expect(report, legacy.Ok, "형식 2 저장도 읽는다")) return false;
+            restored.Apply(legacy.Snapshot, 0);
+            ok &= Expect(report, restored.Units.Stations.Count == 1 && restored.Profile.TruckStationOf(0) == 0,
+                         "이전 저장은 본부 배정에서 시작한다");
+            ok &= CheckSavedGarageSites(report, session, restored);
+            return ok;
+        }
+
+        private static bool CheckSavedGarageSites(StringBuilder report, GameSession session, GameSession restored)
+        {
+            if (!Expect(report, session.GarageSites.Count == 4, "기본 지도에 후보지 네 곳이 있다")) return false;
+
+            var saved = session.Capture();
+            saved.profile.truckStations = Array.Empty<int>();
+            saved.profile.garages.Clear();
+            var candidateCells = new HashSet<Vector2Int>();
+            foreach (FireStation site in session.GarageSites)
+            {
+                candidateCells.Add(site.Cell);
+                saved.profile.garages.Add(site.Cell);
+            }
+            restored.Apply(saved, 0);
+            bool ok = Expect(report, restored.Profile.Garages.Count == 4, "후보지 네 곳을 담은 저장은 허용한다");
+
+            Vector2Int otherEntrance = default;
+            bool found = false;
+            for (int y = 0; y < session.Grid.Height && !found; y++)
+            for (int x = 0; x < session.Grid.Width && !found; x++)
+            {
+                var cell = new Vector2Int(x, y);
+                if (cell == session.Units.Station.Cell || candidateCells.Contains(cell) ||
+                    !FireStation.TryFindGarage(session.Grid, session.Config, cell, out _)) continue;
+                otherEntrance = cell;
+                found = true;
+            }
+            if (!Expect(report, found, "도로에 붙었지만 후보지가 아닌 차고 입구가 있다")) return false;
+
+            saved.profile.garages.Add(otherEntrance);
+            ok &= Expect(report, RejectsSavedGarageSites(restored, saved), "서로 다른 차고 다섯 곳을 담은 저장을 거부한다");
+            saved.profile.garages.Clear();
+            saved.profile.garages.Add(otherEntrance);
+            ok &= Expect(report, RejectsSavedGarageSites(restored, saved), "도로에 붙어도 후보지가 아닌 차고 저장은 거부한다");
+            return ok;
+        }
+
+        private static bool RejectsSavedGarageSites(GameSession session, GameSnapshot saved)
+        {
+            SaveService.Save(saved);
+            LoadResult load = SaveService.TryLoad();
+            if (!load.Ok) return false; // 파일 구문이 아니라 지도 검증에서 거부되어야 한다.
+            FireGrid current = session.Grid;
+            try { session.Apply(load.Snapshot, 0); }
+            catch (InvalidOperationException e)
+            {
+                return e.Message == "저장한 소방서 위치가 유효하지 않다." && session.Grid == current;
+            }
+            return false;
         }
 
         // ── (가) 형식 · 파일 ──────────────────────────────────────
@@ -182,7 +462,7 @@ namespace Bushfire.EditorTools
             LoadResult legacy = SaveService.Parse(legacyJson);
             ok &= Expect(report, legacy.Ok && legacy.Snapshot.version == GameSnapshot.CurrentVersion && legacy.Snapshot.migratedFromVersion1
                 && legacy.Snapshot.profile.points == 123f && legacy.Snapshot.calendar.clockGameMinutes == 12.5f,
-                "형식 1은 진행을 보존해 형식 2로 한 번 이관한다(옛 파일에 없던 난수는 시드 초기 상태)");
+                "형식 1을 현재 형식으로 이관한다(옛 파일에 없던 난수는 시드 초기 상태)");
             GameSnapshot active = Copy(snap); active.calendar.phase = (int)MissionPhase.Active;
             ok &= Expect(report, SaveService.Parse(JsonUtility.ToJson(active)).Status == LoadStatus.Corrupt, "판 도중으로 표시된 저장은 읽지 않는다");
             GameSnapshot invalidRng = Copy(snap); invalidRng.grid.spotRandom.values = null;
@@ -321,10 +601,13 @@ namespace Bushfire.EditorTools
             {
                 ["catalog"] = "비저장: 애셋 참조",
                 ["levels"] = "저장: profile.levels",
+                ["garages"] = "저장: profile.garages",
+                ["truckStations"] = "저장: profile.truckStations",
                 ["Points"] = "저장: profile.points",
                 ["LifetimePoints"] = "저장: profile.lifetimePoints",
                 ["SpentPoints"] = "저장: profile.spentPoints",
                 ["CurrentYear"] = "비저장: 계절 시계에서 파생(GameSession.SyncShopYear)",
+                ["FleetRevision"] = "비저장: 편성이 바뀌었는지 비교하는 카운터(유닛이 어느 편성으로 만들어졌는지)",
             },
             [typeof(YearLedger)] = new()
             {
@@ -340,12 +623,14 @@ namespace Bushfire.EditorTools
                 ["Config"] = "비저장: 애셋 참조",
                 ["Catalog"] = "비저장: 애셋 참조",
                 ["ownsRuntimeConfig"] = "비저장: 불러오기용 복제 설정의 자원 소유권",
+                ["stationStorage"] = "비저장: 플레이어 러너의 차고 표시와 입구 배치 활성화",
                 ["Grid"] = "저장: grid + world + firebreaks — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",
                 ["Mission"] = "저장: calendar + ledger",
-                ["Units"] = "비저장: 판마다 프로필에서 새로 만든다",
+                ["Units"] = "비저장: 판마다 프로필과 지도에서 다시 만든다(차고 후보지·건물 배치·출입로 포함)",
                 ["IgnitionSeed"] = "저장: calendar.ignitionSeed",
                 ["Checkpoint"] = "비저장: 이벤트",
+                ["FleetPlaced"] = "비저장: 이벤트(새 장비 배치 알림)",
             },
         };
 

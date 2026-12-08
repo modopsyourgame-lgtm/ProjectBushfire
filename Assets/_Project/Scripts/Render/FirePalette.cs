@@ -75,6 +75,10 @@ namespace Bushfire.Render
                  "짙은 숲(Y 0.09) 위에서 안 보이면 (0.18, 0.24, 0.55) · Y 0.058로 올리는 손잡이가 있다.\n" +
                  "거의 검정은 안 골랐다 — 밑그림자·탄 셀과 같은 값이라 한 색에 두 뜻을 또 만든다.")]
         [SerializeField] private Color fireStationOutline = new Color(0.12f, 0.16f, 0.45f);
+        [SerializeField] private Color stationRoof = new Color(0.46f, 0.19f, 0.14f);
+        [SerializeField] private Color stationWall = new Color(0.67f, 0.64f, 0.58f);
+        [SerializeField] private Color stationBayDoor = new Color(0.07f, 0.09f, 0.12f);
+        [SerializeField] private Color stationTrim = new Color(0.78f, 0.80f, 0.81f);
 
         [Tooltip("하천. 도로와 연료 타입이 같아 이 색으로 따로 구분한다.")]
         [SerializeField] private Color water = new Color(0.16f, 0.38f, 0.72f);
@@ -122,12 +126,9 @@ namespace Bushfire.Render
         [Tooltip("일반 화면 등고선 색. 분석 뷰와 따로 둔다.")]
         [SerializeField] private Color normalContour = new Color(0.16f, 0.13f, 0.10f);
 
-        // 0으로 꺼 뒀다. 플레이에서 눈에 안 띄는데 프레임에 0.85ms를 더했다.
-        // 과장 0.5에서도 지형 자체로 기울기 판단이 된다는 판정이라 켤 이유가 없다.
-        // 기능은 남겨 둔다 — 나중에 필요하면 이 값만 올리면 된다.
         [Tooltip("일반 화면 등고선 농도. 0이면 안 그리고 1이면 색을 통째로 덮는다.")]
         [Range(0f, 1f)]
-        [SerializeField] private float normalContourStrength = 0f;
+        [SerializeField] private float normalContourStrength = .10f;
 
         [Header("분석 모드 — 블루프린트")]
         [SerializeField] private Color blueprintBackground = new Color(0.04f, 0.11f, 0.13f);
@@ -392,6 +393,10 @@ namespace Bushfire.Render
 
         /// <summary>소방서 테두리. 소방차 색을 빌려 쓰던 것을 뗐다 — 왜 남색인지는 필드 툴팁에.</summary>
         public Color32 FireStationOutlineColor => fireStationOutline;
+        public Color StationRoofColor => stationRoof;
+        public Color StationWallColor => stationWall;
+        public Color StationBayDoorColor => stationBayDoor;
+        public Color StationTrimColor => stationTrim;
         public Color32 SelectionColor => selection;
         public Color32 OrderMarkerColor => orderMarker;
         public Color32 FirebreakPlanColor => firebreakPlan;

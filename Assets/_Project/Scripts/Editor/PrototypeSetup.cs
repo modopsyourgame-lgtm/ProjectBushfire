@@ -182,7 +182,8 @@ namespace Bushfire.EditorTools
             gridRenderer.EditorWire(palette,
                 AssetDatabase.LoadAssetAtPath<TreeLibrary>(TreeLibraryPath),
                 LoadTruckMeshOrWarn(),
-                LoadScooperMeshOrWarn());
+                LoadScooperMeshOrWarn(),
+                UnitModelImport.LoadStationMesh());
             runner.EditorWire(config, gridRenderer, camera, shop);
             EditorUtility.SetDirty(gridRenderer);
             EditorUtility.SetDirty(runner);
@@ -267,7 +268,8 @@ namespace Bushfire.EditorTools
 
             Mesh mesh = LoadTruckMeshOrWarn();
             Mesh scooperAircraftMesh = LoadScooperMeshOrWarn();
-            if (mesh == null || scooperAircraftMesh == null)
+            Mesh stationMesh = UnitModelImport.LoadStationMesh();
+            if (mesh == null || scooperAircraftMesh == null || stationMesh == null)
             {
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 return;
@@ -285,7 +287,7 @@ namespace Bushfire.EditorTools
                 return;
             }
 
-            gridRenderer.EditorWire(palette, truckMesh: mesh, scooperAircraftMesh: scooperAircraftMesh);
+            gridRenderer.EditorWire(palette, truckMesh: mesh, scooperAircraftMesh: scooperAircraftMesh, stationMesh: stationMesh);
             EditorUtility.SetDirty(gridRenderer);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -294,7 +296,7 @@ namespace Bushfire.EditorTools
             // 디스크에서 다시 열어 확인한다. 대입이 조용히 null로 저장된 적이 있다.
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             var reloaded = Object.FindFirstObjectByType<FireGridRenderer>();
-            bool wired = reloaded != null && reloaded.HasFireTruckMesh && reloaded.HasScooperMesh;
+            bool wired = reloaded != null && reloaded.HasFireTruckMesh && reloaded.HasScooperMesh && reloaded.HasGarageStationMesh;
 
             Debug.Log($"[ProjectBushfire] {ScenePath} 에 소방차·스쿠퍼 메시를 꽂았다 — 다시 연 씬에서 " +
                       $"fireTruckMesh {(reloaded != null && reloaded.HasFireTruckMesh ? "있음" : "없음 ✘")} · " +

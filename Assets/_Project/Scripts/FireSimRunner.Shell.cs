@@ -109,8 +109,33 @@ namespace Bushfire
             };
             RefreshTitleSave();
 
+            OpenGarageCheck();
             SelfTestStart();   // -m1selftest가 있을 때만
             PerformanceStart();
+        }
+
+        private void OpenGarageCheck()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-garagecheck") < 0 ||
+                string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok) return;
+
+            var phase = (MissionPhase)titleSave.Snapshot.calendar.phase;
+            if (phase is not (MissionPhase.Report or MissionPhase.Standby)) return;
+
+            ContinueGame();
+            if (shellMode != ShellMode.Playing) return;
+
+            if (mission.Phase == MissionPhase.Report)
+            {
+                OpenShop(manageStations: true);
+                Debug.Log($"[차고 확인] 기지 관리 열림 · 후보지 {session.GarageSites.Count}곳 · 보유 {profile.Points:N0}점");
+            }
+            else if (mission.Phase == MissionPhase.Standby)
+            {
+                if (unitManager.Stations.Count > 1) FocusOnGarage(unitManager.Stations[1]);
+                paused = false;
+                Debug.Log($"[차고 확인] 출동 대기 · 소방서 {profile.Garages.Count}곳 · 보유 {profile.Points:N0}점");
+            }
         }
 
         private void RefreshTitleSave() => titleSave = SaveService.TryLoad();
@@ -145,6 +170,17 @@ namespace Bushfire
                     return true;   // 버튼으로만 닫는다 — Esc로 지나치면 결과를 못 본다
 
                 default:
+                    if (ManagingStations && CancelStationSelection()) return true;
+                    if (shopOpen) { CloseShop(); return true; }
+                    if (messageArchiveOpen) { CloseMessageArchive(); return true; }
+                    if (hudOrder != HudOrder.None) { SetHudOrder(HudOrder.None); return true; }
+                    if (pendingTransfer >= 0) { pendingTransfer = -1; return true; }
+                    if (openedStation >= 0) { openedStation = -1; return true; }
+                    if (storedTruckListStation != null)
+                    {
+                        storedTruckListStation = null;
+                        return true;
+                    }
                     // 살수 조준 중이면 조준만 푼다(화면 문구 「우클릭/Esc 해제」와 같다). 그다음 Esc가 메뉴를 연다.
                     if (sprayAimMode) { sprayAimMode = false; return true; }
                     shellMode = ShellMode.Paused;
@@ -487,6 +523,7 @@ namespace Bushfire
         private bool BuyItem(ShopItem item)
         {
             bool bought = profile.TryBuy(item.kind, out shopMessage);
+            shopMessage = Retime(shopMessage);
             Debug.Log($"[상점] {shopMessage}");
 
             // 정산 중 · 겨울 구매는 마지막 자동 저장 뒤에 생긴다 — 산 즉시 체크포인트.
@@ -509,7 +546,7 @@ namespace Bushfire
             yearPurchasesScroll = Vector2.zero;
             shellMode = ShellMode.YearResult;
             settingsOpen = false;
-            shopOpen = false;
+            CloseShop();
             return true;
         }
 
@@ -517,6 +554,8 @@ namespace Bushfire
 
         private void StartNewGame()
         {
+            ClearIncidentMessages();
+            openedStation = -1;
             confirmNewGame = false;
             startScreenOpen = false;
             titleMessage = "";
@@ -547,6 +586,8 @@ namespace Bushfire
             try
             {
                 result = session.Apply(loaded.Snapshot, NewRandomIgnitionSeed());
+                if (ContinuousIncidentPlay && mission.Phase == MissionPhase.Report)
+                    session.AdvanceCalendar(skipReportGrace: true);
             }
             catch (Exception e)
             {
@@ -555,6 +596,8 @@ namespace Bushfire
                 return;
             }
 
+            ClearIncidentMessages();
+            openedStation = -1;
             SyncRenderAfterRebuild();
             ApplyDefaultSpeed();
             paused = true;   // 이어하기 직후에는 멈춘 채 시작한다. Space 또는 Esc 메뉴의 계속으로 재개한다.

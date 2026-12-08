@@ -20,11 +20,25 @@ namespace Bushfire.Units
         // 다르다. 플레이어가 직접 보낸 급수는 명령이 우선이라 자동 후퇴에 끼어들지
         // 않지만, 물이 떨어져 스스로 가는 급수는 자동 행동이므로 후퇴가 걸려야 한다.
         // 둘을 한 모드로 묶었더니 소방차 소실 10건이 전부 급수 이동 중에 났다.
-        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating }
+        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating, ReturningToGarage }
 
         private readonly IReadOnlyList<WaterPoint> waterPoints;
         private readonly RoadPathfinder pathfinder;
         private readonly List<Vector2Int> path = new();
+        private readonly Game.FireStation homeGarage;
+        private readonly Vector2 garageParking;
+        private int garageExitIndex;
+
+        public Game.FireStation StorageStation { get; }
+        public bool IsStored => StorageStation != null && !Lost && mode == Mode.Auto &&
+                                !returningFromRefill && Activity == TruckActivity.Idle &&
+                                CurrentCell == StorageStation.EntranceCell;
+
+        internal Vector2Int RouteStart => homeGarage != null && garageExitIndex < homeGarage.AccessPath.Count
+            ? homeGarage.AccessPath[homeGarage.AccessPath.Count - 1] : CurrentCell;
+
+        internal bool IsOwnGarage(Vector2Int cell) => homeGarage != null &&
+            (cell == homeGarage.EntranceCell || homeGarage.GarageFootprint.Contains(cell));
 
         private Mode mode = Mode.Auto;
         private Vector2Int targetCell;
@@ -122,10 +136,16 @@ namespace Bushfire.Units
 
         public IReadOnlyList<Vector2Int> Path => path;
         public int PathIndex => pathIndex;
+        internal IReadOnlyList<Vector2Int> PendingGarageExit =>
+            homeGarage != null && mode != Mode.ReturningToGarage && garageExitIndex < homeGarage.AccessPath.Count &&
+            (Activity is TruckActivity.Moving or TruckActivity.Refilling or TruckActivity.Evacuating || path.Count > pathIndex)
+                ? homeGarage.AccessPath : null;
+        internal int GarageExitIndex => garageExitIndex;
 
         public FireTruck(Vector2 startPosition, SimConfig config, System.Random rng,
                          IReadOnlyList<WaterPoint> waterPoints, RoadPathfinder pathfinder,
-                         Game.PlayerProfile profile = null)
+                         Game.PlayerProfile profile = null, Game.FireStation homeGarage = null,
+                         Game.FireStation storageStation = null)
         {
             Name = AussieNames.NextTanker(rng);
             Position = startPosition;
@@ -140,10 +160,21 @@ namespace Bushfire.Units
 
             this.waterPoints = waterPoints;
             this.pathfinder = pathfinder;
+            this.homeGarage = homeGarage;
+            StorageStation = storageStation;
+            garageParking = startPosition;
         }
 
         /// <summary>벤치 전용. 생존 시간을 통제된 조건에서 재기 위해 위치를 강제한다.</summary>
         public void TeleportForTest(Vector2 position) => Position = position;
+
+        internal void RestoreFieldPosition(Vector2 position)
+        {
+            Position = commandAnchor = position;
+            if (homeGarage == null) return;
+            int accessIndex = GarageAccessIndex(CurrentCell);
+            garageExitIndex = accessIndex >= 0 ? accessIndex : homeGarage.AccessPath.Count;
+        }
 
         /// <summary>
         /// 벤치 전용. 담당 구역 기준점을 옮긴다.
@@ -217,6 +248,76 @@ namespace Bushfire.Units
             mode = Mode.PlayerMove;
         }
 
+        internal void OrderReturnToStation(FireGrid grid, SimConfig config)
+        {
+            targetCell = (homeGarage ?? StorageStation).EntranceCell;
+            if (homeGarage == null)
+                SetPath(pathfinder.FindPath(grid, config, CurrentCell, targetCell));
+            else
+            {
+                var access = homeGarage.AccessPath;
+                int entry = GarageAccessIndex(CurrentCell);
+                garageExitIndex = entry >= 0 ? entry : access.Count;
+                List<Vector2Int> route;
+                if (entry < 0)
+                {
+                    entry = access.Count - 1;
+                    route = pathfinder.FindPath(grid, config, CurrentCell, access[entry]);
+                }
+                else route = new List<Vector2Int> { access[entry] };
+                while (--entry >= 0) route.Add(access[entry]);
+                SetPath(route);
+            }
+            commandAnchor = garageParking;
+            returningFromRefill = false;
+            refillPoint = null;
+            mode = Mode.ReturningToGarage;
+        }
+
+        private void TickReturnToGarage(float dt, FireGrid grid, SimConfig config)
+        {
+            Activity = TruckActivity.Moving;
+            while (pathIndex < path.Count)
+            {
+                Vector2Int next = path[pathIndex];
+                float terrain = pathfinder.VehicleSpeedMultiplierAt(grid, config, next);
+                if (!AdvanceToward(CellCenter(next), SpeedOf(config), terrain, ref dt, config)) return;
+                pathIndex++;
+                if (homeGarage != null)
+                {
+                    int accessIndex = GarageAccessIndex(next);
+                    if (accessIndex >= 0) garageExitIndex = accessIndex;
+                }
+            }
+            float parkingSpeed = pathfinder.VehicleSpeedMultiplierAt(grid, config, targetCell);
+            if (!AdvanceToward(garageParking, SpeedOf(config), parkingSpeed, ref dt, config)) return;
+            garageExitIndex = 0;
+            path.Clear();
+            mode = Mode.Auto;
+            if (StorageStation != null) Activity = TruckActivity.Idle;
+        }
+
+        private int GarageAccessIndex(Vector2Int cell)
+        {
+            for (int i = 0; i < homeGarage.AccessPath.Count; i++)
+                if (homeGarage.AccessPath[i] == cell) return i;
+            return -1;
+        }
+
+        private bool TraverseGarageExit(float dt, FireGrid grid, SimConfig config)
+        {
+            if (homeGarage == null || garageExitIndex >= homeGarage.AccessPath.Count) return false;
+            var access = homeGarage.AccessPath;
+            while (garageExitIndex < access.Count)
+            {
+                Vector2Int next = access[garageExitIndex];
+                float terrain = pathfinder.VehicleSpeedMultiplierAt(grid, config, next);
+                if (!AdvanceToward(CellCenter(next), SpeedOf(config), terrain, ref dt, config)) break;
+                garageExitIndex++;
+            }
+            return true;
+        }
+
         /// <summary>
         /// 긴급 이탈. 하던 일을 즉시 중단하고 안전 지점으로 뺀다.
         /// 도착하면 그 자리가 새 담당 구역이 된다 — 불 쪽으로 저절로 돌아가면
@@ -241,6 +342,7 @@ namespace Bushfire.Units
 
             if (Vector2.Distance(Position, evacTarget) > 1f)
             {
+                if (TraverseGarageExit(dt, grid, config)) return;
                 MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
                            dt, grid, config, true);
                 return;
@@ -329,6 +431,7 @@ namespace Bushfire.Units
             switch (mode)
             {
                 case Mode.Evacuating: TickEvacuate(dt, grid, config); break;
+                case Mode.ReturningToGarage: TickReturnToGarage(dt, grid, config); break;
                 case Mode.PlayerMove: TickPlayerMove(dt, grid, config); break;
                 case Mode.PlayerRefill:
                 case Mode.AutoRefill: TickPlayerRefill(dt, grid, config); break;
@@ -412,6 +515,7 @@ namespace Bushfire.Units
             // 10셀이 같아서, 위험 구역 밖에 서면 사거리에 절대 안 들어온다.
             // 극한 옆에 서면 위험도가 빠르게 차고 결국 죽는다. 그게 플레이어가 치를 대가다.
             Activity = TruckActivity.Moving;
+            if (TraverseGarageExit(dt, grid, config)) return;
             MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
             return;
         }
@@ -454,7 +558,8 @@ namespace Bushfire.Units
             if (distance > config.IndirectRangeCells)
             {
                 Activity = TruckActivity.Moving;
-                MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
+                if (!TraverseGarageExit(dt, grid, config))
+                    MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
                 return;
             }
 
@@ -475,7 +580,7 @@ namespace Bushfire.Units
             }
 
             refillReturnPoint = Position;   // 채우고 돌아올 자리
-            SetPath(pathfinder.FindPath(grid, config, CurrentCell, refillPoint.Cell));
+            SetPath(pathfinder.FindPath(grid, config, RouteStart, refillPoint.Cell));
             mode = Mode.AutoRefill;         // 급수 절차는 동일하되 후퇴 판정은 받는다
             Activity = TruckActivity.Refilling;
             RefillTrips++;                  // 왕복 시작. 커버리지 계수기다
@@ -524,6 +629,11 @@ namespace Bushfire.Units
 
                 if (safeToReturn)
                 {
+                    if (homeGarage != null && refillReturnPoint == garageParking)
+                    {
+                        OrderReturnToStation(grid, config);
+                        return;
+                    }
                     SetPath(pathfinder.FindPath(grid, config, CurrentCell,
                         new Vector2Int((int)refillReturnPoint.x, (int)refillReturnPoint.y)));
                     returningFromRefill = true;
@@ -652,12 +762,13 @@ namespace Bushfire.Units
         private void FollowRoute(Vector2 finalTarget, float stopDistance, float dt,
                                  FireGrid grid, SimConfig config)
         {
+            if (TraverseGarageExit(dt, grid, config)) return;
             float budget = dt;
 
             while (pathIndex < path.Count && budget > 0f)
             {
                 Vector2Int next = path[pathIndex];
-                float terrain = Mathf.Max(1f, grid.VehicleSpeedMultiplierAt(next.x, next.y));
+                float terrain = Mathf.Max(1f, pathfinder.VehicleSpeedMultiplierAt(grid, config, next));
                 if (!AdvanceToward(CellCenter(next), SpeedOf(config), terrain, ref budget, config))
                     return;                 // 예산을 다 썼다. 다음 틱에 이 구간부터 이어 간다
 

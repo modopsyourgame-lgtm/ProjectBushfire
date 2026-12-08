@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -14,6 +15,8 @@ namespace Bushfire.Game
         Calendar,
         /// <summary>상점에서 샀다 — 정산 중 · 겨울 구매가 마지막 저장 뒤에 생겼다.</summary>
         Purchase,
+        /// <summary>판 사이에 소방차의 출동 기지를 바꿨다.</summary>
+        StationAssignment,
     }
 
     /// <summary>
@@ -33,8 +36,11 @@ namespace Bushfire.Game
         public ShopCatalog Catalog { get; }
         public FireGrid Grid { get; private set; }
         private bool ownsRuntimeConfig;
+        private readonly bool stationStorage;
         public PlayerProfile Profile { get; }
         public Mission Mission { get; private set; }
+
+        public IReadOnlyList<FireStation> GarageSites => Units.GetGarageSites(Grid);
 
         /// <summary>
         /// 이번 판의 유닛. 판마다 새로 만든다(<see cref="RebuildForNewFire"/>). setter가 열린 것은 개발 키(R · M)가
@@ -51,13 +57,14 @@ namespace Bushfire.Game
         /// </summary>
         public event Action<CheckpointReason> Checkpoint;
 
-        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed)
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false)
         {
+            this.stationStorage = stationStorage;
             Config = config;
             Catalog = catalog;
             Grid = new FireGrid(config);
             Profile = new PlayerProfile(catalog);
-            Units = new UnitManager(Grid, config, Profile);
+            Units = new UnitManager(Grid, config, Profile, stationStorage);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
         }
@@ -68,7 +75,7 @@ namespace Bushfire.Game
         /// 시뮬 한 틱: 격자 → 유닛 → 미션, 그다음 달력. 달력이 넘어가면 판을 새로 세운다(<see cref="RebuildForNewFire"/>).
         /// 러너의 <c>Update</c> 틱 본문과 같은 순서다 — 둘이 갈라지면 프로브가 게임을 못 잰다.
         /// </summary>
-        public CalendarStep Advance(float step)
+        public CalendarStep Advance(float step, Action<Unit, Unit> retainUnitPose = null, Action publishReceipt = null)
         {
             MissionPhase before = Mission.Phase;
 
@@ -81,22 +88,37 @@ namespace Bushfire.Game
             Mission.Tick(step, Grid, Units, Units.Station);
 
             if (before == MissionPhase.Active && Mission.Phase == MissionPhase.Report)
+            {
+                publishReceipt?.Invoke();
                 NotifyCheckpoint(CheckpointReason.FireEnded);
+            }
 
-            // 다음 화재 · 겨울 진입 · 여름 복귀 셋이 같은 관문을 지난다. 판단은 TryAdvanceCalendar 하나에 있다.
-            CalendarStep calendar = Mission.TryAdvanceCalendar();
+            // 발화 대기 중에 한 구매 · 재배정 · 기지 구매는 곧 붙을 불에 넣는다. 달력이 넘어갈 때와 같은 편성 재구성(위치 유지 포함)을
+            // 부르되 지도는 건드리지 않는다 — 방금 붙은 불이 지워지면 안 된다. 편성이 바뀌지 않았으면 아무 일도 안 한다(대기 중 움직인
+            // 유닛의 명령을 헛되이 끊지 않는다). 유예를 없앤 연속 진행(publishReceipt가 있는 호출)에서만 쓴다 — 벤치와 옛 정산 흐름은 그대로다.
+            if (publishReceipt != null && before == MissionPhase.Standby && Mission.Phase == MissionPhase.Active &&
+                Units.BuiltFleetRevision != Profile.FleetRevision)
+                BuildUnits(retainUnitPose, announce: true);
+
+            return AdvanceCalendar(publishReceipt != null, retainUnitPose);
+        }
+
+        internal CalendarStep AdvanceCalendar(bool skipReportGrace, Action<Unit, Unit> retainUnitPose = null)
+        {
+            CalendarStep calendar = Mission.TryAdvanceCalendar(skipReportGrace);
             if (calendar == CalendarStep.None) return calendar;
 
-            RebuildForNewFire();
+            RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null, announce: true);
             NotifyCheckpoint(CheckpointReason.Calendar);
             return calendar;
         }
 
         /// <summary>결과 화면의 「다음 화재로」 — 번호를 올리고 판을 새로 세운다.</summary>
-        public void StartNextFire()
+        public void StartNextFire(Action<Unit, Unit> retainUnitPose = null)
         {
+            bool betweenFires = Mission.Phase == MissionPhase.Report && Mission.Season.IsFireSeason && !Mission.Season.Expired;
             Mission.BeginNextFire();
-            RebuildForNewFire();
+            RebuildForNewFire(betweenFires ? retainUnitPose : null);
             NotifyCheckpoint(CheckpointReason.Calendar);
         }
 
@@ -105,15 +127,32 @@ namespace Bushfire.Game
         /// 여름 첫 불에 지워지면 그 계절에 할 일이 없어진다. 유닛을 새로 배치하는 이 순간이 상점 구매가 반영되는 지점이다.
         /// 계절을 아는 것은 여기다 — 유닛 레이어는 결과값만 받는다(겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다).
         /// </summary>
-        public void RebuildForNewFire()
+        public void RebuildForNewFire() => RebuildForNewFire(null);
+
+        private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {
             Grid.ResetForNextFire();
+            BuildUnits(retainUnitPose, announce);
+        }
 
-            Units = new UnitManager(Grid, Config, Profile);
+        /// <summary>
+        /// 진행 중 편성이 다시 세워질 때 — 지난 편성 · 새 편성. 그 사이에 구매 · 재배정이 있었을 때만(= 어디에 새 장비가 놓였는지 알릴 일이
+        /// 있을 때만) 불린다. 새 게임 · 불러오기 · 검사의 직접 재구성은 알리지 않는다.
+        /// </summary>
+        public event Action<UnitManager, UnitManager> FleetPlaced;
+
+        /// <summary>편성(유닛)만 다시 세운다. 지도는 안 건드린다 — 다음 화재 · 겨울 · 여름 복귀는 <see cref="RebuildForNewFire"/>가, 발화 대기 중 변경의 반영은 발화 순간에 이 함수가 부른다.</summary>
+        private void BuildUnits(Action<Unit, Unit> retainUnitPose, bool announce = false)
+        {
+            UnitManager previous = Units;
+            bool changed = previous.BuiltFleetRevision != Profile.FleetRevision;
+            Units = new UnitManager(Grid, Config, Profile, stationStorage);
+            if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
 
             SyncShopYear();
+            if (announce && changed) FleetPlaced?.Invoke(previous, Units);
         }
 
         /// <summary>
@@ -148,6 +187,64 @@ namespace Bushfire.Game
 
         /// <summary>구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때.</summary>
         public void NotifyCheckpoint(CheckpointReason reason) => Checkpoint?.Invoke(reason);
+
+        public bool TryBuyGarage(Vector2Int entrance, out string message, bool allowDuringSeason = false)
+        {
+            if (!CanManageStations(out message, allowDuringSeason)) return false;
+            FireStation site = Units.GetGarageSites(Grid).Find(candidate => candidate.Cell == entrance);
+            if (site == null)
+            {
+                message = "지도에 표시된 소방서 후보지에서 골라 주세요.";
+                return false;
+            }
+            if (!site.HasGarageAccess)
+            {
+                message = "이 후보지는 차고 출입로를 확보할 수 없습니다.";
+                return false;
+            }
+
+            if (!Profile.TryBuyGarage(entrance, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
+        internal bool TryBuyTruckForStation(int station, out string message)
+        {
+            if (!CanManageStations(out message, allowDuringSeason: true) ||
+                !Profile.TryBuyTruckForStation(station, Config, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
+        public bool TryAssignTruck(int truck, int station, out string message)
+        {
+            if (!CanManageStations(out message)) return false;
+            TruckAssignmentResult result = AssignTruck(truck, station);
+            message = result switch
+            {
+                TruckAssignmentResult.SameStation => "이미 이 기지에 배정되어 있다.",
+                TruckAssignmentResult.Full => "선택한 차고에 빈 자리가 없다.",
+                TruckAssignmentResult.Assigned => "소방차 배정을 변경했다. 다음 화재부터 반영된다.",
+                _ => "소방차와 보유 기지를 선택해 주세요.",
+            };
+            return result == TruckAssignmentResult.Assigned;
+        }
+
+        internal TruckAssignmentResult AssignTruck(int truck, int station, bool allowDuringSeason = false)
+        {
+            if (!CanManageStations(out _, allowDuringSeason)) return TruckAssignmentResult.Invalid;
+            TruckAssignmentResult result = Profile.AssignTruck(truck, station, Config);
+            if (result == TruckAssignmentResult.Assigned) NotifyCheckpoint(CheckpointReason.StationAssignment);
+            return result;
+        }
+
+        private bool CanManageStations(out string message, bool allowDuringSeason = false)
+        {
+            bool canManage = Mission.Phase is MissionPhase.Report or MissionPhase.OffSeason ||
+                             (allowDuringSeason && Mission.Phase is MissionPhase.Active or MissionPhase.Standby);
+            message = canManage ? "" : "소방서 관리는 정산과 겨울에 할 수 있다.";
+            return canManage;
+        }
 
         public void AcknowledgeYearSummary()
         {
@@ -238,6 +335,7 @@ namespace Bushfire.Game
                     throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
                 if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
+                ValidateStations(snapshot.profile, candidate, candidateConfig);
             }
             catch
             {
@@ -272,6 +370,31 @@ namespace Bushfire.Game
             RebuildForNewFire();
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             return new ApplyResult(false, notice);
+        }
+
+        private void ValidateStations(ProfileState state, FireGrid grid, SimConfig config)
+        {
+            if ((state.garages == null || state.garages.Count == 0) &&
+                (state.truckStations == null || state.truckStations.Length == 0)) return;
+
+            var profile = new PlayerProfile(Catalog);
+            profile.ImportState(state);
+            var candidates = FireStation.FindGarageSites(grid, config, new FireStation(grid));
+            if (profile.Garages.Count > candidates.Count)
+                throw new InvalidOperationException("저장한 소방서 위치가 유효하지 않다.");
+
+            var seen = new HashSet<Vector2Int>();
+            foreach (Vector2Int entrance in profile.Garages)
+                if (!seen.Add(entrance) || !candidates.Exists(site => site.Cell == entrance))
+                    throw new InvalidOperationException("저장한 소방서 위치가 유효하지 않다.");
+
+            foreach (int station in state.truckStations ?? Array.Empty<int>())
+                if (station < 0 || station > seen.Count)
+                    throw new InvalidOperationException("저장한 소방차의 소속 기지가 유효하지 않다.");
+
+            for (int station = 1; station <= seen.Count; station++)
+                if (profile.TrucksAtStation(station, config) > profile.GarageCapacity)
+                    throw new InvalidOperationException("저장한 차고의 수용량을 초과한다.");
         }
 
         private static void ReleaseConfig(SimConfig config)

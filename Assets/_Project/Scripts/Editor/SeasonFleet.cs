@@ -166,6 +166,7 @@ namespace Bushfire.EditorTools
             UpgradeKind.Seat,
             UpgradeKind.Lat,
             UpgradeKind.Scooper,
+            UpgradeKind.GarageStation,
             UpgradeKind.FirebreakSpeed,
         };
 

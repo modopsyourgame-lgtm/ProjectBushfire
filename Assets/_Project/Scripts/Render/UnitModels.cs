@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Bushfire.Sim;
 using Bushfire.Units;
+using Bushfire.Game;
 
 namespace Bushfire.Render
 {
@@ -257,6 +258,201 @@ namespace Bushfire.Render
         private Material bodyMaterial;
         private Material rotorMaterial;
         private Material discMaterial;
+        private Material thumbnailMaterial;
+        private readonly Dictionary<UpgradeKind, RenderTexture> equipmentThumbnails = new();
+        private readonly HashSet<UpgradeKind> pendingEquipmentThumbnails = new();
+
+        public Texture EquipmentThumbnail(UpgradeKind kind)
+        {
+            kind = kind switch
+            {
+                UpgradeKind.TankCapacity or UpgradeKind.SprayRate or UpgradeKind.MoveSpeed => UpgradeKind.ExtraTruck,
+                UpgradeKind.FirebreakSpeed => UpgradeKind.ExtraCrew,
+                _ => kind,
+            };
+            if (equipmentThumbnails.TryGetValue(kind, out RenderTexture previous)) return previous;
+            pendingEquipmentThumbnails.Add(kind);
+            return null;
+        }
+
+        public void RenderPendingEquipmentThumbnails(Camera sourceCamera)
+        {
+            if (sourceCamera == null || !Ready || pendingEquipmentThumbnails.Count == 0) return;
+            foreach (UpgradeKind kind in pendingEquipmentThumbnails) RenderEquipmentThumbnail(kind, sourceCamera);
+            pendingEquipmentThumbnails.Clear();
+        }
+
+        private void RenderEquipmentThumbnail(UpgradeKind kind, Camera sourceCamera)
+        {
+            EnsureGroundModels();
+            if (kind == UpgradeKind.Scooper) EnsureScooperModel();
+            var parts = new List<(Mesh mesh, Material[] materials, Vector3 offset)>();
+            void AddGround(GroundModel model)
+            {
+                if (model?.mesh != null) parts.Add((model.mesh, model.materials, Vector3.zero));
+            }
+            switch (kind)
+            {
+                case UpgradeKind.ExtraTruck: AddGround(truckModel); break;
+                case UpgradeKind.ExtraDozer: AddGround(dozerModel); break;
+                case UpgradeKind.ExtraCrew: AddGround(crewModel); break;
+                case UpgradeKind.Scooper: AddGround(scooperModel); break;
+                case UpgradeKind.GarageStation:
+                    if (stationMeshAsset != null) parts.Add((stationMeshAsset, stationMaterials, Vector3.zero));
+                    break;
+                default:
+                    AircraftKind aircraft = kind switch
+                    {
+                        UpgradeKind.LightHeli => AircraftKind.LightHeli,
+                        UpgradeKind.MediumHeli => AircraftKind.MediumHeli,
+                        UpgradeKind.Seat => AircraftKind.Seat,
+                        _ => AircraftKind.Lat,
+                    };
+                    if (models.TryGetValue(aircraft, out Model model))
+                    {
+                        if (model.body != null) parts.Add((model.body, new[] { bodyMaterial }, Vector3.zero));
+                        if (model.blades != null) parts.Add((model.blades, new[] { rotorMaterial }, model.rotorOffset));
+                    }
+                    break;
+            }
+            if (parts.Count == 0)
+            {
+                equipmentThumbnails.Add(kind, null);
+                return;
+            }
+
+            var surface = new RenderTexture(192, 144, 24, RenderTextureFormat.ARGB32)
+                { name = $"Equipment thumbnail {kind}", hideFlags = HideFlags.HideAndDontSave };
+            surface.Create();
+            Bounds bounds = parts[0].mesh.bounds;
+            foreach (var part in parts)
+            {
+                Bounds local = part.mesh.bounds;
+                local.center += part.offset;
+                bounds.Encapsulate(local);
+            }
+
+            // 앞쪽 비스듬히 위에서 본 3/4 각도 — 모델은 앞이 +Z, 위가 +Y다. 방위각은 앞(+Z)에서 오른쪽(+X)으로, 고도는 수평에서 위로.
+            float azimuth = EquipmentPreviewAzimuthDegrees * Mathf.Deg2Rad, elevation = EquipmentPreviewElevationDegrees * Mathf.Deg2Rad;
+            Vector3 toEye = new(Mathf.Sin(azimuth) * Mathf.Cos(elevation), Mathf.Sin(elevation), Mathf.Cos(azimuth) * Mathf.Cos(elevation));
+            Quaternion rotation = Quaternion.LookRotation(-toEye, Vector3.up);
+            // 모델 전체가 들어오도록 경계 상자의 여덟 모서리를 화면 축에 투영해 맞춘다.
+            Quaternion inverse = Quaternion.Inverse(rotation);
+            float halfX = .05f, halfY = .05f;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 offset = new((corner & 1) == 0 ? -bounds.extents.x : bounds.extents.x,
+                    (corner & 2) == 0 ? -bounds.extents.y : bounds.extents.y, (corner & 4) == 0 ? -bounds.extents.z : bounds.extents.z);
+                Vector3 projected = inverse * offset;
+                halfX = Mathf.Max(halfX, Mathf.Abs(projected.x));
+                halfY = Mathf.Max(halfY, Mathf.Abs(projected.y));
+            }
+            float aspect = (float)surface.width / surface.height;
+            float height = Mathf.Max(halfY, halfX / aspect) * 1.08f;
+            float width = height * aspect;
+            float distance = bounds.extents.magnitude * 4f + 1f;
+            Vector3 eye = bounds.center + toEye * distance;
+            Matrix4x4 view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(eye, rotation, Vector3.one).inverse;
+            Matrix4x4 projection = Matrix4x4.Ortho(-width, width, -height, height, .01f, distance + bounds.extents.magnitude * 2f);
+            thumbnailMaterial ??= new Material(Shader.Find("Universal Render Pipeline/Unlit"))
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                name = "Equipment thumbnail material",
+            };
+            thumbnailMaterial.SetFloat("_Cull", (float)CullMode.Off);
+            using var commands = new CommandBuffer { name = "Equipment thumbnail" };
+            var shadedMeshes = new List<Mesh>();
+            try
+            {
+                commands.SetRenderTarget(surface);
+                commands.SetViewport(new Rect(0, 0, surface.width, surface.height));
+                commands.ClearRenderTarget(true, true, palette.BlueprintBackgroundColor);
+                // 깊이 방향을 앞으로 되돌린다 — 반전 깊이(reversed-Z) 플랫폼의 투영 행렬을 그대로 쓰면 이 명령 버퍼에서는 깊이 비교가 거꾸로 돼
+                // 먼저 그린 가장 먼 면(바닥)만 남는다. 12-07 플레이 확인 「상점 그림이 바닥만 보임」의 원인이 이것이었다.
+                Matrix4x4 gpuProjection = GL.GetGPUProjectionMatrix(projection, false);
+                if (SystemInfo.usesReversedZBuffer) gpuProjection.SetRow(2, gpuProjection.GetRow(3) - gpuProjection.GetRow(2));
+                commands.SetViewProjectionMatrices(view, gpuProjection);
+                foreach (var part in parts)
+                {
+                    // 조명 하나(위쪽 · 약간 앞오른쪽) — 평면 음영. 셰이더 없이 삼각형을 밝기 단계별 서브메시로 나눠 단계마다 색을 곱한다.
+                    Mesh shaded = BuildShadedPreviewMesh(part.mesh, out float[] bandShade);
+                    shadedMeshes.Add(shaded);
+                    int slots = part.mesh.subMeshCount;
+                    for (int slot = 0; slot < slots; slot++)
+                    {
+                        Color baseColor = part.materials[Mathf.Min(slot, part.materials.Length - 1)].GetColor("_BaseColor");
+                        for (int band = 0; band < EquipmentPreviewBands; band++)
+                        {
+                            int sub = slot * EquipmentPreviewBands + band;
+                            if (shaded.GetIndexCount(sub) == 0) continue;
+                            float level = bandShade[band];
+                            var properties = new MaterialPropertyBlock();
+                            properties.SetColor("_BaseColor", new Color(baseColor.r * level, baseColor.g * level, baseColor.b * level, baseColor.a));
+                            commands.DrawMesh(shaded, Matrix4x4.Translate(part.offset), thumbnailMaterial, sub, 0, properties);
+                        }
+                    }
+                }
+                Graphics.ExecuteCommandBuffer(commands);
+                equipmentThumbnails.Add(kind, surface);
+            }
+            catch
+            {
+                surface.Release();
+                Release(surface);
+                throw;
+            }
+            finally
+            {
+                foreach (Mesh temporary in shadedMeshes) Release(temporary);
+            }
+        }
+
+        /// <summary>상점 · 기지 패널 그림의 카메라 각도(도). 앞(+Z)에서 오른쪽으로 방위각, 수평에서 위로 고도 — 정면도 옆면도 위에서 본 그림도 아닌 중간.</summary>
+        public const float EquipmentPreviewAzimuthDegrees = 35f;
+        public const float EquipmentPreviewElevationDegrees = 28f;
+        public const int EquipmentPreviewBands = 6;
+        private static readonly Vector3 EquipmentPreviewLight = new Vector3(.25f, 1f, .35f).normalized;
+
+        /// <summary>
+        /// 삼각형을 면 법선과 조명의 각도로 <see cref="EquipmentPreviewBands"/>단계 서브메시로 나눈 임시 메시. 서브메시 번호 = 원래 번호 × 단계 수 + 단계.
+        /// 읽을 수 없는 메시(Read/Write 꺼짐)면 전부 가장 밝은 단계에 둔다 — 그림이 평평해질 뿐 안 그려지지는 않는다.
+        /// </summary>
+        private static Mesh BuildShadedPreviewMesh(Mesh source, out float[] bandShade)
+        {
+            const float ambient = .45f;
+            bandShade = new float[EquipmentPreviewBands];
+            for (int band = 0; band < EquipmentPreviewBands; band++)
+                bandShade[band] = ambient + (1f - ambient) * band / (EquipmentPreviewBands - 1);
+            int slots = source.subMeshCount;
+            var mesh = new Mesh { name = "Equipment preview shaded", hideFlags = HideFlags.HideAndDontSave, subMeshCount = slots * EquipmentPreviewBands };
+            if (!source.isReadable)
+            {
+                mesh.vertices = new Vector3[3];
+                for (int sub = 0; sub < mesh.subMeshCount; sub++) mesh.SetTriangles(new int[0], sub);
+                return mesh;
+            }
+            Vector3[] vertices = source.vertices, normals = source.normals;
+            mesh.vertices = vertices;
+            for (int slot = 0; slot < slots; slot++)
+            {
+                int[] triangles = source.GetTriangles(slot);
+                var perBand = new List<int>[EquipmentPreviewBands];
+                for (int band = 0; band < perBand.Length; band++) perBand[band] = new List<int>();
+                for (int i = 0; i + 2 < triangles.Length; i += 3)
+                {
+                    Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
+                    Vector3 face = Vector3.Cross(b - a, c - a);
+                    // 감는 방향에 상관없이 바깥을 향하게 — 정점 법선과 같은 쪽을 고른다.
+                    if (normals.Length == vertices.Length && Vector3.Dot(face, normals[triangles[i]] + normals[triangles[i + 1]] + normals[triangles[i + 2]]) < 0f)
+                        face = -face;
+                    float lit = face.sqrMagnitude > 1e-12f ? Mathf.Clamp01(Vector3.Dot(face.normalized, EquipmentPreviewLight)) : 0f;
+                    int index = Mathf.Clamp(Mathf.RoundToInt(lit * (EquipmentPreviewBands - 1)), 0, EquipmentPreviewBands - 1);
+                    perBand[index].Add(triangles[i]); perBand[index].Add(triangles[i + 1]); perBand[index].Add(triangles[i + 2]);
+                }
+                for (int band = 0; band < perBand.Length; band++) mesh.SetTriangles(perBand[band], slot * EquipmentPreviewBands + band);
+            }
+            return mesh;
+        }
 
         /// <summary>소방차 슬롯별 재질. 번호는 <see cref="FireTruckSlotNames"/>를 따른다.</summary>
         private Material[] truckMaterials;
@@ -285,6 +481,8 @@ namespace Bushfire.Render
         /// null이면 <see cref="EnsureScooperModel"/>이 임시 상자로 대신 그리고 경고한다.
         /// </summary>
         private Mesh scooperMeshAsset;
+        private Mesh stationMeshAsset;
+        private Material[] stationMaterials;
 
         /// <summary>
         /// 소방차 메시(BrigadeTanker_B)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
@@ -304,8 +502,7 @@ namespace Bushfire.Render
         /// <summary>
         /// 소방서 건물 메시(FireStation_ThreeBay)의 슬롯. <b>번호 = 서브메시 = OBJ의 usemtl 순서.</b>
         /// 소방차와 같은 이유로 이름을 아는 곳은 여기 하나다 — 임포트 프로브와 검증기가
-        /// 읽어 파일과 대조한다. <b>아직 그리지는 않는다</b>(납품 1단계: 임포트·검사만).
-        /// 재질·팔레트 연결은 그리기 단계에서 이 순서로 붙인다.
+        /// 읽어 파일과 대조한다. 재질과 팔레트도 같은 순서로 붙인다.
         ///
         /// <b>색은 인계서의 후보 B로 확정했다(2026-09-15)</b> — 적갈 지붕 (0.46, 0.19, 0.14) Y 0.061 ·
         /// 밝은 석재 벽 (0.67, 0.64, 0.58) Y 0.370 · 문 (0.07, 0.09, 0.12) Y 0.008 · 밝은 띠 (0.78, 0.80, 0.81) Y 0.598.
@@ -344,13 +541,15 @@ namespace Bushfire.Render
         /// 스쿠퍼 메시 애셋. 소방차와 같은 경로로 들어온다 — 게임에서는 FireGridRenderer의 인스펙터 참조,
         /// 프로브는 UnitModelImport.LoadScooperMesh(). null이면 임시 상자다.
         /// </param>
-        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null, Mesh scooperAircraftMesh = null)
+        public void Bind(FirePalette firePalette, Mesh fireTruckMesh = null, Mesh scooperAircraftMesh = null,
+                         Mesh stationMesh = null)
         {
             // 재시작/불러오기로 다시 묶을 때도 앞 세션의 네이티브 자원을 남기지 않는다.
             Dispose();
             palette = firePalette;
             fireTruckMeshAsset = fireTruckMesh;
             scooperMeshAsset = scooperAircraftMesh;
+            stationMeshAsset = stationMesh;
             if (palette == null) return;
 
             EnsureMaterials();
@@ -363,6 +562,12 @@ namespace Bushfire.Render
         /// </summary>
         public void Dispose()
         {
+            foreach (RenderTexture thumbnail in equipmentThumbnails.Values)
+                if (thumbnail != null) { thumbnail.Release(); Release(thumbnail); }
+            equipmentThumbnails.Clear();
+            pendingEquipmentThumbnails.Clear();
+            Release(thumbnailMaterial);
+            thumbnailMaterial = null;
             var meshes = new HashSet<Mesh>();
             foreach (Model model in models.Values)
             {
@@ -387,6 +592,8 @@ namespace Bushfire.Render
                 foreach (Material material in truckMaterials) materials.Add(material);
             if (scooperMaterials != null)
                 foreach (Material material in scooperMaterials) materials.Add(material);
+            if (stationMaterials != null)
+                foreach (Material material in stationMaterials) materials.Add(material);
             // 선택 발광 복제본은 별도 소유 자원이다. 원본과 구분하되 한 번씩만 해제한다.
             foreach (Material material in glowing.Values) materials.Add(material);
             foreach (Material material in materials)
@@ -403,9 +610,11 @@ namespace Bushfire.Render
             bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = splashMaterial = null;
             truckMaterials = null;
             scooperMaterials = null;
+            stationMaterials = null;
             palette = null;
             fireTruckMeshAsset = null;
             scooperMeshAsset = null;
+            stationMeshAsset = null;
         }
 
         private static void Release(UnityEngine.Object owned)
@@ -877,6 +1086,11 @@ namespace Bushfire.Render
             foreach (Unit unit in units)
             {
                 if (unit.Lost) continue;
+                if (unit is FireTruck { IsStored: true })
+                {
+                    if (visuals.TryGetValue(unit, out Visual parked)) parked.seen = true;
+                    continue;
+                }
 
                 GroundModel model = unit switch
                 {
@@ -945,6 +1159,37 @@ namespace Bushfire.Render
             Prune();
         }
 
+        public void DrawGarageStations(IReadOnlyList<Bushfire.Game.FireStation> stations, Camera camera, Transform terrain,
+                                       SimConfig config, System.Func<float, float, float> surfaceHeight)
+        {
+            if (!Ready || camera == null || stationMeshAsset == null || stationMaterials == null) return;
+
+            float cellSize = config.CellSizeMeters;
+            for (int i = 1; i < stations.Count; i++)
+            {
+                var station = stations[i];
+                if (station == null || !station.HasGarageFootprint) continue;
+                Vector2 center = station.GarageBounds.center;
+                var matrix = terrain.localToWorldMatrix * GarageModelMatrix(station, stationMeshAsset.bounds, cellSize,
+                                                                             surfaceHeight(center.x, center.y));
+                int slots = Mathf.Min(stationMeshAsset.subMeshCount, stationMaterials.Length);
+                for (int slot = 0; slot < slots; slot++)
+                    Draw(stationMeshAsset, stationMaterials[slot], matrix, camera, subMesh: slot);
+            }
+        }
+
+        public static Matrix4x4 GarageModelMatrix(Bushfire.Game.FireStation station, Bounds meshBounds,
+                                                    float cellSize, float groundHeight)
+        {
+            float scale = Bushfire.Game.FireStation.GarageModelScale(cellSize);
+            Vector2 center = station.GarageBounds.center;
+            Vector2Int front = station.GarageFront;
+            var heading = Quaternion.LookRotation(new Vector3(front.x, 0f, front.y));
+            var local = new Vector3(center.x * cellSize, groundHeight - meshBounds.min.y * scale, center.y * cellSize);
+            local -= heading * new Vector3(meshBounds.center.x, 0f, meshBounds.center.z) * scale;
+            return Matrix4x4.TRS(local, heading, Vector3.one * scale);
+        }
+
         /// <summary>
         /// 대원을 태운 소방차에 안전헬멧 표식을 얹는다.
         ///
@@ -971,7 +1216,7 @@ namespace Bushfire.Render
                 if (unit is not CrewSquad { Lost: false, IsAboard: true } crew) continue;
 
                 FireTruck carrier = crew.Carrier;
-                if (carrier == null || carrier.Lost) continue;
+                if (carrier == null || carrier.Lost || carrier.IsStored) continue;
                 if (!visuals.TryGetValue(carrier, out Visual visual)) continue;
 
                 Vector2 drawn = visual.lastDrawnCell;
@@ -1029,6 +1274,16 @@ namespace Bushfire.Render
             }
 
             bodyMaterial = Opaque(lit, "UnitBody", palette.AircraftColor);
+            if (stationMeshAsset != null)
+            {
+                stationMaterials = new[]
+                {
+                    Opaque(lit, "StationRoof", palette.StationRoofColor),
+                    Opaque(lit, "StationWall", palette.StationWallColor),
+                    Opaque(lit, "StationBayDoor", palette.StationBayDoorColor),
+                    Opaque(lit, "StationTrim", palette.StationTrimColor),
+                };
+            }
 
             // 순서가 곧 서브메시 번호다 — FireTruckSlotNames와 같은 순서.
             // 이름 "UnitTruck"은 그대로 둔다. 진단 표의 「재질」 열이 이 이름으로
@@ -1414,6 +1669,14 @@ namespace Bushfire.Render
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
         private const float TurnDegreesPerSecond = 180f;
 
+        public void RetainHeading(Unit previous, Unit next)
+        {
+            if (!visuals.TryGetValue(previous, out Visual visual)) return;
+            Visual retained = VisualFor(next, 0f);
+            retained.heading = retained.headingTarget = visual.heading;
+            retained.facing = visual.facing;
+        }
+
         private Visual VisualFor(Unit craft, float deltaTime)
         {
             if (!visuals.TryGetValue(craft, out Visual visual))
@@ -1471,7 +1734,7 @@ namespace Bushfire.Render
             noseGrid = default;
             travel = default;
 
-            if (!visuals.TryGetValue(unit, out Visual visual)) return false;
+            if (unit is FireTruck { IsStored: true } || !visuals.TryGetValue(unit, out Visual visual)) return false;
 
             drawnCell = visual.lastDrawnCell;
             travel = visual.facing;

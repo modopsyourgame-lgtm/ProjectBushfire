@@ -226,7 +226,7 @@
 
 ## 검사 — 명령과 결과
 
-배치모드 호출: `Unity.exe -batchmode -nographics -quit -projectPath <미러> -executeMethod <메서드> -logFile <로그>`(6000.3.21f1). 미러 프로젝트(`C:\Unity\_probebench`)에서 돌린다 — 에디터가
+배치모드 호출: `Unity.exe -batchmode -nographics -quit -projectPath <미러> -executeMethod <메서드> -logFile <로그>`(6000.3.21f1). 미러 프로젝트(`D:\Unity\_probebench`)에서 돌린다 — 에디터가
 메인 프로젝트를 잠근다. **PowerShell 5.1의 `Start-Process -Wait`는 자손(Roslyn 서버)까지 기다려 몇 분 멈춘다 — `-PassThru` + `WaitForExit()`.**
 
 | 검사 | 메서드 | 결과 |

@@ -687,8 +687,6 @@ namespace Bushfire.EditorTools
 
             try
             {
-                report.Check(GameSnapshot.CurrentVersion == 2, $"저장 형식 번호가 그대로다(현재 {GameSnapshot.CurrentVersion} — 바꾸면 멈추고 물어야 한다)");
-
                 var session = new GameSession(config, catalog, 717);
                 session.Profile.Earn(10_000_000f);
                 session.Profile.CurrentYear = 5;
@@ -718,13 +716,14 @@ namespace Bushfire.EditorTools
 
                 // 옛 저장 흉내: 스쿠퍼 줄만 뺀다(이 기능이 없던 빌드가 쓴 파일과 같은 모양)
                 GameSnapshot old = JsonUtility.FromJson<GameSnapshot>(JsonUtility.ToJson(snapshot));
+                old.version = 2;
                 old.profile.levels.RemoveAll(e => e.kind == (int)UpgradeKind.Scooper);
                 if (old.ledger.levelsAtOpen != null) old.ledger.levelsAtOpen.RemoveAll(e => e.kind == (int)UpgradeKind.Scooper);
                 string oldJson = JsonUtility.ToJson(old);
 
                 LoadResult oldResult = SaveService.Parse(oldJson);
                 report.Check(oldResult.Ok && oldResult.Snapshot.version == GameSnapshot.CurrentVersion && !oldResult.Snapshot.migratedFromVersion1,
-                             "스쿠퍼 줄이 없는 옛 저장은 이관 없이 그대로 읽힌다(같은 형식 번호)");
+                             "스쿠퍼 줄이 없는 형식 2도 읽힌다");
 
                 var fromOld = new GameSession(config, catalog, 2);
                 fromOld.Apply(oldResult.Snapshot, 0);

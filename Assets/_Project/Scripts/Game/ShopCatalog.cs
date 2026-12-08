@@ -27,8 +27,10 @@ namespace Bushfire.Game
         Lat,
         /// <summary>스쿠퍼 1기 — 곧은 수면을 스치며 스스로 급수해 같은 선에 되풀이해 투하한다. 연차 5 해금. 수치 임시.</summary>
         Scooper,
+        /// <summary>도로변 후보지에 마련하는 차고형 소방서.</summary>
+        GarageStation,
 
-        // ── 새 항목은 반드시 여기, 끝(Scooper 뒤)에 붙일 것 ─────────────
+        // ── 새 항목은 반드시 여기, 맨 끝에 붙일 것 ─────────────
         // 애셋은 이 열거형을 정수로 저장한다. 중간에 끼워 넣으면 그 뒤 품목이
         // 전부 한 칸씩 밀려 다른 것으로 읽힌다. 실제로 항공기를 가운데 넣었다가
         // 물탱크 증설이 경헬기로 읽혀 헬기 1,000대가 생기는 상태가 됐다.
@@ -240,6 +242,13 @@ namespace Bushfire.Game
                 // 두 단계 합이 맞도록 g = 14.5 × (1 + 1.6) − 1 = 36.7 (중형 헬기와 같은 값). 2단계 가격 = 12,000 × 36.7 = 440,400.
                 basePrice = 12000, priceGrowth = 36.7000008f, maxLevel = 2, effectPerLevel = 1f,
                 unlockYear = 5,
+            },
+            new ShopItem
+            {
+                kind = UpgradeKind.GarageStation,
+                displayName = "차고형 소방서",
+                description = "도로변 후보지에 차고를 짓고 소방차를 배정한다. (가격 임시)",
+                basePrice = 12000, priceGrowth = 1f, maxLevel = 4, effectPerLevel = 3f,
             },
         };
 

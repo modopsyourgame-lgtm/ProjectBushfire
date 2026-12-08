@@ -172,7 +172,7 @@
 
 ## 빌드
 
-- 위치: **`C:\Unity\ProjectBushfire\Builds\WindowsScooper_6000.3.21\ProjectBushfire.exe`** — Windows · Mono · 릴리스 · 99MB · 251초 · **경고 0 · 오류 0**. `Builds/`는 `.gitignore`라 저장소에는 안 올라간다.
+- 위치: **`D:\Unity\ProjectBushfire\Builds\WindowsScooper_6000.3.21\ProjectBushfire.exe`** — Windows · Mono · 릴리스 · 99MB · 251초 · **경고 0 · 오류 0**. `Builds/`는 `.gitignore`라 저장소에는 안 올라간다.
 - 시작 확인: 확인용 저장의 **복사본**을 `-m1savedir`로 주어 15초 띄워 두고 `Player.log`를 봤다 — 살아 있었고 예외·오류 줄 0, 밸런스 줄에 「스쿠퍼(수치 전부 임시) …」가 찍힌다(툴팁의 「임시」와 같은 표기).
   타이틀에서 「이어하기」를 눌러 판을 도는 것까지는 안 했다 — 사람 확인에 맡긴다.
 - 연차 5 확인용 저장과 쓰는 법은 아래 「릴리스 빌드에서 바로 써 보는 방법」.

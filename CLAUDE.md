@@ -4,6 +4,12 @@
 
 # ProjectBushfire
 
+## M2 다중 기지 — 차고형 (2026-11-26)
+
+> **이 시점 이전의 대응 시간과 거리에 따른 밸런스 실측은 단일 기지 기준이다.** 다중 기지의 출동 거리나 통제 성과는 M5에서 다시 본다.
+
+구매·배치·재배정의 결정과 첫 테스트 빌드 안내는 [인계 문서](docs/HANDOFF.md)의 4·6·9절을 본다.
+
 ## 고정익 투하와 선회 대기 (2026-11-26)
 
 > **이 시점 이전 항공 밸런스 실측은 옛 투하 배선 위의 값이다.** 대형 공중급수기와 스쿠퍼의 물 띠가 비행 방향에 맞게 놓이므로, 이전 진화 셀 수와 통제 판 수를 이번 동작의 값으로 쓰지 않는다. 선회가 추가된 기체의 출격 패턴도 달라질 수 있다. 밸런스 벤치는 M5까지 동결한다.
@@ -21,7 +27,7 @@
 > ### ⚠ 이 시점 이전의 밸런스 실측은 전부 옛 진화 규칙 위의 값이다
 >
 > **옛 규칙** = 극한 등급은 진화 불가(물이 증발) · 중간 이하는 등급별 물량을 채우면 한 번에 꺼짐(절반을 넘으면 잔불) · 이동속도 1.0.
-> **새 규칙** = 물이 쌓이면 강도 등급이 한 칸씩 내려간다(극한 포함) · 잔불 없음 · 이동속도 전역 0.5.
+> **새 규칙** = 물이 쌓이면 강도 등급이 한 칸씩 내려간다(극한 포함) · 잔불 없음 · 이동속도 전역 0.5(**2026-11-18 당시 값** — 11-23에 1.0으로 복원해 현재 `SimConfig.asset`의 `globalSpeedMultiplier`는 1).
 > 판 길이 이봉분포 · 연간 판 수(`GamesPerYear`) · 표준 편성 예산(`SeasonFleet.EarnedPerMission`) · 수익 시간 계수 자(T20)와 통제 시각 ·
 > 진화 단가 3과 기여도 게이트 · T3 확률표 · 「극한 목표에 뿌린 물」 진단 · 사람 로그의 이동 몫과 도달 시각 · 겨울 값어치 · 사다리(첫 명령 시각)가
 > 전부 옛 규칙 위에 선다. **밸런스 벤치는 동결이다** — 이번에 돌린 것은 기능·체감 지표(판 제한 안 통제된 판 수 · 분당 새로 붙는/꺼지는 셀)뿐이고 점수·돈·상점 가격은
@@ -39,7 +45,7 @@
   (마르는 속도도 기존 값 · `WettedCount`에는 안 센다). 극한 셀이 물을 받으니 극한뿐인 반경에 떨어진 투하가 더는 0을 돌려주지 않는다(전에는 항공기가 틱마다 다시 겨눴다).
 - **화면.** 연소 셀 색 = 등급 색(`FirePalette.ColorFor(cell, grade)` — 극한 `igniting` · 높음 `burning` · 중간 둘의 중간 · 낮음 `smouldering` + 옛 진행도 페이드), 물 맞은 셀 위 흰 증기
   (`steam` · `steamStrength` 0.65 · `steamSeconds` 0.9 **실시간** — 렌더러 소유 배열 둘이 `Cell.suppression`이 프레임 사이에 오른 것을 본다 → 시뮬에 필드 · 난수 · 시간 없음).
-- **이동속도.** `SimConfig.globalSpeedMultiplier` 0.5(임시) 한 값을 두 원시 함수(`Unit.MoveToward` · `AdvanceToward`)에서 정확히 한 번 곱한다(`EffectiveUnitSpeedScale` = 전역 × 개발 키 K/L). **이동에만** 걸린다 —
+- **이동속도.** `SimConfig.globalSpeedMultiplier` 0.5(임시 · **당시 값, 현재 애셋은 1**) 한 값을 두 원시 함수(`Unit.MoveToward` · `AdvanceToward`)에서 정확히 한 번 곱한다(`EffectiveUnitSpeedScale` = 전역 × 개발 키 K/L). **이동에만** 걸린다 —
   굴착 · 급수 지점 급수 · 호버 급수 · 재적재 · 살수는 그대로라 스쿠퍼 급수는 12초 → 24초, 긴급 이탈도 절반 속도다. 벤치는 애셋값을 따르고 `BENCH_SPEED_GLOBAL=1`로 핀한다(스쿠퍼의 급수 반복 검사는 출하 애셋의 배율을 사용).
 - **검사.** `Probe Water Ladder`(판을 안 돌림 · 수식 · 격자 등급 순서 · 열 출력 비율 · 자연 감쇠 · 결정성 · 투하 적심) · `Probe Fire Look`(등급 색 · 증기 · 팔레트 줄) · `Probe Unit Speeds (measured)`(이동 12종이 배율을 정확히 한 번 받는지) ·
   `Measure Extinguish (as shipped)` / `(speed pinned 1.0)`(전후 측정 — 출하 설정 · 규칙 효과만) · `Validate Assets`(애셋 파일에서 새 값 줄을 직접 읽는다).
@@ -127,7 +133,7 @@ Unity **6000.3.21f1**에서 컴파일·Validate Assets·저장 왕복(22회/기�
 **한 것 (전부 로컬 커밋, 푸시 안 함)**
 - `.24`를 `SimConfig.asset` · `SimConfig.cs`(기본값 · 툴팁 · 연차4 의도 주석)에 반영 — 커밋 `62f1121`.
 - 가격 ×14.5를 `ShopCatalog.asset` **11개 · `ShopCatalog.cs`의 `DefaultItems()` 11개 둘 다**(같은 값이어야 한다) 반영, 클래스 주석에 (다) 재인하 메모. basePrice: 87000 · 43500 · 65000 · 24500 · 29000 · 27500 · 24500 · 72500 · 130500 · 203000(SEAT, 안 팜) · 217500. 실효 배수 **14.47**(풀 185,912 → 2,690,610). priceGrowth · maxLevel · unlockYear는 그대로. **아직 컴파일 · `Validate Assets` 안 돌렸다.**
-- 분석 스크립트를 `tools/`에 저장(예전엔 스크래치패드에서 사라졌다): `money_analysis.py`(칸 풀 혼합 · 재생 시뮬 · 부트스트랩) · `year_pool_analysis.py`(한 해 러너 `[판 주기]` 풀 · p 재풀이) · `shop_prices.py`(`PriceAt` 재현 · 풀 합) · `shop_fleet_table.py`(가격별 편성 · 예산/풀 비). 로그 경로가 `C:/Unity/_probebench/_logs/…` 하드코딩이다 — 새 컴퓨터에서는 경로를 확인할 것.
+- 분석 스크립트를 `tools/`에 저장(예전엔 스크래치패드에서 사라졌다): `money_analysis.py`(칸 풀 혼합 · 재생 시뮬 · 부트스트랩) · `year_pool_analysis.py`(한 해 러너 `[판 주기]` 풀 · p 재풀이) · `shop_prices.py`(`PriceAt` 재현 · 풀 합) · `shop_fleet_table.py`(가격별 편성 · 예산/풀 비). 로그 경로가 `D:/Unity/_probebench/_logs/…` 하드코딩이다 — 새 컴퓨터에서는 경로를 확인할 것.
 
 **가격 ×14.5의 분석(이미 냈다 — `tools/shop_fleet_table.py`로 재현)**
 - 연차별 한 해 예산 1,026,125 · 903,430 · 769,076 · 929,011 · 676,308 · 398,468(누계 1.03 · 1.93 · 2.70 · 3.63 · 4.30 · 4.70백만, 판 수 × E[R]).
@@ -188,7 +194,7 @@ main 154923d ← PR #1(open) ← PR #2 fix/year-cliff-diagnosis-winter-gate (ope
 
 벤치는 프로젝트 복사본에서 배치모드로 돈다(에디터가 메인을 잠근다). 컴퓨터마다 새로 만든다 —
 `robocopy Assets <복사본>\Assets /MIR /XD Library`(Git Bash라면 앞에 `MSYS2_ARG_CONV_EXCL="*"`) + `Packages` · `ProjectSettings`를 미러링하고, Unity를 그 경로로 한 번 열어 Library가 새로 만들어지게 둔다
-(이 컴퓨터에는 `C:\Unity\_probebench` · `_scorebench` · `_t3check`가 있다). Unity.exe는 PowerShell의 `&`로 부르면 안 기다린다 —
+(이 컴퓨터에는 `D:\Unity\_probebench` · `_scorebench` · `_t3check`가 있다). Unity.exe는 PowerShell의 `&`로 부르면 안 기다린다 —
 `Start-Process -Wait -PassThru` 또는 띄운 뒤 `Wait-Process`(메모리 `unity-batch-launch-powershell.md`).
 
 ### 이 작업의 맥락 — 웹 클로드와의 릴레이
@@ -217,8 +223,8 @@ main 154923d ← PR #1(open) ← PR #2 fix/year-cliff-diagnosis-winter-gate (ope
 
 ## 환경
 
-- Unity 6.3 LTS (6000.3.14f1), **URP (Universal 3D 템플릿)**
-- 경로: `C:\Unity\ProjectBushfire`
+- Unity 6.3 LTS (**6000.3.21f1** — 2026-10-24에 6000.3.14f1에서 올림, 그래픽 종료 결함 수정 포함), **URP (Universal 3D 템플릿)**
+- 경로: `D:\Unity\ProjectBushfire`
 - 개발자 핸들: SUL
 
 ---
@@ -260,14 +266,14 @@ FireSimRunner는 `Awake`에서 참조를 못 찾으면 오류를 찍고 스스�
 ("SimConfig 또는 GridRenderer를 끝내 찾지 못했다"). **콘솔이 조용한데 화면이
 비어 있으면 그건 참조 문제가 아니라 씬을 안 연 것이다.**
 
-> **빌드 설정에는 이 씬이 없다.** `EditorBuildSettings`에 등록된 것은
-> `Assets/Scenes/SampleScene.unity` 하나뿐이라, 지금 빌드하면 엉뚱한 씬이 나간다.
-> 에디터 재생에는 영향이 없어서 여태 안 드러났다. 빌드를 낼 때 고칠 것.
+> **(2026-12-05 갱신) 빌드 설정에는 이 씬이 등록돼 있다.** `EditorBuildSettings`(`ProjectSettings/EditorBuildSettings.asset`)의
+> 유일한 항목이 `Assets/_Project/Scenes/FirePrototype.unity`이고 Windows 빌드가 그것을 낸다.
+> 옛 문장(「등록된 것은 SampleScene 하나뿐이라 빌드하면 엉뚱한 씬이 나간다」)은 M1 이전 상태였고, 날짜를 남기려 지우지 않고 이렇게 고친다.
 
 ### 벤치가 도는 중에도 재생해도 된다
 
-벤치는 **복사본** `C:\Unity\_scorebench`에서 돈다(`-projectPath`가 그것이다).
-Library가 따로라 `C:\Unity\ProjectBushfire`를 잠그지 않는다. 다만 코어 하나를
+벤치는 **복사본** `D:\Unity\_scorebench`에서 돈다(`-projectPath`가 그것이다).
+Library가 따로라 `D:\Unity\ProjectBushfire`를 잠그지 않는다. 다만 코어 하나를
 꽉 쓰므로 프레임이 떨어질 수 있다.
 
 ---
@@ -305,7 +311,7 @@ Library가 따로라 `C:\Unity\ProjectBushfire`를 잠그지 않는다. 다만 �
 **시즌** — 상점(유닛 해금·증차), 플레이어 프로필, 미션 번호에 따른 난이도 진행.
 
 **렌더·UI** — 격자 색 렌더러, 위험 구역·사거리·경로 오버레이, 예상 도달선,
-좌측 HUD(유닛 상태·목표 진단 고정, 조작키는 `H`로 접기).
+상·하단 바와 오른쪽 기지 패널(2026-12-04 화면 개편 — 현재 HUD. 구성은 [HANDOFF](docs/HANDOFF.md) 6절). 옛 좌측 HUD(유닛 상태·목표 진단 고정, 조작키는 `H`로 접기)는 개편 전 설명이다.
 
 ### 미구현
 
@@ -2655,6 +2661,8 @@ Total = Mathf.Max(0f, RawScore × multiplier
 
 ## 정산 유예 — 판 사이에도 시계가 간다
 
+> **2026-12-04 게임 러너 변경.** 실제 게임은 화재 정산 즉시 기존 발화 대기나 겨울로 넘어가고, 벤치는 아래 유예를 적용한다. 유예를 포함한 실측은 M5에서 다시 잰다.
+
 정산·상점 화면에 무한정 머무를 수 있었다. `armed`가 "플레이어가 누르기 전까지
 발화 금지"였기 때문이다. 시간이 멈춘 것과 같아 **상점을 아무리 들여다봐도
 잃는 것이 없었다.**
@@ -2677,6 +2685,9 @@ FireSimRunner  Update에서 GraceExpired를 보고
 넘어가면 **지도는 옛 불이 그대로인 채 미션 번호만 새것**이 된다.
 
 ### 유예 동안 배속과 일시정지를 잠근다
+
+> **2026-12-04 게임은 정산 유예를 없앴다** — 이 절은 **벤치(`GameSession.Advance`가 영수증 게시자 없이 도는 경로)** 와 옛 저장 호환만의 설명이다.
+> 게임에서는 화재를 정산한 틱에 바로 다음 발화 대기나 겨울로 넘어가고, 1배속 잠금은 **진행 중 상점·기지 패널을 열어 둔 동안**(`ShopLocksTime`)만 건다(닫으면 이전 배속·일시정지 복원).
 
 유예는 **시뮬 초**다. 달력(게임 분)을 먹어야 방치 억제가 성립하기 때문이다.
 그런데 시뮬 초를 그냥 두면 두 구멍이 난다 — 8배속에서 45시뮬초가 실시간
@@ -2780,7 +2791,7 @@ ScoreParts.CycleGameMinutes   판 하나가 달력에서 실제로 먹는 시간
 늘어나고 **그건 플레이어가 못 되돌린다.** 반대 방향은 스스로 줄일 수 있다.
 
 정산 유예가 1배속을 강제하므로 실효 배속은 1.5배쯤이고, 실제 체감은
-실시간 60분 근처가 된다.
+실시간 60분 근처가 된다. (2026-12-04 이전 게임 기준 — 게임의 유예 삭제 뒤에는 이 수가 달라지며 벤치만 유예를 센다.)
 
 ### 역산 기준 — 2년차(지금 축의 미션 5) 표준 편성 · 제때 출동
 
@@ -2962,6 +2973,7 @@ CrewSquad.PlanHoldSeconds                  config가 아니라 이 값을 쓴다
 **상점은 겨울에도 열린다.** 여름 정산 상점과 **같은 화면**을 연다. 다만
 「다음 화재로」 버튼은 여름 정산에서만 뜬다 — 겨울에 그걸 누르면 UI가 달력을
 넘기게 되고, 「달력은 `TryAdvanceCalendar` 하나가 쥔다」가 깨진다.
+(**2026-12-05 갱신:** 게임에서는 정산 화면과 「다음 화재로」 버튼이 사라졌다 — 불이 끝난 틱에 달력이 넘어간다. 위 문단은 그 이전 설계의 이유로 남긴다.)
 
 전환 연출은 안 만들었다.
 
@@ -6024,7 +6036,7 @@ Unity가 애셋에서 배열을 역직렬화할 때, 애셋 파일에 없는 필
 
 ### 판정을 요청하기 전에 메인 체크아웃까지 반영할 것
 
-**유저가 보는 것은 언제나 `C:\Unity\ProjectBushfire` 체크아웃이다.** 워크트리에서
+**유저가 보는 것은 언제나 `D:\Unity\ProjectBushfire` 체크아웃이다.** 워크트리에서
 작업했으면 커밋·머지해서 그 체크아웃까지 올린 뒤에 "눈으로 봐 달라"고 할 것.
 
 한 번 크게 겪었다. 고정익 3D와 대원 하차 배치를 워크트리에만 두고 판정을
@@ -6095,7 +6107,7 @@ Tools > ProjectBushfire > Validate Assets
 
 ## 벤치 기준 (필수)
 
-에디터는 프로젝트를 잠그므로 **복사본 `C:\Unity\_scorebench`에서** 배치모드로 돌린다.
+에디터는 프로젝트를 잠그므로 **복사본 `D:\Unity\_scorebench`에서** 배치모드로 돌린다.
 `robocopy`로 Assets를 밀어 넣고 `-executeMethod`로 실행.
 
 ### 판 제한

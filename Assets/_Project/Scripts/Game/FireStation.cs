@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
 
@@ -14,6 +15,30 @@ namespace Bushfire.Game
     {
         public Vector2Int Cell { get; }
         public Vector2 Center => new Vector2(Cell.x + 0.5f, Cell.y + 0.5f);
+        public Vector2Int GarageCell { get; }
+        public Rect GarageBounds { get; private set; }
+        public RectInt GarageFootprint { get; private set; }
+        public bool HasGarageFootprint => GarageFootprint.width > 0;
+        public Vector2Int GarageFront => Vector2Int.down; // 고정 카메라는 지도 -Z 쪽에 있다.
+        public IReadOnlyList<Vector2Int> AccessPath { get; private set; } = System.Array.Empty<Vector2Int>();
+        public bool HasGarageAccess => AccessPath.Count > 0;
+        public bool NeedsConnector => AccessPath.Count > 2;
+        public Vector2Int EntranceCell => HasGarageAccess ? AccessPath[0] : Cell;
+
+        public const float GarageMeshWidthMeters = 24f;
+        public const float GarageMeshDepthMeters = 14f;
+        public const float GarageSizeMultiplier = 2f;
+
+        public static float GarageModelScale(float cellSizeMeters) =>
+            GarageSizeMultiplier * Mathf.Min(1f, cellSizeMeters * 0.95f / GarageMeshWidthMeters);
+
+        private static readonly float[] GarageOffsets = { 0f, -0.25f, 0.25f, -0.475f, 0.475f };
+
+        public FireStation(Vector2Int entrance, Vector2Int garageCell)
+        {
+            Cell = entrance;
+            GarageCell = garageCell;
+        }
 
         /// <summary>도로 위에 세운다. 출동로가 없으면 소방서가 아니다.</summary>
         public FireStation(FireGrid grid)
@@ -38,6 +63,160 @@ namespace Bushfire.Game
                     }
                 }
             }
+        }
+
+        private static readonly Vector2Int[] Directions =
+            { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
+
+        public static bool TryFindGarage(FireGrid grid, SimConfig config, Vector2Int entrance,
+                                         out FireStation station)
+        {
+            station = null;
+            if (!grid.IsRoad(entrance.x, entrance.y)) return false;
+
+            bool joinsRoad = false;
+            foreach (Vector2Int direction in Directions)
+            {
+                Vector2Int next = entrance + direction;
+                joinsRoad |= grid.IsRoad(next.x, next.y);
+            }
+            if (!joinsRoad) return false;
+
+            foreach (Vector2Int direction in Directions)
+            {
+                Vector2Int pad = entrance + direction;
+                if (!grid.InBounds(pad.x, pad.y) || grid.IsLinearFeature(pad.x, pad.y) ||
+                    grid.GetCell(pad.x, pad.y).fuel == config.BuildingFuel) continue;
+
+                station = new FireStation(entrance, pad);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>지도 사분면마다 도로에 붙은 후보지 하나. 같은 지도에서는 순서와 위치가 고정된다.</summary>
+        public static List<FireStation> FindGarageSites(FireGrid grid, SimConfig config, FireStation main)
+        {
+            var sites = new List<FireStation>();
+            int separation = Mathf.Max(3, Mathf.Min(grid.Width, grid.Height) / 8);
+            for (int row = 0; row < 2; row++)
+            {
+                for (int column = 0; column < 2; column++)
+                {
+                    Vector2 target = new((2 * column + 1) * grid.Width * 0.25f,
+                                         (2 * row + 1) * grid.Height * 0.25f);
+                    FireStation best = null;
+                    float bestDistance = float.PositiveInfinity;
+                    for (int y = row * grid.Height / 2; y < (row + 1) * grid.Height / 2; y++)
+                    {
+                        for (int x = column * grid.Width / 2; x < (column + 1) * grid.Width / 2; x++)
+                        {
+                            var entrance = new Vector2Int(x, y);
+                            float distance = ((Vector2)entrance - target).sqrMagnitude;
+                            if (distance >= bestDistance || !grid.IsRoad(x, y) ||
+                                (entrance - main.Cell).sqrMagnitude < separation * separation ||
+                                sites.Exists(site => (site.Cell - entrance).sqrMagnitude < separation * separation) ||
+                                !TryFindGarage(grid, config, entrance, out FireStation candidate)) continue;
+
+                            best = candidate;
+                            bestDistance = distance;
+                        }
+                    }
+                    if (best != null) sites.Add(best);
+                }
+            }
+            return sites;
+        }
+
+        public static void PlaceGarages(List<FireStation> sites, FireGrid grid, SimConfig config,
+                                        IEnumerable<Vector2Int> facilityCells)
+        {
+            var occupied = new HashSet<Vector2Int>(facilityCells);
+            float scale = GarageModelScale(config.CellSizeMeters) / config.CellSizeMeters;
+            var half = new Vector2(GarageMeshWidthMeters, GarageMeshDepthMeters) * (0.5f * scale);
+            foreach (FireStation site in sites)
+            {
+                var pad = (Vector2)site.GarageCell + Vector2.one * 0.5f;
+                float closest = float.PositiveInfinity;
+                foreach (float dy in GarageOffsets)
+                foreach (float dx in GarageOffsets)
+                {
+                    var offset = new Vector2(dx, dy);
+                    if (offset.sqrMagnitude >= closest) continue;
+                    var bounds = new Rect(pad + offset - half, half * 2f);
+                    var min = new Vector2Int(Mathf.FloorToInt(bounds.xMin), Mathf.FloorToInt(bounds.yMin));
+                    var max = new Vector2Int(Mathf.CeilToInt(bounds.xMax), Mathf.CeilToInt(bounds.yMax));
+                    var footprint = new RectInt(min, max - min);
+                    if (!FitsGarage(footprint, grid, config, occupied)) continue;
+                    closest = offset.sqrMagnitude;
+                    site.GarageBounds = bounds;
+                    site.GarageFootprint = footprint;
+                }
+                foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin) occupied.Add(cell);
+            }
+
+            foreach (FireStation site in sites)
+                if (site.HasGarageFootprint) site.ConnectGarage(grid, config, occupied);
+        }
+
+        private void ConnectGarage(FireGrid grid, SimConfig config, HashSet<Vector2Int> occupied)
+        {
+            var entrance = new Vector2Int(Mathf.FloorToInt(GarageBounds.center.x), GarageFootprint.yMin - 1);
+            if (!CanPassGarageAccess(entrance, grid, config, occupied)) return;
+
+            // 네 방향 탐색이므로 길은 건물 모서리를 대각선으로 가로지르지 않는다.
+            var queue = new Queue<Vector2Int>();
+            var previous = new Dictionary<Vector2Int, Vector2Int> { [entrance] = entrance };
+            queue.Enqueue(entrance);
+            while (queue.Count > 0)
+            {
+                Vector2Int cell = queue.Dequeue();
+                if (grid.IsRoad(cell.x, cell.y))
+                {
+                    var path = new List<Vector2Int> { cell };
+                    while (cell != entrance)
+                    {
+                        cell = previous[cell];
+                        path.Add(cell);
+                    }
+                    path.Reverse();
+                    AccessPath = path;
+                    return;
+                }
+
+                foreach (Vector2Int direction in Directions)
+                {
+                    Vector2Int next = cell + direction;
+                    if (previous.ContainsKey(next) || !CanPassGarageAccess(next, grid, config, occupied)) continue;
+                    previous.Add(next, cell);
+                    queue.Enqueue(next);
+                }
+            }
+        }
+
+        private static bool CanPassGarageAccess(Vector2Int cell, FireGrid grid, SimConfig config,
+                                                HashSet<Vector2Int> occupied) =>
+            grid.InBounds(cell.x, cell.y) && !grid.IsWater(cell.x, cell.y) &&
+            grid.GetCell(cell.x, cell.y).fuel != config.BuildingFuel && !occupied.Contains(cell);
+
+        private static bool FitsGarage(RectInt footprint, FireGrid grid, SimConfig config, HashSet<Vector2Int> occupied)
+        {
+            foreach (Vector2Int cell in footprint.allPositionsWithin)
+                if (!grid.InBounds(cell.x, cell.y) || grid.IsLinearFeature(cell.x, cell.y) ||
+                    grid.GetCell(cell.x, cell.y).fuel == config.BuildingFuel || occupied.Contains(cell))
+                    return false;
+            return true;
+        }
+
+        /// <summary>추가 차고의 차량은 한 도로 셀 안에서 입구 쪽에 나란히 선다.</summary>
+        public Vector2 ParkingPosition(int index, int capacity)
+        {
+            if (HasGarageAccess)
+                return (Vector2)EntranceCell + Vector2.one * 0.5f +
+                       Vector2.right * ((index + 0.5f) / capacity - 0.5f);
+            Vector2 towardRoad = Cell - GarageCell;
+            var across = new Vector2(-towardRoad.y, towardRoad.x);
+            return Center - towardRoad * 0.25f + across * ((index + 0.5f) / capacity - 0.5f);
         }
     }
 }

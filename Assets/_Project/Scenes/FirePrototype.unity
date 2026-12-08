@@ -396,6 +396,7 @@ MonoBehaviour:
   treeLibrary: {fileID: 11400000, guid: dd421f05831bf064a9451f0094da7265, type: 2}
   fireTruckMesh: {fileID: -2432090755550338912, guid: 56f970690d99d4f46a41b96aa8ef08ac, type: 3}
   scooperMesh: {fileID: -2432090755550338912, guid: 54631d264e3cfe74c96f2d8b4dbbd2b3, type: 3}
+  garageStationMesh: {fileID: -2432090755550338912, guid: 6bf650218ce5ced4e8fcff083ac45d88, type: 3}
   unitMarkerSize: 3
   showTargetCandidates: 0
   waterPointMarkerSize: 5
