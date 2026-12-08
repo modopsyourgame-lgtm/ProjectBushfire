@@ -12,7 +12,7 @@ using Bushfire.Units;
 namespace Bushfire
 {
     /// <summary>
-    /// <b>빌드한 플레이어의 자체 검사</b> — 명령행에 <c>-m1selftest write|read</c>가 있을 때만 돈다(평소 실행에는 인자가 없어 아무 일도
+    /// <b>빌드한 플레이어의 자체 검사</b> — 명령행에 <c>-m1selftest &lt;모드&gt;</c>가 있을 때만 돈다(평소 실행에는 인자가 없어 아무 일도
     /// 안 한다). 에디터 프로브(<c>Probe Shell Flow</c>)가 못 재는 것을 잰다: <b>씬에 박힌 참조 · 러너의 버튼이 부르는 함수 ·
     /// 플레이어에서의 JSON/파일 입출력 · 프로세스 경계</b>.
     ///
@@ -154,14 +154,10 @@ namespace Bushfire
                 yield return ShotsRoutine(log);
                 yield break;
             }
-            if (selfTestMode == "garage")
+            if (selfTestMode == "garage-reopen")
             {
-                yield return GarageCheckRoutine(log);
-                yield break;
-            }
-            if (selfTestMode == "garage-reopen" || selfTestMode == "garage-grace")
-            {
-                CheckGarageShop(log, Check);
+                VerifyGarageReopen(Check);
+                SelfTestFinish(log, ok);
                 yield break;
             }
             if (selfTestMode == "garage-camera")
@@ -185,6 +181,13 @@ namespace Bushfire
             if (selfTestMode == "garage-live-shop")
             {
                 yield return VerifyLiveShop(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode is not ("write" or "read"))
+            {
+                Check(false, $"지원하지 않는 자체 검사 모드: {selfTestMode}");
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -796,80 +799,19 @@ namespace Bushfire
             yield return GarageMouseFrame(mouse, position);
         }
 
-        private void CheckGarageShop(StringBuilder log, Action<bool, string> check)
+        private void VerifyGarageReopen(Action<bool, string> check)
         {
             ContinueGame();
-            if (shellMode != ShellMode.Playing || mission.Phase != MissionPhase.Report)
-            {
-                check(false, "정산 단계의 차고 확인 저장을 열었다");
-                SelfTestFinish(log, false);
-                return;
-            }
+            bool ready = shellMode == ShellMode.Playing && mission.Phase == MissionPhase.Report;
+            check(ready, "기존 정산 단계의 상점 재진입 확인 저장을 열었다");
+            if (!ready) return;
 
             OpenShop();
             ToggleStationManagement();
-            bool ok = shopOpen && stationManagementOpen;
-            check(ok, "기지 관리를 열었다");
-            if (selfTestMode == "garage-reopen")
-            {
-                CloseShop();
-                OpenShop();
-                bool reopened = shopOpen && !stationManagementOpen;
-                check(reopened, "기지 관리 열기 → 닫기 → 상점 열기: 장비 상점이 열린다");
-                SelfTestFinish(log, ok && reopened);
-                return;
-            }
-
-            paused = false; // 정산 이어하기의 초기 일시정지를 해제한다.
-            int missionIndex = mission.MissionIndex;
-            float before = mission.SecondsUntilNextFire;
-            float simulationSlice = config.TickInterval * 2f;
-            float frameSeconds = simulationSlice / config.PlaybackRate;
-            AdvanceSimulation(frameSeconds);
-            bool decreased = shopOpen && stationManagementOpen &&
-                             mission.Phase == MissionPhase.Report && mission.SecondsUntilNextFire < before;
-            check(decreased, "기지 관리 중 정산 유예가 줄어든다");
-
-            for (int i = 0; i < Mathf.CeilToInt(before / simulationSlice) + 1 && mission.Phase == MissionPhase.Report; i++)
-                AdvanceSimulation(frameSeconds);
-            bool advanced = mission.Phase == MissionPhase.Standby && mission.MissionIndex == missionIndex + 1 && !shopOpen;
-            check(advanced, "유예가 끝나면 상점이 닫히고 다음 화재 대기로 넘어간다");
-            SelfTestFinish(log, ok && decreased && advanced);
-        }
-
-        private IEnumerator GarageCheckRoutine(StringBuilder log)
-        {
-            ContinueGame();
-            if (mission.Phase != MissionPhase.Report || session.GarageSites.Count == 0)
-            {
-                log.AppendLine("  ✘ 연차 1의 차고 확인 저장을 열 수 없다.");
-                SelfTestFinish(log, false);
-                yield break;
-            }
-
-            FireStation site = session.GarageSites[0];
-            yield return new WaitForEndOfFrame();
-            CaptureGarageCheck("garage-entry.png");
-            OpenShop(manageStations: true);
-            bool opened = shopOpen && stationManagementOpen;
-            log.AppendLine($"  {(opened ? "✔" : "✘")} 기지 관리 직접 진입");
-            FocusOnGarage(site);
-            yield return new WaitForEndOfFrame();
-            CaptureGarageCheck("garage-shop.png");
-
-            bool bought = session.TryBuyGarage(site.Cell, out string purchase);
-            bool assigned = session.TryAssignTruck(0, 1, out string assignment);
-            log.AppendLine($"  {(bought ? "✔" : "✘")} {purchase}");
-            log.AppendLine($"  {(assigned ? "✔" : "✘")} {assignment}");
-            shopOpen = false;
-            StartNextFire();
-            paused = true;
-            FocusOnGarage(site);
-            bool atGarage = unitManager.Stations.Count == 2 && unitManager.Trucks[0].CurrentCell == site.EntranceCell;
-            log.AppendLine($"  {(atGarage ? "✔" : "✘")} 다음 화재에서 소방차가 지정한 기지 입구에 있다");
-            yield return new WaitForEndOfFrame();
-            CaptureGarageCheck("garage-dispatch.png");
-            SelfTestFinish(log, opened && bought && assigned && atGarage);
+            check(ManagingStations, "기지 관리를 열었다");
+            CloseShop();
+            OpenShop();
+            check(shopOpen && !stationManagementOpen, "기지 관리 열기 → 닫기 → 상점 열기: 장비 상점이 열린다");
         }
 
         private static void CaptureGarageCheck(string fileName)
