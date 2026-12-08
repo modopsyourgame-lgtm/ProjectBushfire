@@ -131,3 +131,19 @@ MonoBehaviour:
     maxLevel: 4
     effectPerLevel: 3
     unlockYear: 1
+  - kind: 13
+    displayName: "헬기장"
+    description: "헬기가 출격하는 기지다. (가격·수용 대수 임시)"
+    basePrice: 15000
+    priceGrowth: 1
+    maxLevel: 3
+    effectPerLevel: 2
+    unlockYear: 1
+  - kind: 14
+    displayName: "활주로"
+    description: "비행기가 출격하는 기지다. (가격·수용 대수 임시)"
+    basePrice: 25000
+    priceGrowth: 1
+    maxLevel: 2
+    effectPerLevel: 2
+    unlockYear: 1

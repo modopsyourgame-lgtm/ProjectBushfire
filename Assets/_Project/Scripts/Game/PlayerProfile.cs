@@ -63,6 +63,11 @@ namespace Bushfire.Game
         public int FleetRevision { get; private set; }
 
         public IReadOnlyList<Vector2Int> Garages => garages;
+        private readonly Dictionary<int, UpgradeKind> airStations = new();
+        public bool HasAirStations => airStations.Count > 0;
+        public bool OwnsAirStation(int station) => airStations.ContainsKey(station);
+        public int AirStationCapacity(UpgradeKind kind) =>
+            Mathf.Max(1, Mathf.RoundToInt(catalog?.Find(kind)?.effectPerLevel ?? 1f));
         public int GarageIndexAt(Vector2Int entrance) => garages.IndexOf(entrance) + 1;
         public int GarageCapacity => Mathf.Max(1, Mathf.RoundToInt(catalog?.Find(UpgradeKind.GarageStation)?.effectPerLevel ?? 1f));
 
@@ -113,7 +118,7 @@ namespace Bushfire.Game
         /// <summary>구매. 실패해도 이유를 문자열로 돌려준다 — 버튼을 잠그는 대신 이유를 보여준다.</summary>
         public bool TryBuy(UpgradeKind kind, out string message)
         {
-            if (kind != UpgradeKind.GarageStation) return TryBuyItem(kind, out message);
+            if (!FireStation.IsFacilityItem(kind)) return TryBuyItem(kind, out message);
             message = "소방서가 들어설 후보지를 먼저 선택해 주세요.";
             return false;
         }
@@ -153,6 +158,18 @@ namespace Bushfire.Game
 
             if (!TryBuyItem(UpgradeKind.GarageStation, out message)) return false;
             garages.Add(site);
+            return true;
+        }
+
+        internal bool TryBuyAirStation(FireStation site, out string message)
+        {
+            if (OwnsAirStation(site.AirStationId))
+            {
+                message = "이미 구매한 기지입니다.";
+                return false;
+            }
+            if (!TryBuyItem(site.FacilityItem, out message)) return false;
+            airStations.Add(site.AirStationId, site.FacilityItem);
             return true;
         }
 
@@ -230,6 +247,7 @@ namespace Bushfire.Game
 
             levels.Clear();
             garages.Clear();
+            airStations.Clear();
             if (state.garages != null) garages.AddRange(state.garages);
             truckStations = state.truckStations != null ? (int[])state.truckStations.Clone() : Array.Empty<int>();
             if (state.levels == null) return;

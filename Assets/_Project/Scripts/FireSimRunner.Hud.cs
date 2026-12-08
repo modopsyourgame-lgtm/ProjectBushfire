@@ -291,11 +291,14 @@ namespace Bushfire
         /// 내 소방서 타일 — 한 줄짜리, 머리줄 아래에서 구역 아래끝까지 전부. 다섯 칸(본부 + 후보지 넷)이 고정 자리라
         /// 기지를 사도 기존 타일이 옮겨 다니지 않는다. 범위 밖 번호는 빈 사각형.
         /// </summary>
-        private static Rect HudBaseTile(Rect section, int slot)
+        private Rect HudBaseTile(Rect section, int slot, int row = 0)
         {
             if (slot < 0 || slot >= HudBarBaseColumns) return default;
             float top = HudLine + HudBarHeaderGap;
-            return HudColumn(new Rect(section.x, section.y + top, section.width, section.height - top), slot, HudBarBaseColumns);
+            float height = section.height - top;
+            if (profile.HasAirStations) height = (height - HudGap) * .5f;
+            return HudColumn(new Rect(section.x, section.y + top + row * (height + HudGap), section.width, height),
+                slot, HudBarBaseColumns);
         }
 
         private readonly struct HudTactic
@@ -335,6 +338,14 @@ namespace Bushfire
                 Rect tile = HudBaseTile(bases, i);
                 if (tile.width <= 0f) break;
                 if (HudBaseTileButton(tile, i, !shopOpen)) OpenHudStation(index, focus: true);
+            }
+            if (profile.HasAirStations)
+            {
+                foreach (FireStation site in session.AirSites)
+                    if (profile.OwnsAirStation(site.AirStationId) &&
+                        HudBaseTileButton(HudBaseTile(bases, site.AirStationId - FireStation.FirstAirStation, 1),
+                            site.AirStationId, !shopOpen))
+                        OpenHudStation(site.AirStationId, focus: true);
             }
 
             var units = unitManager.Selected;
@@ -379,12 +390,13 @@ namespace Bushfire
             DrawStationHighlight(tile, index);
             Rect inner = HudInset(tile, 4f);
             float half = inner.height * .5f;
+            float line = Mathf.Min(HudLine, half - 1f);
             GUIStyle centered = hudBaseCenter;
-            GUI.Label(new Rect(inner.x, inner.y + half - HudLine - 1f, inner.width, HudLine),
-                FitHudText(inner, StationName(index), centered), centered);
+            Rect title = new(inner.x, inner.y + half - line - 1f, inner.width, line);
+            Rect status = new(inner.x, inner.y + half + 1f, inner.width, line);
+            GUI.Label(title, FitHudText(title, StationName(index), centered), centered);
             int count = index < unitManager.Stations.Count ? StoredTruckCount(unitManager.Stations[index]) : 0;
-            GUI.Label(new Rect(inner.x, inner.y + half + 1f, inner.width, HudLine),
-                FitHudText(inner, $"대기 {count}대", centered), centered);
+            GUI.Label(status, FitHudText(status, $"대기 {count}대", centered), centered);
             return clicked;
         }
 
@@ -485,6 +497,9 @@ namespace Bushfire
 
         private FireStation HudStation(int index)
         {
+            if (index >= FireStation.FirstAirStation && profile.OwnsAirStation(index))
+                foreach (FireStation site in session.AirSites)
+                    if (site.AirStationId == index) return site;
             if (index < 0 || index > profile.Garages.Count) return null;
             if (index < unitManager.Stations.Count) return unitManager.Stations[index];
             foreach (FireStation site in session.GarageSites)
@@ -501,7 +516,7 @@ namespace Bushfire
             bringTruck = false;
             stationScroll = Vector2.zero;
             stationNotice = "";
-            SelectStoredTrucksKeepingEmpty(station, index);
+            if (!station.IsAirStation) SelectStoredTrucksKeepingEmpty(station, index);
             followTarget = null;
             if (focus)
             {

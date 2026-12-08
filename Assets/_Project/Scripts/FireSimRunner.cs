@@ -625,7 +625,8 @@ namespace Bushfire
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             gridRenderer.PredictedFrontCells = BuildPredictedFront();
             gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
-                ? session.GarageSites : null);
+                ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
+            gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
             gridRenderer.Refresh();
         }
 
@@ -1157,7 +1158,16 @@ namespace Bushfire
             GUILayout.EndArea();
         }
 
-        private static string StationName(int station) => station == 0 ? "본부" : $"소방서 {station}";
+        private string StationName(int station)
+        {
+            if (station >= FireStation.FirstAirStation)
+                foreach (FireStation site in session.AirSites)
+                    if (site.AirStationId == station) return site.AirStationName;
+            return station == 0 ? "본부" : $"소방서 {station}";
+        }
+
+        private int StationId(FireStation station) => station.IsAirStation ? station.AirStationId :
+            station == unitManager.Station ? 0 : profile.GarageIndexAt(station.Cell);
 
         /// <summary>
         /// 구매 · 재배정이 언제부터 편성에 들어가는지. 발화 대기 중이면 발화 순간에 편성을 다시 세우므로 「이번 화재부터」이고,
@@ -1305,6 +1315,17 @@ namespace Bushfire
 
         private void DrawStoredStations()
         {
+            if (UsesFieldHud && profile.HasAirStations)
+            {
+                foreach (FireStation station in session.AirSites)
+                {
+                    int id = station.AirStationId;
+                    if (!profile.OwnsAirStation(id) || !TryGetStationLabel(station, out Rect label, StoredStationLabelWidth)) continue;
+                    HudBackground(label);
+                    DrawStationHighlight(label, id);
+                    HudLabel(HudInset(label, 1f), StoredStationLabel(id));
+                }
+            }
             for (int i = 0; i < unitManager.Stations.Count; i++)
             {
                 FireStation station = unitManager.Stations[i];
@@ -1344,7 +1365,7 @@ namespace Bushfire
 
         private Vector3 GarageWorldPosition(FireStation site)
         {
-            Vector2 center = site.HasGarageFootprint ? site.GarageBounds.center : site.Center;
+            Vector2 center = site.SiteCenter;
             return gridRenderer.transform.TransformPoint(new Vector3(center.x * config.CellSizeMeters,
                 gridRenderer.SurfaceHeightAtGrid(center.x, center.y), center.y * config.CellSizeMeters));
         }
@@ -2676,7 +2697,7 @@ namespace Bushfire
                             FollowSelection();
                             return;
                         }
-                        int index = baseHit == unitManager.Station ? 0 : profile.GarageIndexAt(baseHit.Cell);
+                        int index = StationId(baseHit);
                         if (pendingTransfer >= 0)
                         {
                             if (index > 0 || baseHit == unitManager.Station) TransferHudTruck(pendingTransfer, index);
@@ -2891,6 +2912,16 @@ namespace Bushfire
                 target = site;
                 return true;
             }
+            if (UsesFieldHud && profile.HasAirStations)
+            {
+                foreach (FireStation site in session.AirSites)
+                    if (profile.OwnsAirStation(site.AirStationId) &&
+                        TryGetStationLabel(site, out Rect label, StoredStationLabelWidth) && label.Contains(gui))
+                    {
+                        target = site;
+                        return true;
+                    }
+            }
 
             viaLabel = false;
             Ray ray = viewCamera.ScreenPointToRay(screen);
@@ -2910,6 +2941,15 @@ namespace Bushfire
             {
                 target = unitManager.Station;
                 return true;
+            }
+            if (UsesFieldHud && profile.HasAirStations)
+            {
+                foreach (FireStation site in session.AirSites)
+                    if (profile.OwnsAirStation(site.AirStationId) && site.AirFootprint.Contains(cell))
+                    {
+                        target = site;
+                        return true;
+                    }
             }
             for (int i = firstGarage; i < sites.Count; i++)
             {

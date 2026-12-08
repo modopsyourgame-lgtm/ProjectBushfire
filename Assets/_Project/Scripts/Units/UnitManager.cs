@@ -32,6 +32,25 @@ namespace Bushfire.Units
         private readonly List<Game.FireStation> stations = new();
         public IReadOnlyList<Game.FireStation> Stations => stations;
         private List<Game.FireStation> garageSites;
+        private List<Game.FireStation> airSites;
+        private List<Game.FireStation> stationSites;
+
+        internal List<Game.FireStation> GetStationSites(FireGrid grid)
+        {
+            if (stationSites != null) return stationSites;
+            stationSites = new List<Game.FireStation>(GetGarageSites(grid));
+            stationSites.AddRange(GetAirSites(grid));
+            return stationSites;
+        }
+
+        internal List<Game.FireStation> GetAirSites(FireGrid grid)
+        {
+            if (airSites != null) return airSites;
+            var facilities = new List<Vector2Int>();
+            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            airSites = Game.FireStation.FindAirSites(grid, config, Station, GetGarageSites(grid), facilities);
+            return airSites;
+        }
 
         internal List<Game.FireStation> GetGarageSites(FireGrid grid)
         {

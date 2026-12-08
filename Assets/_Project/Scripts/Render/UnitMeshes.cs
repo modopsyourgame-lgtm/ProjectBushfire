@@ -65,6 +65,36 @@ namespace Bushfire.Render
             return mesh;
         }
 
+        /// <summary>Local +X follows the pad's long axis. Horizontal dimensions are scaled to its footprint.</summary>
+        public static Mesh BuildAirFacility(bool runway)
+        {
+            var vertices = new List<Vector3>();
+            var deck = new List<int>();
+            var building = new List<int>();
+            var paint = new List<int>();
+            AddBox(vertices, deck, new Vector3(0f, -1.5f, 0f), new Vector3(100f, 1.5f, 50f));
+            AddBox(vertices, building, new Vector3(71f, 4f, 39f), new Vector3(14f, 4f, 9f));
+            if (runway)
+            {
+                for (int x = -72; x <= 72; x += 24)
+                    AddBox(vertices, paint, new Vector3(x, .08f, 0f), new Vector3(7f, .08f, 1.5f));
+            }
+            else
+            {
+                AddBox(vertices, paint, new Vector3(-9f, .08f, -7f), new Vector3(2f, .08f, 11f));
+                AddBox(vertices, paint, new Vector3(9f, .08f, -7f), new Vector3(2f, .08f, 11f));
+                AddBox(vertices, paint, new Vector3(0f, .08f, -7f), new Vector3(7f, .08f, 2f));
+            }
+            var mesh = new Mesh { name = runway ? "Runway" : "Helipad", subMeshCount = 3 };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(deck, 0);
+            mesh.SetTriangles(building, 1);
+            mesh.SetTriangles(paint, 2);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         /// <summary>
         /// 헬기 몸통 — 동체 + 꼬리 붐. 위에서 보면 굵은 몸에 가는 꼬리가 붙은 모양이다.
         ///

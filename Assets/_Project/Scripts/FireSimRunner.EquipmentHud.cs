@@ -15,7 +15,7 @@ namespace Bushfire
         {
             UpgradeKind.ExtraTruck or UpgradeKind.ExtraCrew or UpgradeKind.ExtraDozer => EquipmentTab.Ground,
             UpgradeKind.LightHeli or UpgradeKind.MediumHeli or UpgradeKind.Seat or UpgradeKind.Lat or UpgradeKind.Scooper => EquipmentTab.Air,
-            UpgradeKind.GarageStation => EquipmentTab.Stations,
+            UpgradeKind.GarageStation or UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => EquipmentTab.Stations,
             _ => EquipmentTab.Upgrades,
         };
 
@@ -72,6 +72,7 @@ namespace Bushfire
                 UpgradeKind.Lat => Air(AircraftKind.Lat, config.LatWater),
                 UpgradeKind.Scooper => Air(AircraftKind.Scooper, config.ScooperWater),
                 UpgradeKind.GarageStation => ($"소방차 {profile.GarageCapacity}대 수용", ""),
+            UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => ($"항공기 {profile.AirStationCapacity(kind)}대 수용", ""),
                 _ => (profile.CurrentEffectText(kind, config), ""),
             };
         }
@@ -117,7 +118,7 @@ namespace Bushfire
             float width = view.width - 18f;
             int count = 0;
             List<ShopItem> items = new();
-            var sites = session.GarageSites;
+            var sites = equipmentTab == EquipmentTab.Stations ? session.StationSites : null;
             if (equipmentTab == EquipmentTab.Stations) count = sites.Count;
             else
                 foreach (ShopItem item in session.Catalog.Items)
@@ -132,7 +133,7 @@ namespace Bushfire
                     i % columns, columns);
                 if (equipmentTab == EquipmentTab.Stations)
                 {
-                    ShopItem garage = session.Catalog.Find(UpgradeKind.GarageStation);
+                    ShopItem garage = session.Catalog.Find(sites[i].FacilityItem);
                     if (garage != null) DrawEquipmentCard(card, garage, i, sites[i]);
                 }
                 else DrawEquipmentCard(card, items[i]);
@@ -150,9 +151,10 @@ namespace Bushfire
             Rect thumb = new(body.x, body.y, 86f, 62f);
             DrawEquipmentImage(thumb, item.kind);
             Rect specs = new(thumb.xMax + 8f, body.y, body.xMax - thumb.xMax - 8f, body.height);
-            bool bought = site != null && profile.GarageIndexAt(site.Cell) > 0;
+            int siteId = site != null ? StationId(site) : 0;
+            bool bought = site != null && (site.IsAirStation ? profile.OwnsAirStation(siteId) : siteId > 0);
             string name = site == null ? item.displayName :
-                bought ? StationName(profile.GarageIndexAt(site.Cell)) : $"소방서 후보지 {candidate + 1}";
+                site.IsAirStation ? site.AirStationName : bought ? StationName(siteId) : $"소방서 후보지 {candidate + 1}";
             HudLabel(HudRow(specs, 0), name);
             var stats = EquipmentStats(item.kind);
             HudLabel(HudRow(specs, HudLine), stats.first);
@@ -160,7 +162,8 @@ namespace Bushfire
             DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "구매 완료" : BuyStatus(item));
 
             int price = profile.PriceOf(item.kind);
-            bool available = price >= 0 && price <= profile.Points && !bought && (site == null || site.HasGarageAccess);
+            bool blockedGarage = site is { Kind: StationKind.Garage, HasGarageAccess: false };
+            bool available = price >= 0 && price <= profile.Points && !bought && !blockedGarage;
             Rect actions = HudRow(body, HudLine * 5 - 2f, 24f);
             if (site != null && HudButton(HudColumn(actions, 0, 2), "위치 보기"))
             {
@@ -168,9 +171,10 @@ namespace Bushfire
                 CloseShop();
             }
             Rect purchase = site == null ? actions : HudColumn(actions, 1, 2);
-            if (HudButton(purchase, site is { HasGarageAccess: false } ? "출입로 없음" : "구매", available))
+            if (HudButton(purchase, blockedGarage ? "출입로 없음" : "구매", available))
             {
-                if (site != null) BuyGarageFromPanel(site.Cell);
+                if (site is { IsAirStation: true }) { session.TryBuyAirStation(siteId, out shopMessage); shopMessage = Retime(shopMessage); }
+                else if (site != null) BuyGarageFromPanel(site.Cell);
                 else BuyItem(item);
             }
         }
@@ -183,6 +187,12 @@ namespace Bushfire
             Rect outer = HudStationRect;
             HudPanelBackground(outer);
             Rect body = HudInset(outer, 8f);
+            if (station.IsAirStation)
+            {
+                HudLabel(HudRow(body, 0), station.AirStationName);
+                if (HudButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기")) openedStation = -1;
+                return;
+            }
             int assigned = profile.TrucksAtStation(openedStation, config);
             HudLabel(new Rect(body.x, body.y, body.width - 180f, HudLine), openedStation == 0 ?
                 $"본부 · {assigned}대" : $"{StationName(openedStation)} · {assigned}/{profile.GarageCapacity}대");

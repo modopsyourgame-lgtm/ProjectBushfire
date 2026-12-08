@@ -41,6 +41,8 @@ namespace Bushfire.Game
         public Mission Mission { get; private set; }
 
         public IReadOnlyList<FireStation> GarageSites => Units.GetGarageSites(Grid);
+        public IReadOnlyList<FireStation> AirSites => Units.GetAirSites(Grid);
+        public IReadOnlyList<FireStation> StationSites => Units.GetStationSites(Grid);
 
         /// <summary>
         /// 이번 판의 유닛. 판마다 새로 만든다(<see cref="RebuildForNewFire"/>). setter가 열린 것은 개발 키(R · M)가
@@ -212,6 +214,20 @@ namespace Bushfire.Game
         {
             if (!CanManageStations(out message, allowDuringSeason: true) ||
                 !Profile.TryBuyTruckForStation(station, Config, out message)) return false;
+            NotifyCheckpoint(CheckpointReason.Purchase);
+            return true;
+        }
+
+        internal bool TryBuyAirStation(int station, out string message)
+        {
+            if (!CanManageStations(out message, allowDuringSeason: true)) return false;
+            FireStation site = Units.GetAirSites(Grid).Find(candidate => candidate.AirStationId == station);
+            if (site == null)
+            {
+                message = "지도에 표시된 항공 기지 후보지를 선택해 주세요.";
+                return false;
+            }
+            if (!Profile.TryBuyAirStation(site, out message)) return false;
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
