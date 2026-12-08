@@ -1218,7 +1218,7 @@ namespace Bushfire.Render
             }
         }
 
-        private static (float high, float low) AirDeckRange(FireStation station, System.Func<float, float, float> surfaceHeight)
+        internal static (float high, float low) AirDeckRange(FireStation station, System.Func<float, float, float> surfaceHeight)
         {
             float high = float.NegativeInfinity, low = float.PositiveInfinity;
             RectInt footprint = station.AirFootprint;
@@ -1724,10 +1724,10 @@ namespace Bushfire.Render
         /// 그게 실제로 맞는 그림이다. 착륙장이 생기면 여기 한 줄만 고치면
         /// 멈춘 날개 표현이 그대로 살아난다. 표현을 지우지 않고 남겨 둔 이유다.
         /// </summary>
-        private static bool ParkedAtPad(Aircraft craft) =>
+        internal static bool ParkedAtPad(Aircraft craft) =>
             craft.HomeStation != null && craft.AtBase && craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
 
-        private static float AircraftGround(Aircraft craft, Vector2 point, System.Func<float, float, float> surfaceHeight) =>
+        internal static float AircraftGround(Aircraft craft, Vector2 point, System.Func<float, float, float> surfaceHeight) =>
             ParkedAtPad(craft) ? AirDeckRange(craft.HomeStation, surfaceHeight).high : surfaceHeight(point.x, point.y);
 
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>

@@ -3230,7 +3230,7 @@ namespace Bushfire.EditorTools
             report.AppendLine();
             report.AppendLine("배율    소실    진화   화선중심        최대반경 | 클릭오차(셀)  가림");
 
-            foreach (float exaggeration in new[] { 0.4f, 0.1f })
+            foreach (float exaggeration in SimConfig.TerrainExaggerationLevels)
             {
                 SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
                 if (config == null) return;

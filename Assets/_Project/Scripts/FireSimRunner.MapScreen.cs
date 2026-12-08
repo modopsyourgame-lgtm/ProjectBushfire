@@ -15,7 +15,7 @@ namespace Bushfire
         private bool TryUnitScreenPoint(Unit unit, out Vector2 screen)
         {
             screen = default;
-            if (!gridRenderer.UnitModels.TryBodyWorldCenter(unit, out Vector3 world)) return false;
+            if (!gridRenderer.TryBodyWorldCenter(unit, out Vector3 world)) return false;
             Vector3 pixel = viewCamera.WorldToScreenPoint(world);
             screen = pixel;
             return pixel.z > viewCamera.nearClipPlane && viewCamera.pixelRect.Contains(screen);
@@ -26,7 +26,7 @@ namespace Bushfire
             // Preserve the old pick radius and overlap cycling in units of cells, at the actual model depth.
             float DistanceInCells(Unit unit)
             {
-                if (!gridRenderer.UnitModels.TryBodyWorldCenter(unit, out Vector3 world)) return float.PositiveInfinity;
+                if (!gridRenderer.TryBodyWorldCenter(unit, out Vector3 world)) return float.PositiveInfinity;
                 Vector3 pixel = viewCamera.WorldToScreenPoint(world);
                 if (pixel.z <= viewCamera.nearClipPlane || !viewCamera.pixelRect.Contains(pixel)) return float.PositiveInfinity;
                 Vector3 adjacent = viewCamera.WorldToScreenPoint(world + viewCamera.transform.right * config.CellSizeMeters);

@@ -111,7 +111,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -290,7 +290,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera"));
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height"));
             session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
@@ -1370,8 +1370,10 @@ namespace Bushfire
         private Vector3 GarageWorldPosition(FireStation site)
         {
             Vector2 center = site.SiteCenter;
+            float surface = site.IsAirStation ? UnitModels.AirDeckRange(site, gridRenderer.SurfaceHeightAtGrid).high
+                : gridRenderer.SurfaceHeightAtGrid(center.x, center.y);
             return gridRenderer.transform.TransformPoint(new Vector3(center.x * config.CellSizeMeters,
-                gridRenderer.SurfaceHeightAtGrid(center.x, center.y), center.y * config.CellSizeMeters));
+                surface, center.y * config.CellSizeMeters));
         }
 
         private void FocusOnGarage(FireStation site)
@@ -2368,8 +2370,8 @@ namespace Bushfire
             GUILayout.Label("[F] 나무 켜기/끄기");
             if (DevToolsAvailable) GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 콘솔에)");
             GUILayout.Label(DevToolsAvailable
-                ? "[- =] 시야각  [, .] 지형 과장  [K L] 유닛 속도"
-                : "[- =] 시야각  [, .] 지형 과장");
+                ? "[- =] 시야각  [F5] 지형 과장  [K L] 유닛 속도"
+                : "[- =] 시야각  [F5] 지형 과장");
             GUILayout.Label($"기울기 {CameraPitch:F0}도 · 회전 {cameraYaw:F0}도 · " +
                             $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("WASD / 가장자리 = 이동  ·  중버튼 좌우 드래그 / Q·E = 회전  ·  Home = 북쪽");
@@ -2461,19 +2463,14 @@ namespace Bushfire
                 Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()}");
             }
 
-            // , . = 지형 높이 표시 과장. 표시 전용이라 시뮬에는 영향이 없다.
-            if (keyboard.commaKey.wasPressedThisFrame || keyboard.periodKey.wasPressedThisFrame)
+            if (keyboard.f5Key.wasPressedThisFrame || keyboard.periodKey.wasPressedThisFrame ||
+                keyboard.commaKey.wasPressedThisFrame)
             {
-                float exaggeration = config.StepTerrainExaggeration(
-                    keyboard.periodKey.wasPressedThisFrame ? 1f : -1f);
-
-                // 메시·나무 높이·광선 기준을 한꺼번에 다시 맞추고 카메라도 다시 세운다.
-                // 카메라 높이를 지표에서 재므로 과장이 바뀌면 카메라도 따라가야 한다.
+                float exaggeration = config.StepTerrainExaggeration(keyboard.commaKey.wasPressedThisFrame ? -1f : 1f);
                 gridRenderer.RefreshExaggerationIfChanged();
                 ApplyCamera();
-
-                Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()} " +
-                          "(과장은 표시 전용 — 확산·이동·경로탐색은 원래 고도를 쓴다)");
+                if (UsesFieldHud) ShowShellToast($"지형 과장 {exaggeration:F1}배 (F5)");
+                Debug.Log($"[시점] {DescribeView()} · {DescribeFraming()}");
             }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD

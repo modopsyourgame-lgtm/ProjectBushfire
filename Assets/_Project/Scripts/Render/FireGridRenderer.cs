@@ -53,10 +53,10 @@ namespace Bushfire.Render
         [Range(1f, 4f)]
         // 값 자체는 SimConfig가 들고 있다. 여기 남은 것은 '지금 구워진 메시가
         // 어느 배율로 만들어졌는지'다. 둘이 다르면 메시를 다시 만들어야 한다.
-        private float bakedExaggeration = -1f;
+        private float bakedExaggeration = -1f, lastDrawnExaggeration;
 
         /// <summary>지금 표시에 쓰는 과장 배율.</summary>
-        private float Exaggeration => simConfig != null ? simConfig.TerrainExaggeration : 1f;
+        private float Exaggeration => simConfig != null ? simConfig.TerrainExaggeration : SimConfig.DefaultTerrainExaggeration;
 
         [Tooltip("강도 히트맵이 최고색에 도달하는 강도(kW/m).")]
         [SerializeField] private float intensityColorReference = 8000f;
@@ -226,6 +226,21 @@ namespace Bushfire.Render
         /// <summary>HUD가 색을 참조할 수 있게 팔레트를 노출한다.</summary>
         public FirePalette Palette => palette;
 
+        internal bool TryBodyWorldCenter(Unit unit, out Vector3 world)
+        {
+            if (!unitModels.TryBodyWorldCenter(unit, out world)) return false;
+            // F5와 클릭은 같은 Update에서 처리할 수 있다. 새 메시 높이로 클릭하되
+            // 몸통 애니메이션과 차선 오프셋은 마지막으로 그린 위치를 그대로 사용한다.
+            if (lastDrawnExaggeration > 0f && bakedExaggeration != lastDrawnExaggeration)
+            {
+                Vector2 cell = unitModels.GroundMarkerCell(unit is CrewSquad { IsAboard: true } crew ? crew.Carrier : unit);
+                float ground = unit is Aircraft craft ? UnitModels.AircraftGround(craft, cell, SurfaceHeightAtGrid)
+                    : SurfaceHeightAtGrid(cell.x, cell.y);
+                world += transform.TransformVector(Vector3.up * (ground * (1f - lastDrawnExaggeration / bakedExaggeration)));
+            }
+            return true;
+        }
+
         internal Vector3 TruckMarkerWorldPosition(FireTruck truck)
         {
             Vector2 cell = unitModels.GroundMarkerCell(truck);
@@ -367,6 +382,7 @@ namespace Bushfire.Render
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
+                lastDrawnExaggeration = bakedExaggeration;
                 unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
                 if (airSites != null)
                     foreach (var site in airSites)
@@ -587,10 +603,6 @@ namespace Bushfire.Render
         }
 
         /// <summary>
-        /// 지형 메시와 등고선 마스크를 다시 만든다. 지형이 새로 생겼을 때만 호출할 것.
-        /// 매 프레임 돌릴 작업이 아니다 — 정점 4만 개에 노멀 재계산이 들어간다.
-        /// </summary>
-        /// <summary>
         /// 표시 과장이 바뀌었으면 지형 메시와 나무 높이를 다시 맞춘다.
         /// 하나라도 빠뜨리면 클릭 좌표가 어긋난다 — 광선은 새 표면을,
         /// 메시는 옛 표면을 쓰게 되기 때문이다.
@@ -599,8 +611,7 @@ namespace Bushfire.Render
         {
             if (grid == null || Mathf.Approximately(bakedExaggeration, Exaggeration)) return false;
 
-            RebuildTerrain();
-            trees.SetExaggeration(Exaggeration);
+            RebuildDisplaySurface(simConfig.CellSizeMeters);
             return true;
         }
 
@@ -608,15 +619,14 @@ namespace Bushfire.Render
         {
             if (grid == null) return;
 
-            // 지도가 새로 생겼으면 나무의 페이드 상태도 낡았다. 안 지우면 새 지형에
-            // 옛 셀의 크기가 얹혀 화면 앞에서 자라난다.
-            trees.OnTerrainRebuilt();
-
             RebuildContourMask();
-
             float cellSize = simConfig != null ? simConfig.CellSizeMeters : 20f;
             RebuildTerrainLight(cellSize);
+            RebuildDisplaySurface(cellSize);
+        }
 
+        private void RebuildDisplaySurface(float cellSize)
+        {
             var meshFilter = GetComponent<MeshFilter>();
             if (meshFilter == null)
             {
@@ -634,7 +644,10 @@ namespace Bushfire.Render
             terrainVertices = TerrainMesh.Rebuild(terrainMesh, grid, cellSize, bakedExaggeration);
             minSurfaceY = terrainMesh.bounds.min.y;
             maxSurfaceY = terrainMesh.bounds.max.y;
-            meshFilter.sharedMesh = terrainMesh;   // 재생성 후 확실히 다시 물린다
+            meshFilter.sharedMesh = terrainMesh;
+            // 같은 프레임에 그릴 나무 행렬과 청크 경계는 새 메시 표면을 사용한다.
+            // 유닛, 기지, 오버레이는 Refresh에서 이 표면을 직접 샘플링한다.
+            trees.OnTerrainRebuilt(bakedExaggeration);
 
             int triangleCount = terrainMesh.triangles.Length / 3;
             if (triangleCount == 0)
@@ -1039,8 +1052,11 @@ namespace Bushfire.Render
                     // 있어야 맞고, 반지름 10셀 = 200m에 5m는 2.5%라 안 보인다.
                     // 「셋 다 밀어야 하는 것 아닌가」로 오기 전에 이 줄을 볼 것.
                     overlayLines.Layer(OverlayLines.LayerSelection);
+                    float deckHeight = unit is Aircraft craft && UnitModels.ParkedAtPad(craft)
+                        ? UnitModels.AirDeckRange(craft.HomeStation, SurfaceHeightAtGrid).high
+                        : float.NegativeInfinity;
                     overlayLines.AddRing(palette.RangeRingColor, unitModels.GroundMarkerCell(unit),
-                                         simConfig.SelectionRingRadiusCells);
+                                         simConfig.SelectionRingRadiusCells, deckHeight);
 
                     // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.
                     //

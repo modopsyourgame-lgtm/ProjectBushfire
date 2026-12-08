@@ -282,7 +282,7 @@ MonoBehaviour:
   zoomMinCellsVisible: 6
   zoomMaxCellsVisible: 220
   zoomStepPerNotch: 0.15
-  terrainExaggeration: 0.1
+  terrainExaggeration: 0.4
   cameraTiltDegrees: 75
   cameraFieldOfView: 45
   cameraAngleStep: 2.5

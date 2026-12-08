@@ -569,28 +569,11 @@ namespace Bushfire.Render
             chunk.maxX >= rect.xMin && chunk.minX < rect.xMax &&
             chunk.maxY >= rect.yMin && chunk.minY < rect.yMax;
 
-        /// <summary>
-        /// 표시 과장이 바뀌었다. 나무가 서는 높이가 달라지므로 청크를 전부 다시 만든다.
-        /// </summary>
-        public void SetExaggeration(float exaggeration)
-        {
-            if (Mathf.Approximately(verticalExaggeration, exaggeration)) return;
-
-            verticalExaggeration = exaggeration;
-            if (chunks == null) return;
-            RefreshChunkBounds();
-
-            foreach (Chunk chunk in chunks)
-            {
-                chunk.dirty = true;
-                chunk.builtBand = -1;
-            }
-        }
-
-        /// <summary>지형이 새로 생겼다. 페이드 상태를 버리고 다시 맞춘다.</summary>
-        public void OnTerrainRebuilt()
+        /// <summary>새 지형 메시의 배율에 맞춰 나무 경계와 인스턴스 행렬을 갱신한다.</summary>
+        public void OnTerrainRebuilt(float exaggeration)
         {
             if (grid == null) return;
+            verticalExaggeration = exaggeration;
             RefreshChunkBounds();
             if (cellFade == null || cellFade.Length != grid.Width * grid.Height)
             {

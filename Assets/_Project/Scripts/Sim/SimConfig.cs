@@ -1374,16 +1374,15 @@ namespace Bushfire.Sim
         // 지형 높이를 이 배로 부풀려 '그린다'. 표시 전용이다 — 확산 계산의 경사도,
         // 유닛 이동도, 경로탐색 비용도 전부 원래 고도(cell.elevation)를 쓴다.
         //
-        // 탑다운일 때는 높이가 안 보여 1.6배여도 티가 안 났는데, 기울인 카메라로
-        // 바꾸니 경사가 과하게 드러났다. 눈으로 정하라고 키에 걸어 뒀다.
-        // 1.6 → 0.4 → 0.1로 내렸다. 거의 완전히 평평하다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
-        // 경사를 읽는 일은 등고선(분석 뷰)이 맡는다 — 등고선은 원래 고도를 쓰므로
-        // 과장을 낮춰도 읽히는 정보가 줄지 않는다.
-        // 하한을 0.2에서 0.05로 내렸다. 0.1로 낮추려는데 Range와 Clamp가 둘 다
-        // 0.2에서 막고 있어 애셋에 0.1을 적어도 0.2로 조용히 올라갔다.
-        [Tooltip("지형 높이 표시 과장. 표시 전용이라 시뮬 결과에 영향이 없다.")]
-        [Range(0.05f, 3f)]
-        [SerializeField] private float terrainExaggeration = 0.1f;
+        private const float LowTerrainExaggeration = 0.1f;
+        public const float DefaultTerrainExaggeration = 0.4f;
+        private const float HighTerrainExaggeration = 0.8f;
+        public static System.Collections.Generic.IReadOnlyList<float> TerrainExaggerationLevels { get; } =
+            Array.AsReadOnly(new[] { LowTerrainExaggeration, DefaultTerrainExaggeration, HighTerrainExaggeration });
+
+        [Tooltip("F5로 바꾸는 표시 높이 배율. 중간값은 가장 가까운 단계로 맞춘다.")]
+        [Range(LowTerrainExaggeration, HighTerrainExaggeration)]
+        [SerializeField] private float terrainExaggeration = DefaultTerrainExaggeration;
 
         // 화면 세로 셀 수의 로그 눈금에서 두 구간을 부드럽게 잇는다.
         public const float NormalViewCells = 48f;
@@ -1590,13 +1589,24 @@ namespace Bushfire.Sim
         public float ZoomStepPerNotch => zoomStepPerNotch;
 
         /// <summary>지형 높이 표시 과장. 표시 전용이다.</summary>
-        public float TerrainExaggeration => Mathf.Clamp(terrainExaggeration, 0.05f, 3f);
+        public float TerrainExaggeration => TerrainExaggerationLevels[TerrainExaggerationIndex];
 
-        /// <summary>표시 과장을 한 단계 옮기고 결과를 돌려준다.</summary>
+        private int TerrainExaggerationIndex
+        {
+            get
+            {
+                float value = Mathf.Clamp(terrainExaggeration, LowTerrainExaggeration, HighTerrainExaggeration);
+                if (value <= (LowTerrainExaggeration + DefaultTerrainExaggeration) * .5f) return 0;
+                return value <= (DefaultTerrainExaggeration + HighTerrainExaggeration) * .5f ? 1 : 2;
+            }
+        }
+
+        /// <summary>표시 과장을 지정 방향으로 한 단계 순환한다.</summary>
         public float StepTerrainExaggeration(float direction)
         {
-            terrainExaggeration = Mathf.Clamp(terrainExaggeration + direction * 0.1f, 0.05f, 3f);
-            return terrainExaggeration;
+            int count = TerrainExaggerationLevels.Count;
+            int index = (TerrainExaggerationIndex + Math.Sign(direction) + count) % count;
+            return terrainExaggeration = TerrainExaggerationLevels[index];
         }
 
         public float CameraTiltDegrees => Mathf.Clamp(cameraTiltDegrees, 15f, 90f);

@@ -308,19 +308,18 @@ namespace Bushfire.Render
         // ── 모양 ────────────────────────────────────────────────────
 
         /// <summary>유닛에 붙는 작은 원. "선택됨"만 뜻한다.</summary>
-        public void AddRing(Color32 color, Vector2 centre, float radiusCells)
+        public void AddRing(Color32 color, Vector2 centre, float radiusCells, float floor = float.NegativeInfinity)
         {
             if (!Ready) return;
-
-            points.Clear();
-
-            for (int i = 0; i <= RingSegments; i++)
+            Ribbon ribbon = For(color);
+            Vector2 previous = centre + Vector2.right * radiusCells;
+            for (int i = 1; i <= RingSegments; i++)
             {
                 float angle = i / (float)RingSegments * Mathf.PI * 2f;
-                points.Add(centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radiusCells);
+                Vector2 next = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radiusCells;
+                Span(ribbon, previous, next, floor);
+                previous = next;
             }
-
-            Emit(color, solid: true);
         }
 
         /// <summary>셀 하나를 감싸는 정사각 테두리. 예전 DrawSquareOutline과 같은 크기다.</summary>
@@ -497,7 +496,7 @@ namespace Bushfire.Render
         /// 점 두 개를 잇는다. 한 칸보다 길면 지형을 따라가도록 쪼갠다 —
         /// 한 조각으로 그으면 능선을 가로지를 때 가운데가 땅에 묻힌다.
         /// </summary>
-        private void Span(Ribbon ribbon, Vector2 from, Vector2 to)
+        private void Span(Ribbon ribbon, Vector2 from, Vector2 to, float floor = float.NegativeInfinity)
         {
             float length = Vector2.Distance(from, to);
             if (length < 0.0001f) return;
@@ -506,7 +505,7 @@ namespace Bushfire.Render
 
             if (steps == 1)
             {
-                Quad(ribbon, from, to);
+                Quad(ribbon, from, to, floor);
                 return;
             }
 
@@ -515,7 +514,7 @@ namespace Bushfire.Render
             for (int i = 1; i <= steps; i++)
             {
                 Vector2 next = Vector2.Lerp(from, to, i / (float)steps);
-                Quad(ribbon, previous, next);
+                Quad(ribbon, previous, next, floor);
                 previous = next;
             }
         }
@@ -546,7 +545,7 @@ namespace Bushfire.Render
         /// 넣는 순서는 (오른쪽뒤, 왼쪽뒤, 왼쪽앞, 오른쪽앞)이고 법선이 +Y다.
         /// 뒤집으면 위에서 볼 때 컬링되어 통째로 안 보인다 — 실제로 겪었다.
         /// </summary>
-        private void Quad(Ribbon ribbon, Vector2 from, Vector2 to)
+        private void Quad(Ribbon ribbon, Vector2 from, Vector2 to, float floor = float.NegativeInfinity)
         {
             Vector2 delta = to - from;
             float length = delta.magnitude;
@@ -557,16 +556,14 @@ namespace Bushfire.Render
 
             int at = ribbon.verts.Count;
 
-            ribbon.verts.Add(Lift(from - side));
-            ribbon.verts.Add(Lift(from + side));
-            ribbon.verts.Add(Lift(to + side));
-            ribbon.verts.Add(Lift(to - side));
+            ribbon.verts.Add(PointOnLayer(from - side, layerLift, floor));
+            ribbon.verts.Add(PointOnLayer(from + side, layerLift, floor));
+            ribbon.verts.Add(PointOnLayer(to + side, layerLift, floor));
+            ribbon.verts.Add(PointOnLayer(to - side, layerLift, floor));
 
             ribbon.tris.Add(at); ribbon.tris.Add(at + 1); ribbon.tris.Add(at + 2);
             ribbon.tris.Add(at); ribbon.tris.Add(at + 2); ribbon.tris.Add(at + 3);
         }
-
-        private Vector3 Lift(Vector2 cell) => PointOnLayer(cell, layerLift);
 
         /// <summary>
         /// 격자 좌표가 어느 층의 리본에서 실제로 놓이는 자리(지형 로컬, m).
@@ -576,13 +573,13 @@ namespace Bushfire.Render
         public Vector3 WorldPointOnLayer(Vector2 cell, int layer) =>
             PointOnLayer(cell, layer * LayerStep);
 
-        private Vector3 PointOnLayer(Vector2 cell, float lift)
+        private Vector3 PointOnLayer(Vector2 cell, float lift, float floor = float.NegativeInfinity)
         {
             float cellSize = config.CellSizeMeters;
             float y = surfaceHeight != null ? surfaceHeight(cell.x, cell.y) : 0f;
 
             return new Vector3(cell.x * cellSize,
-                               y + GroundBias + lift,
+                               Mathf.Max(y, floor) + GroundBias + lift,
                                cell.y * cellSize);
         }
 

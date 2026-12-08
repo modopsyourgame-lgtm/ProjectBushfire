@@ -261,6 +261,10 @@ namespace Bushfire.EditorTools
             const string config = "Assets/_Project/Data/SimConfig.asset";
             const string palette = "Assets/_Project/Data/FirePalette.asset";
 
+            if (Read(config, "terrainExaggeration", out float exaggeration) &&
+                !Mathf.Approximately(exaggeration, Sim.SimConfig.DefaultTerrainExaggeration))
+                problems.Add($"SimConfig.asset의 지형 과장 기본값은 {Sim.SimConfig.DefaultTerrainExaggeration:F1}배여야 한다 (현재 {exaggeration:G}).");
+
             if (Read(config, "suppressionWaterExtreme", out float extreme))
             {
                 if (extreme <= 0f)
