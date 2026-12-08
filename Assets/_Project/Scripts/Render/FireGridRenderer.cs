@@ -105,7 +105,7 @@ namespace Bushfire.Render
         }
 
         public const int TerrainShadeLevelCount = 3;
-        public const int DefaultTerrainShadeLevel = 2;
+        public const int DefaultTerrainShadeLevel = 1;
         public static TerrainShade TerrainShadeFor(int level) => level switch
         {
             1 => new TerrainShade(new Vector3(-.6f, .7f, .4f), .45f, .78f, 1.14f, 0f),

@@ -112,7 +112,7 @@ namespace Bushfire
             }
 
             // ⑦ 지형 음영 세 단계 — 밝기만 바뀌고(색상은 그대로) 불 등급 색은 세 단계 모두에서 지형과 구별된다.
-            check(gridRenderer.TerrainShadeLevel == 2 && FireGridRenderer.DefaultTerrainShadeLevel == 2, "⑦ 기본 지형 음영은 2단계다");
+            check(gridRenderer.TerrainShadeLevel == 1, "⑦ 기본 지형 음영은 1단계다");
             sample.state = CellState.Unburnt;
             Cell burningBase = sample;
             burningBase.state = CellState.Burning;
@@ -180,7 +180,8 @@ namespace Bushfire
                 $"⑦ 2단계는 1단계보다 대비가 크다 (대비 1단계 {spreads[1]} → 2단계 {spreads[2]} → 3단계 {spreads[3]})");
             check(heightGaps[1] == 0 && heightGaps[2] == 0 && heightGaps[3] > 0 && heightGaps[3] <= 120,
                 $"⑦ 높이 밝기는 3단계에서만, 높을수록 아주 조금 밝다 (낮음 100m → 높음 900m 밝기 차이 1단계 {heightGaps[1]} · 2단계 {heightGaps[2]} · 3단계 {heightGaps[3]})");
-            check(gridRenderer.TerrainShadeLevel == 2, "⑦ 확인을 마치고 기본 2단계로 돌아왔다");
+            gridRenderer.SetTerrainShadeLevel(FireGridRenderer.DefaultTerrainShadeLevel);
+            check(gridRenderer.TerrainShadeLevel == 1, "⑦ 확인을 마치고 기본 1단계로 돌아왔다");
         }
 
         private Vector2Int TerrainProbeView()

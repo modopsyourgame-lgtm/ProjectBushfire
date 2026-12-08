@@ -149,7 +149,7 @@ namespace Bushfire
             openedStation = -1;
         }
 
-        /// <summary>⑦ F4로 지형 음영 단계를 돌리고(2→3→1→2) 현재 단계가 F3 진단 패널에 보인다.</summary>
+        /// <summary>⑦ F4로 지형 음영 단계를 돌리고(1→2→3→1) 현재 단계가 F3 진단 패널에 보인다.</summary>
         private IEnumerator FlowTerrainShadeKey(Action<bool, string> check, UnityEngine.InputSystem.Keyboard key)
         {
             gridRenderer.SetTerrainShadeLevel(FireGridRenderer.DefaultTerrainShadeLevel);
@@ -163,8 +163,8 @@ namespace Bushfire
                 yield return null;
                 seen.Add(gridRenderer.TerrainShadeLevel);
             }
-            check(string.Join("→", seen) == "2→3→1→2", $"⑦ F4는 지형 음영을 2→3→1→2로 돌린다 ({string.Join("→", seen)})");
-            check(toastText.StartsWith("지형 음영 2단계"), $"⑦ F4 안내 토스트 「{toastText}」");
+            check(string.Join("→", seen) == "1→2→3→1", $"⑦ F4는 지형 음영을 1→2→3→1로 돌린다 ({string.Join("→", seen)})");
+            check(toastText.StartsWith("지형 음영 1단계"), $"⑦ F4 안내 토스트 「{toastText}」");
             showHudDebug = true;
             auditHudText = true;
             hudTextError = null;
