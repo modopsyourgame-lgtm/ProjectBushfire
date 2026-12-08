@@ -111,7 +111,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -287,7 +287,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases"));
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders"));
             session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
@@ -696,6 +696,7 @@ namespace Bushfire
         /// </summary>
         private void SyncRenderAfterUnitRebuild()
         {
+            ClearStationCardOrders();
             gridRenderer.BindUnits(unitManager);
             followTarget = null;
             storedTruckListStation = null;
@@ -1044,6 +1045,7 @@ namespace Bushfire
 
         private void OpenShop(bool manageStations = false)
         {
+            ClearStationCardOrders();
             CloseMessageArchive();
             storedTruckListStation = null;
             hudOrder = HudOrder.None;
@@ -1622,6 +1624,7 @@ namespace Bushfire
         /// </summary>
         private void SyncRenderAfterRebuild(bool keepShop = false)
         {
+            ClearStationCardOrders();
             ResetReceipt();
             bool replacedWorld = !ReferenceEquals(config, session.Config) || !ReferenceEquals(gridRenderer.BoundGrid, grid);
             if (replacedWorld)
@@ -2498,6 +2501,7 @@ namespace Bushfire
 
             if (!shopOpen && keyboard.aKey.wasPressedThisFrame && keyboard.ctrlKey.isPressed)
             {
+                ClearStationCardOrders();
                 unitManager.SelectAll();
                 Debug.Log($"[명령] 전체 선택 — {unitManager.Selected.Count}개 유닛");
             }
@@ -2603,6 +2607,9 @@ namespace Bushfire
             Vector2 gui = new(screen.x, Screen.height - screen.y);
             if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
+                if (openedStation >= 0 && !messageArchiveOpen && !shopOpen && HudStationRect.Contains(gui) &&
+                    mouse.leftButton.wasPressedThisFrame)
+                    stationCardOrderPending = false;
                 ResetMapPointer();
                 // 바 위여도 화면 끝 가장자리 안이면 지도는 밀린다. 클릭 · 휠 · 드래그는 여전히 지도로 안 샌다 —
                 // 버튼을 누르고 있는 동안에는 스크롤하지 않는다(UI를 끌다 지도가 흐르지 않게).
@@ -2688,6 +2695,12 @@ namespace Bushfire
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
                 {
+                    if (stationCardOrderPending)
+                    {
+                        ReportUnitOrder(OrderMapPoint(point, screen, gui, useRoads: true));
+                        return;
+                    }
+                    ClearStationCardOrders();
                     if (UsesFieldHud && TryGetStationMapHit(screen, gui, includeCandidates: pendingTransfer >= 0,
                             out FireStation baseHit, out bool baseByLabel))
                     {
@@ -2725,11 +2738,14 @@ namespace Bushfire
                     }
                     unitManager.SelectAt(point, unitPickRadiusCells);
                 }
-                else
+                else if (!stationCardOrderPending)
+                {
+                    ClearStationCardOrders();
                     unitManager.SelectInBox(leftDragStart, point);
+                }
                 FollowSelection();
             }
-            else if (leftDragging)
+            else if (leftDragging && !stationCardOrderPending)
             {
                 gridRenderer.SelectionBox = (leftDragStart, point);
             }
@@ -2764,16 +2780,18 @@ namespace Bushfire
                     // 더블 우클릭이면 도로를 무시하고 직선으로 간다.
                     bool useRoads = Time.unscaledTime - lastRightClickTime > doubleClickSeconds;
                     lastRightClickTime = Time.unscaledTime;
-                    message = (unitManager.HasTruckSelected || HasSelectedStationAircraft()) &&
-                              TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station)
-                        ? station.IsAirStation ? ReturnSelectedAircraftTo(station)
-                            : unitManager.HasTruckSelected ? ReturnSelectedTrucks(station) : "항공기는 소속 항공 기지에만 귀소할 수 있습니다."
-                        : unitManager.CommandAt(grid, ToCell(point), useRoads);
+                    message = OrderMapPoint(point, screen, gui, useRoads);
                 }
                 else if (rightDragSpraysAerial)
+                {
+                    stationCardOrderPending = false;
                     message = OrderFieldLine(HudOrder.AerialLine, rightDragStart, point);
+                }
                 else if (rightDragBuildsFirebreak)
+                {
+                    stationCardOrderPending = false;
                     message = OrderFieldLine(HudOrder.Firebreak, rightDragStart, point);
+                }
                 // 대원 미선택 상태의 우드래그는 패닝이었으므로 명령을 내리지 않는다.
 
                 ReportUnitOrder(message);
@@ -2801,6 +2819,30 @@ namespace Bushfire
                     DragPan(screen);
                 }
             }
+        }
+
+        private string OrderMapPoint(Vector2 point, Vector2 screen, Vector2 gui, bool useRoads)
+        {
+            bool fromStationCard = stationCardOrderPending || checkedStationUnits.Count != 0;
+            stationCardOrderPending = false;
+            if (checkedStationUnits.Count != 0)
+                unitManager.SelectCheckedUnits(checkedStationUnits);
+
+            if ((unitManager.HasTruckSelected || HasSelectedStationAircraft()) &&
+                TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station))
+            {
+                if (station.IsAirStation) return ReturnSelectedAircraftTo(station);
+                if (unitManager.HasTruckSelected) return ReturnSelectedTrucks(station);
+                return "항공기는 소속 항공 기지에만 귀소할 수 있습니다.";
+            }
+
+            string message = unitManager.CommandAt(grid, ToCell(point), useRoads);
+            if (!fromStationCard || !unitManager.HasLineAircraftSelected) return message;
+
+            // 고정익 카드의 지점 명령은 기존 투하 경로에 클릭한 한 셀을 넘긴다.
+            string aerial = OrderFieldLine(HudOrder.AerialLine, point, point);
+            if (message == null) return aerial;
+            return aerial == null ? message : $"{message} / {aerial}";
         }
 
         private void ResetMapPointer()

@@ -509,6 +509,13 @@ namespace Bushfire.Units
             if (unit != null && !unit.Lost) selected.Add(unit);
         }
 
+        internal void SelectCheckedUnits(HashSet<Unit> checkedUnits)
+        {
+            selected.Clear();
+            foreach (Unit unit in units)
+                if (!unit.Lost && checkedUnits.Contains(unit)) selected.Add(unit);
+        }
+
         public void SelectStoredTrucks(Game.FireStation station)
         {
             selected.Clear();

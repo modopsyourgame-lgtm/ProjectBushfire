@@ -188,6 +188,7 @@ namespace Bushfire
             Rect outer = HudStationRect;
             HudPanelBackground(outer);
             Rect body = HudInset(outer, 8f);
+            DrawStationCardOrderHeader(body);
             if (station.IsAirStation)
             {
                 DrawAirStationContents(body, station);
@@ -200,8 +201,7 @@ namespace Bushfire
                 ReturnHudStationTrucks(openedStation);
             if (HudFunctionButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기", HudFunction.Command))
             {
-                openedStation = pendingTransfer = upgradeTruck = -1;
-                bringTruck = false;
+                CloseHudStation();
                 return;
             }
 
@@ -214,13 +214,14 @@ namespace Bushfire
             }
             if (HudFunctionButton(new Rect(body.x + 279f, body.y + 30f, body.width - 279f, HudLine), bringTruck ? "가져오기 닫기" : "가져오기", HudFunction.Assign))
             {
+                ClearStationCardOrders();
                 bringTruck = !bringTruck;
                 pendingTransfer = upgradeTruck = -1;
                 stationScroll = Vector2.zero;
             }
             HudLabel(HudRow(body, body.height - HudLine), stationNotice);
 
-            Rect view = new(body.x, body.y + 62f, body.width, body.height - 92f);
+            Rect view = StationCardScrollRect(body);
             var roster = new List<(int index, Unit unit)>();
             for (int i = 0; i < profile.TruckCountFor(config); i++)
             {
@@ -288,10 +289,10 @@ namespace Bushfire
         {
             DrawFlat(card, HudPanelCardColor);
             Rect body = HudInset(card, 6f);
-            var thumb = new Rect(body.x, body.y, 68f, 66f);
+            Rect thumb = StationCardImageRect(body);
             UpgradeKind kind = ItemFor(unit);
             DrawEquipmentImage(thumb, kind);
-            Rect info = new(thumb.xMax + 6f, body.y, body.xMax - thumb.xMax - 6f, body.height);
+            Rect info = StationCardTextRect(body, thumb);
             string state = unit is FireTruck vehicle ?
                 vehicle.Lost ? "소실" : vehicle.StorageStation != station ? "다음 편성" : vehicle.IsStored ? "대기" : "출타"
                 : unit == null ? "다음 편성" : unit.StatusText;
@@ -310,15 +311,15 @@ namespace Bushfire
             if (truck < 0)
             {
                 HudLabel(HudRow(body, 67f, 22f), "기지 이동은 아직 소방차만 가능");
-                if (HudFunctionButton(HudColumn(controls, 0, 2), "위치 보기", HudFunction.Command, !unit.Lost)) ShowUnitLocation(unit);
-                if (HudFunctionButton(HudColumn(controls, 1, 2), "선택", HudFunction.Command, !unit.Lost)) SelectHudUnit(unit);
+                DrawStationCardSelection(card, body, controls.y, unit);
+                if (HudFunctionButton(controls, "위치 보기", HudFunction.Command, !unit.Lost)) ShowUnitLocation(unit);
                 return;
             }
             bool live = unit is FireTruck { Lost: false };
             Rect movement = HudRow(body, body.height - 48f, 22f);
-            if (HudFunctionButton(HudColumn(movement, 0, 3), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(unit);
-            if (HudFunctionButton(HudColumn(movement, 1, 3), "선택", HudFunction.Command, live)) SelectHudUnit(unit);
-            if (HudFunctionButton(HudColumn(movement, 2, 3), "귀소", HudFunction.Command, unit is FireTruck { IsStored: false, Lost: false } v && v.StorageStation == station)
+            DrawStationCardSelection(card, body, movement.y, unit);
+            if (HudFunctionButton(HudColumn(movement, 0, 2), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(unit);
+            if (HudFunctionButton(HudColumn(movement, 1, 2), "귀소", HudFunction.Command, unit is FireTruck { IsStored: false, Lost: false } v && v.StorageStation == station)
                 && ReturnHudTruck((FireTruck)unit, station)) ReportUnitOrder("소방서로 복귀");
             if (HudFunctionButton(HudColumn(controls, 0, 2), "다른 기지로 보내기", HudFunction.Assign, profile.Garages.Count > 0))
             {
@@ -338,6 +339,81 @@ namespace Bushfire
         {
             unitManager.SelectOnly(unit);
             followTarget = null;
+        }
+
+        private readonly HashSet<Unit> checkedStationUnits = new();
+        private bool stationCardOrderPending;
+
+        private static Rect StationCardScrollRect(Rect panel) =>
+            new(panel.x, panel.y + 86f, panel.width, panel.height - 116f);
+
+        private void DrawStationCardOrderHeader(Rect panel)
+        {
+            Rect row = HudRow(panel, 56f);
+            if (stationCardOrderPending)
+                HudLabel(new Rect(row.x, row.y, row.width - 74f, row.height), "지도를 클릭해 이동 위치 지정 (취소: Esc)");
+            if (checkedStationUnits.Count != 0)
+                HudLabel(new Rect(row.xMax - 68f, row.y, 68f, row.height), $"{checkedStationUnits.Count}대 선택");
+        }
+
+        private static Rect StationCardImageRect(Rect body) => new(body.x, body.y + 20f, 68f, 66f);
+
+        private static Rect StationCardTextRect(Rect body, Rect image) =>
+            new(image.xMax + 6f, body.y, body.xMax - image.xMax - 6f, body.height);
+
+        private static Rect StationCardCheckboxRect(Rect body) => new(body.x, body.y, 18f, 18f);
+
+        private static Rect StationCardClickRect(Rect card, float firstButtonY) =>
+            new(card.x, card.y, card.width, firstButtonY - card.y);
+
+        private void DrawStationCardSelection(Rect card, Rect body, float firstButtonY, Unit unit)
+        {
+            if (unit == null || unit.Lost) return;
+            if (unitManager.IsSelected(unit)) DrawFrame(card, HudOpenedFrameColor, 2f);
+
+            bool wasChecked = checkedStationUnits.Contains(unit);
+            bool isChecked = GUI.Toggle(StationCardCheckboxRect(body), wasChecked, GUIContent.none);
+            if (wasChecked != isChecked) ToggleStationCard(unit, isChecked);
+
+            // 버튼 행을 카드 본문 클릭 영역에서 제외한다. 체크박스는 별도 IMGUI 컨트롤이 먼저 입력을 받는다.
+            if (GUI.Button(StationCardClickRect(card, firstButtonY), GUIContent.none, GUIStyle.none))
+                SelectStationCard(unit);
+        }
+
+        private void SelectStationCard(Unit unit)
+        {
+            checkedStationUnits.Clear();
+            SelectHudUnit(unit);
+            ArmStationCardOrder();
+        }
+
+        private void ToggleStationCard(Unit unit, bool isChecked)
+        {
+            if (isChecked) checkedStationUnits.Add(unit);
+            else checkedStationUnits.Remove(unit);
+            unitManager.SelectCheckedUnits(checkedStationUnits);
+            followTarget = null;
+            ArmStationCardOrder();
+        }
+
+        private void ArmStationCardOrder()
+        {
+            SetHudOrder(HudOrder.None);
+            stationCardOrderPending = unitManager.Selected.Count != 0;
+        }
+
+        private void ClearStationCardOrders()
+        {
+            checkedStationUnits.Clear();
+            stationCardOrderPending = false;
+        }
+
+        private void CloseHudStation()
+        {
+            ClearStationCardOrders();
+            openedStation = pendingTransfer = upgradeTruck = -1;
+            bringTruck = false;
+            airTransfer = null;
         }
     }
 }

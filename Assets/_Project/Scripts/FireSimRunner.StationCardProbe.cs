@@ -1,0 +1,209 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using Bushfire.Game;
+using Bushfire.Sim;
+using Bushfire.Units;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+
+namespace Bushfire
+{
+    public partial class FireSimRunner
+    {
+        private IEnumerator VerifyStationCardOrders(Action<bool, string> check)
+        {
+            StartNewGame();
+            paused = true;
+            check(gridRenderer.TerrainShadeLevel == 1, "새 게임의 기본 지형 음영은 1단계");
+            profile.Earn(2000000);
+            mission.Season.ImportState(Season.Fire, 6, 0f);
+            session.SyncShopYear();
+            FireStation garage = session.GarageSites[0];
+            int runway = FireStation.FirstAirStation + FireStation.HelipadSiteCount;
+            int helipad = FireStation.FirstAirStation;
+            bool ready = session.TryBuyGarage(garage.Cell, out _, allowDuringSeason: true) &&
+                AssignStationTruck(0, 1) && AssignStationTruck(1, 1) &&
+                profile.TryBuy(UpgradeKind.ExtraCrew, out _) && profile.TryBuy(UpgradeKind.ExtraDozer, out _) &&
+                session.TryBuyAirStation(runway, out _) && session.TryBuyAirStation(helipad, out _) &&
+                session.TryBuyAircraft(UpgradeKind.Lat, runway, out _) &&
+                session.TryBuyAircraft(UpgradeKind.LightHeli, helipad, out _);
+            check(ready, "소방차 두 대와 대원·불도저·고정익·헬기의 기지 배치 준비");
+            if (!ready) yield break;
+            RebuildForNewFire();
+            HoldMission();
+            var first = unitManager.Trucks[0];
+            var second = unitManager.Trucks[1];
+            Vector2 entrance = first.Position;
+
+            // 카드 컨트롤의 콜백을 호출한다. 명세 추가 전 플레이어에도 같은 검사를 붙일 수 있게 조회한다.
+            const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+            const BindingFlags layout = BindingFlags.NonPublic | BindingFlags.Static;
+            var click = GetType().GetMethod("SelectStationCard", instance);
+            var toggle = GetType().GetMethod("ToggleStationCard", instance);
+            var close = GetType().GetMethod("CloseHudStation", instance);
+            var pending = GetType().GetField("stationCardOrderPending", instance);
+            var checkedUnits = GetType().GetField("checkedStationUnits", instance)?.GetValue(this) as HashSet<Unit>;
+            bool IsPending() => pending?.GetValue(this) is true;
+            int CheckCount() => checkedUnits?.Count ?? 0;
+            void Card(Unit unit) => click?.Invoke(this, new object[] { unit });
+            void Check(Unit unit, bool value = true) => toggle?.Invoke(this, new object[] { unit, value });
+            Rect RectOf(string member, params object[] args) =>
+                GetType().GetMethod(member, layout)?.Invoke(null, args) is Rect rect ? rect : default;
+
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var key = InputSystem.AddDevice<Keyboard>();
+            var background = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            try
+            {
+                yield return GarageMouseFrame(mouse, new Vector2(Screen.width * .5f, Screen.height * .5f));
+                OpenHudStation(1, focus: false);
+                FocusOnGarage(garage);
+                yield return null;
+                Vector2 target = StationCardProbeTarget(garage.Center, out Vector2Int firstCell);
+                check(target != default && openedStation == 1, "기존 기지 열기와 패널 밖 지도 목표");
+                if (target == default) yield break;
+
+                Check(second);
+                Card(first);
+                check(IsPending() && CheckCount() == 0 && unitManager.Selected.Count == 1 && unitManager.IsSelected(first),
+                    "카드 본문은 체크를 지우고 해당 소방차만 명령 대기로 선택");
+                yield return GarageClick(mouse, target);
+                gridRenderer.Refresh();
+                // 소방차 Activity는 첫 틱에 올라간다. 클릭 직후에는 목표·입구 위치·모델로 출동을 확인한다.
+                check(first.OrderTarget == firstCell && first.Position == entrance &&
+                    !first.IsStored && second.IsStored && !IsPending() &&
+                    gridRenderer.UnitModels.TryLastDraw(first, out _, out _, out _),
+                    "지도 좌클릭으로 선택한 소방차만 입구에서 보이며 출동하고 명령 대기 종료");
+                for (int i = 0; i < 20; i++) unitManager.Tick(config.TickInterval, grid);
+                check(first.Position != entrance && second.IsStored,
+                    "시뮬레이션이 흐르면 선택한 소방차만 입구에서 이동");
+
+                Check(first);
+                Check(second);
+                Check(first, false);
+                check(CheckCount() == 1 && unitManager.Selected.Count == 1 && unitManager.IsSelected(second),
+                    "체크를 끄면 그 장비만 현재 선택에서 제외");
+                Check(first);
+                yield return GarageClick(mouse, target);
+                Vector2Int firstLeft = first.OrderTarget;
+                Vector2Int secondLeft = second.OrderTarget;
+                check(CheckCount() == 2 && !first.IsStored && !second.IsStored &&
+                    !IsPending() && (firstLeft - firstCell).sqrMagnitude <= 25 && (secondLeft - firstCell).sqrMagnitude <= 25,
+                    "체크한 두 대 모두 지도 좌클릭 한 번으로 같은 지점의 기존 분산 이동 명령을 받음");
+                Vector2 next = StationCardProbeTarget(garage.Center + Vector2.right * 9f, out Vector2Int secondCell);
+                yield return GarageClick(mouse, next, MouseButton.Right);
+                check(next != default && secondCell != firstCell && first.OrderTarget != firstLeft &&
+                    second.OrderTarget != secondLeft && CheckCount() == 2,
+                    "체크를 유지한 두 대 모두 다음 우클릭 명령을 받음");
+
+                Check(second, false);
+                InputSystem.QueueStateEvent(key, new KeyboardState(Key.Escape));
+                InputSystem.Update();
+                key.MakeCurrent();
+                HandleKeys();
+                InputSystem.QueueStateEvent(key, new KeyboardState());
+                InputSystem.Update();
+                check(!IsPending() && CheckCount() == 0 && openedStation == 1, "Esc는 패널을 유지하고 대기·체크 해제");
+                Check(first);
+                OpenHudStation(0, focus: false);
+                check(!IsPending() && CheckCount() == 0 && openedStation == 0, "기지 전환에서 대기·체크 해제");
+                Check(unitManager.Crews[0]);
+                close?.Invoke(this, null);
+                check(!IsPending() && CheckCount() == 0 && openedStation == -1, "패널 닫기에서 대기·체크 해제");
+
+                // 일반 좌클릭의 유닛 선택 우선순위와 명령 대기 중 패널 클릭 차단.
+                OpenHudStation(1, focus: false);
+                Vector2Int oldTarget = first.OrderTarget;
+                TryGetGridPoint(target, out Vector2 fieldPoint);
+                first.TeleportForTest(fieldPoint);
+                unitManager.SelectOnly(null);
+                yield return GarageClick(mouse, target);
+                check(unitManager.Selected.Count == 1 && unitManager.IsSelected(first) && !IsPending(),
+                    "대기 없는 지도 좌클릭은 여전히 보이는 유닛을 선택");
+                Card(first);
+                Rect panel = HudInset(HudStationRect, 8f);
+                Vector2 panelBlank = HudRow(panel, panel.height - HudLine).center;
+                yield return GarageClick(mouse, new Vector2(panelBlank.x, Screen.height - panelBlank.y));
+                check(!IsPending() && first.OrderTarget == oldTarget, "패널 안 다른 곳을 누르면 대기 취소, 지도 명령 차단");
+
+                OpenHudStation(0, focus: false);
+                var crew = unitManager.Crews[0];
+                var dozer = unitManager.Dozers[0];
+                Check(crew);
+                Check(dozer);
+                yield return GarageClick(mouse, next);
+                check(crew.HasOrderTarget && crew.OrderTarget == secondCell && dozer.HasOrderTarget && dozer.OrderTarget == secondCell,
+                    "본부 대원·불도저 카드도 함께 체크해 지도에 명령 가능");
+
+                foreach (Aircraft aircraft in unitManager.Aircraft)
+                {
+                    OpenHudStation(aircraft.HomeStation.AirStationId, focus: false);
+                    Card(aircraft);
+                    yield return GarageClick(mouse, target);
+                    check(aircraft.HasOrderTarget && aircraft.OrderTarget == firstCell &&
+                        (!aircraft.UsesLine || aircraft.PlannedLine.Count == 1),
+                        $"{aircraft.Kind} 카드의 지도 좌클릭은 기존 투하 명령을 클릭 셀에 적용");
+                }
+
+                foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720) })
+                {
+                    Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                    float deadline = Time.realtimeSinceStartup + 10f;
+                    while ((Screen.width != width || Screen.height != height) && Time.realtimeSinceStartup < deadline)
+                        yield return null;
+                    OpenHudStation(1, focus: true);
+                    Check(first);
+                    Check(second);
+                    auditHudText = true;
+                    hudTextError = null;
+                    hudTextCount = 0;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Rect view = RectOf("StationCardScrollRect", HudInset(HudStationRect, 8f));
+                    Rect card = new(0, 0, view.width - 17f, StationCardHeight);
+                    Rect body = HudInset(card, 6f);
+                    Rect checkbox = RectOf("StationCardCheckboxRect", body);
+                    Rect image = RectOf("StationCardImageRect", body);
+                    Rect text = RectOf("StationCardTextRect", body, image);
+                    Rect buttons = HudRow(body, body.height - 48f, 22f);
+                    Rect surface = RectOf("StationCardClickRect", card, buttons.y);
+                    check(Screen.width == width && Screen.height == height && hudTextCount > 0 && hudTextError == null &&
+                        checkbox.width > 0 && text.width > 0 && !checkbox.Overlaps(text) && !checkbox.Overlaps(image),
+                        $"{width}×{height}에서 체크박스·이름·이미지 겹침 없음, HUD 글자 맞춤");
+                    check(surface.Contains(text.center - Vector2.up * 22f) && !surface.Overlaps(buttons),
+                        $"{width}×{height}에서 위치 보기 등 카드 버튼 행은 선택 영역 밖");
+                    CaptureGarageCheck($"station-card-orders-{width}x{height}.png");
+                }
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.RemoveDevice(key);
+                InputSystem.settings.backgroundBehavior = background;
+                auditHudText = false;
+            }
+        }
+
+        private Vector2 StationCardProbeTarget(Vector2 origin, out Vector2Int cell)
+        {
+            for (int distance = 8; distance <= 30; distance++)
+            {
+                Vector2 worldCell = origin + Vector2.up * distance;
+                float size = config.CellSizeMeters;
+                Vector2 screen = viewCamera.WorldToScreenPoint(gridRenderer.transform.TransformPoint(new Vector3(
+                    worldCell.x * size, gridRenderer.SurfaceHeightAtGrid(worldCell.x, worldCell.y), worldCell.y * size)));
+                Vector2 gui = new(screen.x, Screen.height - screen.y);
+                if (BlocksFieldHudPointer(gui) || !TryGetGridPoint(screen, out Vector2 point) ||
+                    TryGetStationMapHit(screen, gui, includeCandidates: false, out _)) continue;
+                cell = ToCell(point);
+                return screen;
+            }
+            cell = default;
+            return default;
+        }
+    }
+}

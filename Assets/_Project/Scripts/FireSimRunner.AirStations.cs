@@ -59,12 +59,12 @@ namespace Bushfire
             }
             if (HudFunctionButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기", HudFunction.Command))
             {
-                openedStation = -1;
-                airTransfer = null;
+                CloseHudStation();
                 return;
             }
             if (HudFunctionButton(HudRow(body, 30), bringTruck ? "가져오기 닫기" : "가져오기", HudFunction.Assign))
             {
+                ClearStationCardOrders();
                 bringTruck = !bringTruck;
                 airTransfer = null;
                 stationScroll = Vector2.zero;
@@ -83,7 +83,7 @@ namespace Bushfire
                     if (bringTruck ? home != id : home == id) assignments.Add((kind, ordinal));
                 }
             }
-            Rect view = new(body.x, body.y + 60f, body.width, body.height - 90f);
+            Rect view = StationCardScrollRect(body);
             float width = view.width - 17f;
             float extra = HudLine * (products.Count + 5);
             float height = Mathf.Max(view.height, extra + assignments.Count * (StationCardHeight + HudGap));
@@ -123,6 +123,7 @@ namespace Bushfire
         {
             if (session.TryAssignAircraft(entry.kind, entry.ordinal, station, out stationNotice))
             {
+                ClearStationCardOrders();
                 airTransfer = null;
                 bringTruck = false;
             }
@@ -136,16 +137,16 @@ namespace Bushfire
                 if (aircraft.Kind == entry.kind && aircraft.FleetOrdinal == entry.ordinal) { craft = aircraft; break; }
             DrawFlat(card, HudPanelCardColor);
             Rect body = HudInset(card, 6f);
-            var image = new Rect(body.x, body.y, 68f, 66f);
+            Rect image = StationCardImageRect(body);
             UpgradeKind item = PlayerProfile.AircraftItem(entry.kind);
             DrawEquipmentImage(image, item);
-            Rect info = new(image.xMax + 6f, body.y, body.xMax - image.xMax - 6f, body.height);
+            Rect info = StationCardTextRect(body, image);
             HudLabel(HudRow(info, 0), craft?.Name ?? $"{AircraftName(entry.kind)} {entry.ordinal + 1}");
             int home = profile.AircraftStationOf(entry.kind, entry.ordinal);
             HudLabel(HudRow(info, 22f), home == 0 ? "배정 대기" : craft?.StatusText ?? "다음 편성에서 배치");
             var specs = EquipmentStats(item, craft);
             HudLabel(HudRow(info, 44f), specs.first);
-            HudLabel(HudRow(info, 66f), specs.second);
+            HudLabel(HudRow(info, 64f), specs.second);
             Rect last = HudRow(body, body.height - 22f, 22f);
             if (bringTruck)
             {
@@ -155,9 +156,9 @@ namespace Bushfire
             }
             bool live = craft != null && !craft.Lost;
             Rect commands = HudRow(body, body.height - 48f, 22f);
-            if (HudFunctionButton(HudColumn(commands, 0, 3), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(craft);
-            if (HudFunctionButton(HudColumn(commands, 1, 3), "선택", HudFunction.Command, live)) SelectHudUnit(craft);
-            if (HudFunctionButton(HudColumn(commands, 2, 3), "귀소", HudFunction.Command, CanReturnAircraft(craft, station)))
+            DrawStationCardSelection(card, body, commands.y, craft);
+            if (HudFunctionButton(HudColumn(commands, 0, 2), "위치 보기", HudFunction.Command, live)) ShowUnitLocation(craft);
+            if (HudFunctionButton(HudColumn(commands, 1, 2), "귀소", HudFunction.Command, CanReturnAircraft(craft, station)))
                 ReturnStationAircraft(craft, station);
             if (HudFunctionButton(last, "같은 종류 기지로 보내기", HudFunction.Assign))
             {

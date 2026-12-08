@@ -181,9 +181,15 @@ namespace Bushfire
                     if (ManagingStations && CancelStationSelection()) return true;
                     if (shopOpen) { CloseShop(); return true; }
                     if (messageArchiveOpen) { CloseMessageArchive(); return true; }
+                    if (stationCardOrderPending || checkedStationUnits.Count != 0)
+                    {
+                        ClearStationCardOrders();
+                        ResetMapPointer();
+                        return true;
+                    }
                     if (hudOrder != HudOrder.None) { SetHudOrder(HudOrder.None); return true; }
                     if (pendingTransfer >= 0) { pendingTransfer = -1; return true; }
-                    if (openedStation >= 0) { openedStation = -1; return true; }
+                    if (openedStation >= 0) { CloseHudStation(); return true; }
                     if (storedTruckListStation != null)
                     {
                         storedTruckListStation = null;

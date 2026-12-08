@@ -408,6 +408,7 @@ namespace Bushfire
 
         private void SetHudOrder(HudOrder order)
         {
+            stationCardOrderPending = false;
             sprayAimMode = false;
             hudOrder = order;
             ResetMapPointer();
@@ -415,6 +416,7 @@ namespace Bushfire
 
         private void ToggleSprayAim()
         {
+            stationCardOrderPending = false;
             hudOrder = HudOrder.None;
             if (!unitManager.HasTruckSelected && !sprayAimMode)
                 Debug.LogWarning("[명령] 살수하려면 먼저 소방차를 선택할 것.");
@@ -510,6 +512,7 @@ namespace Bushfire
         {
             FireStation station = HudStation(index);
             if (station == null) return;
+            ClearStationCardOrders();
             openedStation = index;
             pendingTransfer = upgradeTruck = -1;
             bringTruck = false;
@@ -585,7 +588,12 @@ namespace Bushfire
         {
             bool changed = AssignStationTruck(truck, station);
             stationNotice = shopMessage;
-            if (changed) { pendingTransfer = -1; bringTruck = false; }
+            if (changed)
+            {
+                ClearStationCardOrders();
+                pendingTransfer = -1;
+                bringTruck = false;
+            }
             return changed;
         }
 
