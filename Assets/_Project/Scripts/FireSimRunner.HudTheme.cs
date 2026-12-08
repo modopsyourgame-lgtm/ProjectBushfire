@@ -126,39 +126,45 @@ namespace Bushfire
             (UpgradeKind.MoveSpeed, "gauge.png", "속도계 — 이동 속도 개선"),
             (UpgradeKind.FirebreakSpeed, "shovel.png", "삽 — 방화선 작업 속도 개선"),
         };
-        private readonly Dictionary<UpgradeKind, Texture2D> upgradeIcons = new();
+        private readonly Dictionary<string, Texture2D> equipmentIcons = new();
         private static string UpgradeIconDirectory => System.IO.Path.Combine(Application.streamingAssetsPath, "EquipmentIcons");
 
         /// <summary>업그레이드 항목의 아이콘. 파일이 없거나 못 읽으면 null(모델 그림으로 대신 그린다). 검정 선 PNG라 어두운 배경에서 보이게 흰색으로 칠한다.</summary>
         private Texture2D UpgradeIcon(UpgradeKind kind)
         {
-            if (upgradeIcons.TryGetValue(kind, out Texture2D cached)) return cached;
-            Texture2D icon = null;
             foreach (var entry in UpgradeIconFiles)
+                if (entry.kind == kind) return EquipmentIcon(entry.file, 240);
+            return null;
+        }
+
+        private Texture2D EquipmentIcon(string file, byte brightness)
+        {
+            if (equipmentIcons.TryGetValue(file, out Texture2D cached)) return cached;
+            string path = System.IO.Path.Combine(UpgradeIconDirectory, file);
+            Texture2D icon = null;
+            if (System.IO.File.Exists(path))
             {
-                if (entry.kind != kind) continue;
-                string path = System.IO.Path.Combine(UpgradeIconDirectory, entry.file);
-                if (!System.IO.File.Exists(path)) break;
-                var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear };
+                var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true) {
+                    name = System.IO.Path.GetFileNameWithoutExtension(file),
+                    hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear };
                 if (texture.LoadImage(System.IO.File.ReadAllBytes(path), markNonReadable: false))
                 {
                     Color32[] pixels = texture.GetPixels32();
-                    for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(240, 240, 240, pixels[i].a);
+                    for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(brightness, brightness, brightness, pixels[i].a);
                     texture.SetPixels32(pixels);
                     texture.Apply(true);
                     icon = texture;
                 }
                 else Destroy(texture);
-                break;
             }
-            upgradeIcons[kind] = icon;
+            equipmentIcons[file] = icon;
             return icon;
         }
 
         private void DisposeUpgradeIcons()
         {
-            foreach (Texture2D icon in upgradeIcons.Values) if (icon != null) Destroy(icon);
-            upgradeIcons.Clear();
+            foreach (Texture2D icon in equipmentIcons.Values) if (icon != null) Destroy(icon);
+            equipmentIcons.Clear();
         }
 
         // ── 새 장비가 놓인 기지 알림 · 강조 ──────────────────────────

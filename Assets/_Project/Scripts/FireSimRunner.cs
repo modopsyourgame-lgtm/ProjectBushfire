@@ -111,7 +111,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -290,7 +290,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height"));
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons"));
             session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
@@ -413,6 +413,7 @@ namespace Bushfire
             float height = FramingHeight(pitch);
             Vector3 position = CameraPositionFor(cameraFocus, height, HorizontalSetback(height, pitch));
             gridRenderer.ViewZoomCells = zoomVisibleCells;
+            UpdateUnitIconVisibility(zoomVisibleCells);
             viewCamera.orthographic = false;
             viewCamera.fieldOfView = config.CameraFieldOfView;
             viewCamera.transform.SetPositionAndRotation(position, Quaternion.Euler(pitch, cameraYaw, 0f));
@@ -831,6 +832,7 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
+            DrawUnitIcons();
             if (selectionScreenBox.HasValue)
             {
                 Rect box = selectionScreenBox.Value;
@@ -2924,12 +2926,18 @@ namespace Bushfire
 
         private void ClickStationMap(Vector2 screen, Vector2 gui)
         {
+            if (TryPickUnitIcon(screen, trucksOnly: true, out Unit iconTruck))
+            {
+                for (int i = 0; i < unitManager.Trucks.Count; i++)
+                    if (unitManager.Trucks[i] == iconTruck) { SelectStationTruck(i); return; }
+            }
             int nearest = -1;
             float distance = StationTruckPickPixels * StationTruckPickPixels;
             for (int truck = 0; truck < unitManager.Trucks.Count; truck++)
             {
                 FireTruck unit = unitManager.Trucks[truck];
                 if (unit.Lost || unit.IsStored) continue;
+                if (UnitIconsVisible && !TryUnitIconRect(unit, out _)) continue;
                 if (!TryUnitScreenPoint(unit, out Vector2 point)) continue;
                 float square = (screen - point).sqrMagnitude;
                 if (square >= distance) continue;

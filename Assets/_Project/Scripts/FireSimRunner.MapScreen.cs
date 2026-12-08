@@ -18,17 +18,24 @@ namespace Bushfire
             if (!gridRenderer.TryBodyWorldCenter(unit, out Vector3 world)) return false;
             Vector3 pixel = viewCamera.WorldToScreenPoint(world);
             screen = pixel;
-            return pixel.z > viewCamera.nearClipPlane && viewCamera.pixelRect.Contains(screen);
+            return pixel.z > viewCamera.nearClipPlane && pixel.z < viewCamera.farClipPlane && viewCamera.pixelRect.Contains(screen);
         }
 
         private bool TrySelectUnitAtScreen(Vector2 screen)
         {
+            if (TryPickUnitIcon(screen, trucksOnly: false, out Unit iconUnit))
+            {
+                unitManager.SelectOnly(iconUnit);
+                return true;
+            }
             // Preserve the old pick radius and overlap cycling in units of cells, at the actual model depth.
             float DistanceInCells(Unit unit)
             {
+                if (UnitIconsVisible && !TryUnitIconRect(unit, out _)) return float.PositiveInfinity;
                 if (!gridRenderer.TryBodyWorldCenter(unit, out Vector3 world)) return float.PositiveInfinity;
                 Vector3 pixel = viewCamera.WorldToScreenPoint(world);
-                if (pixel.z <= viewCamera.nearClipPlane || !viewCamera.pixelRect.Contains(pixel)) return float.PositiveInfinity;
+                if (pixel.z <= viewCamera.nearClipPlane || pixel.z >= viewCamera.farClipPlane ||
+                    !viewCamera.pixelRect.Contains(pixel)) return float.PositiveInfinity;
                 Vector3 adjacent = viewCamera.WorldToScreenPoint(world + viewCamera.transform.right * config.CellSizeMeters);
                 return Vector2.Distance(screen, pixel) / Mathf.Max(.001f, adjacent.x - pixel.x);
             }
@@ -39,6 +46,12 @@ namespace Bushfire
         private void SelectUnitsInScreenBox(Vector2 from, Vector2 to)
         {
             Rect box = ScreenBox(from, to);
+            if (UnitIconsVisible)
+            {
+                Rect guiBox = new(box.x, Screen.height - box.yMax, box.width, box.height);
+                unitManager.SelectInBox(unit => TryUnitIconRect(unit, out Rect icon) && icon.Overlaps(guiBox));
+                return;
+            }
             unitManager.SelectInBox(unit => TryUnitScreenPoint(unit, out Vector2 screen) &&
                 screen.x >= box.xMin && screen.x <= box.xMax && screen.y >= box.yMin && screen.y <= box.yMax);
         }
@@ -49,12 +62,14 @@ namespace Bushfire
         private int labelFrame = -1;
         private Matrix4x4 labelProjection;
         private Rect dangerNoticeRect, ignitionNoticeRect;
-        private (int panel, bool candidates, bool archive, bool debug, int stations, UnitManager units) labelState;
+        private (int panel, bool candidates, bool archive, bool debug, int stations, UnitManager units,
+                 int visualRevision) labelState;
 
         private void LayoutStationLabels()
         {
             bool candidates = ManagingStations;
-            var state = (openedStation, candidates, messageArchiveOpen, showHudDebug, profile.Garages.Count, unitManager);
+            var state = (openedStation, candidates, messageArchiveOpen, showHudDebug, profile.Garages.Count, unitManager,
+                         gridRenderer.UnitVisualRevision);
             Matrix4x4 projection = viewCamera.projectionMatrix * viewCamera.worldToCameraMatrix;
             if (labelFrame == Time.frameCount && labelState.Equals(state) && labelProjection == projection) return;
             labelFrame = Time.frameCount;
@@ -94,6 +109,7 @@ namespace Bushfire
                 new Rect((Screen.width - 520f) * .5f, 12f, 520f, 26f * alerts + 14f), area);
             ignitionNoticeRect = mission.Phase == MissionPhase.Active && mission.ElapsedGameMinutes <= ignitionAlertGameMinutes
                 ? ReserveScreenRect(new Rect((Screen.width - 380f) * .5f, 92f, 380f, 52f), area) : default;
+            LayoutUnitIcons(area);
             AddStationLabel(unitManager.Station, StoredStationLabelWidth, area);
             if (candidates)
             {

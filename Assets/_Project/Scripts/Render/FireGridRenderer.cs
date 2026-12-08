@@ -167,6 +167,7 @@ namespace Bushfire.Render
 
         /// <summary>진단이 유닛 메시를 훑어볼 수 있게.</summary>
         public UnitModels UnitModels => unitModels;
+        internal int UnitVisualRevision { get; private set; }
 
         /// <summary>나무를 그릴 카메라. 보이는 범위만 그리려면 이게 있어야 한다.</summary>
         public Camera ViewCamera { get; set; }
@@ -382,6 +383,7 @@ namespace Bushfire.Render
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
+                UnitVisualRevision++;
                 lastDrawnExaggeration = bakedExaggeration;
                 unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
                 if (airSites != null)
