@@ -131,6 +131,9 @@ namespace Bushfire
                 return row * grid.Width + x;
             }
             int lowL = Plateau(32, 100f), highL = Plateau(40, 900f);
+            // 셀 고도를 바꿨으므로 첫 검사 단계가 현재 단계와 같아도 조명 캐시를 다시 만든다.
+            gridRenderer.RebuildTerrain();
+            contourMask = (bool[])render.GetField("contourMask", privateMember).GetValue(gridRenderer);
             foreach (int index in new[] { flatL, sunnyL, darkL, lowL, highL }) contourMask[index] = false;
             var spreads = new Dictionary<int, int>();
             var heightGaps = new Dictionary<int, int>();
