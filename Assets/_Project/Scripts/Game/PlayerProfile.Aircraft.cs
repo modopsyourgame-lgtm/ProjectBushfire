@@ -54,7 +54,18 @@ namespace Bushfire.Game
         }
 
         public bool StationAcceptsAircraft(int station, AircraftKind kind) =>
-            airStations.TryGetValue(station, out var facility) && facility == RequiredFacility(kind);
+            airStations.TryGetValue(station, out var facility) && facility.kind == (int)RequiredFacility(kind);
+
+        public bool HasWaitingAircraft(UpgradeKind facility)
+        {
+            foreach (AircraftKind kind in AircraftKinds)
+            {
+                if (RequiredFacility(kind) != facility) continue;
+                for (int ordinal = 0; ordinal < AircraftCount(kind); ordinal++)
+                    if (AircraftStationOf(kind, ordinal) == 0) return true;
+            }
+            return false;
+        }
 
         internal bool TryBuyAircraft(UpgradeKind item, int requestedStation, IReadOnlyList<FireStation> sites, out string message)
         {

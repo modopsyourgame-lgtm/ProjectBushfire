@@ -369,6 +369,7 @@ namespace Bushfire.Game
                     throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
                 if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
+                ValidateAirBases(snapshot.profile, candidate, candidateConfig);
                 ValidateStations(snapshot.profile, candidate, candidateConfig);
             }
             catch
@@ -403,7 +404,50 @@ namespace Bushfire.Game
             }
             RebuildForNewFire();
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
+            if (UsesAirBases)
+            {
+                foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })
+                {
+                    if (!Profile.HasWaitingAircraft(facility)) continue;
+                    if (notice.Length > 0) notice += " ";
+                    notice += $"배정할 {PlayerProfile.FacilityName(facility)} 자리가 없습니다. 항공기는 배정 대기 중입니다.";
+                }
+            }
             return new ApplyResult(false, notice);
+        }
+
+        private void ValidateAirBases(ProfileState state, FireGrid grid, SimConfig config)
+        {
+            if ((state.airStations?.Count ?? 0) == 0 && (state.aircraftHomes?.Count ?? 0) == 0) return;
+            var validationUnits = new UnitManager(grid, config);
+            var sites = validationUnits.GetAirSites(grid);
+            var owned = new Dictionary<int, FireStation>();
+            foreach (AirStationRecord record in state.airStations ?? new())
+            {
+                FireStation site = record == null ? null : sites.Find(candidate => candidate.AirStationId == record.id);
+                if (site == null || (int)site.FacilityItem != record.kind || site.Cell != record.cell ||
+                    !owned.TryAdd(site.AirStationId, site))
+                    throw new InvalidOperationException("저장한 항공 기지 위치나 종류가 유효하지 않습니다.");
+            }
+
+            var roster = new PlayerProfile(Catalog);
+            roster.ImportState(new ProfileState { levels = state.levels });
+            var seen = new HashSet<(AircraftKind, int)>();
+            var used = new Dictionary<int, int>();
+            foreach (AircraftHomeRecord record in state.aircraftHomes ?? new())
+            {
+                if (record == null || !Enum.IsDefined(typeof(AircraftKind), record.kind))
+                    throw new InvalidOperationException("저장한 항공기 종류가 유효하지 않습니다.");
+                AircraftKind kind = (AircraftKind)record.kind;
+                if (record.ordinal < 0 || record.ordinal >= roster.AircraftCount(kind) ||
+                    !seen.Add((kind, record.ordinal)) || !owned.TryGetValue(record.station, out FireStation site) ||
+                    site.FacilityItem != PlayerProfile.RequiredFacility(kind))
+                    throw new InvalidOperationException("저장한 항공기 배정이 유효하지 않습니다.");
+                used.TryGetValue(record.station, out int count);
+                if (count >= roster.AirStationCapacity(site.FacilityItem))
+                    throw new InvalidOperationException("저장한 항공 기지의 수용량을 초과합니다.");
+                used[record.station] = count + 1;
+            }
         }
 
         private void ValidateStations(ProfileState state, FireGrid grid, SimConfig config)

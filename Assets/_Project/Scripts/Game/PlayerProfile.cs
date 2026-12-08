@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
+using Bushfire.Units;
 
 namespace Bushfire.Game
 {
@@ -52,8 +53,18 @@ namespace Bushfire.Game
             LifetimePoints += points;
         }
 
-        public int LevelOf(UpgradeKind kind) => kind == UpgradeKind.GarageStation ? garages.Count
-            : levels.TryGetValue(kind, out int level) ? level : 0;
+        public int LevelOf(UpgradeKind kind)
+        {
+            if (kind == UpgradeKind.GarageStation) return garages.Count;
+            if (FireStation.IsFacilityItem(kind))
+            {
+                int count = 0;
+                foreach (AirStationRecord station in airStations.Values)
+                    if (station.kind == (int)kind) count++;
+                return count;
+            }
+            return levels.TryGetValue(kind, out int level) ? level : 0;
+        }
 
         /// <summary>
         /// 편성에 닿는 변경(구매 · 재배정 · 불러오기)이 있을 때마다 오른다. 저장하지 않는다 — 판 안의 유닛이 어느 편성으로 만들어졌는지
@@ -63,7 +74,9 @@ namespace Bushfire.Game
         public int FleetRevision { get; private set; }
 
         public IReadOnlyList<Vector2Int> Garages => garages;
-        private readonly Dictionary<int, UpgradeKind> airStations = new();
+        private readonly SortedDictionary<int, AirStationRecord> airStations = new();
+        public IEnumerable<int> OwnedAirStationIds => airStations.Keys;
+        public Vector2Int AirStationCell(int station) => airStations[station].cell;
         public bool HasAirStations => airStations.Count > 0;
         public bool OwnsAirStation(int station) => airStations.ContainsKey(station);
         public int AirStationCapacity(UpgradeKind kind) =>
@@ -169,7 +182,8 @@ namespace Bushfire.Game
                 return false;
             }
             if (!TryBuyItem(site.FacilityItem, out message)) return false;
-            airStations.Add(site.AirStationId, site.FacilityItem);
+            airStations.Add(site.AirStationId, new AirStationRecord
+                { id = site.AirStationId, kind = (int)site.FacilityItem, cell = site.Cell });
             AssignWaitingAircraft(site);
             return true;
         }
@@ -206,7 +220,7 @@ namespace Bushfire.Game
             Points -= price;
             SpentPoints += price;
             FleetRevision++;
-            if (kind != UpgradeKind.GarageStation) levels[kind] = level + 1;
+            if (!FireStation.IsFacilityItem(kind)) levels[kind] = level + 1;
 
             message = $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} " +
                       "(다음 화재부터 적용)";
@@ -229,6 +243,15 @@ namespace Bushfire.Game
                 truckStations = (int[])truckStations.Clone(),
             };
             state.levels = ExportLevels();
+            foreach (AirStationRecord station in airStations.Values)
+                state.airStations.Add(new AirStationRecord { id = station.id, kind = station.kind, cell = station.cell });
+            foreach (AircraftKind kind in AircraftKinds)
+                for (int ordinal = 0; ordinal < AircraftCount(kind); ordinal++)
+                {
+                    int home = AircraftStationOf(kind, ordinal);
+                    if (home != 0) state.aircraftHomes.Add(new AircraftHomeRecord
+                        { kind = (int)kind, ordinal = ordinal, station = home });
+                }
             return state;
         }
 
@@ -250,6 +273,12 @@ namespace Bushfire.Game
             garages.Clear();
             airStations.Clear();
             aircraftHomes.Clear();
+            if (state.airStations != null)
+                foreach (AirStationRecord station in state.airStations)
+                    airStations.Add(station.id, new AirStationRecord { id = station.id, kind = station.kind, cell = station.cell });
+            if (state.aircraftHomes != null)
+                foreach (AircraftHomeRecord assignment in state.aircraftHomes)
+                    aircraftHomes.Add(((AircraftKind)assignment.kind, assignment.ordinal), assignment.station);
             if (state.garages != null) garages.AddRange(state.garages);
             truckStations = state.truckStations != null ? (int[])state.truckStations.Clone() : Array.Empty<int>();
             if (state.levels == null) return;
@@ -258,7 +287,7 @@ namespace Bushfire.Game
                 if (entry == null || !Enum.IsDefined(typeof(UpgradeKind), entry.kind)) continue;
 
                 var kind = (UpgradeKind)entry.kind;
-                if (kind == UpgradeKind.GarageStation) continue;
+                if (FireStation.IsFacilityItem(kind)) continue;
                 int max = MaxLevelOf(kind);
                 int level = Mathf.Clamp(entry.level, 0, max);
                 if (level > 0) levels[kind] = level;
