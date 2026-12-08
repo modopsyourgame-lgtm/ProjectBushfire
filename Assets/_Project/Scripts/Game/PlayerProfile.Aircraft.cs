@@ -88,7 +88,7 @@ namespace Bushfire.Game
             if (selected == 0)
             {
                 string name = FacilityName(facility);
-                message = !hasFacility ? $"{name}이 필요합니다." :
+                message = !hasFacility ? (facility == UpgradeKind.HelipadStation ? "헬기장이 필요합니다." : "활주로가 필요합니다.") :
                     requestedStation != 0 && !StationAcceptsAircraft(requestedStation, kind)
                         ? $"{name}에만 배정할 수 있습니다." : $"{name}에 빈자리가 없습니다.";
                 return false;

@@ -116,7 +116,9 @@ namespace Bushfire
 
         private void OpenGarageCheck()
         {
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-garagecheck") < 0 ||
+            string[] args = Environment.GetCommandLineArgs();
+            bool airCheck = Array.IndexOf(args, "-aircheck") >= 0;
+            if ((!airCheck && Array.IndexOf(args, "-garagecheck") < 0) ||
                 string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok) return;
 
             var phase = (MissionPhase)titleSave.Snapshot.calendar.phase;
@@ -124,6 +126,12 @@ namespace Bushfire
 
             ContinueGame();
             if (shellMode != ShellMode.Playing) return;
+
+            if (airCheck && mission.Phase == MissionPhase.Standby)
+            {
+                Debug.Log($"[항공 기지 확인] {mission.Season.Year}년 차 발화 대기 · 일시정지 · 보유 {profile.Points:N0}점");
+                return;
+            }
 
             if (mission.Phase == MissionPhase.Report)
             {

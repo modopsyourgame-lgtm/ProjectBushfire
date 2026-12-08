@@ -66,6 +66,39 @@ namespace Bushfire.EditorTools
             (bool)typeof(GameSession).GetMethod("TryBuyAirStation", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(game, new object[] { id, null });
 
+        public static void WritePlaytestSaves()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int option = Array.IndexOf(args, "-air-check-dir");
+            if (option < 0 || option + 1 >= args.Length) return;
+            string directory = args[option + 1];
+            Directory.CreateDirectory(directory);
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>("Assets/_Project/Data/SimConfig.asset");
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            Write("ready.json", 1, FireStation.FirstAirStation + FireStation.HelipadSiteCount);
+            Write("no-base.json", 1, 0);
+            Write("helicopter.json", 4, FireStation.FirstAirStation);
+
+            void Write(string file, int year, int station)
+            {
+                using var game = new GameSession(config, catalog, 20261126, stationStorage: true, airBases: true);
+                game.Mission.Season.ImportState(Season.Fire, year, 0f);
+                game.SyncShopYear();
+                if (station != 0)
+                {
+                    game.Profile.Earn(game.Profile.PriceOf(year == 1 ? UpgradeKind.RunwayStation : UpgradeKind.HelipadStation));
+                    Require(BuyFacility(game, station), "확인용 항공 기지 구매");
+                }
+                game.Profile.Earn(60000);
+                string path = Path.Combine(directory, file);
+                File.WriteAllText(path, JsonUtility.ToJson(game.Capture(), true));
+                var loaded = SaveService.Parse(File.ReadAllText(path));
+                Require(loaded.Ok && loaded.Snapshot.version == 4 && loaded.Snapshot.profile.points == 60000 &&
+                    loaded.Snapshot.calendar.year == year && loaded.Snapshot.calendar.phase == (int)MissionPhase.Standby &&
+                    loaded.Snapshot.calendar.armed, $"확인용 저장 {file}");
+            }
+        }
+
         private static bool Refused(GameSession game, GameSnapshot snapshot)
         {
             try { game.Apply(snapshot, 0); return false; }

@@ -52,6 +52,7 @@ namespace Bushfire
             UpgradeKind.Lat => $"보유 {profile.LatCount:N0}대",
             UpgradeKind.Scooper => $"보유 {profile.ScooperCount:N0}대",
             UpgradeKind.GarageStation => $"보유 {profile.Garages.Count:N0}곳",
+            UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => $"보유 {profile.LevelOf(kind):N0}곳",
             _ => $"보유 단계 {profile.LevelOf(kind)}",
         };
 
@@ -229,7 +230,7 @@ namespace Bushfire
             }
             if (openedStation == 0 && !bringTruck)
                 foreach (Unit unit in unitManager.Units)
-                    if (unit is not FireTruck) roster.Add((-1, unit));
+                    if (HeadquartersPanelUnit(unit)) roster.Add((-1, unit));
 
             float width = view.width - 17f;
             float transferHeight = pendingTransfer >= 0 ? HudLine * (profile.Garages.Count + 1) : 0;
@@ -280,6 +281,8 @@ namespace Bushfire
                 if (!truck.Lost && !truck.IsStored && truck.StorageStation == station) return true;
             return false;
         }
+
+        private static bool HeadquartersPanelUnit(Unit unit) => unit is not FireTruck and not Aircraft { HomeStation: not null };
 
         private void DrawStationCard(Rect card, int truck, Unit unit, FireStation station)
         {

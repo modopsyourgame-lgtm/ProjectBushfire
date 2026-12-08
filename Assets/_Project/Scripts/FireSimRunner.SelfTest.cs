@@ -135,6 +135,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "air-bases")
+            {
+                yield return VerifyAirStationHud(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "continuous-flow")
             {
                 VerifyContinuousFlow(Check);
