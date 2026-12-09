@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Bushfire.Render;
 using Bushfire.Sim;
 using Bushfire.Units;
 using UnityEngine;
@@ -111,7 +112,7 @@ namespace Bushfire
                         Matrix4x4 inverse = placement.inverse;
                         Vector3 origin = inverse.MultiplyPoint3x4(sample.ray.origin);
                         Vector3 segment = inverse.MultiplyVector(sample.ray.direction * sample.length);
-                        if (!HitsTriangles(origin, segment, shape.vertices, shape.indices)) continue;
+                        if (!TreeScatter.HitsTreeTriangles(origin, segment, shape.vertices, shape.indices)) continue;
                         sample.tree = true;
                         samples[i] = sample;
                         break;
@@ -119,27 +120,6 @@ namespace Bushfire
                 }
             }
 
-            // Möller–Trumbore. 로컬 구간의 t는 0..1이므로 비균등 스케일에도 표본 뒤의 나무가 세어지지 않는다.
-            private static bool HitsTriangles(Vector3 origin, Vector3 segment, Vector3[] vertices, int[] indices)
-            {
-                for (int i = 0; i < indices.Length; i += 3)
-                {
-                    Vector3 a = vertices[indices[i]];
-                    Vector3 ab = vertices[indices[i + 1]] - a, ac = vertices[indices[i + 2]] - a;
-                    Vector3 p = Vector3.Cross(segment, ac);
-                    float det = Vector3.Dot(ab, p);
-                    if (det <= .0000001f) continue;  // 나무 재질의 뒷면 컬링
-                    Vector3 offset = origin - a;
-                    float u = Vector3.Dot(offset, p);
-                    if (u < 0f || u > det) continue;
-                    Vector3 q = Vector3.Cross(offset, ab);
-                    float v = Vector3.Dot(segment, q);
-                    if (v < 0f || u + v > det) continue;
-                    float t = Vector3.Dot(ac, q);
-                    if (t >= 0f && t < det) return true;
-                }
-                return false;
-            }
         }
     }
 }

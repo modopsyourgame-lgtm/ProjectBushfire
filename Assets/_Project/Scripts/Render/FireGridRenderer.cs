@@ -13,7 +13,7 @@ namespace Bushfire.Render
     /// 시뮬을 읽기만 하고 쓰지 않는다.
     /// </summary>
     [RequireComponent(typeof(MeshRenderer))]
-    public class FireGridRenderer : MonoBehaviour
+    public partial class FireGridRenderer : MonoBehaviour
     {
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
         private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
@@ -392,6 +392,8 @@ namespace Bushfire.Render
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
 
+            DrawUnitReadability();
+
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
             {
@@ -414,7 +416,7 @@ namespace Bushfire.Render
             bool hasRect = TryVisibleCellRect(ViewCamera,
                                               out int rx0, out int ry0, out int rx1, out int ry1);
             trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
-                       hasRect, rx0, ry0, rx1, ry1);
+                       hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
             }
 
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto()) overlayLines.End();

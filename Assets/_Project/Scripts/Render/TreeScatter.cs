@@ -20,7 +20,7 @@ namespace Bushfire.Render
     /// Random을 쓰면 프레임마다 흔들리고, 셀 단위로 캐시하면 그 캐시가
     /// 곧 렌더 레이어가 들고 있는 상태가 된다.
     /// </summary>
-    public class TreeScatter
+    public partial class TreeScatter
     {
         /// <summary>
         /// 인스턴싱 한 번에 넘기는 최대 그루 수. 플랫폼별 상한이 1023이라
@@ -212,6 +212,7 @@ namespace Bushfire.Render
 
             public Matrix4x4[] matrices = System.Array.Empty<Matrix4x4>();
             public int count;
+            public List<int> occludedInstances;
 
             public void Reset() => count = 0;
 
@@ -238,6 +239,8 @@ namespace Bushfire.Render
 
             public ChunkGroup[] groups;
             public int treeCount;
+            public CellTreeRange[] treeRanges;
+            public List<TreePlacement> placements;
 
             /// <summary>다시 만들어야 하는가. 안쪽 셀이 실제로 변했을 때만 선다.</summary>
             public bool dirty = true;
@@ -346,7 +349,7 @@ namespace Bushfire.Render
             {
                 for (int cx = 0; cx < chunksX; cx++)
                 {
-                    chunks[cy * chunksX + cx] = new Chunk
+                    var chunk = new Chunk
                     {
                         groups = new ChunkGroup[groupCount],
                         minX = cx * chunkCells,
@@ -354,6 +357,9 @@ namespace Bushfire.Render
                         maxX = Mathf.Min(grid.Width - 1, (cx + 1) * chunkCells - 1),
                         maxY = Mathf.Min(grid.Height - 1, (cy + 1) * chunkCells - 1),
                     };
+                    chunk.treeRanges = new CellTreeRange[(chunk.maxX - chunk.minX + 1) * (chunk.maxY - chunk.minY + 1)];
+                    chunk.placements = new List<TreePlacement>();
+                    chunks[cy * chunksX + cx] = chunk;
                 }
             }
             RefreshChunkBounds();
@@ -459,11 +465,13 @@ namespace Bushfire.Render
                 if (kind?.fuel == null) continue;
                 kindByFuel[kind.fuel] = kind;
                 tallestTree = Mathf.Max(tallestTree, kind.heightMeters * (1f + kind.heightJitter));
-                canopyReach = Mathf.Max(canopyReach, kind.canopyRadiusMeters * (1f + kind.heightJitter) * 2f);
+                float reach = Mathf.Max(kind.canopyRadiusMeters * 2f, kind.trunkRadiusMeters) * (1f + kind.heightJitter);
+                canopyReach = Mathf.Max(canopyReach, reach);
             }
 
             EnsureMeshes();
             EnsureMaterials();
+            fadeTemplate = Resources.Load<Material>("TreeOcclusionFade");
             BuildChunkGrid();
         }
 
@@ -479,6 +487,7 @@ namespace Bushfire.Render
             if (canopyMaterials != null)
                 foreach (Material material in canopyMaterials) Release(material);
 
+            DisposeOcclusion();
             cylinderMesh = sphereMesh = null;
             coneMeshes = null;
             trunkMaterial = blobMaterial = null;
@@ -603,7 +612,8 @@ namespace Bushfire.Render
         /// 거기서 받아 오는 것이 맞다 — 두 곳에서 따로 계산하면 또 갈린다.
         /// </param>
         public void Draw(Camera camera, float deltaTime, float zoomCells,
-                         bool hasRect, int rectMinX, int rectMinY, int rectMaxX, int rectMaxY)
+                         bool hasRect, int rectMinX, int rectMinY, int rectMaxX, int rectMaxY,
+                         IReadOnlyList<Vector3> occlusionTargets = null)
         {
             DrawnTrees = 0;
             DrawnInstances = 0;
@@ -613,6 +623,7 @@ namespace Bushfire.Render
             RebuiltChunks = 0;
             VisibleChunks = 0;
             Active = false;
+            ClearOcclusion();
 
             if (!Enabled || camera == null || !Ready) return;
 
@@ -653,6 +664,12 @@ namespace Bushfire.Render
             int c0y = Mathf.Clamp(rectMinY / chunkCells, 0, chunksY - 1);
             int c1y = Mathf.Clamp(rectMaxY / chunkCells, 0, chunksY - 1);
 
+            if (OcclusionFadeEnabled && fadeTemplate != null && occlusionTargets != null && occlusionTargets.Count > 0)
+            {
+                using (occlusionMarker.Auto())
+                    PrepareOcclusionRays(camera, occlusionTargets);
+            }
+
             for (int cy = c0y; cy <= c1y; cy++)
             {
                 for (int cx = c0x; cx <= c1x; cx++)
@@ -686,6 +703,12 @@ namespace Bushfire.Render
                     {
                         RebuildChunk(chunk);
                         RebuiltChunks++;
+                    }
+
+                    if (occlusionRays.Count > 0 && chunk.treeCount > 0)
+                    {
+                        using (occlusionMarker.Auto())
+                            FindOccludedTrees(chunk);
                     }
 
                     SubmitChunk(chunk, camera);
@@ -752,6 +775,8 @@ namespace Bushfire.Render
         private void RebuildChunk(Chunk chunk)
         {
             foreach (ChunkGroup group in chunk.groups) group?.Reset();
+            chunk.placements?.Clear();
+            if (chunk.treeRanges != null) Array.Clear(chunk.treeRanges, 0, chunk.treeRanges.Length);
             chunk.treeCount = 0;
             chunk.builtBand = chunk.band;
 
@@ -786,8 +811,9 @@ namespace Bushfire.Render
         {
             DrawnTrees += chunk.treeCount;
 
-            foreach (ChunkGroup group in chunk.groups)
+            for (int groupIndex = 0; groupIndex < chunk.groups.Length; groupIndex++)
             {
+                ChunkGroup group = chunk.groups[groupIndex];
                 if (group == null || group.count == 0) continue;
 
                 DrawnInstances += group.count;
@@ -804,14 +830,12 @@ namespace Bushfire.Render
                     worldBounds = chunk.bounds,
                 };
 
-                // 배열은 그대로 두고 구간만 바꿔 넘긴다. 복사하지 않는다.
-                for (int offset = 0; offset < group.count; offset += BatchSize)
+                if (group.occludedInstances is { Count: > 0 })
                 {
-                    int slice = Mathf.Min(BatchSize, group.count - offset);
-                    Graphics.RenderMeshInstanced(parameters, group.mesh, 0,
-                                                 group.matrices, slice, offset);
-                    DrawCalls++;
+                    using (occlusionMarker.Auto())
+                        SubmitOcclusionGroup(parameters, group, groupIndex);
                 }
+                else SubmitInstances(parameters, group.mesh, group.matrices, group.count);
             }
         }
 
@@ -848,6 +872,7 @@ namespace Bushfire.Render
             DrawCalls = 0;
             TrianglesSubmitted = 0;
             ContentHash = 0UL;
+            ClearOcclusion();
             if (!Ready) return 0;
 
             // 그룹 배열은 변이 수에 따라 커진다. 벤치용 임시 청크도 같은 크기여야 한다.
@@ -888,6 +913,7 @@ namespace Bushfire.Render
             // 유칼립투스만 그루마다 변이를 골라 쓴다.
             ChunkGroup blobGroup = sphereCanopy ? GroupFor(chunk, GroupBlob) : null;
             int variants = coneMeshes?.Length ?? 1;
+            int cellStart = chunk.placements?.Count ?? 0;
 
             for (int i = 0; i < kind.treesPerCell; i++)
             {
@@ -935,8 +961,10 @@ namespace Bushfire.Render
 
                 chunk.treeCount++;
 
+                int trunkIndex = -1;
                 if (trunkHeight > 0.01f)
                 {
+                    trunkIndex = trunkGroup.count;
                     float trunkDiameter = kind.trunkRadiusMeters * 2f * radiusScale;
                     Push(trunkGroup, basePoint.x, basePoint.y + trunkHeight * 0.5f, basePoint.z,
                          sin, cos, trunkDiameter, trunkHeight * 0.5f, trunkDiameter);
@@ -950,25 +978,19 @@ namespace Bushfire.Render
                     ? basePoint.y + trunkHeight + canopyHeight * 0.5f
                     : basePoint.y + trunkHeight;
 
-                if (sphereCanopy)
-                {
-                    Push(blobGroup, basePoint.x, canopyY, basePoint.z,
-                         sin, cos, canopyDiameter, canopyHeight, canopyDiameter);
-                    continue;
-                }
-
-                // 변이 번호. 같은 해시에서 나오므로 그루마다 늘 같은 변이가 붙는다.
-                int variant = (int)(((h >> 30) ^ (h >> 12)) % (uint)variants);
-
-                // 수관을 원이 아니라 타원으로 눌러 놓는다. 회전(yaw)이 이미 그루마다
-                // 다르므로 눌린 방향도 같이 흩어진다 — 삼각형을 하나도 안 늘리고
-                // 위에서 본 윤곽을 흩는 가장 싼 방법이다.
-                float squash = 0.85f + ((h >> 6) & 0x1Fu) * (0.30f / 31f);
-
-                Push(GroupFor(chunk, GroupConeFirst + variant),
-                     basePoint.x, canopyY, basePoint.z, sin, cos,
+                // 변이와 타원 비율은 같은 해시에서 나와 재생성해도 그대로다.
+                int canopyGroupIndex = sphereCanopy
+                    ? GroupBlob
+                    : GroupConeFirst + (int)(((h >> 30) ^ (h >> 12)) % (uint)variants);
+                float squash = sphereCanopy ? 1f : 0.85f + ((h >> 6) & 0x1Fu) * (0.30f / 31f);
+                ChunkGroup canopyGroup = blobGroup ?? GroupFor(chunk, canopyGroupIndex);
+                chunk.placements?.Add(new TreePlacement(i, trunkIndex, canopyGroupIndex, canopyGroup.count));
+                Push(canopyGroup, basePoint.x, canopyY, basePoint.z, sin, cos,
                      canopyDiameter * squash, canopyHeight, canopyDiameter / squash);
             }
+
+            if (chunk.treeRanges != null)
+                chunk.treeRanges[LocalCellIndex(chunk, x, y)] = new CellTreeRange(cellStart, chunk.placements.Count);
         }
 
         /// <summary>

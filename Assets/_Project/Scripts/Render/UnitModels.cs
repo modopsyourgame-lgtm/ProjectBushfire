@@ -237,6 +237,42 @@ namespace Bushfire.Render
         private readonly List<DrawRecord> groundDraws = new();
         private readonly List<DrawRecord> airDraws = new();
 
+        public const int OccludedOutlineWidthPixels = 2;
+
+        private readonly UnitOutlineRendererFeature.Frame outlineFrame = new();
+
+        /// <summary>이번 프레임의 모델 중 가림 판정을 받은 장비의 외곽선을 그린다.</summary>
+        public int DrawOccludedOutlines(HashSet<Unit> units, Camera camera)
+        {
+            outlineFrame.Clear();
+            if (!Ready || camera == null || units.Count == 0) return 0;
+
+            CollectOutlineParts(groundDraws, units, camera);
+            CollectOutlineParts(airDraws, units, camera);
+            if (outlineFrame.Count > 0) outlineFrame.Submit(camera, palette.UnitShadowColor);
+            return outlineFrame.Count;
+        }
+
+        private void CollectOutlineParts(List<DrawRecord> draws, HashSet<Unit> units, Camera camera)
+        {
+            foreach (DrawRecord draw in draws)
+            {
+                // 탑승 표식과 물보라는 장비 몸통의 실루엣을 이루지 않는다.
+                if (!units.Contains(draw.unit) || draw.material == helmetMaterial ||
+                    draw.material == splashMaterial) continue;
+
+                Color32 color = draw.unit switch
+                {
+                    FireTruck => palette.FireTruckColor,
+                    Bulldozer => palette.BulldozerColor,
+                    CrewSquad => palette.CrewSquadColor,
+                    Aircraft { IsScooper: true } => palette.ScooperColor,
+                    _ => palette.AircraftColor,
+                };
+                outlineFrame.Add(draw, camera, color);
+            }
+        }
+
         /// <summary>직전 <see cref="DrawGroundUnits"/>가 넘긴 그리기 전부.</summary>
         public IReadOnlyList<DrawRecord> LastGroundDraws => groundDraws;
 
@@ -572,6 +608,7 @@ namespace Bushfire.Render
         /// </summary>
         public void Dispose()
         {
+            outlineFrame.Clear();
             foreach (RenderTexture thumbnail in equipmentThumbnails.Values)
                 if (thumbnail != null) { thumbnail.Release(); Release(thumbnail); }
             equipmentThumbnails.Clear();

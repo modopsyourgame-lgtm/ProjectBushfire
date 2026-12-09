@@ -630,6 +630,7 @@ namespace Bushfire
             gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
                 ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
             gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
+            gridRenderer.ShowOverviewUnitIcons = UnitIconsVisible;
             gridRenderer.Refresh();
         }
 
