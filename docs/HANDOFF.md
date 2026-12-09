@@ -34,7 +34,7 @@
 ## 1. 지금 상태 (2026-12-10 · 갱신하는 칸)
 
 - 입체 불·불빛·검은 연기 기둥 [PR #13](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/13)은 2026-12-10 KST에 main `9aca7e6`으로 머지됐다. 숲 솎기는 12셀이다.
-- 다듬기 1차 브랜치는 `codex/polish-1`이다. 기지 카드, Shift 추가 선택, 지형 색과 불길·연기 밑동을 다듬었다. Windows에서 38,083셀 화재의 추가 비용은 확대별 3회 중앙값 중 최고 2.025ms, 자연 발화 5회의 최장 프레임은 21.209ms였다. 저장 형식은 4, 셀 추적 해시는 PR #13과 같다. [성능 측정과 전후 캡처](validation/FIRE_APPEARANCE.md)
+- 다듬기 1차 브랜치 `codex/polish-1`을 푸시했으며 main 대상 초안 [PR #14](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/14)가 열려 있다. 기지 카드, Shift 추가 선택, 지형 색과 불길·연기 밑동을 다듬었다. Windows에서 38,083셀 화재의 추가 비용은 확대별 3회 중앙값 중 최고 2.025ms, 자연 발화 5회의 최장 프레임은 21.209ms였다. 저장 형식은 4, 셀 추적 해시는 PR #13과 같다. [성능 측정과 전후 캡처](validation/FIRE_APPEARANCE.md)
 - 확인용 실행기는 `Builds/WindowsPolish1_6000.3.21/GarageQuickCheck/GarageQuickCheck.cmd`다. 숲·관목·초지 경계 (128, 93)의 2,067셀 화재에서 일시정지로 열리며 Space로 재개하고 휠로 확대한다. `ignition`을 붙이면 발화 대기에서 시작한다.
 
 ## 2. 프로젝트 · 환경 · 역할 분담
@@ -292,7 +292,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-10 | Codex | 기지 카드·Shift 선택·지형 색·불길과 연기 밑동을 다듬고, 38,083셀 비용과 Windows 자연 발화 5회 및 셀 동일성을 확인했다. | `c743a5d` · `0c434b6` · `82cef07` · `2232470` · `183a145` | 새 실행기 플레이 확인 | — |
+| 2026-12-10 | Codex | 기지 카드·Shift 선택·지형 색·불길과 연기 밑동을 다듬고, 38,083셀 비용과 Windows 자연 발화 5회 및 셀 동일성을 확인했다. | `c743a5d` · `0c434b6` · `82cef07` · `2232470` · `183a145` · [PR #14](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/14) | 새 실행기 플레이 확인 후 사용자 머지 | — |
 | 2026-12-10 | Codex | 입체 불꽃·불빛·검은 연기 기둥을 적용하고, 새 검사의 수정 전 실패와 최종 Windows 빌드의 비용·발화·셀 동일성을 검증했다. | `a8d5651` · `0778168` · `9820504` | 새 실행기 플레이 확인 | — |
 | 2026-12-09 | Codex | 칸별 불기둥·그을린 수관 및 그루터기·살수 증기·풍향 연기를 적용하고 대형 화재 비용 세 번 및 자연 발화 다섯 번을 검증했다. | `a9ff957` · `b04a6d2` · `53e07b0` · `90d3493` | 새 실행기로 플레이 확인 | — |
 | 2026-12-09 | Codex | 사용자 플레이 결과에 따라 솎기 시작 거리를 12셀로 복원하고 반복 측정 기준을 기록했다. 컴파일·Validate Assets·형식 4 왕복·셀 동일성 통과(`Logs/Forest12Revert/`). | `0cf2309` · [PR #11](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/11) | 사용자 머지 | — |
