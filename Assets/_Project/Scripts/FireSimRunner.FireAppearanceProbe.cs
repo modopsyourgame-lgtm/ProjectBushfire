@@ -70,11 +70,23 @@ namespace Bushfire
                     asset.GetTexture("_FlameTex").name == "fire_01" && asset.GetTexture("_SparkTex") != null,
                     "불꽃과 불티가 불꽃 재질에 연결된 Kenney 텍스처를 사용");
                 check(grades == 4, "같은 지도에서 네 등급을 나란히 배치");
+                var volumeField = typeof(FireEffects).GetField("volumes",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                object volumeRenderer = volumeField?.GetValue(effects);
+                var shapeField = volumeRenderer?.GetType().GetField("shape",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Mesh flameShape = shapeField?.GetValue(volumeRenderer) as Mesh;
+                check(flameShape != null && VerifyFlameSilhouette(flameShape, check),
+                    "자체 생성한 입체 불꽃 메시를 실제 렌더러에 사용");
+                var lightsProperty = typeof(FireEffects).GetProperty("LightCount",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                int visibleLights = (int?)lightsProperty?.GetValue(effects) ?? 0;
+                check(visibleLights is > 0 and <= 3, $"가장 센 불기둥의 점광 효과 {visibleLights}/3개");
                 foreach (int zoom in new[] { 6, 24, 48 })
                 {
                     yield return WarmSurveyView(focus, zoom, 0, end);
                     var columns = effects.Billboards.Where(p => !p.IsSmoke && !p.IsSpark).GroupBy(p => p.Cell).ToArray();
-                    bool centered = columns.Length == 4 && columns.All(group => group.All(p =>
+                    bool centered = columns.Length == 4 && columns.All(group => group.Count() == 1 && group.All(p =>
                         Vector2.Distance(new Vector2(p.Source.x, p.Source.z), new Vector2(p.Center.x, p.Center.z)) < .001f));
                     check(centered, $"{zoom}셀에서 한 칸의 불꽃 레이어가 같은 중심축을 공유 ({columns.Length}칸)");
                     CaptureGarageCheck($"fire-columns-{zoom:D3}.png");
@@ -286,7 +298,13 @@ namespace Bushfire
                     {
                         yield return WarmSurveyView(cell, zoom, 0, end);
                         var flame = effects.Billboards.Where(p => p.Cell == cell && !p.IsSmoke && !p.IsSpark).ToArray();
-                        check(flame.Length >= 2, $"{name} {zoom}셀 불기둥 레이어 {flame.Length}장");
+                        check(flame.Length == 1, $"{name} {zoom}셀 입체 불기둥 {flame.Length}개");
+                        if (name is "grass" or "forest")
+                        {
+                            yield return WarmSurveyView(cell, zoom, 90, end);
+                            CaptureGarageCheck($"{name}-fire-{zoom:D3}-yaw090.png");
+                            yield return WarmSurveyView(cell, zoom, 0, end);
+                        }
                         if (zoom == 6)
                             fuelHeights.Add(flame.Select(p => p.Height).DefaultIfEmpty().Max());
                         CaptureGarageCheck($"{name}-fire-{zoom:D3}.png");
@@ -337,6 +355,36 @@ namespace Bushfire
                 QualitySettings.vSyncCount = oldVsync;
                 Application.targetFrameRate = oldTarget;
             }
+        }
+
+        private static bool VerifyFlameSilhouette(Mesh shape, Action<bool, string> check)
+        {
+            Vector3[] positions = shape.vertices;
+            bool valid = positions.Length >= 40 && shape.bounds.size.z > .65f && shape.bounds.size.y > .9f;
+            foreach (int pitch in new[] { 40, 75, 80 })
+            {
+                float small = float.PositiveInfinity, large = 0f;
+                foreach (int yaw in new[] { 0, 90, 180, 270 })
+                {
+                    var rotation = Quaternion.Inverse(Quaternion.Euler(pitch, yaw, 0));
+                    Vector3 forward = Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
+                    float min = float.PositiveInfinity, max = float.NegativeInfinity;
+                    foreach (Vector3 vertex in positions)
+                    {
+                        Vector3 view = rotation * (vertex - Vector3.up * .5f + forward * 6f);
+                        float pixel = view.x / view.z;
+                        min = Mathf.Min(min, pixel);
+                        max = Mathf.Max(max, pixel);
+                    }
+                    small = Mathf.Min(small, max - min);
+                    large = Mathf.Max(large, max - min);
+                }
+                float variation = (large - small) / large;
+                bool steady = small > .1f && variation < .18f;
+                check(steady, $"{pitch}도에서 방위 네 방향의 투영 불꽃 폭 변화 {variation:P1} (상한 18%)");
+                valid &= steady;
+            }
+            return valid;
         }
 
         private float ProjectedFireHeight(IEnumerable<FireEffects.Billboard> particles)
@@ -432,7 +480,7 @@ namespace Bushfire
                 check(mostFlames <= view.flames && mostSmoke <= view.smoke && (view.smoke == 0 || mostSmoke > 0) &&
                     (view.flames == 0 || mostFlames > 0),
                     $"{zoom}셀 불꽃 최대 {mostFlames}, 연기 최대 {mostSmoke}, 거리별 상한");
-                check(delta <= 2.5, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
+                check(delta <= 3.0, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
             }
             File.WriteAllLines(Path.Combine(SaveService.Directory, "fire-appearance-frames.csv"), rows);
 

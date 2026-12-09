@@ -45,6 +45,7 @@ namespace Bushfire.Render
                     fireGroundMaterial.SetTexture("_Mask", fireGroundMask);
                     fireGroundMaterial.SetColor("_Ember", palette.EmberColor);
                     fireGroundMaterial.SetColor("_Char", palette.CharColor);
+                    fireGroundMaterial.SetColor("_GlowColor", palette.FireEdgeColor);
                 }
             }
             if (fireGroundPixels != null) Array.Clear(fireGroundPixels, 0, fireGroundPixels.Length);
@@ -69,6 +70,26 @@ namespace Bushfire.Render
 
         internal static float GroundFireLightAt(float time, float phase) =>
             .95f + .035f * Mathf.Sin(time * 13f + phase) + .015f * Mathf.Sin(time * 21f - phase * 2f);
+
+        private void PaintFireLight()
+        {
+            const int radius = 3;
+            for (int i = 0; i < fireEffects.LightCount; i++)
+            {
+                FireEffects.FireLight lamp = fireEffects.LightAt(i);
+                float luminance = 235f * lamp.Strength * lamp.Flicker;
+                for (int y = Mathf.Max(lamp.Cell.y - radius, 0); y <= Mathf.Min(lamp.Cell.y + radius, grid.Height - 1); y++)
+                for (int x = Mathf.Max(lamp.Cell.x - radius, 0); x <= Mathf.Min(lamp.Cell.x + radius, grid.Width - 1); x++)
+                {
+                    int dx = x - lamp.Cell.x;
+                    int dy = y - lamp.Cell.y;
+                    float falloff = Mathf.Clamp01(1f - (dx * dx + dy * dy) / (float)(radius * radius));
+                    int index = y * grid.Width + x;
+                    byte glow = (byte)Mathf.RoundToInt(luminance * falloff * falloff);
+                    fireGroundPixels[index].a = Math.Max(fireGroundPixels[index].a, glow);
+                }
+            }
+        }
 
         private void DrawFireGround()
         {

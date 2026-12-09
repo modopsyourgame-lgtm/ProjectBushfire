@@ -506,7 +506,7 @@ namespace Bushfire.Render
                     {
                         drawGroundFire = true;
                         fireGroundPixels[index] = new Color32(hasFlame ? GroundFireCoverage(index) : (byte)0,
-                            charred || residual ? (byte)255 : (byte)0, (byte)Mathf.RoundToInt(strength * 255f), 255);
+                            charred || residual ? (byte)255 : (byte)0, (byte)Mathf.RoundToInt(strength * 255f), 0);
                     }
                     if (inFireView && hasFlame)
                     {
@@ -541,9 +541,13 @@ namespace Bushfire.Render
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
-            if (drawGroundFire && terrainMesh != null) DrawFireGround();
-            trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
             if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
+            if (drawGroundFire && terrainMesh != null)
+            {
+                PaintFireLight();
+                DrawFireGround();
+            }
+            trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
         }
 
         private static Color32 ShadeTerrain(Color32 color, float light)

@@ -69,12 +69,12 @@ Shader "Bushfire/Tree Occlusion Fade"
                     float2 uv = mul(_TreeWorldToGrid, float4(originWS, 1)).xz * _TreeMapScale.xy;
                     int2 maskSize = int2(_TreeMapScale.zw);
                     // Sample one cell for the entire instance so a crossing branch belongs to its trunk.
-                    half2 damage = LOAD_TEXTURE2D(_TreeFireMask, clamp(int2(uv * maskSize), 0, maskSize - 1)).gb;
+                    half3 damage = LOAD_TEXTURE2D(_TreeFireMask, clamp(int2(uv * maskSize), 0, maskSize - 1)).gba;
                     half strength = saturate(damage.y * 1.66h);
                     half soot = max(damage.x, strength * .92h);
                     color.rgb = lerp(color.rgb, _TreeChar.rgb * .54h, soot);
                     half rim = 1.h - abs(dot(normalize(input.normalWS), normalize(GetWorldSpaceViewDir(originWS))));
-                    color.rgb += _TreeEmber.rgb * (rim * rim * strength * .23h * (1.h - damage.x));
+                    color.rgb += _TreeEmber.rgb * (rim * rim * strength * .23h * (1.h - damage.x) + damage.z * .31h);
                 }
             }
             ENDHLSL

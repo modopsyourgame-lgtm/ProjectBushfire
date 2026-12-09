@@ -16,6 +16,7 @@ namespace Bushfire.Render
         private const int MaxFlames = 144;
         private const int MaxSmoke = 24;
         private const int MaxVapor = 14;
+        private const int MaxLights = 3;
         private const int MaxBillboards = MaxFlames + MaxSmoke + MaxVapor;
         private const float Tau = 2f * Mathf.PI;
         private const float WindSpeedAtFullDrift = 100f;
@@ -63,6 +64,7 @@ namespace Bushfire.Render
             public readonly FireIntensityGrade Grade;
             public readonly bool IsSmoke;
             public readonly bool IsSpark;
+            public readonly bool IsVolume;
             public readonly Vector3 Source;
             public readonly Vector3 Center;
             public readonly Vector3 Right;
@@ -79,11 +81,12 @@ namespace Bushfire.Render
 
             public Billboard(FireIntensityGrade grade, bool isSmoke, Vector3 source, Vector3 center,
                              Vector3 right, Vector3 up, Vector2Int cell, float width, float height,
-                             float alpha, Color32 tint, float seed, float phase, Vector3 windOffset, float depth, bool isSpark = false)
+                             float alpha, Color32 tint, float seed, float phase, Vector3 windOffset, float depth, bool isSpark = false, bool isVolume = false)
             {
                 Grade = grade;
                 IsSmoke = isSmoke;
                 IsSpark = isSpark;
+                IsVolume = isVolume;
                 Source = source;
                 Center = center;
                 Right = right;
@@ -133,6 +136,25 @@ namespace Bushfire.Render
             }
         }
 
+        internal readonly struct FireLight
+        {
+            public readonly Vector2Int Cell;
+            public readonly float Strength;
+            public readonly float Flicker;
+
+            public FireLight(Vector2Int cell, float strength, float flicker)
+            {
+                Cell = cell;
+                Strength = strength;
+                Flicker = flicker;
+            }
+        }
+
+        private readonly FireVolumes volumes = new(MaxFlames);
+        private readonly FireLight[] lights = new FireLight[MaxLights];
+        internal int LightCount { get; private set; }
+        internal FireLight LightAt(int index) => lights[index];
+
         private readonly List<Candidate> candidates = new(2048);
         private int[] groupWinners = Array.Empty<int>();
         private int groupColumns;
@@ -143,7 +165,7 @@ namespace Bushfire.Render
         private readonly Measurement[] flameStats = new Measurement[4];
         private readonly Measurement[] smokeStats = new Measurement[4];
         private Color flameLight, flameEdge;
-        private Texture2D flameTexture, smokeTexture;
+        private Texture2D smokeTexture;
         private Camera camera;
         private Material material;
         private Mesh mesh;
@@ -206,10 +228,8 @@ namespace Bushfire.Render
                 return;
             }
 
-            flameTexture = material.GetTexture("_FlameTex") as Texture2D;
             smokeTexture = material.GetTexture("_SmokeTex") as Texture2D;
-            if (flameTexture == null || material.GetTexture("_SparkTex") == null || smokeTexture == null ||
-                !flameTexture.isReadable || !smokeTexture.isReadable)
+            if (material.GetTexture("_SparkTex") == null || smokeTexture == null || !smokeTexture.isReadable)
             {
                 Debug.LogError("[FireEffects] Kenney fire, spark or smoke texture is missing.");
                 material = null;
@@ -242,6 +262,8 @@ namespace Bushfire.Render
             candidates.Clear();
             billboards.Clear();
             vapors.Clear();
+            volumes.Clear();
+            LightCount = 0;
             Array.Clear(flameStats, 0, flameStats.Length);
             Array.Clear(smokeStats, 0, smokeStats.Length);
             FlameCount = 0;
@@ -344,6 +366,7 @@ namespace Bushfire.Render
                     WriteQuad(0, warm);
                     Submit(1, new Bounds(center, Vector3.one), layer);
                 }
+                volumes.Draw(camera, layer, flameLight, flameEdge, seconds);
                 return;
             }
 
@@ -364,8 +387,7 @@ namespace Bushfire.Render
                 {
                     Vector2 size = PillarSize(candidate, treeLibrary == null ? null : treeLibrary.KindFor(candidate.Fuel)) * candidate.WetScale;
                     Vector3 source = trees.CanopyAnchor(candidate.Cell, ground);
-                    for (int i = 0; i < layers; i++)
-                        AddFlame(candidate, source, size, i);
+                    AddFlame(candidate, source, size);
                     if (Tier == Detail.Close && high && FlameCount + layers < flameBudget)
                         AddSpark(candidate, source, size.y * cellSize);
                 }
@@ -393,15 +415,19 @@ namespace Bushfire.Render
                     UnitFloat(source.Seed), progress, drift, isVapor: true);
             }
 
+            volumes.Draw(camera, layer, flameLight, flameEdge, seconds);
             if (billboards.Count == 0) return;
             // One transparent batch. Keep the quads in back-to-front order within it.
             billboards.Sort(static (a, b) => b.Depth.CompareTo(a.Depth));
             Vector3 min = billboards[0].Center;
             Vector3 max = min;
-            for (int i = 0; i < billboards.Count; i++)
+            int quads = 0;
+            foreach (Billboard effect in billboards)
             {
-                WriteQuad(i, billboards[i]);
-                int first = i * 4;
+                if (effect.IsVolume) continue;
+                WriteQuad(quads, effect);
+                int first = quads * 4;
+                quads++;
                 for (int j = first; j < first + 4; j++)
                 {
                     min = Vector3.Min(min, vertices[j].Position);
@@ -410,20 +436,41 @@ namespace Bushfire.Render
             }
             var bounds = new Bounds();
             bounds.SetMinMax(min, max);
-            Submit(billboards.Count, bounds, layer);
+            if (quads > 0) Submit(quads, bounds, layer);
         }
 
-        private void AddFlame(in Candidate cell, Vector3 ground, Vector2 size, int layer)
+        private void AddFlame(in Candidate cell, Vector3 source, Vector2 size)
         {
-            float seed = UnitFloat(Hash(cell.Seed + (uint)layer));
+            float seed = UnitFloat(Hash(cell.Seed));
             float phase = Mathf.Repeat(seconds * (1.22f + .52f * seed) + seed, 1f);
-            float flicker = .5f + .5f * Mathf.Sin(phase * Tau);
-            float height = cellSize * size.y * (1f - layer * .13f);
-            float width = cellSize * size.x * (1f - layer * .19f) * (.93f + .07f * flicker);
-            Vector3 center = ground + Vector3.up * (height * smokeUp.y * .48f);
-            AddBillboard(cell, ground, false, center, smokeUp, width, height, .62f + .17f * flicker,
-                         Color.Lerp(flameEdge, flameLight, .30f + .20f * layer + .20f * flicker),
-                         seed, phase, Vector3.zero);
+            float height = cellSize * size.y;
+            float width = cellSize * size.x;
+            Vector3 center = source + Vector3.up * (height * .5f);
+            if (!SphereVisible(center, .62f * Mathf.Sqrt(width * width + height * height))) return;
+
+            volumes.Add(source, width, height);
+            var volume = new Billboard(cell.Grade, false, source, center, cameraRight, Vector3.up,
+                cell.Cell, width, height, 1f, flameLight, seed, phase, Vector3.zero,
+                Vector3.Dot(cameraForward, center - cameraPosition), isVolume: true);
+            billboards.Add(volume);
+            flameStats[(int)cell.Grade].Add(volume);
+            // Budget units remain the same as the former layered quad path.
+            FlameCount += FlameLayers;
+            RememberLight(new FireLight(cell.Cell, cell.Strength * cell.WetScale,
+                .82f + .12f * Mathf.Sin(phase * Tau) + .06f * Mathf.Sin(phase * Tau * 3f)));
+        }
+
+        private void RememberLight(in FireLight lamp)
+        {
+            int index = Mathf.Min(LightCount, MaxLights - 1);
+            if (LightCount == MaxLights && lights[index].Strength >= lamp.Strength) return;
+            while (index > 0 && lights[index - 1].Strength < lamp.Strength)
+            {
+                lights[index] = lights[index - 1];
+                index--;
+            }
+            lights[index] = lamp;
+            LightCount = Mathf.Min(LightCount + 1, MaxLights);
         }
 
         private void AddSpark(in Candidate cell, Vector3 ground, float height)
@@ -534,38 +581,42 @@ namespace Bushfire.Render
             foreach (Billboard effect in billboards)
             {
                 if (effect.IsSpark || (smoke.HasValue && effect.IsSmoke != smoke.Value)) continue;
+                if (effect.IsVolume)
+                {
+                    if (IntersectsFlame(ray, maxDistance, effect)) return true;
+                    continue;
+                }
                 float distance = Vector3.Dot(effect.Center - ray.origin, cameraForward) / denominator;
                 if (distance <= 0f || distance >= maxDistance) continue;
                 Vector3 offset = ray.GetPoint(distance) - effect.Center;
                 float u = .5f + Vector3.Dot(offset, effect.Right) / effect.Width;
                 float v = .5f + Vector3.Dot(offset, effect.Up) / effect.Height;
                 if (u <= 0f || u >= 1f || v <= 0f || v >= 1f) continue;
-                float mask = effect.IsSmoke ? SmokeMask(u, v)
-                                            : FlameMask(u, v, effect.Seed, effect.Phase);
-                if (mask * effect.Alpha >= (effect.IsSmoke ? .09f : .22f)) return true;
+                if (SmokeMask(u, v) * effect.Alpha >= .09f) return true;
             }
             return false;
         }
 
-        // Keep these masks in step with FireBillboard.shader. Empty corners and faded wisps
-        // leave the body readable and should not trigger stage 2's outline.
-        private float FlameMask(float u, float v, float seed, float phase)
+        // Conservative luminous core of the tapered volume for unit readability.
+        private static bool IntersectsFlame(Ray ray, float maxDistance, in Billboard volume)
         {
-            float bend = .11f * Mathf.Sin((phase + seed - v * .23f) * Tau) * v;
-            float sampleU = .5f + (u - .5f) * .77f + bend;
-            return flameTexture.GetPixelBilinear(sampleU, Mathf.Lerp(.14f, .86f, v)).a *
-                Smooth01(u * 11f) * Smooth01((1f - u) * 11f) *
-                Smooth01(v * 12f) * Smooth01((1f - v) * 10f);
+            float horizontal = 1f / Mathf.Max(.01f, volume.Width * .34f);
+            float vertical = 1f / Mathf.Max(.01f, volume.Height * .38f);
+            Vector3 center = volume.Source + Vector3.up * (volume.Height * .42f);
+            Vector3 metric = new(horizontal, vertical, horizontal);
+            Vector3 origin = Vector3.Scale(ray.origin - center, metric);
+            Vector3 direction = Vector3.Scale(ray.direction, metric);
+            float a = direction.sqrMagnitude;
+            float b = Vector3.Dot(origin, direction);
+            float c = origin.sqrMagnitude - 1f;
+            float discriminant = b * b - a * c;
+            if (discriminant < 0f) return false;
+            float radius = Mathf.Sqrt(discriminant);
+            return (-b + radius) / a > 0f && (-b - radius) / a < maxDistance;
         }
 
         private float SmokeMask(float u, float v) =>
             Mathf.Clamp01(smokeTexture.GetPixelBilinear(u, v).a * 1.35f);
-
-        private static float Smooth01(float value)
-        {
-            value = Mathf.Clamp01(value);
-            return value * value * (3f - 2f * value);
-        }
 
         private static float UnitFloat(uint seed) => (seed & 0x00ffffffu) / 16777216f;
 
@@ -584,6 +635,7 @@ namespace Bushfire.Render
 
         public void Dispose()
         {
+            volumes.Dispose();
             ClearFrame();
             if (mesh != null)
             {
