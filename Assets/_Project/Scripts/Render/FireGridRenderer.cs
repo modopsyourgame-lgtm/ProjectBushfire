@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
@@ -353,6 +354,7 @@ namespace Bushfire.Render
         /// <summary>격자 상태를 텍스처에 다시 찍는다.</summary>
         public void Refresh()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.GridRender);
             if (grid == null || palette == null || texture == null) return;
 
             // 등고선 간격이 바뀌면 마스크만 다시 굽는다. 메시는 건드리지 않는다.
@@ -418,11 +420,10 @@ namespace Bushfire.Render
             // 보이는 범위가 바뀌므로 캐시해 둘 것이 없다.
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
+            using (LongFrameRecorder.Measure(LongFrameSection.Trees))
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
-            {
-            trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
-                       hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
-            }
+                trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
+                           hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
 
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto()) overlayLines.End();
         }

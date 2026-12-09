@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using Bushfire.Game;
 using Bushfire.Units;
@@ -72,6 +73,7 @@ namespace Bushfire
                          gridRenderer.UnitVisualRevision);
             Matrix4x4 projection = viewCamera.projectionMatrix * viewCamera.worldToCameraMatrix;
             if (labelFrame == Time.frameCount && labelState.Equals(state) && labelProjection == projection) return;
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.HudLabelsLayout);
             labelFrame = Time.frameCount;
             labelState = state;
             labelProjection = projection;

@@ -134,7 +134,8 @@ namespace Bushfire.Sim
         public float Result()
         {
             if (task == null) StartAsync();
-            task.Wait();
+            using (LongFrameRecorder.Measure(LongFrameSection.ShadowWait))
+                task.Wait();
             return ScaleGameMinutes;
         }
 

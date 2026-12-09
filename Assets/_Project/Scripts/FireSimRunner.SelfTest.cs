@@ -122,6 +122,13 @@ namespace Bushfire
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
 
+            if (selfTestMode == "long-frame-log")
+            {
+                yield return VerifyLongFrameLog(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "fire-appearance")
             {
                 yield return VerifyFireAppearance(Check);

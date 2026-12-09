@@ -366,6 +366,7 @@ namespace Bushfire.Game
 
             if (phaseClock < IgnitionWaitSeconds) return;
 
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Ignition);
             using var ignitionSample = FrameProfile.Ignition.Auto();
             if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) return;
 
@@ -394,6 +395,7 @@ namespace Bushfire.Game
             }
 
             IgnitionCell = cell;
+            using (LongFrameRecorder.Measure(LongFrameSection.IgnitionDifficulty))
             using (FrameProfile.IgnitionDifficulty.Auto())
                 Difficulty = MissionDifficulty.Evaluate(config, grid, units, station, cell);
 
@@ -404,11 +406,13 @@ namespace Bushfire.Game
             RevenueTimeScaleMinutes = -1f;
             if (config.RevenueTimeScaleFraction > 0f)
             {
+                using var shadowTiming = LongFrameRecorder.Measure(LongFrameSection.Shadow);
                 revenueShadow = NeglectShadow.Capture(grid, config, IgnitionWaitSeconds, config.RevenueTimeScaleFraction);
                 revenueShadow.StartAsync();
                 RevenueTimeScaleFromShadow = true;
             }
 
+            LongFrameRecorder.NoteIgnition();
             Phase = MissionPhase.Active;
             phaseClock = 0f;
             arrived = false;

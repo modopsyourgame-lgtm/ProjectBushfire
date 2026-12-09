@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -339,6 +340,7 @@ namespace Bushfire.Render
 
         private void BuildChunkGrid()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.TreeChunks);
             chunkCells = Mathf.Max(2, config.TreeChunkCells);
             chunksX = Mathf.CeilToInt(grid.Width / (float)chunkCells);
             chunksY = Mathf.CeilToInt(grid.Height / (float)chunkCells);
@@ -666,6 +668,7 @@ namespace Bushfire.Render
 
             if (OcclusionFadeEnabled && fadeTemplate != null && occlusionTargets != null && occlusionTargets.Count > 0)
             {
+                using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
                 using (occlusionMarker.Auto())
                     PrepareOcclusionRays(camera, occlusionTargets);
             }
@@ -707,6 +710,7 @@ namespace Bushfire.Render
 
                     if (occlusionRays.Count > 0 && chunk.treeCount > 0)
                     {
+                        using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
                         using (occlusionMarker.Auto())
                             FindOccludedTrees(chunk);
                     }
@@ -774,6 +778,7 @@ namespace Bushfire.Render
 
         private void RebuildChunk(Chunk chunk)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.TreeChunks);
             foreach (ChunkGroup group in chunk.groups) group?.Reset();
             chunk.placements?.Clear();
             if (chunk.treeRanges != null) Array.Clear(chunk.treeRanges, 0, chunk.treeRanges.Length);
@@ -832,6 +837,7 @@ namespace Bushfire.Render
 
                 if (group.occludedInstances is { Count: > 0 })
                 {
+                    using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
                     using (occlusionMarker.Auto())
                         SubmitOcclusionGroup(parameters, group, groupIndex);
                 }

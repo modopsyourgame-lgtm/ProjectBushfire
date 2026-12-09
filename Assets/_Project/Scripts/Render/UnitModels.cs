@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -315,6 +316,7 @@ namespace Bushfire.Render
         public void RenderPendingEquipmentThumbnails(Camera sourceCamera)
         {
             if (sourceCamera == null || !Ready || pendingEquipmentThumbnails.Count == 0) return;
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.EquipmentArt);
             foreach (UpgradeKind kind in pendingEquipmentThumbnails) RenderEquipmentThumbnail(kind, sourceCamera);
             pendingEquipmentThumbnails.Clear();
         }

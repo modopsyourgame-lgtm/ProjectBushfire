@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -247,6 +248,7 @@ namespace Bushfire.Render
         internal void BeginFrame(Camera view, float zoomCells, float cellSizeMeters, Vector2 windDirection,
                                  float windSpeed, float timeSeconds, FirePalette palette, int mapWidth, int mapHeight)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
             ClearFrame();
             if (view == null) return;
             WarmUp();
@@ -321,6 +323,7 @@ namespace Bushfire.Render
         internal void Draw(int layer, Func<Vector2Int, Vector3> surfaceAt)
         {
             if (camera == null) return;
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
             using var sample = DrawMarker.Auto();
 
             // The very first normal frame may have no fire. Submit a tiny transparent quad with

@@ -97,12 +97,28 @@ namespace Bushfire
                 }
                 check(snapshot.SequenceEqual(SnapshotFireCells()), "불꽃·연기 표시를 교대해도 40,000셀의 상태가 동일");
 
+                // Keep the smoke sources in the viewport independently of the large-fire draw budget.
+                grid.ResetForNextFire();
+                FireAppearanceFixture.PlaceFire(grid, config, gradeSamples: true);
                 yield return WarmSurveyView(focus, 12, 0, end);
                 var truck = unitManager.Trucks[0];
-                bool smokeOverlap = TryPlaceReadabilityTruckBehindSmoke(truck);
-                check(smokeOverlap && gridRenderer.OccludersOf(truck).HasFlag(FireGridRenderer.UnitOcclusion.RaisedEffects) &&
-                    gridRenderer.DrawnUnitOutlines > 0, "실제 그리는 연기 뒤 차량에 윤곽선 제출");
-                if (smokeOverlap) CaptureGarageCheck("truck-behind-smoke.png");
+                bool smokeOverlap = false;
+                // Cover a full puff lifetime (2.4–3.1s), at quarter-second sample times.
+                double firstSample = Math.Ceiling(Time.unscaledTimeAsDouble * 4d) / 4d;
+                for (int i = 0; i <= 13 && !smokeOverlap; i++)
+                {
+                    while (Time.unscaledTimeAsDouble < firstSample + i * .25d) yield return end;
+                    if (!TryPlaceReadabilityTruckBehindSmoke(truck)) continue;
+                    yield return end; // Test and capture the actual rendered frame after placement.
+                    smokeOverlap = TruckOverlapsRenderedSmoke(truck);
+                }
+                check(smokeOverlap, "실제 차체 중심과 충분히 진한 연기 픽셀이 겹치는 검사 장면 준비");
+                if (smokeOverlap)
+                {
+                    check(gridRenderer.OccludersOf(truck).HasFlag(FireGridRenderer.UnitOcclusion.RaisedEffects) &&
+                        gridRenderer.DrawnUnitOutlines > 0, "실제 그리는 연기 뒤 차량에 윤곽선 제출");
+                    CaptureGarageCheck("truck-behind-smoke.png");
+                }
 
                 grid.ResetForNextFire();
                 int stress = FireAppearanceFixture.PlaceFire(grid, config, fullMap: true);
@@ -137,21 +153,35 @@ namespace Bushfire
 
         private bool TryPlaceReadabilityTruckBehindSmoke(Units.FireTruck truck)
         {
-            var smoke = gridRenderer.RenderedFire.Billboards.Where(p => p.IsSmoke).ToArray();
+            var smoke = gridRenderer.RenderedFire.Billboards.Where(p => p.IsSmoke).OrderByDescending(p => p.Alpha).ToArray();
             foreach (var plume in smoke)
             {
-                Ray throughSmoke = viewCamera.ScreenPointToRay(viewCamera.WorldToScreenPoint(plume.Center));
+                Vector3 pixel = viewCamera.WorldToScreenPoint(plume.Center);
+                if (!viewCamera.pixelRect.Contains((Vector2)pixel) || pixel.z < viewCamera.nearClipPlane) continue;
+                Ray throughSmoke = viewCamera.ScreenPointToRay(pixel);
                 if (!gridRenderer.TryRayToGridPoint(throughSmoke, out Vector2 target)) continue;
-                PlaceReadabilityTruck(truck, target);
+                truck.TeleportForTest(target);
                 gridRenderer.Refresh();
                 if (!gridRenderer.TryBodyWorldCenter(truck, out Vector3 body)) continue;
-                Vector3 screen = viewCamera.WorldToScreenPoint(body);
-                if (screen.z < viewCamera.nearClipPlane || !viewCamera.pixelRect.Contains(screen)) continue;
-                Ray ray = viewCamera.ScreenPointToRay(screen);
-                float length = Vector3.Dot(body - ray.origin, ray.direction) - .05f;
-                if (gridRenderer.RenderedFire.Occludes(ray, length, smoke: true)) return true;
+                // Translate the ray by the measured model offset (height and lane position).
+                Vector3 offset = body - CameraProbeGround(target);
+                var groundRay = new Ray(throughSmoke.origin - offset, throughSmoke.direction);
+                if (!gridRenderer.TryRayToGridPoint(groundRay, out Vector2 corrected)) continue;
+                truck.TeleportForTest(corrected);
+                gridRenderer.Refresh();
+                if (TruckOverlapsRenderedSmoke(truck)) return true;
             }
             return false;
+        }
+
+        private bool TruckOverlapsRenderedSmoke(Units.FireTruck truck)
+        {
+            if (!gridRenderer.TryBodyWorldCenter(truck, out Vector3 body)) return false;
+            Vector3 screen = viewCamera.WorldToScreenPoint(body);
+            if (screen.z < viewCamera.nearClipPlane || !viewCamera.pixelRect.Contains((Vector2)screen)) return false;
+            Ray ray = viewCamera.ScreenPointToRay(screen);
+            float distance = Vector3.Dot(body - ray.origin, ray.direction) - .05f;
+            return gridRenderer.RenderedFire.Occludes(ray, distance, smoke: true);
         }
 
         private Cell[] SnapshotFireCells()

@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -645,6 +646,7 @@ namespace Bushfire.Sim
 
         public bool TryPickNaturalIgnition(System.Random rng, out Vector2Int cell)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.IgnitionPick);
             using var sample = Diagnostics.FrameProfile.PickIgnition.Auto();
             cell = default;
 

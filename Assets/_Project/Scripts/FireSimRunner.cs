@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -619,14 +620,15 @@ namespace Bushfire
 
             AdvanceSimulation(Time.unscaledDeltaTime);
 
-            DrainSpotFireAlerts();
-            DrainFrontPredictions();
+            using (LongFrameRecorder.Measure(LongFrameSection.Notifications)) DrainSpotFireAlerts();
+            using (LongFrameRecorder.Measure(LongFrameSection.FrontPrediction)) DrainFrontPredictions();
             UpdateRates();
 
             // 유닛이 매 프레임 움직이므로 격자가 그대로여도 다시 그려야 한다.
             grid.ConsumeDirty();
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
-            gridRenderer.PredictedFrontCells = BuildPredictedFront();
+            using (LongFrameRecorder.Measure(LongFrameSection.FrontPrediction))
+                gridRenderer.PredictedFrontCells = BuildPredictedFront();
             gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
                 ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
             gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
@@ -677,7 +679,9 @@ namespace Bushfire
         /// </summary>
         private CalendarStep TickOnce(float step)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Simulation);
             bool continuous = ContinuousIncidentPlay;
+            LongFrameRecorder.NoteTick();
             UnitManager unitsBefore = unitManager;
             CalendarStep calendarStep = session.Advance(step, UnitPoseRetention,
                 continuous ? (publishReceipt ??= PublishIncidentReceipt) : null);
@@ -830,6 +834,7 @@ namespace Bushfire
 
         private void OnGUI()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Hud);
             using var frameSample = Bushfire.Diagnostics.FrameProfile.UI.Auto();
             if (session == null) return;
 
@@ -837,7 +842,8 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
-            DrawUnitIcons();
+            using (LongFrameRecorder.Measure(LongFrameSection.HudIcons))
+                DrawUnitIcons();
             if (selectionScreenBox.HasValue)
             {
                 Rect box = selectionScreenBox.Value;
@@ -980,7 +986,8 @@ namespace Bushfire
                            $"경과 {mission.ElapsedGameMinutes:F0}분 · 잠재 규모 {mission.PotentialScale:F2} · " +
                            $"난이도 ×{mission.DifficultyMultiplier:F2}  — 클릭하면 이동";
 
-            if (!GUI.Button(rect, label)) return;
+            using (LongFrameRecorder.Measure(LongFrameSection.HudIgnitionButton))
+                if (!GUI.Button(rect, label)) return;
 
             mission.ConsumeAlert();
             CenterCameraOn(mission.IgnitionCell);

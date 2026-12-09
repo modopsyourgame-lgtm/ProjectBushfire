@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -91,6 +92,7 @@ namespace Bushfire
 
         private GUIContent FitHudText(Rect slot, string full, GUIStyle style)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.HudTextFit);
             string text = full.Replace('\r', ' ').Replace('\n', ' ');
             var content = new GUIContent(text);
             Vector2 measured = style.CalcSize(content);
@@ -158,15 +160,19 @@ namespace Bushfire
         private void DrawFieldHud()
         {
             EnsureHudStyles();
-            DrawHudTop();
+            using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
-                DrawHudScore();
-                DrawStoredStations();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudScore))
+                    DrawHudScore();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudStations))
+                    DrawStoredStations();
                 DrawHudBottom();
                 if (openedStation >= 0 && !messageArchiveOpen) DrawHudStation();
-                DrawAlerts();
-                DrawIgnitionAlert();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudAlerts))
+                    DrawAlerts();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudIgnition))
+                    DrawIgnitionAlert();
                 DrawFirebreakPlan();
                 if (showHudDebug) DrawHudDebug();
             }
@@ -181,7 +187,8 @@ namespace Bushfire
                 HudBackground(toast);
                 DrawHudShellNotice(HudInset(toast, 2f));
             }
-            DrawFieldMessages();
+            using (LongFrameRecorder.Measure(LongFrameSection.HudMessages))
+                DrawFieldMessages();
             hudTooltip = GUI.tooltip;
             if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
             {
@@ -326,6 +333,7 @@ namespace Bushfire
 
         private void DrawHudBottom()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.HudBottom);
             HudBackground(HudBottomRect);
             HudBarSections(out Rect bases, out Rect selected, out Rect tactics);
             HudLabel(HudRow(bases, 0f), "내 소방서");

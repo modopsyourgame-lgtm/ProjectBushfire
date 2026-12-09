@@ -112,6 +112,7 @@ namespace Bushfire
             OpenGarageCheck();
             SelfTestStart();   // -m1selftest가 있을 때만
             StartIgnitionProfile();
+            StartLauncherIgnitionCapture();
             PerformanceStart();
         }
 
@@ -404,7 +405,7 @@ namespace Bushfire
 
         private void DrawSettings(Vector2 view)
         {
-            const float width = 600f, height = 440f;
+            const float width = 600f, height = 496f;
             UserSettings settings = UserSettings.Current;
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
@@ -437,6 +438,14 @@ namespace Bushfire
             {
                 settings.fullscreen = screen == 0;
                 settings.Apply();
+                settingsDirty = true;
+            }
+
+            GUILayout.Space(8f);
+            string recording = settings.disableLongFrameRecording ? "끔" : "켬";
+            if (GUILayout.Button($"긴 프레임 기록 (100ms 초과)   {recording}", shButton, GUILayout.Height(40f)))
+            {
+                settings.disableLongFrameRecording = !settings.disableLongFrameRecording;
                 settingsDirty = true;
             }
 

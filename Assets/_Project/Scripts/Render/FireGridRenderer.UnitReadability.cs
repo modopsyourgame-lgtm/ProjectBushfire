@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using Bushfire.Sim;
 using Bushfire.Units;
@@ -30,6 +31,7 @@ namespace Bushfire.Render
 
         private void DrawUnitReadability()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Occlusion);
             using var sample = UnitReadabilityMarker.Auto();
             treeReadabilityTargets.Clear();
             unitOccluders.Clear();

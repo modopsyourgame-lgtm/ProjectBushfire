@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Game;
@@ -196,6 +197,7 @@ namespace Bushfire
         /// </summary>
         private void OnFleetPlaced(UnitManager previous, UnitManager next)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Notifications);
             if (!ContinuousIncidentPlay) return;
             var had = new HashSet<(string, int)>();
             foreach (FireTruck truck in previous.Trucks) had.Add((truck.Name, StationIndexOf(previous, truck.StorageStation)));

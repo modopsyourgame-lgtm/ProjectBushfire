@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 using System.IO;
 using System.Text;
@@ -65,13 +66,19 @@ namespace Bushfire.Game
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
 
-            System.IO.Directory.CreateDirectory(Directory);
+            using (LongFrameRecorder.Measure(LongFrameSection.SaveIO))
+                System.IO.Directory.CreateDirectory(Directory);
             string path = SavePath;
             string tmp = path + ".tmp";
-            string json = JsonUtility.ToJson(snapshot, prettyPrint: true);
-            LoadResult validation = Parse(json);
-            if (!validation.Ok) throw new InvalidDataException("저장할 상태를 검증하지 못했다: " + validation.Message);
+            string json;
+            using (LongFrameRecorder.Measure(LongFrameSection.SaveJson))
+            {
+                json = JsonUtility.ToJson(snapshot, prettyPrint: true);
+                LoadResult validation = Parse(json);
+                if (!validation.Ok) throw new InvalidDataException("저장할 상태를 검증하지 못했다: " + validation.Message);
+            }
 
+            using var fileTiming = LongFrameRecorder.Measure(LongFrameSection.SaveIO);
             try
             {
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
