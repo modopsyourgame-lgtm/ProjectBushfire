@@ -6385,7 +6385,8 @@ namespace Bushfire.EditorTools
         /// 나무는 TreeScatter.BuildForTest로 그 사각만 만들어 센다. 「비워서 0」과
         /// 「원래 숲이 없어서 0」을 가르려고 연료별 셀 수와 라이브러리의 그루 수로 낸
         /// 「비우기 전 기대 그루 수」를 같이 찍는다.
-        /// 불은 사각 안의 가연 셀 하나에 실제로 붙이고 Refresh 뒤 텍스처 픽셀을 읽는다.
+        /// 사각 안의 가연 셀에 불을 붙인 뒤 흰 판이 바탕을 계속 덮는지 확인한다.
+        /// 불씨 마스크의 제출은 그래픽이 있는 플레이어 검사에서 확인한다.
         /// </summary>
         private static void AppendStationSquareCheck(StringBuilder report, Units.UnitManager units,
                                                      Render.FireGridRenderer renderer, FireGrid grid,
@@ -6453,14 +6454,12 @@ namespace Bushfire.EditorTools
             bool lit = grid.TryIgnite(flammable.x, flammable.y);
             renderer.Refresh();
             Color32 after = renderer.PixelAt(flammable.x, flammable.y);
-            Color32 expected = palette.ColorFor(grid.GetCell(flammable.x, flammable.y));
             Color32 white = palette.FireStationColor;
 
-            bool hidden = Same(after, white);
-            bool shows = Same(after, expected);
+            bool uncovered = lit && Same(before, white) && !Same(after, white);
 
             report.AppendLine($"  불    ({flammable.x},{flammable.y})에 착화 {(lit ? "성공" : "실패")} · 붙이기 전 픽셀 {Rgb(before)} (흰 판 {Rgb(white)}) → " +
-                              $"붙인 뒤 {Rgb(after)} · 그 셀의 바닥색 {Rgb(expected)} → {(shows && !hidden ? "불이 보인다 ✔" : hidden ? "흰 판이 덮었다 ✘" : "둘 다 아니다 ✘")}");
+                              $"붙인 뒤 {Rgb(after)} → {(uncovered ? "흰 판이 화재 셀을 덮지 않음 ✔" : "착화 전후 흰 판 판정 실패 ✘")}");
 
             static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
             static string Rgb(Color32 c) => $"({c.r},{c.g},{c.b})";

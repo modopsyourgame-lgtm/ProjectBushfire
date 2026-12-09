@@ -17,6 +17,8 @@ namespace Bushfire.Render
 
         internal bool FireAppearanceEnabled { get; set; } = true;
         internal FireEffects RenderedFire => fireEffects;
+        internal Color FireGroundMaskAt(Vector2Int cell) =>
+            fireGroundMask != null ? fireGroundMask.GetPixel(cell.x, cell.y) : Color.clear;
 
         private bool BeginFireAppearance()
         {

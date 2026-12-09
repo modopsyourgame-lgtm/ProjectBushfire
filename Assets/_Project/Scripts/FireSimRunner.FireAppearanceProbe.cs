@@ -38,6 +38,29 @@ namespace Bushfire
                 yield return GarageMouseFrame(mouse, new Vector2(Screen.width * .5f, Screen.height * .5f));
                 gridRenderer.UnitReadabilityEnabled = true;
 
+                Vector2Int stationCell = unitManager.Station.Cell;
+                yield return WarmSurveyView(stationCell, 24, 0, end);
+                int half = gridRenderer.StationSquareCells / 2;
+                var stationSquare = new RectInt(stationCell.x - half, stationCell.y - half,
+                    gridRenderer.StationSquareCells, gridRenderer.StationSquareCells);
+                Vector2Int sample = default;
+                Color32 white = gridRenderer.Palette.FireStationColor;
+                foreach (Vector2Int cell in stationSquare.allPositionsWithin)
+                    if (FireGrid.IsCellFlammable(grid.GetCell(cell.x, cell.y)) && !grid.IsRoad(cell.x, cell.y) &&
+                        !grid.GetCell(cell.x, cell.y).isWater && gridRenderer.PixelAt(cell.x, cell.y).Equals(white))
+                    {
+                        sample = cell;
+                        break;
+                    }
+                bool stationBurns = stationSquare.Contains(sample) && grid.TryIgnite(sample.x, sample.y);
+                gridRenderer.Refresh();
+                float ember = gridRenderer.FireGroundMaskAt(sample).r;
+                Color32 terrain = gridRenderer.PixelAt(sample.x, sample.y);
+                yield return end;
+                check(stationBurns && ember > .8f && !terrain.Equals(white),
+                    $"소방서 흰 판이 불씨가 제출된 화재 셀을 덮지 않는다 ({sample}, 착화 {stationBurns}, 마스크 {ember:F2}, 지형 {terrain})");
+                grid.ResetForNextFire();
+
                 int grades = FireAppearanceFixture.PlaceFire(grid, config, gradeSamples: true);
                 yield return WarmSurveyView(focus, 6, 0, end);
                 var effects = gridRenderer.RenderedFire;
