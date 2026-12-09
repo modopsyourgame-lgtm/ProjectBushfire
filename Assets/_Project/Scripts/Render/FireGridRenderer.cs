@@ -327,8 +327,7 @@ namespace Bushfire.Render
         /// </summary>
         private void ApplyAnalysisEmission()
         {
-            if (texture != null)
-                texture.filterMode = AnalysisMode ? FilterMode.Point : FilterMode.Bilinear;
+            SetTerrainColorBlending(true);
             if (instancedMaterial == null || palette == null) return;
 
             float strength = AnalysisMode ? palette.AnalysisEmission : 0f;

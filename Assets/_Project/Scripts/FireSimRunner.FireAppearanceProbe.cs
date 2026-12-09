@@ -416,6 +416,7 @@ namespace Bushfire
             {
                 gridRenderer.UnitReadabilityEnabled = true;
                 gridRenderer.FireAppearanceEnabled = true;
+                gridRenderer.SetTerrainColorBlending(true);
                 InputSystem.RemoveDevice(mouse);
                 InputSystem.settings.backgroundBehavior = oldBackground;
                 QualitySettings.vSyncCount = oldVsync;
@@ -534,6 +535,7 @@ namespace Bushfire
                 {
                     bool enabled = block is 1 or 2;
                     gridRenderer.FireAppearanceEnabled = enabled;
+                    gridRenderer.SetTerrainColorBlending(enabled);
                     for (int i = 0; i < 20; i++) yield return end;
                     var timer = Stopwatch.StartNew();
                     for (int i = 0; i < samplesPerBlock; i++)
@@ -556,6 +558,7 @@ namespace Bushfire
                     $"{zoom}셀 불꽃 최대 {mostFlames}, 연기 최대 {mostSmoke}, 거리별 상한");
                 check(delta <= 3.0, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
             }
+            gridRenderer.SetTerrainColorBlending(true);
             File.WriteAllLines(Path.Combine(SaveService.Directory, "fire-appearance-frames.csv"), rows);
 
             static double Median(List<double> data) => (data[data.Count / 2 - 1] + data[data.Count / 2]) * .5;

@@ -20,6 +20,12 @@ namespace Bushfire.Render
         internal Color FireGroundMaskAt(Vector2Int cell) =>
             fireGroundMask != null ? fireGroundMask.GetPixel(cell.x, cell.y) : Color.clear;
 
+        internal void SetTerrainColorBlending(bool enabled)
+        {
+            if (texture != null)
+                texture.filterMode = enabled && !AnalysisMode ? FilterMode.Bilinear : FilterMode.Point;
+        }
+
         private bool BeginFireAppearance()
         {
             if (!FireAppearanceEnabled || ViewCamera == null || simConfig == null)

@@ -248,12 +248,16 @@ namespace Bushfire
                     yield return GarageClick(mouse, firstPixel);
                     InputSystem.QueueStateEvent(key, new KeyboardState(Key.LeftShift));
                     yield return null;
+                    SetCameraProbeView(focus, 48f, 0f);
                     yield return GarageClick(mouse, secondPixel);
                     check(unitManager.IsSelected(first) && unitManager.IsSelected(second) && unitManager.Selected.Count == 2,
                         "Shift+지도 좌클릭으로 선택 추가");
+                    SetCameraProbeView(focus, 48f, 0f);
                     yield return GarageClick(mouse, secondPixel);
                     check(unitManager.IsSelected(first) && !unitManager.IsSelected(second),
                         "Shift+지도 좌클릭으로 선택 제거");
+                    // Earlier clicks start camera follow. Fix the view before reusing the projected drag endpoints.
+                    SetCameraProbeView(focus, 48f, 0f);
                     yield return GarageMouseFrame(mouse, secondPixel - Vector2.one * 18f);
                     yield return GarageMouseFrame(mouse, secondPixel - Vector2.one * 18f, MouseButton.Left);
                     yield return GarageMouseFrame(mouse, secondPixel + Vector2.one * 18f, MouseButton.Left);
@@ -261,6 +265,7 @@ namespace Bushfire
                     check(unitManager.IsSelected(first) && unitManager.IsSelected(second), "Shift+드래그로 박스 안 차량 추가");
                     InputSystem.QueueStateEvent(key, new KeyboardState());
                     yield return null;
+                    SetCameraProbeView(focus, 48f, 0f);
                     yield return GarageClick(mouse, secondPixel);
                     check(unitManager.Selected.Count == 1 && unitManager.IsSelected(second), "Shift 없는 지도 좌클릭은 단일 선택");
                 }
@@ -276,8 +281,10 @@ namespace Bushfire
                     InputSystem.QueueStateEvent(key, new KeyboardState(Key.LeftShift));
                     yield return null;
                     Vector2 pixel = new(secondTag.center.x, Screen.height - secondTag.center.y);
+                    SetCameraProbeView(focus, 96f, 0f);
                     yield return GarageClick(mouse, pixel);
                     bool added = unitManager.IsSelected(first) && unitManager.IsSelected(second);
+                    SetCameraProbeView(focus, 96f, 0f);
                     yield return GarageClick(mouse, pixel);
                     check(added && unitManager.IsSelected(first) && !unitManager.IsSelected(second),
                         "원거리 아이콘의 Shift+좌클릭으로 추가·제거");

@@ -11,8 +11,10 @@ namespace Bushfire.Diagnostics
     {
         internal static readonly Vector2Int Center = new(109, 73);
 
-        internal static int PlaceFire(FireGrid grid, SimConfig config, bool fullMap = false, bool gradeSamples = false, bool mixedFuel = false)
+        internal static int PlaceFire(FireGrid grid, SimConfig config, bool fullMap = false, bool gradeSamples = false,
+            bool mixedFuel = false, Vector2Int? center = null)
         {
+            Vector2Int originCell = center ?? Center;
             var cells = (Cell[])typeof(FireGrid).GetField("cells", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(grid);
             var positions = new List<(Vector2Int point, int grade)>();
@@ -25,7 +27,7 @@ namespace Bushfire.Diagnostics
                 };
                 for (int grade = 0; grade < samples.Length; grade++)
                 {
-                    Vector2Int point = Center + samples[grade];
+                    Vector2Int point = originCell + samples[grade];
                     if (!FireGrid.IsCellFlammable(cells[point.y * grid.Width + point.x]) ||
                         positions.Exists(value => value.point == point))
                         point = FindNearest(cells, grid, point, positions);
@@ -38,7 +40,7 @@ namespace Bushfire.Diagnostics
                 for (int x = 0; x < grid.Width; x++)
                 {
                     if (!FireGrid.IsCellFlammable(cells[y * grid.Width + x])) continue;
-                    int dx = x - Center.x, dy = y - Center.y;
+                    int dx = x - originCell.x, dy = y - originCell.y;
                     uint hash = unchecked((uint)(x * 73856093 ^ y * 19349663));
                     float radius = Mathf.Sqrt(dx * dx * .75f + dy * dy * 1.25f);
                     float irregular = (hash % 9) * .7f;
