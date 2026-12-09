@@ -184,6 +184,7 @@ namespace Bushfire.Render
         /// <summary>시뮬을 붙이고 텍스처와 지형 메시를 만든다.</summary>
         public void Bind(FireGrid target, SimConfig config)
         {
+            fireEffects.WarmUp();
             grid = target;
             simConfig = config;
 
@@ -358,13 +359,19 @@ namespace Bushfire.Render
             if (!Mathf.Approximately(palette.ContourIntervalMeters, bakedContourInterval))
                 RebuildContourMask();
 
+            bool hasRect = TryVisibleCellRect(ViewCamera, out int rx0, out int ry0, out int rx1, out int ry1);
+            const int fireMargin = 4;  // flames and windborne smoke may extend outside the surface rectangle
             // 첫 프레임이나 정지 뒤의 큰 간격이 증기를 한 번에 지우지 않게 상한을 둔다.
             steamDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
-                if (AnalysisMode) DrawBlueprintBase();
-                else DrawNormalBase();
+                if (AnalysisMode)
+                {
+                    fireEffects.ClearFrame();
+                    DrawBlueprintBase();
+                }
+                else DrawNormalBase(hasRect, rx0 - fireMargin, ry0 - fireMargin, rx1 + fireMargin, ry1 + fireMargin);
             }
 
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
@@ -413,8 +420,6 @@ namespace Bushfire.Render
             // 지형 표면과 광선을 자를 수 없다.
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
             {
-            bool hasRect = TryVisibleCellRect(ViewCamera,
-                                              out int rx0, out int ry0, out int rx1, out int ry1);
             trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
                        hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
             }
@@ -456,8 +461,9 @@ namespace Bushfire.Render
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
-        private void DrawNormalBase()
+        private void DrawNormalBase(bool bounded, int firstX, int firstY, int lastX, int lastY)
         {
+            bool showFire = BeginFireAppearance();
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -465,7 +471,18 @@ namespace Bushfire.Render
                 {
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
-                    Color32 color = CellColor(cell);
+                    bool burning = cell.state == CellState.Burning && simConfig != null;
+                    FireIntensityGrade grade = burning ? simConfig.GradeOf(grid.CurrentIntensity(cell)) : default;
+                    Color32 color = burning ? palette.ColorFor(cell, grade) : palette.ColorFor(cell);
+                    float steam = SteamAmount(index, cell);
+
+                    if (showFire && steam <= 0f && (burning || cell.state == CellState.Igniting) &&
+                        (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                    {
+                        color = FlickerGroundFire(index, color);
+                        if (!burning) grade = simConfig.GradeOf(cell.peakIntensity);
+                        fireEffects.AddCell(x, y, grade);
+                    }
 
                     // 불과 진화 상태의 팔레트는 경사가 달라도 동일하게 읽힌다.
                     if (cell.state == CellState.Unburnt && !cell.isWater)
@@ -474,10 +491,10 @@ namespace Bushfire.Render
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
                     }
 
-                    float steam = SteamAmount(index, cell);
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
+            if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface);
         }
 
         private static Color32 ShadeTerrain(Color32 color, float light)
@@ -1502,6 +1519,7 @@ namespace Bushfire.Render
 
         private void OnDestroy()
         {
+            fireEffects.Dispose();
             trees.Dispose();
             unitModels.Dispose();
             overlayLines.Dispose();

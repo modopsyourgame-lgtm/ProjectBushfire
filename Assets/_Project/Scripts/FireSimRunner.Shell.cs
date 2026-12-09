@@ -119,7 +119,8 @@ namespace Bushfire
         {
             string[] args = Environment.GetCommandLineArgs();
             bool airCheck = Array.IndexOf(args, "-aircheck") >= 0;
-            if ((!airCheck && Array.IndexOf(args, "-garagecheck") < 0) ||
+            bool fireCheck = Array.IndexOf(args, "-firecheck") >= 0;
+            if ((!airCheck && !fireCheck && Array.IndexOf(args, "-garagecheck") < 0) ||
                 string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok) return;
 
             var phase = (MissionPhase)titleSave.Snapshot.calendar.phase;
@@ -127,6 +128,12 @@ namespace Bushfire
 
             ContinueGame();
             if (shellMode != ShellMode.Playing) return;
+
+            if (fireCheck && mission.Phase == MissionPhase.Standby)
+            {
+                OpenFireAppearanceCheck();
+                return;
+            }
 
             if (airCheck && mission.Phase == MissionPhase.Standby)
             {

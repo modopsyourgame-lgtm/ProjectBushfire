@@ -17,6 +17,7 @@ MonoBehaviour:
   burnt: {r: 0.08, g: 0.07, b: 0.07, a: 1}
   suppressed: {r: 0.42, g: 0.52, b: 0.58, a: 1}
   smouldering: {r: 0.45, g: 0.22, b: 0.12, a: 1}
+  fireSmoke: {r: 0.25, g: 0.23, b: 0.22, a: 1}
   burningFadeStrength: 0.85
   naturalFuelColors:
   - fuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
