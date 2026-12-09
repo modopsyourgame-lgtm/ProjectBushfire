@@ -58,6 +58,13 @@ namespace Bushfire
         internal static Color HudTextOn(Color fill) =>
             HudContrast(Color.white, fill) >= HudContrast(HudInkColor, fill) ? Color.white : HudInkColor;
 
+        private static Color HudFunctionFill(HudFunction kind, bool enabled, bool hover)
+        {
+            Color fill = HudFunctionColor(kind);
+            return !enabled ? Color.Lerp(fill, HudPanelColor, .44f) :
+                hover ? Color.Lerp(fill, Color.white, .18f) : fill;
+        }
+
         private GUIStyle hudFlatButton;
 
         private void DrawFlat(Rect rect, Color color)
@@ -90,12 +97,11 @@ namespace Bushfire
                              hudFlatButton.onNormal, hudFlatButton.onHover, hudFlatButton.onActive, hudFlatButton.onFocused })
                 { state.background = null; state.textColor = Color.white; }
             }
-            Color fill = HudFunctionColor(kind);
             bool hover = enabled && rect.Contains(Event.current.mousePosition);
-            Color shown = !enabled ? Color.Lerp(fill, HudPanelColor, .65f) : hover ? Color.Lerp(fill, Color.white, .18f) : fill;
+            Color shown = HudFunctionFill(kind, enabled, hover);
             DrawFlat(rect, shown);
             Color savedContent = GUI.contentColor;
-            GUI.contentColor = enabled ? HudTextOn(fill) : Color.Lerp(HudTextOn(fill), HudPanelColor, .45f);
+            GUI.contentColor = HudTextOn(shown);
             GUIContent content = FitHudText(rect, text, hudFlatButton);
             bool clicked = enabled && GUI.Button(rect, content, hudFlatButton);
             if (!enabled) GUI.Label(rect, content, hudFlatButton);

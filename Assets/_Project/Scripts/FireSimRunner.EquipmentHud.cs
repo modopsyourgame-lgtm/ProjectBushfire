@@ -8,7 +8,8 @@ namespace Bushfire
     public partial class FireSimRunner
     {
         private static readonly string[] EquipmentTabNames = { "지상 장비", "항공", "업그레이드", "기지" };
-        private const float StationCardHeight = 148f;
+        private const float StationCardHeight = 164f;
+        private const float StationCheckboxSize = 32f;
         private const float EquipmentCardHeight = 154f;
 
         private static EquipmentTab TabFor(UpgradeKind kind) => kind switch
@@ -310,7 +311,7 @@ namespace Bushfire
             }
             if (truck < 0)
             {
-                HudLabel(HudRow(body, 67f, 22f), "기지 이동은 아직 소방차만 가능");
+                HudLabel(StationCardRestrictionRect(info), "기지 이동은 아직 소방차만 가능");
                 DrawStationCardSelection(card, body, controls.y, unit);
                 if (HudFunctionButton(controls, "위치 보기", HudFunction.Command, !unit.Lost)) ShowUnitLocation(unit);
                 return;
@@ -356,12 +357,15 @@ namespace Bushfire
                 HudLabel(new Rect(row.xMax - 68f, row.y, 68f, row.height), $"{checkedStationUnits.Count}대 선택");
         }
 
-        private static Rect StationCardImageRect(Rect body) => new(body.x, body.y + 20f, 68f, 66f);
+        private static Rect StationCardImageRect(Rect body) => new(body.x, body.y + StationCheckboxSize + 4f, 68f, 66f);
 
         private static Rect StationCardTextRect(Rect body, Rect image) =>
             new(image.xMax + 6f, body.y, body.xMax - image.xMax - 6f, body.height);
 
-        private static Rect StationCardCheckboxRect(Rect body) => new(body.x, body.y, 18f, 18f);
+        private static Rect StationCardCheckboxRect(Rect body) =>
+            new(body.x, body.y, StationCheckboxSize, StationCheckboxSize);
+
+        private static Rect StationCardRestrictionRect(Rect info) => HudRow(info, 67f, 22f);
 
         private static Rect StationCardClickRect(Rect card, float firstButtonY) =>
             new(card.x, card.y, card.width, firstButtonY - card.y);
@@ -372,8 +376,12 @@ namespace Bushfire
             if (unitManager.IsSelected(unit)) DrawFrame(card, HudOpenedFrameColor, 2f);
 
             bool wasChecked = checkedStationUnits.Contains(unit);
-            bool isChecked = GUI.Toggle(StationCardCheckboxRect(body), wasChecked, GUIContent.none);
-            if (wasChecked != isChecked) ToggleStationCard(unit, isChecked);
+            Rect checkbox = StationCardCheckboxRect(body);
+            DrawFlat(checkbox, wasChecked ? HudOpenedFrameColor : HudAssignColor);
+            DrawFlat(HudInset(checkbox, 2f), HudPanelColor);
+            if (wasChecked) DrawFlat(HudInset(checkbox, 8f), HudOpenedFrameColor);
+            if (GUI.Button(checkbox, GUIContent.none, GUIStyle.none))
+                ToggleStationCard(unit, !wasChecked);
 
             // 버튼 행을 카드 본문 클릭 영역에서 제외한다. 체크박스는 별도 IMGUI 컨트롤이 먼저 입력을 받는다.
             if (GUI.Button(StationCardClickRect(card, firstButtonY), GUIContent.none, GUIStyle.none))
