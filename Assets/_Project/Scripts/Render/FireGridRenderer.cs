@@ -201,6 +201,9 @@ namespace Bushfire.Render
 
             // Bind도 여러 번 호출된다. 기존 텍스처는 이 컴포넌트가 만든 사본이다.
             Release(texture);
+            Release(fireGroundMask);
+            fireGroundMask = null;
+            fireGroundPixels = null;
             texture = new Texture2D(grid.Width, grid.Height, TextureFormat.RGBA32, false)
             {
                 name = "FireGridTexture",
@@ -466,6 +469,8 @@ namespace Bushfire.Render
                                      bool includeFireAppearance = true)
         {
             bool showFire = includeFireAppearance && BeginFireAppearance();
+            bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
+            bool drawGroundFire = false;
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -473,21 +478,23 @@ namespace Bushfire.Render
                 {
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
-                    bool burning = cell.state == CellState.Burning && simConfig != null;
-                    FireIntensityGrade grade = burning ? simConfig.GradeOf(grid.CurrentIntensity(cell)) : default;
-                    Color32 color = burning ? palette.ColorFor(cell, grade) : palette.ColorFor(cell);
+                    bool burning = cell.state == CellState.Burning;
+                    bool liveFire = burning || cell.state == CellState.Igniting || cell.state == CellState.Smouldering;
+                    bool charred = cell.state == CellState.Burnt;
+                    Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
                     float steam = SteamAmount(index, cell);
 
-                    if (showFire && steam <= 0f && (burning || cell.state == CellState.Igniting) &&
-                        (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                    if (showFire && fireGroundPixels != null && (liveFire || charred) && steam <= 0f)
                     {
-                        color = FlickerGroundFire(index, color);
-                        if (!burning) grade = simConfig.GradeOf(cell.peakIntensity);
-                        fireEffects.AddCell(x, y, grade);
+                        drawGroundFire = true;
+                        fireGroundPixels[index] = new Color32(liveFire ? GroundFireCoverage(index) : (byte)0,
+                            charred ? (byte)255 : (byte)0, 0, 255);
                     }
+                    if (showParticles && steam <= 0f && (burning || cell.state == CellState.Igniting) &&
+                        (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                        fireEffects.AddCell(x, y, simConfig.GradeOf(burning ? grid.CurrentIntensity(cell) : cell.peakIntensity));
 
-                    // 불과 진화 상태의 팔레트는 경사가 달라도 동일하게 읽힌다.
-                    if (cell.state == CellState.Unburnt && !cell.isWater)
+                    if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
                     {
                         color = ShadeTerrain(color, terrainLight[index]);
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
@@ -496,6 +503,7 @@ namespace Bushfire.Render
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
+            if (drawGroundFire && terrainMesh != null) DrawFireGround();
             if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface);
         }
 
@@ -1527,6 +1535,8 @@ namespace Bushfire.Render
             overlayLines.Dispose();
             Release(terrainMesh);
             Release(texture);
+            Release(fireGroundMask);
+            Release(fireGroundMaterial);
             Release(instancedMaterial);
             terrainMesh = null;
             terrainVertices = null;

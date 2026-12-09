@@ -42,23 +42,47 @@ namespace Bushfire
                 yield return WarmSurveyView(focus, 6, 0, end);
                 var effects = gridRenderer.RenderedFire;
                 var order = new[] { FireIntensityGrade.Low, FireIntensityGrade.Moderate, FireIntensityGrade.High, FireIntensityGrade.Extreme };
-                int count = 0;
-                float maxHeight = 0f;
-                bool monotonic = true, paletteMatches = true;
-                foreach (FireIntensityGrade grade in order)
+                var asset = Resources.Load<Material>("FireBillboard");
+                check(asset != null && asset.HasProperty("_FlameTex") && asset.GetTexture("_FlameTex") != null &&
+                    asset.GetTexture("_FlameTex").name == "fire_01" && asset.GetTexture("_SparkTex") != null,
+                    "불꽃과 불티가 불꽃 재질에 연결된 Kenney 텍스처를 사용");
+                check(grades == 4, "같은 지도에서 네 등급을 나란히 배치");
+                foreach (int zoom in new[] { 6, 24, 48 })
                 {
-                    var stats = effects.FlameStats(grade);
-                    monotonic &= stats.Count > count && stats.MaxHeight > maxHeight;
-                    count = stats.Count;
-                    maxHeight = stats.MaxHeight;
-                    Color32 expected = gridRenderer.Palette.GradeColor(grade);
-                    paletteMatches &= effects.Billboards.Any(p => !p.IsSmoke && p.Grade == grade) &&
-                        effects.Billboards.All(p => p.IsSmoke || p.Grade != grade || p.Tint.Equals(expected));
-                    check(stats.Count > 0, $"{FireIntensityNames.Of(grade)} 불꽃 {stats.Count}개, 최대 높이 {stats.MaxHeight:F2}m");
+                    yield return WarmSurveyView(focus, zoom, 0, end);
+                    var heights = order.Select(grade => ProjectedFireHeight(effects.Billboards.Where(
+                        particle => particle.Grade == grade && !particle.IsSmoke))).ToArray();
+                    bool increasing = heights[0] >= 2f;
+                    for (int i = 1; i < heights.Length; i++) increasing &= heights[i] >= heights[i - 1] + 2f;
+                    check(increasing, $"{zoom}셀 네 등급의 화면 높이 {string.Join(" / ", heights.Select(value => value.ToString("F1")))}px (단계 차이 2px 이상)");
+                    if (zoom == 6 || zoom == 24 || zoom == 48) CaptureGarageCheck($"fire-grades-{zoom:D3}.png");
                 }
-                check(grades >= 4 && monotonic && paletteMatches,
-                    "네 불 등급의 입자 수·높이가 순서대로 늘고 기존 네 팔레트 색을 그대로 사용");
+                yield return WarmSurveyView(focus, 6, 0, end);
+                var initial = effects.Billboards.First(particle => !particle.IsSmoke && particle.Grade == FireIntensityGrade.Extreme);
+                Vector2Int testCell = initial.Cell;
+                float previousHeight = ProjectedFireHeight(effects.Billboards.Where(p => !p.IsSmoke && p.Cell == testCell));
+                bool stepped = true;
+                for (int next = (int)FireIntensityGrade.High; next >= (int)FireIntensityGrade.Low; next--)
+                {
+                    float increment = .02f * config.StepWaterUnits((FireIntensityGrade)next) * config.SprayWaterPerCell;
+                    for (int dose = 0; dose < 1024 && (int)grid.GradeAt(testCell.x, testCell.y) > next; dose++)
+                        grid.ApplySuppressionWater(testCell.x, testCell.y, increment);
+                    double untilDry = Time.realtimeSinceStartupAsDouble + gridRenderer.Palette.SteamSeconds + .3;
+                    while (Time.realtimeSinceStartupAsDouble < untilDry) yield return end;
+                    var particles = effects.Billboards.Where(p => !p.IsSmoke && p.Cell == testCell).ToArray();
+                    float smaller = ProjectedFireHeight(particles);
+                    bool lower = grid.GetCell(testCell.x, testCell.y).state == CellState.Burning &&
+                        particles.Any(p => (int)p.Grade == next) && smaller > 0f && smaller < previousHeight;
+                    check(lower, $"살수 후 {FireIntensityNames.Of((FireIntensityGrade)next)} 실제 등급 " +
+                        $"{FireIntensityNames.Of(grid.GradeAt(testCell.x, testCell.y))} · 불꽃 높이 {previousHeight:F1}→{smaller:F1}px");
+                    stepped &= lower;
+                    previousHeight = smaller;
+                }
+                check(stepped, "실제 살수로 극한 → 높음 → 중간 → 낮음에서 불꽃 화면 높이가 매번 감소");
 
+                grid.ResetForNextFire();
+                FireAppearanceFixture.PlaceFire(grid, config, gradeSamples: true);
+                yield return end;
                 var firstFlames = effects.Billboards.Where(p => !p.IsSmoke).ToDictionary(p => p.Seed, p => p.Center);
                 double sampleAt = Time.realtimeSinceStartupAsDouble + .23;
                 while (Time.realtimeSinceStartupAsDouble < sampleAt) yield return end;
@@ -151,6 +175,19 @@ namespace Bushfire
             }
         }
 
+        private float ProjectedFireHeight(IEnumerable<FireEffects.Billboard> particles)
+        {
+            float highest = 0f;
+            foreach (var p in particles)
+            {
+                // The luminous middle 60% of the quad excludes the transparent tip and base.
+                Vector3 upper = viewCamera.WorldToScreenPoint(p.Center + p.Up * (p.Height * .30f));
+                Vector3 lower = viewCamera.WorldToScreenPoint(p.Center - p.Up * (p.Height * .30f));
+                highest = Mathf.Max(highest, upper.y - lower.y);
+            }
+            return highest;
+        }
+
         private bool TryPlaceReadabilityTruckBehindSmoke(Units.FireTruck truck)
         {
             var smoke = gridRenderer.RenderedFire.Billboards.Where(p => p.IsSmoke).OrderByDescending(p => p.Alpha).ToArray();
@@ -199,7 +236,7 @@ namespace Bushfire
             const int samplesPerBlock = 64;
             var rows = new List<string> { "zoom,burning,enabled,frame_ms,flames,smoke" };
             (int cells, int flames, int smoke)[] views = { (6, 144, 24), (24, 100, 18), (48, 52, 12),
-                (Mathf.RoundToInt(config.ZoomMaxCellsVisible), 0, 10) };
+                (96, 0, 0), (Mathf.RoundToInt(config.ZoomMaxCellsVisible), 0, 0) };
             foreach (var view in views)
             {
                 int zoom = view.cells;
@@ -228,7 +265,7 @@ namespace Bushfire
                 off.Sort();
                 on.Sort();
                 double delta = Median(on) - Median(off);
-                check(mostFlames <= view.flames && mostSmoke <= view.smoke && mostSmoke > 0 &&
+                check(mostFlames <= view.flames && mostSmoke <= view.smoke && (view.smoke == 0 || mostSmoke > 0) &&
                     (view.flames == 0 || mostFlames > 0),
                     $"{zoom}셀 불꽃 최대 {mostFlames}, 연기 최대 {mostSmoke}, 거리별 상한");
                 check(delta <= 2.0, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));

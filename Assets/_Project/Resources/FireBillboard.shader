@@ -1,5 +1,11 @@
 Shader "Bushfire/Fire Billboard"
 {
+    Properties
+    {
+        _FlameTex ("Flame", 2D) = "black" {}
+        _SparkTex ("Spark", 2D) = "black" {}
+    }
+
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
@@ -8,7 +14,7 @@ Shader "Bushfire/Fire Billboard"
         {
             Name "Billboards"
             Tags { "LightMode" = "SRPDefaultUnlit" }
-            Blend SrcAlpha OneMinusSrcAlpha, Zero One
+            Blend One OneMinusSrcAlpha, Zero One
             ZTest LEqual
             ZWrite Off
             Cull Off
@@ -45,20 +51,19 @@ Shader "Bushfire/Fire Billboard"
                 return output;
             }
 
-            float Triangle(float value)
-            {
-                return 1.0 - abs(2.0 * frac(value) - 1.0);
-            }
+            TEXTURE2D(_FlameTex);
+            SAMPLER(sampler_FlameTex);
+            TEXTURE2D(_SparkTex);
+            SAMPLER(sampler_SparkTex);
 
             // Keep the silhouettes in step with FireEffects' center-ray mask.
             float FlameMask(float2 uv, float seed, float phase)
             {
-                float bend = (seed - .5) * .26 * uv.y + (Triangle(phase) - .5) * .25 * uv.y * uv.y;
-                float taper = .07 + .32 * (1.0 - uv.y);
-                float core = smoothstep(0.0, 1.0, (taper - abs(uv.x - .5 - bend)) * 9.0);
-                float tip = smoothstep(0.0, 1.0, (1.0 - uv.y) * 7.0) * smoothstep(0.0, 1.0, uv.y * 17.0);
-                float rise = Triangle(uv.y * 2.6 - phase * 1.7 + seed);
-                return core * tip * (.53 + .47 * rise);
+                float bend = .11 * sin((phase + seed - uv.y * .23) * 6.2831853) * uv.y;
+                float2 sampleUv = float2(.5 + (uv.x - .5) * .77 + bend, lerp(.14, .86, uv.y));
+                float edges = smoothstep(0.0, 1.0, uv.x * 11) * smoothstep(0.0, 1.0, (1.0 - uv.x) * 11)
+                    * smoothstep(0.0, 1.0, uv.y * 12) * smoothstep(0.0, 1.0, (1.0 - uv.y) * 10);
+                return SAMPLE_TEXTURE2D(_FlameTex, sampler_FlameTex, sampleUv).a * edges;
             }
 
             float SmokeMask(float2 uv, float seed, float age)
@@ -73,10 +78,15 @@ Shader "Bushfire/Fire Billboard"
             half4 BillboardFragment(Varyings input) : SV_Target
             {
                 float phase = input.shape.w;
-                float mask = phase < 0.0
-                    ? SmokeMask(input.shape.xy, input.shape.z, -1.0 - phase)
-                    : FlameMask(input.shape.xy, input.shape.z, phase);
-                return half4(input.color.rgb, input.color.a * mask);
+                if (phase < 0.0)
+                {
+                    half opacity = input.color.a * SmokeMask(input.shape.xy, input.shape.z, -1.0 - phase);
+                    return half4(input.color.rgb * opacity, opacity);
+                }
+                half amount = input.color.a * (phase >= 1.0
+                    ? SAMPLE_TEXTURE2D(_SparkTex, sampler_SparkTex, input.shape.xy).a
+                    : FlameMask(input.shape.xy, input.shape.z, phase));
+                return half4(input.color.rgb * amount, 0.0);
             }
             ENDHLSL
         }

@@ -69,6 +69,7 @@ namespace Bushfire.Render
         {
             public readonly FireIntensityGrade Grade;
             public readonly bool IsSmoke;
+            public readonly bool IsSpark;
             public readonly Vector3 Source;
             public readonly Vector3 Center;
             public readonly Vector3 Right;
@@ -85,10 +86,11 @@ namespace Bushfire.Render
 
             public Billboard(FireIntensityGrade grade, bool isSmoke, Vector3 source, Vector3 center,
                              Vector3 right, Vector3 up, Vector2Int cell, float width, float height,
-                             float alpha, Color32 tint, float seed, float phase, Vector3 windOffset, float depth)
+                             float alpha, Color32 tint, float seed, float phase, Vector3 windOffset, float depth, bool isSpark = false)
             {
                 Grade = grade;
                 IsSmoke = isSmoke;
+                IsSpark = isSpark;
                 Source = source;
                 Center = center;
                 Right = right;
@@ -146,7 +148,8 @@ namespace Bushfire.Render
         private readonly Vertex[] vertices = new Vertex[MaxBillboards * 4];
         private readonly Measurement[] flameStats = new Measurement[4];
         private readonly Measurement[] smokeStats = new Measurement[4];
-        private readonly Color32[] flameColors = new Color32[4];
+        private Color flameLight, flameEdge;
+        private Texture2D flameTexture, sparkTexture;
         private Camera camera;
         private Material material;
         private Mesh mesh;
@@ -160,7 +163,6 @@ namespace Bushfire.Render
         private Vector3 cameraPosition;
         private Vector3 cameraRight;
         private Vector3 smokeUp;
-        private Vector3 flameNormal, smokeNormal;
         private Color32 smokeColor;
         private int groupStride;
         private int flameBudget;
@@ -183,10 +185,10 @@ namespace Bushfire.Render
 
         private static GradeLook LookOf(FireIntensityGrade grade) => grade switch
         {
-            FireIntensityGrade.Low => new(.24f, .28f, 1),
-            FireIntensityGrade.Moderate => new(.35f, .45f, 2),
-            FireIntensityGrade.High => new(.49f, .69f, 3),
-            _ => new(.69f, 1.02f, 4),
+            FireIntensityGrade.Low => new(.20f, .20f, 1),
+            FireIntensityGrade.Moderate => new(.26f, .44f, 2),
+            FireIntensityGrade.High => new(.34f, .88f, 3),
+            _ => new(.47f, 1.55f, 4),
         };
 
         internal int FlameBillboardsPerCell(FireIntensityGrade grade)
@@ -212,6 +214,17 @@ namespace Bushfire.Render
                 material = null;
                 return;
             }
+
+            flameTexture = Resources.Load<Texture2D>("KenneyParticles/fire_01");
+            sparkTexture = Resources.Load<Texture2D>("KenneyParticles/spark_03");
+            if (flameTexture == null || sparkTexture == null || !flameTexture.isReadable)
+            {
+                Debug.LogError("[FireEffects] Kenney fire or spark texture is missing.");
+                material = null;
+                return;
+            }
+            material.SetTexture("_FlameTex", flameTexture);
+            material.SetTexture("_SparkTex", sparkTexture);
 
             mesh = new Mesh { name = "Fire and Smoke Billboards" };
             mesh.MarkDynamic();
@@ -258,8 +271,8 @@ namespace Bushfire.Render
             cellSize = cellSizeMeters;
             seconds = timeSeconds;
             smokeColor = palette.SmokeColor;
-            for (int i = 0; i < flameColors.Length; i++)
-                flameColors[i] = palette.GradeColor((FireIntensityGrade)i);
+            flameLight = palette.FireLightColor;
+            flameEdge = palette.FireEdgeColor;
             wind = new Vector3(windDirection.x, 0f, windDirection.y).normalized;
             windStrength = Mathf.Clamp01(windSpeed / WindSpeedAtFullDrift);
             cameraForward = camera.transform.forward;
@@ -268,8 +281,6 @@ namespace Bushfire.Render
             cameraRight = forwardOnGround.sqrMagnitude > .0001f
                 ? Vector3.Cross(Vector3.up, forwardOnGround.normalized) : camera.transform.right;
             smokeUp = Vector3.Cross(cameraForward, cameraRight);
-            flameNormal = Vector3.Cross(cameraRight, Vector3.up);
-            smokeNormal = cameraForward;
             GeometryUtility.CalculateFrustumPlanes(camera, frustum);
 
             Tier = LayerOf(zoomCells);
@@ -278,12 +289,12 @@ namespace Bushfire.Render
                 Detail.Close => (1, MaxFlames, MaxSmoke),
                 Detail.Tactical => (2, 100, 18),
                 Detail.Distant => (3, 52, 12),
-                _ => (16, 0, 10),
+                _ => (0, 0, 0),
             };
             if (groupStride > 1)
             {
                 groupColumns = (mapWidth + groupStride - 1) / groupStride;
-                int count = groupColumns * ((mapHeight + groupStride - 1) / groupStride);
+                int count = groupColumns * ((mapHeight + groupStride - 1) / groupStride) * flameStats.Length;
                 if (groupWinners.Length < count) groupWinners = new int[count];
                 Array.Fill(groupWinners, -1, 0, count);
             }
@@ -291,18 +302,18 @@ namespace Bushfire.Render
 
         internal void AddCell(int x, int y, FireIntensityGrade grade)
         {
-            if (camera == null || (Tier == Detail.Overview && grade < FireIntensityGrade.High)) return;
+            if (camera == null || Tier == Detail.Overview) return;
 
             if (groupStride > 1)
             {
-                int group = GroupOf(x, y);
+                // A short fire remains visible when a neighboring cell shares its tile.
+                int group = (y / groupStride * groupColumns + x / groupStride) * flameStats.Length + (int)grade;
                 int existing = groupWinners[group];
                 if (existing >= 0)
                 {
                     Candidate previous = candidates[existing];
-                    if (grade < previous.Grade) return;
                     uint seed = CellSeed(x, y);
-                    if (grade > previous.Grade || (grade == previous.Grade && seed < previous.Seed))
+                    if (seed < previous.Seed)
                         candidates[existing] = new Candidate(x, y, grade, seed);
                     return;
                 }
@@ -310,8 +321,6 @@ namespace Bushfire.Render
             }
             candidates.Add(new Candidate(x, y, grade, CellSeed(x, y)));
         }
-
-        private int GroupOf(int x, int y) => y / groupStride * groupColumns + x / groupStride;
 
         private bool SphereVisible(Vector3 point, float radius)
         {
@@ -341,13 +350,7 @@ namespace Bushfire.Render
                 return;
             }
 
-            if (Tier == Detail.Overview)
-                candidates.Sort(static (a, b) =>
-                {
-                    int grade = ((int)b.Grade).CompareTo((int)a.Grade);
-                    return grade != 0 ? grade : a.Seed.CompareTo(b.Seed);
-                });
-            else if (candidates.Count * FlameBillboardsPerCell(FireIntensityGrade.Extreme) > flameBudget)
+            if (candidates.Count * FlameBillboardsPerCell(FireIntensityGrade.Extreme) > flameBudget)
                 candidates.Sort(static (a, b) => a.Seed.CompareTo(b.Seed));
 
             foreach (Candidate candidate in candidates)
@@ -359,10 +362,11 @@ namespace Bushfire.Render
 
                 // Only surviving candidates need a terrain sample and a world position.
                 Vector3 ground = surfaceAt(candidate.Cell);
-                float reach = high ? (Tier == Detail.Overview ? 2.7f : 1.8f) : .7f;
+                float reach = high ? 1.8f : .7f;
                 if (!SphereVisible(ground, reach * cellSize)) continue;
                 for (int i = 0; i < tongues && FlameCount < flameBudget; i++)
                     AddFlame(candidate, ground, i, tongues);
+                if (Tier == Detail.Close && high && FlameCount < flameBudget) AddSpark(candidate, ground);
 
                 if (high)
                 {
@@ -404,10 +408,24 @@ namespace Bushfire.Render
             float width = cellSize * look.WidthCells * (.88f + .12f * flicker);
             float slot = tongues == 1 ? seed - .5f : index / (float)(tongues - 1) - .5f;
             Vector3 windOffset = wind * (height * .13f * windStrength);
-            Vector3 center = ground + Vector3.up * (height * .48f)
-                + cameraRight * (cellSize * .58f * slot) + windOffset;
-            AddBillboard(cell, ground, false, center, Vector3.up, width, height, .76f + .20f * flicker,
-                         flameColors[(int)cell.Grade], seed, phase, windOffset);
+            Vector3 center = ground + smokeUp * (height * .48f)
+                + cameraRight * (cellSize * .35f * slot) + windOffset;
+            AddBillboard(cell, ground, false, center, smokeUp, width, height, .72f + .22f * flicker,
+                         Color.Lerp(flameEdge, flameLight, .35f + .60f * flicker), seed, phase, windOffset);
+        }
+
+        private void AddSpark(in Candidate cell, Vector3 ground)
+        {
+            float seed = UnitFloat(Hash(cell.Seed ^ 0x15717u));
+            float age = Mathf.Repeat(seconds * (1.5f + seed) + seed, 1f);
+            GradeLook look = LookOf(cell.Grade);
+            float height = cellSize * look.HeightCells;
+            float size = cellSize * (.027f + .02f * seed);
+            Vector3 drift = wind * (height * .21f * windStrength * age);
+            Vector3 center = ground + smokeUp * (height * (.45f + .5f * age)) +
+                cameraRight * (seed - .5f) * cellSize * .28f + drift;
+            AddBillboard(cell, ground, false, center, smokeUp, size, size, .7f * (1f - age),
+                         flameLight, seed, age, drift, isSpark: true);
         }
 
         private void AddSmoke(in Candidate cell, Vector3 ground, int index)
@@ -421,13 +439,6 @@ namespace Bushfire.Render
             float rise = cellSize * look.HeightCells * (.42f + .76f * age);
             float drift = cellSize * windStrength * (.12f + .77f * age);
             float alpha = (cell.Grade == FireIntensityGrade.Extreme ? .24f : .19f) * fade;
-            if (Tier == Detail.Overview)
-            {
-                size *= 2.15f;
-                rise += cellSize * .28f;
-                drift *= 1.6f;
-                alpha *= .85f;
-            }
             if (alpha < .012f) return;
 
             Vector3 windOffset = wind * drift;
@@ -438,7 +449,7 @@ namespace Bushfire.Render
 
         private void AddBillboard(in Candidate cell, Vector3 ground, bool isSmoke, Vector3 center, Vector3 up,
                                   float width, float height, float alpha, Color32 tint, float seed,
-                                  float phase, Vector3 windOffset)
+                                  float phase, Vector3 windOffset, bool isSpark = false)
         {
             float radius = .5f * Mathf.Sqrt(width * width + height * height);
             if (!SphereVisible(center, radius)) return;
@@ -446,7 +457,7 @@ namespace Bushfire.Render
             float opacity = Mathf.RoundToInt(alpha * tint.a) / 255f;
             var effect = new Billboard(cell.Grade, isSmoke, ground, center, cameraRight, up,
                 cell.Cell, width, height, opacity, tint, seed, phase, windOffset,
-                Vector3.Dot(cameraForward, center - cameraPosition));
+                Vector3.Dot(cameraForward, center - cameraPosition), isSpark);
             billboards.Add(effect);
             if (isSmoke)
             {
@@ -456,7 +467,7 @@ namespace Bushfire.Render
             else
             {
                 FlameCount++;
-                flameStats[(int)cell.Grade].Add(effect);
+                if (!isSpark) flameStats[(int)cell.Grade].Add(effect);
             }
         }
 
@@ -464,7 +475,7 @@ namespace Bushfire.Render
         {
             Vector3 right = effect.Right * (effect.Width * .5f);
             Vector3 up = effect.Up * (effect.Height * .5f);
-            float packedPhase = effect.IsSmoke ? -1f - effect.Phase : effect.Phase;
+            float packedPhase = effect.IsSmoke ? -1f - effect.Phase : effect.IsSpark ? 1f + effect.Phase : effect.Phase;
             Color32 color = effect.Tint;
             color.a = (byte)Mathf.RoundToInt(effect.Alpha * 255f);
             int vertex = index * 4;
@@ -504,15 +515,12 @@ namespace Bushfire.Render
 
         internal bool Occludes(Ray ray, float maxDistance, bool? smoke)
         {
-            float flameDenominator = Vector3.Dot(ray.direction, flameNormal);
-            float smokeDenominator = Vector3.Dot(ray.direction, smokeNormal);
+            float denominator = Vector3.Dot(ray.direction, cameraForward);
+            if (Mathf.Abs(denominator) <= .00001f) return false;
             foreach (Billboard effect in billboards)
             {
-                if (smoke.HasValue && effect.IsSmoke != smoke.Value) continue;
-                Vector3 normal = effect.IsSmoke ? smokeNormal : flameNormal;
-                float denominator = effect.IsSmoke ? smokeDenominator : flameDenominator;
-                if (Mathf.Abs(denominator) <= .00001f) continue;
-                float distance = Vector3.Dot(effect.Center - ray.origin, normal) / denominator;
+                if (effect.IsSpark || (smoke.HasValue && effect.IsSmoke != smoke.Value)) continue;
+                float distance = Vector3.Dot(effect.Center - ray.origin, cameraForward) / denominator;
                 if (distance <= 0f || distance >= maxDistance) continue;
                 Vector3 offset = ray.GetPoint(distance) - effect.Center;
                 float u = .5f + Vector3.Dot(offset, effect.Right) / effect.Width;
@@ -527,14 +535,13 @@ namespace Bushfire.Render
 
         // Keep these masks in step with FireBillboard.shader. Empty corners and faded wisps
         // leave the body readable and should not trigger stage 2's outline.
-        private static float FlameMask(float u, float v, float seed, float phase)
+        private float FlameMask(float u, float v, float seed, float phase)
         {
-            float bend = (seed - .5f) * .26f * v + (Triangle(phase) - .5f) * .25f * v * v;
-            float taper = .07f + .32f * (1f - v);
-            float core = Smooth01((taper - Mathf.Abs(u - .5f - bend)) * 9f);
-            float tip = Smooth01((1f - v) * 7f) * Smooth01(v * 17f);
-            float rise = Triangle(v * 2.6f - phase * 1.7f + seed);
-            return core * tip * (.53f + .47f * rise);
+            float bend = .11f * Mathf.Sin((phase + seed - v * .23f) * Tau) * v;
+            float sampleU = .5f + (u - .5f) * .77f + bend;
+            return flameTexture.GetPixelBilinear(sampleU, Mathf.Lerp(.14f, .86f, v)).a *
+                Smooth01(u * 11f) * Smooth01((1f - u) * 11f) *
+                Smooth01(v * 12f) * Smooth01((1f - v) * 10f);
         }
 
         private static float SmokeMask(float u, float v, float seed, float age)
@@ -553,8 +560,6 @@ namespace Bushfire.Render
             value = Mathf.Clamp01(value);
             return value * value * (3f - 2f * value);
         }
-
-        private static float Triangle(float value) => 1f - Mathf.Abs(2f * (value - Mathf.Floor(value)) - 1f);
 
         private static float UnitFloat(uint seed) => (seed & 0x00ffffffu) / 16777216f;
 

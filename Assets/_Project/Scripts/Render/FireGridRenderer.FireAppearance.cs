@@ -1,5 +1,7 @@
 using System;
+using Bushfire.Diagnostics;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Bushfire.Render
 {
@@ -9,6 +11,9 @@ namespace Bushfire.Render
         private readonly int[] groundFireLight = new int[FireLightPhases];
         private readonly FireEffects fireEffects = new();
         private Func<Vector2Int, Vector3> fireCellSurface;
+        private Material fireGroundMaterial;
+        private Texture2D fireGroundMask;
+        private Color32[] fireGroundPixels;
 
         internal bool FireAppearanceEnabled { get; set; } = true;
         internal FireEffects RenderedFire => fireEffects;
@@ -22,6 +27,25 @@ namespace Bushfire.Render
             }
 
             float time = Time.unscaledTime;
+            if (fireGroundMask == null)
+            {
+                var shader = Resources.Load<Shader>("FireGround");
+                if (shader != null && shader.isSupported)
+                {
+                    fireGroundMaterial ??= new Material(shader) { name = "Fire ground mask" };
+                    fireGroundMask = new Texture2D(grid.Width, grid.Height, TextureFormat.RGBA32, false, true)
+                    {
+                        filterMode = FilterMode.Bilinear,
+                        wrapMode = TextureWrapMode.Clamp,
+                        name = "Fire and char coverage",
+                    };
+                    fireGroundPixels = new Color32[grid.Width * grid.Height];
+                    fireGroundMaterial.SetTexture("_Mask", fireGroundMask);
+                    fireGroundMaterial.SetColor("_Ember", palette.EmberColor);
+                    fireGroundMaterial.SetColor("_Char", palette.CharColor);
+                }
+            }
+            if (fireGroundPixels != null) Array.Clear(fireGroundPixels, 0, fireGroundPixels.Length);
             fireEffects.BeginFrame(ViewCamera, ViewZoomCells, simConfig.CellSizeMeters,
                 simConfig.WindDirection, grid.EffectiveWindSpeed, time, palette, grid.Width, grid.Height);
             for (int i = 0; i < groundFireLight.Length; i++)
@@ -44,13 +68,26 @@ namespace Bushfire.Render
         internal static float GroundFireLightAt(float time, float phase) =>
             .95f + .035f * Mathf.Sin(time * 13f + phase) + .015f * Mathf.Sin(time * 21f - phase * 2f);
 
-        private Color32 FlickerGroundFire(int index, Color32 color)
+        private void DrawFireGround()
+        {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
+            fireGroundMask.SetPixels32(fireGroundPixels);
+            fireGroundMask.Apply(false);
+            var parameters = new RenderParams(fireGroundMaterial)
+            {
+                layer = gameObject.layer,
+                camera = ViewCamera,
+                shadowCastingMode = ShadowCastingMode.Off,
+                receiveShadows = false,
+            };
+            Graphics.RenderMesh(parameters, terrainMesh, 0, transform.localToWorldMatrix);
+        }
+
+        private byte GroundFireCoverage(int index)
         {
             uint hash = unchecked((uint)index * 0x9E3779B9u);
             int phase = (int)(hash >> 28);
-            int light = groundFireLight[phase];
-            return new Color32((byte)((color.r * light + 128) >> 8), (byte)((color.g * light + 128) >> 8),
-                (byte)((color.b * light + 128) >> 8), color.a);
+            return (byte)Mathf.Min(255, groundFireLight[phase]);
         }
 
         partial void CheckRaisedFireOcclusion(Ray ray, float maxDistance, ref bool occluded) =>

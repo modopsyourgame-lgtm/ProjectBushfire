@@ -41,6 +41,14 @@ namespace Bushfire.Render
         [SerializeField] private Color fireSmoke = new Color(0.25f, 0.23f, 0.22f, 1f);
 
         public Color32 SmokeColor => fireSmoke;
+        internal Color EmberColor => fireEmber;
+        internal Color CharColor => burnt;
+        internal Color FireLightColor => fireLight;
+        internal Color FireEdgeColor => fireEdge;
+
+        [SerializeField] private Color fireEmber = new(.57f, .17f, .085f);
+        [SerializeField] private Color fireLight = new(1f, .74f, .31f);
+        [SerializeField] private Color fireEdge = new(1f, .29f, .065f);
 
         [Tooltip("연소중 셀을 진행도에 따라 소진 색 쪽으로 섞는 정도.\n" +
                  "열 출력이 실제로 감쇠하므로 색도 같이 죽여야 활성 화선이 눈에 보인다. " +
