@@ -439,22 +439,22 @@ namespace Bushfire.Render
 
         private void AddSmoke(in Candidate cell, Vector3 ground, int index)
         {
-            float plumeHeight = cell.Grade == FireIntensityGrade.Extreme ? 1.55f : .88f;
+            float strength = cell.Strength;
             float seed = UnitFloat(Hash(cell.Seed ^ 0xd8163841u));
             float age = Mathf.Repeat(seconds / (2.4f + .7f * seed) + seed + index * .5f, 1f);
             float fade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age * 7f)) *
                          (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((age - .42f) / .58f)));
-            float size = cellSize * plumeHeight * (.60f + .66f * age);
-            float ceiling = cellSize * 2.3f;
-            float rise = Mathf.Min(cellSize * plumeHeight * (.51f + .89f * age), ceiling - size * .68f);
-            float drift = rise * windStrength * (.20f + .90f * age);
-            float alpha = (cell.Grade == FireIntensityGrade.Extreme ? .56f : .44f) * fade;
+            float size = cellSize * Mathf.Lerp(.50f, .91f, strength) * (.72f + .56f * age);
+            float ceiling = cellSize * 3.9f;
+            float rise = Mathf.Min(cellSize * (.31f + Mathf.Lerp(2.10f, 3.65f, strength) * age), ceiling - size * .72f);
+            float drift = rise * windStrength * (.18f + .68f * age);
+            float alpha = Mathf.Min(.78f, .51f + .34f * strength) * fade;
             if (alpha < .012f) return;
 
             Vector3 windOffset = wind * drift;
             Vector3 center = ground + Vector3.up * rise + windOffset;
             Vector3 up = (smokeUp + cameraRight * (Vector3.Dot(wind, cameraRight) * windStrength * .30f)).normalized;
-            Color tint = (Color)smokeColor * (.79f + .21f * age);
+            Color tint = (Color)smokeColor * (.56f + .23f * age);
             tint.a = 1f;
             AddBillboard(cell, ground, true, center, up, size * 1.18f, size, alpha, tint, seed, age, windOffset);
         }

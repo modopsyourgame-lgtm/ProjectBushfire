@@ -208,13 +208,12 @@ namespace Bushfire
                             (Mathf.Abs(puff.Up.y) * puff.Height + Mathf.Abs(puff.Right.y) * puff.Width) * .5f;
                         peakAltitude = Mathf.Max(peakAltitude, top);
                         peakOpacity = Mathf.Max(peakOpacity, puff.Alpha);
-                        withinSmokeCaps &= top <= config.CellSizeMeters * 2.3f &&
-                            puff.Alpha <= (puff.Grade == FireIntensityGrade.Extreme ? .562f : .442f);
+                        withinSmokeCaps &= top <= config.CellSizeMeters * 3.9f && puff.Alpha <= .783f;
                     }
                 } while (Time.realtimeSinceStartupAsDouble < smokeUntil);
-                check(withinSmokeCaps && peakOpacity >= .4f,
+                check(withinSmokeCaps && peakOpacity >= .64f && peakAltitude >= config.CellSizeMeters * 2.6f,
                     $"연기 주기 전체의 최대 불투명도 {peakOpacity:F3} · 지면 위 상단 {peakAltitude:F1}m · 동시 24개 상한");
-                CaptureGarageCheck("four-fire-grades.png");
+                CaptureGarageCheck("smoke-plume.png");
 
                 grid.ResetForNextFire();
                 int large = FireAppearanceFixture.PlaceFire(grid, config);
