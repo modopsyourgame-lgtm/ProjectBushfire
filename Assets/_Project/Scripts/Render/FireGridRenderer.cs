@@ -151,6 +151,9 @@ namespace Bushfire.Render
         // 지나 suppression을 올리므로 「프레임 사이에 올랐다」 하나로 다 잡힌다.
         private float[] steamLeft;
         private float[] steamSeenWater;
+        private float[] lastFlameAt;
+        private float[] renderedFlameStrength;
+        private float[] renderedWetScale;
         private float steamDt;
 
         // 나무는 텍스처가 아니라 3D 인스턴스라 별도로 그린다. 격자 색과 같은
@@ -213,6 +216,9 @@ namespace Bushfire.Render
             buffer = new Color32[grid.Width * grid.Height];
             steamLeft = new float[buffer.Length];       // 새 격자면 증기도 새로 — 옛 판의 증기가 안 남는다
             steamSeenWater = new float[buffer.Length];
+            lastFlameAt = new float[buffer.Length];
+            renderedFlameStrength = new float[buffer.Length];
+            renderedWetScale = new float[buffer.Length];
             RebuildTerrain();
             BindTrees();
 
@@ -374,6 +380,7 @@ namespace Bushfire.Render
                 if (AnalysisMode)
                 {
                     fireEffects.ClearFrame();
+                    trees.SetFireAppearance(null, default, default);
                     DrawBlueprintBase();
                 }
                 else DrawNormalBase(hasRect, rx0 - fireMargin, ry0 - fireMargin, rx1 + fireMargin, ry1 + fireMargin);
@@ -471,6 +478,9 @@ namespace Bushfire.Render
             bool showFire = includeFireAppearance && BeginFireAppearance();
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
             bool drawGroundFire = false;
+            float now = Time.unscaledTime;
+            float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
+            float strengthScale = showParticles ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : 1f;
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -483,16 +493,44 @@ namespace Bushfire.Render
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
                     float steam = SteamAmount(index, cell);
+                    bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
+                    float intensity = inFireView && (burning || cell.state == CellState.Igniting) ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity) : 0f;
+                    float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
 
-                    if (showFire && fireGroundPixels != null && (liveFire || charred) && steam <= 0f)
+                    bool hasFlame = burning || cell.state == CellState.Igniting;
+                    float timeSinceFlame = now - lastFlameAt[index];
+                    bool residual = inFireView && !hasFlame &&
+                        (cell.state is CellState.Suppressed or CellState.Smouldering or CellState.Burnt) &&
+                        lastFlameAt[index] > 0f && timeSinceFlame < 2.4f;
+                    if (showFire && fireGroundPixels != null && (liveFire || charred || residual))
                     {
                         drawGroundFire = true;
-                        fireGroundPixels[index] = new Color32(liveFire ? GroundFireCoverage(index) : (byte)0,
-                            charred ? (byte)255 : (byte)0, 0, 255);
+                        fireGroundPixels[index] = new Color32(hasFlame ? GroundFireCoverage(index) : (byte)0,
+                            charred || residual ? (byte)255 : (byte)0, (byte)Mathf.RoundToInt(strength * 255f), 255);
                     }
-                    if (showParticles && steam <= 0f && (burning || cell.state == CellState.Igniting) &&
-                        (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
-                        fireEffects.AddCell(x, y, simConfig.GradeOf(burning ? grid.CurrentIntensity(cell) : cell.peakIntensity));
+                    if (inFireView && hasFlame)
+                    {
+                        float wetScale = 1f;
+                        float displayedStrength = strength;
+                        if (steam > 0f || renderedWetScale[index] is > 0f and < .995f)
+                        {
+                            wetScale = Mathf.Lerp(1f, .42f, steam);
+                            if (lastFlameAt[index] > 0f && timeSinceFlame < .3f)
+                            {
+                                displayedStrength = Mathf.Lerp(renderedFlameStrength[index], strength, flameEase);
+                                wetScale = Mathf.Lerp(renderedWetScale[index], wetScale, flameEase);
+                            }
+                        }
+                        renderedFlameStrength[index] = displayedStrength;
+                        renderedWetScale[index] = wetScale;
+                        lastFlameAt[index] = now;
+                        fireEffects.AddCell(x, y, simConfig.GradeOf(intensity), cell.fuel,
+                            renderedFlameStrength[index], renderedWetScale[index]);
+                    }
+                    if (inFireView && steam > 0f)
+                        fireEffects.AddVapor(x, y, steam, true);
+                    else if (inFireView && residual)
+                        fireEffects.AddVapor(x, y, 1f - timeSinceFlame / 2.4f, false);
 
                     if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
                     {
@@ -504,7 +542,8 @@ namespace Bushfire.Render
                 }
             }
             if (drawGroundFire && terrainMesh != null) DrawFireGround();
-            if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface);
+            trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
+            if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
         }
 
         private static Color32 ShadeTerrain(Color32 color, float light)

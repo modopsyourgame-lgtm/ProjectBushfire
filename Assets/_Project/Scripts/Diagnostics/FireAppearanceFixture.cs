@@ -11,7 +11,7 @@ namespace Bushfire.Diagnostics
     {
         internal static readonly Vector2Int Center = new(109, 73);
 
-        internal static int PlaceFire(FireGrid grid, SimConfig config, bool fullMap = false, bool gradeSamples = false)
+        internal static int PlaceFire(FireGrid grid, SimConfig config, bool fullMap = false, bool gradeSamples = false, bool mixedFuel = false)
         {
             var cells = (Cell[])typeof(FireGrid).GetField("cells", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(grid);
@@ -42,7 +42,7 @@ namespace Bushfire.Diagnostics
                     uint hash = unchecked((uint)(x * 73856093 ^ y * 19349663));
                     float radius = Mathf.Sqrt(dx * dx * .75f + dy * dy * 1.25f);
                     float irregular = (hash % 9) * .7f;
-                    if (!fullMap && (radius + irregular > 21f || radius > 7f && hash % 11 == 0))
+                    if (!fullMap && (radius + irregular > (mixedFuel ? 29f : 21f) || radius > 7f && hash % 11 == 0))
                         continue;
                     int grade = fullMap ? (int)(hash % 4) :
                         Mathf.Clamp(Mathf.FloorToInt((radius + irregular * .33f) / 4.8f), 0, 3);
