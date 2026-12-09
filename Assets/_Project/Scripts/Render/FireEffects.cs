@@ -157,7 +157,7 @@ namespace Bushfire.Render
 
         private readonly FireVolumes volumes = new(MaxFlames);
         private readonly FireSmokeGroups smokeGroups = new();
-        private readonly MaterialPropertyBlock smokeProperties = new();
+        private MaterialPropertyBlock smokeProperties;
         private readonly FireLight[] lights = new FireLight[MaxLights];
         internal int LightCount { get; private set; }
         internal FireLight LightAt(int index) => lights[index];
@@ -592,6 +592,7 @@ namespace Bushfire.Render
                 vertexCount = vertexCount,
             }, UpdateFlags);
             mesh.bounds = bounds;
+            smokeProperties ??= new MaterialPropertyBlock();
             smokeProperties.SetVector("_ColumnFadeRange", new Vector4(SmokeFadeStart, SmokeFadeEnd, 0f, 0f));
             var parameters = new RenderParams(material)
             {
