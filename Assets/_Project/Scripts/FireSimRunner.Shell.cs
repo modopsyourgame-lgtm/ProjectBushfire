@@ -111,6 +111,7 @@ namespace Bushfire
 
             OpenGarageCheck();
             SelfTestStart();   // -m1selftest가 있을 때만
+            StartIgnitionProfile();
             PerformanceStart();
         }
 

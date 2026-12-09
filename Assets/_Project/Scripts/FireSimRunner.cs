@@ -590,7 +590,11 @@ namespace Bushfire
 
         private void Update()
         {
-            if (session != null && UsesFieldHud) gridRenderer.UnitModels.RenderPendingEquipmentThumbnails(viewCamera);
+            if (session != null && UsesFieldHud)
+            {
+                using var sample = Diagnostics.FrameProfile.EquipmentThumbnails.Auto();
+                gridRenderer.UnitModels.RenderPendingEquipmentThumbnails(viewCamera);
+            }
             // 배속·일시정지와 무관한 실제 프레임 시간을 모은다.
             frameSampleSeconds += Time.unscaledDeltaTime;
             frameSampleCount++;

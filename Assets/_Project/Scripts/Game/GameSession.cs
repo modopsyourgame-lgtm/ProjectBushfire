@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Bushfire.Diagnostics;
 using Bushfire.Sim;
 using Bushfire.Units;
 
@@ -102,7 +103,10 @@ namespace Bushfire.Game
             // 유닛의 명령을 헛되이 끊지 않는다). 유예를 없앤 연속 진행(publishReceipt가 있는 호출)에서만 쓴다 — 벤치와 옛 정산 흐름은 그대로다.
             if (publishReceipt != null && before == MissionPhase.Standby && Mission.Phase == MissionPhase.Active &&
                 Units.BuiltFleetRevision != Profile.FleetRevision)
+            {
+                using var sample = FrameProfile.IgnitionFleet.Auto();
                 BuildUnits(retainUnitPose, announce: true);
+            }
 
             return AdvanceCalendar(publishReceipt != null, retainUnitPose);
         }

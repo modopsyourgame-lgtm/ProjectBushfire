@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Bushfire.Diagnostics;
 using Bushfire.Sim;
 using Bushfire.Units;
 
@@ -365,6 +366,7 @@ namespace Bushfire.Game
 
             if (phaseClock < IgnitionWaitSeconds) return;
 
+            using var ignitionSample = FrameProfile.Ignition.Auto();
             if (!grid.TryPickNaturalIgnition(rng, out Vector2Int cell)) return;
 
             // 규모는 발화 '전에' 적용해야 한다 — 연료를 바꾸는 일이라
@@ -392,7 +394,8 @@ namespace Bushfire.Game
             }
 
             IgnitionCell = cell;
-            Difficulty = MissionDifficulty.Evaluate(config, grid, units, station, cell);
+            using (FrameProfile.IgnitionDifficulty.Auto())
+                Difficulty = MissionDifficulty.Evaluate(config, grid, units, station, cell);
 
             // 방치 그림자 — 발화가 다 붙은 지금의 지도(방화선 · 규모 · 발화 셀)로 잡아 미리 돌린다.
             // 정산에서 자(尺)로 쓴다. 비율 0이면 옛 식(판 제한)이라 안 만든다.

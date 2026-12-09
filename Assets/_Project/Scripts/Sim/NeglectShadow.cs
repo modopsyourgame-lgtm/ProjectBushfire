@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
+using Bushfire.Diagnostics;
 
 namespace Bushfire.Sim
 {
@@ -13,7 +14,7 @@ namespace Bushfire.Sim
     /// 15분에 잡은 판이 갈린다(T20에서 0.98 대 0.73).
     ///
     /// <b>어떻게 만드나.</b> 살아 있는 격자를 복제하지 않는다 — 필드가 많아 하나만 공유돼도 실제 판이 깨진다. 대신 발화
-    /// 시점에 필요한 것만 <see cref="Capture"/>가 받아 둔다: 같은 시드의 새 지도 + 방화선 마스크 + 규모 계수 + 발화 셀들 +
+    /// 시점에 필요한 것만 <see cref="Capture"/>가 받아 둔다: 오염되지 않은 초기 지형 + 방화선 마스크 + 규모 계수 + 발화 셀들 +
     /// 대기 길이. 그러면 그림자는 언제 어디서 돌려도 같은 값이다(결정론 · 비화 난수는 새 격자의 기준값) — 게임은 발화
     /// 직후 워커 스레드에서 미리 돌리고, 벤치는 <see cref="Synchronous"/>로 그 자리에서 돌린다. 값이 같은 것이
     /// <c>Probe Score Identity</c>가 보는 것이다.
@@ -84,11 +85,12 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 발화 직후에 부른다(모든 동시 발화가 붙은 뒤 · 메인 스레드 — 지도 생성이 Perlin을 쓴다).
+        /// 발화 직후에 부른다(모든 동시 발화가 붙은 뒤 · 메인 스레드).
         /// 살아 있는 격자에서 방화선과 규모 · 발화 셀만 받아 새 격자를 만든다.
         /// </summary>
         public static NeglectShadow Capture(FireGrid live, SimConfig config, float standbySeconds, float fraction)
         {
+            using var capture = FrameProfile.ShadowCapture.Auto();
             fraction = Mathf.Clamp01(fraction);
             string key = KeyOf(live, config, standbySeconds, fraction);
 
@@ -103,9 +105,9 @@ namespace Bushfire.Sim
                 return cached;
             }
 
-            var grid = new FireGrid(config) { Quiet = true };
-            // 측정 격자(단일 연료 평지)에서 온 판이면 그림자도 같은 격자여야 한다 — 실제 지도로 재면 다른 불이다.
-            if (live.MeasurementMode) grid.SetMeasurementMode(true);
+            FireGrid grid;
+            using (FrameProfile.ShadowGrid.Auto())
+                grid = live.CreateShadowTerrain();
             grid.CopyFirebreaksFrom(live);
             grid.SetFireScale(live.FireScale);
 
