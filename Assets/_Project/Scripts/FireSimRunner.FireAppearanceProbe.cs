@@ -73,13 +73,30 @@ namespace Bushfire
                 foreach (int zoom in new[] { 6, 24, 48 })
                 {
                     yield return WarmSurveyView(focus, zoom, 0, end);
-                    var heights = order.Select(grade => ProjectedFireHeight(effects.Billboards.Where(
-                        particle => particle.Grade == grade && !particle.IsSmoke))).ToArray();
-                    bool increasing = heights[0] >= 2f;
-                    for (int i = 1; i < heights.Length; i++) increasing &= heights[i] >= heights[i - 1] + 2f;
-                    check(increasing, $"{zoom}셀 네 등급의 화면 높이 {string.Join(" / ", heights.Select(value => value.ToString("F1")))}px (단계 차이 2px 이상)");
-                    if (zoom == 6 || zoom == 24 || zoom == 48) CaptureGarageCheck($"fire-grades-{zoom:D3}.png");
+                    var columns = effects.Billboards.Where(p => !p.IsSmoke && !p.IsSpark).GroupBy(p => p.Cell).ToArray();
+                    bool centered = columns.Length == 4 && columns.All(group => group.All(p =>
+                        Vector2.Distance(new Vector2(p.Source.x, p.Source.z), new Vector2(p.Center.x, p.Center.z)) < .001f));
+                    check(centered, $"{zoom}셀에서 한 칸의 불꽃 레이어가 같은 중심축을 공유 ({columns.Length}칸)");
+                    CaptureGarageCheck($"fire-columns-{zoom:D3}.png");
                 }
+
+                yield return WarmSurveyView(focus, 6, 0, end);
+                var low = effects.Billboards.First(p => !p.IsSmoke && !p.IsSpark && p.Grade == FireIntensityGrade.Low);
+                var cells = (Cell[])typeof(FireGrid).GetField("cells",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(grid);
+                int cellIndex = low.Cell.y * grid.Width + low.Cell.x;
+                Cell original = cells[cellIndex];
+                float[] heights = new float[3];
+                for (int i = 0; i < heights.Length; i++)
+                {
+                    cells[cellIndex].peakIntensity = original.peakIntensity * (.15f + .4f * i);
+                    for (int frame = 0; frame < 2; frame++) yield return end;
+                    heights[i] = effects.Billboards.Where(p => p.Cell == low.Cell && !p.IsSmoke && !p.IsSpark)
+                        .Max(p => p.Height);
+                }
+                cells[cellIndex] = original;
+                check(heights[1] > heights[0] && heights[2] > heights[1] && heights[2] - heights[0] >= .15f,
+                    $"낮음 등급 안에서도 강도에 따라 높이가 연속 증가 ({string.Join(" / ", heights.Select(h => h.ToString("F2")))}m)");
                 yield return WarmSurveyView(focus, 6, 0, end);
                 var initial = effects.Billboards.First(particle => !particle.IsSmoke && particle.Grade == FireIntensityGrade.Extreme);
                 Vector2Int testCell = initial.Cell;
@@ -106,13 +123,13 @@ namespace Bushfire
                 grid.ResetForNextFire();
                 FireAppearanceFixture.PlaceFire(grid, config, gradeSamples: true);
                 yield return end;
-                var firstFlames = effects.Billboards.Where(p => !p.IsSmoke).ToDictionary(p => p.Seed, p => p.Center);
+                var firstFlames = effects.Billboards.Where(p => !p.IsSmoke).ToDictionary(p => p.Seed, p => (p.Phase, p.Width));
                 double sampleAt = Time.realtimeSinceStartupAsDouble + .23;
                 while (Time.realtimeSinceStartupAsDouble < sampleAt) yield return end;
-                check(effects.Billboards.Any(p => !p.IsSmoke && firstFlames.TryGetValue(p.Seed, out Vector3 previous) &&
-                    (p.Center - previous).sqrMagnitude > .0001f) &&
+                check(effects.Billboards.Any(p => !p.IsSmoke && firstFlames.TryGetValue(p.Seed, out var previous) &&
+                    (Mathf.Abs(p.Phase - previous.Phase) > .02f || Mathf.Abs(p.Width - previous.Width) > .01f)) &&
                     Mathf.Abs(FireGridRenderer.GroundFireLightAt(.1f, 0f) - FireGridRenderer.GroundFireLightAt(.3f, 0f)) > .003f,
-                    "불꽃의 위치와 불 셀의 밝기가 서로 다른 시각에 바뀜");
+                    "불꽃의 모양과 불 셀의 밝기가 서로 다른 시각에 바뀜");
 
                 bool smokeGrades = effects.FlameStats(FireIntensityGrade.High).Count > 0 && effects.SmokeCount > 0 &&
                     effects.Billboards.All(p => !p.IsSmoke || p.Grade is FireIntensityGrade.High or FireIntensityGrade.Extreme);

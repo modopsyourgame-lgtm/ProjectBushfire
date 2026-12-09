@@ -37,30 +37,20 @@ namespace Bushfire.Render
             Overview,
         }
 
-        private readonly struct GradeLook
-        {
-            public readonly float WidthCells;
-            public readonly float HeightCells;
-            public readonly int Tongues;
-
-            public GradeLook(float widthCells, float heightCells, int tongues)
-            {
-                WidthCells = widthCells;
-                HeightCells = heightCells;
-                Tongues = tongues;
-            }
-        }
-
         private readonly struct Candidate
         {
             public readonly Vector2Int Cell;
             public readonly FireIntensityGrade Grade;
+            public readonly FuelType Fuel;
+            public readonly float Strength;
             public readonly uint Seed;
 
-            public Candidate(int x, int y, FireIntensityGrade grade, uint seed)
+            public Candidate(int x, int y, FireIntensityGrade grade, FuelType fuel, float strength, uint seed)
             {
                 Cell = new Vector2Int(x, y);
                 Grade = grade;
+                Fuel = fuel;
+                Strength = strength;
                 Seed = seed;
             }
         }
@@ -183,24 +173,21 @@ namespace Bushfire.Render
             _ => Detail.Overview,
         };
 
-        private static GradeLook LookOf(FireIntensityGrade grade) => grade switch
+        private int FlameLayers => Tier switch
         {
-            FireIntensityGrade.Low => new(.20f, .20f, 1),
-            FireIntensityGrade.Moderate => new(.26f, .44f, 2),
-            FireIntensityGrade.High => new(.34f, .88f, 3),
-            _ => new(.47f, 1.55f, 4),
+            Detail.Close => 3,
+            Detail.Tactical or Detail.Distant => 2,
+            _ => 0,
         };
 
-        internal int FlameBillboardsPerCell(FireIntensityGrade grade)
+        private static Vector2 PillarSize(in Candidate cell, TreeKind vegetation)
         {
-            int tongues = LookOf(grade).Tongues;
-            return Tier switch
-            {
-                Detail.Close => tongues,
-                Detail.Tactical => Mathf.Max(1, tongues - 1),
-                Detail.Distant => grade == FireIntensityGrade.Extreme ? 2 : 1,
-                _ => 0,
-            };
+            float strength = cell.Strength;
+            if (vegetation == null || vegetation.treesPerCell == 0)
+                return new Vector2(Mathf.Lerp(.21f, .48f, strength), Mathf.Lerp(.08f, .34f, strength));
+            if (vegetation.canopyShape == CanopyShape.Sphere)
+                return new Vector2(Mathf.Lerp(.18f, .38f, strength), Mathf.Lerp(.16f, .60f, strength));
+            return new Vector2(Mathf.Lerp(.14f, .32f, strength), Mathf.Lerp(.28f, 1.18f, strength));
         }
 
         internal void WarmUp()
@@ -298,7 +285,7 @@ namespace Bushfire.Render
             }
         }
 
-        internal void AddCell(int x, int y, FireIntensityGrade grade)
+        internal void AddCell(int x, int y, FireIntensityGrade grade, FuelType fuel, float normalizedStrength)
         {
             if (camera == null || Tier == Detail.Overview) return;
 
@@ -312,12 +299,12 @@ namespace Bushfire.Render
                     Candidate previous = candidates[existing];
                     uint seed = CellSeed(x, y);
                     if (seed < previous.Seed)
-                        candidates[existing] = new Candidate(x, y, grade, seed);
+                        candidates[existing] = new Candidate(x, y, grade, fuel, normalizedStrength, seed);
                     return;
                 }
                 groupWinners[group] = candidates.Count;
             }
-            candidates.Add(new Candidate(x, y, grade, CellSeed(x, y)));
+            candidates.Add(new Candidate(x, y, grade, fuel, normalizedStrength, CellSeed(x, y)));
         }
 
         private bool SphereVisible(Vector3 point, float radius)
@@ -327,7 +314,7 @@ namespace Bushfire.Render
             return true;
         }
 
-        internal void Draw(int layer, Func<Vector2Int, Vector3> surfaceAt)
+        internal void Draw(int layer, Func<Vector2Int, Vector3> surfaceAt, TreeLibrary treeLibrary)
         {
             if (camera == null) return;
             using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
@@ -348,23 +335,27 @@ namespace Bushfire.Render
                 return;
             }
 
-            if (candidates.Count * FlameBillboardsPerCell(FireIntensityGrade.Extreme) > flameBudget)
+            int layers = FlameLayers;
+            if (candidates.Count * layers > flameBudget)
                 candidates.Sort(static (a, b) => a.Seed.CompareTo(b.Seed));
 
             foreach (Candidate candidate in candidates)
             {
-                int tongues = FlameBillboardsPerCell(candidate.Grade);
+                bool showPillar = layers > 0 && FlameCount + layers <= flameBudget;
                 bool high = candidate.Grade >= FireIntensityGrade.High;
-                if ((tongues == 0 || FlameCount == flameBudget) && (!high || SmokeCount == smokeBudget))
+                if (!showPillar && (!high || SmokeCount == smokeBudget))
                     continue;
 
-                // Only surviving candidates need a terrain sample and a world position.
                 Vector3 ground = surfaceAt(candidate.Cell);
-                float reach = high ? 1.8f : .7f;
-                if (!SphereVisible(ground, reach * cellSize)) continue;
-                for (int i = 0; i < tongues && FlameCount < flameBudget; i++)
-                    AddFlame(candidate, ground, i, tongues);
-                if (Tier == Detail.Close && high && FlameCount < flameBudget) AddSpark(candidate, ground);
+                if (!SphereVisible(ground, 1.8f * cellSize)) continue;
+                if (showPillar)
+                {
+                    Vector2 size = PillarSize(candidate, treeLibrary == null ? null : treeLibrary.KindFor(candidate.Fuel));
+                    for (int i = 0; i < layers; i++)
+                        AddFlame(candidate, ground, size, i);
+                    if (Tier == Detail.Close && high && FlameCount + layers < flameBudget)
+                        AddSpark(candidate, ground, size.y * cellSize);
+                }
 
                 if (high)
                 {
@@ -373,7 +364,7 @@ namespace Bushfire.Render
                         AddSmoke(candidate, ground, i);
                 }
 
-                if (FlameCount == flameBudget && SmokeCount == smokeBudget) break;
+                if (FlameCount + layers > flameBudget && SmokeCount == smokeBudget) break;
             }
 
             if (billboards.Count == 0) return;
@@ -396,46 +387,40 @@ namespace Bushfire.Render
             Submit(billboards.Count, bounds, layer);
         }
 
-        private void AddFlame(in Candidate cell, Vector3 ground, int index, int tongues)
+        private void AddFlame(in Candidate cell, Vector3 ground, Vector2 size, int layer)
         {
-            GradeLook look = LookOf(cell.Grade);
-            float seed = UnitFloat(Hash(cell.Seed + (uint)index));
+            float seed = UnitFloat(Hash(cell.Seed + (uint)layer));
             float phase = Mathf.Repeat(seconds * (1.22f + .52f * seed) + seed, 1f);
             float flicker = .5f + .5f * Mathf.Sin(phase * Tau);
-            float height = cellSize * look.HeightCells * (.80f + .20f * flicker);
-            float width = cellSize * look.WidthCells * (.88f + .12f * flicker);
-            float slot = tongues == 1 ? seed - .5f : index / (float)(tongues - 1) - .5f;
-            Vector3 windOffset = wind * (height * .13f * windStrength);
-            Vector3 center = ground + smokeUp * (height * .48f)
-                + cameraRight * (cellSize * .35f * slot) + windOffset;
-            AddBillboard(cell, ground, false, center, smokeUp, width, height, .72f + .22f * flicker,
-                         Color.Lerp(flameEdge, flameLight, .35f + .60f * flicker), seed, phase, windOffset);
+            float height = cellSize * size.y * (1f - layer * .13f);
+            float width = cellSize * size.x * (1f - layer * .19f) * (.93f + .07f * flicker);
+            Vector3 center = ground + Vector3.up * (height * smokeUp.y * .48f);
+            AddBillboard(cell, ground, false, center, smokeUp, width, height, .62f + .17f * flicker,
+                         Color.Lerp(flameEdge, flameLight, .30f + .20f * layer + .20f * flicker),
+                         seed, phase, Vector3.zero);
         }
 
-        private void AddSpark(in Candidate cell, Vector3 ground)
+        private void AddSpark(in Candidate cell, Vector3 ground, float height)
         {
             float seed = UnitFloat(Hash(cell.Seed ^ 0x15717u));
             float age = Mathf.Repeat(seconds * (1.5f + seed) + seed, 1f);
-            GradeLook look = LookOf(cell.Grade);
-            float height = cellSize * look.HeightCells;
             float size = cellSize * (.027f + .02f * seed);
-            Vector3 drift = wind * (height * .21f * windStrength * age);
-            Vector3 center = ground + smokeUp * (height * (.45f + .5f * age)) +
-                cameraRight * (seed - .5f) * cellSize * .28f + drift;
+            Vector3 drift = wind * (height * .13f * windStrength * age);
+            Vector3 center = ground + Vector3.up * (height * smokeUp.y * (.45f + .5f * age)) + drift;
             AddBillboard(cell, ground, false, center, smokeUp, size, size, .7f * (1f - age),
                          flameLight, seed, age, drift, isSpark: true);
         }
 
         private void AddSmoke(in Candidate cell, Vector3 ground, int index)
         {
-            GradeLook look = LookOf(cell.Grade);
+            float plumeHeight = cell.Grade == FireIntensityGrade.Extreme ? 1.55f : .88f;
             float seed = UnitFloat(Hash(cell.Seed ^ 0xd8163841u));
             float age = Mathf.Repeat(seconds / (2.4f + .7f * seed) + seed + index * .5f, 1f);
             float fade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age * 7f)) *
                          (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((age - .42f) / .58f)));
-            float size = cellSize * look.HeightCells * (.60f + .66f * age);
+            float size = cellSize * plumeHeight * (.60f + .66f * age);
             float ceiling = cellSize * 2.3f;
-            float rise = Mathf.Min(cellSize * look.HeightCells * (.51f + .89f * age), ceiling - size * .68f);
+            float rise = Mathf.Min(cellSize * plumeHeight * (.51f + .89f * age), ceiling - size * .68f);
             float drift = rise * windStrength * (.20f + .90f * age);
             float alpha = (cell.Grade == FireIntensityGrade.Extreme ? .56f : .44f) * fade;
             if (alpha < .012f) return;
