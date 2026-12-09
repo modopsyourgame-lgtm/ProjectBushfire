@@ -30,6 +30,14 @@ Windows 기능 검사의 첫 Shift 드래그 실행은 먼저 클릭한 유닛�
 
 Unity 컴파일, Validate Assets, Windows 기능 모드 19개, 카메라 144조건과 영수증 버튼 실제 클릭도 통과했다. 증거는 `Logs/Polish1/editor-*.log`, `player-suite/suite.txt`, `camera-survey/selftest_result.txt`, `D:/Unity/Polish1-ReceiptAudit/save/selftest_result.txt`에 있다. 기본 실행 경로는 숲·관목·초지 경계 (128, 93)의 2,067셀 화재에서 일시정지로 열렸다(`Logs/Polish1/launcher-default/Player.log`). 밸런스 벤치는 실행하지 않았다.
 
+### 2026-12-10 장비 직접 선택 추가 확인
+
+지도 차량 모델 중심의 Shift+클릭 추가·제거와 Shift 드래그, 원거리 아이콘의 Shift+클릭 추가·제거를 Windows에서 확인했다. 카드 본문은 1280×720·1920×1080 양쪽에서 별도 Windows 입력으로 일반 클릭과 Shift+클릭을 검사했다. 첫 카드 본문을 일반 클릭해 한 대만 선택하고, 둘째 카드 본문과 첫 카드 본문을 차례로 Shift+클릭하면 선택 수가 1→2→1이 됐다. 같은 장비를 기존 18px 범위 밖에 있는 새 체크박스 안쪽에서 클릭하면 2대가 됐다. `c743a5d`의 카드 입력 함수로 바꾼 비교용 빌드에서는 본문의 일반 클릭은 통과했고 Shift 추가·제거는 두 해상도 모두 실패했다.
+
+실제 입력 결과는 `Logs/Polish1DirectSelection/{green-two-resolutions,red-two-resolutions}/selftest_result.txt`다. `station-card-orders`에 `-station-card-real-clicks`를 붙이면 플레이어가 저장 폴더에 클릭 좌표·해상도·Shift 여부를 `card-click-N.ready`로 내보낸다. Windows 드라이버가 그 위치를 클릭한 뒤 `card-click-N.sent`를 남기면 실제 선택과 명령 대기 상태를 판정한다. 이번 추가 변경은 검사 코드만 다뤘으므로 위 셀 추적·성능·발화 측정과 기존 전후 캡처는 같은 게임 코드의 기록이다.
+
+새 Windows 실행기에서 빌드·Validate Assets·형식 4 저장 왕복·기능 모드 19개·불꽃과 연기를 다시 통과했다. 불꽃·연기 재검사 1회의 확대별 추가 비용 중앙값 중 최고는 2.224ms였다. 원자료는 `Logs/Polish1DirectSelection/{validate-assets.log,player-suite/,fire-appearance/}`에 있고, 기본 시작 증거는 `launcher-default/Player.log`에 있다.
+
 ## 2026-12-10 입체 불꽃·주변 불빛·검은 연기 기둥
 
 38,083개 연소 셀이 있는 동일 Windows 릴리스 장면을 1920×1080에서 표시 끔·켬·켬·끔으로 64프레임씩 재고 세 번 반복했다. 수치는 불꽃·불빛·연기·수목 그을림 켬과 끔의 프레임 중앙값 차이이며, 확대별 반복 중앙값은 3.0ms 이하다.
