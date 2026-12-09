@@ -7,7 +7,7 @@ namespace Bushfire.Render
 {
     internal sealed class FireVolumes : IDisposable
     {
-        internal const string ShaderResource = "FireVolume";
+        internal const string MaterialResource = "FireVolume";
         private readonly Matrix4x4[] instances;
         private Mesh shape;
         private Material material;
@@ -29,11 +29,11 @@ namespace Bushfire.Render
             if (!tried)
             {
                 tried = true;
-                var shader = Resources.Load<Shader>(ShaderResource);
-                if (shader != null && shader.isSupported)
+                var template = Resources.Load<Material>(MaterialResource);
+                if (template != null && template.enableInstancing && template.shader.isSupported)
                 {
                     shape = CreateShape();
-                    material = new Material(shader) { name = "Instanced fire volume", enableInstancing = true };
+                    material = new Material(template) { name = "Instanced fire volume" };
                 }
             }
             if (material == null || (count == 0 && warmed)) return;
