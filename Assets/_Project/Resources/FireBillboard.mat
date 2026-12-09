@@ -22,7 +22,19 @@ Material:
   m_LockedProperties:
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _FlameTex:
+        m_Texture: {fileID: 2800000, guid: a30ecf3af98049f5ad9207f2ee275145, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SmokeTex:
+        m_Texture: {fileID: 2800000, guid: dc6368d6b28d4bbeaa1f173fbe836ce8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SparkTex:
+        m_Texture: {fileID: 2800000, guid: 9b09a66db93d41a1b3caf76f058398aa, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats: []
     m_Colors: []

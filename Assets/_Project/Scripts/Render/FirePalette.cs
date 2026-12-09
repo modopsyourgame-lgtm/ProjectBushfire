@@ -38,7 +38,7 @@ namespace Bushfire.Render
         [SerializeField] private Color smouldering = new Color(0.45f, 0.22f, 0.12f);
 
         [Tooltip("높음·극한 불 위에 표시하는 연기 색.")]
-        [SerializeField] private Color fireSmoke = new Color(0.25f, 0.23f, 0.22f, 1f);
+        [SerializeField] private Color fireSmoke = new Color(0.28f, 0.29f, 0.30f, 1f);
 
         public Color32 SmokeColor => fireSmoke;
         internal Color EmberColor => fireEmber;

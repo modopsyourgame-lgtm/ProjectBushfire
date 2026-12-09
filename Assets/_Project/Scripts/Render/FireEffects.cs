@@ -149,7 +149,7 @@ namespace Bushfire.Render
         private readonly Measurement[] flameStats = new Measurement[4];
         private readonly Measurement[] smokeStats = new Measurement[4];
         private Color flameLight, flameEdge;
-        private Texture2D flameTexture, sparkTexture;
+        private Texture2D flameTexture, smokeTexture;
         private Camera camera;
         private Material material;
         private Mesh mesh;
@@ -215,17 +215,15 @@ namespace Bushfire.Render
                 return;
             }
 
-            flameTexture = Resources.Load<Texture2D>("KenneyParticles/fire_01");
-            sparkTexture = Resources.Load<Texture2D>("KenneyParticles/spark_03");
-            if (flameTexture == null || sparkTexture == null || !flameTexture.isReadable)
+            flameTexture = material.GetTexture("_FlameTex") as Texture2D;
+            smokeTexture = material.GetTexture("_SmokeTex") as Texture2D;
+            if (flameTexture == null || material.GetTexture("_SparkTex") == null || smokeTexture == null ||
+                !flameTexture.isReadable || !smokeTexture.isReadable)
             {
-                Debug.LogError("[FireEffects] Kenney fire or spark texture is missing.");
+                Debug.LogError("[FireEffects] Kenney fire, spark or smoke texture is missing.");
                 material = null;
                 return;
             }
-            material.SetTexture("_FlameTex", flameTexture);
-            material.SetTexture("_SparkTex", sparkTexture);
-
             mesh = new Mesh { name = "Fire and Smoke Billboards" };
             mesh.MarkDynamic();
             mesh.SetVertexBufferParams(vertices.Length, VertexLayout);
@@ -288,7 +286,7 @@ namespace Bushfire.Render
             {
                 Detail.Close => (1, MaxFlames, MaxSmoke),
                 Detail.Tactical => (2, 100, 18),
-                Detail.Distant => (3, 52, 12),
+                Detail.Distant => (5, 40, 8),
                 _ => (0, 0, 0),
             };
             if (groupStride > 1)
@@ -435,16 +433,19 @@ namespace Bushfire.Render
             float age = Mathf.Repeat(seconds / (2.4f + .7f * seed) + seed + index * .5f, 1f);
             float fade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age * 7f)) *
                          (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((age - .42f) / .58f)));
-            float size = cellSize * (look.HeightCells * (.54f + .53f * age));
-            float rise = cellSize * look.HeightCells * (.42f + .76f * age);
-            float drift = cellSize * windStrength * (.12f + .77f * age);
-            float alpha = (cell.Grade == FireIntensityGrade.Extreme ? .24f : .19f) * fade;
+            float size = cellSize * look.HeightCells * (.60f + .66f * age);
+            float ceiling = cellSize * 2.3f;
+            float rise = Mathf.Min(cellSize * look.HeightCells * (.51f + .89f * age), ceiling - size * .68f);
+            float drift = rise * windStrength * (.20f + .90f * age);
+            float alpha = (cell.Grade == FireIntensityGrade.Extreme ? .56f : .44f) * fade;
             if (alpha < .012f) return;
 
             Vector3 windOffset = wind * drift;
             Vector3 center = ground + Vector3.up * rise + windOffset;
-            AddBillboard(cell, ground, true, center, smokeUp, size * 1.18f, size, alpha,
-                         smokeColor, seed, age, windOffset);
+            Vector3 up = (smokeUp + cameraRight * (Vector3.Dot(wind, cameraRight) * windStrength * .30f)).normalized;
+            Color tint = (Color)smokeColor * (.79f + .21f * age);
+            tint.a = 1f;
+            AddBillboard(cell, ground, true, center, up, size * 1.18f, size, alpha, tint, seed, age, windOffset);
         }
 
         private void AddBillboard(in Candidate cell, Vector3 ground, bool isSmoke, Vector3 center, Vector3 up,
@@ -455,7 +456,8 @@ namespace Bushfire.Render
             if (!SphereVisible(center, radius)) return;
             // Keep the CPU occlusion test on the same alpha quantization as the batch vertex.
             float opacity = Mathf.RoundToInt(alpha * tint.a) / 255f;
-            var effect = new Billboard(cell.Grade, isSmoke, ground, center, cameraRight, up,
+            Vector3 right = isSmoke ? Vector3.Cross(up, cameraForward) : cameraRight;
+            var effect = new Billboard(cell.Grade, isSmoke, ground, center, right, up,
                 cell.Cell, width, height, opacity, tint, seed, phase, windOffset,
                 Vector3.Dot(cameraForward, center - cameraPosition), isSpark);
             billboards.Add(effect);
@@ -526,7 +528,7 @@ namespace Bushfire.Render
                 float u = .5f + Vector3.Dot(offset, effect.Right) / effect.Width;
                 float v = .5f + Vector3.Dot(offset, effect.Up) / effect.Height;
                 if (u <= 0f || u >= 1f || v <= 0f || v >= 1f) continue;
-                float mask = effect.IsSmoke ? SmokeMask(u, v, effect.Seed, effect.Phase)
+                float mask = effect.IsSmoke ? SmokeMask(u, v)
                                             : FlameMask(u, v, effect.Seed, effect.Phase);
                 if (mask * effect.Alpha >= (effect.IsSmoke ? .09f : .22f)) return true;
             }
@@ -544,16 +546,8 @@ namespace Bushfire.Render
                 Smooth01(v * 12f) * Smooth01((1f - v) * 10f);
         }
 
-        private static float SmokeMask(float u, float v, float seed, float age)
-        {
-            float x = u - .5f;
-            float y = v - .5f;
-            float core = Smooth01((1f - 7f * x * x - 6f * y * y) * 1.4f);
-            float side = x - (seed - .5f) * .35f;
-            float crown = y - .12f - age * .07f;
-            float lobe = Smooth01(1f - 13f * side * side - 14f * crown * crown);
-            return Mathf.Max(.86f * core, .77f * lobe);
-        }
+        private float SmokeMask(float u, float v) =>
+            Mathf.Clamp01(smokeTexture.GetPixelBilinear(u, v).a * 1.35f);
 
         private static float Smooth01(float value)
         {

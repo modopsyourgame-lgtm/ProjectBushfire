@@ -4,6 +4,7 @@ Shader "Bushfire/Fire Billboard"
     {
         _FlameTex ("Flame", 2D) = "black" {}
         _SparkTex ("Spark", 2D) = "black" {}
+        _SmokeTex ("Smoke", 2D) = "black" {}
     }
 
     SubShader
@@ -55,6 +56,8 @@ Shader "Bushfire/Fire Billboard"
             SAMPLER(sampler_FlameTex);
             TEXTURE2D(_SparkTex);
             SAMPLER(sampler_SparkTex);
+            TEXTURE2D(_SmokeTex);
+            SAMPLER(sampler_SmokeTex);
 
             // Keep the silhouettes in step with FireEffects' center-ray mask.
             float FlameMask(float2 uv, float seed, float phase)
@@ -66,21 +69,12 @@ Shader "Bushfire/Fire Billboard"
                 return SAMPLE_TEXTURE2D(_FlameTex, sampler_FlameTex, sampleUv).a * edges;
             }
 
-            float SmokeMask(float2 uv, float seed, float age)
-            {
-                float2 center = uv - .5;
-                float core = smoothstep(0.0, 1.0, (1.0 - dot(center * center, float2(7.0, 6.0))) * 1.4);
-                float2 lobe = center - float2((seed - .5) * .35, .12 + age * .07);
-                float crown = smoothstep(0.0, 1.0, 1.0 - dot(lobe * lobe, float2(13.0, 14.0)));
-                return max(.86 * core, .77 * crown);
-            }
-
             half4 BillboardFragment(Varyings input) : SV_Target
             {
                 float phase = input.shape.w;
                 if (phase < 0.0)
                 {
-                    half opacity = input.color.a * SmokeMask(input.shape.xy, input.shape.z, -1.0 - phase);
+                    half opacity = input.color.a * saturate(SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, input.shape.xy).a * 1.35h);
                     return half4(input.color.rgb * opacity, opacity);
                 }
                 half amount = input.color.a * (phase >= 1.0

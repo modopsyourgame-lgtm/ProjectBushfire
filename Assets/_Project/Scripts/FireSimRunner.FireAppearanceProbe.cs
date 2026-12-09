@@ -102,6 +102,28 @@ namespace Bushfire
                 SetPrivate(config, "windDirectionDegrees", angle);
                 check(smokeGrades && Vector2.Dot(smokeTravel, wind) > .1f && Vector2.Dot(reverseTravel, wind) < -.1f,
                     $"높음·극한 연기만 사용하고 풍향 반전 시 흐름 반전 ({smokeTravel} → {reverseTravel})");
+                check(asset != null && asset.HasProperty("_SmokeTex") && asset.GetTexture("_SmokeTex") != null &&
+                    asset.GetTexture("_SmokeTex").name == "smoke_07", "연기가 Kenney 반투명 원본 이미지를 사용");
+                float peakOpacity = 0f, peakAltitude = 0f;
+                bool withinSmokeCaps = true;
+                double smokeUntil = Time.realtimeSinceStartupAsDouble + 3.2;
+                do
+                {
+                    yield return end;
+                    withinSmokeCaps &= effects.SmokeCount <= 24;
+                    foreach (var puff in effects.Billboards)
+                    {
+                        if (!puff.IsSmoke) continue;
+                        float top = puff.Center.y - puff.Source.y +
+                            (Mathf.Abs(puff.Up.y) * puff.Height + Mathf.Abs(puff.Right.y) * puff.Width) * .5f;
+                        peakAltitude = Mathf.Max(peakAltitude, top);
+                        peakOpacity = Mathf.Max(peakOpacity, puff.Alpha);
+                        withinSmokeCaps &= top <= config.CellSizeMeters * 2.3f &&
+                            puff.Alpha <= (puff.Grade == FireIntensityGrade.Extreme ? .562f : .442f);
+                    }
+                } while (Time.realtimeSinceStartupAsDouble < smokeUntil);
+                check(withinSmokeCaps && peakOpacity >= .4f,
+                    $"연기 주기 전체의 최대 불투명도 {peakOpacity:F3} · 지면 위 상단 {peakAltitude:F1}m · 동시 24개 상한");
                 CaptureGarageCheck("four-fire-grades.png");
 
                 grid.ResetForNextFire();
@@ -235,7 +257,7 @@ namespace Bushfire
         {
             const int samplesPerBlock = 64;
             var rows = new List<string> { "zoom,burning,enabled,frame_ms,flames,smoke" };
-            (int cells, int flames, int smoke)[] views = { (6, 144, 24), (24, 100, 18), (48, 52, 12),
+            (int cells, int flames, int smoke)[] views = { (6, 144, 24), (24, 100, 18), (48, 40, 8),
                 (96, 0, 0), (Mathf.RoundToInt(config.ZoomMaxCellsVisible), 0, 0) };
             foreach (var view in views)
             {
