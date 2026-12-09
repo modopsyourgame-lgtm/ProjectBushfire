@@ -5,6 +5,7 @@ Shader "Bushfire/Fire Ground"
         _Mask ("Fire and Char Mask", 2D) = "black" {}
         _Ember ("Ember", Color) = (1,1,1,1)
         _Char ("Char", Color) = (0,0,0,1)
+        _GlowColor ("Glow", Color) = (1,1,1,1)
     }
 
     SubShader
@@ -13,7 +14,7 @@ Shader "Bushfire/Fire Ground"
         Pass
         {
             Tags { "LightMode" = "SRPDefaultUnlit" }
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha
             ZWrite Off
             Offset -1, -1
 
@@ -28,6 +29,7 @@ Shader "Bushfire/Fire Ground"
             CBUFFER_START(UnityPerMaterial)
                 half4 _Ember;
                 half4 _Char;
+                half4 _GlowColor;
             CBUFFER_END
 
             struct Model { float4 position : POSITION; float2 uv : TEXCOORD0; };
@@ -43,11 +45,11 @@ Shader "Bushfire/Fire Ground"
 
             half4 Frag(Screen input) : SV_Target
             {
-                half2 mask = SAMPLE_TEXTURE2D(_Mask, sampler_Mask, input.uv).rg;
+                half4 mask = SAMPLE_TEXTURE2D(_Mask, sampler_Mask, input.uv);
                 half ember = smoothstep(.04h, .86h, mask.r);
                 half soot = smoothstep(.04h, .86h, mask.g);
                 half alpha = saturate(.48h * ember + .84h * soot);
-                return half4(lerp(_Char.rgb, _Ember.rgb, .72h * ember), alpha);
+                return half4(lerp(_Char.rgb, _Ember.rgb, .72h * ember) * alpha + _GlowColor.rgb * (mask.a * .23h), alpha);
             }
             ENDHLSL
         }
