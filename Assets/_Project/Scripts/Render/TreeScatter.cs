@@ -205,6 +205,7 @@ namespace Bushfire.Render
         private class ChunkGroup
         {
             public Mesh mesh;
+            public Bounds meshBounds;
             public Material material;
 
             // 메시의 삼각형 수는 만들 때 한 번만 읽는다. Mesh.triangles는 부를 때마다
@@ -435,6 +436,7 @@ namespace Bushfire.Render
             group = new ChunkGroup
             {
                 mesh = mesh,
+                meshBounds = mesh.bounds,
                 material = material,
                 triangles = mesh.triangles.Length / 3,
             };
@@ -615,7 +617,7 @@ namespace Bushfire.Render
         /// </param>
         public void Draw(Camera camera, float deltaTime, float zoomCells,
                          bool hasRect, int rectMinX, int rectMinY, int rectMaxX, int rectMaxY,
-                         IReadOnlyList<Vector3> occlusionTargets = null)
+                         IReadOnlyList<OcclusionTarget> occlusionTargets = null)
         {
             DrawnTrees = 0;
             DrawnInstances = 0;
@@ -670,7 +672,7 @@ namespace Bushfire.Render
             {
                 using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
                 using (occlusionMarker.Auto())
-                    PrepareOcclusionRays(camera, occlusionTargets);
+                    PrepareOcclusion(camera, occlusionTargets);
             }
 
             for (int cy = c0y; cy <= c1y; cy++)
@@ -708,7 +710,7 @@ namespace Bushfire.Render
                         RebuiltChunks++;
                     }
 
-                    if (occlusionRays.Count > 0 && chunk.treeCount > 0)
+                    if (occlusionVolumes.Count > 0 && chunk.treeCount > 0)
                     {
                         using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
                         using (occlusionMarker.Auto())
@@ -863,6 +865,32 @@ namespace Bushfire.Render
             }
             if (trees != DrawnTrees || instances != DrawnInstances)
                 throw new System.InvalidOperationException($"나무 제출 수와 가림 표본이 다름: {trees}/{DrawnTrees}그루, {instances}/{DrawnInstances} 행렬");
+        }
+
+        internal void VisitDrawnTreeParts(System.Action<Vector2Int, int, Bounds, Matrix4x4> visit)
+        {
+            if (DrawnTrees == 0) return;
+            foreach (Chunk chunk in chunks)
+            {
+                if (chunk.lastSeenFrame != frameCounter || chunk.treeCount == 0) continue;
+                for (int y = chunk.minY; y <= chunk.maxY; y++)
+                for (int x = chunk.minX; x <= chunk.maxX; x++)
+                {
+                    var cell = new Vector2Int(x, y);
+                    CellTreeRange range = chunk.treeRanges[LocalCellIndex(chunk, x, y)];
+                    for (int i = range.start; i < range.end; i++)
+                    {
+                        TreePlacement part = chunk.placements[i];
+                        ChunkGroup canopy = chunk.groups[part.canopyGroup];
+                        visit(cell, part.treeIndex, canopy.mesh.bounds, canopy.matrices[part.canopyIndex]);
+                        if (part.trunkIndex >= 0)
+                        {
+                            ChunkGroup trunk = chunk.groups[GroupTrunk];
+                            visit(cell, part.treeIndex, trunk.mesh.bounds, trunk.matrices[part.trunkIndex]);
+                        }
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -1024,7 +1052,7 @@ namespace Bushfire.Render
 // ── 페이드 ──────────────────────────────────────────────────
         /// <summary>
         /// 이 셀에 나무가 얼마나 서 있어야 하는가.
-        /// 탄 셀·진화된 셀·잔불 셀·방화선에는 없다. 타는 중이면 남은 연소 시간만큼.
+        /// 탄 셀·진화된 셀·잔불 셀·방화선에는 없다. 타는 동안에는 수관 크기의 하한을 둔다.
         /// </summary>
         private static float TargetFade(in Cell cell)
         {
@@ -1039,9 +1067,9 @@ namespace Bushfire.Render
                     return 0f;
 
                 case CellState.Burning:
-                    // 타는 동안 서서히 준다. 진화로 도중에 끊겨도 이미 줄어 있어
-                    // 0으로 떨어지는 폭이 작다.
-                    return Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds);
+                    // Near the end of a burn the old size could round to zero while the cell
+                    // was still burning, leaving nothing for the occlusion material to draw.
+                    return Mathf.Clamp(cell.burnTimer / cell.fuel.BurnSeconds, .65f, 1f);
 
                 default:
                     // 착화(Igniting)는 한 틱짜리 상태이고 연소 타이머가 아직 안 들어와

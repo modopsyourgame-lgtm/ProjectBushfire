@@ -10,7 +10,9 @@ namespace Bushfire.Render
     public partial class FireGridRenderer
     {
         private static readonly ProfilerMarker UnitReadabilityMarker = new("Bushfire.Render.UnitReadability");
-        private readonly List<Vector3> treeReadabilityTargets = new();
+        internal const float TreeOcclusionPaddingPixels = 6f;
+        private readonly List<TreeScatter.OcclusionTarget> treeReadabilityTargets = new();
+        private readonly Dictionary<Unit, TreeScatter.OcclusionTarget> treeUnitBounds = new();
         private readonly Dictionary<Unit, UnitOcclusion> unitOccluders = new();
         private readonly HashSet<Unit> outlinedUnits = new();
 
@@ -44,6 +46,16 @@ namespace Bushfire.Render
                 return;
             }
 
+            treeUnitBounds.Clear();
+            CollectTreeUnitBounds(unitModels.LastGroundDraws);
+            CollectTreeUnitBounds(unitModels.LastAirDraws);
+            foreach (var model in treeUnitBounds.Values)
+            {
+                Rect rect = model.Pixels;
+                if (!rect.Overlaps(ViewCamera.pixelRect)) continue;
+                treeReadabilityTargets.Add(new TreeScatter.OcclusionTarget(rect, model.Depth));
+            }
+
             // The model and its selection already share the rendered body center. Using that center also
             // handles the truck's lane offset and aircraft at their actual display altitude.
             foreach (Unit unit in units.Units)
@@ -54,7 +66,6 @@ namespace Bushfire.Render
                 if (pixel.z < ViewCamera.nearClipPlane || pixel.z > ViewCamera.farClipPlane ||
                     !ViewCamera.pixelRect.Contains(pixel)) continue;
 
-                treeReadabilityTargets.Add(world);
                 Ray ray = ViewCamera.ScreenPointToRay(pixel);
                 float bodyDistance = Vector3.Dot(world - ray.origin, ray.direction);
                 UnitOcclusion occlusion = UnitOcclusion.None;
@@ -88,6 +99,27 @@ namespace Bushfire.Render
             }
 
             DrawnUnitOutlines = unitModels.DrawOccludedOutlines(outlinedUnits, ViewCamera);
+        }
+
+        private void CollectTreeUnitBounds(IReadOnlyList<UnitModels.DrawRecord> draws)
+        {
+            foreach (var draw in draws)
+            {
+                if (draw.slot != 0 || draw.part == "물보라") continue;
+                if (!TreeScatter.TryProjectBounds(ViewCamera, draw.mesh.bounds, draw.matrix, out Rect pixels,
+                    out _, out float depth)) continue;
+
+                Vector2 padding = Vector2.one * TreeOcclusionPaddingPixels;
+                pixels.min -= padding;
+                pixels.max += padding;
+                if (treeUnitBounds.TryGetValue(draw.unit, out var previous))
+                {
+                    pixels = Rect.MinMaxRect(Mathf.Min(pixels.xMin, previous.Pixels.xMin), Mathf.Min(pixels.yMin, previous.Pixels.yMin),
+                        Mathf.Max(pixels.xMax, previous.Pixels.xMax), Mathf.Max(pixels.yMax, previous.Pixels.yMax));
+                    depth = Mathf.Max(depth, previous.Depth);
+                }
+                treeUnitBounds[draw.unit] = new TreeScatter.OcclusionTarget(pixels, depth);
+            }
         }
 
         partial void CheckRaisedFireOcclusion(Ray ray, float maxDistance, ref bool occluded);

@@ -70,12 +70,16 @@ namespace Bushfire
                 }
                 check(found && faded.opacity > 0f && faded.opacity < 1f &&
                     gridRenderer.Trees.FadedTrees < gridRenderer.Trees.DrawnTrees,
-                    $"소방차 시선에 겹친 나무만 옅음 (후보 {found}, {faded.cell}, {faded.opacity:F2})");
+                    $"소방차 앞의 나무를 옅게 표시 (후보 {found}, {faded.cell}, {faded.opacity:F2})");
                 check(hidden.IsStored && !gridRenderer.TryBodyWorldCenter(hidden, out _) &&
                     gridRenderer.OccludersOf(hidden) == FireGridRenderer.UnitOcclusion.None, "보관 차량은 가림 검사에서 제외");
 
                 if (found)
                 {
+                    // Let the rendered truck finish turning before comparing the same view.
+                    double stableAt = Time.realtimeSinceStartupAsDouble + .8;
+                    while (Time.realtimeSinceStartupAsDouble < stableAt) yield return end;
+                    VerifyForestFrameCoverage(truck, check);
                     gridRenderer.UnitReadabilityEnabled = false;
                     yield return end;
                     CaptureGarageCheck("truck-in-trees-before.png");
@@ -95,6 +99,22 @@ namespace Bushfire
                         coveringCells.Contains(tree.cell) && tree.opacity > faded.opacity && tree.opacity < 1f);
                     check(ignited > 0 && gridRenderer.Trees.FadedBurningTrees > 0 && burningFaded,
                         $"타는 나무도 원래 나무보다 옅고 수관의 일부가 남음 (착화 {ignited}셀, 타는 가림 나무 {gridRenderer.Trees.FadedBurningTrees}그루)");
+
+                    // A cell still burning with almost no time left used to lose its last size step.
+                    var cells = (Cell[])typeof(FireGrid).GetField("cells",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(grid);
+                    foreach (Vector2Int cell in coveringCells)
+                    {
+                        int index = cell.y * grid.Width + cell.x;
+                        if (cells[index].state != CellState.Igniting) continue;
+                        cells[index].state = CellState.Burning;
+                        cells[index].burnTimer = cells[index].fuel.BurnSeconds * .001f;
+                    }
+                    double lateBurnAt = Time.realtimeSinceStartupAsDouble + 4;
+                    while (Time.realtimeSinceStartupAsDouble < lateBurnAt) yield return end;
+                    check(gridRenderer.Trees.FadedTreeEntries().Any(tree => coveringCells.Contains(tree.cell) &&
+                        grid.GetCell(tree.cell.x, tree.cell.y).state == CellState.Burning && tree.opacity >= .375f && tree.opacity < 1f),
+                        $"연소 시간이 0.1% 남은 셀의 가림 수관도 보임 ({gridRenderer.Trees.FadedBurningTrees}그루)");
                     CaptureGarageCheck("burning-tree-in-front-of-truck.png");
                 }
 
@@ -156,6 +176,66 @@ namespace Bushfire
                 InputSystem.settings.backgroundBehavior = oldBackground;
                 QualitySettings.vSyncCount = oldVsync;
                 Application.targetFrameRate = oldTarget;
+            }
+        }
+
+        private void VerifyForestFrameCoverage(FireTruck truck, Action<bool, string> check)
+        {
+            var model = gridRenderer.UnitModels.LastGroundDraws.First(draw => draw.unit == truck);
+            Rect truckRect = ProjectTreeProbeBounds(model.mesh.bounds, model.matrix, out _, out float truckDepth);
+            // Fixed user-facing regression expectation, independent of renderer constants.
+            truckRect.min -= Vector2.one * 6f;
+            truckRect.max += Vector2.one * 6f;
+            var covering = new HashSet<(Vector2Int cell, int index)>();
+            gridRenderer.Trees.VisitDrawnTreeParts((cell, index, bounds, matrix) =>
+            {
+                Rect projected = ProjectTreeProbeBounds(bounds, matrix, out float near, out float far);
+                if (far >= viewCamera.nearClipPlane && near < truckDepth && truckRect.Overlaps(projected))
+                    covering.Add((cell, index));
+            });
+            int faded = covering.Count(tree => gridRenderer.Trees.TryGetTreeOpacity(tree.cell.x, tree.cell.y,
+                tree.index, out float opacity) && opacity <= .0625f && opacity > 0f);
+            check(covering.Count > 1 && faded == covering.Count,
+                $"차체 사각형과 6px 여유에 겹친 나무·관목 {covering.Count}그루 중 {faded}그루가 1/16 이하로 표시");
+            check(gridRenderer.Trees.FadedTreeEntries().All(tree => covering.Contains((tree.cell, tree.treeIndex))),
+                "가림용 사각형과 겹치지 않는 나무·관목은 원래 표시");
+        }
+
+        private Rect ProjectTreeProbeBounds(Bounds bounds, Matrix4x4 matrix, out float nearest, out float farthest)
+        {
+            Vector2 min = new(float.PositiveInfinity, float.PositiveInfinity);
+            Vector2 max = new(float.NegativeInfinity, float.NegativeInfinity);
+            nearest = float.PositiveInfinity;
+            farthest = float.NegativeInfinity;
+            var world = new Vector3[8];
+            var depth = new float[8];
+            float nearClip = viewCamera.nearClipPlane;
+            for (int corner = 0; corner < world.Length; corner++)
+            {
+                var bits = new Vector3(corner & 1, (corner >> 1) & 1, corner >> 2);
+                world[corner] = matrix.MultiplyPoint3x4(bounds.min + Vector3.Scale(bounds.size, bits));
+                Vector3 point = viewCamera.WorldToScreenPoint(world[corner]);
+                depth[corner] = point.z;
+                nearest = Mathf.Min(nearest, point.z);
+                farthest = Mathf.Max(farthest, point.z);
+                if (point.z >= nearClip) Include(point);
+            }
+            // Project only the visible part of each box, including edges that cross near clip.
+            for (int corner = 0; corner < world.Length; corner++)
+            for (int axis = 1; axis <= 4; axis *= 2)
+            {
+                if ((corner & axis) != 0) continue;
+                int other = corner | axis;
+                if ((depth[corner] < nearClip) == (depth[other] < nearClip)) continue;
+                float t = (nearClip - depth[corner]) / (depth[other] - depth[corner]);
+                Include(viewCamera.WorldToScreenPoint(Vector3.Lerp(world[corner], world[other], t)));
+            }
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+
+            void Include(Vector2 point)
+            {
+                min = Vector2.Min(min, point);
+                max = Vector2.Max(max, point);
             }
         }
 
@@ -239,8 +319,9 @@ namespace Bushfire
             after.Sort();
             double baseline = Median(before), active = Median(after), added = active - baseline;
             File.WriteAllLines(Path.Combine(SaveService.Directory, "unit-readability-frames.csv"), rows);
-            check(added <= 2.0, FormattableString.Invariant(
-                $"최대 편성 전후 중앙 {baseline:F3}/{active:F3}ms, 추가 {added:F3}ms (상한 2ms), 최악 {before[^1]:F3}/{after[^1]:F3}ms"));
+            const double budgetMs = 1.5;
+            check(added <= budgetMs, FormattableString.Invariant(
+                $"최대 편성 전후 중앙 {baseline:F3}/{active:F3}ms, 추가 {added:F3}ms (상한 {budgetMs:F1}ms), 최악 {before[^1]:F3}/{after[^1]:F3}ms"));
 
             static double Median(List<double> values) =>
                 (values[values.Count / 2 - 1] + values[values.Count / 2]) * .5;

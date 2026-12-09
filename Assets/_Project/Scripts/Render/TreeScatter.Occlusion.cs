@@ -8,15 +8,15 @@ namespace Bushfire.Render
 {
     public partial class TreeScatter
     {
-        private const float OccludedOpacity = .125f;
-        private const float BurningOccludedOpacity = .375f;
+        private const float OccludedOpacity = 1f / 16f;
+        private const float BurningOccludedOpacity = 7f / 16f;
         private static readonly ProfilerMarker occlusionMarker = new("Bushfire.TreeScatter.OcclusionFade");
 
         private Material fadeTemplate;
         private Material[,] fadeMaterials;
-        private readonly List<OcclusionRay> occlusionRays = new();
+        private readonly List<OcclusionVolume> occlusionVolumes = new();
         private readonly Dictionary<(Vector2Int cell, int treeIndex), float> fadedTrees = new();
-        private readonly Dictionary<Mesh, (Bounds bounds, Vector3[] vertices, int[] indices)> occlusionGeometry = new();
+        private Camera occlusionCamera;
         private Matrix4x4[] opaqueBuffer = Array.Empty<Matrix4x4>();
         private Matrix4x4[] fadedBuffer = Array.Empty<Matrix4x4>();
         private Matrix4x4[] burningBuffer = Array.Empty<Matrix4x4>();
@@ -65,24 +65,117 @@ namespace Bushfire.Render
             }
         }
 
-        private readonly struct OcclusionRay
+        public readonly struct OcclusionTarget
         {
-            public readonly Ray ray;
-            public readonly float length;
-            public readonly Vector3 gridOrigin, gridDirection;
+            public readonly Rect Pixels;
+            public readonly float Depth;
 
-            public OcclusionRay(Ray ray, float length, Vector3 gridOrigin, Vector3 gridDirection)
+            public OcclusionTarget(Rect pixels, float depth)
             {
-                this.ray = ray;
-                this.length = length;
-                this.gridOrigin = gridOrigin;
-                this.gridDirection = gridDirection;
+                Pixels = pixels;
+                Depth = depth;
             }
+        }
+
+        private readonly struct OcclusionVolume
+        {
+            public readonly OcclusionTarget Target;
+            // Grid positions at camera depth zero, and change per meter of forward depth.
+            private readonly Vector3 origin, bottomLeft, bottomRight, topLeft, topRight;
+            private readonly Vector4 left, right, bottom, top, near, far;
+
+            public OcclusionVolume(OcclusionTarget target, Camera camera, Matrix4x4 worldToGrid,
+                Matrix4x4 clip, Vector3 forward, float cameraDepth)
+            {
+                Target = target;
+                Rect rect = target.Pixels;
+                origin = worldToGrid.MultiplyPoint3x4(camera.transform.position);
+                bottomLeft = Direction(rect.xMin, rect.yMin);
+                bottomRight = Direction(rect.xMax, rect.yMin);
+                topLeft = Direction(rect.xMin, rect.yMax);
+                topRight = Direction(rect.xMax, rect.yMax);
+
+                Rect viewport = camera.pixelRect;
+                float xMin = 2f * (rect.xMin - viewport.xMin) / viewport.width - 1f;
+                float xMax = 2f * (rect.xMax - viewport.xMin) / viewport.width - 1f;
+                float yMin = 2f * (rect.yMin - viewport.yMin) / viewport.height - 1f;
+                float yMax = 2f * (rect.yMax - viewport.yMin) / viewport.height - 1f;
+                Vector4 clipX = clip.GetRow(0), clipY = clip.GetRow(1), clipW = clip.GetRow(3);
+                left = clipX - clipW * xMin;
+                right = clipW * xMax - clipX;
+                bottom = clipY - clipW * yMin;
+                top = clipW * yMax - clipY;
+                near = new Vector4(forward.x, forward.y, forward.z, -cameraDepth - camera.nearClipPlane);
+                far = new Vector4(-forward.x, -forward.y, -forward.z, cameraDepth + target.Depth);
+
+                Vector3 Direction(float x, float y) => worldToGrid.MultiplyVector(
+                    camera.ScreenToWorldPoint(new Vector3(x, y, 1f)) - camera.transform.position);
+            }
+
+            public bool Overlaps(Bounds bounds, in Matrix4x4 model)
+            {
+                Vector3 center = model.MultiplyPoint3x4(bounds.center);
+                // Tree instances have only yaw rotation and scale. The sign of each plane's
+                // support value says whether any corner reaches the unit's screen rectangle.
+                Vector3 extent = bounds.extents;
+                float xx = extent.x * model.m00, xz = extent.x * model.m20;
+                float yy = extent.y * model.m11;
+                float zx = extent.z * model.m02, zz = extent.z * model.m22;
+                return Inside(far) && Inside(near) && Inside(left) && Inside(right) && Inside(bottom) && Inside(top);
+
+                bool Inside(Vector4 plane)
+                {
+                    float support = Mathf.Abs(plane.x * xx + plane.z * xz) + Mathf.Abs(plane.y * yy) +
+                        Mathf.Abs(plane.x * zx + plane.z * zz);
+                    return plane.x * center.x + plane.y * center.y + plane.z * center.z + plane.w + support > 0f;
+                }
+            }
+
+            public Bounds GridBounds(float front, float back)
+            {
+                var bounds = new Bounds(origin + bottomLeft * front, Vector3.zero);
+                bounds.Encapsulate(origin + bottomRight * front);
+                bounds.Encapsulate(origin + topLeft * front);
+                bounds.Encapsulate(origin + topRight * front);
+                bounds.Encapsulate(origin + bottomLeft * back);
+                bounds.Encapsulate(origin + bottomRight * back);
+                bounds.Encapsulate(origin + topLeft * back);
+                bounds.Encapsulate(origin + topRight * back);
+                return bounds;
+            }
+        }
+
+        internal static bool TryProjectBounds(Camera camera, Bounds bounds, Matrix4x4 matrix,
+            out Rect screen, out float nearest, out float farthest)
+        {
+            Vector2 min = new(float.PositiveInfinity, float.PositiveInfinity);
+            Vector2 max = new(float.NegativeInfinity, float.NegativeInfinity);
+            nearest = float.PositiveInfinity;
+            farthest = float.NegativeInfinity;
+            Vector3 center = matrix.MultiplyPoint3x4(bounds.center);
+            Vector3 x = matrix.MultiplyVector(new Vector3(bounds.extents.x, 0f, 0f));
+            Vector3 y = matrix.MultiplyVector(new Vector3(0f, bounds.extents.y, 0f));
+            Vector3 z = matrix.MultiplyVector(new Vector3(0f, 0f, bounds.extents.z));
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 pixel = camera.WorldToScreenPoint(center +
+                    ((corner & 1) == 0 ? -x : x) + ((corner & 2) == 0 ? -y : y) + ((corner & 4) == 0 ? -z : z));
+                nearest = Mathf.Min(nearest, pixel.z);
+                farthest = Mathf.Max(farthest, pixel.z);
+                if (pixel.z < camera.nearClipPlane) continue;
+                min = Vector2.Min(min, pixel);
+                max = Vector2.Max(max, pixel);
+            }
+            // A model crossing the near plane can extend outside its projected far corners.
+            screen = nearest < camera.nearClipPlane
+                ? camera.pixelRect
+                : Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            return farthest >= camera.nearClipPlane && nearest <= camera.farClipPlane;
         }
 
         private void ClearOcclusion()
         {
-            occlusionRays.Clear();
+            occlusionVolumes.Clear();
             fadedTrees.Clear();
             FadedBurningTrees = 0;
         }
@@ -94,29 +187,20 @@ namespace Bushfire.Render
                 foreach (Material material in fadeMaterials) Release(material);
             fadeMaterials = null;
             fadeTemplate = null;
-            occlusionGeometry.Clear();
+            occlusionCamera = null;
         }
 
-        private void PrepareOcclusionRays(Camera camera, IReadOnlyList<Vector3> targets)
+        private void PrepareOcclusion(Camera camera, IReadOnlyList<OcclusionTarget> targets)
         {
+            occlusionCamera = camera;
             float inverseCellSize = 1f / config.CellSizeMeters;
-            Matrix4x4 worldToLocal = terrain != null ? terrain.worldToLocalMatrix : Matrix4x4.identity;
-
-            for (int i = 0; i < targets.Count; i++)
-            {
-                Vector3 target = targets[i];
-                Vector3 viewport = camera.WorldToViewportPoint(target);
-                if (viewport.z < camera.nearClipPlane || viewport.z > camera.farClipPlane ||
-                    viewport.x < 0f || viewport.x > 1f || viewport.y < 0f || viewport.y > 1f) continue;
-
-                Ray ray = camera.ViewportPointToRay(viewport);
-                float length = Vector3.Dot(target - ray.origin, ray.direction) - .05f;
-                if (length <= 0f) continue;
-
-                occlusionRays.Add(new OcclusionRay(ray, length,
-                    worldToLocal.MultiplyPoint3x4(ray.origin) * inverseCellSize,
-                    worldToLocal.MultiplyVector(ray.direction) * inverseCellSize));
-            }
+            Matrix4x4 worldToGrid = Matrix4x4.Scale(Vector3.one * inverseCellSize) *
+                (terrain != null ? terrain.worldToLocalMatrix : Matrix4x4.identity);
+            Matrix4x4 clip = camera.projectionMatrix * camera.worldToCameraMatrix;
+            Vector3 forward = camera.transform.forward;
+            float cameraDepth = Vector3.Dot(camera.transform.position, forward);
+            foreach (OcclusionTarget target in targets)
+                occlusionVolumes.Add(new OcclusionVolume(target, camera, worldToGrid, clip, forward, cameraDepth));
         }
 
         private static int LocalCellIndex(Chunk chunk, int x, int y)
@@ -125,52 +209,47 @@ namespace Bushfire.Render
         private void FindOccludedTrees(Chunk chunk)
         {
             float reach = canopyReach / config.CellSizeMeters;
-            foreach (OcclusionRay sample in occlusionRays)
+            Transform view = occlusionCamera.transform;
+            Vector3 forward = view.forward;
+            float middle = Vector3.Dot(chunk.bounds.center - view.position, forward);
+            Vector3 extents = chunk.bounds.extents;
+            float extent = Mathf.Abs(forward.x) * extents.x + Mathf.Abs(forward.y) * extents.y + Mathf.Abs(forward.z) * extents.z;
+            float front = Mathf.Max(occlusionCamera.nearClipPlane, middle - extent);
+            float back = middle + extent;
+
+            foreach (OcclusionVolume volume in occlusionVolumes)
             {
-                float entry = 0f;
-                if (!chunk.bounds.Contains(sample.ray.origin) &&
-                    (!chunk.bounds.IntersectRay(sample.ray, out entry) || entry >= sample.length))
-                    continue;
+                float end = Mathf.Min(volume.Target.Depth, back);
+                if (end <= front) continue;
 
-                float exit = sample.length;
-                Vector3 end = sample.ray.GetPoint(exit);
-                if (!chunk.bounds.Contains(end))
-                {
-                    var reverse = new Ray(end, -sample.ray.direction);
-                    if (!chunk.bounds.IntersectRay(reverse, out float fromEnd)) continue;
-                    exit -= fromEnd;
-                }
-                if (entry > exit) continue;
-
-                // Restrict testing to cells the clipped ray can reach, with room for overhanging canopies.
-                Vector3 first = sample.gridOrigin + sample.gridDirection * entry;
-                Vector3 last = sample.gridOrigin + sample.gridDirection * exit;
-                int x0 = Mathf.Max(chunk.minX, Mathf.FloorToInt(Mathf.Min(first.x, last.x) - reach));
-                int x1 = Mathf.Min(chunk.maxX, Mathf.FloorToInt(Mathf.Max(first.x, last.x) + reach));
-                int y0 = Mathf.Max(chunk.minY, Mathf.FloorToInt(Mathf.Min(first.z, last.z) - reach));
-                int y1 = Mathf.Min(chunk.maxY, Mathf.FloorToInt(Mathf.Max(first.z, last.z) + reach));
-
+                // Clip the unit's screen rectangle to this chunk's depth slab first.
+                Bounds slice = volume.GridBounds(front, end);
+                Vector3 min = slice.min, max = slice.max;
+                int x0 = Mathf.Max(chunk.minX, Mathf.FloorToInt(min.x - reach));
+                int x1 = Mathf.Min(chunk.maxX, Mathf.FloorToInt(max.x + reach));
+                int y0 = Mathf.Max(chunk.minY, Mathf.FloorToInt(min.z - reach));
+                int y1 = Mathf.Min(chunk.maxY, Mathf.FloorToInt(max.z + reach));
                 for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
                     CellTreeRange range = chunk.treeRanges[LocalCellIndex(chunk, x, y)];
                     for (int i = range.start; i < range.end; i++)
-                        FadeIfOccluding(chunk, chunk.placements[i], x, y, sample);
+                        FadeIfOccluding(chunk, chunk.placements[i], new Vector2Int(x, y), volume);
                 }
             }
         }
 
-        private void FadeIfOccluding(Chunk chunk, TreePlacement tree, int x, int y, in OcclusionRay sample)
+        private void FadeIfOccluding(Chunk chunk, TreePlacement tree, Vector2Int cell, in OcclusionVolume volume)
         {
+            var key = (cell, tree.treeIndex);
+            if (fadedTrees.ContainsKey(key)) return;
             ChunkGroup canopy = chunk.groups[tree.canopyGroup];
             ChunkGroup trunk = chunk.groups[GroupTrunk];
-            if (!HitsTree(canopy, tree.canopyIndex, sample) &&
-                (tree.trunkIndex < 0 || !HitsTree(trunk, tree.trunkIndex, sample))) return;
+            if (!volume.Overlaps(canopy.meshBounds, canopy.matrices[tree.canopyIndex]) &&
+                (tree.trunkIndex < 0 || !volume.Overlaps(trunk.meshBounds, trunk.matrices[tree.trunkIndex]))) return;
 
-            bool burning = grid.GetCell(x, y).state is CellState.Igniting or CellState.Burning;
-            float opacity = burning ? BurningOccludedOpacity : OccludedOpacity;
-            if (!fadedTrees.TryAdd((new Vector2Int(x, y), tree.treeIndex), opacity)) return;
-
+            bool burning = grid.GetCell(cell.x, cell.y).state is CellState.Igniting or CellState.Burning;
+            fadedTrees.Add(key, burning ? BurningOccludedOpacity : OccludedOpacity);
             AddOccludedInstance(canopy, tree.canopyIndex, burning);
             if (tree.trunkIndex >= 0) AddOccludedInstance(trunk, tree.trunkIndex, burning);
             if (burning) FadedBurningTrees++;
@@ -181,26 +260,6 @@ namespace Bushfire.Render
             group.occludedInstances ??= new List<int>();
             // Keep the burning bit next to the instance index so the list sorts by matrix position.
             group.occludedInstances.Add(index * 2 + (burning ? 1 : 0));
-        }
-
-        private bool HitsTree(ChunkGroup group, int index, in OcclusionRay sample)
-        {
-            if (!occlusionGeometry.TryGetValue(group.mesh, out var shape))
-                occlusionGeometry.Add(group.mesh, shape = (group.mesh.bounds, group.mesh.vertices, group.mesh.GetTriangles(0)));
-
-            ref Matrix4x4 placement = ref group.matrices[index];
-            Vector3 ext = shape.bounds.extents;
-            float radius2 = ext.x * ext.x * (placement.m00 * placement.m00 + placement.m20 * placement.m20)
-                          + ext.y * ext.y * placement.m11 * placement.m11
-                          + ext.z * ext.z * (placement.m02 * placement.m02 + placement.m22 * placement.m22);
-            Vector3 delta = placement.MultiplyPoint3x4(shape.bounds.center) - sample.ray.origin;
-            float nearest = Mathf.Clamp(Vector3.Dot(delta, sample.ray.direction), 0f, sample.length);
-            if ((delta - sample.ray.direction * nearest).sqrMagnitude > radius2) return false;
-
-            Matrix4x4 inverse = placement.inverse;
-            Vector3 origin = inverse.MultiplyPoint3x4(sample.ray.origin);
-            Vector3 segment = inverse.MultiplyVector(sample.ray.direction * sample.length);
-            return HitsTreeTriangles(origin, segment, shape.vertices, shape.indices);
         }
 
         // Möller–Trumbore on a finite segment in mesh space, with the same back-face culling as the tree material.
