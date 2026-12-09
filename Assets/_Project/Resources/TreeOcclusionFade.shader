@@ -6,6 +6,10 @@ Shader "Bushfire/Tree Occlusion Fade"
         _BaseColor ("Tree Color and Coverage", Color) = (1,1,1,1)
         _Smoothness ("Smoothness", Range(0,1)) = .1
         _Metallic ("Metallic", Range(0,1)) = 0
+        [HideInInspector] _TreeFireMask ("Tree Fire", 2D) = "black" {}
+        [HideInInspector] _TreeFireAppearance ("Fire Appearance", Float) = 0
+        [HideInInspector] _TreeChar ("Char", Color) = (0,0,0,1)
+        [HideInInspector] _TreeEmber ("Ember", Color) = (0,0,0,1)
         [HideInInspector] _Surface ("Surface Type", Float) = 0
     }
 
@@ -47,10 +51,31 @@ Shader "Bushfire/Tree Occlusion Fade"
 
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
 
+            TEXTURE2D(_TreeFireMask);
+            float _TreeFireAppearance;
+            float4x4 _TreeWorldToGrid;
+            float4 _TreeMapScale;
+            half4 _TreeChar;
+            half4 _TreeEmber;
+
             void FadeLitFragment(Varyings input, out half4 color : SV_Target0)
             {
                 ClipTreeCoverage(input.positionCS.xy);
                 LitPassFragment(input, color);
+                if (_TreeFireAppearance > .5)
+                {
+                    UNITY_SETUP_INSTANCE_ID(input);
+                    float3 originWS = TransformObjectToWorld(float3(0,0,0));
+                    float2 uv = mul(_TreeWorldToGrid, float4(originWS, 1)).xz * _TreeMapScale.xy;
+                    int2 maskSize = int2(_TreeMapScale.zw);
+                    // Sample one cell for the entire instance so a crossing branch belongs to its trunk.
+                    half2 damage = LOAD_TEXTURE2D(_TreeFireMask, clamp(int2(uv * maskSize), 0, maskSize - 1)).gb;
+                    half strength = saturate(damage.y * 1.66h);
+                    half soot = max(damage.x, strength * .92h);
+                    color.rgb = lerp(color.rgb, _TreeChar.rgb * .54h, soot);
+                    half rim = 1.h - abs(dot(normalize(input.normalWS), normalize(GetWorldSpaceViewDir(originWS))));
+                    color.rgb += _TreeEmber.rgb * (rim * rim * strength * .23h * (1.h - damage.x));
+                }
             }
             ENDHLSL
         }

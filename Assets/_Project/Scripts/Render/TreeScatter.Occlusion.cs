@@ -21,6 +21,48 @@ namespace Bushfire.Render
         private Matrix4x4[] fadedBuffer = Array.Empty<Matrix4x4>();
         private Matrix4x4[] burningBuffer = Array.Empty<Matrix4x4>();
 
+        private MaterialPropertyBlock fireAppearanceBlock;
+        private MaterialPropertyBlock fireAppearanceProperties;
+
+        internal void SetFireAppearance(Texture mask, Color charColor, Color edgeColor)
+        {
+            fireAppearanceProperties = null;
+            if (mask == null || fadeTemplate == null) return;
+
+            fireAppearanceBlock ??= new MaterialPropertyBlock();
+            fireAppearanceBlock.SetTexture("_TreeFireMask", mask);
+            fireAppearanceBlock.SetMatrix("_TreeWorldToGrid", terrain != null ? terrain.worldToLocalMatrix : Matrix4x4.identity);
+            fireAppearanceBlock.SetVector("_TreeMapScale", new Vector4(
+                1f / (grid.Width * config.CellSizeMeters), 1f / (grid.Height * config.CellSizeMeters), grid.Width, grid.Height));
+            fireAppearanceBlock.SetColor("_TreeChar", charColor);
+            fireAppearanceBlock.SetColor("_TreeEmber", edgeColor);
+            fireAppearanceBlock.SetFloat("_TreeFireAppearance", 1f);
+            fireAppearanceProperties = fireAppearanceBlock;
+        }
+
+        internal Vector3 CanopyAnchor(Vector2Int cell, Vector3 ground)
+        {
+            if (!Active || chunks == null || !grid.InBounds(cell.x, cell.y)) return ground;
+            Chunk chunk = chunks[cell.y / chunkCells * chunksX + cell.x / chunkCells];
+            var range = chunk.treeRanges[LocalCellIndex(chunk, cell.x, cell.y)];
+            float nearest = float.PositiveInfinity;
+            Vector3 anchor = ground;
+            for (int i = range.start; i < range.end; i++)
+            {
+                TreePlacement placement = chunk.placements[i];
+                ChunkGroup group = chunk.groups[placement.canopyGroup];
+                Matrix4x4 model = group.matrices[placement.canopyIndex];
+                Vector3 crown = model.MultiplyPoint3x4(group.mesh.bounds.max);
+                crown.x = model.m03;
+                crown.z = model.m23;
+                float distance = (new Vector2(crown.x - ground.x, crown.z - ground.z)).sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                anchor = crown;
+            }
+            return anchor;
+        }
+
         public bool OcclusionFadeEnabled { get; set; } = true;
         public int FadedTrees => fadedTrees.Count;
         public int FadedBurningTrees { get; private set; }
@@ -313,25 +355,24 @@ namespace Bushfire.Render
             SubmitInstances(parameters, group.mesh, opaqueBuffer, opaqueCount);
             if (clear > 0)
             {
-                parameters.material = FadeMaterial(group.material, groupIndex, false);
+                parameters.material = FadeMaterial(group.material, groupIndex, 0);
                 SubmitInstances(parameters, group.mesh, fadedBuffer, clear);
             }
             if (burning > 0)
             {
-                parameters.material = FadeMaterial(group.material, groupIndex, true);
+                parameters.material = FadeMaterial(group.material, groupIndex, 1);
                 SubmitInstances(parameters, group.mesh, burningBuffer, burning);
             }
         }
 
-        private Material FadeMaterial(Material original, int groupIndex, bool burning)
+        private Material FadeMaterial(Material original, int groupIndex, int type)
         {
-            fadeMaterials ??= new Material[groupCount, 2];
-            int type = burning ? 1 : 0;
+            fadeMaterials ??= new Material[groupCount, 3];
             Material material = fadeMaterials[groupIndex, type];
             if (material != null) return material;
 
             Color color = original.GetColor("_BaseColor");
-            color.a = burning ? BurningOccludedOpacity : OccludedOpacity;
+            color.a = type == 2 ? 1f : type == 1 ? BurningOccludedOpacity : OccludedOpacity;
             material = new Material(fadeTemplate) { name = original.name + " Fade", enableInstancing = true };
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Smoothness", original.GetFloat("_Smoothness"));

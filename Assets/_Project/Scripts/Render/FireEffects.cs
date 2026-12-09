@@ -314,7 +314,7 @@ namespace Bushfire.Render
             return true;
         }
 
-        internal void Draw(int layer, Func<Vector2Int, Vector3> surfaceAt, TreeLibrary treeLibrary)
+        internal void Draw(int layer, Func<Vector2Int, Vector3> surfaceAt, TreeLibrary treeLibrary, TreeScatter trees)
         {
             if (camera == null) return;
             using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
@@ -351,10 +351,11 @@ namespace Bushfire.Render
                 if (showPillar)
                 {
                     Vector2 size = PillarSize(candidate, treeLibrary == null ? null : treeLibrary.KindFor(candidate.Fuel));
+                    Vector3 source = trees.CanopyAnchor(candidate.Cell, ground);
                     for (int i = 0; i < layers; i++)
-                        AddFlame(candidate, ground, size, i);
+                        AddFlame(candidate, source, size, i);
                     if (Tier == Detail.Close && high && FlameCount + layers < flameBudget)
-                        AddSpark(candidate, ground, size.y * cellSize);
+                        AddSpark(candidate, source, size.y * cellSize);
                 }
 
                 if (high)

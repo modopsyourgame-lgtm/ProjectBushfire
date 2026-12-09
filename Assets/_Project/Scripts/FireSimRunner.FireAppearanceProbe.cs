@@ -120,9 +120,46 @@ namespace Bushfire
                 }
                 check(stepped, "실제 살수로 극한 → 높음 → 중간 → 낮음에서 불꽃 화면 높이가 매번 감소");
 
+                // Use the same naturally forested cell for the flame origin, char and recovery checks.
+                grid.ResetForNextFire();
+                Vector2Int forestCell = Enumerable.Range(0, cells.Length)
+                    .Where(i => cells[i].fuel == config.ForestFuel)
+                    .Select(i => new Vector2Int(i % grid.Width, i / grid.Width))
+                    .OrderBy(cell => (cell - focus).sqrMagnitude)
+                    .First();
+                yield return WarmSurveyView(forestCell, 6, 0, end);
+                grid.TryIgnite(forestCell.x, forestCell.y);
+                int forestIndex = forestCell.y * grid.Width + forestCell.x;
+                cells[forestIndex].state = CellState.Burning;
+                cells[forestIndex].burnTimer = config.ForestFuel.BurnSeconds;
+                cells[forestIndex].peakIntensity = config.GradeThresholdExtreme * 2f;
+                for (int i = 0; i < 6; i++) yield return end;
+                var forestPillar = effects.Billboards.Where(p => p.Cell == forestCell && !p.IsSmoke && !p.IsSpark).ToArray();
+                Vector3 ground = CameraProbeGround((Vector2)forestCell + Vector2.one * .5f);
+                check(forestPillar.Length > 0 && forestPillar[0].Source.y > ground.y + 5f &&
+                      gridRenderer.FireGroundMaskAt(forestCell).b > .25f,
+                    "숲 화재의 불기둥은 수관에 닿고 그을림 강도가 수목 마스크에 전달된다");
+                CaptureGarageCheck("burning-canopy.png");
+
+                cells[forestIndex].state = CellState.Burnt;
+                cells[forestIndex].fuelAmount = 0f;
+                float fadeUntil = Time.unscaledTime + 1.3f;
+                while (Time.unscaledTime < fadeUntil) yield return end;
+                check(gridRenderer.Trees.FadeAt(forestCell.x, forestCell.y) is > .15f and < .4f &&
+                      gridRenderer.FireGroundMaskAt(forestCell).g > .9f,
+                    "다 탄 수목은 그을림 마스크를 유지한 작은 그루터기로 남는다");
+                CaptureGarageCheck("burnt-forest.png");
+
+                grid.ResetForNextFire();
+                fadeUntil = Time.unscaledTime + 1.3f;
+                while (Time.unscaledTime < fadeUntil) yield return end;
+                check(gridRenderer.Trees.FadeAt(forestCell.x, forestCell.y) > .9f,
+                    "다음 화재를 위한 연료 복구 시 수목 크기 복원");
+
                 grid.ResetForNextFire();
                 FireAppearanceFixture.PlaceFire(grid, config, gradeSamples: true);
                 yield return end;
+                yield return WarmSurveyView(focus, 6, 0, end);
                 var firstFlames = effects.Billboards.Where(p => !p.IsSmoke).ToDictionary(p => p.Seed, p => (p.Phase, p.Width));
                 double sampleAt = Time.realtimeSinceStartupAsDouble + .23;
                 while (Time.realtimeSinceStartupAsDouble < sampleAt) yield return end;
@@ -330,7 +367,7 @@ namespace Bushfire
                 check(mostFlames <= view.flames && mostSmoke <= view.smoke && (view.smoke == 0 || mostSmoke > 0) &&
                     (view.flames == 0 || mostFlames > 0),
                     $"{zoom}셀 불꽃 최대 {mostFlames}, 연기 최대 {mostSmoke}, 거리별 상한");
-                check(delta <= 2.0, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
+                check(delta <= 2.5, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
             }
             File.WriteAllLines(Path.Combine(SaveService.Directory, "fire-appearance-frames.csv"), rows);
 

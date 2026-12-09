@@ -829,9 +829,11 @@ namespace Bushfire.Render
                 // 카메라가 없으면 배치모드다 — 만드는 비용만 재고 그리지 않는다.
                 if (camera == null) { DrawCalls++; continue; }
 
-                var parameters = new RenderParams(group.material)
+                var parameters = new RenderParams(fireAppearanceProperties == null
+                    ? group.material : FadeMaterial(group.material, groupIndex, 2))
                 {
                     camera = camera,
+                    matProps = fireAppearanceProperties,
                     shadowCastingMode = ShadowCastingMode.Off,
                     receiveShadows = true,
                     worldBounds = chunk.bounds,
@@ -981,6 +983,11 @@ namespace Bushfire.Render
                 float canopyHeight = height * kind.canopyRatio;
                 float trunkHeight = height - canopyHeight;
                 float radiusScale = sizeJitter * fade;
+                if (cell.state == CellState.Burnt)
+                {
+                    trunkHeight = height * .94f;
+                    canopyHeight = height * .06f;
+                }
 
                 float localX = (x + fx) * cellSize;
                 float localZ = (y + fy) * cellSize;
@@ -1004,7 +1011,9 @@ namespace Bushfire.Render
                          sin, cos, trunkDiameter, trunkHeight * 0.5f, trunkDiameter);
                 }
 
-                float canopyDiameter = kind.canopyRadiusMeters * 2f * radiusScale;
+                float canopyDiameter = cell.state == CellState.Burnt
+                    ? kind.trunkRadiusMeters * 2f * radiusScale
+                    : kind.canopyRadiusMeters * 2f * radiusScale;
 
                 // 구는 지름 1에 원점 중심이라 수관 한가운데, 원뿔은 밑면이 y=0이라
                 // 줄기 끝에 그대로 얹는다.
@@ -1052,16 +1061,17 @@ namespace Bushfire.Render
 // ── 페이드 ──────────────────────────────────────────────────
         /// <summary>
         /// 이 셀에 나무가 얼마나 서 있어야 하는가.
-        /// 탄 셀·진화된 셀·잔불 셀·방화선에는 없다. 타는 동안에는 수관 크기의 하한을 둔다.
+        /// 탄 셀에는 그루터기가 남는다. 타는 동안에는 수관 크기의 하한을 둔다.
         /// </summary>
         private static float TargetFade(in Cell cell)
         {
+            if (cell.state == CellState.Burnt) return .28f;
+
             // 방화선 판정을 격자와 같은 함수로 한다. 따로 쓰면 한쪽만 고쳐진다.
             if (!FireGrid.IsCellFlammable(cell)) return 0f;
 
             switch (cell.state)
             {
-                case CellState.Burnt:
                 case CellState.Suppressed:
                 case CellState.Smouldering:
                     return 0f;

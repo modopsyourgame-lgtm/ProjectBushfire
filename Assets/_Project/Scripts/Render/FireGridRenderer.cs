@@ -374,6 +374,7 @@ namespace Bushfire.Render
                 if (AnalysisMode)
                 {
                     fireEffects.ClearFrame();
+                    trees.SetFireAppearance(null, default, default);
                     DrawBlueprintBase();
                 }
                 else DrawNormalBase(hasRect, rx0 - fireMargin, ry0 - fireMargin, rx1 + fireMargin, ry1 + fireMargin);
@@ -483,18 +484,18 @@ namespace Bushfire.Render
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
                     float steam = SteamAmount(index, cell);
+                    bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
+                    float intensity = inFireView && (burning || cell.state == CellState.Igniting) ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity) : 0f;
+                    float strength = intensity > 0f ? intensity / (intensity + Mathf.Max(1f, simConfig.GradeThresholdHigh)) : 0f;
 
                     if (showFire && fireGroundPixels != null && (liveFire || charred) && steam <= 0f)
                     {
                         drawGroundFire = true;
                         fireGroundPixels[index] = new Color32(liveFire ? GroundFireCoverage(index) : (byte)0,
-                            charred ? (byte)255 : (byte)0, 0, 255);
+                            charred ? (byte)255 : (byte)0, (byte)Mathf.RoundToInt(strength * 255f), 255);
                     }
-                    if (showParticles && steam <= 0f && (burning || cell.state == CellState.Igniting) &&
-                        (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                    if (inFireView && steam <= 0f && (burning || cell.state == CellState.Igniting))
                     {
-                        float intensity = Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity);
-                        float strength = intensity / (intensity + Mathf.Max(1f, simConfig.GradeThresholdHigh));
                         fireEffects.AddCell(x, y, simConfig.GradeOf(intensity), cell.fuel, strength);
                     }
 
@@ -508,7 +509,8 @@ namespace Bushfire.Render
                 }
             }
             if (drawGroundFire && terrainMesh != null) DrawFireGround();
-            if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary);
+            trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
+            if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
         }
 
         private static Color32 ShadeTerrain(Color32 color, float light)
