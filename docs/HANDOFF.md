@@ -34,7 +34,7 @@
 ## 1. 지금 상태 (2026-12-10 · 갱신하는 칸)
 
 - [PR #12](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/12)는 2026-12-10 KST에 main `9964ad3`로 머지됐다. 사용자가 수관에 붙은 불, 칸별 위치, 진화와 다 탄 숲을 확인했다. 숲 솎기는 12셀이다.
-- `codex/fire-look-3`는 입체 불꽃과 주변 불빛(`a8d5651`, `0778168`), 검은 연기 기둥(`9820504`)을 담는다. 최종 빌드의 38,083셀 화재 3회 반복에서 확대별 추가 비용 중앙값 중 최고는 2.160ms였다. Windows 실행기 자연 발화 5회의 최장은 21.483ms였다. [성능 측정과 전후 캡처](validation/FIRE_APPEARANCE.md)
+- `codex/fire-look-3`의 main 대상 초안 [PR #13](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/13)은 입체 불꽃과 주변 불빛(`a8d5651`, `0778168`), 검은 연기 기둥(`9820504`)을 담는다. 최종 빌드의 38,083셀 화재 3회 반복에서 확대별 추가 비용 중앙값 중 최고는 2.160ms였다. Windows 실행기 자연 발화 5회의 최장은 21.483ms였다. [성능 측정과 전후 캡처](validation/FIRE_APPEARANCE.md)
 - 확인용 실행기는 `Builds/WindowsFireLook3_6000.3.21/GarageQuickCheck/GarageQuickCheck.cmd`다. 숲과 초지가 섞인 큰 화재에서 Space로 재개하고 휠로 확대한다. `ignition`은 발화 대기에서 시작한다.
 
 ## 2. 프로젝트 · 환경 · 역할 분담
