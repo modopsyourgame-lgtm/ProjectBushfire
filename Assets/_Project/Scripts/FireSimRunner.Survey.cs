@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using Bushfire.Game;
@@ -18,6 +19,20 @@ namespace Bushfire
         private IEnumerator VerifyWargameSurvey(Action<bool, string> check)
         {
             StartNewGame();
+            string[] arguments = Environment.GetCommandLineArgs();
+            int distanceOption = Array.IndexOf(arguments, "-survey-tree-start");
+            bool fireVisualSurvey = distanceOption >= 0;
+            if (fireVisualSurvey)
+            {
+                if (distanceOption + 1 >= arguments.Length ||
+                    !int.TryParse(arguments[distanceOption + 1], NumberStyles.None, CultureInfo.InvariantCulture, out int distance) ||
+                    distance is not (0 or 12 or 24 or 36 or 48 or 60))
+                {
+                    check(false, "숲 검사 거리는 12·24·36·48·60셀 또는 애셋 기본값(0)");
+                    yield break;
+                }
+                if (distance != 0) SetPrivate(config, "treeThinStartCells", (float)distance);
+            }
             HoldMission();
             profile.Earn(100000);
             bool crews = session.TryBuyTruckForStation(0, out string reason) &&
@@ -54,6 +69,20 @@ namespace Bushfire
                 truck.OrderMove(at + Vector2Int.left * 4, new[] { at + Vector2Int.left * 4 }, 0f);
                 squad.Position = initialSquad[i];
                 squad.OrderMove(at + Vector2Int.right * 4);
+            }
+            if (fireVisualSurvey)
+            {
+                // Keep the old locations and units. Give each site actual burning cells from
+                // more than one grade, including the two that render smoke.
+                grid.Tick(config.TickInterval);
+                foreach (var site in sites)
+                for (int i = 0; i < flameOffsets.Length; i++)
+                {
+                    Vector2Int at = site.cell + flameOffsets[i];
+                    float strength = i % 2 == 0 ? config.GradeThresholdExtreme * 1.2f :
+                        (config.GradeThresholdHigh + config.GradeThresholdExtreme) * .5f;
+                    grid.SetPeakIntensityForTest(at.x, at.y, strength / config.BurnOutputFraction(0f));
+                }
             }
             // OrderMove는 명령을 놓고 정상 유닛 틱이 이동과 Activity를 갱신한다. 그 첫 틱 이후의 고정 스냅샷을 잰다.
             unitManager.Tick(config.TickInterval, grid);
@@ -101,6 +130,8 @@ namespace Bushfire
                 int[] zooms = { 6, 12, 24, 48, 96, Mathf.RoundToInt(config.ZoomMaxCellsVisible) };
                 int[] yaws = { 0, 90, 180, 270 };
                 int rows = 0;
+                int renderedSmoke = 0, renderedFlames = 0;
+                double worstFrameMs = 0d;
                 string summaryFile = Path.Combine(output, "survey.csv"), framesFile = Path.Combine(output, "survey-frames.csv");
                 using (var summary = new StreamWriter(summaryFile, false, new UTF8Encoding(false)))
                 using (var frames = new StreamWriter(framesFile, false, new UTF8Encoding(false)))
@@ -139,6 +170,9 @@ namespace Bushfire
                                         maxTrees = Mathf.Max(maxTrees, trees[i]);
                                     }
                                     Array.Sort(times);
+                                    renderedSmoke += gridRenderer.RenderedFire.SmokeCount;
+                                    renderedFlames += gridRenderer.RenderedFire.FlameCount;
+                                    worstFrameMs = Math.Max(worstFrameMs, times[SurveySamples - 1]);
                                     double median = (times[SurveySamples / 2 - 1] + times[SurveySamples / 2]) * .5;
                                     summary.WriteLine(FormattableString.Invariant(
                                         $"{site.name},{site.cell.x},{site.cell.y},{zoom},{yaw},{exaggeration:F1},{SurveySamples},{median:F5},{times[SurveySamples - 1]:F5},{minTrees},{maxTrees},{fireTotal},{fireTerrain},{fireTrees},{fireBoth},{unitTotal},{unitTerrain},{unitTrees},{unitBoth},{unitIcons}"));
@@ -154,6 +188,25 @@ namespace Bushfire
                     }
                 }
                 check(rows == 144, $"시점 측정 {rows}행, 실제 프레임 {rows * SurveySamples}개");
+                if (fireVisualSurvey)
+                {
+                    check(renderedFlames > 0 && renderedSmoke > 0 && gridRenderer.UnitReadabilityEnabled,
+                        $"실제 불꽃·연기 제출 누계 {renderedFlames}/{renderedSmoke}, 가림 켬");
+                    check(worstFrameMs <= 16.7, FormattableString.Invariant(
+                        $"솎기 {config.TreeThinStartCells:F0}셀의 모든 표본 최악 {worstFrameMs:F3}ms (상한 16.7ms)"));
+                    ApplySurveyHeight(.4f);
+                    yield return WarmSurveyView(sites[2].cell, 48, 0, end);
+                    var upperTrees = new HashSet<(Vector2Int, int)>();
+                    gridRenderer.Trees.VisitDrawnTreeParts((cell, index, bounds, matrix) =>
+                    {
+                        Vector3 viewport = viewCamera.WorldToViewportPoint(matrix.MultiplyPoint3x4(bounds.center));
+                        if (viewport.z > 0f && viewport.x >= 0f && viewport.x <= 1f &&
+                            viewport.y >= .5f && viewport.y <= 1f) upperTrees.Add((cell, index));
+                    });
+                    File.WriteAllText(Path.Combine(output, "forest-upper-density.txt"),
+                        FormattableString.Invariant($"thinCells={config.TreeThinStartCells:F0},upperTrees={upperTrees.Count},allSubmittedTrees={gridRenderer.Trees.DrawnTrees}"));
+                    CaptureGarageCheck("forest-upper-48.png");
+                }
 
                 if (Array.IndexOf(Environment.GetCommandLineArgs(), "-survey-no-captures") < 0)
                 {
