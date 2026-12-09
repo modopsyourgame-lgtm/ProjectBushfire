@@ -210,7 +210,7 @@ namespace Bushfire.Render
             texture = new Texture2D(grid.Width, grid.Height, TextureFormat.RGBA32, false)
             {
                 name = "FireGridTexture",
-                filterMode = FilterMode.Point,   // 셀 경계를 뭉개지 않는다
+                filterMode = AnalysisMode ? FilterMode.Point : FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
             };
             buffer = new Color32[grid.Width * grid.Height];
@@ -312,6 +312,7 @@ namespace Bushfire.Render
             {
                 AnalysisMode = true;
                 Layer = AnalysisLayer.Wind;
+                ApplyAnalysisEmission();
                 return;
             }
 
@@ -326,6 +327,8 @@ namespace Bushfire.Render
         /// </summary>
         private void ApplyAnalysisEmission()
         {
+            if (texture != null)
+                texture.filterMode = AnalysisMode ? FilterMode.Point : FilterMode.Bilinear;
             if (instancedMaterial == null || palette == null) return;
 
             float strength = AnalysisMode ? palette.AnalysisEmission : 0f;
