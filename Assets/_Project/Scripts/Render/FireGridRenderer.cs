@@ -461,9 +461,10 @@ namespace Bushfire.Render
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
-        private void DrawNormalBase(bool bounded, int firstX, int firstY, int lastX, int lastY)
+        internal void DrawNormalBase(bool bounded, int firstX, int firstY, int lastX, int lastY,
+                                     bool includeFireAppearance = true)
         {
-            bool showFire = BeginFireAppearance();
+            bool showFire = includeFireAppearance && BeginFireAppearance();
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {

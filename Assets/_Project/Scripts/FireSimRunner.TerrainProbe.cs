@@ -64,12 +64,13 @@ namespace Bushfire
             gridRenderer.RebuildTerrain();
             var buffer = (Color32[])render.GetField("buffer", privateMember).GetValue(gridRenderer);
             var contourMask = (bool[])render.GetField("contourMask", privateMember).GetValue(gridRenderer);
-            MethodInfo drawNormal = render.GetMethod("DrawNormalBase", privateMember);
             MethodInfo drawAnalysis = render.GetMethod("DrawBlueprintBase", privateMember);
+            // These exact RGB assertions isolate terrain shading from the separate fire animation.
+            void DrawGroundPalette() => gridRenderer.DrawNormalBase(false, 0, 0, 0, 0, includeFireAppearance: false);
 
             // First verify the production colour path independently of the contour blend.
             contourMask[flat] = contourMask[sunny] = contourMask[dark] = false;
-            drawNormal.Invoke(gridRenderer, null);
+            DrawGroundPalette();
             Color32 bare = palette.ColorFor(sample);
             int Brightness(Color32 color) => color.r * 3 + color.g * 6 + color.b;
             check(buffer[flat].Equals(bare), $"평지 표시색이 기존 팔레트와 동일 · {buffer[flat]}");
@@ -77,7 +78,7 @@ namespace Bushfire
                 $"같은 연료의 맞은편 경사 밝기 · 양지 {Brightness(buffer[sunny])} / 평지 {Brightness(bare)} / 그늘 {Brightness(buffer[dark])}");
 
             contourMask[flat] = true;
-            drawNormal.Invoke(gridRenderer, null);
+            DrawGroundPalette();
             check(palette.DrawsNormalContour && palette.ContourIntervalMeters == 100f &&
                   buffer[flat].Equals(palette.BlendNormalContour(bare)) && !buffer[flat].Equals(bare),
                 "일반 등고선의 기존 100m 간격과 옅은 혼합이 실제 버퍼에 반영된다");
@@ -95,7 +96,7 @@ namespace Bushfire
                 burning.burnTimer = fuel.BurnSeconds * .5f;
                 burning.peakIntensity = targets[i] / config.BurnOutputFraction(.5f);
                 cells[sunny] = cells[dark] = burning;
-                drawNormal.Invoke(gridRenderer, null);
+                DrawGroundPalette();
                 FireIntensityGrade grade = grid.GradeAt(sunny % grid.Width, sunny / grid.Width);
                 Color32 original = palette.ColorFor(burning, grade);
                 check((int)grade == i && buffer[sunny].Equals(original) && buffer[dark].Equals(original) && grades.Add(original),
@@ -106,7 +107,7 @@ namespace Bushfire
             {
                 sample.state = state;
                 cells[sunny] = cells[dark] = sample;
-                drawNormal.Invoke(gridRenderer, null);
+                DrawGroundPalette();
                 check(buffer[sunny].Equals(palette.ColorFor(sample)) && buffer[dark].Equals(palette.ColorFor(sample)),
                     $"{state} 상태색은 음영과 등고선의 영향을 받지 않는다");
             }
@@ -141,7 +142,7 @@ namespace Bushfire
             foreach (int level in new[] { 1, 3, 2 })
             {
                 gridRenderer.SetTerrainShadeLevel(level);
-                drawNormal.Invoke(gridRenderer, null);
+                DrawGroundPalette();
                 Color32 bareL = palette.ColorFor(sample);
                 Color32 flatColor = buffer[flatL], sunnyColor = buffer[sunnyL], darkColor = buffer[darkL];
                 int spread = Brightness(sunnyColor) - Brightness(darkColor);
@@ -162,7 +163,7 @@ namespace Bushfire
                     Cell burning = burningBase;
                     burning.peakIntensity = targets[i] / config.BurnOutputFraction(.5f);
                     cells[sunnyL] = cells[darkL] = burning;
-                    drawNormal.Invoke(gridRenderer, null);
+                    DrawGroundPalette();
                     Color32 original = palette.ColorFor(burning, grid.GradeAt(sunnyL % grid.Width, sunnyL / grid.Width));
                     equalEverywhere &= buffer[sunnyL].Equals(original) && buffer[darkL].Equals(original) && shown.Add(original);
                     foreach (Color32 terrain in new[] { sunnyColor, darkColor, flatColor })
