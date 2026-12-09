@@ -34,7 +34,7 @@
 ## 1. 지금 상태 (2026-12-09 · 갱신하는 칸)
 
 - [PR #11](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/11)은 2026-12-09에 main `74765ee`로 머지됐다. 숲 솎기는 12셀을 유지한다. [48셀 측정 이력](validation/WARGAME_CAMERA.md)
-- `codex/fire-look-2`는 칸별 불기둥(`a9ff957`), 그을린 수목과 그루터기(`b04a6d2`), 살수 직후 축소와 증기(`53e07b0`), 더 높고 짙은 풍향 연기(`90d3493`)를 담는다. 대형 화재를 세 번 반복 측정했을 때 확대별 추가 비용 중앙값 중 최고는 2.189ms였다. Windows 자연 발화 5회의 최장은 20.865ms였다. [표시 측정 및 캡처](validation/FIRE_APPEARANCE.md)
+- `codex/fire-look-2`의 main 대상 초안 [PR #12](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/12)는 칸별 불기둥(`a9ff957`), 그을린 수목과 그루터기(`b04a6d2`), 살수 직후 축소와 증기(`53e07b0`), 더 높고 짙은 풍향 연기(`90d3493`)를 담는다. 대형 화재를 세 번 반복 측정했을 때 확대별 추가 비용 중앙값 중 최고는 2.189ms였다. Windows 자연 발화 5회의 최장은 20.865ms였다. [표시 측정 및 캡처](validation/FIRE_APPEARANCE.md)
 - 새 확인용 실행기는 `Builds/WindowsFireLook2_6000.3.21/GarageQuickCheck/GarageQuickCheck.cmd`다. 초지·관목·숲이 섞인 큰 화재에서 Space로 재개하고 휠로 확대한다. `ignition`은 발화 대기에서 시작한다.
 
 ## 2. 프로젝트 · 환경 · 역할 분담
