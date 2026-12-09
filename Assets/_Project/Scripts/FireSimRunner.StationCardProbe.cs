@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using Bushfire.Game;
 using Bushfire.Sim;
@@ -293,13 +294,20 @@ namespace Bushfire
                 }
 
                 OpenHudStation(1, focus: false);
-                Card(first);
-                var activate = GetType().GetMethod("ActivateStationCard", instance);
-                activate?.Invoke(this, new object[] { second, true });
-                bool group = unitManager.IsSelected(first) && unitManager.IsSelected(second) && CheckCount() == 2 && IsPending();
-                activate?.Invoke(this, new object[] { first, true });
-                check(group && unitManager.Selected.Count == 1 && unitManager.IsSelected(second) && CheckCount() == 1,
-                    "Shift+카드 클릭과 체크박스가 선택 토글 및 명령 대기 결과를 공유");
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-station-card-real-clicks") >= 0)
+                {
+                    yield return VerifyStationCardClicks(first, second, check);
+                }
+                else
+                {
+                    Card(first);
+                    var activate = GetType().GetMethod("ActivateStationCard", instance);
+                    activate?.Invoke(this, new object[] { second, true });
+                    bool group = unitManager.IsSelected(first) && unitManager.IsSelected(second) && CheckCount() == 2 && IsPending();
+                    activate?.Invoke(this, new object[] { first, true });
+                    check(group && unitManager.Selected.Count == 1 && unitManager.IsSelected(second) && CheckCount() == 1,
+                        "Shift+카드와 체크박스가 공유하는 선택 토글 및 명령 대기 결과");
+                }
             }
             finally
             {
@@ -308,6 +316,55 @@ namespace Bushfire
                 InputSystem.settings.backgroundBehavior = background;
                 auditHudText = false;
             }
+        }
+
+        private IEnumerator VerifyStationCardClicks(FireTruck first, FireTruck second, Action<bool, string> check)
+        {
+            int step = 0;
+            foreach (var (width, height) in new[] { (1280, 720), (1920, 1080) })
+            {
+                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                float deadline = Time.realtimeSinceStartup + 10f;
+                while ((Screen.width != width || Screen.height != height) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+
+                check(Screen.width == width && Screen.height == height, $"실제 카드 클릭 해상도 {width}×{height}");
+                OpenHudStation(1, focus: false);
+                stationScroll = Vector2.zero;
+                unitManager.SelectOnly(second);
+                Rect view = StationCardScrollRect(HudInset(HudStationRect, 8f));
+                Vector2 firstBody = new(view.x + 96f, view.y + 28f);
+                Vector2 secondBody = firstBody + Vector2.up * (StationCardHeight + HudGap);
+                // Local (32, 32) is inside the expanded checkbox and outside the old 18px checkbox.
+                Vector2 firstCheckbox = new(view.x + 32f, view.y + 32f);
+                var clicks = new[]
+                {
+                    (firstBody, false, first, (Unit)null, 0, "카드 본문 좌클릭으로 단일 선택"),
+                    (secondBody, true, first, (Unit)second, 2, "Shift+카드 본문 좌클릭으로 선택 추가"),
+                    (firstBody, true, second, (Unit)null, 1, "Shift+카드 본문 좌클릭으로 선택 제거"),
+                    (firstCheckbox, false, first, (Unit)second, 2, "확장된 체크박스 클릭으로 같은 선택 추가"),
+                };
+                foreach (var (point, shift, selected, other, count, label) in clicks)
+                {
+                    yield return WaitForStationCardClick(step++, point, shift);
+                    check(stationCardOrderPending && checkedStationUnits.Count == count && unitManager.IsSelected(selected) &&
+                        (other == null ? unitManager.Selected.Count == 1 :
+                            unitManager.Selected.Count == 2 && unitManager.IsSelected(other)), $"{label} ({width}×{height})");
+                }
+            }
+        }
+
+        // The Windows driver clicks the actual IMGUI controls in a separate player window.
+        private static IEnumerator WaitForStationCardClick(int step, Vector2 point, bool shift)
+        {
+            yield return new WaitForEndOfFrame();
+            string path = Path.Combine(SaveService.Directory, $"card-click-{step}");
+            File.WriteAllText(path + ".ready", FormattableString.Invariant(
+                $"{Mathf.RoundToInt(point.x)},{Mathf.RoundToInt(point.y)},{Screen.width},{Screen.height},{(shift ? 1 : 0)}"));
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (!File.Exists(path + ".sent") && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            yield return new WaitForEndOfFrame();
         }
 
         private Vector2 StationCardProbeTarget(Vector2 origin, out Vector2Int cell)
