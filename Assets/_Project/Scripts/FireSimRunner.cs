@@ -837,6 +837,13 @@ namespace Bushfire
             using var timing = LongFrameRecorder.Measure(LongFrameSection.Hud);
             using var frameSample = Bushfire.Diagnostics.FrameProfile.UI.Auto();
             if (session == null) return;
+            if (!ignitionTextPrepared)
+            {
+                // Prepare the actual skin's banner text on load, before the first fire is visible.
+                var sample = IgnitionLabel(new Vector2Int(123, 456), 789f, 1.23f, 4.50f);
+                GUI.skin.button.CalcSize(new GUIContent(sample));
+                ignitionTextPrepared = true;
+            }
 
             // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
@@ -969,6 +976,12 @@ namespace Bushfire
             DrawReport();
         }
 
+        private bool ignitionTextPrepared;
+
+        private static string IgnitionLabel(Vector2Int cell, float elapsed, float potential, float difficulty) =>
+            $"🔥 신규 발화 ({cell.x},{cell.y})\n" +
+            $"경과 {elapsed:F0}분 · 잠재 규모 {potential:F2} · 난이도 ×{difficulty:F2}  — 클릭하면 이동";
+
         /// <summary>
         /// 발화 알림. 클릭하면 그 지점으로 카메라가 간다.
         /// 발화를 놓치면 출동이 늦어지고, 출동 지연이 이 게임의 핵심 변수다.
@@ -982,9 +995,7 @@ namespace Bushfire
             Rect rect = ignitionNoticeRect;
             if (rect.width <= 0f) return;
 
-            string label = $"🔥 신규 발화 ({mission.IgnitionCell.x},{mission.IgnitionCell.y})\n" +
-                           $"경과 {mission.ElapsedGameMinutes:F0}분 · 잠재 규모 {mission.PotentialScale:F2} · " +
-                           $"난이도 ×{mission.DifficultyMultiplier:F2}  — 클릭하면 이동";
+            string label = IgnitionLabel(mission.IgnitionCell, mission.ElapsedGameMinutes, mission.PotentialScale, mission.DifficultyMultiplier);
 
             using (LongFrameRecorder.Measure(LongFrameSection.HudIgnitionButton))
                 if (!GUI.Button(rect, label)) return;

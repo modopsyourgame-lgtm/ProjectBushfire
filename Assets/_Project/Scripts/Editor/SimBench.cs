@@ -22,7 +22,21 @@ namespace Bushfire.EditorTools
         /// 벤치는 방치 그림자를 <b>그 자리에서</b> 돌린다 — 워커 8개가 이미 코어를 다 쓰고, 워커 안에서 또 Task를 띄우면
         /// 스레드 풀이 넘친다. 값은 비동기와 같다(결정론). 같은 불은 <see cref="NeglectShadow"/> 캐시가 한 번만 돌린다.
         /// </summary>
-        static SimBench() { NeglectShadow.Synchronous = true; }
+        [InitializeOnLoadMethod]
+        private static void ConfigureShadowExecution()
+        {
+            NeglectShadow.Synchronous = !EditorApplication.isPlayingOrWillChangePlaymode;
+            EditorApplication.playModeStateChanged += OnShadowPlayModeChanged;
+        }
+
+        private static void OnShadowPlayModeChanged(PlayModeStateChange state)
+        {
+            // With domain reload disabled, Edit Mode and the game share the same static flag.
+            if (state == PlayModeStateChange.ExitingEditMode || state == PlayModeStateChange.EnteredPlayMode)
+                NeglectShadow.Synchronous = false;
+            else if (state == PlayModeStateChange.EnteredEditMode)
+                NeglectShadow.Synchronous = true;
+        }
 
         private const string ConfigPath = "Assets/_Project/Data/SimConfig.asset";
 

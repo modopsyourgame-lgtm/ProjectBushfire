@@ -88,6 +88,7 @@ namespace Bushfire
             hudButton = new GUIStyle(GUI.skin.button) { fontSize = HudMinimumFont, wordWrap = false,
                 clipping = TextClipping.Clip, alignment = TextAnchor.MiddleCenter, richText = false,
                 padding = new RectOffset(6, 6, 0, 0), fixedHeight = 0f };
+            hudLabel.CalcSize(new GUIContent(ActivePhaseText(0f)));
         }
 
         private GUIContent FitHudText(Rect slot, string full, GUIStyle style)
@@ -210,6 +211,8 @@ namespace Bushfire
             GUI.contentColor = previous;
         }
 
+        private static string ActivePhaseText(float elapsed) => $"화재 진행 {elapsed:F1}분";
+
         private void DrawHudTop()
         {
             HudBackground(HudTopRect, HudTopOpacity);
@@ -220,7 +223,7 @@ namespace Bushfire
             string phase = mission.Phase switch
             {
                 MissionPhase.Standby => $"발화 대기 {Mathf.Max(0f, mission.MinutesUntilIgnition):F1}분",
-                MissionPhase.Active => $"화재 진행 {mission.ElapsedGameMinutes:F1}분",
+                MissionPhase.Active => ActivePhaseText(mission.ElapsedGameMinutes),
                 MissionPhase.OffSeason => "비화재 계절",
                 _ => "정산",
             };
