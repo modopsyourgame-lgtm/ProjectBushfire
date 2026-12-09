@@ -5,6 +5,7 @@ Shader "Bushfire/Fire Billboard"
         _FlameTex ("Flame", 2D) = "black" {}
         _SparkTex ("Spark", 2D) = "black" {}
         _SmokeTex ("Smoke", 2D) = "black" {}
+        [HideInInspector] _ColumnFadeRange ("Near Fade", Vector) = (28,100,0,0)
     }
 
     SubShader
@@ -38,6 +39,7 @@ Shader "Bushfire/Fire Billboard"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float4 shape : TEXCOORD0;
+                float3 worldPosition : TEXCOORD1;
             };
 
             Varyings BillboardVertex(Attributes input)
@@ -49,24 +51,27 @@ Shader "Bushfire/Fire Billboard"
                     output.color.rgb = SRGBToLinear(input.color.rgb);
                 #endif
                 output.shape = input.shape;
+                output.worldPosition = TransformObjectToWorld(input.positionOS);
                 return output;
             }
 
-            TEXTURE2D(_FlameTex);
-            SAMPLER(sampler_FlameTex);
             TEXTURE2D(_SparkTex);
             SAMPLER(sampler_SparkTex);
             TEXTURE2D(_SmokeTex);
             SAMPLER(sampler_SmokeTex);
+            CBUFFER_START(UnityPerMaterial)
+                float4 _ColumnFadeRange;
+            CBUFFER_END
 
-            // Keep the silhouettes in step with FireEffects' center-ray mask.
-            float FlameMask(float2 uv, float seed, float phase)
+            // FireEffects.ColumnMask mirrors this coverage for the unit outline ray.
+            half ColumnMask(float2 uv, float seed, float phase)
             {
-                float bend = .11 * sin((phase + seed - uv.y * .23) * 6.2831853) * uv.y;
-                float2 sampleUv = float2(.5 + (uv.x - .5) * .77 + bend, lerp(.14, .86, uv.y));
-                float edges = smoothstep(0.0, 1.0, uv.x * 11) * smoothstep(0.0, 1.0, (1.0 - uv.x) * 11)
-                    * smoothstep(0.0, 1.0, uv.y * 12) * smoothstep(0.0, 1.0, (1.0 - uv.y) * 10);
-                return SAMPLE_TEXTURE2D(_FlameTex, sampler_FlameTex, sampleUv).a * edges;
+                float center = .5 + .075 * sin(uv.y * 11.0 - phase * 6.2831853 + seed * 4.0) * uv.y;
+                float across = (uv.x - center) / lerp(.135, .49, uv.y);
+                float profile = 1.0 - smoothstep(.43, 1.0, abs(across));
+                half grain = SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex,
+                    float2(.5 + across * .42, frac(uv.y * 3.4 - phase))).a;
+                return profile * (.55h + .45h * grain) * lerp(1.0h, .65h, uv.y);
             }
 
             half4 BillboardFragment(Varyings input) : SV_Target
@@ -74,12 +79,15 @@ Shader "Bushfire/Fire Billboard"
                 float phase = input.shape.w;
                 if (phase < 0.0)
                 {
-                    half opacity = input.color.a * saturate(SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, input.shape.xy).a * 1.35h);
+                    half coverage = phase <= -3.0 && phase > -5.0
+                        ? ColumnMask(input.shape.xy, input.shape.z, -phase - 3.0)
+                        : saturate(SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, input.shape.xy).a * 1.35h);
+                    half fade = phase > -3.0 ? 1.0h : smoothstep(_ColumnFadeRange.x, _ColumnFadeRange.y,
+                        distance(_WorldSpaceCameraPos, input.worldPosition));
+                    half opacity = input.color.a * coverage * fade;
                     return half4(input.color.rgb * opacity, opacity);
                 }
-                half amount = input.color.a * (phase >= 1.0
-                    ? SAMPLE_TEXTURE2D(_SparkTex, sampler_SparkTex, input.shape.xy).a
-                    : FlameMask(input.shape.xy, input.shape.z, phase));
+                half amount = input.color.a * SAMPLE_TEXTURE2D(_SparkTex, sampler_SparkTex, input.shape.xy).a;
                 return half4(input.color.rgb * amount, 0.0);
             }
             ENDHLSL

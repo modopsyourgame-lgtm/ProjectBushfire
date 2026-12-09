@@ -50,7 +50,7 @@ namespace Bushfire.Render
             }
             if (fireGroundPixels != null) Array.Clear(fireGroundPixels, 0, fireGroundPixels.Length);
             fireEffects.BeginFrame(ViewCamera, ViewZoomCells, simConfig.CellSizeMeters,
-                simConfig.WindDirection, grid.EffectiveWindSpeed, time, palette, grid.Width, grid.Height);
+                simConfig.WindDirection, grid.EffectiveWindSpeed, time, palette, grid, simConfig.GradeThresholdHigh);
             for (int i = 0; i < groundFireLight.Length; i++)
             {
                 float phase = i * (2f * Mathf.PI / FireLightPhases);
