@@ -15,7 +15,8 @@ namespace Bushfire.Render
         internal const string MaterialResource = "FireBillboard";
         private const int MaxFlames = 144;
         private const int MaxSmoke = 24;
-        private const int MaxBillboards = MaxFlames + MaxSmoke;
+        private const int MaxVapor = 14;
+        private const int MaxBillboards = MaxFlames + MaxSmoke + MaxVapor;
         private const float Tau = 2f * Mathf.PI;
         private const float WindSpeedAtFullDrift = 100f;
         private const MeshUpdateFlags UpdateFlags =
@@ -43,14 +44,16 @@ namespace Bushfire.Render
             public readonly FireIntensityGrade Grade;
             public readonly FuelType Fuel;
             public readonly float Strength;
+            public readonly float WetScale;
             public readonly uint Seed;
 
-            public Candidate(int x, int y, FireIntensityGrade grade, FuelType fuel, float strength, uint seed)
+            public Candidate(int x, int y, FireIntensityGrade grade, FuelType fuel, float strength, float wetScale, uint seed)
             {
                 Cell = new Vector2Int(x, y);
                 Grade = grade;
                 Fuel = fuel;
                 Strength = strength;
+                WetScale = wetScale;
                 Seed = seed;
             }
         }
@@ -133,6 +136,7 @@ namespace Bushfire.Render
         private readonly List<Candidate> candidates = new(2048);
         private int[] groupWinners = Array.Empty<int>();
         private int groupColumns;
+        private readonly List<(Vector2Int Cell, float Amount, bool Steam)> vapors = new(MaxVapor);
         private readonly List<Billboard> billboards = new(MaxBillboards);
         private readonly Plane[] frustum = new Plane[6];
         private readonly Vertex[] vertices = new Vertex[MaxBillboards * 4];
@@ -153,7 +157,7 @@ namespace Bushfire.Render
         private Vector3 cameraPosition;
         private Vector3 cameraRight;
         private Vector3 smokeUp;
-        private Color32 smokeColor;
+        private Color32 smokeColor, steamColor;
         private int groupStride;
         private int flameBudget;
         private int smokeBudget;
@@ -237,6 +241,7 @@ namespace Bushfire.Render
             camera = null;
             candidates.Clear();
             billboards.Clear();
+            vapors.Clear();
             Array.Clear(flameStats, 0, flameStats.Length);
             Array.Clear(smokeStats, 0, smokeStats.Length);
             FlameCount = 0;
@@ -256,6 +261,7 @@ namespace Bushfire.Render
             cellSize = cellSizeMeters;
             seconds = timeSeconds;
             smokeColor = palette.SmokeColor;
+            steamColor = palette.SteamColor;
             flameLight = palette.FireLightColor;
             flameEdge = palette.FireEdgeColor;
             wind = new Vector3(windDirection.x, 0f, windDirection.y).normalized;
@@ -285,7 +291,7 @@ namespace Bushfire.Render
             }
         }
 
-        internal void AddCell(int x, int y, FireIntensityGrade grade, FuelType fuel, float normalizedStrength)
+        internal void AddCell(int x, int y, FireIntensityGrade grade, FuelType fuel, float normalizedStrength, float wetScale)
         {
             if (camera == null || Tier == Detail.Overview) return;
 
@@ -299,12 +305,18 @@ namespace Bushfire.Render
                     Candidate previous = candidates[existing];
                     uint seed = CellSeed(x, y);
                     if (seed < previous.Seed)
-                        candidates[existing] = new Candidate(x, y, grade, fuel, normalizedStrength, seed);
+                        candidates[existing] = new Candidate(x, y, grade, fuel, normalizedStrength, wetScale, seed);
                     return;
                 }
                 groupWinners[group] = candidates.Count;
             }
-            candidates.Add(new Candidate(x, y, grade, fuel, normalizedStrength, CellSeed(x, y)));
+            candidates.Add(new Candidate(x, y, grade, fuel, normalizedStrength, wetScale, CellSeed(x, y)));
+        }
+
+        internal void AddVapor(int x, int y, float amount, bool steam)
+        {
+            if (camera == null || Tier == Detail.Overview || vapors.Count == MaxVapor) return;
+            vapors.Add((new Vector2Int(x, y), amount, steam));
         }
 
         private bool SphereVisible(Vector3 point, float radius)
@@ -322,7 +334,7 @@ namespace Bushfire.Render
 
             // The very first normal frame may have no fire. Submit a tiny transparent quad with
             // the same layout, pass and blend state to give the graphics driver an early draw.
-            if (candidates.Count == 0)
+            if (candidates.Count == 0 && vapors.Count == 0)
             {
                 if (needsWarmDraw)
                 {
@@ -350,7 +362,7 @@ namespace Bushfire.Render
                 if (!SphereVisible(ground, 1.8f * cellSize)) continue;
                 if (showPillar)
                 {
-                    Vector2 size = PillarSize(candidate, treeLibrary == null ? null : treeLibrary.KindFor(candidate.Fuel));
+                    Vector2 size = PillarSize(candidate, treeLibrary == null ? null : treeLibrary.KindFor(candidate.Fuel)) * candidate.WetScale;
                     Vector3 source = trees.CanopyAnchor(candidate.Cell, ground);
                     for (int i = 0; i < layers; i++)
                         AddFlame(candidate, source, size, i);
@@ -366,6 +378,19 @@ namespace Bushfire.Render
                 }
 
                 if (FlameCount + layers > flameBudget && SmokeCount == smokeBudget) break;
+            }
+
+            foreach (var vapor in vapors)
+            {
+                Vector3 ground = surfaceAt(vapor.Cell);
+                float progress = 1f - vapor.Amount;
+                float diameter = cellSize * (vapor.Steam ? .52f + .36f * progress : .26f + .23f * progress);
+                Vector3 drift = wind * (progress * cellSize * .25f * windStrength);
+                Vector3 center = ground + Vector3.up * (cellSize * (.12f + progress * .45f)) + drift;
+                var source = new Candidate(vapor.Cell.x, vapor.Cell.y, default, null, 0f, 1f, CellSeed(vapor.Cell.x, vapor.Cell.y));
+                AddBillboard(source, ground, true, center, smokeUp, diameter, diameter,
+                    vapor.Amount * (vapor.Steam ? .82f : .28f), vapor.Steam ? steamColor : smokeColor,
+                    UnitFloat(source.Seed), progress, drift, isVapor: true);
             }
 
             if (billboards.Count == 0) return;
@@ -436,7 +461,7 @@ namespace Bushfire.Render
 
         private void AddBillboard(in Candidate cell, Vector3 ground, bool isSmoke, Vector3 center, Vector3 up,
                                   float width, float height, float alpha, Color32 tint, float seed,
-                                  float phase, Vector3 windOffset, bool isSpark = false)
+                                  float phase, Vector3 windOffset, bool isSpark = false, bool isVapor = false)
         {
             float radius = .5f * Mathf.Sqrt(width * width + height * height);
             if (!SphereVisible(center, radius)) return;
@@ -447,6 +472,7 @@ namespace Bushfire.Render
                 cell.Cell, width, height, opacity, tint, seed, phase, windOffset,
                 Vector3.Dot(cameraForward, center - cameraPosition), isSpark);
             billboards.Add(effect);
+            if (isVapor) return;
             if (isSmoke)
             {
                 SmokeCount++;

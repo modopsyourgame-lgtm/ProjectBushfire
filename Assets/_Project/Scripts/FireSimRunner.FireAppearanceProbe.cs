@@ -90,7 +90,8 @@ namespace Bushfire
                 for (int i = 0; i < heights.Length; i++)
                 {
                     cells[cellIndex].peakIntensity = original.peakIntensity * (.15f + .4f * i);
-                    for (int frame = 0; frame < 2; frame++) yield return end;
+                    float settled = Time.unscaledTime + 1.05f;
+                    while (Time.unscaledTime < settled) yield return end;
                     heights[i] = effects.Billboards.Where(p => p.Cell == low.Cell && !p.IsSmoke && !p.IsSpark)
                         .Max(p => p.Height);
                 }
@@ -102,11 +103,23 @@ namespace Bushfire
                 Vector2Int testCell = initial.Cell;
                 float previousHeight = ProjectedFireHeight(effects.Billboards.Where(p => !p.IsSmoke && p.Cell == testCell));
                 bool stepped = true;
+                CaptureGarageCheck("water-before.png");
                 for (int next = (int)FireIntensityGrade.High; next >= (int)FireIntensityGrade.Low; next--)
                 {
                     float increment = .02f * config.StepWaterUnits((FireIntensityGrade)next) * config.SprayWaterPerCell;
                     for (int dose = 0; dose < 1024 && (int)grid.GradeAt(testCell.x, testCell.y) > next; dose++)
                         grid.ApplySuppressionWater(testCell.x, testCell.y, increment);
+                    if (next == (int)FireIntensityGrade.High)
+                    {
+                        double splash = Time.realtimeSinceStartupAsDouble + .28;
+                        while (Time.realtimeSinceStartupAsDouble < splash) yield return end;
+                        var wet = effects.Billboards.Where(p => p.Cell == testCell).ToArray();
+                        float wetHeight = ProjectedFireHeight(wet.Where(p => !p.IsSmoke && !p.IsSpark));
+                        bool visibleSteam = wet.Any(p => p.IsSmoke && p.Tint.r > 200 && p.Height > config.CellSizeMeters * .3f);
+                        check(wetHeight > 0f && wetHeight < previousHeight && visibleSteam,
+                            $"물이 닿은 칸의 불기둥은 줄고 흰 증기가 커진다 ({previousHeight:F1} → {wetHeight:F1}px, 증기 {visibleSteam})");
+                        CaptureGarageCheck("water-during.png");
+                    }
                     double untilDry = Time.realtimeSinceStartupAsDouble + gridRenderer.Palette.SteamSeconds + .3;
                     while (Time.realtimeSinceStartupAsDouble < untilDry) yield return end;
                     var particles = effects.Billboards.Where(p => !p.IsSmoke && p.Cell == testCell).ToArray();
