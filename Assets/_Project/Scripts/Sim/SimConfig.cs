@@ -1463,7 +1463,7 @@ namespace Bushfire.Sim
         // 가까운 밀도는 건드리지 않는다 — 눈으로 적절하다고 판정한 것이 그 밀도다.
         [Tooltip("이 거리(셀)까지는 나무를 그대로 다 그린다. 그 너머부터 솎아낸다.")]
         [Min(5f)]
-        [SerializeField] private float treeThinStartCells = 12f;
+        [SerializeField] private float treeThinStartCells = 48f;
 
         [Tooltip("가장 먼 단계에서 남기는 비율. 0.25면 네 그루 중 한 그루만 남는다.")]
         [Range(0.05f, 1f)]

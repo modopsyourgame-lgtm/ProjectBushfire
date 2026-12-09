@@ -290,7 +290,7 @@ MonoBehaviour:
   treeShowZoomLevel: 42
   treeHideZoomLevel: 24
   treeChunkCells: 16
-  treeThinStartCells: 12
+  treeThinStartCells: 48
   treeThinMinRatio: 0.25
   treeThinBands: 4
   waterPointCount: 3
