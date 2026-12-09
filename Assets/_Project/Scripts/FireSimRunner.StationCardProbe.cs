@@ -234,6 +234,65 @@ namespace Bushfire
                     check(hudTextError == null, $"{width}×{height} 본부 대원·불도저 카드 글자 맞춤");
                     CaptureGarageCheck($"station-hq-{width}x{height}.png");
                 }
+                CloseHudStation();
+                Vector2 focus = new(grid.Width * .38f, grid.Height * .42f);
+                first.Position = focus - Vector2.right * 5f;
+                second.Position = focus + Vector2.right * 5f;
+                SetCameraProbeView(focus, 48f, 0f);
+                yield return new WaitForEndOfFrame();
+                bool firstOnScreen = TryUnitScreenPoint(first, out Vector2 firstPixel);
+                bool secondOnScreen = TryUnitScreenPoint(second, out Vector2 secondPixel);
+                check(firstOnScreen && secondOnScreen, "Shift 선택 검사용 지도 차량 두 대 표시");
+                if (firstOnScreen && secondOnScreen)
+                {
+                    yield return GarageClick(mouse, firstPixel);
+                    InputSystem.QueueStateEvent(key, new KeyboardState(Key.LeftShift));
+                    yield return null;
+                    yield return GarageClick(mouse, secondPixel);
+                    check(unitManager.IsSelected(first) && unitManager.IsSelected(second) && unitManager.Selected.Count == 2,
+                        "Shift+지도 좌클릭으로 선택 추가");
+                    yield return GarageClick(mouse, secondPixel);
+                    check(unitManager.IsSelected(first) && !unitManager.IsSelected(second),
+                        "Shift+지도 좌클릭으로 선택 제거");
+                    yield return GarageMouseFrame(mouse, secondPixel - Vector2.one * 18f);
+                    yield return GarageMouseFrame(mouse, secondPixel - Vector2.one * 18f, MouseButton.Left);
+                    yield return GarageMouseFrame(mouse, secondPixel + Vector2.one * 18f, MouseButton.Left);
+                    yield return GarageMouseFrame(mouse, secondPixel + Vector2.one * 18f);
+                    check(unitManager.IsSelected(first) && unitManager.IsSelected(second), "Shift+드래그로 박스 안 차량 추가");
+                    InputSystem.QueueStateEvent(key, new KeyboardState());
+                    yield return null;
+                    yield return GarageClick(mouse, secondPixel);
+                    check(unitManager.Selected.Count == 1 && unitManager.IsSelected(second), "Shift 없는 지도 좌클릭은 단일 선택");
+                }
+
+                SetCameraProbeView(focus, 96f, 0f);
+                yield return new WaitForEndOfFrame();
+                bool firstIcon = TryUnitIconRect(first, out Rect firstTag);
+                bool secondIcon = TryUnitIconRect(second, out Rect secondTag);
+                check(firstIcon && secondIcon, "Shift 선택 검사용 원거리 차량 아이콘 표시");
+                if (firstIcon && secondIcon)
+                {
+                    yield return GarageClick(mouse, new Vector2(firstTag.center.x, Screen.height - firstTag.center.y));
+                    InputSystem.QueueStateEvent(key, new KeyboardState(Key.LeftShift));
+                    yield return null;
+                    Vector2 pixel = new(secondTag.center.x, Screen.height - secondTag.center.y);
+                    yield return GarageClick(mouse, pixel);
+                    bool added = unitManager.IsSelected(first) && unitManager.IsSelected(second);
+                    yield return GarageClick(mouse, pixel);
+                    check(added && unitManager.IsSelected(first) && !unitManager.IsSelected(second),
+                        "원거리 아이콘의 Shift+좌클릭으로 추가·제거");
+                    InputSystem.QueueStateEvent(key, new KeyboardState());
+                    yield return null;
+                }
+
+                OpenHudStation(1, focus: false);
+                Card(first);
+                var activate = GetType().GetMethod("ActivateStationCard", instance);
+                activate?.Invoke(this, new object[] { second, true });
+                bool group = unitManager.IsSelected(first) && unitManager.IsSelected(second) && CheckCount() == 2 && IsPending();
+                activate?.Invoke(this, new object[] { first, true });
+                check(group && unitManager.Selected.Count == 1 && unitManager.IsSelected(second) && CheckCount() == 1,
+                    "Shift+카드 클릭과 체크박스가 선택 토글 및 명령 대기 결과를 공유");
             }
             finally
             {

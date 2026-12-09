@@ -461,7 +461,7 @@ namespace Bushfire.Units
         }
 
         // The renderer supplies projected distances in cell units for pointer selection.
-        internal void SelectNearest(System.Func<Unit, float> distanceToPointer, float radiusCells)
+        internal bool SelectNearest(System.Func<Unit, float> distanceToPointer, float radiusCells, bool additive = false)
         {
             Unit nearest = null;
             float best = float.MaxValue;
@@ -475,7 +475,16 @@ namespace Bushfire.Units
                 nearest = unit;
             }
 
-            if (nearest == null) { selected.Clear(); return; }
+            if (nearest == null)
+            {
+                if (!additive) selected.Clear();
+                return false;
+            }
+            if (additive)
+            {
+                ToggleSelection(nearest);
+                return true;
+            }
 
             // 가장 가까운 것과 거리가 사실상 같은 것들만 순환 후보다.
             // 목록 순서를 그대로 쓰므로 순환 차례가 판마다 안 바뀐다.
@@ -497,6 +506,7 @@ namespace Bushfire.Units
 
             selected.Clear();
             selected.Add(tied[pick]);
+            return true;
         }
 
         /// <summary>
@@ -512,6 +522,12 @@ namespace Bushfire.Units
         {
             selected.Clear();
             if (unit != null && !unit.Lost) selected.Add(unit);
+        }
+
+        internal void ToggleSelection(Unit unit)
+        {
+            if (unit == null || unit.Lost || selected.Remove(unit)) return;
+            selected.Add(unit);
         }
 
         internal void SelectCheckedUnits(HashSet<Unit> checkedUnits)
@@ -642,9 +658,9 @@ namespace Bushfire.Units
                 unit.Position.y >= min.y && unit.Position.y <= max.y);
         }
 
-        internal void SelectInBox(System.Predicate<Unit> inBox)
+        internal void SelectInBox(System.Predicate<Unit> inBox, bool additive = false)
         {
-            selected.Clear();
+            if (!additive) selected.Clear();
 
             // 먼저 차량이 있는지만 본다. 한 번에 담으면서 판정할 수 없다 —
             // 대원이 차량보다 앞에 있으면 아직 차량을 못 본 상태로 담게 된다.
@@ -667,7 +683,7 @@ namespace Bushfire.Units
                 // 차량이 한 대라도 있으면 이 박스는 출동 명령이다. 대원은 뺀다.
                 if (hasVehicle && unit is CrewSquad) continue;
 
-                if (!inBox(unit)) continue;
+                if (!inBox(unit) || selected.Contains(unit)) continue;
                 selected.Add(unit);
             }
         }

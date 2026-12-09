@@ -163,6 +163,7 @@ namespace Bushfire
 
         // 드래그 상태. 좌=선택, 우=명령 또는 패닝, 중=좌우 회전.
         private bool leftDragging, rightDragging, middleDragging;
+        private bool leftDragAdditive;
         private float lastRotationX;
         private bool rightDragBuildsFirebreak;
         private bool rightDragSpraysAerial;
@@ -315,7 +316,7 @@ namespace Bushfire
             Debug.Log("[조작] 좌클릭: 유닛 선택 / 좌드래그: 박스 선택 / " +
                       "우클릭: 이동·살수·헬기 투하 / " +
                       "우드래그: 방화선(대원)·항공 살포 선(SEAT·대형 공중급수기·스쿠퍼) / " +
-                      "Shift+좌클릭: 강제 착화 / F: 나무 켜기·끄기 / R: 리셋");
+                      "Ctrl+Shift+좌클릭: 강제 착화 / F: 나무 켜기·끄기 / R: 리셋");
         }
 
         /// <summary>
@@ -920,7 +921,7 @@ namespace Bushfire
             GUILayout.Label($"포인트 보유 {profile.Points:N0}  (누적 {profile.LifetimePoints:N0})");
             GUILayout.Label(measuring
                 ? $"경과   게임 {GameMinutes:F0}분  (시뮬 {simTime:F0}초)"
-                : DevToolsAvailable ? "경과   —  (Shift+좌클릭 착화)" : "경과   —");
+                : DevToolsAvailable ? "경과   —  (Ctrl+Shift+좌클릭 착화)" : "경과   —");
             GUILayout.Label($"연소중 {grid.BurningCount}  " +
                             $"({grid.GradeCount(FireIntensityGrade.Low)}/" +
                             $"{grid.GradeCount(FireIntensityGrade.Moderate)}/" +
@@ -2390,7 +2391,7 @@ namespace Bushfire
             GUILayout.Label("헬기: 우클릭 목표 → 자동 왕복");
             GUILayout.Label("스쿠퍼: 우드래그 선 → 급수·투하 반복 (취소 [X])");
             GUILayout.Label("[Ctrl+A] 전체 선택  [X] 긴급 이탈");
-            // 개발 키(G · B · K L · R · M · Shift+클릭 착화)는 릴리스 빌드에서 안 먹는다 — 안내도 같이 뺀다.
+            // 개발 키(G · B · K L · R · M · Ctrl+Shift+클릭 착화)는 릴리스 빌드에서 안 먹는다 — 안내도 같이 뺀다.
             if (DevToolsAvailable) GUILayout.Label("[G] 목표 선택 내역을 콘솔에");
             GUILayout.Label("[F] 나무 켜기/끄기");
             if (DevToolsAvailable) GUILayout.Label("[B] 나무 비용 자동 측정 (약 2분, 결과는 콘솔에)");
@@ -2408,7 +2409,7 @@ namespace Bushfire
             GUILayout.Label("── 측정 ──");
             GUILayout.Label($"점선 = {predictedFrontGameMinutes:F0}분 뒤 예상 도달선");
             GUILayout.Label("[Tab] 뷰 순환  [PgUp/PgDn] 레이어");
-            if (DevToolsAvailable) GUILayout.Label("Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
+            if (DevToolsAvailable) GUILayout.Label("Ctrl+Shift+좌클릭 착화  [R] 리셋  [M] 측정 모드");
 
             GUILayout.EndScrollView();
             GUILayout.EndArea();
@@ -2467,7 +2468,7 @@ namespace Bushfire
                 nextMilestone = 0;
 
                 Debug.Log(grid.MeasurementMode
-                    ? "[측정모드] ON — 바람 0 · 비화 끔 · 평지 · 단일 연료. Shift+좌클릭으로 착화할 것."
+                    ? "[측정모드] ON — 바람 0 · 비화 끔 · 평지 · 단일 연료. Ctrl+Shift+좌클릭으로 착화할 것."
                     : "[측정모드] OFF — 일반 지형으로 복귀.");
             }
 #endif
@@ -2614,7 +2615,7 @@ namespace Bushfire
         /// <summary>
         /// 좌 = 선택(클릭/박스), 우 = 명령. 우드래그는 대원이 선택됐을 때만 방화선이고
         /// 그 외에는 화면 패닝이다. 중버튼 좌우 드래그는 선택 상태와 무관하게 회전.
-        /// 착화는 디버그 기능이라 Shift+좌클릭으로 비켜 놨다.
+        /// 착화는 디버그 기능이라 Ctrl+Shift+좌클릭으로 비켜 놨다.
         /// </summary>
         private void HandleMouse()
         {
@@ -2686,7 +2687,8 @@ namespace Bushfire
                 return;
             }
 
-            bool shiftHeld = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+            Keyboard keyboard = Keyboard.current;
+            bool shiftHeld = keyboard != null && keyboard.shiftKey.isPressed;
 
             // ── 조준 모드: 좌클릭은 오직 살수다. 선택·드래그를 통째로 막는다 ──
             if (sprayAimMode)
@@ -2708,14 +2710,15 @@ namespace Bushfire
             // ── 좌버튼: 선택 ──
             if (mouse.leftButton.wasPressedThisFrame)
             {
-                // Shift+좌클릭 강제 착화는 개발 기능이다 — 릴리스 빌드에서는 그냥 선택으로 읽는다.
-                if (shiftHeld && DevToolsAvailable)
+                // 개발용 착화 조합은 Shift 단독 선택을 가로채지 않는다.
+                if (shiftHeld && keyboard.ctrlKey.isPressed && DevToolsAvailable)
                 {
                     if (onGround) ForceIgnite(point);
                 }
                 else
                 {
                     leftDragging = true;
+                    leftDragAdditive = shiftHeld;
                     leftDragStart = point;
                     leftDragScreenStart = screen;
                 }
@@ -2727,6 +2730,15 @@ namespace Bushfire
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
                 {
+                    if (leftDragAdditive)
+                    {
+                        if (TrySelectUnitAtScreen(screen, additive: true))
+                        {
+                            KeepStationOrderAfterAdditiveSelection();
+                            FollowSelection();
+                        }
+                        return;
+                    }
                     if (stationCardOrderPending)
                     {
                         if (!onGround)
@@ -2775,14 +2787,15 @@ namespace Bushfire
                     }
                     TrySelectUnitAtScreen(screen);
                 }
-                else if (!stationCardOrderPending)
+                else if (!stationCardOrderPending || leftDragAdditive)
                 {
-                    ClearStationCardOrders();
-                    SelectUnitsInScreenBox(leftDragScreenStart, screen);
+                    if (!leftDragAdditive) ClearStationCardOrders();
+                    SelectUnitsInScreenBox(leftDragScreenStart, screen, leftDragAdditive);
+                    if (leftDragAdditive) KeepStationOrderAfterAdditiveSelection();
                 }
                 FollowSelection();
             }
-            else if (leftDragging && !stationCardOrderPending)
+            else if (leftDragging && (!stationCardOrderPending || leftDragAdditive))
             {
                 selectionScreenBox = ScreenBox(leftDragScreenStart, screen);
             }

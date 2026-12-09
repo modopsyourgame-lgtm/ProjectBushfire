@@ -375,17 +375,44 @@ namespace Bushfire
             if (unit == null || unit.Lost) return;
             if (unitManager.IsSelected(unit)) DrawFrame(card, HudOpenedFrameColor, 2f);
 
-            bool wasChecked = checkedStationUnits.Contains(unit);
+            bool wasChecked = unitManager.IsSelected(unit);
+            bool additive = Event.current.shift;
             Rect checkbox = StationCardCheckboxRect(body);
             DrawFlat(checkbox, wasChecked ? HudOpenedFrameColor : HudAssignColor);
             DrawFlat(HudInset(checkbox, 2f), HudPanelColor);
             if (wasChecked) DrawFlat(HudInset(checkbox, 8f), HudOpenedFrameColor);
             if (GUI.Button(checkbox, GUIContent.none, GUIStyle.none))
-                ToggleStationCard(unit, !wasChecked);
+                ActivateStationCard(unit, additive: true);
 
             // 버튼 행을 카드 본문 클릭 영역에서 제외한다. 체크박스는 별도 IMGUI 컨트롤이 먼저 입력을 받는다.
             if (GUI.Button(StationCardClickRect(card, firstButtonY), GUIContent.none, GUIStyle.none))
+                ActivateStationCard(unit, additive);
+        }
+
+        // A Shift click and the checkbox share the same action, including selections made on the map.
+        private void ActivateStationCard(Unit unit, bool additive)
+        {
+            if (!additive)
+            {
                 SelectStationCard(unit);
+                return;
+            }
+
+            CopyStationChecksFromMap();
+            ToggleStationCard(unit, !checkedStationUnits.Contains(unit));
+        }
+
+        private void CopyStationChecksFromMap()
+        {
+            checkedStationUnits.Clear();
+            foreach (Unit unit in unitManager.Selected) checkedStationUnits.Add(unit);
+        }
+
+        private void KeepStationOrderAfterAdditiveSelection()
+        {
+            if (!stationCardOrderPending && checkedStationUnits.Count == 0) return;
+            CopyStationChecksFromMap();
+            stationCardOrderPending = checkedStationUnits.Count > 0;
         }
 
         private void SelectStationCard(Unit unit)
