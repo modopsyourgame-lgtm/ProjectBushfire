@@ -261,6 +261,59 @@ namespace Bushfire
                 gridRenderer.UnitReadabilityEnabled = false;
                 yield return MeasureFireAppearanceFrames(focus, stress, check, end);
 
+                gridRenderer.FireAppearanceEnabled = true;
+                gridRenderer.UnitReadabilityEnabled = true;
+                var fuelHeights = new List<float>(3);
+                foreach ((string name, FuelType fuel) in new[]
+                {
+                    ("grass", config.FuelBands.Select(band => band.fuel).First(f => f.name == "Fuel_Grassland")),
+                    ("shrub", config.FuelBands.Select(band => band.fuel).First(f => f.name == "Fuel_Shrub")),
+                    ("forest", config.ForestFuel),
+                })
+                {
+                    grid.ResetForNextFire();
+                    var cell = Enumerable.Range(0, cells.Length)
+                        .Where(i => cells[i].fuel == fuel && FireGrid.IsCellFlammable(cells[i]) && !cells[i].isWater)
+                        .Select(i => new Vector2Int(i % grid.Width, i / grid.Width))
+                        .OrderBy(point => (point - focus).sqrMagnitude)
+                        .First();
+                    grid.TryIgnite(cell.x, cell.y);
+                    int index = cell.y * grid.Width + cell.x;
+                    cells[index].state = CellState.Burning;
+                    cells[index].burnTimer = fuel.BurnSeconds;
+                    cells[index].peakIntensity = config.GradeThresholdHigh / config.BurnOutputFraction(0f);
+                    foreach (int zoom in new[] { 6, 24, 48 })
+                    {
+                        yield return WarmSurveyView(cell, zoom, 0, end);
+                        var flame = effects.Billboards.Where(p => p.Cell == cell && !p.IsSmoke && !p.IsSpark).ToArray();
+                        check(flame.Length >= 2, $"{name} {zoom}셀 불기둥 레이어 {flame.Length}장");
+                        if (zoom == 6)
+                            fuelHeights.Add(flame.Select(p => p.Height).DefaultIfEmpty().Max());
+                        CaptureGarageCheck($"{name}-fire-{zoom:D3}.png");
+                    }
+                    if (name == "grass")
+                    {
+                        yield return WarmSurveyView(cell, 6, 0, end);
+                        Vector2Int approach = cell + Vector2Int.left;
+                        truck.TeleportForTest((Vector2)approach + Vector2.one * .5f);
+                        truck.OrderMove(approach, Array.Empty<Vector2Int>(), 0f);
+                        grid.Tick(config.TickInterval);
+                        yield return end;
+                        CaptureGarageCheck("truck-spray-before.png");
+                        bool sprayed = false;
+                        for (int step = 0; step < 8 && !sprayed; step++)
+                        {
+                            truck.Tick(config.TickInterval, grid, config);
+                            sprayed = truck.SprayedThisTick && grid.GetCell(cell.x, cell.y).suppression > 0f;
+                        }
+                        for (int frame = 0; frame < 3; frame++) yield return end;
+                        check(sprayed, "실제 소방차 살수로 관측 셀에 물이 닿음");
+                        CaptureGarageCheck("truck-spray-after.png");
+                    }
+                }
+                check(fuelHeights.Count == 3 && fuelHeights[0] < fuelHeights[1] && fuelHeights[1] < fuelHeights[2],
+                    $"같은 강도에서 초지·관목·숲 불기둥 높이 {string.Join(" / ", fuelHeights.Select(h => h.ToString("F2")))}m");
+
                 Vector2 MeanSmokeTravel()
                 {
                     Vector2 sum = Vector2.zero;

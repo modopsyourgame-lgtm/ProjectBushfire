@@ -22,11 +22,11 @@ namespace Bushfire
                 return;
             }
 
-            int burning = FireAppearanceFixture.PlaceFire(grid, config);
+            int burning = FireAppearanceFixture.PlaceFire(grid, config, mixedFuel: true);
             if (unitManager.Trucks.Count > 0)
                 PlaceReadabilityTruck(unitManager.Trucks[0], (Vector2)FireAppearanceFixture.Center + new Vector2(-3.5f, -2.5f));
-            zoomVisibleCells = 24f;
-            CenterCameraOn(FireAppearanceFixture.Center + new Vector2Int(7, 3));
+            zoomVisibleCells = 48f;
+            CenterCameraOn(FireAppearanceFixture.Center + new Vector2Int(9, 9));
             paused = true;
             toastUntil = 0f;
             Debug.Log($"[화재 모습 확인] 6년 차 예시 · 발화 진행 중 · 연소 {burning:N0}셀 · 일시정지");
