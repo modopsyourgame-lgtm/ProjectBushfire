@@ -149,6 +149,27 @@ namespace Bushfire
                         $"{aircraft.Kind} 카드의 지도 좌클릭은 기존 투하 명령을 클릭 셀에 적용");
                 }
 
+                // 첫 활주로는 지도 서쪽 끝에 있다. 전체 지도에서 이름표의 왼쪽 끝은 지형 밖에 걸친다.
+                // 귀소로 처리되지 않는 불도저를 골라 실제 지점 명령이 받은 셀을 검사한다.
+                OpenHudStation(0, focus: false);
+                Card(dozer);
+                FireStation edgeStation = HudStation(runway);
+                SetCameraProbeView(edgeStation.Center, config.ZoomMaxCellsVisible, 0f);
+                bool hasLabel = TryGetStationLabel(edgeStation, out Rect edgeLabel, StoredStationLabelWidth);
+                Vector2 labelGui = new(edgeLabel.xMin + 2f, edgeLabel.center.y);
+                Vector2 labelScreen = new(labelGui.x, Screen.height - labelGui.y);
+                bool labelOnly = hasLabel && IsPending() && !BlocksFieldHudPointer(labelGui) &&
+                    !TryGetGridPoint(labelScreen, out _) &&
+                    TryGetStationMapHit(labelScreen, labelGui, false, out var labelStation, out bool viaLabel) &&
+                    viaLabel && labelStation == edgeStation;
+                check(labelOnly, "지도 밖으로 걸친 활주로 이름표만 맞고 지형은 맞지 않는 좌클릭 준비");
+                if (labelOnly)
+                {
+                    yield return GarageClick(mouse, labelScreen);
+                    check(dozer.HasOrderTarget && dozer.OrderTarget == ToCell(edgeStation.Center) && !IsPending(),
+                        $"명령 대기 중 이름표만 좌클릭한 불도저 목표 {dozer.OrderTarget} = 기지 중심 {edgeStation.Cell}");
+                }
+
                 foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720) })
                 {
                     Screen.SetResolution(width, height, FullScreenMode.Windowed);

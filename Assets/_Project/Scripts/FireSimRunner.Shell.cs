@@ -111,6 +111,8 @@ namespace Bushfire
 
             OpenGarageCheck();
             SelfTestStart();   // -m1selftest가 있을 때만
+            StartIgnitionProfile();
+            StartLauncherIgnitionCapture();
             PerformanceStart();
         }
 
@@ -118,7 +120,8 @@ namespace Bushfire
         {
             string[] args = Environment.GetCommandLineArgs();
             bool airCheck = Array.IndexOf(args, "-aircheck") >= 0;
-            if ((!airCheck && Array.IndexOf(args, "-garagecheck") < 0) ||
+            bool fireCheck = Array.IndexOf(args, "-firecheck") >= 0;
+            if ((!airCheck && !fireCheck && Array.IndexOf(args, "-garagecheck") < 0) ||
                 string.IsNullOrEmpty(SaveService.DirectoryOverride) || !titleSave.Ok) return;
 
             var phase = (MissionPhase)titleSave.Snapshot.calendar.phase;
@@ -126,6 +129,12 @@ namespace Bushfire
 
             ContinueGame();
             if (shellMode != ShellMode.Playing) return;
+
+            if (fireCheck && mission.Phase == MissionPhase.Standby)
+            {
+                OpenFireAppearanceCheck();
+                return;
+            }
 
             if (airCheck && mission.Phase == MissionPhase.Standby)
             {
@@ -396,7 +405,7 @@ namespace Bushfire
 
         private void DrawSettings(Vector2 view)
         {
-            const float width = 600f, height = 440f;
+            const float width = 600f, height = 496f;
             UserSettings settings = UserSettings.Current;
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
@@ -429,6 +438,14 @@ namespace Bushfire
             {
                 settings.fullscreen = screen == 0;
                 settings.Apply();
+                settingsDirty = true;
+            }
+
+            GUILayout.Space(8f);
+            string recording = settings.disableLongFrameRecording ? "끔" : "켬";
+            if (GUILayout.Button($"긴 프레임 기록 (100ms 초과)   {recording}", shButton, GUILayout.Height(40f)))
+            {
+                settings.disableLongFrameRecording = !settings.disableLongFrameRecording;
                 settingsDirty = true;
             }
 

@@ -1371,25 +1371,27 @@ namespace Bushfire.Sim
         // 보면 원판으로 보여 입체감이 안 났다. 입체감은 각도만으로는 안 나온다 —
         // 원근이 있어야 가까운 것이 크고 먼 것이 작아진다.
         //
-        // 방위각(좌우 회전)은 없다. 기울기만 준다.
         // 지형 높이를 이 배로 부풀려 '그린다'. 표시 전용이다 — 확산 계산의 경사도,
         // 유닛 이동도, 경로탐색 비용도 전부 원래 고도(cell.elevation)를 쓴다.
         //
-        // 탑다운일 때는 높이가 안 보여 1.6배여도 티가 안 났는데, 기울인 카메라로
-        // 바꾸니 경사가 과하게 드러났다. 눈으로 정하라고 키에 걸어 뒀다.
-        // 1.6 → 0.4 → 0.1로 내렸다. 거의 완전히 평평하다. 기울인 카메라에서 1.6배는 경사가 과해 보였다.
-        // 경사를 읽는 일은 등고선(분석 뷰)이 맡는다 — 등고선은 원래 고도를 쓰므로
-        // 과장을 낮춰도 읽히는 정보가 줄지 않는다.
-        // 하한을 0.2에서 0.05로 내렸다. 0.1로 낮추려는데 Range와 Clamp가 둘 다
-        // 0.2에서 막고 있어 애셋에 0.1을 적어도 0.2로 조용히 올라갔다.
-        [Tooltip("지형 높이 표시 과장. 표시 전용이라 시뮬 결과에 영향이 없다.")]
-        [Range(0.05f, 3f)]
-        [SerializeField] private float terrainExaggeration = 0.1f;
+        private const float LowTerrainExaggeration = 0.1f;
+        public const float DefaultTerrainExaggeration = 0.4f;
+        private const float HighTerrainExaggeration = 0.8f;
+        public static System.Collections.Generic.IReadOnlyList<float> TerrainExaggerationLevels { get; } =
+            Array.AsReadOnly(new[] { LowTerrainExaggeration, DefaultTerrainExaggeration, HighTerrainExaggeration });
 
-        // 35도에서 75도로. 과장을 0.4로 낮추면서 낮은 각도의 인상이 달라졌다.
-        // 75도면 완전 탑다운(90)에 가깝지만 원근은 그대로 남아 입체감이 있고,
-        // 담기는 지면 범위가 좁아 나무 비용도 낮은 각도보다 유리하다.
-        [Tooltip("수평 기준 내려다보는 각도(도). 90이면 완전 탑다운이다.")]
+        [Tooltip("F5로 바꾸는 표시 높이 배율. 중간값은 가장 가까운 단계로 맞춘다.")]
+        [Range(LowTerrainExaggeration, HighTerrainExaggeration)]
+        [SerializeField] private float terrainExaggeration = DefaultTerrainExaggeration;
+
+        // 화면 세로 셀 수의 로그 눈금에서 두 구간을 부드럽게 잇는다.
+        public const float NormalViewCells = 48f;
+        private const float CloseViewPitch = 40f;
+        private const float OverviewPitch = 80f;
+        public const float KeyboardYawDegreesPerSecond = 90f;
+        public const float DragYawDegreesPerScreen = 180f;
+
+        [Tooltip("일반 확대(화면 세로 48셀)에서 수평 기준 내려다보는 각도.")]
         [Range(15f, 90f)]
         [SerializeField] private float cameraTiltDegrees = 75f;
 
@@ -1397,7 +1399,7 @@ namespace Bushfire.Sim
         [Range(20f, 80f)]
         [SerializeField] private float cameraFieldOfView = 45f;
 
-        [Tooltip("키 한 번에 움직이는 폭(도). 기울기와 시야각에 함께 쓴다.")]
+        [Tooltip("키 한 번에 세로 시야각을 바꾸는 폭(도).")]
         [Min(0.5f)]
         [SerializeField] private float cameraAngleStep = 2.5f;
 
@@ -1461,7 +1463,7 @@ namespace Bushfire.Sim
         // 가까운 밀도는 건드리지 않는다 — 눈으로 적절하다고 판정한 것이 그 밀도다.
         [Tooltip("이 거리(셀)까지는 나무를 그대로 다 그린다. 그 너머부터 솎아낸다.")]
         [Min(5f)]
-        [SerializeField] private float treeThinStartCells = 60f;
+        [SerializeField] private float treeThinStartCells = 12f;
 
         [Tooltip("가장 먼 단계에서 남기는 비율. 0.25면 네 그루 중 한 그루만 남는다.")]
         [Range(0.05f, 1f)]
@@ -1587,18 +1589,26 @@ namespace Bushfire.Sim
         public float ZoomStepPerNotch => zoomStepPerNotch;
 
         /// <summary>지형 높이 표시 과장. 표시 전용이다.</summary>
-        public float TerrainExaggeration => Mathf.Clamp(terrainExaggeration, 0.05f, 3f);
+        public float TerrainExaggeration => TerrainExaggerationLevels[TerrainExaggerationIndex];
 
-        /// <summary>표시 과장을 한 단계 옮기고 결과를 돌려준다.</summary>
-        public float StepTerrainExaggeration(float direction)
+        private int TerrainExaggerationIndex
         {
-            terrainExaggeration = Mathf.Clamp(terrainExaggeration + direction * 0.1f, 0.05f, 3f);
-            return terrainExaggeration;
+            get
+            {
+                float value = Mathf.Clamp(terrainExaggeration, LowTerrainExaggeration, HighTerrainExaggeration);
+                if (value <= (LowTerrainExaggeration + DefaultTerrainExaggeration) * .5f) return 0;
+                return value <= (DefaultTerrainExaggeration + HighTerrainExaggeration) * .5f ? 1 : 2;
+            }
         }
 
-        // 한 번 고정했다가 조절을 되살렸다. 과장을 0.5로 낮추면서 각도 인상이
-        // 달라져 다시 눈으로 맞춰야 하기 때문이다. 세 값(기울기·시야각·과장)은
-        // 서로 얽혀 있어 따로 고르면 조합을 못 고른다 — HUD에 셋을 같이 띄운다.
+        /// <summary>표시 과장을 지정 방향으로 한 단계 순환한다.</summary>
+        public float StepTerrainExaggeration(float direction)
+        {
+            int count = TerrainExaggerationLevels.Count;
+            int index = (TerrainExaggerationIndex + Math.Sign(direction) + count) % count;
+            return terrainExaggeration = TerrainExaggerationLevels[index];
+        }
+
         public float CameraTiltDegrees => Mathf.Clamp(cameraTiltDegrees, 15f, 90f);
         public float CameraFieldOfView => Mathf.Clamp(cameraFieldOfView, 20f, 80f);
         public float CameraAngleStep => Mathf.Max(0.5f, cameraAngleStep);
@@ -1606,12 +1616,16 @@ namespace Bushfire.Sim
         /// <summary>카메라가 지표 위로 최소한 유지하는 높이(m).</summary>
         public float CameraMinHeightMeters => Mathf.Max(1f, cameraMinHeightMeters);
 
-        /// <summary>기울기를 한 단계 옮기고 결과를 돌려준다. direction은 -1 또는 +1.</summary>
-        public float StepCameraTilt(float direction)
+        /// <summary>휠의 로그 눈금에서 최대 확대, 일반 확대, 지도 전체의 세 기울기를 잇는다.</summary>
+        public float CameraTiltForVisibleCells(float cells)
         {
-            cameraTiltDegrees = Mathf.Clamp(cameraTiltDegrees + direction * CameraAngleStep,
-                                            15f, 90f);
-            return cameraTiltDegrees;
+            float logCells = Mathf.Log(Mathf.Max(1f, cells));
+            float middle = Mathf.Log(NormalViewCells);
+            return cells <= NormalViewCells
+                ? Mathf.SmoothStep(CloseViewPitch, CameraTiltDegrees,
+                    Mathf.InverseLerp(Mathf.Log(ZoomMinCellsVisible), middle, logCells))
+                : Mathf.SmoothStep(CameraTiltDegrees, OverviewPitch,
+                    Mathf.InverseLerp(middle, Mathf.Log(ZoomMaxCellsVisible), logCells));
         }
 
         /// <summary>시야각을 한 단계 옮기고 결과를 돌려준다.</summary>
@@ -1642,17 +1656,23 @@ namespace Bushfire.Sim
         /// 실제로 화면에 담기는 범위는 이 값보다 넓다(원근이 먼 쪽을 늘린다).
         /// 얼마나 넓은지는 기울기에 따라 달라지므로 벤치가 표로 찍는다.
         /// </summary>
-        public float CameraHeightForVisibleCells(float visibleCells)
+        public float CameraHeightForVisibleCells(float visibleCells) =>
+            CameraHeightForVisibleCells(visibleCells, CameraTiltDegrees);
+
+        public float CameraHeightForVisibleCells(float visibleCells, float tilt)
         {
-            float sin = Mathf.Sin(CameraTiltDegrees * Mathf.Deg2Rad);
+            float sin = Mathf.Sin(tilt * Mathf.Deg2Rad);
             return visibleCells * CellSizeMeters * sin * sin /
                    (CameraFieldOfView * Mathf.Deg2Rad);
         }
 
         /// <summary>위 식의 역. 카메라 높이에서 화면 세로 셀 수를 낸다.</summary>
-        public float VisibleCellsForCameraHeight(float height)
+        public float VisibleCellsForCameraHeight(float height) =>
+            VisibleCellsForCameraHeight(height, CameraTiltDegrees);
+
+        public float VisibleCellsForCameraHeight(float height, float tilt)
         {
-            float sin = Mathf.Sin(CameraTiltDegrees * Mathf.Deg2Rad);
+            float sin = Mathf.Sin(tilt * Mathf.Deg2Rad);
             return height * (CameraFieldOfView * Mathf.Deg2Rad) /
                    Mathf.Max(0.0001f, sin * sin * CellSizeMeters);
         }
@@ -1662,11 +1682,14 @@ namespace Bushfire.Sim
         /// 진단이 "실제로 담기는 범위"를 재는 데 쓴다. 위 끝이 수평 위로 넘어가면
         /// 지평선이 보이는 것이므로 무한대로 본다.
         /// </summary>
-        public void GroundSpanAt(float height, out float near, out float far)
+        public void GroundSpanAt(float height, out float near, out float far) =>
+            GroundSpanAt(height, CameraTiltDegrees, out near, out far);
+
+        public void GroundSpanAt(float height, float tilt, out float near, out float far)
         {
             float half = CameraFieldOfView * 0.5f;
-            float lower = (CameraTiltDegrees + half) * Mathf.Deg2Rad;   // 아래 끝 = 더 가파르다
-            float upper = (CameraTiltDegrees - half) * Mathf.Deg2Rad;   // 위 끝 = 더 눕는다
+            float lower = (tilt + half) * Mathf.Deg2Rad;   // 아래 끝 = 더 가파르다
+            float upper = (tilt - half) * Mathf.Deg2Rad;   // 위 끝 = 더 눕는다
 
             near = height / Mathf.Tan(lower);
             far = upper <= 0.0001f ? float.PositiveInfinity : height / Mathf.Tan(upper);

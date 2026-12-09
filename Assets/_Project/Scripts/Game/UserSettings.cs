@@ -34,6 +34,9 @@ namespace Bushfire.Game
         /// <summary>참이면 전체화면(창 없는 전체화면), 거짓이면 창.</summary>
         public bool fullscreen = true;
 
+        /// <summary>이전 settings.json에는 이 필드가 없어 기본값 false(기록 켬)로 읽힌다.</summary>
+        public bool disableLongFrameRecording;
+
         /// <summary>창 모드의 크기. 전환할 때만 읽는다.</summary>
         public int windowedWidth = 1280;
         public int windowedHeight = 720;

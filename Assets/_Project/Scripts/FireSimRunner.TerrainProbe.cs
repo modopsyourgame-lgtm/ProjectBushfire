@@ -64,12 +64,13 @@ namespace Bushfire
             gridRenderer.RebuildTerrain();
             var buffer = (Color32[])render.GetField("buffer", privateMember).GetValue(gridRenderer);
             var contourMask = (bool[])render.GetField("contourMask", privateMember).GetValue(gridRenderer);
-            MethodInfo drawNormal = render.GetMethod("DrawNormalBase", privateMember);
             MethodInfo drawAnalysis = render.GetMethod("DrawBlueprintBase", privateMember);
+            // These exact RGB assertions isolate terrain shading from the separate fire animation.
+            void DrawGroundPalette() => gridRenderer.DrawNormalBase(false, 0, 0, 0, 0, includeFireAppearance: false);
 
             // First verify the production colour path independently of the contour blend.
             contourMask[flat] = contourMask[sunny] = contourMask[dark] = false;
-            drawNormal.Invoke(gridRenderer, null);
+            DrawGroundPalette();
             Color32 bare = palette.ColorFor(sample);
             int Brightness(Color32 color) => color.r * 3 + color.g * 6 + color.b;
             check(buffer[flat].Equals(bare), $"평지 표시색이 기존 팔레트와 동일 · {buffer[flat]}");
@@ -77,7 +78,7 @@ namespace Bushfire
                 $"같은 연료의 맞은편 경사 밝기 · 양지 {Brightness(buffer[sunny])} / 평지 {Brightness(bare)} / 그늘 {Brightness(buffer[dark])}");
 
             contourMask[flat] = true;
-            drawNormal.Invoke(gridRenderer, null);
+            DrawGroundPalette();
             check(palette.DrawsNormalContour && palette.ContourIntervalMeters == 100f &&
                   buffer[flat].Equals(palette.BlendNormalContour(bare)) && !buffer[flat].Equals(bare),
                 "일반 등고선의 기존 100m 간격과 옅은 혼합이 실제 버퍼에 반영된다");
@@ -88,6 +89,8 @@ namespace Bushfire
             float[] targets = { config.GradeThresholdModerate * .5f, config.GradeThresholdModerate * 1.1f,
                 config.GradeThresholdHigh * 1.1f, config.GradeThresholdExtreme * 1.1f };
             var grades = new HashSet<Color32>();
+            Color32 normalSunny = buffer[sunny], normalDark = buffer[dark];
+            bool independentOfGrade = true;
             for (int i = 0; i < targets.Length; i++)
             {
                 Cell burning = sample;
@@ -95,23 +98,33 @@ namespace Bushfire
                 burning.burnTimer = fuel.BurnSeconds * .5f;
                 burning.peakIntensity = targets[i] / config.BurnOutputFraction(.5f);
                 cells[sunny] = cells[dark] = burning;
-                drawNormal.Invoke(gridRenderer, null);
+                DrawGroundPalette();
+                if (i == 0)
+                {
+                    normalSunny = buffer[sunny];
+                    normalDark = buffer[dark];
+                }
+                independentOfGrade &= buffer[sunny].Equals(normalSunny) && buffer[dark].Equals(normalDark);
+                drawAnalysis.Invoke(gridRenderer, null);
                 FireIntensityGrade grade = grid.GradeAt(sunny % grid.Width, sunny / grid.Width);
-                Color32 original = palette.ColorFor(burning, grade);
+                Color32 original = palette.Fade(palette.ColorFor(burning, grade));
                 check((int)grade == i && buffer[sunny].Equals(original) && buffer[dark].Equals(original) && grades.Add(original),
-                    $"{grade} 단계는 두 경사와 등고선에서 같은 색으로 유지되고 다른 단계와 구별된다 · {original}");
+                    $"분석 화면의 {grade} 등급 색은 두 경사에서 같고 다른 등급과 구별된다 · {original}");
             }
+            check(independentOfGrade, "일반 화면의 지형 바탕이 불 등급에 따라 달라지지 않는다");
 
             foreach (CellState state in new[] { CellState.Smouldering, CellState.Suppressed })
             {
                 sample.state = state;
                 cells[sunny] = cells[dark] = sample;
-                drawNormal.Invoke(gridRenderer, null);
-                check(buffer[sunny].Equals(palette.ColorFor(sample)) && buffer[dark].Equals(palette.ColorFor(sample)),
-                    $"{state} 상태색은 음영과 등고선의 영향을 받지 않는다");
+                if (state == CellState.Suppressed) DrawGroundPalette();
+                else drawAnalysis.Invoke(gridRenderer, null);
+                Color32 expected = state == CellState.Suppressed ? palette.ColorFor(sample) : palette.Fade(palette.ColorFor(sample));
+                check(buffer[sunny].Equals(expected) && buffer[dark].Equals(expected),
+                    $"{state} 상태색은 두 경사와 등고선에서 같다 ({(state == CellState.Suppressed ? "일반" : "분석")} 화면)");
             }
 
-            // ⑦ 지형 음영 세 단계 — 밝기만 바뀌고(색상은 그대로) 불 등급 색은 세 단계 모두에서 지형과 구별된다.
+            // ⑦ 일반 지형의 세 음영 값과 분석 화면의 등급 색 독립성을 함께 확인한다.
             check(gridRenderer.TerrainShadeLevel == 1, "⑦ 기본 지형 음영은 1단계다");
             sample.state = CellState.Unburnt;
             Cell burningBase = sample;
@@ -137,11 +150,11 @@ namespace Bushfire
             foreach (int index in new[] { flatL, sunnyL, darkL, lowL, highL }) contourMask[index] = false;
             var spreads = new Dictionary<int, int>();
             var heightGaps = new Dictionary<int, int>();
-            var gaps = new Dictionary<int, float>();
+            var analysisColors = new Color32[targets.Length];
             foreach (int level in new[] { 1, 3, 2 })
             {
                 gridRenderer.SetTerrainShadeLevel(level);
-                drawNormal.Invoke(gridRenderer, null);
+                DrawGroundPalette();
                 Color32 bareL = palette.ColorFor(sample);
                 Color32 flatColor = buffer[flatL], sunnyColor = buffer[sunnyL], darkColor = buffer[darkL];
                 int spread = Brightness(sunnyColor) - Brightness(darkColor);
@@ -154,7 +167,6 @@ namespace Bushfire
                 check(Brightness(sunnyColor) > Brightness(darkColor),
                     $"⑦ {level}단계 — 양지 {Brightness(sunnyColor)} · 평지 {Brightness(flatColor)} (기본색 {Brightness(bareL)}) · 그늘 {Brightness(darkColor)} · 대비 {spread} · 고도 낮음→높음 {Brightness(buffer[lowL])}→{Brightness(buffer[highL])}");
 
-                float minGap = float.MaxValue;
                 var shown = new HashSet<Color32>();
                 bool equalEverywhere = true;
                 for (int i = 0; i < targets.Length; i++)
@@ -162,23 +174,16 @@ namespace Bushfire
                     Cell burning = burningBase;
                     burning.peakIntensity = targets[i] / config.BurnOutputFraction(.5f);
                     cells[sunnyL] = cells[darkL] = burning;
-                    drawNormal.Invoke(gridRenderer, null);
-                    Color32 original = palette.ColorFor(burning, grid.GradeAt(sunnyL % grid.Width, sunnyL / grid.Width));
-                    equalEverywhere &= buffer[sunnyL].Equals(original) && buffer[darkL].Equals(original) && shown.Add(original);
-                    foreach (Color32 terrain in new[] { sunnyColor, darkColor, flatColor })
-                    {
-                        float distance = Mathf.Sqrt(Mathf.Pow(original.r - terrain.r, 2) + Mathf.Pow(original.g - terrain.g, 2) + Mathf.Pow(original.b - terrain.b, 2));
-                        minGap = Mathf.Min(minGap, distance);
-                    }
+                    drawAnalysis.Invoke(gridRenderer, null);
+                    Color32 actual = buffer[sunnyL];
+                    if (level == 1) analysisColors[i] = actual;
+                    equalEverywhere &= actual.Equals(analysisColors[i]) && buffer[darkL].Equals(actual) &&
+                        !buffer[flatL].Equals(actual) && shown.Add(actual);
                 }
                 cells[sunnyL] = cells[darkL] = sample;
-                // 불 등급 색은 지형 음영과 무관하게 그려진다. 어두운 그늘 · 밝은 양지 어느 쪽과도 가까워지면 안 된다.
-                gaps[level] = minGap;
-                check(equalEverywhere && minGap >= 50f,
-                    $"⑦ {level}단계 — 불 등급 네 색이 두 경사에서 그대로이고 서로 다르며 지형 음영(양지·평지·그늘)과 RGB 거리 {minGap:F0} ≥ 50 (12-04 값인 1단계 기준 이상)");
+                check(equalEverywhere,
+                    $"⑦ {level}단계 — 분석 화면의 네 등급 색이 서로 다르고 음영 단계·경사에 관계없이 같음");
             }
-            check(gaps[2] >= gaps[1] - 5f && gaps[3] >= gaps[1] - 5f,
-                $"⑦ 2·3단계의 불 색 ↔ 지형 최소 거리가 1단계(12-04 값)보다 나빠지지 않았다 ({gaps[1]:F0} → {gaps[2]:F0} · {gaps[3]:F0})");
             check(spreads[2] > spreads[1] * 1.5f && spreads[3] >= spreads[2] * .9f,
                 $"⑦ 2단계는 1단계보다 대비가 크다 (대비 1단계 {spreads[1]} → 2단계 {spreads[2]} → 3단계 {spreads[3]})");
             check(heightGaps[1] == 0 && heightGaps[2] == 0 && heightGaps[3] > 0 && heightGaps[3] <= 120,

@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -87,10 +88,12 @@ namespace Bushfire
             hudButton = new GUIStyle(GUI.skin.button) { fontSize = HudMinimumFont, wordWrap = false,
                 clipping = TextClipping.Clip, alignment = TextAnchor.MiddleCenter, richText = false,
                 padding = new RectOffset(6, 6, 0, 0), fixedHeight = 0f };
+            hudLabel.CalcSize(new GUIContent(ActivePhaseText(0f)));
         }
 
         private GUIContent FitHudText(Rect slot, string full, GUIStyle style)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.HudTextFit);
             string text = full.Replace('\r', ' ').Replace('\n', ' ');
             var content = new GUIContent(text);
             Vector2 measured = style.CalcSize(content);
@@ -158,15 +161,19 @@ namespace Bushfire
         private void DrawFieldHud()
         {
             EnsureHudStyles();
-            DrawHudTop();
+            using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
-                DrawHudScore();
-                DrawStoredStations();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudScore))
+                    DrawHudScore();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudStations))
+                    DrawStoredStations();
                 DrawHudBottom();
                 if (openedStation >= 0 && !messageArchiveOpen) DrawHudStation();
-                DrawAlerts();
-                DrawIgnitionAlert();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudAlerts))
+                    DrawAlerts();
+                using (LongFrameRecorder.Measure(LongFrameSection.HudIgnition))
+                    DrawIgnitionAlert();
                 DrawFirebreakPlan();
                 if (showHudDebug) DrawHudDebug();
             }
@@ -177,11 +184,12 @@ namespace Bushfire
             }
             if (!shopOpen && Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText))
             {
-                var toast = new Rect(10f, HudBottomRect.yMin - HudLine - 12f, 360f, HudLine + 4f);
+                Rect toast = HudShellNoticeRect;
                 HudBackground(toast);
                 DrawHudShellNotice(HudInset(toast, 2f));
             }
-            DrawFieldMessages();
+            using (LongFrameRecorder.Measure(LongFrameSection.HudMessages))
+                DrawFieldMessages();
             hudTooltip = GUI.tooltip;
             if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
             {
@@ -203,6 +211,8 @@ namespace Bushfire
             GUI.contentColor = previous;
         }
 
+        private static string ActivePhaseText(float elapsed) => $"화재 진행 {elapsed:F1}분";
+
         private void DrawHudTop()
         {
             HudBackground(HudTopRect, HudTopOpacity);
@@ -213,7 +223,7 @@ namespace Bushfire
             string phase = mission.Phase switch
             {
                 MissionPhase.Standby => $"발화 대기 {Mathf.Max(0f, mission.MinutesUntilIgnition):F1}분",
-                MissionPhase.Active => $"화재 진행 {mission.ElapsedGameMinutes:F1}분",
+                MissionPhase.Active => ActivePhaseText(mission.ElapsedGameMinutes),
                 MissionPhase.OffSeason => "비화재 계절",
                 _ => "정산",
             };
@@ -326,6 +336,7 @@ namespace Bushfire
 
         private void DrawHudBottom()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.HudBottom);
             HudBackground(HudBottomRect);
             HudBarSections(out Rect bases, out Rect selected, out Rect tactics);
             HudLabel(HudRow(bases, 0f), "내 소방서");
@@ -524,7 +535,7 @@ namespace Bushfire
             if (focus)
             {
                 FocusOnGarage(station);
-                MoveCamera(new Vector3(zoomVisibleCells * config.CellSizeMeters * .24f, 0f, 0f));
+                MoveCamera(CameraHeading * Vector3.right * (zoomVisibleCells * config.CellSizeMeters * .24f));
             }
         }
 
@@ -549,7 +560,7 @@ namespace Bushfire
             float size = config.CellSizeMeters;
             var point = gridRenderer.transform.TransformPoint(new Vector3(unit.Position.x * size, 0f, unit.Position.y * size));
             float offset = openedStation >= 0 ? zoomVisibleCells * size * .24f : 0f;
-            cameraFocus = new Vector3(point.x + offset, gridRenderer.transform.position.y, point.z);
+            cameraFocus = point + CameraHeading * Vector3.right * offset;
             ApplyCamera();
         }
 

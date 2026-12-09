@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
@@ -52,6 +53,7 @@ namespace Bushfire
 
         private void PublishIncidentReceipt()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Notifications);
             incidentReceipts.Add(new IncidentReceipt(this, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
             unreadReceipts++;
         }

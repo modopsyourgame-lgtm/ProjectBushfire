@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 
 namespace Bushfire.Game
@@ -50,6 +51,7 @@ namespace Bushfire.Game
 
         private bool Write()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Autosave);
             GameSnapshot snapshot = session.Capture();
             if (snapshot == null) return false;   // 판 도중 — 마지막 체크포인트의 저장이 그대로 남는다
 

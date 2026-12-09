@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Bushfire.Diagnostics;
 using Bushfire.Sim;
 using Bushfire.Units;
 
@@ -86,8 +87,10 @@ namespace Bushfire.Game
             // 정산은 이미 끝난 판이다. 잔여 불/명령이 다음 체크포인트의 RNG나 방화선을 바꾸지 않게 한다.
             if (Mission.Phase != MissionPhase.Report)
             {
-                Grid.Tick(step);
-                Units.Tick(step, Grid);
+                using (LongFrameRecorder.Measure(LongFrameSection.GridTick))
+                    Grid.Tick(step);
+                using (LongFrameRecorder.Measure(LongFrameSection.UnitTick))
+                    Units.Tick(step, Grid);
             }
             Mission.Tick(step, Grid, Units, Units.Station);
 
@@ -102,7 +105,10 @@ namespace Bushfire.Game
             // 유닛의 명령을 헛되이 끊지 않는다). 유예를 없앤 연속 진행(publishReceipt가 있는 호출)에서만 쓴다 — 벤치와 옛 정산 흐름은 그대로다.
             if (publishReceipt != null && before == MissionPhase.Standby && Mission.Phase == MissionPhase.Active &&
                 Units.BuiltFleetRevision != Profile.FleetRevision)
+            {
+                using var sample = FrameProfile.IgnitionFleet.Auto();
                 BuildUnits(retainUnitPose, announce: true);
+            }
 
             return AdvanceCalendar(publishReceipt != null, retainUnitPose);
         }
@@ -148,6 +154,7 @@ namespace Bushfire.Game
         /// <summary>편성(유닛)만 다시 세운다. 지도는 안 건드린다 — 다음 화재 · 겨울 · 여름 복귀는 <see cref="RebuildForNewFire"/>가, 발화 대기 중 변경의 반영은 발화 순간에 이 함수가 부른다.</summary>
         private void BuildUnits(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Roster);
             UnitManager previous = Units;
             bool changed = previous.BuiltFleetRevision != Profile.FleetRevision;
             Units = new UnitManager(Grid, Config, Profile, stationStorage, UsesAirBases);

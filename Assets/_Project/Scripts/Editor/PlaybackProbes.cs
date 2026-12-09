@@ -115,15 +115,46 @@ namespace Bushfire.EditorTools
             }
         }
 
+        [MenuItem("Tools/ProjectBushfire/Probe Terrain Height Cell Identity")]
+        public static void RunHeightCellIdentity()
+        {
+            var baseline = ScooperProbes.LoadConfig(globalSpeed: null);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            var other = UnityEngine.Object.Instantiate(baseline);
+            var host = new GameObject("Terrain height cell identity probe");
+            host.SetActive(false);
+            try
+            {
+                var writeCell = PerformanceIdentity.MakeCellWriter();
+                foreach (float level in SimConfig.TerrainExaggerationLevels)
+                {
+                    if (Mathf.Approximately(baseline.TerrainExaggeration, level)) continue;
+                    var settings = new SerializedObject(other);
+                    settings.FindProperty("terrainExaggeration").floatValue = level;
+                    settings.ApplyModifiedPropertiesWithoutUndo();
+                    string title = $"지형 과장 셀 동일성 {baseline.TerrainExaggeration:F1}/{other.TerrainExaggeration:F1}";
+                    CheckIdentity(host, catalog, baseline, other, writeCell, largeFire: false, title: title);
+                    CheckIdentity(host, catalog, baseline, other, writeCell, largeFire: true, title: title);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                UnityEngine.Object.DestroyImmediate(other);
+                UnityEngine.Object.DestroyImmediate(baseline);
+            }
+        }
+
         private static void CheckIdentity(GameObject host, ShopCatalog catalog, SimConfig baseline,
-                                          SimConfig slower, Action<BinaryWriter, Cell> writeCell, bool largeFire)
+                                          SimConfig comparison, Action<BinaryWriter, Cell> writeCell, bool largeFire,
+                                          string title = "재생 셀 동일성")
         {
             using var oldSession = new GameSession(baseline, catalog, PerformanceFixture.Seed);
-            using var newSession = new GameSession(slower, catalog, PerformanceFixture.Seed);
+            using var newSession = new GameSession(comparison, catalog, PerformanceFixture.Seed);
             var advanceOld = BindAdvance(BindRunner(host, oldSession));
             var advanceNew = BindAdvance(BindRunner(host, newSession));
             float step = baseline.TickInterval;
-            float realSeconds = step / (2f * Mathf.Max(baseline.PlaybackRate, slower.PlaybackRate));
+            float realSeconds = step / (2f * Mathf.Max(baseline.PlaybackRate, comparison.PlaybackRate));
             const int setupTick = 60;
             AdvanceToTick(oldSession, advanceOld, realSeconds, setupTick);
             AdvanceToTick(newSession, advanceNew, realSeconds, setupTick);
@@ -132,7 +163,7 @@ namespace Bushfire.EditorTools
             if (largeFire)
             {
                 PerformanceFixture.MakeLargeFire(oldSession.Grid, baseline);
-                PerformanceFixture.MakeLargeFire(newSession.Grid, slower);
+                PerformanceFixture.MakeLargeFire(newSession.Grid, comparison);
             }
 
             using var oldWriter = new BinaryWriter(new MemoryStream(4_000_000));
@@ -149,9 +180,9 @@ namespace Bushfire.EditorTools
                 if (oldSession.Grid.SimClock != newSession.Grid.SimClock ||
                     oldSession.Mission.Season.ElapsedGameMinutes != newSession.Mission.Season.ElapsedGameMinutes ||
                     !CaptureCells(oldSession.Grid, oldWriter, writeCell).SequenceEqual(CaptureCells(newSession.Grid, newWriter, writeCell)))
-                    throw new InvalidOperationException($"{fixture} {tick}틱에서 재생 배율별 시계 또는 셀이 다르다.");
+                    throw new InvalidOperationException($"[{title}] {fixture} {tick}틱에서 시계 또는 셀이 다르다.");
             }
-            Debug.Log($"[재생 셀 동일성] {fixture} · {ticks}틱 · {ticks / sampleInterval + 1}개 같은 틱의 전체 격자 " +
+            Debug.Log($"[{title}] {fixture} · {ticks}틱 · {ticks / sampleInterval + 1}개 같은 틱의 전체 격자 " +
                       $"{oldSession.Grid.Width * oldSession.Grid.Height:N0}셀 × {typeof(Cell).GetFields().Length}필드 일치");
         }
 

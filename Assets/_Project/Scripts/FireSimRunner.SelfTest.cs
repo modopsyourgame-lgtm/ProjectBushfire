@@ -100,9 +100,10 @@ namespace Bushfire
         /// </summary>
         private IEnumerator SelfTestWatchdog()
         {
-            float limit = Time.realtimeSinceStartup + 330f;
+            float timeout = selfTestMode == "wargame-survey" ? 1800f : 330f;
+            float limit = Time.realtimeSinceStartup + timeout;
             while (Time.realtimeSinceStartup < limit) yield return null;
-            SelfTestFinish(new StringBuilder("[자체 검사] ✘ 시간 제한(330초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
+            SelfTestFinish(new StringBuilder($"[자체 검사] ✘ 시간 제한({timeout:0}초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
         }
 
         private IEnumerator SelfTestRoutine()
@@ -120,6 +121,55 @@ namespace Bushfire
 
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
+
+            if (selfTestMode == "long-frame-log")
+            {
+                yield return VerifyLongFrameLog(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "fire-appearance")
+            {
+                yield return VerifyFireAppearance(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "unit-readability")
+            {
+                yield return VerifyUnitReadability(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "wargame-survey")
+            {
+                yield return VerifyWargameSurvey(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "wargame-icons")
+            {
+                yield return VerifyWargameIcons(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "wargame-height")
+            {
+                yield return VerifyWargameHeight(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "wargame-camera")
+            {
+                yield return VerifyWargameCamera(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
 
             if (selfTestMode == "field-hud")
             {
@@ -569,9 +619,9 @@ namespace Bushfire
             Vector2 LabelAt(FireStation station)
             {
                 // 실제 그려지는 이름표 자리 — 월드 위치를 거꾸로 추정하지 않는다.
-                return TryGetStationLabel(station, out Rect rect, StoredStationLabelWidth)
-                    ? new Vector2(rect.center.x, Screen.height - rect.center.y)
-                    : ScreenAt(GarageWorldPosition(station) + Vector3.up * 6f);
+                if (!TryGetStationLabel(station, out Rect rect, StoredStationLabelWidth))
+                    throw new InvalidOperationException($"{station.Cell} 기지의 화면 이름표가 없습니다.");
+                return new Vector2(rect.center.x, Screen.height - rect.center.y);
             }
             Vector2 MapAt(Vector2 position) => ScreenAt(gridRenderer.transform.TransformPoint(new Vector3(
                 position.x * config.CellSizeMeters, gridRenderer.SurfaceHeightAtGrid(position.x, position.y),
@@ -784,10 +834,12 @@ namespace Bushfire
                 check(Mathf.Approximately(zoomVisibleCells, zoom) && cameraFocus == focus,
                     "왼쪽 패널 위 휠은 카메라를 움직이지 않는다");
 
+                float yaw = viewCamera.transform.eulerAngles.y;
                 yield return GarageMouseFrame(mouse, map, button: MouseButton.Middle);
                 yield return GarageMouseFrame(mouse, map + Vector2.right * 70f, button: MouseButton.Middle);
                 yield return GarageMouseFrame(mouse, map + Vector2.right * 70f);
-                check(cameraFocus != focus, "기지 관리 중 중클릭 드래그로 지도를 이동한다");
+                check(cameraFocus == focus && Mathf.Abs(Mathf.DeltaAngle(yaw, viewCamera.transform.eulerAngles.y)) > 1f,
+                    "기지 관리 중 중클릭 드래그는 초점을 유지하고 카메라를 회전한다");
             }
             finally
             {

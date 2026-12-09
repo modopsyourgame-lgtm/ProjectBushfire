@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -20,7 +21,7 @@ namespace Bushfire.Render
     /// Random을 쓰면 프레임마다 흔들리고, 셀 단위로 캐시하면 그 캐시가
     /// 곧 렌더 레이어가 들고 있는 상태가 된다.
     /// </summary>
-    public class TreeScatter
+    public partial class TreeScatter
     {
         /// <summary>
         /// 인스턴싱 한 번에 넘기는 최대 그루 수. 플랫폼별 상한이 1023이라
@@ -204,6 +205,7 @@ namespace Bushfire.Render
         private class ChunkGroup
         {
             public Mesh mesh;
+            public Bounds meshBounds;
             public Material material;
 
             // 메시의 삼각형 수는 만들 때 한 번만 읽는다. Mesh.triangles는 부를 때마다
@@ -212,6 +214,7 @@ namespace Bushfire.Render
 
             public Matrix4x4[] matrices = System.Array.Empty<Matrix4x4>();
             public int count;
+            public List<int> occludedInstances;
 
             public void Reset() => count = 0;
 
@@ -234,9 +237,12 @@ namespace Bushfire.Render
         private class Chunk
         {
             public int minX, minY, maxX, maxY;
+            public Bounds bounds;
 
             public ChunkGroup[] groups;
             public int treeCount;
+            public CellTreeRange[] treeRanges;
+            public List<TreePlacement> placements;
 
             /// <summary>다시 만들어야 하는가. 안쪽 셀이 실제로 변했을 때만 선다.</summary>
             public bool dirty = true;
@@ -281,6 +287,9 @@ namespace Bushfire.Render
         private const int RecentlyVisibleFrames = 30;
 
         private Chunk[] chunks;
+        private readonly Plane[] frustumPlanes = new Plane[6];
+        private System.Func<float, float, float> surfaceHeight;
+        private float canopyReach, tallestTree;
         private int chunkCells = 16;
         private int chunksX, chunksY;
 
@@ -332,6 +341,7 @@ namespace Bushfire.Render
 
         private void BuildChunkGrid()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.TreeChunks);
             chunkCells = Mathf.Max(2, config.TreeChunkCells);
             chunksX = Mathf.CeilToInt(grid.Width / (float)chunkCells);
             chunksY = Mathf.CeilToInt(grid.Height / (float)chunkCells);
@@ -342,7 +352,7 @@ namespace Bushfire.Render
             {
                 for (int cx = 0; cx < chunksX; cx++)
                 {
-                    chunks[cy * chunksX + cx] = new Chunk
+                    var chunk = new Chunk
                     {
                         groups = new ChunkGroup[groupCount],
                         minX = cx * chunkCells,
@@ -350,8 +360,58 @@ namespace Bushfire.Render
                         maxX = Mathf.Min(grid.Width - 1, (cx + 1) * chunkCells - 1),
                         maxY = Mathf.Min(grid.Height - 1, (cy + 1) * chunkCells - 1),
                     };
+                    chunk.treeRanges = new CellTreeRange[(chunk.maxX - chunk.minX + 1) * (chunk.maxY - chunk.minY + 1)];
+                    chunk.placements = new List<TreePlacement>();
+                    chunks[cy * chunksX + cx] = chunk;
                 }
             }
+            RefreshChunkBounds();
+        }
+
+        private void RefreshChunkBounds()
+        {
+            if (chunks == null) return;
+            float cell = config.CellSizeMeters;
+            foreach (Chunk chunk in chunks)
+            {
+                float low = float.PositiveInfinity, high = float.NegativeInfinity;
+                // Terrain corner heights average neighboring cells. Include that apron at chunk boundaries.
+                for (int y = Mathf.Max(0, chunk.minY - 1); y <= Mathf.Min(grid.Height - 1, chunk.maxY + 1); y++)
+                for (int x = Mathf.Max(0, chunk.minX - 1); x <= Mathf.Min(grid.Width - 1, chunk.maxX + 1); x++)
+                {
+                    float elevation = grid.GetCell(x, y).elevation * verticalExaggeration;
+                    low = Mathf.Min(low, elevation);
+                    high = Mathf.Max(high, elevation);
+                }
+                Vector3 min = new(chunk.minX * cell - canopyReach, low, chunk.minY * cell - canopyReach);
+                Vector3 max = new((chunk.maxX + 1) * cell + canopyReach, high + tallestTree,
+                                  (chunk.maxY + 1) * cell + canopyReach);
+                Bounds local = new((min + max) * .5f, max - min);
+                chunk.bounds = local;
+                if (terrain == null) continue;
+                Vector3 center = terrain.TransformPoint(local.center);
+                chunk.bounds = new Bounds(center, Vector3.zero);
+                for (int i = 0; i < 8; i++)
+                    chunk.bounds.Encapsulate(terrain.TransformPoint(new Vector3(
+                        (i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z)));
+            }
+        }
+
+        internal bool VisibleChunkCells(Camera camera, out int x0, out int y0, out int x1, out int y1)
+        {
+            x0 = y0 = int.MaxValue;
+            x1 = y1 = -1;
+            if (camera == null || chunks == null) return false;
+            GeometryUtility.CalculateFrustumPlanes(camera, frustumPlanes);
+            foreach (Chunk chunk in chunks)
+            {
+                if (!GeometryUtility.TestPlanesAABB(frustumPlanes, chunk.bounds)) continue;
+                x0 = Mathf.Min(x0, chunk.minX);
+                x1 = Mathf.Max(x1, chunk.maxX);
+                y0 = Mathf.Min(y0, chunk.minY);
+                y1 = Mathf.Max(y1, chunk.maxY);
+            }
+            return x1 >= x0;
         }
 
         private ChunkGroup GroupFor(Chunk chunk, int index)
@@ -376,6 +436,7 @@ namespace Bushfire.Render
             group = new ChunkGroup
             {
                 mesh = mesh,
+                meshBounds = mesh.bounds,
                 material = material,
                 triangles = mesh.triangles.Length / 3,
             };
@@ -385,7 +446,8 @@ namespace Bushfire.Render
         }
 
         public void Bind(FireGrid target, SimConfig simConfig, TreeLibrary treeLibrary,
-                         Transform terrainTransform, float exaggeration)
+                         Transform terrainTransform, float exaggeration,
+                         System.Func<float, float, float> heightAtGrid = null)
         {
             // 판/씬을 다시 묶을 때 EnsureMaterials가 앞 재질을 잃어버리지 않게 먼저 해제한다.
             Dispose();
@@ -394,17 +456,26 @@ namespace Bushfire.Render
             library = treeLibrary;
             terrain = terrainTransform;
             verticalExaggeration = exaggeration;
+            surfaceHeight = heightAtGrid;
             seed = simConfig.Seed;
 
             cellFade = new float[grid.Width * grid.Height];
             cellFadeStep = new byte[grid.Width * grid.Height];
 
             kindByFuel.Clear();
+            canopyReach = tallestTree = 0f;
             foreach (TreeKind kind in library.Kinds)
-                if (kind?.fuel != null) kindByFuel[kind.fuel] = kind;
+            {
+                if (kind?.fuel == null) continue;
+                kindByFuel[kind.fuel] = kind;
+                tallestTree = Mathf.Max(tallestTree, kind.heightMeters * (1f + kind.heightJitter));
+                float reach = Mathf.Max(kind.canopyRadiusMeters * 2f, kind.trunkRadiusMeters) * (1f + kind.heightJitter);
+                canopyReach = Mathf.Max(canopyReach, reach);
+            }
 
             EnsureMeshes();
             EnsureMaterials();
+            fadeTemplate = Resources.Load<Material>("TreeOcclusionFade");
             BuildChunkGrid();
         }
 
@@ -420,6 +491,7 @@ namespace Bushfire.Render
             if (canopyMaterials != null)
                 foreach (Material material in canopyMaterials) Release(material);
 
+            DisposeOcclusion();
             cylinderMesh = sphereMesh = null;
             coneMeshes = null;
             trunkMaterial = blobMaterial = null;
@@ -434,6 +506,7 @@ namespace Bushfire.Render
             config = null;
             library = null;
             terrain = null;
+            surfaceHeight = null;
             Active = false;
             DrawnTrees = DrawnInstances = ScannedCells = DrawCalls = 0;
             TrianglesSubmitted = 0;
@@ -509,27 +582,12 @@ namespace Bushfire.Render
             chunk.maxX >= rect.xMin && chunk.minX < rect.xMax &&
             chunk.maxY >= rect.yMin && chunk.minY < rect.yMax;
 
-        /// <summary>
-        /// 표시 과장이 바뀌었다. 나무가 서는 높이가 달라지므로 청크를 전부 다시 만든다.
-        /// </summary>
-        public void SetExaggeration(float exaggeration)
-        {
-            if (Mathf.Approximately(verticalExaggeration, exaggeration)) return;
-
-            verticalExaggeration = exaggeration;
-            if (chunks == null) return;
-
-            foreach (Chunk chunk in chunks)
-            {
-                chunk.dirty = true;
-                chunk.builtBand = -1;
-            }
-        }
-
-        /// <summary>지형이 새로 생겼다. 페이드 상태를 버리고 다시 맞춘다.</summary>
-        public void OnTerrainRebuilt()
+        /// <summary>새 지형 메시의 배율에 맞춰 나무 경계와 인스턴스 행렬을 갱신한다.</summary>
+        public void OnTerrainRebuilt(float exaggeration)
         {
             if (grid == null) return;
+            verticalExaggeration = exaggeration;
+            RefreshChunkBounds();
             if (cellFade == null || cellFade.Length != grid.Width * grid.Height)
             {
                 cellFade = new float[grid.Width * grid.Height];
@@ -558,7 +616,8 @@ namespace Bushfire.Render
         /// 거기서 받아 오는 것이 맞다 — 두 곳에서 따로 계산하면 또 갈린다.
         /// </param>
         public void Draw(Camera camera, float deltaTime, float zoomCells,
-                         bool hasRect, int rectMinX, int rectMinY, int rectMaxX, int rectMaxY)
+                         bool hasRect, int rectMinX, int rectMinY, int rectMaxX, int rectMaxY,
+                         IReadOnlyList<OcclusionTarget> occlusionTargets = null)
         {
             DrawnTrees = 0;
             DrawnInstances = 0;
@@ -568,6 +627,7 @@ namespace Bushfire.Render
             RebuiltChunks = 0;
             VisibleChunks = 0;
             Active = false;
+            ClearOcclusion();
 
             if (!Enabled || camera == null || !Ready) return;
 
@@ -595,7 +655,12 @@ namespace Bushfire.Render
             Active = true;
             if (!hasRect) return;
 
+            GeometryUtility.CalculateFrustumPlanes(camera, frustumPlanes);
             frameCounter++;
+            Vector3 cameraPosition = camera.transform.position;
+            Vector3 bottomRay = camera.ViewportPointToRay(new Vector3(.5f, 0f, 0f)).direction;
+            if (bottomRay.y >= -.001f || Vector3.Dot(Vector3.ProjectOnPlane(bottomRay, Vector3.up), camera.transform.forward) <= 0f)
+                bottomRay = Vector3.down;
 
             // 셀 사각형 → 청크 사각형. 화면 판정은 이제 청크 단위다.
             int c0x = Mathf.Clamp(rectMinX / chunkCells, 0, chunksX - 1);
@@ -603,11 +668,19 @@ namespace Bushfire.Render
             int c0y = Mathf.Clamp(rectMinY / chunkCells, 0, chunksY - 1);
             int c1y = Mathf.Clamp(rectMaxY / chunkCells, 0, chunksY - 1);
 
+            if (OcclusionFadeEnabled && fadeTemplate != null && occlusionTargets != null && occlusionTargets.Count > 0)
+            {
+                using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
+                using (occlusionMarker.Auto())
+                    PrepareOcclusion(camera, occlusionTargets);
+            }
+
             for (int cy = c0y; cy <= c1y; cy++)
             {
                 for (int cx = c0x; cx <= c1x; cx++)
                 {
                     Chunk chunk = chunks[cy * chunksX + cx];
+                    if (!GeometryUtility.TestPlanesAABB(frustumPlanes, chunk.bounds)) continue;
                     VisibleChunks++;
 
                     // 최근에 보였으면 서서히, 오래 못 봤으면 목표값으로 바로.
@@ -623,7 +696,7 @@ namespace Bushfire.Render
                     if (!wasVisible) chunk.dirty = true;
 
                     // 카메라에서 얼마나 먼 청크인지. 단계가 바뀌었으면 다시 만든다.
-                    chunk.band = config.TreeBandAt(ChunkDistanceCells(chunk, camera));
+                    chunk.band = config.TreeBandAt(ChunkDistanceCells(chunk, cameraPosition, bottomRay));
                     if (chunk.band != chunk.builtBand) chunk.dirty = true;
 
                     // 안쪽 셀이 실제로 변했는지만 본다. 여기가 매 프레임 도는 유일한
@@ -635,6 +708,13 @@ namespace Bushfire.Render
                     {
                         RebuildChunk(chunk);
                         RebuiltChunks++;
+                    }
+
+                    if (occlusionVolumes.Count > 0 && chunk.treeCount > 0)
+                    {
+                        using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
+                        using (occlusionMarker.Auto())
+                            FindOccludedTrees(chunk);
                     }
 
                     SubmitChunk(chunk, camera);
@@ -689,23 +769,21 @@ namespace Bushfire.Render
             return changed;
         }
 
-        /// <summary>카메라 지면 투영점에서 청크 한가운데까지의 거리(셀).</summary>
-        private float ChunkDistanceCells(Chunk chunk, Camera camera)
+        /// <summary>시야 안에서 카메라에 가장 가까운 지면부터 청크까지의 거리(셀).</summary>
+        private float ChunkDistanceCells(Chunk chunk, Vector3 cameraPosition, Vector3 bottomRay)
         {
-            float cellSize = config.CellSizeMeters;
-            Vector3 local = terrain != null
-                ? terrain.InverseTransformPoint(camera.transform.position)
-                : camera.transform.position;
-
-            float dx = (chunk.minX + chunk.maxX) * 0.5f - local.x / cellSize;
-            float dy = (chunk.minY + chunk.maxY) * 0.5f - local.z / cellSize;
-
-            return Mathf.Sqrt(dx * dx + dy * dy);
+            // At 75° the camera foot is visible. At 40° use the bottom edge, projected onto this chunk's elevation.
+            Vector3 near = cameraPosition + bottomRay * Mathf.Max(0f, (cameraPosition.y - chunk.bounds.center.y) / -bottomRay.y);
+            Vector3 delta = chunk.bounds.center - near;
+            return new Vector2(delta.x, delta.z).magnitude / config.CellSizeMeters;
         }
 
         private void RebuildChunk(Chunk chunk)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.TreeChunks);
             foreach (ChunkGroup group in chunk.groups) group?.Reset();
+            chunk.placements?.Clear();
+            if (chunk.treeRanges != null) Array.Clear(chunk.treeRanges, 0, chunk.treeRanges.Length);
             chunk.treeCount = 0;
             chunk.builtBand = chunk.band;
 
@@ -740,8 +818,9 @@ namespace Bushfire.Render
         {
             DrawnTrees += chunk.treeCount;
 
-            foreach (ChunkGroup group in chunk.groups)
+            for (int groupIndex = 0; groupIndex < chunk.groups.Length; groupIndex++)
             {
+                ChunkGroup group = chunk.groups[groupIndex];
                 if (group == null || group.count == 0) continue;
 
                 DrawnInstances += group.count;
@@ -755,17 +834,61 @@ namespace Bushfire.Render
                     camera = camera,
                     shadowCastingMode = ShadowCastingMode.Off,
                     receiveShadows = true,
-                    worldBounds = new Bounds(camera.transform.position,
-                                             Vector3.one * (camera.transform.position.y * 8f + 1000f)),
+                    worldBounds = chunk.bounds,
                 };
 
-                // 배열은 그대로 두고 구간만 바꿔 넘긴다. 복사하지 않는다.
-                for (int offset = 0; offset < group.count; offset += BatchSize)
+                if (group.occludedInstances is { Count: > 0 })
                 {
-                    int slice = Mathf.Min(BatchSize, group.count - offset);
-                    Graphics.RenderMeshInstanced(parameters, group.mesh, 0,
-                                                 group.matrices, slice, offset);
-                    DrawCalls++;
+                    using (LongFrameRecorder.Measure(LongFrameSection.Occlusion))
+                    using (occlusionMarker.Auto())
+                        SubmitOcclusionGroup(parameters, group, groupIndex);
+                }
+                else SubmitInstances(parameters, group.mesh, group.matrices, group.count);
+            }
+        }
+
+        // 측정 호출 때만 직전 Draw가 실제로 제출한 묶음을 읽는다. 배열에서 count 뒤는 예전 데이터다.
+        internal void VisitDrawnTreeGroups(System.Action<Bounds, Mesh, Matrix4x4[], int> visit)
+        {
+            if (DrawnInstances == 0 && DrawnTrees == 0) return;
+            int trees = 0, instances = 0;
+            foreach (Chunk chunk in chunks)
+            {
+                if (chunk.lastSeenFrame != frameCounter) continue;
+                trees += chunk.treeCount;
+                foreach (ChunkGroup group in chunk.groups)
+                {
+                    if (group == null || group.count == 0) continue;
+                    visit(chunk.bounds, group.mesh, group.matrices, group.count);
+                    instances += group.count;
+                }
+            }
+            if (trees != DrawnTrees || instances != DrawnInstances)
+                throw new System.InvalidOperationException($"나무 제출 수와 가림 표본이 다름: {trees}/{DrawnTrees}그루, {instances}/{DrawnInstances} 행렬");
+        }
+
+        internal void VisitDrawnTreeParts(System.Action<Vector2Int, int, Bounds, Matrix4x4> visit)
+        {
+            if (DrawnTrees == 0) return;
+            foreach (Chunk chunk in chunks)
+            {
+                if (chunk.lastSeenFrame != frameCounter || chunk.treeCount == 0) continue;
+                for (int y = chunk.minY; y <= chunk.maxY; y++)
+                for (int x = chunk.minX; x <= chunk.maxX; x++)
+                {
+                    var cell = new Vector2Int(x, y);
+                    CellTreeRange range = chunk.treeRanges[LocalCellIndex(chunk, x, y)];
+                    for (int i = range.start; i < range.end; i++)
+                    {
+                        TreePlacement part = chunk.placements[i];
+                        ChunkGroup canopy = chunk.groups[part.canopyGroup];
+                        visit(cell, part.treeIndex, canopy.mesh.bounds, canopy.matrices[part.canopyIndex]);
+                        if (part.trunkIndex >= 0)
+                        {
+                            ChunkGroup trunk = chunk.groups[GroupTrunk];
+                            visit(cell, part.treeIndex, trunk.mesh.bounds, trunk.matrices[part.trunkIndex]);
+                        }
+                    }
                 }
             }
         }
@@ -783,6 +906,7 @@ namespace Bushfire.Render
             DrawCalls = 0;
             TrianglesSubmitted = 0;
             ContentHash = 0UL;
+            ClearOcclusion();
             if (!Ready) return 0;
 
             // 그룹 배열은 변이 수에 따라 커진다. 벤치용 임시 청크도 같은 크기여야 한다.
@@ -823,8 +947,7 @@ namespace Bushfire.Render
             // 유칼립투스만 그루마다 변이를 골라 쓴다.
             ChunkGroup blobGroup = sphereCanopy ? GroupFor(chunk, GroupBlob) : null;
             int variants = coneMeshes?.Length ?? 1;
-
-            float groundY = cell.elevation * verticalExaggeration;
+            int cellStart = chunk.placements?.Count ?? 0;
 
             for (int i = 0; i < kind.treesPerCell; i++)
             {
@@ -861,6 +984,7 @@ namespace Bushfire.Render
 
                 float localX = (x + fx) * cellSize;
                 float localZ = (y + fy) * cellSize;
+                float groundY = surfaceHeight != null ? surfaceHeight(x + fx, y + fy) : cell.elevation * verticalExaggeration;
 
                 Vector3 basePoint = terrain != null
                     ? terrain.TransformPoint(localX, groundY, localZ)
@@ -871,8 +995,10 @@ namespace Bushfire.Render
 
                 chunk.treeCount++;
 
+                int trunkIndex = -1;
                 if (trunkHeight > 0.01f)
                 {
+                    trunkIndex = trunkGroup.count;
                     float trunkDiameter = kind.trunkRadiusMeters * 2f * radiusScale;
                     Push(trunkGroup, basePoint.x, basePoint.y + trunkHeight * 0.5f, basePoint.z,
                          sin, cos, trunkDiameter, trunkHeight * 0.5f, trunkDiameter);
@@ -886,25 +1012,19 @@ namespace Bushfire.Render
                     ? basePoint.y + trunkHeight + canopyHeight * 0.5f
                     : basePoint.y + trunkHeight;
 
-                if (sphereCanopy)
-                {
-                    Push(blobGroup, basePoint.x, canopyY, basePoint.z,
-                         sin, cos, canopyDiameter, canopyHeight, canopyDiameter);
-                    continue;
-                }
-
-                // 변이 번호. 같은 해시에서 나오므로 그루마다 늘 같은 변이가 붙는다.
-                int variant = (int)(((h >> 30) ^ (h >> 12)) % (uint)variants);
-
-                // 수관을 원이 아니라 타원으로 눌러 놓는다. 회전(yaw)이 이미 그루마다
-                // 다르므로 눌린 방향도 같이 흩어진다 — 삼각형을 하나도 안 늘리고
-                // 위에서 본 윤곽을 흩는 가장 싼 방법이다.
-                float squash = 0.85f + ((h >> 6) & 0x1Fu) * (0.30f / 31f);
-
-                Push(GroupFor(chunk, GroupConeFirst + variant),
-                     basePoint.x, canopyY, basePoint.z, sin, cos,
+                // 변이와 타원 비율은 같은 해시에서 나와 재생성해도 그대로다.
+                int canopyGroupIndex = sphereCanopy
+                    ? GroupBlob
+                    : GroupConeFirst + (int)(((h >> 30) ^ (h >> 12)) % (uint)variants);
+                float squash = sphereCanopy ? 1f : 0.85f + ((h >> 6) & 0x1Fu) * (0.30f / 31f);
+                ChunkGroup canopyGroup = blobGroup ?? GroupFor(chunk, canopyGroupIndex);
+                chunk.placements?.Add(new TreePlacement(i, trunkIndex, canopyGroupIndex, canopyGroup.count));
+                Push(canopyGroup, basePoint.x, canopyY, basePoint.z, sin, cos,
                      canopyDiameter * squash, canopyHeight, canopyDiameter / squash);
             }
+
+            if (chunk.treeRanges != null)
+                chunk.treeRanges[LocalCellIndex(chunk, x, y)] = new CellTreeRange(cellStart, chunk.placements.Count);
         }
 
         /// <summary>
@@ -932,7 +1052,7 @@ namespace Bushfire.Render
 // ── 페이드 ──────────────────────────────────────────────────
         /// <summary>
         /// 이 셀에 나무가 얼마나 서 있어야 하는가.
-        /// 탄 셀·진화된 셀·잔불 셀·방화선에는 없다. 타는 중이면 남은 연소 시간만큼.
+        /// 탄 셀·진화된 셀·잔불 셀·방화선에는 없다. 타는 동안에는 수관 크기의 하한을 둔다.
         /// </summary>
         private static float TargetFade(in Cell cell)
         {
@@ -947,9 +1067,9 @@ namespace Bushfire.Render
                     return 0f;
 
                 case CellState.Burning:
-                    // 타는 동안 서서히 준다. 진화로 도중에 끊겨도 이미 줄어 있어
-                    // 0으로 떨어지는 폭이 작다.
-                    return Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds);
+                    // Near the end of a burn the old size could round to zero while the cell
+                    // was still burning, leaving nothing for the occlusion material to draw.
+                    return Mathf.Clamp(cell.burnTimer / cell.fuel.BurnSeconds, .65f, 1f);
 
                 default:
                     // 착화(Igniting)는 한 틱짜리 상태이고 연소 타이머가 아직 안 들어와

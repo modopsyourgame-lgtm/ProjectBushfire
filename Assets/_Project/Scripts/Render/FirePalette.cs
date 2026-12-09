@@ -37,6 +37,19 @@ namespace Bushfire.Render
         [Tooltip("낮음 등급의 연소 셀 색. 옛 잔불 상태를 표시할 때에도 쓴다.")]
         [SerializeField] private Color smouldering = new Color(0.45f, 0.22f, 0.12f);
 
+        [Tooltip("높음·극한 불 위에 표시하는 연기 색.")]
+        [SerializeField] private Color fireSmoke = new Color(0.28f, 0.29f, 0.30f, 1f);
+
+        public Color32 SmokeColor => fireSmoke;
+        internal Color EmberColor => fireEmber;
+        internal Color CharColor => burnt;
+        internal Color FireLightColor => fireLight;
+        internal Color FireEdgeColor => fireEdge;
+
+        [SerializeField] private Color fireEmber = new(.57f, .17f, .085f);
+        [SerializeField] private Color fireLight = new(1f, .74f, .31f);
+        [SerializeField] private Color fireEdge = new(1f, .29f, .065f);
+
         [Tooltip("연소중 셀을 진행도에 따라 소진 색 쪽으로 섞는 정도.\n" +
                  "열 출력이 실제로 감쇠하므로 색도 같이 죽여야 활성 화선이 눈에 보인다. " +
                  "0이면 연소가 진행되어도 각 등급의 원래 색을 유지한다.")]
@@ -470,9 +483,7 @@ namespace Bushfire.Render
         // (선형 휘도 Y 0.59 / 0.30 / 0.16 / 0.07). smouldering은 옛 잔불 색인데 물이 잔불을 더는 안 만들어 비어 있던 자리를 쓴다.
         private const float ModerateBlend = 0.5f;
 
-        private Color32 BurningColorFor(in Cell cell, FireIntensityGrade grade)
-        {
-            Color baseColor = grade switch
+        internal Color GradeColor(FireIntensityGrade grade) => grade switch
             {
                 FireIntensityGrade.Extreme => igniting,
                 FireIntensityGrade.High => burning,
@@ -480,11 +491,13 @@ namespace Bushfire.Render
                 _ => smouldering,
             };
 
+        private Color32 BurningColorFor(in Cell cell, FireIntensityGrade grade)
+        {
             // 오래 탄 셀일수록 검게. 앞머리만 밝아서 화선이 링으로 보인다.
             float progress = cell.fuel != null
                 ? 1f - Mathf.Clamp01(cell.burnTimer / cell.fuel.BurnSeconds)
                 : 0f;
-            return Color.Lerp(baseColor, burnt, progress * burningFadeStrength);
+            return Color.Lerp(GradeColor(grade), burnt, progress * burningFadeStrength);
         }
 
         private Color32 ColorForNonBurning(in Cell cell)

@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -179,6 +180,7 @@ namespace Bushfire.Sim
         /// </summary>
         public void SetFireScale(float scale)
         {
+            using var sample = Diagnostics.FrameProfile.SetFireScale.Auto();
             FireScale = Mathf.Max(1f, scale);
 
             float fuelMultiplier = 1f + (FireScale - 1f) * config.FireScaleFuelGain;
@@ -644,23 +646,32 @@ namespace Bushfire.Sim
 
         public bool TryPickNaturalIgnition(System.Random rng, out Vector2Int cell)
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.IgnitionPick);
+            using var sample = Diagnostics.FrameProfile.PickIgnition.Auto();
             cell = default;
 
             // 후보를 훑으며 가중치 누적. 한 번의 순회로 뽑는 저수지 표집이다.
+            // 풍하 여유 조건은 행과 열 각각의 경계로 걸러진다. 좌표별 판정식과
+            // 남은 후보의 방문 순서, 난수 호출은 유지하면서 같은 계산을 반복하지 않는다.
+            Vector2 wind = config.WindDirection;
+            if (wind.sqrMagnitude < 0.0001f) wind = Vector2.zero;
+            else wind.Normalize();
+            float minimumHeadroom = config.MinIgnitionHeadroomCells;
+            var (firstX, endX) = IgnitionAxisRange(Width, wind.x, minimumHeadroom);
+            var (firstY, endY) = IgnitionAxisRange(Height, wind.y, minimumHeadroom);
             float total = 0f;
             bool found = false;
 
-            for (int y = 0; y < Height; y++)
+            for (int y = firstY; y < endY; y++)
             {
-                for (int x = 0; x < Width; x++)
+                for (int x = firstX; x < endX; x++)
                 {
-                    int i = y * Width + x;
-                    if (cells[i].state != CellState.Unburnt || !IsCellFlammable(cells[i])) continue;
+                    ref readonly Cell candidate = ref cells[y * Width + x];
+                    if (candidate.state != CellState.Unburnt || !IsCellFlammable(candidate)) continue;
 
-                    float weight = cells[i].fuel.NaturalIgnitionWeight;
+                    float weight = candidate.fuel.NaturalIgnitionWeight;
                     if (weight <= 0f) continue;
-                    if (DownwindHeadroom(x, y) < config.MinIgnitionHeadroomCells) continue;
-                    weight *= 1f + cells[i].slope / 45f;
+                    weight *= 1f + candidate.slope / 45f;
 
                     total += weight;
                     if (rng.NextDouble() * total > weight) continue;
@@ -671,6 +682,16 @@ namespace Bushfire.Sim
             }
 
             return found;
+        }
+
+        private static (int first, int end) IgnitionAxisRange(int length, float wind, float minimumHeadroom)
+        {
+            float speed = Mathf.Abs(wind);
+            if (speed <= 0.01f) return (0, length);
+
+            int excluded = 0;
+            while (excluded < length && excluded / speed < minimumHeadroom) excluded++;
+            return wind > 0f ? (0, length - excluded) : (excluded, length);
         }
 
         /// <summary>
@@ -1427,15 +1448,44 @@ namespace Bushfire.Sim
         /// <summary>최초 착화가 일어났는지. 측정 타이머의 시작 조건.</summary>
         public bool HasOrigin { get; private set; }
 
-        public FireGrid(SimConfig config)
+        public FireGrid(SimConfig config) : this(config, null) { }
+
+        private FireGrid(SimConfig config, FireGrid terrain)
         {
             this.config = config;
             Width = config.GridWidth;
             Height = config.GridHeight;
             cells = new Cell[Width * Height];
 
-            Generate();
+            if (terrain == null) Generate();
+            else
+            {
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    ref readonly Cell source = ref terrain.cells[i];
+                    cells[i] = new Cell
+                    {
+                        fuel = source.fuel,
+                        fuelAmount = terrain.baseFuelAmount[i],
+                        moisture = terrain.baseMoistureAt[i],
+                        elevation = source.elevation,
+                        isWater = source.isWater,
+                        slope = source.slope,
+                    };
+                }
+                SnapshotBaseline();
+            }
             dirty = true;
+        }
+
+        internal FireGrid CreateShadowTerrain()
+        {
+            if (!MeasurementMode && baseFuelAmount != null)
+                return new FireGrid(config, this) { Quiet = true };
+
+            var grid = new FireGrid(config) { Quiet = true };
+            if (MeasurementMode) grid.SetMeasurementMode(true);
+            return grid;
         }
 
         public Cell GetCell(int x, int y) => cells[y * Width + x];

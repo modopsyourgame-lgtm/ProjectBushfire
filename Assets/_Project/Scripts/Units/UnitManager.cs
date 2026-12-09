@@ -456,13 +456,19 @@ namespace Bushfire.Units
         /// </summary>
         public void SelectAt(Vector2 gridPoint, float radiusCells)
         {
+            SelectNearest(unit => unit is FireTruck { IsStored: true }
+                ? float.PositiveInfinity : Vector2.Distance(unit.Position, gridPoint), radiusCells);
+        }
+
+        // The renderer supplies projected distances in cell units for pointer selection.
+        internal void SelectNearest(System.Func<Unit, float> distanceToPointer, float radiusCells)
+        {
             Unit nearest = null;
             float best = float.MaxValue;
 
             foreach (Unit unit in units)
             {
-                if (unit is FireTruck { IsStored: true }) continue;
-                float distance = Vector2.Distance(unit.Position, gridPoint);
+                float distance = distanceToPointer(unit);
                 if (distance > radiusCells || distance >= best) continue;
 
                 best = distance;
@@ -476,8 +482,7 @@ namespace Bushfire.Units
             var tied = new List<Unit>();
             foreach (Unit unit in units)
             {
-                if (unit is FireTruck { IsStored: true }) continue;
-                if (Vector2.Distance(unit.Position, gridPoint) > best + SelectionTieCells) continue;
+                if (distanceToPointer(unit) > best + SelectionTieCells) continue;
                 tied.Add(unit);
             }
 
@@ -629,15 +634,17 @@ namespace Bushfire.Units
         /// </summary>
         public void SelectInBox(Vector2 corner1, Vector2 corner2)
         {
-            selected.Clear();
-
             var min = Vector2.Min(corner1, corner2);
             var max = Vector2.Max(corner1, corner2);
-
-            bool InBox(Unit unit) =>
+            SelectInBox(unit =>
                 unit is not FireTruck { IsStored: true } &&
                 unit.Position.x >= min.x && unit.Position.x <= max.x &&
-                unit.Position.y >= min.y && unit.Position.y <= max.y;
+                unit.Position.y >= min.y && unit.Position.y <= max.y);
+        }
+
+        internal void SelectInBox(System.Predicate<Unit> inBox)
+        {
+            selected.Clear();
 
             // 먼저 차량이 있는지만 본다. 한 번에 담으면서 판정할 수 없다 —
             // 대원이 차량보다 앞에 있으면 아직 차량을 못 본 상태로 담게 된다.
@@ -645,7 +652,7 @@ namespace Bushfire.Units
             foreach (Unit unit in units)
             {
                 if (unit is not (FireTruck or Bulldozer)) continue;
-                if (!InBox(unit)) continue;
+                if (!inBox(unit)) continue;
                 hasVehicle = true;
                 break;
             }
@@ -660,7 +667,7 @@ namespace Bushfire.Units
                 // 차량이 한 대라도 있으면 이 박스는 출동 명령이다. 대원은 뺀다.
                 if (hasVehicle && unit is CrewSquad) continue;
 
-                if (!InBox(unit)) continue;
+                if (!inBox(unit)) continue;
                 selected.Add(unit);
             }
         }

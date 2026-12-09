@@ -1,3 +1,4 @@
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
@@ -13,7 +14,7 @@ namespace Bushfire.Render
     /// 시뮬을 읽기만 하고 쓰지 않는다.
     /// </summary>
     [RequireComponent(typeof(MeshRenderer))]
-    public class FireGridRenderer : MonoBehaviour
+    public partial class FireGridRenderer : MonoBehaviour
     {
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
         private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
@@ -53,10 +54,10 @@ namespace Bushfire.Render
         [Range(1f, 4f)]
         // 값 자체는 SimConfig가 들고 있다. 여기 남은 것은 '지금 구워진 메시가
         // 어느 배율로 만들어졌는지'다. 둘이 다르면 메시를 다시 만들어야 한다.
-        private float bakedExaggeration = -1f;
+        private float bakedExaggeration = -1f, lastDrawnExaggeration;
 
         /// <summary>지금 표시에 쓰는 과장 배율.</summary>
-        private float Exaggeration => simConfig != null ? simConfig.TerrainExaggeration : 1f;
+        private float Exaggeration => simConfig != null ? simConfig.TerrainExaggeration : SimConfig.DefaultTerrainExaggeration;
 
         [Tooltip("강도 히트맵이 최고색에 도달하는 강도(kW/m).")]
         [SerializeField] private float intensityColorReference = 8000f;
@@ -138,6 +139,7 @@ namespace Bushfire.Render
         private float minSurfaceY, maxSurfaceY;
         private bool[] dangerMask;
         private Mesh terrainMesh;
+        private Vector3[] terrainVertices;
 
         private Texture2D texture;
         private Color32[] buffer;
@@ -166,6 +168,7 @@ namespace Bushfire.Render
 
         /// <summary>진단이 유닛 메시를 훑어볼 수 있게.</summary>
         public UnitModels UnitModels => unitModels;
+        internal int UnitVisualRevision { get; private set; }
 
         /// <summary>나무를 그릴 카메라. 보이는 범위만 그리려면 이게 있어야 한다.</summary>
         public Camera ViewCamera { get; set; }
@@ -182,6 +185,7 @@ namespace Bushfire.Render
         /// <summary>시뮬을 붙이고 텍스처와 지형 메시를 만든다.</summary>
         public void Bind(FireGrid target, SimConfig config)
         {
+            fireEffects.WarmUp();
             grid = target;
             simConfig = config;
 
@@ -197,6 +201,9 @@ namespace Bushfire.Render
 
             // Bind도 여러 번 호출된다. 기존 텍스처는 이 컴포넌트가 만든 사본이다.
             Release(texture);
+            Release(fireGroundMask);
+            fireGroundMask = null;
+            fireGroundPixels = null;
             texture = new Texture2D(grid.Width, grid.Height, TextureFormat.RGBA32, false)
             {
                 name = "FireGridTexture",
@@ -224,6 +231,21 @@ namespace Bushfire.Render
 
         /// <summary>HUD가 색을 참조할 수 있게 팔레트를 노출한다.</summary>
         public FirePalette Palette => palette;
+
+        internal bool TryBodyWorldCenter(Unit unit, out Vector3 world)
+        {
+            if (!unitModels.TryBodyWorldCenter(unit, out world)) return false;
+            // F5와 클릭은 같은 Update에서 처리할 수 있다. 새 메시 높이로 클릭하되
+            // 몸통 애니메이션과 차선 오프셋은 마지막으로 그린 위치를 그대로 사용한다.
+            if (lastDrawnExaggeration > 0f && bakedExaggeration != lastDrawnExaggeration)
+            {
+                Vector2 cell = unitModels.GroundMarkerCell(unit is CrewSquad { IsAboard: true } crew ? crew.Carrier : unit);
+                float ground = unit is Aircraft craft ? UnitModels.AircraftGround(craft, cell, SurfaceHeightAtGrid)
+                    : SurfaceHeightAtGrid(cell.x, cell.y);
+                world += transform.TransformVector(Vector3.up * (ground * (1f - lastDrawnExaggeration / bakedExaggeration)));
+            }
+            return true;
+        }
 
         internal Vector3 TruckMarkerWorldPosition(FireTruck truck)
         {
@@ -335,19 +357,26 @@ namespace Bushfire.Render
         /// <summary>격자 상태를 텍스처에 다시 찍는다.</summary>
         public void Refresh()
         {
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.GridRender);
             if (grid == null || palette == null || texture == null) return;
 
             // 등고선 간격이 바뀌면 마스크만 다시 굽는다. 메시는 건드리지 않는다.
             if (!Mathf.Approximately(palette.ContourIntervalMeters, bakedContourInterval))
                 RebuildContourMask();
 
+            bool hasRect = TryVisibleCellRect(ViewCamera, out int rx0, out int ry0, out int rx1, out int ry1);
+            const int fireMargin = 4;  // flames and windborne smoke may extend outside the surface rectangle
             // 첫 프레임이나 정지 뒤의 큰 간격이 증기를 한 번에 지우지 않게 상한을 둔다.
             steamDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
-                if (AnalysisMode) DrawBlueprintBase();
-                else DrawNormalBase();
+                if (AnalysisMode)
+                {
+                    fireEffects.ClearFrame();
+                    DrawBlueprintBase();
+                }
+                else DrawNormalBase(hasRect, rx0 - fireMargin, ry0 - fireMargin, rx1 + fireMargin, ry1 + fireMargin);
             }
 
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
@@ -366,12 +395,16 @@ namespace Bushfire.Render
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            Time.unscaledDeltaTime, SurfaceHeightAtGrid,
                                            units.IsSelected);
+                UnitVisualRevision++;
+                lastDrawnExaggeration = bakedExaggeration;
                 unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
                 if (airSites != null)
                     foreach (var site in airSites)
                         if (airSiteOwner.OwnsAirStation(site.AirStationId))
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
+
+            DrawUnitReadability();
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
@@ -390,13 +423,10 @@ namespace Bushfire.Render
             // 보이는 범위가 바뀌므로 캐시해 둘 것이 없다.
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
+            using (LongFrameRecorder.Measure(LongFrameSection.Trees))
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
-            {
-            bool hasRect = TryVisibleCellRect(ViewCamera,
-                                              out int rx0, out int ry0, out int rx1, out int ry1);
-            trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
-                       hasRect, rx0, ry0, rx1, ry1);
-            }
+                trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
+                           hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
 
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto()) overlayLines.End();
         }
@@ -425,7 +455,7 @@ namespace Bushfire.Render
                 }
             }
 
-            trees.Bind(grid, simConfig, treeLibrary, transform, Exaggeration);
+            trees.Bind(grid, simConfig, treeLibrary, transform, Exaggeration, SurfaceHeightAtGrid);
 
             // 소방차 메시는 인스펙터 참조를 그대로 넘긴다. 폴백(프로젝트에서 찾기)을
             // 안 두는 이유 — 메시는 ScriptableObject가 아니라 t:Mesh 검색이 패키지
@@ -435,8 +465,12 @@ namespace Bushfire.Render
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
-        private void DrawNormalBase()
+        internal void DrawNormalBase(bool bounded, int firstX, int firstY, int lastX, int lastY,
+                                     bool includeFireAppearance = true)
         {
+            bool showFire = includeFireAppearance && BeginFireAppearance();
+            bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
+            bool drawGroundFire = false;
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -444,19 +478,33 @@ namespace Bushfire.Render
                 {
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
-                    Color32 color = CellColor(cell);
+                    bool burning = cell.state == CellState.Burning;
+                    bool liveFire = burning || cell.state == CellState.Igniting || cell.state == CellState.Smouldering;
+                    bool charred = cell.state == CellState.Burnt;
+                    Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
+                    float steam = SteamAmount(index, cell);
 
-                    // 불과 진화 상태의 팔레트는 경사가 달라도 동일하게 읽힌다.
-                    if (cell.state == CellState.Unburnt && !cell.isWater)
+                    if (showFire && fireGroundPixels != null && (liveFire || charred) && steam <= 0f)
+                    {
+                        drawGroundFire = true;
+                        fireGroundPixels[index] = new Color32(liveFire ? GroundFireCoverage(index) : (byte)0,
+                            charred ? (byte)255 : (byte)0, 0, 255);
+                    }
+                    if (showParticles && steam <= 0f && (burning || cell.state == CellState.Igniting) &&
+                        (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                        fireEffects.AddCell(x, y, simConfig.GradeOf(burning ? grid.CurrentIntensity(cell) : cell.peakIntensity));
+
+                    if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
                     {
                         color = ShadeTerrain(color, terrainLight[index]);
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
                     }
 
-                    float steam = SteamAmount(index, cell);
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
+            if (drawGroundFire && terrainMesh != null) DrawFireGround();
+            if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface);
         }
 
         private static Color32 ShadeTerrain(Color32 color, float light)
@@ -586,10 +634,6 @@ namespace Bushfire.Render
         }
 
         /// <summary>
-        /// 지형 메시와 등고선 마스크를 다시 만든다. 지형이 새로 생겼을 때만 호출할 것.
-        /// 매 프레임 돌릴 작업이 아니다 — 정점 4만 개에 노멀 재계산이 들어간다.
-        /// </summary>
-        /// <summary>
         /// 표시 과장이 바뀌었으면 지형 메시와 나무 높이를 다시 맞춘다.
         /// 하나라도 빠뜨리면 클릭 좌표가 어긋난다 — 광선은 새 표면을,
         /// 메시는 옛 표면을 쓰게 되기 때문이다.
@@ -598,8 +642,7 @@ namespace Bushfire.Render
         {
             if (grid == null || Mathf.Approximately(bakedExaggeration, Exaggeration)) return false;
 
-            RebuildTerrain();
-            trees.SetExaggeration(Exaggeration);
+            RebuildDisplaySurface(simConfig.CellSizeMeters);
             return true;
         }
 
@@ -607,17 +650,14 @@ namespace Bushfire.Render
         {
             if (grid == null) return;
 
-            CacheSurfaceRange();
-
-            // 지도가 새로 생겼으면 나무의 페이드 상태도 낡았다. 안 지우면 새 지형에
-            // 옛 셀의 크기가 얹혀 화면 앞에서 자라난다.
-            trees.OnTerrainRebuilt();
-
             RebuildContourMask();
-
             float cellSize = simConfig != null ? simConfig.CellSizeMeters : 20f;
             RebuildTerrainLight(cellSize);
+            RebuildDisplaySurface(cellSize);
+        }
 
+        private void RebuildDisplaySurface(float cellSize)
+        {
             var meshFilter = GetComponent<MeshFilter>();
             if (meshFilter == null)
             {
@@ -632,8 +672,13 @@ namespace Bushfire.Render
             }
 
             bakedExaggeration = Exaggeration;
-            TerrainMesh.Rebuild(terrainMesh, grid, cellSize, bakedExaggeration);
-            meshFilter.sharedMesh = terrainMesh;   // 재생성 후 확실히 다시 물린다
+            terrainVertices = TerrainMesh.Rebuild(terrainMesh, grid, cellSize, bakedExaggeration);
+            minSurfaceY = terrainMesh.bounds.min.y;
+            maxSurfaceY = terrainMesh.bounds.max.y;
+            meshFilter.sharedMesh = terrainMesh;
+            // 같은 프레임에 그릴 나무 행렬과 청크 경계는 새 메시 표면을 사용한다.
+            // 유닛, 기지, 오버레이는 Refresh에서 이 표면을 직접 샘플링한다.
+            trees.OnTerrainRebuilt(bakedExaggeration);
 
             int triangleCount = terrainMesh.triangles.Length / 3;
             if (triangleCount == 0)
@@ -794,9 +839,6 @@ namespace Bushfire.Render
 
         /// <summary>살수 조준처럼 선택 여부와 무관하게 위험 구역을 띄워야 할 때.</summary>
         public bool ForceDangerZone { get; set; }
-
-        /// <summary>박스 선택 드래그 중인 사각형(격자 좌표). 없으면 null.</summary>
-        public (Vector2 from, Vector2 to)? SelectionBox { get; set; }
 
         /// <summary>방화선 드래그 미리보기 경로. 없으면 null.</summary>
         public IReadOnlyList<Vector2Int> FirebreakPreview { get; set; }
@@ -1041,8 +1083,11 @@ namespace Bushfire.Render
                     // 있어야 맞고, 반지름 10셀 = 200m에 5m는 2.5%라 안 보인다.
                     // 「셋 다 밀어야 하는 것 아닌가」로 오기 전에 이 줄을 볼 것.
                     overlayLines.Layer(OverlayLines.LayerSelection);
+                    float deckHeight = unit is Aircraft craft && UnitModels.ParkedAtPad(craft)
+                        ? UnitModels.AirDeckRange(craft.HomeStation, SurfaceHeightAtGrid).high
+                        : float.NegativeInfinity;
                     overlayLines.AddRing(palette.RangeRingColor, unitModels.GroundMarkerCell(unit),
-                                         simConfig.SelectionRingRadiusCells);
+                                         simConfig.SelectionRingRadiusCells, deckHeight);
 
                     // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.
                     //
@@ -1090,7 +1135,6 @@ namespace Bushfire.Render
                     DrawLoadGauge(scooping);
             }
 
-            if (SelectionBox.HasValue) DrawBoxOutline(SelectionBox.Value.from, SelectionBox.Value.to);
         }
 
         /// <summary>
@@ -1103,35 +1147,24 @@ namespace Bushfire.Render
             // 선택 테두리와 같은 폭이라 나란히 읽힌다. 칸이 곧 눈금이므로
             // 좁게 잡으면 차오르는 속도를 눈으로 판단할 수 없다.
             int width = unitMarkerSize + 4;
-            int left = craft.CurrentCell.x - width / 2;
-            int bottom = craft.CurrentCell.y + width / 2 + 1;
             int filled = Mathf.RoundToInt(craft.LoadFraction * width);
 
             // 빈 칸도 찍는다. 게이지의 전체 길이가 보여야 채워진 정도가 읽힌다.
             Color32 full = Tint(palette.WaterPointColor);
             Color32 empty = palette.Fade(palette.WaterPointColor);
 
-            for (int row = 0; row < 2; row++)
-                for (int i = 0; i < width; i++)
-                    SetPixel(left + i, bottom + row, i < filled ? full : empty);
-        }
-
-        private void DrawBoxOutline(Vector2 from, Vector2 to)
-        {
-            int minX = Mathf.FloorToInt(Mathf.Min(from.x, to.x));
-            int maxX = Mathf.FloorToInt(Mathf.Max(from.x, to.x));
-            int minY = Mathf.FloorToInt(Mathf.Min(from.y, to.y));
-            int maxY = Mathf.FloorToInt(Mathf.Max(from.y, to.y));
-
-            for (int x = minX; x <= maxX; x++)
+            Vector3 cameraRight = ViewCamera != null ? transform.InverseTransformDirection(ViewCamera.transform.right) : Vector3.right;
+            Vector2 right = new Vector2(cameraRight.x, cameraRight.z).normalized;
+            Vector2 up = new(-right.y, right.x);
+            int radius = width + 2;
+            for (int dy = -radius; dy <= radius; dy++)
+            for (int dx = -radius; dx <= radius; dx++)
             {
-                SetPixel(x, minY, palette.SelectionColor);
-                SetPixel(x, maxY, palette.SelectionColor);
-            }
-            for (int y = minY; y <= maxY; y++)
-            {
-                SetPixel(minX, y, palette.SelectionColor);
-                SetPixel(maxX, y, palette.SelectionColor);
+                Vector2 offset = new(dx, dy);
+                int column = Mathf.RoundToInt(Vector2.Dot(offset, right)) + width / 2;
+                int row = Mathf.RoundToInt(Vector2.Dot(offset, up)) - width / 2 - 1;
+                if (column >= 0 && column < width && row >= 0 && row < 2)
+                    SetPixel(craft.CurrentCell.x + dx, craft.CurrentCell.y + dy, column < filled ? full : empty);
             }
         }
 
@@ -1207,35 +1240,25 @@ namespace Bushfire.Render
             buffer[y * grid.Width + x] = color;
         }
 
-        private void CacheSurfaceRange()
+        /// <summary>실제 지형 메시 위 높이. 삼각형과 같은 대각선(v00→v11)을 사용한다.</summary>
+        public float SurfaceHeightAtGrid(float gx, float gy)
         {
-            float lowest = float.MaxValue;
-            float highest = float.MinValue;
-
-            for (int y = 0; y < grid.Height; y++)
-            {
-                for (int x = 0; x < grid.Width; x++)
-                {
-                    float elevation = grid.GetCell(x, y).elevation;
-                    if (elevation < lowest) lowest = elevation;
-                    if (elevation > highest) highest = elevation;
-                }
-            }
-
-            minSurfaceY = lowest * Exaggeration;
-            maxSurfaceY = highest * Exaggeration;
+            if (terrainVertices == null) return 0f;
+            gx = Mathf.Clamp(gx, 0f, grid.Width);
+            gy = Mathf.Clamp(gy, 0f, grid.Height);
+            int x = Mathf.Min(Mathf.FloorToInt(gx), grid.Width - 1);
+            int y = Mathf.Min(Mathf.FloorToInt(gy), grid.Height - 1);
+            float u = gx - x, v = gy - y;
+            int corner = y * (grid.Width + 1) + x;
+            Vector2 slope = SurfaceTriangleSlope(corner, v >= u);
+            return terrainVertices[corner].y + slope.x * u + slope.y * v;
         }
 
-        /// <summary>
-        /// 격자 좌표에서의 지표 높이(로컬 y). 카메라가 산에 파묻히지 않으려면
-        /// 높이를 기준 지면이 아니라 지표에서 재야 한다.
-        /// </summary>
-        public float SurfaceHeightAtGrid(float gx, float gy) =>
-            grid == null ? 0f : SurfaceHeightAt(gx, gy);
-
-        /// <summary>셀 격자를 이중선형 보간한 지형 높이(로컬 y, 표시 과장 반영).</summary>
-        private float SurfaceHeightAt(float gx, float gy)
+        // 주시점의 기준 고도만 종전 시점과 공유한다. 48셀·북쪽에서 카메라 위치를
+        // 재현하기 위한 값이다. 지형에 붙는 표시와 광선은 실제 삼각형을 사용한다.
+        internal float CameraFocusDatum(float gx, float gy)
         {
+            if (grid == null) return 0f;
             float fx = Mathf.Clamp(gx - 0.5f, 0f, grid.Width - 1.001f);
             float fy = Mathf.Clamp(gy - 0.5f, 0f, grid.Height - 1.001f);
 
@@ -1257,117 +1280,92 @@ namespace Bushfire.Render
             return Mathf.Lerp(bottom, top, ty) * Exaggeration;
         }
 
-        /// <summary>
-        /// 광선 → 소수 격자 좌표. 지형 <b>표면</b>과의 교차로 푼다.
-        ///
-        /// 평면 하나와 자르지 않는 이유: 기울인 원근에서는 광선이 비스듬해서,
-        /// 산봉우리를 찍어도 평면 교차점은 그 너머 먼 곳이 된다. 고도차가 클수록
-        /// 어긋나므로 높이를 따라가며 풀어야 한다.
-        ///
-        /// 방법은 단순한 행진이다 — 광선을 따라 한 셀씩 나아가며 "광선이 지표보다
-        /// 위인가"의 부호가 뒤집히는 구간을 찾고, 그 구간만 이분법으로 좁힌다.
-        /// 지형이 높이맵이라 한 광선이 표면을 여러 번 스칠 수 있는데, 부호가 처음
-        /// 뒤집히는 곳이 곧 카메라에서 가장 가까운 교차점이라 그게 정답이다.
-        /// </summary>
+        private Vector2 SurfaceTriangleSlope(int corner, bool upper)
+        {
+            int row = grid.Width + 1;
+            float h00 = terrainVertices[corner].y;
+            float h11 = terrainVertices[corner + row + 1].y;
+            if (upper)
+            {
+                float h01 = terrainVertices[corner + row].y;
+                return new Vector2(h11 - h01, h01 - h00);
+            }
+            float h10 = terrainVertices[corner + 1].y;
+            return new Vector2(h10 - h00, h11 - h10);
+        }
+
+        /// <summary>광선이 지나는 칸을 가까운 쪽부터 방문해 실제 메시의 첫 삼각형을 찾는다.</summary>
         public bool TryRayToGridPoint(Ray ray, out Vector2 point)
         {
-            point = Vector2.zero;
-            if (grid == null || simConfig == null) return false;
+            point = default;
+            if (terrainVertices == null || simConfig == null) return false;
 
-            float cellSize = simConfig.CellSizeMeters;
-
-            // 지형 로컬 좌표계로 옮긴다. 격자 좌표는 로컬 XZ를 셀 크기로 나눈 값이다.
+            // x,z는 셀, y는 로컬 m. 두 벡터에 같은 변환을 써서 비균등 스케일도 보존한다.
+            float size = simConfig.CellSizeMeters;
             Vector3 origin = transform.InverseTransformPoint(ray.origin);
-            Vector3 direction = transform.InverseTransformDirection(ray.direction).normalized;
+            Vector3 dir = transform.InverseTransformVector(ray.direction);
+            origin.x /= size;
+            origin.z /= size;
+            dir.x /= size;
+            dir.z /= size;
 
-            // 고도 띠를 지나는 구간만 본다. 위로 나가는 광선은 애초에 안 맞는다.
-            float enter = 0f;
-            float exit = (grid.Width + grid.Height) * cellSize * 2f;
-
-            if (Mathf.Abs(direction.y) > 0.0001f)
-            {
-                float toTop = (maxSurfaceY - origin.y) / direction.y;
-                float toBottom = (minSurfaceY - origin.y) / direction.y;
-
-                enter = Mathf.Max(0f, Mathf.Min(toTop, toBottom));
-                exit = Mathf.Min(exit, Mathf.Max(toTop, toBottom));
-
-                // 아래를 향하는데 이미 지표 아래면 볼 것이 없다.
-                if (exit < enter) return false;
-            }
-            else if (origin.y > maxSurfaceY || origin.y < minSurfaceY)
-            {
+            float enter = 0f, exit = float.PositiveInfinity;
+            if (!ClipSurfaceAxis(origin.x, dir.x, 0f, grid.Width, ref enter, ref exit) ||
+                !ClipSurfaceAxis(origin.z, dir.z, 0f, grid.Height, ref enter, ref exit) ||
+                !ClipSurfaceAxis(origin.y, dir.y, minSurfaceY - .01f, maxSurfaceY + .01f, ref enter, ref exit))
                 return false;
-            }
 
-            float step = cellSize * 0.5f;
+            Vector3 entry = origin + dir * enter;
+            int x = Mathf.Clamp(Mathf.FloorToInt(entry.x), 0, grid.Width - 1);
+            int y = Mathf.Clamp(Mathf.FloorToInt(entry.z), 0, grid.Height - 1);
+            int stepX = System.Math.Sign(dir.x), stepY = System.Math.Sign(dir.z);
+            float nextX = stepX == 0 ? float.PositiveInfinity : (x + (stepX > 0 ? 1 : 0) - origin.x) / dir.x;
+            float nextY = stepY == 0 ? float.PositiveInfinity : (y + (stepY > 0 ? 1 : 0) - origin.z) / dir.z;
+            float intervalX = stepX == 0 ? 0f : Mathf.Abs(1f / dir.x);
+            float intervalY = stepY == 0 ? 0f : Mathf.Abs(1f / dir.z);
 
-            // 진입점이 곧 교차점인 경우가 있다 — 화면 정중앙으로 최고봉을 볼 때가
-            // 정확히 그렇다. 그 자리에서 출발하면 '이미 표면 위'로 읽고 지나쳐서
-            // 한참 뒤의 다음 교차를 답으로 내놓는다. 실측에서 13.9셀 밀렸다.
-            enter = Mathf.Max(0f, enter - step * 3f);
-
-            float previous = enter;
-            bool previousAbove = IsAboveSurface(origin, direction, enter, cellSize);
-
-            // 광선이 표면을 '스치기만' 하는 경우가 있다 — 화면 정중앙으로 봉우리를
-            // 볼 때가 그렇다. 광선이 봉우리를 정확히 통과하고 그 너머로 지형이
-            // 급하게 떨어지면 부호가 안 바뀌어(위 → 위) 교차를 놓친다. 그래서
-            // 가장 가까이 스친 지점을 따로 기억해 두고, 부호 변화가 없으면 그걸 쓴다.
-            float grazeT = enter;
-            float grazeGap = float.MaxValue;
-
-            for (float t = enter + step; t <= exit; t += step)
+            while (x >= 0 && x < grid.Width && y >= 0 && y < grid.Height)
             {
-                float gap = SurfaceGap(origin, direction, t, cellSize);
-                if (gap >= 0f && gap < grazeGap) { grazeGap = gap; grazeT = t; }
-
-                bool above = IsAboveSurface(origin, direction, t, cellSize);
-                if (above == previousAbove) { previous = t; previousAbove = above; continue; }
-
-                // 부호가 뒤집히기 훨씬 전에 표면을 거의 0으로 스친 적이 있다면,
-                // 그 스친 자리가 진짜 첫 교차점이고 여기 부호 변화는 그 너머 지형이다.
-                // 봉우리를 화면 정중앙으로 볼 때가 정확히 이 경우로, 스친 자리를
-                // 놓치면 봉우리 너머 13.9셀 뒤를 찍는다.
-                // 문턱은 걸음 폭에 맞춘다. 표본이 접점에 정확히 떨어진다는 보장이
-                // 없어서(고도 띠 진입점이 어디냐에 따라 몇 m씩 어긋난다) 1m로 잡았더니
-                // 접점을 4m 빗나가 놓쳤다. 한 걸음 이내로 스쳤으면 스친 것으로 본다.
-                if (grazeGap <= step && previous - grazeT > cellSize)
+                int corner = y * (grid.Width + 1) + x;
+                float near = Mathf.Min(TriangleTime(true), TriangleTime(false));
+                if (!float.IsInfinity(near))
                 {
-                    Vector3 grazed = origin + direction * grazeT;
-                    point = new Vector2(grazed.x / cellSize, grazed.z / cellSize);
-                    return point.x >= 0f && point.y >= 0f &&
-                           point.x < grid.Width && point.y < grid.Height;
+                    Vector3 hit = origin + dir * near;
+                    // 지도 최대 경계는 마지막 셀이 소유한다.
+                    point = new Vector2(Mathf.Clamp(hit.x, 0f, grid.Width - .0001f),
+                                        Mathf.Clamp(hit.z, 0f, grid.Height - .0001f));
+                    return true;
                 }
 
-                // 부호가 뒤집혔다. 이 구간만 이분법으로 좁힌다.
-                float low = previous, high = t;
-                for (int i = 0; i < 24; i++)
+                if (Mathf.Min(nextX, nextY) >= exit) break;
+                bool crossX = nextX <= nextY, crossY = nextY <= nextX;
+                if (crossX) { x += stepX; nextX += intervalX; }
+                if (crossY) { y += stepY; nextY += intervalY; }
+
+                float TriangleTime(bool upper)
                 {
-                    float mid = (low + high) * 0.5f;
-                    if (IsAboveSurface(origin, direction, mid, cellSize) == previousAbove)
-                        low = mid;
-                    else
-                        high = mid;
+                    Vector2 slope = SurfaceTriangleSlope(corner, upper);
+                    float denominator = dir.y - slope.x * dir.x - slope.y * dir.z;
+                    if (Mathf.Abs(denominator) < .000001f) return float.PositiveInfinity;
+                    float h = terrainVertices[corner].y + slope.x * (origin.x - x) + slope.y * (origin.z - y);
+                    float t = (h - origin.y) / denominator;
+                    if (t < 0f) return float.PositiveInfinity;
+                    float u = origin.x + dir.x * t - x, v = origin.z + dir.z * t - y;
+                    const float edge = .00005f;  // 공유 모서리에서 float 반올림으로 양쪽 모두 놓치지 않는다.
+                    if (u < -edge || u > 1f + edge || v < -edge || v > 1f + edge) return float.PositiveInfinity;
+                    return (upper ? u <= v + edge : v <= u + edge) ? t : float.PositiveInfinity;
                 }
-
-                Vector3 hit = origin + direction * ((low + high) * 0.5f);
-                point = new Vector2(hit.x / cellSize, hit.z / cellSize);
-                return point.x >= 0f && point.y >= 0f &&
-                       point.x < grid.Width && point.y < grid.Height;
             }
-
-            // 부호는 안 바뀌었지만 표면을 아주 가까이 스쳤다면 그 자리가 교차점이다.
-            // 한 셀의 1/4보다 가까우면 스친 것으로 본다.
-            if (grazeGap <= step)
-            {
-                Vector3 graze = origin + direction * grazeT;
-                point = new Vector2(graze.x / cellSize, graze.z / cellSize);
-                return point.x >= 0f && point.y >= 0f &&
-                       point.x < grid.Width && point.y < grid.Height;
-            }
-
             return false;
+        }
+
+        private static bool ClipSurfaceAxis(float origin, float dir, float low, float high, ref float enter, ref float exit)
+        {
+            if (dir == 0f) return origin >= low && origin <= high;
+            float first = (low - origin) / dir, second = (high - origin) / dir;
+            enter = Mathf.Max(enter, Mathf.Min(first, second));
+            exit = Mathf.Min(exit, Mathf.Max(first, second));
+            return enter <= exit;
         }
 
         /// <summary>
@@ -1385,6 +1383,10 @@ namespace Bushfire.Render
         {
             minX = minY = maxX = maxY = 0;
             if (camera == null || grid == null || simConfig == null) return false;
+
+            // At a shallow pitch the camera foot can be far outside the image. Test terrain and canopy bounds
+            // of whole chunks so ridges, peripheral trees and rotated corners are included without a world-axis pad.
+            if (trees.Ready) return trees.VisibleChunkCells(camera, out minX, out minY, out maxX, out maxY);
 
             float lowX = float.MaxValue, lowY = float.MaxValue;
             float highX = float.MinValue, highY = float.MinValue;
@@ -1425,31 +1427,6 @@ namespace Bushfire.Render
             maxY = Mathf.Min(grid.Height - 1, Mathf.CeilToInt(highY) + 2);
 
             return minX <= maxX && minY <= maxY;
-        }
-
-        /// <summary>광선 위 한 점이 지표보다 얼마나 위인가(m). 음수면 지표 아래다.</summary>
-        private float SurfaceGap(Vector3 origin, Vector3 direction, float t, float cellSize)
-        {
-            Vector3 p = origin + direction * t;
-            float gx = p.x / cellSize;
-            float gy = p.z / cellSize;
-
-            if (gx < 0f || gy < 0f || gx >= grid.Width || gy >= grid.Height) return float.MaxValue;
-            return p.y - SurfaceHeightAt(gx, gy);
-        }
-
-        private bool IsAboveSurface(Vector3 origin, Vector3 direction, float t, float cellSize)
-        {
-            Vector3 p = origin + direction * t;
-            float gx = p.x / cellSize;
-            float gy = p.z / cellSize;
-
-            // 격자 밖에는 지형이 없다. SurfaceHeightAt은 가장자리 값을 물고 늘어지므로
-            // 그대로 쓰면 그리지도 않은 '치마'가 광선을 먼저 막는다. 기울인 카메라는
-            // 남쪽 가장자리에서 격자 밖에 서 있게 되므로 이게 실제로 걸린다.
-            if (gx < 0f || gy < 0f || gx >= grid.Width || gy >= grid.Height) return true;
-
-            return p.y >= SurfaceHeightAt(gx, gy);
         }
 
         /// <summary>월드 좌표 → 셀 좌표. Quad 로컬 메시는 -0.5~0.5 범위다.</summary>
@@ -1552,13 +1529,17 @@ namespace Bushfire.Render
 
         private void OnDestroy()
         {
+            fireEffects.Dispose();
             trees.Dispose();
             unitModels.Dispose();
             overlayLines.Dispose();
             Release(terrainMesh);
             Release(texture);
+            Release(fireGroundMask);
+            Release(fireGroundMaterial);
             Release(instancedMaterial);
             terrainMesh = null;
+            terrainVertices = null;
             texture = null;
             instancedMaterial = null;
         }
