@@ -2711,8 +2711,12 @@ namespace Bushfire
                 {
                     if (stationCardOrderPending)
                     {
-                        if (onGround || TryGetStationMapHit(screen, gui, false, out _))
-                            ReportUnitOrder(OrderMapPoint(point, screen, gui, useRoads: true));
+                        if (!onGround)
+                        {
+                            if (!TryGetStationMapHit(screen, gui, false, out FireStation targetStation)) return;
+                            point = targetStation.Center;
+                        }
+                        ReportUnitOrder(OrderMapPoint(point, screen, gui, useRoads: true));
                         return;
                     }
                     ClearStationCardOrders();

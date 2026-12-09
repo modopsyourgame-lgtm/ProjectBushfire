@@ -20951,7 +20951,8 @@ namespace Bushfire.EditorTools
         /// <remarks>
         /// 편성 무관 — 그리기·경로만 본다. 유닛은 발판이고 판 결과를 재지 않는다.
         /// </remarks>
-        [MenuItem("Tools/ProjectBushfire/Probe Result Identity")]
+        // 은퇴: M5 밸런스 재측정 때 기준값을 다시 만든다. 기존 2026-08-27 기준은 수동 참조용이다.
+        [MenuItem("Tools/ProjectBushfire/Retired/Probe Result Identity")]
         public static void RunIdentityProbe()
         {
             QuietLogs();
