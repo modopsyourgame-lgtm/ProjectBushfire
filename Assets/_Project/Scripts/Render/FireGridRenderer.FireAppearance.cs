@@ -10,7 +10,7 @@ namespace Bushfire.Render
         private const int FireLightPhases = 16;
         private readonly int[] groundFireLight = new int[FireLightPhases];
         private readonly FireEffects fireEffects = new();
-        private Func<Vector2Int, Vector3> fireCellSurface;
+        private Func<Vector2, Vector3> fireCellSurface;
         private Material fireGroundMaterial;
         private Texture2D fireGroundMask;
         private Color32[] fireGroundPixels;
@@ -60,12 +60,11 @@ namespace Bushfire.Render
             return true;
         }
 
-        private Vector3 FireCellSurface(Vector2Int cell)
+        private Vector3 FireCellSurface(Vector2 point)
         {
             float size = simConfig.CellSizeMeters;
-            float centerX = cell.x + .5f, centerY = cell.y + .5f;
             return transform.TransformPoint(
-                new Vector3(centerX * size, SurfaceHeightAtGrid(centerX, centerY), centerY * size));
+                new Vector3(point.x * size, SurfaceHeightAtGrid(point.x, point.y), point.y * size));
         }
 
         internal static float GroundFireLightAt(float time, float phase) =>
