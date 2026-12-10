@@ -64,7 +64,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "m3-shots") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -197,6 +197,13 @@ namespace Bushfire
             if (selfTestMode == "m3-tutorial")
             {
                 yield return VerifyTutorial(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "m3-shots")
+            {
+                yield return CaptureWinterPreparation(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }

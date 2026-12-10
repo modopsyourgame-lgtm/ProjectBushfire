@@ -110,10 +110,28 @@ namespace Bushfire
             RefreshTitleSave();
 
             OpenGarageCheck();
+            OpenM3Check();
             SelfTestStart();   // -m1selftest가 있을 때만
             StartIgnitionProfile();
             StartLauncherIgnitionCapture();
             PerformanceStart();
+        }
+
+        private void OpenM3Check()
+        {
+            if (string.IsNullOrEmpty(SaveService.DirectoryOverride)) return;
+            string[] args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-m3newgame") >= 0 && !SaveService.Exists)
+            {
+                StartNewGame();
+                Debug.Log("[M3 확인] 새 게임 · 튜토리얼 시작");
+            }
+            else if (Array.IndexOf(args, "-m3winter") >= 0 && titleSave.Ok &&
+                titleSave.Snapshot.calendar.phase == (int)MissionPhase.OffSeason)
+            {
+                ContinueGame();
+                Debug.Log($"[M3 확인] {mission.Season.Year}년차 겨울 · 대원 {unitManager.Crews.Count} · 불도저 {unitManager.Dozers.Count} · 소방차 {unitManager.Trucks.Count} · {profile.Points:N0}점");
+            }
         }
 
         private void OpenGarageCheck()

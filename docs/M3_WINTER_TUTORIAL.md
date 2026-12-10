@@ -76,3 +76,33 @@ Windows 릴리스 자체 검사 `-m1selftest winter-speed -m1savedir <격리 폴
 Windows 릴리스 `-m1selftest m3-tutorial`을 1280×720과 1920×1080 창에서 모두 통과했다. 8단계의 동작, 건너뛰기, 다시 보기, 팁 끄기, 각 팁 한 번 표시와 알림 만료 후 보관을 확인했다. 두 해상도의 14px 줄바꿈 검사에서 가장 긴 안내와 팁은 각각 38px와 76px였다. 휠의 안내 진행을 끈 복사본은 2단계 진입 검사에서 실패했다.
 
 확인 필요. 요청한 「극한 불은 소방차로 못 꺼요」 문구를 그대로 표시한다. 현재 시뮬레이션에서 소방차는 극한 셀의 진화 임무를 받아 물을 쌓아 강도를 내릴 수 있다. [현재 임무 처리](../Assets/_Project/Scripts/Units/UnitManager.cs)
+
+## 7. 최종 검사와 전달
+
+- PR #16이 머지된 `main`의 `6c914bf`와 M3를 비교했다. 새 기능을 사용하지 않은 일반·대형 두 화재에서 각각 3,060틱 동안 10틱마다 비교한 해시 306개와 마지막 그리드 40,000셀의 19개 필드가 비트 단위로 같았다. 원본과 비교 파일은 `Logs/M3WinterTutorial/identity-base`와 `identity-final`에 있다.
+- Windows 릴리스 빌드는 컴파일 오류 0개였다. 소스에 있던 컴파일 경고 2개가 출력됐다. `Validate Assets`, 소각·훈련·시설·저장·기지·항공, 카메라·수목·지형·장비·방화선, 정산을 포함한 에디터 검사 진입점 62개를 완료했다. 기존 계절 보존 검사에서 방화선과 누적 점수를 여름·겨울 전환 동안 보존했고 정산은 한 번이었다. Windows 영수증 실제 펼치기·접기와 현장 HUD·상점·차고·화재 전환 검사를 통과했다. `wargame-survey`는 144개 조건과 4,608개 실제 프레임을 기록했다. 에디터 및 빌드 로그는 `Logs/M3WinterTutorial/editor`에 있다. 이번 범위에서 제외한 점수·경제·난이도 밸런스 벤치는 실행하지 않았다.
+- 최종 Windows 릴리스의 1440×900 창에서 480게임분 겨울을 **224.96초**에 완료했다. 배속 자체 검사 8개가 모두 통과했다. `Logs/M3WinterTutorial/winter-speed-release/selftest_result.txt`에 결과를 남겼다.
+- Windows 릴리스 `settle-freeze`에서 8배속 정산·확정 6건을 확인했다. 최장 정산·확정 프레임은 **41.56ms**였고, 수익은 여섯 건 점수 합만큼 한 번씩 반영됐다. `Logs/M3WinterTutorial/settle-freeze-final/selftest_result.txt`에 정산과 일반 프레임을 기록했다.
+- Windows 릴리스의 1440×900 창에서 기존 6년 차 발화 대기 저장으로 자연 발화 5건을 측정했다. 발화 전후 2초에서 각 회차 최장 프레임은 **26.813 / 17.123 / 15.927 / 15.617 / 17.952ms**였다. 5건 모두 50ms 이하였고 창의 포커스를 유지했다. `Logs/M3WinterTutorial/ignition-final-armed/ignitions.csv`와 `frames.csv`에 원본을 남겼다. 바로 발화하는 첫 시도용 저장은 발화 전 2초를 확보하지 못해 무효였다.
+- 같은 창 설정에서 기존 PR #16 빌드와 M3가 1280×720·1440×900 모두 180° 방위 유닛 클릭 4/5와 드래그 5/5를 기록했다. M3의 1920×1080은 통과했다. `Logs/M3WinterTutorial`의 `camera-main-1280x720-repeat`, `camera-final-1280x720-repeat`, `camera-main-1440x900`, `camera-final-1440x900`, `camera-final-1920x1080`에 비교 기록을 남겼다.
+
+### 확인용 실행기
+
+프로젝트 루트 `Builds/WindowsM3_6000.3.21` 기준이다. 두 `.cmd`를 직접 실행해 시작 상태를 확인했다. 실행할 때마다 임시 폴더에 별도의 설정과 저장을 만든다.
+
+| 실행기 | 시작 상태 |
+|---|---|
+| `TutorialCheck/TutorialCheck.cmd` | 새 게임 · 첫 불 튜토리얼 켜짐 |
+| `WinterCheck/WinterCheck.cmd` | 1년 차 겨울 일시정지 · 40,000점 · 대원 1·불도저 1·소방차 3 |
+
+다른 PC에서 재현할 때는 빈 `-m1savedir <폴더>`와 `-m3newgame`으로 첫 실행기를 시작한다. 두 번째 실행기는 에디터 배치의 `-executeMethod Bushfire.EditorTools.M3WinterProbes.WriteWinterCheckSave -m3checkdir <출력 폴더>`로 `winter.json`을 만든다. 이를 격리된 저장 폴더에 `save.json`으로 복사한 뒤 `-m1savedir <저장 폴더>`와 `-m3winter`로 연다.
+
+### Windows 화면 캡처
+
+프로젝트 루트 `Logs/M3WinterTutorial` 기준이다.
+
+| 폴더 | 파일 |
+|---|---|
+| `winter-captures-final` | `prescribed-burn-active.png`, `prescribed-burn-complete.png`, `training-active.png` |
+| `winter-captures-final` | `sprinkler-preview.png`, `sprinkler-installed.png`, `water-tank-preview.png`, `water-tank-installed.png` |
+| `tutorial-verified-1280x720`와 `tutorial-verified-1920x1080` | 각 폴더에 `tutorial-1.png`, `tutorial-4.png`, `tutorial-7.png`, `situation-tip.png` |

@@ -379,5 +379,26 @@ namespace Bushfire.EditorTools
         {
             if (!condition) throw new InvalidOperationException($"[M3] {operation} 실패");
         }
+
+        public static void WriteWinterCheckSave()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int output = Array.IndexOf(args, "-m3checkdir");
+            if (output < 0 || output + 1 == args.Length) throw new ArgumentException("-m3checkdir is required.");
+            SimConfig config = AssetDatabase.LoadAssetAtPath<SimConfig>("Assets/_Project/Data/SimConfig.asset");
+            ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            using var game = new GameSession(config, catalog, 20261211, stationStorage: true, airBases: true);
+            ProfileState profile = game.Profile.ExportState();
+            profile.levels.Add(new LevelEntry { kind = (int)UpgradeKind.ExtraDozer, level = 1 });
+            game.Profile.ImportState(profile);
+            game.Profile.Earn(40000f);
+            game.Mission.BeginOffSeason();
+            game.RebuildForNewFire();
+            Require(game.Units.Crews.Count > 0 && game.Units.Dozers.Count > 0 && game.Units.Trucks.Count > 0,
+                "확인 실행기 시작 편성");
+            string directory = args[output + 1];
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "winter.json"), JsonUtility.ToJson(game.Capture(), true));
+        }
     }
 }

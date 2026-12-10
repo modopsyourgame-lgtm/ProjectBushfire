@@ -120,10 +120,68 @@ namespace Bushfire
 
         private static IEnumerator CaptureM3Frame(string name, Action<bool, string> check)
         {
+            yield return null;
+            yield return new WaitForEndOfFrame();
             string path = Path.Combine(SaveService.Directory, $"{name}.png");
             ScreenCapture.CaptureScreenshot(path);
             for (int frames = 0; frames < 60 && !File.Exists(path); frames++) yield return null;
             check(File.Exists(path), $"{name}.png 캡처");
+        }
+
+        private IEnumerator CaptureWinterPreparation(Action<bool, string> check)
+        {
+            bool fixture = InWinter && mission.Season.Year == 1 && paused && profile.Points == 40000f &&
+                unitManager.Crews.Count > 0 && unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
+            check(fixture, "겨울 실행기 시작 · 1년 차 · 40,000점 · 세 지상 장비");
+            if (!fixture) yield break;
+            SetSituationTipsDisabled(true);
+
+            var cells = from y in Enumerable.Range(0, grid.Height)
+                        from x in Enumerable.Range(0, grid.Width)
+                        select new Vector2Int(x, y);
+            CrewSquad crew = unitManager.Crews[0];
+            Vector2Int burn = cells.Where(grid.CanPrescribedBurn)
+                .Where(cell => (cell - crew.CurrentCell).sqrMagnitude >= 64)
+                .OrderBy(cell => (cell - crew.CurrentCell).sqrMagnitude).First();
+            unitManager.SelectOnly(crew);
+            BeginPrescribedBurnOrder();
+            PaintBurnBrush(burn);
+            check(session.TryOrderPrescribedBurn(burnBrushCells, out _), "소각 붓으로 작업 지정");
+            SetHudOrder(HudOrder.None);
+            zoomVisibleCells = 12f;
+            CenterCameraOn(burn);
+            for (int i = 0; i < 240 && !crew.PrescribedBurnWorkCell.HasValue; i++) TickOnce(config.TickInterval);
+            check(crew.PrescribedBurnWorkCell.HasValue, "소각 작업 중");
+            for (int i = 0; i < 20; i++) TickOnce(config.TickInterval);
+            yield return new WaitForSecondsRealtime(.7f);
+            yield return CaptureM3Frame("prescribed-burn-active", check);
+            for (int i = 0; i < 400 && crew.HasPrescribedBurnPlan; i++) TickOnce(config.TickInterval);
+            check(!crew.HasPrescribedBurnPlan && grid.PrescribedBurnCells.Any(), "소각 작업 완료");
+            yield return CaptureM3Frame("prescribed-burn-complete", check);
+
+            ClickHudBaseTile(0);
+            check(session.TryStartTraining(unitManager.Trucks[0], out stationNotice), "기지 카드 훈련 시작");
+            yield return CaptureM3Frame("training-active", check);
+            CloseHudStation();
+
+            foreach (var (kind, name) in new[]
+            {
+                (VillageFacilityKind.Sprinkler, "sprinkler"),
+                (VillageFacilityKind.WaterTank, "water-tank"),
+            })
+            {
+                Vector2Int site = cells.First(cell => session.VillageFacilityRefusal(kind, cell) == null);
+                zoomVisibleCells = 14f;
+                CenterCameraOn(site);
+                gridRenderer.VillageFacilityPreview = new VillageFacility(kind, site);
+                gridRenderer.VillageFacilityPreviewAllowed = true;
+                ShowShellToast($"{GameSession.VillageFacilityName(kind)} 설치 · 왼쪽 클릭");
+                yield return CaptureM3Frame($"{name}-preview", check);
+                gridRenderer.VillageFacilityPreview = null;
+                check(session.TryInstallVillageFacility(kind, site, out string result), $"{name} 설치");
+                ShowShellToast(result);
+                yield return CaptureM3Frame($"{name}-installed", check);
+            }
         }
     }
 }
