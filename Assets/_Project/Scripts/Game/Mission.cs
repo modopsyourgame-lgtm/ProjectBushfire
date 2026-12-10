@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Diagnostics;
 using Bushfire.Sim;
@@ -195,8 +196,35 @@ namespace Bushfire.Game
         /// <summary>정산 화면·계기용 — 이 판의 자가 그림자에서 왔나(참) 판 제한인가(거짓).</summary>
         public bool RevenueTimeScaleFromShadow { get; private set; }
 
-        /// <summary>그림자가 실제로 돈 벽시계 초. 게임에서 정산이 얼마나 기다렸는지의 자릿수(계기).</summary>
-        public double RevenueShadowWallSeconds => revenueShadow?.WallSeconds ?? 0.0;
+        /// <summary>그림자가 실제로 돈 벽시계 초 — 마지막 정산의 것(계기). 정산이 확정을 얼마나 기다렸을지의 자릿수.</summary>
+        public double RevenueShadowWallSeconds => LastSettlement?.Shadow?.WallSeconds ?? revenueShadow?.WallSeconds ?? 0.0;
+
+        /// <summary>
+        /// 정산했지만 아직 확정 못 한 판들(오래된 것이 앞). <b>정산이 방치 그림자를 기다리지 않는다</b>(2026-12-10) — 불이 그림자보다
+        /// 먼저 꺼지면 정산 순간의 값(<see cref="ScoreInputs"/>)만 붙들어 두고 판은 바로 넘어간다. 그림자가 끝나면
+        /// <see cref="ConfirmReadySettlements"/>가 앞에서부터 차례로 확정한다 — 점수 · 포인트 · 장부는 그때 한 번만 들어간다.
+        /// 차례를 지키는 이유: 장부와 「마지막 점수」가 판 순서대로 쌓여야 한다.
+        /// </summary>
+        private readonly List<FireSettlement> pendingSettlements = new();
+
+        /// <summary>
+        /// 참이면 정산이 방치 그림자를 기다리지 않고 확정을 미룬다(게임 러너가 켠다 — <c>GameSession.DeferSettlements</c>).
+        /// 거짓(기본)이면 옛 동작 그대로 정산 순간에 그림자를 기다려 그 틱에 확정한다 — 정산 직후 <see cref="Score"/>를 읽는 벤치 ·
+        /// 프로브(에디터 Play 중 Tools로 돌리면 그림자가 비동기다)가 늘 확정값을 읽는다.
+        /// </summary>
+        public bool DeferSettlement { get; set; }
+
+        /// <summary>확정을 기다리는 정산이 있나. 있으면 저장을 미룬다(<c>GameSession</c>).</summary>
+        public bool HasPendingSettlement => pendingSettlements.Count > 0;
+
+        /// <summary>가장 최근 정산(확정 전일 수 있다). 영수증이 이것을 들고 있다가 확정되면 확정값을 보인다.</summary>
+        public FireSettlement LastSettlement { get; private set; }
+
+        /// <summary>정산 하나가 확정됐다(점수 · 포인트 · 장부가 막 들어갔다).</summary>
+        public event Action<FireSettlement> SettlementConfirmed;
+
+        /// <summary>발화 번호 — 확정이 늦게 와도 그 사이 새 불이 붙었는지 가른다(새 불의 자를 덮지 않게).</summary>
+        private int ignitionSerial;
 
         /// <summary>이 판에서 명령이 하나라도 나갔나. <see cref="FirstCommandGameMinutes"/>의 「없음」 판정.</summary>
         public bool HasFirstCommand => !float.IsNaN(FirstCommandGameMinutes);
@@ -255,6 +283,7 @@ namespace Bushfire.Game
             FirstCommandGameMinutes = float.NaN;
             revenueShadow = null;
             RevenueTimeScaleMinutes = -1f;
+            DiscardPendingSettlements();
 
             Phase = (MissionPhase)calendar.phase;
             phaseClock = calendar.phaseClock;
@@ -404,6 +433,7 @@ namespace Bushfire.Game
             revenueShadow = null;
             RevenueTimeScaleFromShadow = false;
             RevenueTimeScaleMinutes = -1f;
+            ignitionSerial++;
             if (config.RevenueTimeScaleFraction > 0f)
             {
                 using var shadowTiming = LongFrameRecorder.Measure(LongFrameSection.Shadow);
@@ -465,26 +495,23 @@ namespace Bushfire.Game
             ReportGameMinutes = ElapsedGameMinutes;
             ReportContainmentFraction = grid.ContainmentFraction;
 
-            // 자를 정산 직전에 한 번 고정한다. 그림자가 아직 도는 중이면 여기서 기다린다.
-            RevenueTimeScaleMinutes = revenueShadow != null
-                ? revenueShadow.Result()
-                : config.MissionLimitGameHours * 60f;
-
-            Score = MissionScore.Evaluate(config, grid, units, this);
-            if (!ScoreReceipt.CheckIdentity(Score, out string receiptError))
-                Debug.LogError("[정산 항등식] " + receiptError);
-            profile?.Earn(Score.Total);
-            Ledger.RecordFire(Score);   // 판당 정확히 한 번 — 이 블록은 Phase를 Report로 뒤집어 다시 못 들어온다
+            // 정산 순간에 격자 · 유닛에서 읽을 것을 전부 읽어 둔다. 자(방치 그림자)는 기다리지 않는다 — 그림자가 이미 끝났으면
+            // (벤치는 동기라 늘 끝나 있다) 바로 아래에서 같은 틱에 확정하고, 아니면 확정 대기열에 남긴 채 판을 넘긴다.
+            // 확정은 ConfirmReadySettlements 하나가 한다 — 점수 · 포인트 · 장부는 거기서 판당 정확히 한 번 들어간다.
+            var settlement = new FireSettlement(
+                MissionIndex + 1, MissionScore.Capture(config, grid, units, this), revenueShadow, ignitionSerial,
+                RevenueTimeScaleFromShadow, Contained, ReportContainmentFraction, ArrivalGameMinutes, DifficultyBreakdown);
+            revenueShadow = null;
+            LastSettlement = settlement;
+            pendingSettlements.Add(settlement);
+            ConfirmReadySettlements(wait: !DeferSettlement);
+            if (!settlement.Confirmed)
+                Debug.Log($"[정산 대기] 화재 {settlement.Number} · 방치 계산이 끝나면 수익 계수와 포인트를 확정한다 " +
+                          $"(대기 중 {pendingSettlements.Count}건)");
 
             Phase = MissionPhase.Report;
             phaseClock = 0f;
             armed = false;   // 결과 화면·상점을 보는 동안은 발화하지 않는다
-            Debug.Log($"[종료] {(Contained ? "진압 완료" : "통제 실패")} · {Score.Total:N0}점 " +
-                      // 점수에 쓰이는 소실은 반경 제한을 거친 Score.LostCells다.
-                      // grid.LostCount(맵 전체)를 찍으면 감점과 안 맞아 보인다.
-                      $"(통제율 {ReportContainmentFraction:P0} · 진화 {grid.SuppressedCount} · " +
-                      $"잃은 땅 {Score.LostCells:N0} · " +
-                      $"감점 {Score.LossPenalty:N0})");
 
             // <b>사람의 첫 명령 시각을 판마다 남긴다.</b> 벤치의 첫 명령 시각 N과 단위가
             // 같은 게임분이므로 그대로 대 볼 수 있다. 「−」는 안 누름/안 명령함이다.
@@ -568,6 +595,9 @@ namespace Bushfire.Game
         public void BeginFireSeason()
         {
             // 한 해가 여기서 끝난다 — 장부는 <b>Advance 전에</b> 닫는다(뒤에 닫으면 연차가 N+1로 찍힌다).
+            // 확정 못 한 정산이 남았으면 먼저 확정한다 — 그 판의 돈과 판 수가 이 해 장부에 들어가야 한다. 겨울이 게임 480분이라
+            // 실제로는 그림자가 진작 끝나 있어 기다리지 않는다.
+            ConfirmReadySettlements(wait: true);
             LastYearSummary = Ledger.Close(Season.Year, profile);
             Season.Advance();
             BeginNextFire();
@@ -591,5 +621,134 @@ namespace Bushfire.Game
             AlertClickGameMinutes = -1f;
             FirstCommandGameMinutes = float.NaN;
         }
+
+        /// <summary>
+        /// 확정 대기열의 앞에서부터, 방치 그림자가 끝난 정산을 확정한다. <paramref name="wait"/>가 참이면 안 끝난 그림자를
+        /// 기다린다(메인 스레드가 멈춘다 — 저장 · 종료 직전과 해 마감에서만 쓴다). 확정한 건수를 돌려준다.
+        /// </summary>
+        public int ConfirmReadySettlements(bool wait = false)
+        {
+            int confirmed = 0;
+            while (pendingSettlements.Count > 0)
+            {
+                FireSettlement head = pendingSettlements[0];
+                if (!head.Ready)
+                {
+                    if (!wait) break;
+                    try { head.Shadow.Result(); }                   // 기다림은 Result가 ShadowWait로 잰다
+                    catch (AggregateException) { /* Failed — Confirm이 판 제한으로 확정하고 오류를 남긴다 */ }
+                }
+                pendingSettlements.RemoveAt(0);
+                Confirm(head);
+                confirmed++;
+            }
+            return confirmed;
+        }
+
+        private void Confirm(FireSettlement settlement)
+        {
+            float limit = config.MissionLimitGameHours * 60f;
+            float scale = limit;
+            if (settlement.Shadow != null)
+            {
+                if (settlement.Shadow.Failed)
+                    Debug.LogError($"[정산] 화재 {settlement.Number}의 방치 계산이 실패했다 — 자를 판 제한으로 쓴다.");
+                else scale = settlement.Shadow.ScaleGameMinutes;
+            }
+
+            MissionScore score = MissionScore.Finish(settlement.Inputs, scale);
+            settlement.Complete(score, scale);
+            Score = score;
+            // 그 사이 새 불이 붙었으면 그 불의 자(−1 · 발화 직후 값)를 덮지 않는다.
+            if (settlement.IgnitionSerial == ignitionSerial) RevenueTimeScaleMinutes = scale;
+
+            if (!ScoreReceipt.CheckIdentity(score, out string receiptError))
+                Debug.LogError("[정산 항등식] " + receiptError);
+            profile?.Earn(score.Total);
+            Ledger.RecordFire(score);   // 판당 정확히 한 번 — 정산은 대기열에서 빠지며 한 번만 여기를 지난다
+            settlement.LifetimePointsAfter = profile != null ? profile.LifetimePoints : 0f;
+
+            Debug.Log($"[종료] {(settlement.Contained ? "진압 완료" : "통제 실패")} · {score.Total:N0}점 " +
+                      // 점수에 쓰이는 소실은 반경 제한을 거친 Score.LostCells다.
+                      // grid.LostCount(맵 전체)를 찍으면 감점과 안 맞아 보인다.
+                      $"(통제율 {settlement.ContainmentFraction:P0} · 진화 {settlement.Inputs.SuppressedCells} · " +
+                      $"잃은 땅 {score.LostCells:N0} · " +
+                      $"감점 {score.LossPenalty:N0})" +
+                      (settlement.WaitedForShadow ? $" · 화재 {settlement.Number} 확정(방치 계산 뒤)" : ""));
+            SettlementConfirmed?.Invoke(settlement);
+        }
+
+        /// <summary>
+        /// 확정 못 한 정산과 도는 그림자를 버린다(새 게임 · 불러오기 · 개발용 시작이 이 미션을 버릴 때). 그림자는 취소되어
+        /// 캐시도 안 쓴다 — 버린 판의 값이 새 판에 섞이지 않는다. 포인트 · 장부에는 아무것도 안 들어간다.
+        /// </summary>
+        public void DiscardPendingSettlements()
+        {
+            foreach (FireSettlement pending in pendingSettlements)
+            {
+                pending.Shadow?.Cancel();
+                pending.Discard();
+            }
+            pendingSettlements.Clear();
+            revenueShadow?.Cancel();
+        }
+    }
+    /// <summary>
+    /// 한 판의 정산 — 정산 순간에 읽은 값과, 방치 그림자가 끝나 확정된 점수. 영수증이 이것을 들고 있다가
+    /// <see cref="Confirmed"/>가 되면 확정값을 보인다. 저장하지 않는다(확정 전에는 저장을 미룬다).
+    /// </summary>
+    public sealed class FireSettlement
+    {
+        public int Number { get; }
+        public ScoreInputs Inputs { get; }
+        public NeglectShadow Shadow { get; }
+        internal int IgnitionSerial { get; }
+        public bool FromShadow { get; }
+        public bool Contained { get; }
+        public float ContainmentFraction { get; }
+        public float ArrivalGameMinutes { get; }
+        public string DifficultyBreakdown { get; }
+
+        /// <summary>정산 순간에 그림자가 아직 돌고 있었나 — 확정이 늦게 온 판이다(계기 · 로그).</summary>
+        public bool WaitedForShadow { get; }
+
+        public bool Confirmed { get; private set; }
+        public bool Discarded { get; private set; }
+
+        /// <summary>확정된 점수. <see cref="Confirmed"/> 전에는 기본값이다 — 읽지 말 것.</summary>
+        public MissionScore Score { get; private set; }
+        public float RevenueTimeScaleMinutes { get; private set; } = -1f;
+
+        /// <summary>이 판의 포인트가 들어간 직후의 누적 포인트.</summary>
+        public float LifetimePointsAfter { get; internal set; }
+
+        /// <summary>그림자가 끝났나(그림자가 없으면 늘 참). 끝났으면 확정할 수 있다.</summary>
+        public bool Ready => Shadow == null || Shadow.IsDone;
+
+        internal FireSettlement(int number, ScoreInputs inputs, NeglectShadow shadow, int ignitionSerial, bool fromShadow,
+                                bool contained, float containmentFraction, float arrivalGameMinutes, string difficultyBreakdown)
+        {
+            Number = number;
+            Inputs = inputs;
+            Shadow = shadow;
+            IgnitionSerial = ignitionSerial;
+            FromShadow = fromShadow;
+            Contained = contained;
+            ContainmentFraction = containmentFraction;
+            ArrivalGameMinutes = arrivalGameMinutes;
+            DifficultyBreakdown = difficultyBreakdown;
+            WaitedForShadow = shadow != null && !shadow.IsDone;
+        }
+
+        internal void Complete(MissionScore score, float scale)
+        {
+            Score = score;
+            RevenueTimeScaleMinutes = scale;
+            Confirmed = true;
+            // 실시간은 여기서 읽지 않는다 — 벤치는 병렬 워커에서 정산하고 Unity 시간 API는 메인 스레드 전용이다.
+            // 영수증이 확정을 처음 본 프레임의 시각을 스스로 적는다(IncidentReceipt.VisibleUntil).
+        }
+
+        internal void Discard() => Discarded = true;
     }
 }

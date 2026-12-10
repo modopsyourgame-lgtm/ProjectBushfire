@@ -463,7 +463,7 @@ namespace Bushfire
             if (messages?.Count == 1 && visibleCount != null && openReceipt != null)
             {
                 object receipt = messages[0];
-                double until = (double)receipt.GetType().GetField("VisibleUntil").GetValue(receipt);
+                double until = (double)receipt.GetType().GetProperty("VisibleUntil").GetValue(receipt);   // 확정 뒤 값(위 Capture가 확정을 기다렸다)
                 lifetime = (double)GetType().GetField("ReceiptToastSeconds", flags | BindingFlags.Static)
                     .GetRawConstantValue() == 8d;
                 visible = (int)visibleCount.Invoke(this, new object[] { until - 0.001 }) == 1;

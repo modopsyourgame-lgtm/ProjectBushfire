@@ -49,6 +49,19 @@ namespace Bushfire.Sim
 
         public bool IsDone => task != null && task.IsCompleted;
 
+        /// <summary>워커가 예외로 끝났다(결과 없음). 확정하는 쪽이 판 제한을 자로 쓰고 오류를 남긴다.</summary>
+        public bool Failed => task != null && task.IsFaulted;
+
+        /// <summary>
+        /// 취소 요청(새 게임 · 불러오기 · 개발용 시작이 판을 버릴 때). 워커가 다음 게임분 경계에서 멈추고 결과와 캐시를 쓰지 않는다 —
+        /// 버린 판의 값이 다른 판으로 새지 않는다. 이미 끝났으면 아무 일도 없다.
+        /// </summary>
+        public void Cancel() => cancelled = true;
+
+        /// <summary>취소되어 결과가 없다(<see cref="ScaleGameMinutes"/>는 −1 그대로).</summary>
+        public bool Cancelled => cancelled;
+        private volatile bool cancelled;
+
         /// <summary>자(게임분). 방치 면적이 최종 면적 × fraction에 처음 닿는 시각. 안 돌렸으면 −1.</summary>
         public float ScaleGameMinutes { get; private set; } = -1f;
 
@@ -130,7 +143,11 @@ namespace Bushfire.Sim
             });
         }
 
-        /// <summary>결과. 아직 도는 중이면 끝날 때까지 기다린다.</summary>
+        /// <summary>
+        /// 결과. 아직 도는 중이면 끝날 때까지 기다린다 — <b>메인 스레드가 그만큼 멈춘다.</b> 게임 정산은 이것을 부르지 않고
+        /// <see cref="IsDone"/>을 매 프레임 본다(<c>Mission</c>의 확정 대기). 여기를 지나는 것은 벤치(동기라 이미 끝났다)와
+        /// 저장 · 종료 직전의 확정, 겨울 끝 장부 마감처럼 기다려도 되는 자리뿐이다.
+        /// </summary>
         public float Result()
         {
             if (task == null) StartAsync();
@@ -147,6 +164,7 @@ namespace Bushfire.Sim
 
             // 대기 길이만큼 빈 격자를 굴려 시계(하루 중 시각 → 바람)를 실제 판과 맞춘다.
             for (float t = 0f; t < standbySeconds; t += step) grid.Tick(step);
+            if (cancelled) return;
 
             foreach (Vector2Int cell in ignitions) grid.TryIgnite(cell.x, cell.y);
 
@@ -158,11 +176,17 @@ namespace Bushfire.Sim
             for (float t = 0f; t < horizonSeconds; t += step)
             {
                 float minutes = t * toGameMin;
-                while (minutes >= nextMinute) { areaPerMinute.Add(Area()); nextMinute += 1f; }
+                while (minutes >= nextMinute)
+                {
+                    if (cancelled) return;   // 버린 판 — 결과도 캐시도 안 쓴다
+                    areaPerMinute.Add(Area());
+                    nextMinute += 1f;
+                }
                 grid.Tick(step);
                 // 불이 다 꺼졌으면 면적은 더 안 는다 — 나머지 시간은 같은 값이다.
                 if (grid.BurningCount == 0 && grid.SmoulderingCount == 0) break;
             }
+            if (cancelled) return;
             int final = Area();
             while (nextMinute <= limitGameMinutes) { areaPerMinute.Add(final); nextMinute += 1f; }
 

@@ -593,6 +593,11 @@ namespace Bushfire.EditorTools
                 ["FirstCommandGameMinutes"] = "저장: mission.firstCommandGameMinutes",
                 ["RevenueTimeScaleMinutes"] = "저장: mission.revenueTimeScaleMinutes",
                 ["RevenueTimeScaleFromShadow"] = "저장: mission.revenueTimeScaleFromShadow",
+                ["pendingSettlements"] = "비저장: 확정 대기 정산 — 대기가 있으면 자동 저장을 미루고 명시 저장은 확정을 기다린다(GameSession)",
+                ["LastSettlement"] = "비저장: 영수증이 드는 마지막 정산 — 확정 점수는 mission.score로 저장",
+                ["SettlementConfirmed"] = "비저장: 이벤트",
+                ["ignitionSerial"] = "비저장: 확정이 늦게 올 때 새 불의 자를 덮지 않게 가르는 세션 안 번호",
+                ["DeferSettlement"] = "비저장: 실행 모드(게임 러너가 GameSession으로 켠다)",
                 ["Season"] = "저장: SeasonClock(위)",
                 ["Ledger"] = "저장: ledger",
                 ["LastYearSummary"] = "저장: pendingYear",
@@ -634,6 +639,9 @@ namespace Bushfire.EditorTools
                 ["IgnitionSeed"] = "저장: calendar.ignitionSeed",
                 ["Checkpoint"] = "비저장: 이벤트",
                 ["FleetPlaced"] = "비저장: 이벤트(새 장비 배치 알림)",
+                ["checkpointDeferred"] = "비저장: 확정 대기 중 미룬 저장 시점 — 확정 전에는 저장하지 않으므로 저장할 일이 없다",
+                ["deferredCheckpoint"] = "비저장: 미룬 저장 시점의 이유",
+                ["deferSettlements"] = "비저장: 실행 모드(게임 러너가 켠다)",
             },
         };
 

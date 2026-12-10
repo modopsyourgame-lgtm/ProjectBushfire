@@ -298,8 +298,44 @@ namespace Bushfire.Diagnostics
                 Interlocked.CompareExchange(ref writeError, "기록 대기열이 가득 차 이 프레임을 저장하지 못했습니다.", null);
         }
 
+        /// <summary>
+        /// 기록 폴더에 남기는 파일 수(이번 실행 파일 포함). 실행마다 파일이 하나씩 생겨 끝없이 쌓이던 것을 막는다 —
+        /// 2026-12-10 결정(이 PC에 327개가 쌓여 있었다). 켜고 끄는 설정(<c>disableLongFrameRecording</c>)은 그대로다.
+        /// </summary>
+        public const int KeepLogFiles = 20;
+        public const string LogFilePattern = "long-frames-*.log";
+
+        /// <summary>
+        /// <paramref name="directory"/>의 기록 파일(<see cref="LogFilePattern"/>) 중 <paramref name="current"/>를 빼고 이름이 최신인
+        /// <c>keep − 1</c>개만 남기고 지운다 — 이번 실행 파일과 합쳐 <paramref name="keep"/>개. 파일 이름이 UTC 시각으로 시작해 이름순이
+        /// 곧 시간순이다. 다른 이름의 파일은 건드리지 않는다. 지운 수를 돌려준다. 지우다 실패한 파일은 다음 실행에 다시 본다.
+        /// </summary>
+        public static int PruneOldLogs(string directory, string current, int keep = KeepLogFiles)
+        {
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return 0;
+            string currentName = string.IsNullOrEmpty(current) ? null : Path.GetFileName(current);
+            var others = new List<string>();
+            foreach (string file in Directory.GetFiles(directory, LogFilePattern))
+                if (!string.Equals(Path.GetFileName(file), currentName, StringComparison.OrdinalIgnoreCase))
+                    others.Add(file);
+            others.Sort((a, b) => string.CompareOrdinal(Path.GetFileName(b), Path.GetFileName(a)));   // 최신이 앞
+            int deleted = 0;
+            for (int i = Math.Max(0, keep - 1); i < others.Count; i++)
+            {
+                try { File.Delete(others[i]); deleted++; }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            }
+            return deleted;
+        }
+
         private static void WriteFrames(string path, BlockingCollection<string> queue)
         {
+            // 이번 실행의 기록을 쓰기 전에 오래된 기록을 정리한다 — 쓰기 스레드에서 하므로 메인 스레드는 기다리지 않는다.
+            try { PruneOldLogs(Path.GetDirectoryName(path), path); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Interlocked.Exchange(ref writeError, e.Message);
+            }
             using (queue)
             {
                 foreach (string line in queue.GetConsumingEnumerable())

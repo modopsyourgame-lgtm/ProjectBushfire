@@ -26,30 +26,92 @@ namespace Bushfire
 
         private sealed class IncidentReceipt
         {
-            public readonly MissionScore Score;
+            private readonly MissionScore publishedScore;
+            private readonly float publishedLifetimePoints;
+            private MissionScore? provisionalScore;
+
+            /// <summary>
+            /// 이 영수증의 정산. 방치 계산이 끝나기 전이면 <see cref="Pending"/>이고, 끝나면 같은 객체가 확정값을 들고 있다 —
+            /// 영수증 · 보관함 항목이 따로 갱신할 것이 없다. 정산 없이 만든 영수증(검사용)은 null이다.
+            /// </summary>
+            public readonly FireSettlement Settlement;
             public readonly int Number, PlanCells, FirebreakCells;
-            public readonly float Arrival, LifetimePoints, LossCap;
+            public readonly float Arrival, LossCap;
             public readonly bool Contained, FromShadow;
             public readonly string Difficulty;
-            public readonly double VisibleUntil;
+            private readonly double publishedVisibleUntil;
             public bool Read;
+
+            /// <summary>수익 계수(방치 계산)를 아직 모른다 — 획득 · 순이익 · 최종 · 누적 포인트는 「계산 중」으로 보인다.</summary>
+            public bool Pending => Settlement != null && !Settlement.Confirmed;
+
+            /// <summary>확정된 점수. 확정 전에는 읽지 말고 <see cref="DisplayScore"/>와 <see cref="Pending"/>을 쓴다.</summary>
+            public MissionScore Score => Settlement != null && Settlement.Confirmed ? Settlement.Score : publishedScore;
+
+            /// <summary>
+            /// 화면에 그릴 점수. 확정 전에는 자를 판 제한으로 둔 임시 계산이다 — 자와 무관한 줄(진화 · 지출 · 감점 등)은 확정값과 같고,
+            /// 자에 기대는 줄(수익 계수 · 성과 합계 · 획득 · 순이익 · 최종 · 누적)은 그리는 쪽이 「계산 중」으로 가린다.
+            /// </summary>
+            public MissionScore DisplayScore => Pending
+                ? (provisionalScore ??= MissionScore.Finish(Settlement.Inputs, -1f))
+                : Score;
+
+            public float LifetimePoints => Settlement != null && Settlement.Confirmed ? Settlement.LifetimePointsAfter : publishedLifetimePoints;
+
+            private double confirmedSeenAt = -1d;
+
+            /// <summary>
+            /// 알림이 보이는 마지막 실시간. 확정 전에는 계속 보이고, 확정이 늦게 왔으면 확정을 처음 본 때부터 알림 시간만큼 더 보인다.
+            /// 확정 시각은 영수증이 처음 본 프레임에 적는다(메인 스레드에서만 읽힌다 — 정산은 벤치 워커에서도 일어나므로 시뮬 쪽에서 시각을 안 읽는다).
+            /// </summary>
+            public double VisibleUntil
+            {
+                get
+                {
+                    if (Pending) return double.PositiveInfinity;
+                    if (Settlement != null && Settlement.WaitedForShadow)
+                    {
+                        if (confirmedSeenAt < 0d) confirmedSeenAt = Time.realtimeSinceStartupAsDouble;
+                        return System.Math.Max(publishedVisibleUntil, confirmedSeenAt + ReceiptToastSeconds);
+                    }
+                    return publishedVisibleUntil;
+                }
+            }
 
             public IncidentReceipt(FireSimRunner game, double visibleUntil)
             {
                 Mission mission = game.mission;
-                Score = mission.Score;
-                Number = mission.MissionIndex + 1;
+                Settlement = mission.LastSettlement;
+                publishedScore = mission.Score;
+                Number = Settlement?.Number ?? mission.MissionIndex + 1;
                 PlanCells = game.config.ProtectedBandCells;
                 FirebreakCells = game.grid.FirebreakCount;
                 Arrival = mission.ArrivalGameMinutes;
-                LifetimePoints = game.profile.LifetimePoints;
+                publishedLifetimePoints = game.profile.LifetimePoints;
                 LossCap = game.config.LostPenaltyCapFraction;
                 Contained = mission.Contained;
                 FromShadow = mission.RevenueTimeScaleFromShadow;
                 Difficulty = mission.DifficultyBreakdown;
-                VisibleUntil = visibleUntil;
+                publishedVisibleUntil = visibleUntil;
             }
         }
+
+        /// <summary>방치 계산(수익 계수)이 끝나기 전에 그 값에 기대는 칸에 쓰는 글.</summary>
+        private const string ReceiptPendingText = "계산 중…";
+
+        /// <summary>영수증 알림 세 줄(획득 · 지출 · 순이익)의 글. 확정 전에는 지출만 숫자다 — 지출은 수익 계수와 무관하다.</summary>
+        private static (string earned, string expense, string net) ReceiptLines(IncidentReceipt entry)
+        {
+            if (!entry.Pending)
+            {
+                var amounts = new ScoreReceipt(entry.Score);
+                return ("+ " + amounts.EarnedText, "− " + amounts.ExpenseText, amounts.NetText);
+            }
+            return (ReceiptPendingText, "− " + ReceiptPoints(entry.Settlement.Inputs.Expense), ReceiptPendingText);
+        }
+
+        private static Color? ReceiptNetColorOf(IncidentReceipt entry) =>
+            entry.Pending ? (Color?)null : ReceiptNetColor(new ScoreReceipt(entry.Score));
 
         private void PublishIncidentReceipt()
         {
@@ -154,8 +216,8 @@ namespace Bushfire
                 Rect rect = ReceiptToastRect(row);
                 if (rect.yMax > Screen.height) break;
                 int index = incidentReceipts.Count - 1 - row;
-                var amounts = new ScoreReceipt(incidentReceipts[index].Score);
-                if (GUI.Button(rect, $"획득 +{amounts.EarnedText}\n지출 −{amounts.ExpenseText}\n순이익 {amounts.NetText}", receiptButton))
+                var lines = ReceiptLines(incidentReceipts[index]);
+                if (GUI.Button(rect, $"획득 {lines.earned}\n지출 {lines.expense}\n순이익 {lines.net}", receiptButton))
                 {
                     CloseShop();
                     OpenIncidentReceipt(index);
@@ -191,7 +253,7 @@ namespace Bushfire
                     if (slot < receipts)
                     {
                         int index = incidentReceipts.Count - 1 - slot;
-                        var amounts = new ScoreReceipt(incidentReceipts[index].Score);
+                        var lines = ReceiptLines(incidentReceipts[index]);
                         DrawFlat(rect, HudPaperColor);
                         if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
                         {
@@ -199,9 +261,9 @@ namespace Bushfire
                             OpenIncidentReceipt(index);
                         }
                         Rect body = HudInset(rect, 5f);
-                        DrawInkValue(body, 0, "획득", "+ " + amounts.EarnedText);
-                        DrawInkValue(body, 21f, "지출", "− " + amounts.ExpenseText);
-                        DrawInkValue(body, 42f, "순이익", amounts.NetText, ReceiptNetColor(amounts));
+                        DrawInkValue(body, 0, "획득", lines.earned);
+                        DrawInkValue(body, 21f, "지출", lines.expense);
+                        DrawInkValue(body, 42f, "순이익", lines.net, ReceiptNetColorOf(incidentReceipts[index]));
                     }
                     else
                     {
@@ -229,11 +291,11 @@ namespace Bushfire
             if (selectedReceipt >= 0 && selectedReceipt < incidentReceipts.Count)
             {
                 IncidentReceipt entry = incidentReceipts[selectedReceipt];
-                var amounts = new ScoreReceipt(entry.Score);
-                details.Add(("획득 포인트", "+ " + amounts.EarnedText));
-                details.Add(("지출", "− " + amounts.ExpenseText));
-                details.Add(("순이익", amounts.NetText));
-                if (amounts.Negative) details.Add(("보유 포인트에는 0으로 반영", null));
+                var lines = ReceiptLines(entry);
+                details.Add(("획득 포인트", lines.earned));
+                details.Add(("지출", lines.expense));
+                details.Add(("순이익", lines.net));
+                if (!entry.Pending && new ScoreReceipt(entry.Score).Negative) details.Add(("보유 포인트에는 0으로 반영", null));
                 DrawReceiptDetails(entry, (k, v) => details.Add((k, v)), note => details.Add((note, null)), () => { });
             }
 
@@ -259,19 +321,18 @@ namespace Bushfire
             for (int i = incidentReceipts.Count - 1; i >= 0; i--)
             {
                 IncidentReceipt entry = incidentReceipts[i];
-                var amounts = new ScoreReceipt(entry.Score);
                 float height = HudLine + (selectedReceipt == i ? details.Count * HudLine : 0f);
                 DrawFlat(new Rect(0, y, content.width, height - 2f), HudPaperColor);
                 if (GUI.Button(new Rect(0, y, content.width, 22f), GUIContent.none, GUIStyle.none)) clicked = i;
-                HudInkLabel(new Rect(0, y, content.width, 22f), $"화재 {entry.Number} · 순이익 {amounts.NetText}",
-                    color: ReceiptNetColor(amounts));
+                HudInkLabel(new Rect(0, y, content.width, 22f), $"화재 {entry.Number} · 순이익 {ReceiptLines(entry).net}",
+                    color: ReceiptNetColorOf(entry));
                 y += HudLine;
                 if (selectedReceipt != i) continue;
                 foreach (var detail in details)
                 {
                     if (detail.value == null) HudInkLabel(HudRow(content, y), detail.label);
                     else DrawInkValue(content, y, detail.label, detail.value,
-                        detail.label == "순이익" ? ReceiptNetColor(amounts) : null);
+                        detail.label == "순이익" ? ReceiptNetColorOf(entry) : null);
                     y += HudLine;
                 }
             }
@@ -298,14 +359,14 @@ namespace Bushfire
             for (int i = incidentReceipts.Count - 1; i >= 0; i--)
             {
                 IncidentReceipt entry = incidentReceipts[i];
-                var amounts = new ScoreReceipt(entry.Score);
-                if (GUILayout.Button($"화재 {entry.Number} · 순이익 {amounts.NetText}", receiptButton))
+                var lines = ReceiptLines(entry);
+                if (GUILayout.Button($"화재 {entry.Number} · 순이익 {lines.net}", receiptButton))
                     clicked = i;
                 if (selectedReceipt != i) continue;
-                ReceiptRow("획득 포인트", "+ " + amounts.EarnedText);
-                ReceiptRow("지출", "− " + amounts.ExpenseText);
-                ReceiptRow("순이익", amounts.NetText);
-                if (amounts.Negative) ReceiptNote("보유 포인트에는 0으로 반영");
+                ReceiptRow("획득 포인트", lines.earned);
+                ReceiptRow("지출", lines.expense);
+                ReceiptRow("순이익", lines.net);
+                if (!entry.Pending && new ScoreReceipt(entry.Score).Negative) ReceiptNote("보유 포인트에는 0으로 반영");
                 DrawReceiptDetails(entry);
             }
             GUILayout.EndScrollView();
@@ -386,16 +447,17 @@ namespace Bushfire
                 ResetReceipt(); receiptMission = mission; receiptMissionIndex = mission.MissionIndex;
             }
             EnsureReceiptStyles();
-            MissionScore score = mission.Score;
-            var amounts = new ScoreReceipt(score);
+            var current = new IncidentReceipt(this, 0d);
+            var lines = ReceiptLines(current);
+            bool negative = !current.Pending && new ScoreReceipt(current.Score).Negative;
             float width = Mathf.Min(560f, Screen.width - 32f);
-            float height = Mathf.Min(receiptDetails ? 710f : amounts.Negative ? 285f : 262f, Screen.height - 40f);
+            float height = Mathf.Min(receiptDetails ? 710f : negative ? 285f : 262f, Screen.height - 40f);
             GUILayout.BeginArea(new Rect((Screen.width - width) * .5f, (Screen.height - height) * .5f, width, height), receiptPaper);
-            ReceiptRow("획득 포인트", "+ " + amounts.EarnedText);
-            ReceiptRow("지출", "− " + amounts.ExpenseText);
+            ReceiptRow("획득 포인트", lines.earned);
+            ReceiptRow("지출", lines.expense);
             ReceiptRule();
-            ReceiptRow("순이익", "= " + amounts.NetText);
-            if (amounts.Negative) ReceiptNote("보유 포인트에는 0으로 반영");
+            ReceiptRow("순이익", "= " + lines.net);
+            if (negative) ReceiptNote("보유 포인트에는 0으로 반영");
             ReceiptRow("보유 포인트", ReceiptPoints(profile.Points));
             GUILayout.Space(6f);
             if (GUILayout.Button(receiptDetails ? "세부 정보 ▲" : "세부 정보 ▼", receiptButton, GUILayout.Height(32f)))
@@ -407,7 +469,7 @@ namespace Bushfire
             {
                 ReceiptRule();
                 reportScroll = GUILayout.BeginScrollView(reportScroll, GUILayout.ExpandHeight(true));
-                DrawReceiptDetails(new IncidentReceipt(this, 0d));
+                DrawReceiptDetails(current);
                 float grace = mission.SecondsUntilNextFire;
                 if (grace >= 0f) ReceiptNote(paused ? $"다음 화재까지 {grace:F0}초 · Space 또는 메뉴의 계속으로 재개" : $"다음 화재까지 {grace:F0}초 · 배속·일시정지 잠김");
                 ReceiptNote("'다음 화재로'를 누를 때까지 발화하지 않는다.");
@@ -431,7 +493,8 @@ namespace Bushfire
             row ??= ReceiptRow;
             note ??= ReceiptNote;
             rule ??= ReceiptRule;
-            MissionScore s = entry.Score;
+            MissionScore s = entry.DisplayScore;
+            bool pending = entry.Pending;
             note(entry.Contained ? "통제 완료" : "통제 실패 (시간 초과)");
             row($"진화한 셀 {s.SuppressedCells:N0}셀", ReceiptPoints(s.SuppressedPoints));
             row($"통제율(둘레) {s.ContainmentFraction:P0}", ReceiptPoints(s.ContainmentFractionBonus));
@@ -440,9 +503,11 @@ namespace Bushfire
             note($"화선 {entry.PlanCells}셀 이내 × 기여도");
             row(entry.Arrival >= 0f ? $"도달 보너스 {entry.Arrival:F1}분" : "도달 보너스 · 미도달", ReceiptPoints(s.ArrivalBonus));
             note($"기여도 {s.ContributionGate:P0} (진화 {s.SuppressedCells:N0} + 방화선 {entry.FirebreakCells:N0}셀)");
-            note($"통제 시각 {s.ControlGameMinutes:F0}분 → 수익 계수 ×{s.RevenueTimeFactor:F2} (자 {s.RevenueTimeScaleMinutes:F0}분 · {(entry.FromShadow ? "방치 그림자" : "판 제한")})" + (s.FiresControlled < s.FiresTotal ? " · 못 잡은 불이 있어 판 제한으로" : ""));
+            note(pending
+                ? $"통제 시각 {s.ControlGameMinutes:F0}분 → 수익 계수 {ReceiptPendingText} (방치 그림자)"
+                : $"통제 시각 {s.ControlGameMinutes:F0}분 → 수익 계수 ×{s.RevenueTimeFactor:F2} (자 {s.RevenueTimeScaleMinutes:F0}분 · {(entry.FromShadow ? "방치 그림자" : "판 제한")})" + (s.FiresControlled < s.FiresTotal ? " · 못 잡은 불이 있어 판 제한으로" : ""));
             rule();
-            row("성과 합계", ReceiptPoints(s.RawScore));
+            row("성과 합계", pending ? ReceiptPendingText : ReceiptPoints(s.RawScore));
             row("난이도 배율", "× " + s.Multiplier.ToString("F2"));
             note(entry.Difficulty);
             row($"물 사용 {s.WaterUsedLitres:N0}L", "− " + ReceiptPoints(s.WaterCost));
@@ -458,8 +523,8 @@ namespace Bushfire
             row($"잃은 땅 {s.LostCells:N0}셀", "− " + ReceiptPoints(s.LostPenaltyBeforeCap));
             note("잃은 땅: 마을 제외 · 상한 밖");
             row("대원 생환", $"{s.CrewAlive:N0}/{s.CrewTotal:N0}");
-            row("최종 포인트", ReceiptPoints(s.Total));
-            row("누적 포인트", ReceiptPoints(entry.LifetimePoints));
+            row("최종 포인트", pending ? ReceiptPendingText : ReceiptPoints(s.Total));
+            row("누적 포인트", pending ? ReceiptPendingText : ReceiptPoints(entry.LifetimePoints));
         }
     }
 }
