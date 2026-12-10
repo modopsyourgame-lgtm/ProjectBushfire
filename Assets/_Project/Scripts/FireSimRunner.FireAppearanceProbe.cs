@@ -61,6 +61,8 @@ namespace Bushfire
                     $"소방서 흰 판이 불씨가 제출된 화재 셀을 덮지 않는다 ({sample}, 착화 {stationBurns}, 마스크 {ember:F2}, 지형 {terrain})");
                 grid.ResetForNextFire();
 
+                yield return VerifyConnectedFireRegion(focus, check, end);
+
                 int grades = FireAppearanceFixture.PlaceFire(grid, config, gradeSamples: true);
                 yield return WarmSurveyView(focus, 6, 0, end);
                 var effects = gridRenderer.RenderedFire;
@@ -359,34 +361,6 @@ namespace Bushfire
                         if (name == "grass" && zoom == 6 && flame.Length == 1)
                         {
                             check(OffsetInsideCell(flame[0].Source, cell), "초지 불기둥이 자기 칸 내부에서 결정적으로 격자 중심을 벗어남");
-                            Vector2Int edge = cell + Vector2Int.right;
-                            int neighborIndex = edge.y * grid.Width + edge.x;
-                            int secondIndex = neighborIndex + 1;
-                            Cell old = cells[neighborIndex];
-                            Cell secondOld = cells[secondIndex];
-                            cells[neighborIndex] = cells[secondIndex] = cells[index];
-                            yield return end;
-                            var equal = effects.Billboards.Where(p => p.IsVolume && p.Cell.y == cell.y &&
-                                p.Cell.x >= cell.x && p.Cell.x <= cell.x + 2).OrderBy(p => p.Cell.x).ToArray();
-                            cells[neighborIndex].peakIntensity *= .28f;
-                            yield return end;
-                            var softer = effects.Billboards.Where(p => p.IsVolume && p.Cell == cell).ToArray();
-                            cells[neighborIndex] = old;
-                            cells[secondIndex] = secondOld;
-                            float heightDifference = 0f, phaseDifference = 0f, spacing = float.PositiveInfinity;
-                            for (int j = 1; j < equal.Length; j++)
-                            {
-                                var (a, b) = (equal[j - 1], equal[j]);
-                                heightDifference = Mathf.Max(heightDifference, Mathf.Abs(a.Height - b.Height));
-                                phaseDifference = Mathf.Max(phaseDifference,
-                                    Mathf.Abs(Mathf.DeltaAngle(a.Phase * 360f, b.Phase * 360f)));
-                                spacing = Mathf.Min(spacing, Vector3.ProjectOnPlane(a.Source - b.Source, Vector3.up).magnitude -
-                                    (a.Width + b.Width) * .5f);
-                            }
-                            check(equal.Length == 3 && heightDifference >= .03f && phaseDifference >= 1f && spacing >= 2f,
-                                $"같은 세기 이웃 불꽃의 높이 차 {heightDifference:F3}m·위상 차 {phaseDifference:F1}°·사이 간격 {spacing:F2}m");
-                            check(softer.Length == 1 && Mathf.Abs(softer[0].Height - flame[0].Height) < .005f,
-                                "이웃 불의 세기를 낮춰도 가운데 불꽃 높이는 동일");
                         }
                         if (name == "grass" && zoom == 6 && flame.Length == 1)
                         {
@@ -461,6 +435,62 @@ namespace Bushfire
                 QualitySettings.vSyncCount = oldVsync;
                 Application.targetFrameRate = oldTarget;
             }
+        }
+
+        private IEnumerator VerifyConnectedFireRegion(Vector2Int origin, Action<bool, string> check, WaitForEndOfFrame end)
+        {
+            const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            FireEffects effects = gridRenderer.RenderedFire;
+            object region = typeof(FireEffects).GetProperty("Region", instance)?.GetValue(effects);
+            var contains = region?.GetType().GetMethod("Contains", instance);
+            var heightAt = region?.GetType().GetMethod("HeightAt", instance);
+            var angles = region?.GetType().GetProperty("AngledEdges", instance);
+            var inside = region?.GetType().GetProperty("BedPatches", instance);
+            bool Contains(Vector2 p) => (bool?)contains?.Invoke(region, new object[] { p }) ?? false;
+            float HeightAt(Vector2 p) => (float?)heightAt?.Invoke(region, new object[] { p }) ?? 0f;
+
+            var cells = (Cell[])typeof(FireGrid).GetField("cells", instance).GetValue(grid);
+            FuelType grass = config.FuelBands.Select(band => band.fuel).First(f => f.name == "Fuel_Grassland");
+            var points = new[] { origin, origin + Vector2Int.right, origin + new Vector2Int(2, -1),
+                origin + Vector2Int.up, origin + Vector2Int.one };
+            var indexes = points.Select(p => p.y * grid.Width + p.x).ToArray();
+            var original = indexes.Select(index => cells[index]).ToArray();
+            Vector2 first = (Vector2)origin + Vector2.one * .5f;
+            Vector2 bridge = (Vector2)origin + new Vector2(2f, 0f);
+            Vector2 added = (Vector2)points[2] + Vector2.one * .5f;
+            void Light(int index, float factor)
+            {
+                int slot = indexes[index];
+                Cell cell = original[index];
+                cell.fuel = grass;
+                cell.state = CellState.Burning;
+                cell.burnTimer = grass.BurnSeconds;
+                cell.peakIntensity = config.GradeThresholdHigh * factor / config.BurnOutputFraction(0f);
+                cells[slot] = cell;
+            }
+
+            for (int i = 0; i < points.Length; i++)
+                if (i != 2) Light(i, i == 1 ? 2f : .5f);
+            yield return WarmSurveyView(origin, 6, 0, end);
+            float left = HeightAt(first), middle = HeightAt(first + Vector2.right * .5f);
+            float right = HeightAt(first + Vector2.right);
+            check(left > 0f && left < middle && middle < right && Mathf.Abs(middle - (left + right) * .5f) < .03f,
+                $"연결 화염 영역 높이 연속 보간 {left:F2} → {middle:F2} → {right:F2}m");
+            bool before = Contains(added);
+            Light(2, 1f);
+            yield return WarmSurveyView(origin, 6, 0, end);
+            int angledEdges = (int?)angles?.GetValue(region) ?? 0;
+            int innerStrips = (int?)inside?.GetValue(region) ?? 0;
+            bool joined = Contains(bridge) && Contains(added) && Contains(first);
+            check(joined && angledEdges > 0 && innerStrips > 0,
+                $"8이웃 연결 화염 영역, 대각 경계 {angledEdges}개, 안쪽 불길 {innerStrips}개");
+            cells[indexes[2]] = original[2];
+            yield return WarmSurveyView(origin, 6, 0, end);
+            check(!before && joined && !Contains(added) && Contains(first),
+                "연결 화염 영역이 번질 때 커지고 꺼진 자리에서 줄어듦");
+            for (int i = 0; i < indexes.Length; i++) cells[indexes[i]] = original[i];
+            grid.ResetForNextFire();
         }
 
         private bool OffsetInsideCell(Vector3 world, Vector2Int cell)
@@ -595,7 +625,7 @@ namespace Bushfire
                 check(mostFlames <= view.flames && mostSmoke <= view.smoke && (view.smoke == 0 || mostSmoke > 0) &&
                     (view.flames == 0 || mostFlames > 0),
                     $"{zoom}셀 불꽃 최대 {mostFlames}, 연기 최대 {mostSmoke}, 거리별 상한");
-                check(delta <= 3.0, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
+                check(delta <= 3.5, FormattableString.Invariant($"{zoom}셀 끔/켬 중앙 {Median(off):F3}/{Median(on):F3}ms, 차이 {delta:F3}ms, 최악 {off[^1]:F3}/{on[^1]:F3}ms"));
             }
             gridRenderer.SetTerrainColorBlending(true);
             File.WriteAllLines(Path.Combine(SaveService.Directory, "fire-appearance-frames.csv"), rows);

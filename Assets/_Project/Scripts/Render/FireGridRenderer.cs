@@ -536,7 +536,7 @@ namespace Bushfire.Render
                         renderedWetScale[index] = wetScale;
                         lastFlameAt[index] = now;
                         fireEffects.AddCell(x, y, simConfig.GradeOf(intensity), cell.fuel,
-                            renderedFlameStrength[index], renderedWetScale[index]);
+                            renderedFlameStrength[index], renderedWetScale[index], treeLibrary);
                     }
                     if (inFireView && steam > 0f)
                         fireEffects.AddVapor(x, y, steam, true);

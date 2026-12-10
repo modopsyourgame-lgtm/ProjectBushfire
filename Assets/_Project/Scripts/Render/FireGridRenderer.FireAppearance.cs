@@ -52,6 +52,7 @@ namespace Bushfire.Render
                     fireGroundMaterial.SetColor("_Ember", palette.EmberColor);
                     fireGroundMaterial.SetColor("_Char", palette.CharColor);
                     fireGroundMaterial.SetColor("_GlowColor", palette.FireEdgeColor);
+                    fireGroundMaterial.SetTexture("_BedNoise", fireEffects.Region.BedNoise);
                 }
             }
             if (fireGroundPixels != null) Array.Clear(fireGroundPixels, 0, fireGroundPixels.Length);
@@ -101,6 +102,8 @@ namespace Bushfire.Render
         private void DrawFireGround()
         {
             using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
+            fireGroundMaterial.SetVector("_BedClock",
+                new Vector4(Time.unscaledTime, fireEffects.Tier == FireEffects.Detail.Distant ? 1f : 0f, 0f, 0f));
             fireGroundMask.SetPixels32(fireGroundPixels);
             fireGroundMask.Apply(false);
             var parameters = new RenderParams(fireGroundMaterial)

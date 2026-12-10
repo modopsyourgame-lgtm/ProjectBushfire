@@ -175,6 +175,7 @@ namespace Bushfire.Render
         }
 
         private readonly FireVolumes volumes = new(MaxFlames);
+        internal FireRegionSurface Region { get; } = new();
         private readonly SmokeSource[] smokeSources = new SmokeSource[MaxSmokeStrands + SmokeCullSpare];
         private MaterialPropertyBlock smokeProperties;
         private readonly FireLight[] lights = new FireLight[MaxLights];
@@ -316,6 +317,7 @@ namespace Bushfire.Render
                 smokeGrid = null;
                 smokeSourceCount = 0;
                 CollectSmokeSources = false;
+                Region.Reset();
             }
         }
 
@@ -347,6 +349,10 @@ namespace Bushfire.Render
             smokeUp = Vector3.Cross(cameraForward, cameraRight);
             GeometryUtility.CalculateFrustumPlanes(camera, frustum);
             Tier = LayerOf(zoomCells);
+            if (Tier != Detail.Overview)
+                Region.Begin(grid.Width, grid.Height, Tier == Detail.Close ? 4 : Tier == Detail.Tactical ? 3 : 2,
+                    cameraGridPosition, timeSeconds);
+            else Region.Reset();
             (groupStride, flameBudget, smokeLimit) = Tier switch
             {
                 Detail.Close => (1, MaxFlames, MaxSmokeStrands),
@@ -398,9 +404,18 @@ namespace Bushfire.Render
             smokeSourceCount = Mathf.Min(smokeSourceCount + 1, capacity);
         }
 
-        internal void AddCell(int x, int y, FireIntensityGrade grade, FuelType fuel, float normalizedStrength, float wetScale)
+        internal void AddCell(int x, int y, FireIntensityGrade grade, FuelType fuel, float normalizedStrength, float wetScale,
+                              TreeLibrary treeLibrary)
         {
             if (camera == null || Tier == Detail.Overview) return;
+
+            if (Region.Collecting)
+            {
+                TreeKind kind = treeLibrary?.KindFor(fuel);
+                float canopy = kind != null && kind.treesPerCell > 0 ? kind.heightMeters * .8f : 0f;
+                float flame = PillarSize(normalizedStrength, kind).y * cellSize * wetScale;
+                Region.AddCell(new Vector2Int(x, y), canopy + flame, canopy + flame * .28f);
+            }
 
             if (groupStride > 1)
             {
@@ -441,6 +456,7 @@ namespace Bushfire.Render
 
             // The very first normal frame may have no fire. Submit a tiny transparent quad with
             // the same layout, pass and blend state to give the graphics driver an early draw.
+            Region.Draw(camera, layer, flameLight, flameEdge, seconds, surfaceAt);
             DrawSmokeStrands(surfaceAt);
             if (candidates.Count == 0 && vapors.Count == 0 && billboards.Count == 0)
             {
@@ -539,7 +555,9 @@ namespace Bushfire.Render
             Vector3 center = source + Vector3.up * (height * .5f);
             if (!SphereVisible(center, .62f * Mathf.Sqrt(width * width + height * height))) return;
 
-            volumes.Add(source, width, height);
+            // Isolated ignitions have a solid tongue. Connected cells use the region curtains.
+            // These samples also retain a conservative raised-fire bound for unit outlines.
+            if (!Region.HasNeighbor(cell.Cell)) volumes.Add(source, width, height);
             var volume = new Billboard(cell.Grade, false, source, center, cameraRight, Vector3.up,
                 cell.Cell, width, height, 1f, flameLight, seed, phase, Vector3.zero,
                 Vector3.Dot(cameraForward, center - cameraPosition), isVolume: true);
@@ -766,6 +784,7 @@ namespace Bushfire.Render
         public void Dispose()
         {
             volumes.Dispose();
+            Region.Dispose();
             ClearFrame();
             if (mesh != null)
             {
