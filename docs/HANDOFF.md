@@ -34,7 +34,7 @@
 ## 1. 지금 상태 (2026-12-10 · 갱신하는 칸)
 
 - 다듬기 1차 [PR #14](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/14)는 2026-12-10 KST에 main `ea98e0e`로 머지됐다. 사용자가 체크박스와 버튼 색, 카드 글자, Shift 선택, 부드러운 땅과 연료 구분을 확인했다.
-- `codex/fire-smoke-split` · 8이웃 불을 이어진 영역으로 바꾸고 독립 연기는 더 짙고 굵고 높게 표시한다. 연기 속 유닛 윤곽선 검사를 통과했다. 38,083셀 표시 추가 비용의 확대별 3회 중앙값 중 최고는 2.338ms였다. Windows 실행기 자연 발화 5회 최장은 23.222ms였다. 셀 동일성과 형식 4 저장 왕복을 확인했다. [측정과 전후 캡처](validation/FIRE_APPEARANCE.md)
+- [PR #15](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/15) 초안 · `codex/fire-smoke-split` → main · 8이웃 불을 이어진 영역으로 바꾸고 독립 연기는 더 짙고 굵고 높게 표시한다. 연기 속 유닛 윤곽선 검사를 통과했다. 38,083셀 표시 추가 비용의 확대별 3회 중앙값 중 최고는 2.338ms였다. Windows 실행기 자연 발화 5회 최장은 23.222ms였다. 셀 동일성과 형식 4 저장 왕복을 확인했다. [측정과 전후 캡처](validation/FIRE_APPEARANCE.md)
 - 22대 가림의 1.5ms 상한은 2026-12-10 사용자 결정으로 폐지했다. 가림 검사는 동작과 비용을 계속 기록한다.
 - 확인용 실행기는 `Builds/WindowsFireRegion_6000.3.21/GarageQuickCheck/GarageQuickCheck.cmd`다. 숲·관목·초지 경계 (128, 93)의 2,067셀 화재가 일시정지로 열린다. Space로 재개하고, 실행기에 `ignition`을 붙이면 발화 대기부터 확인할 수 있다.
 
