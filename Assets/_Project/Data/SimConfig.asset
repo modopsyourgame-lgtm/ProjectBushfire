@@ -279,7 +279,6 @@ MonoBehaviour:
   villageWaterTankCost: 4000
   sprinklerLimit: 8
   villageWaterTankLimit: 4
-  villageFacilityDistance: 4
   sprinklerRadius: 3
   sprinklerMoistureFloor: 60
   crewWorkRadiusCells: 1.5

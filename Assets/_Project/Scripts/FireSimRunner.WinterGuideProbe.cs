@@ -168,7 +168,8 @@ namespace Bushfire
                     "시설 탭을 열면 설치와 건너뛰기가 가능하고 진행이 저장된다");
 
                 const VillageFacilityKind sprinkler = VillageFacilityKind.Sprinkler;
-                Vector2Int site = cells.First(cell => session.VillageFacilityRefusal(sprinkler, cell) == null);
+                Vector2Int site = cells.OrderBy(cell => (cell - unitManager.Station.Cell).sqrMagnitude)
+                    .First(cell => session.VillageFacilityRefusal(sprinkler, cell) == null);
                 int installedBefore = session.VillageFacilityCount(sprinkler);
                 float beforeInstallation = profile.Points;
                 int cost = session.VillageFacilityCost(sprinkler);

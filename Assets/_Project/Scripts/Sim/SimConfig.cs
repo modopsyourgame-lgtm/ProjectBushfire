@@ -1286,7 +1286,6 @@ namespace Bushfire.Sim
         [SerializeField, Min(0)] private int villageWaterTankCost = 4000;
         [SerializeField, Min(0)] private int sprinklerLimit = 8;
         [SerializeField, Min(0)] private int villageWaterTankLimit = 4;
-        [SerializeField, Min(1)] private int villageFacilityDistance = 4;
         [SerializeField, Min(1)] private int sprinklerRadius = 3;
         [SerializeField, Range(0f, 100f)] private float sprinklerMoistureFloor = 60f;
 
@@ -1572,7 +1571,6 @@ namespace Bushfire.Sim
         public int VillageWaterTankCost => Mathf.Max(0, villageWaterTankCost);
         public int SprinklerLimit => Mathf.Max(0, sprinklerLimit);
         public int VillageWaterTankLimit => Mathf.Max(0, villageWaterTankLimit);
-        public int VillageFacilityDistance => Mathf.Max(1, villageFacilityDistance);
         public int SprinklerRadius => Mathf.Max(1, sprinklerRadius);
         public float SprinklerMoistureFloor => Mathf.Clamp(sprinklerMoistureFloor, 0f, 100f);
         public float CrewWorkRadiusCells => crewWorkRadiusCells;

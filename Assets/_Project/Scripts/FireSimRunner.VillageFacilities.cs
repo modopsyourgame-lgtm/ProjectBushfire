@@ -40,7 +40,7 @@ namespace Bushfire
             SetHudOrder(HudOrder.None);
             villageFacilityPlacement = kind;
             villagePlacementRefusal = null;
-            ShowShellToast("마을 근처의 설치 위치를 고르세요. Esc로 취소.");
+            ShowShellToast("시설을 놓을 빈 땅을 고르세요. Esc로 취소.");
         }
 
         private void HandleVillageFacilityPlacement(Mouse mouse, bool onGround, Vector2Int cell)

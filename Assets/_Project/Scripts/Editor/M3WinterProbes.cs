@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -219,6 +220,7 @@ namespace Bushfire.EditorTools
             ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             using var game = new GameSession(config, catalog, 73451);
             using var baseline = new GameSession(config, catalog, 73451);
+            using var placement = new GameSession(config, catalog, 73451, stationStorage: true, airBases: true);
             try
             {
                 FireGrid grid = game.Grid;
@@ -234,6 +236,22 @@ namespace Bushfire.EditorTools
                 bool Flammable(Vector2Int cell) => grid.InBounds(cell.x, cell.y) &&
                     FireGrid.IsCellFlammable(grid.GetCell(cell.x, cell.y));
 
+                Vector2Int[] buildings = cells.Where(c => grid.GetCell(c.x, c.y).fuel == config.BuildingFuel).ToArray();
+                Vector2Int[] farSites = cells.Where(c => Flammable(c) && buildings.All(b => (b - c).sqrMagnitude > 16))
+                    .Take(40).ToArray();
+                placement.Grid.Quiet = true;
+                placement.Profile.Earn(100000f);
+                placement.Mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+                Require(placement.Advance(step) == CalendarStep.EnterOffSeason, "먼 시설 검사용 겨울 진입");
+                bool AwayFromBase(Vector2Int c) => (c - placement.Units.Station.Cell).sqrMagnitude > 100 &&
+                    placement.GarageSites.All(site => !site.GarageFootprint.Contains(c) && !site.AccessPath.Contains(c)) &&
+                    placement.AirSites.All(site => !site.AirFootprint.Contains(c));
+                Vector2Int farSprinkler = farSites.First(AwayFromBase);
+                Vector2Int farTank = farSites.First(c => c != farSprinkler && AwayFromBase(c));
+                Require(placement.TryInstallVillageFacility(sprinkler, farSprinkler, out _) &&
+                    placement.TryInstallVillageFacility(tank, farTank, out _) && placement.Profile.Points == 93000f,
+                    "모든 건물에서 4칸을 넘는 빈 땅에 두 시설을 각각 설치하고 가격 한 번 차감");
+
                 game.Profile.Earn(100000f);
                 Require(!game.TryInstallVillageFacility(sprinkler, game.Units.Station.Cell, out string seasonal) &&
                     seasonal.Contains("겨울"), "여름 시설 설치 거부");
@@ -245,14 +263,46 @@ namespace Bushfire.EditorTools
                     (cells.First(c => grid.IsRoad(c.x, c.y)), "도로"),
                     (cells.First(c => grid.IsWater(c.x, c.y)), "물"),
                     (new Vector2Int(-1, 0), "지도"),
-                    (cells.First(c => game.VillageFacilityRefusal(sprinkler, c)?.Contains("4칸") == true), "4칸"),
+                    (farTank, "시설"),
+                    (placement.Units.Station.Cell, "도로"),
                 };
+                bool Bare(Vector2Int c) => grid.InBounds(c.x, c.y) && !grid.IsRoad(c.x, c.y) &&
+                    !grid.IsWater(c.x, c.y) && grid.GetCell(c.x, c.y).fuel != config.BuildingFuel;
+                Vector2Int BareCell(RectInt footprint)
+                {
+                    foreach (Vector2Int c in footprint.allPositionsWithin)
+                        if (Bare(c)) return c;
+                    throw new InvalidOperationException("기지 검사용 빈 셀이 없다.");
+                }
+                FireStation garage = placement.GarageSites.First(site => site.HasGarageFootprint);
+                Vector2Int headquarters = placement.Units.Station.Cell;
+                var baseCells = new List<Vector2Int> { BareCell(garage.GarageFootprint) };
+                baseCells.AddRange(placement.AirSites.Select(site => BareCell(site.AirFootprint)));
+                Vector2Int headquartersGround = BareCell(new RectInt(headquarters.x - 4, headquarters.y - 4, 9, 9));
+                Vector2Int garageEntrance = placement.GarageSites.SelectMany(site => site.AccessPath).First(Bare);
+                foreach (VillageFacilityKind kind in new[] { sprinkler, tank })
+                {
+                    foreach (Vector2Int site in baseCells)
+                        Require(!placement.TryInstallVillageFacility(kind, site, out string refusal) && refusal.Contains("기지"),
+                            $"{kind} 인수 전에도 기지 면적 설치 거부 {site}");
+                    Require(!placement.TryInstallVillageFacility(kind, headquartersGround, out string headquartersReason) &&
+                        headquartersReason.Contains("본부"), $"{kind} 본부 테두리 안의 빈 땅 설치 거부");
+                    Require(!placement.TryInstallVillageFacility(kind, garageEntrance, out string accessReason) &&
+                        accessReason.Contains("진입로"), $"{kind} 차고 진입로 설치 거부");
+                    Require(!placement.TryInstallVillageFacility(kind, farSprinkler, out string overlapReason) &&
+                        overlapReason.Contains("시설"), $"{kind} 미리 설치한 시설 자리 거부");
+                }
+                Require(placement.VillageFacilities.Count == 2 && placement.Profile.Points == 93000f, "거부된 설치는 결제하지 않는다");
+                foreach (VillageFacilityKind kind in new[] { sprinkler, tank })
                 foreach (var (cell, word) in forbidden)
-                    Require(!game.TryInstallVillageFacility(sprinkler, cell, out string reason) && reason.Contains(word),
-                        $"시설 금지 위치 안내 {word}");
+                    Require(!placement.TryInstallVillageFacility(kind, cell, out string reason) && reason.Contains(word),
+                        $"{kind} 시설 금지 위치 안내 {word}");
+
+                // 같은 셀에서 기존 살수 효과를 비교한다.
+                bool FormerVillageSite(Vector2Int cell) => buildings.Any(building => (building - cell).sqrMagnitude <= 16);
 
                 Vector2Int sprinklerCell = cells.First(c => Flammable(c) && Flammable(c + Vector2Int.right * 3) &&
-                    Flammable(c + Vector2Int.right * 4) && game.VillageFacilityRefusal(sprinkler, c) == null);
+                    Flammable(c + Vector2Int.right * 4) && FormerVillageSite(c) && game.VillageFacilityRefusal(sprinkler, c) == null);
                 Vector2Int inside = sprinklerCell + Vector2Int.right * 3;
                 Vector2Int outside = sprinklerCell + Vector2Int.right * 4;
                 Vector2Int tankCell = cells.First(c => c != sprinklerCell && game.VillageFacilityRefusal(tank, c) == null &&
@@ -302,7 +352,7 @@ namespace Bushfire.EditorTools
                 }
                 Require(game.VillageFacilityCount(sprinkler) == 8 && game.VillageFacilityCount(tank) == 4 &&
                     game.Profile.Points == 60000f, "8개·4개 상한과 포인트 일치");
-                Debug.Log($"[마을 시설] ✔ 위치·비용·상한·급수·계절 지속 · 90시뮬초 착화 누계 {untreatedIgnitions} → {protectedIgnitions}");
+                Debug.Log($"[마을 시설] ✔ 원거리 두 시설·도로·물·건물·기지·중복 거부·비용·상한·급수·계절 지속 · 90시뮬초 착화 누계 {untreatedIgnitions} → {protectedIgnitions}");
             }
             finally { UnityEngine.Object.DestroyImmediate(config); }
         }
