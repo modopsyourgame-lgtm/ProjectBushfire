@@ -469,7 +469,7 @@ namespace Bushfire
 
         private void ReportUnitOrder(string message)
         {
-            if (string.IsNullOrEmpty(message)) return;
+            if (string.IsNullOrEmpty(message) || message == GameSession.LockedRegionMessage) return;
             Debug.Log($"[명령] {message}");
             NotifyCommandIssued();
         }
@@ -484,6 +484,7 @@ namespace Bushfire
 
         private string OrderGroundPoint(Vector2Int cell, bool useRoads)
         {
+            if (session.IsRegionLocked(cell)) return RefuseLockedRegion();
             string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck);
             if (dispatchedTruck) AdvanceTutorial(TutorialStep.Dispatch);
             return message;
@@ -492,6 +493,8 @@ namespace Bushfire
         private string OrderFieldLine(HudOrder order, Vector2 from, Vector2 to)
         {
             var line = LineCells(ToCell(from), ToCell(to));
+            foreach (Vector2Int cell in line)
+                if (session.IsRegionLocked(cell)) return RefuseLockedRegion();
             if (order == HudOrder.Firebreak)
             {
                 string result = unitManager.CommandFirebreak(line);
@@ -624,6 +627,11 @@ namespace Bushfire
         {
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
+            if (session.IsStationRegionLocked(station))
+            {
+                RefuseLockedRegion();
+                return false;
+            }
             truck.OrderReturnToStation(grid, config);
             return true;
         }
@@ -631,11 +639,23 @@ namespace Bushfire
         private void ReturnHudSelection()
         {
             bool issued = false, airIssued = false;
+            bool aHomeIsLocked = false;
             foreach (Unit unit in unitManager.Selected)
-                if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
-                else if (unit is Aircraft aircraft) airIssued |= ReturnStationAircraft(aircraft);
+            {
+                if (unit is FireTruck truck)
+                {
+                    aHomeIsLocked |= session.IsStationRegionLocked(truck.StorageStation);
+                    issued |= ReturnHudTruck(truck);
+                }
+                else if (unit is Aircraft aircraft)
+                {
+                    aHomeIsLocked |= session.IsStationRegionLocked(aircraft.HomeStation);
+                    airIssued |= ReturnStationAircraft(aircraft);
+                }
+            }
             if (airIssued) ReportUnitOrder("소속 기지로 복귀");
             else if (issued) ReportUnitOrder("소방서로 복귀");
+            else if (aHomeIsLocked) RefuseLockedRegion();
             else if (HasSelectedStationAircraft()) ShowShellToast("돌아갈 항공기가 없습니다");
             else ShowShellToast("돌아갈 소방차가 없습니다");
         }

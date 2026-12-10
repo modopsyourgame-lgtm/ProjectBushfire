@@ -35,8 +35,8 @@ namespace Bushfire
             "불똥이 새 불을 냈어요. 바람이 향하는 쪽을 조심하세요.",
             "장비를 잃었어요. 위험하면 X로 긴급 이탈하세요.",
             "마을이 타고 있어요. 방화선을 긋거나 겨울에 스프링클러를 설치하세요.",
-            "헬기는 헬기장, 비행기는 활주로가 필요해요. 상점 '기지' 탭에서 구하세요.",
-            "포인트가 모였어요. 상점 '기지' 탭에서 출동할 기지를 늘릴 수 있어요.",
+            "헬기는 헬기장, 비행기는 활주로가 필요해요. 상점 '기지' 탭에서 인수하세요.",
+            "포인트가 모였어요. 상점 '기지' 탭에서 소방서를 인수해 출동 기지를 늘리세요.",
         };
 
         private TutorialStep tutorialStep;
@@ -44,7 +44,8 @@ namespace Bushfire
         private bool tutorialSuppressedCell;
         private bool TutorialSystemsEnabled => selfTestMode == null || selfTestMode is "m3-tutorial" or "m3-shots" or "winter-guide";
         private bool TutorialIgnitionAlert => tutorialStep == TutorialStep.FireLocation && mission.MissionIndex == 0;
-        private bool GuidanceVisible => UsesFieldHud && !ShellBlocksGame && TutorialSystemsEnabled && selfTestMode != "m3-shots";
+        private bool GuidanceVisible => UsesFieldHud && !ShellBlocksGame &&
+            (selfTestMode == "region-unlocks" || (TutorialSystemsEnabled && selfTestMode != "m3-shots"));
         private bool TutorialStepVisible => tutorialStep switch
         {
             TutorialStep.FireLocation => mission.Phase == MissionPhase.Active && mission.MissionIndex == 0,

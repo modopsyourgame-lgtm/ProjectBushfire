@@ -62,9 +62,16 @@ namespace Bushfire.Game
         /// </summary>
         public event Action<CheckpointReason> Checkpoint;
 
-        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false, bool airBases = false)
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false,
+            bool airBases = false) : this(config, catalog, ignitionSeed, stationStorage, airBases, regionUnlocks: false)
+        {
+        }
+
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage,
+            bool airBases, bool regionUnlocks)
         {
             this.stationStorage = stationStorage;
+            this.regionUnlocks = regionUnlocks;
             UsesAirBases = airBases;
             Config = config;
             Catalog = catalog;
@@ -73,6 +80,7 @@ namespace Bushfire.Game
             Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
+            if (regionUnlocks) ResetRegionProgress(BuildRegionLayout(Grid, Config, Units));
         }
 
         // ── 한 틱 ──────────────────────────────────────────────────
@@ -173,6 +181,16 @@ namespace Bushfire.Game
                 return removed > 0;
             }
 
+            if (OpenRegionMask != RegionLayout.AllOpenMask)
+            {
+                foreach (Vector2Int cell in cells)
+                {
+                    if (!IsRegionLocked(cell)) continue;
+                    message = LockedRegionMessage;
+                    return false;
+                }
+            }
+
             var assigned = new HashSet<Vector2Int>();
             foreach (CrewSquad crew in Units.Crews)
             {
@@ -258,6 +276,7 @@ namespace Bushfire.Game
             IgnitionSeed = newIgnitionSeed;
             Mission = new Mission(Config, newIgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             RebuildForNewFire();
+            if (regionUnlocks) ResetRegionProgress(BuildRegionLayout(Grid, Config, Units));
         }
 
         /// <summary>
@@ -329,6 +348,11 @@ namespace Bushfire.Game
                 message = "지도에 표시된 소방서를 선택해 주세요.";
                 return false;
             }
+            if (IsStationRegionLocked(site))
+            {
+                message = LockedRegionMessage;
+                return false;
+            }
             if (!site.HasGarageAccess)
             {
                 message = "이 소방서는 차고 출입로를 확보할 수 없습니다.";
@@ -336,6 +360,7 @@ namespace Bushfire.Game
             }
 
             if (!Profile.TryBuyGarage(entrance, out message)) return false;
+            UpdateRegionUnlocks(announce: true);
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
@@ -357,6 +382,11 @@ namespace Bushfire.Game
                 message = "지도에 표시된 항공 기지를 선택해 주세요.";
                 return false;
             }
+            if (IsStationRegionLocked(site))
+            {
+                message = LockedRegionMessage;
+                return false;
+            }
             if (!Profile.TryBuyAirStation(site, out message)) return false;
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
@@ -366,6 +396,7 @@ namespace Bushfire.Game
         {
             if (!CanManageStations(out message, allowDuringSeason: true) ||
                 !Profile.TryBuyAircraft(kind, station, AirSites, out message)) return false;
+            UpdateRegionUnlocks(announce: true);
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
@@ -493,6 +524,7 @@ namespace Bushfire.Game
             // 먼저 별도 후보 지도를 재생성/검증한다. 실패한 이어하기가 지금 상태를 지우지 않게 한다.
             SimConfig candidateConfig = UnityEngine.Object.Instantiate(Config);
             FireGrid candidate;
+            RegionLayout candidateRegions = null;
             try
             {
                 candidateConfig.RestoreWorldIdentity(snapshot.world.mapSeed, snapshot.world.gridWidth, snapshot.world.gridHeight);
@@ -503,6 +535,8 @@ namespace Bushfire.Game
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
                 ValidateAirBases(snapshot.profile, candidate, candidateConfig);
                 ValidateStations(snapshot.profile, candidate, candidateConfig);
+                if (regionUnlocks)
+                    candidateRegions = BuildRegionLayout(candidate, candidateConfig, new UnitManager(candidate, candidateConfig));
             }
             catch
             {
@@ -538,6 +572,7 @@ namespace Bushfire.Game
                 }
             }
             RebuildForNewFire();
+            if (regionUnlocks) ResetRegionProgress(candidateRegions);
             RestoreWinterPreparation(snapshot.winter);
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             if (UsesAirBases)

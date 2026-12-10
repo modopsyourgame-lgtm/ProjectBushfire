@@ -113,9 +113,9 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks");
         private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
-            (selfTestMode is null or "m3-shots" or "station-acquisition");
+            (selfTestMode is null or "m3-shots" or "station-acquisition" or "region-unlocks");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -298,10 +298,12 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "m3-shots" or "station-acquisition" or "village-traffic"));
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks"),
+                regionUnlocks: performanceLabel == null && (selfTestMode is null or "region-unlocks"));
             // 게임은 정산이 방치 계산을 기다리지 않는다 — 「계산 중」으로 넘어가고 끝나면 확정한다(2026-12-10).
             session.DeferSettlements = true;
             session.FleetPlaced += OnFleetPlaced;
+            session.RegionUnlocked += OnRegionUnlocked;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 
@@ -660,9 +662,10 @@ namespace Bushfire
             gridRenderer.SetStationSites(showExisting ? session.GarageSites : null,
                 (showExisting && session.UsesAirBases) || profile.HasAirStations ? session.AirSites : null, profile);
             bool showTraffic = performanceLabel == null && UsesFieldHud && !ShellBlocksGame &&
-                !villageTrafficProbeOff && (selfTestMode is null or "village-traffic");
+                !villageTrafficProbeOff && (selfTestMode is null or "village-traffic" or "region-unlocks");
             gridRenderer.SetVillageTraffic(showTraffic ? unitManager.Station : null,
                 showTraffic ? session.StationSites : null);
+            gridRenderer.SetRegions(session.Regions, session.OpenRegionMask);
         }
 
         private void AdvanceSimulation(float realSeconds)
@@ -1248,6 +1251,7 @@ namespace Bushfire
 
         private string StationAcquisitionLabel(FireStation site)
         {
+            if (session.IsStationRegionLocked(site)) return "구역 잠김";
             if (site is { Kind: StationKind.Garage, HasGarageAccess: false }) return "출입로 없음";
             int price = profile.PriceOf(site.FacilityItem);
             return price >= 0 ? $"인수 가능 · {price:N0}점" : "인수 불가";
@@ -1285,9 +1289,10 @@ namespace Bushfire
                 if (GUILayout.Button("위치 보기", GUILayout.Width(100f))) FocusOnGarage(sites[candidate]);
                 if (station == 0)
                 {
-                    using (new GuiEnabledScope(sites[candidate].HasGarageAccess && price >= 0 && profile.Points >= price))
+                    bool locked = session.IsStationRegionLocked(sites[candidate]);
+                    using (new GuiEnabledScope(!locked && sites[candidate].HasGarageAccess && price >= 0 && profile.Points >= price))
                     {
-                        string text = price >= 0 ? $"{price:N0}점 인수" : "인수 불가";
+                        string text = locked ? "구역 잠김" : price >= 0 ? $"{price:N0}점 인수" : "인수 불가";
                         if (GUILayout.Button(text, GUILayout.Width(112f))) BuyGarageFromPanel(entrance);
                     }
                 }
@@ -2783,8 +2788,13 @@ namespace Bushfire
 
                 if (onGround && mouse.leftButton.wasPressedThisFrame)
                 {
-                    Debug.Log($"[명령] {unitManager.CommandSpray(grid, ToCell(point))}");
-                    NotifyCommandIssued();
+                    Vector2Int cell = ToCell(point);
+                    if (session.IsRegionLocked(cell)) RefuseLockedRegion();
+                    else
+                    {
+                        Debug.Log($"[명령] {unitManager.CommandSpray(grid, cell)}");
+                        NotifyCommandIssued();
+                    }
                     // 조준은 유지된다. 연속 살수를 하려고 A를 다시 누르지 않아도 된다.
                 }
 
@@ -2981,13 +2991,15 @@ namespace Bushfire
             if ((unitManager.HasTruckSelected || HasSelectedStationAircraft()) &&
                 TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station))
             {
+                if (session.IsStationRegionLocked(station)) return RefuseLockedRegion();
                 if (station.IsAirStation) return ReturnSelectedAircraftTo(station);
                 if (unitManager.HasTruckSelected) return ReturnSelectedTrucks(station);
                 return "항공기는 소속 항공 기지에만 귀소할 수 있습니다.";
             }
 
             string message = OrderGroundPoint(ToCell(point), useRoads);
-            if (!fromStationCard || !unitManager.HasLineAircraftSelected) return message;
+            if (!fromStationCard || !unitManager.HasLineAircraftSelected || message == GameSession.LockedRegionMessage)
+                return message;
 
             // 고정익 카드의 지점 명령은 기존 투하 경로에 클릭한 한 셀을 넘긴다.
             string aerial = OrderFieldLine(HudOrder.AerialLine, point, point);
@@ -3181,6 +3193,11 @@ namespace Bushfire
 
         private void AssignGarageSelection(FireStation site)
         {
+            if (session.IsStationRegionLocked(site))
+            {
+                shopMessage = RefuseLockedRegion();
+                return;
+            }
             int station = profile.GarageIndexAt(site.Cell);
             if (station > 0)
             {

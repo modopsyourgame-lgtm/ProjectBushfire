@@ -47,9 +47,10 @@ namespace Bushfire
             {
                 if (GuidanceChecklist != null || GuidanceInstruction != null)
                     height = 418f;
-                else if (GuidanceTipMask != 0)
+                else
                 {
-                    height += HudLine;
+                    height += regionGuidance.Count * 70f;
+                    if (GuidanceTipMask != 0) height += HudLine;
                     for (int i = 0; i < SituationTipText.Length; i++)
                         if ((GuidanceTipMask & (1 << i)) != 0) height += 70f;
                     height = Mathf.Min(418f, height);
@@ -125,6 +126,8 @@ namespace Bushfire
             }
 
             if (!string.IsNullOrEmpty(instruction)) AddRow(instruction, emphasized: true);
+            foreach (int region in regionGuidance)
+                AddRow($"구역 {region} · {RegionUnlockGuidance}", emphasized: true);
             if (checklist != null)
             {
                 int current = GuidanceCurrentStep;

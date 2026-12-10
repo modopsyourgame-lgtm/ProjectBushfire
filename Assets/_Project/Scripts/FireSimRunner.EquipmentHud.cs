@@ -179,8 +179,9 @@ namespace Bushfire
             DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "인수 완료" : BuyStatus(item));
 
             int price = profile.PriceOf(item.kind);
+            bool locked = site != null && !bought && session.IsStationRegionLocked(site);
             bool blockedGarage = site is { Kind: StationKind.Garage, HasGarageAccess: false };
-            bool available = price >= 0 && price <= profile.Points && !bought && !blockedGarage;
+            bool available = price >= 0 && price <= profile.Points && !bought && !blockedGarage && !locked;
             Rect actions = HudRow(body, HudLine * 5 - 2f, 24f);
             if (site != null && HudButton(HudColumn(actions, 0, 2), "위치 보기"))
             {
@@ -190,7 +191,7 @@ namespace Bushfire
             Rect purchase = site == null ? actions : HudColumn(actions, 1, 2);
             bool firstAircraftAttempt = site == null && PlayerProfile.IsAircraftItem(item.kind) &&
                 TutorialSystemsEnabled && !UserSettings.Current.disableTips && !SituationTipSeen(SituationTip.AircraftPurchase);
-            string action = site == null ? "구매" : blockedGarage ? "출입로 없음" : "인수";
+            string action = site == null ? "구매" : locked ? "구역 잠김" : blockedGarage ? "출입로 없음" : "인수";
             if (HudButton(purchase, action, available || firstAircraftAttempt))
             {
                 if (site is { IsAirStation: true }) { session.TryBuyAirStation(siteId, out shopMessage); shopMessage = Retime(shopMessage); }
