@@ -109,6 +109,7 @@ namespace Bushfire
             };
             RefreshTitleSave();
 
+            if (OpenM3Launch()) return;
             OpenGarageCheck();
             OpenM3Check();
             SelfTestStart();   // -m1selftest가 있을 때만
@@ -626,7 +627,7 @@ namespace Bushfire
 
         // ── 새 게임 · 이어하기 · 저장 ──────────────────────────────
 
-        private void StartNewGame()
+        private void StartNewGame(bool saveOnStart = true)
         {
             CancelVillageFacilityPlacement();
             ClearIncidentMessages();
@@ -639,10 +640,10 @@ namespace Bushfire
             SyncRenderAfterRebuild();
             ApplyDefaultSpeed();
 
-            autoSaver.Enabled = true;
+            autoSaver.Enabled = saveOnStart;
             shellMode = ShellMode.Playing;
             BeginTutorial();
-            session.NotifyCheckpoint(CheckpointReason.Calendar);   // 첫 저장 — 새 게임이 이전 저장을 덮어쓴다
+            if (saveOnStart) session.NotifyCheckpoint(CheckpointReason.Calendar);
 
             Debug.Log($"[새 게임] 지도 시드 {config.Seed} · 발화 시드 {IgnitionSeed}");
         }

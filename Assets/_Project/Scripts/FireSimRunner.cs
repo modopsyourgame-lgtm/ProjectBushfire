@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions" or "village-traffic-identity");
         private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
             (selfTestMode is null or "m3-shots" or "station-acquisition" or "region-unlocks");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
@@ -662,7 +662,7 @@ namespace Bushfire
             gridRenderer.SetStationSites(showExisting ? session.GarageSites : null,
                 (showExisting && session.UsesAirBases) || profile.HasAirStations ? session.AirSites : null, profile);
             bool showTraffic = performanceLabel == null && UsesFieldHud && !ShellBlocksGame &&
-                !villageTrafficProbeOff && (selfTestMode is null or "village-traffic" or "region-unlocks");
+                !villageTrafficProbeOff && (selfTestMode is null or "village-traffic" or "region-unlocks" or "village-traffic-identity");
             gridRenderer.SetVillageTraffic(showTraffic ? unitManager.Station : null,
                 showTraffic ? session.StationSites : null);
             gridRenderer.SetRegions(session.Regions, session.OpenRegionMask);

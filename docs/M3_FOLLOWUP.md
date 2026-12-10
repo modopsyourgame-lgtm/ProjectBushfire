@@ -98,3 +98,55 @@ Windows의 기지 인수 검사는 1280×720과 1440×900에서 인수 전후 �
 최대 줌 아웃에서 소방차 몸통 중심은 아이콘의 아래쪽 경계에 놓인다. 기존 사각형 판정은 그 경계를 빼서 1280×720·1440×900에서 같은 화면 좌표의 대원 아이콘이 선택됐다. 표시된 소방차 아이콘 아래 경계와 물리 픽셀 반올림 0.5px를 클릭에 포함했다. 겹친 아이콘을 반복 클릭하면 기존처럼 차례로 선택된다.
 
 수정 전 Windows 검사에서 두 해상도의 일반 180° 클릭은 각각 4/5였다. 몸통·아이콘 좌표를 함께 기록한 25건 검사에서도 각각 24/25였고, 1920×1080은 25/25였다. 수정 후에는 1280×720·1440×900·1920×1080 각각 25/25이고, 이름표 분리와 겹친 아이콘 반복 선택도 통과했다. `Logs/M3Followup/09-fire-camera`의 `camera-diagnostic`, `camera-fixed`, `camera-legacy-icon`에 기록했다.
+
+## 10. 최종 검사와 실행기
+
+### Windows 실행기
+
+`Launchers/M3`의 세 실행기를 `ProjectBushfire.exe`와 같은 `Builds/WindowsM3Followup_6000.3.21` 폴더에서 실행한다. 각 실행기는 누를 때마다 해당 장면을 새로 준비한다. 실행기마다 설정과 저장이 `%LOCALAPPDATA%\ProjectBushfire\M3Followup` 아래의 별도 폴더에 기록된다.
+
+| 실행기 | 시작 상태 | 저장 폴더 |
+| --- | --- | --- |
+| `01-Tutorial.cmd` | 1년 차 여름 새 게임과 첫 불 안내 | `tutorial` |
+| `02-FirstWinter.cmd` | 일시정지한 1년 차 첫 겨울, 40,000점, 대원·불도저·소방차와 첫 겨울 안내 | `winter` |
+| `03-Region2.cmd` | 일시정지한 1년 차 여름, 소방서를 인수해 구역 2가 막 열린 상태 | `region` |
+
+Unity 6000.3.21f1 Windows 릴리스에서 실제 `.cmd` 세 개를 하나씩 실행해 시작 화면과 형식 6 체크포인트를 확인했다. 첫 겨울은 대원 1분대, 불도저 1대, 소방차 3대로 열렸고 여름 안내는 완료 처리되어 있었다. 겨울 안내의 「확인」을 누른 뒤 `Space`로 재개한다. 구역 실행기에서는 인수 뒤 구역 1·2와 해금 알림이 보였다. `Logs/M3Followup/10-final/launchers`에 모드별 검사 결과가 있다.
+
+### 에디터 회귀 검사
+
+Validate Assets를 포함해 69개 항목을 확인했다. 첫 회차가 시간 제한에 도달해 통과한 항목을 보존하고 나머지를 재개했다. 기존 화재 계보 프로브에서 집계기가 소방차 소실 로그를 실패로 분류했다. 두 화재 모두 실제로 발화 건수와 비화 합계가 각각 맞았고 계보 모순은 0건이었다. `Logs/M3Followup/10-final/editor/verified.txt`에 통과 집계를 남겼다.
+
+에디터에서 `FirePrototype`을 재생해 240프레임 동안 오류 0건을 확인했다. 도메인 리로드 켜기·끄기에서 에디터 자연 발화 3회가 모두 별도 비동기 작업으로 처리됐다. 기록은 `Logs/M3Followup/10-final/editor-play`에 있다.
+
+### 셀 동일성
+
+PR #17을 머지한 `main`의 `6eb1635`와 기능을 끈 후속 벤치 경로를 같은 시드·입력으로 비교했다. 일반 화재와 대형 화재를 각각 3,060틱 진행했다. 각 화재에서 10틱 간격 기록 306개와 최종 40,000셀의 필드 19개가 비트 단위로 일치했다. SHA-256과 원본 비교 파일은 `Logs/M3Followup/10-final/identity-bench`에 있다.
+
+최종 Windows 빌드에서도 마을 교통 끔·켬으로 동일한 발화를 64틱씩 진행했다. 차량과 보행자를 실제로 동시에 그린 활성 화재 프레임이 63개였다. 최종 시점을 포함한 7개 시점에서 40,000셀의 공개 필드 19개가 모두 비트 단위로 일치했다. `Logs/M3Followup/10-final/windows/village-traffic-identity`에 체크포인트 비교와 최종 SHA-256이 있다.
+
+같은 시야에서 교통 켜기·끄기를 각각 144프레임씩 측정했다. 켠 상태와 끈 상태의 중앙값은 7.17ms와 7.06ms, 95백분위는 8.11ms와 7.64ms였다. 상한, 원거리 숨김, 유닛 클릭, 겨울 이동, 화재 1.5셀 회피도 통과했다. `Logs/M3Followup/10-final/windows/village-traffic`에 결과와 두 계절의 캡처가 있다.
+
+### Windows 자연 발화 프레임
+
+1440×900 릴리스 창을 전면에 둔 상태에서 자연 발화 5회의 전후 2초를 측정했다. 가장 긴 프레임은 순서대로 23.566, 15.825, 12.927, 15.923, 16.744ms였다. 다섯 번 모두 50ms 이내였으며 포커스를 잃은 표본은 0개였다. 기존 발화 검사와 같은 시드·장비를 쓰고 구역 네 곳을 연 저장을 사용했다. 기록은 `Logs/M3Followup/10-final/natural/ignition/ignitions.csv`에 있다.
+
+별도 `settle-freeze` 검사에서 8배속 화재 6건의 확정 포인트를 각각 한 번 반영했다. 정산·확정 프레임은 최장 40.22ms였다. 같은 검사에서 집계한 다른 프레임은 중앙값 8.08ms, 최장 168.05ms였다. PR #17 완료 시 같은 검사의 다른 프레임 최장은 174.38ms였다. 기록은 `Logs/M3Followup/10-final/windows/settle-freeze`에 있다.
+
+### 겨울·안내·카메라와 저장 재검사
+
+최종 빌드에서 160게임분 겨울은 16배속으로 74.97초였다. 첫 불 안내 22항목과 첫 겨울 안내 29항목이 1280×720과 1920×1080에서 각각 통과했다. 180° 클릭은 1280×720·1440×900·1920×1080 각각 25/25였다. 같은 세 해상도에서 일반 카메라 검사도 각각 28항목 통과했다. 파일을 저장한 프로세스에서 43항목, 새 프로세스의 이어하기에서 12항목을 확인했다. 형식 5의 40,000점 겨울 파일을 여는 검사도 통과했다.
+
+Windows 자동 회귀 38회에서 검사 항목 901개가 통과했다. 1920×1080 시점 검사는 카메라 조건 144개에서 4,608프레임을 측정했다. 별도 Windows 실행에서는 영수증을 실제 버튼 입력으로 펼치고 접었다. `Logs/M3Followup/10-final/windows/results.csv`와 `receipt-ui/selftest_result.txt`에 그 결과가 있다. 점수·경제·난이도 밸런스 벤치는 요청에 따라 생략했다.
+
+### 확인용 캡처
+
+| 화면 | `Logs/M3Followup/10-final/windows` 아래 경로 |
+| --- | --- |
+| 눈 덮인 겨울과 여름 복귀 | `winter-look`의 `winter-snow.png`, `summer-restored.png` |
+| 안내 펼침·접힘·버튼 강조 | `winter-guide-1920x1080`의 `guide-winter-expanded.png`, `guide-collapsed.png`, `guide-button-spotlight.png` |
+| 계획 소각 버튼과 붓·범위 | `burn-tools`의 `burn-tools-brush.png`, `burn-tools-range.png` |
+| 기지 인수 전·후 | `station-acquisition`의 `*-before.png`, `*-after.png` |
+| 도로의 차와 마을의 사람 | `village-traffic`의 `village-traffic.png`, `village-traffic-winter.png` |
+| 잠긴 구역과 경계 | `region-unlocks`의 `region-boundary-locked.png`, `region-opened.png` |
+| 착화 전 표시 | `fire-transitions/fire-approaching-heat.png` |
