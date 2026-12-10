@@ -66,6 +66,7 @@ namespace Bushfire
 
         // 숫자키와 설정 화면의 배속 목록은 UserSettings 한 곳에서 정한다.
         private static readonly float[] timeScaleOptions = UserSettings.SpeedOptions;
+        private const float WinterFastForward = 16f;
 
         [Header("배속")]
         [Tooltip("이 배속 이상에서 명령을 내리면 자동으로 1x로 떨어진다. 0이면 끔.")]
@@ -112,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "m3-tutorial" or "m3-shots");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -197,6 +198,8 @@ namespace Bushfire
         private FirebreakPlan? firebreakPlan;
 
         private int timeScaleIndex;
+        private bool winterFastForwardSelected;
+        private bool InWinter => session?.Mission.Phase == MissionPhase.OffSeason;
         private bool paused;
         private float lastRightClickTime = -99f;
 
@@ -218,6 +221,7 @@ namespace Bushfire
 
                 // 정산 이어하기의 초기 정지는 지킨다. 재개한 정산 유예만 1배로 흐른다.
                 if (SpeedLocked) return 1f;
+                if (winterFastForwardSelected && InWinter) return WinterFastForward;
                 return timeScaleOptions[Mathf.Clamp(timeScaleIndex, 0, timeScaleOptions.Length - 1)];
             }
         }
@@ -616,12 +620,17 @@ namespace Bushfire
 
             if (!performanceRunning)
             {
+                TutorialStep before = tutorialStep;
+                Vector3 focusBefore = cameraFocus;
                 HandleKeys();
                 HandleMouse();
+                if (tutorialStep != TutorialStep.None && before == tutorialStep && focusBefore != cameraFocus)
+                    ObserveTutorialCameraMovement();
                 UpdateFollow();
             }
 
             AdvanceSimulation(Time.unscaledDeltaTime);
+            if (!ShellBlocksGame && !performanceRunning) ObserveTutorialFire();
 
             using (LongFrameRecorder.Measure(LongFrameSection.Notifications)) DrainSpotFireAlerts();
             using (LongFrameRecorder.Measure(LongFrameSection.FrontPrediction)) DrainFrontPredictions();
@@ -635,6 +644,7 @@ namespace Bushfire
             gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
                 ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
             gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
+            gridRenderer.VillageFacilities = session.VillageFacilities;
             gridRenderer.ShowOverviewUnitIcons = UnitIconsVisible;
             gridRenderer.Refresh();
         }
@@ -996,7 +1006,7 @@ namespace Bushfire
         private void DrawIgnitionAlert()
         {
             if (mission.Phase != MissionPhase.Active) return;
-            if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes) return;
+            if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes && !TutorialIgnitionAlert) return;
 
             LayoutStationLabels();
             Rect rect = ignitionNoticeRect;
@@ -1007,8 +1017,14 @@ namespace Bushfire
             using (LongFrameRecorder.Measure(LongFrameSection.HudIgnitionButton))
                 if (!GUI.Button(rect, label)) return;
 
+            ClickIgnitionAlert();
+        }
+
+        private void ClickIgnitionAlert()
+        {
             mission.ConsumeAlert();
             CenterCameraOn(mission.IgnitionCell);
+            AdvanceTutorial(TutorialStep.FireLocation);
         }
 
         private void CenterCameraOn(Vector2Int cell)
@@ -1079,6 +1095,7 @@ namespace Bushfire
 
         private void OpenShop(bool manageStations = false)
         {
+            CancelVillageFacilityPlacement();
             ClearStationCardOrders();
             CloseMessageArchive();
             storedTruckListStation = null;
@@ -2407,7 +2424,9 @@ namespace Bushfire
             GUILayout.Label($"기울기 {CameraPitch:F0}도 · 회전 {cameraYaw:F0}도 · " +
                             $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("WASD / 가장자리 = 이동  ·  중버튼 좌우 드래그 / Q·E = 회전  ·  Home = 북쪽");
-            GUILayout.Label("휠 줌  Space 정지  1~4 배속  [Esc] 메뉴");
+            GUILayout.Label(InWinter
+                ? "휠 줌  Space 정지  1~4 배속  5 겨울 16배속  [Esc] 메뉴"
+                : "휠 줌  Space 정지  1~4 배속  [Esc] 메뉴");
 
             // 플레이 조작과 측정·디버그를 나눈다. 섞어 두면 목록이 길어져
             // 정작 자주 쓰는 줄이 묻힌다.
@@ -2456,6 +2475,7 @@ namespace Bushfire
             // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
+            if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
 
             // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)
 
@@ -2584,28 +2604,34 @@ namespace Bushfire
                 }
             }
 
-            // 숫자키는 모드와 무관하게 항상 배속. 같은 키가 상황에 따라 다른 일을 하면
-            // 뷰를 바꿀 때마다 손이 헷갈린다.
+            // 1~4는 어느 계절에서나 같은 배속이다. 5는 겨울 고속 재생 전용이다.
             HandleSpeedKey(keyboard.digit1Key, 0);
             HandleSpeedKey(keyboard.digit2Key, 1);
             HandleSpeedKey(keyboard.digit3Key, 2);
             HandleSpeedKey(keyboard.digit4Key, 3);
+            HandleSpeedKey(keyboard.digit5Key, timeScaleOptions.Length);
 
             HandleKeyboardPan(keyboard);
         }
 
         private void HandleSpeedKey(UnityEngine.InputSystem.Controls.KeyControl key, int index)
         {
-            if (key == null || !key.wasPressedThisFrame) return;
-            if (timeScaleOptions == null || index >= timeScaleOptions.Length) return;
+            if (key != null && key.wasPressedThisFrame) SelectPlaybackSpeed(index);
+        }
+
+        private void SelectPlaybackSpeed(int index)
+        {
+            bool winterOnly = index == timeScaleOptions.Length;
+            if (winterOnly && !InWinter) return;
 
             // 누른 것을 저장도 안 한다. 저장하면 유예가 끝나는 순간 플레이어가
             // 잊은 배속으로 튄다 — "원래 배속으로 돌아간다"에 어긋난다.
             if (SpeedLocked) { Debug.Log("[배속] 배속 잠김"); return; }
 
-            timeScaleIndex = index;
+            if (!winterOnly) timeScaleIndex = index;
+            winterFastForwardSelected = winterOnly;
             paused = false;
-            Debug.Log($"[배속] {timeScaleOptions[index]:F0}x");
+            Debug.Log($"[배속] {CurrentTimeScale:F0}x");
         }
 
         /// <summary>분석 모드에서는 카메라 배경도 설계도 색으로 바꾼다.</summary>
@@ -2625,6 +2651,7 @@ namespace Bushfire
         /// </summary>
         private void HandleMouse()
         {
+            if (villageFacilityPlacement.HasValue) gridRenderer.VillageFacilityPreview = null;
             Mouse mouse = Mouse.current;
             if (mouse == null || viewCamera == null) return;
 
@@ -2681,6 +2708,11 @@ namespace Bushfire
             {
                 hoveredCell = ToCell(point);
                 hasHoveredCell = grid.InBounds(hoveredCell.x, hoveredCell.y);
+            }
+            if (villageFacilityPlacement.HasValue)
+            {
+                HandleVillageFacilityPlacement(mouse, onGround, ToCell(point));
+                return;
             }
             if (UsesFieldHud && hudOrder != HudOrder.None)
             {
@@ -2907,7 +2939,7 @@ namespace Bushfire
                 return "항공기는 소속 항공 기지에만 귀소할 수 있습니다.";
             }
 
-            string message = unitManager.CommandAt(grid, ToCell(point), useRoads);
+            string message = OrderGroundPoint(ToCell(point), useRoads);
             if (!fromStationCard || !unitManager.HasLineAircraftSelected) return message;
 
             // 고정익 카드의 지점 명령은 기존 투하 경로에 클릭한 한 셀을 넘긴다.
@@ -2924,6 +2956,9 @@ namespace Bushfire
             selectionScreenBox = null;
             gridRenderer.FirebreakPreview = null;
             gridRenderer.RetardantPreview = null;
+            gridRenderer.PrescribedBurnPreview = null;
+            burnBrushCells.Clear();
+            burnBrushSet.Clear();
             hasHoveredCell = false;
         }
 
@@ -3298,6 +3333,7 @@ namespace Bushfire
         {
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) < 0.01f || viewCamera == null) return;
+            AdvanceTutorial(TutorialStep.Map);
             Vector2 screen = mouse.position.ReadValue();
             bool hit = TryGetGridPoint(screen, out Vector2 cell);
             float factor = scroll > 0f ? 1f - config.ZoomStepPerNotch : 1f + config.ZoomStepPerNotch;
@@ -3392,6 +3428,7 @@ namespace Bushfire
             if (CurrentTimeScale < slowDownAboveScale) return;
 
             timeScaleIndex = 0;
+            winterFastForwardSelected = false;
             Debug.Log($"[배속] 명령 입력 — {CurrentTimeScale:F0}x로 감속");
         }
 

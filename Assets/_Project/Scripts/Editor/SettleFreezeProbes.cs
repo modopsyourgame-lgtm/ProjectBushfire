@@ -246,6 +246,7 @@ namespace Bushfire.EditorTools
             {
                 so.FindProperty("summerGameMinutes").floatValue = 2.5f;
                 so.FindProperty("winterGameMinutes").floatValue = 1f;
+                so.FindProperty("winterTrainingGameMinutes").floatValue = 1f;
             });
             List<MissionScore> reference = Reference(make, seed, 1);
 
@@ -256,6 +257,17 @@ namespace Bushfire.EditorTools
             bool ok = Expect(report, step == CalendarStep.EnterOffSeason && s.Mission.Phase == MissionPhase.OffSeason && !settlement.Confirmed,
                              $"확정 전에 겨울로 넘어갔다({step})");
             ok &= Expect(report, s.Mission.Ledger.Fires == 0, "겨울 진입 때 그 판은 아직 장부에 없다(확정 전)");
+            s.Profile.Earn(10000f);
+            int checkpoints = 0;
+            s.Checkpoint += _ => checkpoints++;
+            bool trainingStarted = s.TryStartTraining(s.Units.Trucks[0], out _);
+            bool installed = false;
+            for (int y = 0; y < s.Grid.Height && !installed; y++)
+                for (int x = 0; x < s.Grid.Width && !installed; x++)
+                    installed = s.TryInstallVillageFacility(VillageFacilityKind.Sprinkler, new Vector2Int(x, y), out _);
+            ok &= Expect(report, trainingStarted && installed && s.Profile.Points == 5000f &&
+                s.HasPendingSettlement && checkpoints == 0 && s.CheckpointDeferred,
+                "확정 전 훈련·시설 비용을 결제하고 자동 저장을 미뤘다");
 
             // 겨울을 끝까지 — 새 해로 넘어갈 때 장부를 닫기 전에 확정한다.
             float tick = s.Config.TickInterval;
@@ -267,6 +279,10 @@ namespace Bushfire.EditorTools
                          "새 해로 넘어가기 전에 확정했다");
             ok &= Expect(report, year != null && year.Fires == 1 && SameBits(year.EarnedPoints, settlement.Score.Total),
                          $"지난해 요약에 그 판이 한 번 들어갔다(판 {year?.Fires} · 번 돈 {year?.EarnedPoints:N0})");
+            s.PollSettlements();
+            ok &= Expect(report, SameBits(s.Profile.Points, 5000f + Mathf.Max(0f, settlement.Score.Total)) &&
+                year?.SpentPoints == 5000f && checkpoints == 1 && !s.CheckpointDeferred,
+                "정산 확정 뒤 수익 한 번 · 겨울 지출 5,000점 · 자동 저장 한 번");
             ok &= Expect(report, reference.Count == 1 && SameScore(settlement.Score, reference[0]), "점수가 벤치(동기)와 비트까지 같다");
             UnityEngine.Object.DestroyImmediate(config);
             return ok;

@@ -110,10 +110,28 @@ namespace Bushfire
             RefreshTitleSave();
 
             OpenGarageCheck();
+            OpenM3Check();
             SelfTestStart();   // -m1selftest가 있을 때만
             StartIgnitionProfile();
             StartLauncherIgnitionCapture();
             PerformanceStart();
+        }
+
+        private void OpenM3Check()
+        {
+            if (string.IsNullOrEmpty(SaveService.DirectoryOverride)) return;
+            string[] args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-m3newgame") >= 0 && !SaveService.Exists)
+            {
+                StartNewGame();
+                Debug.Log("[M3 확인] 새 게임 · 튜토리얼 시작");
+            }
+            else if (Array.IndexOf(args, "-m3winter") >= 0 && titleSave.Ok &&
+                titleSave.Snapshot.calendar.phase == (int)MissionPhase.OffSeason)
+            {
+                ContinueGame();
+                Debug.Log($"[M3 확인] {mission.Season.Year}년차 겨울 · 대원 {unitManager.Crews.Count} · 불도저 {unitManager.Dozers.Count} · 소방차 {unitManager.Trucks.Count} · {profile.Points:N0}점");
+            }
         }
 
         private void OpenGarageCheck()
@@ -160,6 +178,7 @@ namespace Bushfire
         /// <summary>설정의 기본 배속을 건다(새 게임 · 이어하기가 시작할 때). 4배속 이상에서 명령하면 1x로 떨어지는 규칙은 그대로다.</summary>
         private void ApplyDefaultSpeed()
         {
+            winterFastForwardSelected = false;
             int last = timeScaleOptions != null && timeScaleOptions.Length > 0 ? timeScaleOptions.Length - 1 : 0;
             timeScaleIndex = Mathf.Clamp(UserSettings.Current.defaultTimeScaleIndex, 0, last);
             paused = false;
@@ -187,6 +206,7 @@ namespace Bushfire
                     return true;   // 버튼으로만 닫는다 — Esc로 지나치면 결과를 못 본다
 
                 default:
+                    if (CancelVillageFacilityPlacement()) return true;
                     if (ManagingStations && CancelStationSelection()) return true;
                     if (shopOpen) { CloseShop(); return true; }
                     if (messageArchiveOpen) { CloseMessageArchive(); return true; }
@@ -405,7 +425,7 @@ namespace Bushfire
 
         private void DrawSettings(Vector2 view)
         {
-            const float width = 600f, height = 496f;
+            const float width = 600f, height = 552f;
             UserSettings settings = UserSettings.Current;
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
@@ -449,6 +469,11 @@ namespace Bushfire
                 settingsDirty = true;
             }
 
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("튜토리얼 다시 보기", shButton, GUILayout.Height(40f))) RestartTutorial();
+            if (GUILayout.Button(settings.disableTips ? "팁 켜기" : "팁 끄기", shButton, GUILayout.Height(40f)))
+                SetSituationTipsDisabled(!settings.disableTips);
+            GUILayout.EndHorizontal();
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("닫기", shButton, GUILayout.Height(48f))) CloseSettings();
 
@@ -553,6 +578,7 @@ namespace Bushfire
         /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
         private bool BuyItem(ShopItem item)
         {
+            if (PlayerProfile.IsAircraftItem(item.kind)) PublishSituationTip(SituationTip.AircraftPurchase);
             bool airPurchase = session.UsesAirBases && PlayerProfile.IsAircraftItem(item.kind);
             bool bought = airPurchase ? session.TryBuyAircraft(item.kind, 0, out shopMessage)
                 : profile.TryBuy(item.kind, out shopMessage);
@@ -567,7 +593,14 @@ namespace Bushfire
         /// <summary>달력이 넘어간 틱의 뒤처리. 새 해로 넘어갔으면(겨울 끝) 방금 끝난 해의 결과 화면을 연다.</summary>
         private void OnCalendarStep(CalendarStep step)
         {
-            if (step == CalendarStep.EnterFireSeason) OpenPendingYearResult();
+            if (step == CalendarStep.EnterOffSeason) PublishSituationTip(SituationTip.Winter);
+            if (step == CalendarStep.EnterFireSeason)
+            {
+                CancelVillageFacilityPlacement();
+                if (hudOrder == HudOrder.PrescribedBurn) SetHudOrder(HudOrder.None);
+                winterFastForwardSelected = false;
+                OpenPendingYearResult();
+            }
         }
 
         /// <summary>아직 확인하지 않은 한 해 결과는 다시 실행한 뒤에도 같은 화면으로 보여 준다.</summary>
@@ -587,6 +620,7 @@ namespace Bushfire
 
         private void StartNewGame()
         {
+            CancelVillageFacilityPlacement();
             ClearIncidentMessages();
             openedStation = -1;
             confirmNewGame = false;
@@ -599,6 +633,7 @@ namespace Bushfire
 
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
+            BeginTutorial();
             session.NotifyCheckpoint(CheckpointReason.Calendar);   // 첫 저장 — 새 게임이 이전 저장을 덮어쓴다
 
             Debug.Log($"[새 게임] 지도 시드 {config.Seed} · 발화 시드 {IgnitionSeed}");
@@ -607,6 +642,7 @@ namespace Bushfire
         /// <summary>저장한 지도·달력·발화 난수 상태를 복원하고, 미확인 연간 결과가 있으면 먼저 보여 준다.</summary>
         private void ContinueGame()
         {
+            CancelVillageFacilityPlacement();
             LoadResult loaded = SaveService.TryLoad();
             titleSave = loaded;   // 방금 읽은 결과로 버튼 상태도 맞춘다
             if (!loaded.Ok)
@@ -638,6 +674,7 @@ namespace Bushfire
             titleMessage = "";
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
+            RestoreTutorial();
             bool pendingYearResult = OpenPendingYearResult();
             string continued = pendingYearResult ? "이어하기 — 한 해 결과에서 다음 해 시작을 누르면 재개" : "이어하기 — Space 또는 메뉴의 계속으로 재개";
             ShowShellToast(string.IsNullOrEmpty(result.Notice) ? continued : result.Notice, result.FirebreaksDropped);

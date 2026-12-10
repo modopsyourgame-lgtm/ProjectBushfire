@@ -36,6 +36,11 @@ namespace Bushfire.Game
 
         /// <summary>이전 settings.json에는 이 필드가 없어 기본값 false(기록 켬)로 읽힌다.</summary>
         public bool disableLongFrameRecording;
+        public bool tutorialFinished;
+        public int tutorialStep;
+        public int tutorialSeed;
+        public bool disableTips;
+        public int seenTipMask;
 
         /// <summary>창 모드의 크기. 전환할 때만 읽는다.</summary>
         public int windowedWidth = 1280;
@@ -119,6 +124,8 @@ namespace Bushfire.Game
         {
             masterVolume = float.IsNaN(masterVolume) ? 1f : Mathf.Clamp01(masterVolume);
             defaultTimeScaleIndex = Mathf.Clamp(defaultTimeScaleIndex, 0, TimeScaleSlots - 1);
+            tutorialStep = Mathf.Clamp(tutorialStep, 0, 8);
+            seenTipMask &= 0x7f;
             windowedWidth = Mathf.Clamp(windowedWidth, 640, 7680);
             windowedHeight = Mathf.Clamp(windowedHeight, 360, 4320);
         }

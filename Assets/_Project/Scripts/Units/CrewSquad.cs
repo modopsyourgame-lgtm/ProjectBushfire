@@ -19,6 +19,7 @@ namespace Bushfire.Units
         private readonly List<Vector2Int> plannedCells = new();
         private int planIndex;
         private float digElapsed;
+        private bool prescribedBurn;
         private Vector2 evacTarget;
 
 
@@ -29,6 +30,11 @@ namespace Bushfire.Units
         /// <summary>아직 파지 않은 방화선 계획 셀. 렌더러가 미리보기로 그린다.</summary>
         public IReadOnlyList<Vector2Int> PlannedCells => plannedCells;
         public int PlanIndex => planIndex;
+        public bool HasPrescribedBurnPlan =>
+            !Lost && prescribedBurn && planIndex < plannedCells.Count;
+        public Vector2Int? PrescribedBurnWorkCell =>
+            HasPrescribedBurnPlan && state == CrewState.Digging ? CurrentWorkCell : null;
+        internal float PrescribedBurnWorkSeconds => PrescribedBurnWorkCell.HasValue ? digElapsed : 0f;
 
         /// <summary>
         /// 소방차에 타고 있는지.
@@ -212,6 +218,7 @@ namespace Bushfire.Units
             }
 
             plannedCells.AddRange(suspendedCells);
+            prescribedBurn = false;
             planIndex = suspendedIndex;
             suspendedCells.Clear();
             PlansResumed++;
@@ -219,7 +226,7 @@ namespace Bushfire.Units
         }
 
         /// <summary>지금 방화선을 파는 중인가. 작업 중 위치를 표본할 때 쓴다.</summary>
-        public bool IsDigging => state == CrewState.Digging;
+        public bool IsDigging => state == CrewState.Digging && !prescribedBurn;
 
         /// <summary>
         /// 서 있는 자리가 주는 보호 배율. 안 타는 땅 위면 복사열이 덜 온다.
@@ -295,8 +302,8 @@ namespace Bushfire.Units
         /// 폭만큼 곱한다 — 손도구는 한 셀씩 파므로 폭이 곧 작업량이다.
         /// </summary>
         private float DigSecondsOf(SimConfig config) =>
-            config.FirebreakSecondsPerCell * Mathf.Max(1, FirebreakWidth)
-            / Mathf.Max(0.01f, digSpeedMultiplier);
+            config.FirebreakSecondsPerCell * (prescribedBurn ? 1 : Mathf.Max(1, FirebreakWidth))
+            / Mathf.Max(0.01f, digSpeedMultiplier * TrainingWorkMultiplier);
 
         /// <summary>계획 목록에서 현재 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
         private Vector2 PlanDirection()
@@ -358,13 +365,14 @@ namespace Bushfire.Units
                 if (Lost) return "전멸";
                 if (IsAboard) return "소방차 탑승 중";
 
+                string work = prescribedBurn ? "계획 소각" : "방화선";
                 return state switch
                 {
                     CrewState.Moving => $"도보 이동 → ({moveTarget.x},{moveTarget.y})",
                     CrewState.WalkingToBoard => "소방차로 복귀 중",
-                    CrewState.WalkingToWorkCell => $"방화선 이동 ({planIndex + 1}/{plannedCells.Count})",
+                    CrewState.WalkingToWorkCell => $"{work} 이동 ({planIndex + 1}/{plannedCells.Count})",
                     CrewState.Digging =>
-                        $"방화선 구축 {planIndex + 1}/{plannedCells.Count} ({digElapsed:F1}초)",
+                        $"{(prescribedBurn ? work : "방화선 구축")} {planIndex + 1}/{plannedCells.Count} ({digElapsed:F1}초)",
                     _ => "하차 대기",
                 };
             }
@@ -387,7 +395,7 @@ namespace Bushfire.Units
             // 이 갈래가 안 돌고, 겨울에는 러너가 300을 내려 준다.
             if (planIndex < plannedCells.Count)
             {
-                if (PlanHoldSeconds > 0f)
+                if (!prescribedBurn && PlanHoldSeconds > 0f)
                 {
                     suspendedCells.Clear();
                     suspendedCells.AddRange(plannedCells);
@@ -430,9 +438,27 @@ namespace Bushfire.Units
         }
 
         /// <summary>드래그로 그은 선을 방화선 작업 목록으로 받는다. 타고 있으면 먼저 내린다.</summary>
-        public void OrderFirebreak(IReadOnlyList<Vector2Int> cells)
+        public void OrderFirebreak(IReadOnlyList<Vector2Int> cells) => OrderCellWork(cells, false);
+
+        internal void OrderPrescribedBurn(IReadOnlyList<Vector2Int> cells)
+        {
+            suspendedCells.Clear();
+            OrderCellWork(cells, true);
+        }
+
+        internal void RestorePrescribedBurn(IReadOnlyList<Vector2Int> cells, Vector2 position, bool working, float elapsed)
+        {
+            OrderPrescribedBurn(cells);
+            Position = position;
+            if (!working) return;
+            state = CrewState.Digging;
+            digElapsed = elapsed;
+        }
+
+        private void OrderCellWork(IReadOnlyList<Vector2Int> cells, bool burn)
         {
             Dismount();
+            prescribedBurn = burn;
             plannedCells.Clear();
             plannedCells.AddRange(cells);
             PlannedTotal += cells.Count;
@@ -441,6 +467,14 @@ namespace Bushfire.Units
             planIndex = 0;
             digElapsed = 0f;
             state = plannedCells.Count > 0 ? CrewState.WalkingToWorkCell : CrewState.Idle;
+        }
+
+        internal void ParkForTraining(Vector2 position)
+        {
+            Position = position;
+            OrderMove(CurrentCell);
+            suspendedCells.Clear();
+            state = CrewState.Idle;
         }
 
         private void Dismount()
@@ -452,7 +486,7 @@ namespace Bushfire.Units
 
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
-            if (Lost) return;
+            if (Lost || IsTraining) return;
 
             // 차 안이 더 안전하되 무적은 아니다. 완전 면제로 두면 경고가 아예 안 뜬다.
             // 보호는 셋 중 가장 좋은 것 하나만 쓴다. 곱하면 겹치는 자리가
@@ -525,6 +559,9 @@ namespace Bushfire.Units
                     break;
 
                 case CrewState.WalkingToWorkCell:
+                    if (prescribedBurn)
+                        while (planIndex < plannedCells.Count && !grid.CanPrescribedBurn(plannedCells[planIndex]))
+                            planIndex++;
                     if (planIndex >= plannedCells.Count) { state = CrewState.Idle; break; }
                     if (MoveToward(CellCenter(plannedCells[planIndex]), SpeedOf(config),
                                    dt, grid, config, false))
@@ -539,10 +576,11 @@ namespace Bushfire.Units
                     if (digElapsed < DigSecondsOf(config)) break;
 
                     Vector2Int cell = plannedCells[planIndex];
-                    // 이미 타는 셀이면 무시된다.
-                    CellsCut += grid.BuildFirebreak(cell.x, cell.y,
-                                                    Mathf.Max(1, FirebreakWidth),
-                                                    PlanDirection());
+                    if (prescribedBurn) grid.ApplyPrescribedBurn(cell);
+                    else
+                        CellsCut += grid.BuildFirebreak(cell.x, cell.y,
+                                                        Mathf.Max(1, FirebreakWidth),
+                                                        PlanDirection());
 
                     planIndex++;
                     CompletedPlanCells++;

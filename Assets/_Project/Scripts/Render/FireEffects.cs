@@ -631,6 +631,13 @@ namespace Bushfire.Render
                 size * 1.18f, size, alpha, smokeColor, seed, age, drift);
         }
 
+        internal void AddPrescribedBurnSmoke(Vector2Int cell, Vector3 ground)
+        {
+            if (SmokeCount >= MaxSmoke) return;
+            var source = new Candidate(cell.x, cell.y, default, null, 0f, 1f, CellSeed(cell.x, cell.y));
+            AddWeakSmoke(source, ground);
+        }
+
         internal static float SmokeNearFade(float distance) =>
             Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((distance - SmokeFadeStart) / (SmokeFadeEnd - SmokeFadeStart)));
 

@@ -62,6 +62,8 @@ namespace Bushfire.Units
 
         /// <summary>전멸·파괴된 유닛. 더 이상 명령을 받지 않는다.</summary>
         public bool Lost { get; protected set; }
+        public bool IsTraining { get; internal set; }
+        public float TrainingWorkMultiplier { get; internal set; } = 1f;
 
         public abstract void Tick(float dt, FireGrid grid, SimConfig config);
 

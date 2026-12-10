@@ -18,6 +18,7 @@ namespace Bushfire.Game
         Purchase,
         /// <summary>판 사이에 소방차의 출동 기지를 바꿨다.</summary>
         StationAssignment,
+        WinterPreparation,
     }
 
     /// <summary>
@@ -31,7 +32,7 @@ namespace Bushfire.Game
     /// <b>저장은 두 함수가 전부다</b>: <see cref="Capture"/>(스냅샷 만들기) · <see cref="Apply"/>(되돌리기). 저장 대상 목록은
     /// <see cref="GameSnapshot"/> 한 곳에 있고 여기는 그것을 채우고 비우기만 한다. <b>판 도중(Active)에는 저장하지 않는다</b>.
     /// </summary>
-    public sealed class GameSession : IDisposable
+    public sealed partial class GameSession : IDisposable
     {
         public SimConfig Config { get; private set; }
         public ShopCatalog Catalog { get; }
@@ -94,6 +95,7 @@ namespace Bushfire.Game
                     Units.Tick(step, Grid);
             }
             Mission.Tick(step, Grid, Units, Units.Station);
+            UpdateTraining();
 
             if (before == MissionPhase.Active && Mission.Phase == MissionPhase.Report)
             {
@@ -119,6 +121,8 @@ namespace Bushfire.Game
             CalendarStep calendar = Mission.TryAdvanceCalendar(skipReportGrace);
             if (calendar == CalendarStep.None) return calendar;
 
+            if (calendar == CalendarStep.EnterOffSeason) Grid.ClearPrescribedBurns();
+            if (calendar == CalendarStep.EnterFireSeason) ActivateCompletedTraining();
             RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null, announce: true);
             NotifyCheckpoint(CheckpointReason.Calendar);
             return calendar;
@@ -140,8 +144,41 @@ namespace Bushfire.Game
         /// </summary>
         public void RebuildForNewFire() => RebuildForNewFire(null);
 
+        public bool TryOrderPrescribedBurn(IReadOnlyList<Vector2Int> cells, out string message)
+        {
+            if (Mission.Phase != MissionPhase.OffSeason)
+            {
+                message = "계획 소각은 겨울에만 할 수 있습니다.";
+                return false;
+            }
+
+            CrewSquad worker = null;
+            foreach (Unit unit in Units.Selected)
+                if (unit is CrewSquad { Lost: false } crew) { worker = crew; break; }
+            if (worker == null)
+            {
+                message = "계획 소각을 맡길 대원 분대를 선택하세요.";
+                return false;
+            }
+
+            var eligible = new List<Vector2Int>();
+            var seen = new HashSet<Vector2Int>();
+            foreach (Vector2Int cell in cells)
+                if (Grid.CanPrescribedBurn(cell) && seen.Add(cell)) eligible.Add(cell);
+            if (eligible.Count == 0)
+            {
+                message = "소각할 수 있는 연료가 있는 땅을 칠하세요.";
+                return false;
+            }
+
+            worker.OrderPrescribedBurn(eligible);
+            message = $"{worker.Name} · 계획 소각 {eligible.Count}칸";
+            return true;
+        }
+
         private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {
+            SyncSprinklerCoverage();
             Grid.ResetForNextFire();
             BuildUnits(retainUnitPose, announce);
         }
@@ -159,9 +196,12 @@ namespace Bushfire.Game
             UnitManager previous = Units;
             bool changed = previous.BuiltFleetRevision != Profile.FleetRevision;
             Units = new UnitManager(Grid, Config, Profile, stationStorage, UsesAirBases);
+            foreach (VillageFacility facility in villageFacilities)
+                if (facility.Kind == VillageFacilityKind.WaterTank) Units.AddWaterTank(facility.Cell);
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
+            RestoreFleetTraining();
 
             SyncShopYear();
             if (announce && changed) FleetPlaced?.Invoke(previous, Units);
@@ -192,6 +232,8 @@ namespace Bushfire.Game
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
             Grid.ResetForNewGame();
             Profile.ImportState(new ProfileState());
+            training.Clear();
+            villageFacilities.Clear();
 
             DiscardMission();
             IgnitionSeed = newIgnitionSeed;
@@ -212,6 +254,7 @@ namespace Bushfire.Game
                 checkpointDeferred = true;
                 return;
             }
+            if (CanCapture) checkpointDeferred = false;
             Checkpoint?.Invoke(reason);
         }
 
@@ -405,6 +448,7 @@ namespace Bushfire.Game
                 mission = Mission.ExportDetails(),
                 pendingYear = Mission.LastYearSummary,
                 firebreaks = Grid.ExportFirebreaks(),
+                winter = CaptureWinterPreparation(),
             };
         }
 
@@ -454,6 +498,8 @@ namespace Bushfire.Game
             Grid = candidate;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
+            training.Clear();
+            villageFacilities.Clear();
             IgnitionSeed = snapshot.calendar.ignitionSeed;
             Mission = new Mission(Config, IgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             Mission.ImportCheckpoint(snapshot.calendar);
@@ -473,6 +519,7 @@ namespace Bushfire.Game
                 }
             }
             RebuildForNewFire();
+            RestoreWinterPreparation(snapshot.winter);
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             if (UsesAirBases)
             {

@@ -19,6 +19,7 @@ namespace Bushfire.Units
 
         public IReadOnlyList<Unit> Units => units;
         public IReadOnlyList<WaterPoint> WaterPoints => waterPoints;
+        internal void AddWaterTank(Vector2Int cell) => waterPoints.Add(new WaterPoint(cell));
         public IReadOnlyList<Unit> Selected => selected;
 
         private readonly List<FireTruck> trucks = new();
@@ -399,6 +400,18 @@ namespace Bushfire.Units
 
         public bool IsSelected(Unit unit) => selected.Contains(unit);
 
+        internal void ParkForTraining(Unit unit)
+        {
+            selected.Remove(unit);
+            switch (unit)
+            {
+                case FireTruck truck: truck.ParkForTraining(); break;
+                case CrewSquad crew: crew.ParkForTraining(Station.Center); break;
+                case Bulldozer dozer: dozer.ParkForTraining(Station.Center); break;
+            }
+            unit.IsTraining = true;
+        }
+
         /// <summary>위험 구역에 있거나 위험도가 오른 유닛 전부. 위험한 순서로.</summary>
         public List<Unit> EndangeredUnits()
         {
@@ -468,6 +481,7 @@ namespace Bushfire.Units
 
             foreach (Unit unit in units)
             {
+                if (unit.IsTraining) continue;
                 float distance = distanceToPointer(unit);
                 if (distance > radiusCells || distance >= best) continue;
 
@@ -491,6 +505,7 @@ namespace Bushfire.Units
             var tied = new List<Unit>();
             foreach (Unit unit in units)
             {
+                if (unit.IsTraining) continue;
                 if (distanceToPointer(unit) > best + SelectionTieCells) continue;
                 tied.Add(unit);
             }
@@ -521,12 +536,12 @@ namespace Bushfire.Units
         public void SelectOnly(Unit unit)
         {
             selected.Clear();
-            if (unit != null && !unit.Lost) selected.Add(unit);
+            if (unit != null && !unit.Lost && !unit.IsTraining) selected.Add(unit);
         }
 
         internal void ToggleSelection(Unit unit)
         {
-            if (unit == null || unit.Lost || selected.Remove(unit)) return;
+            if (unit == null || unit.Lost || unit.IsTraining || selected.Remove(unit)) return;
             selected.Add(unit);
         }
 
@@ -534,7 +549,7 @@ namespace Bushfire.Units
         {
             selected.Clear();
             foreach (Unit unit in units)
-                if (!unit.Lost && checkedUnits.Contains(unit)) selected.Add(unit);
+                if (!unit.Lost && !unit.IsTraining && checkedUnits.Contains(unit)) selected.Add(unit);
         }
 
         public void SelectStoredTrucks(Game.FireStation station)
@@ -546,7 +561,7 @@ namespace Bushfire.Units
         public IEnumerable<FireTruck> StoredTrucksAt(Game.FireStation station)
         {
             foreach (FireTruck truck in trucks)
-                if (truck.IsStored && truck.StorageStation == station) yield return truck;
+                if (truck.IsStored && !truck.IsTraining && truck.StorageStation == station) yield return truck;
         }
 
         /// <summary>살아 있는 유닛 전부 선택. 긴급 이탈을 한 번에 내리기 위한 것이다.</summary>
@@ -555,7 +570,7 @@ namespace Bushfire.Units
             selected.Clear();
             foreach (Unit unit in units)
             {
-                if (unit.Lost || unit is FireTruck { IsStored: true }) continue;
+                if (unit.Lost || unit.IsTraining || unit is FireTruck { IsStored: true }) continue;
                 // 탑승 중인 대원은 소방차와 함께 움직이므로 따로 잡지 않는다.
                 if (unit is CrewSquad { IsAboard: true }) continue;
                 selected.Add(unit);
@@ -667,7 +682,7 @@ namespace Bushfire.Units
             bool hasVehicle = false;
             foreach (Unit unit in units)
             {
-                if (unit is not (FireTruck or Bulldozer)) continue;
+                if (unit.IsTraining || unit is not (FireTruck or Bulldozer)) continue;
                 if (!inBox(unit)) continue;
                 hasVehicle = true;
                 break;
@@ -678,7 +693,7 @@ namespace Bushfire.Units
                 // 탑승 중인 대원은 어느 경우에도 박스로 잡지 않는다. 소방차와
                 // 자리가 같아 차를 잡을 때마다 딸려 오고, 잡히면 이동 명령이
                 // 하차 명령으로 해석되어 의도치 않게 내려버린다.
-                if (unit is CrewSquad { IsAboard: true }) continue;
+                if (unit.IsTraining || unit is CrewSquad { IsAboard: true }) continue;
 
                 // 차량이 한 대라도 있으면 이 박스는 출동 명령이다. 대원은 뺀다.
                 if (hasVehicle && unit is CrewSquad) continue;
@@ -694,8 +709,12 @@ namespace Bushfire.Units
         /// (소방차를 찍었으면 재탑승).
         /// </summary>
         /// <param name="useRoads">false면 도로를 무시하고 직선으로 간다(더블 우클릭).</param>
-        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads)
+        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads) =>
+            CommandAt(grid, cell, useRoads, out _);
+
+        internal string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck)
         {
+            dispatchedTruck = false;
             if (selected.Count == 0) return null;
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
@@ -770,7 +789,8 @@ namespace Bushfire.Units
                         messages.Add(OrderTruck(grid, truck, cell,
                                                 spread != null && spread.TryGetValue(truck, out Vector2Int spot)
                                                     ? spot : cell,
-                                                useRoads));
+                                                useRoads, out bool dispatched));
+                        dispatchedTruck |= dispatched;
                         break;
 
                     // 소방차를 찍었으면 이동이 아니라 재탑승이다.
@@ -809,8 +829,9 @@ namespace Bushfire.Units
         /// "불을 찍었는데 단순 이동"이 되어 접근 거리 없이 불 속으로 들어가기 때문이다.
         /// </param>
         private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
-                                  Vector2Int destination, bool useRoads)
+                                  Vector2Int destination, bool useRoads, out bool dispatched)
         {
+            dispatched = false;
             for (int i = 1; i < stations.Count; i++)
                 if (stations[i] is { HasGarageAccess: true } garage && garage.GarageFootprint.Contains(destination))
                     destination = garage.EntranceCell;
@@ -832,6 +853,7 @@ namespace Bushfire.Units
 
             // 담당 구역은 이 차가 실제로 선 자리로 잡힌다. OrderMove가 그렇게 한다.
             truck.OrderMove(destination, route, standoff);
+            dispatched = true;
 
             if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
 
@@ -1081,7 +1103,7 @@ namespace Bushfire.Units
         /// 벤치의 뜻은 게임을 재는 것이라서다. 선택 목록을 안 거치므로 SpreadTargets(분산)는 없다.
         /// </summary>
         public string OrderTruckForBench(FireGrid grid, FireTruck truck, Vector2Int cell, bool useRoads) =>
-            OrderTruck(grid, truck, cell, cell, useRoads);
+            OrderTruck(grid, truck, cell, cell, useRoads, out _);
 
         /// <summary>
         /// 벤치용 — 전환 실측 ②(경로만 사람 식, standoff는 벤치 값) 전용. 도로 A* 경로만 돌려준다.

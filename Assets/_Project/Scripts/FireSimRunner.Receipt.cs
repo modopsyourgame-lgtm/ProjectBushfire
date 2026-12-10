@@ -118,6 +118,8 @@ namespace Bushfire
             using var timing = LongFrameRecorder.Measure(LongFrameSection.Notifications);
             incidentReceipts.Add(new IncidentReceipt(this, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
             unreadReceipts++;
+            if (tutorialStep != TutorialStep.None && mission.MissionIndex == 0) tutorialFirstReceipt = true;
+            ObserveTutorialFire();
         }
 
         private void ClearIncidentMessages()
@@ -267,11 +269,12 @@ namespace Bushfire
                     }
                     else
                     {
-                        PlacementNotice notice = placementNotices[placementNotices.Count - 1 - (slot - receipts)];
+                        PlacementNotice notice = VisibleNoticeAt(slot - receipts);
                         HudBackground(rect);
                         DrawFrame(rect, HudPlacedFrameColor, 1f);
                         if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) OpenPlacementNotice(notice);
-                        HudLabel(HudInset(rect, 6f), notice.Text);
+                        if (notice.IsTip) GUI.Label(HudInset(rect, 6f), notice.Text, hudWrappedLabel);
+                        else HudLabel(HudInset(rect, 6f), notice.Text);
                     }
                 }
                 return;
@@ -300,8 +303,10 @@ namespace Bushfire
             }
 
             var view = new Rect(inner.x, inner.y + 28f, inner.width, inner.height - 28f);
+            float noticeHeight = 0f;
+            foreach (PlacementNotice notice in placementNotices) noticeHeight += notice.IsTip ? TipArchiveHeight : HudLine;
             var content = new Rect(0, 0, view.width - 18f,
-                Mathf.Max(view.height, (placementNotices.Count + incidentReceipts.Count + details.Count) * HudLine));
+                Mathf.Max(view.height, noticeHeight + (incidentReceipts.Count + details.Count) * HudLine));
             archiveScroll = GUI.BeginScrollView(view, archiveScroll, content);
             int clicked = -1;
             float y = 0;
@@ -309,6 +314,15 @@ namespace Bushfire
             for (int i = placementNotices.Count - 1; i >= 0; i--)
             {
                 PlacementNotice notice = placementNotices[i];
+                if (notice.IsTip)
+                {
+                    Rect row = new(0f, y, content.width, TipArchiveHeight - 2f);
+                    HudBackground(row);
+                    if (GUI.Button(row, GUIContent.none, GUIStyle.none)) OpenPlacementNotice(notice);
+                    GUI.Label(HudInset(row, 6f), (notice.Read ? "" : "● ") + notice.Text, hudWrappedLabel);
+                    y += TipArchiveHeight;
+                    continue;
+                }
                 if (HudButton(new Rect(0, y, content.width, 22f), (notice.Read ? "" : "● ") + notice.Text))
                 {
                     OpenPlacementNotice(notice);

@@ -93,7 +93,7 @@ namespace Bushfire.Units
         private float DigSecondsOf(SimConfig config) =>
             1f / Mathf.Max(0.01f,
                 config.DozerSpeedCellsPerSecond * config.DozerWorkSpeedFraction
-                * digSpeedMultiplier);
+                * digSpeedMultiplier * TrainingWorkMultiplier);
 
         /// <summary>계획 목록에서 현재 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
         private Vector2 PlanDirection()
@@ -141,9 +141,16 @@ namespace Bushfire.Units
             state = plannedCells.Count > 0 ? DozerState.MovingToWorkCell : DozerState.Idle;
         }
 
+        internal void ParkForTraining(Vector2 position)
+        {
+            Position = position;
+            OrderMove(CurrentCell);
+            state = DozerState.Idle;
+        }
+
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
-            if (Lost) return;
+            if (Lost || IsTraining) return;
             UpdateDanger(dt, grid, config);
 
             // 자동 후퇴는 없다. 소방차와 같은 규칙이다 — 위험을 감수할지는 플레이어가
