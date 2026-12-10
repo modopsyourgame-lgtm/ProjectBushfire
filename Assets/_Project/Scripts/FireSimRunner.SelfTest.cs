@@ -63,6 +63,8 @@ namespace Bushfire
 
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
+            SetPrivate(config, "spotFireEnabled", false);
+            if (selfTestMode == "settle-freeze") return;   // 방치 그림자 · 계절 · 판 제한을 애셋 그대로 — 재려는 것이 그 계산이다
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -100,7 +102,7 @@ namespace Bushfire
         /// </summary>
         private IEnumerator SelfTestWatchdog()
         {
-            float timeout = selfTestMode == "wargame-survey" ? 1800f : 330f;
+            float timeout = selfTestMode == "wargame-survey" ? 1800f : selfTestMode == "settle-freeze" ? 900f : 330f;
             float limit = Time.realtimeSinceStartup + timeout;
             while (Time.realtimeSinceStartup < limit) yield return null;
             SelfTestFinish(new StringBuilder($"[자체 검사] ✘ 시간 제한({timeout:0}초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
@@ -121,6 +123,13 @@ namespace Bushfire
 
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
+
+            if (selfTestMode == "settle-freeze")
+            {
+                yield return VerifySettleFreeze(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
 
             if (selfTestMode == "long-frame-log")
             {
@@ -463,7 +472,7 @@ namespace Bushfire
             if (messages?.Count == 1 && visibleCount != null && openReceipt != null)
             {
                 object receipt = messages[0];
-                double until = (double)receipt.GetType().GetField("VisibleUntil").GetValue(receipt);
+                double until = (double)receipt.GetType().GetProperty("VisibleUntil").GetValue(receipt);   // 확정 뒤 값(위 Capture가 확정을 기다렸다)
                 lifetime = (double)GetType().GetField("ReceiptToastSeconds", flags | BindingFlags.Static)
                     .GetRawConstantValue() == 8d;
                 visible = (int)visibleCount.Invoke(this, new object[] { until - 0.001 }) == 1;

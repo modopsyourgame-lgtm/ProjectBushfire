@@ -225,7 +225,15 @@ namespace Bushfire.Game
         }
 
         public static MissionScore Evaluate(SimConfig config, FireGrid grid,
-                                            UnitManager units, Mission mission)
+                                            UnitManager units, Mission mission) =>
+            Finish(Capture(config, grid, units, mission), mission != null ? mission.RevenueTimeScaleMinutes : -1f);
+
+        /// <summary>
+        /// 정산 순간에 격자 · 유닛 · 미션에서 읽을 것을 전부 읽는다. 수익 시간 계수의 자(방치 그림자)만 남겨 두고
+        /// <see cref="Finish"/>가 마친다 — 그림자가 아직 도는 중이어도 메인 스레드가 기다리지 않게 하려는 것이다.
+        /// </summary>
+        public static ScoreInputs Capture(SimConfig config, FireGrid grid,
+                                          UnitManager units, Mission mission)
         {
             // 지킨 면적은 "불 가장자리에서 한 뼘 안에서 멈춘 가연지"로 잰다.
             // 착화점 기준 원(반경 ×1.5)으로 재던 예전 방식은 큰 불에서 맵 전체를 덮어
@@ -315,11 +323,8 @@ namespace Bushfire.Game
             // 모든 발화 건이 통제된 시각(착화 뒤 게임분). 하나라도 못 잡았으면 판 제한으로 본다.
             // 건별 시각으로 깎는 안은 안 골랐다 — 동시 발화의 작은 건들은 1~2분에 저절로 꺼져
             // 발화 건수가 순위를 지배한다(CLAUDE.md 「(2b)의 t를 건별 통제 시각으로 바꾸니」).
-            // 계수 = 자 ÷ (자 + t). 자는 2026-09-21부터 <b>방치 그림자</b>(mission.RevenueTimeScaleMinutes · T20)이고,
-            // 비율 0이면 옛 식대로 판 제한이다. 금액은 그 판의 수익이다(CLAUDE.md 「수익 시간 계수의 자」).
+            // 계수 = 자 ÷ (자 + t)는 Finish가 곱한다 — 자(방치 그림자)는 정산 순간에 아직 없을 수 있다.
             float limitGameMinutes = config.MissionLimitGameHours * 60f;
-            float scaleGameMinutes = mission != null && mission.RevenueTimeScaleMinutes > 0f
-                ? mission.RevenueTimeScaleMinutes : limitGameMinutes;
             float toGameMinutes = config.FireTimeScale / 60f;
             float controlGameMinutes = 0f;
             bool allControlled = grid.Fires.Count > 0;
@@ -330,32 +335,18 @@ namespace Bushfire.Game
                                                (fire.ControlledAt - fire.IgnitedAt) * toGameMinutes);
             }
             if (!allControlled) controlGameMinutes = limitGameMinutes;
-            float revenueTimeFactor = scaleGameMinutes / Mathf.Max(1f, scaleGameMinutes + controlGameMinutes);
 
-            float fireRevenue = 0f;
-            int firesControlled = 0;
-
+            // 통제한 건의 발화 연료 금액을 순서대로 남긴다. 곱셈(금액 × 배율 × 계수)과 합산 순서는 Finish가 그대로 따른다.
+            var controlledRevenue = new List<float>(grid.Fires.Count);
             foreach (FireGrid.FireRecord fire in grid.Fires)
             {
                 if (!fire.Controlled || fire.Fuel == null) continue;
 
-                firesControlled++;
-
                 // 비화는 원 화재에 흡수되므로 여기 오는 것은 전부 원발화다.
                 // 따라서 수익은 판당 <발화 건수>로 고정된다 — 불이 커져도
                 // 안 늘고, 그것이 이 구조의 목적이다. 못 잡은 건은 0(통제한 건만).
-                fireRevenue += fire.Fuel.IgnitionRevenue * config.IgnitionRevenueMultiplier
-                               * revenueTimeFactor;
+                controlledRevenue.Add(fire.Fuel.IgnitionRevenue);
             }
-
-            // 상한의 기준(earned)에 수익을 넣어야 한다. RawScore에는 넣고
-            // 여기서 빼면 상한이 다른 바닥에서 계산되어, 수익이 아무리 커도
-            // 비용 상한은 옛 점수 크기에 묶인다. 실제로 그 상태에서는
-            // 소실 페널티를 0으로 해도 점수가 <소수점까지 같게> 나왔다 —
-            // 상한이 양쪽 모두에서 먼저 걸렸기 때문이다.
-            float rawScore = suppressedPoints + protectedPoints + arrivalBonus
-                             + containmentFractionBonus + fireRevenue;
-            float earned = rawScore * mission.DifficultyMultiplier;
 
             // 그리고 상한을 건다. 아무리 크게 태워도 성과의 일정 비율은 남아야
             // "졌지만 지켰다"가 성과로 남는다 — 부분 점수제의 목적이다.
@@ -416,20 +407,86 @@ namespace Bushfire.Game
             float scaleCost = Mathf.Min(
                 scaleCostRaw, potentialRevenue * config.LostPenaltyCapFraction);
 
-            return new MissionScore(
-                grid.SuppressedCount, protectedCells, crewAlive, crewTotal, crewDeaths, trucksLost,
-                containmentRatio, containmentFactor,
-                suppressedPoints, protectedPoints, arrivalBonus,
-                contributionCells, contributionGate,
-                containmentFraction, containmentFractionBonus,
-                fireRevenue, firesControlled, grid.Fires.Count,
-                controlGameMinutes, revenueTimeFactor, scaleGameMinutes,
-                mission.DifficultyMultiplier, waterUsed, waterCost,
-                lostCells, lostWeight, assetLostCells, assetLostWeight, assetLossPenalty,
-                lostPenaltyRaw, scaleCost, scaleCostRaw,
-                dozerHireCost, units.DozerCellsCut,
-                sortieCost, sorties,
-                crewDeaths * config.CrewDeathPenalty, trucksLost * config.TruckLossPenalty);
+            return new ScoreInputs
+            {
+                SuppressedCells = grid.SuppressedCount, ProtectedCells = protectedCells,
+                CrewAlive = crewAlive, CrewTotal = crewTotal, CrewDeaths = crewDeaths, TrucksLost = trucksLost,
+                ContainmentRatio = containmentRatio, ContainmentFactor = containmentFactor,
+                SuppressedPoints = suppressedPoints, ProtectedPoints = protectedPoints, ArrivalBonus = arrivalBonus,
+                ContributionCells = contributionCells, ContributionGate = contributionGate,
+                ContainmentFraction = containmentFraction, ContainmentFractionBonus = containmentFractionBonus,
+                ControlledRevenue = controlledRevenue.ToArray(), RevenueMultiplier = config.IgnitionRevenueMultiplier,
+                FiresTotal = grid.Fires.Count,
+                LimitGameMinutes = limitGameMinutes, ControlGameMinutes = controlGameMinutes,
+                Multiplier = mission.DifficultyMultiplier, WaterUsed = waterUsed, WaterCost = waterCost,
+                LostCells = lostCells, LostLossWeight = lostWeight,
+                AssetLostCells = assetLostCells, AssetLostWeight = assetLostWeight, AssetLossPenalty = assetLossPenalty,
+                LostPenaltyBeforeCap = lostPenaltyRaw, ScaleCost = scaleCost, ScaleCostBeforeCap = scaleCostRaw,
+                DozerHireCost = dozerHireCost, DozerCellsCut = units.DozerCellsCut,
+                SortieCost = sortieCost, Sorties = sorties,
+                CrewDeathPenalty = crewDeaths * config.CrewDeathPenalty,
+                TruckLossPenalty = trucksLost * config.TruckLossPenalty,
+            };
         }
+
+        /// <summary>
+        /// 자(尺)를 받아 정산을 마친다. 자가 0 이하이면 판 제한을 쓴다(옛 식 · 그림자 없음).
+        /// <see cref="Evaluate"/>도 이 함수를 지난다 — 정산 순간 그 자리에서 끝낸 값과, 방치 그림자를 기다렸다가 나중에 끝낸 값이
+        /// <b>같은 코드</b>에서 나온다. 그래서 둘은 비트까지 같다(<c>Probe Settle Freeze</c>가 확인한다).
+        /// </summary>
+        public static MissionScore Finish(ScoreInputs inputs, float revenueTimeScaleMinutes)
+        {
+            float scaleGameMinutes = revenueTimeScaleMinutes > 0f ? revenueTimeScaleMinutes : inputs.LimitGameMinutes;
+            float revenueTimeFactor = scaleGameMinutes / Mathf.Max(1f, scaleGameMinutes + inputs.ControlGameMinutes);
+
+            float fireRevenue = 0f;
+            float[] revenues = inputs.ControlledRevenue;
+            for (int i = 0; i < revenues.Length; i++)
+                fireRevenue += revenues[i] * inputs.RevenueMultiplier * revenueTimeFactor;
+
+            return new MissionScore(
+                inputs.SuppressedCells, inputs.ProtectedCells, inputs.CrewAlive, inputs.CrewTotal, inputs.CrewDeaths, inputs.TrucksLost,
+                inputs.ContainmentRatio, inputs.ContainmentFactor,
+                inputs.SuppressedPoints, inputs.ProtectedPoints, inputs.ArrivalBonus,
+                inputs.ContributionCells, inputs.ContributionGate,
+                inputs.ContainmentFraction, inputs.ContainmentFractionBonus,
+                fireRevenue, revenues.Length, inputs.FiresTotal,
+                inputs.ControlGameMinutes, revenueTimeFactor, scaleGameMinutes,
+                inputs.Multiplier, inputs.WaterUsed, inputs.WaterCost,
+                inputs.LostCells, inputs.LostLossWeight, inputs.AssetLostCells, inputs.AssetLostWeight, inputs.AssetLossPenalty,
+                inputs.LostPenaltyBeforeCap, inputs.ScaleCost, inputs.ScaleCostBeforeCap,
+                inputs.DozerHireCost, inputs.DozerCellsCut,
+                inputs.SortieCost, inputs.Sorties,
+                inputs.CrewDeathPenalty, inputs.TruckLossPenalty);
+        }
+    }
+
+    /// <summary>
+    /// 정산 순간 격자 · 유닛 · 미션에서 읽어 둔 값 전부 — 수익 시간 계수의 자(방치 그림자)만 빼고.
+    /// 정산 순간 격자는 곧 다음 불로 초기화되므로, 자를 나중에 받아도 계산할 수 있게 여기 붙들어 둔다.
+    /// 저장하지 않는다(확정 전에는 저장을 미룬다 — <c>GameSession</c>).
+    /// </summary>
+    public sealed class ScoreInputs
+    {
+        public int SuppressedCells, ProtectedCells, CrewAlive, CrewTotal, CrewDeaths, TrucksLost;
+        public float ContainmentRatio, ContainmentFactor;
+        public float SuppressedPoints, ProtectedPoints, ArrivalBonus;
+        public float ContributionCells, ContributionGate, ContainmentFraction, ContainmentFractionBonus;
+
+        /// <summary>통제한 건의 발화 연료 금액(배율 곱하기 전), 원장 순서. 길이 = 통제한 건 수.</summary>
+        public float[] ControlledRevenue;
+        public float RevenueMultiplier;
+        public int FiresTotal;
+        public float LimitGameMinutes, ControlGameMinutes;
+        public float Multiplier, WaterUsed, WaterCost;
+        public float LostCells, LostLossWeight;
+        public int AssetLostCells;
+        public float AssetLostWeight, AssetLossPenalty, LostPenaltyBeforeCap;
+        public float ScaleCost, ScaleCostBeforeCap, DozerHireCost;
+        public int DozerCellsCut, Sorties;
+        public float SortieCost, CrewDeathPenalty, TruckLossPenalty;
+
+        /// <summary>자와 무관한 지출 — 상한 안 비용 + 상한 밖 감점 넷. 확정 전 영수증이 이 값을 보인다.</summary>
+        public float Expense => ScaleCost + CrewDeathPenalty + TruckLossPenalty + AssetLossPenalty + LostPenaltyBeforeCap;
     }
 }

@@ -82,6 +82,7 @@ namespace Bushfire.Game
         /// </summary>
         public CalendarStep Advance(float step, Action<Unit, Unit> retainUnitPose = null, Action publishReceipt = null)
         {
+            PollSettlements();
             MissionPhase before = Mission.Phase;
 
             // 정산은 이미 끝난 판이다. 잔여 불/명령이 다음 체크포인트의 RNG나 방화선을 바꾸지 않게 한다.
@@ -176,8 +177,9 @@ namespace Bushfire.Game
         /// <summary>개발용 시작 화면이 발화 시드를 고정할 때 — 미션을 새 시드로 다시 만든다(시작 화면 동안은 틱이 안 돌아 잃는 상태가 없다).</summary>
         public void ReplaceMission(int ignitionSeed)
         {
+            DiscardMission();
             IgnitionSeed = ignitionSeed;
-            Mission = new Mission(Config, ignitionSeed, Profile);
+            Mission = new Mission(Config, ignitionSeed, Profile) { DeferSettlement = deferSettlements };
         }
 
         /// <summary>
@@ -191,13 +193,70 @@ namespace Bushfire.Game
             Grid.ResetForNewGame();
             Profile.ImportState(new ProfileState());
 
+            DiscardMission();
             IgnitionSeed = newIgnitionSeed;
-            Mission = new Mission(Config, newIgnitionSeed, Profile);
+            Mission = new Mission(Config, newIgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             RebuildForNewFire();
         }
 
-        /// <summary>구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때.</summary>
-        public void NotifyCheckpoint(CheckpointReason reason) => Checkpoint?.Invoke(reason);
+        /// <summary>
+        /// 구매 직후 · 새 게임 시작 등 러너가 직접 저장 시점을 알릴 때. <b>확정 못 한 정산이 있으면 미룬다</b> — 그 판의 포인트 · 장부가
+        /// 아직 안 들어가 지금 저장하면 그 돈이 빠진다(저장 형식은 확정 전 값을 담지 않는다). 확정이 끝나고 저장할 수 있는
+        /// 단계가 되면 <see cref="PollSettlements"/>가 미룬 저장 시점을 한 번 알린다.
+        /// </summary>
+        public void NotifyCheckpoint(CheckpointReason reason)
+        {
+            if (Mission.HasPendingSettlement)
+            {
+                if (!checkpointDeferred) deferredCheckpoint = reason;
+                checkpointDeferred = true;
+                return;
+            }
+            Checkpoint?.Invoke(reason);
+        }
+
+        private bool checkpointDeferred;
+        private CheckpointReason deferredCheckpoint;
+
+        /// <summary>
+        /// 참이면 정산이 방치 그림자를 기다리지 않는다(확정을 미룬다) — 게임 러너가 켠다. 거짓(기본)이면 옛 동작대로 정산 순간에
+        /// 기다린다. 미션을 새로 만들 때마다(새 게임 · 불러오기 · 개발용 시작) 이 값을 넘긴다.
+        /// </summary>
+        public bool DeferSettlements
+        {
+            get => deferSettlements;
+            set { deferSettlements = value; Mission.DeferSettlement = value; }
+        }
+        private bool deferSettlements;
+
+        /// <summary>미룬 저장 시점이 있나(계기 · 프로브).</summary>
+        public bool CheckpointDeferred => checkpointDeferred;
+
+        /// <summary>확정을 기다리는 정산이 있나.</summary>
+        public bool HasPendingSettlement => Mission.HasPendingSettlement;
+
+        /// <summary>
+        /// 방치 그림자가 끝난 정산을 확정하고(기다리지 않는다), 미뤄 둔 저장 시점이 있으면 지금 저장할 수 있을 때 알린다.
+        /// <see cref="Advance"/>가 매 틱 부르고, 러너는 일시정지 · 메뉴 중에도 매 프레임 부른다 — 계산이 끝나는 순간 영수증과
+        /// 포인트가 확정값으로 바뀌게. 확정한 건수를 돌려준다.
+        /// </summary>
+        public int PollSettlements()
+        {
+            int confirmed = Mission.ConfirmReadySettlements();
+            if (checkpointDeferred && !Mission.HasPendingSettlement && CanCapture)
+            {
+                checkpointDeferred = false;
+                Checkpoint?.Invoke(deferredCheckpoint);
+            }
+            return confirmed;
+        }
+
+        /// <summary>이 세션의 미션을 버리기 전에 — 확정 못 한 정산과 도는 방치 그림자를 취소한다(새 게임 · 불러오기 · 개발용 시작).</summary>
+        private void DiscardMission()
+        {
+            Mission?.DiscardPendingSettlements();
+            checkpointDeferred = false;
+        }
 
         public bool TryBuyGarage(Vector2Int entrance, out string message, bool allowDuringSeason = false)
         {
@@ -308,6 +367,9 @@ namespace Bushfire.Game
         public GameSnapshot Capture()
         {
             if (!CanCapture) return null;
+            // 확정 못 한 정산이 있으면 확정을 기다린 뒤 저장한다 — 포인트 · 장부가 빠진 채 저장하지 않는다. 자동 저장은 여기 오기 전에
+            // 미뤄지므로(NotifyCheckpoint) 기다리는 것은 「저장하고 타이틀로」 · 종료 같은 명시 저장뿐이다.
+            if (Mission.HasPendingSettlement) Mission.ConfirmReadySettlements(wait: true);
 
             return new GameSnapshot
             {
@@ -388,11 +450,12 @@ namespace Bushfire.Game
             if (ownsRuntimeConfig) ReleaseConfig(Config);
             Config = candidateConfig;
             ownsRuntimeConfig = true;
+            DiscardMission();   // 검증을 통과한 뒤에만 — 실패한 이어하기는 지금 게임의 확정 대기를 건드리지 않는다
             Grid = candidate;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
             IgnitionSeed = snapshot.calendar.ignitionSeed;
-            Mission = new Mission(Config, IgnitionSeed, Profile);
+            Mission = new Mission(Config, IgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             Mission.ImportCheckpoint(snapshot.calendar);
             Mission.ImportDetails(snapshot.mission);
             Mission.Ledger.ImportState(snapshot.ledger);
@@ -490,6 +553,7 @@ namespace Bushfire.Game
 
         public void Dispose()
         {
+            DiscardMission();
             if (!ownsRuntimeConfig) return;
             ReleaseConfig(Config);
             ownsRuntimeConfig = false;

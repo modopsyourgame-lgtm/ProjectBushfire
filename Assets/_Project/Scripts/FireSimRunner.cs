@@ -112,7 +112,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -293,6 +293,8 @@ namespace Bushfire
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
                 airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey"));
+            // 게임은 정산이 방치 계산을 기다리지 않는다 — 「계산 중」으로 넘어가고 끝나면 확정한다(2026-12-10).
+            session.DeferSettlements = true;
             session.FleetPlaced += OnFleetPlaced;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
@@ -644,6 +646,10 @@ namespace Bushfire
             // 화면 뒤에서 이미 불이 붙어 판이 진행된다.
             //
             // 이 함수에서만 멈추므로 Update의 그리기는 계속된다.
+            //
+            // 방치 계산이 끝난 정산의 확정은 멈춰 있어도 한다 — 계산이 끝나는 순간 영수증 · 포인트가 확정값으로 바뀌어야 한다.
+            // 기다리지 않는다(끝난 것만 확정). 정산이 방치 계산을 기다리던 멈춤을 없앤 자리다(2026-12-10).
+            session?.PollSettlements();
             if (ShellBlocksGame || paused) return;
 
             // 프레임의 실시간만 시뮬 시간으로 환산한다. 모든 틱의 스텝 크기는 같다.
