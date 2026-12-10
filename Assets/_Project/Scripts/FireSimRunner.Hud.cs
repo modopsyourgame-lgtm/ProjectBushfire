@@ -228,7 +228,13 @@ namespace Bushfire
                 _ => "정산",
             };
             HudLabel(HudColumn(metrics, 0, 4), season);
-            HudLabel(HudColumn(metrics, 1, 4), phase);
+            Rect phaseColumn = HudColumn(metrics, 1, 4);
+            if (CanFastForwardWinter && !SpeedLocked)
+            {
+                if (HudButton(phaseColumn, $"겨울 {WinterFastForward:F0}× [5]"))
+                    SelectPlaybackSpeed(timeScaleOptions.Length);
+            }
+            else HudLabel(phaseColumn, phase);
             HudLabel(HudColumn(metrics, 2, 4), $"{profile.Points:N0}점", number: true);
             HudLabel(HudColumn(metrics, 3, 4), paused ? "일시정지" : $"배속 {CurrentTimeScale:F0}×", number: true);
             if (HudButton(shop, "장비 상점"))

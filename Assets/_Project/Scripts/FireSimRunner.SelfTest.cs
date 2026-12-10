@@ -64,7 +64,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode == "settle-freeze") return;   // 방치 그림자 · 계절 · 판 제한을 애셋 그대로 — 재려는 것이 그 계산이다
+            if (selfTestMode is "settle-freeze" or "winter-speed") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -77,6 +77,62 @@ namespace Bushfire
             FieldInfo info = target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             if (info == null) throw new InvalidOperationException($"자체 검사: {target.GetType().Name}.{field} 필드를 못 찾았다.");
             info.SetValue(target, value);
+        }
+
+        private IEnumerator VerifyWinterSpeed(Action<bool, string> check)
+        {
+            StartNewGame();
+            timeScaleIndex = 3;
+            paused = false;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                void PressFive()
+                {
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Digit5));
+                    InputSystem.Update();
+                    HandleKeys();
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    InputSystem.Update();
+                }
+
+                PressFive();
+                check(CurrentTimeScale == 8f, "여름에 5 키를 눌러도 최고 배속은 8배");
+
+                mission.BeginOffSeason();
+                RebuildForNewFire();
+                OpenShop();
+                PressFive();
+                CloseShop();
+                check(CurrentTimeScale == 8f, "열린 상점의 배속 잠금");
+
+                OpenShop(manageStations: true);
+                PressFive();
+                CloseShop();
+                check(CurrentTimeScale == 8f, "열린 기지 관리의 배속 잠금");
+
+                PressFive();
+                check(CurrentTimeScale == 16f, "겨울에 5 키로 16배속");
+                if (CurrentTimeScale != 16f) yield break;
+
+                OpenShop();
+                check(CurrentTimeScale == 1f, "16배속에서 상점을 열면 1배속");
+                CloseShop();
+                check(CurrentTimeScale == 16f, "상점을 닫으면 겨울 배속 복원");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+            }
+
+            float start = Time.realtimeSinceStartup;
+            while (mission.Phase == MissionPhase.OffSeason && Time.realtimeSinceStartup - start <= 300f)
+                yield return null;
+            float elapsed = Time.realtimeSinceStartup - start;
+            check(mission.Season.Year == 2 && mission.Season.IsFireSeason && elapsed <= 300f,
+                $"겨울 {config.WinterGameMinutes:F0}게임분 벽시계 {elapsed:F2}초 (최대 300초)");
+            check(shellMode == ShellMode.YearResult && CurrentTimeScale == 8f,
+                "겨울을 마치면 한 해 결과와 기존 여름 배속으로 복귀");
         }
 
         private void SelfTestStart()
@@ -127,6 +183,13 @@ namespace Bushfire
             if (selfTestMode == "settle-freeze")
             {
                 yield return VerifySettleFreeze(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "winter-speed")
+            {
+                yield return VerifyWinterSpeed(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }

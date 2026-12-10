@@ -160,6 +160,7 @@ namespace Bushfire
         /// <summary>설정의 기본 배속을 건다(새 게임 · 이어하기가 시작할 때). 4배속 이상에서 명령하면 1x로 떨어지는 규칙은 그대로다.</summary>
         private void ApplyDefaultSpeed()
         {
+            winterFastForwardSelected = false;
             int last = timeScaleOptions != null && timeScaleOptions.Length > 0 ? timeScaleOptions.Length - 1 : 0;
             timeScaleIndex = Mathf.Clamp(UserSettings.Current.defaultTimeScaleIndex, 0, last);
             paused = false;
@@ -567,7 +568,11 @@ namespace Bushfire
         /// <summary>달력이 넘어간 틱의 뒤처리. 새 해로 넘어갔으면(겨울 끝) 방금 끝난 해의 결과 화면을 연다.</summary>
         private void OnCalendarStep(CalendarStep step)
         {
-            if (step == CalendarStep.EnterFireSeason) OpenPendingYearResult();
+            if (step == CalendarStep.EnterFireSeason)
+            {
+                winterFastForwardSelected = false;
+                OpenPendingYearResult();
+            }
         }
 
         /// <summary>아직 확인하지 않은 한 해 결과는 다시 실행한 뒤에도 같은 화면으로 보여 준다.</summary>
