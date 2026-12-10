@@ -67,13 +67,13 @@ Shader "Bushfire/Fire Billboard"
             half StrandMask(float2 uv, float seed, float phase)
             {
                 float center = .5 + .075 * sin(uv.y * 11.0 - phase * 6.2831853 + seed * 4.0) * uv.y;
-                float span = lerp(.17, .46, uv.y);
+                float span = lerp(.25, .47, uv.y);
                 float across = (uv.x - center) / span;
                 float profile = 1.0 - smoothstep(.43, 1.0, abs(across));
                 half grain = SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex,
                     float2(.5 + across * .42, frac(uv.y * 3.4 - phase))).a;
-                half alpha = 1.0h - smoothstep(.78, 1.0, uv.y);
-                return profile * (.55h + .45h * grain) * alpha;
+                half alpha = 1.0h - smoothstep(.86, 1.0, uv.y);
+                return profile * (.74h + .26h * grain) * alpha;
             }
 
             half4 BillboardFragment(Varyings input) : SV_Target

@@ -14,18 +14,18 @@ namespace Bushfire.Render
     {
         internal const string MaterialResource = "FireBillboard";
         private const int MaxFlames = 144;
-        private const int MaxSmoke = 24;
+        private const int MaxSmoke = 32;
         private const int MaxVapor = 14;
         private const int MaxLights = 3;
-        private const int MaxSmokeStrands = 12;
+        private const int MaxSmokeStrands = 16;
         private const int SmokeCullSpare = 6;
         private const float SmokeStrengthPriorityCells = 6f;
         private const float SmokeSelectionPeriod = .20f;
         private const float JitterRadiusCells = .28f;
         private const float FlameWidthScale = .76f;
         private const float FlameHeightVariation = .09f;
-        private const float SmokeFadeStart = 28f;
-        private const float SmokeFadeEnd = 100f;
+        private const float SmokeFadeStart = 7f;
+        private const float SmokeFadeEnd = 55f;
         private const int MaxBillboards = MaxFlames + MaxSmoke + MaxVapor;
         private const float Tau = 2f * Mathf.PI;
         private const float WindSpeedAtFullDrift = 100f;
@@ -356,9 +356,9 @@ namespace Bushfire.Render
             (groupStride, flameBudget, smokeLimit) = Tier switch
             {
                 Detail.Close => (1, MaxFlames, MaxSmokeStrands),
-                Detail.Tactical => (2, 100, 10),
-                Detail.Distant => (5, 40, 7),
-                _ => (0, 0, 4),
+                Detail.Tactical => (2, 100, 14),
+                Detail.Distant => (5, 40, 10),
+                _ => (0, 0, 6),
             };
             bool burning = grid.BurningCount != 0;
             CollectSmokeSources = grid != smokeGrid || smokeTier != Tier || smokeWasBurning != burning ||
@@ -595,7 +595,7 @@ namespace Bushfire.Render
 
         private void DrawSmokeStrands(Func<Vector2, Vector3> surfaceAt)
         {
-            Color tint = (Color)smokeColor * .24f;
+            Color tint = (Color)smokeColor * .085f;
             tint.a = 1f;
             for (int index = 0; index < smokeSourceCount && SmokeCount < smokeLimit; index++)
             {
@@ -607,14 +607,15 @@ namespace Bushfire.Render
                 Vector3 source = surfaceAt(JitteredCell(cell));
                 uint id = CellSeed(cell.x, cell.y);
                 float seed = UnitFloat(Hash(id ^ 0x091e2d3bu));
-                float height = Mathf.Lerp(208f, 248f, seed);
-                float width = Mathf.Lerp(16f, 25f, UnitFloat(Hash(id ^ 0x4ac7b18fu)));
+                float height = Mathf.Lerp(380f, 510f, seed);
+                float width = Mathf.Lerp(28f, 44f, UnitFloat(Hash(id ^ 0x4ac7b18fu)));
+                if (Tier == Detail.Overview) width *= .82f;
                 float age = Mathf.Repeat(seconds * (.20f + .12f * seed) + seed, 1f);
                 Vector3 lean = wind * (height * (.09f + .34f * windStrength) * Mathf.Lerp(.92f, 1.08f, seed));
                 Vector3 axis = Vector3.up * height + lean;
                 var emitter = new Candidate(cell.x, cell.y, FireIntensityGrade.High, null, 1f, 1f, id);
                 AddBillboard(emitter, source, true, source + axis * .5f, axis.normalized,
-                    width, axis.magnitude, .82f, tint, seed, age, lean * .5f, isTallSmoke: true);
+                    width, axis.magnitude, .96f, tint, seed, age, lean * .5f, isTallSmoke: true);
             }
         }
 
@@ -755,12 +756,12 @@ namespace Bushfire.Render
         private float StrandMask(float u, float v, float seed, float phase)
         {
             float center = .5f + .075f * Mathf.Sin(v * 11f - phase * Tau + seed * 4f) * v;
-            float span = Mathf.Lerp(.17f, .46f, v);
+            float span = Mathf.Lerp(.25f, .47f, v);
             float across = (u - center) / span;
             float profile = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.43f, 1f, Mathf.Abs(across)));
             float grain = smokeTexture.GetPixelBilinear(.5f + across * .42f, Mathf.Repeat(v * 3.4f - phase, 1f)).a;
-            float alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.78f, 1f, v));
-            return profile * (.55f + .45f * grain) * alpha;
+            float alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.86f, 1f, v));
+            return profile * (.74f + .26f * grain) * alpha;
         }
 
         private float SmokeMask(float u, float v) =>

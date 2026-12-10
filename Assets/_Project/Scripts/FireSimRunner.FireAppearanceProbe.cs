@@ -207,13 +207,16 @@ namespace Bushfire
                     Mathf.Abs(smokeStrands[0].Width - smokeStrands[1].Width) >= .01f &&
                     effects.Billboards.Count(p => p.IsSmoke && p.Grade >= FireIntensityGrade.High) == smokeStrands.Length,
                     $"센 불 두 칸이 서로 다른 높이·폭의 독립 연기를 한 줄기씩 방출 ({smokeStrands.Length}/2)");
+                check(smokeStrands.Length == 2 && smokeStrands.All(p =>
+                        p.Height * Mathf.Abs(p.Up.y) >= 380f && p.Width >= 28f && p.Alpha >= .94f && p.Tint.r <= 22),
+                    "독립 연기가 380m 이상·폭 28m 이상·알파 0.94 이상의 짙은 줄기로 표시");
 
                 var nearFadeMethod = typeof(FireEffects).GetMethod("SmokeNearFade",
                     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
-                float near = (float?)nearFadeMethod?.Invoke(null, new object[] { 25f }) ?? 1f;
-                float middle = (float?)nearFadeMethod?.Invoke(null, new object[] { 62f }) ?? 1f;
-                float far = (float?)nearFadeMethod?.Invoke(null, new object[] { 120f }) ?? 1f;
-                check(near <= .01f && middle is > .1f and < .95f && far >= .99f,
+                float near = (float?)nearFadeMethod?.Invoke(null, new object[] { 14f }) ?? 1f;
+                float middle = (float?)nearFadeMethod?.Invoke(null, new object[] { 34f }) ?? 1f;
+                float far = (float?)nearFadeMethod?.Invoke(null, new object[] { 62f }) ?? 0f;
+                check(near is > .02f and < .12f && middle is > .45f and < .8f && far >= .99f,
                     $"카메라 근접 연기 알파 배율 ({near:F2} / {middle:F2} / {far:F2})");
                 Vector2 wind = config.WindDirection;
                 Vector2 smokeTravel = MeanSmokeTravel();
@@ -234,7 +237,7 @@ namespace Bushfire
                 do
                 {
                     yield return end;
-                    withinSmokeCaps &= effects.SmokeCount <= 24;
+                    withinSmokeCaps &= effects.SmokeCount <= 32;
                     foreach (var puff in effects.Billboards)
                     {
                         if (!puff.IsSmoke) continue;
@@ -242,11 +245,11 @@ namespace Bushfire
                             (Mathf.Abs(puff.Up.y) * puff.Height + Mathf.Abs(puff.Right.y) * puff.Width) * .5f;
                         peakAltitude = Mathf.Max(peakAltitude, top);
                         peakOpacity = Mathf.Max(peakOpacity, puff.Alpha);
-                        withinSmokeCaps &= top <= 290f && puff.Alpha <= .96f;
+                        withinSmokeCaps &= top <= 540f && puff.Alpha <= .98f;
                     }
                 } while (Time.realtimeSinceStartupAsDouble < smokeUntil);
-                check(withinSmokeCaps && peakOpacity >= .64f && peakAltitude >= 185f,
-                    $"연기 주기 전체의 최대 불투명도 {peakOpacity:F3} · 지면 위 상단 {peakAltitude:F1}m · 동시 24개 상한");
+                check(withinSmokeCaps && peakOpacity >= .94f && peakAltitude >= 380f,
+                    $"연기 주기 전체의 최대 불투명도 {peakOpacity:F3} · 지면 위 상단 {peakAltitude:F1}m · 동시 32개 상한");
                 CaptureGarageCheck("smoke-plume.png");
 
                 grid.ResetForNextFire();
@@ -265,7 +268,7 @@ namespace Bushfire
                     cells[i] = source;
                 }
                 grid.Tick(config.TickInterval);
-                foreach (var (zoom, limit) in new[] { (48, 7), (96, 4) })
+                foreach (var (zoom, limit) in new[] { (48, 10), (96, 6) })
                 {
                     yield return WarmSurveyView(focus, zoom, 0, end);
                     Vector3 cameraLocal = gridRenderer.transform.InverseTransformPoint(viewCamera.transform.position) / config.CellSizeMeters;
@@ -297,7 +300,7 @@ namespace Bushfire
                 {
                     yield return WarmSurveyView(focus, zoom, 0, end);
                     int visible = effects.Billboards.Count(p => p.IsSmoke && p.Height > 120f);
-                    int limit = zoom <= 64 ? 7 : 4;
+                    int limit = zoom <= 64 ? 10 : 6;
                     check(visible > 0 && visible <= limit, $"{zoom}셀 확대에서 개별 검은 연기 {visible}/{limit}개");
                     CaptureGarageCheck($"smoke-column-{zoom:D3}.png");
                 }
@@ -591,8 +594,8 @@ namespace Bushfire
         {
             const int samplesPerBlock = 64;
             var rows = new List<string> { "zoom,burning,enabled,frame_ms,flames,smoke" };
-            (int cells, int flames, int smoke)[] views = { (6, 144, 24), (24, 100, 24), (48, 40, 24),
-                (96, 0, 24), (Mathf.RoundToInt(config.ZoomMaxCellsVisible), 0, 24) };
+            (int cells, int flames, int smoke)[] views = { (6, 144, 32), (24, 100, 32), (48, 40, 32),
+                (96, 0, 6), (Mathf.RoundToInt(config.ZoomMaxCellsVisible), 0, 6) };
             foreach (var view in views)
             {
                 int zoom = view.cells;
