@@ -93,10 +93,10 @@ namespace Bushfire.EditorTools
                 output.StartsWith(userSave + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("-m1savedir must be a new directory outside the user's save directory.");
             string source = Path.GetFullPath(fixture);
-            var saved = JsonUtility.FromJson<GameSnapshot>(File.ReadAllText(source));
-            if (saved == null || saved.version != GameSnapshot.CurrentVersion || saved.calendar == null ||
-                saved.calendar.phase != (int)MissionPhase.Standby || !saved.calendar.armed)
-                throw new InvalidDataException("The source must be an armed Standby checkpoint in the current format.");
+            LoadResult fixtureSave = SaveService.Parse(File.ReadAllText(source));
+            if (!fixtureSave.Ok || fixtureSave.Snapshot.calendar.phase != (int)MissionPhase.Standby ||
+                !fixtureSave.Snapshot.calendar.armed)
+                throw new InvalidDataException("The source must be a readable armed Standby checkpoint.");
 
             Directory.CreateDirectory(output);
             File.Copy(source, Path.Combine(output, SaveService.SaveFileName), false);

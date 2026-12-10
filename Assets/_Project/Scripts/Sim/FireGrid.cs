@@ -2464,6 +2464,19 @@ namespace Bushfire.Sim
 
         internal void ClearPrescribedBurns() => prescribedBurns = null;
 
+        internal void RestorePrescribedBurns(IEnumerable<int> indices)
+        {
+            if (indices == null) return;
+            foreach (int index in indices)
+            {
+                if (index < 0 || index >= cells.Length) continue;
+                Vector2Int cell = new(index % Width, index / Width);
+                if (CanPrescribedBurn(cell)) ApplyPrescribedBurn(cell);
+                else if (IsFirebreak(cell.x, cell.y))
+                    (prescribedBurns ??= new SortedSet<int>()).Add(index);
+            }
+        }
+
         private void ApplyPrescribedBurnFuel()
         {
             if (prescribedBurns == null) return;

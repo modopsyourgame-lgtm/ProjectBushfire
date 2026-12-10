@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Bushfire.Game;
@@ -287,6 +288,91 @@ namespace Bushfire.EditorTools
                 Debug.Log($"[마을 시설] ✔ 위치·비용·상한·급수·계절 지속 · 90시뮬초 착화 누계 {untreatedIgnitions} → {protectedIgnitions}");
             }
             finally { UnityEngine.Object.DestroyImmediate(config); }
+        }
+
+        [MenuItem("Tools/ProjectBushfire/Probe Winter Save Roundtrip")]
+        public static void RunWinterSaveRoundtrip()
+        {
+            SimConfig config = AssetDatabase.LoadAssetAtPath<SimConfig>("Assets/_Project/Data/SimConfig.asset");
+            ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            using var game = new GameSession(config, catalog, 73451, stationStorage: true);
+            game.Grid.Quiet = true;
+            float step = config.TickInterval;
+            game.Profile.Earn(40000f);
+
+            game.Mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+            Require(game.Advance(step) == CalendarStep.EnterOffSeason, "저장용 겨울 진입");
+            Require(game.TryStartTraining(game.Units.Trucks[0], out _), "첫 훈련 시작");
+            game.Mission.Season.ImportState(Season.OffSeason, 1, config.WinterGameMinutes);
+            Require(game.Advance(step) == CalendarStep.EnterFireSeason && game.TrainingOf(game.Units.Trucks[0]).level == 1,
+                "훈련 완료 상태 준비");
+            game.Mission.Season.ImportState(Season.Fire, 2, config.SummerGameMinutes);
+            Require(game.Advance(step) == CalendarStep.EnterOffSeason &&
+                game.TryStartTraining(game.Units.Trucks[0], out _), "두 번째 진행 중 훈련 준비");
+
+            var cells = from y in Enumerable.Range(0, game.Grid.Height)
+                        from x in Enumerable.Range(0, game.Grid.Width)
+                        select new Vector2Int(x, y);
+            foreach (VillageFacilityKind kind in new[] { VillageFacilityKind.Sprinkler, VillageFacilityKind.WaterTank })
+                Require(game.TryInstallVillageFacility(kind, cells.First(c => game.VillageFacilityRefusal(kind, c) == null),
+                    out _), "저장할 마을 시설 설치");
+
+            CrewSquad crew = game.Units.Crews[0];
+            Vector2Int[] plan = cells.Where(game.Grid.CanPrescribedBurn)
+                .OrderBy(cell => (cell - crew.CurrentCell).sqrMagnitude).Take(2).ToArray();
+            game.Units.SelectOnly(crew);
+            Require(game.TryOrderPrescribedBurn(plan, out _), "저장할 소각 계획");
+            for (int i = 0; i < 600 && crew.PrescribedBurnWorkCell != plan[1]; i++) game.Advance(step);
+            Require(crew.PrescribedBurnWorkCell == plan[1], "첫 소각 완료·다음 칸 작업 시작");
+            for (int i = 0; i < 10; i++) game.Advance(step);
+
+            GameSnapshot saved = game.Capture();
+            Require(saved.version == 5 && saved.winter.burnedCells.Length == 1 && saved.winter.burnsRecoverInWinterYear == 3 &&
+                saved.winter.burnPlans.Single().elapsedWorkSeconds > 0f && saved.winter.training.Single().effectiveLevel == 1 &&
+                saved.winter.training.Single().finishesAtGameMinute == 240f && saved.winter.facilities.Count == 2,
+                "형식 5의 소각·훈련·시설 필드");
+
+            string former = SaveService.DirectoryOverride;
+            string folder = Path.Combine(Path.GetTempPath(), "bushfire_m3_save_" + Guid.NewGuid().ToString("N"));
+            SaveService.DirectoryOverride = folder;
+            try
+            {
+                SaveService.Save(saved);
+                LoadResult read = SaveService.TryLoad();
+                Require(read.Ok, "형식 5 파일 다시 읽기");
+                using var restored = new GameSession(config, catalog, 1, stationStorage: true);
+                restored.Apply(read.Snapshot, 1);
+                Require(JsonUtility.ToJson(restored.Capture().winter) == JsonUtility.ToJson(saved.winter) &&
+                    restored.Profile.Points == game.Profile.Points && restored.Profile.SpentPoints == game.Profile.SpentPoints,
+                    "형식 5 겨울 활동·포인트 왕복");
+                Require(restored.Units.Crews[0].PrescribedBurnWorkCell == plan[1] &&
+                    restored.Units.Trucks[0].IsTraining && restored.Units.Trucks[0].TrainingWorkMultiplier == 1.1f &&
+                    restored.Units.WaterPoints.Any(w => w.Cell == restored.VillageFacilities.Single(f => f.Kind == VillageFacilityKind.WaterTank).Cell),
+                    "불러온 유닛 작업·훈련·물탱크 사용 가능");
+                int resumeTicks = Mathf.CeilToInt(config.FirebreakSecondsPerCell / step) - 4;
+                for (int i = 0; i < resumeTicks; i++) restored.Advance(step);
+                Require(restored.Capture().winter.burnedCells.Length == 2, "저장한 소각 작업 시간부터 이어서 완료");
+                restored.Mission.Season.ImportState(Season.OffSeason, 2, config.WinterGameMinutes);
+                Require(restored.Advance(step) == CalendarStep.EnterFireSeason && restored.Capture().winter.burnedCells.Length == 2 &&
+                    Mathf.Approximately(restored.Units.Trucks[0].TrainingWorkMultiplier, 1.2f),
+                    "형식 5에서 이어간 다음 여름의 효과");
+
+                saved.version = 4;
+                string json = JsonUtility.ToJson(saved);
+                var legacy = SaveService.Parse(json[..json.LastIndexOf(",\"winter\":", StringComparison.Ordinal)] + "}");
+                Require(legacy.Ok && legacy.Snapshot.version == 5, "형식 4에서 5로 이전");
+                restored.Apply(legacy.Snapshot, 1);
+                WinterPreparationState empty = restored.Capture().winter;
+                Require(empty.burnedCells.Length == 0 && empty.burnPlans.Count == 0 && empty.training.Count == 0 &&
+                    empty.facilities.Count == 0 && restored.Profile.Points == saved.profile.points,
+                    "형식 4에 없던 겨울 상태는 비우고 포인트를 보존");
+            }
+            finally
+            {
+                SaveService.DirectoryOverride = former;
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+            Debug.Log("[겨울 저장] ✔ 형식 4 이전 · 형식 5 파일 왕복 · 진행 중 소각과 훈련 재개 · 포인트");
         }
 
         private static void Require(bool condition, string operation)

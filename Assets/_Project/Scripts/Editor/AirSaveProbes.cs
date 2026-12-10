@@ -27,7 +27,7 @@ namespace Bushfire.EditorTools
             // A format-three file contains neither field.
             string legacy = JsonUtility.ToJson(old).Replace(",\"airStations\":[]", "").Replace(",\"aircraftHomes\":[]", "");
             var migrated = SaveService.Parse(legacy);
-            Require(migrated.Ok && migrated.Snapshot.version == 4, "형식 3을 형식 4로 읽는다");
+            Require(migrated.Ok && migrated.Snapshot.version == GameSnapshot.CurrentVersion, "형식 3을 현재 형식으로 읽는다");
 
             using var game = new GameSession(config, catalog, config.Seed, stationStorage: true, airBases: true);
             var applied = game.Apply(migrated.Snapshot, 0);
@@ -46,11 +46,11 @@ namespace Bushfire.EditorTools
                 SaveService.Save(snapshot);
                 var read = SaveService.TryLoad();
                 Require(read.Ok && read.Snapshot.profile.airStations.Count == 2 &&
-                    read.Snapshot.profile.aircraftHomes.Count == 2, "형식 4를 파일로 쓴 뒤 다시 읽는다");
+                    read.Snapshot.profile.aircraftHomes.Count == 2, "항공 저장을 파일로 쓴 뒤 다시 읽는다");
                 using var restored = new GameSession(config, catalog, config.Seed, stationStorage: true, airBases: true);
                 restored.Apply(read.Snapshot, 0);
                 Require(SessionSignature.Diff(SessionSignature.Of(game), SessionSignature.Of(restored)).Count == 0 &&
-                    SessionSignature.UnitsMatchProfile(restored) == null, "형식 4 시설·소속·편성 왕복");
+                    SessionSignature.UnitsMatchProfile(restored) == null, "시설·소속·편성 왕복");
 
                 read.Snapshot.profile.aircraftHomes[0].station = 8;
                 Require(Refused(restored, read.Snapshot), "헬기를 활주로에 배정한 파일 거부");
@@ -59,7 +59,7 @@ namespace Bushfire.EditorTools
                 Require(Refused(restored, read.Snapshot), "후보지 밖 항공 시설 저장 거부");
             }
             finally { SaveService.DirectoryOverride = former; }
-            Debug.Log("[항공 저장] 형식 3→4 배정 대기·자동 배정, 형식 4 파일 왕복, 잘못된 저장 거부 통과");
+            Debug.Log("[항공 저장] 형식 3 이전·자동 배정, 현재 형식 파일 왕복, 잘못된 저장 거부 통과");
         }
 
         private static bool BuyFacility(GameSession game, int id) =>
@@ -93,7 +93,7 @@ namespace Bushfire.EditorTools
                 string path = Path.Combine(directory, file);
                 File.WriteAllText(path, JsonUtility.ToJson(game.Capture(), true));
                 var loaded = SaveService.Parse(File.ReadAllText(path));
-                Require(loaded.Ok && loaded.Snapshot.version == 4 && loaded.Snapshot.profile.points == 60000 &&
+                Require(loaded.Ok && loaded.Snapshot.version == GameSnapshot.CurrentVersion && loaded.Snapshot.profile.points == 60000 &&
                     loaded.Snapshot.calendar.year == year && loaded.Snapshot.calendar.phase == (int)MissionPhase.Standby &&
                     loaded.Snapshot.calendar.armed, $"확인용 저장 {file}");
             }

@@ -254,6 +254,7 @@ namespace Bushfire.Game
                 checkpointDeferred = true;
                 return;
             }
+            if (CanCapture) checkpointDeferred = false;
             Checkpoint?.Invoke(reason);
         }
 
@@ -447,6 +448,7 @@ namespace Bushfire.Game
                 mission = Mission.ExportDetails(),
                 pendingYear = Mission.LastYearSummary,
                 firebreaks = Grid.ExportFirebreaks(),
+                winter = CaptureWinterPreparation(),
             };
         }
 
@@ -517,6 +519,7 @@ namespace Bushfire.Game
                 }
             }
             RebuildForNewFire();
+            RestoreWinterPreparation(snapshot.winter);
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             if (UsesAirBases)
             {

@@ -166,6 +166,9 @@ namespace Bushfire.Game
             foreach (int index in snapshot.firebreaks)
                 if (index < 0 || index >= cells)
                     return new LoadResult(LoadStatus.Corrupt, null, "저장된 방화선 위치가 지도 범위를 벗어났다.");
+            foreach (int index in snapshot.winter.burnedCells)
+                if (index < 0 || index >= cells)
+                    return new LoadResult(LoadStatus.Corrupt, null, "계획 소각 위치가 지도 범위를 벗어났다.");
             return new LoadResult(LoadStatus.Ok, snapshot, "");
         }
 
@@ -218,6 +221,12 @@ namespace Bushfire.Game
             }
             snapshot.profile.airStations ??= new();
             snapshot.profile.aircraftHomes ??= new();
+            if (snapshot.version < 5) snapshot.winter = new WinterPreparationState();
+            snapshot.winter ??= new WinterPreparationState();
+            snapshot.winter.burnedCells ??= Array.Empty<int>();
+            snapshot.winter.burnPlans ??= new();
+            snapshot.winter.training ??= new();
+            snapshot.winter.facilities ??= new();
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

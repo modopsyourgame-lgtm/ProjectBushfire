@@ -34,6 +34,7 @@ namespace Bushfire.Units
             !Lost && prescribedBurn && planIndex < plannedCells.Count;
         public Vector2Int? PrescribedBurnWorkCell =>
             HasPrescribedBurnPlan && state == CrewState.Digging ? CurrentWorkCell : null;
+        internal float PrescribedBurnWorkSeconds => PrescribedBurnWorkCell.HasValue ? digElapsed : 0f;
 
         /// <summary>
         /// 소방차에 타고 있는지.
@@ -443,6 +444,15 @@ namespace Bushfire.Units
         {
             suspendedCells.Clear();
             OrderCellWork(cells, true);
+        }
+
+        internal void RestorePrescribedBurn(IReadOnlyList<Vector2Int> cells, Vector2 position, bool working, float elapsed)
+        {
+            OrderPrescribedBurn(cells);
+            Position = position;
+            if (!working) return;
+            state = CrewState.Digging;
+            digElapsed = elapsed;
         }
 
         private void OrderCellWork(IReadOnlyList<Vector2Int> cells, bool burn)

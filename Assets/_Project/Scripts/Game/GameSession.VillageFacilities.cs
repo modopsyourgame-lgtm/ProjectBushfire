@@ -44,6 +44,13 @@ namespace Bushfire.Game
         public string VillageFacilityRefusal(VillageFacilityKind kind, Vector2Int cell)
         {
             if (Mission.Phase != MissionPhase.OffSeason) return "마을 대비 시설은 겨울에만 설치할 수 있습니다.";
+            string siteRefusal = VillageFacilitySiteRefusal(kind, cell);
+            if (siteRefusal != null) return siteRefusal;
+            return Profile.Points < VillageFacilityCost(kind) ? $"{VillageFacilityCost(kind):N0}점이 필요합니다." : null;
+        }
+
+        private string VillageFacilitySiteRefusal(VillageFacilityKind kind, Vector2Int cell)
+        {
             if (kind is not (VillageFacilityKind.Sprinkler or VillageFacilityKind.WaterTank)) return "설치할 시설을 선택하세요.";
             if (!Grid.InBounds(cell.x, cell.y)) return "지도 안의 땅을 선택하세요.";
             if (Grid.IsWater(cell.x, cell.y)) return "물 위에는 설치할 수 없습니다.";
@@ -59,7 +66,6 @@ namespace Bushfire.Game
                         return "이미 항공 기지가 있는 자리입니다.";
             if (!NearVillageBuilding(cell)) return $"마을 건물에서 {Config.VillageFacilityDistance}칸 이내에 설치하세요.";
             if (VillageFacilityCount(kind) >= VillageFacilityLimit(kind)) return $"{VillageFacilityName(kind)} 최대 설치 수에 도달했습니다.";
-            if (Profile.Points < VillageFacilityCost(kind)) return $"{VillageFacilityCost(kind):N0}점이 필요합니다.";
             return null;
         }
 
@@ -69,11 +75,16 @@ namespace Bushfire.Game
             if (message != null) return false;
             if (!Profile.TrySpendPoints(VillageFacilityCost(kind))) return false;
 
-            villageFacilities.Add(new VillageFacility(kind, cell));
-            if (kind == VillageFacilityKind.WaterTank) Units.AddWaterTank(cell);
+            AddVillageFacility(kind, cell);
             NotifyCheckpoint(CheckpointReason.WinterPreparation);
             message = $"{VillageFacilityName(kind)} 설치 완료";
             return true;
+        }
+
+        private void AddVillageFacility(VillageFacilityKind kind, Vector2Int cell)
+        {
+            villageFacilities.Add(new VillageFacility(kind, cell));
+            if (kind == VillageFacilityKind.WaterTank) Units.AddWaterTank(cell);
         }
 
         private bool NearVillageBuilding(Vector2Int cell)

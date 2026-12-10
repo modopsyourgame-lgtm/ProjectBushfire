@@ -22,7 +22,7 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
 
         public int version = CurrentVersion;
 
@@ -43,8 +43,46 @@ namespace Bushfire.Game
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
 
-        /// <summary>방화선이 깔린 셀의 인덱스(<c>y × 격자 폭 + x</c>), 오름차순. 판을 넘어 남는 유일한 지도 변경분.</summary>
+        /// <summary>방화선이 깔린 셀의 인덱스(<c>y × 격자 폭 + x</c>), 오름차순.</summary>
         public int[] firebreaks = Array.Empty<int>();
+        public WinterPreparationState winter = new();
+    }
+
+    [Serializable]
+    public sealed class WinterPreparationState
+    {
+        public int burnsRecoverInWinterYear;
+        public int[] burnedCells = Array.Empty<int>();
+        public List<PrescribedBurnPlanState> burnPlans = new();
+        public List<UnitTrainingState> training = new();
+        public List<VillageFacilityState> facilities = new();
+    }
+
+    [Serializable]
+    public sealed class PrescribedBurnPlanState
+    {
+        public int crewSlot;
+        public Vector2 position;
+        public bool working;
+        public float elapsedWorkSeconds;
+        public Vector2Int[] remainingCells = Array.Empty<Vector2Int>();
+    }
+
+    [Serializable]
+    public sealed class UnitTrainingState
+    {
+        public int kind;
+        public int slot;
+        public int level;
+        public int effectiveLevel;
+        public float finishesAtGameMinute;
+    }
+
+    [Serializable]
+    public sealed class VillageFacilityState
+    {
+        public int kind;
+        public Vector2Int cell;
     }
 
     /// <summary>이 저장이 어느 지도의 것인가 — 불러올 때 현재 빌드의 지도와 대 본다.</summary>
