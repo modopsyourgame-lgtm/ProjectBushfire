@@ -63,13 +63,13 @@ namespace Bushfire
         private int labelFrame = -1;
         private Matrix4x4 labelProjection;
         private Rect dangerNoticeRect, ignitionNoticeRect;
-        private (int panel, bool candidates, bool archive, bool debug, int stations, UnitManager units,
+        private (int panel, bool candidates, bool archive, bool debug, int fleetRevision, UnitManager units,
                  int visualRevision) labelState;
 
         private void LayoutStationLabels()
         {
             bool candidates = ManagingStations;
-            var state = (openedStation, candidates, messageArchiveOpen, showHudDebug, profile.Garages.Count, unitManager,
+            var state = (openedStation, candidates, messageArchiveOpen, showHudDebug, profile.FleetRevision, unitManager,
                          gridRenderer.UnitVisualRevision);
             Matrix4x4 projection = viewCamera.projectionMatrix * viewCamera.worldToCameraMatrix;
             if (labelFrame == Time.frameCount && labelState.Equals(state) && labelProjection == projection) return;
@@ -117,10 +117,18 @@ namespace Bushfire
                     : new Rect((Screen.width - 380f) * .5f, 92f, 380f, 52f), area) : default;
             LayoutUnitIcons(area);
             AddStationLabel(unitManager.Station, StoredStationLabelWidth, area);
+            if (ShowsExistingStationSites)
+            {
+                AddAcquisitionLabels(session.GarageSites, owned: true, area);
+                if (session.UsesAirBases) AddAcquisitionLabels(session.AirSites, owned: true, area);
+                AddAcquisitionLabels(session.GarageSites, owned: false, area);
+                if (session.UsesAirBases) AddAcquisitionLabels(session.AirSites, owned: false, area);
+                return;
+            }
             if (candidates)
             {
                 foreach (FireStation station in session.GarageSites)
-                    AddStationLabel(station, profile.GarageIndexAt(station.Cell) == 0 ? 116f : StoredStationLabelWidth, area);
+                    AddStationLabel(station, StoredStationLabelWidth, area);
             }
             else
             {
@@ -130,6 +138,12 @@ namespace Bushfire
             if (UsesFieldHud && profile.HasAirStations)
                 foreach (FireStation site in session.AirSites)
                     if (profile.OwnsAirStation(site.AirStationId)) AddStationLabel(site, StoredStationLabelWidth, area);
+        }
+
+        private void AddAcquisitionLabels(IReadOnlyList<FireStation> sites, bool owned, Rect area)
+        {
+            foreach (FireStation site in sites)
+                if (OwnsStationSite(site) == owned) AddStationLabel(site, StoredStationLabelWidth, area);
         }
 
         private void AddStationLabel(FireStation station, float width, Rect area)

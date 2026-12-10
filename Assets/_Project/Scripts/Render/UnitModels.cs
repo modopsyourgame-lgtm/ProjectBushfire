@@ -280,6 +280,9 @@ namespace Bushfire.Render
         /// <summary>직전 <see cref="DrawAircraft"/>가 넘긴 그리기 전부.</summary>
         public IReadOnlyList<DrawRecord> LastAirDraws => airDraws;
 
+        // The acquisition probe records actual submissions with the same mesh, material and matrix.
+        internal List<(FireStation station, Mesh mesh, Material material, Matrix4x4 matrix, int slot)> StationDrawAudit { get; set; }
+
         private GroundModel truckModel;
         private GroundModel dozerModel;
         private GroundModel crewModel;
@@ -1221,16 +1224,15 @@ namespace Bushfire.Render
             if (!Ready || camera == null || stationMeshAsset == null || stationMaterials == null) return;
 
             float cellSize = config.CellSizeMeters;
-            for (int i = 1; i < stations.Count; i++)
+            foreach (var station in stations)
             {
-                var station = stations[i];
                 if (station == null || !station.HasGarageFootprint) continue;
                 Vector2 center = station.GarageBounds.center;
                 var matrix = terrain.localToWorldMatrix * GarageModelMatrix(station, stationMeshAsset.bounds, cellSize,
                                                                              surfaceHeight(center.x, center.y));
                 int slots = Mathf.Min(stationMeshAsset.subMeshCount, stationMaterials.Length);
                 for (int slot = 0; slot < slots; slot++)
-                    Draw(stationMeshAsset, stationMaterials[slot], matrix, camera, subMesh: slot);
+                    DrawStationPart(station, stationMeshAsset, stationMaterials[slot], matrix, camera, slot);
             }
         }
 
@@ -1253,8 +1255,15 @@ namespace Bushfire.Render
                 Matrix4x4 placement = slot == 0
                     ? matrix * Matrix4x4.Scale(new Vector3(1f, Mathf.Max(1f, (high - low) / 3f), 1f))
                     : matrix;
-                Draw(mesh, airFacilityMaterials[slot], placement, camera, subMesh: slot);
+                DrawStationPart(station, mesh, airFacilityMaterials[slot], placement, camera, slot);
             }
+        }
+
+        private void DrawStationPart(FireStation station, Mesh mesh, Material material, Matrix4x4 matrix, Camera camera, int slot)
+        {
+            if (mesh == null || material == null) return;
+            Draw(mesh, material, matrix, camera, subMesh: slot);
+            StationDrawAudit?.Add((station, mesh, material, matrix, slot));
         }
 
         internal static (float high, float low) AirDeckRange(FireStation station, System.Func<float, float, float> surfaceHeight)

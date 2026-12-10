@@ -64,7 +64,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "m3-shots") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "m3-shots" or "village-traffic") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -300,6 +300,20 @@ namespace Bushfire
             if (selfTestMode == "air-bases")
             {
                 yield return VerifyAirStationHud(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "village-traffic")
+            {
+                yield return VerifyVillageTraffic(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "station-acquisition")
+            {
+                yield return VerifyStationAcquisition(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -893,8 +907,8 @@ namespace Bushfire
                 BuyGarageFromPanel(sites[2].Cell);
                 check(profile.Points == points - price && profile.Garages.Count == stationsBefore &&
                       unitManager.Stations.Count == stationsBefore &&
-                      shopMessage.Contains("이번 불에는 나타나지 않습니다"),
-                      "차고는 즉시 포인트 차감하고 건물은 다음 불까지 보류");
+                      shopMessage.Contains("인수") && shopMessage.Contains("다음 화재부터 사용할 수 있습니다"),
+                      "차고 인수는 즉시 결제하고 장비 편성은 다음 불부터");
                 ShopItem tank = session.Catalog.Find(UpgradeKind.TankCapacity);
                 float beforeCapacity = truck.WaterCapacity;
                 points = profile.Points;

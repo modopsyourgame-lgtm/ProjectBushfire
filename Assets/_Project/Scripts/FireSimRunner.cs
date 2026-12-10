@@ -113,7 +113,9 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic");
+        private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
+            (selfTestMode is null or "m3-shots" or "station-acquisition");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -296,7 +298,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey"));
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "m3-shots" or "station-acquisition" or "village-traffic"));
             // 게임은 정산이 방치 계산을 기다리지 않는다 — 「계산 중」으로 넘어가고 끝나면 확정한다(2026-12-10).
             session.DeferSettlements = true;
             session.FleetPlaced += OnFleetPlaced;
@@ -642,13 +644,25 @@ namespace Bushfire
             gridRenderer.ForceDangerZone = sprayAimMode;   // "여기까지 가면 죽는다"를 미리 보여준다
             using (LongFrameRecorder.Measure(LongFrameSection.FrontPrediction))
                 gridRenderer.PredictedFrontCells = BuildPredictedFront();
-            gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
-                ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
-            gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
+            RefreshStationSites();
             gridRenderer.VillageFacilities = session.VillageFacilities;
             gridRenderer.ShowOverviewUnitIcons = UnitIconsVisible;
             UpdateWinterAppearance();
             gridRenderer.Refresh();
+        }
+
+        private void RefreshStationSites()
+        {
+            bool showExisting = ShowsExistingStationSites;
+            gridRenderer.SetGaragePreviews(!showExisting && shopOpen &&
+                (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
+                ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
+            gridRenderer.SetStationSites(showExisting ? session.GarageSites : null,
+                (showExisting && session.UsesAirBases) || profile.HasAirStations ? session.AirSites : null, profile);
+            bool showTraffic = performanceLabel == null && UsesFieldHud && !ShellBlocksGame &&
+                !villageTrafficProbeOff && (selfTestMode is null or "village-traffic");
+            gridRenderer.SetVillageTraffic(showTraffic ? unitManager.Station : null,
+                showTraffic ? session.StationSites : null);
         }
 
         private void AdvanceSimulation(float realSeconds)
@@ -724,6 +738,7 @@ namespace Bushfire
         {
             ClearStationCardOrders();
             gridRenderer.BindUnits(unitManager);
+            RefreshStationSites();
             followTarget = null;
             storedTruckListStation = null;
             if (stationSelectedTruck >= 0 || truckToReassign >= 0) CancelStationSelection();
@@ -1228,6 +1243,16 @@ namespace Bushfire
         private int StationId(FireStation station) => station.IsAirStation ? station.AirStationId :
             station == unitManager.Station ? 0 : profile.GarageIndexAt(station.Cell);
 
+        private bool OwnsStationSite(FireStation station) => station == unitManager.Station ||
+            (station.IsAirStation ? profile.OwnsAirStation(station.AirStationId) : profile.GarageIndexAt(station.Cell) > 0);
+
+        private string StationAcquisitionLabel(FireStation site)
+        {
+            if (site is { Kind: StationKind.Garage, HasGarageAccess: false }) return "출입로 없음";
+            int price = profile.PriceOf(site.FacilityItem);
+            return price >= 0 ? $"인수 가능 · {price:N0}점" : "인수 불가";
+        }
+
         /// <summary>
         /// 구매 · 재배정이 언제부터 편성에 들어가는지. 발화 대기 중이면 발화 순간에 편성을 다시 세우므로 「이번 화재부터」이고,
         /// 화재 중이거나 정산 · 겨울이면 「다음 화재부터」다(<see cref="GameSession.Advance"/>).
@@ -1241,7 +1266,7 @@ namespace Bushfire
         private void DrawStationManagement()
         {
             GUILayout.Label($"기지 관리 · 보유 포인트 {profile.Points:N0}");
-            GUILayout.Label($"구매와 소방차 재배정은 {ApplyTimingText} 적용됩니다.");
+            GUILayout.Label($"기지 인수와 소방차 재배정은 {ApplyTimingText} 적용됩니다.");
             stationManagementScroll = GUILayout.BeginScrollView(stationManagementScroll, GUILayout.Height(300f));
 
             int price = profile.PriceOf(UpgradeKind.GarageStation);
@@ -1255,20 +1280,20 @@ namespace Bushfire
                 GUILayout.Label(station > 0
                     ? $"{StationName(station)} · 소방차 {profile.TrucksAtStation(station, config)}/{profile.GarageCapacity}대"
                     : sites[candidate].HasGarageAccess
-                        ? $"후보지 {candidate + 1} · {profile.GarageCapacity}대 차고"
-                        : $"후보지 {candidate + 1} · 출입로 없음");
+                        ? $"소방서 {candidate + 1} · {profile.GarageCapacity}대 차고"
+                        : $"소방서 {candidate + 1} · 출입로 없음");
                 if (GUILayout.Button("위치 보기", GUILayout.Width(100f))) FocusOnGarage(sites[candidate]);
                 if (station == 0)
                 {
                     using (new GuiEnabledScope(sites[candidate].HasGarageAccess && price >= 0 && profile.Points >= price))
                     {
-                        string text = price >= 0 ? $"{price:N0}점 구매" : "구매 완료";
+                        string text = price >= 0 ? $"{price:N0}점 인수" : "인수 불가";
                         if (GUILayout.Button(text, GUILayout.Width(112f))) BuyGarageFromPanel(entrance);
                     }
                 }
                 GUILayout.EndHorizontal();
             }
-            if (sites.Count == 0) GUILayout.Label("이 지도에 소방서 후보지가 없습니다.");
+            if (sites.Count == 0) GUILayout.Label("이 지도에 인수할 소방서가 없습니다.");
 
             GUILayout.Space(4f);
             GUILayout.Label("소방차 배정 변경");
@@ -1306,7 +1331,7 @@ namespace Bushfire
             bool bought = session.TryBuyGarage(entrance, out shopMessage, allowDuringSeason: true);
             shopMessage = Retime(shopMessage);
             if (bought && ShopDuringFire)
-                shopMessage = "구매한 소방서는 이번 불에는 나타나지 않습니다. 다음 화재부터 사용할 수 있습니다.";
+                shopMessage = "인수한 소방서는 다음 화재부터 사용할 수 있습니다.";
         }
 
         private void DrawTruckDestinations(int truck, int current)
@@ -1333,8 +1358,8 @@ namespace Bushfire
             {
                 FireStation site = sites[i];
                 int station = profile.GarageIndexAt(site.Cell);
-                if (!TryGetStationLabel(site, out Rect label, station > 0 ? StoredStationLabelWidth : 116f)) continue;
-                GUI.Box(label, station > 0 ? StoredStationLabel(station) : $"후보지 {i + 1}");
+                if (!TryGetStationLabel(site, out Rect label, StoredStationLabelWidth)) continue;
+                GUI.Box(label, station > 0 ? StoredStationLabel(station) : StationAcquisitionLabel(site));
             }
         }
 
@@ -1373,29 +1398,24 @@ namespace Bushfire
 
         private void DrawStoredStations()
         {
-            if (UsesFieldHud && profile.HasAirStations)
+            if (ShowsExistingStationSites)
             {
-                foreach (FireStation station in session.AirSites)
-                {
-                    int id = station.AirStationId;
-                    if (!profile.OwnsAirStation(id) || !TryGetStationLabel(station, out Rect label, StoredStationLabelWidth)) continue;
-                    HudBackground(label);
-                    DrawStationHighlight(label, id);
-                    HudLabel(HudInset(label, 1f), StoredStationLabel(id));
-                }
+                DrawFieldStationLabel(unitManager.Station);
+                foreach (FireStation site in session.GarageSites) DrawFieldStationLabel(site);
+                if (session.UsesAirBases)
+                    foreach (FireStation site in session.AirSites) DrawFieldStationLabel(site);
             }
-            for (int i = 0; i < unitManager.Stations.Count; i++)
+            else
             {
-                FireStation station = unitManager.Stations[i];
-                if (station != null && TryGetStationLabel(station, out Rect label, StoredStationLabelWidth))
+                if (UsesFieldHud && profile.HasAirStations)
+                    foreach (FireStation station in session.AirSites)
+                        if (OwnsStationSite(station)) DrawFieldStationLabel(station);
+                for (int i = 0; i < unitManager.Stations.Count; i++)
                 {
-                    if (UsesFieldHud)
-                    {
-                        HudBackground(label);
-                        DrawStationHighlight(label, i);
-                        HudLabel(HudInset(label, 1f), StoredStationLabel(i));
-                    }
-                    else GUI.Box(label, StoredStationLabel(i));
+                    FireStation station = unitManager.Stations[i];
+                    if (station == null) continue;
+                    if (UsesFieldHud) DrawFieldStationLabel(station);
+                    else if (TryGetStationLabel(station, out Rect label, StoredStationLabelWidth)) GUI.Box(label, StoredStationLabel(i));
                 }
             }
 
@@ -1407,6 +1427,16 @@ namespace Bushfire
                 GUI.Toggle(row, unitManager.IsSelected(truck), truck.Name, GUI.skin.button);
                 row.y += StoredTruckRowHeight;
             }
+        }
+
+        private void DrawFieldStationLabel(FireStation site)
+        {
+            if (!TryGetStationLabel(site, out Rect label, StoredStationLabelWidth)) return;
+            bool owned = OwnsStationSite(site);
+            int id = StationId(site);
+            HudBackground(label);
+            if (owned) DrawStationHighlight(label, id);
+            HudLabel(HudInset(label, 1f), owned ? StoredStationLabel(id) : StationAcquisitionLabel(site));
         }
 
         private void ClickStoredTruckList(Rect list, Vector2 pointer)
@@ -1692,6 +1722,7 @@ namespace Bushfire
             }
             else gridRenderer.RebuildTerrain();
             gridRenderer.BindUnits(unitManager);
+            RefreshStationSites();
             gridRenderer.Refresh();
 
             // 새 유닛 매니저가 생겼으므로 이전 판 유닛을 쫓던 카메라 참조를 놓는다.
@@ -3160,7 +3191,7 @@ namespace Bushfire
             for (int i = 0; i < sites.Count; i++)
                 if (sites[i].Cell == site.Cell)
                 {
-                    shopMessage = $"소방서 {i + 1}은 아직 사지 않았습니다. 먼저 구매하세요";
+                    shopMessage = $"소방서 {i + 1}은 먼저 인수해야 배정할 수 있습니다.";
                     return;
                 }
         }

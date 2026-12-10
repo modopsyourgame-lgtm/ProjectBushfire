@@ -18,8 +18,18 @@ namespace Bushfire.Render
     public partial class FireGridRenderer : MonoBehaviour
     {
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
+        private FireStation trafficHeadquarters;
+        private IReadOnlyList<FireStation> trafficSites;
+        internal VillageTraffic TrafficVisuals { get; private set; }
+
+        internal void SetVillageTraffic(FireStation headquarters, IReadOnlyList<FireStation> sites)
+        {
+            trafficHeadquarters = headquarters;
+            trafficSites = sites;
+            if (headquarters != null) TrafficVisuals ??= new VillageTraffic();
+        }
 
         [SerializeField] private FirePalette palette;
 
@@ -80,12 +90,20 @@ namespace Bushfire.Render
 
         private UnitManager units;
         private IReadOnlyList<Bushfire.Game.FireStation> garagePreviews;
+        private IReadOnlyList<Bushfire.Game.FireStation> garageSites;
         private IReadOnlyList<Bushfire.Game.FireStation> airSites;
-        private Bushfire.Game.PlayerProfile airSiteOwner;
-        public void SetOwnedAirStations(IReadOnlyList<Bushfire.Game.FireStation> sites, Bushfire.Game.PlayerProfile profile)
+        private Bushfire.Game.PlayerProfile stationOwner;
+        internal List<Bushfire.Game.FireStation> StationOutlineAudit { get; set; }
+
+        internal void SetStationSites(IReadOnlyList<Bushfire.Game.FireStation> garages,
+                                      IReadOnlyList<Bushfire.Game.FireStation> air,
+                                      Bushfire.Game.PlayerProfile profile)
         {
-            airSites = sites;
-            airSiteOwner = profile;
+            stationOwner = profile;
+            if (ReferenceEquals(garageSites, garages) && ReferenceEquals(airSites, air)) return;
+            garageSites = garages;
+            airSites = air;
+            UpdateStationTreeClearings();
         }
         private const float GarageConnectorWidthCells = 0.5f;
 
@@ -413,15 +431,22 @@ namespace Bushfire.Render
                                            units.IsSelected);
                 UnitVisualRevision++;
                 lastDrawnExaggeration = bakedExaggeration;
-                unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
+                unitModels.DrawGarageStations(garageSites ?? units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
                 if (airSites != null)
                     foreach (var site in airSites)
-                        if (airSiteOwner.OwnsAirStation(site.AirStationId))
+                        if (garageSites == null ? stationOwner.OwnsAirStation(site.AirStationId)
+                            : !hasRect || (site.AirFootprint.xMin <= rx1 + 1 && site.AirFootprint.xMax >= rx0 - 1 &&
+                                           site.AirFootprint.yMin <= ry1 + 1 && site.AirFootprint.yMax >= ry0 - 1))
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
             DrawVillageFacilities();
 
             DrawUnitReadability();
+            if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode)
+                TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
+                    trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
+                    Time.unscaledDeltaTime);
+            else TrafficVisuals?.Hide();
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
@@ -914,15 +939,7 @@ namespace Bushfire.Render
         public void BindUnits(UnitManager unitManager)
         {
             units = unitManager;
-            var garages = new List<Vector2Int>();
-            if (units != null)
-                foreach (var station in units.Stations)
-                    if (station != null && station != units.Station)
-                    {
-                        foreach (Vector2Int cell in station.GarageFootprint.allPositionsWithin) garages.Add(cell);
-                        if (station.NeedsConnector) garages.AddRange(station.AccessPath);
-                    }
-            trees.SetGarageClearings(garages);
+            UpdateStationTreeClearings();
 
             // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
             // 같은 크기를 넘긴다 — 크기를 아는 곳은 여기 하나다.
@@ -932,6 +949,32 @@ namespace Bushfire.Render
                 int half = StationSquareCells / 2;
                 trees.SetClearing(cell.x - half, cell.y - half, cell.x + half, cell.y + half);
             }
+        }
+
+        private void UpdateStationTreeClearings()
+        {
+            var cells = new List<Vector2Int>();
+            if (units != null)
+            {
+                foreach (var site in garageSites ?? units.Stations)
+                {
+                    if (site == null) continue;
+                    if (site.HasGarageFootprint)
+                        foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin) cells.Add(cell);
+                    if (site.NeedsConnector) cells.AddRange(site.AccessPath);
+                }
+            }
+            if (garageSites != null && airSites != null)
+                foreach (var site in airSites)
+                    foreach (Vector2Int cell in site.AirFootprint.allPositionsWithin) cells.Add(cell);
+            trees.SetGarageClearings(cells);
+        }
+
+        private void DrawStationOutline(Bushfire.Game.FireStation station)
+        {
+            overlayLines.Layer(OverlayLines.LayerStation);
+            overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.SiteBounds);
+            StationOutlineAudit?.Add(station);
         }
 
         /// <summary>진단용 — 텍스처 버퍼에 마지막으로 찍힌 셀 색. <see cref="Refresh"/> 뒤에 읽는다.</summary>
@@ -998,16 +1041,20 @@ namespace Bushfire.Render
                                               units.Station.Cell, StationSquareCells + 2);
             }
             overlayLines.Layer(OverlayLines.LayerStation);
-            foreach (var station in units.Stations)
+            foreach (var station in garageSites ?? units.Stations)
                 if (station != null && station.NeedsConnector)
                     overlayLines.AddGarageConnector(instancedMaterial, station, GarageConnectorWidthCells);
 
-            foreach (var station in garagePreviews ?? units.Stations)
+            foreach (var station in garageSites ?? garagePreviews ?? units.Stations)
             {
-                if (station == null || !(station.HasGarageFootprint || station.IsAirStation)) continue;
-                overlayLines.Layer(OverlayLines.LayerStation);
-                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.SiteBounds);
+                if (station == null || !(station.HasGarageFootprint || station.IsAirStation) ||
+                    (garageSites != null && stationOwner.GarageIndexAt(station.Cell) == 0)) continue;
+                DrawStationOutline(station);
             }
+            if (garageSites != null && airSites != null)
+                foreach (var site in airSites)
+                    if (stationOwner.OwnsAirStation(site.AirStationId))
+                        DrawStationOutline(site);
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
             overlayLines.Layer(OverlayLines.LayerPlan);

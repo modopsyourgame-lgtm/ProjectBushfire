@@ -326,12 +326,12 @@ namespace Bushfire.Game
             FireStation site = Units.GetGarageSites(Grid).Find(candidate => candidate.Cell == entrance);
             if (site == null)
             {
-                message = "지도에 표시된 소방서 후보지에서 골라 주세요.";
+                message = "지도에 표시된 소방서를 선택해 주세요.";
                 return false;
             }
             if (!site.HasGarageAccess)
             {
-                message = "이 후보지는 차고 출입로를 확보할 수 없습니다.";
+                message = "이 소방서는 차고 출입로를 확보할 수 없습니다.";
                 return false;
             }
 
@@ -354,7 +354,7 @@ namespace Bushfire.Game
             FireStation site = Units.GetAirSites(Grid).Find(candidate => candidate.AirStationId == station);
             if (site == null)
             {
-                message = "지도에 표시된 항공 기지 후보지를 선택해 주세요.";
+                message = "지도에 표시된 항공 기지를 선택해 주세요.";
                 return false;
             }
             if (!Profile.TryBuyAirStation(site, out message)) return false;

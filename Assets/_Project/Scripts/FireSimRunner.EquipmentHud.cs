@@ -169,14 +169,14 @@ namespace Bushfire
             DrawEquipmentImage(thumb, item.kind);
             Rect specs = new(thumb.xMax + 8f, body.y, body.xMax - thumb.xMax - 8f, body.height);
             int siteId = site != null ? StationId(site) : 0;
-            bool bought = site != null && (site.IsAirStation ? profile.OwnsAirStation(siteId) : siteId > 0);
+            bool bought = site != null && OwnsStationSite(site);
             string name = site == null ? item.displayName :
-                site.IsAirStation ? site.AirStationName : bought ? StationName(siteId) : $"소방서 후보지 {candidate + 1}";
+                site.IsAirStation ? site.AirStationName : bought ? StationName(siteId) : $"소방서 {candidate + 1}";
             HudLabel(HudRow(specs, 0), name);
             var stats = EquipmentStats(item.kind);
             HudLabel(HudRow(specs, HudLine), stats.first);
             HudLabel(HudRow(body, HudLine * 3), stats.second);
-            DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "구매 완료" : BuyStatus(item));
+            DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "인수 완료" : BuyStatus(item));
 
             int price = profile.PriceOf(item.kind);
             bool blockedGarage = site is { Kind: StationKind.Garage, HasGarageAccess: false };
@@ -190,7 +190,8 @@ namespace Bushfire
             Rect purchase = site == null ? actions : HudColumn(actions, 1, 2);
             bool firstAircraftAttempt = site == null && PlayerProfile.IsAircraftItem(item.kind) &&
                 TutorialSystemsEnabled && !UserSettings.Current.disableTips && !SituationTipSeen(SituationTip.AircraftPurchase);
-            if (HudButton(purchase, blockedGarage ? "출입로 없음" : "구매", available || firstAircraftAttempt))
+            string action = site == null ? "구매" : blockedGarage ? "출입로 없음" : "인수";
+            if (HudButton(purchase, action, available || firstAircraftAttempt))
             {
                 if (site is { IsAirStation: true }) { session.TryBuyAirStation(siteId, out shopMessage); shopMessage = Retime(shopMessage); }
                 else if (site != null) BuyGarageFromPanel(site.Cell);
