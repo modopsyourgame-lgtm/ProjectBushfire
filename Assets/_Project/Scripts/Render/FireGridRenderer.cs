@@ -478,6 +478,8 @@ namespace Bushfire.Render
                                      bool includeFireAppearance = true)
         {
             bool showFire = includeFireAppearance && BeginFireAppearance();
+            Mesh fireSurface = showFire && bounded && terrainMesh != null
+                ? FireGroundInView(firstX, firstY, lastX, lastY) : terrainMesh;
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
             bool drawGroundFire = false;
             float now = Time.unscaledTime;
@@ -553,10 +555,10 @@ namespace Bushfire.Render
                 }
             }
             if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
-            if (drawGroundFire && terrainMesh != null)
+            if (drawGroundFire && fireSurface != null)
             {
                 PaintFireLight();
-                DrawFireGround();
+                DrawFireGround(fireSurface);
             }
             trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
         }
@@ -1591,6 +1593,7 @@ namespace Bushfire.Render
             Release(texture);
             Release(fireGroundMask);
             Release(fireGroundMaterial);
+            Release(visibleFireGround);
             Release(instancedMaterial);
             terrainMesh = null;
             terrainVertices = null;

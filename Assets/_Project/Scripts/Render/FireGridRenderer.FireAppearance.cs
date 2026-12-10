@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Bushfire.Diagnostics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -14,6 +15,10 @@ namespace Bushfire.Render
         private Material fireGroundMaterial;
         private Texture2D fireGroundMask;
         private Color32[] fireGroundPixels;
+        private Mesh visibleFireGround;
+        private Vector3[] fireGroundVertices;
+        private RectInt fireGroundView;
+        private readonly List<int> fireGroundIndices = new();
 
         internal bool FireAppearanceEnabled { get; set; } = true;
         internal FireEffects RenderedFire => fireEffects;
@@ -99,7 +104,7 @@ namespace Bushfire.Render
             }
         }
 
-        private void DrawFireGround()
+        private void DrawFireGround(Mesh surface)
         {
             using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
             fireGroundMaterial.SetVector("_BedClock",
@@ -113,7 +118,56 @@ namespace Bushfire.Render
                 shadowCastingMode = ShadowCastingMode.Off,
                 receiveShadows = false,
             };
-            Graphics.RenderMesh(parameters, terrainMesh, 0, transform.localToWorldMatrix);
+            Graphics.RenderMesh(parameters, surface, 0, transform.localToWorldMatrix);
+        }
+
+        private Mesh FireGroundInView(int firstX, int firstY, int lastX, int lastY)
+        {
+            const int block = 16;
+            int width = grid.Width, height = grid.Height;
+            int left = Mathf.Clamp(firstX / block * block, 0, width);
+            int lower = Mathf.Clamp(firstY / block * block, 0, height);
+            int right = Mathf.Clamp((lastX / block + 1) * block, 0, width);
+            int upper = Mathf.Clamp((lastY / block + 1) * block, 0, height);
+            var view = new RectInt(left, lower, right - left, upper - lower);
+            if (view.width <= 0 || view.height <= 0 || view.width * view.height >= width * height)
+                return terrainMesh;
+
+            if (visibleFireGround == null)
+            {
+                visibleFireGround = new Mesh { name = "Visible fire ground", indexFormat = IndexFormat.UInt32 };
+                visibleFireGround.MarkDynamic();
+            }
+            bool changedTerrain = fireGroundVertices != terrainVertices;
+            if (!changedTerrain && fireGroundView == view) return visibleFireGround;
+
+            if (changedTerrain)
+            {
+                visibleFireGround.Clear();
+                visibleFireGround.vertices = terrainVertices;
+                visibleFireGround.uv = terrainMesh.uv;
+                visibleFireGround.bounds = terrainMesh.bounds;
+                fireGroundVertices = terrainVertices;
+            }
+
+            // Reuse the original terrain's vertices and winding; only submit the view's cells.
+            fireGroundIndices.Clear();
+            int stride = width + 1;
+            for (int y = lower; y < upper; y++)
+            for (int x = left; x < right; x++)
+            {
+                int a = y * stride + x;
+                int b = a + stride;
+                fireGroundIndices.Add(a);
+                fireGroundIndices.Add(b);
+                fireGroundIndices.Add(b + 1);
+                fireGroundIndices.Add(a);
+                fireGroundIndices.Add(b + 1);
+                fireGroundIndices.Add(a + 1);
+            }
+            visibleFireGround.SetTriangles(fireGroundIndices, 0, calculateBounds: false);
+            fireGroundView = view;
+            return visibleFireGround;
         }
 
         private byte GroundFireCoverage(int index)
