@@ -19,6 +19,7 @@ namespace Bushfire.Units
 
         public IReadOnlyList<Unit> Units => units;
         public IReadOnlyList<WaterPoint> WaterPoints => waterPoints;
+        internal void AddWaterTank(Vector2Int cell) => waterPoints.Add(new WaterPoint(cell));
         public IReadOnlyList<Unit> Selected => selected;
 
         private readonly List<FireTruck> trucks = new();

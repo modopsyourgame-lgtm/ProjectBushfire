@@ -188,6 +188,7 @@ namespace Bushfire
                     return true;   // 버튼으로만 닫는다 — Esc로 지나치면 결과를 못 본다
 
                 default:
+                    if (CancelVillageFacilityPlacement()) return true;
                     if (ManagingStations && CancelStationSelection()) return true;
                     if (shopOpen) { CloseShop(); return true; }
                     if (messageArchiveOpen) { CloseMessageArchive(); return true; }
@@ -570,6 +571,7 @@ namespace Bushfire
         {
             if (step == CalendarStep.EnterFireSeason)
             {
+                CancelVillageFacilityPlacement();
                 if (hudOrder == HudOrder.PrescribedBurn) SetHudOrder(HudOrder.None);
                 winterFastForwardSelected = false;
                 OpenPendingYearResult();
@@ -593,6 +595,7 @@ namespace Bushfire
 
         private void StartNewGame()
         {
+            CancelVillageFacilityPlacement();
             ClearIncidentMessages();
             openedStation = -1;
             confirmNewGame = false;
@@ -613,6 +616,7 @@ namespace Bushfire
         /// <summary>저장한 지도·달력·발화 난수 상태를 복원하고, 미확인 연간 결과가 있으면 먼저 보여 준다.</summary>
         private void ContinueGame()
         {
+            CancelVillageFacilityPlacement();
             LoadResult loaded = SaveService.TryLoad();
             titleSave = loaded;   // 방금 읽은 결과로 버튼 상태도 맞춘다
             if (!loaded.Ok)

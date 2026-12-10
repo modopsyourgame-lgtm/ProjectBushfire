@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Bushfire.Game;
 using Bushfire.Sim;
 using Bushfire.Units;
 
@@ -162,6 +163,10 @@ namespace Bushfire.Render
 
         // 유닛 몸통. 지상·항공을 통틀어 유닛 전부가 여기서 3D로 그려진다.
         private readonly UnitModels unitModels = new();
+        private readonly VillageFacilityModels villageFacilityModels = new();
+        internal IReadOnlyList<VillageFacility> VillageFacilities { get; set; }
+        internal VillageFacility? VillageFacilityPreview { get; set; }
+        internal bool VillageFacilityPreviewAllowed { get; set; }
 
         // 선택 원·경로 선. 텍스처가 아니라 지형을 따라가는 3D 리본이다.
         private readonly OverlayLines overlayLines = new();
@@ -412,6 +417,7 @@ namespace Bushfire.Render
                         if (airSiteOwner.OwnsAirStation(site.AirStationId))
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
+            DrawVillageFacilities();
 
             DrawUnitReadability();
 
@@ -581,6 +587,22 @@ namespace Bushfire.Render
                 buffer[index] = Color32.Lerp(buffer[index], palette.CharColor, .45f);
                 if (drawSmoke)
                     fireEffects.AddPrescribedBurnSmoke(cell, FireCellSurface((Vector2)cell + Vector2.one * .5f));
+            }
+        }
+
+        private void DrawVillageFacilities()
+        {
+            if (VillageFacilities == null) return;
+            Vector3 At(VillageFacility facility) => FireCellSurface((Vector2)facility.Cell + Vector2.one * .5f);
+            foreach (VillageFacility facility in VillageFacilities)
+            {
+                Color color = facility.Kind == VillageFacilityKind.Sprinkler ? palette.OrderMarkerColor : palette.WaterPointColor;
+                villageFacilityModels.Draw(facility.Kind, At(facility), simConfig.CellSizeMeters, ViewCamera, gameObject.layer, color);
+            }
+            if (VillageFacilityPreview is VillageFacility preview)
+            {
+                Color color = VillageFacilityPreviewAllowed ? palette.OrderMarkerColor : palette.DangerZoneColor;
+                villageFacilityModels.Draw(preview.Kind, At(preview), simConfig.CellSizeMeters, ViewCamera, gameObject.layer, color);
             }
         }
 
@@ -986,6 +1008,8 @@ namespace Bushfire.Render
                     overlayLines.AddCellPath(palette.FirebreakPlanColor, crew.PlannedCells, crew.PlanIndex);
             }
             if (PrescribedBurnPreview != null) DrawPrescribedBurnPlan(PrescribedBurnPreview, 0, null);
+            if (VillageFacilityPreview is VillageFacility facility)
+                DrawVillageFacilityPreview(facility);
 
             foreach (Bulldozer dozer in units.Dozers)
                 overlayLines.AddCellPath(palette.FirebreakPlanColor,
@@ -1274,6 +1298,22 @@ namespace Bushfire.Render
         // 지금은 OverlayLines가 3D 리본으로 그린다.
         //
         // 면을 칠하는 FillSquare는 남는다 — 면은 셀 해상도로 충분하다.
+
+        private void DrawVillageFacilityPreview(VillageFacility facility)
+        {
+            Color32 color = VillageFacilityPreviewAllowed ? palette.OrderMarkerColor : palette.DangerZoneColor;
+            int radius = facility.Kind == VillageFacilityKind.Sprinkler ? simConfig.SprinklerRadius : 0;
+            for (int y = -radius; y <= radius; y++)
+            for (int x = -radius; x <= radius; x++)
+            {
+                if (x * x + y * y > radius * radius) continue;
+                Vector2Int cell = facility.Cell + new Vector2Int(x, y);
+                if (!grid.InBounds(cell.x, cell.y)) continue;
+                int index = cell.y * grid.Width + cell.x;
+                buffer[index] = Color32.Lerp(buffer[index], color, .4f);
+            }
+            overlayLines.AddSquareOutline(color, facility.Cell, 1f);
+        }
 
         private void DrawPrescribedBurnPlan(IReadOnlyList<Vector2Int> plan, int first, Vector2Int? working)
         {
@@ -1626,6 +1666,7 @@ namespace Bushfire.Render
             fireEffects.Dispose();
             trees.Dispose();
             unitModels.Dispose();
+            villageFacilityModels.Dispose();
             overlayLines.Dispose();
             Release(terrainMesh);
             Release(texture);

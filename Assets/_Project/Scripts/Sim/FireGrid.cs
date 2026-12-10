@@ -1479,6 +1479,8 @@ namespace Bushfire.Sim
                     prescribedBurns = new SortedSet<int>(terrain.prescribedBurns);
                     ApplyPrescribedBurnFuel();
                 }
+                sprinklerMoistureCells = terrain.sprinklerMoistureCells;
+                MaintainSprinklerMoisture();
             }
             dirty = true;
         }
@@ -2399,9 +2401,45 @@ namespace Bushfire.Sim
         /// </summary>
         private bool[] firebreakMask;
         private SortedSet<int> prescribedBurns;
+        private int[] sprinklerMoistureCells;
 
         internal IEnumerable<int> PrescribedBurnCells =>
             prescribedBurns ?? (IEnumerable<int>)System.Array.Empty<int>();
+        internal IReadOnlyList<int> SprinklerMoistureCells =>
+            sprinklerMoistureCells ?? System.Array.Empty<int>();
+
+        internal void SetSprinklerCoverage(IReadOnlyList<Vector2Int> sprinklers)
+        {
+            sprinklerMoistureCells = null;
+            if (sprinklers == null || sprinklers.Count == 0) return;
+
+            var covered = new SortedSet<int>();
+            int radius = config.SprinklerRadius;
+            foreach (Vector2Int sprinkler in sprinklers)
+                for (int y = -radius; y <= radius; y++)
+                for (int x = -radius; x <= radius; x++)
+                {
+                    Vector2Int cell = sprinkler + new Vector2Int(x, y);
+                    if (x * x + y * y > radius * radius || !InBounds(cell.x, cell.y)) continue;
+                    int index = cell.y * Width + cell.x;
+                    if (cells[index].fuel?.Flammable == true) covered.Add(index);
+                }
+            sprinklerMoistureCells = new int[covered.Count];
+            covered.CopyTo(sprinklerMoistureCells);
+            MaintainSprinklerMoisture();
+        }
+
+        private void MaintainSprinklerMoisture()
+        {
+            if (sprinklerMoistureCells == null) return;
+            float floor = config.SprinklerMoistureFloor;
+            foreach (int index in sprinklerMoistureCells)
+            {
+                ref Cell cell = ref cells[index];
+                if (cell.state == CellState.Unburnt && IsCellFlammable(cell))
+                    cell.moisture = Mathf.Max(cell.moisture, floor);
+            }
+        }
 
         public bool CanPrescribedBurn(Vector2Int cell)
         {
@@ -2730,6 +2768,7 @@ namespace Bushfire.Sim
         {
             Generate();
             ClearPrescribedBurns();
+            sprinklerMoistureCells = null;
 
             if (firebreakMask != null)
                 System.Array.Clear(firebreakMask, 0, firebreakMask.Length);
@@ -2791,6 +2830,7 @@ namespace Bushfire.Sim
                     cells[i].wetBlockSeconds = 0f;
                 }
                 ApplyPrescribedBurnFuel();
+                MaintainSprinklerMoisture();
             }
 
             HasOrigin = false;
@@ -2955,6 +2995,7 @@ namespace Bushfire.Sim
             if (profile) ProfStates.Start();
             AdvanceStates(dt);
             if (profile) ProfStates.Stop();
+            MaintainSprinklerMoisture();
 
             dirty = true;
         }
@@ -3359,8 +3400,13 @@ namespace Bushfire.Sim
 
                             // 예방 살수로 올라간 수분은 시간이 지나면 마른다.
                             if (cell.moisture > baseMoisture)
+                            {
+                                float localFloor = sprinklerMoistureCells != null &&
+                                    System.Array.BinarySearch(sprinklerMoistureCells, i) >= 0
+                                    ? Mathf.Max(baseMoisture, config.SprinklerMoistureFloor) : baseMoisture;
                                 cell.moisture = Mathf.Max(
-                                    baseMoisture, cell.moisture - moistureDecay * dt);
+                                    localFloor, cell.moisture - moistureDecay * dt);
+                            }
 
                             // 농도가 충분하면 아예 안 붙는다 — 하늘에서 그은 방화선.
                             // 물 띠(LAT)도 같은 축이다. 마르기 전까지만 막는다.
@@ -4117,7 +4163,9 @@ namespace Bushfire.Sim
         /// 씨앗에서 이웃으로 번지는 단순 채우기다. 마을이 넷이고 서로
         /// 50셀 떨어져 있으므로(villageMinSpacingCells) 붙을 일이 없다.
         /// </summary>
-        public List<AssetCluster> FindAssetClusters(int minCells = 8)
+        public List<AssetCluster> FindAssetClusters(int minCells = 8) => FindAssetClusters(minCells, null);
+
+        internal List<AssetCluster> FindAssetClusters(int minCells, ISet<int> buildingMembers)
         {
             var found = new List<AssetCluster>();
             var seen = new bool[cells.Length];
@@ -4162,6 +4210,9 @@ namespace Bushfire.Sim
                 }
 
                 if (members.Count < minCells) continue;
+                if (buildingMembers != null)
+                    foreach (int index in members)
+                        if (cells[index].fuel == config.BuildingFuel) buildingMembers.Add(index);
 
                 long sx = 0, sy = 0;
                 foreach (int index in members) { sx += index % Width; sy += index / Width; }

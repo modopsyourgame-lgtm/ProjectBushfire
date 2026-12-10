@@ -639,6 +639,7 @@ namespace Bushfire
             gridRenderer.SetGaragePreviews(shopOpen && (UsesFieldHud ? equipmentTab == EquipmentTab.Stations : stationManagementOpen)
                 ? UsesFieldHud ? session.StationSites : session.GarageSites : null);
             gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
+            gridRenderer.VillageFacilities = session.VillageFacilities;
             gridRenderer.ShowOverviewUnitIcons = UnitIconsVisible;
             gridRenderer.Refresh();
         }
@@ -1083,6 +1084,7 @@ namespace Bushfire
 
         private void OpenShop(bool manageStations = false)
         {
+            CancelVillageFacilityPlacement();
             ClearStationCardOrders();
             CloseMessageArchive();
             storedTruckListStation = null;
@@ -2638,6 +2640,7 @@ namespace Bushfire
         /// </summary>
         private void HandleMouse()
         {
+            if (villageFacilityPlacement.HasValue) gridRenderer.VillageFacilityPreview = null;
             Mouse mouse = Mouse.current;
             if (mouse == null || viewCamera == null) return;
 
@@ -2694,6 +2697,11 @@ namespace Bushfire
             {
                 hoveredCell = ToCell(point);
                 hasHoveredCell = grid.InBounds(hoveredCell.x, hoveredCell.y);
+            }
+            if (villageFacilityPlacement.HasValue)
+            {
+                HandleVillageFacilityPlacement(mouse, onGround, ToCell(point));
+                return;
             }
             if (UsesFieldHud && hudOrder != HudOrder.None)
             {

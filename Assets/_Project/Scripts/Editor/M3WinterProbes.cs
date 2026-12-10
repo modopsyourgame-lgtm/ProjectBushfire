@@ -193,6 +193,102 @@ namespace Bushfire.EditorTools
             Debug.Log("[훈련] ✔ 겨울 제한 · 240게임분 · 명령 잠금 · 비용과 3단계 · 다음 여름 효과 · 소실 초기화");
         }
 
+        [MenuItem("Tools/ProjectBushfire/Probe Village Facilities")]
+        public static void RunVillageFacilities()
+        {
+            SimConfig config = ScooperProbes.LoadConfig(globalSpeed: null,
+                tweak: settings => settings.FindProperty("spotFireEnabled").boolValue = false);
+            ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
+            using var game = new GameSession(config, catalog, 73451);
+            using var baseline = new GameSession(config, catalog, 73451);
+            try
+            {
+                FireGrid grid = game.Grid;
+                grid.Quiet = baseline.Grid.Quiet = true;
+                const VillageFacilityKind sprinkler = VillageFacilityKind.Sprinkler;
+                const VillageFacilityKind tank = VillageFacilityKind.WaterTank;
+                float step = config.TickInterval;
+                var cells = from y in Enumerable.Range(0, grid.Height)
+                            from x in Enumerable.Range(0, grid.Width)
+                            select new Vector2Int(x, y);
+
+                float Moisture(FireGrid map, Vector2Int cell) => map.GetCell(cell.x, cell.y).moisture;
+                bool Flammable(Vector2Int cell) => grid.InBounds(cell.x, cell.y) &&
+                    FireGrid.IsCellFlammable(grid.GetCell(cell.x, cell.y));
+
+                game.Profile.Earn(100000f);
+                Require(!game.TryInstallVillageFacility(sprinkler, game.Units.Station.Cell, out string seasonal) &&
+                    seasonal.Contains("겨울"), "여름 시설 설치 거부");
+                game.Mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+                Require(game.Advance(step) == CalendarStep.EnterOffSeason, "시설용 겨울 진입");
+                (Vector2Int cell, string word)[] forbidden =
+                {
+                    (cells.First(c => grid.GetCell(c.x, c.y).fuel == config.BuildingFuel), "건물"),
+                    (cells.First(c => grid.IsRoad(c.x, c.y)), "도로"),
+                    (cells.First(c => grid.IsWater(c.x, c.y)), "물"),
+                    (new Vector2Int(-1, 0), "지도"),
+                    (cells.First(c => game.VillageFacilityRefusal(sprinkler, c)?.Contains("4칸") == true), "4칸"),
+                };
+                foreach (var (cell, word) in forbidden)
+                    Require(!game.TryInstallVillageFacility(sprinkler, cell, out string reason) && reason.Contains(word),
+                        $"시설 금지 위치 안내 {word}");
+
+                Vector2Int sprinklerCell = cells.First(c => Flammable(c) && Flammable(c + Vector2Int.right * 3) &&
+                    Flammable(c + Vector2Int.right * 4) && game.VillageFacilityRefusal(sprinkler, c) == null);
+                Vector2Int inside = sprinklerCell + Vector2Int.right * 3;
+                Vector2Int outside = sprinklerCell + Vector2Int.right * 4;
+                Vector2Int tankCell = cells.First(c => c != sprinklerCell && game.VillageFacilityRefusal(tank, c) == null &&
+                    game.Units.WaterPoints.All(water => (water.Cell - c).sqrMagnitude > 25));
+                Require(game.TryInstallVillageFacility(sprinkler, sprinklerCell, out _) &&
+                    game.TryInstallVillageFacility(tank, tankCell, out _) && game.Profile.Points == 93000f,
+                    "시설 구매 3,000·4,000점");
+                Require(!game.TryInstallVillageFacility(tank, sprinklerCell, out string overlap) && overlap.Contains("이미 시설"),
+                    "다른 시설과 겹치면 거부");
+                Require(Moisture(grid, inside) == Moisture(baseline.Grid, inside), "겨울 스프링클러 비활성");
+
+                FireTruck truck = game.Units.Trucks[0];
+                truck.DrainForTest();
+                truck.TeleportForTest((Vector2)tankCell + Vector2.one * .5f);
+                game.Units.SelectOnly(truck);
+                game.Units.CommandAt(grid, tankCell, true);
+                for (int i = 0; i < 10; i++) game.Advance(step);
+                Require(truck.Water > 0f && game.Units.WaterPoints.Any(point => point.Cell == tankCell), "기존 급수 명령으로 물탱크 급수");
+
+                game.Mission.Season.ImportState(Season.OffSeason, 1, config.WinterGameMinutes);
+                Require(game.Advance(step) == CalendarStep.EnterFireSeason && game.VillageFacilities.Count == 2 &&
+                    game.Units.WaterPoints.Any(point => point.Cell == tankCell), "시설 및 급수점 계절 지속");
+                Require(Moisture(grid, inside) >= 60f && Moisture(grid, outside) == Moisture(baseline.Grid, outside),
+                    "스프링클러 반경 3칸 수분 유지");
+                Require(grid.TryIgnite(sprinklerCell.x, sprinklerCell.y) && baseline.Grid.TryIgnite(sprinklerCell.x, sprinklerCell.y),
+                    "같은 지도·좌표 발화");
+                for (int i = 0; i < 900; i++)
+                {
+                    grid.Tick(step);
+                    baseline.Grid.Tick(step);
+                }
+                Require(grid.TotalIgnitions < baseline.Grid.TotalIgnitions &&
+                    Moisture(grid, inside) >= 60f, "같은 불에서 덜 번지고 스프링클러 수분 유지");
+                int protectedIgnitions = grid.TotalIgnitions, untreatedIgnitions = baseline.Grid.TotalIgnitions;
+
+                game.Mission.Season.ImportState(Season.Fire, 2, config.SummerGameMinutes);
+                Require(game.Advance(step) == CalendarStep.EnterOffSeason, "시설이 다음 겨울까지 지속");
+                foreach (VillageFacilityKind kind in new[] { sprinkler, tank })
+                {
+                    while (game.VillageFacilityCount(kind) < game.VillageFacilityLimit(kind))
+                    {
+                        Vector2Int site = cells.First(c => game.VillageFacilityRefusal(kind, c) == null);
+                        Require(game.TryInstallVillageFacility(kind, site, out _), "상한까지 시설 설치");
+                    }
+                    Vector2Int excess = cells.First(c => game.VillageFacilityRefusal(kind, c)?.Contains("최대 설치") == true);
+                    Require(!game.TryInstallVillageFacility(kind, excess, out _), "시설 개수 상한");
+                }
+                Require(game.VillageFacilityCount(sprinkler) == 8 && game.VillageFacilityCount(tank) == 4 &&
+                    game.Profile.Points == 60000f, "8개·4개 상한과 포인트 일치");
+                Debug.Log($"[마을 시설] ✔ 위치·비용·상한·급수·계절 지속 · 90시뮬초 착화 누계 {untreatedIgnitions} → {protectedIgnitions}");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(config); }
+        }
+
         private static void Require(bool condition, string operation)
         {
             if (!condition) throw new InvalidOperationException($"[M3] {operation} 실패");

@@ -29,7 +29,7 @@ namespace Bushfire
         private const float HudLine = 24f;
         private const float HudGap = 6f;
 
-        private enum EquipmentTab { Ground, Air, Upgrades, Stations }
+        private enum EquipmentTab { Ground, Air, Upgrades, Stations, Facilities }
         private enum HudOrder { None, Point, Firebreak, AerialLine, PrescribedBurn }
         private EquipmentTab equipmentTab;
         private HudOrder hudOrder;

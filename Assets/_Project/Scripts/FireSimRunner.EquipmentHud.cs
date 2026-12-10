@@ -7,7 +7,7 @@ namespace Bushfire
 {
     public partial class FireSimRunner
     {
-        private static readonly string[] EquipmentTabNames = { "지상 장비", "항공", "업그레이드", "기지" };
+        private static readonly string[] EquipmentTabNames = { "지상 장비", "항공", "업그레이드", "기지", "시설" };
         private const float StationCardHeight = 164f;
         private const float StationCheckboxSize = 32f;
         private const float EquipmentCardHeight = 154f;
@@ -110,13 +110,20 @@ namespace Bushfire
             HudLabel(new Rect(body.x, body.y, body.width - 84f, HudLine), "장비 상점");
             if (HudButton(new Rect(body.xMax - 76f, body.y, 76f, HudLine), "닫기")) CloseShop();
             Rect header = HudRow(body, HudLine + 4f);
-            for (int i = 0; i < EquipmentTabNames.Length; i++)
+            int tabs = InWinter ? EquipmentTabNames.Length : EquipmentTabNames.Length - 1;
+            if ((int)equipmentTab >= tabs) SetEquipmentTab(EquipmentTab.Ground);
+            for (int i = 0; i < tabs; i++)
             {
                 string label = (int)equipmentTab == i ? $"● {EquipmentTabNames[i]}" : EquipmentTabNames[i];
-                if (HudButton(HudColumn(header, i, EquipmentTabNames.Length), label)) SetEquipmentTab((EquipmentTab)i);
+                if (HudButton(HudColumn(header, i, tabs), label)) SetEquipmentTab((EquipmentTab)i);
             }
 
             Rect view = new(body.x, body.y + 58f, body.width, body.height - 88f);
+            if (equipmentTab == EquipmentTab.Facilities)
+            {
+                DrawVillageFacilityShop(view);
+                return;
+            }
             float width = view.width - 18f;
             int count = 0;
             List<ShopItem> items = new();

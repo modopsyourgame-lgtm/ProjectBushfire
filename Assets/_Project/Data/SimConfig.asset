@@ -275,6 +275,13 @@ MonoBehaviour:
   - 4500
   winterTrainingGameMinutes: 240
   trainingWorkBonusPerLevel: 0.1
+  sprinklerCost: 3000
+  villageWaterTankCost: 4000
+  sprinklerLimit: 8
+  villageWaterTankLimit: 4
+  villageFacilityDistance: 4
+  sprinklerRadius: 3
+  sprinklerMoistureFloor: 60
   crewWorkRadiusCells: 1.5
   crewFirebreakWidthCells: 1
   crewFirebreakWidthCellsOffSeason: 2

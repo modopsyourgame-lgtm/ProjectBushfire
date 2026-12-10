@@ -95,6 +95,11 @@ namespace Bushfire.Sim
                     if (live.IsFirebreak(x, y)) { h ^= (uint)(y * live.Width + x); h *= 16777619u; }
             sb.Append('|').Append(h);
             foreach (int index in live.PrescribedBurnCells) sb.Append('/').Append(index);
+            if (live.SprinklerMoistureCells.Count != 0)
+            {
+                sb.Append("|sprinkler:").Append(config.SprinklerMoistureFloor);
+                foreach (int index in live.SprinklerMoistureCells) sb.Append('/').Append(index);
+            }
             return sb.ToString();
         }
 

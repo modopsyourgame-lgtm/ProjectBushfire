@@ -178,6 +178,7 @@ namespace Bushfire.Game
 
         private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {
+            SyncSprinklerCoverage();
             Grid.ResetForNextFire();
             BuildUnits(retainUnitPose, announce);
         }
@@ -195,6 +196,8 @@ namespace Bushfire.Game
             UnitManager previous = Units;
             bool changed = previous.BuiltFleetRevision != Profile.FleetRevision;
             Units = new UnitManager(Grid, Config, Profile, stationStorage, UsesAirBases);
+            foreach (VillageFacility facility in villageFacilities)
+                if (facility.Kind == VillageFacilityKind.WaterTank) Units.AddWaterTank(facility.Cell);
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
@@ -230,6 +233,7 @@ namespace Bushfire.Game
             Grid.ResetForNewGame();
             Profile.ImportState(new ProfileState());
             training.Clear();
+            villageFacilities.Clear();
 
             DiscardMission();
             IgnitionSeed = newIgnitionSeed;
@@ -493,6 +497,7 @@ namespace Bushfire.Game
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
             training.Clear();
+            villageFacilities.Clear();
             IgnitionSeed = snapshot.calendar.ignitionSeed;
             Mission = new Mission(Config, IgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             Mission.ImportCheckpoint(snapshot.calendar);
