@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using Bushfire.Game;
 using Bushfire.Sim;
@@ -170,6 +171,21 @@ namespace Bushfire
                         $"명령 대기 중 이름표만 좌클릭한 불도저 목표 {dozer.OrderTarget} = 기지 중심 {edgeStation.Cell}");
                 }
 
+                var fillMethod = GetType().GetMethod("HudFunctionFill", layout);
+                if (fillMethod != null)
+                {
+                    bool disabledDistinct = true;
+                    foreach (HudFunction kind in Enum.GetValues(typeof(HudFunction)))
+                    {
+                        Color active = HudFunctionColor(kind);
+                        Color inactive = (Color)fillMethod.Invoke(null, new object[] { kind, false, false });
+                        disabledDistinct &= HudLuminance(active) > HudLuminance(inactive) &&
+                            HudLuminance(inactive) > HudLuminance(HudPanelColor) &&
+                            HudContrast(HudTextOn(inactive), inactive) >= 4.5f;
+                    }
+                    check(disabledDistinct, "비활성 버튼은 기능 색을 낮추고 텍스트 대비 4.5 이상 유지");
+                }
+
                 foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720) })
                 {
                     Screen.SetResolution(width, height, FullScreenMode.Windowed);
@@ -193,11 +209,104 @@ namespace Bushfire
                     Rect buttons = HudRow(body, body.height - 48f, 22f);
                     Rect surface = RectOf("StationCardClickRect", card, buttons.y);
                     check(Screen.width == width && Screen.height == height && hudTextCount > 0 && hudTextError == null &&
-                        checkbox.width > 0 && text.width > 0 && !checkbox.Overlaps(text) && !checkbox.Overlaps(image),
-                        $"{width}×{height}에서 체크박스·이름·이미지 겹침 없음, HUD 글자 맞춤");
+                        checkbox.width >= 32 && checkbox.height >= 32 && text.width > 0 && !checkbox.Overlaps(text) && !checkbox.Overlaps(image),
+                        $"{width}×{height}에서 체크박스 {checkbox.width}×{checkbox.height}px 및 이름·이미지 겹침 없음, HUD 글자 맞춤");
                     check(surface.Contains(text.center - Vector2.up * 22f) && !surface.Overlaps(buttons),
                         $"{width}×{height}에서 위치 보기 등 카드 버튼 행은 선택 영역 밖");
+                    Rect note = RectOf("StationCardRestrictionRect", text);
+                    if (note.width == 0f) note = HudRow(body, 67f, 22f);
+                    check(!note.Overlaps(image) && note.xMin >= text.xMin && note.xMax <= text.xMax,
+                        $"{width}×{height}에서 대원·불도저 안내가 장비 그림 밖에 위치");
+                    Texture2D colors = ScreenCapture.CaptureScreenshotAsTexture();
+                    Rect colorPanel = HudInset(HudStationRect, 8f);
+                    Color purchase = colors.GetPixel((int)(colorPanel.x + 141), Screen.height - (int)(colorPanel.y + 36));
+                    Color assign = colors.GetPixel((int)(colorPanel.x + 284), Screen.height - (int)(colorPanel.y + 36));
+                    Color command = colors.GetPixel((int)(colorPanel.xMax - 58), Screen.height - (int)(colorPanel.y + 6));
+                    Destroy(colors);
+                    check(purchase.r > purchase.b + .3f && assign.b > assign.r + .3f && command.b > command.r &&
+                        HudLuminance(purchase) > HudLuminance(assign) + .1f &&
+                        HudLuminance(assign) > HudLuminance(command) + .1f,
+                        $"{width}×{height} 기지 패널 화면의 금·파랑·청회색 휘도 {HudLuminance(purchase):F2}/{HudLuminance(assign):F2}/{HudLuminance(command):F2}");
                     CaptureGarageCheck($"station-card-orders-{width}x{height}.png");
+                    OpenHudStation(0, focus: false);
+                    stationScroll.y = profile.TrucksAtStation(0, config) * (StationCardHeight + HudGap);
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    check(hudTextError == null, $"{width}×{height} 본부 대원·불도저 카드 글자 맞춤");
+                    CaptureGarageCheck($"station-hq-{width}x{height}.png");
+                }
+                CloseHudStation();
+                Vector2 focus = new(grid.Width * .38f, grid.Height * .42f);
+                first.Position = focus - Vector2.right * 5f;
+                second.Position = focus + Vector2.right * 5f;
+                SetCameraProbeView(focus, 48f, 0f);
+                yield return new WaitForEndOfFrame();
+                bool firstOnScreen = TryUnitScreenPoint(first, out Vector2 firstPixel);
+                bool secondOnScreen = TryUnitScreenPoint(second, out Vector2 secondPixel);
+                check(firstOnScreen && secondOnScreen, "Shift 선택 검사용 지도 차량 두 대 표시");
+                if (firstOnScreen && secondOnScreen)
+                {
+                    yield return GarageClick(mouse, firstPixel);
+                    InputSystem.QueueStateEvent(key, new KeyboardState(Key.LeftShift));
+                    yield return null;
+                    SetCameraProbeView(focus, 48f, 0f);
+                    yield return GarageClick(mouse, secondPixel);
+                    check(unitManager.IsSelected(first) && unitManager.IsSelected(second) && unitManager.Selected.Count == 2,
+                        "Shift+지도 좌클릭으로 선택 추가");
+                    SetCameraProbeView(focus, 48f, 0f);
+                    yield return GarageClick(mouse, secondPixel);
+                    check(unitManager.IsSelected(first) && !unitManager.IsSelected(second),
+                        "Shift+지도 좌클릭으로 선택 제거");
+                    // Earlier clicks start camera follow. Fix the view before reusing the projected drag endpoints.
+                    SetCameraProbeView(focus, 48f, 0f);
+                    yield return GarageMouseFrame(mouse, secondPixel - Vector2.one * 18f);
+                    yield return GarageMouseFrame(mouse, secondPixel - Vector2.one * 18f, MouseButton.Left);
+                    yield return GarageMouseFrame(mouse, secondPixel + Vector2.one * 18f, MouseButton.Left);
+                    yield return GarageMouseFrame(mouse, secondPixel + Vector2.one * 18f);
+                    check(unitManager.IsSelected(first) && unitManager.IsSelected(second), "Shift+드래그로 박스 안 차량 추가");
+                    InputSystem.QueueStateEvent(key, new KeyboardState());
+                    yield return null;
+                    SetCameraProbeView(focus, 48f, 0f);
+                    yield return GarageClick(mouse, secondPixel);
+                    check(unitManager.Selected.Count == 1 && unitManager.IsSelected(second), "Shift 없는 지도 좌클릭은 단일 선택");
+                }
+
+                SetCameraProbeView(focus, 96f, 0f);
+                yield return new WaitForEndOfFrame();
+                bool firstIcon = TryUnitIconRect(first, out Rect firstTag);
+                bool secondIcon = TryUnitIconRect(second, out Rect secondTag);
+                check(firstIcon && secondIcon, "Shift 선택 검사용 원거리 차량 아이콘 표시");
+                if (firstIcon && secondIcon)
+                {
+                    yield return GarageClick(mouse, new Vector2(firstTag.center.x, Screen.height - firstTag.center.y));
+                    InputSystem.QueueStateEvent(key, new KeyboardState(Key.LeftShift));
+                    yield return null;
+                    Vector2 pixel = new(secondTag.center.x, Screen.height - secondTag.center.y);
+                    SetCameraProbeView(focus, 96f, 0f);
+                    yield return GarageClick(mouse, pixel);
+                    bool added = unitManager.IsSelected(first) && unitManager.IsSelected(second);
+                    SetCameraProbeView(focus, 96f, 0f);
+                    yield return GarageClick(mouse, pixel);
+                    check(added && unitManager.IsSelected(first) && !unitManager.IsSelected(second),
+                        "원거리 아이콘의 Shift+좌클릭으로 추가·제거");
+                    InputSystem.QueueStateEvent(key, new KeyboardState());
+                    yield return null;
+                }
+
+                OpenHudStation(1, focus: false);
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-station-card-real-clicks") >= 0)
+                {
+                    yield return VerifyStationCardClicks(first, second, check);
+                }
+                else
+                {
+                    Card(first);
+                    var activate = GetType().GetMethod("ActivateStationCard", instance);
+                    activate?.Invoke(this, new object[] { second, true });
+                    bool group = unitManager.IsSelected(first) && unitManager.IsSelected(second) && CheckCount() == 2 && IsPending();
+                    activate?.Invoke(this, new object[] { first, true });
+                    check(group && unitManager.Selected.Count == 1 && unitManager.IsSelected(second) && CheckCount() == 1,
+                        "Shift+카드와 체크박스가 공유하는 선택 토글 및 명령 대기 결과");
                 }
             }
             finally
@@ -207,6 +316,55 @@ namespace Bushfire
                 InputSystem.settings.backgroundBehavior = background;
                 auditHudText = false;
             }
+        }
+
+        private IEnumerator VerifyStationCardClicks(FireTruck first, FireTruck second, Action<bool, string> check)
+        {
+            int step = 0;
+            foreach (var (width, height) in new[] { (1280, 720), (1920, 1080) })
+            {
+                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                float deadline = Time.realtimeSinceStartup + 10f;
+                while ((Screen.width != width || Screen.height != height) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+
+                check(Screen.width == width && Screen.height == height, $"실제 카드 클릭 해상도 {width}×{height}");
+                OpenHudStation(1, focus: false);
+                stationScroll = Vector2.zero;
+                unitManager.SelectOnly(second);
+                Rect view = StationCardScrollRect(HudInset(HudStationRect, 8f));
+                Vector2 firstBody = new(view.x + 96f, view.y + 28f);
+                Vector2 secondBody = firstBody + Vector2.up * (StationCardHeight + HudGap);
+                // Local (32, 32) is inside the expanded checkbox and outside the old 18px checkbox.
+                Vector2 firstCheckbox = new(view.x + 32f, view.y + 32f);
+                var clicks = new[]
+                {
+                    (firstBody, false, first, (Unit)null, 0, "카드 본문 좌클릭으로 단일 선택"),
+                    (secondBody, true, first, (Unit)second, 2, "Shift+카드 본문 좌클릭으로 선택 추가"),
+                    (firstBody, true, second, (Unit)null, 1, "Shift+카드 본문 좌클릭으로 선택 제거"),
+                    (firstCheckbox, false, first, (Unit)second, 2, "확장된 체크박스 클릭으로 같은 선택 추가"),
+                };
+                foreach (var (point, shift, selected, other, count, label) in clicks)
+                {
+                    yield return WaitForStationCardClick(step++, point, shift);
+                    check(stationCardOrderPending && checkedStationUnits.Count == count && unitManager.IsSelected(selected) &&
+                        (other == null ? unitManager.Selected.Count == 1 :
+                            unitManager.Selected.Count == 2 && unitManager.IsSelected(other)), $"{label} ({width}×{height})");
+                }
+            }
+        }
+
+        // The Windows driver clicks the actual IMGUI controls in a separate player window.
+        private static IEnumerator WaitForStationCardClick(int step, Vector2 point, bool shift)
+        {
+            yield return new WaitForEndOfFrame();
+            string path = Path.Combine(SaveService.Directory, $"card-click-{step}");
+            File.WriteAllText(path + ".ready", FormattableString.Invariant(
+                $"{Mathf.RoundToInt(point.x)},{Mathf.RoundToInt(point.y)},{Screen.width},{Screen.height},{(shift ? 1 : 0)}"));
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (!File.Exists(path + ".sent") && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            yield return new WaitForEndOfFrame();
         }
 
         private Vector2 StationCardProbeTarget(Vector2 origin, out Vector2Int cell)

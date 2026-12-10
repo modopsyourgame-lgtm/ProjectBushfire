@@ -21,12 +21,26 @@ namespace Bushfire.Render
         {
             private Vector2 sum;
             private float intensitySum;
+            private Vector2Int southwest, northwest, northeast, southeast;
             public int Count { get; private set; }
             public Vector2 Center => sum / Count;
             public float MeanIntensity => intensitySum / Count;
+            public Vector2Int Minimum { get; private set; }
+            public Vector2Int Maximum { get; private set; }
 
-            public void Add(Vector2 cell, float intensity)
+            public void Add(Vector2Int cell, float intensity)
             {
+                if (Count == 0)
+                {
+                    southwest = northwest = northeast = southeast = cell;
+                    Minimum = Maximum = cell;
+                }
+                else
+                {
+                    IncludeExtremeCells(cell, cell, cell, cell);
+                    Minimum = Vector2Int.Min(Minimum, cell);
+                    Maximum = Vector2Int.Max(Maximum, cell);
+                }
                 Count++;
                 sum += cell;
                 intensitySum += intensity;
@@ -34,9 +48,28 @@ namespace Bushfire.Render
 
             public void Merge(in Group other)
             {
+                IncludeExtremeCells(other.southwest, other.northwest, other.northeast, other.southeast);
+                Minimum = Vector2Int.Min(Minimum, other.Minimum);
+                Maximum = Vector2Int.Max(Maximum, other.Maximum);
                 Count += other.Count;
                 sum += other.sum;
                 intensitySum += other.intensitySum;
+            }
+
+            public Vector2Int RootCell(int index) => index switch
+            {
+                0 => southwest,
+                1 => northwest,
+                2 => northeast,
+                _ => southeast,
+            };
+
+            private void IncludeExtremeCells(Vector2Int sw, Vector2Int nw, Vector2Int ne, Vector2Int se)
+            {
+                if (sw.x + sw.y < southwest.x + southwest.y) southwest = sw;
+                if (nw.x - nw.y < northwest.x - northwest.y) northwest = nw;
+                if (ne.x + ne.y > northeast.x + northeast.y) northeast = ne;
+                if (se.x - se.y > southeast.x - southeast.y) southeast = se;
             }
         }
 
@@ -63,7 +96,7 @@ namespace Bushfire.Render
                     cell.state is not (CellState.Burning or CellState.Igniting)) continue;
                 float intensity = grid.CurrentIntensity(cell);
                 if (intensity >= highThreshold)
-                    bins[y / GroupCells * columns + x / GroupCells].Add(new Vector2(x, y), intensity);
+                    bins[y / GroupCells * columns + x / GroupCells].Add(new Vector2Int(x, y), intensity);
             }
 
             for (int i = 0; i < length; i++)

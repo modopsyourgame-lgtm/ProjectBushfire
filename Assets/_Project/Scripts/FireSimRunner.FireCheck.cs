@@ -22,14 +22,15 @@ namespace Bushfire
                 return;
             }
 
-            int burning = FireAppearanceFixture.PlaceFire(grid, config, mixedFuel: true);
+            Vector2Int boundary = MixedTerrainBoundary();
+            int burning = FireAppearanceFixture.PlaceFire(grid, config, mixedFuel: true, center: boundary);
             if (unitManager.Trucks.Count > 0)
-                PlaceReadabilityTruck(unitManager.Trucks[0], (Vector2)FireAppearanceFixture.Center + new Vector2(-3.5f, -2.5f));
+                PlaceReadabilityTruck(unitManager.Trucks[0], (Vector2)boundary + new Vector2(-3.5f, -2.5f));
             zoomVisibleCells = 48f;
-            CenterCameraOn(FireAppearanceFixture.Center + new Vector2Int(9, 9));
+            CenterCameraOn(boundary);
             paused = true;
             toastUntil = 0f;
-            Debug.Log($"[화재 모습 확인] 6년 차 예시 · 발화 진행 중 · 연소 {burning:N0}셀 · 일시정지");
+            Debug.Log($"[화재 모습 확인] 6년 차 예시 · 숲/관목/초지 경계 {boundary} · 발화 진행 중 · 연소 {burning:N0}셀 · 일시정지");
         }
 
     }

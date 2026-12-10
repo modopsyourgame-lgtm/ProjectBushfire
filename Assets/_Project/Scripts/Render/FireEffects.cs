@@ -18,6 +18,10 @@ namespace Bushfire.Render
         private const int MaxVapor = 14;
         private const int MaxLights = 3;
         private const int MaxSmokeColumns = 4;
+        private const int SmokeRootsPerColumn = 4;
+        private const float MinimumRootWidthMeters = 24f;
+        private const float JitterRadiusCells = .28f;
+        private const float NeighborStrengthWeight = .32f;
         private const float SmokeFadeStart = 28f;
         private const float SmokeFadeEnd = 100f;
         private const int MaxBillboards = MaxFlames + MaxSmoke + MaxVapor;
@@ -190,11 +194,17 @@ namespace Bushfire.Render
         private int groupStride;
         private int flameBudget;
         private int smokeBudget;
+        private FireGrid fireGrid;
+        private float highStrength;
+        private static readonly Vector2Int[] Neighbors =
+            { Vector2Int.left, Vector2Int.right, Vector2Int.up, Vector2Int.down };
 
         internal Detail Tier { get; private set; }
         internal int FlameCount { get; private set; }
         internal int SmokeCount { get; private set; }
         internal int SmokeColumnCount { get; private set; }
+        internal float MinimumSmokeBaseWidth { get; private set; }
+        internal float MinimumSmokeBaseCoverage { get; private set; }
         internal IReadOnlyList<Billboard> Billboards => billboards;
         internal Measurement FlameStats(FireIntensityGrade grade) => flameStats[(int)grade];
         internal Measurement SmokeStats(FireIntensityGrade grade) => smokeStats[(int)grade];
@@ -214,14 +224,40 @@ namespace Bushfire.Render
             _ => 0,
         };
 
-        private static Vector2 PillarSize(in Candidate cell, TreeKind vegetation)
+        private static Vector2 PillarSize(float strength, TreeKind vegetation)
         {
-            float strength = cell.Strength;
             if (vegetation == null || vegetation.treesPerCell == 0)
                 return new Vector2(Mathf.Lerp(.21f, .48f, strength), Mathf.Lerp(.08f, .34f, strength));
             if (vegetation.canopyShape == CanopyShape.Sphere)
                 return new Vector2(Mathf.Lerp(.18f, .38f, strength), Mathf.Lerp(.16f, .60f, strength));
             return new Vector2(Mathf.Lerp(.14f, .32f, strength), Mathf.Lerp(.28f, 1.18f, strength));
+        }
+
+        private float SmoothPillarStrength(Vector2Int cell, float strength)
+        {
+            float sum = 0f;
+            int count = 0;
+            foreach (Vector2Int step in Neighbors)
+            {
+                Vector2Int neighbor = cell + step;
+                if ((uint)neighbor.x >= (uint)fireGrid.Width || (uint)neighbor.y >= (uint)fireGrid.Height) continue;
+                Cell burning = fireGrid.GetCell(neighbor.x, neighbor.y);
+                if (burning.state is not (CellState.Burning or CellState.Igniting)) continue;
+                float intensity = fireGrid.CurrentIntensity(burning);
+                sum += intensity / Mathf.Max(.001f, intensity + highStrength);
+                count++;
+            }
+            return count == 0 ? strength : Mathf.Lerp(strength, sum / count, NeighborStrengthWeight);
+        }
+
+        private static Vector2 CellCenter(Vector2Int cell) => (Vector2)cell + Vector2.one * .5f;
+
+        private static Vector2 JitteredCell(Vector2Int cell)
+        {
+            uint seed = CellSeed(cell.x, cell.y);
+            float angle = UnitFloat(Hash(seed ^ 0xd8163841u)) * Tau;
+            float radius = Mathf.Lerp(.08f, JitterRadiusCells, UnitFloat(Hash(seed ^ 0xcb1ab31fu)));
+            return CellCenter(cell) + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
         }
 
         internal void WarmUp()
@@ -277,6 +313,7 @@ namespace Bushfire.Render
             FlameCount = 0;
             SmokeCount = 0;
             SmokeColumnCount = 0;
+            MinimumSmokeBaseWidth = MinimumSmokeBaseCoverage = 0f;
         }
 
         internal void BeginFrame(Camera view, float zoomCells, float cellSizeMeters, Vector2 windDirection,
@@ -289,6 +326,8 @@ namespace Bushfire.Render
             if (material == null) return;
 
             camera = view;
+            fireGrid = grid;
+            highStrength = highThreshold;
             cellSize = cellSizeMeters;
             seconds = timeSeconds;
             smokeColor = palette.SmokeColor;
@@ -310,9 +349,9 @@ namespace Bushfire.Render
             (groupStride, flameBudget, smokeBudget) = Tier switch
             {
                 Detail.Close => (1, MaxFlames, MaxSmoke),
-                Detail.Tactical => (2, 100, 18),
-                Detail.Distant => (5, 40, 8),
-                _ => (0, 0, MaxSmokeColumns * 2),
+                Detail.Tactical => (2, 100, MaxSmoke),
+                Detail.Distant => (5, 40, MaxSmoke),
+                _ => (0, 0, MaxSmoke),
             };
             if (groupStride > 1)
             {
@@ -358,7 +397,7 @@ namespace Bushfire.Render
             return true;
         }
 
-        internal void Draw(int layer, Func<Vector2Int, Vector3> surfaceAt, TreeLibrary treeLibrary, TreeScatter trees)
+        internal void Draw(int layer, Func<Vector2, Vector3> surfaceAt, TreeLibrary treeLibrary, TreeScatter trees)
         {
             if (camera == null) return;
             using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
@@ -392,12 +431,20 @@ namespace Bushfire.Render
                 bool addHaze = !high && SmokeCount < smokeBudget && candidate.Strength > .05f;
                 if (!showPillar && !addHaze) continue;
 
-                Vector3 ground = surfaceAt(candidate.Cell);
+                Vector3 ground = surfaceAt(JitteredCell(candidate.Cell));
                 if (!SphereVisible(ground, 1.8f * cellSize)) continue;
                 if (showPillar)
                 {
-                    Vector2 size = PillarSize(candidate, treeLibrary == null ? null : treeLibrary.KindFor(candidate.Fuel)) * candidate.WetScale;
-                    Vector3 source = trees.CanopyAnchor(candidate.Cell, ground);
+                    TreeKind vegetation = treeLibrary?.KindFor(candidate.Fuel);
+                    float strength = SmoothPillarStrength(candidate.Cell, candidate.Strength);
+                    Vector2 size = PillarSize(strength, vegetation) * candidate.WetScale;
+                    Vector3 source = ground;
+                    if (vegetation != null && vegetation.treesPerCell > 0)
+                    {
+                        Vector3 center = surfaceAt(CellCenter(candidate.Cell));
+                        Vector3 canopy = trees.CanopyAnchor(candidate.Cell, center);
+                        if (canopy != center) source = canopy;
+                    }
                     AddFlame(candidate, source, size);
                     if (Tier == Detail.Close && high && FlameCount + layers < flameBudget)
                         AddSpark(candidate, source, size.y * cellSize);
@@ -410,7 +457,7 @@ namespace Bushfire.Render
 
             foreach (var vapor in vapors)
             {
-                Vector3 ground = surfaceAt(vapor.Cell);
+                Vector3 ground = surfaceAt(vapor.Steam ? CellCenter(vapor.Cell) : JitteredCell(vapor.Cell));
                 float progress = 1f - vapor.Amount;
                 float diameter = cellSize * (vapor.Steam ? .52f + .36f * progress : .26f + .23f * progress);
                 Vector3 drift = wind * (progress * cellSize * .25f * windStrength);
@@ -490,12 +537,12 @@ namespace Bushfire.Render
                          flameLight, seed, age, drift, isSpark: true);
         }
 
-        private void DrawSmokeColumns(Func<Vector2Int, Vector3> surfaceAt)
+        private void DrawSmokeColumns(Func<Vector2, Vector3> surfaceAt)
         {
             foreach (FireSmokeGroups.Group group in smokeGroups.Groups)
             {
                 Vector2Int cell = Vector2Int.RoundToInt(group.Center);
-                Vector3 source = surfaceAt(cell);
+                Vector3 source = surfaceAt(group.Center + Vector2.one * .5f);
                 float mass = Mathf.Sqrt(group.Count);
                 float height = Mathf.Min(260f, 186f + 6f * mass);
                 float diameter = Mathf.Min(94f, 22f + 4.2f * mass);
@@ -510,15 +557,58 @@ namespace Bushfire.Render
                 tint.a = 1f;
                 var emitter = new Candidate(cell.x, cell.y, FireIntensityGrade.High, null, 1f, 1f, id);
                 int before = SmokeCount;
-                AddBillboard(emitter, source, true, source + axis * .5f, axis.normalized,
-                    diameter, axis.magnitude, .92f, tint, seed, age, lean * .5f, columnPart: 1);
+                Vector3 join = source + axis * .28f;
+                AddBillboard(emitter, source, true, source + axis * .615f, axis.normalized,
+                    diameter, axis.magnitude * .77f, .92f, tint, seed, age, lean * .615f, columnPart: 1);
 
                 Vector3 crown = source + axis - Vector3.up * (diameter * .10f) + lean * .18f;
                 AddBillboard(emitter, source, true, crown, smokeUp, diameter * 2.34f,
                     diameter * .64f, .79f, tint, seed, age, lean * 1.18f, columnPart: 2);
+                DrawSmokeRoots(group, surfaceAt, join, tint);
                 if (SmokeCount > before) SmokeColumnCount++;
                 if (SmokeColumnCount == MaxSmokeColumns) break;
             }
+        }
+
+        private void DrawSmokeRoots(in FireSmokeGroups.Group group, Func<Vector2, Vector3> surfaceAt,
+                                    Vector3 join, Color tint)
+        {
+            Vector2Int extent = group.Maximum - group.Minimum + Vector2Int.one;
+            float footprint = Mathf.Max(extent.x, extent.y) * cellSize;
+            float rootWidth = Mathf.Clamp(footprint * .32f, MinimumRootWidthMeters, 64f);
+            Span<Vector2Int> emitted = stackalloc Vector2Int[SmokeRootsPerColumn];
+            int count = 0;
+            Vector2 minimum = new(float.PositiveInfinity, float.PositiveInfinity);
+            Vector2 maximum = new(float.NegativeInfinity, float.NegativeInfinity);
+            for (int index = 0; index < SmokeRootsPerColumn; index++)
+            {
+                Vector2Int cell = group.RootCell(index);
+                if (emitted[..count].IndexOf(cell) >= 0) continue;
+                emitted[count++] = cell;
+                Vector2 point = JitteredCell(cell);
+                Vector3 ground = surfaceAt(point);
+                Vector3 rise = join - ground;
+                rise.y = Mathf.Max(18f, rise.y);
+                uint id = CellSeed(cell.x, cell.y);
+                float seed = UnitFloat(id);
+                float age = Mathf.Repeat(seconds * .34f + seed, 1f);
+                var root = new Candidate(cell.x, cell.y, FireIntensityGrade.High, null, 1f, 1f, id);
+                int before = SmokeCount;
+                AddBillboard(root, ground, true, ground + rise * .53f, rise.normalized,
+                    rootWidth, rise.magnitude * 1.08f, .58f, tint, seed, age,
+                    new Vector3(rise.x, 0f, rise.z) * .53f, columnPart: 3);
+                if (SmokeCount > before)
+                {
+                    minimum = Vector2.Min(minimum, point);
+                    maximum = Vector2.Max(maximum, point);
+                }
+            }
+            if (float.IsPositiveInfinity(minimum.x)) return;
+            Vector2 covered = (maximum - minimum) * cellSize;
+            float width = Mathf.Max(covered.x, covered.y) + rootWidth * .9f;
+            float ratio = width / footprint;
+            MinimumSmokeBaseWidth = MinimumSmokeBaseWidth == 0f ? width : Mathf.Min(width, MinimumSmokeBaseWidth);
+            MinimumSmokeBaseCoverage = MinimumSmokeBaseCoverage == 0f ? ratio : Mathf.Min(ratio, MinimumSmokeBaseCoverage);
         }
 
         private void AddWeakSmoke(in Candidate cell, Vector3 ground)
@@ -570,6 +660,7 @@ namespace Bushfire.Render
             {
                 1 => -3f - effect.Phase,
                 2 => -5f - effect.Phase,
+                3 => -7f - effect.Phase,
                 _ => effect.IsSmoke ? -1f - effect.Phase : effect.IsSpark ? 1f + effect.Phase : 0f,
             };
             Color32 color = effect.Tint;
@@ -634,7 +725,8 @@ namespace Bushfire.Render
                 float u = .5f + Vector3.Dot(offset, effect.Right) / effect.Width;
                 float v = .5f + Vector3.Dot(offset, effect.Up) / effect.Height;
                 if (u <= 0f || u >= 1f || v <= 0f || v >= 1f) continue;
-                float mask = effect.ColumnPart == 1 ? ColumnMask(u, v, effect.Seed, effect.Phase) : SmokeMask(u, v);
+                float mask = effect.ColumnPart is 1 or 3
+                    ? ColumnMask(u, v, effect.Seed, effect.Phase, effect.ColumnPart == 3) : SmokeMask(u, v);
                 float fade = effect.ColumnPart == 0 ? 1f : SmokeNearFade(Vector3.Distance(cameraPosition, hit));
                 if (mask * effect.Alpha * fade >= .09f) return true;
             }
@@ -659,14 +751,16 @@ namespace Bushfire.Render
             return (-b + radius) / a > 0f && (-b - radius) / a < maxDistance;
         }
 
-        private float ColumnMask(float u, float v, float seed, float phase)
+        private float ColumnMask(float u, float v, float seed, float phase, bool root)
         {
             float center = .5f + .075f * Mathf.Sin(v * 11f - phase * Tau + seed * 4f) * v;
-            float span = Mathf.Lerp(.135f, .49f, v);
+            float span = root ? Mathf.Lerp(.45f, .17f, v) : Mathf.Lerp(.135f, .49f, v);
             float across = (u - center) / span;
             float profile = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.43f, 1f, Mathf.Abs(across)));
             float grain = smokeTexture.GetPixelBilinear(.5f + across * .42f, Mathf.Repeat(v * 3.4f - phase, 1f)).a;
-            return profile * (.55f + .45f * grain) * Mathf.Lerp(1f, .65f, v);
+            float alpha = root ? Mathf.Lerp(.86f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.72f, 1f, v)))
+                : Mathf.Lerp(1f, .65f, v);
+            return profile * (.55f + .45f * grain) * alpha;
         }
 
         private float SmokeMask(float u, float v) =>

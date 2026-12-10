@@ -1,5 +1,43 @@
 # 움직이는 불과 연기 검사
 
+## 2026-12-10 다듬기 1차 · 땅 색, 불길, 연기 밑동
+
+38,083셀의 같은 대형 화재를 Windows 릴리스 1920×1080에서 세 번 측정했다. 각 확대에서 끔·켬·켬·끔 순서로 64프레임씩 비교했다. 끔은 지형 최근접 샘플링과 불·빛·연기·수목 그을림 비활성, 켬은 쌍선형 샘플링과 네 효과 활성이다. 각 실행에서 켬과 끔의 프레임 중앙값 차이를 구했다.
+
+| 확대(세로 셀) | 1회(ms) | 2회(ms) | 3회(ms) | 중앙값(ms) |
+|---:|---:|---:|---:|---:|
+| 6 | 1.344 | 1.509 | 1.608 | 1.509 |
+| 24 | 1.553 | 1.492 | 1.487 | 1.492 |
+| 48 | 2.174 | 1.922 | 2.025 | 2.025 |
+| 96 | 0.385 | 0.350 | 0.206 | 0.350 |
+| 220 | 0.210 | 0.141 | 0.223 | 0.210 |
+
+일반 지도에서 연료 경계를 가로지르는 최대 한 픽셀의 색 변화 비율은 100.0%에서 15.2%로 줄었다. F3 분석은 100.0%였다. 두 셀의 연기 밑동은 실제 시작점이 2개이고 외곽 폭은 41.7m로 두 셀 폭의 104%였다. 모인 연기의 상단은 지면 위 197.8m였다. 초지 불이 자기 칸 안에서 중심을 벗어나며 인접 셀 세기를 바꾸면 불꽃 크기에 쓰는 보간값도 0.50→0.41로 달라졌다. 기존 불꽃·연기·살수·유닛 윤곽선 검사도 통과했다. 지형 보간과 함께 표시를 토글해도 40,000셀의 상태가 일치했다.
+
+원자료는 `Logs/Polish1/performance-final-summary.csv`와 `performance-final-{1,2,3}/`에 있다. 수정 전 검사 결과는 `cards-red/`, `shift-red/`, `terrain-boundary-red/`, `continuity-red/`에 있고, 체크박스 18px·카드 문구 겹침·Shift 추가 선택·일반 지형 경계·불꽃/연기 출발점 검사에서 실패했다.
+
+Windows 릴리스 `GarageQuickCheck.cmd ignition` 자연 발화 5회의 전후 최장 프레임은 21.209·13.647·14.595·14.032·12.909ms였다. 포커스가 확인된 2,966프레임 중 50ms 초과는 0개였다. `Logs/Polish1/ignitions-final/ignition/verified.json`에 집계와 원자료가 있다. 에디터의 형식 4 저장 왕복, 시즌 지속, 유닛 가시성, 40,000셀 × 19필드 동일성을 확인했다. `Logs/Polish1/cell-trace.txt`의 SHA-256은 PR #13 기록과 일치했다.
+
+전후 PNG 경로는 모두 `Logs/Polish1/` 기준이다.
+
+| 장면 | 수정 전 | 수정 후 | 파일 |
+|---|---|---|---|
+| 숲·관목·초지 경계와 같은 자리의 불길 | `terrain-boundary-red/` | `captures-final/terrain/` | `{terrain,fire}-boundary-{006,024,048}.png` |
+| 연기 기둥 · 기본 확대와 지도 전체 | `continuity-red/` | `performance-final-1/` | `smoke-column-{048,220}.png` |
+| 차고·본부 기지 카드 · 1080p와 720p | `cards-red/` | `captures-final/cards/` | `station-{card-orders,hq}-{1920x1080,1280x720}.png` |
+
+Windows 기능 검사의 첫 Shift 드래그 실행은 먼저 클릭한 유닛을 카메라가 따라간 뒤 전의 픽셀 좌표를 재사용해 실패했다. 프로브에서 카메라 위치를 다시 고정한 후 별도의 1440×900 시작과 1920×1080 시작 모두에서 통과했다. 그 재빌드에서 수정한 파일은 검사 프로브 하나다.
+
+Unity 컴파일, Validate Assets, Windows 기능 모드 19개, 카메라 144조건과 영수증 버튼 실제 클릭도 통과했다. 증거는 `Logs/Polish1/editor-*.log`, `player-suite/suite.txt`, `camera-survey/selftest_result.txt`, `D:/Unity/Polish1-ReceiptAudit/save/selftest_result.txt`에 있다. 기본 실행 경로는 숲·관목·초지 경계 (128, 93)의 2,067셀 화재에서 일시정지로 열렸다(`Logs/Polish1/launcher-default/Player.log`). 밸런스 벤치는 실행하지 않았다.
+
+### 2026-12-10 장비 직접 선택 추가 확인
+
+지도 차량 모델 중심의 Shift+클릭 추가·제거와 Shift 드래그, 원거리 아이콘의 Shift+클릭 추가·제거를 Windows에서 확인했다. 카드 본문은 1280×720·1920×1080 양쪽에서 별도 Windows 입력으로 일반 클릭과 Shift+클릭을 검사했다. 첫 카드 본문을 일반 클릭해 한 대만 선택하고, 둘째 카드 본문과 첫 카드 본문을 차례로 Shift+클릭하면 선택 수가 1→2→1이 됐다. 같은 장비를 기존 18px 범위 밖에 있는 새 체크박스 안쪽에서 클릭하면 2대가 됐다. `c743a5d`의 카드 입력 함수로 바꾼 비교용 빌드에서는 본문의 일반 클릭은 통과했고 Shift 추가·제거는 두 해상도 모두 실패했다.
+
+실제 입력 결과는 `Logs/Polish1DirectSelection/{green-two-resolutions,red-two-resolutions}/selftest_result.txt`다. `station-card-orders`에 `-station-card-real-clicks`를 붙이면 플레이어가 저장 폴더에 클릭 좌표·해상도·Shift 여부를 `card-click-N.ready`로 내보낸다. Windows 드라이버가 그 위치를 클릭한 뒤 `card-click-N.sent`를 남기면 실제 선택과 명령 대기 상태를 판정한다. 이번 추가 변경은 검사 코드만 다뤘으므로 위 셀 추적·성능·발화 측정과 기존 전후 캡처는 같은 게임 코드의 기록이다.
+
+새 Windows 실행기에서 빌드·Validate Assets·형식 4 저장 왕복·기능 모드 19개·불꽃과 연기를 다시 통과했다. 불꽃·연기 재검사 1회의 확대별 추가 비용 중앙값 중 최고는 2.224ms였다. 원자료는 `Logs/Polish1DirectSelection/{validate-assets.log,player-suite/,fire-appearance/}`에 있고, 기본 시작 증거는 `launcher-default/Player.log`에 있다.
+
 ## 2026-12-10 입체 불꽃·주변 불빛·검은 연기 기둥
 
 38,083개 연소 셀이 있는 동일 Windows 릴리스 장면을 1920×1080에서 표시 끔·켬·켬·끔으로 64프레임씩 재고 세 번 반복했다. 수치는 불꽃·불빛·연기·수목 그을림 켬과 끔의 프레임 중앙값 차이이며, 확대별 반복 중앙값은 3.0ms 이하다.

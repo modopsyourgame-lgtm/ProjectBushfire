@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 using Bushfire.Render;
+using Bushfire.Diagnostics;
 using Bushfire.Sim;
 
 namespace Bushfire
@@ -190,6 +191,104 @@ namespace Bushfire
                 $"⑦ 높이 밝기는 3단계에서만, 높을수록 아주 조금 밝다 (낮음 100m → 높음 900m 밝기 차이 1단계 {heightGaps[1]} · 2단계 {heightGaps[2]} · 3단계 {heightGaps[3]})");
             gridRenderer.SetTerrainShadeLevel(FireGridRenderer.DefaultTerrainShadeLevel);
             check(gridRenderer.TerrainShadeLevel == 1, "⑦ 확인을 마치고 기본 1단계로 돌아왔다");
+
+            StartNewGame();
+            HoldMission();
+            paused = true;
+            Vector2Int mixed = MixedTerrainBoundary();
+            FuelType leftFuel = grid.GetCell(mixed.x, mixed.y).fuel;
+            FuelType rightFuel = grid.GetCell(mixed.x + 1, mixed.y).fuel;
+            check(leftFuel != rightFuel, $"비교 지형 ({mixed.x},{mixed.y}): {leftFuel?.name} / {rightFuel?.name}");
+            var end = new WaitForEndOfFrame();
+            yield return WarmSurveyView(mixed, 6, 0, end);
+            var mapTexture = (Texture2D)render.GetField("texture", privateMember).GetValue(gridRenderer);
+            float regular = ReadTerrainStep(mapTexture, mixed);
+            check(regular is > 0f and < .42f,
+                $"일반 화면 텍스처에서 연료 경계 한 픽셀의 최대 색 변화 비율 {regular:P1} (상한 42%)");
+
+            gridRenderer.CycleView();
+            gridRenderer.StepLayer(2);
+            yield return end;
+            float blueprint = ReadTerrainStep(mapTexture, mixed);
+            check(blueprint > .88f,
+                $"F3 연료 분석 화면의 정확한 칸 경계 유지 ({blueprint:P1})");
+            gridRenderer.CycleView();
+
+            foreach (int zoom in new[] { 6, 24, 48 })
+            {
+                yield return WarmSurveyView(mixed, zoom, 0, end);
+                CaptureGarageCheck($"terrain-boundary-{zoom:D3}.png");
+            }
+            FireAppearanceFixture.PlaceFire(grid, config, mixedFuel: true);
+            foreach (int zoom in new[] { 6, 24, 48, Mathf.RoundToInt(config.ZoomMaxCellsVisible) })
+            {
+                yield return WarmSurveyView(mixed, zoom, 0, end);
+                CaptureGarageCheck($"fire-boundary-{zoom:D3}.png");
+            }
+
+        }
+
+        private Vector2Int MixedTerrainBoundary()
+        {
+            Vector2Int origin = FireAppearanceFixture.Center + new Vector2Int(11, 14);
+            Vector2Int chosen = origin;
+            float nearest = float.PositiveInfinity;
+            static int Kind(FuelType fuel) => fuel?.name switch
+            {
+                "Fuel_Grassland" => 1,
+                "Fuel_Shrub" => 2,
+                "Fuel_EucalyptForest" => 4,
+                _ => 0,
+            };
+            for (int y = origin.y - 18; y <= origin.y + 18; y++)
+            for (int x = origin.x - 18; x <= origin.x + 18; x++)
+            {
+                int left = Kind(grid.GetCell(x, y).fuel);
+                int right = Kind(grid.GetCell(x + 1, y).fuel);
+                if (left == 0 || right == 0 || left == right) continue;
+                int wanted = 7 ^ (left | right);
+                bool third = false;
+                for (int dy = -5; dy <= 5 && !third; dy++)
+                    for (int dx = -5; dx <= 5 && !third; dx++)
+                        third = Kind(grid.GetCell(x + dx, y + dy).fuel) == wanted;
+                if (!third) continue;
+                var point = new Vector2Int(x, y);
+                float distance = (point - origin).sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                chosen = point;
+            }
+            return chosen;
+        }
+
+        private static float ReadTerrainStep(Texture2D source, Vector2Int left)
+        {
+            const int scale = 8;
+            RenderTexture raster = RenderTexture.GetTemporary(source.width * scale, source.height * scale, 0);
+            RenderTexture previous = RenderTexture.active;
+            var strip = new Texture2D(scale + 1, 1, TextureFormat.RGBA32, false);
+            try
+            {
+                Graphics.Blit(source, raster);
+                RenderTexture.active = raster;
+                strip.ReadPixels(new Rect(left.x * scale + scale / 2 - 1, left.y * scale + scale / 2, scale + 1, 1), 0, 0);
+                Color32[] samples = strip.GetPixels32();
+                float peak = 0f, sum = 0f;
+                for (int i = 1; i < samples.Length; i++)
+                {
+                    Color32 a = samples[i - 1], b = samples[i];
+                    float jump = Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
+                    peak = Mathf.Max(peak, jump);
+                    sum += jump;
+                }
+                return sum > 4f ? peak / sum : -1f;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(raster);
+                Destroy(strip);
+            }
         }
 
         private Vector2Int TerrainProbeView()

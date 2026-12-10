@@ -22,11 +22,12 @@ namespace Bushfire
             return pixel.z > viewCamera.nearClipPlane && pixel.z < viewCamera.farClipPlane && viewCamera.pixelRect.Contains(screen);
         }
 
-        private bool TrySelectUnitAtScreen(Vector2 screen)
+        private bool TrySelectUnitAtScreen(Vector2 screen, bool additive = false)
         {
             if (TryPickUnitIcon(screen, trucksOnly: false, out Unit iconUnit))
             {
-                unitManager.SelectOnly(iconUnit);
+                if (additive) unitManager.ToggleSelection(iconUnit);
+                else unitManager.SelectOnly(iconUnit);
                 return true;
             }
             // Preserve the old pick radius and overlap cycling in units of cells, at the actual model depth.
@@ -40,21 +41,20 @@ namespace Bushfire
                 Vector3 adjacent = viewCamera.WorldToScreenPoint(world + viewCamera.transform.right * config.CellSizeMeters);
                 return Vector2.Distance(screen, pixel) / Mathf.Max(.001f, adjacent.x - pixel.x);
             }
-            unitManager.SelectNearest(DistanceInCells, unitPickRadiusCells);
-            return unitManager.Selected.Count > 0;
+            return unitManager.SelectNearest(DistanceInCells, unitPickRadiusCells, additive);
         }
 
-        private void SelectUnitsInScreenBox(Vector2 from, Vector2 to)
+        private void SelectUnitsInScreenBox(Vector2 from, Vector2 to, bool additive)
         {
             Rect box = ScreenBox(from, to);
             if (UnitIconsVisible)
             {
                 Rect guiBox = new(box.x, Screen.height - box.yMax, box.width, box.height);
-                unitManager.SelectInBox(unit => TryUnitIconRect(unit, out Rect icon) && icon.Overlaps(guiBox));
+                unitManager.SelectInBox(unit => TryUnitIconRect(unit, out Rect icon) && icon.Overlaps(guiBox), additive);
                 return;
             }
             unitManager.SelectInBox(unit => TryUnitScreenPoint(unit, out Vector2 screen) &&
-                screen.x >= box.xMin && screen.x <= box.xMax && screen.y >= box.yMin && screen.y <= box.yMax);
+                screen.x >= box.xMin && screen.x <= box.xMax && screen.y >= box.yMin && screen.y <= box.yMax, additive);
         }
 
         // 같은 기지는 다음 화재 편성에서 새 FireStation 인스턴스로 만들어진다.

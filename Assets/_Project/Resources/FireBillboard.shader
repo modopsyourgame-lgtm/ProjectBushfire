@@ -64,14 +64,16 @@ Shader "Bushfire/Fire Billboard"
             CBUFFER_END
 
             // FireEffects.ColumnMask mirrors this coverage for the unit outline ray.
-            half ColumnMask(float2 uv, float seed, float phase)
+            half ColumnMask(float2 uv, float seed, float phase, bool root)
             {
                 float center = .5 + .075 * sin(uv.y * 11.0 - phase * 6.2831853 + seed * 4.0) * uv.y;
-                float across = (uv.x - center) / lerp(.135, .49, uv.y);
+                float span = root ? lerp(.45, .17, uv.y) : lerp(.135, .49, uv.y);
+                float across = (uv.x - center) / span;
                 float profile = 1.0 - smoothstep(.43, 1.0, abs(across));
                 half grain = SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex,
                     float2(.5 + across * .42, frac(uv.y * 3.4 - phase))).a;
-                return profile * (.55h + .45h * grain) * lerp(1.0h, .65h, uv.y);
+                half alpha = root ? lerp(.86h, 0.0h, smoothstep(.72, 1.0, uv.y)) : lerp(1.0h, .65h, uv.y);
+                return profile * (.55h + .45h * grain) * alpha;
             }
 
             half4 BillboardFragment(Varyings input) : SV_Target
@@ -79,8 +81,10 @@ Shader "Bushfire/Fire Billboard"
                 float phase = input.shape.w;
                 if (phase < 0.0)
                 {
-                    half coverage = phase <= -3.0 && phase > -5.0
-                        ? ColumnMask(input.shape.xy, input.shape.z, -phase - 3.0)
+                    bool root = phase <= -7.0;
+                    bool trunk = phase <= -3.0 && phase > -5.0;
+                    half coverage = root || trunk
+                        ? ColumnMask(input.shape.xy, input.shape.z, -phase - (root ? 7.0 : 3.0), root)
                         : saturate(SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, input.shape.xy).a * 1.35h);
                     half fade = phase > -3.0 ? 1.0h : smoothstep(_ColumnFadeRange.x, _ColumnFadeRange.y,
                         distance(_WorldSpaceCameraPos, input.worldPosition));
