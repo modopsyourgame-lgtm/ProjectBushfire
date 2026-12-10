@@ -478,11 +478,15 @@ namespace Bushfire.Render
                                      bool includeFireAppearance = true)
         {
             bool showFire = includeFireAppearance && BeginFireAppearance();
+            Mesh fireSurface = showFire && bounded && terrainMesh != null
+                ? FireGroundInView(firstX, firstY, lastX, lastY) : terrainMesh;
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
             bool drawGroundFire = false;
             float now = Time.unscaledTime;
             float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
             float strengthScale = showParticles ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : 1f;
+            bool collectSmoke = showFire && fireEffects.CollectSmokeSources;
+            float smokeThreshold = collectSmoke ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : float.PositiveInfinity;
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -500,6 +504,13 @@ namespace Bushfire.Render
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
 
                     bool hasFlame = burning || cell.state == CellState.Igniting;
+                    if (collectSmoke && hasFlame && cell.peakIntensity >= smokeThreshold && (inFireView || !showParticles) &&
+                        fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
+                    {
+                        float smokeIntensity = inFireView ? intensity : burning ? grid.CurrentIntensity(cell) : cell.peakIntensity;
+                        if (smokeIntensity >= smokeThreshold)
+                            fireEffects.AddSmokeSource(x, y, smokeDistance, smokeIntensity / (smokeIntensity + smokeThreshold));
+                    }
                     float timeSinceFlame = now - lastFlameAt[index];
                     bool residual = inFireView && !hasFlame &&
                         (cell.state is CellState.Suppressed or CellState.Smouldering or CellState.Burnt) &&
@@ -527,7 +538,7 @@ namespace Bushfire.Render
                         renderedWetScale[index] = wetScale;
                         lastFlameAt[index] = now;
                         fireEffects.AddCell(x, y, simConfig.GradeOf(intensity), cell.fuel,
-                            renderedFlameStrength[index], renderedWetScale[index]);
+                            renderedFlameStrength[index], renderedWetScale[index], treeLibrary);
                     }
                     if (inFireView && steam > 0f)
                         fireEffects.AddVapor(x, y, steam, true);
@@ -544,10 +555,10 @@ namespace Bushfire.Render
                 }
             }
             if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
-            if (drawGroundFire && terrainMesh != null)
+            if (drawGroundFire && fireSurface != null)
             {
                 PaintFireLight();
-                DrawFireGround();
+                DrawFireGround(fireSurface);
             }
             trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
         }
@@ -1582,6 +1593,7 @@ namespace Bushfire.Render
             Release(texture);
             Release(fireGroundMask);
             Release(fireGroundMaterial);
+            Release(visibleFireGround);
             Release(instancedMaterial);
             terrainMesh = null;
             terrainVertices = null;
