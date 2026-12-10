@@ -36,7 +36,7 @@ MonoBehaviour:
   crewPlanHoldSeconds: 0
   crewPlanHoldSecondsOffSeason: 300
   summerGameMinutes: 2160
-  winterGameMinutes: 480
+  winterGameMinutes: 160
   fireScaleStepPerMission: 0.25
   fireScaleMax: 3.5
   fireScaleFuelGain: 0.6
@@ -273,7 +273,7 @@ MonoBehaviour:
   - 2000
   - 3000
   - 4500
-  winterTrainingGameMinutes: 240
+  winterTrainingGameMinutes: 80
   trainingWorkBonusPerLevel: 0.1
   sprinklerCost: 3000
   villageWaterTankCost: 4000

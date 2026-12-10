@@ -81,6 +81,11 @@ namespace Bushfire
 
         private IEnumerator VerifyWinterSpeed(Action<bool, string> check)
         {
+            const float maximumSeconds = 100f;
+            bool winterLengthMatches = Mathf.Approximately(config.WinterGameMinutes, 160f);
+            check(winterLengthMatches, $"겨울 설정 {config.WinterGameMinutes:F0}게임분 (기대 160게임분)");
+            if (!winterLengthMatches) yield break;
+
             StartNewGame();
             timeScaleIndex = 3;
             paused = false;
@@ -126,11 +131,11 @@ namespace Bushfire
             }
 
             float start = Time.realtimeSinceStartup;
-            while (mission.Phase == MissionPhase.OffSeason && Time.realtimeSinceStartup - start <= 300f)
+            while (mission.Phase == MissionPhase.OffSeason && Time.realtimeSinceStartup - start <= maximumSeconds)
                 yield return null;
             float elapsed = Time.realtimeSinceStartup - start;
-            check(mission.Season.Year == 2 && mission.Season.IsFireSeason && elapsed <= 300f,
-                $"겨울 {config.WinterGameMinutes:F0}게임분 벽시계 {elapsed:F2}초 (최대 300초)");
+            check(mission.Season.Year == 2 && mission.Season.IsFireSeason && elapsed <= maximumSeconds,
+                $"겨울 {config.WinterGameMinutes:F0}게임분 벽시계 {elapsed:F2}초 (최대 {maximumSeconds:F0}초)");
             check(shellMode == ShellMode.YearResult && CurrentTimeScale == 8f,
                 "겨울을 마치면 한 해 결과와 기존 여름 배속으로 복귀");
         }

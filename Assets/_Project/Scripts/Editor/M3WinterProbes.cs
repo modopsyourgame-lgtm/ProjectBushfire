@@ -95,6 +95,9 @@ namespace Bushfire.EditorTools
         public static void RunTraining()
         {
             SimConfig config = AssetDatabase.LoadAssetAtPath<SimConfig>("Assets/_Project/Data/SimConfig.asset");
+            Require(config.WinterGameMinutes == 160f, "겨울 기간 160게임분");
+            float trainingGameMinutes = config.WinterTrainingGameMinutes;
+            Require(trainingGameMinutes == 80f, "훈련 기간 80게임분");
             ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             using var game = new GameSession(config, catalog, 73451, stationStorage: true);
             game.Grid.Quiet = true;
@@ -119,13 +122,14 @@ namespace Bushfire.EditorTools
 
             void FinishCourse(Unit trainee, int year)
             {
-                game.Mission.Season.ImportState(Season.OffSeason, year, 239.5f);
+                game.Mission.Season.ImportState(Season.OffSeason, year, trainingGameMinutes - .5f);
                 game.Advance(step);
                 Require(trainee.IsTraining && game.TrainingOf(trainee).remainingMinutes > 0f,
-                    "240게임분 전에는 훈련 중");
+                    "80게임분 전에는 훈련 중");
                 for (int i = 0; i < 40 && trainee.IsTraining; i++) game.Advance(step);
-                Require(!trainee.IsTraining && game.Mission.Season.ElapsedGameMinutes is >= 240f and < 240.1f,
-                    "240게임분에서 훈련 완료");
+                float elapsed = game.Mission.Season.ElapsedGameMinutes;
+                Require(!trainee.IsTraining && elapsed >= trainingGameMinutes && elapsed < trainingGameMinutes + .1f,
+                    "80게임분에서 훈련 완료");
             }
 
             EnterWinter(1);
@@ -191,7 +195,20 @@ namespace Bushfire.EditorTools
                 game.Profile.Points == 26500f && game.Profile.SpentPoints == 13500f, "최대 3단계와 장부 지출 일치");
             FinishWinter(3);
             Require(Mathf.Approximately(game.Units.Crews[0].TrainingWorkMultiplier, 1.3f), "3단계 효과 +30%");
-            Debug.Log("[훈련] ✔ 겨울 제한 · 240게임분 · 명령 잠금 · 비용과 3단계 · 다음 여름 효과 · 소실 초기화");
+
+            EnterWinter(4);
+            truck = game.Units.Trucks[0];
+            float latestStart = config.WinterGameMinutes - trainingGameMinutes;
+            float points = game.Profile.Points;
+            game.Mission.Season.ImportState(Season.OffSeason, 4, latestStart + .05f);
+            Require(!game.TryStartTraining(truck, out _) && game.Profile.Points == points,
+                "겨울이 80게임분 미만이면 훈련을 시작하거나 결제하지 않음");
+            game.Mission.Season.ImportState(Season.OffSeason, 4, latestStart);
+            Require(game.TryStartTraining(truck, out _) && game.Profile.Points == points - 2000f,
+                "정확히 80게임분 남으면 훈련 시작 가능");
+            FinishWinter(4);
+            Require(game.TrainingOf(game.Units.Trucks[0]).level == 1, "겨울 종료와 같은 틱의 훈련 완료 보존");
+            Debug.Log("[훈련] ✔ 겨울 160게임분 · 훈련 80게임분 · 시작 시각 경계 · 명령 잠금 · 비용과 3단계 · 다음 여름 효과 · 소실 초기화");
         }
 
         [MenuItem("Tools/ProjectBushfire/Probe Village Facilities")]
@@ -329,7 +346,7 @@ namespace Bushfire.EditorTools
             GameSnapshot saved = game.Capture();
             Require(saved.version == 5 && saved.winter.burnedCells.Length == 1 && saved.winter.burnsRecoverInWinterYear == 3 &&
                 saved.winter.burnPlans.Single().elapsedWorkSeconds > 0f && saved.winter.training.Single().effectiveLevel == 1 &&
-                saved.winter.training.Single().finishesAtGameMinute == 240f && saved.winter.facilities.Count == 2,
+                saved.winter.training.Single().finishesAtGameMinute == config.WinterTrainingGameMinutes && saved.winter.facilities.Count == 2,
                 "형식 5의 소각·훈련·시설 필드");
 
             string former = SaveService.DirectoryOverride;
