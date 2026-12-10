@@ -21,7 +21,8 @@ namespace Bushfire.Render
         private const int SmokeRootsPerColumn = 4;
         private const float MinimumRootWidthMeters = 24f;
         private const float JitterRadiusCells = .28f;
-        private const float NeighborStrengthWeight = .32f;
+        private const float FlameWidthScale = .76f;
+        private const float FlameHeightVariation = .09f;
         private const float SmokeFadeStart = 28f;
         private const float SmokeFadeEnd = 100f;
         private const int MaxBillboards = MaxFlames + MaxSmoke + MaxVapor;
@@ -194,10 +195,6 @@ namespace Bushfire.Render
         private int groupStride;
         private int flameBudget;
         private int smokeBudget;
-        private FireGrid fireGrid;
-        private float highStrength;
-        private static readonly Vector2Int[] Neighbors =
-            { Vector2Int.left, Vector2Int.right, Vector2Int.up, Vector2Int.down };
 
         internal Detail Tier { get; private set; }
         internal int FlameCount { get; private set; }
@@ -231,23 +228,6 @@ namespace Bushfire.Render
             if (vegetation.canopyShape == CanopyShape.Sphere)
                 return new Vector2(Mathf.Lerp(.18f, .38f, strength), Mathf.Lerp(.16f, .60f, strength));
             return new Vector2(Mathf.Lerp(.14f, .32f, strength), Mathf.Lerp(.28f, 1.18f, strength));
-        }
-
-        private float SmoothPillarStrength(Vector2Int cell, float strength)
-        {
-            float sum = 0f;
-            int count = 0;
-            foreach (Vector2Int step in Neighbors)
-            {
-                Vector2Int neighbor = cell + step;
-                if ((uint)neighbor.x >= (uint)fireGrid.Width || (uint)neighbor.y >= (uint)fireGrid.Height) continue;
-                Cell burning = fireGrid.GetCell(neighbor.x, neighbor.y);
-                if (burning.state is not (CellState.Burning or CellState.Igniting)) continue;
-                float intensity = fireGrid.CurrentIntensity(burning);
-                sum += intensity / Mathf.Max(.001f, intensity + highStrength);
-                count++;
-            }
-            return count == 0 ? strength : Mathf.Lerp(strength, sum / count, NeighborStrengthWeight);
         }
 
         private static Vector2 CellCenter(Vector2Int cell) => (Vector2)cell + Vector2.one * .5f;
@@ -326,8 +306,6 @@ namespace Bushfire.Render
             if (material == null) return;
 
             camera = view;
-            fireGrid = grid;
-            highStrength = highThreshold;
             cellSize = cellSizeMeters;
             seconds = timeSeconds;
             smokeColor = palette.SmokeColor;
@@ -436,8 +414,10 @@ namespace Bushfire.Render
                 if (showPillar)
                 {
                     TreeKind vegetation = treeLibrary?.KindFor(candidate.Fuel);
-                    float strength = SmoothPillarStrength(candidate.Cell, candidate.Strength);
-                    Vector2 size = PillarSize(strength, vegetation) * candidate.WetScale;
+                    Vector2 size = PillarSize(candidate.Strength, vegetation) * candidate.WetScale;
+                    float heightSeed = UnitFloat(Hash(candidate.Seed ^ 0x8da6b343u));
+                    size.x *= FlameWidthScale;
+                    size.y *= 1f + (2f * heightSeed - 1f) * FlameHeightVariation;
                     Vector3 source = ground;
                     if (vegetation != null && vegetation.treesPerCell > 0)
                     {

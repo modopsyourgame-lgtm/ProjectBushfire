@@ -46,15 +46,17 @@ Shader "Bushfire/Fire Volume"
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 float3 origin = TransformObjectToWorld(float3(0,0,0));
-                float phase = dot(origin.xz, float2(.431,.213));
+                float seed = frac(sin(dot(origin.xz, float2(.431,.213))) * 43758.5453);
+                float phase = seed * 6.2831853;
+                float clock = _Motion.x * lerp(.85, 1.15, seed);
                 float height = input.shape.x;
                 float3 flamePosition = input.position;
-                float2 curl = sin(float2(phase, phase + 1.7) + height * float2(10.0, 14.0) - _Motion.x * 8.3);
+                float2 curl = sin(float2(phase, phase + 1.7) + height * float2(10.0, 14.0) - clock * 8.3);
                 flamePosition.xz += curl * (.075 * height);
-                flamePosition.xz *= 1.0 + .08 * sin(height * 21.0 - _Motion.x * 10.0 + phase);
+                flamePosition.xz *= 1.0 + .08 * sin(height * 21.0 - clock * 10.0 + phase);
                 Screen output;
                 output.position = TransformObjectToHClip(flamePosition);
-                output.flow = float3(input.position.xz * 3.4, height * 3.8 - _Motion.x * 2.7 + phase);
+                output.flow = float3(input.position.xz * 3.4, height * 3.8 - clock * 2.7 + phase);
                 output.shape = input.shape;
                 return output;
             }

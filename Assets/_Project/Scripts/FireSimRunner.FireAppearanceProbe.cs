@@ -336,18 +336,34 @@ namespace Bushfire
                         if (name == "grass" && zoom == 6 && flame.Length == 1)
                         {
                             check(OffsetInsideCell(flame[0].Source, cell), "초지 불기둥이 자기 칸 내부에서 결정적으로 격자 중심을 벗어남");
-                            var blend = typeof(FireEffects).GetMethod("SmoothPillarStrength",
-                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                             Vector2Int edge = cell + Vector2Int.right;
                             int neighborIndex = edge.y * grid.Width + edge.x;
+                            int secondIndex = neighborIndex + 1;
                             Cell old = cells[neighborIndex];
-                            cells[neighborIndex] = cells[index];
-                            float equal = (float?)blend?.Invoke(effects, new object[] { cell, .5f }) ?? 0f;
+                            Cell secondOld = cells[secondIndex];
+                            cells[neighborIndex] = cells[secondIndex] = cells[index];
+                            yield return end;
+                            var equal = effects.Billboards.Where(p => p.IsVolume && p.Cell.y == cell.y &&
+                                p.Cell.x >= cell.x && p.Cell.x <= cell.x + 2).OrderBy(p => p.Cell.x).ToArray();
                             cells[neighborIndex].peakIntensity *= .28f;
-                            float softer = (float?)blend?.Invoke(effects, new object[] { cell, .5f }) ?? 0f;
+                            yield return end;
+                            var softer = effects.Billboards.Where(p => p.IsVolume && p.Cell == cell).ToArray();
                             cells[neighborIndex] = old;
-                            check(equal > .47f && equal < .53f && softer < equal - .04f && softer > .35f,
-                                $"인접 화선 세기 혼합이 높이를 부드럽게 연결 ({equal:F2} → {softer:F2})");
+                            cells[secondIndex] = secondOld;
+                            float heightDifference = 0f, phaseDifference = 0f, spacing = float.PositiveInfinity;
+                            for (int j = 1; j < equal.Length; j++)
+                            {
+                                var (a, b) = (equal[j - 1], equal[j]);
+                                heightDifference = Mathf.Max(heightDifference, Mathf.Abs(a.Height - b.Height));
+                                phaseDifference = Mathf.Max(phaseDifference,
+                                    Mathf.Abs(Mathf.DeltaAngle(a.Phase * 360f, b.Phase * 360f)));
+                                spacing = Mathf.Min(spacing, Vector3.ProjectOnPlane(a.Source - b.Source, Vector3.up).magnitude -
+                                    (a.Width + b.Width) * .5f);
+                            }
+                            check(equal.Length == 3 && heightDifference >= .03f && phaseDifference >= 1f && spacing >= 2f,
+                                $"같은 세기 이웃 불꽃의 높이 차 {heightDifference:F3}m·위상 차 {phaseDifference:F1}°·사이 간격 {spacing:F2}m");
+                            check(softer.Length == 1 && Mathf.Abs(softer[0].Height - flame[0].Height) < .005f,
+                                "이웃 불의 세기를 낮춰도 가운데 불꽃 높이는 동일");
                         }
                         if (name == "grass" && zoom == 6 && flame.Length == 1)
                         {
