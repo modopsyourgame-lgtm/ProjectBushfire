@@ -483,6 +483,8 @@ namespace Bushfire.Render
             float now = Time.unscaledTime;
             float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
             float strengthScale = showParticles ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : 1f;
+            bool collectSmoke = showFire && fireEffects.CollectSmokeSources;
+            float smokeThreshold = collectSmoke ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : float.PositiveInfinity;
             bool contours = palette.DrawsNormalContour && contourMask != null;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -500,6 +502,13 @@ namespace Bushfire.Render
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
 
                     bool hasFlame = burning || cell.state == CellState.Igniting;
+                    if (collectSmoke && hasFlame && cell.peakIntensity >= smokeThreshold && (inFireView || !showParticles) &&
+                        fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
+                    {
+                        float smokeIntensity = inFireView ? intensity : burning ? grid.CurrentIntensity(cell) : cell.peakIntensity;
+                        if (smokeIntensity >= smokeThreshold)
+                            fireEffects.AddSmokeSource(x, y, smokeDistance, smokeIntensity / (smokeIntensity + smokeThreshold));
+                    }
                     float timeSinceFlame = now - lastFlameAt[index];
                     bool residual = inFireView && !hasFlame &&
                         (cell.state is CellState.Suppressed or CellState.Smouldering or CellState.Burnt) &&

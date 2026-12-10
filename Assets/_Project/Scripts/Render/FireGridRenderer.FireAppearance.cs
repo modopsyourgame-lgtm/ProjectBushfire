@@ -55,8 +55,10 @@ namespace Bushfire.Render
                 }
             }
             if (fireGroundPixels != null) Array.Clear(fireGroundPixels, 0, fireGroundPixels.Length);
-            fireEffects.BeginFrame(ViewCamera, ViewZoomCells, simConfig.CellSizeMeters,
-                simConfig.WindDirection, grid.EffectiveWindSpeed, time, palette, grid, simConfig.GradeThresholdHigh);
+            Vector3 cameraLocal = transform.InverseTransformPoint(ViewCamera.transform.position) / simConfig.CellSizeMeters;
+            fireEffects.BeginFrame(ViewCamera, ViewZoomCells, simConfig.CellSizeMeters, simConfig.WindDirection,
+                grid.EffectiveWindSpeed, time, palette, grid, new Vector2(cameraLocal.x, cameraLocal.z),
+                Mathf.Max(1f, simConfig.GradeThresholdHigh));
             for (int i = 0; i < groundFireLight.Length; i++)
             {
                 float phase = i * (2f * Mathf.PI / FireLightPhases);

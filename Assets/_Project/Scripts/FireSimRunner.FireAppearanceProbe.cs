@@ -193,24 +193,18 @@ namespace Bushfire
                     Mathf.Abs(FireGridRenderer.GroundFireLightAt(.1f, 0f) - FireGridRenderer.GroundFireLightAt(.3f, 0f)) > .003f,
                     "불꽃의 모양과 불 셀의 밝기가 서로 다른 시각에 바뀜");
 
-                var columnsProperty = typeof(FireEffects).GetProperty("SmokeColumnCount",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                int mergedColumns = (int?)columnsProperty?.GetValue(effects) ?? 0;
-                bool smokeGrades = effects.Billboards.Any(p => p.IsSmoke && p.Grade < FireIntensityGrade.High && p.Alpha <= .2f) &&
-                    effects.Billboards.All(p => !p.IsSmoke || p.Height < 100f || p.Grade >= FireIntensityGrade.High);
-                check(mergedColumns == 1 && smokeGrades,
-                    $"인접한 강한 불 둘이 기둥 하나를 공유하고 약한 불에 옅은 연기만 남음 ({mergedColumns}/1)");
-                var bases = effects.Billboards.Where(smoke => smoke.ColumnPart == 3).ToArray();
-                var baseWidth = typeof(FireEffects).GetProperty("MinimumSmokeBaseWidth",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                var baseCoverage = typeof(FireEffects).GetProperty("MinimumSmokeBaseCoverage",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                float width = (float?)baseWidth?.GetValue(effects) ?? 0f;
-                float coverage = (float?)baseCoverage?.GetValue(effects) ?? 0f;
-                bool rooted = bases.Select(p => p.Cell).Distinct().Count() >= 2 &&
-                    bases.All(p => OffsetInsideCell(p.Source, p.Cell));
-                check(rooted && width >= 22f && coverage >= .75f,
-                    $"연기 밑동 여러 셀·중심 벗어남·폭 최소 (시작점 {bases.Length}, 폭 {width:F1}m, 무리 대비 {coverage:P0})");
+                var strongFireCells = effects.Billboards.Where(p => p.IsVolume && p.Grade >= FireIntensityGrade.High)
+                    .Select(p => p.Cell).ToHashSet();
+                var smokeStrands = effects.Billboards.Where(p => p.IsSmoke && p.Height > 120f).ToArray();
+                bool weakHaze = effects.Billboards.Any(p => p.IsSmoke && p.Grade < FireIntensityGrade.High && p.Alpha <= .2f);
+                check(weakHaze, "약한 불에는 기존 옅은 연기가 남음");
+                check(strongFireCells.Count == 2 && smokeStrands.Length == 2 &&
+                    strongFireCells.SetEquals(smokeStrands.Select(p => p.Cell)) &&
+                    smokeStrands.All(p => OffsetInsideCell(p.Source, p.Cell) && p.Height >= 185f) &&
+                    Mathf.Abs(smokeStrands[0].Height - smokeStrands[1].Height) >= .01f &&
+                    Mathf.Abs(smokeStrands[0].Width - smokeStrands[1].Width) >= .01f &&
+                    effects.Billboards.Count(p => p.IsSmoke && p.Grade >= FireIntensityGrade.High) == smokeStrands.Length,
+                    $"센 불 두 칸이 서로 다른 높이·폭의 독립 연기를 한 줄기씩 방출 ({smokeStrands.Length}/2)");
 
                 var nearFadeMethod = typeof(FireEffects).GetMethod("SmokeNearFade",
                     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
@@ -230,7 +224,7 @@ namespace Bushfire
                     $"강한 불의 기둥은 풍향 반전 시 기울기도 반전 ({smokeTravel} → {reverseTravel})");
                 check(asset != null && asset.HasProperty("_SmokeTex") && asset.GetTexture("_SmokeTex") != null &&
                     asset.GetTexture("_SmokeTex").name == "smoke_07", "연기가 Kenney 반투명 원본 이미지를 사용");
-                // At close zoom the roots fill the view and the joined trunk can be offscreen.
+                // A full plume height is easier to sample at tactical zoom.
                 yield return WarmSurveyView(focus, 24, 0, end);
                 float peakOpacity = 0f, peakAltitude = 0f;
                 bool withinSmokeCaps = true;
@@ -238,7 +232,7 @@ namespace Bushfire
                 do
                 {
                     yield return end;
-                    withinSmokeCaps &= effects.SmokeCount <= 24 && ((int?)columnsProperty?.GetValue(effects) ?? 0) <= 4;
+                    withinSmokeCaps &= effects.SmokeCount <= 24;
                     foreach (var puff in effects.Billboards)
                     {
                         if (!puff.IsSmoke) continue;
@@ -253,6 +247,35 @@ namespace Bushfire
                     $"연기 주기 전체의 최대 불투명도 {peakOpacity:F3} · 지면 위 상단 {peakAltitude:F1}m · 동시 24개 상한");
                 CaptureGarageCheck("smoke-plume.png");
 
+                grid.ResetForNextFire();
+                var priorityCells = Enumerable.Range(-10, 21).Select(x => focus + new Vector2Int(x, 0)).ToArray();
+                var originalRow = priorityCells.Select(p => cells[p.y * grid.Width + p.x]).ToArray();
+                FuelType smokeFuel = config.FuelBands.Select(band => band.fuel).First(f => f.name == "Fuel_Grassland");
+                grid.TryIgnite(focus.x, focus.y);
+                foreach (Vector2Int point in priorityCells)
+                {
+                    int i = point.y * grid.Width + point.x;
+                    Cell source = cells[i];
+                    source.fuel = smokeFuel;
+                    source.state = CellState.Burning;
+                    source.burnTimer = smokeFuel.BurnSeconds;
+                    source.peakIntensity = config.GradeThresholdExtreme / config.BurnOutputFraction(0f);
+                    cells[i] = source;
+                }
+                grid.Tick(config.TickInterval);
+                foreach (var (zoom, limit) in new[] { (48, 7), (96, 4) })
+                {
+                    yield return WarmSurveyView(focus, zoom, 0, end);
+                    Vector3 cameraLocal = gridRenderer.transform.InverseTransformPoint(viewCamera.transform.position) / config.CellSizeMeters;
+                    Vector2 cameraCell = new(cameraLocal.x, cameraLocal.z);
+                    var nearest = priorityCells.OrderBy(p => ((Vector2)p + Vector2.one * .5f - cameraCell).sqrMagnitude)
+                        .Take(limit).ToHashSet();
+                    var drawn = effects.Billboards.Where(p => p.IsSmoke && p.Height > 120f).ToArray();
+                    check(drawn.Length == limit && nearest.SetEquals(drawn.Select(p => p.Cell)),
+                        $"{zoom}셀에서 같은 세기 21곳 중 가까운 개별 연기 {drawn.Length}/{limit}개");
+                }
+                for (int i = 0; i < priorityCells.Length; i++)
+                    cells[priorityCells[i].y * grid.Width + priorityCells[i].x] = originalRow[i];
                 grid.ResetForNextFire();
                 int large = FireAppearanceFixture.PlaceFire(grid, config);
                 check(large > 500, $"비교용 대형 화재 {large:N0}셀");
@@ -271,9 +294,9 @@ namespace Bushfire
                 foreach (int zoom in new[] { 48, Mathf.RoundToInt(config.ZoomMaxCellsVisible) })
                 {
                     yield return WarmSurveyView(focus, zoom, 0, end);
-                    int visible = (int?)columnsProperty?.GetValue(effects) ?? 0;
-                    check(visible is > 0 and <= 4 && effects.Billboards.Any(p => p.IsSmoke && p.Height > 100f),
-                        $"{zoom}셀 확대에서 검은 기둥 {visible}/4개");
+                    int visible = effects.Billboards.Count(p => p.IsSmoke && p.Height > 120f);
+                    int limit = zoom <= 64 ? 7 : 4;
+                    check(visible > 0 && visible <= limit, $"{zoom}셀 확대에서 개별 검은 연기 {visible}/{limit}개");
                     CaptureGarageCheck($"smoke-column-{zoom:D3}.png");
                 }
                 check(snapshot.SequenceEqual(SnapshotFireCells()), "불꽃·연기 표시를 교대해도 40,000셀의 상태가 동일");
