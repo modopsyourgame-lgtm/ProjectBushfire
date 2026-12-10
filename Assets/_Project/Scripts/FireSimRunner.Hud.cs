@@ -68,6 +68,22 @@ namespace Bushfire
             }
         }
 
+        private Rect EquipmentShopRect
+        {
+            get
+            {
+                Rect box = HudShopRect;
+                Rect guide = GuidancePanelRect();
+                if (guide.width > 0f && box.Overlaps(guide))
+                {
+                    float left = guide.xMax + HudGap;
+                    float right = Mathf.Max(box.xMax, Mathf.Min(Screen.width - HudGap, left + Mathf.Min(box.width, 440f)));
+                    box = Rect.MinMaxRect(left, box.yMin, right, box.yMax);
+                }
+                return box;
+            }
+        }
+
         private static Rect HudInset(Rect rect, float amount) =>
             new(rect.x + amount, rect.y + amount, rect.width - 2 * amount, rect.height - 2 * amount);
 
@@ -154,7 +170,7 @@ namespace Bushfire
         private bool BlocksFieldHudPointer(Vector2 point) => UsesFieldHud &&
             (HudTopRect.Contains(point) || HudBottomRect.Contains(point) ||
              (openedStation >= 0 && !messageArchiveOpen && HudStationRect.Contains(point)) || HudScoreRect.Contains(point) ||
-             (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || TutorialBoxRect().Contains(point) ||
+             (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || GuidancePanelRect().Contains(point) ||
              BlocksIncidentHudPointer(point));
 
         private bool ToggleHudDebug()
@@ -166,6 +182,7 @@ namespace Bushfire
         private void DrawFieldHud()
         {
             EnsureHudStyles();
+            if (Event.current.type == EventType.Repaint) ClearGuidanceTarget();
             using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
@@ -195,9 +212,11 @@ namespace Bushfire
             }
             using (LongFrameRecorder.Measure(LongFrameSection.HudMessages))
                 DrawFieldMessages();
-            DrawTutorialOverlay();
+            DrawTutorialHighlight();
+            DrawGuidanceSpotlight();
+            DrawGuidancePanel();
             hudTooltip = GUI.tooltip;
-            if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
+            if (!GuidanceLocksInput && Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
             {
                 Vector2 cursor = Event.current.mousePosition;
                 float width = Mathf.Min(Screen.width - 20f, hudLabel.CalcSize(new GUIContent(hudTooltip)).x + 14f);
@@ -234,15 +253,10 @@ namespace Bushfire
                 _ => "정산",
             };
             HudLabel(HudColumn(metrics, 0, 4), season);
-            Rect phaseColumn = HudColumn(metrics, 1, 4);
-            if (InWinter && !SpeedLocked)
-            {
-                if (HudButton(phaseColumn, $"겨울 {WinterFastForward:F0}× [5]"))
-                    SelectPlaybackSpeed(timeScaleOptions.Length);
-            }
-            else HudLabel(phaseColumn, phase);
+            HudLabel(HudColumn(metrics, 1, 4), phase);
             HudLabel(HudColumn(metrics, 2, 4), $"{profile.Points:N0}점", number: true);
             HudLabel(HudColumn(metrics, 3, 4), paused ? "일시정지" : $"배속 {CurrentTimeScale:F0}×", number: true);
+            RegisterGuidanceTarget(GuidanceTarget.Shop, shop);
             if (HudButton(shop, "장비 상점"))
             {
                 if (shopOpen) CloseShop();
@@ -356,11 +370,14 @@ namespace Bushfire
             HudLabel(HudRow(bases, 0f), "내 소방서");
             HudLabel(HudRow(selected, 0f), "선택한 유닛");
             HudLabel(HudRow(tactics, 0f), "전술");
+            if (InWinter && !SpeedLocked && HudButton(new Rect(tactics.xMax - 132f, tactics.y, 132f, HudLine),
+                $"겨울 {WinterFastForward:F0}× [5]")) SelectPlaybackSpeed(timeScaleOptions.Length);
             for (int i = 0; i <= profile.Garages.Count; i++)
             {
                 int index = i;
                 Rect tile = HudBaseTile(bases, i);
                 if (tile.width <= 0f) break;
+                if (i == 0 && !shopOpen) RegisterGuidanceTarget(GuidanceTarget.Headquarters, tile);
                 if (HudBaseTileButton(tile, i, !shopOpen)) ClickHudBaseTile(index);
             }
             if (profile.HasAirStations)
@@ -401,6 +418,7 @@ namespace Bushfire
             {
                 Rect button = HudBarButton(tactics, slot);
                 if (button.width <= 0f) break;
+                if (slot == 0 && InWinter && !shopOpen) RegisterGuidanceTarget(GuidanceTarget.BurnTool, button);
                 if (HudButton(button, commands[slot].Text, !shopOpen && commands[slot].Enabled)) commands[slot].Action();
             }
             if (auditHudText && Event.current.type == EventType.Repaint) hudBottomDrawn++;
@@ -462,6 +480,7 @@ namespace Bushfire
             bool tutorialHeadquarters = station == 0 && tutorialStep == TutorialStep.Headquarters;
             OpenHudStation(station, focus: !tutorialHeadquarters);
             if (tutorialHeadquarters) AdvanceTutorial(TutorialStep.Headquarters);
+            if (station == 0) AdvanceWinterTutorial(WinterTutorialStep.Headquarters);
         }
 
         private string OrderGroundPoint(Vector2Int cell, bool useRoads)
@@ -493,6 +512,7 @@ namespace Bushfire
                 if (unit is not CrewSquad { Lost: false }) continue;
                 SetHudOrder(HudOrder.PrescribedBurn);
                 ShowShellToast("지도를 왼쪽 버튼으로 눌러 끌며 소각할 칸을 칠하세요.");
+                AdvanceWinterTutorial(WinterTutorialStep.BurnTool);
                 return;
             }
             ShowShellToast("계획 소각을 맡길 대원 분대를 선택하세요.", error: true);
@@ -530,7 +550,11 @@ namespace Bushfire
 
             bool ordered = session.TryOrderPrescribedBurn(burnBrushCells, out string message);
             ShowShellToast(message, error: !ordered);
-            if (ordered) NotifyCommandIssued();
+            if (ordered)
+            {
+                NotifyCommandIssued();
+                AdvanceWinterTutorial(WinterTutorialStep.PlanBurn);
+            }
             SetHudOrder(HudOrder.None);
         }
 

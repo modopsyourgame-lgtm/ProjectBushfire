@@ -88,7 +88,7 @@ namespace Bushfire
                 if (openedStation >= 0 && !messageArchiveOpen) area.xMax = HudStationRect.xMin;
                 labelObstacles.Add(HudScoreRect);
                 if (showHudDebug) labelObstacles.Add(HudDebugRect);
-                if (TutorialOnScreen) labelObstacles.Add(TutorialBoxRect());
+                if (GuidanceVisible) labelObstacles.Add(GuidancePanelRect());
                 if (messageArchiveOpen) labelObstacles.Add(MessageArchiveRect());
                 if (Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText)) labelObstacles.Add(HudShellNoticeRect);
             }

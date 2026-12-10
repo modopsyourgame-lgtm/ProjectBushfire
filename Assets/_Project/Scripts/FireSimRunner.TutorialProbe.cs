@@ -41,6 +41,14 @@ namespace Bushfire
             if (mission.Phase != MissionPhase.Active) { check(false, "첫 발화"); yield break; }
             yield return new WaitForEndOfFrame();
             check(TutorialStepVisible && ignitionNoticeRect.xMin > Screen.width * .5f, "첫 발화 알림 오른쪽 위");
+            Rect shopButton = new(Screen.width - 258f, 8f, 122f, 26f);
+            var forbidden = new Event { type = EventType.MouseDown, button = 0, mousePosition = shopButton.center };
+            var allowed = new Event { type = EventType.MouseDown, button = 0, mousePosition = guidanceTargetRect.center };
+            FilterGuidanceInput(forbidden);
+            FilterGuidanceInput(allowed);
+            check(GuidanceLocksInput && registeredGuidanceTarget == GuidanceTarget.Ignition &&
+                forbidden.type == EventType.Used && allowed.type == EventType.MouseDown,
+                "첫 불 강조 단계가 상점 클릭을 막고 발화 버튼은 허용");
             ClickIgnitionAlert();
             check(tutorialStep == TutorialStep.Headquarters, "③ 발화 알림을 누르면 본부 안내");
             ClickHudBaseTile(0);
@@ -111,10 +119,10 @@ namespace Bushfire
             check(messageArchiveOpen && placementNotices.Count == 7 && unreadNotices == 6, "알림 만료 뒤 메시지 보관함에 유지");
             yield return new WaitForEndOfFrame();
             if (hudWrappedLabel == null) { check(false, "화면 글자 스타일 생성"); yield break; }
-            float lessonTextHeight = TutorialText.Max(text => hudWrappedLabel.CalcHeight(new GUIContent(text), 572f));
+            float lessonTextHeight = TutorialText.Max(text => hudWrappedLabel.CalcHeight(new GUIContent(text), GuidanceTextWidth));
             float tipTextHeight = SituationTipText.Max(text => hudWrappedLabel.CalcHeight(new GUIContent(text), 288f));
             check(hudWrappedLabel.fontSize >= 14 && hudWrappedLabel.wordWrap &&
-                lessonTextHeight <= TutorialTextHeight && tipTextHeight <= TipToastHeight - 12f,
+                lessonTextHeight <= 128f && tipTextHeight <= TipToastHeight - 12f,
                 $"줄바꿈과 최소 14px · {Screen.width}×{Screen.height} · 안내 {lessonTextHeight:F0}px · 팁 {tipTextHeight:F0}px");
         }
 

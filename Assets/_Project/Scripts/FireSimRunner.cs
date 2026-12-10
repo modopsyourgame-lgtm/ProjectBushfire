@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "m3-shots");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "m3-shots");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -631,6 +631,7 @@ namespace Bushfire
 
             AdvanceSimulation(Time.unscaledDeltaTime);
             if (!ShellBlocksGame && !performanceRunning) ObserveTutorialFire();
+            ObserveWinterTutorial();
 
             using (LongFrameRecorder.Measure(LongFrameSection.Notifications)) DrainSpotFireAlerts();
             using (LongFrameRecorder.Measure(LongFrameSection.FrontPrediction)) DrainFrontPredictions();
@@ -867,6 +868,7 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
+            FilterGuidanceInput(Event.current);
             using (LongFrameRecorder.Measure(LongFrameSection.HudIcons))
                 DrawUnitIcons();
             if (selectionScreenBox.HasValue)
@@ -1012,6 +1014,7 @@ namespace Bushfire
             LayoutStationLabels();
             Rect rect = ignitionNoticeRect;
             if (rect.width <= 0f) return;
+            RegisterGuidanceTarget(GuidanceTarget.Ignition, rect);
 
             string label = IgnitionLabel(mission.IgnitionCell, mission.ElapsedGameMinutes, mission.PotentialScale, mission.DifficultyMultiplier);
 
@@ -1112,6 +1115,7 @@ namespace Bushfire
             stationManagementOpen = manageStations;
             shopMessage = "";
             if (manageStations) PrepareStationMap();
+            else AdvanceWinterTutorial(WinterTutorialStep.Shop);
         }
 
         private void CloseShop()
@@ -2447,7 +2451,7 @@ namespace Bushfire
         private void HandleKeys()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null) return;
+            if (keyboard == null || GuidanceLocksInput) return;
 
             // Esc는 셸이 먼저 받는다 — 타이틀 · 일시정지 · 한 해 결과에서는 그것이 전부이고, 게임 중에는 살수 조준 해제가
             // 먼저, 그다음이 일시정지 메뉴다(HUD 문구 「우클릭/Esc 해제」와 맞는다).
@@ -2660,6 +2664,13 @@ namespace Bushfire
             if (ShellBlocksGame || (!ContinuousIncidentPlay && mission.Phase == MissionPhase.Report && !ManagingStations))
             {
                 ResetMapPointer();
+                return;
+            }
+
+            if (GuidanceLocksInput)
+            {
+                ResetMapPointer();
+                HandleZoom(mouse);
                 return;
             }
 

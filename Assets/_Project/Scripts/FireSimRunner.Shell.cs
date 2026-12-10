@@ -593,7 +593,15 @@ namespace Bushfire
         /// <summary>달력이 넘어간 틱의 뒤처리. 새 해로 넘어갔으면(겨울 끝) 방금 끝난 해의 결과 화면을 연다.</summary>
         private void OnCalendarStep(CalendarStep step)
         {
-            if (step == CalendarStep.EnterOffSeason) PublishSituationTip(SituationTip.Winter);
+            if (step == CalendarStep.EnterOffSeason)
+            {
+                PublishSituationTip(SituationTip.Winter);
+                if (InWinter)
+                {
+                    if (tutorialStep != TutorialStep.None) SetTutorialStep(TutorialStep.None);
+                    BeginWinterTutorial();
+                }
+            }
             if (step == CalendarStep.EnterFireSeason)
             {
                 CancelVillageFacilityPlacement();
@@ -675,6 +683,7 @@ namespace Bushfire
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
             RestoreTutorial();
+            BeginWinterTutorial(restoring: true);
             bool pendingYearResult = OpenPendingYearResult();
             string continued = pendingYearResult ? "이어하기 — 한 해 결과에서 다음 해 시작을 누르면 재개" : "이어하기 — Space 또는 메뉴의 계속으로 재개";
             ShowShellToast(string.IsNullOrEmpty(result.Notice) ? continued : result.Notice, result.FirebreaksDropped);
