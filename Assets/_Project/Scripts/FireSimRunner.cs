@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions");
         private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
             (selfTestMode is null or "m3-shots" or "station-acquisition" or "region-unlocks");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
@@ -1728,6 +1728,7 @@ namespace Bushfire
             else gridRenderer.RebuildTerrain();
             gridRenderer.BindUnits(unitManager);
             RefreshStationSites();
+            gridRenderer.ResetFireVisualTransitions();
             gridRenderer.Refresh();
 
             // 새 유닛 매니저가 생겼으므로 이전 판 유닛을 쫓던 카메라 참조를 놓는다.
@@ -3538,8 +3539,22 @@ namespace Bushfire
                 Mathf.Clamp(Mathf.FloorToInt(centre.x + across.x * half), 0, grid.Width - 1),
                 Mathf.Clamp(Mathf.FloorToInt(centre.y + across.y * half), 0, grid.Height - 1));
 
+            List<Vector2Int> line = LineCells(from, to);
+            if (session.OpenRegionMask != RegionLayout.AllOpenMask)
+            {
+                foreach (Vector2Int cell in LineCells(ToCell(head), ToCell(centre)))
+                    if (session.IsRegionLocked(cell)) return null;
+
+                int middle = line.Count / 2;
+                if (session.IsRegionLocked(line[middle])) return null;
+                int first = middle, end = middle + 1;
+                while (first > 0 && !session.IsRegionLocked(line[first - 1])) first--;
+                while (end < line.Count && !session.IsRegionLocked(line[end])) end++;
+                if (end != line.Count) line.RemoveRange(end, line.Count - end);
+                if (first > 0) line.RemoveRange(0, first);
+            }
             RecordFrontPrediction(centre);
-            return LineCells(from, to);
+            return line;
         }
 
         private float lastFrontCalcLog = -99f;

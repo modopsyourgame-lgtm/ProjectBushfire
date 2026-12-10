@@ -35,13 +35,19 @@ namespace Bushfire
             if (box.width <= 0f) return;
             HudBackground(box);
             Rect inner = HudInset(box, 4f);
-            if (HudButton(HudColumn(inner, 0, 7, 3f), burnUseRange ? "붓 · I" : "✓ 붓 · I")) SetBurnTool(range: false, burnRemove);
-            if (HudButton(HudColumn(inner, 1, 7, 3f), burnUseRange ? "✓ 범위 · O" : "범위 · O")) SetBurnTool(range: true, burnRemove);
-            if (HudButton(HudColumn(inner, 2, 7, 3f), burnRemove ? "추가 · U" : "✓ 추가 · U")) SetBurnTool(burnUseRange, remove: false);
-            if (HudButton(HudColumn(inner, 3, 7, 3f), burnRemove ? "✓ 빼기 · J" : "빼기 · J")) SetBurnTool(burnUseRange, remove: true);
-            if (HudButton(HudColumn(inner, 4, 7, 3f), "−", !burnUseRange && burnBrushRadius > 1)) ChangeBurnBrushRadius(-1);
-            HudLabel(HudColumn(inner, 5, 7, 3f), $"반경 {burnBrushRadius}");
-            if (HudButton(HudColumn(inner, 6, 7, 3f), "+", !burnUseRange && burnBrushRadius < MaxBurnBrushRadius)) ChangeBurnBrushRadius(1);
+            const float sizeControlsWidth = 112f;
+            const float sizeButtonWidth = 28f;
+            Rect tools = new(inner.x, inner.y, inner.width - sizeControlsWidth - 3f, inner.height);
+            Rect decrease = new(inner.xMax - sizeControlsWidth, inner.y, sizeButtonWidth, inner.height);
+            Rect radius = new(decrease.xMax, inner.y, sizeControlsWidth - 2f * sizeButtonWidth, inner.height);
+            Rect increase = new(radius.xMax, inner.y, sizeButtonWidth, inner.height);
+            if (HudButton(HudColumn(tools, 0, 4, 3f), burnUseRange ? "붓 · I" : "✓ 붓 · I")) SetBurnTool(range: false, burnRemove);
+            if (HudButton(HudColumn(tools, 1, 4, 3f), burnUseRange ? "✓ 범위 · O" : "범위 · O")) SetBurnTool(range: true, burnRemove);
+            if (HudButton(HudColumn(tools, 2, 4, 3f), burnRemove ? "추가 · U" : "✓ 추가 · U")) SetBurnTool(burnUseRange, remove: false);
+            if (HudButton(HudColumn(tools, 3, 4, 3f), burnRemove ? "✓ 빼기 · J" : "빼기 · J")) SetBurnTool(burnUseRange, remove: true);
+            if (HudButton(decrease, "−", !burnUseRange && burnBrushRadius > 1)) ChangeBurnBrushRadius(-1);
+            HudLabel(radius, $"반경 {burnBrushRadius}");
+            if (HudButton(increase, "+", !burnUseRange && burnBrushRadius < MaxBurnBrushRadius)) ChangeBurnBrushRadius(1);
         }
 
         private void HandlePrescribedBurnToolKeys(Keyboard keyboard)

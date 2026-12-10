@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Bushfire.Diagnostics;
+using Bushfire.Sim;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,6 +10,30 @@ namespace Bushfire.Render
     public partial class FireGridRenderer
     {
         private const int FireLightPhases = 16;
+        internal const float FlameRiseSeconds = .75f;
+        internal const float FlameFallSeconds = .65f;
+        private const float ResidualEmberSeconds = 2.4f;
+        private const float PreheatStartsAt = .18f;
+        private const float PreheatFullAt = .90f;
+        private const float PreheatGroundShade = .34f;
+
+        // Read-only with respect to the fire simulation. These clocks run at normal wall-clock speed.
+        private struct FlameTransition
+        {
+            public bool Active;
+            public float ChangedAt;
+            public float VisibilityAtChange;
+            public FireIntensityGrade LastGrade;
+
+            public float Visibility(float now)
+            {
+                float duration = Active ? FlameRiseSeconds : FlameFallSeconds;
+                float time = Mathf.Clamp01((now - ChangedAt) / duration);
+                return Mathf.Lerp(VisibilityAtChange, Active ? 1f : 0f, time * time * (3f - 2f * time));
+            }
+        }
+
+        private FlameTransition[] flameTransitions;
         private readonly int[] groundFireLight = new int[FireLightPhases];
         private readonly FireEffects fireEffects = new();
         private Func<Vector2, Vector3> fireCellSurface;
@@ -21,9 +46,47 @@ namespace Bushfire.Render
         private readonly List<int> fireGroundIndices = new();
 
         internal bool FireAppearanceEnabled { get; set; } = true;
+        internal bool FireGrowthEnabled { get; set; } = true;
+        internal bool FireReadinessEnabled { get; set; } = true;
         internal FireEffects RenderedFire => fireEffects;
         internal Color FireGroundMaskAt(Vector2Int cell) =>
             fireGroundMask != null ? fireGroundMask.GetPixel(cell.x, cell.y) : Color.clear;
+
+        internal void ResetFireVisualTransitions()
+        {
+            if (flameTransitions != null) Array.Clear(flameTransitions, 0, flameTransitions.Length);
+            if (lastFlameAt != null) Array.Clear(lastFlameAt, 0, lastFlameAt.Length);
+            if (renderedWetScale != null) Array.Clear(renderedWetScale, 0, renderedWetScale.Length);
+            fireEffects.ClearFrame();
+        }
+
+        private float FlameVisibility(int index, bool hasFlame, float now)
+        {
+            ref FlameTransition transition = ref flameTransitions[index];
+            if (transition.Active != hasFlame)
+            {
+                transition.VisibilityAtChange = transition.Visibility(now);
+                transition.ChangedAt = now;
+                transition.Active = hasFlame;
+            }
+            if (!FireGrowthEnabled) return hasFlame ? 1f : 0f;
+            if (!hasFlame && transition.VisibilityAtChange == 0f) return 0f;
+
+            float visibility = transition.Visibility(now);
+            if (!hasFlame && visibility <= 0f) transition.VisibilityAtChange = 0f;
+            return visibility;
+        }
+
+        private float PreIgnitionAppearance(in Cell cell, int x, int y)
+        {
+            if (cell.state != CellState.Unburnt || !FireGrid.IsCellFlammable(cell) ||
+                cell.wetBlockSeconds > 0f || grid.IsRegionLocked(x, y)) return 0f;
+            float block = simConfig.RetardantBlockConcentration;
+            if (block > 0f && cell.retardant >= block) return 0f;
+            float required = grid.IgnitionEnergyOf(cell);
+            if (required <= 0f) return 0f;
+            return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(PreheatStartsAt, PreheatFullAt, cell.heat / required));
+        }
 
         internal void SetTerrainColorBlending(bool enabled)
         {

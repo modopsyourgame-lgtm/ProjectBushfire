@@ -13,7 +13,8 @@ namespace Bushfire.Render
         private readonly List<Vector3> vertices = new();
         private readonly List<Vector2> coordinates = new();
         private readonly List<int> triangles = new();
-        private Vector2[] heights = Array.Empty<Vector2>();
+        // X/Y store curtain and bed heights weighted by Z, the cell's animated coverage.
+        private Vector3[] cells = Array.Empty<Vector3>();
         private int width, height, minX, minY, maxX, maxY, divisions;
         private float refreshAt;
         private Vector2 cameraCell;
@@ -62,8 +63,8 @@ namespace Bushfire.Render
             cameraCell = view;
             refreshAt = time + RefreshPeriod;
             int count = width * height;
-            if (heights.Length != count) heights = new Vector2[count];
-            else Array.Clear(heights, 0, count);
+            if (cells.Length != count) cells = new Vector3[count];
+            else Array.Clear(cells, 0, count);
             minX = width;
             minY = height;
             maxX = maxY = -1;
@@ -73,25 +74,28 @@ namespace Bushfire.Render
         {
             refreshAt = 0f;
             hasSurface = Collecting = false;
+            width = height = 0;
         }
 
-        internal void AddCell(Vector2Int cell, float meters, float bedMeters)
+        internal void AddCell(Vector2Int cell, float meters, float bedMeters, float coverage)
         {
-            heights[cell.y * width + cell.x] = new Vector2(meters, bedMeters);
+            cells[cell.y * width + cell.x] = new Vector3(meters * coverage, bedMeters * coverage, coverage);
             minX = Mathf.Min(minX, cell.x);
             minY = Mathf.Min(minY, cell.y);
             maxX = Mathf.Max(maxX, cell.x);
             maxY = Mathf.Max(maxY, cell.y);
         }
 
-        private Vector2 CellHeight(int x, int y) =>
-            (uint)x < (uint)width && (uint)y < (uint)height ? heights[y * width + x] : Vector2.zero;
+        private Vector3 CellSurface(int x, int y) =>
+            (uint)x < (uint)width && (uint)y < (uint)height ? cells[y * width + x] : Vector3.zero;
+
+        internal bool HasCoverage(Vector2Int cell) => CellSurface(cell.x, cell.y).z >= Boundary;
 
         internal bool HasNeighbor(Vector2Int cell)
         {
             for (int y = -1; y <= 1; y++)
             for (int x = -1; x <= 1; x++)
-                if ((x != 0 || y != 0) && CellHeight(cell.x + x, cell.y + y).x > 0f) return true;
+                if ((x != 0 || y != 0) && CellSurface(cell.x + x, cell.y + y).z >= Boundary) return true;
             return false;
         }
 
@@ -107,20 +111,18 @@ namespace Bushfire.Render
             float x = point.x - .5f, y = point.y - .5f;
             int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y);
             float u = Ease(x - ix), v = Ease(y - iy);
-            Vector2 a = CellHeight(ix, iy), b = CellHeight(ix + 1, iy);
-            Vector2 c = CellHeight(ix, iy + 1), d = CellHeight(ix + 1, iy + 1);
-            float coverage = Coverage(a.x > 0f, b.x > 0f, c.x > 0f, d.x > 0f, u, v);
-            meters = coverage > 0f
-                ? Vector2.LerpUnclamped(Vector2.LerpUnclamped(a, b, u), Vector2.LerpUnclamped(c, d, u), v) / coverage
-                : Vector2.zero;
-            return coverage;
+            Vector3 a = CellSurface(ix, iy), b = CellSurface(ix + 1, iy);
+            Vector3 c = CellSurface(ix, iy + 1), d = CellSurface(ix + 1, iy + 1);
+            Vector3 sample = Vector3.LerpUnclamped(Vector3.LerpUnclamped(a, b, u),
+                Vector3.LerpUnclamped(c, d, u), v);
+            meters = sample.z > 0f ? new Vector2(sample.x, sample.y) / sample.z : Vector2.zero;
+            return sample.z;
         }
 
         private static float Ease(float value) => value * value * (3f - 2f * value);
 
-        private static float Coverage(bool a, bool b, bool c, bool d, float u, float v) =>
-            Mathf.Lerp(Mathf.Lerp(a ? 1f : 0f, b ? 1f : 0f, u),
-                Mathf.Lerp(c ? 1f : 0f, d ? 1f : 0f, u), v);
+        private static float Coverage(float a, float b, float c, float d, float u, float v) =>
+            Mathf.LerpUnclamped(Mathf.LerpUnclamped(a, b, u), Mathf.LerpUnclamped(c, d, u), v);
 
         internal void Draw(Camera camera, int layer, Color core, Color edge, float time, Func<Vector2, Vector3> surface)
         {
@@ -178,11 +180,11 @@ namespace Bushfire.Render
             for (int y = minY - 1; y <= maxY; y++)
             for (int x = minX - 1; x <= maxX; x++)
             {
-                bool a = CellHeight(x, y).x > 0f, b = CellHeight(x + 1, y).x > 0f;
-                bool c = CellHeight(x, y + 1).x > 0f, d = CellHeight(x + 1, y + 1).x > 0f;
-                if (!(a || b || c || d)) continue;
+                float a = CellSurface(x, y).z, b = CellSurface(x + 1, y).z;
+                float c = CellSurface(x, y + 1).z, d = CellSurface(x + 1, y + 1).z;
+                if (a < Boundary && b < Boundary && c < Boundary && d < Boundary) continue;
                 Vector2 origin = new(x + .5f, y + .5f);
-                if (a && b && c && d)
+                if (a >= Boundary && b >= Boundary && c >= Boundary && d >= Boundary)
                 {
                     if (divisions > 2) AddBedQuad(origin, 1f, surface);
                     continue;

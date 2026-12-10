@@ -79,6 +79,16 @@ Shader "Bushfire/Fire Billboard"
             half4 BillboardFragment(Varyings input) : SV_Target
             {
                 float phase = input.shape.w;
+                if (phase <= -5.0)
+                {
+                    float2 uv = input.shape.xy;
+                    float time = (-phase - 5.0) * 6.2831853;
+                    float side = abs(uv.x - .5 + .09 * sin(uv.y * 12.0 - time));
+                    half edge = (1.0h - smoothstep(.14h, .39h, side)) * sin(uv.y * 3.1415927);
+                    half shimmer = .58h + .42h * sin(uv.y * 19.0 - time + input.shape.z * 6.2831853);
+                    half opacity = input.color.a * edge * shimmer;
+                    return half4(input.color.rgb * opacity, opacity);
+                }
                 if (phase < 0.0)
                 {
                     bool tallSmoke = phase <= -3.0;

@@ -248,6 +248,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "fire-transitions")
+            {
+                yield return VerifyFireTransitions(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "unit-readability")
             {
                 yield return VerifyUnitReadability(Check);

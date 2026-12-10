@@ -240,6 +240,7 @@ namespace Bushfire.Render
             steamLeft = new float[buffer.Length];       // 새 격자면 증기도 새로 — 옛 판의 증기가 안 남는다
             steamSeenWater = new float[buffer.Length];
             lastFlameAt = new float[buffer.Length];
+            flameTransitions = new FlameTransition[buffer.Length];
             renderedFlameStrength = new float[buffer.Length];
             renderedWetScale = new float[buffer.Length];
             RebuildTerrain();
@@ -517,6 +518,7 @@ namespace Bushfire.Render
             Mesh fireSurface = showFire && bounded && terrainMesh != null
                 ? FireGroundInView(firstX, firstY, lastX, lastY) : terrainMesh;
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
+            bool showPreheat = showFire && FireReadinessEnabled;
             bool drawGroundFire = false;
             float now = Time.unscaledTime;
             float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
@@ -533,15 +535,18 @@ namespace Bushfire.Render
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
                     bool burning = cell.state == CellState.Burning;
-                    bool liveFire = burning || cell.state == CellState.Igniting || cell.state == CellState.Smouldering;
+                    bool hasFlame = burning || cell.state == CellState.Igniting;
+                    bool liveFire = hasFlame || cell.state == CellState.Smouldering;
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
                     float steam = SteamAmount(index, cell);
                     bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
-                    float intensity = inFireView && (burning || cell.state == CellState.Igniting) ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity) : 0f;
+                    float intensity = inFireView && hasFlame
+                        ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity)
+                        : 0f;
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
-
-                    bool hasFlame = burning || cell.state == CellState.Igniting;
+                    float visibility = hasFlame || flameTransitions[index].Active || flameTransitions[index].VisibilityAtChange > 0f
+                        ? FlameVisibility(index, hasFlame, now) : 0f;
                     if (collectSmoke && hasFlame && cell.peakIntensity >= smokeThreshold && (inFireView || !showParticles) &&
                         fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
                     {
@@ -552,11 +557,14 @@ namespace Bushfire.Render
                     float timeSinceFlame = now - lastFlameAt[index];
                     bool residual = inFireView && !hasFlame &&
                         (cell.state is CellState.Suppressed or CellState.Smouldering or CellState.Burnt) &&
-                        lastFlameAt[index] > 0f && timeSinceFlame < 2.4f;
+                        lastFlameAt[index] > 0f && timeSinceFlame < ResidualEmberSeconds;
+                    float emberLife = residual ? 1f - timeSinceFlame / ResidualEmberSeconds : 0f;
                     if (showFire && fireGroundPixels != null && (liveFire || charred || residual))
                     {
                         drawGroundFire = true;
-                        fireGroundPixels[index] = new Color32(hasFlame ? GroundFireCoverage(index) : (byte)0,
+                        byte embers = hasFlame ? GroundFireCoverage(index) :
+                            (byte)Mathf.RoundToInt(GroundFireCoverage(index) * emberLife * .58f);
+                        fireGroundPixels[index] = new Color32(embers,
                             charred || residual ? (byte)255 : (byte)0, (byte)Mathf.RoundToInt(strength * 255f), 0);
                     }
                     if (inFireView && hasFlame)
@@ -574,14 +582,16 @@ namespace Bushfire.Render
                         }
                         renderedFlameStrength[index] = displayedStrength;
                         renderedWetScale[index] = wetScale;
+                        flameTransitions[index].LastGrade = simConfig.GradeOf(intensity);
                         lastFlameAt[index] = now;
-                        fireEffects.AddCell(x, y, simConfig.GradeOf(intensity), cell.fuel,
-                            renderedFlameStrength[index], renderedWetScale[index], treeLibrary);
                     }
+                    if (inFireView && visibility > .005f && (hasFlame || residual))
+                        fireEffects.AddCell(x, y, flameTransitions[index].LastGrade, cell.fuel,
+                            renderedFlameStrength[index], renderedWetScale[index], visibility, treeLibrary);
                     if (inFireView && steam > 0f)
                         fireEffects.AddVapor(x, y, steam, true);
-                    else if (inFireView && residual)
-                        fireEffects.AddVapor(x, y, 1f - timeSinceFlame / 2.4f, false);
+                    if (residual)
+                        fireEffects.AddVapor(x, y, emberLife, false);
 
                     if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
                     {
@@ -593,6 +603,15 @@ namespace Bushfire.Render
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
                     }
 
+                    if (showPreheat && cell.heat > 0f && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                    {
+                        float readiness = PreIgnitionAppearance(cell, x, y);
+                        if (readiness > 0f)
+                        {
+                            color = Color32.Lerp(color, palette.CharColor, readiness * PreheatGroundShade);
+                            if (inFireView) fireEffects.AddPreheat(x, y, readiness);
+                        }
+                    }
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
