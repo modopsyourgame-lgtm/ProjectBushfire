@@ -220,6 +220,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "burn-tools")
+            {
+                yield return VerifyBurnTools(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "m3-shots")
             {
                 yield return CaptureWinterPreparation(Check);

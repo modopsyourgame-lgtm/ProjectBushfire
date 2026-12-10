@@ -144,7 +144,10 @@ namespace Bushfire.Game
         /// </summary>
         public void RebuildForNewFire() => RebuildForNewFire(null);
 
-        public bool TryOrderPrescribedBurn(IReadOnlyList<Vector2Int> cells, out string message)
+        public bool TryOrderPrescribedBurn(IReadOnlyList<Vector2Int> cells, out string message) =>
+            TryEditPrescribedBurn(cells, remove: false, out message);
+
+        public bool TryEditPrescribedBurn(IReadOnlyList<Vector2Int> cells, bool remove, out string message)
         {
             if (Mission.Phase != MissionPhase.OffSeason)
             {
@@ -154,25 +157,41 @@ namespace Bushfire.Game
 
             CrewSquad worker = null;
             foreach (Unit unit in Units.Selected)
-                if (unit is CrewSquad { Lost: false } crew) { worker = crew; break; }
+                if (unit is CrewSquad { Lost: false, IsTraining: false } crew) { worker = crew; break; }
             if (worker == null)
             {
                 message = "계획 소각을 맡길 대원 분대를 선택하세요.";
                 return false;
             }
 
+            if (remove)
+            {
+                int removed = worker.RemovePrescribedBurn(cells);
+                message = removed > 0
+                    ? $"{worker.Name} · 소각 계획 {removed}칸 제거"
+                    : "선택한 대원의 소각 계획에 뺄 칸이 없습니다.";
+                return removed > 0;
+            }
+
+            var assigned = new HashSet<Vector2Int>();
+            foreach (CrewSquad crew in Units.Crews)
+            {
+                if (!crew.HasPrescribedBurnPlan) continue;
+                for (int i = crew.PlanIndex; i < crew.PlannedCells.Count; i++)
+                    assigned.Add(crew.PlannedCells[i]);
+            }
+
             var eligible = new List<Vector2Int>();
-            var seen = new HashSet<Vector2Int>();
             foreach (Vector2Int cell in cells)
-                if (Grid.CanPrescribedBurn(cell) && seen.Add(cell)) eligible.Add(cell);
+                if (Grid.CanPrescribedBurn(cell) && assigned.Add(cell)) eligible.Add(cell);
             if (eligible.Count == 0)
             {
-                message = "소각할 수 있는 연료가 있는 땅을 칠하세요.";
+                message = "새로 소각할 수 있는 칸을 칠하세요.";
                 return false;
             }
 
-            worker.OrderPrescribedBurn(eligible);
-            message = $"{worker.Name} · 계획 소각 {eligible.Count}칸";
+            worker.AppendPrescribedBurn(eligible);
+            message = $"{worker.Name} · 소각 계획 {eligible.Count}칸 추가";
             return true;
         }
 

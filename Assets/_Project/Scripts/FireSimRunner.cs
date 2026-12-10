@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "m3-shots");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -2482,6 +2482,7 @@ namespace Bushfire
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
             if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
+            if (hudOrder == HudOrder.PrescribedBurn) HandlePrescribedBurnToolKeys(keyboard);
 
             // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)
 
@@ -2732,9 +2733,11 @@ namespace Bushfire
                 if (onGround) ApplyHudOrder(mouse, point, screen);
                 else if (mouse.leftButton.wasReleasedThisFrame || mouse.rightButton.wasPressedThisFrame)
                 {
-                    hudOrder = HudOrder.None;
+                    if (hudOrder != HudOrder.PrescribedBurn || mouse.rightButton.wasPressedThisFrame)
+                        hudOrder = HudOrder.None;
                     ResetMapPointer();
                 }
+                else if (hudOrder == HudOrder.PrescribedBurn) HidePrescribedBurnCursor();
                 return;
             }
 
@@ -2969,9 +2972,7 @@ namespace Bushfire
             selectionScreenBox = null;
             gridRenderer.FirebreakPreview = null;
             gridRenderer.RetardantPreview = null;
-            gridRenderer.PrescribedBurnPreview = null;
-            burnBrushCells.Clear();
-            burnBrushSet.Clear();
+            ClearPrescribedBurnGesture();
             hasHoveredCell = false;
         }
 

@@ -951,6 +951,9 @@ namespace Bushfire.Render
         /// <summary>방화선 드래그 미리보기 경로. 없으면 null.</summary>
         public IReadOnlyList<Vector2Int> FirebreakPreview { get; set; }
         public IReadOnlyList<Vector2Int> PrescribedBurnPreview { get; set; }
+        public (Vector2Int Cell, int Radius)? PrescribedBurnCursor { get; set; }
+        public RectInt? PrescribedBurnRange { get; set; }
+        public bool PrescribedBurnRemoving { get; set; }
 
         /// <summary>미리보기 선의 양 끝이 도로·하천에 걸렸는지. 색으로 알린다.</summary>
         public bool FirebreakPreviewAnchored { get; set; }
@@ -1016,7 +1019,7 @@ namespace Bushfire.Render
                 else
                     overlayLines.AddCellPath(palette.FirebreakPlanColor, crew.PlannedCells, crew.PlanIndex);
             }
-            if (PrescribedBurnPreview != null) DrawPrescribedBurnPlan(PrescribedBurnPreview, 0, null);
+            DrawPrescribedBurnToolPreview();
             if (VillageFacilityPreview is VillageFacility facility)
                 DrawVillageFacilityPreview(facility);
 
@@ -1333,6 +1336,26 @@ namespace Bushfire.Render
                 int index = cell.y * grid.Width + cell.x;
                 buffer[index] = Color32.Lerp(buffer[index], palette.OrderMarkerColor, .55f);
             }
+        }
+
+        private void DrawPrescribedBurnToolPreview()
+        {
+            if (PrescribedBurnPreview == null && !PrescribedBurnCursor.HasValue && !PrescribedBurnRange.HasValue) return;
+            Color32 color = PrescribedBurnRemoving ? palette.DangerZoneColor : palette.OrderMarkerColor;
+            if (PrescribedBurnPreview != null)
+            {
+                foreach (Vector2Int cell in PrescribedBurnPreview)
+                {
+                    if (!grid.InBounds(cell.x, cell.y)) continue;
+                    int index = cell.y * grid.Width + cell.x;
+                    buffer[index] = Color32.Lerp(buffer[index], color, .75f);
+                }
+            }
+            color.a = byte.MaxValue;
+            if (PrescribedBurnCursor is { } cursor)
+                overlayLines.AddRing(color, (Vector2)cursor.Cell + Vector2.one * .5f, cursor.Radius + .5f);
+            if (PrescribedBurnRange is RectInt range && range.width > 0 && range.height > 0)
+                overlayLines.AddRectOutline(color, new Rect(range.x, range.y, range.width, range.height));
         }
 
         private void FillSquare(Vector2Int center, int size, Color32 color)
