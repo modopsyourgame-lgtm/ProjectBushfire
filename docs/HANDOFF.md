@@ -34,7 +34,7 @@
 ## 1. 지금 상태 (2026-12-11 · 갱신하는 칸)
 
 - [PR #14](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/14)(다듬기 1차)는 main `ea98e0e`, [PR #15](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/15)(연결 화염 · 짙은 연기)는 main `8269125`로 2026-12-10 머지됐다. PR #15의 플레이 확인은 9절에 남아 있다(실행기 `Builds/WindowsFireRegion_6000.3.21/GarageQuickCheck/GarageQuickCheck.cmd`).
-- **M3 구현 완료 · 브랜치 `codex/m3-winter-tutorial`.** [PR #16](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/16)이 머지된 `main`의 `6c914bf`에서 시작했다. 겨울 16배속, 계획 소각, 장비 훈련, 마을 대비 시설, 저장 형식 5, 첫 불 튜토리얼과 상황 팁을 구현했다. Windows 확인용 실행기 두 개와 화면 캡처를 준비했다. 9절의 플레이 확인 후 사용자가 머지한다. [M3 검사·실행기·캡처](M3_WINTER_TUTORIAL.md#7-최종-검사와-전달)
+- **M3 구현 완료 · 초안 PR #17 · 브랜치 `codex/m3-winter-tutorial`.** PR #16이 머지된 `main`의 `6c914bf`에서 시작했다. 겨울 16배속, 계획 소각, 장비 훈련, 마을 대비 시설, 저장 형식 5, 첫 불 튜토리얼과 상황 팁을 구현했다. Windows 확인용 실행기 두 개와 화면 캡처를 준비했다. 9절의 플레이 확인 후 사용자가 머지한다. [PR #17](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/17) · [M3 검사·실행기·캡처](M3_WINTER_TUTORIAL.md#7-최종-검사와-전달)
 - **[PR #16](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/16) 머지 완료.** 빨리 끈 판의 정산이 방치 피해 계산(약 11초)을 메인 스레드에서 기다려 화면이 멈추던 것을 고쳤다. 정산은 바로 하고 영수증의 수익 계수 · 획득 · 최종 · 누적 줄만 「계산 중…」으로 두었다가, 계산이 끝나면 확정값으로 바뀌며 포인트가 한 번 들어간다. 확정 전 저장 · 다음 불 · 겨울 · 불러오기 · 새 게임 규칙은 4절 「정산 확정 대기 가정」.
   - 배치 프로브: 수정 전 정산 프레임 4배속 10,177ms · 8배속 18,163ms → 수정 후 2.8~34.3ms. 벤치(동기) 점수는 수정 전과 비트 단위로 같다. 전체 회귀 63개 · 셀 동일성 · 그림자 결정성 · 점수 동일성(어긋난 시드 0)을 확인했다.
   - Windows 릴리스 빌드 8배속 정산 12회: 최장 정산 프레임 46.31ms, 보통 프레임 중앙 9.4ms. [측정](validation/IGNITION_LATENCY.md#정산-멈춤-수정-2026-12-10)
@@ -330,7 +330,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-11 | Codex | M3의 겨울 활동·저장 형식 5·첫 불 튜토리얼과 팁을 마쳤다. 새 기능을 쓰지 않은 화재의 셀 동일성, Windows 자연 발화 5회 최장 26.813ms, 정산·확정 6회 최장 41.56ms를 확인했다. 실행기 두 개와 캡처를 남겼다. | [M3 검사](M3_WINTER_TUTORIAL.md#7-최종-검사와-전달) | 9절 사용자 플레이 확인 후 머지 | 기존 카메라 클릭 검사 재현 · 7절 |
+| 2026-12-11 | Codex | M3의 겨울 활동·저장 형식 5·첫 불 튜토리얼과 팁을 마쳤다. 새 기능을 쓰지 않은 화재의 셀 동일성, Windows 자연 발화 5회 최장 26.813ms, 정산·확정 6회 최장 41.56ms를 확인했다. 실행기 두 개와 캡처를 남겼다. | [PR #17](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/17) · [M3 검사](M3_WINTER_TUTORIAL.md#7-최종-검사와-전달) | 9절 사용자 플레이 확인 후 머지 | 기존 카메라 클릭 검사 재현 · 7절 |
 | 2026-12-11 | Codex | 겨울 전용 16배속을 추가했다. Windows 릴리스에서 겨울 한 번이 224.93초였고 새 배속 검사 8개와 기존 재생 시계가 통과했다. | [1단계 배속 검사](M3_WINTER_TUTORIAL.md#1-겨울-빨리-감기) | 2단계 계획 소각 | — |
 | 2026-12-11 | Codex | PR #16의 main 머지를 확인하고 M3 브랜치를 만들었다. 겨울·방화선·연료 복원·급수·마을·배속·저장·키를 조사했다. | [0단계 조사](M3_WINTER_TUTORIAL.md) | 1단계 겨울 배속과 소요 시간 검사 | — |
 | 2026-12-10 | Claude Code | 정산이 방치 피해 계산을 기다리지 않게 하고(영수증 「계산 중…」 → 확정 · 포인트 한 번), 불 모습 검사를 분석 화면으로 옮기고, 긴 프레임 기록을 20개로 묶고, 점검의 문서 어긋남을 고쳤다. 배치 4·8배속과 릴리스 8배속 12회(최장 46.31ms)를 쟀다. | `9d6490d` · `2c0b1fb` · `44f9db7` · [PR #16](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/16) | 사용자 확인(9절) 뒤 머지 | — |
