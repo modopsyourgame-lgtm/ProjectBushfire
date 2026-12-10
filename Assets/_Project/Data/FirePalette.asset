@@ -63,6 +63,14 @@ MonoBehaviour:
   contourIntervalMax: 1000
   normalContour: {r: 0.16, g: 0.13, b: 0.1, a: 1}
   normalContourStrength: 0.1
+  winterGround: {r: 0.95, g: 0.97, b: 1, a: 1}
+  winterGroundCover: 0.86
+  winterCanopy: {r: 0.96, g: 0.98, b: 1, a: 1}
+  winterSky: {r: 0.45, g: 0.51, b: 0.58, a: 1}
+  winterLight: {r: 0.84, g: 0.9, b: 1, a: 1}
+  winterLightIntensity: 0.76
+  winterFlake: {r: 0.92, g: 0.96, b: 1, a: 1}
+  snowMeltSeconds: 2.5
   blueprintBackground: {r: 0.04, g: 0.11, b: 0.13, a: 1}
   blueprintTerrain: {r: 0.09, g: 0.24, b: 0.27, a: 1}
   aircraftRotor: {r: 0.18, g: 0.19, b: 0.21, a: 1}

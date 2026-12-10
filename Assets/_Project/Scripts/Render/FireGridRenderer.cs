@@ -282,6 +282,8 @@ namespace Bushfire.Render
         /// <summary>분석 모드(블루프린트 뷰) 여부.</summary>
         public bool AnalysisMode { get; private set; }
 
+        internal float WinterBlend { get; set; }
+
         /// <summary>분석 모드 안에서 보고 있는 데이터 레이어.</summary>
         public AnalysisLayer Layer { get; private set; } = AnalysisLayer.Wind;
 
@@ -438,6 +440,7 @@ namespace Bushfire.Render
             // 보이는 범위가 바뀌므로 캐시해 둘 것이 없다.
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
+            trees.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
             using (LongFrameRecorder.Measure(LongFrameSection.Trees))
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
                 trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
@@ -494,6 +497,8 @@ namespace Bushfire.Render
             bool collectSmoke = showFire && fireEffects.CollectSmokeSources;
             float smokeThreshold = collectSmoke ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : float.PositiveInfinity;
             bool contours = palette.DrawsNormalContour && contourMask != null;
+            float snowCover = WinterBlend * palette.WinterGroundCover;
+            Color32 snow = palette.WinterGroundColor;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
@@ -553,6 +558,10 @@ namespace Bushfire.Render
 
                     if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
                     {
+                        if (snowCover > 0f && cell.state == CellState.Unburnt && simConfig != null &&
+                            cell.fuel != simConfig.LinearFeatureFuel && cell.fuel != simConfig.BuildingFuel &&
+                            !grid.IsFirebreak(x, y))
+                            color = Color32.Lerp(color, snow, snowCover);
                         color = ShadeTerrain(color, terrainLight[index]);
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
                     }

@@ -10,6 +10,7 @@ Shader "Bushfire/Tree Occlusion Fade"
         [HideInInspector] _TreeFireAppearance ("Fire Appearance", Float) = 0
         [HideInInspector] _TreeChar ("Char", Color) = (0,0,0,1)
         [HideInInspector] _TreeEmber ("Ember", Color) = (0,0,0,1)
+        [HideInInspector] _TreeCanopySnow ("Canopy Snow", Color) = (1,1,1,0)
         [HideInInspector] _Surface ("Surface Type", Float) = 0
     }
 
@@ -57,11 +58,22 @@ Shader "Bushfire/Tree Occlusion Fade"
             float4 _TreeMapScale;
             half4 _TreeChar;
             half4 _TreeEmber;
+            half4 _TreeCanopySnow;
 
             void FadeLitFragment(Varyings input, out half4 color : SV_Target0)
             {
                 ClipTreeCoverage(input.positionCS.xy);
                 LitPassFragment(input, color);
+                if (_TreeCanopySnow.a > 0.h)
+                {
+                    half upperCanopy = smoothstep(.48h, .79h, input.uv.y);
+                    half upwardSurface = smoothstep(.02h, .45h, normalize(input.normalWS).y);
+                    half coverage = upperCanopy * upwardSurface * _TreeCanopySnow.a;
+                    // Keep the existing lighting and shadow contrast under the snow tint.
+                    half3 luma = half3(.2126h, .7152h, .0722h);
+                    half brightness = dot(color.rgb, luma) / max(.02h, dot(_BaseColor.rgb, luma));
+                    color.rgb = lerp(color.rgb, _TreeCanopySnow.rgb * brightness, coverage);
+                }
                 if (_TreeFireAppearance > .5)
                 {
                     UNITY_SETUP_INSTANCE_ID(input);

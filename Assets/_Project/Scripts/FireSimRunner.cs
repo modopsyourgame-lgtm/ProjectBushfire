@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "m3-tutorial" or "m3-shots");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "m3-shots");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -646,6 +646,7 @@ namespace Bushfire
             gridRenderer.SetOwnedAirStations(profile.HasAirStations ? session.AirSites : null, profile);
             gridRenderer.VillageFacilities = session.VillageFacilities;
             gridRenderer.ShowOverviewUnitIcons = UnitIconsVisible;
+            UpdateWinterAppearance();
             gridRenderer.Refresh();
         }
 
@@ -1709,6 +1710,7 @@ namespace Bushfire
         {
             DisposeReceipt();
             DisposeUpgradeIcons();
+            DisposeWinterAppearance();
             session?.Dispose();
             if (ownedStartupConfig != null) Destroy(ownedStartupConfig);
         }
@@ -2641,7 +2643,7 @@ namespace Bushfire
 
             viewCamera.backgroundColor = gridRenderer.AnalysisMode
                 ? gridRenderer.Palette.BlueprintBackgroundColor
-                : Color.black;
+                : Color.Lerp(Color.black, gridRenderer.Palette.WinterSkyColor, gridRenderer.WinterBlend);
         }
 
         /// <summary>

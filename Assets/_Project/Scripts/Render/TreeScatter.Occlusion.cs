@@ -11,6 +11,7 @@ namespace Bushfire.Render
         private const float OccludedOpacity = 1f / 16f;
         private const float BurningOccludedOpacity = 7f / 16f;
         private static readonly ProfilerMarker occlusionMarker = new("Bushfire.TreeScatter.OcclusionFade");
+        private static readonly int CanopySnowId = Shader.PropertyToID("_TreeCanopySnow");
 
         private Material fadeTemplate;
         private Material[,] fadeMaterials;
@@ -23,6 +24,23 @@ namespace Bushfire.Render
 
         private MaterialPropertyBlock fireAppearanceBlock;
         private MaterialPropertyBlock fireAppearanceProperties;
+        private Color canopySnow;
+
+        /// <summary>수관에 쌓인 눈의 색과 양을 기존 가림 재질에 적용한다.</summary>
+        public void SetWinterCanopy(float amount, Color snowColor)
+        {
+            snowColor.a = Mathf.Clamp01(amount);
+            if (canopySnow.Equals(snowColor)) return;
+            canopySnow = snowColor;
+            if (fadeMaterials == null) return;
+
+            for (int groupIndex = GroupBlob; groupIndex < fadeMaterials.GetLength(0); groupIndex++)
+                for (int type = 0; type < fadeMaterials.GetLength(1); type++)
+                {
+                    Material material = fadeMaterials[groupIndex, type];
+                    if (material != null) material.SetColor(CanopySnowId, canopySnow);
+                }
+        }
 
         internal void SetFireAppearance(Texture mask, Color charColor, Color edgeColor)
         {
@@ -376,6 +394,7 @@ namespace Bushfire.Render
             material = new Material(fadeTemplate) { name = original.name + " Fade", enableInstancing = true };
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Smoothness", original.GetFloat("_Smoothness"));
+            if (groupIndex != GroupTrunk) material.SetColor(CanopySnowId, canopySnow);
             fadeMaterials[groupIndex, type] = material;
             return material;
         }
