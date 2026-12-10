@@ -199,7 +199,7 @@ namespace Bushfire
 
         private int timeScaleIndex;
         private bool winterFastForwardSelected;
-        private bool CanFastForwardWinter => session?.Mission.Phase == MissionPhase.OffSeason;
+        private bool InWinter => session?.Mission.Phase == MissionPhase.OffSeason;
         private bool paused;
         private float lastRightClickTime = -99f;
 
@@ -221,7 +221,7 @@ namespace Bushfire
 
                 // 정산 이어하기의 초기 정지는 지킨다. 재개한 정산 유예만 1배로 흐른다.
                 if (SpeedLocked) return 1f;
-                if (winterFastForwardSelected && CanFastForwardWinter) return WinterFastForward;
+                if (winterFastForwardSelected && InWinter) return WinterFastForward;
                 return timeScaleOptions[Mathf.Clamp(timeScaleIndex, 0, timeScaleOptions.Length - 1)];
             }
         }
@@ -2411,7 +2411,7 @@ namespace Bushfire
             GUILayout.Label($"기울기 {CameraPitch:F0}도 · 회전 {cameraYaw:F0}도 · " +
                             $"시야각 {config.CameraFieldOfView:F0}도");
             GUILayout.Label("WASD / 가장자리 = 이동  ·  중버튼 좌우 드래그 / Q·E = 회전  ·  Home = 북쪽");
-            GUILayout.Label(CanFastForwardWinter
+            GUILayout.Label(InWinter
                 ? "휠 줌  Space 정지  1~4 배속  5 겨울 16배속  [Esc] 메뉴"
                 : "휠 줌  Space 정지  1~4 배속  [Esc] 메뉴");
 
@@ -2462,6 +2462,7 @@ namespace Bushfire
             // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
+            if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
 
             // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)
 
@@ -2608,7 +2609,7 @@ namespace Bushfire
         private void SelectPlaybackSpeed(int index)
         {
             bool winterOnly = index == timeScaleOptions.Length;
-            if (winterOnly && !CanFastForwardWinter) return;
+            if (winterOnly && !InWinter) return;
 
             // 누른 것을 저장도 안 한다. 저장하면 유예가 끝나는 순간 플레이어가
             // 잊은 배속으로 튄다 — "원래 배속으로 돌아간다"에 어긋난다.
@@ -2936,6 +2937,9 @@ namespace Bushfire
             selectionScreenBox = null;
             gridRenderer.FirebreakPreview = null;
             gridRenderer.RetardantPreview = null;
+            gridRenderer.PrescribedBurnPreview = null;
+            burnBrushCells.Clear();
+            burnBrushSet.Clear();
             hasHoveredCell = false;
         }
 

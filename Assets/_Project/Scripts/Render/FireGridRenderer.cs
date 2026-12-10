@@ -554,6 +554,7 @@ namespace Bushfire.Render
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
+            DrawPrescribedBurns(showParticles);
             if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
             if (drawGroundFire && fireSurface != null)
             {
@@ -561,6 +562,26 @@ namespace Bushfire.Render
                 DrawFireGround(fireSurface);
             }
             trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
+        }
+
+        private void DrawPrescribedBurns(bool drawSmoke)
+        {
+            foreach (int index in grid.PrescribedBurnCells)
+            {
+                if (!grid.IsFirebreak(index % grid.Width, index / grid.Width))
+                    buffer[index] = Color32.Lerp(buffer[index], palette.CharColor, .7f);
+            }
+
+            if (units == null) return;
+            foreach (CrewSquad crew in units.Crews)
+            {
+                if (!crew.PrescribedBurnWorkCell.HasValue) continue;
+                Vector2Int cell = crew.PrescribedBurnWorkCell.Value;
+                int index = cell.y * grid.Width + cell.x;
+                buffer[index] = Color32.Lerp(buffer[index], palette.CharColor, .45f);
+                if (drawSmoke)
+                    fireEffects.AddPrescribedBurnSmoke(cell, FireCellSurface((Vector2)cell + Vector2.one * .5f));
+            }
         }
 
         private static Color32 ShadeTerrain(Color32 color, float light)
@@ -898,6 +919,7 @@ namespace Bushfire.Render
 
         /// <summary>방화선 드래그 미리보기 경로. 없으면 null.</summary>
         public IReadOnlyList<Vector2Int> FirebreakPreview { get; set; }
+        public IReadOnlyList<Vector2Int> PrescribedBurnPreview { get; set; }
 
         /// <summary>미리보기 선의 양 끝이 도로·하천에 걸렸는지. 색으로 알린다.</summary>
         public bool FirebreakPreviewAnchored { get; set; }
@@ -957,8 +979,13 @@ namespace Bushfire.Render
             overlayLines.Layer(OverlayLines.LayerPlan);
 
             foreach (CrewSquad crew in units.Crews)
-                overlayLines.AddCellPath(palette.FirebreakPlanColor,
-                                         crew.PlannedCells, crew.PlanIndex);
+            {
+                if (crew.HasPrescribedBurnPlan)
+                    DrawPrescribedBurnPlan(crew.PlannedCells, crew.PlanIndex, crew.PrescribedBurnWorkCell);
+                else
+                    overlayLines.AddCellPath(palette.FirebreakPlanColor, crew.PlannedCells, crew.PlanIndex);
+            }
+            if (PrescribedBurnPreview != null) DrawPrescribedBurnPlan(PrescribedBurnPreview, 0, null);
 
             foreach (Bulldozer dozer in units.Dozers)
                 overlayLines.AddCellPath(palette.FirebreakPlanColor,
@@ -1247,6 +1274,17 @@ namespace Bushfire.Render
         // 지금은 OverlayLines가 3D 리본으로 그린다.
         //
         // 면을 칠하는 FillSquare는 남는다 — 면은 셀 해상도로 충분하다.
+
+        private void DrawPrescribedBurnPlan(IReadOnlyList<Vector2Int> plan, int first, Vector2Int? working)
+        {
+            for (int i = first; i < plan.Count; i++)
+            {
+                Vector2Int cell = plan[i];
+                if (cell == working || !grid.CanPrescribedBurn(cell)) continue;
+                int index = cell.y * grid.Width + cell.x;
+                buffer[index] = Color32.Lerp(buffer[index], palette.OrderMarkerColor, .55f);
+            }
+        }
 
         private void FillSquare(Vector2Int center, int size, Color32 color)
         {

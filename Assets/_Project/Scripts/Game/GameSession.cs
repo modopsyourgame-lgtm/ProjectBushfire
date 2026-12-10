@@ -119,6 +119,7 @@ namespace Bushfire.Game
             CalendarStep calendar = Mission.TryAdvanceCalendar(skipReportGrace);
             if (calendar == CalendarStep.None) return calendar;
 
+            if (calendar == CalendarStep.EnterOffSeason) Grid.ClearPrescribedBurns();
             RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null, announce: true);
             NotifyCheckpoint(CheckpointReason.Calendar);
             return calendar;
@@ -139,6 +140,38 @@ namespace Bushfire.Game
         /// 계절을 아는 것은 여기다 — 유닛 레이어는 결과값만 받는다(겨울에는 긴급 이탈이 없어 진동할 자리가 없으므로 계획을 접어 둔다).
         /// </summary>
         public void RebuildForNewFire() => RebuildForNewFire(null);
+
+        public bool TryOrderPrescribedBurn(IReadOnlyList<Vector2Int> cells, out string message)
+        {
+            if (Mission.Phase != MissionPhase.OffSeason)
+            {
+                message = "계획 소각은 겨울에만 할 수 있습니다.";
+                return false;
+            }
+
+            CrewSquad worker = null;
+            foreach (Unit unit in Units.Selected)
+                if (unit is CrewSquad { Lost: false } crew) { worker = crew; break; }
+            if (worker == null)
+            {
+                message = "계획 소각을 맡길 대원 분대를 선택하세요.";
+                return false;
+            }
+
+            var eligible = new List<Vector2Int>();
+            var seen = new HashSet<Vector2Int>();
+            foreach (Vector2Int cell in cells)
+                if (Grid.CanPrescribedBurn(cell) && seen.Add(cell)) eligible.Add(cell);
+            if (eligible.Count == 0)
+            {
+                message = "소각할 수 있는 연료가 있는 땅을 칠하세요.";
+                return false;
+            }
+
+            worker.OrderPrescribedBurn(eligible);
+            message = $"{worker.Name} · 계획 소각 {eligible.Count}칸";
+            return true;
+        }
 
         private void RebuildForNewFire(Action<Unit, Unit> retainUnitPose, bool announce = false)
         {

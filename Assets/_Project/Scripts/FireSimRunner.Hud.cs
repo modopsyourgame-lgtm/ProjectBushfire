@@ -30,9 +30,12 @@ namespace Bushfire
         private const float HudGap = 6f;
 
         private enum EquipmentTab { Ground, Air, Upgrades, Stations }
-        private enum HudOrder { None, Point, Firebreak, AerialLine }
+        private enum HudOrder { None, Point, Firebreak, AerialLine, PrescribedBurn }
         private EquipmentTab equipmentTab;
         private HudOrder hudOrder;
+        private readonly List<Vector2Int> burnBrushCells = new();
+        private readonly HashSet<Vector2Int> burnBrushSet = new();
+        private Vector2Int burnBrushPrevious;
         private bool showHudDebug;
         private int openedStation = -1;
         private int pendingTransfer = -1;
@@ -229,7 +232,7 @@ namespace Bushfire
             };
             HudLabel(HudColumn(metrics, 0, 4), season);
             Rect phaseColumn = HudColumn(metrics, 1, 4);
-            if (CanFastForwardWinter && !SpeedLocked)
+            if (InWinter && !SpeedLocked)
             {
                 if (HudButton(phaseColumn, $"겨울 {WinterFastForward:F0}× [5]"))
                     SelectPlaybackSpeed(timeScaleOptions.Length);
@@ -329,6 +332,8 @@ namespace Bushfire
         private List<HudTactic> HudTactics()
         {
             var tactics = new List<HudTactic>();
+            if (InWinter)
+                tactics.Add(new HudTactic("계획 소각 · P", BeginPrescribedBurnOrder));
             if (HasPointCommand()) tactics.Add(new HudTactic("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point)));
             if (unitManager.HasTruckSelected)
                 tactics.Add(new HudTactic("예방 살수 · T", ToggleSprayAim));
@@ -458,6 +463,55 @@ namespace Bushfire
             return message;
         }
 
+        private void BeginPrescribedBurnOrder()
+        {
+            if (!InWinter || shopOpen) return;
+            foreach (Unit unit in unitManager.Selected)
+            {
+                if (unit is not CrewSquad { Lost: false }) continue;
+                SetHudOrder(HudOrder.PrescribedBurn);
+                ShowShellToast("지도를 왼쪽 버튼으로 눌러 끌며 소각할 칸을 칠하세요.");
+                return;
+            }
+            ShowShellToast("계획 소각을 맡길 대원 분대를 선택하세요.", error: true);
+        }
+
+        private void PaintBurnBrush(Vector2Int center)
+        {
+            for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+            {
+                if (x * x + y * y > 1) continue;
+                Vector2Int cell = center + new Vector2Int(x, y);
+                if (grid.CanPrescribedBurn(cell) && burnBrushSet.Add(cell))
+                    burnBrushCells.Add(cell);
+            }
+        }
+
+        private void ApplyPrescribedBurnBrush(Mouse mouse, Vector2Int cell)
+        {
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                leftDragging = true;
+                burnBrushPrevious = cell;
+                PaintBurnBrush(cell);
+                gridRenderer.PrescribedBurnPreview = burnBrushCells;
+            }
+            if (!leftDragging) return;
+
+            if (cell != burnBrushPrevious)
+            {
+                foreach (Vector2Int center in LineCells(burnBrushPrevious, cell)) PaintBurnBrush(center);
+                burnBrushPrevious = cell;
+            }
+            if (!mouse.leftButton.wasReleasedThisFrame) return;
+
+            bool ordered = session.TryOrderPrescribedBurn(burnBrushCells, out string message);
+            ShowShellToast(message, error: !ordered);
+            if (ordered) NotifyCommandIssued();
+            SetHudOrder(HudOrder.None);
+        }
+
         private bool ApplyHudOrder(Mouse mouse, Vector2 point, Vector2 screen)
         {
             if (hudOrder == HudOrder.None) return false;
@@ -465,6 +519,11 @@ namespace Bushfire
             {
                 hudOrder = HudOrder.None;
                 ResetMapPointer();
+                return true;
+            }
+            if (hudOrder == HudOrder.PrescribedBurn)
+            {
+                ApplyPrescribedBurnBrush(mouse, ToCell(point));
                 return true;
             }
             if (mouse.leftButton.wasPressedThisFrame)

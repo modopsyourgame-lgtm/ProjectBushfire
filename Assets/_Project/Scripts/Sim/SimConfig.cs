@@ -1285,6 +1285,8 @@ namespace Bushfire.Sim
                  "불도저가 없던 동안 4초로 임시 조정해 두었던 값을 되돌린 것이다.")]
         [SerializeField] private float firebreakSecondsPerCell = 12f;
 
+        [SerializeField, Range(0f, 1f)] private float prescribedBurnFuelFraction = 0.3f;
+
         [Tooltip("대원 작업 반경(셀). 표시용 원의 크기.")]
         [SerializeField] private float crewWorkRadiusCells = 1.5f;
 
@@ -1558,6 +1560,7 @@ namespace Bushfire.Sim
         public float BoardingRadiusCells => boardingRadiusCells;
         public float CrewSpeedCellsPerSecond => crewSpeedCellsPerSecond;
         public float FirebreakSecondsPerCell => Mathf.Max(0.01f, firebreakSecondsPerCell);
+        public float PrescribedBurnFuelFraction => Mathf.Clamp01(prescribedBurnFuelFraction);
         public float CrewWorkRadiusCells => crewWorkRadiusCells;
         public int CrewFirebreakWidthCells => Mathf.Max(1, crewFirebreakWidthCells);
 

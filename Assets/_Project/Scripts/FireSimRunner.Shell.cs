@@ -570,6 +570,7 @@ namespace Bushfire
         {
             if (step == CalendarStep.EnterFireSeason)
             {
+                if (hudOrder == HudOrder.PrescribedBurn) SetHudOrder(HudOrder.None);
                 winterFastForwardSelected = false;
                 OpenPendingYearResult();
             }

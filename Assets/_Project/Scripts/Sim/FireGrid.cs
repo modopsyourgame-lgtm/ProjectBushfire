@@ -1474,6 +1474,11 @@ namespace Bushfire.Sim
                     };
                 }
                 SnapshotBaseline();
+                if (terrain.prescribedBurns != null)
+                {
+                    prescribedBurns = new SortedSet<int>(terrain.prescribedBurns);
+                    ApplyPrescribedBurnFuel();
+                }
             }
             dirty = true;
         }
@@ -2393,6 +2398,41 @@ namespace Bushfire.Sim
         /// 전체 <see cref="Reset"/>(새 지형)에서는 지워진다.
         /// </summary>
         private bool[] firebreakMask;
+        private SortedSet<int> prescribedBurns;
+
+        internal IEnumerable<int> PrescribedBurnCells =>
+            prescribedBurns ?? (IEnumerable<int>)System.Array.Empty<int>();
+
+        public bool CanPrescribedBurn(Vector2Int cell)
+        {
+            if (!InBounds(cell.x, cell.y) || IsFirebreak(cell.x, cell.y)) return false;
+            int index = cell.y * Width + cell.x;
+            ref readonly Cell target = ref cells[index];
+            return target.state == CellState.Unburnt && target.fuelAmount > 0f &&
+                target.fuel != null && target.fuel.Flammable && target.fuel != config.BuildingFuel &&
+                !target.isWater && target.fuel != config.LinearFeatureFuel &&
+                (prescribedBurns == null || !prescribedBurns.Contains(index));
+        }
+
+        internal bool ApplyPrescribedBurn(Vector2Int cell)
+        {
+            if (!CanPrescribedBurn(cell)) return false;
+            int index = cell.y * Width + cell.x;
+            (prescribedBurns ??= new SortedSet<int>()).Add(index);
+            cells[index].fuelAmount = baseFuelAmount[index] * config.PrescribedBurnFuelFraction;
+            dirty = true;
+            return true;
+        }
+
+        internal void ClearPrescribedBurns() => prescribedBurns = null;
+
+        private void ApplyPrescribedBurnFuel()
+        {
+            if (prescribedBurns == null) return;
+            foreach (int index in prescribedBurns)
+                if (firebreakMask == null || !firebreakMask[index])
+                    cells[index].fuelAmount = baseFuelAmount[index] * config.PrescribedBurnFuelFraction;
+        }
 
         /// <summary>그 셀이 방화선인가. 방치 그림자(<see cref="NeglectShadow"/>)가 살아 있는 격자에서 마스크를 읽는 데 쓴다.</summary>
         public bool IsFirebreak(int x, int y) =>
@@ -2689,6 +2729,7 @@ namespace Bushfire.Sim
         public void Reset()
         {
             Generate();
+            ClearPrescribedBurns();
 
             if (firebreakMask != null)
                 System.Array.Clear(firebreakMask, 0, firebreakMask.Length);
@@ -2749,6 +2790,7 @@ namespace Bushfire.Sim
                     cells[i].retardant = 0f;
                     cells[i].wetBlockSeconds = 0f;
                 }
+                ApplyPrescribedBurnFuel();
             }
 
             HasOrigin = false;
