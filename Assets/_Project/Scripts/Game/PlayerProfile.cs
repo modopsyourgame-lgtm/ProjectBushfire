@@ -211,19 +211,25 @@ namespace Bushfire.Game
             }
 
             int price = ShopCatalog.PriceAt(item, level);
-            if (Points < price)
+            if (!TrySpendPoints(price))
             {
                 message = $"{item.displayName}: 포인트가 {price - Points:N0} 모자란다.";
                 return false;
             }
 
-            Points -= price;
-            SpentPoints += price;
             FleetRevision++;
             if (!FireStation.IsFacilityItem(kind)) levels[kind] = level + 1;
 
             message = $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} " +
                       "(다음 화재부터 적용)";
+            return true;
+        }
+
+        internal bool TrySpendPoints(int price)
+        {
+            if (price < 0 || Points < price) return false;
+            Points -= price;
+            SpentPoints += price;
             return true;
         }
 

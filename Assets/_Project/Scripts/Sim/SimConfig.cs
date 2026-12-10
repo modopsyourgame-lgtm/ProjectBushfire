@@ -1286,6 +1286,9 @@ namespace Bushfire.Sim
         [SerializeField] private float firebreakSecondsPerCell = 12f;
 
         [SerializeField, Range(0f, 1f)] private float prescribedBurnFuelFraction = 0.3f;
+        [SerializeField] private int[] winterTrainingCosts = { 2000, 3000, 4500 };
+        [SerializeField, Min(1f)] private float winterTrainingGameMinutes = 240f;
+        [SerializeField, Min(0f)] private float trainingWorkBonusPerLevel = 0.1f;
 
         [Tooltip("대원 작업 반경(셀). 표시용 원의 크기.")]
         [SerializeField] private float crewWorkRadiusCells = 1.5f;
@@ -1561,6 +1564,10 @@ namespace Bushfire.Sim
         public float CrewSpeedCellsPerSecond => crewSpeedCellsPerSecond;
         public float FirebreakSecondsPerCell => Mathf.Max(0.01f, firebreakSecondsPerCell);
         public float PrescribedBurnFuelFraction => Mathf.Clamp01(prescribedBurnFuelFraction);
+        public int WinterTrainingLevelLimit => winterTrainingCosts.Length;
+        public int WinterTrainingCost(int completedLevel) => winterTrainingCosts[completedLevel];
+        public float WinterTrainingGameMinutes => Mathf.Max(1f, winterTrainingGameMinutes);
+        public float TrainingWorkBonusPerLevel => Mathf.Max(0f, trainingWorkBonusPerLevel);
         public float CrewWorkRadiusCells => crewWorkRadiusCells;
         public int CrewFirebreakWidthCells => Mathf.Max(1, crewFirebreakWidthCells);
 

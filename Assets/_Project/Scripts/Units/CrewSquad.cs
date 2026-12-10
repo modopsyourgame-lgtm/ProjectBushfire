@@ -301,8 +301,8 @@ namespace Bushfire.Units
         /// 폭만큼 곱한다 — 손도구는 한 셀씩 파므로 폭이 곧 작업량이다.
         /// </summary>
         private float DigSecondsOf(SimConfig config) =>
-            config.FirebreakSecondsPerCell * Mathf.Max(1, FirebreakWidth)
-            / Mathf.Max(0.01f, digSpeedMultiplier);
+            config.FirebreakSecondsPerCell * (prescribedBurn ? 1 : Mathf.Max(1, FirebreakWidth))
+            / Mathf.Max(0.01f, digSpeedMultiplier * TrainingWorkMultiplier);
 
         /// <summary>계획 목록에서 현재 셀이 뻗어 가는 방향. 폭을 직각으로 주기 위함이다.</summary>
         private Vector2 PlanDirection()
@@ -459,6 +459,14 @@ namespace Bushfire.Units
             state = plannedCells.Count > 0 ? CrewState.WalkingToWorkCell : CrewState.Idle;
         }
 
+        internal void ParkForTraining(Vector2 position)
+        {
+            Position = position;
+            OrderMove(CurrentCell);
+            suspendedCells.Clear();
+            state = CrewState.Idle;
+        }
+
         private void Dismount()
         {
             if (!IsAboard) return;
@@ -468,7 +476,7 @@ namespace Bushfire.Units
 
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
-            if (Lost) return;
+            if (Lost || IsTraining) return;
 
             // 차 안이 더 안전하되 무적은 아니다. 완전 면제로 두면 경고가 아예 안 뜬다.
             // 보호는 셋 중 가장 좋은 것 하나만 쓴다. 곱하면 겹치는 자리가
@@ -555,11 +563,7 @@ namespace Bushfire.Units
 
                 case CrewState.Digging:
                     digElapsed += dt;
-                    // 소각 계획은 폭이 포함된 칠한 칸마다 한 번씩 작업한다.
-                    float workSeconds = prescribedBurn
-                        ? config.FirebreakSecondsPerCell / Mathf.Max(0.01f, digSpeedMultiplier)
-                        : DigSecondsOf(config);
-                    if (digElapsed < workSeconds) break;
+                    if (digElapsed < DigSecondsOf(config)) break;
 
                     Vector2Int cell = plannedCells[planIndex];
                     if (prescribedBurn) grid.ApplyPrescribedBurn(cell);

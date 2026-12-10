@@ -18,6 +18,7 @@ namespace Bushfire.Game
         Purchase,
         /// <summary>판 사이에 소방차의 출동 기지를 바꿨다.</summary>
         StationAssignment,
+        WinterPreparation,
     }
 
     /// <summary>
@@ -31,7 +32,7 @@ namespace Bushfire.Game
     /// <b>저장은 두 함수가 전부다</b>: <see cref="Capture"/>(스냅샷 만들기) · <see cref="Apply"/>(되돌리기). 저장 대상 목록은
     /// <see cref="GameSnapshot"/> 한 곳에 있고 여기는 그것을 채우고 비우기만 한다. <b>판 도중(Active)에는 저장하지 않는다</b>.
     /// </summary>
-    public sealed class GameSession : IDisposable
+    public sealed partial class GameSession : IDisposable
     {
         public SimConfig Config { get; private set; }
         public ShopCatalog Catalog { get; }
@@ -94,6 +95,7 @@ namespace Bushfire.Game
                     Units.Tick(step, Grid);
             }
             Mission.Tick(step, Grid, Units, Units.Station);
+            UpdateTraining();
 
             if (before == MissionPhase.Active && Mission.Phase == MissionPhase.Report)
             {
@@ -120,6 +122,7 @@ namespace Bushfire.Game
             if (calendar == CalendarStep.None) return calendar;
 
             if (calendar == CalendarStep.EnterOffSeason) Grid.ClearPrescribedBurns();
+            if (calendar == CalendarStep.EnterFireSeason) ActivateCompletedTraining();
             RebuildForNewFire(calendar == CalendarStep.NextFire ? retainUnitPose : null, announce: true);
             NotifyCheckpoint(CheckpointReason.Calendar);
             return calendar;
@@ -195,6 +198,7 @@ namespace Bushfire.Game
             if (retainUnitPose != null) Units.RetainSurvivorPositions(previous, retainUnitPose);
             Units.PlanHoldSeconds = Config.PlanHoldSecondsFor(Mission.Season.IsFireSeason);
             Units.CrewFirebreakWidth = Config.CrewFirebreakWidthFor(Mission.Season.IsFireSeason);
+            RestoreFleetTraining();
 
             SyncShopYear();
             if (announce && changed) FleetPlaced?.Invoke(previous, Units);
@@ -225,6 +229,7 @@ namespace Bushfire.Game
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
             Grid.ResetForNewGame();
             Profile.ImportState(new ProfileState());
+            training.Clear();
 
             DiscardMission();
             IgnitionSeed = newIgnitionSeed;
@@ -487,6 +492,7 @@ namespace Bushfire.Game
             Grid = candidate;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
+            training.Clear();
             IgnitionSeed = snapshot.calendar.ignitionSeed;
             Mission = new Mission(Config, IgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             Mission.ImportCheckpoint(snapshot.calendar);

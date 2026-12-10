@@ -297,6 +297,7 @@ namespace Bushfire
             string state = unit is FireTruck vehicle ?
                 vehicle.Lost ? "소실" : vehicle.StorageStation != station ? "다음 편성" : vehicle.IsStored ? "대기" : "출타"
                 : unit == null ? "다음 편성" : unit.StatusText;
+            if (unit?.IsTraining == true) state = "훈련 중";
             string name = unit?.Name ?? StationTruckName(truck);
             HudLabel(HudRow(info, 0), $"{name} · {(unit == null ? "소방차" : UnitTypeName(unit))} · {state}");
             var stats = EquipmentStats(kind, unit);
@@ -308,6 +309,11 @@ namespace Bushfire
                 if (HudFunctionButton(controls, $"{StationName(profile.TruckStationOf(truck))}에서 가져오기", HudFunction.Assign))
                     TransferHudTruck(truck, openedStation);
                 return;
+            }
+            if (unit is FireTruck or CrewSquad or Bulldozer)
+            {
+                float offset = truck < 0 ? 89f : 67f;
+                DrawTrainingControls(HudRow(info, offset, 22f), unit);
             }
             if (truck < 0)
             {
@@ -333,6 +339,21 @@ namespace Bushfire
                 upgradeTruck = truck;
                 pendingTransfer = -1;
                 stationScroll = Vector2.zero;
+            }
+        }
+
+        private void DrawTrainingControls(Rect row, Unit unit)
+        {
+            var (level, remaining) = session.TrainingOf(unit);
+            int limit = config.WinterTrainingLevelLimit;
+            HudLabel(HudColumn(row, 0, 2), $"훈련 {level}/{limit}단계");
+            Rect action = HudColumn(row, 1, 2);
+            if (unit.IsTraining)
+                HudLabel(action, $"{Mathf.CeilToInt(remaining)}분 남음");
+            else if (InWinter && !unit.Lost && level < limit &&
+                HudFunctionButton(action, $"훈련 · {config.WinterTrainingCost(level):N0}점", HudFunction.Purchase))
+            {
+                if (session.TryStartTraining(unit, out stationNotice)) ClearStationCardOrders();
             }
         }
 
@@ -372,7 +393,7 @@ namespace Bushfire
 
         private void DrawStationCardSelection(Rect card, Rect body, float firstButtonY, Unit unit)
         {
-            if (unit == null || unit.Lost) return;
+            if (unit == null || unit.Lost || unit.IsTraining) return;
             if (unitManager.IsSelected(unit)) DrawFrame(card, HudOpenedFrameColor, 2f);
 
             bool wasChecked = unitManager.IsSelected(unit);

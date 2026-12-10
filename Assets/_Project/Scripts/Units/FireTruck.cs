@@ -168,6 +168,18 @@ namespace Bushfire.Units
         /// <summary>벤치 전용. 생존 시간을 통제된 조건에서 재기 위해 위치를 강제한다.</summary>
         public void TeleportForTest(Vector2 position) => Position = position;
 
+        internal void ParkForTraining()
+        {
+            Position = commandAnchor = garageParking;
+            targetCell = CurrentCell;
+            path.Clear();
+            pathIndex = garageExitIndex = 0;
+            returningFromRefill = false;
+            refillPoint = null;
+            mode = Mode.Auto;
+            Activity = TruckActivity.Idle;
+        }
+
         internal void RestoreFieldPosition(Vector2 position)
         {
             Position = commandAnchor = position;
@@ -380,7 +392,7 @@ namespace Bushfire.Units
         // ── 실행 ────────────────────────────────────────────────────
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
-            if (Lost) return;
+            if (Lost || IsTraining) return;
 
             // 자체 방어 살수. 위험 구역 안이면 물을 써서 위험도 상승을 늦춘다.
             // InDangerZone은 직전 틱 값이지만 틱이 0.1초라 판정에 영향이 없다.
@@ -692,6 +704,7 @@ namespace Bushfire.Units
             // 쌓이면 내려가지만, 극한 옆은 위험 구역이라 어차피 이 유량이다 — 안 건드렸다.
             if (InDangerZone)
                 perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
+            if (!preventive) perSecond *= TrainingWorkMultiplier;
             float used = Mathf.Min(Water, perSecond * dt);
             Water -= used;
             TotalWaterUsed += used;

@@ -632,7 +632,7 @@ namespace Bushfire
         private bool ReturnHudTruck(FireTruck truck, FireStation station = null)
         {
             station ??= truck.StorageStation;
-            if (truck.Lost || truck.IsStored || station == null || truck.StorageStation != station) return false;
+            if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
             truck.OrderReturnToStation(grid, config);
             return true;
         }

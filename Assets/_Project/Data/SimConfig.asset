@@ -269,6 +269,12 @@ MonoBehaviour:
   crewSpeedCellsPerSecond: 1.2
   firebreakSecondsPerCell: 4
   prescribedBurnFuelFraction: 0.3
+  winterTrainingCosts:
+  - 2000
+  - 3000
+  - 4500
+  winterTrainingGameMinutes: 240
+  trainingWorkBonusPerLevel: 0.1
   crewWorkRadiusCells: 1.5
   crewFirebreakWidthCells: 1
   crewFirebreakWidthCellsOffSeason: 2
