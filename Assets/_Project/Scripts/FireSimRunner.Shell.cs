@@ -407,7 +407,7 @@ namespace Bushfire
 
         private void DrawSettings(Vector2 view)
         {
-            const float width = 600f, height = 496f;
+            const float width = 600f, height = 552f;
             UserSettings settings = UserSettings.Current;
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
@@ -451,6 +451,11 @@ namespace Bushfire
                 settingsDirty = true;
             }
 
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("튜토리얼 다시 보기", shButton, GUILayout.Height(40f))) RestartTutorial();
+            if (GUILayout.Button(settings.disableTips ? "팁 켜기" : "팁 끄기", shButton, GUILayout.Height(40f)))
+                SetSituationTipsDisabled(!settings.disableTips);
+            GUILayout.EndHorizontal();
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("닫기", shButton, GUILayout.Height(48f))) CloseSettings();
 
@@ -555,6 +560,7 @@ namespace Bushfire
         /// <summary>상점 구매 버튼이 부르는 것 — 샀으면 즉시 체크포인트(저장은 구독자가 정한다). 플레이어 자체 검사도 같은 함수를 부른다.</summary>
         private bool BuyItem(ShopItem item)
         {
+            if (PlayerProfile.IsAircraftItem(item.kind)) PublishSituationTip(SituationTip.AircraftPurchase);
             bool airPurchase = session.UsesAirBases && PlayerProfile.IsAircraftItem(item.kind);
             bool bought = airPurchase ? session.TryBuyAircraft(item.kind, 0, out shopMessage)
                 : profile.TryBuy(item.kind, out shopMessage);
@@ -569,6 +575,7 @@ namespace Bushfire
         /// <summary>달력이 넘어간 틱의 뒤처리. 새 해로 넘어갔으면(겨울 끝) 방금 끝난 해의 결과 화면을 연다.</summary>
         private void OnCalendarStep(CalendarStep step)
         {
+            if (step == CalendarStep.EnterOffSeason) PublishSituationTip(SituationTip.Winter);
             if (step == CalendarStep.EnterFireSeason)
             {
                 CancelVillageFacilityPlacement();
@@ -608,6 +615,7 @@ namespace Bushfire
 
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
+            BeginTutorial();
             session.NotifyCheckpoint(CheckpointReason.Calendar);   // 첫 저장 — 새 게임이 이전 저장을 덮어쓴다
 
             Debug.Log($"[새 게임] 지도 시드 {config.Seed} · 발화 시드 {IgnitionSeed}");
@@ -648,6 +656,7 @@ namespace Bushfire
             titleMessage = "";
             autoSaver.Enabled = true;
             shellMode = ShellMode.Playing;
+            RestoreTutorial();
             bool pendingYearResult = OpenPendingYearResult();
             string continued = pendingYearResult ? "이어하기 — 한 해 결과에서 다음 해 시작을 누르면 재개" : "이어하기 — Space 또는 메뉴의 계속으로 재개";
             ShowShellToast(string.IsNullOrEmpty(result.Notice) ? continued : result.Notice, result.FirebreaksDropped);

@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "m3-tutorial");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -620,12 +620,17 @@ namespace Bushfire
 
             if (!performanceRunning)
             {
+                TutorialStep before = tutorialStep;
+                Vector3 focusBefore = cameraFocus;
                 HandleKeys();
                 HandleMouse();
+                if (tutorialStep != TutorialStep.None && before == tutorialStep && focusBefore != cameraFocus)
+                    ObserveTutorialCameraMovement();
                 UpdateFollow();
             }
 
             AdvanceSimulation(Time.unscaledDeltaTime);
+            if (!ShellBlocksGame && !performanceRunning) ObserveTutorialFire();
 
             using (LongFrameRecorder.Measure(LongFrameSection.Notifications)) DrainSpotFireAlerts();
             using (LongFrameRecorder.Measure(LongFrameSection.FrontPrediction)) DrainFrontPredictions();
@@ -1001,7 +1006,7 @@ namespace Bushfire
         private void DrawIgnitionAlert()
         {
             if (mission.Phase != MissionPhase.Active) return;
-            if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes) return;
+            if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes && !TutorialIgnitionAlert) return;
 
             LayoutStationLabels();
             Rect rect = ignitionNoticeRect;
@@ -1012,8 +1017,14 @@ namespace Bushfire
             using (LongFrameRecorder.Measure(LongFrameSection.HudIgnitionButton))
                 if (!GUI.Button(rect, label)) return;
 
+            ClickIgnitionAlert();
+        }
+
+        private void ClickIgnitionAlert()
+        {
             mission.ConsumeAlert();
             CenterCameraOn(mission.IgnitionCell);
+            AdvanceTutorial(TutorialStep.FireLocation);
         }
 
         private void CenterCameraOn(Vector2Int cell)
@@ -2928,7 +2939,7 @@ namespace Bushfire
                 return "항공기는 소속 항공 기지에만 귀소할 수 있습니다.";
             }
 
-            string message = unitManager.CommandAt(grid, ToCell(point), useRoads);
+            string message = OrderGroundPoint(ToCell(point), useRoads);
             if (!fromStationCard || !unitManager.HasLineAircraftSelected) return message;
 
             // 고정익 카드의 지점 명령은 기존 투하 경로에 클릭한 한 셀을 넘긴다.
@@ -3322,6 +3333,7 @@ namespace Bushfire
         {
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) < 0.01f || viewCamera == null) return;
+            AdvanceTutorial(TutorialStep.Map);
             Vector2 screen = mouse.position.ReadValue();
             bool hit = TryGetGridPoint(screen, out Vector2 cell);
             float factor = scroll > 0f ? 1f - config.ZoomStepPerNotch : 1f + config.ZoomStepPerNotch;

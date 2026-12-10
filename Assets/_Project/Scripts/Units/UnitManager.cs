@@ -709,8 +709,12 @@ namespace Bushfire.Units
         /// (소방차를 찍었으면 재탑승).
         /// </summary>
         /// <param name="useRoads">false면 도로를 무시하고 직선으로 간다(더블 우클릭).</param>
-        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads)
+        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads) =>
+            CommandAt(grid, cell, useRoads, out _);
+
+        internal string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck)
         {
+            dispatchedTruck = false;
             if (selected.Count == 0) return null;
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
@@ -785,7 +789,8 @@ namespace Bushfire.Units
                         messages.Add(OrderTruck(grid, truck, cell,
                                                 spread != null && spread.TryGetValue(truck, out Vector2Int spot)
                                                     ? spot : cell,
-                                                useRoads));
+                                                useRoads, out bool dispatched));
+                        dispatchedTruck |= dispatched;
                         break;
 
                     // 소방차를 찍었으면 이동이 아니라 재탑승이다.
@@ -824,8 +829,9 @@ namespace Bushfire.Units
         /// "불을 찍었는데 단순 이동"이 되어 접근 거리 없이 불 속으로 들어가기 때문이다.
         /// </param>
         private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
-                                  Vector2Int destination, bool useRoads)
+                                  Vector2Int destination, bool useRoads, out bool dispatched)
         {
+            dispatched = false;
             for (int i = 1; i < stations.Count; i++)
                 if (stations[i] is { HasGarageAccess: true } garage && garage.GarageFootprint.Contains(destination))
                     destination = garage.EntranceCell;
@@ -847,6 +853,7 @@ namespace Bushfire.Units
 
             // 담당 구역은 이 차가 실제로 선 자리로 잡힌다. OrderMove가 그렇게 한다.
             truck.OrderMove(destination, route, standoff);
+            dispatched = true;
 
             if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
 
@@ -1096,7 +1103,7 @@ namespace Bushfire.Units
         /// 벤치의 뜻은 게임을 재는 것이라서다. 선택 목록을 안 거치므로 SpreadTargets(분산)는 없다.
         /// </summary>
         public string OrderTruckForBench(FireGrid grid, FireTruck truck, Vector2Int cell, bool useRoads) =>
-            OrderTruck(grid, truck, cell, cell, useRoads);
+            OrderTruck(grid, truck, cell, cell, useRoads, out _);
 
         /// <summary>
         /// 벤치용 — 전환 실측 ②(경로만 사람 식, standoff는 벤치 값) 전용. 도로 A* 경로만 돌려준다.

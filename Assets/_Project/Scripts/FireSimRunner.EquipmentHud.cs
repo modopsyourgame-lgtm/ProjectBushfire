@@ -180,7 +180,9 @@ namespace Bushfire
                 CloseShop();
             }
             Rect purchase = site == null ? actions : HudColumn(actions, 1, 2);
-            if (HudButton(purchase, blockedGarage ? "출입로 없음" : "구매", available))
+            bool firstAircraftAttempt = site == null && PlayerProfile.IsAircraftItem(item.kind) &&
+                TutorialSystemsEnabled && !UserSettings.Current.disableTips && !SituationTipSeen(SituationTip.AircraftPurchase);
+            if (HudButton(purchase, blockedGarage ? "출입로 없음" : "구매", available || firstAircraftAttempt))
             {
                 if (site is { IsAirStation: true }) { session.TryBuyAirStation(siteId, out shopMessage); shopMessage = Retime(shopMessage); }
                 else if (site != null) BuyGarageFromPanel(site.Cell);

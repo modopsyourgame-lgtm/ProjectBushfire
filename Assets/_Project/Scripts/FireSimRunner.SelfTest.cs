@@ -194,6 +194,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "m3-tutorial")
+            {
+                yield return VerifyTutorial(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "long-frame-log")
             {
                 yield return VerifyLongFrameLog(Check);

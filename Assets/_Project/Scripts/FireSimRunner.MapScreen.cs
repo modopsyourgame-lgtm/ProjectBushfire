@@ -88,6 +88,7 @@ namespace Bushfire
                 if (openedStation >= 0 && !messageArchiveOpen) area.xMax = HudStationRect.xMin;
                 labelObstacles.Add(HudScoreRect);
                 if (showHudDebug) labelObstacles.Add(HudDebugRect);
+                if (TutorialOnScreen) labelObstacles.Add(TutorialBoxRect());
                 if (messageArchiveOpen) labelObstacles.Add(MessageArchiveRect());
                 if (Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText)) labelObstacles.Add(HudShellNoticeRect);
             }
@@ -109,8 +110,11 @@ namespace Bushfire
             foreach (Unit unit in unitManager.Units) if (unit.LevelOf(config) != DangerLevel.Safe) alerts++;
             dangerNoticeRect = alerts == 0 ? default : ReserveScreenRect(
                 new Rect((Screen.width - 520f) * .5f, 12f, 520f, 26f * alerts + 14f), area);
-            ignitionNoticeRect = mission.Phase == MissionPhase.Active && mission.ElapsedGameMinutes <= ignitionAlertGameMinutes
-                ? ReserveScreenRect(new Rect((Screen.width - 380f) * .5f, 92f, 380f, 52f), area) : default;
+            ignitionNoticeRect = mission.Phase == MissionPhase.Active &&
+                (mission.ElapsedGameMinutes <= ignitionAlertGameMinutes || TutorialIgnitionAlert)
+                ? ReserveScreenRect(TutorialIgnitionAlert
+                    ? new Rect(area.xMax - 312f, HudTopHeight + 8f, 300f, 52f)
+                    : new Rect((Screen.width - 380f) * .5f, 92f, 380f, 52f), area) : default;
             LayoutUnitIcons(area);
             AddStationLabel(unitManager.Station, StoredStationLabelWidth, area);
             if (candidates)

@@ -180,6 +180,7 @@ namespace Bushfire
         {
             public string Text;
             public int Station;
+            public bool IsTip => Station < 0;
             public double VisibleUntil;
             public bool Read;
         }
@@ -189,6 +190,8 @@ namespace Bushfire
         private int unreadNotices;
         private const double PlacementHighlightSeconds = 5d;
         private const float PlacementToastHeight = 44f;
+        private const float TipToastHeight = 132f;
+        private const float TipArchiveHeight = 92f;
 
         private static int StationIndexOf(UnitManager manager, FireStation station)
         {
@@ -259,8 +262,20 @@ namespace Bushfire
         private int VisibleNoticeCount(double now)
         {
             int count = 0;
-            for (int i = placementNotices.Count - 1; i >= 0 && placementNotices[i].VisibleUntil > now; i--) count++;
+            for (int i = placementNotices.Count - 1; i >= 0 && placementNotices[i].VisibleUntil > now; i--)
+                if (!placementNotices[i].IsTip || !UserSettings.Current.disableTips) count++;
             return count;
+        }
+
+        private PlacementNotice VisibleNoticeAt(int slot)
+        {
+            for (int i = placementNotices.Count - 1; i >= 0; i--)
+            {
+                PlacementNotice notice = placementNotices[i];
+                if (notice.IsTip && UserSettings.Current.disableTips) continue;
+                if (slot-- == 0) return notice;
+            }
+            return null;
         }
 
         /// <summary>알림의 위치 — 영수증 알림 아래에 쌓는다. <paramref name="slot"/>은 영수증 알림을 먼저 센 통짜 번호.</summary>
@@ -268,13 +283,22 @@ namespace Bushfire
         {
             if (slot < receiptCount) return ReceiptToastRect(slot);
             Rect last = ReceiptToastRect(0);
-            float top = 48f + receiptCount * (ReceiptToastHeight + ReceiptToastGap) + (slot - receiptCount) * (PlacementToastHeight + ReceiptToastGap);
-            return new Rect(last.x, top, last.width, PlacementToastHeight);
+            float top = 48f + receiptCount * (ReceiptToastHeight + ReceiptToastGap);
+            int noticeSlot = slot - receiptCount;
+            for (int i = 0; i < noticeSlot; i++)
+                top += (VisibleNoticeAt(i)?.IsTip == true ? TipToastHeight : PlacementToastHeight) + ReceiptToastGap;
+            return new Rect(last.x, top, last.width, VisibleNoticeAt(noticeSlot)?.IsTip == true ? TipToastHeight : PlacementToastHeight);
         }
 
         private void OpenPlacementNotice(PlacementNotice notice)
         {
             if (!notice.Read) { notice.Read = true; unreadNotices--; }
+            if (notice.IsTip)
+            {
+                CloseShop();
+                messageArchiveOpen = true;
+                return;
+            }
             CloseMessageArchive();
             CloseShop();
             OpenHudStation(notice.Station, focus: true);

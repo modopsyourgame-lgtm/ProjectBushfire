@@ -34,7 +34,7 @@
 ## 1. 지금 상태 (2026-12-11 · 갱신하는 칸)
 
 - [PR #14](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/14)(다듬기 1차)는 main `ea98e0e`, [PR #15](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/15)(연결 화염 · 짙은 연기)는 main `8269125`로 2026-12-10 머지됐다. PR #15의 플레이 확인은 9절에 남아 있다(실행기 `Builds/WindowsFireRegion_6000.3.21/GarageQuickCheck/GarageQuickCheck.cmd`).
-- **진행 중 · M3 · 브랜치 `codex/m3-winter-tutorial`.** [PR #16](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/16)이 머지된 `main`의 `6c914bf`에서 시작했다. 0~5단계 조사·겨울 배속·계획 소각·장비 훈련·마을 대비 시설·저장 형식을 마쳤다. 다음은 6단계 첫 불 튜토리얼과 팁이다. [M3 조사·검사](M3_WINTER_TUTORIAL.md)
+- **진행 중 · M3 · 브랜치 `codex/m3-winter-tutorial`.** [PR #16](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/16)이 머지된 `main`의 `6c914bf`에서 시작했다. 0~6단계와 두 해상도의 튜토리얼 검사를 마쳤다. 다음은 최종 회귀와 Windows 실행기·캡처·PR이다. [M3 조사·검사](M3_WINTER_TUTORIAL.md)
 - **[PR #16](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/16) 머지 완료.** 빨리 끈 판의 정산이 방치 피해 계산(약 11초)을 메인 스레드에서 기다려 화면이 멈추던 것을 고쳤다. 정산은 바로 하고 영수증의 수익 계수 · 획득 · 최종 · 누적 줄만 「계산 중…」으로 두었다가, 계산이 끝나면 확정값으로 바뀌며 포인트가 한 번 들어간다. 확정 전 저장 · 다음 불 · 겨울 · 불러오기 · 새 게임 규칙은 4절 「정산 확정 대기 가정」.
   - 배치 프로브: 수정 전 정산 프레임 4배속 10,177ms · 8배속 18,163ms → 수정 후 2.8~34.3ms. 벤치(동기) 점수는 수정 전과 비트 단위로 같다. 전체 회귀 63개 · 셀 동일성 · 그림자 결정성 · 점수 동일성(어긋난 시드 0)을 확인했다.
   - Windows 릴리스 빌드 8배속 정산 12회: 최장 정산 프레임 46.31ms, 보통 프레임 중앙 9.4ms. [측정](validation/IGNITION_LATENCY.md#정산-멈춤-수정-2026-12-10)
@@ -267,6 +267,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 ## 7. 알려진 문제 · 고쳐야 할 것
 
+- **M3 극한 불 튜토리얼 문구.** 요청 문구는 극한 불을 소방차로 끌 수 없다고 안내한다. 현행 진화 구현은 소방차의 물로도 극한 셀의 강도를 한 단계씩 내릴 수 있다. [M3 기록](M3_WINTER_TUTORIAL.md#6-튜토리얼과-상황-팁)
 - **정산 멈춤 수정(2026-12-10)** · 불을 방치 피해 계산보다 먼저 끄면 정산 프레임이 계산이 끝날 때까지 멈추던 것을 고쳤다(배치 8배속 18.2초 → 2.8ms). 남은 제한: 8배속으로 불을 계속 아주 빨리 끄면 확정 대기가 겹쳐 자동 저장이 늦어질 수 있다(4절 가정 ①). 에디터 Play에서 Tools로 직접 돌리는 벤치는 비동기 그림자라 확정이 늦게 올 수 있다. [측정](validation/IGNITION_LATENCY.md)
 - **에디터 전용 첫 발화 후 1회 60ms대 프레임, 원인 미특정, Windows 빌드에선 없음 — 재발하면 긴 프레임 기록기 로그로 추적.** 2026-12-09 사용자 확인으로 에디터의 수초 정지는 해결했다. Play 중 Tools에서 직접 실행하는 벤치에는 일반 Play와 같은 비동기 방식이 적용된다. [측정 기록](validation/IGNITION_LATENCY.md)
 - **144조건 측정 편차(기록)** · 2026-12-09 48셀 재측정에서 4,608프레임 중 85개가 16.7ms를 넘었다(최악 평지 24셀 확대·90°·과장 0.4의 31.629ms). 솎기는 사용자 플레이 확인으로 12셀에 되돌렸고, 12셀로 144조건을 다시 재지는 않았다. 프레임 예산은 반복 측정과 사용자 플레이로 판단한다(4절). [측정 기록](validation/WARGAME_CAMERA.md)

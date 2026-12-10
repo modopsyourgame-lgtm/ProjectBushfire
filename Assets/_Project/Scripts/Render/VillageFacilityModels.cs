@@ -8,7 +8,7 @@ namespace Bushfire.Render
     internal sealed class VillageFacilityModels
     {
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
-        private readonly MaterialPropertyBlock properties = new();
+        private MaterialPropertyBlock properties;
         private Mesh cylinder;
         private Material material;
 
@@ -21,6 +21,7 @@ namespace Bushfire.Render
                 if (shader == null || !shader.isSupported) return;
                 material = new Material(shader) { name = "Village facilities" };
                 cylinder = MakeCylinder();
+                properties = new MaterialPropertyBlock();
             }
 
             properties.SetColor(BaseColor, color);
