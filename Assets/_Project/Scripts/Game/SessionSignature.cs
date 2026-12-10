@@ -75,6 +75,7 @@ namespace Bushfire.Game
             d["지도.시드"] = s.Config.Seed.ToString(CultureInfo.InvariantCulture);
             d["지도.폭"] = s.Grid.Width.ToString(CultureInfo.InvariantCulture);
             d["지도.높이"] = s.Grid.Height.ToString(CultureInfo.InvariantCulture);
+            d["구역.해금비트"] = s.SavedRegionMask.ToString(CultureInfo.InvariantCulture);
             AddFields(d, "연말.미확인결과", m.LastYearSummary);
 
             if (m.Phase == MissionPhase.Report)

@@ -10,10 +10,11 @@ namespace Bushfire.Game
         public const string LockedRegionMessage = "잠긴 구역입니다";
         private readonly bool regionUnlocks;
         private RegionLayout regionLayout;
-        private int openRegionMask = 1;
+        private int openRegionMask;
 
         public RegionLayout Regions => Grid.MeasurementMode ? null : regionLayout;
         public int OpenRegionMask => Regions == null ? RegionLayout.AllOpenMask : openRegionMask;
+        internal int SavedRegionMask => openRegionMask;
         public event Action<int> RegionUnlocked;
 
         public bool IsRegionLocked(Vector2Int cell) => Grid.IsRegionLocked(cell.x, cell.y);
@@ -37,29 +38,37 @@ namespace Bushfire.Game
                 UsesAirBases ? units.GetAirSites(grid) : null);
         }
 
-        private void ResetRegionProgress(RegionLayout layout)
+        private void RestoreRegionProgress(RegionLayout layout, int savedMask)
         {
             regionLayout = layout;
-            openRegionMask = 1;
-            regionLayout?.Bind(Grid, openRegionMask);
-            UpdateRegionUnlocks(announce: false);
+            // Retain saved progress when this session is running without region restrictions.
+            openRegionMask = savedMask;
+            if (layout == null) return;
+
+            if (openRegionMask == 0) openRegionMask = EligibleRegionMask();
+            layout.Bind(Grid, openRegionMask);
         }
 
-        private void UpdateRegionUnlocks(bool announce)
+        private int EligibleRegionMask()
         {
-            if (Regions == null) return;
             bool helicopter = Profile.LightHeliCount > 0 || Profile.MediumHeliCount > 0;
             bool plane = Profile.SeatCount > 0 || Profile.LatCount > 0 || Profile.ScooperCount > 0;
-            int next = openRegionMask;
-            if (Profile.Garages.Count > 0) next |= 1 << 1;
-            if (helicopter || plane) next |= 1 << 2;
-            if (helicopter && plane) next |= 1 << 3;
+            int eligible = 1;
+            if (Profile.Garages.Count > 0) eligible |= 1 << 1;
+            if (helicopter || plane) eligible |= 1 << 2;
+            if (helicopter && plane) eligible |= 1 << 3;
+            return eligible;
+        }
+
+        private void UpdateRegionUnlocks()
+        {
+            if (Regions == null) return;
+            int next = openRegionMask | EligibleRegionMask();
             if (next == openRegionMask) return;
 
             int opened = next & ~openRegionMask;
             openRegionMask = next;
             regionLayout.Bind(Grid, next);
-            if (!announce) return;
             for (int i = 1; i < RegionLayout.Count; i++)
                 if ((opened & (1 << i)) != 0) RegionUnlocked?.Invoke(i + 1);
         }

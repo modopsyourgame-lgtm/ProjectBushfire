@@ -80,7 +80,7 @@ namespace Bushfire.Game
             Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
-            if (regionUnlocks) ResetRegionProgress(BuildRegionLayout(Grid, Config, Units));
+            if (regionUnlocks) RestoreRegionProgress(BuildRegionLayout(Grid, Config, Units), savedMask: 0);
         }
 
         // ── 한 틱 ──────────────────────────────────────────────────
@@ -276,7 +276,7 @@ namespace Bushfire.Game
             IgnitionSeed = newIgnitionSeed;
             Mission = new Mission(Config, newIgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             RebuildForNewFire();
-            if (regionUnlocks) ResetRegionProgress(BuildRegionLayout(Grid, Config, Units));
+            RestoreRegionProgress(regionUnlocks ? BuildRegionLayout(Grid, Config, Units) : null, savedMask: 0);
         }
 
         /// <summary>
@@ -360,7 +360,7 @@ namespace Bushfire.Game
             }
 
             if (!Profile.TryBuyGarage(entrance, out message)) return false;
-            UpdateRegionUnlocks(announce: true);
+            UpdateRegionUnlocks();
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
@@ -396,7 +396,7 @@ namespace Bushfire.Game
         {
             if (!CanManageStations(out message, allowDuringSeason: true) ||
                 !Profile.TryBuyAircraft(kind, station, AirSites, out message)) return false;
-            UpdateRegionUnlocks(announce: true);
+            UpdateRegionUnlocks();
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
@@ -497,6 +497,7 @@ namespace Bushfire.Game
                 },
                 mission = Mission.ExportDetails(),
                 pendingYear = Mission.LastYearSummary,
+                openedRegionMask = SavedRegionMask,
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
@@ -521,6 +522,9 @@ namespace Bushfire.Game
         public ApplyResult Apply(GameSnapshot snapshot, int newIgnitionSeed)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            int savedRegionMask = snapshot.version >= 6 ? snapshot.openedRegionMask : 0;
+            if (!GameSnapshot.IsValidOpenedRegionMask(savedRegionMask))
+                throw new InvalidOperationException("저장된 구역 해금 상태가 비정상이다.");
             // 먼저 별도 후보 지도를 재생성/검증한다. 실패한 이어하기가 지금 상태를 지우지 않게 한다.
             SimConfig candidateConfig = UnityEngine.Object.Instantiate(Config);
             FireGrid candidate;
@@ -551,6 +555,7 @@ namespace Bushfire.Game
             Grid = candidate;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
+            RestoreRegionProgress(candidateRegions, savedRegionMask);
             training.Clear();
             villageFacilities.Clear();
             IgnitionSeed = snapshot.calendar.ignitionSeed;
@@ -572,7 +577,6 @@ namespace Bushfire.Game
                 }
             }
             RebuildForNewFire();
-            if (regionUnlocks) ResetRegionProgress(candidateRegions);
             RestoreWinterPreparation(snapshot.winter);
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             if (UsesAirBases)
