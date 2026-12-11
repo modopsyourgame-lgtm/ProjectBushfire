@@ -6,7 +6,7 @@ namespace Bushfire
 {
     public partial class FireSimRunner
     {
-        private const float GuidancePanelWidth = 294f;
+        private const float GuidancePanelWidth = 296f;
         private const float GuidancePanelPadding = 8f;
         private const float GuidanceScrollBarWidth = 18f;
         private const float GuidanceHeaderHeight = HudLine + 2f * GuidancePanelPadding;
@@ -15,7 +15,8 @@ namespace Bushfire
         private bool guidanceCollapsed;
         private Vector2 guidanceScroll;
         private readonly GUIContent guidanceText = new();
-        private readonly List<(string text, float height, bool emphasized)> guidanceRows = new();
+        // marker: 0 없음 · 1 끝남(✓ 회색) · 2 지금(● 밝게) · 3 남음(○ 회색)
+        private readonly List<(string text, float height, bool emphasized, int marker)> guidanceRows = new();
 
         private float GuidanceTextWidth => Mathf.Max(1f,
             GuidancePanelRect().width - 2f * GuidancePanelPadding - GuidanceScrollBarWidth);
@@ -69,19 +70,19 @@ namespace Bushfire
             string[] checklist = GuidanceChecklist;
             string instruction = GuidanceInstruction;
             bool active = checklist != null || instruction != null;
-            HudBackground(panel);
+            UiPanelBox(panel);
             Rect body = HudInset(panel, GuidancePanelPadding);
             Rect toggle = new(body.xMax - 66f, body.y, 66f, HudLine);
             Rect skip = new(toggle.xMin - 92f, body.y, 86f, HudLine);
             float labelRight = active ? skip.xMin : toggle.xMin;
-            HudLabel(new Rect(body.x, body.y, labelRight - body.x - 6f, HudLine), "안내");
+            UiLabel(new Rect(body.x, body.y, labelRight - body.x - 6f, HudLine), "안내", UiText, UiFontMid);
 
-            if (HudButton(toggle, guidanceCollapsed ? "펼치기" : "접기"))
+            if (UiButton(toggle, guidanceCollapsed ? "펼치기" : "접기"))
             {
                 ToggleGuidancePanel();
                 return;
             }
-            if (active && HudButton(skip, "건너뛰기"))
+            if (active && UiButton(skip, "건너뛰기"))
             {
                 SkipActiveGuidance();
                 return;
@@ -100,28 +101,32 @@ namespace Bushfire
             if (confirm)
             {
                 Rect button = skipStep ? HudColumn(footer, 0, 2) : footer;
-                if (HudButton(button, "확인"))
+                if (UiButton(button, "확인"))
                 {
                     ConfirmActiveGuidance();
                     return;
                 }
-                if (Event.current.type == EventType.Repaint) DrawFrame(button, HudPlacedFrameColor, 2f);
+                if (Event.current.type == EventType.Repaint) DrawFrame(button, UiYellow, 2f);
             }
-            if (skipStep && HudButton(confirm ? HudColumn(footer, 1, 2) : footer, "이 단계 건너뛰기"))
+            if (skipStep && UiButton(confirm ? HudColumn(footer, 1, 2) : footer, "이 단계 건너뛰기"))
                 SkipActiveGuidanceStep();
         }
+
+        private const float GuidanceMarkerWidth = 20f;
 
         private void DrawGuidanceBody(Rect view, string[] checklist, string instruction)
         {
             guidanceRows.Clear();
             float width = view.width - GuidanceScrollBarWidth;
             float height = 0f;
+            GUIStyle wrapped = UiStyle(UiFont, TextAnchor.UpperLeft, wrap: true);
 
-            void AddRow(string text, bool emphasized = false)
+            void AddRow(string text, bool emphasized = false, int marker = 0)
             {
                 guidanceText.text = text;
-                float rowHeight = Mathf.Max(HudLine, hudWrappedLabel.CalcHeight(guidanceText, width));
-                guidanceRows.Add((text, rowHeight, emphasized));
+                float textWidth = marker != 0 ? width - GuidanceMarkerWidth : width;
+                float rowHeight = Mathf.Max(HudLine, wrapped.CalcHeight(guidanceText, textWidth));
+                guidanceRows.Add((text, rowHeight, emphasized, marker));
                 height += rowHeight + GuidanceRowGap;
             }
 
@@ -134,8 +139,7 @@ namespace Bushfire
                 for (int i = 1; i < checklist.Length; i++)
                 {
                     if (string.IsNullOrEmpty(checklist[i])) continue;
-                    string marker = i < current ? "✓ " : i == current ? "▶ " : "□ ";
-                    AddRow(marker + checklist[i], emphasized: i == current);
+                    AddRow(checklist[i], emphasized: i == current, marker: i < current ? 1 : i == current ? 2 : 3);
                 }
             }
 
@@ -153,9 +157,18 @@ namespace Bushfire
             Color previous = GUI.contentColor;
             foreach (var row in guidanceRows)
             {
-                GUI.contentColor = row.emphasized ? HudPlacedFrameColor : previous;
+                float x = 0f, textWidth = width;
+                if (row.marker != 0)
+                {
+                    var markerRect = new Rect(2f, y + (HudLine - 12f) * .5f, 12f, 12f);
+                    if (row.marker == 1) UiLabel(new Rect(0f, y, GuidanceMarkerWidth, HudLine), "✓", UiMuted, UiFont, TextAnchor.MiddleCenter);
+                    else UiDot(markerRect, row.marker == 2 ? UiText : UiMuted, filled: row.marker == 2);
+                    x = GuidanceMarkerWidth;
+                    textWidth = width - GuidanceMarkerWidth;
+                }
+                GUI.contentColor = row.marker == 1 || row.marker == 3 ? UiMuted : row.emphasized && row.marker == 0 ? UiYellow : UiText;
                 guidanceText.text = row.text;
-                GUI.Label(new Rect(0f, y, width, row.height), guidanceText, hudWrappedLabel);
+                GUI.Label(new Rect(x, y, textWidth, row.height), guidanceText, wrapped);
                 y += row.height + GuidanceRowGap;
             }
             GUI.contentColor = previous;

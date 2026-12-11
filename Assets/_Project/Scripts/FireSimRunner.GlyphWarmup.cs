@@ -21,7 +21,7 @@ namespace Bushfire
     public partial class FireSimRunner
     {
         /// <summary>미리 잴 기본 글꼴 크기 — 현장 HUD(14)와 영수증 · 알림(14 · 17 · 18).</summary>
-        private static readonly int[] WarmGlyphSizes = { HudMinimumFont, 17, 18 };
+        private static readonly int[] WarmGlyphSizes = { HudMinimumFont, 17, 18, UiFontPoints };
         private const double WarmGlyphBudgetMs = 6.0;
         private const int WarmGlyphChunk = 8;
 

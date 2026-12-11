@@ -210,7 +210,7 @@ namespace Bushfire
                 case TutorialStep.Receipt:
                     if (VisibleReceiptCount(Time.realtimeSinceStartupAsDouble) > 0)
                         DrawFrame(ReceiptToastRect(0), HudPlacedFrameColor, 3f);
-                    DrawFrame(new Rect(Screen.width - 258f, 8f, 122f, 26f), HudPlacedFrameColor, 3f);
+                    DrawFrame(MessageButtonRect(), HudPlacedFrameColor, 3f);
                     break;
             }
         }

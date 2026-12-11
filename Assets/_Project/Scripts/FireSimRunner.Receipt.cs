@@ -183,7 +183,7 @@ namespace Bushfire
         }
 
         private Rect MessageButtonRect() => UsesFieldHud
-            ? new Rect(Screen.width - 128f, 8f, 120f, 26f)
+            ? UiTopLayout().Alerts
             : new Rect(Screen.width - 380f, 12f, 112f, 30f);
 
         private Rect ReceiptToastRect(int row)
@@ -254,19 +254,6 @@ namespace Bushfire
 
         private void DrawFieldMessages()
         {
-            int unread = unreadReceipts + unreadNotices;
-            string label = unread == 0 ? "메시지" : $"메시지 ({unread})";
-            if (HudButton(MessageButtonRect(), label))
-            {
-                if (messageArchiveOpen) CloseMessageArchive();
-                else
-                {
-                    ClearStationCardOrders();
-                    CloseShop();
-                    messageArchiveOpen = true;
-                }
-            }
-
             if (!messageArchiveOpen)
             {
                 double now = Time.realtimeSinceStartupAsDouble;
