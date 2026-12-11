@@ -197,6 +197,9 @@ namespace Bushfire.Game
         public bool RevenueTimeScaleFromShadow { get; private set; }
 
         /// <summary>그림자가 실제로 돈 벽시계 초 — 마지막 정산의 것(계기). 정산이 확정을 얼마나 기다렸을지의 자릿수.</summary>
+        /// <summary>지금 타는 불의 방치 계산이 끝났나(없으면 참) — 이 불을 지금 정산하면 정산 프레임에 바로 확정된다. 확인용 실행기가 읽는다.</summary>
+        public bool RevenueShadowDone => revenueShadow == null || revenueShadow.IsDone;
+
         public double RevenueShadowWallSeconds => LastSettlement?.Shadow?.WallSeconds ?? revenueShadow?.WallSeconds ?? 0.0;
 
         /// <summary>

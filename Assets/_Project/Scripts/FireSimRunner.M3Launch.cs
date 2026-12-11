@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "region" or "summer2"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, region, summer2 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "region" or "summer2" or "summer6"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, region, summer2, summer6 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "region" or "summer2";
+                settings.winterTutorialFinished = scenario is "region" or "summer2" or "summer6";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -49,6 +49,7 @@ namespace Bushfire
                 if (scenario == "winter") PrepareM3Winter();
                 else if (scenario == "region") PrepareM3Region();
                 else if (scenario == "summer2") PrepareM3SecondSummer();
+                else if (scenario == "summer6") PrepareM3SixthSummer();
                 paused = scenario is "winter" or "region";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -107,6 +108,47 @@ namespace Bushfire
             timeScaleIndex = 3;   // 1·2·4·8배 중 8배
         }
 
+        /// <summary>
+        /// 2026-12-11 확인용 — 6년 차 여름 발화 대기, 구역 1~4 전부 열림, 8배속. 구역은 실제 해금 규칙대로 연다: 헬기(경헬기) · 비행기
+        /// (대형 공중급수기)를 1대씩 사고(기지 배정 대기로 보유) 구역 1 차고를 인수한다. 「자동 저장이 곧 일어나는 상황」은 첫 불의 방치 계산이 끝나자마자 실행기가 그 불을
+        /// 꺼서 만든다 — 그 판이 정산되는 프레임에 자동 저장이 돈다(<see cref="FinishM3Launch"/>). 그 뒤는 평소 플레이다.
+        /// </summary>
+        private void PrepareM3SixthSummer()
+        {
+            mission.Season.ImportState(Season.Fire, 6, 0f);
+            session.SyncShopYear();
+            profile.Earn(500000f);
+            foreach (UpgradeKind kind in new[] { UpgradeKind.LightHeli, UpgradeKind.Lat })
+                if (!profile.TryBuy(kind, out string bought)) throw new InvalidOperationException(bought);
+            PrepareM3Region();   // 차고 인수 → 구역 해금을 다시 센다(헬기 · 비행기 보유로 3 · 4도 열린다)
+            timeScaleIndex = 3;   // 1·2·4·8배 중 8배
+        }
+
+        /// <summary>
+        /// summer6 — 첫 불의 방치 계산이 끝나는 순간 그 불을 끈다. 그러면 그 판이 정산 프레임에 바로 확정되고 자동 저장이 그 자리에서 돈다
+        /// (계산이 안 끝난 불을 끄면 확정이 다음 불 뒤로 밀려 판 사이 저장이 미뤄진다). 끈 뒤 저장까지 걸린 실시간(초)을 돌려준다(못 하면 −1).
+        /// </summary>
+        private IEnumerator DouseFirstFireForAutosave(Action<float, int> done)
+        {
+            float deadline = Time.realtimeSinceStartup + 120f;
+            while ((mission.Phase != MissionPhase.Active || !mission.RevenueShadowDone) && Time.realtimeSinceStartup < deadline) yield return null;
+            int saves = autoSaver.SaveCount, ignitions = mission.IgnitionCount;
+            float doused = Time.realtimeSinceStartup;
+            while (mission.Phase == MissionPhase.Active && Time.realtimeSinceStartup < deadline)
+            {
+                for (int y = 0; y < grid.Height; y++)
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        CellState state = grid.GetCell(x, y).state;
+                        if (state == CellState.Burning || state == CellState.Igniting || state == CellState.Smouldering)
+                            grid.ApplySuppressionWater(x, y, 1_000_000f);
+                    }
+                yield return null;
+            }
+            while (autoSaver.SaveCount == saves && Time.realtimeSinceStartup < deadline) yield return null;
+            done(autoSaver.SaveCount > saves ? Time.realtimeSinceStartup - doused : -1f, ignitions);
+        }
+
         private IEnumerator FinishM3Launch(string scenario, string checkPath)
         {
             yield return null;
@@ -124,13 +166,17 @@ namespace Bushfire
                 unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
             bool regionNotice = regionGuidance.Contains(2) && placementNotices.Any(notice => notice.RegionUnlocked &&
                 notice.Text == RegionUnlockGuidance);
-            bool ready = mission.Season.Year == (scenario == "summer2" ? 2 : 1) && (guide || scenario == "summer2") && (scenario switch
+            float autosaveAfter = -1f; int ignitions = 0;
+            if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
+            int expectedYear = scenario switch { "summer2" => 2, "summer6" => 6, _ => 1 };
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.Map,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
                 "region" => summer && paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && regionNotice,
                 "summer2" => summer && !paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && timeScaleIndex == 3 &&
                     SimConfig.DebugForceSimultaneous == 2,
+                "summer6" => mission.Season.IsFireSeason && !paused && session.OpenRegionMask == 15 && timeScaleIndex == 3 && autosaveAfter >= 0f,
                 _ => false,
             });
             LoadResult saved = SaveService.TryLoad();
@@ -141,7 +187,8 @@ namespace Bushfire
                 $"simultaneous={SimConfig.DebugForceSimultaneous?.ToString() ?? "table"} points={profile.Points:F0} " +
                 $"crews={unitManager.Crews.Count} dozers={unitManager.Dozers.Count} trucks={unitManager.Trucks.Count} " +
                 $"guide={guide} tutorial={tutorialStep} winterGuide={winterTutorialStep} regions={session.OpenRegionMask} " +
-                $"regionNotice={regionNotice} saved={saveReady} savePath={SaveService.SavePath}";
+                $"regionNotice={regionNotice} saved={saveReady} savePath={SaveService.SavePath}" +
+                (scenario == "summer6" ? $" firstIgnitions={ignitions} autosaveAfterDouse={autosaveAfter:F2}s saves={autoSaver.SaveCount}" : "");
             ReportM3Launch(scenario, checkPath, ready && saveReady, details);
         }
 
