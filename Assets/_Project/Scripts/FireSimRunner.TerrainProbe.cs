@@ -1,16 +1,98 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using UnityEngine;
 using Bushfire.Render;
 using Bushfire.Diagnostics;
+using Bushfire.Game;
 using Bushfire.Sim;
 
 namespace Bushfire
 {
     public partial class FireSimRunner
     {
+        private IEnumerator VerifyWinterLook(Action<bool, string> check)
+        {
+            StartNewGame();
+            paused = true;
+            toastUntil = 0f;
+            Vector2Int focus = unitManager.Station.Cell;
+            SetCameraProbeView((Vector2)focus + Vector2.one * .5f, 24f, 0f);
+            var tiles = (from y in Enumerable.Range(0, grid.Height)
+                         from x in Enumerable.Range(0, grid.Width)
+                         let cell = new Vector2Int(x, y)
+                         orderby (cell - focus).sqrMagnitude
+                         select cell).ToArray();
+            // Keep the samples visible beside the headquarters overlay in the captures.
+            int stationRadius = gridRenderer.StationSquareCells / 2;
+            Vector2Int[] land = tiles.Where(cell =>
+                Mathf.Max(Mathf.Abs(cell.x - focus.x), Mathf.Abs(cell.y - focus.y)) > stationRadius &&
+                grid.CanPrescribedBurn(cell)).Take(3).ToArray();
+            Vector2Int road = tiles.First(cell => grid.IsRoad(cell.x, cell.y));
+            Vector2Int water = tiles.First(cell => grid.GetCell(cell.x, cell.y).isWater);
+            Vector2Int house = tiles.First(cell => grid.GetCell(cell.x, cell.y).fuel == config.BuildingFuel);
+            check(grid.BuildFirebreak(land[1].x, land[1].y), "겨울 비교용 방화선");
+
+            static float Brightness(Color32 color) => (color.r + color.g + color.b) / 3f;
+            Color32 GroundAt(Vector2Int point)
+            {
+                var pixels = (Color32[])typeof(FireGridRenderer).GetField("buffer",
+                    BindingFlags.Instance | BindingFlags.NonPublic).GetValue(gridRenderer);
+                return pixels[point.y * grid.Width + point.x];
+            }
+
+            yield return null;
+            yield return CaptureM3Frame("summer-before", check);
+            gridRenderer.DrawNormalBase(false, 0, 0, 0, 0, includeFireAppearance: false);
+            Color32 summerGround = GroundAt(land[0]);
+            Color32 summerFirebreak = GroundAt(land[1]);
+            Color32 summerRoad = GroundAt(road);
+            Color32 summerWater = GroundAt(water);
+            Color32 summerHouse = GroundAt(house);
+            Color summerSky = viewCamera.backgroundColor;
+            Light sun = FindFirstObjectByType<SunController>().GetComponent<Light>();
+            Color summerLight = sun.color;
+            float summerIntensity = sun.intensity;
+
+            mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+            check(TickOnce(config.TickInterval) == CalendarStep.EnterOffSeason, "실제 달력으로 겨울 진입");
+            check(grid.ApplyPrescribedBurn(land[2]), "비교용 소각지");
+            toastUntil = 0f;
+            yield return CaptureM3Frame("winter-snow", check);
+            check(gridRenderer.Trees.DrawnTrees > 0, $"겨울 화면 수관 {gridRenderer.Trees.DrawnTrees}그루");
+            gridRenderer.DrawNormalBase(false, 0, 0, 0, 0, includeFireAppearance: false);
+            Color32 winterGround = GroundAt(land[0]);
+            check(gridRenderer.WinterBlend == 1f && Brightness(winterGround) > Brightness(summerGround) + 32f,
+                "겨울 지형 버퍼가 눈 색으로 밝아진다");
+            check(GroundAt(land[1]).Equals(summerFirebreak) && GroundAt(road).Equals(summerRoad) &&
+                GroundAt(water).Equals(summerWater) && GroundAt(house).Equals(summerHouse) &&
+                Brightness(GroundAt(land[2])) < Brightness(winterGround) - 36f,
+                "방화선·소각지·도로·물·건물이 눈 위에서 구분된다");
+            check(viewCamera.backgroundColor == gridRenderer.Palette.WinterSkyColor &&
+                sun.color == gridRenderer.Palette.WinterLightColor && sun.intensity < summerIntensity &&
+                (snowfall?.VisibleFlakeCount ?? 0) > 0, "겨울 하늘·조명과 눈발 그리기");
+
+            mission.Season.ImportState(Season.OffSeason, 1, config.WinterGameMinutes);
+            check(TickOnce(config.TickInterval) == CalendarStep.EnterFireSeason, "실제 달력으로 다음 여름 진입");
+            DismissYearResult();
+            paused = true;
+            toastUntil = 0f;
+            yield return null;
+            yield return null;
+            check(gridRenderer.WinterBlend is > 0f and < 1f, "여름 복귀 때 눈이 점차 줄어든다");
+            float deadline = Time.realtimeSinceStartup + gridRenderer.Palette.SnowMeltSeconds + 1f;
+            while (gridRenderer.WinterBlend > 0f && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            yield return CaptureM3Frame("summer-restored", check);
+            gridRenderer.DrawNormalBase(false, 0, 0, 0, 0, includeFireAppearance: false);
+            check(gridRenderer.WinterBlend == 0f && GroundAt(land[0]).Equals(summerGround) &&
+                viewCamera.backgroundColor == summerSky && sun.color == summerLight &&
+                Mathf.Approximately(sun.intensity, summerIntensity) && (snowfall?.VisibleFlakeCount ?? 0) == 0,
+                "여름 지형·하늘·조명 복원과 눈발 종료");
+        }
+
         private IEnumerator VerifyTerrainLook(Action<bool, string> check)
         {
             const BindingFlags privateMember = BindingFlags.Instance | BindingFlags.NonPublic;

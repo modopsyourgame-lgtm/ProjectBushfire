@@ -143,6 +143,25 @@ namespace Bushfire.Render
         [Range(0f, 1f)]
         [SerializeField] private float normalContourStrength = .10f;
 
+        [Header("겨울")]
+        [SerializeField] private Color winterGround = new Color(.95f, .97f, 1f);
+        [SerializeField, Range(0f, 1f)] private float winterGroundCover = .86f;
+        [SerializeField] private Color winterCanopy = new Color(.96f, .98f, 1f);
+        [SerializeField] private Color winterSky = new Color(.45f, .51f, .58f);
+        [SerializeField] private Color winterLight = new Color(.84f, .90f, 1f);
+        [SerializeField, Range(0f, 1f)] private float winterLightIntensity = .76f;
+        [SerializeField] private Color winterFlake = new Color(.92f, .96f, 1f);
+        [SerializeField, Min(.1f)] private float snowMeltSeconds = 2.5f;
+
+        public Color32 WinterGroundColor => winterGround;
+        public float WinterGroundCover => winterGroundCover;
+        public Color WinterCanopyColor => winterCanopy;
+        public Color WinterSkyColor => winterSky;
+        public Color WinterLightColor => winterLight;
+        public float WinterLightIntensity => winterLightIntensity;
+        public Color WinterFlakeColor => winterFlake;
+        public float SnowMeltSeconds => Mathf.Max(.1f, snowMeltSeconds);
+
         [Header("분석 모드 — 블루프린트")]
         [SerializeField] private Color blueprintBackground = new Color(0.04f, 0.11f, 0.13f);
         [SerializeField] private Color blueprintTerrain = new Color(0.09f, 0.24f, 0.27f);

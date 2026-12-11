@@ -39,6 +39,9 @@ namespace Bushfire.Game
         public bool tutorialFinished;
         public int tutorialStep;
         public int tutorialSeed;
+        public bool winterTutorialFinished;
+        public int winterTutorialStep;
+        public int winterTutorialSeed;
         public bool disableTips;
         public int seenTipMask;
 
@@ -125,6 +128,7 @@ namespace Bushfire.Game
             masterVolume = float.IsNaN(masterVolume) ? 1f : Mathf.Clamp01(masterVolume);
             defaultTimeScaleIndex = Mathf.Clamp(defaultTimeScaleIndex, 0, TimeScaleSlots - 1);
             tutorialStep = Mathf.Clamp(tutorialStep, 0, 8);
+            winterTutorialStep = Mathf.Clamp(winterTutorialStep, 0, 10);
             seenTipMask &= 0x7f;
             windowedWidth = Mathf.Clamp(windowedWidth, 640, 7680);
             windowedHeight = Mathf.Clamp(windowedHeight, 360, 4320);

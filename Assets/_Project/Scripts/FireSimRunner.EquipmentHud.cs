@@ -27,6 +27,12 @@ namespace Bushfire
             shopMessage = "";
         }
 
+        private void ClickEquipmentTab(EquipmentTab tab)
+        {
+            SetEquipmentTab(tab);
+            if (tab == EquipmentTab.Facilities) AdvanceWinterTutorial(WinterTutorialStep.FacilitiesTab);
+        }
+
         private static UpgradeKind ItemFor(Unit unit) => unit switch
         {
             CrewSquad => UpgradeKind.ExtraCrew,
@@ -104,7 +110,7 @@ namespace Bushfire
         private void DrawEquipmentShop()
         {
             session.SyncShopYear();
-            Rect outer = HudShopRect;
+            Rect outer = EquipmentShopRect;
             HudBackground(outer);
             Rect body = HudInset(outer, 10f);
             HudLabel(new Rect(body.x, body.y, body.width - 84f, HudLine), "장비 상점");
@@ -115,7 +121,9 @@ namespace Bushfire
             for (int i = 0; i < tabs; i++)
             {
                 string label = (int)equipmentTab == i ? $"● {EquipmentTabNames[i]}" : EquipmentTabNames[i];
-                if (HudButton(HudColumn(header, i, tabs), label)) SetEquipmentTab((EquipmentTab)i);
+                Rect tab = HudColumn(header, i, tabs);
+                if ((EquipmentTab)i == EquipmentTab.Facilities) RegisterGuidanceTarget(GuidanceTarget.Facilities, tab);
+                if (HudButton(tab, label)) ClickEquipmentTab((EquipmentTab)i);
             }
 
             Rect view = new(body.x, body.y + 58f, body.width, body.height - 88f);
@@ -161,18 +169,19 @@ namespace Bushfire
             DrawEquipmentImage(thumb, item.kind);
             Rect specs = new(thumb.xMax + 8f, body.y, body.xMax - thumb.xMax - 8f, body.height);
             int siteId = site != null ? StationId(site) : 0;
-            bool bought = site != null && (site.IsAirStation ? profile.OwnsAirStation(siteId) : siteId > 0);
+            bool bought = site != null && OwnsStationSite(site);
             string name = site == null ? item.displayName :
-                site.IsAirStation ? site.AirStationName : bought ? StationName(siteId) : $"소방서 후보지 {candidate + 1}";
+                site.IsAirStation ? site.AirStationName : bought ? StationName(siteId) : $"소방서 {candidate + 1}";
             HudLabel(HudRow(specs, 0), name);
             var stats = EquipmentStats(item.kind);
             HudLabel(HudRow(specs, HudLine), stats.first);
             HudLabel(HudRow(body, HudLine * 3), stats.second);
-            DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "구매 완료" : BuyStatus(item));
+            DrawHudValue(body, HudLine * 4, ShopQuantity(item.kind), bought ? "인수 완료" : BuyStatus(item));
 
             int price = profile.PriceOf(item.kind);
+            bool locked = site != null && !bought && session.IsStationRegionLocked(site);
             bool blockedGarage = site is { Kind: StationKind.Garage, HasGarageAccess: false };
-            bool available = price >= 0 && price <= profile.Points && !bought && !blockedGarage;
+            bool available = price >= 0 && price <= profile.Points && !bought && !blockedGarage && !locked;
             Rect actions = HudRow(body, HudLine * 5 - 2f, 24f);
             if (site != null && HudButton(HudColumn(actions, 0, 2), "위치 보기"))
             {
@@ -182,7 +191,8 @@ namespace Bushfire
             Rect purchase = site == null ? actions : HudColumn(actions, 1, 2);
             bool firstAircraftAttempt = site == null && PlayerProfile.IsAircraftItem(item.kind) &&
                 TutorialSystemsEnabled && !UserSettings.Current.disableTips && !SituationTipSeen(SituationTip.AircraftPurchase);
-            if (HudButton(purchase, blockedGarage ? "출입로 없음" : "구매", available || firstAircraftAttempt))
+            string action = site == null ? "구매" : locked ? "구역 잠김" : blockedGarage ? "출입로 없음" : "인수";
+            if (HudButton(purchase, action, available || firstAircraftAttempt))
             {
                 if (site is { IsAirStation: true }) { session.TryBuyAirStation(siteId, out shopMessage); shopMessage = Retime(shopMessage); }
                 else if (site != null) BuyGarageFromPanel(site.Cell);
@@ -359,11 +369,24 @@ namespace Bushfire
             Rect action = HudColumn(row, 1, 2);
             if (unit.IsTraining)
                 HudLabel(action, $"{Mathf.CeilToInt(remaining)}분 남음");
-            else if (InWinter && !unit.Lost && level < limit &&
-                HudFunctionButton(action, $"훈련 · {config.WinterTrainingCost(level):N0}점", HudFunction.Purchase))
+            else if (InWinter && !unit.Lost && level < limit)
             {
-                if (session.TryStartTraining(unit, out stationNotice)) ClearStationCardOrders();
+                int price = config.WinterTrainingCost(level);
+                Rect view = StationCardScrollRect(HudInset(HudStationRect, 8f));
+                Rect visibleAction = new(view.position + action.position - stationScroll, action.size);
+                if (visibleAction.yMin >= view.yMin && visibleAction.yMax <= view.yMax && profile.Points >= price &&
+                    mission.Season.RemainingGameMinutes >= config.WinterTrainingGameMinutes)
+                    RegisterGuidanceTarget(GuidanceTarget.Training, visibleAction);
+                if (HudFunctionButton(action, $"훈련 · {price:N0}점", HudFunction.Purchase)) TryTrainFromStation(unit);
             }
+        }
+
+        private bool TryTrainFromStation(Unit unit)
+        {
+            if (!session.TryStartTraining(unit, out stationNotice)) return false;
+            ClearStationCardOrders();
+            AdvanceWinterTutorial(WinterTutorialStep.Train);
+            return true;
         }
 
         private void SelectHudUnit(Unit unit)

@@ -18,28 +18,34 @@ namespace Bushfire
             "불 가장자리 근처 땅을 우클릭해 소방차를 보내세요.",
             "소방차는 도착하면 알아서 물을 뿌려요. 불꽃이 줄어드는 걸 지켜보세요.",
             "대원을 고르고 우클릭한 채 끌면 방화선을 그을 수 있어요. 불이 넘어오지 못하게 막아요.",
-            "너무 센 불(가장 높이 치솟는 불)은 소방차로 못 꺼요. 항공기나 방화선으로 막아야 해요.",
+            "아주 센 불(가장 높이 치솟는 불)은 소방차로 끄기 어렵고 위험해요. 항공기로 물을 붓거나 방화선으로 막는 게 효과적이에요.",
             "불을 다 잡으면 오른쪽 위에 영수증이 떠요. 금액이 '계산 중'이면 잠시 뒤 확정돼요. 번 돈으로 위 '장비 상점'에서 장비를 사요.",
+        };
+
+        private static readonly string[] FirstFireChecklist =
+        {
+            "", "지도 살펴보기", "불 위치 확인", "본부에서 소방차 선택", "불 가장자리로 출동",
+            "첫 진화 확인", "대원으로 방화선 긋기", "아주 센 불 대응", "정산과 장비 상점",
         };
 
         private static readonly string[] SituationTipText =
         {
-            "이 불은 너무 세서 소방차로 못 꺼요. 항공기로 물을 붓거나 방화선으로 번지는 길을 막으세요.",
-            "겨울이에요. 불이 나지 않아요. 계획 소각으로 연료를 줄이고, 훈련으로 장비를 강하게 하고, 마을에 대비 시설을 지으세요. 빨리 감기로 넘길 수 있어요.",
-            "불똥이 날아가 떨어진 곳에 새 불이 났어요. 바람 부는 쪽을 조심하세요.",
-            "장비를 잃었어요. 불에 너무 가까이 있으면 위험해요. 위험하면 X로 긴급 이탈하세요.",
-            "마을이 타고 있어요. 마을 둘레에 방화선을 긋거나 겨울에 스프링클러를 설치하세요.",
-            "헬기는 헬기장, 비행기는 활주로 기지가 있어야 쓸 수 있어요. 상점 '기지' 탭에서 사세요.",
-            "돈이 모였어요. 상점 '기지' 탭에서 새 기지를 사 출동 거리를 줄여 보세요.",
+            "이 불은 너무 세서 소방차로 끄기 어려워요. 항공기로 물을 붓거나 방화선으로 번지는 길을 막으세요.",
+            "겨울엔 불이 나지 않아요. 소각·훈련·시설로 대비하고, 5 키로 빨리 넘길 수 있어요.",
+            "불똥이 새 불을 냈어요. 바람이 향하는 쪽을 조심하세요.",
+            "장비를 잃었어요. 위험하면 X로 긴급 이탈하세요.",
+            "마을이 타고 있어요. 방화선을 긋거나 겨울에 스프링클러를 설치하세요.",
+            "헬기는 헬기장, 비행기는 활주로가 필요해요. 상점 '기지' 탭에서 인수하세요.",
+            "포인트가 모였어요. 상점 '기지' 탭에서 소방서를 인수해 출동 기지를 늘리세요.",
         };
 
         private TutorialStep tutorialStep;
-        private const float TutorialTextHeight = 78f;
         private bool tutorialFirstReceipt;
         private bool tutorialSuppressedCell;
-        private bool TutorialSystemsEnabled => selfTestMode == null || selfTestMode is "m3-tutorial" or "m3-shots";
+        private bool TutorialSystemsEnabled => selfTestMode == null || selfTestMode is "m3-tutorial" or "m3-shots" or "winter-guide";
         private bool TutorialIgnitionAlert => tutorialStep == TutorialStep.FireLocation && mission.MissionIndex == 0;
-        private bool TutorialOnScreen => UsesFieldHud && !ShellBlocksGame && tutorialStep != TutorialStep.None;
+        private bool GuidanceVisible => UsesFieldHud && !ShellBlocksGame &&
+            (selfTestMode == "region-unlocks" || (TutorialSystemsEnabled && selfTestMode != "m3-shots"));
         private bool TutorialStepVisible => tutorialStep switch
         {
             TutorialStep.FireLocation => mission.Phase == MissionPhase.Active && mission.MissionIndex == 0,
@@ -52,6 +58,8 @@ namespace Bushfire
             tutorialFirstReceipt = false;
             tutorialSuppressedCell = false;
             tutorialStep = TutorialStep.None;
+            winterTutorialStep = WinterTutorialStep.None;
+            ClearGuidanceTarget();
             if (!TutorialSystemsEnabled || UserSettings.Current.tutorialFinished) return;
             SetTutorialStep(TutorialStep.Map);
         }
@@ -74,6 +82,7 @@ namespace Bushfire
                 tutorialStep = TutorialStep.Receipt;
                 tutorialFirstReceipt = true;
             }
+            if (tutorialStep != TutorialStep.None) GuideChanged();
         }
 
         private void SetTutorialStep(TutorialStep step)
@@ -83,6 +92,8 @@ namespace Bushfire
             settings.tutorialStep = (int)step;
             settings.tutorialSeed = IgnitionSeed;
             UserSettings.Save();
+            if (step != TutorialStep.None) GuideChanged();
+            else ClearGuidanceTarget();
         }
 
         private void FinishTutorial()
@@ -94,7 +105,13 @@ namespace Bushfire
         private void RestartTutorial()
         {
             UserSettings.Current.tutorialFinished = false;
-            if (shellMode == ShellMode.Paused && mission.Season.Year == 1 && mission.MissionIndex == 0 && !InWinter)
+            ResetWinterTutorial();
+            if (InWinter)
+            {
+                SetTutorialStep(TutorialStep.None);
+                BeginWinterTutorial();
+            }
+            else if (shellMode == ShellMode.Paused && mission.Season.Year == 1 && mission.MissionIndex == 0)
                 BeginTutorial();
             else SetTutorialStep(TutorialStep.None);
         }
@@ -119,15 +136,7 @@ namespace Bushfire
         private void ObserveTutorialCameraMovement()
         {
             if (tutorialStep == TutorialStep.Map)
-            {
                 AdvanceTutorial(TutorialStep.Map);
-                return;
-            }
-            if (!TutorialIgnitionAlert || mission.Phase != MissionPhase.Active) return;
-            Vector3 local = gridRenderer.transform.InverseTransformPoint(cameraFocus) / config.CellSizeMeters;
-            Vector2 focus = new(local.x, local.z);
-            if ((focus - (Vector2)mission.IgnitionCell - Vector2.one * .5f).sqrMagnitude <= 12f * 12f)
-                AdvanceTutorial(TutorialStep.FireLocation);
         }
 
         private void ObserveTutorialFire()
@@ -170,62 +179,25 @@ namespace Bushfire
             });
             unreadNotices++;
             UserSettings.Save();
-        }
-
-        private Rect TutorialBoxRect()
-        {
-            if (!TutorialOnScreen) return default;
-            bool sidePanel = openedStation >= 0 && !shopOpen && !messageArchiveOpen;
-            float left = sidePanel ? HudScoreRect.xMax : 0f;
-            float right = sidePanel ? HudStationRect.xMin : Screen.width;
-            float width = Mathf.Min(588f, right - left - 24f);
-            return new Rect((left + right - width) / 2f, HudTopHeight + 8f, width, TutorialStepVisible ? 130f : 40f);
-        }
-
-        private void DrawTutorialOverlay()
-        {
-            if (!TutorialOnScreen) return;
-            Rect box = TutorialBoxRect();
-            HudBackground(box);
-            Rect body = HudInset(box, 8f);
-            if (TutorialStepVisible)
-            {
-                GUI.Label(new Rect(body.x, body.y, body.width, TutorialTextHeight), TutorialText[(int)tutorialStep], hudWrappedLabel);
-                DrawTutorialHighlight();
-            }
-
-            Rect skip = new(body.xMax - 112f, body.yMax - 24f, 112f, 24f);
-            if (HudButton(skip, "건너뛰기"))
-            {
-                FinishTutorial();
-                return;
-            }
-            if (tutorialStep == TutorialStep.Firebreak &&
-                HudButton(new Rect(skip.xMin - 156f, skip.y, 150f, skip.height), "이 단계 건너뛰기"))
-                AdvanceTutorial(TutorialStep.Firebreak);
-            if (tutorialStep is TutorialStep.Extreme or TutorialStep.Receipt && TutorialStepVisible)
-            {
-                Rect confirm = new(skip.xMin - 87f, skip.y, 80f, skip.height);
-                if (HudButton(confirm, "확인")) ConfirmTutorialStep();
-                DrawFrame(confirm, HudPlacedFrameColor, 2f);
-            }
+            GuideChanged();
         }
 
         private void DrawTutorialHighlight()
         {
-            if (Event.current.type != EventType.Repaint) return;
+            if (Event.current.type != EventType.Repaint || !GuidanceVisible || GuidanceLocksInput) return;
+            if (winterTutorialStep == WinterTutorialStep.PlanBurn)
+            {
+                Rect panel = GuidancePanelRect();
+                float right = openedStation >= 0 && !messageArchiveOpen ? HudStationRect.xMin : Screen.width;
+                DrawFrame(Rect.MinMaxRect(panel.xMax + 4f, HudTopRect.yMax + 4f,
+                    right - 4f, HudBottomRect.yMin - 4f), HudPlacedFrameColor, 2f);
+                return;
+            }
             switch (tutorialStep)
             {
                 case TutorialStep.Map:
                     DrawFrame(new Rect(2f, HudTopHeight, Screen.width - 4f, HudBottomRect.yMin - HudTopHeight),
                         HudPlacedFrameColor, 2f);
-                    break;
-                case TutorialStep.FireLocation when ignitionNoticeRect.width > 0:
-                    DrawFrame(ignitionNoticeRect, HudPlacedFrameColor, 3f);
-                    break;
-                case TutorialStep.Headquarters:
-                    HudBarSections(out Rect bases, out _, out _);
-                    DrawFrame(HudBaseTile(bases, 0), HudPlacedFrameColor, 3f);
                     break;
                 case TutorialStep.Dispatch:
                 case TutorialStep.Suppress:

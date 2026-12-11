@@ -32,6 +32,11 @@ namespace Bushfire
         private bool ReturnStationAircraft(Aircraft aircraft, FireStation station = null)
         {
             if (!CanReturnAircraft(aircraft, station)) return false;
+            if (session.IsStationRegionLocked(aircraft.HomeStation))
+            {
+                RefuseLockedRegion();
+                return false;
+            }
             aircraft.OrderEmergencyRetreat(grid, config);
             return true;
         }
@@ -54,8 +59,9 @@ namespace Bushfire
             foreach (Aircraft aircraft in unitManager.Aircraft) away |= CanReturnAircraft(aircraft, station);
             if (HudFunctionButton(new Rect(body.xMax - 176f, body.y, 108f, HudLine), "전체 귀소", HudFunction.Command, away))
             {
-                foreach (Aircraft aircraft in unitManager.Aircraft) ReturnStationAircraft(aircraft, station);
-                ReportUnitOrder($"{station.AirStationName}로 복귀");
+                bool ordered = false;
+                foreach (Aircraft aircraft in unitManager.Aircraft) ordered |= ReturnStationAircraft(aircraft, station);
+                if (ordered) ReportUnitOrder($"{station.AirStationName}로 복귀");
             }
             if (HudFunctionButton(new Rect(body.xMax - 62f, body.y, 62f, HudLine), "닫기", HudFunction.Command))
             {

@@ -595,8 +595,8 @@ namespace Bushfire.Game
         public void BeginFireSeason()
         {
             // 한 해가 여기서 끝난다 — 장부는 <b>Advance 전에</b> 닫는다(뒤에 닫으면 연차가 N+1로 찍힌다).
-            // 확정 못 한 정산이 남았으면 먼저 확정한다 — 그 판의 돈과 판 수가 이 해 장부에 들어가야 한다. 겨울이 게임 480분이라
-            // 실제로는 그림자가 진작 끝나 있어 기다리지 않는다.
+            // 확정 못 한 정산이 남았으면 먼저 확정한다 — 그 판의 돈과 판 수가 이 해 장부에 들어가야 한다.
+            // 보통 겨울 동안 그림자가 끝난다.
             ConfirmReadySettlements(wait: true);
             LastYearSummary = Ledger.Close(Season.Year, profile);
             Season.Advance();

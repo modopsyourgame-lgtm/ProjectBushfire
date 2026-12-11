@@ -64,7 +64,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed" or "m3-shots") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "m3-shots" or "village-traffic" or "village-traffic-identity") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -81,6 +81,11 @@ namespace Bushfire
 
         private IEnumerator VerifyWinterSpeed(Action<bool, string> check)
         {
+            const float maximumSeconds = 100f;
+            bool winterLengthMatches = Mathf.Approximately(config.WinterGameMinutes, 160f);
+            check(winterLengthMatches, $"겨울 설정 {config.WinterGameMinutes:F0}게임분 (기대 160게임분)");
+            if (!winterLengthMatches) yield break;
+
             StartNewGame();
             timeScaleIndex = 3;
             paused = false;
@@ -126,11 +131,11 @@ namespace Bushfire
             }
 
             float start = Time.realtimeSinceStartup;
-            while (mission.Phase == MissionPhase.OffSeason && Time.realtimeSinceStartup - start <= 300f)
+            while (mission.Phase == MissionPhase.OffSeason && Time.realtimeSinceStartup - start <= maximumSeconds)
                 yield return null;
             float elapsed = Time.realtimeSinceStartup - start;
-            check(mission.Season.Year == 2 && mission.Season.IsFireSeason && elapsed <= 300f,
-                $"겨울 {config.WinterGameMinutes:F0}게임분 벽시계 {elapsed:F2}초 (최대 300초)");
+            check(mission.Season.Year == 2 && mission.Season.IsFireSeason && elapsed <= maximumSeconds,
+                $"겨울 {config.WinterGameMinutes:F0}게임분 벽시계 {elapsed:F2}초 (최대 {maximumSeconds:F0}초)");
             check(shellMode == ShellMode.YearResult && CurrentTimeScale == 8f,
                 "겨울을 마치면 한 해 결과와 기존 여름 배속으로 복귀");
         }
@@ -194,9 +199,30 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "winter-look")
+            {
+                yield return VerifyWinterLook(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "m3-tutorial")
             {
                 yield return VerifyTutorial(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "winter-guide")
+            {
+                yield return VerifyWinterGuide(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "burn-tools")
+            {
+                yield return VerifyBurnTools(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -218,6 +244,13 @@ namespace Bushfire
             if (selfTestMode == "fire-appearance")
             {
                 yield return VerifyFireAppearance(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "fire-transitions")
+            {
+                yield return VerifyFireTransitions(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -274,6 +307,34 @@ namespace Bushfire
             if (selfTestMode == "air-bases")
             {
                 yield return VerifyAirStationHud(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "village-traffic")
+            {
+                yield return VerifyVillageTraffic(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "village-traffic-identity")
+            {
+                yield return VerifyVillageTrafficIdentity(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "station-acquisition")
+            {
+                yield return VerifyStationAcquisition(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "region-unlocks")
+            {
+                yield return VerifyRegionUnlocks(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
@@ -867,8 +928,8 @@ namespace Bushfire
                 BuyGarageFromPanel(sites[2].Cell);
                 check(profile.Points == points - price && profile.Garages.Count == stationsBefore &&
                       unitManager.Stations.Count == stationsBefore &&
-                      shopMessage.Contains("이번 불에는 나타나지 않습니다"),
-                      "차고는 즉시 포인트 차감하고 건물은 다음 불까지 보류");
+                      shopMessage.Contains("인수") && shopMessage.Contains("다음 화재부터 사용할 수 있습니다"),
+                      "차고 인수는 즉시 결제하고 장비 편성은 다음 불부터");
                 ShopItem tank = session.Catalog.Find(UpgradeKind.TankCapacity);
                 float beforeCapacity = truck.WaterCapacity;
                 points = profile.Points;

@@ -20,8 +20,6 @@ namespace Bushfire.Game
     public sealed partial class GameSession
     {
         private readonly List<VillageFacility> villageFacilities = new();
-        private readonly HashSet<int> villageBuildingCells = new();
-        private Sim.FireGrid villageBuildingGrid;
         public IReadOnlyList<VillageFacility> VillageFacilities => villageFacilities;
 
         public static string VillageFacilityName(VillageFacilityKind kind) =>
@@ -58,13 +56,20 @@ namespace Bushfire.Game
             if (Grid.GetCell(cell.x, cell.y).fuel == Config.BuildingFuel) return "건물 위에는 설치할 수 없습니다.";
             foreach (VillageFacility facility in villageFacilities)
                 if (facility.Cell == cell) return "이미 시설이 있는 자리입니다.";
-            foreach (FireStation station in Units.Stations)
-                if (station.Cell == cell || station.GarageFootprint.Contains(cell)) return "이미 기지가 있는 자리입니다.";
-            if (UsesAirBases && Profile.HasAirStations)
+            Vector2Int fromHeadquarters = cell - Units.Station.Cell;
+            if (Mathf.Abs(fromHeadquarters.x) <= 4 && Mathf.Abs(fromHeadquarters.y) <= 4)
+                return "이미 본부가 있는 자리입니다.";
+            foreach (FireStation station in GarageSites)
+            {
+                foreach (Vector2Int access in station.AccessPath)
+                    if (access == cell) return "기지 진입로에는 설치할 수 없습니다.";
+                if (station.Cell == cell || station.GarageFootprint.Contains(cell))
+                    return "이미 기지가 있는 자리입니다.";
+            }
+            if (UsesAirBases)
                 foreach (FireStation site in AirSites)
-                    if (Profile.OwnsAirStation(site.AirStationId) && site.SiteBounds.Contains((Vector2)cell + Vector2.one * .5f))
+                    if (site.AirFootprint.Contains(cell))
                         return "이미 항공 기지가 있는 자리입니다.";
-            if (!NearVillageBuilding(cell)) return $"마을 건물에서 {Config.VillageFacilityDistance}칸 이내에 설치하세요.";
             if (VillageFacilityCount(kind) >= VillageFacilityLimit(kind)) return $"{VillageFacilityName(kind)} 최대 설치 수에 도달했습니다.";
             return null;
         }
@@ -85,26 +90,6 @@ namespace Bushfire.Game
         {
             villageFacilities.Add(new VillageFacility(kind, cell));
             if (kind == VillageFacilityKind.WaterTank) Units.AddWaterTank(cell);
-        }
-
-        private bool NearVillageBuilding(Vector2Int cell)
-        {
-            if (villageBuildingGrid != Grid)
-            {
-                villageBuildingCells.Clear();
-                Grid.FindAssetClusters(8, villageBuildingCells);
-                villageBuildingGrid = Grid;
-            }
-            int radius = Config.VillageFacilityDistance;
-            for (int y = -radius; y <= radius; y++)
-            for (int x = -radius; x <= radius; x++)
-            {
-                if (x * x + y * y > radius * radius) continue;
-                Vector2Int neighbor = cell + new Vector2Int(x, y);
-                if (Grid.InBounds(neighbor.x, neighbor.y) &&
-                    villageBuildingCells.Contains(neighbor.y * Grid.Width + neighbor.x)) return true;
-            }
-            return false;
         }
 
         private void SyncSprinklerCoverage()

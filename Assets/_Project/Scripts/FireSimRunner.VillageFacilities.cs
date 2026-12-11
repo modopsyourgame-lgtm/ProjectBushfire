@@ -31,13 +31,16 @@ namespace Bushfire
             bool affordable = profile.Points >= price;
             string label = count >= limit ? "최대 설치" : affordable ? "위치 고르기" : "포인트 부족";
             if (HudButton(HudRow(body, 85f), label, affordable && count < limit))
-            {
-                CloseShop();
-                SetHudOrder(HudOrder.None);
-                villageFacilityPlacement = kind;
-                villagePlacementRefusal = null;
-                ShowShellToast("마을 근처의 설치 위치를 고르세요. Esc로 취소.");
-            }
+                BeginVillageFacilityPlacement(kind);
+        }
+
+        private void BeginVillageFacilityPlacement(VillageFacilityKind kind)
+        {
+            CloseShop();
+            SetHudOrder(HudOrder.None);
+            villageFacilityPlacement = kind;
+            villagePlacementRefusal = null;
+            ShowShellToast("시설을 놓을 빈 땅을 고르세요. Esc로 취소.");
         }
 
         private void HandleVillageFacilityPlacement(Mouse mouse, bool onGround, Vector2Int cell)
@@ -61,7 +64,11 @@ namespace Bushfire
             if (!mouse.leftButton.wasPressedThisFrame) return;
 
             bool installed = session.TryInstallVillageFacility(kind, cell, out string message);
-            if (installed) CancelVillageFacilityPlacement();
+            if (installed)
+            {
+                CancelVillageFacilityPlacement();
+                AdvanceWinterTutorial(WinterTutorialStep.PlaceFacility);
+            }
             ShowShellToast(message, error: !installed);
         }
 

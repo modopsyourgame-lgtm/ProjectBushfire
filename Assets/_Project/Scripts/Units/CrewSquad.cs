@@ -446,6 +446,50 @@ namespace Bushfire.Units
             OrderCellWork(cells, true);
         }
 
+        internal void AppendPrescribedBurn(IReadOnlyList<Vector2Int> cells)
+        {
+            if (!HasPrescribedBurnPlan)
+            {
+                OrderPrescribedBurn(cells);
+                return;
+            }
+
+            plannedCells.AddRange(cells);
+            PlannedTotal += cells.Count;
+        }
+
+        internal int RemovePrescribedBurn(IReadOnlyList<Vector2Int> cells)
+        {
+            if (!HasPrescribedBurnPlan || cells.Count == 0) return 0;
+
+            var removedCells = new HashSet<Vector2Int>(cells);
+            bool removingCurrent = removedCells.Contains(plannedCells[planIndex]);
+
+            // Keep the completed prefix and compact only the pending cells.
+            int write = planIndex;
+            for (int read = planIndex; read < plannedCells.Count; read++)
+            {
+                Vector2Int cell = plannedCells[read];
+                if (!removedCells.Contains(cell)) plannedCells[write++] = cell;
+            }
+            int removed = plannedCells.Count - write;
+            plannedCells.RemoveRange(write, removed);
+            if (!removingCurrent) return removed;
+
+            digElapsed = 0f;
+            if (planIndex < plannedCells.Count)
+            {
+                state = CrewState.WalkingToWorkCell;
+            }
+            else
+            {
+                prescribedBurn = false;
+                state = CrewState.Idle;
+                PlansAbandoned++;
+            }
+            return removed;
+        }
+
         internal void RestorePrescribedBurn(IReadOnlyList<Vector2Int> cells, Vector2 position, bool working, float elapsed)
         {
             OrderPrescribedBurn(cells);

@@ -829,8 +829,9 @@ namespace Bushfire.Render
                 // 카메라가 없으면 배치모드다 — 만드는 비용만 재고 그리지 않는다.
                 if (camera == null) { DrawCalls++; continue; }
 
-                var parameters = new RenderParams(fireAppearanceProperties == null
-                    ? group.material : FadeMaterial(group.material, groupIndex, 2))
+                bool snowyCanopy = groupIndex != GroupTrunk && canopySnow.a > 0f && fadeTemplate != null;
+                var parameters = new RenderParams(fireAppearanceProperties != null || snowyCanopy
+                    ? FadeMaterial(group.material, groupIndex, 2) : group.material)
                 {
                     camera = camera,
                     matProps = fireAppearanceProperties,
@@ -1275,7 +1276,9 @@ namespace Bushfire.Render
                 }
             }
 
-            return Finish(vertices, triangles, "TreeBlob");
+            Mesh mesh = Finish(vertices, triangles, "TreeBlob");
+            SetCanopyHeightUvs(mesh, vertices, 0.5f);
+            return mesh;
         }
 
         private static Mesh Finish(List<Vector3> vertices, List<int> triangles, string name)
@@ -1327,12 +1330,18 @@ namespace Bushfire.Render
                 triangles.Add(baseIndex); triangles.Add(baseIndex + 2); triangles.Add(baseIndex + 1);
             }
 
-            var mesh = new Mesh { name = $"TreeCone{variant}" };
-            mesh.SetVertices(vertices);
-            mesh.SetTriangles(triangles, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
+            Mesh mesh = Finish(vertices, triangles, $"TreeCone{variant}");
+            SetCanopyHeightUvs(mesh, vertices, 0f);
             return mesh;
+        }
+
+        // 삼각형 면의 방향이 일정한 원뿔도 눈은 위쪽에만 쌓인다.
+        // 이 수관은 단색 재질이라 UV에 수관 밑에서 꼭대기까지의 높이를 담는다.
+        private static void SetCanopyHeightUvs(Mesh mesh, List<Vector3> vertices, float offset)
+        {
+            var uvs = new List<Vector2>(vertices.Count);
+            foreach (Vector3 vertex in vertices) uvs.Add(new Vector2(0f, vertex.y + offset));
+            mesh.SetUVs(0, uvs);
         }
 
         private void EnsureMaterials()

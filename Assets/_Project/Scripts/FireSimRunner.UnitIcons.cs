@@ -70,6 +70,10 @@ namespace Bushfire
             return unitIconRects.TryGetValue(unit, out rect);
         }
 
+        private static bool UnitIconContains(Rect icon, Vector2 pointer) =>
+            pointer.x >= icon.xMin && pointer.x < icon.xMax && pointer.y >= icon.yMin &&
+            pointer.y <= icon.yMax + .5f;
+
         private bool TryPickUnitIcon(Vector2 screen, bool trucksOnly, out Unit picked)
         {
             picked = null;
@@ -82,7 +86,8 @@ namespace Bushfire
             foreach (Unit unit in unitManager.Units)
             {
                 if (trucksOnly && unit is not FireTruck) continue;
-                if (!TryUnitIconRect(unit, out Rect rect) || !rect.Contains(gui)) continue;
+                // The icon's bottom is anchored to the model center. Include that edge and screen-pixel rounding.
+                if (!TryUnitIconRect(unit, out Rect rect) || !UnitIconContains(rect, gui)) continue;
                 if (afterCurrent) { picked = unit; return true; }
                 picked ??= unit;
                 afterCurrent = unit == current;

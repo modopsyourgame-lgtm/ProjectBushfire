@@ -147,6 +147,8 @@ namespace Bushfire.Game
             snapshot.ledger.levelsAtOpen ??= new System.Collections.Generic.List<LevelEntry>();
 
             Migrate(snapshot);
+            if (!GameSnapshot.IsValidOpenedRegionMask(snapshot.openedRegionMask))
+                return new LoadResult(LoadStatus.Corrupt, null, "저장된 구역 해금 상태가 비정상이다.");
             if (snapshot.pendingYear != null)
             {
                 // JsonUtility는 null인 일반 클래스를 기본값 객체로 되살릴 수 있다. 연차 0은 '미확인 결과 없음'이다.
@@ -227,6 +229,19 @@ namespace Bushfire.Game
             snapshot.winter.burnPlans ??= new();
             snapshot.winter.training ??= new();
             snapshot.winter.facilities ??= new();
+            if (snapshot.version < 6)
+            {
+                snapshot.openedRegionMask = 0;
+                if (snapshot.calendar.season == (int)Season.OffSeason)
+                {
+                    // Keep the relative progress of winter (480 → 160) and training (240 → 80).
+                    const float oldMinutesPerNewMinute = 3f;
+                    snapshot.calendar.clockGameMinutes /= oldMinutesPerNewMinute;
+                    foreach (UnitTrainingState course in snapshot.winter.training)
+                        if (course != null && course.finishesAtGameMinute > 0f)
+                            course.finishesAtGameMinute /= oldMinutesPerNewMinute;
+                }
+            }
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

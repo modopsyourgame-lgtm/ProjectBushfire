@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -95,6 +96,9 @@ namespace Bushfire.EditorTools
         public static void RunTraining()
         {
             SimConfig config = AssetDatabase.LoadAssetAtPath<SimConfig>("Assets/_Project/Data/SimConfig.asset");
+            Require(config.WinterGameMinutes == 160f, "겨울 기간 160게임분");
+            float trainingGameMinutes = config.WinterTrainingGameMinutes;
+            Require(trainingGameMinutes == 80f, "훈련 기간 80게임분");
             ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             using var game = new GameSession(config, catalog, 73451, stationStorage: true);
             game.Grid.Quiet = true;
@@ -119,13 +123,14 @@ namespace Bushfire.EditorTools
 
             void FinishCourse(Unit trainee, int year)
             {
-                game.Mission.Season.ImportState(Season.OffSeason, year, 239.5f);
+                game.Mission.Season.ImportState(Season.OffSeason, year, trainingGameMinutes - .5f);
                 game.Advance(step);
                 Require(trainee.IsTraining && game.TrainingOf(trainee).remainingMinutes > 0f,
-                    "240게임분 전에는 훈련 중");
+                    "80게임분 전에는 훈련 중");
                 for (int i = 0; i < 40 && trainee.IsTraining; i++) game.Advance(step);
-                Require(!trainee.IsTraining && game.Mission.Season.ElapsedGameMinutes is >= 240f and < 240.1f,
-                    "240게임분에서 훈련 완료");
+                float elapsed = game.Mission.Season.ElapsedGameMinutes;
+                Require(!trainee.IsTraining && elapsed >= trainingGameMinutes && elapsed < trainingGameMinutes + .1f,
+                    "80게임분에서 훈련 완료");
             }
 
             EnterWinter(1);
@@ -191,7 +196,20 @@ namespace Bushfire.EditorTools
                 game.Profile.Points == 26500f && game.Profile.SpentPoints == 13500f, "최대 3단계와 장부 지출 일치");
             FinishWinter(3);
             Require(Mathf.Approximately(game.Units.Crews[0].TrainingWorkMultiplier, 1.3f), "3단계 효과 +30%");
-            Debug.Log("[훈련] ✔ 겨울 제한 · 240게임분 · 명령 잠금 · 비용과 3단계 · 다음 여름 효과 · 소실 초기화");
+
+            EnterWinter(4);
+            truck = game.Units.Trucks[0];
+            float latestStart = config.WinterGameMinutes - trainingGameMinutes;
+            float points = game.Profile.Points;
+            game.Mission.Season.ImportState(Season.OffSeason, 4, latestStart + .05f);
+            Require(!game.TryStartTraining(truck, out _) && game.Profile.Points == points,
+                "겨울이 80게임분 미만이면 훈련을 시작하거나 결제하지 않음");
+            game.Mission.Season.ImportState(Season.OffSeason, 4, latestStart);
+            Require(game.TryStartTraining(truck, out _) && game.Profile.Points == points - 2000f,
+                "정확히 80게임분 남으면 훈련 시작 가능");
+            FinishWinter(4);
+            Require(game.TrainingOf(game.Units.Trucks[0]).level == 1, "겨울 종료와 같은 틱의 훈련 완료 보존");
+            Debug.Log("[훈련] ✔ 겨울 160게임분 · 훈련 80게임분 · 시작 시각 경계 · 명령 잠금 · 비용과 3단계 · 다음 여름 효과 · 소실 초기화");
         }
 
         [MenuItem("Tools/ProjectBushfire/Probe Village Facilities")]
@@ -202,6 +220,7 @@ namespace Bushfire.EditorTools
             ShopCatalog catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>("Assets/_Project/Data/ShopCatalog.asset");
             using var game = new GameSession(config, catalog, 73451);
             using var baseline = new GameSession(config, catalog, 73451);
+            using var placement = new GameSession(config, catalog, 73451, stationStorage: true, airBases: true);
             try
             {
                 FireGrid grid = game.Grid;
@@ -217,6 +236,22 @@ namespace Bushfire.EditorTools
                 bool Flammable(Vector2Int cell) => grid.InBounds(cell.x, cell.y) &&
                     FireGrid.IsCellFlammable(grid.GetCell(cell.x, cell.y));
 
+                Vector2Int[] buildings = cells.Where(c => grid.GetCell(c.x, c.y).fuel == config.BuildingFuel).ToArray();
+                Vector2Int[] farSites = cells.Where(c => Flammable(c) && buildings.All(b => (b - c).sqrMagnitude > 16))
+                    .Take(40).ToArray();
+                placement.Grid.Quiet = true;
+                placement.Profile.Earn(100000f);
+                placement.Mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+                Require(placement.Advance(step) == CalendarStep.EnterOffSeason, "먼 시설 검사용 겨울 진입");
+                bool AwayFromBase(Vector2Int c) => (c - placement.Units.Station.Cell).sqrMagnitude > 100 &&
+                    placement.GarageSites.All(site => !site.GarageFootprint.Contains(c) && !site.AccessPath.Contains(c)) &&
+                    placement.AirSites.All(site => !site.AirFootprint.Contains(c));
+                Vector2Int farSprinkler = farSites.First(AwayFromBase);
+                Vector2Int farTank = farSites.First(c => c != farSprinkler && AwayFromBase(c));
+                Require(placement.TryInstallVillageFacility(sprinkler, farSprinkler, out _) &&
+                    placement.TryInstallVillageFacility(tank, farTank, out _) && placement.Profile.Points == 93000f,
+                    "모든 건물에서 4칸을 넘는 빈 땅에 두 시설을 각각 설치하고 가격 한 번 차감");
+
                 game.Profile.Earn(100000f);
                 Require(!game.TryInstallVillageFacility(sprinkler, game.Units.Station.Cell, out string seasonal) &&
                     seasonal.Contains("겨울"), "여름 시설 설치 거부");
@@ -228,14 +263,46 @@ namespace Bushfire.EditorTools
                     (cells.First(c => grid.IsRoad(c.x, c.y)), "도로"),
                     (cells.First(c => grid.IsWater(c.x, c.y)), "물"),
                     (new Vector2Int(-1, 0), "지도"),
-                    (cells.First(c => game.VillageFacilityRefusal(sprinkler, c)?.Contains("4칸") == true), "4칸"),
+                    (farTank, "시설"),
+                    (placement.Units.Station.Cell, "도로"),
                 };
+                bool Bare(Vector2Int c) => grid.InBounds(c.x, c.y) && !grid.IsRoad(c.x, c.y) &&
+                    !grid.IsWater(c.x, c.y) && grid.GetCell(c.x, c.y).fuel != config.BuildingFuel;
+                Vector2Int BareCell(RectInt footprint)
+                {
+                    foreach (Vector2Int c in footprint.allPositionsWithin)
+                        if (Bare(c)) return c;
+                    throw new InvalidOperationException("기지 검사용 빈 셀이 없다.");
+                }
+                FireStation garage = placement.GarageSites.First(site => site.HasGarageFootprint);
+                Vector2Int headquarters = placement.Units.Station.Cell;
+                var baseCells = new List<Vector2Int> { BareCell(garage.GarageFootprint) };
+                baseCells.AddRange(placement.AirSites.Select(site => BareCell(site.AirFootprint)));
+                Vector2Int headquartersGround = BareCell(new RectInt(headquarters.x - 4, headquarters.y - 4, 9, 9));
+                Vector2Int garageEntrance = placement.GarageSites.SelectMany(site => site.AccessPath).First(Bare);
+                foreach (VillageFacilityKind kind in new[] { sprinkler, tank })
+                {
+                    foreach (Vector2Int site in baseCells)
+                        Require(!placement.TryInstallVillageFacility(kind, site, out string refusal) && refusal.Contains("기지"),
+                            $"{kind} 인수 전에도 기지 면적 설치 거부 {site}");
+                    Require(!placement.TryInstallVillageFacility(kind, headquartersGround, out string headquartersReason) &&
+                        headquartersReason.Contains("본부"), $"{kind} 본부 테두리 안의 빈 땅 설치 거부");
+                    Require(!placement.TryInstallVillageFacility(kind, garageEntrance, out string accessReason) &&
+                        accessReason.Contains("진입로"), $"{kind} 차고 진입로 설치 거부");
+                    Require(!placement.TryInstallVillageFacility(kind, farSprinkler, out string overlapReason) &&
+                        overlapReason.Contains("시설"), $"{kind} 미리 설치한 시설 자리 거부");
+                }
+                Require(placement.VillageFacilities.Count == 2 && placement.Profile.Points == 93000f, "거부된 설치는 결제하지 않는다");
+                foreach (VillageFacilityKind kind in new[] { sprinkler, tank })
                 foreach (var (cell, word) in forbidden)
-                    Require(!game.TryInstallVillageFacility(sprinkler, cell, out string reason) && reason.Contains(word),
-                        $"시설 금지 위치 안내 {word}");
+                    Require(!placement.TryInstallVillageFacility(kind, cell, out string reason) && reason.Contains(word),
+                        $"{kind} 시설 금지 위치 안내 {word}");
+
+                // 같은 셀에서 기존 살수 효과를 비교한다.
+                bool FormerVillageSite(Vector2Int cell) => buildings.Any(building => (building - cell).sqrMagnitude <= 16);
 
                 Vector2Int sprinklerCell = cells.First(c => Flammable(c) && Flammable(c + Vector2Int.right * 3) &&
-                    Flammable(c + Vector2Int.right * 4) && game.VillageFacilityRefusal(sprinkler, c) == null);
+                    Flammable(c + Vector2Int.right * 4) && FormerVillageSite(c) && game.VillageFacilityRefusal(sprinkler, c) == null);
                 Vector2Int inside = sprinklerCell + Vector2Int.right * 3;
                 Vector2Int outside = sprinklerCell + Vector2Int.right * 4;
                 Vector2Int tankCell = cells.First(c => c != sprinklerCell && game.VillageFacilityRefusal(tank, c) == null &&
@@ -285,7 +352,7 @@ namespace Bushfire.EditorTools
                 }
                 Require(game.VillageFacilityCount(sprinkler) == 8 && game.VillageFacilityCount(tank) == 4 &&
                     game.Profile.Points == 60000f, "8개·4개 상한과 포인트 일치");
-                Debug.Log($"[마을 시설] ✔ 위치·비용·상한·급수·계절 지속 · 90시뮬초 착화 누계 {untreatedIgnitions} → {protectedIgnitions}");
+                Debug.Log($"[마을 시설] ✔ 원거리 두 시설·도로·물·건물·기지·중복 거부·비용·상한·급수·계절 지속 · 90시뮬초 착화 누계 {untreatedIgnitions} → {protectedIgnitions}");
             }
             finally { UnityEngine.Object.DestroyImmediate(config); }
         }
@@ -327,10 +394,10 @@ namespace Bushfire.EditorTools
             for (int i = 0; i < 10; i++) game.Advance(step);
 
             GameSnapshot saved = game.Capture();
-            Require(saved.version == 5 && saved.winter.burnedCells.Length == 1 && saved.winter.burnsRecoverInWinterYear == 3 &&
+            Require(saved.version == GameSnapshot.CurrentVersion && saved.winter.burnedCells.Length == 1 && saved.winter.burnsRecoverInWinterYear == 3 &&
                 saved.winter.burnPlans.Single().elapsedWorkSeconds > 0f && saved.winter.training.Single().effectiveLevel == 1 &&
-                saved.winter.training.Single().finishesAtGameMinute == 240f && saved.winter.facilities.Count == 2,
-                "형식 5의 소각·훈련·시설 필드");
+                saved.winter.training.Single().finishesAtGameMinute == config.WinterTrainingGameMinutes && saved.winter.facilities.Count == 2,
+                "형식 6의 소각·훈련·시설 필드");
 
             string former = SaveService.DirectoryOverride;
             string folder = Path.Combine(Path.GetTempPath(), "bushfire_m3_save_" + Guid.NewGuid().ToString("N"));
@@ -339,12 +406,12 @@ namespace Bushfire.EditorTools
             {
                 SaveService.Save(saved);
                 LoadResult read = SaveService.TryLoad();
-                Require(read.Ok, "형식 5 파일 다시 읽기");
+                Require(read.Ok, "형식 6 파일 다시 읽기");
                 using var restored = new GameSession(config, catalog, 1, stationStorage: true);
                 restored.Apply(read.Snapshot, 1);
                 Require(JsonUtility.ToJson(restored.Capture().winter) == JsonUtility.ToJson(saved.winter) &&
                     restored.Profile.Points == game.Profile.Points && restored.Profile.SpentPoints == game.Profile.SpentPoints,
-                    "형식 5 겨울 활동·포인트 왕복");
+                    "형식 6 겨울 활동·포인트 왕복");
                 Require(restored.Units.Crews[0].PrescribedBurnWorkCell == plan[1] &&
                     restored.Units.Trucks[0].IsTraining && restored.Units.Trucks[0].TrainingWorkMultiplier == 1.1f &&
                     restored.Units.WaterPoints.Any(w => w.Cell == restored.VillageFacilities.Single(f => f.Kind == VillageFacilityKind.WaterTank).Cell),
@@ -355,12 +422,12 @@ namespace Bushfire.EditorTools
                 restored.Mission.Season.ImportState(Season.OffSeason, 2, config.WinterGameMinutes);
                 Require(restored.Advance(step) == CalendarStep.EnterFireSeason && restored.Capture().winter.burnedCells.Length == 2 &&
                     Mathf.Approximately(restored.Units.Trucks[0].TrainingWorkMultiplier, 1.2f),
-                    "형식 5에서 이어간 다음 여름의 효과");
+                    "형식 6에서 이어간 다음 여름의 효과");
 
                 saved.version = 4;
                 string json = JsonUtility.ToJson(saved);
                 var legacy = SaveService.Parse(json[..json.LastIndexOf(",\"winter\":", StringComparison.Ordinal)] + "}");
-                Require(legacy.Ok && legacy.Snapshot.version == 5, "형식 4에서 5로 이전");
+                Require(legacy.Ok && legacy.Snapshot.version == GameSnapshot.CurrentVersion, "형식 4에서 6으로 이전");
                 restored.Apply(legacy.Snapshot, 1);
                 WinterPreparationState empty = restored.Capture().winter;
                 Require(empty.burnedCells.Length == 0 && empty.burnPlans.Count == 0 && empty.training.Count == 0 &&
@@ -372,7 +439,7 @@ namespace Bushfire.EditorTools
                 SaveService.DirectoryOverride = former;
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
             }
-            Debug.Log("[겨울 저장] ✔ 형식 4 이전 · 형식 5 파일 왕복 · 진행 중 소각과 훈련 재개 · 포인트");
+            Debug.Log("[겨울 저장] ✔ 형식 4 이전 · 형식 6 파일 왕복 · 진행 중 소각과 훈련 재개 · 포인트");
         }
 
         private static void Require(bool condition, string operation)

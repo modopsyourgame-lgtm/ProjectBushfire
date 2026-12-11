@@ -127,6 +127,7 @@ namespace Bushfire
             incidentReceipts.Clear();
             placementNotices.Clear();
             placementHighlights.Clear();
+            regionGuidance.Clear();
             unreadReceipts = unreadNotices = 0;
             CloseMessageArchive();
         }

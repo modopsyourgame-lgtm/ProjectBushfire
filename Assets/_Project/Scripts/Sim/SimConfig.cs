@@ -158,19 +158,12 @@ namespace Bushfire.Sim
         [Min(1f)]
         [SerializeField] private float summerGameMinutes = 2160f;
 
-        // 겨울 480은 Measure Winter Length 실측으로 정했다. 표준 편성 4분대가
-        // 마을 고리를 다 두르는 데 중앙값 307게임분(최대 339)이다.
-        //
-        // 여름과 비대칭 논거가 뒤집힌다 — 여름은 길면 배속으로 줄일 수 있어
-        // 길게 틀리는 쪽이 안전했지만, 겨울은 불이 없어 긴장이 없으므로
-        // 길면 8배속으로 넘기게 된다. 그래서 짧게 틀리는 쪽이 안전하다.
-        //
-        // 초반(1~2분대)에는 한 겨울에 다 못 두른다. 그게 정상이다 —
-        // 방화선은 계절을 넘어 남으므로 몇 계절에 걸쳐 두른다.
-        [Tooltip("겨울(비화재 계절) 길이(게임 분). 480 = 8게임시간.\n" +
+        // M3 플레이에서 겨울을 넘기는 시간이 길어 160게임분으로 줄였다.
+        // 방화선은 계절을 넘어 남으므로 여러 겨울에 걸쳐 이어 갈 수 있다.
+        [Tooltip("겨울(비화재 계절) 길이(게임 분).\n" +
                  "겨울 전체가 판 하나다 — 판 제한을 안 지난다.")]
         [Min(1f)]
-        [SerializeField] private float winterGameMinutes = 480f;
+        [SerializeField] private float winterGameMinutes = 160f;
 
         [Header("게임 루프 — 화재 규모 스케일링")]
         // 기획서의 시즌 진행(1시즌 소형·중형 → 3시즌+ 대형)을 프로토타입 수준으로 옮긴 것.
@@ -1287,13 +1280,12 @@ namespace Bushfire.Sim
 
         [SerializeField, Range(0f, 1f)] private float prescribedBurnFuelFraction = 0.3f;
         [SerializeField] private int[] winterTrainingCosts = { 2000, 3000, 4500 };
-        [SerializeField, Min(1f)] private float winterTrainingGameMinutes = 240f;
+        [SerializeField, Min(1f)] private float winterTrainingGameMinutes = 80f;
         [SerializeField, Min(0f)] private float trainingWorkBonusPerLevel = 0.1f;
         [SerializeField, Min(0)] private int sprinklerCost = 3000;
         [SerializeField, Min(0)] private int villageWaterTankCost = 4000;
         [SerializeField, Min(0)] private int sprinklerLimit = 8;
         [SerializeField, Min(0)] private int villageWaterTankLimit = 4;
-        [SerializeField, Min(1)] private int villageFacilityDistance = 4;
         [SerializeField, Min(1)] private int sprinklerRadius = 3;
         [SerializeField, Range(0f, 100f)] private float sprinklerMoistureFloor = 60f;
 
@@ -1579,7 +1571,6 @@ namespace Bushfire.Sim
         public int VillageWaterTankCost => Mathf.Max(0, villageWaterTankCost);
         public int SprinklerLimit => Mathf.Max(0, sprinklerLimit);
         public int VillageWaterTankLimit => Mathf.Max(0, villageWaterTankLimit);
-        public int VillageFacilityDistance => Mathf.Max(1, villageFacilityDistance);
         public int SprinklerRadius => Mathf.Max(1, sprinklerRadius);
         public float SprinklerMoistureFloor => Mathf.Clamp(sprinklerMoistureFloor, 0f, 100f);
         public float CrewWorkRadiusCells => crewWorkRadiusCells;

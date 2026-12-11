@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Bushfire.Game;
 using Bushfire.Units;
@@ -47,6 +49,11 @@ namespace Bushfire
             try
             {
                 yield return GarageMouseFrame(mouse, new Vector2(Screen.width * .5f, Screen.height * .5f));
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-camera180audit") >= 0)
+                {
+                    yield return AuditWargameCamera180(mouse, focus, check);
+                    yield break;
+                }
                 foreach (float cells in new[] { 6f, 12f, 24f, 48f, 96f, config.ZoomMaxCellsVisible })
                 {
                     SetCameraProbeView(focus, cells, 0f);
@@ -116,8 +123,8 @@ namespace Bushfire
                         {
                             Vector2 position = focus + delta;
                             Vector2 px = viewCamera.WorldToScreenPoint(CameraProbeGround(position));
-                            if (!TryGetGridPoint(px, out Vector2 hit)) continue;
-                            maxGroundError = Mathf.Max(maxGroundError, Vector2.Distance(position, hit));
+                            if (!TryGetGridPoint(px, out Vector2 groundHit)) continue;
+                            maxGroundError = Mathf.Max(maxGroundError, Vector2.Distance(position, groundHit));
                             rays++;
                         }
 
@@ -145,8 +152,11 @@ namespace Bushfire
                             !CameraProbeTruckCenter(second, out Vector2 secondPx) ||
                             !CameraProbeTruckCenter(outside, out Vector2 outsidePx)) continue;
                         unitManager.SelectOnly(null);
+                        string audit = yaw == 180f ? DescribeCameraClick(firstPx, first, cells, 1) : null;
                         yield return GarageClick(mouse, firstPx);
-                        if (unitManager.Selected.Count == 1 && unitManager.IsSelected(first)) picked++;
+                        bool hit = unitManager.Selected.Count == 1 && unitManager.IsSelected(first);
+                        if (hit) picked++;
+                        if (audit != null) LogCameraClick(audit, mouse, hit);
                         SetCameraProbeView(focus, cells, yaw);
                         unitManager.SelectOnly(null);
                         Vector2 pad = Vector2.one * Mathf.Min(Screen.height * .035f, 26f);
@@ -179,6 +189,116 @@ namespace Bushfire
                 InputSystem.RemoveDevice(keys);
                 InputSystem.settings.backgroundBehavior = previousBackground;
             }
+        }
+
+        private IEnumerator AuditWargameCamera180(Mouse mouse, Vector2 focus, Action<bool, string> check)
+        {
+            Vector2[] clickOffsets =
+            {
+                Vector2.zero, new(-.018f, .016f), new(.018f, .014f), new(-.018f, -.016f), new(.024f, -.012f),
+            };
+            FireTruck first = unitManager.Trucks[0], second = unitManager.Trucks[1], outside = unitManager.Trucks[2];
+            Vector2 ScreenAt(float x, float y) => new(Screen.width * x, Screen.height * y);
+            foreach (var (width, height) in new[] { (1280, 720), (1440, 900), (1920, 1080) })
+            {
+                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                float deadline = Time.realtimeSinceStartup + 10f;
+                while ((Screen.width != width || Screen.height != height) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                check(Screen.width == width && Screen.height == height, $"{width}×{height} 클릭 검사의 해상도");
+                int picked = 0;
+                for (int sample = 0; sample < clickOffsets.Length; sample++)
+                {
+                    foreach (float cells in new[] { 6f, 24f, 48f, 96f, config.ZoomMaxCellsVisible })
+                    {
+                        if (openedStation >= 0) CloseHudStation();
+                        unitManager.SelectOnly(null);
+                        SetCameraProbeView(focus, cells, 180f);
+                        Vector2 offset = clickOffsets[sample];
+                        if (!TryGetGridPoint(ScreenAt(.45f + offset.x, .49f + offset.y), out Vector2 one) ||
+                            !TryGetGridPoint(ScreenAt(.55f, .52f), out Vector2 two) ||
+                            !TryGetGridPoint(ScreenAt(.5f, .66f), out Vector2 three))
+                        {
+                            Debug.Log($"[카메라 클릭 표본] {width}×{height} {cells:0}셀 {sample + 1}번 지형 투영 실패");
+                            continue;
+                        }
+                        first.TeleportForTest(one);
+                        second.TeleportForTest(two);
+                        outside.TeleportForTest(three);
+                        gridRenderer.Refresh();
+                        if (!CameraProbeTruckCenter(first, out Vector2 click) ||
+                            !CameraProbeTruckCenter(second, out Vector2 secondPixel) ||
+                            !CameraProbeTruckCenter(outside, out Vector2 outsidePixel) ||
+                            !viewCamera.pixelRect.Contains(click) || !viewCamera.pixelRect.Contains(secondPixel) ||
+                            !viewCamera.pixelRect.Contains(outsidePixel))
+                        {
+                            Debug.Log($"[카메라 클릭 표본] {width}×{height} {cells:0}셀 {sample + 1}번 몸통 투영 실패");
+                            continue;
+                        }
+
+                        string audit = DescribeCameraClick(click, first, cells, sample + 1);
+                        yield return GarageClick(mouse, click);
+                        bool hit = unitManager.Selected.Count == 1 && unitManager.IsSelected(first);
+                        if (hit) picked++;
+                        if (!hit || sample == 0) LogCameraClick(audit, mouse, hit);
+                    }
+                }
+                check(picked == 25, $"{width}×{height} 180° 유닛 클릭 {picked}/25");
+            }
+        }
+
+        private string DescribeCameraClick(Vector2 screen, Unit expected, float cells, int sample)
+        {
+            Vector2 gui = new(screen.x, Screen.height - screen.y);
+            var blockers = new List<string>();
+            void Inspect(string name, Rect rect)
+            {
+                if (rect.Contains(gui)) blockers.Add($"{name}={rect}");
+            }
+            Inspect("top", HudTopRect);
+            Inspect("bottom", HudBottomRect);
+            Inspect("score", HudScoreRect);
+            if (openedStation >= 0 && !messageArchiveOpen) Inspect("station-panel", HudStationRect);
+            if (showHudDebug) Inspect("debug", HudDebugRect);
+            Inspect("guidance", GuidancePanelRect());
+            Inspect("burn-tools", PrescribedBurnToolsRect());
+            if (shopOpen) blockers.Add("shop");
+            if (BlocksIncidentHudPointer(gui)) blockers.Add("incident-hud");
+
+            bool hitsGround = TryGetGridPoint(screen, out Vector2 ground);
+            bool hitsStation = TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station, out bool byLabel);
+            string stationResult = hitsStation ? $"{station.Kind}@{station.Cell} byLabel={byLabel}" : "none";
+            var labels = stationLabels.Where(pair => pair.Value.Contains(gui))
+                .Select(pair => $"{pair.Key.kind}@{pair.Key.cell}={pair.Value}");
+            bool iconHit = TryPickUnitIcon(screen, trucksOnly: false, out Unit iconUnit);
+            var peers = new List<string>();
+            foreach (Unit unit in unitManager.Units)
+            {
+                bool hasIcon = TryUnitIconRect(unit, out Rect icon);
+                bool iconContains = hasIcon && UnitIconContains(icon, gui);
+                bool hasModel = gridRenderer.TryBodyWorldCenter(unit, out Vector3 world);
+                if (!hasModel && !hasIcon && unit != expected) continue;
+                Vector3 point = hasModel ? viewCamera.WorldToScreenPoint(world) : default;
+                float pixelDistance = hasModel ? Vector2.Distance(screen, point) : float.PositiveInfinity;
+                if (!iconContains && pixelDistance > 90f && unit is not FireTruck && unit != expected) continue;
+                Vector3 adjacent = hasModel ? viewCamera.WorldToScreenPoint(world + viewCamera.transform.right * config.CellSizeMeters) : default;
+                float cellDistance = pixelDistance / Mathf.Max(.001f, adjacent.x - point.x);
+                peers.Add($"{unit.Name}@{unit.CurrentCell} model={hasModel}/{point:F2} delta={pixelDistance:F2}px/{cellDistance:F3}cell " +
+                    $"icon={(hasIcon ? icon.ToString() : "none")} contains={iconContains}");
+            }
+            return $"{Screen.width}×{Screen.height} {viewCamera.transform.eulerAngles.y:0}° {cells:0}셀 #{sample} " +
+                $"expected={expected.Name}@{expected.CurrentCell} click={screen:F2} gui={gui:F2} viewport={viewCamera.pixelRect} " +
+                $"ground={hitsGround}/{ground:F3} block={BlocksFieldHudPointer(gui)}/{GuidanceLocksInput}/{ShellBlocksGame} " +
+                $"hud=[{string.Join(", ", blockers)}] station={stationResult} labels=[{string.Join(", ", labels)}] " +
+                $"icon-mode={UnitIconsVisible} icon-hit={(iconHit ? iconUnit.Name : "none")} radius={unitPickRadiusCells:F2} " +
+                $"pre-station={openedStation} card-order={stationCardOrderPending} transfer={pendingTransfer} peers=[{string.Join(" | ", peers)}]";
+        }
+
+        private void LogCameraClick(string audit, Mouse mouse, bool hit)
+        {
+            string selected = string.Join(", ", unitManager.Selected.Select(unit => $"{unit.Name}@{unit.CurrentCell}"));
+            Debug.Log($"[카메라 클릭 표본] {audit} => hit={hit} selected=[{selected}] opened={openedStation} " +
+                $"mouse={mouse.position.ReadValue():F2}");
         }
 
         private bool CameraProbeTruckCenter(FireTruck truck, out Vector2 screen)

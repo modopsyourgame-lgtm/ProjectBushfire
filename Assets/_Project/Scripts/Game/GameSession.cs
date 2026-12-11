@@ -62,9 +62,16 @@ namespace Bushfire.Game
         /// </summary>
         public event Action<CheckpointReason> Checkpoint;
 
-        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false, bool airBases = false)
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage = false,
+            bool airBases = false) : this(config, catalog, ignitionSeed, stationStorage, airBases, regionUnlocks: false)
+        {
+        }
+
+        public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage,
+            bool airBases, bool regionUnlocks)
         {
             this.stationStorage = stationStorage;
+            this.regionUnlocks = regionUnlocks;
             UsesAirBases = airBases;
             Config = config;
             Catalog = catalog;
@@ -73,6 +80,7 @@ namespace Bushfire.Game
             Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
+            if (regionUnlocks) RestoreRegionProgress(BuildRegionLayout(Grid, Config, Units), savedMask: 0);
         }
 
         // ── 한 틱 ──────────────────────────────────────────────────
@@ -144,7 +152,10 @@ namespace Bushfire.Game
         /// </summary>
         public void RebuildForNewFire() => RebuildForNewFire(null);
 
-        public bool TryOrderPrescribedBurn(IReadOnlyList<Vector2Int> cells, out string message)
+        public bool TryOrderPrescribedBurn(IReadOnlyList<Vector2Int> cells, out string message) =>
+            TryEditPrescribedBurn(cells, remove: false, out message);
+
+        public bool TryEditPrescribedBurn(IReadOnlyList<Vector2Int> cells, bool remove, out string message)
         {
             if (Mission.Phase != MissionPhase.OffSeason)
             {
@@ -154,25 +165,51 @@ namespace Bushfire.Game
 
             CrewSquad worker = null;
             foreach (Unit unit in Units.Selected)
-                if (unit is CrewSquad { Lost: false } crew) { worker = crew; break; }
+                if (unit is CrewSquad { Lost: false, IsTraining: false } crew) { worker = crew; break; }
             if (worker == null)
             {
                 message = "계획 소각을 맡길 대원 분대를 선택하세요.";
                 return false;
             }
 
+            if (remove)
+            {
+                int removed = worker.RemovePrescribedBurn(cells);
+                message = removed > 0
+                    ? $"{worker.Name} · 소각 계획 {removed}칸 제거"
+                    : "선택한 대원의 소각 계획에 뺄 칸이 없습니다.";
+                return removed > 0;
+            }
+
+            if (OpenRegionMask != RegionLayout.AllOpenMask)
+            {
+                foreach (Vector2Int cell in cells)
+                {
+                    if (!IsRegionLocked(cell)) continue;
+                    message = LockedRegionMessage;
+                    return false;
+                }
+            }
+
+            var assigned = new HashSet<Vector2Int>();
+            foreach (CrewSquad crew in Units.Crews)
+            {
+                if (!crew.HasPrescribedBurnPlan) continue;
+                for (int i = crew.PlanIndex; i < crew.PlannedCells.Count; i++)
+                    assigned.Add(crew.PlannedCells[i]);
+            }
+
             var eligible = new List<Vector2Int>();
-            var seen = new HashSet<Vector2Int>();
             foreach (Vector2Int cell in cells)
-                if (Grid.CanPrescribedBurn(cell) && seen.Add(cell)) eligible.Add(cell);
+                if (Grid.CanPrescribedBurn(cell) && assigned.Add(cell)) eligible.Add(cell);
             if (eligible.Count == 0)
             {
-                message = "소각할 수 있는 연료가 있는 땅을 칠하세요.";
+                message = "새로 소각할 수 있는 칸을 칠하세요.";
                 return false;
             }
 
-            worker.OrderPrescribedBurn(eligible);
-            message = $"{worker.Name} · 계획 소각 {eligible.Count}칸";
+            worker.AppendPrescribedBurn(eligible);
+            message = $"{worker.Name} · 소각 계획 {eligible.Count}칸 추가";
             return true;
         }
 
@@ -239,6 +276,7 @@ namespace Bushfire.Game
             IgnitionSeed = newIgnitionSeed;
             Mission = new Mission(Config, newIgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             RebuildForNewFire();
+            RestoreRegionProgress(regionUnlocks ? BuildRegionLayout(Grid, Config, Units) : null, savedMask: 0);
         }
 
         /// <summary>
@@ -307,16 +345,22 @@ namespace Bushfire.Game
             FireStation site = Units.GetGarageSites(Grid).Find(candidate => candidate.Cell == entrance);
             if (site == null)
             {
-                message = "지도에 표시된 소방서 후보지에서 골라 주세요.";
+                message = "지도에 표시된 소방서를 선택해 주세요.";
+                return false;
+            }
+            if (IsStationRegionLocked(site))
+            {
+                message = LockedRegionMessage;
                 return false;
             }
             if (!site.HasGarageAccess)
             {
-                message = "이 후보지는 차고 출입로를 확보할 수 없습니다.";
+                message = "이 소방서는 차고 출입로를 확보할 수 없습니다.";
                 return false;
             }
 
             if (!Profile.TryBuyGarage(entrance, out message)) return false;
+            UpdateRegionUnlocks();
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
@@ -335,7 +379,12 @@ namespace Bushfire.Game
             FireStation site = Units.GetAirSites(Grid).Find(candidate => candidate.AirStationId == station);
             if (site == null)
             {
-                message = "지도에 표시된 항공 기지 후보지를 선택해 주세요.";
+                message = "지도에 표시된 항공 기지를 선택해 주세요.";
+                return false;
+            }
+            if (IsStationRegionLocked(site))
+            {
+                message = LockedRegionMessage;
                 return false;
             }
             if (!Profile.TryBuyAirStation(site, out message)) return false;
@@ -347,6 +396,7 @@ namespace Bushfire.Game
         {
             if (!CanManageStations(out message, allowDuringSeason: true) ||
                 !Profile.TryBuyAircraft(kind, station, AirSites, out message)) return false;
+            UpdateRegionUnlocks();
             NotifyCheckpoint(CheckpointReason.Purchase);
             return true;
         }
@@ -447,6 +497,7 @@ namespace Bushfire.Game
                 },
                 mission = Mission.ExportDetails(),
                 pendingYear = Mission.LastYearSummary,
+                openedRegionMask = SavedRegionMask,
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
@@ -471,9 +522,13 @@ namespace Bushfire.Game
         public ApplyResult Apply(GameSnapshot snapshot, int newIgnitionSeed)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            int savedRegionMask = snapshot.version >= 6 ? snapshot.openedRegionMask : 0;
+            if (!GameSnapshot.IsValidOpenedRegionMask(savedRegionMask))
+                throw new InvalidOperationException("저장된 구역 해금 상태가 비정상이다.");
             // 먼저 별도 후보 지도를 재생성/검증한다. 실패한 이어하기가 지금 상태를 지우지 않게 한다.
             SimConfig candidateConfig = UnityEngine.Object.Instantiate(Config);
             FireGrid candidate;
+            RegionLayout candidateRegions = null;
             try
             {
                 candidateConfig.RestoreWorldIdentity(snapshot.world.mapSeed, snapshot.world.gridWidth, snapshot.world.gridHeight);
@@ -484,6 +539,8 @@ namespace Bushfire.Game
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
                 ValidateAirBases(snapshot.profile, candidate, candidateConfig);
                 ValidateStations(snapshot.profile, candidate, candidateConfig);
+                if (regionUnlocks)
+                    candidateRegions = BuildRegionLayout(candidate, candidateConfig, new UnitManager(candidate, candidateConfig));
             }
             catch
             {
@@ -498,6 +555,7 @@ namespace Bushfire.Game
             Grid = candidate;
             Grid.ImportFirebreaks(snapshot.firebreaks);
             Profile.ImportState(snapshot.profile);
+            RestoreRegionProgress(candidateRegions, savedRegionMask);
             training.Clear();
             villageFacilities.Clear();
             IgnitionSeed = snapshot.calendar.ignitionSeed;

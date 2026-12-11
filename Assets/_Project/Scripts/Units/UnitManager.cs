@@ -716,6 +716,7 @@ namespace Bushfire.Units
         {
             dispatchedTruck = false;
             if (selected.Count == 0) return null;
+            if (grid.IsRegionLocked(cell.x, cell.y)) return Game.GameSession.LockedRegionMessage;
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
             // 방식은 기체가 여러 대가 되는 순간 조작이 불가능해진다.
@@ -755,11 +756,11 @@ namespace Bushfire.Units
             // 예전에는 여기서 바로 돌아갔다. 그러면 헬기와 소방차를 같이 잡아
             // 우클릭했을 때 소방차가 아무 명령도 못 받고 제자리에 남는다.
             // 드래그로 전부 잡고 한 점을 찍는 것이 기본 조작이라 그게 곧 버그였다.
-            WaterPoint point = FindWaterPointNear(cell);
+            WaterPoint point = FindWaterPointNear(grid, cell);
 
             // 차가 여러 대면 "찍은 그 차"에 타야 한다. 선두 차만 보면 옆 차를 찍었을 때
             // 이동 명령으로 해석돼 대원이 엉뚱한 데로 걸어간다.
-            FireTruck clickedTruck = FindTruckNear(cell);
+            FireTruck clickedTruck = FindTruckNear(grid, cell);
 
             // 한 점을 찍어도 소방차마다 다른 자리를 준다. 안 그러면 전부 한 칸에 겹쳐
             // 서고, 담당 구역(commandAnchor)도 전부 같은 점이 되어 배치가 의미를 잃는다.
@@ -878,6 +879,7 @@ namespace Bushfire.Units
         /// </summary>
         public string CommandSpray(FireGrid grid, Vector2Int cell)
         {
+            if (grid.IsRegionLocked(cell.x, cell.y)) return Game.GameSession.LockedRegionMessage;
             foreach (Unit unit in selected)
             {
                 if (unit is not FireTruck truck || truck.Lost) continue;
@@ -961,7 +963,7 @@ namespace Bushfire.Units
                             if (ring > 0 && Mathf.Abs(ox) != ring && Mathf.Abs(oy) != ring) continue;
 
                             var candidate = new Vector2Int(centre.x + ox, centre.y + oy);
-                            if (!CanStandAt(grid, candidate)) continue;
+                            if (!CanStandAt(grid, candidate) || grid.IsRegionLocked(candidate.x, candidate.y)) continue;
 
                             Vector2 point = CellCentre(candidate);
                             if (TooClose(point, occupied, spacingSqr)) continue;
@@ -1019,7 +1021,7 @@ namespace Bushfire.Units
                             if (ring > 0 && Mathf.Abs(ox) != ring && Mathf.Abs(oy) != ring) continue;
 
                             var candidate = new Vector2Int(centre.x + ox, centre.y + oy);
-                            if (!grid.InBounds(candidate.x, candidate.y)) continue;
+                            if (!grid.InBounds(candidate.x, candidate.y) || grid.IsRegionLocked(candidate.x, candidate.y)) continue;
 
                             if (TooClose(CellCentre(candidate), taken, spacingSqr)) continue;
 
@@ -1140,6 +1142,15 @@ namespace Bushfire.Units
         public string CommandAerialLine(FireGrid grid, IReadOnlyList<Vector2Int> cells, out string refusal)
         {
             refusal = null;
+            if (grid.RegionRestrictionKey != null && cells != null)
+            {
+                foreach (Vector2Int cell in cells)
+                {
+                    if (!grid.IsRegionLocked(cell.x, cell.y)) continue;
+                    refusal = Game.GameSession.LockedRegionMessage;
+                    return null;
+                }
+            }
             var messages = new List<string>();
             bool scooperRefused = false;
 
@@ -1208,7 +1219,7 @@ namespace Bushfire.Units
         }
 
         /// <summary>탑승 반경 안의 가장 가까운 소방차. 없으면 null.</summary>
-        private FireTruck FindTruckNear(Vector2Int cell)
+        private FireTruck FindTruckNear(FireGrid grid, Vector2Int cell)
         {
             var point = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
             FireTruck best = null;
@@ -1216,7 +1227,7 @@ namespace Bushfire.Units
 
             foreach (FireTruck truck in trucks)
             {
-                if (truck.Lost || truck.IsStored) continue;
+                if (truck.Lost || truck.IsStored || grid.IsRegionLocked(truck.CurrentCell.x, truck.CurrentCell.y)) continue;
                 float distance = Vector2.Distance(truck.Position, point);
                 if (distance > bestDistance) continue;
                 bestDistance = distance;
@@ -1226,12 +1237,12 @@ namespace Bushfire.Units
             return best;
         }
 
-        private WaterPoint FindWaterPointNear(Vector2Int cell)
+        private WaterPoint FindWaterPointNear(FireGrid grid, Vector2Int cell)
         {
             var point = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
             foreach (WaterPoint waterPoint in waterPoints)
-                if (Vector2.Distance(waterPoint.Center, point) <= config.WaterPointRadiusCells)
-                    return waterPoint;
+                if (Vector2.Distance(waterPoint.Center, point) <= config.WaterPointRadiusCells &&
+                    !grid.IsRegionLocked(waterPoint.Cell.x, waterPoint.Cell.y)) return waterPoint;
             return null;
         }
 

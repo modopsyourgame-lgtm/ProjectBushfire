@@ -181,6 +181,8 @@ namespace Bushfire
             public string Text;
             public int Station;
             public bool IsTip => Station < 0;
+            public bool RegionUnlocked;
+            public bool IsHidden => IsTip && !RegionUnlocked && UserSettings.Current.disableTips;
             public double VisibleUntil;
             public bool Read;
         }
@@ -263,7 +265,7 @@ namespace Bushfire
         {
             int count = 0;
             for (int i = placementNotices.Count - 1; i >= 0 && placementNotices[i].VisibleUntil > now; i--)
-                if (!placementNotices[i].IsTip || !UserSettings.Current.disableTips) count++;
+                if (!placementNotices[i].IsHidden) count++;
             return count;
         }
 
@@ -272,7 +274,7 @@ namespace Bushfire
             for (int i = placementNotices.Count - 1; i >= 0; i--)
             {
                 PlacementNotice notice = placementNotices[i];
-                if (notice.IsTip && UserSettings.Current.disableTips) continue;
+                if (notice.IsHidden) continue;
                 if (slot-- == 0) return notice;
             }
             return null;

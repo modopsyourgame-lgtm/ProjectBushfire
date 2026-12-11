@@ -249,7 +249,7 @@ namespace Bushfire.Game
             {
                 kind = UpgradeKind.GarageStation,
                 displayName = "차고형 소방서",
-                description = "도로변 후보지에 차고를 짓고 소방차를 배정한다. (가격 임시)",
+                description = "도로변 소방서를 인수하고 소방차를 배정한다. (가격 임시)",
                 basePrice = 12000, priceGrowth = 1f, maxLevel = 4, effectPerLevel = 3f,
             },
             new ShopItem

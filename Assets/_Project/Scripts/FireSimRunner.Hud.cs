@@ -33,9 +33,6 @@ namespace Bushfire
         private enum HudOrder { None, Point, Firebreak, AerialLine, PrescribedBurn }
         private EquipmentTab equipmentTab;
         private HudOrder hudOrder;
-        private readonly List<Vector2Int> burnBrushCells = new();
-        private readonly HashSet<Vector2Int> burnBrushSet = new();
-        private Vector2Int burnBrushPrevious;
         private bool showHudDebug;
         private int openedStation = -1;
         private int pendingTransfer = -1;
@@ -65,6 +62,22 @@ namespace Bushfire
                 float left = Mathf.Min((Screen.width - width) * .5f, Screen.width - width - 320f);
                 return new Rect(left, HudTopHeight + 16f, width,
                     Screen.height - HudTopHeight - HudBottomHeight - 32f);
+            }
+        }
+
+        private Rect EquipmentShopRect
+        {
+            get
+            {
+                Rect box = HudShopRect;
+                Rect guide = GuidancePanelRect();
+                if (guide.width > 0f && box.Overlaps(guide))
+                {
+                    float left = guide.xMax + HudGap;
+                    float right = Mathf.Max(box.xMax, Mathf.Min(Screen.width - HudGap, left + Mathf.Min(box.width, 440f)));
+                    box = Rect.MinMaxRect(left, box.yMin, right, box.yMax);
+                }
+                return box;
             }
         }
 
@@ -154,7 +167,8 @@ namespace Bushfire
         private bool BlocksFieldHudPointer(Vector2 point) => UsesFieldHud &&
             (HudTopRect.Contains(point) || HudBottomRect.Contains(point) ||
              (openedStation >= 0 && !messageArchiveOpen && HudStationRect.Contains(point)) || HudScoreRect.Contains(point) ||
-             (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || TutorialBoxRect().Contains(point) ||
+             (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || GuidancePanelRect().Contains(point) ||
+             PrescribedBurnToolsRect().Contains(point) ||
              BlocksIncidentHudPointer(point));
 
         private bool ToggleHudDebug()
@@ -166,6 +180,7 @@ namespace Bushfire
         private void DrawFieldHud()
         {
             EnsureHudStyles();
+            if (Event.current.type == EventType.Repaint) ClearGuidanceTarget();
             using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
@@ -181,6 +196,7 @@ namespace Bushfire
                     DrawIgnitionAlert();
                 DrawFirebreakPlan();
                 if (showHudDebug) DrawHudDebug();
+                DrawPrescribedBurnTools();
             }
             else
             {
@@ -195,9 +211,11 @@ namespace Bushfire
             }
             using (LongFrameRecorder.Measure(LongFrameSection.HudMessages))
                 DrawFieldMessages();
-            DrawTutorialOverlay();
+            DrawTutorialHighlight();
+            DrawGuidanceSpotlight();
+            DrawGuidancePanel();
             hudTooltip = GUI.tooltip;
-            if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
+            if (!GuidanceLocksInput && Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
             {
                 Vector2 cursor = Event.current.mousePosition;
                 float width = Mathf.Min(Screen.width - 20f, hudLabel.CalcSize(new GUIContent(hudTooltip)).x + 14f);
@@ -234,15 +252,10 @@ namespace Bushfire
                 _ => "정산",
             };
             HudLabel(HudColumn(metrics, 0, 4), season);
-            Rect phaseColumn = HudColumn(metrics, 1, 4);
-            if (InWinter && !SpeedLocked)
-            {
-                if (HudButton(phaseColumn, $"겨울 {WinterFastForward:F0}× [5]"))
-                    SelectPlaybackSpeed(timeScaleOptions.Length);
-            }
-            else HudLabel(phaseColumn, phase);
+            HudLabel(HudColumn(metrics, 1, 4), phase);
             HudLabel(HudColumn(metrics, 2, 4), $"{profile.Points:N0}점", number: true);
             HudLabel(HudColumn(metrics, 3, 4), paused ? "일시정지" : $"배속 {CurrentTimeScale:F0}×", number: true);
+            RegisterGuidanceTarget(GuidanceTarget.Shop, shop);
             if (HudButton(shop, "장비 상점"))
             {
                 if (shopOpen) CloseShop();
@@ -356,11 +369,14 @@ namespace Bushfire
             HudLabel(HudRow(bases, 0f), "내 소방서");
             HudLabel(HudRow(selected, 0f), "선택한 유닛");
             HudLabel(HudRow(tactics, 0f), "전술");
+            if (InWinter && !SpeedLocked && HudButton(new Rect(tactics.xMax - 132f, tactics.y, 132f, HudLine),
+                $"겨울 {WinterFastForward:F0}× [5]")) SelectPlaybackSpeed(timeScaleOptions.Length);
             for (int i = 0; i <= profile.Garages.Count; i++)
             {
                 int index = i;
                 Rect tile = HudBaseTile(bases, i);
                 if (tile.width <= 0f) break;
+                if (i == 0 && !shopOpen) RegisterGuidanceTarget(GuidanceTarget.Headquarters, tile);
                 if (HudBaseTileButton(tile, i, !shopOpen)) ClickHudBaseTile(index);
             }
             if (profile.HasAirStations)
@@ -401,6 +417,7 @@ namespace Bushfire
             {
                 Rect button = HudBarButton(tactics, slot);
                 if (button.width <= 0f) break;
+                if (slot == 0 && InWinter && !shopOpen) RegisterGuidanceTarget(GuidanceTarget.BurnTool, button);
                 if (HudButton(button, commands[slot].Text, !shopOpen && commands[slot].Enabled)) commands[slot].Action();
             }
             if (auditHudText && Event.current.type == EventType.Repaint) hudBottomDrawn++;
@@ -452,7 +469,7 @@ namespace Bushfire
 
         private void ReportUnitOrder(string message)
         {
-            if (string.IsNullOrEmpty(message)) return;
+            if (string.IsNullOrEmpty(message) || message == GameSession.LockedRegionMessage) return;
             Debug.Log($"[명령] {message}");
             NotifyCommandIssued();
         }
@@ -462,10 +479,12 @@ namespace Bushfire
             bool tutorialHeadquarters = station == 0 && tutorialStep == TutorialStep.Headquarters;
             OpenHudStation(station, focus: !tutorialHeadquarters);
             if (tutorialHeadquarters) AdvanceTutorial(TutorialStep.Headquarters);
+            if (station == 0) AdvanceWinterTutorial(WinterTutorialStep.Headquarters);
         }
 
         private string OrderGroundPoint(Vector2Int cell, bool useRoads)
         {
+            if (session.IsRegionLocked(cell)) return RefuseLockedRegion();
             string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck);
             if (dispatchedTruck) AdvanceTutorial(TutorialStep.Dispatch);
             return message;
@@ -474,6 +493,8 @@ namespace Bushfire
         private string OrderFieldLine(HudOrder order, Vector2 from, Vector2 to)
         {
             var line = LineCells(ToCell(from), ToCell(to));
+            foreach (Vector2Int cell in line)
+                if (session.IsRegionLocked(cell)) return RefuseLockedRegion();
             if (order == HudOrder.Firebreak)
             {
                 string result = unitManager.CommandFirebreak(line);
@@ -483,55 +504,6 @@ namespace Bushfire
             string message = unitManager.CommandAerialLine(grid, line, out string refusal);
             if (!string.IsNullOrEmpty(refusal)) ShowShellToast(refusal, error: true);
             return message;
-        }
-
-        private void BeginPrescribedBurnOrder()
-        {
-            if (!InWinter || shopOpen) return;
-            foreach (Unit unit in unitManager.Selected)
-            {
-                if (unit is not CrewSquad { Lost: false }) continue;
-                SetHudOrder(HudOrder.PrescribedBurn);
-                ShowShellToast("지도를 왼쪽 버튼으로 눌러 끌며 소각할 칸을 칠하세요.");
-                return;
-            }
-            ShowShellToast("계획 소각을 맡길 대원 분대를 선택하세요.", error: true);
-        }
-
-        private void PaintBurnBrush(Vector2Int center)
-        {
-            for (int y = -1; y <= 1; y++)
-            for (int x = -1; x <= 1; x++)
-            {
-                if (x * x + y * y > 1) continue;
-                Vector2Int cell = center + new Vector2Int(x, y);
-                if (grid.CanPrescribedBurn(cell) && burnBrushSet.Add(cell))
-                    burnBrushCells.Add(cell);
-            }
-        }
-
-        private void ApplyPrescribedBurnBrush(Mouse mouse, Vector2Int cell)
-        {
-            if (mouse.leftButton.wasPressedThisFrame)
-            {
-                leftDragging = true;
-                burnBrushPrevious = cell;
-                PaintBurnBrush(cell);
-                gridRenderer.PrescribedBurnPreview = burnBrushCells;
-            }
-            if (!leftDragging) return;
-
-            if (cell != burnBrushPrevious)
-            {
-                foreach (Vector2Int center in LineCells(burnBrushPrevious, cell)) PaintBurnBrush(center);
-                burnBrushPrevious = cell;
-            }
-            if (!mouse.leftButton.wasReleasedThisFrame) return;
-
-            bool ordered = session.TryOrderPrescribedBurn(burnBrushCells, out string message);
-            ShowShellToast(message, error: !ordered);
-            if (ordered) NotifyCommandIssued();
-            SetHudOrder(HudOrder.None);
         }
 
         private bool ApplyHudOrder(Mouse mouse, Vector2 point, Vector2 screen)
@@ -545,7 +517,7 @@ namespace Bushfire
             }
             if (hudOrder == HudOrder.PrescribedBurn)
             {
-                ApplyPrescribedBurnBrush(mouse, ToCell(point));
+                ApplyPrescribedBurnTool(mouse, ToCell(point));
                 return true;
             }
             if (mouse.leftButton.wasPressedThisFrame)
@@ -655,6 +627,11 @@ namespace Bushfire
         {
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
+            if (session.IsStationRegionLocked(station))
+            {
+                RefuseLockedRegion();
+                return false;
+            }
             truck.OrderReturnToStation(grid, config);
             return true;
         }
@@ -662,11 +639,23 @@ namespace Bushfire
         private void ReturnHudSelection()
         {
             bool issued = false, airIssued = false;
+            bool aHomeIsLocked = false;
             foreach (Unit unit in unitManager.Selected)
-                if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
-                else if (unit is Aircraft aircraft) airIssued |= ReturnStationAircraft(aircraft);
+            {
+                if (unit is FireTruck truck)
+                {
+                    aHomeIsLocked |= session.IsStationRegionLocked(truck.StorageStation);
+                    issued |= ReturnHudTruck(truck);
+                }
+                else if (unit is Aircraft aircraft)
+                {
+                    aHomeIsLocked |= session.IsStationRegionLocked(aircraft.HomeStation);
+                    airIssued |= ReturnStationAircraft(aircraft);
+                }
+            }
             if (airIssued) ReportUnitOrder("소속 기지로 복귀");
             else if (issued) ReportUnitOrder("소방서로 복귀");
+            else if (aHomeIsLocked) RefuseLockedRegion();
             else if (HasSelectedStationAircraft()) ShowShellToast("돌아갈 항공기가 없습니다");
             else ShowShellToast("돌아갈 소방차가 없습니다");
         }

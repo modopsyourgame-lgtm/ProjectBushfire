@@ -132,7 +132,7 @@ namespace Bushfire.Game
         public bool TryBuy(UpgradeKind kind, out string message)
         {
             if (!FireStation.IsFacilityItem(kind)) return TryBuyItem(kind, out message);
-            message = "소방서가 들어설 후보지를 먼저 선택해 주세요.";
+            message = "인수할 기지를 먼저 선택해 주세요.";
             return false;
         }
 
@@ -165,7 +165,7 @@ namespace Bushfire.Game
         {
             if (garages.Contains(site))
             {
-                message = "이미 구매한 소방서다.";
+                message = "이미 인수한 소방서입니다.";
                 return false;
             }
 
@@ -178,7 +178,7 @@ namespace Bushfire.Game
         {
             if (OwnsAirStation(site.AirStationId))
             {
-                message = "이미 구매한 기지입니다.";
+                message = "이미 인수한 기지입니다.";
                 return false;
             }
             if (!TryBuyItem(site.FacilityItem, out message)) return false;
@@ -218,10 +218,11 @@ namespace Bushfire.Game
             }
 
             FleetRevision++;
-            if (!FireStation.IsFacilityItem(kind)) levels[kind] = level + 1;
+            bool facility = FireStation.IsFacilityItem(kind);
+            if (!facility) levels[kind] = level + 1;
 
-            message = $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} " +
-                      "(다음 화재부터 적용)";
+            message = facility ? $"{item.displayName} 인수 · {price:N0}점 (다음 화재부터 적용)" :
+                $"{item.displayName} 구매 — {price:N0}점 · Lv{level + 1}/{item.maxLevel} (다음 화재부터 적용)";
             return true;
         }
 

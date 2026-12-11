@@ -60,6 +60,7 @@ namespace Bushfire
                 check(stationBurns && ember > .8f && !terrain.Equals(white),
                     $"소방서 흰 판이 불씨가 제출된 화재 셀을 덮지 않는다 ({sample}, 착화 {stationBurns}, 마스크 {ember:F2}, 지형 {terrain})");
                 grid.ResetForNextFire();
+                gridRenderer.ResetFireVisualTransitions();
 
                 yield return VerifyConnectedFireRegion(focus, check, end);
 
@@ -160,7 +161,8 @@ namespace Bushfire
                 cells[forestIndex].state = CellState.Burning;
                 cells[forestIndex].burnTimer = config.ForestFuel.BurnSeconds;
                 cells[forestIndex].peakIntensity = config.GradeThresholdExtreme * 2f;
-                for (int i = 0; i < 6; i++) yield return end;
+                yield return new WaitForSecondsRealtime(FireGridRenderer.FlameRiseSeconds);
+                yield return end;
                 var forestPillar = effects.Billboards.Where(p => p.Cell == forestCell && !p.IsSmoke && !p.IsSpark).ToArray();
                 Vector3 ground = CameraProbeGround((Vector2)forestCell + Vector2.one * .5f);
                 check(forestPillar.Length > 0 && forestPillar[0].Source.y > ground.y + 5f &&
@@ -346,6 +348,7 @@ namespace Bushfire
                 })
                 {
                     grid.ResetForNextFire();
+                    gridRenderer.ResetFireVisualTransitions();
                     var cell = Enumerable.Range(0, cells.Length)
                         .Where(i => cells[i].fuel == fuel && FireGrid.IsCellFlammable(cells[i]) && !cells[i].isWater)
                         .Select(i => new Vector2Int(i % grid.Width, i / grid.Width))
@@ -356,6 +359,7 @@ namespace Bushfire
                     cells[index].state = CellState.Burning;
                     cells[index].burnTimer = fuel.BurnSeconds;
                     cells[index].peakIntensity = config.GradeThresholdHigh / config.BurnOutputFraction(0f);
+                    yield return new WaitForSecondsRealtime(FireGridRenderer.FlameRiseSeconds);
                     foreach (int zoom in new[] { 6, 24, 48 })
                     {
                         yield return WarmSurveyView(cell, zoom, 0, end);
@@ -476,6 +480,8 @@ namespace Bushfire
             for (int i = 0; i < points.Length; i++)
                 if (i != 2) Light(i, i == 1 ? 2f : .5f);
             yield return WarmSurveyView(origin, 6, 0, end);
+            yield return new WaitForSecondsRealtime(FireGridRenderer.FlameRiseSeconds);
+            yield return end;
             float left = HeightAt(first), middle = HeightAt(first + Vector2.right * .5f);
             float right = HeightAt(first + Vector2.right);
             check(left > 0f && left < middle && middle < right && Mathf.Abs(middle - (left + right) * .5f) < .03f,
@@ -483,6 +489,8 @@ namespace Bushfire
             bool before = Contains(added);
             Light(2, 1f);
             yield return WarmSurveyView(origin, 6, 0, end);
+            yield return new WaitForSecondsRealtime(FireGridRenderer.FlameRiseSeconds);
+            yield return end;
             int angledEdges = (int?)angles?.GetValue(region) ?? 0;
             int innerStrips = (int?)inside?.GetValue(region) ?? 0;
             bool joined = Contains(bridge) && Contains(added) && Contains(first);
@@ -494,6 +502,7 @@ namespace Bushfire
                 "연결 화염 영역이 번질 때 커지고 꺼진 자리에서 줄어듦");
             for (int i = 0; i < indexes.Length; i++) cells[indexes[i]] = original[i];
             grid.ResetForNextFire();
+            gridRenderer.ResetFireVisualTransitions();
         }
 
         private bool OffsetInsideCell(Vector3 world, Vector2Int cell)

@@ -18,8 +18,18 @@ namespace Bushfire.Render
     public partial class FireGridRenderer : MonoBehaviour
     {
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
+        private FireStation trafficHeadquarters;
+        private IReadOnlyList<FireStation> trafficSites;
+        internal VillageTraffic TrafficVisuals { get; private set; }
+
+        internal void SetVillageTraffic(FireStation headquarters, IReadOnlyList<FireStation> sites)
+        {
+            trafficHeadquarters = headquarters;
+            trafficSites = sites;
+            if (headquarters != null) TrafficVisuals ??= new VillageTraffic();
+        }
 
         [SerializeField] private FirePalette palette;
 
@@ -80,12 +90,20 @@ namespace Bushfire.Render
 
         private UnitManager units;
         private IReadOnlyList<Bushfire.Game.FireStation> garagePreviews;
+        private IReadOnlyList<Bushfire.Game.FireStation> garageSites;
         private IReadOnlyList<Bushfire.Game.FireStation> airSites;
-        private Bushfire.Game.PlayerProfile airSiteOwner;
-        public void SetOwnedAirStations(IReadOnlyList<Bushfire.Game.FireStation> sites, Bushfire.Game.PlayerProfile profile)
+        private Bushfire.Game.PlayerProfile stationOwner;
+        internal List<Bushfire.Game.FireStation> StationOutlineAudit { get; set; }
+
+        internal void SetStationSites(IReadOnlyList<Bushfire.Game.FireStation> garages,
+                                      IReadOnlyList<Bushfire.Game.FireStation> air,
+                                      Bushfire.Game.PlayerProfile profile)
         {
-            airSites = sites;
-            airSiteOwner = profile;
+            stationOwner = profile;
+            if (ReferenceEquals(garageSites, garages) && ReferenceEquals(airSites, air)) return;
+            garageSites = garages;
+            airSites = air;
+            UpdateStationTreeClearings();
         }
         private const float GarageConnectorWidthCells = 0.5f;
 
@@ -222,6 +240,7 @@ namespace Bushfire.Render
             steamLeft = new float[buffer.Length];       // 새 격자면 증기도 새로 — 옛 판의 증기가 안 남는다
             steamSeenWater = new float[buffer.Length];
             lastFlameAt = new float[buffer.Length];
+            flameTransitions = new FlameTransition[buffer.Length];
             renderedFlameStrength = new float[buffer.Length];
             renderedWetScale = new float[buffer.Length];
             RebuildTerrain();
@@ -281,6 +300,8 @@ namespace Bushfire.Render
 
         /// <summary>분석 모드(블루프린트 뷰) 여부.</summary>
         public bool AnalysisMode { get; private set; }
+
+        internal float WinterBlend { get; set; }
 
         /// <summary>분석 모드 안에서 보고 있는 데이터 레이어.</summary>
         public AnalysisLayer Layer { get; private set; } = AnalysisLayer.Wind;
@@ -411,25 +432,34 @@ namespace Bushfire.Render
                                            units.IsSelected);
                 UnitVisualRevision++;
                 lastDrawnExaggeration = bakedExaggeration;
-                unitModels.DrawGarageStations(units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
+                unitModels.DrawGarageStations(garageSites ?? units.Stations, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
                 if (airSites != null)
                     foreach (var site in airSites)
-                        if (airSiteOwner.OwnsAirStation(site.AirStationId))
+                        if (garageSites == null ? stationOwner.OwnsAirStation(site.AirStationId)
+                            : !hasRect || (site.AirFootprint.xMin <= rx1 + 1 && site.AirFootprint.xMax >= rx0 - 1 &&
+                                           site.AirFootprint.yMin <= ry1 + 1 && site.AirFootprint.yMax >= ry0 - 1))
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
             DrawVillageFacilities();
 
             DrawUnitReadability();
+            if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode)
+                TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
+                    trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
+                    Time.unscaledDeltaTime);
+            else TrafficVisuals?.Hide();
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
             {
                 overlayLines.Begin(ViewCamera, ViewZoomCells);
+                DrawRegionBorders();
                 DrawUnitOverlay();
             }
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
+                ShadeLockedRegions();
                 texture.SetPixels32(buffer);
                 texture.Apply(false);
             }
@@ -438,6 +468,7 @@ namespace Bushfire.Render
             // 보이는 범위가 바뀌므로 캐시해 둘 것이 없다.
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
+            trees.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
             using (LongFrameRecorder.Measure(LongFrameSection.Trees))
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
                 trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
@@ -487,6 +518,7 @@ namespace Bushfire.Render
             Mesh fireSurface = showFire && bounded && terrainMesh != null
                 ? FireGroundInView(firstX, firstY, lastX, lastY) : terrainMesh;
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
+            bool showPreheat = showFire && FireReadinessEnabled;
             bool drawGroundFire = false;
             float now = Time.unscaledTime;
             float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
@@ -494,6 +526,8 @@ namespace Bushfire.Render
             bool collectSmoke = showFire && fireEffects.CollectSmokeSources;
             float smokeThreshold = collectSmoke ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : float.PositiveInfinity;
             bool contours = palette.DrawsNormalContour && contourMask != null;
+            float snowCover = WinterBlend * palette.WinterGroundCover;
+            Color32 snow = palette.WinterGroundColor;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
@@ -501,15 +535,18 @@ namespace Bushfire.Render
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
                     bool burning = cell.state == CellState.Burning;
-                    bool liveFire = burning || cell.state == CellState.Igniting || cell.state == CellState.Smouldering;
+                    bool hasFlame = burning || cell.state == CellState.Igniting;
+                    bool liveFire = hasFlame || cell.state == CellState.Smouldering;
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
                     float steam = SteamAmount(index, cell);
                     bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
-                    float intensity = inFireView && (burning || cell.state == CellState.Igniting) ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity) : 0f;
+                    float intensity = inFireView && hasFlame
+                        ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity)
+                        : 0f;
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
-
-                    bool hasFlame = burning || cell.state == CellState.Igniting;
+                    float visibility = hasFlame || flameTransitions[index].Active || flameTransitions[index].VisibilityAtChange > 0f
+                        ? FlameVisibility(index, hasFlame, now) : 0f;
                     if (collectSmoke && hasFlame && cell.peakIntensity >= smokeThreshold && (inFireView || !showParticles) &&
                         fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
                     {
@@ -520,11 +557,14 @@ namespace Bushfire.Render
                     float timeSinceFlame = now - lastFlameAt[index];
                     bool residual = inFireView && !hasFlame &&
                         (cell.state is CellState.Suppressed or CellState.Smouldering or CellState.Burnt) &&
-                        lastFlameAt[index] > 0f && timeSinceFlame < 2.4f;
+                        lastFlameAt[index] > 0f && timeSinceFlame < ResidualEmberSeconds;
+                    float emberLife = residual ? 1f - timeSinceFlame / ResidualEmberSeconds : 0f;
                     if (showFire && fireGroundPixels != null && (liveFire || charred || residual))
                     {
                         drawGroundFire = true;
-                        fireGroundPixels[index] = new Color32(hasFlame ? GroundFireCoverage(index) : (byte)0,
+                        byte embers = hasFlame ? GroundFireCoverage(index) :
+                            (byte)Mathf.RoundToInt(GroundFireCoverage(index) * emberLife * .58f);
+                        fireGroundPixels[index] = new Color32(embers,
                             charred || residual ? (byte)255 : (byte)0, (byte)Mathf.RoundToInt(strength * 255f), 0);
                     }
                     if (inFireView && hasFlame)
@@ -542,21 +582,36 @@ namespace Bushfire.Render
                         }
                         renderedFlameStrength[index] = displayedStrength;
                         renderedWetScale[index] = wetScale;
+                        flameTransitions[index].LastGrade = simConfig.GradeOf(intensity);
                         lastFlameAt[index] = now;
-                        fireEffects.AddCell(x, y, simConfig.GradeOf(intensity), cell.fuel,
-                            renderedFlameStrength[index], renderedWetScale[index], treeLibrary);
                     }
+                    if (inFireView && visibility > .005f && (hasFlame || residual))
+                        fireEffects.AddCell(x, y, flameTransitions[index].LastGrade, cell.fuel,
+                            renderedFlameStrength[index], renderedWetScale[index], visibility, treeLibrary);
                     if (inFireView && steam > 0f)
                         fireEffects.AddVapor(x, y, steam, true);
-                    else if (inFireView && residual)
-                        fireEffects.AddVapor(x, y, 1f - timeSinceFlame / 2.4f, false);
+                    if (residual)
+                        fireEffects.AddVapor(x, y, emberLife, false);
 
                     if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
                     {
+                        if (snowCover > 0f && cell.state == CellState.Unburnt && simConfig != null &&
+                            cell.fuel != simConfig.LinearFeatureFuel && cell.fuel != simConfig.BuildingFuel &&
+                            !grid.IsFirebreak(x, y))
+                            color = Color32.Lerp(color, snow, snowCover);
                         color = ShadeTerrain(color, terrainLight[index]);
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
                     }
 
+                    if (showPreheat && cell.heat > 0f && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
+                    {
+                        float readiness = PreIgnitionAppearance(cell, x, y);
+                        if (readiness > 0f)
+                        {
+                            color = Color32.Lerp(color, palette.CharColor, readiness * PreheatGroundShade);
+                            if (inFireView) fireEffects.AddPreheat(x, y, readiness);
+                        }
+                    }
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
@@ -905,15 +960,7 @@ namespace Bushfire.Render
         public void BindUnits(UnitManager unitManager)
         {
             units = unitManager;
-            var garages = new List<Vector2Int>();
-            if (units != null)
-                foreach (var station in units.Stations)
-                    if (station != null && station != units.Station)
-                    {
-                        foreach (Vector2Int cell in station.GarageFootprint.allPositionsWithin) garages.Add(cell);
-                        if (station.NeedsConnector) garages.AddRange(station.AccessPath);
-                    }
-            trees.SetGarageClearings(garages);
+            UpdateStationTreeClearings();
 
             // 소방서 마커 자리에는 나무를 안 세운다. 마커(흰 판)를 그리는 사각형과
             // 같은 크기를 넘긴다 — 크기를 아는 곳은 여기 하나다.
@@ -923,6 +970,32 @@ namespace Bushfire.Render
                 int half = StationSquareCells / 2;
                 trees.SetClearing(cell.x - half, cell.y - half, cell.x + half, cell.y + half);
             }
+        }
+
+        private void UpdateStationTreeClearings()
+        {
+            var cells = new List<Vector2Int>();
+            if (units != null)
+            {
+                foreach (var site in garageSites ?? units.Stations)
+                {
+                    if (site == null) continue;
+                    if (site.HasGarageFootprint)
+                        foreach (Vector2Int cell in site.GarageFootprint.allPositionsWithin) cells.Add(cell);
+                    if (site.NeedsConnector) cells.AddRange(site.AccessPath);
+                }
+            }
+            if (garageSites != null && airSites != null)
+                foreach (var site in airSites)
+                    foreach (Vector2Int cell in site.AirFootprint.allPositionsWithin) cells.Add(cell);
+            trees.SetGarageClearings(cells);
+        }
+
+        private void DrawStationOutline(Bushfire.Game.FireStation station)
+        {
+            overlayLines.Layer(OverlayLines.LayerStation);
+            overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.SiteBounds);
+            StationOutlineAudit?.Add(station);
         }
 
         /// <summary>진단용 — 텍스처 버퍼에 마지막으로 찍힌 셀 색. <see cref="Refresh"/> 뒤에 읽는다.</summary>
@@ -942,6 +1015,9 @@ namespace Bushfire.Render
         /// <summary>방화선 드래그 미리보기 경로. 없으면 null.</summary>
         public IReadOnlyList<Vector2Int> FirebreakPreview { get; set; }
         public IReadOnlyList<Vector2Int> PrescribedBurnPreview { get; set; }
+        public (Vector2Int Cell, int Radius)? PrescribedBurnCursor { get; set; }
+        public RectInt? PrescribedBurnRange { get; set; }
+        public bool PrescribedBurnRemoving { get; set; }
 
         /// <summary>미리보기 선의 양 끝이 도로·하천에 걸렸는지. 색으로 알린다.</summary>
         public bool FirebreakPreviewAnchored { get; set; }
@@ -986,16 +1062,20 @@ namespace Bushfire.Render
                                               units.Station.Cell, StationSquareCells + 2);
             }
             overlayLines.Layer(OverlayLines.LayerStation);
-            foreach (var station in units.Stations)
+            foreach (var station in garageSites ?? units.Stations)
                 if (station != null && station.NeedsConnector)
                     overlayLines.AddGarageConnector(instancedMaterial, station, GarageConnectorWidthCells);
 
-            foreach (var station in garagePreviews ?? units.Stations)
+            foreach (var station in garageSites ?? garagePreviews ?? units.Stations)
             {
-                if (station == null || !(station.HasGarageFootprint || station.IsAirStation)) continue;
-                overlayLines.Layer(OverlayLines.LayerStation);
-                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), station.SiteBounds);
+                if (station == null || !(station.HasGarageFootprint || station.IsAirStation) ||
+                    (garageSites != null && stationOwner.GarageIndexAt(station.Cell) == 0)) continue;
+                DrawStationOutline(station);
             }
+            if (garageSites != null && airSites != null)
+                foreach (var site in airSites)
+                    if (stationOwner.OwnsAirStation(site.AirStationId))
+                        DrawStationOutline(site);
 
             // 계획된 방화선 경로를 먼저 깔아 유닛이 그 위에 오게 한다.
             overlayLines.Layer(OverlayLines.LayerPlan);
@@ -1007,7 +1087,7 @@ namespace Bushfire.Render
                 else
                     overlayLines.AddCellPath(palette.FirebreakPlanColor, crew.PlannedCells, crew.PlanIndex);
             }
-            if (PrescribedBurnPreview != null) DrawPrescribedBurnPlan(PrescribedBurnPreview, 0, null);
+            DrawPrescribedBurnToolPreview();
             if (VillageFacilityPreview is VillageFacility facility)
                 DrawVillageFacilityPreview(facility);
 
@@ -1324,6 +1404,26 @@ namespace Bushfire.Render
                 int index = cell.y * grid.Width + cell.x;
                 buffer[index] = Color32.Lerp(buffer[index], palette.OrderMarkerColor, .55f);
             }
+        }
+
+        private void DrawPrescribedBurnToolPreview()
+        {
+            if (PrescribedBurnPreview == null && !PrescribedBurnCursor.HasValue && !PrescribedBurnRange.HasValue) return;
+            Color32 color = PrescribedBurnRemoving ? palette.DangerZoneColor : palette.OrderMarkerColor;
+            if (PrescribedBurnPreview != null)
+            {
+                foreach (Vector2Int cell in PrescribedBurnPreview)
+                {
+                    if (!grid.InBounds(cell.x, cell.y)) continue;
+                    int index = cell.y * grid.Width + cell.x;
+                    buffer[index] = Color32.Lerp(buffer[index], color, .75f);
+                }
+            }
+            color.a = byte.MaxValue;
+            if (PrescribedBurnCursor is { } cursor)
+                overlayLines.AddRing(color, (Vector2)cursor.Cell + Vector2.one * .5f, cursor.Radius + .5f);
+            if (PrescribedBurnRange is RectInt range && range.width > 0 && range.height > 0)
+                overlayLines.AddRectOutline(color, new Rect(range.x, range.y, range.width, range.height));
         }
 
         private void FillSquare(Vector2Int center, int size, Color32 color)
