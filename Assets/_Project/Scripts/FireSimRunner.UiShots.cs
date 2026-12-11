@@ -21,13 +21,17 @@ namespace Bushfire
         private void PrepareUiSummerScenario()
         {
             profile.Earn(900000f);
-            mission.Season.ImportState(Season.Fire, 2, 0f);
+            // 헬기 · 헬기장은 4년 차에야 열리지만(구역 3은 항공기를 보유해야 열린다) 확인용 상태는 2년 차 여름이다 —
+            // 4년 차로 잠깐 올려 사고 2년 차로 되돌린다(구역은 다시 잠기지 않는다).
+            mission.Season.ImportState(Season.Fire, 4, 0f);
             session.SyncShopYear();
-            PrepareM3Region();   // 소방서 1 인수
             foreach (UpgradeKind kind in new[] { UpgradeKind.LightHeli, UpgradeKind.ExtraTruck })
                 profile.TryBuy(kind, out _);
+            PrepareM3Region();   // 소방서 1 인수
             session.TryBuyAirStation(FireStation.FirstAirStation, out string airNotice);
             Debug.Log($"[UI 확인] 헬기장: {airNotice}");
+            mission.Season.ImportState(Season.Fire, 2, 0f);
+            session.SyncShopYear();
             SimConfig.DebugForceSimultaneous = config.MaxSimultaneousIgnitionsAtYear(2);
         }
 

@@ -178,7 +178,7 @@ namespace Bushfire
                 "summer2" => summer && !paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && timeScaleIndex == 3 &&
                     SimConfig.DebugForceSimultaneous == 2,
                 "summer6" => mission.Season.IsFireSeason && !paused && session.OpenRegionMask == 15 && timeScaleIndex == 3 && autosaveAfter >= 0f,
-                "uicheck" => summer && !paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && profile.HasAirStations &&
+                "uicheck" => summer && !paused && (session.OpenRegionMask & 7) == 7 && profile.Garages.Count == 1 && profile.HasAirStations &&
                     profile.Points > 100000f && SimConfig.DebugForceSimultaneous == 2,
                 _ => false,
             });
