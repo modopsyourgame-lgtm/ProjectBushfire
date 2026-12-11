@@ -603,6 +603,12 @@ namespace Bushfire
         private void Update()
         {
             autoSaver?.Pump();   // 끝난 백그라운드 자동 저장의 알림(「자동 저장됨」 · 실패)을 메인 스레드에서
+            if (gridRenderer != null && gridRenderer.TerrainRebuildPending)
+            {
+                // 정산 직후 다음 불을 세우며 미룬 지형 재구성 — 틱보다 먼저, 한 프레임에 한 단계(SyncRenderAfterRebuild 참고)
+                using var terrainTiming = LongFrameRecorder.Measure(LongFrameSection.GridRender);
+                gridRenderer.StepDeferredTerrainRebuild();
+            }
             if (session != null && UsesFieldHud)
             {
                 using var sample = Diagnostics.FrameProfile.EquipmentThumbnails.Auto();
@@ -729,7 +735,8 @@ namespace Bushfire
                 return calendarStep;
             }
 
-            SyncRenderAfterRebuild(keepShop: continuous && shopOpen && calendarStep != CalendarStep.EnterFireSeason);
+            SyncRenderAfterRebuild(keepShop: continuous && shopOpen && calendarStep != CalendarStep.EnterFireSeason,
+                spreadTerrain: continuous && calendarStep == CalendarStep.NextFire);
             OnCalendarStep(calendarStep);
             return calendarStep;
         }
@@ -1716,7 +1723,9 @@ namespace Bushfire
         /// 세션이 판을 새로 세운 뒤 렌더러 · UI 쪽을 맞춘다. 달력이 넘어간 틱(<c>session.Advance</c>)과 불러오기 ·
         /// 버튼 경로가 모두 여기를 지난다.
         /// </summary>
-        private void SyncRenderAfterRebuild(bool keepShop = false)
+        /// <param name="spreadTerrain">참이면 지형 재구성을 이 프레임에 하지 않고 다음 프레임부터 두 단계로 나눠 한다 — 연속 진행에서 정산한 틱이
+        /// 다음 불을 세울 때(8배속 정산 프레임 여유 · 2026-12-11). 그 밖(불러오기 · 새 게임 · 계절 전환 · 검사)은 이 프레임에 다 한다.</param>
+        private void SyncRenderAfterRebuild(bool keepShop = false, bool spreadTerrain = false)
         {
             ClearStationCardOrders();
             ResetReceipt();
@@ -1727,6 +1736,7 @@ namespace Bushfire
                 gridRenderer.Bind(grid, config);
                 FitCameraToGrid();
             }
+            else if (spreadTerrain) gridRenderer.RequestTerrainRebuildOverFrames();
             else gridRenderer.RebuildTerrain();
             gridRenderer.BindUnits(unitManager);
             RefreshStationSites();

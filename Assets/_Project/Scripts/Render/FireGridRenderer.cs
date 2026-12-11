@@ -804,10 +804,44 @@ namespace Bushfire.Render
         {
             if (grid == null) return;
 
+            deferredTerrainStage = 0;   // 나눠 하던 것이 있으면 이 한 번이 대신한다
             RebuildContourMask();
             float cellSize = simConfig != null ? simConfig.CellSizeMeters : 20f;
             RebuildTerrainLight(cellSize);
             RebuildDisplaySurface(cellSize);
+        }
+
+        /// <summary>
+        /// 나눠 하는 지형 재구성의 남은 단계(0 = 없음 · 1 = 등고선과 지형 빛 · 2 = 표시 표면). 정산 직후 다음 불을 세울 때 지형 재구성
+        /// (19~25ms — 2026-12-11 측정)이 정산 프레임에 몰리지 않게 다음 프레임부터 한 단계씩 한다(2026-12-11 사용자 결정 · M3 정리 판단 목록 4).
+        /// 렌더 전용이라 시뮬 결과와 무관하다. 그 1~2프레임 동안은 지난 불의 그을음이 지형 색에 남아 보인다.
+        /// </summary>
+        private int deferredTerrainStage;
+
+        public bool TerrainRebuildPending => deferredTerrainStage != 0;
+
+        /// <summary>지형 재구성을 다음 프레임부터 나눠 하도록 예약한다(<see cref="StepDeferredTerrainRebuild"/>).</summary>
+        public void RequestTerrainRebuildOverFrames()
+        {
+            if (grid != null) deferredTerrainStage = 1;
+        }
+
+        /// <summary>예약된 지형 재구성을 한 단계 한다 — 러너가 프레임마다 틱보다 먼저 부른다.</summary>
+        public void StepDeferredTerrainRebuild()
+        {
+            if (deferredTerrainStage == 0 || grid == null) return;
+            float cellSize = simConfig != null ? simConfig.CellSizeMeters : 20f;
+            if (deferredTerrainStage == 1)
+            {
+                RebuildContourMask();
+                RebuildTerrainLight(cellSize);
+                deferredTerrainStage = 2;
+            }
+            else
+            {
+                deferredTerrainStage = 0;
+                RebuildDisplaySurface(cellSize);
+            }
         }
 
         private void RebuildDisplaySurface(float cellSize)
