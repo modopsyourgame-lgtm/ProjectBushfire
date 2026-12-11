@@ -881,6 +881,7 @@ namespace Bushfire
                 GUI.skin.button.CalcSize(new GUIContent(sample));
                 ignitionTextPrepared = true;
             }
+            WarmHudGlyphsStep();   // 타이틀 등에서 프레임마다 조금씩 — 글자를 처음 재는 멈춤을 HUD 첫 프레임에서 덜어 낸다
 
             // 타이틀 · 일시정지 메뉴 · 한 해 결과 · 개발용 시작 화면은 나머지를 전부 덮는다. 뒤에 패널이 보이면 뭘 눌러야
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.

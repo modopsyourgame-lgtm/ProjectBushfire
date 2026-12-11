@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using Bushfire.Game;
+using Bushfire.Sim;
 using UnityEngine;
 
 namespace Bushfire
@@ -23,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "region"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, region 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "region" or "summer2"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, region, summer2 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -38,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario == "region";
+                settings.winterTutorialFinished = scenario is "region" or "summer2";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -47,7 +48,8 @@ namespace Bushfire
                 StartNewGame(saveOnStart: false);
                 if (scenario == "winter") PrepareM3Winter();
                 else if (scenario == "region") PrepareM3Region();
-                paused = scenario != "tutorial";
+                else if (scenario == "summer2") PrepareM3SecondSummer();
+                paused = scenario is "winter" or "region";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
                 autoSaver.Enabled = true;
@@ -91,6 +93,20 @@ namespace Bushfire
                 throw new InvalidOperationException(purchase);
         }
 
+        /// <summary>
+        /// 2026-12-11 M3 정리 확인용 — 2년 차 여름 첫 발화 대기, 구역 2 열림, 8배속으로 바로 흐른다. 8배속 장시간 플레이의 순간 멈칫을
+        /// 보려는 것이라 불이 여러 곳에서 나야 한다: 이 실행에 한해 매 화재의 동시 발화를 <b>2년 차에 나올 수 있는 최대</b>
+        /// (<see cref="SimConfig.MaxSimultaneousIgnitionsAtYear"/> = 2)로 고정한다(<see cref="SimConfig.DebugForceSimultaneous"/>).
+        /// 메모리 안에서만이라 저장에 안 남는다 — 이 저장을 나중에 다른 실행으로 이어하면 평소 확률표로 돌아간다.
+        /// </summary>
+        private void PrepareM3SecondSummer()
+        {
+            PrepareM3Region();
+            mission.Season.ImportState(Season.Fire, 2, 0f);
+            SimConfig.DebugForceSimultaneous = config.MaxSimultaneousIgnitionsAtYear(2);
+            timeScaleIndex = 3;   // 1·2·4·8배 중 8배
+        }
+
         private IEnumerator FinishM3Launch(string scenario, string checkPath)
         {
             yield return null;
@@ -108,18 +124,21 @@ namespace Bushfire
                 unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
             bool regionNotice = regionGuidance.Contains(2) && placementNotices.Any(notice => notice.RegionUnlocked &&
                 notice.Text == RegionUnlockGuidance);
-            bool ready = mission.Season.Year == 1 && guide && (scenario switch
+            bool ready = mission.Season.Year == (scenario == "summer2" ? 2 : 1) && (guide || scenario == "summer2") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.Map,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
                 "region" => summer && paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && regionNotice,
+                "summer2" => summer && !paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && timeScaleIndex == 3 &&
+                    SimConfig.DebugForceSimultaneous == 2,
                 _ => false,
             });
             LoadResult saved = SaveService.TryLoad();
             bool saveReady = saved.Ok && saved.Snapshot.version == GameSnapshot.CurrentVersion &&
-                saved.Snapshot.calendar.year == 1 && saved.Snapshot.calendar.phase == (int)mission.Phase &&
+                saved.Snapshot.calendar.year == mission.Season.Year && saved.Snapshot.calendar.phase == (int)mission.Phase &&
                 saved.Snapshot.profile.points == profile.Points && saved.Snapshot.openedRegionMask == session.OpenRegionMask;
-            string details = $"year={mission.Season.Year} phase={mission.Phase} paused={paused} points={profile.Points:F0} " +
+            string details = $"year={mission.Season.Year} phase={mission.Phase} paused={paused} speed={CurrentTimeScale} " +
+                $"simultaneous={SimConfig.DebugForceSimultaneous?.ToString() ?? "table"} points={profile.Points:F0} " +
                 $"crews={unitManager.Crews.Count} dozers={unitManager.Dozers.Count} trucks={unitManager.Trucks.Count} " +
                 $"guide={guide} tutorial={tutorialStep} winterGuide={winterTutorialStep} regions={session.OpenRegionMask} " +
                 $"regionNotice={regionNotice} saved={saveReady} savePath={SaveService.SavePath}";

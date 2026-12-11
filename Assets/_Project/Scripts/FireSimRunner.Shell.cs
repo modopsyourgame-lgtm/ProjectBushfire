@@ -84,6 +84,7 @@ namespace Bushfire
             ApplyCommandLineOverrides();
             SelfTestPrepare();   // -m1selftest가 있을 때만: 계절 · 판을 메모리 안에서 줄인다
             UserSettings.Load().Apply();
+            SelfTestApplyCommandLineScreen();   // -m1selftest + -screen-width/-height면 명령행 해상도(창)가 설정을 이긴다
             PerformancePrepare();
         }
 
@@ -629,6 +630,7 @@ namespace Bushfire
 
         private void StartNewGame(bool saveOnStart = true)
         {
+            FinishHudGlyphWarmup();
             CancelVillageFacilityPlacement();
             ClearIncidentMessages();
             openedStation = -1;
@@ -651,6 +653,7 @@ namespace Bushfire
         /// <summary>저장한 지도·달력·발화 난수 상태를 복원하고, 미확인 연간 결과가 있으면 먼저 보여 준다.</summary>
         private void ContinueGame()
         {
+            FinishHudGlyphWarmup();
             CancelVillageFacilityPlacement();
             LoadResult loaded = SaveService.TryLoad();
             titleSave = loaded;   // 방금 읽은 결과로 버튼 상태도 맞춘다

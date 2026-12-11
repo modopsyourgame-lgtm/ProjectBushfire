@@ -111,7 +111,7 @@ namespace Bushfire.Units
         {
             Lost = true;
             state = DozerState.Idle;
-            Debug.LogError($"[소실] {Name} 화재에 갇혀 소실.");
+            Debug.Log($"[소실] {Name} 화재에 갇혀 소실.");
         }
 
         /// <summary>긴급 이탈. 방화선 작업을 버리고 안전 지점으로 뺀다.</summary>

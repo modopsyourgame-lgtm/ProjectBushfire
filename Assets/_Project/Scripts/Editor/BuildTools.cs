@@ -68,6 +68,9 @@ namespace Bushfire.EditorTools
                 return false;
             }
 
+            // 시작할 때 미리 데울 화면 글자 목록 — 게임 코드의 문자열이 바뀌었으면 여기서 다시 모은다.
+            HudGlyphs.Refresh(out _);
+
             // IL2CPP는 설치돼 있지 않다 — Mono로 못박는다.
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
 

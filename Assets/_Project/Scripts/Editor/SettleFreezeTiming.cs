@@ -126,6 +126,78 @@ namespace Bushfire.EditorTools
             return result;
         }
 
+        /// <summary>
+        /// 진단 — 8배속 시나리오를 틱 단위로 재서, 불을 끈 뒤 다음 발화 직후까지 5ms 넘는 틱을 단계 · 격자 구간(FireGrid 계측)과 함께 적는다.
+        /// 판정은 없다(로그만). 정산 · 확정 밖 프레임이 왜 긴지 가르는 데 쓴다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Diagnose Settle Ticks")]
+        public static void DiagnoseTicks()
+        {
+            DiagnoseTicks(synchronous: false);
+            DiagnoseTicks(synchronous: true);
+        }
+
+        /// <param name="synchronous">참이면 방치 그림자를 발화 틱 안에서 동기로 돈다 — 워커가 없어 격자 계측(정적 계수기)이 이 격자만 센다.
+        /// 발화 틱은 그림자를 포함하므로 빼고 본다.</param>
+        private static void DiagnoseTicks(bool synchronous)
+        {
+            bool previous = NeglectShadow.Synchronous, profile = FireGrid.ProfileEnabled;
+            NeglectShadow.Synchronous = synchronous;
+            FireGrid.ProfileEnabled = true;
+            var report = new StringBuilder($"[정산 틱 진단 · 그림자 {(synchronous ? "동기(발화 틱 제외)" : "워커")}] 불을 1게임분에 끈 뒤 세 번째 발화까지, 5ms 넘는 틱과 500틱마다 표본\n");
+            try
+            {
+                ClearShadowCache();
+                SimConfig config = NewConfig();
+                var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+                using var session = new GameSession(config, catalog, 4108);
+                typeof(GameSession).GetProperty("DeferSettlements")?.SetValue(session, true);
+                var watches = new (string name, Stopwatch sw)[]
+                {
+                    ("Instant", FireGrid.ProfInstant), ("Log", FireGrid.ProfLog), ("Slope", FireGrid.ProfSlope), ("Wind", FireGrid.ProfWind),
+                    ("Heat", FireGrid.ProfHeat), ("States", FireGrid.ProfStates), ("Spot", FireGrid.ProfSpot), ("Neighbour", FireGrid.ProfNeighbour),
+                };
+                var before = new double[watches.Length];
+                var sw = new Stopwatch();
+                int ignitions = 0, settled = 0, tick = 0;
+                Action publish = () => { };
+                for (; tick < 40000 && ignitions < 3; tick++)
+                {
+                    Mission mission = session.Mission;
+                    if (mission.Phase == MissionPhase.Active && mission.ElapsedGameMinutes >= 1f && settled == 0) Douse(session.Grid);
+                    MissionPhase phase = mission.Phase;
+                    for (int i = 0; i < watches.Length; i++) before[i] = watches[i].sw.Elapsed.TotalMilliseconds;
+                    long visits = FireGrid.ProfCellVisits, unburnt = FireGrid.ProfUnburntVisits, inert = FireGrid.ProfInertVisits;
+                    sw.Restart();
+                    session.Advance(config.TickInterval, null, publish);
+                    sw.Stop();
+                    MissionPhase after = session.Mission.Phase;
+                    if (phase == MissionPhase.Active && after != MissionPhase.Active) settled++;
+                    if (phase != MissionPhase.Active && after == MissionPhase.Active) ignitions++;
+                    double ms = sw.Elapsed.TotalMilliseconds;
+                    bool ignitedTick = phase != MissionPhase.Active && after == MissionPhase.Active;
+                    bool sample = settled > 0 && !(synchronous && ignitedTick) && (ms > 5.0 || tick % 500 == 0);
+                    if (sample)
+                    {
+                        var parts = new StringBuilder();
+                        double grid = 0;
+                        for (int i = 0; i < watches.Length; i++)
+                        {
+                            double d = watches[i].sw.Elapsed.TotalMilliseconds - before[i];
+                            if (i < 6) grid += d;
+                            if (d >= 0.5) parts.Append($" {watches[i].name} {d:F1}");
+                        }
+                        report.AppendLine($"  틱 {tick} · {phase}→{after} · 경과 {session.Mission.ElapsedGameMinutes:F2}게임분 · {ms:F1}ms · 격자 구간 합 {grid:F1}ms [{parts}] · " +
+                                          $"연소 {session.Grid.BurningCount} · 확정 대기 {session.HasPendingSettlement} · 셀 방문 {FireGrid.ProfCellVisits - visits} · 미착화 처리 {FireGrid.ProfUnburntVisits - unburnt} · 건너뜀 {FireGrid.ProfInertVisits - inert}");
+                    }
+                }
+                report.AppendLine($"  끝 — 틱 {tick} · 정산 {settled} · 발화 {ignitions}");
+                UnityEngine.Object.DestroyImmediate(config);
+            }
+            finally { NeglectShadow.Synchronous = previous; FireGrid.ProfileEnabled = profile; }
+            Debug.Log(report.ToString());
+        }
+
         /// <summary>타는 셀 전부에 큰 물을 붓는다(단계 진압 규칙 그대로 — 한 번에 바닥까지 내려가 꺼진다).</summary>
         public static void Douse(FireGrid grid)
         {

@@ -74,6 +74,9 @@ namespace Bushfire.Sim
             Reset();
             FireScale = 1f;
             spotRng.Reset(9137);
+            // 새 지형의 경사 배율을 지금(새 게임을 불러오는 순간) 굽는다 — 안 그러면 첫 틱이 40,000셀 × 9방향을 굽느라 30ms쯤 걸린다.
+            // 값은 첫 틱에 굽는 것과 같다(같은 고도 · 같은 계수). 계수가 그 사이 바뀌면 EnsureSlopeFactors가 매 틱 비교해 다시 굽는다.
+            EnsureSlopeFactors();
         }
         private readonly List<SpotFireEvent> pendingSpotFires = new();
 
@@ -2805,6 +2808,10 @@ namespace Bushfire.Sim
         public void Reset()
         {
             Generate();
+            // 지형이 새로 생겼으니 경사 배율을 다시 굽는다. 판이 바뀔 때(ResetForNextFire)는 고도가 그대로라 다시 굽지 않는다 —
+            // 예전에는 ResetFireState에 있어 판마다 첫 틱에 40,000셀 × 9방향을 다시 구워 26~29ms 멈췄다(2026-12-11 정산 틱 진단).
+            // 배율은 고도와 설정 계수로만 정해지고 계수는 EnsureSlopeFactors가 매 틱 비교한다.
+            cachedSlopeCoefficient = float.NaN;
             ClearPrescribedBurns();
             sprinklerMoistureCells = null;
 
@@ -2958,7 +2965,6 @@ namespace Bushfire.Sim
             fires.Clear();
             spotOrigins.Clear();
             pendingSpotParent = 0;
-            cachedSlopeCoefficient = float.NaN;   // 지형이 새로 생겼으니 경사 배율을 다시 굽는다
             LateralLeftCells = 0f;
             LateralRightCells = 0f;
             dirty = true;
