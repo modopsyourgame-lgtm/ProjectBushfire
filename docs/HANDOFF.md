@@ -35,7 +35,7 @@
 
 ## 1. 지금 상태 (2026-12-11 · 갱신하는 칸)
 
-- **M3 완료 · M3 정리 끝 — 브랜치 `claude/m3-cleanup` (Claude Code), PR로 올림(머지는 사람).** 2026-12-11부터 코드 작업 실행은 Claude Code, Codex는 쓰지 않는다.
+- **M3 완료 · M3 정리 끝 — 브랜치 `claude/m3-cleanup` (Claude Code), [PR #19](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/19)로 올림(머지는 사람).** 2026-12-11부터 코드 작업 실행은 Claude Code, Codex는 쓰지 않는다.
   8배속 정산 검사의 168ms 프레임을 고쳤고(경사값 1회 계산 · 한글 글자 미리 그리기), 새 게임 첫 프레임 약 54ms는 사용자 판단으로 수용했다(7절).
   판단 목록 처리 — `[소실]` 일반 로그 · 자체 검사 해상도 · 긴 프레임 파일 8MB 상한 · `receipt-ui` 실제 클릭 도구 · Logs/Builds 19.5GB 정리. 남긴 넷(글자 데우기 시간 · 정산 여유 · 연차 6 저장 · 영수증 목록)은 추천과 함께 [M3 정리 6절](M3_CLEANUP.md#6-사용자-판단과-4단계-2026-12-11).
 - **다음** — 사용자: PR 머지와 8배속 장시간 플레이 확인(9절 맨 위, 실행기 `Builds/WindowsM3Cleanup_6000.3.21/04-Summer2Fires.cmd`). 그다음 M4(사운드 · UI 다듬기) 범위 확인.
@@ -358,7 +358,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-11 | Claude Code | M3 정리 4단계 — 판단 목록 처리(`[소실]` 일반 로그 · 자체 검사 해상도 · 긴 프레임 파일 상한 · `receipt-ui` SendInput 도구 · Logs/Builds 19.5GB 정리와 정리 스크립트), 역할 문서, 2년 차 8배속 실행기. 에디터 관련 검사 · Windows 41/41 · main 대비 셀 동일. | 4단계 커밋 · PR(아래 1절) · [M3 정리 6절](M3_CLEANUP.md#6-사용자-판단과-4단계-2026-12-11) | 사용자: 머지 · 8배속 장시간 확인 | — |
+| 2026-12-11 | Claude Code | M3 정리 4단계 — 판단 목록 처리(`[소실]` 일반 로그 · 자체 검사 해상도 · 긴 프레임 파일 상한 · `receipt-ui` SendInput 도구 · Logs/Builds 19.5GB 정리와 정리 스크립트), 역할 문서, 2년 차 8배속 실행기. 에디터 관련 검사 · Windows 41/41 · main 대비 셀 동일. | `c618803` · `567caaf` · [PR #19](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/19) · [M3 정리 6절](M3_CLEANUP.md#6-사용자-판단과-4단계-2026-12-11) | 사용자: 머지 · 8배속 장시간 확인 | — |
 | 2026-12-11 | Claude Code | M3 정리 1~3단계. 정산 검사 168ms → 첫 프레임만 54~65ms(정산·확정 최장 41.88~44.61ms, 발화 5회 최장 45.29ms), 화재 대장 검사가 게임 사건 로그로 실패하던 것을 고치고 변조 검사 추가, 에디터 72 · Windows 40 통과 · main 대비 셀 동일. | `17f3446` · `a2d8922` · 점검 커밋 · 미푸시 · [M3 정리](M3_CLEANUP.md) | 사용자: 4단계 지시 · 판단 목록 · 푸시 여부 | 첫 프레임 50ms 기준 미달 |
 | 2026-12-11 | Codex | M3 후속 10단계와 실행기 3개를 마쳤다. Windows 자연 발화 5회 최장 23.566ms, 정산·확정 6회 최장 40.22ms, 180° 클릭 세 해상도 각각 25/25, 벤치 경로 및 마을 교통의 셀 동일성을 확인했다. | [`codex/m3-followup` 비교](https://github.com/modopsyourgame-lgtm/ProjectBushfire/compare/main...codex%2Fm3-followup) · [최종 검사](M3_FOLLOWUP.md#10-최종-검사와-실행기) | 사용자 9절 플레이 확인 후 PR 준비·머지 | — |
 | 2026-12-11 | Codex | M3의 겨울 활동·저장 형식 5·첫 불 튜토리얼과 팁을 마쳤다. 새 기능을 쓰지 않은 화재의 셀 동일성, Windows 자연 발화 5회 최장 26.813ms, 정산·확정 6회 최장 41.56ms를 확인했다. 실행기 두 개와 캡처를 남겼다. | [PR #17](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/17) · [M3 검사](M3_WINTER_TUTORIAL.md#7-최종-검사와-전달) | 9절 사용자 플레이 확인 후 머지 | 기존 카메라 클릭 검사 재현 · 7절 |
