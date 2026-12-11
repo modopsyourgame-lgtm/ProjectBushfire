@@ -602,6 +602,7 @@ namespace Bushfire
 
         private void Update()
         {
+            autoSaver?.Pump();   // 끝난 백그라운드 자동 저장의 알림(「자동 저장됨」 · 실패)을 메인 스레드에서
             if (session != null && UsesFieldHud)
             {
                 using var sample = Diagnostics.FrameProfile.EquipmentThumbnails.Auto();

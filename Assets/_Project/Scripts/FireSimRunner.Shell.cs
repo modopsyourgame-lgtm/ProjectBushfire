@@ -97,7 +97,7 @@ namespace Bushfire
             confirmNewGame = false;
             ApplyDefaultSpeed();
 
-            autoSaver = new AutoSaver(session) { Enabled = false };   // 타이틀에서는 저장하지 않는다
+            autoSaver = new AutoSaver(session) { Enabled = false, Background = true };   // 타이틀에서는 저장하지 않는다 · 체크포인트 저장은 백그라운드
             autoSaver.Saved += reason =>
             {
                 ShowShellToast("자동 저장됨");
@@ -530,6 +530,7 @@ namespace Bushfire
         /// </summary>
         private void OnApplicationQuit()
         {
+            SaveService.WaitForBackgroundSaves();   // 진행 중인 자동 저장이 끝난 뒤에 끈다
             if (settingsDirty) UserSettings.Save();
             if (!quitCheckpointSaved && selfTestMode == null && autoSaver != null && autoSaver.Enabled && session != null && session.CanCapture)
                 autoSaver.SaveNow();
@@ -727,7 +728,8 @@ namespace Bushfire
         private void SaveAndReturnToTitle()
         {
             // 판 도중이면 Capture가 null이라 저장하지 않는다 — 마지막 자동 저장이 그대로 남는다(메뉴 문구가 그렇게 말한다).
-            // 저장하려 했는데 실패했으면 나가지 않는다 — 토스트가 이유를 보인다.
+            // 저장하려 했는데 실패했으면 나가지 않는다 — 토스트가 이유를 보인다. 진행 중인 백그라운드 저장은 먼저 끝낸다.
+            SaveService.WaitForBackgroundSaves();
             if (autoSaver.Enabled && session.CanCapture && !autoSaver.SaveNow())
                 return;
 
@@ -740,6 +742,7 @@ namespace Bushfire
         private void QuitGame()
         {
             if (settingsDirty && !CloseSettings()) return;
+            SaveService.WaitForBackgroundSaves();
             if (autoSaver != null && autoSaver.Enabled && session != null && session.CanCapture)
             {
                 if (!autoSaver.SaveNow()) return;

@@ -7,6 +7,7 @@ Windows 자체 검사 회귀 — 플레이어를 항목마다 하나씩 띄워 s
 픽스처 폴더에 미리 둘 것:
   garagefixture\save.json   — 에디터 배치 `Bushfire.EditorTools.ShellProbes.VerifyGarageStage -checksavedir <폴더>\garagefixture`
   winterfixture\save.json · settings.json — 플레이어 `-m3launch winter -m1savedir <폴더>\winterfixture -m3launchcheck <파일>` (check 파일이 생기면 닫는다)
+  year6fixture\save.json   — 연차 6 여름 발화 대기 저장. 실행기 빌드의 IgnitionCheck\armed.json을 그대로 복사한다(autosave-frame)
 주의:
   - 게임 설정(settings.json)이 명령줄 해상도를 덮는다(기본 전체 화면). 그래서 항목마다 창 모드 · 크기를 settings.json에 먼저 적는다.
   - receipt-ui · title-ready는 같은 폴더의 click_receipt_ui.ps1이 실제 마우스(SendInput)로 버튼을 누른다 — 도는 동안 마우스를 건드리지 말 것.
@@ -57,7 +58,9 @@ $entries = @(
   'winter-guide,1920x1080,winter-guide-1920x1080,',
   'wargame-survey,1920x1080,wargame-survey,',
   'receipt-ui,1440x900,receipt-ui,',
-  'title-ready,1440x900,title-ready,'
+  'title-ready,1440x900,title-ready,',
+  'autosave-frame,1440x900,autosave-frame,',
+  'save-interrupt,1440x900,save-interrupt,'
 )
 New-Item -ItemType Directory -Force $Out | Out-Null
 $summary = Join-Path $Out 'summary.csv'
@@ -70,6 +73,7 @@ foreach ($e in $entries) {
   if ($m -ne 'read') { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $dir | Out-Null }
   $fixtures = $Fixtures
   if ($m -like 'garage-camera' -or $m -like 'garage-reopen') { Copy-Item "$fixtures\garagefixture\save.json" $dir }
+  if ($m -eq 'autosave-frame') { Copy-Item "$fixtures\year6fixture\save.json" $dir }
   if ($m -eq 'm3-shots') { Copy-Item "$fixtures\winterfixture\save.json", "$fixtures\winterfixture\settings.json" $dir }
   # 게임 설정(settings.json)이 명령줄 해상도를 덮는다(기본 전체 화면) — 창 모드와 크기를 미리 적는다.
   $set = Join-Path $dir 'settings.json'
@@ -86,6 +90,15 @@ foreach ($e in $entries) {
     if ($m -eq 'receipt-ui') { $clickArgs += @('-ReadyFile', (Join-Path $dir 'receipt_ui_ready.txt')) }
     else { $clickArgs += @('-ReadyFile', (Join-Path $dir 'title_ready.txt'), '-Steps', 'early,ready') }
     $clicker = Start-Process powershell -ArgumentList $clickArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $dir 'clicker.txt')
+  }
+  if ($m -eq 'save-interrupt') {
+    # 첫 실행: 백그라운드 저장이 임시 파일을 절반 쓰면 신호 파일을 남긴다 → 강제 종료 → 같은 모드로 다시 띄워 기존 저장을 본다.
+    $signal = Join-Path $dir 'save_interrupt_ready.txt'
+    $limit = (Get-Date).AddSeconds(120)
+    while (-not (Test-Path $signal) -and -not $p.HasExited -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 200 }
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
+    Copy-Item (Join-Path $dir "Player-$m.log") (Join-Path $dir "Player-$m-killed.log") -Force -ErrorAction SilentlyContinue
+    $p = Start-Process (Join-Path $Build 'ProjectBushfire.exe') -ArgumentList $argList -PassThru
   }
   $timeout = if ($m -eq 'wargame-survey') { 2400000 } else { 1200000 }
   if (-not $p.WaitForExit($timeout)) { Stop-Process -Id $p.Id -Force; $code = 'TIMEOUT' } else { $code = $p.ExitCode }
