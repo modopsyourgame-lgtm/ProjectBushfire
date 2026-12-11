@@ -17451,7 +17451,7 @@ namespace Bushfire.EditorTools
                 for (int f = 0; f < fracs.Length; f++) { byFrac[f] = new List<float>(); byFracIn[f] = new List<float>(); byFracOut[f] = new List<float>(); }
                 var f480 = new List<float>(); var fpk = new List<float>(); var fS = new List<float>();
                 var f480In = new List<float>(); var f480Out = new List<float>();
-                float kFast = -1f, kSlow = -1f, tFast = float.MaxValue, tSlow = -1f;   // 잡힌 판 중 가장 빠른 · 가장 느린 판의 T10 계수
+                float tFast = float.MaxValue, tSlow = -1f;   // 잡힌 판 중 가장 빠른 · 가장 느린 판의 통제 시각
                 var fastSlow = new float[fracs.Length, 2];
                 for (int i = 0; i < n; i++)
                 {

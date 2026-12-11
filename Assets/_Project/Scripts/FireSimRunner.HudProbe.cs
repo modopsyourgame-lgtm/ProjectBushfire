@@ -171,7 +171,9 @@ namespace Bushfire
             }
             Set("auditHudText", false);
 
-            check(UnitModels.EquipmentPreviewAzimuthDegrees is >= 20f and <= 60f && UnitModels.EquipmentPreviewElevationDegrees is >= 20f and <= 40f,
+            // 상수라 패턴으로 쓰면 컴파일러가 「늘 참」 경고를 낸다 — 지역 변수로 받아 같은 범위를 본다(상수를 바꾸는 날 이 검사가 잡는다).
+            float azimuth = UnitModels.EquipmentPreviewAzimuthDegrees, elevation = UnitModels.EquipmentPreviewElevationDegrees;
+            check(azimuth >= 20f && azimuth <= 60f && elevation >= 20f && elevation <= 40f,
                 $"⑥ 장비 그림 카메라 — 앞에서 오른쪽 {UnitModels.EquipmentPreviewAzimuthDegrees}° · 위로 {UnitModels.EquipmentPreviewElevationDegrees}° (정면 0°·옆 90°·위 90° 사이)");
             object models = gridRenderer.UnitModels;
             MethodInfo preview = models.GetType().GetMethod("EquipmentThumbnail");
