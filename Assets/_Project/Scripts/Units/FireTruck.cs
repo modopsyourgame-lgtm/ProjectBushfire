@@ -237,7 +237,7 @@ namespace Bushfire.Units
             // 자동 후퇴가 없으므로 소방차는 뺄 때까지 그 자리에 있다. 어느 상태에서
             // 죽었는지는 여전히 원인을 가르는 단서다 — 급수 왕복 중이면 배치가 아니라
             // 급수 지점 위치가 문제다.
-            Debug.LogError($"[소실] {Name} 화재에 갇혀 소실. " +
+            Debug.Log($"[소실] {Name} 화재에 갇혀 소실. " +
                            $"모드={mode} 활동={Activity} 위험도={Danger:F0} " +
                            $"위협반경={ThreatRadius:F1} 물={Water:F0}L");
             Activity = TruckActivity.Idle;

@@ -9,6 +9,11 @@ namespace Bushfire
     public partial class FireSimRunner
     {
         private bool receiptDetails;
+        /// <summary>
+        /// 「세부 정보」 버튼이 마지막으로 그려진 자리(화면 픽셀 · 왼쪽 위 원점). 자체 검사 <c>receipt-ui</c>가 바깥 클릭 도구
+        /// (<c>tools/click_receipt_ui.ps1</c>)에 넘긴다 — 펼치면 영수증이 커져 버튼이 움직이므로 상수로 적을 수 없다. 게임 동작에는 안 쓴다.
+        /// </summary>
+        private Rect receiptToggleScreenRect;
         private int receiptMissionIndex = -1;
         private Mission receiptMission;
         private GUIStyle receiptPaper, receiptLabel, receiptNumber, receiptSmall, receiptButton;
@@ -479,6 +484,12 @@ namespace Bushfire
             {
                 receiptDetails = !receiptDetails;
                 GUIUtility.ExitGUI();
+            }
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect toggle = GUILayoutUtility.GetLastRect();
+                Vector2 min = GUIUtility.GUIToScreenPoint(toggle.min), max = GUIUtility.GUIToScreenPoint(toggle.max);
+                receiptToggleScreenRect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
             }
             if (receiptDetails)
             {

@@ -84,6 +84,7 @@ namespace Bushfire
             ApplyCommandLineOverrides();
             SelfTestPrepare();   // -m1selftest가 있을 때만: 계절 · 판을 메모리 안에서 줄인다
             UserSettings.Load().Apply();
+            SelfTestApplyCommandLineScreen();   // -m1selftest + -screen-width/-height면 명령행 해상도(창)가 설정을 이긴다
             PerformancePrepare();
         }
 

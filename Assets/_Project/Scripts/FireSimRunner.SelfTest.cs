@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -70,6 +71,21 @@ namespace Bushfire
             SetPrivate(config, "summerGameMinutes", 60f);
             SetPrivate(config, "winterGameMinutes", 30f);
             SetPrivate(config, "missionLimitGameHours", 0.1f);
+        }
+
+        /// <summary>
+        /// 자체 검사가 <c>-screen-width</c> · <c>-screen-height</c>를 받았으면 그 크기의 창으로 띄운다. 설정 파일(<c>settings.json</c>)이
+        /// 없으면 기본이 전체 화면이라 명령행 해상도가 조용히 무시되고, 검사가 의도와 다른 해상도로 돈다(2026-12-11 M3 정리에서 겪음).
+        /// 평소 실행(검사 아님)은 여전히 사용자 설정을 따른다.
+        /// </summary>
+        private void SelfTestApplyCommandLineScreen()
+        {
+            if (selfTestMode == null || Application.isEditor || Application.isBatchMode) return;
+            if (!int.TryParse(CommandLineValue("-screen-width"), out int width) ||
+                !int.TryParse(CommandLineValue("-screen-height"), out int height) ||
+                width < 320 || height < 240) return;
+            Screen.SetResolution(width, height, FullScreenMode.Windowed);
+            Debug.Log($"[자체 검사] 명령행 해상도 {width}x{height} 창 — 설정 파일의 화면 모드보다 우선");
         }
 
         private static void SetPrivate(object target, string field, object value)
@@ -1080,9 +1096,15 @@ namespace Bushfire
                 yield return Shot("04_report");
                 if (selfTestMode == "receipt-ui")
                 {
-                    File.WriteAllText(Path.Combine(SaveService.Directory, "receipt_ui_ready.txt"), "expand then collapse");
+                    // 바깥 클릭 도구(tools/click_receipt_ui.ps1)가 읽는다: 「단계 x y 폭 높이」(창 안 픽셀 · 왼쪽 위 원점).
+                    string ready = Path.Combine(SaveService.Directory, "receipt_ui_ready.txt");
+                    string ToggleLine(string step) => string.Format(CultureInfo.InvariantCulture, "{0} {1:F0} {2:F0} {3:F0} {4:F0}", step,
+                        receiptToggleScreenRect.x, receiptToggleScreenRect.y, receiptToggleScreenRect.width, receiptToggleScreenRect.height);
+                    File.WriteAllText(ready, ToggleLine("expand"));
                     while (!receiptDetails && Time.realtimeSinceStartup < deadline) yield return null;
                     log.AppendLine(receiptDetails ? "  ✔ 실제 버튼으로 영수증 펼침" : "  ✘ 영수증 펼침 대기 시간 초과");
+                    yield return null; yield return null;   // 펼친 영수증의 버튼 자리가 그려진 뒤
+                    File.WriteAllText(ready, ToggleLine("collapse"));
                     while (receiptDetails && Time.realtimeSinceStartup < deadline) yield return null;
                     log.AppendLine(!receiptDetails ? "  ✔ 실제 버튼으로 영수증 접음" : "  ✘ 영수증 접기 대기 시간 초과");
                 }

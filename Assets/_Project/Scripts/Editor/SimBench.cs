@@ -19425,7 +19425,7 @@ namespace Bushfire.EditorTools
         {
             var report = new StringBuilder();
             report.AppendLine("[화재 대장] 발화 셀·연료·비화 계보·화재별 통제");
-            report.AppendLine("  판정은 아래 검산(✔/✘)과 종료 코드로만 한다. 소방차 소실 같은 게임 사건 로그(오류 수준 [소실] 줄 포함)는");
+            report.AppendLine("  판정은 아래 검산(✔/✘)과 종료 코드로만 한다. 소방차 소실 같은 게임 사건 로그([소실] 줄 — 2026-12-11 전에는 오류 수준이었다)는");
             report.AppendLine("  정상 동작이라 판정에 안 들어간다 — 소실 대수는 참고로 적는다.");
             report.AppendLine();
 

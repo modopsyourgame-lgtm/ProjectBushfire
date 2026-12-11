@@ -306,6 +306,12 @@ namespace Bushfire.Diagnostics
         public const string LogFilePattern = "long-frames-*.log";
 
         /// <summary>
+        /// 기록 파일 하나의 크기 상한(바이트). 파일 수(<see cref="KeepLogFiles"/>)만 묶여 있어 긴 프레임이 끝없이 나는 실행에서는 파일 하나가
+        /// 한없이 커질 수 있었다(2026-12-11 M3 정리 판단 목록 9). 평소 실행의 기록은 수 KB다. 넘으면 한 줄로 알리고 그 실행은 더 쓰지 않는다.
+        /// </summary>
+        public const long MaxLogFileBytes = 8L * 1024 * 1024;
+
+        /// <summary>
         /// <paramref name="directory"/>의 기록 파일(<see cref="LogFilePattern"/>) 중 <paramref name="current"/>를 빼고 이름이 최신인
         /// <c>keep − 1</c>개만 남기고 지운다 — 이번 실행 파일과 합쳐 <paramref name="keep"/>개. 파일 이름이 UTC 시각으로 시작해 이름순이
         /// 곧 시간순이다. 다른 이름의 파일은 건드리지 않는다. 지운 수를 돌려준다. 지우다 실패한 파일은 다음 실행에 다시 본다.
@@ -336,15 +342,23 @@ namespace Bushfire.Diagnostics
             {
                 Interlocked.Exchange(ref writeError, e.Message);
             }
+            bool capped = false;
             using (queue)
             {
                 foreach (string line in queue.GetConsumingEnumerable())
                 {
+                    if (capped) continue;   // 상한에 닿은 뒤에는 대기열만 비운다
                     try
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(path));
                         using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                         using var file = new StreamWriter(stream, new UTF8Encoding(false));
+                        if (stream.Length >= MaxLogFileBytes)
+                        {
+                            capped = true;
+                            file.WriteLine($"# size cap {MaxLogFileBytes} bytes reached; later long frames of this run are not recorded.");
+                            continue;
+                        }
                         if (stream.Length == 0)
                             file.WriteLine("# EarlyUpdate-to-EarlyUpdate wall ms. Main-thread section times are inclusive; do not sum them. gcMs requires a main-thread GC.Collect timing sample and a same-frame generation-0 collection; unavailable means the collector duration is unknown.");
                         file.WriteLine(line);

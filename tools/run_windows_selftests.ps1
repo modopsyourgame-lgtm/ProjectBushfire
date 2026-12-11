@@ -9,7 +9,8 @@ Windows 자체 검사 회귀 — 플레이어를 항목마다 하나씩 띄워 s
   winterfixture\save.json · settings.json — 플레이어 `-m3launch winter -m1savedir <폴더>\winterfixture -m3launchcheck <파일>` (check 파일이 생기면 닫는다)
 주의:
   - 게임 설정(settings.json)이 명령줄 해상도를 덮는다(기본 전체 화면). 그래서 항목마다 창 모드 · 크기를 settings.json에 먼저 적는다.
-  - receipt-ui는 바깥에서 실제 버튼을 눌러 주는 드라이버가 필요해 여기 없다(창 메시지로는 눌리지 않았다).
+  - receipt-ui는 같은 폴더의 click_receipt_ui.ps1이 실제 마우스(SendInput)로 버튼을 누른다 — 도는 동안 마우스를 건드리지 말 것.
+    결과 폴더의 clicker.txt에 누른 좌표가 남는다. 자체 검사 모드는 명령줄 해상도가 설정 파일보다 우선한다(2026-12-11부터).
   - wargame-camera -camera180audit는 검사 안에서 세 해상도를 스스로 바꾼다.
 #>
 param([string]$Build, [string]$Out, [string]$Fixtures, [string]$Only = '')
@@ -54,7 +55,8 @@ $entries = @(
   'winter-guide,1280x720,winter-guide-1280x720,',
   'm3-tutorial,1920x1080,m3-tutorial-1920x1080,',
   'winter-guide,1920x1080,winter-guide-1920x1080,',
-  'wargame-survey,1920x1080,wargame-survey,'
+  'wargame-survey,1920x1080,wargame-survey,',
+  'receipt-ui,1440x900,receipt-ui,'
 )
 New-Item -ItemType Directory -Force $Out | Out-Null
 $summary = Join-Path $Out 'summary.csv'
@@ -77,8 +79,15 @@ foreach ($e in $entries) {
   if ($extra) { $argList += $extra }
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $p = Start-Process (Join-Path $Build 'ProjectBushfire.exe') -ArgumentList $argList -PassThru
+  $clicker = $null
+  if ($m -eq 'receipt-ui') {
+    $clickArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'click_receipt_ui.ps1'),
+      '-ProcessId', $p.Id, '-ReadyFile', (Join-Path $dir 'receipt_ui_ready.txt'))
+    $clicker = Start-Process powershell -ArgumentList $clickArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $dir 'clicker.txt')
+  }
   $timeout = if ($m -eq 'wargame-survey') { 2400000 } else { 1200000 }
   if (-not $p.WaitForExit($timeout)) { Stop-Process -Id $p.Id -Force; $code = 'TIMEOUT' } else { $code = $p.ExitCode }
+  if ($clicker -and -not $clicker.WaitForExit(30000)) { Stop-Process -Id $clicker.Id -Force }
   $result = Join-Path $dir 'selftest_result.txt'
   $text = if (Test-Path $result) { Get-Content $result -Raw -Encoding UTF8 } else { '' }
   if ($text) { Copy-Item $result (Join-Path $dir "result-$m.txt") -Force }
