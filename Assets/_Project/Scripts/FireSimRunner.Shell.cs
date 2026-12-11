@@ -323,6 +323,10 @@ namespace Bushfire
 
         // ── 타이틀 ─────────────────────────────────────────────────
 
+        /// <summary>타이틀 「새 게임」 버튼이 마지막으로 그려진 자리(화면 픽셀) · 「준비 중…」이 보였나 — 자체 검사 <c>title-ready</c>가 읽는다.</summary>
+        private Rect titleNewGameScreenRect;
+        private bool titleReadyNoticeShown;
+
         private void DrawTitle(Vector2 view)
         {
             const float width = 560f, height = 520f;
@@ -342,18 +346,31 @@ namespace Bushfire
                 return;
             }
 
+            // 글자 미리 그리기(GlyphWarmup)가 끝날 때까지 새 게임 · 이어하기를 잠근다 — 끝나기 전에 시작하면 남은 글자가 첫 프레임에 몰린다
+            // (2026-12-11 사용자 결정 · M3 정리 판단 목록 3). 설정 · 종료는 막지 않는다.
+            bool glyphsReady = HudGlyphsWarm;
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && glyphsReady;
             if (GUILayout.Button("새 게임", shButton, GUILayout.Height(52f)))
             {
                 // 파일이 있으면(읽을 수 있든 없든) 덮어쓰기 전에 한 번 묻는다. 더 새로운 빌드의 저장이면 특히.
                 if (SaveService.Exists) confirmNewGame = true;
                 else StartNewGame();
             }
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect button = GUILayoutUtility.GetLastRect();
+                Vector2 min = GUIUtility.GUIToScreenPoint(button.min), max = GUIUtility.GUIToScreenPoint(button.max);
+                titleNewGameScreenRect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+                titleReadyNoticeShown = !glyphsReady;
+            }
 
             GUILayout.Space(8f);
-            bool wasEnabled = GUI.enabled;
-            GUI.enabled = titleSave.Ok;
+            GUI.enabled = wasEnabled && glyphsReady && titleSave.Ok;
             if (GUILayout.Button("이어하기", shButton, GUILayout.Height(52f))) ContinueGame();
             GUI.enabled = wasEnabled;
+            // 「준비 중…」 줄은 끝난 뒤에도 빈 줄로 자리를 지킨다 — 사라질 때 아래 버튼(설정 · 종료)이 위로 밀려 잘못 눌리지 않게.
+            GUILayout.Label(glyphsReady ? " " : "준비 중…", shSmall);
             GUILayout.Label(DescribeTitleSave(), shSmall);
 
             GUILayout.Space(8f);
