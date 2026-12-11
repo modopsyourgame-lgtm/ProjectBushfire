@@ -35,7 +35,7 @@
 
 ## 1. 지금 상태 (2026-12-12 · 갱신하는 칸)
 
-- **M3 정리 끝 · 성능 여유 4건 처리 — 브랜치 `claude/perf-margin` (Claude Code), PR_LINK로 올림(머지는 사람).** 2026-12-11 사용자가 `04-Summer2Fires` 8배속 장시간 플레이에서 멈칫이 없다고 확인했고, M3 정리 5절에 남은 넷을 정한 대로 처리했다 —
+- **M3 정리 끝 · 성능 여유 4건 처리 — 브랜치 `claude/perf-margin` (Claude Code), [PR #20](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/20)로 올림(머지는 사람).** 2026-12-11 사용자가 `04-Summer2Fires` 8배속 장시간 플레이에서 멈칫이 없다고 확인했고, M3 정리 5절에 남은 넷을 정한 대로 처리했다 —
   영수증 보관함 최근 200개 · 타이틀 「준비 중…」과 새 게임 · 이어하기 잠금(첫 플레이 프레임 54~65 → 약 12ms) · 자동 저장 백그라운드(연차 6 자동 저장 프레임 최장 19~25ms) · 정산 뒤 지형 재구성을 다음 두 프레임으로(8배속 정산 · 확정 최장 45.31 → 20.74~25.37ms). 시뮬 결과는 main과 같다. [M3 정리 7절](M3_CLEANUP.md#7-성능-여유-4건-2026-12-12--브랜치-claudeperf-margin)
 - **다음** — 사용자: PR 머지와 확인 둘(9절 맨 위 — 「준비 중…」이 거슬리지 않는지, 6년 차 8배속 자동 저장 때 멈칫이 있는지 · 실행기 `Builds/WindowsPerfMargin_6000.3.21/05-Year6Autosave.cmd`). 그다음 M4(사운드 · UI 다듬기) 범위 확인.
 - 검사 도구 — Windows 회귀 `tools/run_windows_selftests.ps1`(44개, `receipt-ui` · `title-ready`는 `tools/click_receipt_ui.ps1`이 실제 마우스로 누른다 — 도는 동안 마우스를 건드리지 말 것) · 디스크 정리 `tools/clean_artifacts.ps1`(2절).
@@ -362,7 +362,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-12 | Claude Code | 성능 여유 4건 — 영수증 200개 · 타이틀 「준비 중…」 잠금 · 자동 저장 백그라운드 · 정산 뒤 지형 재구성 분산. 새 검사 `title-ready` · `autosave-frame` · `save-interrupt` · 정산 미룸 확인(고치기 전 코드에서 실패 확인), 6년 차 자동 저장 실행기, `wargame-camera` 검사 고침. 에디터 20 · Windows 44/44 · main 대비 셀 동일 · 자연 발화 5회 최장 34.51ms. | `0ad5ea1` · `310bde2` · `6f0cf3e` · `a2e7c05` · `ee34e48` · `af31fc1` · PR_LINK · [M3 정리 7절](M3_CLEANUP.md#7-성능-여유-4건-2026-12-12--브랜치-claudeperf-margin) | 사용자: 머지 · 「준비 중…」 · 6년 차 자동 저장 확인 | — |
+| 2026-12-12 | Claude Code | 성능 여유 4건 — 영수증 200개 · 타이틀 「준비 중…」 잠금 · 자동 저장 백그라운드 · 정산 뒤 지형 재구성 분산. 새 검사 `title-ready` · `autosave-frame` · `save-interrupt` · 정산 미룸 확인(고치기 전 코드에서 실패 확인), 6년 차 자동 저장 실행기, `wargame-camera` 검사 고침. 에디터 20 · Windows 44/44 · main 대비 셀 동일 · 자연 발화 5회 최장 34.51ms. | `0ad5ea1` · `310bde2` · `6f0cf3e` · `a2e7c05` · `ee34e48` · `af31fc1` · [PR #20](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/20) · [M3 정리 7절](M3_CLEANUP.md#7-성능-여유-4건-2026-12-12--브랜치-claudeperf-margin) | 사용자: 머지 · 「준비 중…」 · 6년 차 자동 저장 확인 | — |
 | 2026-12-11 | Claude Code | M3 정리 4단계 — 판단 목록 처리(`[소실]` 일반 로그 · 자체 검사 해상도 · 긴 프레임 파일 상한 · `receipt-ui` SendInput 도구 · Logs/Builds 19.5GB 정리와 정리 스크립트), 역할 문서, 2년 차 8배속 실행기. 에디터 관련 검사 · Windows 41/41 · main 대비 셀 동일. | `c618803` · `567caaf` · [PR #19](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/19) · [M3 정리 6절](M3_CLEANUP.md#6-사용자-판단과-4단계-2026-12-11) | 사용자: 머지 · 8배속 장시간 확인 | — |
 | 2026-12-11 | Claude Code | M3 정리 1~3단계. 정산 검사 168ms → 첫 프레임만 54~65ms(정산·확정 최장 41.88~44.61ms, 발화 5회 최장 45.29ms), 화재 대장 검사가 게임 사건 로그로 실패하던 것을 고치고 변조 검사 추가, 에디터 72 · Windows 40 통과 · main 대비 셀 동일. | `17f3446` · `a2d8922` · 점검 커밋 · 미푸시 · [M3 정리](M3_CLEANUP.md) | 사용자: 4단계 지시 · 판단 목록 · 푸시 여부 | 첫 프레임 50ms 기준 미달 |
 | 2026-12-11 | Codex | M3 후속 10단계와 실행기 3개를 마쳤다. Windows 자연 발화 5회 최장 23.566ms, 정산·확정 6회 최장 40.22ms, 180° 클릭 세 해상도 각각 25/25, 벤치 경로 및 마을 교통의 셀 동일성을 확인했다. | [`codex/m3-followup` 비교](https://github.com/modopsyourgame-lgtm/ProjectBushfire/compare/main...codex%2Fm3-followup) · [최종 검사](M3_FOLLOWUP.md#10-최종-검사와-실행기) | 사용자 9절 플레이 확인 후 PR 준비·머지 | — |
