@@ -6,9 +6,12 @@ receipt-ui 자체 검사용 실제 마우스 클릭 도구 — Windows SendInput
 
 플레이어(-m1selftest receipt-ui)가 ReadyFile에 「expand x y 폭 높이」를 쓰면 그 버튼 가운데를 누르고, 「collapse …」로 바뀌면 다시 누른다
 (좌표는 창 안 픽셀 · 왼쪽 위 원점 — 펼치면 영수증이 커져 버튼이 움직이므로 게임이 매번 적는다).
-실제 커서를 움직이므로 도는 동안 마우스를 건드리지 말 것. 끝나면 커서를 원래 자리로 돌린다. 종료 코드 0 = 두 번 다 눌렀다.
+실제 커서를 움직이므로 도는 동안 마우스를 건드리지 말 것. 끝나면 커서를 원래 자리로 돌린다. 종료 코드 0 = 단계마다 다 눌렀다.
+다른 자체 검사도 같은 방식으로 쓴다 — -Steps로 단계 이름을 준다(2026-12-11: title-ready는 -Steps early,ready -ReadyFile …\title_ready.txt).
 #>
-param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][string]$ReadyFile, [int]$TimeoutSeconds = 300)
+param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][string]$ReadyFile, [int]$TimeoutSeconds = 300,
+  [string[]]$Steps = @('expand', 'collapse'))
+$Steps = @($Steps | ForEach-Object { $_ -split ',' } | Where-Object { $_ })   # -File로 부르면 쉼표 목록이 문자열 하나로 온다
 
 Add-Type @"
 using System;
@@ -60,7 +63,7 @@ $saved = New-Object ReceiptClicker+POINT
 [ReceiptClicker]::GetCursorPos([ref]$saved) | Out-Null
 $exit = 0
 try {
-  foreach ($step in 'expand', 'collapse') {
+  foreach ($step in $Steps) {
     $rect = Wait-Step $step
     $player = Get-Process -Id $ProcessId
     $player.Refresh()

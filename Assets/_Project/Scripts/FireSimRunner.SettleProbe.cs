@@ -60,6 +60,10 @@ namespace Bushfire
                 while (recent.Count > 2) recent.Dequeue();
             }
             int frameIndex = 0;
+            // 정산한 틱이 다음 불을 세울 때 지형 재구성은 정산 프레임 밖으로 미뤄 두 프레임에 나눠 한다(2026-12-11) — 정산마다 미뤘는지 · 몇 프레임에 끝났는지
+            var terrainDeferred = new List<bool>();
+            var terrainFrames = new List<int>();
+            int terrainCounting = -1, terrainCount = 0;
             LongFrameRecorder.FrameCompleted += OnFrame;
             try
             {
@@ -78,6 +82,11 @@ namespace Bushfire
                     double ms = clock.Elapsed.TotalMilliseconds;
 
                     frameIndex++;
+                    if (terrainCounting >= 0)
+                    {
+                        terrainCount++;
+                        if (!gridRenderer.TerrainRebuildPending) { terrainFrames[terrainCounting] = terrainCount; terrainCounting = -1; }
+                    }
                     bool settled = mission.LastSettlement != last && mission.LastSettlement != null;
                     bool confirmed = unconfirmed.Exists(x => x.Confirmed);
                     bool ignited = phase != MissionPhase.Active && mission.Phase == MissionPhase.Active;
@@ -86,6 +95,9 @@ namespace Bushfire
                         FireSettlement made = mission.LastSettlement;
                         settlements.Add(made);
                         settleMs.Add(ms);
+                        terrainDeferred.Add(gridRenderer.TerrainRebuildPending);
+                        terrainFrames.Add(-1);
+                        if (gridRenderer.TerrainRebuildPending) { terrainCounting = terrainFrames.Count - 1; terrainCount = 0; }
                         pendingSettle = settleDetail.Count;
                         settleDetail.Add("기록기 직전 " + string.Join(" | ", recent));
                         var receipt = incidentReceipts.Count > 0 ? incidentReceipts[incidentReceipts.Count - 1] : null;
@@ -123,6 +135,8 @@ namespace Bushfire
             }
             finally { LongFrameRecorder.FrameCompleted -= OnFrame; }
             foreach (string slow in slowOthers) check(true, "정산 · 확정 밖 50ms 넘는 프레임(참고): " + slow);
+            check(terrainDeferred.Count > 0 && !terrainDeferred.Contains(false) && !terrainFrames.Exists(n => n < 1 || n > 3),
+                  $"정산 프레임은 지형 재구성을 미루고 다음 프레임부터 나눠 끝낸다 — 늦춘 정산 {terrainDeferred.FindAll(x => x).Count}/{terrainDeferred.Count} · 끝낸 프레임 수 {string.Join(",", terrainFrames)}");
 
             other.Sort();
             double median = other.Count > 0 ? other[other.Count / 2] : 0, otherMax = other.Count > 0 ? other[other.Count - 1] : 0;

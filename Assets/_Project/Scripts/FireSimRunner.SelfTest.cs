@@ -201,6 +201,27 @@ namespace Bushfire
             yield return null;
             yield return null;   // 첫 프레임들이 오류 없이 지나는지(렌더러 · 입력)
 
+            if (selfTestMode == "autosave-frame")
+            {
+                yield return VerifyAutosaveFrame(Check, log);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "save-interrupt")
+            {
+                yield return VerifySaveInterrupt(Check, log);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
+            if (selfTestMode == "title-ready")
+            {
+                yield return VerifyTitleReady(Check, log);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "settle-freeze")
             {
                 yield return VerifySettleFreeze(Check);
@@ -635,6 +656,20 @@ namespace Bushfire
                 opened = (int)GetType().GetField("selectedReceipt", flags).GetValue(this) == 0;
             }
             check(lifetime && visible && expired && opened && messages.Count == 1, "8초 뒤 알림만 사라지고 보관함에서 영수증을 연다");
+
+            // 보관함 상한(2026-12-11 결정 · 200개): 201번째가 들어오면 가장 오래된 것(위에서 연 영수증)이 빠진다.
+            object oldest = incidentReceipts.Count > 0 ? incidentReceipts[0] : null;
+            while (incidentReceipts.Count < 200) PublishIncidentReceipt();
+            object secondOldest = incidentReceipts[1];
+            int unreadAt200 = unreadReceipts;
+            bool fullAt200 = incidentReceipts.Count == 200 && ReferenceEquals(incidentReceipts[0], oldest);
+            PublishIncidentReceipt();   // 201번째
+            int unreadCounted = 0;
+            foreach (IncidentReceipt entry in incidentReceipts) if (!entry.Read) unreadCounted++;
+            check(fullAt200 && incidentReceipts.Count == 200 && !incidentReceipts.Contains((IncidentReceipt)oldest) &&
+                  ReferenceEquals(incidentReceipts[0], secondOldest) && selectedReceipt == -1 && unreadReceipts == unreadAt200 + 1 &&
+                  unreadReceipts == unreadCounted,
+                  $"보관함은 영수증 200개까지 — 201번째가 들어오면 가장 오래된 것이 빠진다 (보관 {incidentReceipts.Count} · 안 읽음 {unreadReceipts})");
 
             StartNewGame();
             EnterFirstFire();
