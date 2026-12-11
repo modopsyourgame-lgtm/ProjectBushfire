@@ -51,6 +51,8 @@ namespace Bushfire
             public readonly string Difficulty;
             private readonly double publishedVisibleUntil;
             public bool Read;
+            /// <summary>알림 카드를 눌러 치웠다 — 보관함에는 남는다.</summary>
+            public bool Dismissed;
 
             /// <summary>수익 계수(방치 계산)를 아직 모른다 — 획득 · 순이익 · 최종 · 누적 포인트는 「계산 중」으로 보인다.</summary>
             public bool Pending => Settlement != null && !Settlement.Confirmed;
@@ -78,6 +80,7 @@ namespace Bushfire
             {
                 get
                 {
+                    if (Dismissed) return 0d;
                     if (Pending) return double.PositiveInfinity;
                     if (Settlement != null && Settlement.WaitedForShadow)
                     {
@@ -196,7 +199,8 @@ namespace Bushfire
         {
             float width = Mathf.Min(530f, Screen.width - 24f);
             float bottom = UsesFieldHud ? HudBottomHeight + 8f : 12f;
-            return new Rect(Screen.width - width - 12f, 48f, width, Mathf.Max(0f, Screen.height - 48f - bottom));
+            float top = UsesFieldHud ? HudTopHeight + 8f : 48f;
+            return new Rect(Screen.width - width - 12f, top, width, Mathf.Max(0f, Screen.height - top - bottom));
         }
 
         private bool BlocksIncidentHudPointer(Vector2 gui)
@@ -204,6 +208,13 @@ namespace Bushfire
             if (!ContinuousIncidentPlay) return false;
             if (MessageButtonRect().Contains(gui)) return true;
             if (messageArchiveOpen) return MessageArchiveRect().Contains(gui);
+            if (UsesFieldHud)
+            {
+                IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+                for (int slot = 0; slot < alerts.Count; slot++)
+                    if (UiAlertRect(slot).Contains(gui)) return true;
+                return false;
+            }
             double now = Time.realtimeSinceStartupAsDouble;
             int receipts = VisibleReceiptCount(now);
             int visible = receipts + (UsesFieldHud ? VisibleNoticeCount(now) : 0);
@@ -256,37 +267,7 @@ namespace Bushfire
         {
             if (!messageArchiveOpen)
             {
-                double now = Time.realtimeSinceStartupAsDouble;
-                int receipts = VisibleReceiptCount(now), notices = VisibleNoticeCount(now);
-                for (int slot = 0; slot < receipts + notices; slot++)
-                {
-                    Rect rect = FieldToastRect(slot, receipts);
-                    if (rect.yMax > HudBottomRect.yMin) break;
-                    if (slot < receipts)
-                    {
-                        int index = incidentReceipts.Count - 1 - slot;
-                        var lines = ReceiptLines(incidentReceipts[index]);
-                        DrawFlat(rect, HudPaperColor);
-                        if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
-                        {
-                            CloseShop();
-                            OpenIncidentReceipt(index);
-                        }
-                        Rect body = HudInset(rect, 5f);
-                        DrawInkValue(body, 0, "획득", lines.earned);
-                        DrawInkValue(body, 21f, "지출", lines.expense);
-                        DrawInkValue(body, 42f, "순이익", lines.net, ReceiptNetColorOf(incidentReceipts[index]));
-                    }
-                    else
-                    {
-                        PlacementNotice notice = VisibleNoticeAt(slot - receipts);
-                        HudBackground(rect);
-                        DrawFrame(rect, HudPlacedFrameColor, 1f);
-                        if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) OpenPlacementNotice(notice);
-                        if (notice.IsTip) GUI.Label(HudInset(rect, 6f), notice.Text, hudWrappedLabel);
-                        else HudLabel(HudInset(rect, 6f), notice.Text);
-                    }
-                }
+                if (!shopOpen) DrawUiAlerts();
                 return;
             }
 

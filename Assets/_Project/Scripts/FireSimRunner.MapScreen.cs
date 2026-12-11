@@ -93,7 +93,8 @@ namespace Bushfire
                 if (Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText)) labelObstacles.Add(HudShellNoticeRect);
             }
             if (ManagingStations) labelObstacles.Add(ShopPanelRect(true));
-            if (ContinuousIncidentPlay && !messageArchiveOpen)
+            if (ContinuousIncidentPlay && !messageArchiveOpen && UsesFieldHud) labelObstacles.Add(UiAlertColumn());
+            else if (ContinuousIncidentPlay && !messageArchiveOpen)
             {
                 double now = Time.realtimeSinceStartupAsDouble;
                 int receipts = VisibleReceiptCount(now);
@@ -106,15 +107,19 @@ namespace Bushfire
                 }
             }
 
-            int alerts = Time.unscaledTime - lastSpotFireTime < spotFireAlertSeconds && lastSpotFireMessage != null ? 1 : 0;
-            foreach (Unit unit in unitManager.Units) if (unit.LevelOf(config) != DangerLevel.Safe) alerts++;
-            dangerNoticeRect = alerts == 0 ? default : ReserveScreenRect(
-                new Rect((Screen.width - 520f) * .5f, 12f, 520f, 26f * alerts + 14f), area);
-            ignitionNoticeRect = mission.Phase == MissionPhase.Active &&
-                (mission.ElapsedGameMinutes <= ignitionAlertGameMinutes || TutorialIgnitionAlert)
-                ? ReserveScreenRect(TutorialIgnitionAlert
-                    ? new Rect(area.xMax - 312f, HudTopHeight + 8f, 300f, 52f)
-                    : new Rect((Screen.width - 380f) * .5f, 92f, 380f, 52f), area) : default;
+            if (UsesFieldHud) dangerNoticeRect = default;   // 위험 · 발화 알림은 알림 카드(UiAlerts)가 대신한다 — ignitionNoticeRect는 카드를 그릴 때 정한다
+            else
+            {
+                int alerts = Time.unscaledTime - lastSpotFireTime < spotFireAlertSeconds && lastSpotFireMessage != null ? 1 : 0;
+                foreach (Unit unit in unitManager.Units) if (unit.LevelOf(config) != DangerLevel.Safe) alerts++;
+                dangerNoticeRect = alerts == 0 ? default : ReserveScreenRect(
+                    new Rect((Screen.width - 520f) * .5f, 12f, 520f, 26f * alerts + 14f), area);
+                ignitionNoticeRect = mission.Phase == MissionPhase.Active &&
+                    (mission.ElapsedGameMinutes <= ignitionAlertGameMinutes || TutorialIgnitionAlert)
+                    ? ReserveScreenRect(TutorialIgnitionAlert
+                        ? new Rect(area.xMax - 312f, HudTopHeight + 8f, 300f, 52f)
+                        : new Rect((Screen.width - 380f) * .5f, 92f, 380f, 52f), area) : default;
+            }
             LayoutUnitIcons(area);
             AddStationLabel(unitManager.Station, StoredStationLabelWidth, area);
             if (ShowsExistingStationSites)

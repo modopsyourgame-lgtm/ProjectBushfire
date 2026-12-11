@@ -44,6 +44,8 @@ namespace Bushfire
             for (int i = 0; i < 40; i++) TickOnce(config.TickInterval);
             var trucks = unitManager.Trucks.Where(t => !t.Lost).Take(2).ToList();
             foreach (FireTruck truck in trucks) unitManager.ToggleSelection(truck);
+            if (trucks.Count > 0) trucks[0].DrainForTest();
+            PublishPlacementNotice(0, new List<string> { "소방차 2대" });
             CenterCameraOn(mission.IgnitionCell);
             paused = true;
             yield return new WaitForSecondsRealtime(.5f);

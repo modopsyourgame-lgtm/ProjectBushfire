@@ -793,6 +793,7 @@ namespace Bushfire
                 lastSpotFireMessage = $"비화 발생 — ({spotFire.cell.x},{spotFire.cell.y}) " +
                                       $"{meters:F0}m 앞";
                 lastSpotFireTime = Time.unscaledTime;
+                lastSpotFireCell = spotFire.cell;
                 Debug.LogWarning($"[비화] {lastSpotFireMessage}");
             }
         }
@@ -1035,6 +1036,7 @@ namespace Bushfire
         /// </summary>
         private void DrawIgnitionAlert()
         {
+            if (UsesFieldHud) return;   // 현장 HUD는 오른쪽 위 알림 카드(DrawUiAlerts)가 맡는다
             if (mission.Phase != MissionPhase.Active) return;
             if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes && !TutorialIgnitionAlert) return;
 
@@ -2041,6 +2043,7 @@ namespace Bushfire
                         $"◎ 살수 조준 (유지) — {target}   좌클릭 연속 살수 · 우클릭/Esc 해제");
             }
 
+            if (UsesFieldHud) return;   // 위험 · 비화 경고는 알림 카드(DrawUiAlerts)로 옮겼다 — 조준 배너만 여기서 그린다
             List<Unit> endangered = unitManager.EndangeredUnits();
             bool hasSpotFire = Time.unscaledTime - lastSpotFireTime < spotFireAlertSeconds
                                && lastSpotFireMessage != null;
