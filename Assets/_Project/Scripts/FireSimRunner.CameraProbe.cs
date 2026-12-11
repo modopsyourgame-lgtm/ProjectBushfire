@@ -48,6 +48,14 @@ namespace Bushfire
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
             try
             {
+                // E/Q 회전은 직전 프레임 길이(unscaledDeltaTime)만큼 돈다. 자체 검사는 타이틀의 글자 미리 그리기가 끝나기 전에 새 게임을 시작해
+                // 새 게임 직후 1~2초짜리 프레임이 생길 수 있다 — 그 바로 뒤에 키를 누르면 한 번에 반 바퀴 넘게 돌아 각의 부호가 뒤집혀 읽힌다
+                // (2026-12-12 · main 빌드에서도 같은 실패). 보통 길이(0.1초 미만)의 프레임이 5번 이어진 뒤 잰다.
+                for (int wait = 0, calm = 0; wait < 600 && calm < 5; wait++)
+                {
+                    yield return null;
+                    calm = Time.unscaledDeltaTime < .1f ? calm + 1 : 0;
+                }
                 yield return GarageMouseFrame(mouse, new Vector2(Screen.width * .5f, Screen.height * .5f));
                 if (Array.IndexOf(Environment.GetCommandLineArgs(), "-camera180audit") >= 0)
                 {
