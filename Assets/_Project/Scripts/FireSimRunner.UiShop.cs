@@ -36,14 +36,17 @@ namespace Bushfire
             _ => EquipmentTab.Upgrades,
         };
 
-        private static Rect UiShopRect()
+        private Rect UiShopRect()
         {
             // 위쪽 바 아래에서 시작한다 — 안 그러면 작은 화면(1280×720)에서 창의 「닫기」가 위쪽 바의 「알림」 버튼과 겹쳐 눌린다.
-            float width = Mathf.Min(1180f, Screen.width - 40f);
+            // 안내 패널이 보이는 동안(첫 겨울 안내가 상점 탭을 가리킨다)은 패널 오른쪽으로 비킨다 — 안내가 상점 창 위에 겹쳐 그려지지 않게.
+            float left = (Screen.width - Mathf.Min(1180f, Screen.width - 40f)) * .5f;
+            if (GuidanceVisible) left = Mathf.Max(left, HudScoreRect.x + GuidancePanelWidth + 10f);
+            float width = Mathf.Min(1180f, Screen.width - left - 20f);
             float top = HudTopHeight + 8f;
             float available = Screen.height - top - 12f;
             float height = Mathf.Min(780f, available);
-            return new Rect((Screen.width - width) * .5f, top + (available - height) * .5f, width, height);
+            return new Rect(left, top + (available - height) * .5f, width, height);
         }
 
         private string UiShopHelp(int tab) => tab switch
@@ -339,9 +342,11 @@ namespace Bushfire
             }
 
             var row = new Rect(card.x + 10f, bottomY, card.width - 20f, 36f);
-            if (model.Price >= 0) UiLabel(new Rect(row.x, row.y, 130f, row.height), $"{model.Price:N0}점", UiText, UiFontBig);
-            float buttonWidth = Mathf.Min(170f, row.width - 120f);
+            // 보조 버튼(위치 보기)이 있는 카드는 좁은 화면에서 가격이 잘리지 않게 주 버튼을 줄인다(1280×720: 카드 폭 약 300px).
+            float buttonWidth = model.Secondary != null ? Mathf.Min(96f, row.width - 120f) : Mathf.Min(170f, row.width - 120f);
             var buttonRect = new Rect(row.xMax - buttonWidth, row.y, buttonWidth, row.height);
+            float priceRoom = (model.Secondary != null ? buttonRect.x - 92f : buttonRect.x - 6f) - row.x;
+            if (model.Price >= 0) UiLabel(new Rect(row.x, row.y, Mathf.Min(130f, priceRoom), row.height), $"{model.Price:N0}점", UiText, UiFontBig);
             if (model.Secondary != null)
             {
                 var secondary = new Rect(buttonRect.x - 92f, row.y, 86f, row.height);

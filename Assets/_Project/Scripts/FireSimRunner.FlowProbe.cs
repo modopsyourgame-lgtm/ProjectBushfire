@@ -157,6 +157,9 @@ namespace Bushfire
         private IEnumerator FlowEmptyBaseClick(Action<bool, string> check, Mouse mouse)
         {
             Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            float resizeDeadline = Time.realtimeSinceStartup + 8f;
+            while ((Screen.width != 1920 || Screen.height != 1080) && Time.realtimeSinceStartup < resizeDeadline) yield return null;   // 창 크기가 실제로 바뀐 뒤에 좌표를 잡는다
+            yield return new WaitForSecondsRealtime(.6f);   // 창을 다시 만든 직후에는 입력 장치가 잠깐 안정되지 않는다 — 마우스 검사 전에 기다린다
             yield return null;
             yield return null;
             foreach (string path in new[] { "하단 바 버튼", "지도 기지 이름표" })
@@ -213,6 +216,9 @@ namespace Bushfire
         private IEnumerator FlowDispatchKeepsSelection(Action<bool, string> check, Mouse mouse)
         {
             Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            float resizeDeadline = Time.realtimeSinceStartup + 8f;
+            while ((Screen.width != 1920 || Screen.height != 1080) && Time.realtimeSinceStartup < resizeDeadline) yield return null;   // 창 크기가 실제로 바뀐 뒤에 좌표를 잡는다
+            yield return new WaitForSecondsRealtime(.6f);   // 창을 다시 만든 직후에는 입력 장치가 잠깐 안정되지 않는다 — 마우스 검사 전에 기다린다
             yield return null;
             yield return null;
             Vector2 target = new(Screen.width * .55f, Screen.height * .5f);
@@ -253,8 +259,8 @@ namespace Bushfire
 
                     // 패널을 연 채로(실제 플레이와 같다) 지도에 우클릭 출동.
                     if (!TryGetGridPoint(target, out _)) { check(false, $"[{path}] 출동 지점"); continue; }
+                    target = FlowFreeMapPoint(target);   // 기지 이름표 · 알림 카드가 목표를 가리지 않는 지도 위 점(알림이 떠 있는 동안 이름표 자리가 바뀐다)
                     yield return GarageClick(mouse, target, MouseButton.Right);
-                    Debug.Log($"[흐름 검사] 우클릭 뒤 — 막힘 {BlocksFieldHudPointer(new Vector2(target.x, Screen.height - target.y))} · 셸 {shellMode} · 안내잠금 {GuidanceLocksInput} · 상점 {shopOpen} · 영수증창 {ReceiptWindowOpen} · 선택 {unitManager.Selected.Count} · 대기 {stationCardOrderPending} · 단계 {mission.Phase}");
                     var selectedTrucks = new List<FireTruck>();
                     foreach (Unit unit in unitManager.Selected) if (unit is FireTruck truck) selectedTrucks.Add(truck);
                     check(selectedTrucks.Count == stored, $"[{path}] 우클릭 뒤에도 같은 차가 선택돼 있다 ({selectedTrucks.Count}/{stored})");
@@ -331,6 +337,35 @@ namespace Bushfire
             }
             openedStation = -1;
             unitManager.SelectOnly(null);
+        }
+
+        /// <summary>
+        /// 화면 점 <paramref name="preferred"/> 가까이에서 <b>지도 땅에 닿고</b> · HUD에 안 막히고 · 기지 이름표 · 건물 사각형에 안 닿는 점을 찾는다.
+        /// 이름표 자리는 알림 카드(영수증 · 배치 안내)가 떠 있는 동안 비켜서 바뀐다 — 고정 좌표를 누르면 가끔 이름표를 눌러 출동 명령이 안 나간다.
+        /// </summary>
+        private Vector2 FlowFreeMapPoint(Vector2 preferred)
+        {
+            for (int ring = 0; ring < 12; ring++)
+                for (int i = 0; i < Mathf.Max(1, ring * 8); i++)
+                {
+                    float angle = i * Mathf.PI * 2f / Mathf.Max(1, ring * 8);
+                    Vector2 candidate = preferred + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * ring * 48f;
+                    if (candidate.x < 8f || candidate.y < 8f || candidate.x > Screen.width - 8f || candidate.y > Screen.height - 8f) continue;
+                    Vector2 gui = new(candidate.x, Screen.height - candidate.y);
+                    if (!TryGetGridPoint(candidate, out _) || BlocksFieldHudPointer(gui) ||
+                        TryGetStationMapHit(candidate, gui, false, out _)) continue;
+                    // 카메라가 선택을 따라가며 이름표 자리가 조금씩 움직인다 — 이름표에서 넉넉히(90px) 떨어진 점만 쓴다.
+                    bool nearLabel = false;
+                    foreach (var pair in stationLabels)
+                    {
+                        Rect margin = pair.Value;
+                        margin.xMin -= 90f; margin.yMin -= 90f; margin.xMax += 90f; margin.yMax += 90f;
+                        nearLabel |= margin.Contains(gui);
+                    }
+                    if (nearLabel) continue;
+                    return candidate;
+                }
+            return preferred;
         }
 
         // ── ③ 바 위에서도 화면 위·아래 끝 가장자리 스크롤 ──────────────

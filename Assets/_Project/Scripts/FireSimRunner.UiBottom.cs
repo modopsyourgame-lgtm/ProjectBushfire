@@ -505,7 +505,8 @@ namespace Bushfire
             if (command.Active) DrawFrame(rect, UiBlue, 2f);
             Color ink = command.Enabled ? UiText : UiMuted;
             UiLabel(new Rect(rect.x + 2f, rect.y, rect.width - 4f, 19f), command.Name, ink, UiFont, TextAnchor.MiddleCenter);
-            UiLabel(new Rect(rect.x + 2f, rect.y + 19f, rect.width - 4f, 19f), command.Hotkey, UiMuted, UiFont, TextAnchor.MiddleCenter);
+            UiLabel(new Rect(rect.x + 2f, rect.y + 19f, rect.width - 4f, 19f), command.Hotkey,
+                command.Enabled ? new Color(.80f, .85f, .92f) : UiMuted, UiFont, TextAnchor.MiddleCenter);
             return command.Enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none);
         }
 

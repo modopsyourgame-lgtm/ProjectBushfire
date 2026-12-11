@@ -41,6 +41,7 @@ namespace Bushfire
             timeScaleIndex = 0;
             for (int i = 0; i < 3000 && mission.Phase != MissionPhase.Active; i++) TickOnce(config.TickInterval);
             check(mission.Phase == MissionPhase.Active, "확인용 ① 불이 붙었다");
+            regionGuidance.Add(2);   // 안내 패널이 펼쳐진 모습을 찍는다(구역 열림 안내)
             for (int i = 0; i < 40; i++) TickOnce(config.TickInterval);
             var trucks = unitManager.Trucks.Where(t => !t.Lost).Take(2).ToList();
             foreach (FireTruck truck in trucks) unitManager.ToggleSelection(truck);
@@ -53,6 +54,28 @@ namespace Bushfire
             yield return new WaitForSecondsRealtime(.5f);
             yield return CaptureM3Frame($"ui-main-{Screen.width}x{Screen.height}", check);
 
+            // 안내 패널을 접은 모습 · 미니맵 확대(3배, 화면 픽셀을 그대로 키움)
+            guidanceCollapsed = true;
+            yield return new WaitForSecondsRealtime(.3f);
+            yield return CaptureM3Frame($"ui-guide-folded-{Screen.width}x{Screen.height}", check);
+            guidanceCollapsed = false;
+            yield return new WaitForSecondsRealtime(.2f);
+            yield return new WaitForEndOfFrame();
+            {
+                Rect mini = UiMinimapRect();
+                Rect crop = new(mini.x - 4f, mini.y - 4f, 250f, mini.height + 8f);
+                Texture2D frame = ScreenCapture.CaptureScreenshotAsTexture();
+                int cw = Mathf.RoundToInt(crop.width), ch = Mathf.RoundToInt(crop.height);
+                Color[] pixels = frame.GetPixels(Mathf.RoundToInt(crop.x), Screen.height - Mathf.RoundToInt(crop.yMax), cw, ch);
+                Destroy(frame);
+                var big = new Texture2D(cw * 3, ch * 3, TextureFormat.RGBA32, false);
+                for (int y = 0; y < ch * 3; y++)
+                    for (int x = 0; x < cw * 3; x++) big.SetPixel(x, y, pixels[(y / 3) * cw + (x / 3)]);
+                File.WriteAllBytes(Path.Combine(SaveService.Directory, $"ui-minimap-{Screen.width}x{Screen.height}.png"), big.EncodeToPNG());
+                Destroy(big);
+                check(mini.width >= 200f && mini.height >= 120f, "미니맵 크기 200×124");
+            }
+
             Debug.Log($"[미니맵] 굽기 평균 {MinimapBakeAverageMilliseconds:F3}ms · 최대 {MinimapBakeMaxMilliseconds:F3}ms · {MinimapBakeCount}회");
             ClearStationCardOrders();
             OpenShop();
@@ -63,6 +86,11 @@ namespace Bushfire
                 yield return new WaitForSecondsRealtime(.3f);
                 yield return CaptureM3Frame($"ui-shop-{name}-{Screen.width}x{Screen.height}", check);
             }
+            // 못 사는 카드 — 장비 탭을 맨 아래로 내려 사유 상자(노랑)가 보이게
+            equipmentTab = EquipmentTab.Ground;
+            uiShopScroll = new Vector2(0f, 100000f);
+            yield return new WaitForSecondsRealtime(.3f);
+            yield return CaptureM3Frame($"ui-shop-cantbuy-{Screen.width}x{Screen.height}", check);
             CloseShop();
 
             // 영수증 창 — 불을 모두 끄고(정산) 계산 중 → 확정 두 장면을 남긴다
@@ -161,6 +189,7 @@ namespace Bushfire
         {
             StartNewGame();   // 첫 불 안내를 끄지 않는다 — 안내 패널이 펼쳐진 상태가 가장 붐빈다
             PrepareUiSummerScenario();
+            regionGuidance.Add(2);   // 안내 패널을 펼친다(구역 열림 안내) — 왼쪽 위가 가장 붐빈 상태
             RebuildForNewFire();
             paused = false;
             timeScaleIndex = 0;
@@ -205,6 +234,8 @@ namespace Bushfire
                 var cut = texts.Where(t => t.ellipsized && buttons.Any(b => Mathf.Approximately(b.rect.x, t.slot.x) && Mathf.Approximately(b.rect.y, t.slot.y) && Mathf.Approximately(b.rect.width, t.slot.width)))
                     .Select(t => t.text).ToList();
                 check(cut.Count == 0, $"{size} {scene}: 버튼 글자가 줄임표로 잘리지 않음" + (cut.Count > 0 ? " — " + string.Join(", ", cut.Take(4)) : ""));
+                var cutPrices = texts.Where(t => t.ellipsized && t.text.EndsWith("점")).Select(t => t.text).ToList();
+                check(cutPrices.Count == 0, $"{size} {scene}: 가격 · 포인트 글자가 줄임표로 잘리지 않음" + (cutPrices.Count > 0 ? " — " + string.Join(", ", cutPrices.Take(4)) : ""));
                 verify?.Invoke(texts, buttons);
             }
 
@@ -248,8 +279,9 @@ namespace Bushfire
             {
                 equipmentTab = tab;
                 yield return Collect($"상점 {name}", (texts, buttons) =>
-                    check(Mathf.Approximately(UiShopRect().width, Mathf.Min(1180f, Screen.width - 40f)) && UiShopRect().yMax <= Screen.height + .5f &&
-                        UiShopRect().yMin >= HudTopHeight, $"{size} 상점 {name}: 창이 화면 안 · 위쪽 바 아래에 있다"), scrolls: true);
+                    check(UiShopRect().width >= 800f && UiShopRect().xMax <= Screen.width + .5f && UiShopRect().yMax <= Screen.height + .5f &&
+                        UiShopRect().yMin >= HudTopHeight && (!GuidanceVisible || GuidancePanelRect().width <= 0f || !UiShopRect().Overlaps(GuidancePanelRect())),
+                        $"{size} 상점 {name}: 창이 화면 안 · 위쪽 바 아래 · 안내 패널과 안 겹친다"), scrolls: true);
             }
             CloseShop();
         }

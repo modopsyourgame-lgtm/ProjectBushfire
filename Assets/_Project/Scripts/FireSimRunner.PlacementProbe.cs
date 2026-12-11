@@ -26,6 +26,8 @@ namespace Bushfire
         private IEnumerator FlowPlacementNotices(Action<bool, string> check)
         {
             Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            float resizeDeadline = Time.realtimeSinceStartup + 8f;
+            while ((Screen.width != 1920 || Screen.height != 1080) && Time.realtimeSinceStartup < resizeDeadline) yield return null;
             yield return null;
             yield return null;
             ClearIncidentMessages();
@@ -189,6 +191,8 @@ namespace Bushfire
         private IEnumerator FlowStationPanelColors(Action<bool, string> check)
         {
             Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            float resizeDeadline = Time.realtimeSinceStartup + 8f;
+            while ((Screen.width != 1920 || Screen.height != 1080) && Time.realtimeSinceStartup < resizeDeadline) yield return null;
             yield return null;
             yield return null;
             ClearIncidentMessages();
