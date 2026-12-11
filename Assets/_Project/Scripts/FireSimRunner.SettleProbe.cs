@@ -136,7 +136,7 @@ namespace Bushfire
             finally { LongFrameRecorder.FrameCompleted -= OnFrame; }
             foreach (string slow in slowOthers) check(true, "정산 · 확정 밖 50ms 넘는 프레임(참고): " + slow);
             check(terrainDeferred.Count > 0 && !terrainDeferred.Contains(false) && !terrainFrames.Exists(n => n < 1 || n > 3),
-                  $"정산 프레임은 지형 재구성을 미루고 다음 프레임부터 나눠 끝낸다 — 미룬 정산 {terrainDeferred.FindAll(x => x).Count}/{terrainDeferred.Count} · 끝낸 프레임 수 {string.Join(",", terrainFrames)}");
+                  $"정산 프레임은 지형 재구성을 미루고 다음 프레임부터 나눠 끝낸다 — 늦춘 정산 {terrainDeferred.FindAll(x => x).Count}/{terrainDeferred.Count} · 끝낸 프레임 수 {string.Join(",", terrainFrames)}");
 
             other.Sort();
             double median = other.Count > 0 ? other[other.Count / 2] : 0, otherMax = other.Count > 0 ? other[other.Count - 1] : 0;
