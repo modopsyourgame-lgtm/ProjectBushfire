@@ -132,6 +132,7 @@ namespace Bushfire
             File.WriteAllText(ready, Line("alert", UiAlertRectOf(UiAlertKind.Receipt)));
             while (!ReceiptWindowOpen && Time.realtimeSinceStartup < deadline) yield return null;
             check(ReceiptWindowOpen, "실제 마우스로 알림을 누르면 영수증 창이 열린다");
+            yield return null;   // 알림 목록은 프레임마다 한 번 만든다 — 누른 프레임이 지난 뒤에 본다
             check(UiAlertRectOf(UiAlertKind.Receipt).width == 0f, "누른 알림은 사라진다");
             yield return null; yield return null;
 
@@ -149,6 +150,108 @@ namespace Bushfire
             while (ReceiptWindowOpen && Time.realtimeSinceStartup < deadline) yield return null;
             check(!ReceiptWindowOpen && !messageArchiveOpen, "실제 「확인」 버튼으로 창이 닫힌다");
             check(profile.Points == pointsBefore, "창을 닫는 것은 포인트에 영향이 없다(포인트는 정산 확정 때 한 번만 들어온다)");
+        }
+
+        /// <summary>
+        /// <c>-m1selftest ui-layout</c> — 해상도(<c>-screen-width/-screen-height</c>)마다 새 화면이 서로 겹치거나 화면 밖으로 나가거나 버튼 글자가 줄임표로 잘리지 않는지 본다.
+        /// 장면: 게임 화면(안내 패널 펼침 · 알림 3장 · 장비 둘 선택) · 상점 네 탭 · 영수증 창. 판정은 이번 프레임에 실제로 그려진 칸(<see cref="uiLayoutTexts"/> ·
+        /// <see cref="uiLayoutButtons"/>)을 모아서 한다 — 계산식이 아니라 그려진 자리를 본다.
+        /// </summary>
+        private IEnumerator VerifyUiLayout(Action<bool, string> check)
+        {
+            StartNewGame();   // 첫 불 안내를 끄지 않는다 — 안내 패널이 펼쳐진 상태가 가장 붐빈다
+            PrepareUiSummerScenario();
+            RebuildForNewFire();
+            paused = false;
+            timeScaleIndex = 0;
+            for (int i = 0; i < 3000 && mission.Phase != MissionPhase.Active; i++) TickOnce(config.TickInterval);
+            for (int i = 0; i < 40; i++) TickOnce(config.TickInterval);
+            var trucks = unitManager.Trucks.Where(t => !t.Lost).Take(2).ToList();
+            foreach (FireTruck truck in trucks) unitManager.ToggleSelection(truck);
+            OrderGroundPoint(new Vector2Int(mission.IgnitionCell.x + 4, mission.IgnitionCell.y), useRoads: true);
+            for (int i = 0; i < 80; i++) TickOnce(config.TickInterval);
+            if (trucks.Count > 0) trucks[0].DrainForTest();
+            PublishPlacementNotice(0, new List<string> { "소방차 2대" });
+            CenterCameraOn(mission.IgnitionCell);
+            paused = true;
+            string size = $"{Screen.width}×{Screen.height}";
+
+            IEnumerator Collect(string scene, Action<List<(string text, Rect slot, bool ellipsized)>, List<(string text, Rect rect)>> verify, bool scrolls = false)
+            {
+                uiLayoutTexts = new List<(string, Rect, bool)>();
+                uiLayoutButtons = new List<(string, Rect)>();
+                yield return new WaitForSecondsRealtime(.4f);
+                yield return new WaitForEndOfFrame();
+                var texts = uiLayoutTexts; var buttons = uiLayoutButtons;
+                uiLayoutTexts = null; uiLayoutButtons = null;
+                // 상점이 열려 있으면 아래 바는 어둡게 눌러져(입력 꺼짐) 창 뒤에 있다 — 창 안 버튼만 본다.
+                if (scrolls) buttons = buttons.Where(b => UiShopRect().Contains(b.rect.center)).ToList();
+                Rect screen = new(0f, 0f, Screen.width, Screen.height);
+                // 상점 목록처럼 세로로 스크롤되는 장면은 세로로 창 밖에 있는 칸이 정상(스크롤 보기가 자른다) — 가로만 본다.
+                bool Inside(Rect r) => r.xMin >= -.5f && r.xMax <= screen.xMax + .5f && (scrolls || (r.yMin >= -.5f && r.yMax <= screen.yMax + .5f));
+                var outside = texts.Where(t => !Inside(t.slot)).Select(t => t.text).Concat(buttons.Where(b => !Inside(b.rect)).Select(b => b.text)).ToList();
+                check(texts.Count > 0 && buttons.Count > 0, $"{size} {scene}: 글자 {texts.Count}칸 · 버튼 {buttons.Count}개를 모았다");
+                check(outside.Count == 0, $"{size} {scene}: 화면 밖으로 나간 칸 없음" + (outside.Count > 0 ? " — " + string.Join(", ", outside.Take(4)) : ""));
+                var overlaps = new List<string>();
+                for (int i = 0; i < buttons.Count; i++)
+                    for (int j = i + 1; j < buttons.Count; j++)
+                    {
+                        Rect a = buttons[i].rect, b = buttons[j].rect;
+                        float w = Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin), h = Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin);
+                        if (w > 1f && h > 1f && !(Mathf.Approximately(a.x, b.x) && Mathf.Approximately(a.y, b.y) && Mathf.Approximately(a.width, b.width)))
+                            overlaps.Add($"「{buttons[i].text}」↔「{buttons[j].text}」");
+                    }
+                check(overlaps.Count == 0, $"{size} {scene}: 버튼끼리 겹침 없음" + (overlaps.Count > 0 ? " — " + string.Join(", ", overlaps.Take(4)) : ""));
+                var cut = texts.Where(t => t.ellipsized && buttons.Any(b => Mathf.Approximately(b.rect.x, t.slot.x) && Mathf.Approximately(b.rect.y, t.slot.y) && Mathf.Approximately(b.rect.width, t.slot.width)))
+                    .Select(t => t.text).ToList();
+                check(cut.Count == 0, $"{size} {scene}: 버튼 글자가 줄임표로 잘리지 않음" + (cut.Count > 0 ? " — " + string.Join(", ", cut.Take(4)) : ""));
+                verify?.Invoke(texts, buttons);
+            }
+
+            bool Disjoint(string what, params (string name, Rect rect)[] panels)
+            {
+                var bad = new List<string>();
+                for (int i = 0; i < panels.Length; i++)
+                {
+                    if (panels[i].rect.width <= 0f) continue;
+                    for (int j = i + 1; j < panels.Length; j++)
+                    {
+                        if (panels[j].rect.width <= 0f) continue;
+                        Rect a = panels[i].rect, b = panels[j].rect;
+                        float w = Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin), h = Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin);
+                        if (w > 1f && h > 1f) bad.Add($"{panels[i].name}↔{panels[j].name}");
+                    }
+                }
+                check(bad.Count == 0, $"{size} {what}: 큰 구역끼리 겹침 없음" + (bad.Count > 0 ? " — " + string.Join(", ", bad) : ""));
+                return bad.Count == 0;
+            }
+
+            yield return Collect("게임 화면", (texts, buttons) =>
+            {
+                IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+                var parts = new List<(string, Rect)> { ("위쪽 바", HudTopRect), ("상황 상자", HudScoreRect), ("안내", GuidancePanelRect()),
+                    ("아래 바", HudBottomRect) };
+                for (int i = 0; i < alerts.Count; i++) parts.Add(($"알림{i + 1}", UiAlertRect(i)));
+                check(alerts.Count >= 2, $"{size} 게임 화면: 알림 카드 {alerts.Count}장");
+                Disjoint("게임 화면", parts.ToArray());
+                Disjoint("아래 바", ("미니맵", UiMinimapRect()), ("장비 카드 구역", UiCardZoneRect()), ("명령 칸", UiCommandPanelRect()));
+                UiTopRects top = UiTopLayout();
+                var topParts = new List<(string, Rect)> { ("포인트", top.Points), ("계절", top.SeasonText), ("남은 계절", top.BarLabel), ("일시정지", top.Pause),
+                    ("상점", top.Shop), ("알림", top.Alerts), ("메뉴", top.Menu) };
+                for (int i = 0; i < top.Speeds.Length; i++) topParts.Add(($"배속{i + 1}", top.Speeds[i]));
+                Disjoint("위쪽 바", topParts.ToArray());
+            });
+            yield return CaptureM3Frame($"ui-layout-main-{Screen.width}x{Screen.height}", check);
+
+            OpenShop();
+            foreach (var (tab, name) in new[] { (EquipmentTab.Ground, "장비"), (EquipmentTab.Facilities, "시설"), (EquipmentTab.Stations, "기지 인수"), (EquipmentTab.Upgrades, "훈련·강화") })
+            {
+                equipmentTab = tab;
+                yield return Collect($"상점 {name}", (texts, buttons) =>
+                    check(Mathf.Approximately(UiShopRect().width, Mathf.Min(1180f, Screen.width - 40f)) && UiShopRect().yMax <= Screen.height + .5f &&
+                        UiShopRect().yMin >= HudTopHeight, $"{size} 상점 {name}: 창이 화면 안 · 위쪽 바 아래에 있다"), scrolls: true);
+            }
+            CloseShop();
         }
 
         private IEnumerator DouseActiveFires(float deadline)

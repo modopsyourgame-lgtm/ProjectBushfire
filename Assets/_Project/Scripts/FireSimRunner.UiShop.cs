@@ -38,9 +38,12 @@ namespace Bushfire
 
         private static Rect UiShopRect()
         {
+            // 위쪽 바 아래에서 시작한다 — 안 그러면 작은 화면(1280×720)에서 창의 「닫기」가 위쪽 바의 「알림」 버튼과 겹쳐 눌린다.
             float width = Mathf.Min(1180f, Screen.width - 40f);
-            float height = Mathf.Min(780f, Screen.height - 36f);
-            return new Rect((Screen.width - width) * .5f, (Screen.height - height) * .5f, width, height);
+            float top = HudTopHeight + 8f;
+            float available = Screen.height - top - 12f;
+            float height = Mathf.Min(780f, available);
+            return new Rect((Screen.width - width) * .5f, top + (available - height) * .5f, width, height);
         }
 
         private string UiShopHelp(int tab) => tab switch

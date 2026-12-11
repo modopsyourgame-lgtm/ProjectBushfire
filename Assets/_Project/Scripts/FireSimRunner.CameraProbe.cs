@@ -266,7 +266,8 @@ namespace Bushfire
             Inspect("top", HudTopRect);
             Inspect("bottom", HudBottomRect);
             Inspect("score", HudScoreRect);
-            if (openedStation >= 0 && !messageArchiveOpen) Inspect("station-panel", HudStationRect);
+            Inspect("alerts", UiAlertColumn());
+            Inspect("minimap", UiMinimapRect());
             if (showHudDebug) Inspect("debug", HudDebugRect);
             Inspect("guidance", GuidancePanelRect());
             Inspect("burn-tools", PrescribedBurnToolsRect());

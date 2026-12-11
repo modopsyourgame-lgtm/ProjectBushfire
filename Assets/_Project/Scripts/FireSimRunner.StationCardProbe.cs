@@ -51,8 +51,6 @@ namespace Bushfire
             int CheckCount() => checkedUnits?.Count ?? 0;
             void Card(Unit unit) => click?.Invoke(this, new object[] { unit });
             void Check(Unit unit, bool value = true) => toggle?.Invoke(this, new object[] { unit, value });
-            Rect RectOf(string member, params object[] args) =>
-                GetType().GetMethod(member, layout)?.Invoke(null, args) is Rect rect ? rect : default;
 
             var mouse = InputSystem.AddDevice<Mouse>();
             var key = InputSystem.AddDevice<Keyboard>();
@@ -126,10 +124,12 @@ namespace Bushfire
                 check(unitManager.Selected.Count == 1 && unitManager.IsSelected(first) && !IsPending(),
                     "대기 없는 지도 좌클릭은 여전히 보이는 유닛을 선택");
                 Card(first);
-                Rect panel = HudInset(HudStationRect, 8f);
-                Vector2 panelBlank = HudRow(panel, panel.height - HudLine).center;
-                yield return GarageClick(mouse, new Vector2(panelBlank.x, Screen.height - panelBlank.y));
-                check(!IsPending() && first.OrderTarget == oldTarget, "패널 안 다른 곳을 누르면 대기 취소, 지도 명령 차단");
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                Rect zone = UiCardZoneRect();
+                Vector2 zoneBlank = new(zone.xMax - 8f, zone.yMax - 5f);   // 카드 구역 오른쪽 아래 끝 — 카드도 버튼도 없는 빈 곳
+                yield return GarageClick(mouse, new Vector2(zoneBlank.x, Screen.height - zoneBlank.y));
+                check(!IsPending() && first.OrderTarget == oldTarget, "카드 구역의 다른 곳을 누르면 대기 취소, 지도 명령 차단");
 
                 OpenHudStation(0, focus: false);
                 var crew = unitManager.Crews[0];
@@ -193,43 +193,37 @@ namespace Bushfire
                     while ((Screen.width != width || Screen.height != height) && Time.realtimeSinceStartup < deadline)
                         yield return null;
                     OpenHudStation(1, focus: true);
+                    uiCardScroll = 0f;
                     Check(first);
                     Check(second);
                     auditHudText = true;
                     hudTextError = null;
                     hudTextCount = 0;
+                    uiLayoutTexts = new List<(string, Rect, bool)>();
                     yield return null;
                     yield return new WaitForEndOfFrame();
-                    Rect view = RectOf("StationCardScrollRect", HudInset(HudStationRect, 8f));
-                    Rect card = new(0, 0, view.width - 17f, StationCardHeight);
-                    Rect body = HudInset(card, 6f);
-                    Rect checkbox = RectOf("StationCardCheckboxRect", body);
-                    Rect image = RectOf("StationCardImageRect", body);
-                    Rect text = RectOf("StationCardTextRect", body, image);
-                    Rect buttons = HudRow(body, body.height - 48f, 22f);
-                    Rect surface = RectOf("StationCardClickRect", card, buttons.y);
-                    check(Screen.width == width && Screen.height == height && hudTextCount > 0 && hudTextError == null &&
-                        checkbox.width >= 32 && checkbox.height >= 32 && text.width > 0 && !checkbox.Overlaps(text) && !checkbox.Overlaps(image),
-                        $"{width}×{height}에서 체크박스 {checkbox.width}×{checkbox.height}px 및 이름·이미지 겹침 없음, HUD 글자 맞춤");
-                    check(surface.Contains(text.center - Vector2.up * 22f) && !surface.Overlaps(buttons),
-                        $"{width}×{height}에서 위치 보기 등 카드 버튼 행은 선택 영역 밖");
-                    Rect note = RectOf("StationCardRestrictionRect", text);
-                    if (note.width == 0f) note = HudRow(body, 67f, 22f);
-                    check(!note.Overlaps(image) && note.xMin >= text.xMin && note.xMax <= text.xMax,
-                        $"{width}×{height}에서 대원·불도저 안내가 장비 그림 밖에 위치");
+                    var cardTexts = uiLayoutTexts;
+                    uiLayoutTexts = null;
+                    bool haveCard = uiCardScreenRects.TryGetValue(first, out Rect card);
+                    Rect checkbox = haveCard ? new Rect(card.x + 6f, card.y + 6f, StationCheckboxSize, StationCheckboxSize) : default;
+                    Rect nameSlot = haveCard ? new Rect(card.x + 44f, card.y + 6f, card.width - 48f, StationCheckboxSize) : default;
+                    check(haveCard && Screen.width == width && Screen.height == height && hudTextCount > 0 && hudTextError == null &&
+                        checkbox.width >= 32 && checkbox.height >= 32 && nameSlot.width > 0 && !checkbox.Overlaps(nameSlot) && card.height >= 100f,
+                        $"{width}×{height}에서 체크박스 {checkbox.width}×{checkbox.height}px 및 이름과 겹침 없음, HUD 글자 맞춤");
+                    bool inside = haveCard;
+                    if (haveCard)
+                        foreach (var (text, slot, _) in cardTexts)
+                            if (card.Contains(slot.center)) inside &= slot.xMin >= card.xMin - .5f && slot.xMax <= card.xMax + .5f &&
+                                slot.yMin >= card.yMin - .5f && slot.yMax <= card.yMax + .5f;
+                    check(inside, $"{width}×{height}에서 카드 안 글자 칸이 모두 카드 안에 있다");
                     Texture2D colors = ScreenCapture.CaptureScreenshotAsTexture();
-                    Rect colorPanel = HudInset(HudStationRect, 8f);
-                    Color purchase = colors.GetPixel((int)(colorPanel.x + 141), Screen.height - (int)(colorPanel.y + 36));
-                    Color assign = colors.GetPixel((int)(colorPanel.x + 284), Screen.height - (int)(colorPanel.y + 36));
-                    Color command = colors.GetPixel((int)(colorPanel.xMax - 58), Screen.height - (int)(colorPanel.y + 6));
+                    Color frame = haveCard ? ScreenPixel(colors, card.x + 1f, card.center.y) : default;
                     Destroy(colors);
-                    check(purchase.r > purchase.b + .3f && assign.b > assign.r + .3f && command.b > command.r &&
-                        HudLuminance(purchase) > HudLuminance(assign) + .1f &&
-                        HudLuminance(assign) > HudLuminance(command) + .1f,
-                        $"{width}×{height} 기지 패널 화면의 금·파랑·청회색 휘도 {HudLuminance(purchase):F2}/{HudLuminance(assign):F2}/{HudLuminance(command):F2}");
+                    check(haveCard && frame.b > frame.r + .2f && frame.b > .5f,
+                        $"{width}×{height} 선택한 카드의 테두리는 파랑이다 (화면 {frame})");
                     CaptureGarageCheck($"station-card-orders-{width}x{height}.png");
                     OpenHudStation(0, focus: false);
-                    stationScroll.y = profile.TrucksAtStation(0, config) * (StationCardHeight + HudGap);
+                    uiCardScroll = 100000f;
                     yield return null;
                     yield return new WaitForEndOfFrame();
                     check(hudTextError == null, $"{width}×{height} 본부 대원·불도저 카드 글자 맞춤");
@@ -332,11 +326,15 @@ namespace Bushfire
                 OpenHudStation(1, focus: false);
                 stationScroll = Vector2.zero;
                 unitManager.SelectOnly(second);
-                Rect view = StationCardScrollRect(HudInset(HudStationRect, 8f));
-                Vector2 firstBody = new(view.x + 96f, view.y + 28f);
-                Vector2 secondBody = firstBody + Vector2.up * (StationCardHeight + HudGap);
-                // Local (32, 32) is inside the expanded checkbox and outside the old 18px checkbox.
-                Vector2 firstCheckbox = new(view.x + 32f, view.y + 32f);
+                uiCardScroll = 0f;
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if (!uiCardScreenRects.TryGetValue(first, out Rect firstCard) || !uiCardScreenRects.TryGetValue(second, out Rect secondCard))
+                { check(false, $"실제 카드 클릭: 두 소방차 카드가 그려졌다 ({width}×{height})"); continue; }
+                Vector2 firstBody = new(firstCard.center.x, firstCard.yMax - 28f);
+                Vector2 secondBody = new(secondCard.center.x, secondCard.yMax - 28f);
+                // 카드 왼쪽 위 (22, 22)는 32px 체크박스 안이고 이름 글자 밖이다.
+                Vector2 firstCheckbox = new(firstCard.x + 22f, firstCard.y + 22f);
                 var clicks = new[]
                 {
                     (firstBody, false, first, (Unit)null, 0, "카드 본문 좌클릭으로 단일 선택"),

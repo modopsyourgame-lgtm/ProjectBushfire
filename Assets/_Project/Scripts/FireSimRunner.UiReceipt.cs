@@ -109,6 +109,8 @@ namespace Bushfire
                 GUI.EndScrollView();
             }
 
+            if (selfTestMode == "receipt-ui" && Event.current.type == EventType.MouseDown)
+                Debug.Log($"[영수증 검사] 마우스 누름 {Event.current.mousePosition} · 펼치기 칸 {toggle} · 확인 칸 {confirm} · 펼침 {receiptDetails}");
             if (UiButton(toggle, receiptDetails ? "세부 내역 접기" : "세부 내역 펼치기", UiButtonKind.Normal))
             {
                 receiptDetails = !receiptDetails;

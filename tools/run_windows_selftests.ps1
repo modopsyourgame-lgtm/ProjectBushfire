@@ -57,7 +57,11 @@ $entries = @(
   'm3-tutorial,1920x1080,m3-tutorial-1920x1080,',
   'winter-guide,1920x1080,winter-guide-1920x1080,',
   'wargame-survey,1920x1080,wargame-survey,',
-  'receipt-ui,1440x900,receipt-ui,',
+  'ui-layout,1280x720,ui-layout-1280x720,',
+  'ui-layout,1440x900,ui-layout-1440x900,',
+  'ui-layout,1920x1080,ui-layout-1920x1080,',
+  'ui-layout,2560x1600,ui-layout-2560x1600,',
+  'receipt-ui,1280x720,receipt-ui,',
   'title-ready,1440x900,title-ready,',
   'autosave-frame,1440x900,autosave-frame,',
   'save-interrupt,1440x900,save-interrupt,'

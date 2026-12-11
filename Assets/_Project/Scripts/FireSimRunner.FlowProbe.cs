@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -67,6 +68,7 @@ namespace Bushfire
         private void HoldMission(bool armed = false)
         {
             // 앞 검사가 수천 틱을 돌리는 동안 무작위 발화 시드의 불이 붙어 있을 수 있다(저장 스냅샷은 화재 중에 null이다) — 먼저 대기로 되돌린다.
+            if (shellMode == ShellMode.YearResult) DismissYearResult();   // 앞 검사가 틱을 오래 돌려 한 해가 끝났다 — 결과 화면이 입력을 막는다
             ReturnToStandby();
             mission.Season.ImportState(Season.Fire, 6, 0f);
             CalendarState calendar = session.Capture().calendar;
@@ -96,20 +98,18 @@ namespace Bushfire
             return TickOnce(config.TickInterval);
         }
 
-        // ── ① 하단 바 버튼 두께 ──────────────────────────────────
+        // ── ① 하단 바 — 새 화면(2026-12-11 UI 개편)의 명령 칸 · 카드 · 탭이 두 해상도에서 바 안에 서고 글자가 맞는다 ──────────
 
-        /// <summary>검사가 요구하는 버튼 최소 높이 — 상수 <see cref="HudBarButtonMinHeight"/>와 따로 적어, 그 상수를 도로 줄이면 검사가 잡는다.</summary>
-        private const float RequiredBarButtonHeight = 52f;
-        private const float RequiredBaseTileHeight = 100f;
+        /// <summary>검사가 요구하는 크기 — 상수(<see cref="UiCardHeight"/> 등)를 도로 줄이면 검사가 잡도록 따로 적는다.</summary>
+        private const float RequiredCommandButtonHeight = 34f;
+        private const float RequiredBaseCardHeight = 100f;
 
         private IEnumerator FlowBottomBar(Action<bool, string> check)
         {
-            // 전술 여섯 칸(지점 · 예방 · 귀소 · 방화선 · 선 투하 · 긴급 이탈)이 다 뜨는 선택: 소방차 + 대원 + 선 투하 항공기.
-            var all = (List<Unit>)unitManager.Selected;
+            // 소방차 한 대 — 지점 · 예방 살수 · 귀소 · 긴급 이탈 · 위치 보기 · 다른 기지로 · 강화 · 훈련이 다 뜨는 선택.
             unitManager.SelectOnly(unitManager.Trucks[2]);
-            foreach (Unit unit in unitManager.Units)
-                if (unit is CrewSquad || unit is Aircraft { UsesLine: true }) { all.Add(unit); }
-            check(HudTactics().Count == 6, $"전술 여섯 칸이 다 뜨는 선택을 마련했다 ({HudTactics().Count}칸)");
+            int commandCount = BuildUiCommands().Count;
+            check(commandCount >= 6, $"소방차 한 대를 고르면 명령이 여섯 개 이상 뜬다 ({commandCount}개)");
 
             auditHudText = true;
             foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720) })
@@ -120,35 +120,31 @@ namespace Bushfire
                     yield return null;
                 check(Screen.width == width && Screen.height == height, $"{width}×{height} 실제 Windows 해상도");
 
-                HudBarSections(out Rect bases, out _, out Rect tactics);
-                bool thick = true, fills = true, inside = true, tiles = true;
-                for (int slot = 0; slot < 6; slot++)
-                {
-                    Rect button = HudBarButton(tactics, slot);
-                    thick &= button.height >= RequiredBarButtonHeight - .01f && button.width > 20f;
-                    inside &= HudBottomRect.Contains(button.min) && HudBottomRect.Contains(button.max - Vector2.one * .01f);
-                }
-                fills &= Mathf.Abs(HudBarButton(tactics, 3).yMax - tactics.yMax) < .01f &&
-                         Mathf.Abs(HudBarButton(tactics, 0).yMin - (tactics.y + HudLine + HudBarHeaderGap)) < .01f;
-                for (int slot = 0; slot < 5; slot++)
-                {
-                    Rect tile = HudBaseTile(bases, slot);
-                    tiles &= tile.height >= RequiredBaseTileHeight - .01f && tile.width > 60f &&
-                             Mathf.Abs(tile.yMax - bases.yMax) < .01f &&
-                             HudBottomRect.Contains(tile.min) && HudBottomRect.Contains(tile.max - Vector2.one * .01f);
-                }
-                check(thick, $"{width}×{height} 전술 버튼은 어느 칸이든 높이 {RequiredBarButtonHeight}px 이상 (실제 {HudBarButton(tactics, 0).height:F1}px)");
-                check(tiles, $"{width}×{height} 내 소방서 타일은 한 줄 · 높이 {RequiredBaseTileHeight}px 이상 · 구역 아래끝까지 (실제 {HudBaseTile(bases, 0).height:F1}×{HudBaseTile(bases, 0).width:F0}px)");
-                check(fills && inside && Mathf.Approximately(HudBottomHeight, HudBottomRect.height),
-                    $"{width}×{height} 버튼이 구역 높이를 채우고 바 안에 들어간다 (바 {HudBottomHeight}px)");
-                check(HudBarButton(tactics, 6).width <= 0f && HudBaseTile(bases, 5).width <= 0f,
-                    "칸 수를 넘는 번호는 그리지 않는다(바 높이를 늘리지 않는다)");
-
                 hudTextCount = hudEllipsisCount = 0;
                 hudTextError = null;
+                uiLayoutButtons = new List<(string, Rect)>();
+                uiLayoutTexts = new List<(string, Rect, bool)>();
                 yield return null;
                 yield return null;
                 yield return new WaitForEndOfFrame();
+                var buttons = uiLayoutButtons; var texts = uiLayoutTexts;
+                uiLayoutButtons = null; uiLayoutTexts = null;
+
+                Rect commandPanel = UiCommandPanelRect();
+                var commandRects = buttons.Where(b => commandPanel.Contains(b.rect.center)).ToList();
+                bool thick = commandRects.Count >= 6 && commandRects.All(b => b.rect.height >= RequiredCommandButtonHeight - .01f && b.rect.width > 40f);
+                bool inside = commandRects.All(b => commandPanel.Contains(b.rect.min) && commandPanel.Contains(b.rect.max - Vector2.one * .01f));
+                check(thick, $"{width}×{height} 명령 버튼은 높이 {RequiredCommandButtonHeight}px 이상 ({commandRects.Count}개 · 가장 낮은 {(commandRects.Count > 0 ? commandRects.Min(b => b.rect.height) : 0f):F1}px)");
+                check(inside && Mathf.Approximately(HudBottomHeight, HudBottomRect.height) &&
+                    HudBottomRect.Contains(commandPanel.min) && HudBottomRect.Contains(commandPanel.max - Vector2.one * .01f),
+                    $"{width}×{height} 명령 칸이 바 안에 들어가고 버튼은 칸 안에 있다 (바 {HudBottomHeight}px)");
+
+                Rect cards = UiCardZoneRect();
+                bool cardsOk = unitManager.Trucks.Count > 0 && uiCardScreenRects.Count > 0 &&
+                    uiCardScreenRects.Values.All(r => r.height >= RequiredBaseCardHeight - .01f && r.yMax <= HudBottomRect.yMax + .01f && r.xMin >= cards.xMin - .5f);
+                check(cardsOk, $"{width}×{height} 장비 카드는 높이 {RequiredBaseCardHeight}px 이상 · 바 아래 끝 안 · 카드 구역 왼쪽 끝부터 ({uiCardScreenRects.Count}장)");
+                check(UiMinimapRect().xMax < cards.xMin && cards.xMax < commandPanel.xMin && UiMinimapRect().yMax <= HudBottomRect.yMax,
+                    $"{width}×{height} 미니맵 · 카드 구역 · 명령 칸이 가로로 겹치지 않는다");
                 check(hudTextCount > 20 && hudTextError == null,
                     $"{width}×{height} 하단 바 글자 맞춤 · {hudTextCount}칸 · {hudTextError ?? "넘침 없음"}");
             }
@@ -258,6 +254,7 @@ namespace Bushfire
                     // 패널을 연 채로(실제 플레이와 같다) 지도에 우클릭 출동.
                     if (!TryGetGridPoint(target, out _)) { check(false, $"[{path}] 출동 지점"); continue; }
                     yield return GarageClick(mouse, target, MouseButton.Right);
+                    Debug.Log($"[흐름 검사] 우클릭 뒤 — 막힘 {BlocksFieldHudPointer(new Vector2(target.x, Screen.height - target.y))} · 셸 {shellMode} · 안내잠금 {GuidanceLocksInput} · 상점 {shopOpen} · 영수증창 {ReceiptWindowOpen} · 선택 {unitManager.Selected.Count} · 대기 {stationCardOrderPending} · 단계 {mission.Phase}");
                     var selectedTrucks = new List<FireTruck>();
                     foreach (Unit unit in unitManager.Selected) if (unit is FireTruck truck) selectedTrucks.Add(truck);
                     check(selectedTrucks.Count == stored, $"[{path}] 우클릭 뒤에도 같은 차가 선택돼 있다 ({selectedTrucks.Count}/{stored})");
@@ -485,26 +482,23 @@ namespace Bushfire
             float W = Screen.width, H = Screen.height;
             openedStation = 0;
             messageArchiveOpen = false;
-            // 기지 패널 오른쪽 6px 띠 — 메시지 보관함(530px)보다 바깥이다.
-            var strip = new Vector2(W - 9f, H * .5f);
-            check(HudStationRect.Contains(strip) && BlocksFieldHudPointer(strip), "기지 패널이 보일 때 그 자리는 지도 클릭을 막는다");
-            messageArchiveOpen = true;
-            check(!MessageArchiveRect().Contains(strip) && !BlocksFieldHudPointer(strip),
-                "메시지 보관함이 패널을 가리면 가려진 패널 자리는 지도 클릭을 막지 않는다");
-            messageArchiveOpen = false;
+            // 아래 바의 빈 자리(오른쪽 아래 끝 띠)는 지도 클릭을 막는다 — 바가 곧 가장 아래 UI다.
+            var strip = new Vector2(W - 9f, H - 6f);
+            check(HudBottomRect.Contains(strip) && BlocksFieldHudPointer(strip), "아래 바가 보이는 동안 그 자리는 지도 클릭을 막는다");
+            // 알림 카드가 없는 오른쪽 가운데(바 · 카드 열 밖)는 지도 클릭을 막지 않는다 — 옛 패널은 사라졌다.
+            var open = new Vector2(W - 9f, H * .5f);
+            check(!BlocksFieldHudPointer(open), "알림 카드 · 바 밖의 오른쪽 가운데는 지도 클릭을 막지 않는다(옛 오른쪽 패널이 없다)");
             openedStation = -1;
 
-            // 잘려 안 그려지는 영수증 알림.
+            // 알림이 쌓여도 카드는 최대 3장만 그려지고 그 자리만 클릭을 막는다.
             for (int i = 0; i < 12; i++) PublishIncidentReceipt();
-            int visible = VisibleReceiptCount(Time.realtimeSinceStartupAsDouble);
-            int drawn = 0;
-            while (drawn < visible && ReceiptToastRect(drawn).yMax <= HudBottomRect.yMin) drawn++;
-            Rect firstDrawn = ReceiptToastRect(0);
-            check(visible == 12 && drawn > 0 && drawn < visible, $"알림 {visible}건 중 {drawn}건만 그려진다");
-            check(BlocksFieldHudPointer(firstDrawn.center), "그려진 알림 자리는 지도 클릭을 막는다");
-            Rect clipped = ReceiptToastRect(drawn);
-            var clippedPoint = new Vector2(clipped.x + 8f, clipped.y + 8f);
-            check(!HudBottomRect.Contains(clippedPoint) && !BlocksFieldHudPointer(clippedPoint),
+            uiAlertsFrame = -1;   // 알림 목록은 프레임마다 한 번 캐시한다 — 방금 쌓은 알림이 보이게 다시 만든다
+            IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+            check(alerts.Count == UiAlertMax, $"알림 12건이 쌓여도 카드는 {alerts.Count}장(최대 {UiAlertMax})만 그려진다");
+            check(BlocksFieldHudPointer(UiAlertRect(0).center), "그려진 알림 카드 자리는 지도 클릭을 막는다");
+            Rect hidden = UiAlertRect(UiAlertMax);
+            var hiddenPoint = new Vector2(hidden.x + 8f, hidden.y + 8f);
+            check(!HudBottomRect.Contains(hiddenPoint) && !BlocksFieldHudPointer(hiddenPoint),
                 "안 그려진(잘린) 알림 자리는 지도 클릭을 막지 않는다");
             ClearIncidentMessages();
         }

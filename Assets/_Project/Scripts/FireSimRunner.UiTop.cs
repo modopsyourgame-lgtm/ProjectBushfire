@@ -58,8 +58,8 @@ namespace Bushfire
             DrawFlat(new Rect(0f, HudTopHeight - 1f, Screen.width, 1f), UiLine);
 
             // 왼쪽 — 포인트(가장 큰 글자 · 초록)
-            UiLabel(new Rect(layout.Points.x, layout.Points.y, layout.Points.width, 18f), "포인트", UiMuted);
-            UiLabel(new Rect(layout.Points.x, layout.Points.y + 17f, layout.Points.width, 30f), $"{profile.Points:N0}", UiGreen, UiFontPoints);
+            UiLabel(new Rect(layout.Points.x, layout.Points.y - 2f, layout.Points.width, 20f), "포인트", UiMuted);
+            UiLabel(new Rect(layout.Points.x, layout.Points.y + 17f, layout.Points.width, 32f), $"{profile.Points:N0}", UiGreen, UiFontPoints);
 
             bool summer = mission.Season.IsFireSeason;
             UiSeasonIcon(layout.SeasonIcon, summer);

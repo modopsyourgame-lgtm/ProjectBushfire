@@ -29,6 +29,8 @@ namespace Bushfire
             public string Name;
         }
 
+        /// <summary>마지막으로 그려진 장비 카드의 화면 자리(왼쪽 위 원점) — 자체 검사가 실제로 누를 곳을 찾는다. 게임 동작에는 안 쓴다.</summary>
+        private readonly Dictionary<Unit, Rect> uiCardScreenRects = new();
         private readonly List<UiCardEntry> uiCards = new();
         private readonly List<int> uiBases = new();
 
@@ -145,6 +147,9 @@ namespace Bushfire
             DrawFlat(HudBottomRect, UiPanel);
             DrawFlat(new Rect(0f, HudBottomRect.y, Screen.width, 1f), UiLine);
             using var control = new GuiEnabledScope(!shopOpen);
+            // 상점이 위에 열려 있으면 아래 바는 눌리지 않는 배경이다 — 배치 검사의 칸 모으기에서도 뺀다.
+            var recordedButtons = uiLayoutButtons; var recordedTexts = uiLayoutTexts;
+            if (shopOpen) { uiLayoutButtons = null; uiLayoutTexts = null; }
             DrawUiMinimap();
             BuildUiBases();
             if (openedStation >= 0 && !uiBases.Contains(openedStation)) CloseHudStation();
@@ -157,6 +162,7 @@ namespace Bushfire
                 UiLabel(new Rect(uiCardZone.x, uiCardZone.yMax - 20f, uiCardZone.width, 20f), stationNotice, UiYellow);
             DrawUiCommands(uiCommandRect);
             if (uiBaseMenuOpen) DrawUiBaseMenu(active);
+            uiLayoutButtons = recordedButtons; uiLayoutTexts = recordedTexts;
             if (auditHudText && Event.current.type == EventType.Repaint) hudBottomDrawn++;
         }
 
@@ -266,6 +272,7 @@ namespace Bushfire
         private void DrawUiCards(Rect row, int active)
         {
             BuildUiCards(active, bringTruck);
+            if (Event.current.type == EventType.Repaint) uiCardScreenRects.Clear();
             float content = uiCards.Count * (UiCardWidth + UiCardGap) - UiCardGap;
             float maxScroll = Mathf.Max(0f, content - row.width);
             uiCardScroll = Mathf.Clamp(uiCardScroll, 0f, maxScroll);
@@ -315,6 +322,7 @@ namespace Bushfire
             bool selected = live && unitManager.IsSelected(unit);
             DrawFlat(card, selected ? UiCardSelected : UiCard);
             DrawFrame(card, selected ? UiBlue : UiLine, selected ? 2f : 1f);
+            if (Event.current.type == EventType.Repaint && unit != null) uiCardScreenRects[unit] = UiScreenRect(card);
 
             Rect checkbox = new(card.x + 6f, card.y + 6f, StationCheckboxSize, StationCheckboxSize);
             DrawFrame(checkbox, selected ? UiBlue : selectable ? UiMuted : UiLine, 2f);
@@ -453,7 +461,7 @@ namespace Bushfire
         {
             UiPanelBox(panel);
             IReadOnlyList<Unit> sel = unitManager.Selected;
-            Rect inner = HudInset(panel, 8f);
+            Rect inner = HudInset(panel, 6f);
             if (sel.Count == 0)
             {
                 UiLabel(new Rect(inner.x, inner.y, inner.width, 28f), "장비 카드를 눌러 고르세요", UiText, UiFontMid);
@@ -463,9 +471,9 @@ namespace Bushfire
             bool mixed = false;
             string firstType = UnitTypeName(sel[0]);
             foreach (Unit unit in sel) if (UnitTypeName(unit) != firstType) mixed = true;
-            UiLabel(new Rect(inner.x, inner.y, inner.width, 26f), UiSelectionTitle(sel, mixed), UiText);
+            UiLabel(new Rect(inner.x, inner.y, inner.width, 22f), UiSelectionTitle(sel, mixed), UiText);
 
-            Rect gridArea = new(inner.x, inner.y + 32f, inner.width, inner.height - 32f);
+            Rect gridArea = new(inner.x, inner.y + 24f, inner.width, inner.height - 24f);
             if (pendingTransfer >= 0 || airTransfer != null)
             {
                 DrawUiTransferChooser(gridArea);
@@ -473,7 +481,8 @@ namespace Bushfire
             }
             List<UiCommand> commands = BuildUiCommands();
             const int columns = 3;
-            float gap = 5f, buttonHeight = 38f, width = (gridArea.width - gap * 2f) / 3f;
+            float gap = 4f, width = (gridArea.width - gap * 2f) / 3f;
+            float buttonHeight = Mathf.Min(40f, (gridArea.height - gap * 2f) / 3f);   // 세 줄이 칸 안에 들어가게
             for (int i = 0; i < commands.Count; i++)
             {
                 int row = i / columns;
@@ -491,11 +500,12 @@ namespace Bushfire
             bool hover = command.Enabled && !shopOpen && rect.Contains(Event.current.mousePosition);
             Color fill = !command.Enabled ? Color.Lerp(UiButtonFill, UiPanelSolid, .55f) :
                 command.Active ? new Color(.16f, .38f, .66f) : hover ? Color.Lerp(UiButtonFill, Color.white, .14f) : UiButtonFill;
+            if (uiLayoutButtons != null && Event.current.type == EventType.Repaint) uiLayoutButtons.Add((command.Name, UiScreenRect(rect)));
             DrawFlat(rect, fill);
             if (command.Active) DrawFrame(rect, UiBlue, 2f);
             Color ink = command.Enabled ? UiText : UiMuted;
-            UiLabel(new Rect(rect.x + 2f, rect.y + 1f, rect.width - 4f, 19f), command.Name, ink, UiFont, TextAnchor.MiddleCenter);
-            UiLabel(new Rect(rect.x + 2f, rect.y + 19f, rect.width - 4f, 18f), command.Hotkey, UiMuted, UiFont, TextAnchor.MiddleCenter);
+            UiLabel(new Rect(rect.x + 2f, rect.y, rect.width - 4f, 19f), command.Name, ink, UiFont, TextAnchor.MiddleCenter);
+            UiLabel(new Rect(rect.x + 2f, rect.y + 19f, rect.width - 4f, 19f), command.Hotkey, UiMuted, UiFont, TextAnchor.MiddleCenter);
             return command.Enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none);
         }
 

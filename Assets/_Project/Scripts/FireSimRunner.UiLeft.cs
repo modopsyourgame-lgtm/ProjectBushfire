@@ -54,8 +54,8 @@ namespace Bushfire
 
         private void DrawUiSituationCell(Rect cell, string label, string value, Color valueColor)
         {
-            UiLabel(new Rect(cell.x, cell.y, cell.width, 18f), label, UiMuted);
-            UiLabel(new Rect(cell.x, cell.y + 18f, cell.width, 30f), value, valueColor, UiFontBig);
+            UiLabel(new Rect(cell.x, cell.y, cell.width, 20f), label, UiMuted);
+            UiLabel(new Rect(cell.x, cell.y + 20f, cell.width, 30f), value, valueColor, UiFontBig);
         }
     }
 }

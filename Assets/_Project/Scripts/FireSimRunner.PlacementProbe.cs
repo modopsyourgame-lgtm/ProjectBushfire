@@ -74,44 +74,51 @@ namespace Bushfire
                 check(StationHighlightedAsPlaced(1) && StationHighlightedAsPlaced(0) && !StationHighlightedAsPlaced(profile.Garages.Count + 1),
                     "그 기지들의 버튼 · 이름표 강조가 켜졌다");
 
-                // 실제로 그려진다 — 알림 틀이 영수증 알림 아래에 쌓이고, 클릭을 막고, 예외가 없다.
+                // 실제로 그려진다 — 오른쪽 위 알림 카드(영수증 · 배치 안내)가 최대 3장 쌓이고, 클릭을 막고, 예외가 없다.
                 incidentReceipts.Add(new IncidentReceipt(this, Time.realtimeSinceStartupAsDouble + 8d));
                 unreadReceipts++;
                 openedStation = -1;
-                int drawn = hudBottomDrawn;
                 auditHudText = true;
                 for (int frame = 0; frame < 4; frame++) yield return null;
                 yield return new WaitForEndOfFrame();
                 Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
-                double now = Time.realtimeSinceStartupAsDouble;
-                int receipts = VisibleReceiptCount(now), notices = VisibleNoticeCount(now);
-                Rect receiptRect = FieldToastRect(0, receipts);
-                Rect noticeRect = FieldToastRect(receipts, receipts);
-                check(receipts >= 1 && notices == placementNotices.Count && noticeRect.yMin >= receiptRect.yMax &&
-                      noticeRect.yMax <= HudBottomRect.yMin, $"알림 틀이 영수증 알림 아래에 쌓인다 (영수증 {receipts} · 알림 {notices})");
-                check(BlocksIncidentHudPointer(noticeRect.center), "알림 틀 위 클릭은 지도 명령으로 새지 않는다");
-                Color paper = ScreenPixel(shot, receiptRect.x + 4f, receiptRect.y + 4f);
-                Color noticePixel = ScreenPixel(shot, noticeRect.x + 5f, noticeRect.y + 5f);
-                check(paper.r > .95f && paper.g > .95f && paper.b > .95f, $"④ 영수증 알림 배경은 흰색이다 (화면 픽셀 {paper})");
-                check(HudLuminance(noticePixel) < .1f, $"배치 알림은 현재의 어두운 색 그대로다 (화면 픽셀 {noticePixel})");
-                // 영수증 보관함 — 영수증 줄은 흰 종이, 배치 알림 줄은 어둡게.
+                uiAlertsFrame = -1;
+                IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+                int receipts = 0, notices = 0;
+                foreach (UiAlert alert in alerts) { if (alert.Kind == UiAlertKind.Receipt) receipts++; else if (alert.Kind == UiAlertKind.Notice) notices++; }
+                check(alerts.Count == UiAlertMax && receipts >= 1,
+                    $"알림 카드는 최대 {UiAlertMax}장이 쌓인다 (영수증 {receipts} · 배치 안내 {notices} · 합 {alerts.Count})");
+                Rect firstCard = UiAlertRect(0), lastCard = UiAlertRect(alerts.Count - 1);
+                check(firstCard.yMin >= HudTopHeight && lastCard.yMax <= HudBottomRect.yMin && BlocksIncidentHudPointer(lastCard.center) &&
+                      BlocksFieldHudPointer(firstCard.center), "알림 카드는 위쪽 바 아래 · 아래 바 위에 있고 그 위 클릭은 지도 명령으로 새지 않는다");
+                bool stripsRight = true;
+                for (int slot = 0; slot < alerts.Count; slot++)
+                {
+                    Rect card = UiAlertRect(slot);
+                    Color pixel = ScreenPixel(shot, card.x + 3f, card.center.y);
+                    Color expected = alerts[slot].Strip;
+                    stripsRight &= Mathf.Abs(pixel.r - expected.r) < .03f && Mathf.Abs(pixel.g - expected.g) < .03f && Mathf.Abs(pixel.b - expected.b) < .03f;
+                }
+                check(stripsRight, "알림 카드 왼쪽 색 띠가 종류 색으로 그려진다(영수증 초록 · 안내 회색)");
+                UiAlert receiptCard = null;
+                foreach (UiAlert alert in alerts) if (alert.Kind == UiAlertKind.Receipt) { receiptCard = alert; break; }
+                check(receiptCard != null && Mathf.Abs(receiptCard.Strip.g - UiGreen.g) < .01f && Mathf.Abs(receiptCard.Strip.r - UiGreen.r) < .01f,
+                    "영수증 카드의 색 띠는 초록이다");
+                Destroy(shot);
+                // 영수증 창 — 보관함에서 영수증을 열면 밝은 종이색 카드가 뜬다(나머지 화면은 어두운 색).
                 messageArchiveOpen = true;
-                selectedReceipt = -1;
+                selectedReceipt = incidentReceipts.Count - 1;
+                receiptFromList = false;
                 yield return null;
                 yield return null;
                 yield return new WaitForEndOfFrame();
-                Destroy(shot);
                 shot = ScreenCapture.CaptureScreenshotAsTexture();
-                Rect archive = MessageArchiveRect();
-                float inner = archive.x + 8f, top = archive.y + 8f + 28f;
-                Color noticeRow = ScreenPixel(shot, inner + 4f, top + 3f);
-                float receiptRow = top + placementNotices.Count * HudLine + 3f;
-                Color receiptPixel = ScreenPixel(shot, inner + 4f, receiptRow);
-                check(receiptPixel.r > .95f && receiptPixel.g > .95f && receiptPixel.b > .95f,
-                    $"④ 보관함의 영수증 줄 배경은 흰색이다 (화면 픽셀 {receiptPixel})");
-                check(HudLuminance(noticeRow) < .5f, $"보관함의 배치 알림 줄은 흰색이 아니다 (화면 픽셀 {noticeRow})");
+                Rect window = ReceiptWindowRect();
+                Color paper = ScreenPixel(shot, window.x + 4f, window.y + 4f);
+                check(ReceiptWindowOpen && paper.r > .85f && paper.g > .85f && paper.b > .8f, $"④ 영수증 창 배경은 밝은 종이색이다 (화면 픽셀 {paper})");
                 Destroy(shot);
                 messageArchiveOpen = false;
+                selectedReceipt = -1;
                 check(errors == 0 && hudTextError == null, $"알림 · 영수증 그리기에 예외가 없다 (오류 {errors}건 {hudTextError})");
                 auditHudText = false;
 
@@ -175,7 +182,10 @@ namespace Bushfire
             auditHudText = false;
         }
 
-        /// <summary>⑤ 기지 패널 색 — 배경 색상이 상점과 다르고, 기능 버튼 셋이 흑백으로도 갈리며, 글자 대비가 충분하다. 실제로 그려진 픽셀로 본다.</summary>
+        /// <summary>
+        /// ⑤ 새 화면 색 규칙(2026-12-11 UI 개편) — 글자 대비가 충분하고, 빨강 · 파랑 · 초록 · 노랑이 어두운 패널 위에서 읽히며,
+        /// 강조 버튼(「상점」)이 실제로 흰 바탕으로 그려진다. 계산식이 아니라 그려진 픽셀로도 본다.
+        /// </summary>
         private IEnumerator FlowStationPanelColors(Action<bool, string> check)
         {
             Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
@@ -188,45 +198,28 @@ namespace Bushfire
             paused = true;
             CloseShop();
 
-            float[] lum = { HudLuminance(HudPurchaseColor), HudLuminance(HudAssignColor), HudLuminance(HudCommandColor) };
-            check(lum[0] - lum[1] >= .25f && lum[1] - lum[2] >= .15f,
-                $"⑤ 기능 버튼 셋은 흑백(휘도)으로도 갈린다 — 구매 {lum[0]:F3} · 배정 {lum[1]:F3} · 명령/보기 {lum[2]:F3}");
+            float body = HudContrast(UiText, UiPanelSolid), muted = HudContrast(UiMuted, UiPanelSolid);
+            check(body >= 7f && muted >= 4.5f, $"⑤ 어두운 패널 위 글자 대비 — 본문 {body:F1} · 흐린 글자 {muted:F1}");
             string contrasts = "";
             bool readable = true;
-            foreach (HudFunction kind in new[] { HudFunction.Purchase, HudFunction.Assign, HudFunction.Command })
+            foreach (var (name, color) in new[] { ("빨강", UiRed), ("파랑", UiBlue), ("초록", UiGreen), ("노랑", UiYellow) })
             {
-                Color fill = HudFunctionColor(kind);
-                float ratio = HudContrast(HudTextOn(fill), fill);
+                float ratio = HudContrast(color, UiPanelSolid);
                 readable &= ratio >= 4.5f;
-                contrasts += $"{kind} {ratio:F1} ";
+                contrasts += $"{name} {ratio:F1} ";
             }
-            float panelText = HudContrast(Color.white, HudPanelColor);
-            check(readable && panelText >= 7f, $"⑤ 글자 대비 ≥ 4.5 (버튼 {contrasts.Trim()} · 패널 위 흰 글자 {panelText:F1})");
-            check(HudContrast(HudInkColor, HudPaperColor) >= 12f && HudContrast(HudNetGainColor, HudPaperColor) >= 4.5f &&
-                  HudContrast(HudNetLossColor, HudPaperColor) >= 4.5f,
-                $"④ 흰 종이 위 글자 대비 — 잉크 {HudContrast(HudInkColor, HudPaperColor):F1} · 순이익+ {HudContrast(HudNetGainColor, HudPaperColor):F1} · 순이익− {HudContrast(HudNetLossColor, HudPaperColor):F1}");
-            Color.RGBToHSV(HudPanelColor, out float panelHue, out _, out _);
-            Color.RGBToHSV(gridRenderer.Palette.BlueprintBackgroundColor, out float shopHue, out _, out _);
-            float hueGap = Mathf.Abs(panelHue - shopHue); hueGap = Mathf.Min(hueGap, 1f - hueGap) * 360f;
-            check(hueGap >= 60f, $"⑤ 패널 배경 색상이 상점·보관함 배경과 다르다 (패널 {panelHue * 360f:F0}° · 상점 {shopHue * 360f:F0}° · 차이 {hueGap:F0}°)");
+            check(readable, $"⑤ 의미 색 넷이 어두운 패널 위에서 읽힌다 (대비 {contrasts.Trim()})");
+            check(HudContrast(UiInk, Color.white) >= 12f, $"⑤ 강조 버튼(흰 바탕)의 어두운 글자 대비 {HudContrast(UiInk, Color.white):F1}");
 
-            OpenHudStation(1, focus: false);
             for (int frame = 0; frame < 4; frame++) yield return null;
             yield return new WaitForEndOfFrame();
             Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
-            Rect outer = HudStationRect;
-            Rect body = HudInset(outer, 8f);
-            Color Near(Color a, Color b) => new(Mathf.Abs(a.r - b.r), Mathf.Abs(a.g - b.g), Mathf.Abs(a.b - b.b));
-            bool Same(Color a, Color b) { Color d = Near(a, b); return d.r < .02f && d.g < .02f && d.b < .02f; }
-            Color panelPixel = ScreenPixel(shot, outer.x + 3f, outer.y + 3f);
-            Color purchase = ScreenPixel(shot, body.x + 136f + 4f, body.y + 30f + 3f);
-            Color assign = ScreenPixel(shot, body.x + 279f + 4f, body.y + 30f + 3f);
-            Color command = ScreenPixel(shot, body.xMax - 62f + 3f, body.y + 3f);
+            Rect shopButton = UiTopLayout().Shop;
+            Color emphasis = ScreenPixel(shot, shopButton.x + 4f, shopButton.y + 4f);
+            Color bar = ScreenPixel(shot, 4f, HudTopHeight - 4f);
             Destroy(shot);
-            check(Same(panelPixel, HudPanelColor), $"⑤ 기지 패널이 보라 남색으로 그려진다 (화면 {panelPixel})");
-            check(Same(purchase, HudPurchaseColor), $"⑤ 구매 버튼은 금색이다 (화면 {purchase})");
-            check(Same(assign, HudAssignColor), $"⑤ 배정(가져오기) 버튼은 파랑이다 (화면 {assign})");
-            check(Same(command, HudCommandColor), $"⑤ 명령·보기(닫기) 버튼은 짙은 청회색이다 (화면 {command})");
+            check(emphasis.r > .85f && emphasis.g > .85f && emphasis.b > .85f, $"⑤ 「상점」 강조 버튼은 흰 바탕으로 그려진다 (화면 {emphasis})");
+            check(HudLuminance(bar) < .3f, $"⑤ 위쪽 바는 어두운 반투명 패널이다 (화면 {bar})");
             openedStation = -1;
         }
     }

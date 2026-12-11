@@ -68,6 +68,13 @@ namespace Bushfire
 
         private void UiBox(Rect rect, Color color) => DrawFlat(rect, color);
 
+        /// <summary>배치 검사(<c>ui-layout</c>)만 켠다 — 이번 프레임에 그려진 글자 칸(줄임표가 붙었는지 포함)과 버튼 칸을 모은다. 평소에는 null이라 비용이 없다.</summary>
+        /// <summary>그룹(<c>GUI.BeginGroup</c>) 안 지역 좌표 칸을 화면 좌표(왼쪽 위 원점)로 바꾼다 — 그리기 도중에만 맞다.</summary>
+        private static Rect UiScreenRect(Rect local) => new(GUIUtility.GUIToScreenPoint(local.position), local.size);
+
+        private List<(string text, Rect slot, bool ellipsized)> uiLayoutTexts;
+        private List<(string text, Rect rect)> uiLayoutButtons;
+
         private void UiPanelBox(Rect rect, bool border = true)
         {
             DrawFlat(rect, UiPanel);
@@ -148,6 +155,7 @@ namespace Bushfire
                 ink = UiMuted;
             }
             else if (hover) fill = Color.Lerp(fill, Color.white, kind is UiButtonKind.Emphasis or UiButtonKind.Selected ? -.12f : .14f);
+            if (uiLayoutButtons != null && Event.current.type == EventType.Repaint) uiLayoutButtons.Add((text, UiScreenRect(rect)));
             DrawFlat(rect, fill);
             if (kind == UiButtonKind.Dashed) UiDashedFrame(rect, UiMuted);
             Color savedContent = GUI.contentColor;

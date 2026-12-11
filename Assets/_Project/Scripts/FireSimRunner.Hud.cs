@@ -100,6 +100,7 @@ namespace Bushfire
             string text = full.Replace('\r', ' ').Replace('\n', ' ');
             var content = new GUIContent(text);
             Vector2 measured = style.CalcSize(content);
+            if (uiLayoutTexts != null) uiLayoutTexts.Add((text, UiScreenRect(slot), measured.x > slot.width + .5f));
             if (measured.x > slot.width)
             {
                 int low = 0, high = text.Length;
@@ -167,6 +168,8 @@ namespace Bushfire
         {
             EnsureHudStyles();
             if (Event.current.type == EventType.Repaint) ClearGuidanceTarget();
+            // 영수증 창은 맨 위(마지막)에 그려지지만 IMGUI는 먼저 그린 컨트롤이 클릭을 먼저 받는다 — 창이 열린 동안 그 아래 바 · 카드 · 버튼은 꺼 둔다.
+            var modalScope = new GuiEnabledScope(!ReceiptWindowOpen);
             using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
@@ -194,6 +197,7 @@ namespace Bushfire
                 HudBackground(toast);
                 DrawHudShellNotice(HudInset(toast, 2f));
             }
+            modalScope.Dispose();
             using (LongFrameRecorder.Measure(LongFrameSection.HudMessages))
                 DrawFieldMessages();
             DrawTutorialHighlight();

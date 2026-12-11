@@ -42,8 +42,8 @@ namespace Bushfire
                 "본부 장비 목록에 기지 소속 항공기 대신 대원이 나온다");
             lat.Position += Vector2.one * 20f;
             unitManager.SelectOnly(lat);
-            check(HudTactics().Exists(tactic => tactic.Text.StartsWith("귀소", StringComparison.Ordinal)),
-                "항공기 선택에서 하단 귀소 표시");
+            check(BuildUiCommands().Exists(command => command.Name.StartsWith("귀소", StringComparison.Ordinal)),
+                "항공기 선택에서 명령 칸 귀소 표시");
             ReturnHudSelection();
             check(lat.Activity == AircraftActivity.Returning && lat.HomeStation.AirStationId == runway, "하단 귀소는 소속 활주로로 복귀");
 
@@ -53,13 +53,11 @@ namespace Bushfire
                 float deadline = Time.realtimeSinceStartup + 10f;
                 while ((Screen.width != width || Screen.height != height) && Time.realtimeSinceStartup < deadline) yield return null;
                 check(Screen.width == width && Screen.height == height, $"{width}×{height} 해상도");
-                HudBarSections(out Rect bases, out _, out _);
-                for (int i = 0; i < 5; i++)
-                {
-                    Rect land = HudBaseTile(bases, i);
-                    Rect air = HudBaseTile(bases, i, 1);
-                    check(!land.Overlaps(air) && bases.Contains(air.center) && air.height >= 52f, $"타일 2줄 {i + 1}열");
-                }
+                BuildUiBases();
+                Rect zone = UiCardZoneRect();
+                check(uiBases.Contains(helipad) && uiBases.Contains(runway) && zone.width > 200f && HudBottomRect.Contains(zone.min) &&
+                      HudBottomRect.Contains(zone.max - Vector2.one * .01f),
+                    $"{width}×{height} 기지 탭에 헬기장 · 활주로가 있고 탭 · 카드 구역이 바 안에 있다 (탭 {uiBases.Count}개)");
                 auditHudText = true;
                 hudTextCount = hudEllipsisCount = 0;
                 hudTextError = null;
