@@ -24,6 +24,11 @@ namespace Bushfire
         private const float ReceiptToastHeight = 74f;
         private const float ReceiptToastGap = 4f;
         private readonly List<IncidentReceipt> incidentReceipts = new();
+        /// <summary>
+        /// 메시지 보관함에 남기는 영수증 수. 넘으면 가장 오래된 것부터 버린다(세션 메모리 안에서만 — 영수증은 저장하지 않는다).
+        /// 2026-12-11 사용자 결정(M3 정리 판단 목록 8). 포인트는 정산(<c>FireSettlement</c>) 쪽에서 들어오므로 영수증을 버려도 안 바뀐다.
+        /// </summary>
+        private const int MaxArchivedReceipts = 200;
         private int selectedReceipt = -1;
         private int unreadReceipts;
         private bool messageArchiveOpen;
@@ -123,8 +128,20 @@ namespace Bushfire
             using var timing = LongFrameRecorder.Measure(LongFrameSection.Notifications);
             incidentReceipts.Add(new IncidentReceipt(this, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
             unreadReceipts++;
+            TrimArchivedReceipts();
             if (tutorialStep != TutorialStep.None && mission.MissionIndex == 0) tutorialFirstReceipt = true;
             ObserveTutorialFire();
+        }
+
+        /// <summary>보관함을 <see cref="MaxArchivedReceipts"/>개로 줄인다 — 오래된 것부터. 안 읽음 수와 열린 영수증 번호를 같이 맞춘다.</summary>
+        private void TrimArchivedReceipts()
+        {
+            while (incidentReceipts.Count > MaxArchivedReceipts)
+            {
+                if (!incidentReceipts[0].Read) unreadReceipts--;
+                incidentReceipts.RemoveAt(0);
+                if (selectedReceipt >= 0) selectedReceipt--;   // 0이었으면 -1 — 열린 영수증이 빠졌다
+            }
         }
 
         private void ClearIncidentMessages()
