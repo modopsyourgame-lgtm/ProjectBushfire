@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "ui-shots" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions" or "village-traffic-identity");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "ui-shots" or "receipt-ui" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions" or "village-traffic-identity");
         private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
             (selfTestMode is null or "m3-shots" or "ui-shots" or "station-acquisition" or "region-unlocks");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
@@ -2039,7 +2039,7 @@ namespace Bushfire
                 }
 
                 const float aimWidth = 620f;
-                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, Screen.height - 64f, aimWidth, 30f),
+                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, UsesFieldHud ? HudBottomRect.yMin - 72f : Screen.height - 64f, aimWidth, 30f),
                         $"◎ 살수 조준 (유지) — {target}   좌클릭 연속 살수 · 우클릭/Esc 해제");
             }
 
@@ -2731,9 +2731,6 @@ namespace Bushfire
             Vector2 gui = new(screen.x, Screen.height - screen.y);
             if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
-                if (openedStation >= 0 && !messageArchiveOpen && !shopOpen && HudStationRect.Contains(gui) &&
-                    mouse.leftButton.wasPressedThisFrame)
-                    stationCardOrderPending = false;
                 ResetMapPointer();
                 // 바 위여도 화면 끝 가장자리 안이면 지도는 밀린다. 클릭 · 휠 · 드래그는 여전히 지도로 안 샌다 —
                 // 버튼을 누르고 있는 동안에는 스크롤하지 않는다(UI를 끌다 지도가 흐르지 않게).

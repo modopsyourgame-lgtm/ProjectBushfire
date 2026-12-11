@@ -16,7 +16,7 @@ namespace Bushfire
         internal static readonly Color UiCard = new(.11f, .14f, .19f, 1f);
         internal static readonly Color UiCardSelected = new(.10f, .20f, .32f, 1f);
         internal static readonly Color UiLine = new(.27f, .33f, .42f, 1f);
-        internal static readonly Color UiButtonFill = new(.19f, .24f, .32f, 1f);
+        internal static readonly Color UiButtonFill = new(.13f, .17f, .25f, 1f);
         internal static readonly Color UiText = new(.94f, .96f, .98f, 1f);
         internal static readonly Color UiMuted = new(.67f, .72f, .78f, 1f);
         internal static readonly Color UiInk = new(.07f, .09f, .12f, 1f);
@@ -30,7 +30,7 @@ namespace Bushfire
         internal const int UiFontBig = 18;
         internal const int UiFontPoints = 24;
 
-        internal enum UiButtonKind { Normal, Emphasis, Selected, Dashed, Quiet }
+        internal enum UiButtonKind { Normal, Emphasis, Selected, Active, Dashed, Quiet }
 
         private readonly Dictionary<(int size, TextAnchor anchor, bool wrap), GUIStyle> uiStyles = new();
         private GUIStyle uiClickStyle;
@@ -136,6 +136,7 @@ namespace Bushfire
             {
                 UiButtonKind.Emphasis => Color.white,
                 UiButtonKind.Selected => Color.white,
+                UiButtonKind.Active => new Color(.16f, .38f, .66f),
                 UiButtonKind.Dashed => new Color(1f, 1f, 1f, .04f),
                 UiButtonKind.Quiet => new Color(1f, 1f, 1f, .06f),
                 _ => UiButtonFill,

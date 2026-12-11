@@ -85,7 +85,6 @@ namespace Bushfire
             {
                 area.yMin = HudTopRect.yMax;
                 area.yMax = HudBottomRect.yMin;
-                if (openedStation >= 0 && !messageArchiveOpen) area.xMax = HudStationRect.xMin;
                 labelObstacles.Add(HudScoreRect);
                 if (showHudDebug) labelObstacles.Add(HudDebugRect);
                 if (GuidanceVisible) labelObstacles.Add(GuidancePanelRect());

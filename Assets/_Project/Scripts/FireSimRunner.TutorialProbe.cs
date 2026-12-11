@@ -41,7 +41,7 @@ namespace Bushfire
             if (mission.Phase != MissionPhase.Active) { check(false, "첫 발화"); yield break; }
             yield return new WaitForEndOfFrame();
             check(TutorialStepVisible && ignitionNoticeRect.xMin > Screen.width * .5f, "첫 발화 알림 오른쪽 위");
-            Rect shopButton = new(Screen.width - 258f, 8f, 122f, 26f);
+            Rect shopButton = UiTopLayout().Shop;
             var forbidden = new Event { type = EventType.MouseDown, button = 0, mousePosition = shopButton.center };
             var allowed = new Event { type = EventType.MouseDown, button = 0, mousePosition = guidanceTargetRect.center };
             FilterGuidanceInput(forbidden);

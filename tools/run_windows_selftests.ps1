@@ -87,7 +87,7 @@ foreach ($e in $entries) {
   $clicker = $null
   if ($m -eq 'receipt-ui' -or $m -eq 'title-ready') {
     $clickArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'click_receipt_ui.ps1'), '-ProcessId', $p.Id)
-    if ($m -eq 'receipt-ui') { $clickArgs += @('-ReadyFile', (Join-Path $dir 'receipt_ui_ready.txt')) }
+    if ($m -eq 'receipt-ui') { $clickArgs += @('-ReadyFile', (Join-Path $dir 'receipt_ui_ready.txt'), '-Steps', 'alert,expand,collapse,confirm') }
     else { $clickArgs += @('-ReadyFile', (Join-Path $dir 'title_ready.txt'), '-Steps', 'early,ready') }
     $clicker = Start-Process powershell -ArgumentList $clickArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $dir 'clicker.txt')
   }

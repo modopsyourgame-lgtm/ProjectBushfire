@@ -47,6 +47,15 @@ namespace Bushfire
         private static Rect UiAlertColumn() => new(Screen.width - UiAlertWidth - 12f, HudTopHeight + 10f, UiAlertWidth,
             UiAlertMax * UiAlertHeight + (UiAlertMax - 1) * UiAlertGap);
 
+        /// <summary>그 종류의 첫 알림 카드 자리(없으면 빈 사각형) — 안내 강조 · 검사가 쓴다.</summary>
+        private Rect UiAlertRectOf(UiAlertKind kind)
+        {
+            IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+            for (int slot = 0; slot < alerts.Count; slot++)
+                if (alerts[slot].Kind == kind) return UiAlertRect(slot);
+            return default;
+        }
+
         private static string UiDangerAction(DangerLevel level) => level switch
         {
             DangerLevel.Emergency => "즉시 대피",
@@ -169,6 +178,7 @@ namespace Bushfire
                     break;
                 case UiAlertKind.Receipt:
                     alert.Receipt.Dismissed = true;
+                    receiptFromList = false;
                     CloseShop();
                     OpenIncidentReceipt(incidentReceipts.IndexOf(alert.Receipt));
                     break;
