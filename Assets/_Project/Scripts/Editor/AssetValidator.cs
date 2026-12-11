@@ -479,6 +479,7 @@ namespace Bushfire.EditorTools
             ValidateUnitModels(problems, notes);
             ValidateBeginNextFireCentralized(problems, notes);
             ValidateBuildSettings(problems, notes);
+            ValidateHudGlyphs(problems, notes);
 
             var report = new StringBuilder();
             report.AppendLine("[검증] 코드 ↔ 애셋 일치 검사");
@@ -511,6 +512,21 @@ namespace Bushfire.EditorTools
         /// CLAUDE.md 「빌드 설정에는 이 씬이 없다」). 씬 이동(<c>SceneManager.LoadScene</c>, 「저장하고 타이틀로」)도 빌드 목록에 있어야 한다.
         /// 보존 재질은 <c>BuildTools.SetupShaderKeepers</c>가 만들고, 여기서는 파일을 직접 읽어 Preloaded Assets에 올라갔는지만 본다.
         /// </summary>
+        /// <summary>
+        /// 시작할 때 미리 데우는 글자 목록(<see cref="HudGlyphs"/>)이 게임 코드의 문자열을 다 담는가. 빠진 글자가 있으면 그 글자를 처음 그리는
+        /// 프레임이 다시 길어진다(결과는 안 틀린다). 빌드는 스스로 다시 만들므로, 에디터 Play 쪽을 위한 확인이다.
+        /// </summary>
+        private static void ValidateHudGlyphs(List<string> problems, List<string> notes)
+        {
+            string missing = HudGlyphs.Missing();
+            if (missing == null)
+                problems.Add($"화면 글자 목록 {HudGlyphs.ResourcePath}이 없다 — Tools > ProjectBushfire > Update HUD Glyphs");
+            else if (missing.Length > 0)
+                problems.Add($"화면 글자 목록이 낡았다 — 빠진 글자 {missing.Length}개(예: {missing.Substring(0, System.Math.Min(20, missing.Length))}). Tools > ProjectBushfire > Update HUD Glyphs");
+            else
+                notes.Add($"화면 글자 목록 최신 — {HudGlyphs.Collect().Length}자");
+        }
+
         private static void ValidateBuildSettings(List<string> problems, List<string> notes)
         {
             string settingsPath = Path.GetFullPath("ProjectSettings/EditorBuildSettings.asset");
