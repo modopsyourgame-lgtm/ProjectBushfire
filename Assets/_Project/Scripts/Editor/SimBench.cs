@@ -19425,93 +19425,188 @@ namespace Bushfire.EditorTools
         {
             var report = new StringBuilder();
             report.AppendLine("[화재 대장] 발화 셀·연료·비화 계보·화재별 통제");
+            report.AppendLine("  판정은 아래 검산(✔/✘)과 종료 코드로만 한다. 소방차 소실 같은 게임 사건 로그(오류 수준 [소실] 줄 포함)는");
+            report.AppendLine("  정상 동작이라 판정에 안 들어간다 — 소실 대수는 참고로 적는다.");
             report.AppendLine();
 
+            int failures = 0;
             foreach (int mission in new[] { 3, 9 })
             {
-                SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
-                if (config == null) return;
-
-                var grid = NewGrid(config);
-                var units = new Units.UnitManager(grid, config);
-                var game = new Game.Mission(config, LargeFireSeeds[0]);
-                AdvanceMissionTo(game, config, mission);
-
-                float step = config.TickInterval;
-                float toGameMin = config.FireTimeScale / 60f;
-                float maxSim = config.MissionLimitGameHours * 60f / toGameMin;
-
-                for (float t = 0f; t < maxSim; t += step)
-                {
-                    grid.Tick(step);
-                    units.Tick(step, grid);
-                    game.Tick(step, grid, units, units.Station);
-                    if (game.Phase == Game.MissionPhase.Report) break;
-                }
-
-                report.AppendLine($"── 미션 {mission} · 동시 발화 {game.IgnitionCount}건 · " +
-                                  $"비화 {grid.SpotFireCount}회 · 화재 {grid.Fires.Count}건");
-                report.AppendLine("   번호  발화셀      발화연료    튄불티  -  통제  통제시각(게임분)  수익");
-
-                float revenue = 0f;
-                int shown = 0;
-
-                foreach (FireGrid.FireRecord fire in grid.Fires)
-                {
-                    float paid = fire.Controlled && fire.Fuel != null
-                        ? fire.Fuel.IgnitionRevenue : 0f;
-
-                    revenue += paid;
-
-                    // 전부 찍으면 비화가 수십 건이라 로그가 도배된다.
-                    // 앞의 열두 건과 비화 계보가 있는 건만 본다.
-                    if (shown++ >= 12) continue;
-
-                    report.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "   {0,4} ({1,3},{2,3}) {3,-12} {4,5} {5,5} {6,5} {7,17} {8,6:F0}",
-                        fire.Id, fire.Cell.x, fire.Cell.y,
-                        fire.Fuel != null ? fire.Fuel.DisplayName : "?",
-                        fire.SpotCount.ToString(),
-                        "-",
-                        fire.Controlled ? "예" : "-",
-                        fire.Controlled ? $"{fire.ControlledAt * toGameMin:F0}" : "-",
-                        paid));
-                }
-
-                // 검산 넷. 하나라도 어긋나면 대장이 틀린 것이다.
-                int roots = 0, controlled = 0, orphans = 0, spotTally = 0;
-                var seen = new HashSet<int>();
-
-                foreach (FireGrid.FireRecord fire in grid.Fires)
-                {
-                    if (!seen.Add(fire.Id)) orphans++;   // 번호 중복
-                    roots++;
-                    spotTally += fire.SpotCount;
-                    if (fire.Controlled) controlled++;
-                }
-
-                // 계보가 가리키는 화재가 실제로 있는가.
-                foreach (FireGrid.SpotOrigin spot in grid.SpotOrigins)
-                    if (spot.FireId <= 0 || spot.FireId > grid.Fires.Count) orphans++;
-
-                report.AppendLine();
-                // 비화 횟수와 비화 화재 수는 같지 않아도 된다. 불티가 이미 타고 있는
-                // 불 <옆에> 떨어지면 부모가 잡혀 그 화재에 흡수되기 때문이다.
-                // 그게 맞는 동작이라 여기서는 "화재 수 ≤ 비화 횟수"만 본다.
-                report.AppendLine($"   검산 — 화재 {roots}건 = 동시 발화 {game.IgnitionCount}건 " +
-                                  $"{(roots == game.IgnitionCount ? "OK" : "어긋남")} " +
-                                  $"(비화는 원 화재에 흡수되므로 건수가 안 는다)");
-                report.AppendLine($"          비화 착지 {grid.SpotOrigins.Count}건 · " +
-                                  $"화재별 합계 {spotTally}건 " +
-                                  $"{(spotTally == grid.SpotOrigins.Count ? "OK" : "어긋남")}");
-                report.AppendLine($"          통제 완료 {controlled}/{grid.Fires.Count} · " +
-                                  $"계보 모순 {orphans}건(0이어야 함) · 수익 합계 {revenue:F0}");
-                report.AppendLine($"          점수의 수익 {game.Score.FireRevenue:F0} · " +
-                                  $"통제 {game.Score.FiresControlled}/{game.Score.FiresTotal}");
+                if (!RunLedgerMission(mission, report, out FireGrid grid, out Game.Mission game, out Units.UnitManager units)) return;
+                int lost = 0;
+                foreach (Units.Unit unit in units.Units) if (unit.Lost) lost++;
+                failures += CheckFireLedger(grid, game, report);
+                report.AppendLine($"          장비 소실 {lost}대(참고 — 정상 게임 사건, 판정과 무관)");
                 report.AppendLine();
             }
 
-            Debug.Log(report.ToString());
+            FinishLedger(report, failures == 0, $"계보 · 칸 상태 검산 실패 {failures}건");
+        }
+
+        /// <summary>
+        /// 검산이 진짜 모순을 잡는지 — 정상 판(미션 3)을 돌린 뒤 대장과 칸을 일부러 하나씩 어긋나게 만들어, 그때마다 검산이 실패하는지 본다.
+        /// 손대기 전 그대로의 판은 통과해야 한다. 셋 다 잡고 손대기 전은 통과하면 이 프로브가 통과한다.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/Probe Fire Ledger (tamper)")]
+        public static void RunFireLedgerTamperProbe()
+        {
+            var report = new StringBuilder();
+            report.AppendLine("[화재 대장 · 일부러 어긋냄] 검산이 끊긴 계보와 칸·기록 불일치를 잡는가");
+            report.AppendLine();
+            if (!RunLedgerMission(3, report, out FireGrid grid, out Game.Mission game, out _)) return;
+
+            var cells = (Cell[])typeof(FireGrid).GetField("cells", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(grid);
+            int target = -1;
+            for (int i = 0; i < cells.Length && target < 0; i++)
+                if (cells[i].state != CellState.Unburnt && cells[i].fireId > 0) target = i;
+            bool ok = target >= 0;
+            report.AppendLine(ok ? $"  손댈 칸 ({target % grid.Width}, {target / grid.Width}) · 화재 {cells[System.Math.Max(0, target)].fireId}" : "  ✘ 탄 칸이 없어 손댈 수 없다");
+
+            int Check(string label)
+            {
+                var detail = new StringBuilder();
+                int n = CheckFireLedger(grid, game, detail);
+                report.AppendLine($"  {label}: 검산 실패 {n}건");
+                return n;
+            }
+
+            if (ok)
+            {
+                ok &= Check("손대기 전") == 0;
+                int saved = cells[target].fireId;
+
+                cells[target].fireId = grid.Fires.Count + 7;               // 계보가 없는 화재 번호
+                bool brokenLineage = Check("탄 칸의 화재 번호를 없는 번호로") > 0;
+                cells[target].fireId = 0;                                   // 탄 칸인데 화재 기록이 없다
+                bool unrecorded = Check("탄 칸의 화재 번호를 0으로") > 0;
+                cells[target].fireId = saved;
+
+                FireGrid.FireRecord fire = grid.Fires[0];
+                fire.SpotCount++;                                           // 화재별 튄 불티와 착지 기록이 다르다
+                bool spotTally = Check("첫 화재의 튄 불티 수를 하나 늘림") > 0;
+                fire.SpotCount--;
+
+                ok &= brokenLineage && unrecorded && spotTally && Check("되돌린 뒤") == 0;
+                report.AppendLine($"  {(brokenLineage ? "✔" : "✘")} 끊긴 계보를 잡았다 · {(unrecorded ? "✔" : "✘")} 기록 없는 탄 칸을 잡았다 · {(spotTally ? "✔" : "✘")} 튄 불티 합계 불일치를 잡았다");
+            }
+            FinishLedger(report, ok, "일부러 넣은 모순을 놓쳤거나 정상 판이 실패했다");
+        }
+
+        /// <summary>화재 대장 프로브 한 판 — 큰 불 시드로 미션 번호까지 올려 판 제한(또는 정산)까지 돌린다.</summary>
+        private static bool RunLedgerMission(int mission, StringBuilder report, out FireGrid grid, out Game.Mission game, out Units.UnitManager units)
+        {
+            grid = null; game = null; units = null;
+            SimConfig config = BuildScoringConfig(LargeFireSeeds[0]);
+            if (config == null) return false;
+
+            grid = NewGrid(config);
+            units = new Units.UnitManager(grid, config);
+            game = new Game.Mission(config, LargeFireSeeds[0]);
+            AdvanceMissionTo(game, config, mission);
+
+            float step = config.TickInterval;
+            float toGameMin = config.FireTimeScale / 60f;
+            float maxSim = config.MissionLimitGameHours * 60f / toGameMin;
+
+            for (float t = 0f; t < maxSim; t += step)
+            {
+                grid.Tick(step);
+                units.Tick(step, grid);
+                game.Tick(step, grid, units, units.Station);
+                if (game.Phase == Game.MissionPhase.Report) break;
+            }
+
+            report.AppendLine($"── 미션 {mission} · 동시 발화 {game.IgnitionCount}건 · " +
+                              $"비화 {grid.SpotFireCount}회 · 화재 {grid.Fires.Count}건");
+            report.AppendLine("   번호  발화셀      발화연료    튄불티  -  통제  통제시각(게임분)  수익");
+            int shown = 0;
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+            {
+                float paid = fire.Controlled && fire.Fuel != null ? fire.Fuel.IgnitionRevenue : 0f;
+                // 전부 찍으면 로그가 도배된다. 앞의 열두 건만 본다.
+                if (shown++ >= 12) continue;
+                report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "   {0,4} ({1,3},{2,3}) {3,-12} {4,5} {5,5} {6,5} {7,17} {8,6:F0}",
+                    fire.Id, fire.Cell.x, fire.Cell.y,
+                    fire.Fuel != null ? fire.Fuel.DisplayName : "?",
+                    fire.SpotCount.ToString(), "-",
+                    fire.Controlled ? "예" : "-",
+                    fire.Controlled ? $"{fire.ControlledAt * toGameMin:F0}" : "-",
+                    paid));
+            }
+            report.AppendLine();
+            return true;
+        }
+
+        /// <summary>
+        /// 화재 대장 검산. 실패 건수를 돌려준다(0이면 통과). 게임 사건 로그는 안 본다 — 대장과 칸만 본다.
+        /// ① 화재 수 = 동시 발화 수(비화는 원 화재에 흡수) ② 화재 번호 중복 없음 ③ 비화 착지 기록의 화재 번호가 실제 화재
+        /// ④ 화재별 튄 불티 = 그 화재를 가리키는 착지 기록 수(합계도) ⑤ 탄 적 있는 칸(미착화가 아닌 칸)은 모두 실제 화재 번호를 들고,
+        /// 미착화 칸은 화재 번호가 없다 ⑥ 각 화재의 발화 칸과 각 착지 칸이 그 화재 번호를 든다 ⑦ 점수의 통제 수 = 대장의 통제 수.
+        /// </summary>
+        private static int CheckFireLedger(FireGrid grid, Game.Mission game, StringBuilder report)
+        {
+            int failures = 0;
+            void Check(bool condition, string what)
+            {
+                report.AppendLine("          " + (condition ? "✔ " : "✘ ") + what);
+                if (!condition) failures++;
+            }
+
+            int count = grid.Fires.Count, controlled = 0, duplicates = 0, badSpotIds = 0, spotTally = 0;
+            float revenue = 0f;
+            var seen = new HashSet<int>();
+            var spotsPerFire = new int[count + 1];
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+            {
+                if (!seen.Add(fire.Id) || fire.Id < 1 || fire.Id > count) duplicates++;
+                spotTally += fire.SpotCount;
+                if (fire.Controlled) { controlled++; if (fire.Fuel != null) revenue += fire.Fuel.IgnitionRevenue; }
+            }
+            foreach (FireGrid.SpotOrigin spot in grid.SpotOrigins)
+            {
+                if (spot.FireId <= 0 || spot.FireId > count) badSpotIds++;
+                else spotsPerFire[spot.FireId]++;
+            }
+            int perFireMismatch = 0;
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+                if (fire.Id >= 1 && fire.Id <= count && spotsPerFire[fire.Id] != fire.SpotCount) perFireMismatch++;
+
+            int burnedWithoutFire = 0, unburntWithFire = 0;
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Cell cell = grid.GetCell(x, y);
+                    if (cell.state == CellState.Unburnt) { if (cell.fireId != 0) unburntWithFire++; }
+                    else if (cell.fireId < 1 || cell.fireId > count) burnedWithoutFire++;
+                }
+            int originMismatch = 0;
+            foreach (FireGrid.FireRecord fire in grid.Fires)
+                if (grid.GetCell(fire.Cell.x, fire.Cell.y).fireId != fire.Id) originMismatch++;
+            foreach (FireGrid.SpotOrigin spot in grid.SpotOrigins)
+                if (grid.GetCell(spot.Cell.x, spot.Cell.y).fireId != spot.FireId) originMismatch++;
+
+            Check(count == game.IgnitionCount, $"화재 {count}건 = 동시 발화 {game.IgnitionCount}건(비화는 원 화재에 흡수되므로 건수가 안 는다)");
+            Check(duplicates == 0 && badSpotIds == 0, $"계보 모순 0건 — 화재 번호 중복·범위 밖 {duplicates}건 · 없는 화재를 가리키는 착지 {badSpotIds}건");
+            Check(spotTally == grid.SpotOrigins.Count && perFireMismatch == 0,
+                  $"비화 착지 {grid.SpotOrigins.Count}건 = 화재별 튄 불티 합계 {spotTally}건 · 화재별로 어긋난 화재 {perFireMismatch}건");
+            Check(burnedWithoutFire == 0 && unburntWithFire == 0,
+                  $"칸 상태와 기록 — 탄 칸 중 실제 화재 번호가 없는 칸 {burnedWithoutFire} · 화재 번호를 든 미착화 칸 {unburntWithFire}");
+            Check(originMismatch == 0, $"발화 칸 · 착지 칸이 그 화재 번호를 든다(어긋남 {originMismatch})");
+            Check(game.Phase != Game.MissionPhase.Report || game.Score.FiresControlled == controlled,
+                  $"통제 완료 {controlled}/{count} · 점수의 통제 {game.Score.FiresControlled}/{game.Score.FiresTotal}(정산한 판만 비교) · 대장 수익 합계 {revenue:F0} · 점수의 수익 {game.Score.FireRevenue:F0}");
+            return failures;
+        }
+
+        private static void FinishLedger(StringBuilder report, bool ok, string failure)
+        {
+            report.AppendLine(ok ? "▶ 통과" : "▶ 실패 — " + failure);
+            if (ok) Debug.Log(report.ToString());
+            else
+            {
+                Debug.LogError(report.ToString());
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+            }
         }
 
         /// <summary>
