@@ -41,6 +41,7 @@ $entries = @(
   'winter-look,1440x900,winter-look,',
   'winter-speed,1440x900,winter-speed,',
   'city-winter,1440x900,city-winter,',
+  'city-shots,1920x1080,city-shots,',
   'm3-shots,1440x900,m3-shots,-m3winter',
   'garage-camera,1440x900,garage-camera,',
   'garage-reopen,1440x900,garage-reopen,',

@@ -65,7 +65,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -239,6 +239,12 @@ namespace Bushfire
             if (selfTestMode == "city-winter")
             {
                 yield return VerifyCityWinter(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-shots")
+            {
+                yield return VerifyCityShots(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }

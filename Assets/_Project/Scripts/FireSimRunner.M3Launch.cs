@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck";
+                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -50,6 +50,9 @@ namespace Bushfire
                 else if (scenario == "summer2") PrepareM3SecondSummer();
                 else if (scenario == "summer6") PrepareM3SixthSummer();
                 else if (scenario == "uicheck") PrepareUiSummerScenario();
+                else if (scenario == "city-fires3") PrepareCityFires(3);
+                else if (scenario == "city-heli") PrepareCityHeli();
+                else if (scenario == "city-winter1") PrepareCityWinter();
                 paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -66,6 +69,60 @@ namespace Bushfire
                 ReportM3Launch(scenario, checkPath, passed: false, e.Message);
             }
             return true;
+        }
+
+        // ── 도시 화재 1단계 확인용 실행기(2026-12-12) ───────────────────────
+        // ① 새 게임(튜토리얼 켜짐)은 「tutorial」이 그대로 맡는다(게임 러너는 도시 화재 규칙이다). ②~④는 새 게임의 첫 불 예약(게임 2분)을 지우고 정해 둔 불만 놓는다.
+
+        /// <summary>
+        /// ② 1년 차 여름 발화 대기 · 건물 불 count곳 동시 — 본부 소방차가 저절로 달려가지 않는 거리(본부에서 22~50칸)의 낮은 · 고층 건물,
+        /// 서로 15칸 이상 떨어진 것. 가까우면 본부 차가 명령 없이 바로 꺼 버린다.
+        /// </summary>
+        private void PrepareCityFires(int count)
+        {
+            BuildingFires fires = session.Buildings ?? throw new InvalidOperationException("도시 화재 규칙이 아닙니다.");
+            fires.ScheduleFirstFire(-1f);
+            Vector2 hq = (Vector2)unitManager.Station.Cell + Vector2.one * .5f;
+            var picked = new System.Collections.Generic.List<Building>();
+            foreach (Building b in fires.All.Where(b => b.CanIgnite).OrderBy(b => Vector2.Distance(b.Center, hq)))
+            {
+                float d = Vector2.Distance(b.Center, hq);
+                if (d < 22f || d > 50f || picked.Any(p => Vector2.Distance(p.Center, b.Center) < 15f)) continue;
+                picked.Add(b);
+                if (picked.Count == count) break;
+            }
+            if (picked.Count < count) throw new InvalidOperationException($"불을 놓을 건물을 {count}곳 찾지 못했습니다.");
+            foreach (Building b in picked) fires.IgniteForTest(b);
+        }
+
+        /// <summary>③ 4년 차 여름 발화 대기 — 경헬기와 헬기장 하나를 산 직후(산불 시작 알림 · 안내가 뜬 상태).</summary>
+        private void PrepareCityHeli()
+        {
+            BuildingFires fires = session.Buildings ?? throw new InvalidOperationException("도시 화재 규칙이 아닙니다.");
+            fires.ScheduleFirstFire(-1f);
+            mission.Season.ImportState(Season.Fire, 4, 0f);
+            session.SyncShopYear();
+            profile.Earn(300000f);
+            if (!session.TryBuyAirStation(FireStation.FirstAirStation, out string air)) throw new InvalidOperationException(air);
+            ShopItem heli = shopCatalog.Find(UpgradeKind.LightHeli);
+            if (heli == null || !BuyItem(heli)) throw new InvalidOperationException("경헬기를 사지 못했습니다.");
+            if (TickOnce(config.TickInterval) != CalendarStep.None || !session.WildfireUnlocked)
+                throw new InvalidOperationException("헬기를 산 뒤 산불이 열리지 않았습니다.");
+        }
+
+        /// <summary>④ 1년 차 첫 겨울(안내 켜짐 · 40,000점) · 본부에서 22~35칸 낮은 건물 하나에 불(본부 차가 저절로 안 간다).</summary>
+        private void PrepareCityWinter()
+        {
+            BuildingFires fires = session.Buildings ?? throw new InvalidOperationException("도시 화재 규칙이 아닙니다.");
+            fires.ScheduleFirstFire(-1f);
+            profile.Earn(M3WinterPoints);
+            mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+            if (TickOnce(config.TickInterval) != CalendarStep.EnterOffSeason)
+                throw new InvalidOperationException("1년 차 겨울로 전환하지 못했습니다.");
+            Vector2 hq = (Vector2)unitManager.Station.Cell + Vector2.one * .5f;
+            Building house = fires.All.FirstOrDefault(b => b.CanIgnite && b.Height == BuildingHeight.Low &&
+                Vector2.Distance(b.Center, hq) is >= 22f and <= 35f) ?? throw new InvalidOperationException("불을 놓을 집이 없습니다.");
+            fires.IgniteForTest(house);
         }
 
         private static string FullDirectory(string path) => Path.GetFullPath(path)
@@ -161,8 +218,9 @@ namespace Bushfire
                 unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
             float autosaveAfter = -1f; int ignitions = 0;
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
-            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, _ => 1 };
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck") && (scenario switch
+            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" => 4, _ => 1 };
+            BuildingFires cityFires = session.Buildings;
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -171,6 +229,9 @@ namespace Bushfire
                 "summer6" => mission.Season.IsFireSeason && !paused && timeScaleIndex == 3 && autosaveAfter >= 0f,
                 "uicheck" => summer && !paused && profile.Garages.Count == 1 && profile.HasAirStations &&
                     profile.Points > 100000f && SimConfig.DebugForceSimultaneous == 2,
+                "city-fires3" => summer && !paused && cityFires is { ActiveIncidentCount: 3, BurningCount: >= 3 } && tutorialStep == TutorialStep.None,
+                "city-heli" => summer && !paused && session.WildfireUnlocked && profile.LightHeliCount == 1 && wildfireGuidance,
+                "city-winter1" => InWinter && cityFires is { BurningCount: 1 } && winterTutorialStep == WinterTutorialStep.Welcome,
                 _ => false,
             });
             LoadResult saved = SaveService.TryLoad();
@@ -181,6 +242,7 @@ namespace Bushfire
                 $"simultaneous={SimConfig.DebugForceSimultaneous?.ToString() ?? "table"} points={profile.Points:F0} " +
                 $"crews={unitManager.Crews.Count} dozers={unitManager.Dozers.Count} trucks={unitManager.Trucks.Count} " +
                 $"guide={guide} tutorial={tutorialStep} winterGuide={winterTutorialStep} " +
+                $"buildingFires={cityFires?.BurningCount.ToString() ?? "-"} wildfire={session.WildfireUnlocked} " +
                 $"saved={saveReady} savePath={SaveService.SavePath}" +
                 (scenario == "summer6" ? $" firstIgnitions={ignitions} autosaveAfterDouse={autosaveAfter:F2}s saves={autoSaver.SaveCount}" : "");
             ReportM3Launch(scenario, checkPath, ready && saveReady, details);
