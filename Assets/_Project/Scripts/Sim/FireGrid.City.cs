@@ -17,6 +17,12 @@ namespace Bushfire.Sim
         /// <summary>지도 종류. 생성자가 정한다(바뀌지 않는다 — 새 게임이 종류를 바꿀 때는 격자를 새로 만든다).</summary>
         public MapKind Kind { get; private set; } = MapKind.Forest;
 
+        /// <summary>
+        /// 비화(불티)를 허락하나. 도시 화재 규칙에서 산불이 열리기 전(항공 장비 없음)에는 세션이 끈다 — 건물에서 번진 불도 그때는 불티를 안 날린다.
+        /// 기본 참(벤치 · 숲 지도 · 옛 규칙은 그대로). 방치 그림자 격자도 같은 값을 받는다.
+        /// </summary>
+        public bool SpotFiresAllowed { get; set; } = true;
+
         /// <summary>도시 지도의 배치. 숲 지도면 null.</summary>
         public CityLayout City { get; private set; }
 

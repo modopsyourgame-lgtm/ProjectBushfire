@@ -75,6 +75,7 @@ namespace Bushfire.Game
             Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
+            RestoreWildfireGate(false);
         }
 
         // ── 한 틱 ──────────────────────────────────────────────────
@@ -86,6 +87,7 @@ namespace Bushfire.Game
         public CalendarStep Advance(float step, Action<Unit, Unit> retainUnitPose = null, Action publishReceipt = null)
         {
             PollSettlements();
+            UpdateWildfireGate();
             MissionPhase before = Mission.Phase;
 
             // 정산은 이미 끝난 판이다. 잔여 불/명령이 다음 체크포인트의 RNG나 방화선을 바꾸지 않게 한다.
@@ -262,6 +264,7 @@ namespace Bushfire.Game
             IgnitionSeed = newIgnitionSeed;
             Mission = new Mission(Config, newIgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             RebuildForNewFire();
+            RestoreWildfireGate(false);
         }
 
         /// <summary>
@@ -471,6 +474,7 @@ namespace Bushfire.Game
                 },
                 mission = Mission.ExportDetails(),
                 pendingYear = Mission.LastYearSummary,
+                wildfireUnlocked = WildfireUnlocked,
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
@@ -532,6 +536,7 @@ namespace Bushfire.Game
             Mission.ImportDetails(snapshot.mission);
             Mission.Ledger.ImportState(snapshot.ledger);
             Mission.ImportPendingYearSummary(snapshot.pendingYear);
+            RestoreWildfireGate(snapshot.wildfireUnlocked);
 
             string notice = "";
             if (snapshot.migratedFromVersion1)

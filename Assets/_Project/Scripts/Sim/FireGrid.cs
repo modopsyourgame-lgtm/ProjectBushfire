@@ -1473,6 +1473,7 @@ namespace Bushfire.Sim
             else
             {
                 City = terrain.City;   // 불변 — 방치 그림자와 나눠 쓴다
+                SpotFiresAllowed = terrain.SpotFiresAllowed;
                 for (int i = 0; i < cells.Length; i++)
                 {
                     ref readonly Cell source = ref terrain.cells[i];
@@ -3045,6 +3046,7 @@ namespace Bushfire.Sim
         private void CacheSpotFireGate()
         {
             spotGateOpen = !MeasurementMode
+                           && SpotFiresAllowed
                            && config.SpotFireEnabled
                            && EffectiveWindSpeed >= config.SpotFireMinWindSpeed;
 

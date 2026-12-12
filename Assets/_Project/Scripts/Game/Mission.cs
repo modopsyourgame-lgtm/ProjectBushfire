@@ -369,6 +369,9 @@ namespace Bushfire.Game
                     (phaseClock - IgnitionWaitSeconds) * config.FireTimeScale / 60f;
         }
 
+        /// <summary>숲 자연 발화를 허락하나. 도시 화재 규칙에서 산불이 열리기 전에는 세션이 끈다. 기본 참(벤치 · 옛 규칙).</summary>
+        public bool NaturalIgnitionAllowed { get; set; } = true;
+
         public void Tick(float dt, FireGrid grid, UnitManager units, FireStation station)
         {
             phaseClock += dt;
@@ -395,6 +398,9 @@ namespace Bushfire.Game
             // 「여름 2,160분」의 뜻이 판의 총 길이가 아니라 발화 창이라는 것이
             // 여기 한 줄이다.
             if (Season.Expired) return;
+
+            // 도시 화재 규칙 — 항공 장비를 갖추기 전에는 숲 자연 발화가 없다(세션이 정한다 · 기본 참).
+            if (!NaturalIgnitionAllowed) return;
 
             if (phaseClock < IgnitionWaitSeconds) return;
 

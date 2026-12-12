@@ -40,6 +40,9 @@ namespace Bushfire.Game
         public MissionCheckpointState mission = new();
         public YearSummary pendingYear;
 
+        /// <summary>도시 화재 규칙 — 숲 산불이 열렸나(헬기나 고정익을 한 대라도 가진 적이 있다). 한 번 열리면 닫히지 않는다.</summary>
+        public bool wildfireUnlocked;
+
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
 

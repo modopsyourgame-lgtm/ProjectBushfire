@@ -209,8 +209,116 @@ namespace Bushfire.EditorTools
             return ok;
         }
 
-        // ── 공통 ──────────────────────────────────────────────────
+        // ── ③ 산불 조건 ───────────────────────────────────────────
 
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Wildfire Condition")]
+        public static void RunWildfireCondition() => Run("산불 조건", CheckWildfireCondition);
+
+        private static bool CheckWildfireCondition(StringBuilder report)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            bool ok = true;
+            float tick = config.TickInterval;
+            int TicksFor(float gameMinutes) => Mathf.CeilToInt(gameMinutes * 60f / config.FireTimeScale / tick);
+
+            using var session = new GameSession(config, catalog, 4242, stationStorage: true, airBases: true, cityFires: true);
+            session.Grid.Quiet = true;
+            int started = 0;
+            session.WildfireStarted += () => started++;
+
+            // 1) 항공 장비 없음 — 여름 1년 차 600게임분 동안 숲 자연 발화 0(대기에 머문다) · 비화 꺼짐.
+            int activeTicks = 0;
+            for (int i = 0, n = TicksFor(600f); i < n; i++)
+            {
+                session.Advance(tick, publishReceipt: () => { });
+                if (session.Mission.Phase == MissionPhase.Active) activeTicks++;
+            }
+            ok &= Expect(report, activeTicks == 0 && session.Mission.IgnitionCount == 0 && !session.WildfireUnlocked && started == 0 &&
+                !session.Grid.SpotFiresAllowed && !session.Mission.NaturalIgnitionAllowed,
+                $"항공 장비 없음: 여름 600게임분 숲 산불 0 (진행 틱 {activeTicks} · 비화 {(session.Grid.SpotFiresAllowed ? "켬" : "끔")})");
+
+            // 2) 겨울 — 산불 0.
+            session.Mission.Season.ImportState(Season.Fire, 1, config.SummerGameMinutes);
+            CalendarStep step = session.Advance(tick, publishReceipt: () => { });
+            int winterActive = 0;
+            for (int i = 0, n = TicksFor(100f); i < n && session.Mission.Phase == MissionPhase.OffSeason; i++)
+            {
+                session.Advance(tick, publishReceipt: () => { });
+                if (session.Mission.Phase == MissionPhase.Active) winterActive++;
+            }
+            ok &= Expect(report, step == CalendarStep.EnterOffSeason && winterActive == 0 && session.Mission.Phase == MissionPhase.OffSeason,
+                "겨울에는 산불이 안 난다");
+
+            // 3) 4년 차 여름(헬기 상점 해금) — 경헬기 한 대를 사면 다음 틱에 열리고 곧 숲(도시 밖)에서 산불이 난다.
+            session.Mission.Season.ImportState(Season.OffSeason, 3, 0f);
+            session.Mission.Season.ImportState(Season.OffSeason, 3, session.Mission.Season.WindowGameMinutes);
+            step = session.Advance(tick, publishReceipt: () => { });
+            session.SyncShopYear();
+            for (int i = 0, n = TicksFor(30f); i < n; i++) session.Advance(tick, publishReceipt: () => { });
+            bool stillQuiet = session.Mission.Phase == MissionPhase.Standby && !session.WildfireUnlocked;
+            session.Profile.Earn(1_000_000f);
+            bool bought = session.Profile.TryBuy(UpgradeKind.LightHeli, out string buyMessage);
+            int ticksToFire = -1;
+            for (int i = 0, n = TicksFor(30f); i < n; i++)
+            {
+                session.Advance(tick, publishReceipt: () => { });
+                if (session.Mission.Phase == MissionPhase.Active) { ticksToFire = i; break; }
+            }
+            Vector2Int ignition = session.Mission.IgnitionCell;
+            bool inForest = session.City != null && !session.City.InCity(ignition.x, ignition.y);
+            ok &= Expect(report, step == CalendarStep.EnterFireSeason && stillQuiet && bought && session.WildfireUnlocked && started == 1 &&
+                session.Grid.SpotFiresAllowed && ticksToFire >= 0 && inForest,
+                $"경헬기 구매({buyMessage}) → 산불 열림(알림 {started}번) · {ticksToFire}틱 뒤 숲 발화 {ignition}(도시 중심에서 {session.City?.DistanceFromCenter(ignition.x, ignition.y):F0}칸)");
+
+            // 4) 자연 발화 후보는 숲에서만 — 도시 지도에서 후보 400번을 뽑아 도시 안이 하나도 없다.
+            var rng = new System.Random(99);
+            int picks = 0, inCity = 0;
+            for (int i = 0; i < 400; i++)
+                if (session.Grid.TryPickNaturalIgnition(rng, out Vector2Int pick)) { picks++; if (session.City.InCity(pick.x, pick.y)) inCity++; }
+            ok &= Expect(report, picks > 0 && inCity == 0, $"자연 발화 후보 {picks}번 중 도시 안 {inCity}");
+
+            // 5) 한 번 열리면 장비를 잃어도 유지 · 저장 왕복으로도 유지 — 저장할 수 있는 겨울에서 본다(3년 차 겨울에 헬기를 사서 연다).
+            using var keep = new GameSession(config, catalog, 77, stationStorage: true, airBases: true, cityFires: true);
+            keep.Grid.Quiet = true;
+            int keepStarted = 0;
+            keep.WildfireStarted += () => keepStarted++;
+            keep.Mission.Season.ImportState(Season.Fire, 3, config.SummerGameMinutes);
+            keep.Advance(tick, publishReceipt: () => { });
+            keep.SyncShopYear();
+            keep.Profile.Earn(1_000_000f);
+            bool winterBuy = keep.Profile.TryBuy(UpgradeKind.LightHeli, out _);
+            keep.Advance(tick, publishReceipt: () => { });
+            bool openedInWinter = keep.Mission.Phase == MissionPhase.OffSeason && keep.WildfireUnlocked && keepStarted == 1;
+            ProfileState lost = keep.Profile.ExportState();
+            lost.levels.RemoveAll(entry => entry.kind == (int)UpgradeKind.LightHeli);
+            lost.aircraftHomes.Clear();
+            keep.Profile.ImportState(lost);
+            keep.Advance(tick, publishReceipt: () => { });
+            GameSnapshot saved = keep.Capture();
+            using var restored = new GameSession(config, catalog, 1, stationStorage: true, airBases: true, cityFires: true);
+            int restoredStarted = 0;
+            restored.WildfireStarted += () => restoredStarted++;
+            restored.Apply(saved, 1);
+            restored.Advance(tick, publishReceipt: () => { });
+            ok &= Expect(report, winterBuy && openedInWinter && !keep.OwnsAerialEquipment && keep.WildfireUnlocked && saved.wildfireUnlocked &&
+                restored.WildfireUnlocked && restoredStarted == 0 && restored.Grid.SpotFiresAllowed && keepStarted == 1,
+                "겨울에 사도 열림(산불은 다음 여름부터) · 장비를 잃어도 열린 채 · 저장 왕복 뒤에도 열림(알림은 다시 안 울림)");
+
+            // 대조군 — 도시 규칙을 끈 세션(벤치와 같다)은 항공 장비 없이도 숲에서 불이 난다. 게이트가 없으면 위 1)은 ✘다.
+            using var control = new GameSession(config, catalog, 4242);
+            control.Grid.Quiet = true;
+            int controlFire = -1;
+            for (int i = 0, n = TicksFor(30f); i < n; i++)
+            {
+                control.Advance(tick);
+                if (control.Mission.Phase == MissionPhase.Active) { controlFire = i; break; }
+            }
+            ok &= Expect(report, controlFire >= 0 && control.WildfireAllowed, $"대조군(도시 규칙 끔): 항공 장비 없이 {controlFire}틱 뒤 발화");
+            return ok;
+        }
+
+        // ── 공통 ──────────────────────────────────────────────────
         private static bool Expect(StringBuilder report, bool condition, string label)
         {
             report.AppendLine((condition ? "  ✔ " : "  ✘ ") + label);

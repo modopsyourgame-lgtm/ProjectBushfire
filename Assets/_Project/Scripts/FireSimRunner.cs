@@ -303,6 +303,7 @@ namespace Bushfire
             // 게임은 정산이 방치 계산을 기다리지 않는다 — 「계산 중」으로 넘어가고 끝나면 확정한다(2026-12-10).
             session.DeferSettlements = true;
             session.FleetPlaced += OnFleetPlaced;
+            session.WildfireStarted += OnWildfireStarted;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 

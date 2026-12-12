@@ -10,5 +10,21 @@ namespace Bushfire
 
         /// <summary>안내 패널에 산불 시작 줄을 띄운다. 알림 기록을 비울 때(<c>ClearIncidentMessages</c>) 같이 내린다.</summary>
         private bool wildfireGuidance;
+
+        /// <summary>산불이 처음 열렸다 — 알림 하나와 안내 패널 줄. 팁 끄기와 무관하게 보인다.</summary>
+        private void OnWildfireStarted()
+        {
+            wildfireGuidance = true;
+            placementNotices.Add(new PlacementNotice
+            {
+                Text = WildfireStartGuidance,
+                Station = -1,
+                Essential = true,
+                VisibleUntil = UnityEngine.Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds,
+            });
+            unreadNotices++;
+            GuideChanged();
+            UnityEngine.Debug.Log("[산불 시작] 항공 장비를 갖춰 숲 산불이 열렸다");
+        }
     }
 }
