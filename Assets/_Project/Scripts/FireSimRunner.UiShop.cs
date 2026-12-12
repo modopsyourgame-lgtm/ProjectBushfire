@@ -8,9 +8,9 @@ using Bushfire.Units;
 namespace Bushfire
 {
     /// <summary>
-    /// 5 · 6단계 상점 — 가운데 큰 창(지도는 어둡게). 탭 넷: 장비 / 시설 / 기지 인수 / 훈련·강화. 사고 난 뒤 흐름(<see cref="BuyItem"/> · 기지 인수 · 시설 설치)은 옛 상점과 같은 함수를 부른다.
+    /// 5단계 상점 — 가운데 큰 창(지도는 어둡게). 탭 셋: 장비 / 시설 / 기지 인수(2026-12-12 「훈련 · 강화」 탭은 별도 업그레이드 창으로 뗐다). 사고 난 뒤 흐름(<see cref="BuyItem"/> · 기지 인수 · 시설 설치)은 옛 상점과 같은 함수를 부른다.
     /// 옛 다섯 탭(지상 장비 · 항공 · 업그레이드 · 기지 · 시설)은 <c>EquipmentTab</c> 값 그대로 두고 화면 탭에만 이렇게 묶는다 —
-    /// 장비 = Ground + Air · 시설 = Facilities · 기지 인수 = Stations · 훈련·강화 = Upgrades(+ 소방서 장비별 훈련 표).
+    /// 장비 = Ground + Air · 시설 = Facilities · 기지 인수 = Stations.
     /// 살 수 없는 카드는 버튼 자리에 노란 상자로 <b>실제 규칙의 거부 사유</b>를 적는다(<see cref="UiShopReason"/>).
     /// </summary>
     public partial class FireSimRunner
@@ -18,22 +18,21 @@ namespace Bushfire
         private Vector2 uiShopScroll;
         private bool uiShopWasOpen;
 
-        private static readonly string[] UiShopTabNames = { "장비", "시설", "기지 인수", "훈련 · 강화" };
+        private static readonly string[] UiShopTabNames = { "장비", "시설", "기지 인수" };
 
         private static int UiShopTabOf(EquipmentTab tab) => tab switch
         {
             EquipmentTab.Ground or EquipmentTab.Air => 0,
             EquipmentTab.Facilities => 1,
             EquipmentTab.Stations => 2,
-            _ => 3,
+            _ => 0,   // Upgrades 탭은 별도 「업그레이드」 창으로 갔다(FireSimRunner.UiUpgrade.cs)
         };
 
         private static EquipmentTab UiShopTabValue(int index) => index switch
         {
             0 => EquipmentTab.Ground,
             1 => EquipmentTab.Facilities,
-            2 => EquipmentTab.Stations,
-            _ => EquipmentTab.Upgrades,
+            _ => EquipmentTab.Stations,
         };
 
         private Rect UiShopRect()
@@ -53,14 +52,14 @@ namespace Bushfire
         {
             0 => "사면 고른 기지에 배치돼요",
             1 => "사면 지도를 눌러 설치해요",
-            2 => "지도에 있는 시설을 인수해요",
-            _ => $"{mission.Season.Year}년 차 {mission.Season.Name}",
+            _ => "지도에 있는 시설을 인수해요",
         };
 
         // ── 창 ─────────────────────────────────────────────────────
 
         private void DrawUiShop()
         {
+            if (upgradeWindow) { DrawUiUpgradeWindow(); return; }
             session.SyncShopYear();
             DrawFlat(new Rect(0f, 0f, UiW, UiH), new Color(0f, 0f, 0f, .66f));
             Rect window = UiShopRect();
@@ -76,7 +75,7 @@ namespace Bushfire
             UiLabel(new Rect(close.x - 250f, inner.y, 70f, 34f), "내 포인트", UiMuted, UiFont, TextAnchor.MiddleRight);
             UiLabel(new Rect(close.x - 176f, inner.y, 168f, 34f), $"{profile.Points:N0}", UiGreen, UiFontPoints, TextAnchor.MiddleRight);
 
-            float tabWidth = Mathf.Min(170f, (inner.width - 12f) / 4f);
+            float tabWidth = Mathf.Min(170f, (inner.width - 12f) / 3f);
             for (int i = 0; i < UiShopTabNames.Length; i++)
             {
                 var rect = new Rect(inner.x + i * (tabWidth + 4f), inner.y + 44f, tabWidth, 38f);
@@ -93,8 +92,7 @@ namespace Bushfire
             }
 
             var content = new Rect(inner.x, inner.y + 92f, inner.width, inner.height - 92f - 26f);
-            if (tab == 3) DrawUiTrainingTab(content);
-            else DrawUiShopCards(content, tab);
+            DrawUiShopCards(content, tab);
 
             var status = new Rect(inner.x, inner.yMax - 22f, inner.width, 22f);
             UiLabel(new Rect(status.x, status.y, status.width * .5f, status.height), shopMessage, UiYellow);
@@ -381,160 +379,6 @@ namespace Bushfire
                 DrawFlat(new Rect(c.x - 26f, c.y - 24f, 52f, 48f), UiBlue);
                 DrawFlat(new Rect(c.x - 26f, c.y - 24f, 52f, 12f), new Color(1f, 1f, 1f, .25f));
             }
-        }
-
-        // ── 훈련 · 강화 ────────────────────────────────────────────
-
-        private void DrawUiDots(Rect rect, int filled, int total)
-        {
-            float size = 14f, gap = 5f;
-            for (int i = 0; i < total; i++)
-                UiDot(new Rect(rect.x + i * (size + gap), rect.y + (rect.height - size) * .5f, size, size), i < filled ? UiBlue : UiMuted, i < filled);
-            UiLabel(new Rect(rect.x + total * (size + gap) + 4f, rect.y, 70f, rect.height), $"{filled} / {total}", UiText);
-        }
-
-        /// <summary>「지금 → 다음」 한 줄 — 지금 값은 흰색, 다음 값은 초록(좋아지는 값).</summary>
-        private void DrawUiEffect(Rect rect, string now, string next)
-        {
-            EnsureHudStyles();
-            float nowWidth = UiStyle(UiFont).CalcSize(new GUIContent(now + " →")).x + 6f;
-            UiLabel(new Rect(rect.x, rect.y, Mathf.Min(nowWidth, rect.width), rect.height), now + " →", UiText);
-            UiLabel(new Rect(rect.x + nowWidth, rect.y, Mathf.Max(0f, rect.width - nowWidth), rect.height), next, UiGreen);
-        }
-
-        private void DrawUiReasonBox(Rect rect, string text, Color color)
-        {
-            DrawFlat(rect, color == UiYellow ? new Color(.30f, .24f, .04f, 1f) : new Color(1f, 1f, 1f, .06f));
-            DrawFrame(rect, color, 1f);
-            UiLabel(rect, text, color, UiFont, TextAnchor.MiddleCenter);
-        }
-
-        private void DrawUiTrainingTab(Rect area)
-        {
-            var notice = new Rect(area.x, area.y, area.width, 36f);
-            DrawFlat(notice, new Color(.30f, .24f, .04f, 1f));
-            DrawFrame(notice, UiYellow, 1f);
-            UiLabel(HudInset(notice, 2f), $"훈련은 겨울에만 할 수 있어요. 훈련하는 동안({config.WinterTrainingGameMinutes:F0}게임분) 그 장비는 쓸 수 없어요.", UiYellow, UiFont, TextAnchor.MiddleLeft);
-
-            var view = new Rect(area.x, area.y + 44f, area.width, area.height - 44f);
-            float width = view.width - 18f;
-            var units = new List<Unit>();
-            foreach (FireTruck truck in unitManager.Trucks) units.Add(truck);
-            foreach (CrewSquad crew in unitManager.Crews) units.Add(crew);
-            foreach (Bulldozer dozer in unitManager.Dozers) units.Add(dozer);
-            var upgrades = new List<ShopItem>();
-            foreach (ShopItem item in session.Catalog.Items)
-                if (item != null && item.maxLevel > 0 && TabFor(item.kind) == EquipmentTab.Upgrades) upgrades.Add(item);
-
-            const float rowHeight = 46f, headerHeight = 28f;
-            float contentHeight = headerHeight * 2f + (units.Count + upgrades.Count) * rowHeight + 70f;
-            uiShopScroll = GUI.BeginScrollView(view, uiShopScroll, new Rect(0f, 0f, width, Mathf.Max(view.height, contentHeight)));
-            float y = 0f;
-            DrawUiTableHeader(ref y, width, "장비", "단계", "효과 (지금 → 다음)", "비용");
-            bool registeredTraining = false;
-            foreach (Unit unit in units)
-            {
-                DrawUiTrainingRow(new Rect(0f, y, width, rowHeight), unit, ref registeredTraining, view);
-                y += rowHeight;
-            }
-            if (units.Count == 0) { UiLabel(new Rect(0f, y, width, rowHeight), "훈련할 수 있는 장비가 없어요", UiMuted); y += rowHeight; }
-            y += 14f;
-            UiLabel(new Rect(0f, y, width, headerHeight), "강화 — 모든 장비에 적용돼요", UiText, UiFontMid);
-            y += headerHeight + 4f;
-            DrawUiTableHeader(ref y, width, "강화", "단계", "효과 (지금 → 다음)", "비용");
-            foreach (ShopItem item in upgrades)
-            {
-                DrawUiUpgradeRow(new Rect(0f, y, width, rowHeight), item);
-                y += rowHeight;
-            }
-            GUI.EndScrollView();
-        }
-
-        private static (Rect name, Rect level, Rect effect, Rect cost, Rect button) UiTableColumns(Rect row)
-        {
-            float w = row.width;
-            return (new Rect(row.x, row.y, w * .24f, row.height), new Rect(row.x + w * .24f, row.y, w * .17f, row.height),
-                new Rect(row.x + w * .41f, row.y, w * .27f, row.height), new Rect(row.x + w * .68f, row.y, w * .11f, row.height),
-                new Rect(row.x + w * .79f, row.y + 5f, w * .21f - 4f, row.height - 10f));
-        }
-
-        private void DrawUiTableHeader(ref float y, float width, string a, string b, string c, string d)
-        {
-            var row = new Rect(0f, y, width, 28f);
-            var cols = UiTableColumns(row);
-            UiLabel(cols.name, a, UiMuted);
-            UiLabel(cols.level, b, UiMuted);
-            UiLabel(cols.effect, c, UiMuted);
-            UiLabel(cols.cost, d, UiMuted);
-            DrawFlat(new Rect(0f, y + 27f, width, 1f), UiLine);
-            y += 28f;
-        }
-
-        private void DrawUiTrainingRow(Rect row, Unit unit, ref bool registered, Rect view)
-        {
-            var cols = UiTableColumns(row);
-            DrawFlat(new Rect(row.x, row.yMax - 1f, row.width, 1f), new Color(1f, 1f, 1f, .08f));
-            var (level, remaining) = session.TrainingOf(unit);
-            int limit = config.WinterTrainingLevelLimit;
-            float bonus = config.TrainingWorkBonusPerLevel;
-            UiLabel(cols.name, unit.Name, UiText);
-            DrawUiDots(cols.level, level, limit);
-            string now = $"작업 속도 {Mathf.RoundToInt((1f + level * bonus) * 100f)}%";
-            if (level < limit) DrawUiEffect(cols.effect, now, $"{Mathf.RoundToInt((1f + (level + 1) * bonus) * 100f)}%");
-            else UiLabel(cols.effect, now, UiText);
-
-            int cost = level < limit ? config.WinterTrainingCost(level) : 0;
-            UiLabel(cols.cost, unit.IsTraining ? $"남은 {Mathf.CeilToInt(remaining)}분" : level < limit ? $"{cost:N0}점" : "—", UiText);
-            string reason = null;
-            Color reasonColor = UiMuted;
-            if (unit.Lost) reason = "소실";
-            else if (unit.IsTraining) { reason = "훈련 중"; reasonColor = UiYellow; }
-            else if (level >= limit) reason = "최고 단계";
-            else if (!InWinter) reason = "겨울에만 가능";
-            else if (mission.Season.RemainingGameMinutes < config.WinterTrainingGameMinutes) reason = "겨울이 모자라요";
-            else if (profile.Points < cost) reason = $"{cost - profile.Points:N0}점 모자라요";
-            if (reason != null) { DrawUiReasonBox(cols.button, reason, reasonColor); return; }
-            if (!registered)
-            {
-                registered = true;
-                Rect visible = new(view.x + cols.button.x, view.y + cols.button.y - uiShopScroll.y, cols.button.width, cols.button.height);
-                if (visible.yMin >= view.yMin && visible.yMax <= view.yMax) RegisterGuidanceTarget(GuidanceTarget.Training, visible);
-            }
-            if (UiButton(cols.button, "훈련")) TryTrainFromStation(unit);
-        }
-
-        /// <summary>강화 항목의 「지금 → 다음」 효과 글. 효과는 레벨당 더해지는 값(<see cref="ShopItem.effectPerLevel"/>)이라 다음 단계도 같은 식으로 계산한다.</summary>
-        private (string now, string next) UiUpgradeEffect(ShopItem item)
-        {
-            float extra = item.effectPerLevel;
-            string Now() => profile.CurrentEffectText(item.kind, config);
-            string next = item.kind switch
-            {
-                UpgradeKind.TankCapacity => $"탱크 {config.TruckWaterCapacity + profile.WaterCapacityBonus + extra:N0}L",
-                UpgradeKind.SprayRate => $"셀당 {config.SprayDurationSeconds / (profile.SprayRateMultiplier + extra):F2}초",
-                UpgradeKind.MoveSpeed => $"소방차 {config.TruckSpeedCellsPerSecond * (profile.MoveSpeedMultiplier + extra) * config.EffectiveUnitSpeedScale:F1}셀/초",
-                UpgradeKind.FirebreakSpeed => $"셀당 {config.FirebreakSecondsPerCell / (profile.FirebreakSpeedMultiplier + extra):F1}초",
-                _ => "",
-            };
-            return (Now(), next);
-        }
-
-        private void DrawUiUpgradeRow(Rect row, ShopItem item)
-        {
-            var cols = UiTableColumns(row);
-            DrawFlat(new Rect(row.x, row.yMax - 1f, row.width, 1f), new Color(1f, 1f, 1f, .08f));
-            int level = profile.LevelOf(item.kind);
-            UiLabel(cols.name, item.displayName, UiText);
-            DrawUiDots(cols.level, level, item.maxLevel);
-            var (now, next) = UiUpgradeEffect(item);
-            bool maxed = level >= item.maxLevel;
-            if (!maxed && next.Length > 0) DrawUiEffect(cols.effect, now, next);
-            else UiLabel(cols.effect, now, UiText);
-            int price = profile.PriceOf(item.kind);
-            UiLabel(cols.cost, maxed || price < 0 ? "—" : $"{price:N0}점", UiText);
-            string reason = UiShopReason(item);
-            if (reason != null) DrawUiReasonBox(cols.button, reason == "최대 단계예요" ? "최고 단계" : reason, UiMuted);
-            else if (UiButton(cols.button, "사기", UiButtonKind.Emphasis)) BuyItem(item);
         }
     }
 }

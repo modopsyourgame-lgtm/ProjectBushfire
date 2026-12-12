@@ -1141,6 +1141,8 @@ namespace Bushfire
                 ResetMapPointer();
             }
             shopOpen = true;
+            upgradeWindow = false;   // 상점 창(업그레이드 창은 OpenUpgradeWindow가 이 뒤에 켠다)
+            upgradeFocus.Clear();
             stationManagementOpen = manageStations;
             shopMessage = "";
             if (manageStations) PrepareStationMap();
@@ -1158,6 +1160,8 @@ namespace Bushfire
                 ResetMapPointer();
             }
             shopOpen = false;
+            upgradeWindow = false;
+            upgradeFocus.Clear();
             stationManagementOpen = false;
             truckToReassign = -1;
         }
@@ -2536,6 +2540,8 @@ namespace Bushfire
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
             if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
+            // C = 업그레이드 창(2026-12-12). 쓰이는 키(A B D E F G H I J K L M O P Q R S T U W X · 숫자 · F3~F5)와 안 겹치는 글자.
+            if (UsesFieldHud && !GuidanceLocksInput && keyboard.cKey.wasPressedThisFrame) ToggleUpgradeWindow();
             if (hudOrder == HudOrder.PrescribedBurn) HandlePrescribedBurnToolKeys(keyboard);
 
             // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)

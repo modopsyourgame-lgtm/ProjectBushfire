@@ -431,10 +431,10 @@ namespace Bushfire
                 int total = 0;
                 foreach (Unit unit in sel) total += config.WinterTrainingCost(session.TrainingOf(unit).level);
                 bool can = profile.Points >= total && mission.Season.RemainingGameMinutes >= config.WinterTrainingGameMinutes;
-                list.Add(new UiCommand("훈련", $"{total:N0}점", TrainUiSelection, enabled: can, target: GuidanceTarget.Training));
+                list.Add(new UiCommand("훈련", $"{total:N0}점", TrainUiSelection, enabled: can));
             }
             if (UiAll(sel, u => u is FireTruck or CrewSquad or Bulldozer))
-                list.Add(new UiCommand("강화 · 훈련", "상점 열기", () => OpenShopTab(EquipmentTab.Upgrades)));
+                list.Add(new UiCommand("강화 · 훈련", "업그레이드 열기", () => OpenUpgradeWindow(0, new List<Unit>(unitManager.Selected))));
             return list;
         }
 

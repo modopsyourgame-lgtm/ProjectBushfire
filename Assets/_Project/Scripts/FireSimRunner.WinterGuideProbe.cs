@@ -140,22 +140,23 @@ namespace Bushfire
 
                 ConfirmActiveGuidance();
                 yield return new WaitForEndOfFrame();
-                check(winterTutorialStep == WinterTutorialStep.Headquarters && Registered(GuidanceTarget.Headquarters),
-                    "소각 확인 뒤 하단 본부 버튼을 강조한다");
-                ClickHudBaseTile(0);
+                check(winterTutorialStep == WinterTutorialStep.Headquarters && Registered(GuidanceTarget.Upgrade),
+                    "소각 확인 뒤 위쪽 「업그레이드」 버튼을 강조한다");
+                OpenUpgradeWindow(0);   // 강조된 버튼을 누른 것과 같은 동작(위쪽 바 버튼이 부르는 함수)
                 yield return new WaitForEndOfFrame();
-                check(winterTutorialStep == WinterTutorialStep.Train && openedStation == 0 &&
-                    Registered(GuidanceTarget.Training) && GuidanceCanSkipStep, "본부 카드를 열면 실제 훈련 버튼과 이 단계 건너뛰기가 표시된다");
+                yield return new WaitForEndOfFrame();
+                check(winterTutorialStep == WinterTutorialStep.Train && shopOpen && upgradeWindow &&
+                    Registered(GuidanceTarget.Training) && GuidanceCanSkipStep, "업그레이드 창을 열면 실제 「훈련」 버튼과 이 단계 건너뛰기가 표시된다");
                 FireTruck truck = unitManager.Trucks[0];
                 float beforeTraining = profile.Points;
                 bool trained = TryTrainFromStation(truck);
                 check(trained && truck.IsTraining && winterTutorialStep == WinterTutorialStep.Shop &&
                     profile.Points == beforeTraining - config.WinterTrainingCost(0),
-                    "실제 본부 훈련 동작으로 비용을 지불하면 장비 상점 안내로 간다");
+                    "실제 훈련 동작으로 비용을 지불하면 상점 안내로 간다");
                 if (!trained) yield break;
 
                 yield return new WaitForEndOfFrame();
-                check(Registered(GuidanceTarget.Shop), "장비 상점 버튼이 강조된다");
+                check(Registered(GuidanceTarget.Shop), "위쪽 「상점」 버튼이 강조된다");
                 OpenShop();
                 paused = true;
                 yield return new WaitForEndOfFrame();

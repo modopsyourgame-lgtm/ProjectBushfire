@@ -4,7 +4,7 @@ namespace Bushfire
 {
     public partial class FireSimRunner
     {
-        private enum GuidanceTarget { None, PanelConfirm, Ignition, Headquarters, BurnTool, Training, Shop, Facilities }
+        private enum GuidanceTarget { None, PanelConfirm, Ignition, Headquarters, BurnTool, Training, Shop, Facilities, Upgrade }
         private GuidanceTarget registeredGuidanceTarget;
         private Rect guidanceTargetRect;
 
@@ -54,7 +54,7 @@ namespace Bushfire
             ? winterTutorialStep switch
             {
                 WinterTutorialStep.BurnTool => GuidanceTarget.BurnTool,
-                WinterTutorialStep.Headquarters => GuidanceTarget.Headquarters,
+                WinterTutorialStep.Headquarters => GuidanceTarget.Upgrade,   // 2026-12-12: 첫 겨울 훈련 안내는 위쪽 「업그레이드」 버튼부터
                 WinterTutorialStep.Train => GuidanceTarget.Training,
                 WinterTutorialStep.Shop => GuidanceTarget.Shop,
                 WinterTutorialStep.FacilitiesTab => GuidanceTarget.Facilities,
