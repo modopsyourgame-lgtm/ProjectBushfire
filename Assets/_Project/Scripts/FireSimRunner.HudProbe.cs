@@ -131,12 +131,12 @@ namespace Bushfire
                 const BindingFlags staticLocal = BindingFlags.Static | BindingFlags.NonPublic;
                 Rect RectFor(string name) => (Rect)runner.GetProperty(name, staticLocal).GetValue(null);
                 OpenShop();
-                Rect toast = (Rect)Call("ReceiptToastRect", 0);
-                check(!RectFor("HudTopRect").Overlaps(RectFor("HudShopRect")) &&
-                      !RectFor("HudBottomRect").Overlaps(RectFor("HudShopRect")) &&
-                      !RectFor("HudShopRect").Overlaps(toast) &&
-                      !RectFor("HudStationRect").Overlaps(RectFor("HudBottomRect")),
-                    $"{width}×{height} 상점·알림과 상하단 및 기지 패널 경계가 겹치지 않는다");
+                Rect alertColumn = (Rect)runner.GetMethod("UiAlertColumn", staticLocal).Invoke(null, null);
+                Rect screenRect = new(0f, 0f, Screen.width, Screen.height);
+                check(screenRect.Contains(RectFor("HudShopRect").min) && screenRect.Contains(RectFor("HudShopRect").max - Vector2.one) &&
+                      !RectFor("HudTopRect").Overlaps(alertColumn) && !RectFor("HudBottomRect").Overlaps(alertColumn) &&
+                      !RectFor("HudTopRect").Overlaps(RectFor("HudBottomRect")),
+                    $"{width}×{height} 상점 창이 화면 안에 있고 알림 카드 열이 상하단 바와 겹치지 않는다");
                 CloseShop();
                 paused = true;
                 Set("hudTextCount", 0);

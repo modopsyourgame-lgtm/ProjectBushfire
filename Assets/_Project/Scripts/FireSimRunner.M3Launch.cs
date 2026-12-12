@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "region" or "summer2" or "summer6"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, region, summer2, summer6 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "region" or "summer2" or "summer6" or "uicheck"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, region, summer2, summer6, uicheck 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "region" or "summer2" or "summer6";
+                settings.winterTutorialFinished = scenario is "region" or "summer2" or "summer6" or "uicheck";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -50,6 +50,7 @@ namespace Bushfire
                 else if (scenario == "region") PrepareM3Region();
                 else if (scenario == "summer2") PrepareM3SecondSummer();
                 else if (scenario == "summer6") PrepareM3SixthSummer();
+                else if (scenario == "uicheck") PrepareUiSummerScenario();
                 paused = scenario is "winter" or "region";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -168,8 +169,8 @@ namespace Bushfire
                 notice.Text == RegionUnlockGuidance);
             float autosaveAfter = -1f; int ignitions = 0;
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
-            int expectedYear = scenario switch { "summer2" => 2, "summer6" => 6, _ => 1 };
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6") && (scenario switch
+            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, _ => 1 };
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.Map,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -177,6 +178,8 @@ namespace Bushfire
                 "summer2" => summer && !paused && session.OpenRegionMask == 3 && profile.Garages.Count == 1 && timeScaleIndex == 3 &&
                     SimConfig.DebugForceSimultaneous == 2,
                 "summer6" => mission.Season.IsFireSeason && !paused && session.OpenRegionMask == 15 && timeScaleIndex == 3 && autosaveAfter >= 0f,
+                "uicheck" => summer && !paused && (session.OpenRegionMask & 7) == 7 && profile.Garages.Count == 1 && profile.HasAirStations &&
+                    profile.Points > 100000f && SimConfig.DebugForceSimultaneous == 2,
                 _ => false,
             });
             LoadResult saved = SaveService.TryLoad();

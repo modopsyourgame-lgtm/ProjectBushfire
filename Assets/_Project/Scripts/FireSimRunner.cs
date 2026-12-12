@@ -113,9 +113,9 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions" or "village-traffic-identity");
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "station-acquisition" or "village-traffic" or "region-unlocks" or "fire-transitions" or "village-traffic-identity");
         private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
-            (selfTestMode is null or "m3-shots" or "station-acquisition" or "region-unlocks");
+            (selfTestMode is null or "m3-shots" or "ui-shots" or "ui-layout" or "station-acquisition" or "region-unlocks");
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
         private bool ShowsShopButtons => !performanceRunning && (ContinuousIncidentPlay || mission.Phase == MissionPhase.Active);
         private Vector2 stationManagementScroll;
@@ -298,7 +298,7 @@ namespace Bushfire
             // 발화 시드는 Play마다 새로. 지도 시드(config.Seed)와 다른 값이다 — IgnitionSeed 주석.
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
-                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "m3-shots" or "station-acquisition" or "village-traffic" or "region-unlocks"),
+                airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "m3-shots" or "ui-shots" or "ui-layout" or "station-acquisition" or "village-traffic" or "region-unlocks"),
                 regionUnlocks: performanceLabel == null && (selfTestMode is null or "region-unlocks"));
             // 게임은 정산이 방치 계산을 기다리지 않는다 — 「계산 중」으로 넘어가고 끝나면 확정한다(2026-12-10).
             session.DeferSettlements = true;
@@ -793,6 +793,7 @@ namespace Bushfire
                 lastSpotFireMessage = $"비화 발생 — ({spotFire.cell.x},{spotFire.cell.y}) " +
                                       $"{meters:F0}m 앞";
                 lastSpotFireTime = Time.unscaledTime;
+                lastSpotFireCell = spotFire.cell;
                 Debug.LogWarning($"[비화] {lastSpotFireMessage}");
             }
         }
@@ -1035,6 +1036,7 @@ namespace Bushfire
         /// </summary>
         private void DrawIgnitionAlert()
         {
+            if (UsesFieldHud) return;   // 현장 HUD는 오른쪽 위 알림 카드(DrawUiAlerts)가 맡는다
             if (mission.Phase != MissionPhase.Active) return;
             if (mission.ElapsedGameMinutes > ignitionAlertGameMinutes && !TutorialIgnitionAlert) return;
 
@@ -2037,10 +2039,11 @@ namespace Bushfire
                 }
 
                 const float aimWidth = 620f;
-                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, Screen.height - 64f, aimWidth, 30f),
+                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, UsesFieldHud ? HudBottomRect.yMin - 72f : Screen.height - 64f, aimWidth, 30f),
                         $"◎ 살수 조준 (유지) — {target}   좌클릭 연속 살수 · 우클릭/Esc 해제");
             }
 
+            if (UsesFieldHud) return;   // 위험 · 비화 경고는 알림 카드(DrawUiAlerts)로 옮겼다 — 조준 배너만 여기서 그린다
             List<Unit> endangered = unitManager.EndangeredUnits();
             bool hasSpotFire = Time.unscaledTime - lastSpotFireTime < spotFireAlertSeconds
                                && lastSpotFireMessage != null;
@@ -2728,8 +2731,8 @@ namespace Bushfire
             Vector2 gui = new(screen.x, Screen.height - screen.y);
             if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
-                if (openedStation >= 0 && !messageArchiveOpen && !shopOpen && HudStationRect.Contains(gui) &&
-                    mouse.leftButton.wasPressedThisFrame)
+                // 장비 카드 구역의 빈 곳을 누르면 명령 대기가 풀린다(옛 기지 패널과 같은 규칙) — 카드 · 체크박스를 누르면 그 클릭이 다시 대기를 건다.
+                if (UsesFieldHud && !shopOpen && !messageArchiveOpen && UiCardZoneRect().Contains(gui) && mouse.leftButton.wasPressedThisFrame)
                     stationCardOrderPending = false;
                 ResetMapPointer();
                 // 바 위여도 화면 끝 가장자리 안이면 지도는 밀린다. 클릭 · 휠 · 드래그는 여전히 지도로 안 샌다 —

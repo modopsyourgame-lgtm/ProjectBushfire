@@ -39,9 +39,10 @@ namespace Bushfire
             check(tutorialStep == TutorialStep.FireLocation && !TutorialStepVisible, "② 휠을 움직이면 첫 발화 대기");
             for (int i = 0; i < 500 && mission.Phase != MissionPhase.Active; i++) TickOnce(config.TickInterval);
             if (mission.Phase != MissionPhase.Active) { check(false, "첫 발화"); yield break; }
+            yield return null;   // 알림 목록은 프레임마다 한 번 만든다 — 발화 뒤 새 프레임에서 그려져야 카드 자리가 정해진다
             yield return new WaitForEndOfFrame();
-            check(TutorialStepVisible && ignitionNoticeRect.xMin > Screen.width * .5f, "첫 발화 알림 오른쪽 위");
-            Rect shopButton = new(Screen.width - 258f, 8f, 122f, 26f);
+            check(TutorialStepVisible && ignitionNoticeRect.xMin > Screen.width * .5f, $"첫 발화 알림 오른쪽 위 (카드 {RefreshUiAlerts().Count}장 · 칸 {ignitionNoticeRect} · 단계 {tutorialStep} · 보임 {TutorialStepVisible})");
+            Rect shopButton = UiTopLayout().Shop;
             var forbidden = new Event { type = EventType.MouseDown, button = 0, mousePosition = shopButton.center };
             var allowed = new Event { type = EventType.MouseDown, button = 0, mousePosition = guidanceTargetRect.center };
             FilterGuidanceInput(forbidden);

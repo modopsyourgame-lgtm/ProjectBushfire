@@ -23,7 +23,7 @@ namespace Bushfire
             const float width = 494f;
             Rect guide = GuidancePanelRect();
             float left = guide.width > 0f ? guide.xMax + HudGap : HudGap;
-            float right = openedStation >= 0 && !messageArchiveOpen ? HudStationRect.xMin - HudGap : Screen.width - HudGap;
+            float right = Screen.width - HudGap;
             if (right - left < width) right = Screen.width - HudGap;
             float actualWidth = Mathf.Min(width, right - left);
             return new Rect(right - actualWidth, HudBottomRect.yMin - 39f, actualWidth, 34f);

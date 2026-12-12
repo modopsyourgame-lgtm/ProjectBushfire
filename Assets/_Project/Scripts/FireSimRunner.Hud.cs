@@ -11,7 +11,7 @@ namespace Bushfire
 {
     public partial class FireSimRunner
     {
-        private const float HudTopHeight = 42f;
+        private const float HudTopHeight = 56f;
 
         // 하단 바 — 버튼이 구역 높이를 채운다. 1080p에서도 720p에서도 같은 픽셀 높이이며(IMGUI는 해상도에 비례하지 않는다)
         // 바 높이는 「버튼 최소 높이 × 두 줄」에서 거꾸로 정한다 — 버튼을 얇게 만드는 값이 따로 있을 수 없게.
@@ -22,8 +22,8 @@ namespace Bushfire
         private const int HudBarButtonRows = 2;
         private const float HudBarPadding = 10f;
         private const float HudBarHeaderGap = 4f;
-        private const float HudBottomHeight = HudBarPadding * 2f + HudLine + HudBarHeaderGap +
-            HudBarButtonRows * HudBarButtonMinHeight + (HudBarButtonRows - 1) * HudGap;
+        // 2026-12-11 UI 개편: 하단 바는 한 줄 띠 176px(미니맵 · 기지 탭과 장비 카드 · 명령 칸). 옛 「두 줄 버튼에서 거꾸로 정한 높이」 식은 없앴다.
+        private const float HudBottomHeight = 176f;
         private const int HudMinimumFont = 14;
         private const float HudTopOpacity = 0.72f;
         private const float HudLine = 24f;
@@ -50,9 +50,9 @@ namespace Bushfire
         private bool UsesFieldHud => ContinuousIncidentPlay && selfTestMode != "continuous-flow";
         private static Rect HudTopRect => new(0f, 0f, Screen.width, HudTopHeight);
         private static Rect HudBottomRect => new(0f, Screen.height - HudBottomHeight, Screen.width, HudBottomHeight);
-        private static Rect HudStationRect => new(Screen.width - 398f, HudTopHeight + 6f, 392f,
-            Mathf.Max(0f, Screen.height - HudTopHeight - HudBottomHeight - 12f));
-        private static Rect HudScoreRect => new(10f, HudTopHeight + 6f, 222f, HudLine * 4 + 12f);
+        /// <summary>옛 오른쪽 기지 패널 자리 — 2026-12-11 UI 개편에서 없앴다(하단 바로 합침). 쓰던 곳이 빈 사각형을 받도록 남겨 둔다.</summary>
+        private static Rect HudStationRect => default;
+        private static Rect HudScoreRect => new(10f, HudTopHeight + 10f, 296f, 90f);
         private static Rect HudDebugRect => new(10f, 166f, 306f, 252f);
         private static Rect HudShopRect
         {
@@ -65,21 +65,7 @@ namespace Bushfire
             }
         }
 
-        private Rect EquipmentShopRect
-        {
-            get
-            {
-                Rect box = HudShopRect;
-                Rect guide = GuidancePanelRect();
-                if (guide.width > 0f && box.Overlaps(guide))
-                {
-                    float left = guide.xMax + HudGap;
-                    float right = Mathf.Max(box.xMax, Mathf.Min(Screen.width - HudGap, left + Mathf.Min(box.width, 440f)));
-                    box = Rect.MinMaxRect(left, box.yMin, right, box.yMax);
-                }
-                return box;
-            }
-        }
+        private Rect EquipmentShopRect => UiShopRect();
 
         private static Rect HudInset(Rect rect, float amount) =>
             new(rect.x + amount, rect.y + amount, rect.width - 2 * amount, rect.height - 2 * amount);
@@ -114,6 +100,7 @@ namespace Bushfire
             string text = full.Replace('\r', ' ').Replace('\n', ' ');
             var content = new GUIContent(text);
             Vector2 measured = style.CalcSize(content);
+            if (uiLayoutTexts != null) uiLayoutTexts.Add((text, UiScreenRect(slot), measured.x > slot.width + .5f));
             if (measured.x > slot.width)
             {
                 int low = 0, high = text.Length;
@@ -166,7 +153,7 @@ namespace Bushfire
 
         private bool BlocksFieldHudPointer(Vector2 point) => UsesFieldHud &&
             (HudTopRect.Contains(point) || HudBottomRect.Contains(point) ||
-             (openedStation >= 0 && !messageArchiveOpen && HudStationRect.Contains(point)) || HudScoreRect.Contains(point) ||
+             (uiBaseMenuOpen && uiBaseMenuRect.Contains(point)) || ReceiptWindowOpen || HudScoreRect.Contains(point) ||
              (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || GuidancePanelRect().Contains(point) ||
              PrescribedBurnToolsRect().Contains(point) ||
              BlocksIncidentHudPointer(point));
@@ -181,6 +168,8 @@ namespace Bushfire
         {
             EnsureHudStyles();
             if (Event.current.type == EventType.Repaint) ClearGuidanceTarget();
+            // 영수증 창은 맨 위(마지막)에 그려지지만 IMGUI는 먼저 그린 컨트롤이 클릭을 먼저 받는다 — 창이 열린 동안 그 아래 바 · 카드 · 버튼은 꺼 둔다.
+            var modalScope = new GuiEnabledScope(!ReceiptWindowOpen);
             using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
@@ -188,8 +177,7 @@ namespace Bushfire
                     DrawHudScore();
                 using (LongFrameRecorder.Measure(LongFrameSection.HudStations))
                     DrawStoredStations();
-                DrawHudBottom();
-                if (openedStation >= 0 && !messageArchiveOpen) DrawHudStation();
+                DrawUiBottom();
                 using (LongFrameRecorder.Measure(LongFrameSection.HudAlerts))
                     DrawAlerts();
                 using (LongFrameRecorder.Measure(LongFrameSection.HudIgnition))
@@ -200,7 +188,7 @@ namespace Bushfire
             }
             else
             {
-                DrawHudBottom();
+                DrawUiBottom();
                 DrawEquipmentShop();
             }
             if (!shopOpen && Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText))
@@ -209,6 +197,7 @@ namespace Bushfire
                 HudBackground(toast);
                 DrawHudShellNotice(HudInset(toast, 2f));
             }
+            modalScope.Dispose();
             using (LongFrameRecorder.Measure(LongFrameSection.HudMessages))
                 DrawFieldMessages();
             DrawTutorialHighlight();
@@ -237,42 +226,9 @@ namespace Bushfire
 
         private static string ActivePhaseText(float elapsed) => $"화재 진행 {elapsed:F1}분";
 
-        private void DrawHudTop()
-        {
-            HudBackground(HudTopRect, HudTopOpacity);
-            Rect row = HudInset(HudTopRect, 8f);
-            var shop = new Rect(row.xMax - 250f, row.y, 122f, row.height);
-            var metrics = new Rect(row.x, row.y, shop.x - row.x - 10f, row.height);
-            string season = $"{mission.Season.Name} {mission.Season.Year}년차 · {mission.Season.RemainingGameMinutes:F0}분 남음";
-            string phase = mission.Phase switch
-            {
-                MissionPhase.Standby => $"발화 대기 {Mathf.Max(0f, mission.MinutesUntilIgnition):F1}분",
-                MissionPhase.Active => ActivePhaseText(mission.ElapsedGameMinutes),
-                MissionPhase.OffSeason => "비화재 계절",
-                _ => "정산",
-            };
-            HudLabel(HudColumn(metrics, 0, 4), season);
-            HudLabel(HudColumn(metrics, 1, 4), phase);
-            HudLabel(HudColumn(metrics, 2, 4), $"{profile.Points:N0}점", number: true);
-            HudLabel(HudColumn(metrics, 3, 4), paused ? "일시정지" : $"배속 {CurrentTimeScale:F0}×", number: true);
-            RegisterGuidanceTarget(GuidanceTarget.Shop, shop);
-            if (HudButton(shop, "장비 상점"))
-            {
-                if (shopOpen) CloseShop();
-                else OpenShop();
-            }
-        }
+        private void DrawHudTop() => DrawUiTop();
 
-        private void DrawHudScore()
-        {
-            Rect box = HudScoreRect;
-            HudBackground(box);
-            var row = HudInset(box, 6f);
-            DrawHudValue(row, 0, "진화한 셀", $"{grid.SuppressedCount:N0}");
-            DrawHudValue(row, HudLine, "방화선", $"{grid.FirebreakCount:N0}셀");
-            DrawHudValue(row, HudLine * 2, "지켜낸 가연지", $"{grid.UnburntFlammableCount:N0}");
-            DrawHudValue(row, HudLine * 3, "대원 생환", $"{unitManager.CrewAlive}/{unitManager.CrewTotal}");
-        }
+        private void DrawHudScore() => DrawUiSituation();
 
         private void DrawHudDebug()
         {
@@ -591,11 +547,7 @@ namespace Bushfire
             airTransfer = null;
             if (!station.IsAirStation) SelectStoredTrucksKeepingEmpty(station, index);
             followTarget = null;
-            if (focus)
-            {
-                FocusOnGarage(station);
-                MoveCamera(CameraHeading * Vector3.right * (zoomVisibleCells * config.CellSizeMeters * .24f));
-            }
+            if (focus) FocusOnGarage(station);
         }
 
         /// <summary>
@@ -618,8 +570,7 @@ namespace Bushfire
             followTarget = null;
             float size = config.CellSizeMeters;
             var point = gridRenderer.transform.TransformPoint(new Vector3(unit.Position.x * size, 0f, unit.Position.y * size));
-            float offset = openedStation >= 0 ? zoomVisibleCells * size * .24f : 0f;
-            cameraFocus = point + CameraHeading * Vector3.right * offset;
+            cameraFocus = point;
             ApplyCamera();
         }
 

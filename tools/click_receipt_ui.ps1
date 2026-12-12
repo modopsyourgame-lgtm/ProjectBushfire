@@ -1,11 +1,11 @@
 ﻿<#
-receipt-ui 자체 검사용 실제 마우스 클릭 도구 — Windows SendInput으로 영수증 「세부 정보」 버튼을 펼치고 다시 접는다.
+receipt-ui 자체 검사용 실제 마우스 클릭 도구 — Windows SendInput으로 오른쪽 위 초록 영수증 알림 카드를 누르고, 영수증 창의 「세부 내역 펼치기」 · 「세부 내역 접기」 · 「확인」을 차례로 누른다(2026-12-11 UI 개편).
 2026-12-11 M3 정리에서 만들었다(PR #18의 Codex 드라이버는 저장소에 없고, 창 메시지(PostMessage)로는 IMGUI 버튼이 안 눌렸다).
 
   powershell -ExecutionPolicy Bypass -File tools\click_receipt_ui.ps1 -ProcessId <플레이어 PID> -ReadyFile <저장 폴더>\receipt_ui_ready.txt
 
-플레이어(-m1selftest receipt-ui)가 ReadyFile에 「expand x y 폭 높이」를 쓰면 그 버튼 가운데를 누르고, 「collapse …」로 바뀌면 다시 누른다
-(좌표는 창 안 픽셀 · 왼쪽 위 원점 — 펼치면 영수증이 커져 버튼이 움직이므로 게임이 매번 적는다).
+플레이어(-m1selftest receipt-ui)가 ReadyFile에 「단계 x y 폭 높이」(alert → expand → collapse → confirm 순서 · -Steps alert,expand,collapse,confirm)를 쓰면 그 칸 가운데를 누른다
+(좌표는 창 안 픽셀 · 왼쪽 위 원점 — 펼치면 영수증이 커져 버튼이 움직이므로 게임이 매번 적는다). 기본 -Steps는 expand,collapse(옛 사용법).
 실제 커서를 움직이므로 도는 동안 마우스를 건드리지 말 것. 끝나면 커서를 원래 자리로 돌린다. 종료 코드 0 = 단계마다 다 눌렀다.
 다른 자체 검사도 같은 방식으로 쓴다 — -Steps로 단계 이름을 준다(2026-12-11: title-ready는 -Steps early,ready -ReadyFile …\title_ready.txt).
 #>

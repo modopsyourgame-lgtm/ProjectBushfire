@@ -57,7 +57,11 @@ $entries = @(
   'm3-tutorial,1920x1080,m3-tutorial-1920x1080,',
   'winter-guide,1920x1080,winter-guide-1920x1080,',
   'wargame-survey,1920x1080,wargame-survey,',
-  'receipt-ui,1440x900,receipt-ui,',
+  'ui-layout,1280x720,ui-layout-1280x720,',
+  'ui-layout,1440x900,ui-layout-1440x900,',
+  'ui-layout,1920x1080,ui-layout-1920x1080,',
+  'ui-layout,2560x1600,ui-layout-2560x1600,',
+  'receipt-ui,1280x720,receipt-ui,',
   'title-ready,1440x900,title-ready,',
   'autosave-frame,1440x900,autosave-frame,',
   'save-interrupt,1440x900,save-interrupt,'
@@ -87,7 +91,7 @@ foreach ($e in $entries) {
   $clicker = $null
   if ($m -eq 'receipt-ui' -or $m -eq 'title-ready') {
     $clickArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'click_receipt_ui.ps1'), '-ProcessId', $p.Id)
-    if ($m -eq 'receipt-ui') { $clickArgs += @('-ReadyFile', (Join-Path $dir 'receipt_ui_ready.txt')) }
+    if ($m -eq 'receipt-ui') { $clickArgs += @('-ReadyFile', (Join-Path $dir 'receipt_ui_ready.txt'), '-Steps', 'alert,expand,collapse,confirm') }
     else { $clickArgs += @('-ReadyFile', (Join-Path $dir 'title_ready.txt'), '-Steps', 'early,ready') }
     $clicker = Start-Process powershell -ArgumentList $clickArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $dir 'clicker.txt')
   }

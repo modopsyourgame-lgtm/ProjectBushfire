@@ -48,9 +48,13 @@ namespace Bushfire
             public readonly int Number, PlanCells, FirebreakCells;
             public readonly float Arrival, LossCap;
             public readonly bool Contained, FromShadow;
+            public readonly int Year;
+            public readonly string SeasonName;
             public readonly string Difficulty;
             private readonly double publishedVisibleUntil;
             public bool Read;
+            /// <summary>알림 카드를 눌러 치웠다 — 보관함에는 남는다.</summary>
+            public bool Dismissed;
 
             /// <summary>수익 계수(방치 계산)를 아직 모른다 — 획득 · 순이익 · 최종 · 누적 포인트는 「계산 중」으로 보인다.</summary>
             public bool Pending => Settlement != null && !Settlement.Confirmed;
@@ -78,6 +82,7 @@ namespace Bushfire
             {
                 get
                 {
+                    if (Dismissed) return 0d;
                     if (Pending) return double.PositiveInfinity;
                     if (Settlement != null && Settlement.WaitedForShadow)
                     {
@@ -102,6 +107,8 @@ namespace Bushfire
                 Contained = mission.Contained;
                 FromShadow = mission.RevenueTimeScaleFromShadow;
                 Difficulty = mission.DifficultyBreakdown;
+            Year = mission.Season.Year;
+            SeasonName = mission.Season.Name;
                 publishedVisibleUntil = visibleUntil;
             }
         }
@@ -183,12 +190,12 @@ namespace Bushfire
         }
 
         private Rect MessageButtonRect() => UsesFieldHud
-            ? new Rect(Screen.width - 128f, 8f, 120f, 26f)
+            ? UiTopLayout().Alerts
             : new Rect(Screen.width - 380f, 12f, 112f, 30f);
 
         private Rect ReceiptToastRect(int row)
         {
-            float right = UsesFieldHud && openedStation >= 0 && !shopOpen ? HudStationRect.xMin : Screen.width;
+            float right = Screen.width;
             return new Rect(right - 312f, 48f + row * (ReceiptToastHeight + ReceiptToastGap), 300f, ReceiptToastHeight);
         }
 
@@ -196,14 +203,22 @@ namespace Bushfire
         {
             float width = Mathf.Min(530f, Screen.width - 24f);
             float bottom = UsesFieldHud ? HudBottomHeight + 8f : 12f;
-            return new Rect(Screen.width - width - 12f, 48f, width, Mathf.Max(0f, Screen.height - 48f - bottom));
+            float top = UsesFieldHud ? HudTopHeight + 8f : 48f;
+            return new Rect(Screen.width - width - 12f, top, width, Mathf.Max(0f, Screen.height - top - bottom));
         }
 
         private bool BlocksIncidentHudPointer(Vector2 gui)
         {
             if (!ContinuousIncidentPlay) return false;
             if (MessageButtonRect().Contains(gui)) return true;
-            if (messageArchiveOpen) return MessageArchiveRect().Contains(gui);
+            if (messageArchiveOpen) return ReceiptWindowOpen || MessageArchiveRect().Contains(gui);
+            if (UsesFieldHud)
+            {
+                IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+                for (int slot = 0; slot < alerts.Count; slot++)
+                    if (UiAlertRect(slot).Contains(gui)) return true;
+                return false;
+            }
             double now = Time.realtimeSinceStartupAsDouble;
             int receipts = VisibleReceiptCount(now);
             int visible = receipts + (UsesFieldHud ? VisibleNoticeCount(now) : 0);
@@ -254,129 +269,14 @@ namespace Bushfire
 
         private void DrawFieldMessages()
         {
-            int unread = unreadReceipts + unreadNotices;
-            string label = unread == 0 ? "메시지" : $"메시지 ({unread})";
-            if (HudButton(MessageButtonRect(), label))
-            {
-                if (messageArchiveOpen) CloseMessageArchive();
-                else
-                {
-                    ClearStationCardOrders();
-                    CloseShop();
-                    messageArchiveOpen = true;
-                }
-            }
-
             if (!messageArchiveOpen)
             {
-                double now = Time.realtimeSinceStartupAsDouble;
-                int receipts = VisibleReceiptCount(now), notices = VisibleNoticeCount(now);
-                for (int slot = 0; slot < receipts + notices; slot++)
-                {
-                    Rect rect = FieldToastRect(slot, receipts);
-                    if (rect.yMax > HudBottomRect.yMin) break;
-                    if (slot < receipts)
-                    {
-                        int index = incidentReceipts.Count - 1 - slot;
-                        var lines = ReceiptLines(incidentReceipts[index]);
-                        DrawFlat(rect, HudPaperColor);
-                        if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
-                        {
-                            CloseShop();
-                            OpenIncidentReceipt(index);
-                        }
-                        Rect body = HudInset(rect, 5f);
-                        DrawInkValue(body, 0, "획득", lines.earned);
-                        DrawInkValue(body, 21f, "지출", lines.expense);
-                        DrawInkValue(body, 42f, "순이익", lines.net, ReceiptNetColorOf(incidentReceipts[index]));
-                    }
-                    else
-                    {
-                        PlacementNotice notice = VisibleNoticeAt(slot - receipts);
-                        HudBackground(rect);
-                        DrawFrame(rect, HudPlacedFrameColor, 1f);
-                        if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) OpenPlacementNotice(notice);
-                        if (notice.IsTip) GUI.Label(HudInset(rect, 6f), notice.Text, hudWrappedLabel);
-                        else HudLabel(HudInset(rect, 6f), notice.Text);
-                    }
-                }
+                if (!shopOpen) DrawUiAlerts();
                 return;
             }
 
-            Rect panel = MessageArchiveRect();
-            HudBackground(panel);
-            Rect inner = HudInset(panel, 8f);
-            HudLabel(new Rect(inner.x, inner.y, inner.width - 74f, HudLine), "메시지 보관함");
-            if (HudButton(new Rect(inner.xMax - 68f, inner.y, 68f, HudLine), "닫기"))
-            {
-                CloseMessageArchive();
-                return;
-            }
-
-            var details = new List<(string label, string value)>();
-            if (selectedReceipt >= 0 && selectedReceipt < incidentReceipts.Count)
-            {
-                IncidentReceipt entry = incidentReceipts[selectedReceipt];
-                var lines = ReceiptLines(entry);
-                details.Add(("획득 포인트", lines.earned));
-                details.Add(("지출", lines.expense));
-                details.Add(("순이익", lines.net));
-                if (!entry.Pending && new ScoreReceipt(entry.Score).Negative) details.Add(("보유 포인트에는 0으로 반영", null));
-                DrawReceiptDetails(entry, (k, v) => details.Add((k, v)), note => details.Add((note, null)), () => { });
-            }
-
-            var view = new Rect(inner.x, inner.y + 28f, inner.width, inner.height - 28f);
-            float noticeHeight = 0f;
-            foreach (PlacementNotice notice in placementNotices) noticeHeight += notice.IsTip ? TipArchiveHeight : HudLine;
-            var content = new Rect(0, 0, view.width - 18f,
-                Mathf.Max(view.height, noticeHeight + (incidentReceipts.Count + details.Count) * HudLine));
-            archiveScroll = GUI.BeginScrollView(view, archiveScroll, content);
-            int clicked = -1;
-            float y = 0;
-            // 배치 알림 — 영수증이 아니라 현재 색(어두운 배경)을 그대로 쓴다.
-            for (int i = placementNotices.Count - 1; i >= 0; i--)
-            {
-                PlacementNotice notice = placementNotices[i];
-                if (notice.IsTip)
-                {
-                    Rect row = new(0f, y, content.width, TipArchiveHeight - 2f);
-                    HudBackground(row);
-                    if (GUI.Button(row, GUIContent.none, GUIStyle.none)) OpenPlacementNotice(notice);
-                    GUI.Label(HudInset(row, 6f), (notice.Read ? "" : "● ") + notice.Text, hudWrappedLabel);
-                    y += TipArchiveHeight;
-                    continue;
-                }
-                if (HudButton(new Rect(0, y, content.width, 22f), (notice.Read ? "" : "● ") + notice.Text))
-                {
-                    OpenPlacementNotice(notice);
-                    GUI.EndScrollView();
-                    return;
-                }
-                y += HudLine;
-            }
-            // 영수증 — 흰 종이에 어두운 글자.
-            for (int i = incidentReceipts.Count - 1; i >= 0; i--)
-            {
-                IncidentReceipt entry = incidentReceipts[i];
-                float height = HudLine + (selectedReceipt == i ? details.Count * HudLine : 0f);
-                DrawFlat(new Rect(0, y, content.width, height - 2f), HudPaperColor);
-                if (GUI.Button(new Rect(0, y, content.width, 22f), GUIContent.none, GUIStyle.none)) clicked = i;
-                HudInkLabel(new Rect(0, y, content.width, 22f), $"화재 {entry.Number} · 순이익 {ReceiptLines(entry).net}",
-                    color: ReceiptNetColorOf(entry));
-                y += HudLine;
-                if (selectedReceipt != i) continue;
-                foreach (var detail in details)
-                {
-                    if (detail.value == null) HudInkLabel(HudRow(content, y), detail.label);
-                    else DrawInkValue(content, y, detail.label, detail.value,
-                        detail.label == "순이익" ? ReceiptNetColorOf(entry) : null);
-                    y += HudLine;
-                }
-            }
-            if (incidentReceipts.Count == 0 && placementNotices.Count == 0) HudLabel(HudRow(content, 0f), "메시지가 없습니다.");
-            GUI.EndScrollView();
-            if (clicked == selectedReceipt && clicked >= 0) selectedReceipt = -1;
-            else if (clicked >= 0) OpenIncidentReceipt(clicked);
+            if (ReceiptWindowOpen) DrawUiReceiptWindow();
+            else DrawUiArchiveList();
         }
 
         private static Color ReceiptNetColor(ScoreReceipt amounts) => amounts.Negative ? HudNetLossColor : HudNetGainColor;

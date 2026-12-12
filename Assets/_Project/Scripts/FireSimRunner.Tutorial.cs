@@ -14,18 +14,18 @@ namespace Bushfire
             "",
             "휠로 확대·축소하고, 화면 가장자리에 마우스를 대면 지도가 움직여요.",
             "불이 났어요! 오른쪽 위 알림을 눌러 불 위치로 가 보세요.",
-            "아래 '내 소방서'에서 본부를 누르면 대기 중인 소방차가 선택돼요.",
+            "아래 기지 탭에서 '본부'를 누르면 대기 중인 소방차가 선택돼요.",
             "불 가장자리 근처 땅을 우클릭해 소방차를 보내세요.",
             "소방차는 도착하면 알아서 물을 뿌려요. 불꽃이 줄어드는 걸 지켜보세요.",
             "대원을 고르고 우클릭한 채 끌면 방화선을 그을 수 있어요. 불이 넘어오지 못하게 막아요.",
             "아주 센 불(가장 높이 치솟는 불)은 소방차로 끄기 어렵고 위험해요. 항공기로 물을 붓거나 방화선으로 막는 게 효과적이에요.",
-            "불을 다 잡으면 오른쪽 위에 영수증이 떠요. 금액이 '계산 중'이면 잠시 뒤 확정돼요. 번 돈으로 위 '장비 상점'에서 장비를 사요.",
+            "불을 다 잡으면 오른쪽 위에 초록 알림이 떠요. 눌러서 영수증을 열어 보세요. 금액이 '계산 중'이면 잠시 뒤 확정돼요. 번 돈으로 위 '상점'에서 장비를 사요.",
         };
 
         private static readonly string[] FirstFireChecklist =
         {
             "", "지도 살펴보기", "불 위치 확인", "본부에서 소방차 선택", "불 가장자리로 출동",
-            "첫 진화 확인", "대원으로 방화선 긋기", "아주 센 불 대응", "정산과 장비 상점",
+            "첫 진화 확인", "대원으로 방화선 긋기", "아주 센 불 대응", "정산과 상점",
         };
 
         private static readonly string[] SituationTipText =
@@ -35,8 +35,8 @@ namespace Bushfire
             "불똥이 새 불을 냈어요. 바람이 향하는 쪽을 조심하세요.",
             "장비를 잃었어요. 위험하면 X로 긴급 이탈하세요.",
             "마을이 타고 있어요. 방화선을 긋거나 겨울에 스프링클러를 설치하세요.",
-            "헬기는 헬기장, 비행기는 활주로가 필요해요. 상점 '기지' 탭에서 인수하세요.",
-            "포인트가 모였어요. 상점 '기지' 탭에서 소방서를 인수해 출동 기지를 늘리세요.",
+            "헬기는 헬기장, 비행기는 활주로가 필요해요. 상점 '기지 인수' 탭에서 인수하세요.",
+            "포인트가 모였어요. 상점 '기지 인수' 탭에서 소방서를 인수해 출동 기지를 늘리세요.",
         };
 
         private TutorialStep tutorialStep;
@@ -45,7 +45,7 @@ namespace Bushfire
         private bool TutorialSystemsEnabled => selfTestMode == null || selfTestMode is "m3-tutorial" or "m3-shots" or "winter-guide";
         private bool TutorialIgnitionAlert => tutorialStep == TutorialStep.FireLocation && mission.MissionIndex == 0;
         private bool GuidanceVisible => UsesFieldHud && !ShellBlocksGame &&
-            (selfTestMode == "region-unlocks" || (TutorialSystemsEnabled && selfTestMode != "m3-shots"));
+            (selfTestMode is "region-unlocks" or "ui-shots" or "ui-layout" || (TutorialSystemsEnabled && selfTestMode != "m3-shots"));
         private bool TutorialStepVisible => tutorialStep switch
         {
             TutorialStep.FireLocation => mission.Phase == MissionPhase.Active && mission.MissionIndex == 0,
@@ -188,7 +188,7 @@ namespace Bushfire
             if (winterTutorialStep == WinterTutorialStep.PlanBurn)
             {
                 Rect panel = GuidancePanelRect();
-                float right = openedStation >= 0 && !messageArchiveOpen ? HudStationRect.xMin : Screen.width;
+                float right = Screen.width;
                 DrawFrame(Rect.MinMaxRect(panel.xMax + 4f, HudTopRect.yMax + 4f,
                     right - 4f, HudBottomRect.yMin - 4f), HudPlacedFrameColor, 2f);
                 return;
@@ -204,13 +204,12 @@ namespace Bushfire
                     HighlightTutorialFire();
                     break;
                 case TutorialStep.Firebreak:
-                    HudBarSections(out _, out _, out Rect tactics);
-                    DrawFrame(tactics, HudPlacedFrameColor, 2f);
+                    DrawFrame(UiCommandPanelRect(), HudPlacedFrameColor, 2f);
                     break;
                 case TutorialStep.Receipt:
-                    if (VisibleReceiptCount(Time.realtimeSinceStartupAsDouble) > 0)
-                        DrawFrame(ReceiptToastRect(0), HudPlacedFrameColor, 3f);
-                    DrawFrame(new Rect(Screen.width - 258f, 8f, 122f, 26f), HudPlacedFrameColor, 3f);
+                    Rect receiptCard = UiAlertRectOf(UiAlertKind.Receipt);
+                    if (receiptCard.width > 0f) DrawFrame(receiptCard, HudPlacedFrameColor, 3f);
+                    DrawFrame(MessageButtonRect(), HudPlacedFrameColor, 3f);
                     break;
             }
         }
