@@ -1,4 +1,4 @@
-<#
+﻿<#
 Windows 자체 검사 회귀 — 플레이어를 항목마다 하나씩 띄워 selftest_result.txt의 ✔/✘와 ▶ 판정을 summary.csv에 모은다.
 2026-12-11 M3 정리에서 만들었다(PR #18의 Codex 검사 하네스는 저장소에 없다).
 
@@ -40,6 +40,7 @@ $entries = @(
   'fire-transitions,1440x900,fire-transitions,',
   'winter-look,1440x900,winter-look,',
   'winter-speed,1440x900,winter-speed,',
+  'city-winter,1440x900,city-winter,',
   'm3-shots,1440x900,m3-shots,-m3winter',
   'garage-camera,1440x900,garage-camera,',
   'garage-reopen,1440x900,garage-reopen,',

@@ -223,7 +223,7 @@ namespace Bushfire
 
                 // 정산 이어하기의 초기 정지는 지킨다. 재개한 정산 유예만 1배로 흐른다.
                 if (SpeedLocked) return 1f;
-                if (winterFastForwardSelected && InWinter) return WinterFastForward;
+                if (winterFastForwardSelected && InWinter && !WinterFastForwardBlocked) return WinterFastForward;
                 return timeScaleOptions[Mathf.Clamp(timeScaleIndex, 0, timeScaleOptions.Length - 1)];
             }
         }
@@ -2689,6 +2689,7 @@ namespace Bushfire
         {
             bool winterOnly = index == timeScaleOptions.Length;
             if (winterOnly && !InWinter) return;
+            if (winterOnly && WinterFastForwardBlocked) { ShowShellToast(WinterFastForwardBlockedText); return; }
 
             // 누른 것을 저장도 안 한다. 저장하면 유예가 끝나는 순간 플레이어가
             // 잊은 배속으로 튄다 — "원래 배속으로 돌아간다"에 어긋난다.

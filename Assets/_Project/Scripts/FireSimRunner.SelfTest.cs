@@ -236,6 +236,13 @@ namespace Bushfire
                 yield break;
             }
 
+            if (selfTestMode == "city-winter")
+            {
+                yield return VerifyCityWinter(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+
             if (selfTestMode == "winter-look")
             {
                 yield return VerifyWinterLook(Check);

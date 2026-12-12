@@ -98,8 +98,9 @@ namespace Bushfire
                 float scale = winterButton ? WinterFastForward : timeScaleOptions[i];
                 bool selected = !paused && (locked ? i == 0 :
                     winterButton ? winterFastForwardSelected && InWinter : !winterFastForwardSelected && timeScaleIndex == i);
-                if (UiButton(layout.Speeds[i], UiSpeedLabel(scale), selected ? UiButtonKind.Selected : UiButtonKind.Normal, !locked,
-                        winterButton ? $"겨울에만 · 키 {i + 1}" : $"키 {i + 1}"))
+                bool blocked = winterButton && WinterFastForwardBlocked;
+                if (UiButton(layout.Speeds[i], UiSpeedLabel(scale), selected ? UiButtonKind.Selected : UiButtonKind.Normal, !locked && !blocked,
+                        blocked ? WinterFastForwardBlockedText : winterButton ? $"겨울에만 · 키 {i + 1}" : $"키 {i + 1}"))
                     SelectPlaybackSpeed(i);
             }
 

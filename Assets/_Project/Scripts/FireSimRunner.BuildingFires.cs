@@ -60,8 +60,33 @@ namespace Bushfire
         private readonly HashSet<int> uiDismissedBuildingIncidents = new();
         private BuildingFires uiDismissedBuildingOwner;
 
+        private const string WinterFastForwardBlockedText = "불이 타는 동안은 쓸 수 없어요";
+        private const string WinterFastForwardStoppedText = "건물에 불이 나서 1배속으로 돌아왔어요.";
+
+        /// <summary>겨울 16배속을 못 쓴다 — 건물이나 숲이 타는 중(도시 화재 규칙). 숲 지도(옛 규칙)는 그대로 쓴다.</summary>
+        private bool WinterFastForwardBlocked =>
+            session?.Buildings != null && (session.Buildings.BurningCount > 0 || grid.BurningCount > 0);
+
+        /// <summary>16배속 중에 불이 났다 — 1배속으로 돌리고 알린다(겨울에도 건물 불은 난다).</summary>
+        private void StopWinterFastForwardForFire()
+        {
+            if (!winterFastForwardSelected || !InWinter) return;
+            winterFastForwardSelected = false;
+            timeScaleIndex = 0;
+            placementNotices.Add(new PlacementNotice
+            {
+                Text = WinterFastForwardStoppedText,
+                Station = -1,
+                Essential = true,
+                VisibleUntil = Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds,
+            });
+            unreadNotices++;
+            Debug.Log("[배속] 겨울 16배속 중 건물 화재 — 1배속으로");
+        }
+
         private void OnBuildingIncidentStarted(BuildingIncident incident)
         {
+            StopWinterFastForwardForFire();
             Debug.Log($"[건물 화재] {incident.Id}번 · {incident.AreaName} ({incident.OriginCell.x},{incident.OriginCell.y})" +
                       (incident.FromWildfire ? " · 산불에서 붙음" : ""));
         }
