@@ -1,11 +1,16 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Bushfire.Game;
 using Bushfire.Sim;
 using UnityEngine;
 
 namespace Bushfire
 {
     /// <summary>
-    /// 건물 화재의 러너 쪽(도시 화재 1단계 · 2026-12-12) — 지도 위 세기 막대. 불꽃 · 연기는 렌더러가 산불과 같은 그리기로,
-    /// 무너진 건물은 탄 색으로, 미니맵은 빨간 점으로 그린다. 새 모델 · 이펙트는 2단계다. docs/CITY_FIRE.md
+    /// 건물 화재의 러너 쪽(도시 화재 1단계 · 2026-12-12) — 지도 위 세기 막대 · 알림(「건물 화재 · 도심」) · 정산 영수증(끈 · 지킨 · 무너진 건물).
+    /// 불꽃 · 연기는 렌더러가 산불과 같은 그리기로, 무너진 건물은 탄 색으로, 미니맵은 빨간 점으로 그린다. 새 모델 · 이펙트는 2단계다.
+    /// docs/CITY_FIRE.md
     /// </summary>
     public partial class FireSimRunner
     {
@@ -47,6 +52,116 @@ namespace Bushfire
                 if (fill >= .5f) DrawFlat(new Rect(back.x + 1f, back.y + 1f, Mathf.Max(1f, fill), height), HudBuildingFireBarFill);
                 DrawnBuildingFireBars++;
             }
+        }
+
+        // ── 알림 ──────────────────────────────────────────────────
+
+        /// <summary>누른(치운) 건물 화재 알림의 사건 번호. 건물 화재 객체가 바뀌면(새 게임 · 불러오기) 비운다 — 번호가 다시 1부터다.</summary>
+        private readonly HashSet<int> uiDismissedBuildingIncidents = new();
+        private BuildingFires uiDismissedBuildingOwner;
+
+        private void OnBuildingIncidentStarted(BuildingIncident incident)
+        {
+            Debug.Log($"[건물 화재] {incident.Id}번 · {incident.AreaName} ({incident.OriginCell.x},{incident.OriginCell.y})" +
+                      (incident.FromWildfire ? " · 산불에서 붙음" : ""));
+        }
+
+        private void OnBuildingIncidentFinished(BuildingSettlement settlement)
+        {
+            using var timing = Bushfire.Diagnostics.LongFrameRecorder.Measure(Bushfire.Diagnostics.LongFrameSection.Notifications);
+            incidentReceipts.Add(new IncidentReceipt(settlement, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
+            unreadReceipts++;
+            TrimArchivedReceipts();
+        }
+
+        /// <summary>건물 화재 알림 — 막 난 사건(알림 창 10게임분 안)마다 한 장. 「건물 화재 · 도심」 · 세기 · 누르면 그 자리로.</summary>
+        private void AddBuildingFireAlerts(List<UiAlert> alerts)
+        {
+            BuildingFires fires = session?.Buildings;
+            if (!ReferenceEquals(fires, uiDismissedBuildingOwner))
+            {
+                uiDismissedBuildingIncidents.Clear();
+                uiDismissedBuildingOwner = fires;
+            }
+            if (fires == null || fires.ActiveIncidentCount == 0) return;
+            foreach (BuildingIncident incident in fires.ActiveIncidents)
+            {
+                if (fires.ElapsedGameMinutes - incident.StartedGameMinute > ignitionAlertGameMinutes) continue;
+                if (uiDismissedBuildingIncidents.Contains(incident.Id)) continue;
+                float strongest = 0f;
+                foreach (int id in incident.Buildings)
+                    if (fires.All[id].IsBurning) strongest = Mathf.Max(strongest, fires.All[id].Intensity);
+                alerts.Add(new UiAlert
+                {
+                    Kind = UiAlertKind.BuildingFire, Strip = UiRed, Cell = incident.OriginCell, BuildingIncident = incident.Id,
+                    Title = $"건물 화재 · {incident.AreaName}",
+                    Description = $"세기 {strongest:F0} · 누르면 그 자리로 이동",
+                });
+            }
+        }
+
+        private void ClickBuildingFireAlert(UiAlert alert)
+        {
+            uiDismissedBuildingIncidents.Add(alert.BuildingIncident);
+            CenterCameraOn(alert.Cell);
+        }
+
+        // ── 상황 상자 ─────────────────────────────────────────────
+
+        /// <summary>도시 화재 상황 상자의 세 칸 — 타는 불(타는 건물 + 못 잡은 산불) · 끈 불(끈 건물) · 무너진 건물.</summary>
+        private (int burning, int extinguished, int collapsed) UiCitySituation()
+        {
+            BuildingFires fires = session?.Buildings;
+            int wildfires = UiBurningFires();
+            return fires == null ? (wildfires, 0, 0) : (fires.BurningCount + wildfires, fires.TotalExtinguished, fires.TotalCollapsed);
+        }
+
+        // ── 영수증 ────────────────────────────────────────────────
+
+        private sealed partial class IncidentReceipt
+        {
+            /// <summary>건물 화재 정산(산불 판 영수증이면 null).</summary>
+            public readonly BuildingSettlement Building;
+
+            public IncidentReceipt(BuildingSettlement building, double visibleUntil)
+            {
+                Building = building;
+                Settlement = null;
+                publishedScore = default;
+                Number = building.Number;
+                Arrival = -1f;
+                publishedLifetimePoints = building.LifetimePointsAfter;
+                Contained = building.Collapsed == 0;
+                Difficulty = "";
+                Year = building.Year;
+                SeasonName = building.SeasonName;
+                publishedVisibleUntil = visibleUntil;
+            }
+
+            /// <summary>알림 · 영수증 창 제목.</summary>
+            public string Title => Building != null ? Building.Title
+                : Pending ? $"{Number}번 불 정산 중" : Contained ? $"{Number}번 불 진화 완료" : $"{Number}번 불 정산";
+
+            /// <summary>알림 보관함 한 줄의 이름.</summary>
+            public string ArchiveLabel => Building != null ? $"건물 화재 {Number} · {Building.AreaName}" : $"{Number}번 불";
+        }
+
+        private static string BuildingPoints(float value) => value.ToString("N0", CultureInfo.InvariantCulture);
+        private static string BuildingNetText(float net) => (net < 0f ? "−" : "") + BuildingPoints(Mathf.Abs(net));
+
+        /// <summary>건물 화재 영수증의 세부 줄 — 끈 · 지킨 · 무너진 건물과 포인트.</summary>
+        private static void DrawBuildingReceiptDetails(BuildingSettlement b, Action<string, string> row, Action<string> note, Action rule)
+        {
+            note(b.FromWildfire ? "산불이 번져 붙은 건물 불" : "건물에서 난 불");
+            row($"끈 건물 {b.Extinguished:N0}채", "+ " + BuildingPoints(b.Earned));
+            row($"무너진 건물 {b.Collapsed:N0}채", "− " + BuildingPoints(b.Penalty));
+            row($"지킨 건물 {b.Protected:N0}채", "");
+            note("지킨 건물: 불난 건물 바로 옆에서 끝까지 안 탄 건물");
+            note($"걸린 시간 {b.DurationGameMinutes:F0}분");
+            rule();
+            row("받은 포인트", BuildingNetText(b.Net));
+            if (b.Net < 0f) note("보유 포인트에는 0으로 반영");
+            row("누적 포인트", BuildingPoints(b.LifetimePointsAfter));
         }
     }
 }

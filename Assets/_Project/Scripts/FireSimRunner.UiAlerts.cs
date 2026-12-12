@@ -19,7 +19,7 @@ namespace Bushfire
         /// <summary>물 부족 경고가 뜨는 물 비율(탱크 대비). 소방차가 기지 밖에 있고 급수 중이 아닐 때만.</summary>
         private const float UiLowWaterFraction = .2f;
 
-        private enum UiAlertKind { Fire, Danger, Warning, Receipt, Notice }
+        private enum UiAlertKind { Fire, Danger, Warning, Receipt, Notice, BuildingFire }
 
         private sealed class UiAlert
         {
@@ -30,6 +30,7 @@ namespace Bushfire
             public Vector2Int Cell;
             public IncidentReceipt Receipt;
             public PlacementNotice Notice;
+            public int BuildingIncident = -1;
         }
 
         private readonly List<UiAlert> uiAlerts = new();
@@ -83,6 +84,8 @@ namespace Bushfire
                 });
             }
 
+            AddBuildingFireAlerts(uiAlerts);
+
             List<Unit> endangered = unitManager.EndangeredUnits();
             uiDismissedUnits.RemoveWhere(unit => !endangered.Contains(unit) && !LowWater(unit));
             foreach (Unit unit in endangered)
@@ -114,7 +117,7 @@ namespace Bushfire
                 uiAlerts.Add(new UiAlert
                 {
                     Kind = UiAlertKind.Receipt, Receipt = entry, Strip = UiGreen,
-                    Title = entry.Pending ? $"{entry.Number}번 불 정산 중" : entry.Contained ? $"{entry.Number}번 불 진화 완료" : $"{entry.Number}번 불 정산",
+                    Title = entry.Title,
                     Description = entry.Pending ? $"받은 포인트 {ReceiptPendingText}" : $"받은 포인트 {lines.net} · 누르면 영수증",
                 });
             }
@@ -185,6 +188,9 @@ namespace Bushfire
                 case UiAlertKind.Notice:
                     alert.Notice.VisibleUntil = 0d;
                     OpenPlacementNotice(alert.Notice);
+                    break;
+                case UiAlertKind.BuildingFire:
+                    ClickBuildingFireAlert(alert);
                     break;
             }
         }

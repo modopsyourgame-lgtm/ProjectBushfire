@@ -55,8 +55,11 @@ namespace Bushfire.Game
         /// <summary>건물 화재 사건이 났다(알림). 새 게임 · 불러오기로 건물 화재 객체가 바뀌어도 구독을 다시 할 필요가 없다.</summary>
         public event Action<BuildingIncident> BuildingIncidentStarted;
 
-        /// <summary>건물 화재 사건이 끝났다 — 모두 꺼지거나 무너졌다(정산 · 영수증).</summary>
-        public event Action<BuildingIncident> BuildingIncidentFinished;
+        /// <summary>건물 화재 사건이 끝나 정산했다 — 포인트 · 한 해 장부는 이미 반영됐다(영수증은 러너가).</summary>
+        public event Action<BuildingSettlement> BuildingIncidentFinished;
+
+        /// <summary>마지막 건물 화재 정산(검사용).</summary>
+        public BuildingSettlement LastBuildingSettlement { get; private set; }
 
         /// <summary>
         /// 지금 격자에 건물 화재를 새로 붙인다. 도시 화재 규칙이 아니면 떼어 낸다(벤치 · 기존 검사 — 옛 규칙).
@@ -73,9 +76,26 @@ namespace Bushfire.Game
             Buildings = BuildingFires.Create(Grid, Config, Units.Station.Cell, IgnitionSeed ^ 0x6B1D3F);
             Buildings.IgniteVegetation = IgniteVegetationFromBuilding;
             Buildings.IncidentStarted += incident => BuildingIncidentStarted?.Invoke(incident);
-            Buildings.IncidentFinished += incident => BuildingIncidentFinished?.Invoke(incident);
+            Buildings.IncidentFinished += SettleBuildingIncident;
             Grid.Buildings = Buildings;
             if (newGame) Buildings.ScheduleFirstFire(Config.FirstBuildingFireGameMinutes);
+        }
+
+        /// <summary>
+        /// 건물 화재 사건 정산 — 끈 건물 × 300 − 무너진 건물 × 500(임시). 음수면 0으로 적립한다(산불 판과 같다). 한 해 장부에도 넣는다.
+        /// 사건이 끝나는 틱에 한 번 불린다(시뮬 안 · 메인 스레드).
+        /// </summary>
+        private void SettleBuildingIncident(BuildingIncident incident)
+        {
+            var settlement = new BuildingSettlement(incident, Config, Mission.Season.Year, Mission.Season.Name,
+                Buildings?.ElapsedGameMinutes ?? 0f);
+            Profile.Earn(settlement.Credited);
+            Mission.Ledger.RecordBuildingIncident(settlement.Credited);
+            settlement.LifetimePointsAfter = Profile.LifetimePoints;
+            LastBuildingSettlement = settlement;
+            Debug.Log($"[건물 화재 정산] {settlement.Number}번 · {settlement.AreaName} · 끈 {settlement.Extinguished} · " +
+                      $"지킨 {settlement.Protected} · 무너진 {settlement.Collapsed} · {settlement.Net:+#,0;−#,0;0}점");
+            BuildingIncidentFinished?.Invoke(settlement);
         }
 
         /// <summary>건물 화재 한 틱 — 사계절 · 단계와 무관하게 돈다(겨울에도 건물 불은 난다).</summary>

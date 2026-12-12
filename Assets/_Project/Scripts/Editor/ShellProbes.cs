@@ -638,6 +638,7 @@ namespace Bushfire.EditorTools
                 ["CityFires"] = "비저장: 게임 러너에서 켜는 도시 화재 규칙(지도 종류는 world.mapKind로 저장)",
                 ["Buildings"] = "저장(형식 7 · 8단계): 건물 상태 · 세기 · 탄 시간 · 무너짐 — 건물 목록은 지도에서 다시 만든다",
                 ["BuildingIncidentStarted"] = "비저장: 건물 화재 사건 알림 이벤트",
+                ["LastBuildingSettlement"] = "비저장: 마지막 건물 화재 정산(검사용 — 포인트 · 장부는 정산 때 반영돼 그쪽이 저장된다)",
                 ["BuildingIncidentFinished"] = "비저장: 건물 화재 정산 이벤트(포인트 · 장부는 정산 때 반영돼 그쪽이 저장된다)",
                 ["Grid"] = "저장: grid + world + firebreaks + winter.burnedCells — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",

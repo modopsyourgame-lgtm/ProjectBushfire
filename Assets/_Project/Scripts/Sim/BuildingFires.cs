@@ -56,8 +56,14 @@ namespace Bushfire.Sim
         public bool FromWildfire { get; internal set; }
         public float StartedGameMinute { get; internal set; }
         public List<int> Buildings { get; } = new();
-        public int Extinguished { get; internal set; }
-        public int Collapsed { get; internal set; }
+        internal readonly HashSet<int> ExtinguishedIds = new();
+        internal readonly HashSet<int> CollapsedIds = new();
+
+        /// <summary>이 사건에서 꺼진 건물 수(서로 다른 건물 — 같은 건물이 다시 붙었다 꺼져도 한 채, 뒤에 무너졌으면 무너진 쪽).</summary>
+        public int Extinguished => ExtinguishedIds.Count;
+
+        /// <summary>이 사건에서 무너진 건물 수.</summary>
+        public int Collapsed => CollapsedIds.Count;
 
         /// <summary>끝났을 때 센다 — 사건 건물 옆(번짐 거리 안)에 있었는데 끝까지 불이 안 붙은 건물 수(초고층 · 이미 무너진 건물 제외).</summary>
         public int Protected { get; internal set; }
@@ -86,7 +92,6 @@ namespace Bushfire.Sim
         private readonly int[] buildingAt;
         private readonly List<int> burning = new();
         private readonly Dictionary<int, BuildingIncident> active = new();
-        private readonly List<BuildingIncident> finished = new();
         private readonly Vector2Int headquarters;
         private readonly CityLayout city;
         private CheckpointRandom rng;
@@ -369,7 +374,7 @@ namespace Bushfire.Sim
             building.State = BuildingState.Intact;   // 다시 탈 수 있다(무너지지 않았다)
             burning.Remove(building.Id);
             TotalExtinguished++;
-            if (active.TryGetValue(building.Incident, out BuildingIncident incident)) incident.Extinguished++;
+            if (active.TryGetValue(building.Incident, out BuildingIncident incident)) incident.ExtinguishedIds.Add(building.Id);
             CloseIfDone(building.Incident);
             building.Incident = -1;
         }
@@ -380,7 +385,11 @@ namespace Bushfire.Sim
             building.State = BuildingState.Collapsed;
             burning.Remove(building.Id);
             TotalCollapsed++;
-            if (active.TryGetValue(building.Incident, out BuildingIncident incident)) incident.Collapsed++;
+            if (active.TryGetValue(building.Incident, out BuildingIncident incident))
+            {
+                incident.CollapsedIds.Add(building.Id);
+                incident.ExtinguishedIds.Remove(building.Id);
+            }
             CloseIfDone(building.Incident);
             building.Incident = -1;
         }
@@ -400,7 +409,6 @@ namespace Bushfire.Sim
             incident.Finished = true;
             active.Remove(id);
             if (wildfireIncident == id) wildfireIncident = -1;
-            finished.Add(incident);
             IncidentFinished?.Invoke(incident);
         }
 
@@ -538,12 +546,5 @@ namespace Bushfire.Sim
             list.Insert(~at, value);
         }
 
-        /// <summary>끝난 사건을 넘겨받고 비운다(정산은 부른 쪽).</summary>
-        public List<BuildingIncident> TakeFinished()
-        {
-            var taken = new List<BuildingIncident>(finished);
-            finished.Clear();
-            return taken;
-        }
     }
 }

@@ -304,6 +304,8 @@ namespace Bushfire
             session.DeferSettlements = true;
             session.FleetPlaced += OnFleetPlaced;
             session.WildfireStarted += OnWildfireStarted;
+            session.BuildingIncidentStarted += OnBuildingIncidentStarted;
+            session.BuildingIncidentFinished += OnBuildingIncidentFinished;
             if (shopCatalog != null) shopCatalog.WarnMissingItems();
             Debug.Log($"[발화 시드] {IgnitionSeed} (무작위 · 지도 시드 {config.Seed}) — 재현하려면 개발용 시작 설정 「발화 시드」 칸에 이 값을 넣는다");
 

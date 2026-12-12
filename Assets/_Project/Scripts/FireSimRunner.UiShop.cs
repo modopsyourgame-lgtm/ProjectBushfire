@@ -108,7 +108,7 @@ namespace Bushfire
             public string Title, Description, FullDescription, Badge, Quantity;
             public UpgradeKind ImageKind;
             public bool NoImage;
-            public float[] Bars;                       // 물 양 · 속도 · 불 끄는 힘 (0~1) — 장비만
+            public float[] Bars;                       // 물 양 · 속도 · 분사량 (0~1) — 장비만
             public string[] BarValues;
             public int Price = -1;
             public string ButtonLabel = "사기";
@@ -138,13 +138,14 @@ namespace Bushfire
         private (float water, float speed, float power) UiEquipmentPower(UpgradeKind kind)
         {
             float scale = config.EffectiveUnitSpeedScale;
-            float moderate = Mathf.Max(1f, config.SuppressionWaterFor(FireIntensityGrade.Moderate));
             switch (kind)
             {
                 case UpgradeKind.ExtraTruck:
                 {
                     float water = config.TruckWaterCapacity + profile.WaterCapacityBonus;
-                    return (water, SpeedKmh(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), water / moderate);
+                    // 셋째 막대 = 분사량(도시 화재 1단계 · 2026-12-12) — 초당 물(시뮬 초 · 살수 속도 업그레이드 반영). 옛 「불 끄는 힘」은 물 양과 같은 값이었다.
+                    float spray = config.SprayWaterPerCell / config.SprayDurationSeconds * profile.SprayRateMultiplier;
+                    return (water, SpeedKmh(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), spray);
                 }
                 case UpgradeKind.ExtraCrew: return (0f, SpeedKmh(config.CrewSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), 0f);
                 case UpgradeKind.ExtraDozer: return (0f, SpeedKmh(config.DozerSpeedCellsPerSecond * scale), 0f);
@@ -159,7 +160,7 @@ namespace Bushfire
                 AircraftKind.Lat => config.LatWater,
                 _ => config.ScooperWater,
             };
-            return (load, SpeedKmh(config.AircraftSpeedFor(type) * scale), type == AircraftKind.Seat ? 0f : load / moderate);
+            return (load, SpeedKmh(config.AircraftSpeedFor(type) * scale), 0f);   // 항공기는 한 번에 쏟는다 — 분사량 없음
         }
 
         private string AircraftPurchaseRefusal(ShopItem item)
@@ -217,7 +218,7 @@ namespace Bushfire
                     Title = item.displayName, ImageKind = item.kind, Description = UiFirstSentence(item.description), FullDescription = item.description,
                     Badge = $"출격 · {UiPlaceBadge(item.kind)}", Quantity = ShopQuantity(item.kind),
                     Bars = new[] { p.water / maxWater, p.speed / maxSpeed, p.power / maxPower },
-                    BarValues = new[] { p.water > 0f ? $"{p.water:N0}L" : "없음", $"{p.speed:F0}km/h", p.power > 0f ? $"{p.power:F0}칸" : "없음" },
+                    BarValues = new[] { p.water > 0f ? $"{p.water:N0}L" : "없음", $"{p.speed:F0}km/h", p.power > 0f ? $"{p.power:N0}L/초" : "없음" },
                     Price = profile.PriceOf(item.kind), Action = () => BuyItem(captured), Reason = reason,
                     ReasonAction = firstAircraftAttempt ? () => BuyItem(captured) : null,
                 });
@@ -329,7 +330,7 @@ namespace Bushfire
             float bottomY = card.y + (bars ? 150f : 106f);
             if (bars && model.Bars != null)
             {
-                string[] names = { "물 양", "속도", "불 끄는 힘" };
+                string[] names = { "물 양", "속도", "분사량" };
                 float gapX = 10f, barWidth = (card.width - 20f - gapX * 2f) / 3f;
                 for (int i = 0; i < 3; i++)
                 {
