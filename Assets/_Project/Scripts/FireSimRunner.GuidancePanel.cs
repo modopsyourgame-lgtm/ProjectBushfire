@@ -147,7 +147,7 @@ namespace Bushfire
             {
                 AddRow("상황 팁", emphasized: true);
                 for (int i = 0; i < SituationTipText.Length; i++)
-                    if ((tips & (1 << i)) != 0) AddRow(SituationTipText[i]);
+                    if ((tips & (1 << i)) != 0) AddRow(SituationTipTextOf((SituationTip)i));
             }
             if (guidanceRows.Count == 0) return;
 

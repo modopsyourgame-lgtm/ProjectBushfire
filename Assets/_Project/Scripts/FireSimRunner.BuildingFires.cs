@@ -97,6 +97,7 @@ namespace Bushfire
             incidentReceipts.Add(new IncidentReceipt(settlement, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
             unreadReceipts++;
             TrimArchivedReceipts();
+            ObserveTutorialReceipt();
         }
 
         /// <summary>건물 화재 알림 — 막 난 사건(알림 창 10게임분 안)마다 한 장. 「건물 화재 · 도심」 · 세기 · 누르면 그 자리로.</summary>
@@ -111,7 +112,9 @@ namespace Bushfire
             if (fires == null || fires.ActiveIncidentCount == 0) return;
             foreach (BuildingIncident incident in fires.ActiveIncidents)
             {
-                if (fires.ElapsedGameMinutes - incident.StartedGameMinute > ignitionAlertGameMinutes) continue;
+                // 알림 창(10게임분) 안 — 첫 불 안내가 이 알림을 누르라고 하는 동안은 창이 지나도 남긴다.
+                if (fires.ElapsedGameMinutes - incident.StartedGameMinute > ignitionAlertGameMinutes &&
+                    tutorialStep != TutorialStep.FireLocation) continue;
                 if (uiDismissedBuildingIncidents.Contains(incident.Id)) continue;
                 float strongest = 0f;
                 foreach (int id in incident.Buildings)
@@ -129,6 +132,7 @@ namespace Bushfire
         {
             uiDismissedBuildingIncidents.Add(alert.BuildingIncident);
             CenterCameraOn(alert.Cell);
+            ObserveTutorialFireAlert(alert.Cell);
         }
 
         // ── 상황 상자 ─────────────────────────────────────────────

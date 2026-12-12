@@ -164,7 +164,7 @@ namespace Bushfire
             int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, _ => 1 };
             bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck") && (scenario switch
             {
-                "tutorial" => summer && !paused && tutorialStep == TutorialStep.Map,
+                "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
                 "summer2" => summer && !paused && profile.Garages.Count == 1 && timeScaleIndex == 3 &&
                     SimConfig.DebugForceSimultaneous == 2,

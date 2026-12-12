@@ -150,7 +150,7 @@ namespace Bushfire
                 Rect text = new(rect.x + 14f, rect.y + 6f, rect.width - 22f, rect.height - 12f);
                 UiLabel(new Rect(text.x, text.y, text.width, 24f), alert.Title, UiText, UiFontMid);
                 UiLabel(new Rect(text.x, text.y + 26f, text.width, 20f), alert.Description, UiMuted);
-                if (alert.Kind == UiAlertKind.Fire)
+                if (alert.Kind is UiAlertKind.Fire or UiAlertKind.BuildingFire)
                 {
                     uiFireAlertRect = rect;
                     ignitionNoticeRect = rect;

@@ -441,9 +441,9 @@ namespace Bushfire
 
         private void ClickHudBaseTile(int station)
         {
-            bool tutorialHeadquarters = station == 0 && tutorialStep == TutorialStep.Headquarters;
+            bool tutorialHeadquarters = station == 0 && tutorialStep == TutorialStep.SelectTruck;
             OpenHudStation(station, focus: !tutorialHeadquarters);
-            if (tutorialHeadquarters) AdvanceTutorial(TutorialStep.Headquarters);
+            if (tutorialHeadquarters && unitManager.HasTruckSelected) AdvanceTutorial(TutorialStep.SelectTruck);
             if (station == 0) AdvanceWinterTutorial(WinterTutorialStep.Headquarters);
         }
 
@@ -459,9 +459,7 @@ namespace Bushfire
             var line = LineCells(ToCell(from), ToCell(to));
             if (order == HudOrder.Firebreak)
             {
-                string result = unitManager.CommandFirebreak(line);
-                if (unitManager.HasCrewSelected) AdvanceTutorial(TutorialStep.Firebreak);
-                return result;
+                return unitManager.CommandFirebreak(line);
             }
             string message = unitManager.CommandAerialLine(grid, line, out string refusal);
             if (!string.IsNullOrEmpty(refusal)) ShowShellToast(refusal, error: true);
@@ -586,6 +584,15 @@ namespace Bushfire
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
             truck.OrderReturnToStation(grid, config);
             return true;
+        }
+
+        /// <summary>명령 칸 「급수」 — 고른 소방차를 가장 가까운 급수 지점(도시는 대개 소화전)으로 보낸다(도시 화재 1단계).</summary>
+        private void RefillHudSelection()
+        {
+            int sent = unitManager.CommandRefillNearest(grid);
+            if (sent == 0) { ShowShellToast("급수할 소방차가 없습니다"); return; }
+            ReportUnitOrder($"소방차 {sent}대 · 가까운 급수 지점으로");
+            AdvanceTutorial(TutorialStep.Refill);
         }
 
         private void ReturnHudSelection()

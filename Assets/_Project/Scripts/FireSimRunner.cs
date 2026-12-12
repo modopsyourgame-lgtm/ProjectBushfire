@@ -113,7 +113,7 @@ namespace Bushfire
         private bool ShopDuringFire => shopOpen && mission.Phase == MissionPhase.Active;
         private bool ContinuousIncidentPlay => gridRenderer != null && !performanceRunning && !measuring &&
             !grid.MeasurementMode && (selfTestMode == null || selfTestMode is "continuous-flow" or "field-hud" or "field-flow" or "air-bases" or
-            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "m3-tutorial" or "winter-guide" or "burn-tools" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "station-acquisition" or "village-traffic" or "fire-transitions" or "village-traffic-identity" || IsCitySelfTest);
+            "fire-transition" or "garage-storage" or "garage-live-shop" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "burn-tools" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "station-acquisition" or "village-traffic" or "fire-transitions" or "village-traffic-identity" || IsCitySelfTest);
         private bool ShowsExistingStationSites => performanceLabel == null && UsesFieldHud &&
             (selfTestMode is null or "m3-shots" or "ui-shots" or "ui-layout" or "station-acquisition" || IsCitySelfTest);
         private bool ShopLocksTime => shopOpen && (ContinuousIncidentPlay || ShopDuringFire);
@@ -633,12 +633,8 @@ namespace Bushfire
 
             if (!performanceRunning)
             {
-                TutorialStep before = tutorialStep;
-                Vector3 focusBefore = cameraFocus;
                 HandleKeys();
                 HandleMouse();
-                if (tutorialStep != TutorialStep.None && before == tutorialStep && focusBefore != cameraFocus)
-                    ObserveTutorialCameraMovement();
                 UpdateFollow();
             }
 
@@ -1058,7 +1054,7 @@ namespace Bushfire
         {
             mission.ConsumeAlert();
             CenterCameraOn(mission.IgnitionCell);
-            AdvanceTutorial(TutorialStep.FireLocation);
+            ObserveTutorialFireAlert(mission.IgnitionCell);
         }
 
         private void CenterCameraOn(Vector2Int cell)
@@ -3409,7 +3405,6 @@ namespace Bushfire
         {
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) < 0.01f || viewCamera == null) return;
-            AdvanceTutorial(TutorialStep.Map);
             Vector2 screen = mouse.position.ReadValue();
             bool hit = TryGetGridPoint(screen, out Vector2 cell);
             float factor = scroll > 0f ? 1f - config.ZoomStepPerNotch : 1f + config.ZoomStepPerNotch;

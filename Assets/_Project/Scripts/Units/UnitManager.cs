@@ -756,6 +756,8 @@ namespace Bushfire.Units
             // 우클릭했을 때 소방차가 아무 명령도 못 받고 제자리에 남는다.
             // 드래그로 전부 잡고 한 점을 찍는 것이 기본 조작이라 그게 곧 버그였다.
             WaterPoint point = FindWaterPointNear(grid, cell);
+            // 소화전(도시)은 도로를 따라 촘촘해서 불난 건물을 찍어도 반경 안에 걸린다 — 불을 찍었으면 진화가 먼저다(2026-12-12).
+            if (point is { IsHydrant: true } && IsOnFire(grid, cell)) point = null;
 
             // 차가 여러 대면 "찍은 그 차"에 타야 한다. 선두 차만 보면 옆 차를 찍었을 때
             // 이동 명령으로 해석돼 대원이 엉뚱한 데로 걸어간다.
@@ -1064,6 +1066,30 @@ namespace Bushfire.Units
         }
 
         /// <summary>도로 우선 경로. 직선 모드면 경로 없이 목표만 준다.</summary>
+        /// <summary>
+        /// 고른 소방차를 저마다 가장 가까운 급수 지점(소화전 · 급수지 · 물탱크)으로 보내 채운다(명령 칸 「급수」 · 도시 화재 1단계).
+        /// 보낸 대수를 돌려준다. 소실 · 보관 · 훈련 중인 차는 뺀다.
+        /// </summary>
+        public int CommandRefillNearest(FireGrid grid)
+        {
+            int sent = 0;
+            foreach (Unit unit in selected)
+            {
+                if (unit is not FireTruck { Lost: false, IsStored: false, IsTraining: false } truck) continue;
+                WaterPoint best = null;
+                float bestDistance = float.MaxValue;
+                foreach (WaterPoint point in waterPoints)
+                {
+                    float d = Vector2.Distance(truck.Position, point.Center);
+                    if (d < bestDistance) { bestDistance = d; best = point; }
+                }
+                if (best == null) continue;
+                truck.OrderRefill(best, Route(grid, truck.RouteStart, best.Cell, true));
+                sent++;
+            }
+            return sent;
+        }
+
         private IReadOnlyList<Vector2Int> Route(FireGrid grid, Vector2Int from, Vector2Int to, bool useRoads)
         {
             if (!useRoads) return null;

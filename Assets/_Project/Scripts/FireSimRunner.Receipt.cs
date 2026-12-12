@@ -141,7 +141,7 @@ namespace Bushfire
             incidentReceipts.Add(new IncidentReceipt(this, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
             unreadReceipts++;
             TrimArchivedReceipts();
-            if (tutorialStep != TutorialStep.None && mission.MissionIndex == 0) tutorialFirstReceipt = true;
+            ObserveTutorialReceipt();
             ObserveTutorialFire();
         }
 
@@ -184,6 +184,7 @@ namespace Bushfire
             }
             selectedReceipt = index;
             messageArchiveOpen = true;
+            ObserveTutorialReceiptOpened();
         }
 
         private int VisibleReceiptCount(double now)
