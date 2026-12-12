@@ -42,6 +42,13 @@ namespace Bushfire.Game
         public bool winterTutorialFinished;
         public int winterTutorialStep;
         public int winterTutorialSeed;
+        /// <summary>
+        /// 2026-12-12 「UI 크기」 — 0 = 작게(90%) · 1 = 보통(100%) · 2 = 크게(125%). 위쪽 바 · 알림 · 안내 · 아래 바 · 상점 · 업그레이드 창에 걸린다.
+        /// 화면이 너무 작아 못 쓰는 크기는 <c>FireSimRunner.UiScaleFor</c>가 한 칸 작은 것으로 내린다(저장값은 그대로). 이전 settings.json에는 없어 보통(1)이 아니라
+        /// 0으로 읽히므로 <see cref="UiScaleIndexDefault"/>를 필드 초기값으로 둔다 — JsonUtility는 없는 필드를 초기값으로 둔다.
+        /// </summary>
+        public int uiScaleIndex = UiScaleIndexDefault;
+        public const int UiScaleIndexDefault = 1;
         public bool disableTips;
         public int seenTipMask;
 
@@ -130,6 +137,7 @@ namespace Bushfire.Game
             tutorialStep = Mathf.Clamp(tutorialStep, 0, 8);
             winterTutorialStep = Mathf.Clamp(winterTutorialStep, 0, 10);
             seenTipMask &= 0x7f;
+            uiScaleIndex = Mathf.Clamp(uiScaleIndex, 0, 2);
             windowedWidth = Mathf.Clamp(windowedWidth, 640, 7680);
             windowedHeight = Mathf.Clamp(windowedHeight, 360, 4320);
         }

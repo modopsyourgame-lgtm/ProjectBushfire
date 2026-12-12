@@ -33,7 +33,7 @@ namespace Bushfire
             float leftEnd = rects.BarLabel.xMax;
 
             const float menuWidth = 72f, alertWidth = 88f, shopWidth = 96f, gap = 8f;
-            float right = Screen.width - UiTopPad;
+            float right = UiW - UiTopPad;
             rects.Menu = new Rect(right - menuWidth, y, menuWidth, UiTopControl);
             rects.Alerts = new Rect(rects.Menu.x - gap - alertWidth, y, alertWidth, UiTopControl);
             rects.Shop = new Rect(rects.Alerts.x - gap - shopWidth, y, shopWidth, UiTopControl);
@@ -41,7 +41,7 @@ namespace Bushfire
             int count = UiSpeedButtonCount;
             const float pauseWidth = 92f, speedWidth = 48f, speedGap = 4f;
             float width = pauseWidth + count * (speedWidth + speedGap);
-            float start = Mathf.Clamp(Screen.width * .5f - width * .5f, leftEnd + 16f, Mathf.Max(leftEnd + 16f, rects.Shop.x - 16f - width));
+            float start = Mathf.Clamp(UiW * .5f - width * .5f, leftEnd + 16f, Mathf.Max(leftEnd + 16f, rects.Shop.x - 16f - width));
             rects.Pause = new Rect(start, y, pauseWidth, UiTopControl);
             rects.Speeds = new Rect[count];
             for (int i = 0; i < count; i++)
@@ -55,7 +55,7 @@ namespace Bushfire
         {
             UiTopRects layout = UiTopLayout();
             DrawFlat(HudTopRect, UiPanel);
-            DrawFlat(new Rect(0f, HudTopHeight - 1f, Screen.width, 1f), UiLine);
+            DrawFlat(new Rect(0f, HudTopHeight - 1f, UiW, 1f), UiLine);
 
             // 왼쪽 — 포인트(가장 큰 글자 · 초록)
             UiLabel(new Rect(layout.Points.x, layout.Points.y - 2f, layout.Points.width, 20f), "포인트", UiMuted);

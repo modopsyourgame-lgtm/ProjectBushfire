@@ -30,6 +30,53 @@ namespace Bushfire
         internal const int UiFontBig = 18;
         internal const int UiFontPoints = 24;
 
+        // ── UI 크기(2026-12-12) ─────────────────────────────────────────
+        // 위쪽 바 · 알림 · 안내 · 아래 바 · 상점 · 업그레이드 창 · 영수증 창은 「가상 화면」(실제 화면 ÷ UI 크기)에 그려지고 GUI.matrix가 키운다.
+        // 보통(100%)은 배율 1이라 행렬을 안 건다 — 옛 화면과 픽셀까지 같다. 지도 위 이름표 · 유닛 아이콘은 화면 픽셀 그대로다.
+        internal static readonly float[] UiScaleOptions = { .9f, 1f, 1.25f };
+        internal static readonly string[] UiScaleNames = { "작게 90%", "보통 100%", "크게 125%" };
+        /// <summary>이보다 좁은 가상 화면에서는 위쪽 바가 한 줄에 안 들어간다(가운데 묶음이 상점 버튼을 덮는다) — 그 크기를 못 쓴다.</summary>
+        internal const float UiMinVirtualWidth = 1150f, UiMinVirtualHeight = 700f;
+
+        internal static bool UiScaleFits(int index, int width, int height)
+        {
+            float scale = UiScaleOptions[Mathf.Clamp(index, 0, UiScaleOptions.Length - 1)];
+            return width / scale >= UiMinVirtualWidth && height / scale >= UiMinVirtualHeight;
+        }
+
+        /// <summary>고른 크기 중 이 화면에서 실제로 쓰는 것(안 들어가면 한 칸씩 작은 것으로).</summary>
+        internal static int UiScaleIndexFor(int index, int width, int height)
+        {
+            index = Mathf.Clamp(index, 0, UiScaleOptions.Length - 1);
+            while (index > 0 && !UiScaleFits(index, width, height)) index--;
+            return index;
+        }
+
+        internal static float UiScaleFor(int index, int width, int height) => UiScaleOptions[UiScaleIndexFor(index, width, height)];
+        internal static float UiScale => UiScaleFor(Bushfire.Game.UserSettings.Current.uiScaleIndex, Screen.width, Screen.height);
+        /// <summary>HUD가 그려지는 가상 화면 크기.</summary>
+        internal static float UiW => Screen.width / UiScale;
+        internal static float UiH => Screen.height / UiScale;
+        /// <summary>HUD 가상 좌표 사각형 → 화면 픽셀(왼쪽 위 원점). 지도 이름표 배치 · 지도 클릭 막기처럼 화면 픽셀로 일하는 쪽이 쓴다.</summary>
+        internal static Rect UiToScreen(Rect rect) { float s = UiScale; return new Rect(rect.x * s, rect.y * s, rect.width * s, rect.height * s); }
+        /// <summary>화면 픽셀 점(왼쪽 위 원점) → HUD 가상 좌표.</summary>
+        internal static Vector2 UiFromScreen(Vector2 point) => point / UiScale;
+
+        /// <summary>HUD 그리기 구간에서 GUI.matrix를 UI 크기로 건다. 끝나면 원래 행렬로 되돌린다.</summary>
+        internal readonly struct UiScaleScope : System.IDisposable
+        {
+            private readonly Matrix4x4 saved;
+            private readonly bool applied;
+            public UiScaleScope(bool on)
+            {
+                saved = GUI.matrix;
+                float s = on ? UiScale : 1f;
+                applied = !Mathf.Approximately(s, 1f);
+                if (applied) GUI.matrix = saved * Matrix4x4.Scale(new Vector3(s, s, 1f));
+            }
+            public void Dispose() { if (applied) GUI.matrix = saved; }
+        }
+
         internal enum UiButtonKind { Normal, Emphasis, Selected, Active, Dashed, Quiet }
 
         private readonly Dictionary<(int size, TextAnchor anchor, bool wrap), GUIStyle> uiStyles = new();
@@ -70,7 +117,16 @@ namespace Bushfire
 
         /// <summary>배치 검사(<c>ui-layout</c>)만 켠다 — 이번 프레임에 그려진 글자 칸(줄임표가 붙었는지 포함)과 버튼 칸을 모은다. 평소에는 null이라 비용이 없다.</summary>
         /// <summary>그룹(<c>GUI.BeginGroup</c>) 안 지역 좌표 칸을 화면 좌표(왼쪽 위 원점)로 바꾼다 — 그리기 도중에만 맞다.</summary>
-        private static Rect UiScreenRect(Rect local) => new(GUIUtility.GUIToScreenPoint(local.position), local.size);
+        /// <remarks>
+        /// GUIToScreenPoint는 UI 크기(GUI.matrix)를 지역 위치에만 곱하고 그룹(BeginGroup) 오프셋과 칸 크기에는 안 곱한다 — 그룹 안 칸이 틀어진다.
+        /// 그래서 (그룹 원점 + 지역 위치) 전체와 크기에 행렬의 배율을 직접 곱한다. 배율 1이면 예전 값과 같다.
+        /// </remarks>
+        private static Rect UiScreenRect(Rect local)
+        {
+            float s = GUI.matrix.m00;
+            Vector2 origin = GUIUtility.GUIToScreenPoint(Vector2.zero);
+            return new Rect((origin + local.position) * s, local.size * s);
+        }
 
         private List<(string text, Rect slot, bool ellipsized)> uiLayoutTexts;
         private List<(string text, Rect rect)> uiLayoutButtons;

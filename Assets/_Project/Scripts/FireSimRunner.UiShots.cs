@@ -208,6 +208,7 @@ namespace Bushfire
             CenterCameraOn(mission.IgnitionCell);
             paused = true;
             string size = $"{Screen.width}×{Screen.height}";
+            int savedUiScale = UserSettings.Current.uiScaleIndex;
 
             IEnumerator Collect(string scene, Action<List<(string text, Rect slot, bool ellipsized)>, List<(string text, Rect rect)>> verify, bool scrolls = false)
             {
@@ -222,7 +223,7 @@ namespace Bushfire
                 Rect screen = new(0f, 0f, Screen.width, Screen.height);
                 // 상점 목록처럼 세로로 스크롤되는 장면은 세로로 창 밖에 있는 칸이 정상(스크롤 보기가 자른다) — 가로만 본다.
                 bool Inside(Rect r) => r.xMin >= -.5f && r.xMax <= screen.xMax + .5f && (scrolls || (r.yMin >= -.5f && r.yMax <= screen.yMax + .5f));
-                var outside = texts.Where(t => !Inside(t.slot)).Select(t => t.text).Concat(buttons.Where(b => !Inside(b.rect)).Select(b => b.text)).ToList();
+                var outside = texts.Where(t => !Inside(t.slot)).Select(t => $"{t.text}{t.slot}").Concat(buttons.Where(b => !Inside(b.rect)).Select(b => $"{b.text}{b.rect}")).ToList();
                 check(texts.Count > 0 && buttons.Count > 0, $"{size} {scene}: 글자 {texts.Count}칸 · 버튼 {buttons.Count}개를 모았다");
                 check(outside.Count == 0, $"{size} {scene}: 화면 밖으로 나간 칸 없음" + (outside.Count > 0 ? " — " + string.Join(", ", outside.Take(4)) : ""));
                 var overlaps = new List<string>();
@@ -261,33 +262,50 @@ namespace Bushfire
                 return bad.Count == 0;
             }
 
-            yield return Collect("게임 화면", (texts, buttons) =>
+            // 세 가지 UI 크기(작게 · 보통 · 크게)를 차례로 — 화면이 좁아 못 쓰는 크기는 한 칸 작은 것으로 내려 그려지므로(UiScaleFor) 그 결과 화면을 본다.
+            foreach (int sizeIndex in new[] { 1, 0, 2 })
             {
-                IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
-                var parts = new List<(string, Rect)> { ("위쪽 바", HudTopRect), ("상황 상자", HudScoreRect), ("안내", GuidancePanelRect()),
-                    ("아래 바", HudBottomRect) };
-                for (int i = 0; i < alerts.Count; i++) parts.Add(($"알림{i + 1}", UiAlertRect(i)));
-                check(alerts.Count >= 2, $"{size} 게임 화면: 알림 카드 {alerts.Count}장");
-                Disjoint("게임 화면", parts.ToArray());
-                Disjoint("아래 바", ("미니맵", UiMinimapRect()), ("장비 카드 구역", UiCardZoneRect()), ("명령 칸", UiCommandPanelRect()));
-                UiTopRects top = UiTopLayout();
-                var topParts = new List<(string, Rect)> { ("포인트", top.Points), ("계절", top.SeasonText), ("남은 계절", top.BarLabel), ("일시정지", top.Pause),
-                    ("상점", top.Shop), ("알림", top.Alerts), ("메뉴", top.Menu) };
-                for (int i = 0; i < top.Speeds.Length; i++) topParts.Add(($"배속{i + 1}", top.Speeds[i]));
-                Disjoint("위쪽 바", topParts.ToArray());
-            });
-            yield return CaptureM3Frame($"ui-layout-main-{Screen.width}x{Screen.height}", check);
+                UserSettings.Current.uiScaleIndex = sizeIndex;
+                int effective = UiScaleIndexFor(sizeIndex, Screen.width, Screen.height);
+                size = $"{Screen.width}×{Screen.height} {UiScaleNames[sizeIndex]}" + (effective != sizeIndex ? $"→{UiScaleNames[effective]}" : "");
+                check(effective <= sizeIndex && UiScaleFits(effective, Screen.width, Screen.height), $"{size}: 쓰는 크기가 화면에 들어간다");
+                if (sizeIndex == 2 && effective == 2) check(Screen.width / UiScaleOptions[2] >= UiMinVirtualWidth, $"{size}: 「크게」는 가상 화면이 충분히 넓을 때만");
+                yield return null;
+                yield return Collect("게임 화면", (texts, buttons) =>
+                {
+                    IReadOnlyList<UiAlert> alerts = RefreshUiAlerts();
+                    var parts = new List<(string, Rect)> { ("위쪽 바", HudTopRect), ("상황 상자", HudScoreRect), ("안내", GuidancePanelRect()),
+                        ("아래 바", HudBottomRect) };
+                    for (int i = 0; i < alerts.Count; i++) parts.Add(($"알림{i + 1}", UiAlertRect(i)));
+                    check(alerts.Count >= 2, $"{size} 게임 화면: 알림 카드 {alerts.Count}장");
+                    Disjoint("게임 화면", parts.ToArray());
+                    Disjoint("아래 바", ("미니맵", UiMinimapRect()), ("장비 카드 구역", UiCardZoneRect()), ("명령 칸", UiCommandPanelRect()));
+                    UiTopRects top = UiTopLayout();
+                    var topParts = new List<(string, Rect)> { ("포인트", top.Points), ("계절", top.SeasonText), ("남은 계절", top.BarLabel), ("일시정지", top.Pause),
+                        ("상점", top.Shop), ("알림", top.Alerts), ("메뉴", top.Menu) };
+                    for (int i = 0; i < top.Speeds.Length; i++) topParts.Add(($"배속{i + 1}", top.Speeds[i]));
+                    Disjoint("위쪽 바", topParts.ToArray());
+                    // 그려진 화면 픽셀 칸이 가상 좌표 × UI 크기와 같은지 — 검사가 재는 칸(UiScreenRect)이 실제 화면 자리를 말하는지 확인한다.
+                    var shopButton = buttons.FirstOrDefault(b => b.text == "상점");
+                    Rect expected = UiToScreen(top.Shop);
+                    check(shopButton.rect.width > 0f && Mathf.Abs(shopButton.rect.x - expected.x) < 1.5f && Mathf.Abs(shopButton.rect.width - expected.width) < 1.5f &&
+                        Mathf.Abs(shopButton.rect.y - expected.y) < 1.5f,
+                        $"{size} 위쪽 바: 「상점」 그려진 화면 자리 {shopButton.rect} = 가상 자리 × {UiScale:F2} = {expected}");
+                });
+                yield return CaptureM3Frame($"ui-layout-main-{Screen.width}x{Screen.height}-ui{sizeIndex}", check);
 
-            OpenShop();
-            foreach (var (tab, name) in new[] { (EquipmentTab.Ground, "장비"), (EquipmentTab.Facilities, "시설"), (EquipmentTab.Stations, "기지 인수"), (EquipmentTab.Upgrades, "훈련·강화") })
-            {
-                equipmentTab = tab;
-                yield return Collect($"상점 {name}", (texts, buttons) =>
-                    check(UiShopRect().width >= 800f && UiShopRect().xMax <= Screen.width + .5f && UiShopRect().yMax <= Screen.height + .5f &&
-                        UiShopRect().yMin >= HudTopHeight && (!GuidanceVisible || GuidancePanelRect().width <= 0f || !UiShopRect().Overlaps(GuidancePanelRect())),
-                        $"{size} 상점 {name}: 창이 화면 안 · 위쪽 바 아래 · 안내 패널과 안 겹친다"), scrolls: true);
+                OpenShop();
+                foreach (var (tab, name) in new[] { (EquipmentTab.Ground, "장비"), (EquipmentTab.Facilities, "시설"), (EquipmentTab.Stations, "기지 인수"), (EquipmentTab.Upgrades, "훈련·강화") })
+                {
+                    equipmentTab = tab;
+                    yield return Collect($"상점 {name}", (texts, buttons) =>
+                        check(UiShopRect().width >= 800f && UiShopRect().xMax <= UiW + .5f && UiShopRect().yMax <= UiH + .5f &&
+                            UiShopRect().yMin >= HudTopHeight && (!GuidanceVisible || GuidancePanelRect().width <= 0f || !UiShopRect().Overlaps(GuidancePanelRect())),
+                            $"{size} 상점 {name}: 창이 화면 안 · 위쪽 바 아래 · 안내 패널과 안 겹친다"), scrolls: true);
+                }
+                CloseShop();
             }
-            CloseShop();
+            UserSettings.Current.uiScaleIndex = savedUiScale;
         }
 
         private IEnumerator DouseActiveFires(float deadline)

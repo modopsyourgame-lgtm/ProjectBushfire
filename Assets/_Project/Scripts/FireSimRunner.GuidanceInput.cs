@@ -93,8 +93,9 @@ namespace Bushfire
             }
 
             if (input.type is not (EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag)) return;
-            bool onGuide = GuidancePanelRect().Contains(input.mousePosition);
-            bool onTarget = registeredGuidanceTarget == ActiveGuidanceTarget && guidanceTargetRect.Contains(input.mousePosition);
+            Vector2 virtualMouse = UiFromScreen(input.mousePosition);   // 이 시점 이벤트 좌표는 화면 픽셀 — HUD 사각형은 가상 좌표
+            bool onGuide = GuidancePanelRect().Contains(virtualMouse);
+            bool onTarget = registeredGuidanceTarget == ActiveGuidanceTarget && guidanceTargetRect.Contains(virtualMouse);
             if (input.button == 0 && (onGuide || onTarget)) return;
             if (input.type == EventType.MouseUp) GUIUtility.hotControl = 0;
             input.Use();
@@ -106,14 +107,14 @@ namespace Bushfire
             Rect target = guidanceTargetRect;
             if (registeredGuidanceTarget != ActiveGuidanceTarget)
             {
-                HudBackground(new Rect(0f, 0f, Screen.width, Screen.height), .76f);
+                HudBackground(new Rect(0f, 0f, UiW, UiH), .76f);
                 return;
             }
 
-            HudBackground(Rect.MinMaxRect(0f, 0f, Screen.width, target.yMin), .76f);
-            HudBackground(Rect.MinMaxRect(0f, target.yMax, Screen.width, Screen.height), .76f);
+            HudBackground(Rect.MinMaxRect(0f, 0f, UiW, target.yMin), .76f);
+            HudBackground(Rect.MinMaxRect(0f, target.yMax, UiW, UiH), .76f);
             HudBackground(Rect.MinMaxRect(0f, target.yMin, target.xMin, target.yMax), .76f);
-            HudBackground(Rect.MinMaxRect(target.xMax, target.yMin, Screen.width, target.yMax), .76f);
+            HudBackground(Rect.MinMaxRect(target.xMax, target.yMin, UiW, target.yMax), .76f);
             DrawFrame(target, HudPlacedFrameColor, 3f);
         }
     }

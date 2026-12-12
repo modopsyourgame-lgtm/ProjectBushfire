@@ -136,6 +136,8 @@ namespace Bushfire
                 var dozer = unitManager.Dozers[0];
                 Check(crew);
                 Check(dozer);
+                // 카드 구역 아래 끝을 눌렀으니 화면 가장자리 스크롤로 카메라가 조금 밀렸을 수 있다 — 목표 점을 지금 카메라로 다시 잡는다.
+                next = StationCardProbeTarget(garage.Center + Vector2.right * 9f, out secondCell);
                 yield return GarageClick(mouse, next);
                 check(crew.HasOrderTarget && crew.OrderTarget == secondCell && dozer.HasOrderTarget && dozer.OrderTarget == secondCell,
                     "본부 대원·불도저 카드도 함께 체크해 지도에 명령 가능");
@@ -144,6 +146,7 @@ namespace Bushfire
                 {
                     OpenHudStation(aircraft.HomeStation.AirStationId, focus: false);
                     Card(aircraft);
+                    target = StationCardProbeTarget(garage.Center, out firstCell);
                     yield return GarageClick(mouse, target);
                     check(aircraft.HasOrderTarget && aircraft.OrderTarget == firstCell &&
                         (!aircraft.UsesLine || aircraft.PlannedLine.Count == 1),

@@ -1977,7 +1977,9 @@ namespace Bushfire
             FirebreakPlan plan = firebreakPlan.Value;
 
             const float width = 660f;
-            var rect = new Rect((Screen.width - width) * 0.5f, Screen.height - 108f, width, 68f);
+            // 현장 HUD에서는 아래 바 위에 띄운다(전에는 바 안쪽 — 장비 카드를 덮었다). HUD 가상 좌표.
+            var rect = UsesFieldHud ? new Rect((UiW - width) * 0.5f, HudBottomRect.yMin - 76f, width, 68f)
+                : new Rect((Screen.width - width) * 0.5f, Screen.height - 108f, width, 68f);
 
             string timing;
             float slack = plan.SlackGameMinutes;
@@ -2039,7 +2041,7 @@ namespace Bushfire
                 }
 
                 const float aimWidth = 620f;
-                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, UsesFieldHud ? HudBottomRect.yMin - 72f : Screen.height - 64f, aimWidth, 30f),
+                GUI.Box(new Rect(((UsesFieldHud ? UiW : Screen.width) - aimWidth) * 0.5f, UsesFieldHud ? HudBottomRect.yMin - 72f : Screen.height - 64f, aimWidth, 30f),
                         $"◎ 살수 조준 (유지) — {target}   좌클릭 연속 살수 · 우클릭/Esc 해제");
             }
 
@@ -2732,7 +2734,7 @@ namespace Bushfire
             if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
                 // 장비 카드 구역의 빈 곳을 누르면 명령 대기가 풀린다(옛 기지 패널과 같은 규칙) — 카드 · 체크박스를 누르면 그 클릭이 다시 대기를 건다.
-                if (UsesFieldHud && !shopOpen && !messageArchiveOpen && UiCardZoneRect().Contains(gui) && mouse.leftButton.wasPressedThisFrame)
+                if (UsesFieldHud && !shopOpen && !messageArchiveOpen && UiCardZoneRect().Contains(UiFromScreen(gui)) && mouse.leftButton.wasPressedThisFrame)
                     stationCardOrderPending = false;
                 ResetMapPointer();
                 // 바 위여도 화면 끝 가장자리 안이면 지도는 밀린다. 클릭 · 휠 · 드래그는 여전히 지도로 안 샌다 —

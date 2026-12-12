@@ -42,7 +42,7 @@ namespace Bushfire
 
             Rect score = HudScoreRect;
             float top = score.yMax + 6f;
-            float width = Mathf.Min(GuidancePanelWidth, Screen.width - 2f * score.x);
+            float width = Mathf.Min(GuidancePanelWidth, UiW - 2f * score.x);
             float height = GuidanceHeaderHeight;
             if (!guidanceCollapsed)
             {

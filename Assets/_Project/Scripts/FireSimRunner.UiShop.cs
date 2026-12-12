@@ -40,11 +40,11 @@ namespace Bushfire
         {
             // 위쪽 바 아래에서 시작한다 — 안 그러면 작은 화면(1280×720)에서 창의 「닫기」가 위쪽 바의 「알림」 버튼과 겹쳐 눌린다.
             // 안내 패널이 보이는 동안(첫 겨울 안내가 상점 탭을 가리킨다)은 패널 오른쪽으로 비킨다 — 안내가 상점 창 위에 겹쳐 그려지지 않게.
-            float left = (Screen.width - Mathf.Min(1180f, Screen.width - 40f)) * .5f;
+            float left = (UiW - Mathf.Min(1180f, UiW - 40f)) * .5f;
             if (GuidanceVisible) left = Mathf.Max(left, HudScoreRect.x + GuidancePanelWidth + 10f);
-            float width = Mathf.Min(1180f, Screen.width - left - 20f);
+            float width = Mathf.Min(1180f, UiW - left - 20f);
             float top = HudTopHeight + 8f;
-            float available = Screen.height - top - 12f;
+            float available = UiH - top - 12f;
             float height = Mathf.Min(780f, available);
             return new Rect(left, top + (available - height) * .5f, width, height);
         }
@@ -62,7 +62,7 @@ namespace Bushfire
         private void DrawUiShop()
         {
             session.SyncShopYear();
-            DrawFlat(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, .66f));
+            DrawFlat(new Rect(0f, 0f, UiW, UiH), new Color(0f, 0f, 0f, .66f));
             Rect window = UiShopRect();
             DrawFlat(window, UiPanelSolid);
             DrawFrame(window, UiLine, 1f);
@@ -291,8 +291,10 @@ namespace Bushfire
             List<UiShopCard> cards = tab == 0 ? BuildUiEquipmentCards() : tab == 1 ? BuildUiFacilityCards() : BuildUiStationCards();
             bool bars = tab == 0;
             float cardHeight = bars ? 196f : 150f;
-            const int columns = 3;
-            float gap = 12f, width = (area.width - 18f - gap * (columns - 1)) / columns;
+            float gap = 12f;
+            // 카드 한 장이 가격 · 보조 버튼 · 주 버튼을 한 줄에 담으려면 280px가 필요하다 — 창이 좁으면(UI 크기 「크게」 · 안내 패널이 열린 작은 화면) 두 줄로.
+            int columns = (area.width - 18f - gap * 2f) / 3f >= 280f ? 3 : 2;
+            float width = (area.width - 18f - gap * (columns - 1)) / columns;
             int rows = (cards.Count + columns - 1) / columns;
             float contentHeight = Mathf.Max(area.height, rows * (cardHeight + gap));
             uiShopScroll = GUI.BeginScrollView(area, uiShopScroll, new Rect(0f, 0f, area.width - 18f, contentHeight));
