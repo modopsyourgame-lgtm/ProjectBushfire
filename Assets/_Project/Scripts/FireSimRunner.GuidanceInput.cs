@@ -4,7 +4,7 @@ namespace Bushfire
 {
     public partial class FireSimRunner
     {
-        private enum GuidanceTarget { None, PanelConfirm, Ignition, Headquarters, BurnTool, Training, Shop, Facilities }
+        private enum GuidanceTarget { None, PanelConfirm, Ignition, Headquarters, BurnTool, Training, Shop, Facilities, Upgrade }
         private GuidanceTarget registeredGuidanceTarget;
         private Rect guidanceTargetRect;
 
@@ -54,7 +54,7 @@ namespace Bushfire
             ? winterTutorialStep switch
             {
                 WinterTutorialStep.BurnTool => GuidanceTarget.BurnTool,
-                WinterTutorialStep.Headquarters => GuidanceTarget.Headquarters,
+                WinterTutorialStep.Headquarters => GuidanceTarget.Upgrade,   // 2026-12-12: 첫 겨울 훈련 안내는 위쪽 「업그레이드」 버튼부터
                 WinterTutorialStep.Train => GuidanceTarget.Training,
                 WinterTutorialStep.Shop => GuidanceTarget.Shop,
                 WinterTutorialStep.FacilitiesTab => GuidanceTarget.Facilities,
@@ -93,8 +93,9 @@ namespace Bushfire
             }
 
             if (input.type is not (EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag)) return;
-            bool onGuide = GuidancePanelRect().Contains(input.mousePosition);
-            bool onTarget = registeredGuidanceTarget == ActiveGuidanceTarget && guidanceTargetRect.Contains(input.mousePosition);
+            Vector2 virtualMouse = UiFromScreen(input.mousePosition);   // 이 시점 이벤트 좌표는 화면 픽셀 — HUD 사각형은 가상 좌표
+            bool onGuide = GuidancePanelRect().Contains(virtualMouse);
+            bool onTarget = registeredGuidanceTarget == ActiveGuidanceTarget && guidanceTargetRect.Contains(virtualMouse);
             if (input.button == 0 && (onGuide || onTarget)) return;
             if (input.type == EventType.MouseUp) GUIUtility.hotControl = 0;
             input.Use();
@@ -106,14 +107,14 @@ namespace Bushfire
             Rect target = guidanceTargetRect;
             if (registeredGuidanceTarget != ActiveGuidanceTarget)
             {
-                HudBackground(new Rect(0f, 0f, Screen.width, Screen.height), .76f);
+                HudBackground(new Rect(0f, 0f, UiW, UiH), .76f);
                 return;
             }
 
-            HudBackground(Rect.MinMaxRect(0f, 0f, Screen.width, target.yMin), .76f);
-            HudBackground(Rect.MinMaxRect(0f, target.yMax, Screen.width, Screen.height), .76f);
+            HudBackground(Rect.MinMaxRect(0f, 0f, UiW, target.yMin), .76f);
+            HudBackground(Rect.MinMaxRect(0f, target.yMax, UiW, UiH), .76f);
             HudBackground(Rect.MinMaxRect(0f, target.yMin, target.xMin, target.yMax), .76f);
-            HudBackground(Rect.MinMaxRect(target.xMax, target.yMin, Screen.width, target.yMax), .76f);
+            HudBackground(Rect.MinMaxRect(target.xMax, target.yMin, UiW, target.yMax), .76f);
             DrawFrame(target, HudPlacedFrameColor, 3f);
         }
     }

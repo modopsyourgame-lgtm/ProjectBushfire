@@ -444,7 +444,7 @@ namespace Bushfire
 
         private void DrawSettings(Vector2 view)
         {
-            const float width = 600f, height = 552f;
+            const float width = 600f, height = 650f;
             UserSettings settings = UserSettings.Current;
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
@@ -479,6 +479,18 @@ namespace Bushfire
                 settings.Apply();
                 settingsDirty = true;
             }
+
+            GUILayout.Space(8f);
+            GUILayout.Label("UI 크기   (위·아래 바 · 알림 · 안내 · 상점 · 업그레이드)", shLabel);
+            int uiSize = GUILayout.Toolbar(settings.uiScaleIndex, UiScaleNames, shButton, GUILayout.Height(44f));
+            if (uiSize != settings.uiScaleIndex)
+            {
+                settings.uiScaleIndex = uiSize;
+                settingsDirty = true;
+            }
+            int shown = UiScaleIndexFor(settings.uiScaleIndex, Screen.width, Screen.height);
+            if (shown != settings.uiScaleIndex)
+                GUILayout.Label($"이 화면({Screen.width}×{Screen.height})에서는 「{UiScaleNames[settings.uiScaleIndex]}」가 안 들어가요 — 「{UiScaleNames[shown]}」로 보여요.", shSmall);
 
             GUILayout.Space(8f);
             string recording = settings.disableLongFrameRecording ? "끔" : "켬";

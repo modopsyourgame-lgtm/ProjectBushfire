@@ -14,7 +14,7 @@ namespace Bushfire
 
         internal struct UiTopRects
         {
-            public Rect Points, SeasonIcon, SeasonText, BarLabel, Bar, Pause, Shop, Alerts, Menu;
+            public Rect Points, SeasonIcon, SeasonText, BarLabel, Bar, Pause, Shop, Upgrade, Alerts, Menu;
             public Rect[] Speeds;   // 1 · 2 · 4 · 8배 (+ 겨울 16배)
         }
 
@@ -28,20 +28,34 @@ namespace Bushfire
             rects.Points = new Rect(UiTopPad, 3f, 132f, HudTopHeight - 6f);
             rects.SeasonIcon = new Rect(rects.Points.xMax + 12f, (HudTopHeight - 18f) * .5f, 18f, 18f);
             rects.SeasonText = new Rect(rects.SeasonIcon.xMax + 6f, y, 104f, UiTopControl);
-            rects.BarLabel = new Rect(rects.SeasonText.xMax + 12f, 7f, 168f, 20f);
-            rects.Bar = new Rect(rects.BarLabel.x + 2f, 33f, 164f, 8f);
-            float leftEnd = rects.BarLabel.xMax;
-
-            const float menuWidth = 72f, alertWidth = 88f, shopWidth = 96f, gap = 8f;
-            float right = Screen.width - UiTopPad;
+            float barLabelWidth = 168f;
+            const float menuWidth = 72f, alertWidth = 88f, upgradeWidth = 112f, shopWidth = 96f, gap = 8f;
+            float right = UiW - UiTopPad;
             rects.Menu = new Rect(right - menuWidth, y, menuWidth, UiTopControl);
             rects.Alerts = new Rect(rects.Menu.x - gap - alertWidth, y, alertWidth, UiTopControl);
-            rects.Shop = new Rect(rects.Alerts.x - gap - shopWidth, y, shopWidth, UiTopControl);
+            // 2026-12-12 「업그레이드」 — 상점 바로 오른쪽(강조 버튼이 아닌 일반 버튼).
+            rects.Upgrade = new Rect(rects.Alerts.x - gap - upgradeWidth, y, upgradeWidth, UiTopControl);
+            rects.Shop = new Rect(rects.Upgrade.x - gap - shopWidth, y, shopWidth, UiTopControl);
 
             int count = UiSpeedButtonCount;
-            const float pauseWidth = 92f, speedWidth = 48f, speedGap = 4f;
-            float width = pauseWidth + count * (speedWidth + speedGap);
-            float start = Mathf.Clamp(Screen.width * .5f - width * .5f, leftEnd + 16f, Mathf.Max(leftEnd + 16f, rects.Shop.x - 16f - width));
+            float pauseWidth = 92f, speedWidth = 48f;
+            const float speedGap = 4f;
+            float barX = rects.SeasonText.xMax + 12f;
+            // 화면이 좁으면(가상 화면 1,150px대) 가운데 묶음이 상점 버튼을 덮는다 — 먼저 남은 계절 막대를, 그다음 배속 · 일시정지 버튼을 줄인다.
+            float Need() => pauseWidth + count * (speedWidth + speedGap);
+            float Room() => rects.Shop.x - 16f - (barX + barLabelWidth + 16f);
+            if (Need() > Room()) barLabelWidth = Mathf.Max(112f, barLabelWidth - (Need() - Room()));
+            if (Need() > Room())
+            {
+                float over = Need() - Room();
+                speedWidth = Mathf.Max(40f, speedWidth - over / Mathf.Max(1, count + 1));
+                pauseWidth = Mathf.Max(84f, pauseWidth - Mathf.Max(0f, Need() - Room()));
+            }
+            rects.BarLabel = new Rect(barX, 7f, barLabelWidth, 20f);
+            rects.Bar = new Rect(rects.BarLabel.x + 2f, 33f, barLabelWidth - 4f, 8f);
+            float leftEnd = rects.BarLabel.xMax;
+            float width = Need();
+            float start = Mathf.Clamp(UiW * .5f - width * .5f, leftEnd + 16f, Mathf.Max(leftEnd + 16f, rects.Shop.x - 16f - width));
             rects.Pause = new Rect(start, y, pauseWidth, UiTopControl);
             rects.Speeds = new Rect[count];
             for (int i = 0; i < count; i++)
@@ -55,7 +69,7 @@ namespace Bushfire
         {
             UiTopRects layout = UiTopLayout();
             DrawFlat(HudTopRect, UiPanel);
-            DrawFlat(new Rect(0f, HudTopHeight - 1f, Screen.width, 1f), UiLine);
+            DrawFlat(new Rect(0f, HudTopHeight - 1f, UiW, 1f), UiLine);
 
             // 왼쪽 — 포인트(가장 큰 글자 · 초록)
             UiLabel(new Rect(layout.Points.x, layout.Points.y - 2f, layout.Points.width, 20f), "포인트", UiMuted);
@@ -91,11 +105,16 @@ namespace Bushfire
 
             // 오른쪽 — 상점(강조 버튼은 한 화면에 하나) · 알림 · 메뉴
             RegisterGuidanceTarget(GuidanceTarget.Shop, layout.Shop);
-            if (UiButton(layout.Shop, "상점", UiButtonKind.Emphasis, tooltip: "장비 · 시설 · 기지 인수 · 훈련과 강화"))
+            if (UiButton(layout.Shop, "상점", UiButtonKind.Emphasis, tooltip: "장비 · 시설 · 기지 인수"))
             {
-                if (shopOpen) CloseShop();
+                if (shopOpen && !upgradeWindow) CloseShop();
                 else OpenShop();
             }
+            RegisterGuidanceTarget(GuidanceTarget.Upgrade, layout.Upgrade);
+            if (UiButton(layout.Upgrade, "업그레이드", shopOpen && upgradeWindow ? UiButtonKind.Active : UiButtonKind.Normal,
+                    tooltip: "장비 훈련과 전체 강화 · 키 C"))
+                ToggleUpgradeWindow();
+            if (TrainableNow()) UiDot(new Rect(layout.Upgrade.xMax - 13f, layout.Upgrade.y - 3f, 14f, 14f), UiYellow);
             int unread = unreadReceipts + unreadNotices;
             if (UiButton(layout.Alerts, "알림", tooltip: "지난 알림과 영수증 보관함"))
             {

@@ -23,9 +23,9 @@ namespace Bushfire
 
         private Rect ReceiptWindowRect()
         {
-            float width = Mathf.Min(520f, Screen.width - 32f);
-            float height = Mathf.Min(receiptDetails ? 760f : 400f, Screen.height - 36f);
-            return new Rect((Screen.width - width) * .5f, (Screen.height - height) * .5f, width, height);
+            float width = Mathf.Min(520f, UiW - 32f);
+            float height = Mathf.Min(receiptDetails ? 760f : 400f, UiH - 36f);
+            return new Rect((UiW - width) * .5f, (UiH - height) * .5f, width, height);
         }
 
         private bool ReceiptWindowOpen => UsesFieldHud && messageArchiveOpen && selectedReceipt >= 0 && selectedReceipt < incidentReceipts.Count;
@@ -50,7 +50,7 @@ namespace Bushfire
         private void DrawUiReceiptWindow()
         {
             IncidentReceipt entry = incidentReceipts[selectedReceipt];
-            DrawFlat(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, .6f));
+            DrawFlat(new Rect(0f, 0f, UiW, UiH), new Color(0f, 0f, 0f, .6f));
             Rect window = ReceiptWindowRect();
             DrawFlat(window, HudPaperColor);
             DrawFrame(window, new Color(.75f, .74f, .70f), 1f);

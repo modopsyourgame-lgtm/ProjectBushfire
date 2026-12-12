@@ -201,10 +201,11 @@ namespace Bushfire
 
         private Rect MessageArchiveRect()
         {
-            float width = Mathf.Min(530f, Screen.width - 24f);
+            float width = Mathf.Min(530f, UsesFieldHud ? UiW - 24f : Screen.width - 24f);
             float bottom = UsesFieldHud ? HudBottomHeight + 8f : 12f;
             float top = UsesFieldHud ? HudTopHeight + 8f : 48f;
-            return new Rect(Screen.width - width - 12f, top, width, Mathf.Max(0f, Screen.height - top - bottom));
+            return UsesFieldHud ? new Rect(UiW - width - 12f, top, width, Mathf.Max(0f, UiH - top - bottom))
+                : new Rect(Screen.width - width - 12f, top, width, Mathf.Max(0f, Screen.height - top - bottom));
         }
 
         private bool BlocksIncidentHudPointer(Vector2 gui)

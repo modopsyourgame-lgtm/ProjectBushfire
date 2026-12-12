@@ -40,11 +40,11 @@ namespace Bushfire
         private Vector2Int lastSpotFireCell;
         private Rect uiFireAlertRect;
 
-        private static Rect UiAlertRect(int slot) => new(Screen.width - UiAlertWidth - 12f, HudTopHeight + 10f +
+        private static Rect UiAlertRect(int slot) => new(UiW - UiAlertWidth - 12f, HudTopHeight + 10f +
             slot * (UiAlertHeight + UiAlertGap), UiAlertWidth, UiAlertHeight);
 
         /// <summary>알림 카드가 있을 수 있는 칸 전체 — 이름표 배치가 피하는 자리.</summary>
-        private static Rect UiAlertColumn() => new(Screen.width - UiAlertWidth - 12f, HudTopHeight + 10f, UiAlertWidth,
+        private static Rect UiAlertColumn() => new(UiW - UiAlertWidth - 12f, HudTopHeight + 10f, UiAlertWidth,
             UiAlertMax * UiAlertHeight + (UiAlertMax - 1) * UiAlertGap);
 
         /// <summary>그 종류의 첫 알림 카드 자리(없으면 빈 사각형) — 안내 강조 · 검사가 쓴다.</summary>

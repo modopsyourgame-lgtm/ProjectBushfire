@@ -22,8 +22,8 @@ namespace Bushfire
         private const int HudBarButtonRows = 2;
         private const float HudBarPadding = 10f;
         private const float HudBarHeaderGap = 4f;
-        // 2026-12-11 UI 개편: 하단 바는 한 줄 띠 176px(미니맵 · 기지 탭과 장비 카드 · 명령 칸). 옛 「두 줄 버튼에서 거꾸로 정한 높이」 식은 없앴다.
-        private const float HudBottomHeight = 176f;
+        // 2026-12-11 UI 개편: 하단 바는 한 줄 띠(2026-12-12 176 → 220px)(미니맵 · 기지 탭과 장비 카드 · 명령 칸). 옛 「두 줄 버튼에서 거꾸로 정한 높이」 식은 없앴다.
+        private const float HudBottomHeight = 220f;
         private const int HudMinimumFont = 14;
         private const float HudTopOpacity = 0.72f;
         private const float HudLine = 24f;
@@ -48,8 +48,8 @@ namespace Bushfire
         private string hudTextError;
 
         private bool UsesFieldHud => ContinuousIncidentPlay && selfTestMode != "continuous-flow";
-        private static Rect HudTopRect => new(0f, 0f, Screen.width, HudTopHeight);
-        private static Rect HudBottomRect => new(0f, Screen.height - HudBottomHeight, Screen.width, HudBottomHeight);
+        private static Rect HudTopRect => new(0f, 0f, UiW, HudTopHeight);
+        private static Rect HudBottomRect => new(0f, UiH - HudBottomHeight, UiW, HudBottomHeight);
         /// <summary>옛 오른쪽 기지 패널 자리 — 2026-12-11 UI 개편에서 없앴다(하단 바로 합침). 쓰던 곳이 빈 사각형을 받도록 남겨 둔다.</summary>
         private static Rect HudStationRect => default;
         private static Rect HudScoreRect => new(10f, HudTopHeight + 10f, 296f, 90f);
@@ -58,10 +58,10 @@ namespace Bushfire
         {
             get
             {
-                float width = Mathf.Min(970f, Screen.width - 342f);
-                float left = Mathf.Min((Screen.width - width) * .5f, Screen.width - width - 320f);
+                float width = Mathf.Min(970f, UiW - 342f);
+                float left = Mathf.Min((UiW - width) * .5f, UiW - width - 320f);
                 return new Rect(left, HudTopHeight + 16f, width,
-                    Screen.height - HudTopHeight - HudBottomHeight - 32f);
+                    UiH - HudTopHeight - HudBottomHeight - 32f);
             }
         }
 
@@ -151,7 +151,10 @@ namespace Bushfire
             GUI.color = saved;
         }
 
-        private bool BlocksFieldHudPointer(Vector2 point) => UsesFieldHud &&
+        /// <summary><paramref name="screenPoint"/>는 화면 픽셀(왼쪽 위 원점)이다 — HUD 사각형은 가상 좌표라 UI 크기로 나눠 비교한다.</summary>
+        private bool BlocksFieldHudPointer(Vector2 screenPoint) => UsesFieldHud && BlocksFieldHudPointerVirtual(UiFromScreen(screenPoint));
+
+        private bool BlocksFieldHudPointerVirtual(Vector2 point) =>
             (HudTopRect.Contains(point) || HudBottomRect.Contains(point) ||
              (uiBaseMenuOpen && uiBaseMenuRect.Contains(point)) || ReceiptWindowOpen || HudScoreRect.Contains(point) ||
              (showHudDebug && HudDebugRect.Contains(point)) || shopOpen || GuidancePanelRect().Contains(point) ||
@@ -170,13 +173,17 @@ namespace Bushfire
             if (Event.current.type == EventType.Repaint) ClearGuidanceTarget();
             // 영수증 창은 맨 위(마지막)에 그려지지만 IMGUI는 먼저 그린 컨트롤이 클릭을 먼저 받는다 — 창이 열린 동안 그 아래 바 · 카드 · 버튼은 꺼 둔다.
             var modalScope = new GuiEnabledScope(!ReceiptWindowOpen);
+            // 패널은 가상 화면(UI 크기)에 그리고, 지도 위 이름표(DrawStoredStations)는 화면 픽셀 그대로 그린다 — 그리는 순서는 옛 그대로다.
+            var scale = new UiScaleScope(true);
             using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
             if (!shopOpen)
             {
                 using (LongFrameRecorder.Measure(LongFrameSection.HudScore))
                     DrawHudScore();
+                scale.Dispose();
                 using (LongFrameRecorder.Measure(LongFrameSection.HudStations))
                     DrawStoredStations();
+                scale = new UiScaleScope(true);
                 DrawUiBottom();
                 using (LongFrameRecorder.Measure(LongFrameSection.HudAlerts))
                     DrawAlerts();
@@ -207,12 +214,13 @@ namespace Bushfire
             if (!GuidanceLocksInput && Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(hudTooltip))
             {
                 Vector2 cursor = Event.current.mousePosition;
-                float width = Mathf.Min(Screen.width - 20f, hudLabel.CalcSize(new GUIContent(hudTooltip)).x + 14f);
-                var tip = new Rect(Mathf.Clamp(cursor.x + 10f, 8f, Screen.width - width - 8f),
-                    Mathf.Clamp(cursor.y + 18f, 8f, Screen.height - HudLine - 12f), width, HudLine + 4f);
+                float width = Mathf.Min(UiW - 20f, hudLabel.CalcSize(new GUIContent(hudTooltip)).x + 14f);
+                var tip = new Rect(Mathf.Clamp(cursor.x + 10f, 8f, UiW - width - 8f),
+                    Mathf.Clamp(cursor.y + 18f, 8f, UiH - HudLine - 12f), width, HudLine + 4f);
                 HudBackground(tip);
                 HudLabel(HudInset(tip, 2f), hudTooltip);
             }
+            scale.Dispose();
         }
 
         private void DrawHudShellNotice(Rect rect)

@@ -18,7 +18,7 @@ namespace Bushfire
         private const int MinimapPixels = 100;
         private const float MinimapBakeSeconds = .5f;
         private const float MinimapCornerSeconds = .1f;
-        private const float MinimapWidth = 200f, MinimapHeight = 124f;
+        private const float MinimapWidth = 256f, MinimapHeight = 158f;
 
         private Texture2D minimapTexture;
         private Color32[] minimapBuffer;
@@ -134,7 +134,7 @@ namespace Bushfire
             if (Event.current.type == EventType.Repaint) GUI.DrawTexture(map, minimapTexture, ScaleMode.StretchToFill, false);
 
             // 카메라 범위(흰 사각형)
-            RefreshMinimapCorners(new Rect(0f, HudTopHeight, Screen.width, HudBottomRect.yMin - HudTopHeight));
+            RefreshMinimapCorners(UiToScreen(new Rect(0f, HudTopHeight, UiW, HudBottomRect.yMin - HudTopHeight)));   // 지도가 보이는 화면 픽셀 범위
             if (minimapCornersValid)
             {
                 Vector2[] points = new Vector2[4];
@@ -154,13 +154,13 @@ namespace Bushfire
 
             // 설명(범례) — 점이 무엇인지 글로 적는다
             float legendX = map.xMax + 8f, legendWidth = box.xMax - legendX;
-            UiDot(new Rect(legendX, box.y + 14f, 10f, 10f), UiRed);
-            UiLabel(new Rect(legendX + 14f, box.y + 8f, legendWidth - 14f, 22f), "불", UiText);
-            UiDot(new Rect(legendX, box.y + 42f, 10f, 10f), UiBlue);
-            UiLabel(new Rect(legendX + 14f, box.y + 36f, legendWidth - 14f, 22f), "내 장비", UiText);
-            DrawFrame(new Rect(legendX, box.y + 70f, 10f, 10f), Color.white, 1.5f);
-            UiLabel(new Rect(legendX + 14f, box.y + 64f, legendWidth - 14f, 22f), "화면", UiText);
-            UiLabel(new Rect(legendX, box.y + 90f, legendWidth, 22f), "눌러 이동", UiMuted);
+            UiDot(new Rect(legendX, box.y + 20f, 12f, 12f), UiRed);
+            UiLabel(new Rect(legendX + 16f, box.y + 15f, legendWidth - 16f, 24f), "불", UiText, UiFontMid);
+            UiDot(new Rect(legendX, box.y + 56f, 12f, 12f), UiBlue);
+            UiLabel(new Rect(legendX + 16f, box.y + 51f, legendWidth - 16f, 24f), "내 장비", UiText, UiFontMid);
+            DrawFrame(new Rect(legendX, box.y + 92f, 12f, 12f), Color.white, 1.5f);
+            UiLabel(new Rect(legendX + 16f, box.y + 87f, legendWidth - 16f, 24f), "화면", UiText, UiFontMid);
+            UiLabel(new Rect(legendX, box.y + 124f, legendWidth, 22f), "눌러 이동", UiMuted);
             GUI.Label(map, new GUIContent(string.Empty, "지도 전체 — 누르면 그 위치로 카메라가 이동해요 (어두운 곳은 잠긴 구역)"), GUIStyle.none);
 
             Event e = Event.current;

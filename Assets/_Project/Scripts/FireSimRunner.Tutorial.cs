@@ -188,7 +188,7 @@ namespace Bushfire
             if (winterTutorialStep == WinterTutorialStep.PlanBurn)
             {
                 Rect panel = GuidancePanelRect();
-                float right = Screen.width;
+                float right = UiW;
                 DrawFrame(Rect.MinMaxRect(panel.xMax + 4f, HudTopRect.yMax + 4f,
                     right - 4f, HudBottomRect.yMin - 4f), HudPlacedFrameColor, 2f);
                 return;
@@ -196,7 +196,7 @@ namespace Bushfire
             switch (tutorialStep)
             {
                 case TutorialStep.Map:
-                    DrawFrame(new Rect(2f, HudTopHeight, Screen.width - 4f, HudBottomRect.yMin - HudTopHeight),
+                    DrawFrame(new Rect(2f, HudTopHeight, UiW - 4f, HudBottomRect.yMin - HudTopHeight),
                         HudPlacedFrameColor, 2f);
                     break;
                 case TutorialStep.Dispatch:
@@ -225,7 +225,8 @@ namespace Bushfire
                 gridRenderer.SurfaceHeightAtGrid(x, z), z * size));
             Vector3 pixel = viewCamera.WorldToScreenPoint(world);
             if (pixel.z <= 0f || !viewCamera.pixelRect.Contains(pixel)) return;
-            DrawFrame(new Rect(pixel.x - 19f, Screen.height - pixel.y - 19f, 38f, 38f), HudPlacedFrameColor, 3f);
+            Vector2 spot = UiFromScreen(new Vector2(pixel.x, Screen.height - pixel.y));   // 화면 픽셀 → HUD 가상 좌표
+            DrawFrame(new Rect(spot.x - 19f, spot.y - 19f, 38f, 38f), HudPlacedFrameColor, 3f);
         }
     }
 }

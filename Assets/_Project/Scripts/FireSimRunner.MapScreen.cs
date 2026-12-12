@@ -83,16 +83,17 @@ namespace Bushfire
             Rect area = new Rect(0, 0, Screen.width, Screen.height);
             if (UsesFieldHud)
             {
-                area.yMin = HudTopRect.yMax;
-                area.yMax = HudBottomRect.yMin;
-                labelObstacles.Add(HudScoreRect);
-                if (showHudDebug) labelObstacles.Add(HudDebugRect);
-                if (GuidanceVisible) labelObstacles.Add(GuidancePanelRect());
-                if (messageArchiveOpen) labelObstacles.Add(MessageArchiveRect());
-                if (Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText)) labelObstacles.Add(HudShellNoticeRect);
+                // 이름표 배치는 화면 픽셀로 일한다 — HUD 사각형(가상 좌표)을 UI 크기로 키워 넘긴다.
+                area.yMin = UiToScreen(HudTopRect).yMax;
+                area.yMax = UiToScreen(HudBottomRect).yMin;
+                labelObstacles.Add(UiToScreen(HudScoreRect));
+                if (showHudDebug) labelObstacles.Add(UiToScreen(HudDebugRect));
+                if (GuidanceVisible) labelObstacles.Add(UiToScreen(GuidancePanelRect()));
+                if (messageArchiveOpen) labelObstacles.Add(UiToScreen(MessageArchiveRect()));
+                if (Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText)) labelObstacles.Add(UiToScreen(HudShellNoticeRect));
             }
             if (ManagingStations) labelObstacles.Add(ShopPanelRect(true));
-            if (ContinuousIncidentPlay && !messageArchiveOpen && UsesFieldHud) labelObstacles.Add(UiAlertColumn());
+            if (ContinuousIncidentPlay && !messageArchiveOpen && UsesFieldHud) labelObstacles.Add(UiToScreen(UiAlertColumn()));
             else if (ContinuousIncidentPlay && !messageArchiveOpen)
             {
                 double now = Time.realtimeSinceStartupAsDouble;

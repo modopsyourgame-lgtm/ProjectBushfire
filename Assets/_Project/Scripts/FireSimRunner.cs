@@ -1141,6 +1141,8 @@ namespace Bushfire
                 ResetMapPointer();
             }
             shopOpen = true;
+            upgradeWindow = false;   // 상점 창(업그레이드 창은 OpenUpgradeWindow가 이 뒤에 켠다)
+            upgradeFocus.Clear();
             stationManagementOpen = manageStations;
             shopMessage = "";
             if (manageStations) PrepareStationMap();
@@ -1158,6 +1160,8 @@ namespace Bushfire
                 ResetMapPointer();
             }
             shopOpen = false;
+            upgradeWindow = false;
+            upgradeFocus.Clear();
             stationManagementOpen = false;
             truckToReassign = -1;
         }
@@ -1977,7 +1981,9 @@ namespace Bushfire
             FirebreakPlan plan = firebreakPlan.Value;
 
             const float width = 660f;
-            var rect = new Rect((Screen.width - width) * 0.5f, Screen.height - 108f, width, 68f);
+            // 현장 HUD에서는 아래 바 위에 띄운다(전에는 바 안쪽 — 장비 카드를 덮었다). HUD 가상 좌표.
+            var rect = UsesFieldHud ? new Rect((UiW - width) * 0.5f, HudBottomRect.yMin - 76f, width, 68f)
+                : new Rect((Screen.width - width) * 0.5f, Screen.height - 108f, width, 68f);
 
             string timing;
             float slack = plan.SlackGameMinutes;
@@ -2039,7 +2045,7 @@ namespace Bushfire
                 }
 
                 const float aimWidth = 620f;
-                GUI.Box(new Rect((Screen.width - aimWidth) * 0.5f, UsesFieldHud ? HudBottomRect.yMin - 72f : Screen.height - 64f, aimWidth, 30f),
+                GUI.Box(new Rect(((UsesFieldHud ? UiW : Screen.width) - aimWidth) * 0.5f, UsesFieldHud ? HudBottomRect.yMin - 72f : Screen.height - 64f, aimWidth, 30f),
                         $"◎ 살수 조준 (유지) — {target}   좌클릭 연속 살수 · 우클릭/Esc 해제");
             }
 
@@ -2534,6 +2540,8 @@ namespace Bushfire
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
             if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
+            // C = 업그레이드 창(2026-12-12). 쓰이는 키(A B D E F G H I J K L M O P Q R S T U W X · 숫자 · F3~F5)와 안 겹치는 글자.
+            if (UsesFieldHud && !GuidanceLocksInput && keyboard.cKey.wasPressedThisFrame) ToggleUpgradeWindow();
             if (hudOrder == HudOrder.PrescribedBurn) HandlePrescribedBurnToolKeys(keyboard);
 
             // (Esc의 살수 조준 해제는 위 HandleEscape로 옮겼다.)
@@ -2732,7 +2740,7 @@ namespace Bushfire
             if (UsesFieldHud ? BlocksFieldHudPointer(gui) : BlocksIncidentHudPointer(gui))
             {
                 // 장비 카드 구역의 빈 곳을 누르면 명령 대기가 풀린다(옛 기지 패널과 같은 규칙) — 카드 · 체크박스를 누르면 그 클릭이 다시 대기를 건다.
-                if (UsesFieldHud && !shopOpen && !messageArchiveOpen && UiCardZoneRect().Contains(gui) && mouse.leftButton.wasPressedThisFrame)
+                if (UsesFieldHud && !shopOpen && !messageArchiveOpen && UiCardZoneRect().Contains(UiFromScreen(gui)) && mouse.leftButton.wasPressedThisFrame)
                     stationCardOrderPending = false;
                 ResetMapPointer();
                 // 바 위여도 화면 끝 가장자리 안이면 지도는 밀린다. 클릭 · 휠 · 드래그는 여전히 지도로 안 샌다 —

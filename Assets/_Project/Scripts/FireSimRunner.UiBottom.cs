@@ -13,8 +13,11 @@ namespace Bushfire
     /// </summary>
     public partial class FireSimRunner
     {
-        private const float UiBarPad = 8f, UiCardWidth = 120f, UiCardHeight = 104f, UiCardGap = 8f, UiTabHeight = 30f;
-        private const float UiCommandWidth = 320f, UiAcquireWidth = 118f, UiManageWidth = 108f;
+        // 2026-12-12 플레이 확인 「하단 인터페이스가 너무 작다」 — 카드 120×104 → 156×132 · 탭 30 → 40 · 명령 칸 320 → 400 · 명령 버튼 최대 52 → 64.
+        private const float UiBarPad = 8f, UiCardWidth = 156f, UiCardHeight = 132f, UiCardGap = 8f, UiTabHeight = 40f;
+        private const float UiCommandWidth = 400f, UiAcquireWidth = 128f, UiManageWidth = 112f;
+        private const int UiCardNameFont = 18, UiCardStateFont = 15, UiTabFont = 16, UiCommandNameFont = 17, UiCommandKeyFont = 13, UiCommandTitleFont = 15;
+        private const float UiCardGauge = 10f, UiCommandButtonMax = 64f;
 
         private float uiCardScroll, uiTabScroll;
         private bool uiCardDrag, uiBaseMenuOpen;
@@ -39,12 +42,12 @@ namespace Bushfire
         private static Rect UiCardZoneRect()
         {
             float left = UiMinimapRect().xMax + 12f;
-            float right = Screen.width - UiCommandWidth - 20f;
+            float right = UiW - UiCommandWidth - 20f;
             return new Rect(left, HudBottomRect.y + UiBarPad, Mathf.Max(0f, right - left), HudBottomHeight - 2f * UiBarPad);
         }
 
         private static Rect UiCommandPanelRect() =>
-            new(Screen.width - UiCommandWidth - 10f, HudBottomRect.y + UiBarPad, UiCommandWidth, HudBottomHeight - 2f * UiBarPad);
+            new(UiW - UiCommandWidth - 10f, HudBottomRect.y + UiBarPad, UiCommandWidth, HudBottomHeight - 2f * UiBarPad);
 
         private void BuildUiBases()
         {
@@ -145,7 +148,7 @@ namespace Bushfire
         {
             using var timing = Bushfire.Diagnostics.LongFrameRecorder.Measure(Bushfire.Diagnostics.LongFrameSection.HudBottom);
             DrawFlat(HudBottomRect, UiPanel);
-            DrawFlat(new Rect(0f, HudBottomRect.y, Screen.width, 1f), UiLine);
+            DrawFlat(new Rect(0f, HudBottomRect.y, UiW, 1f), UiLine);
             using var control = new GuiEnabledScope(!shopOpen);
             // 상점이 위에 열려 있으면 아래 바는 눌리지 않는 배경이다 — 배치 검사의 칸 모으기에서도 뺀다.
             var recordedButtons = uiLayoutButtons; var recordedTexts = uiLayoutTexts;
@@ -173,7 +176,7 @@ namespace Bushfire
             var acquire = new Rect(row.xMax - UiAcquireWidth, row.y, UiAcquireWidth, row.height);
             var manage = new Rect(acquire.x - 6f - UiManageWidth, row.y, UiManageWidth, row.height);
             float available = manage.x - 8f - row.x;
-            float tabWidth = Mathf.Clamp((available - 4f * (uiBases.Count - 1)) / Mathf.Max(1, uiBases.Count), 92f, 150f);
+            float tabWidth = Mathf.Clamp((available - 4f * (uiBases.Count - 1)) / Mathf.Max(1, uiBases.Count), 100f, 176f);
             float content = uiBases.Count * (tabWidth + 4f) - 4f;
             uiTabScroll = Mathf.Clamp(uiTabScroll, 0f, Mathf.Max(0f, content - available));
             var view = new Rect(row.x, row.y, available, row.height);
@@ -192,16 +195,20 @@ namespace Bushfire
                 bool selected = index == active;
                 Rect absolute = new(view.x + tab.x, view.y + tab.y, tab.width, tab.height);
                 if (index == 0 && !shopOpen) RegisterGuidanceTarget(GuidanceTarget.Headquarters, absolute);
+                // 그룹 밖으로 잘려 보이는 탭(가로로 스크롤되는 중)은 배치 검사의 칸 모으기에서 뺀다 — 잘린 자리는 화면에 안 그려진다.
+                var recordedButtons = uiLayoutButtons; var recordedTexts = uiLayoutTexts;
+                if (tab.x < -.5f || tab.xMax > available + .5f) { uiLayoutButtons = null; uiLayoutTexts = null; }
                 bool clicked = UiButton(tab, label, selected ? UiButtonKind.Active : UiButtonKind.Normal,
-                    tooltip: index == 0 ? "본부의 대기 소방차를 고르고 그 자리로 가요" : "이 기지의 장비를 보고 고르기");
-                if (selected) DrawFlat(new Rect(tab.x, tab.yMax - 3f, tab.width, 3f), UiBlue);
+                    tooltip: index == 0 ? "본부의 대기 소방차를 고르고 그 자리로 가요" : "이 기지의 장비를 보고 고르기", size: UiTabFont);
+                uiLayoutButtons = recordedButtons; uiLayoutTexts = recordedTexts;
+                if (selected) DrawFlat(new Rect(tab.x, tab.yMax - 4f, tab.width, 4f), UiBlue);
                 if (clicked) ClickUiBaseTab(index);
                 DrawStationHighlight(tab, index);
             }
             GUI.EndGroup();
-            if (UiButton(manage, uiBaseMenuOpen ? "관리 닫기" : "이 기지 관리", UiButtonKind.Normal, tooltip: "전체 귀소 · 사기 · 가져오기"))
+            if (UiButton(manage, uiBaseMenuOpen ? "관리 닫기" : "이 기지 관리", UiButtonKind.Normal, tooltip: "전체 귀소 · 사기 · 가져오기", size: UiTabFont))
                 uiBaseMenuOpen = !uiBaseMenuOpen;
-            if (UiButton(acquire, "+ 기지 인수", UiButtonKind.Dashed, tooltip: "지도에 있는 기지를 인수해요"))
+            if (UiButton(acquire, "+ 기지 인수", UiButtonKind.Dashed, tooltip: "지도에 있는 기지를 인수해요", size: UiTabFont))
                 OpenShopTab(EquipmentTab.Stations);
         }
 
@@ -254,16 +261,16 @@ namespace Bushfire
                 uiCardScroll = 0f;
                 uiBaseMenuOpen = false;
             }));
-            const float width = 300f, rowHeight = 34f;
+            const float width = 340f, rowHeight = 40f;
             float height = entries.Count * (rowHeight + 4f) + 8f;
             Rect manageButton = new(uiCardZone.xMax - UiAcquireWidth - 6f - UiManageWidth, uiCardZone.y, UiManageWidth, UiTabHeight);
-            uiBaseMenuRect = new Rect(Mathf.Min(manageButton.xMax - width, Screen.width - width - 10f), HudBottomRect.y - height - 6f, width, height);
+            uiBaseMenuRect = new Rect(Mathf.Min(manageButton.xMax - width, UiW - width - 10f), HudBottomRect.y - height - 6f, width, height);
             DrawFlat(uiBaseMenuRect, UiPanelSolid);
             DrawFrame(uiBaseMenuRect, UiLine, 1f);
             for (int i = 0; i < entries.Count; i++)
             {
                 var row = new Rect(uiBaseMenuRect.x + 6f, uiBaseMenuRect.y + 6f + i * (rowHeight + 4f), width - 12f, rowHeight);
-                if (UiButton(row, entries[i].text, enabled: entries[i].enabled)) entries[i].action();
+                if (UiButton(row, entries[i].text, enabled: entries[i].enabled, size: UiTabFont)) entries[i].action();
             }
         }
 
@@ -293,8 +300,8 @@ namespace Bushfire
             }
             GUI.EndGroup();
             if (bringTruck)
-                UiLabel(new Rect(row.x, row.yMax + 2f, row.width, 20f), "가져올 장비 카드를 누르세요 · 「가져오기 닫기」로 취소", UiYellow);
-            if (maxScroll > 0f) DrawUiCardScrollbar(new Rect(row.x, row.yMax + 4f, row.width, 6f), content, maxScroll);
+                UiLabel(new Rect(row.x, row.yMax + 10f, row.width, 22f), "가져올 장비 카드를 누르세요 · 「가져오기 닫기」로 취소", UiYellow);
+            if (maxScroll > 0f) DrawUiCardScrollbar(new Rect(row.x, row.yMax + 2f, row.width, 6f), content, maxScroll);
         }
 
         private void DrawUiCardScrollbar(Rect track, float content, float maxScroll)
@@ -328,22 +335,22 @@ namespace Bushfire
             DrawFrame(checkbox, selected ? UiBlue : selectable ? UiMuted : UiLine, 2f);
             if (selected) DrawFlat(HudInset(checkbox, 8f), UiBlue);
             Rect nameRect = new(card.x + 44f, card.y + 6f, card.width - 48f, StationCheckboxSize);
-            UiLabel(nameRect, entry.Name ?? "장비", live ? UiText : UiMuted);
+            UiLabel(nameRect, entry.Name ?? "장비", live ? UiText : UiMuted, UiCardNameFont);
 
             bool carriesWater = live && (unit is FireTruck { WaterCapacity: > 0f } || unit is Aircraft { Capacity: > 0f });
             if (carriesWater)
             {
                 float amount = unit is FireTruck t ? t.Water : ((Aircraft)unit).Load;
                 float capacity = unit is FireTruck t2 ? t2.WaterCapacity : ((Aircraft)unit).Capacity;
-                UiBar(new Rect(card.x + 8f, card.y + 48f, card.width - 16f, 8f), capacity > 0f ? amount / capacity : 0f, UiBlue);
-                UiLabel(new Rect(card.x + 6f, card.y + 57f, card.width - 12f, 20f), $"물 {amount:N0}/{capacity:N0}L", UiMuted);
+                UiBar(new Rect(card.x + 8f, card.y + 52f, card.width - 16f, UiCardGauge), capacity > 0f ? amount / capacity : 0f, UiBlue);
+                UiLabel(new Rect(card.x + 6f, card.y + 65f, card.width - 12f, 24f), $"물 {amount:N0}/{capacity:N0}L", UiMuted, UiCardStateFont);
             }
             else if (live)
-                UiLabel(new Rect(card.x + 6f, card.y + 50f, card.width - 12f, 22f), UnitTypeName(unit), UiMuted);
+                UiLabel(new Rect(card.x + 6f, card.y + 56f, card.width - 12f, 24f), UnitTypeName(unit), UiMuted, UiCardStateFont);
 
             (string text, Color color) status = !live ? ("다음 편성", UiMuted) : UiUnitStatus(unit);
-            UiDot(new Rect(card.x + 8f, card.y + UiCardHeight - 23f, 10f, 10f), status.color);
-            UiLabel(new Rect(card.x + 22f, card.y + UiCardHeight - 28f, card.width - 26f, 22f), status.text, status.color == UiMuted ? UiText : status.color);
+            UiDot(new Rect(card.x + 8f, card.y + UiCardHeight - 26f, 12f, 12f), status.color);
+            UiLabel(new Rect(card.x + 24f, card.y + UiCardHeight - 32f, card.width - 28f, 24f), status.text, status.color == UiMuted ? UiText : status.color, UiCardStateFont);
 
             // 입력 — 체크박스가 먼저 입력을 받고(이어서 카드 본문), 두 동작은 옛 기지 카드와 같다.
             bool additive = Event.current.shift;
@@ -424,10 +431,10 @@ namespace Bushfire
                 int total = 0;
                 foreach (Unit unit in sel) total += config.WinterTrainingCost(session.TrainingOf(unit).level);
                 bool can = profile.Points >= total && mission.Season.RemainingGameMinutes >= config.WinterTrainingGameMinutes;
-                list.Add(new UiCommand("훈련", $"{total:N0}점", TrainUiSelection, enabled: can, target: GuidanceTarget.Training));
+                list.Add(new UiCommand("훈련", $"{total:N0}점", TrainUiSelection, enabled: can));
             }
             if (UiAll(sel, u => u is FireTruck or CrewSquad or Bulldozer))
-                list.Add(new UiCommand("강화 · 훈련", "상점 열기", () => OpenShopTab(EquipmentTab.Upgrades)));
+                list.Add(new UiCommand("강화 · 훈련", "업그레이드 열기", () => OpenUpgradeWindow(0, new List<Unit>(unitManager.Selected))));
             return list;
         }
 
@@ -464,16 +471,16 @@ namespace Bushfire
             Rect inner = HudInset(panel, 6f);
             if (sel.Count == 0)
             {
-                UiLabel(new Rect(inner.x, inner.y, inner.width, 28f), "장비 카드를 눌러 고르세요", UiText, UiFontMid);
-                UiLabel(new Rect(inner.x, inner.y + 30f, inner.width, 22f), "고르면 할 수 있는 명령이 여기 나와요", UiMuted);
+                UiLabel(new Rect(inner.x, inner.y, inner.width, 30f), "장비 카드를 눌러 고르세요", UiText, UiFontBig);
+                UiLabel(new Rect(inner.x, inner.y + 34f, inner.width, 24f), "고르면 할 수 있는 명령이 여기 나와요", UiMuted, UiCommandTitleFont);
                 return;
             }
             bool mixed = false;
             string firstType = UnitTypeName(sel[0]);
             foreach (Unit unit in sel) if (UnitTypeName(unit) != firstType) mixed = true;
-            UiLabel(new Rect(inner.x, inner.y, inner.width, 22f), UiSelectionTitle(sel, mixed), UiText);
+            UiLabel(new Rect(inner.x, inner.y, inner.width, 24f), UiSelectionTitle(sel, mixed), UiText, UiCommandTitleFont);
 
-            Rect gridArea = new(inner.x, inner.y + 24f, inner.width, inner.height - 24f);
+            Rect gridArea = new(inner.x, inner.y + 28f, inner.width, inner.height - 28f);
             if (pendingTransfer >= 0 || airTransfer != null)
             {
                 DrawUiTransferChooser(gridArea);
@@ -482,7 +489,9 @@ namespace Bushfire
             List<UiCommand> commands = BuildUiCommands();
             const int columns = 3;
             float gap = 4f, width = (gridArea.width - gap * 2f) / 3f;
-            float buttonHeight = Mathf.Min(40f, (gridArea.height - gap * 2f) / 3f);   // 세 줄이 칸 안에 들어가게
+            // 명령이 여섯 개 이하면 두 줄(버튼 높이 최대 64), 일곱 개 이상이면 세 줄이 칸 안에 들어가게 버튼이 낮아진다.
+            int rows = Mathf.Clamp((commands.Count + columns - 1) / columns, 1, 3);
+            float buttonHeight = Mathf.Min(UiCommandButtonMax, (gridArea.height - gap * (rows - 1)) / rows);
             for (int i = 0; i < commands.Count; i++)
             {
                 int row = i / columns;
@@ -504,9 +513,10 @@ namespace Bushfire
             DrawFlat(rect, fill);
             if (command.Active) DrawFrame(rect, UiBlue, 2f);
             Color ink = command.Enabled ? UiText : UiMuted;
-            UiLabel(new Rect(rect.x + 2f, rect.y, rect.width - 4f, 19f), command.Name, ink, UiFont, TextAnchor.MiddleCenter);
-            UiLabel(new Rect(rect.x + 2f, rect.y + 19f, rect.width - 4f, 19f), command.Hotkey,
-                command.Enabled ? new Color(.80f, .85f, .92f) : UiMuted, UiFont, TextAnchor.MiddleCenter);
+            float textTop = rect.y + (rect.height - 46f) * .5f;   // 이름(24) + 단축키(22)를 버튼 높이 가운데에
+            UiLabel(new Rect(rect.x + 2f, textTop, rect.width - 4f, 24f), command.Name, ink, UiCommandNameFont, TextAnchor.MiddleCenter);
+            UiLabel(new Rect(rect.x + 2f, textTop + 24f, rect.width - 4f, 22f), command.Hotkey,
+                command.Enabled ? new Color(.80f, .85f, .92f) : UiMuted, UiCommandKeyFont, TextAnchor.MiddleCenter);
             return command.Enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none);
         }
 
@@ -536,8 +546,8 @@ namespace Bushfire
             float gap = 5f, width = (area.width - gap * 2f) / 3f;
             for (int i = 0; i < targets.Count && i < 9; i++)
             {
-                var button = new Rect(area.x + (i % columns) * (width + gap), area.y + (i / columns) * (38f + gap), width, 38f);
-                if (UiButton(button, targets[i].name)) targets[i].action();
+                var button = new Rect(area.x + (i % columns) * (width + gap), area.y + (i / columns) * (44f + gap), width, 44f);
+                if (UiButton(button, targets[i].name, size: UiTabFont)) targets[i].action();
             }
         }
     }
