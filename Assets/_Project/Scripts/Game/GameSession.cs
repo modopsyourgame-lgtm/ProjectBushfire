@@ -68,14 +68,15 @@ namespace Bushfire.Game
         }
 
         public GameSession(SimConfig config, ShopCatalog catalog, int ignitionSeed, bool stationStorage,
-            bool airBases, bool regionUnlocks)
+            bool airBases, bool regionUnlocks, bool cityFires = false)
         {
             this.stationStorage = stationStorage;
             this.regionUnlocks = regionUnlocks;
+            CityFires = cityFires;
             UsesAirBases = airBases;
             Config = config;
             Catalog = catalog;
-            Grid = new FireGrid(config);
+            Grid = new FireGrid(config, cityFires ? MapKind.City : MapKind.Forest);
             Profile = new PlayerProfile(catalog);
             Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
@@ -267,6 +268,8 @@ namespace Bushfire.Game
         public void NewGame(int newIgnitionSeed)
         {
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
+            // 도시 화재 규칙의 새 게임은 늘 도시 지도다 — 옛 숲 저장을 이어 하던 세션이면 격자를 새로 만든다(러너가 렌더러를 다시 묶는다).
+            if (CityFires && Grid.Kind != MapKind.City) Grid = new FireGrid(Config, MapKind.City);
             Grid.ResetForNewGame();
             Profile.ImportState(new ProfileState());
             training.Clear();
@@ -475,6 +478,7 @@ namespace Bushfire.Game
                     gridWidth = Grid.Width,
                     gridHeight = Grid.Height,
                     mapSignature = Grid.MapSignature(),
+                    mapKind = (int)Grid.Kind,
                 },
                 calendar = new CalendarState
                 {
@@ -532,7 +536,9 @@ namespace Bushfire.Game
             try
             {
                 candidateConfig.RestoreWorldIdentity(snapshot.world.mapSeed, snapshot.world.gridWidth, snapshot.world.gridHeight);
-                candidate = new FireGrid(candidateConfig);
+                if (!Enum.IsDefined(typeof(MapKind), snapshot.world.mapKind))
+                    throw new InvalidOperationException("저장한 지도 종류를 이 빌드에서 알 수 없다.");
+                candidate = new FireGrid(candidateConfig, (MapKind)snapshot.world.mapKind);
                 if (candidate.MapSignature() != snapshot.world.mapSignature)
                     throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
                 if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))

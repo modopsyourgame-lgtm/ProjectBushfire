@@ -316,3 +316,40 @@ MonoBehaviour:
   waterPointRefillPerSecond: 900
   ignitionRevenueMultiplier: 6
   globalSpeedMultiplier: 1
+  cityDowntownRadiusCells: 30
+  cityRadiusCells: 70
+  cityFlattenBlendCells: 20
+  cityBlockCells: 10
+  cityDowntownBuildingCells: 2
+  cityDowntownHighFraction: 0.75
+  citySuperTallCount: 5
+  citySuperTallRadiusCells: 12
+  cityHouseChance: 0.6
+  cityResidentialHighFraction: 0.08
+  cityParkBlockFraction: 0.12
+  cityHydrantSpacingCells: 8
+  cityYardFuel: {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
+  buildingFireStartIntensity: 5
+  buildingFireGrowthPerGameMinute: 2
+  buildingCollapseGameMinutes: 30
+  buildingSpreadRangeCells: 3
+  buildingSpreadChancePerGameMinute: 0.06
+  buildingSpreadWindBoost: 1.5
+  buildingFireMeanIntervalGameMinutes: 90
+  buildingFireMaxActiveFirstYear: 2
+  buildingFireMaxActivePerYear: 1
+  buildingFireMaxActiveCap: 5
+  firstBuildingFireGameMinutes: 2
+  firstBuildingFireMinCells: 12
+  firstBuildingFireMaxCells: 30
+  buildingVegetationIgniteIntensity: 80
+  buildingVegetationIgniteChancePerGameMinute: 0.05
+  buildingIgnitesFuels:
+  - {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
+  - {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}
+  truckBuildingSuppressionPerGameMinute: 6
+  highRiseSuppressionFactor: 0.5
+  aerialBuildingDropReduction: 25
+  hydrantRefillMultiplier: 1.5
+  buildingExtinguishPoints: 300
+  buildingCollapsePenalty: 500

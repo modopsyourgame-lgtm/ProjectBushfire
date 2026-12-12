@@ -1,0 +1,130 @@
+using UnityEngine;
+
+namespace Bushfire.Sim
+{
+    /// <summary>
+    /// 도시 화재 1단계(2026-12-12)의 값 — <b>전부 임시값</b>이다(M5에서 다시 정한다). 결정과 날짜는 docs/HANDOFF.md 4절, 표는 docs/CITY_FIRE.md.
+    /// 벤치는 이 값을 안 읽는다 — 도시 지도와 건물 화재는 게임 세션(<c>GameSession</c>의 도시 화재 규칙)에서만 켜진다.
+    /// <b>애셋 줄을 직접 넣었다</b> — 없으면 코드 초기값이 조용히 적용값이 된다(Validate Assets가 파일을 읽어 확인한다).
+    /// </summary>
+    public partial class SimConfig
+    {
+        [Header("도시 지도 (임시값 · 2026-12-12)")]
+        [Tooltip("도심 반지름(셀). 지름 약 1.2km = 60셀.")]
+        [SerializeField] private float cityDowntownRadiusCells = 30f;
+        [Tooltip("도시(도심 + 주택가 · 상가) 반지름(셀). 지도 중심에서 약 1.4km = 70셀. 그 밖은 숲 규칙.")]
+        [SerializeField] private float cityRadiusCells = 70f;
+        [Tooltip("도시 바깥으로 땅을 평탄화에서 원래 고도로 되돌리는 폭(셀).")]
+        [SerializeField] private float cityFlattenBlendCells = 20f;
+        [Tooltip("격자 도로 간격(셀). 도로 폭 1셀 · 블록 안쪽은 간격 − 1셀.")]
+        [SerializeField] private int cityBlockCells = 10;
+        [Tooltip("도심 건물 한 채의 한 변(셀). 큰 건물 = 2×2셀(40m).")]
+        [SerializeField] private int cityDowntownBuildingCells = 2;
+        [Tooltip("도심 건물 중 고층의 비율(나머지는 낮은 건물).")]
+        [Range(0f, 1f)] [SerializeField] private float cityDowntownHighFraction = .75f;
+        [Tooltip("초고층 수. 도심 한가운데(아래 반지름 안)에만 둔다. 1단계에서는 불이 안 난다.")]
+        [SerializeField] private int citySuperTallCount = 5;
+        [Tooltip("초고층을 고르는 반지름(셀, 지도 중심 기준).")]
+        [SerializeField] private float citySuperTallRadiusCells = 12f;
+        [Tooltip("주택가 블록의 집 자리(2셀 간격)마다 집이 설 확률. 나머지는 마당(초지).")]
+        [Range(0f, 1f)] [SerializeField] private float cityHouseChance = .6f;
+        [Tooltip("주택가 건물 중 고층의 비율.")]
+        [Range(0f, 1f)] [SerializeField] private float cityResidentialHighFraction = .08f;
+        [Tooltip("주택가 블록이 통째로 공원(초지)일 확률.")]
+        [Range(0f, 1f)] [SerializeField] private float cityParkBlockFraction = .12f;
+        [Tooltip("도시 격자 도로를 따라 소화전을 두는 간격(셀).")]
+        [SerializeField] private int cityHydrantSpacingCells = 8;
+        [Tooltip("도시의 마당 · 공원 연료(초지).")]
+        [SerializeField] private FuelType cityYardFuel;
+
+        [Header("건물 화재 (임시값 · 2026-12-12)")]
+        [Tooltip("불이 붙은 순간의 세기(0~100).")]
+        [SerializeField] private float buildingFireStartIntensity = 5f;
+        [Tooltip("타는 건물의 세기가 게임 1분에 오르는 양.")]
+        [SerializeField] private float buildingFireGrowthPerGameMinute = 2f;
+        [Tooltip("세기 100으로 이만큼(게임 분) 타면 무너진다.")]
+        [SerializeField] private float buildingCollapseGameMinutes = 30f;
+        [Tooltip("옆 건물로 번지는 거리 — 두 건물 가장자리 사이 빈 칸 수가 이 값 이하.")]
+        [SerializeField] private int buildingSpreadRangeCells = 3;
+        [Tooltip("세기 100 · 맞붙은 이웃 · 바람 무시일 때 게임 1분에 번질 확률. 세기의 제곱 · 거리 · 바람으로 줄고 는다.")]
+        [Range(0f, 1f)] [SerializeField] private float buildingSpreadChancePerGameMinute = .06f;
+        [Tooltip("바람이 향하는 쪽 이웃에 곱하는 최대 배율의 증가분(바람 정면 1 + 이 값, 맞바람 쪽은 줄어든다).")]
+        [SerializeField] private float buildingSpreadWindBoost = 1.5f;
+        [Tooltip("무작위 건물 불이 평균 이만큼(게임 분)마다 한 건 난다(1년 내내).")]
+        [SerializeField] private float buildingFireMeanIntervalGameMinutes = 90f;
+        [Tooltip("동시에 타는 건물 불(사건)의 1년 차 상한. 연차마다 아래 값만큼 늘고 최대 상한에서 멈춘다. 번짐은 이 상한과 무관하다.")]
+        [SerializeField] private int buildingFireMaxActiveFirstYear = 2;
+        [SerializeField] private int buildingFireMaxActivePerYear = 1;
+        [SerializeField] private int buildingFireMaxActiveCap = 5;
+        [Tooltip("새 게임의 첫 건물 불이 붙는 게임 분(튜토리얼이 이 불로 시작한다).")]
+        [SerializeField] private float firstBuildingFireGameMinutes = 2f;
+        [Tooltip("새 게임의 첫 건물 불을 고르는 거리(본부에서 셀) — 가깝고 낮은 건물.")]
+        [SerializeField] private float firstBuildingFireMinCells = 12f;
+        [SerializeField] private float firstBuildingFireMaxCells = 30f;
+        [Tooltip("이 세기 이상인 건물은 바로 붙은 초지 · 관목 칸에 불을 옮길 수 있다(산불 조건과 무관 · 겨울 제외).")]
+        [SerializeField] private float buildingVegetationIgniteIntensity = 80f;
+        [Tooltip("그런 칸 하나가 게임 1분에 착화할 확률.")]
+        [Range(0f, 1f)] [SerializeField] private float buildingVegetationIgniteChancePerGameMinute = .05f;
+        [Tooltip("건물 불이 옮겨 붙을 수 있는 연료(초지 · 관목).")]
+        [SerializeField] private FuelType[] buildingIgnitesFuels = new FuelType[0];
+        [Tooltip("소방차 한 대가 사거리 안 건물에 물을 뿌릴 때 게임 1분에 내리는 세기(기본 유량 기준 — 살수 강화 · 훈련 배율이 곱해진다).")]
+        [SerializeField] private float truckBuildingSuppressionPerGameMinute = 6f;
+        [Tooltip("고층 건물에 대한 진화 효과 배율.")]
+        [Range(0f, 1f)] [SerializeField] private float highRiseSuppressionFactor = .5f;
+        [Tooltip("헬기 · 항공기 투하가 건물 세기를 한 번에 내리는 양(고층 배율이 곱해진다).")]
+        [SerializeField] private float aerialBuildingDropReduction = 25f;
+        [Tooltip("소화전 급수 속도 배율(급수 지점 대비).")]
+        [SerializeField] private float hydrantRefillMultiplier = 1.5f;
+        [Tooltip("끈 건물 한 채의 점수.")]
+        [SerializeField] private float buildingExtinguishPoints = 300f;
+        [Tooltip("무너진 건물 한 채의 감점.")]
+        [SerializeField] private float buildingCollapsePenalty = 500f;
+
+        public float CityDowntownRadiusCells => Mathf.Max(4f, cityDowntownRadiusCells);
+        public float CityRadiusCells => Mathf.Max(CityDowntownRadiusCells + 4f, cityRadiusCells);
+        public float CityFlattenBlendCells => Mathf.Max(1f, cityFlattenBlendCells);
+        public int CityBlockCells => Mathf.Max(4, cityBlockCells);
+        public int CityDowntownBuildingCells => Mathf.Clamp(cityDowntownBuildingCells, 1, CityBlockCells - 2);
+        public float CityDowntownHighFraction => Mathf.Clamp01(cityDowntownHighFraction);
+        public int CitySuperTallCount => Mathf.Max(0, citySuperTallCount);
+        public float CitySuperTallRadiusCells => Mathf.Max(1f, citySuperTallRadiusCells);
+        public float CityHouseChance => Mathf.Clamp01(cityHouseChance);
+        public float CityResidentialHighFraction => Mathf.Clamp01(cityResidentialHighFraction);
+        public float CityParkBlockFraction => Mathf.Clamp01(cityParkBlockFraction);
+        public int CityHydrantSpacingCells => Mathf.Max(2, cityHydrantSpacingCells);
+        public FuelType CityYardFuel => cityYardFuel;
+
+        public float BuildingFireStartIntensity => Mathf.Clamp(buildingFireStartIntensity, 1f, 100f);
+        public float BuildingFireGrowthPerGameMinute => Mathf.Max(0f, buildingFireGrowthPerGameMinute);
+        public float BuildingCollapseGameMinutes => Mathf.Max(1f, buildingCollapseGameMinutes);
+        public int BuildingSpreadRangeCells => Mathf.Max(0, buildingSpreadRangeCells);
+        public float BuildingSpreadChancePerGameMinute => Mathf.Clamp01(buildingSpreadChancePerGameMinute);
+        public float BuildingSpreadWindBoost => Mathf.Max(0f, buildingSpreadWindBoost);
+        public float BuildingFireMeanIntervalGameMinutes => Mathf.Max(1f, buildingFireMeanIntervalGameMinutes);
+        public float FirstBuildingFireGameMinutes => Mathf.Max(0f, firstBuildingFireGameMinutes);
+        public float FirstBuildingFireMinCells => Mathf.Max(0f, firstBuildingFireMinCells);
+        public float FirstBuildingFireMaxCells => Mathf.Max(FirstBuildingFireMinCells + 1f, firstBuildingFireMaxCells);
+        public float BuildingVegetationIgniteIntensity => Mathf.Clamp(buildingVegetationIgniteIntensity, 0f, 100f);
+        public float BuildingVegetationIgniteChancePerGameMinute => Mathf.Clamp01(buildingVegetationIgniteChancePerGameMinute);
+        public float TruckBuildingSuppressionPerGameMinute => Mathf.Max(0f, truckBuildingSuppressionPerGameMinute);
+        public float HighRiseSuppressionFactor => Mathf.Clamp01(highRiseSuppressionFactor);
+        public float AerialBuildingDropReduction => Mathf.Max(0f, aerialBuildingDropReduction);
+        public float HydrantRefillMultiplier => Mathf.Max(0.1f, hydrantRefillMultiplier);
+        public float BuildingExtinguishPoints => Mathf.Max(0f, buildingExtinguishPoints);
+        public float BuildingCollapsePenalty => Mathf.Max(0f, buildingCollapsePenalty);
+
+        /// <summary>연차의 동시 건물 불 상한 — 1년 차 2곳, 연차마다 +1, 최대 5곳(임시).</summary>
+        public int BuildingFireMaxActiveAtYear(int year) =>
+            Mathf.Clamp(buildingFireMaxActiveFirstYear + buildingFireMaxActivePerYear * (Mathf.Max(1, year) - 1),
+                0, Mathf.Max(buildingFireMaxActiveFirstYear, buildingFireMaxActiveCap));
+
+        /// <summary>건물 불이 옮겨 붙을 수 있는 연료인가(초지 · 관목).</summary>
+        public bool BuildingIgnites(FuelType fuel)
+        {
+            if (fuel == null || buildingIgnitesFuels == null) return false;
+            foreach (FuelType candidate in buildingIgnitesFuels)
+                if (candidate == fuel) return true;
+            return false;
+        }
+    }
+}

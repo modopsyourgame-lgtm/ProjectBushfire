@@ -8,7 +8,7 @@ namespace Bushfire.Sim
     /// 확산 시뮬레이션 본체. 렌더링·3D·GameObject를 전혀 모른다.
     /// 1단계: 바람·경사 없이 기본 열전달만.
     /// </summary>
-    public class FireGrid
+    public partial class FireGrid
     {
         private readonly SimConfig config;
         private readonly Cell[] cells;
@@ -1477,9 +1477,10 @@ namespace Bushfire.Sim
 
         public FireGrid(SimConfig config) : this(config, null) { }
 
-        private FireGrid(SimConfig config, FireGrid terrain)
+        private FireGrid(SimConfig config, FireGrid terrain, MapKind kind = MapKind.Forest)
         {
             this.config = config;
+            Kind = terrain != null ? terrain.Kind : kind;
             Width = config.GridWidth;
             Height = config.GridHeight;
             cells = new Cell[Width * Height];
@@ -1487,6 +1488,7 @@ namespace Bushfire.Sim
             if (terrain == null) Generate();
             else
             {
+                City = terrain.City;   // 불변 — 방치 그림자와 나눠 쓴다
                 for (int i = 0; i < cells.Length; i++)
                 {
                     ref readonly Cell source = ref terrain.cells[i];
@@ -3751,6 +3753,10 @@ namespace Bushfire.Sim
             // 측정 모드도 스냅숏을 남겨야 한다. 안 그러면 baseFuelAmount가 비어
             // ResetFireState가 셀을 하나도 안 되돌린다 — 조용히 아무 일도 안 난다.
             if (MeasurementMode) { GenerateUniformField(); SnapshotBaseline(); return; }
+
+            // 도시 지도(게임) — 숲 규칙 바탕 위에 도시를 찍는다(FireGrid.City.cs). 숲 지도는 아래 그대로다.
+            City = null;
+            if (Kind == MapKind.City) { GenerateCity(rng); SnapshotBaseline(); return; }
 
             if (!GenerateBaseFuel(rng)) return;   // 셀을 초기화하므로 고도보다 먼저다
             GenerateElevation(rng);

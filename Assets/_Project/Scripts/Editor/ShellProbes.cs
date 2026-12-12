@@ -632,6 +632,7 @@ namespace Bushfire.EditorTools
                 ["ownsRuntimeConfig"] = "비저장: 불러오기용 복제 설정의 자원 소유권",
                 ["stationStorage"] = "비저장: 플레이어 러너의 차고 표시와 입구 배치 활성화",
                 ["UsesAirBases"] = "비저장: 게임 러너에서만 항공 기지 편성을 적용하는 실행 모드",
+                ["CityFires"] = "비저장: 게임 러너에서 켜는 도시 화재 규칙(지도 종류는 world.mapKind로 저장)",
                 ["Grid"] = "저장: grid + world + firebreaks + winter.burnedCells — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",
                 ["Mission"] = "저장: calendar + ledger",

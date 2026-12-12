@@ -101,6 +101,9 @@ namespace Bushfire.Game
 
         /// <summary><see cref="Bushfire.Sim.FireGrid.MapSignature"/> — 연료 분포가 같은 지도인가.</summary>
         public int mapSignature;
+
+        /// <summary><see cref="Bushfire.Sim.MapKind"/> 정수 — 숲(0 · 형식 6 이하는 전부 숲) · 도시(1). 지도는 시드와 이 값으로 다시 만든다.</summary>
+        public int mapKind;
     }
 
     /// <summary>달력과 판 번호. <c>phase</c>는 <see cref="MissionPhase"/> 정수 — Standby(0) · Report(2) · OffSeason(3)만 나온다.</summary>

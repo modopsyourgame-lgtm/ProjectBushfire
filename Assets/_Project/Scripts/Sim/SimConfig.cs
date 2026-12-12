@@ -15,7 +15,7 @@ namespace Bushfire.Sim
     /// 격자 크기·확산 계수·지형 생성 규칙. 전부 인스펙터에서 조정한다.
     /// </summary>
     [CreateAssetMenu(fileName = "SimConfig", menuName = "Bushfire/Sim Config")]
-    public class SimConfig : ScriptableObject
+    public partial class SimConfig : ScriptableObject
     {
         /// <summary>저장한 지도 식별자만 런타임 사본에 복원한다. 밸런스/지형 규칙의 값은 바꾸지 않는다.</summary>
         public void RestoreWorldIdentity(int mapSeed, int width, int height)

@@ -299,7 +299,8 @@ namespace Bushfire
             // 격자 · 프로필 · 유닛 · 미션을 한 세션이 만든다(순서는 전과 같다).
             session = new GameSession(config, shopCatalog, NewRandomIgnitionSeed(), stationStorage: performanceLabel == null,
                 airBases: performanceLabel == null && (selfTestMode is null or "air-bases" or "station-card-orders" or "wargame-camera" or "wargame-height" or "wargame-icons" or "wargame-survey" or "m3-shots" or "ui-shots" or "ui-layout" or "station-acquisition" or "village-traffic" or "region-unlocks"),
-                regionUnlocks: performanceLabel == null && (selfTestMode is null or "region-unlocks"));
+                regionUnlocks: performanceLabel == null && (selfTestMode is null or "region-unlocks"),
+                cityFires: CityFiresMode);
             // 게임은 정산이 방치 계산을 기다리지 않는다 — 「계산 중」으로 넘어가고 끝나면 확정한다(2026-12-10).
             session.DeferSettlements = true;
             session.FleetPlaced += OnFleetPlaced;
