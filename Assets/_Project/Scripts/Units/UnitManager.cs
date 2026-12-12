@@ -48,7 +48,7 @@ namespace Bushfire.Units
         {
             if (airSites != null) return airSites;
             var facilities = new List<Vector2Int>();
-            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            foreach (WaterPoint point in waterPoints) if (!point.IsHydrant) facilities.Add(point.Cell);   // 소화전은 도로 위 점이라 기지 자리를 안 막는다
             airSites = Game.FireStation.FindAirSites(grid, config, Station, GetGarageSites(grid), facilities);
             return airSites;
         }
@@ -58,7 +58,7 @@ namespace Bushfire.Units
             if (garageSites != null) return garageSites;
             garageSites = Game.FireStation.FindGarageSites(grid, config, Station);
             var facilities = new List<Vector2Int> { Station.Cell };
-            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            foreach (WaterPoint point in waterPoints) if (!point.IsHydrant) facilities.Add(point.Cell);   // 소화전은 도로 위 점이라 기지 자리를 안 막는다
             Game.FireStation.PlaceGarages(garageSites, grid, config, facilities);
             return garageSites;
         }
@@ -856,6 +856,8 @@ namespace Bushfire.Units
             dispatched = true;
 
             if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
+            if (grid.Buildings?.AtCell(cell.x, cell.y) is { IsBurning: true } building)
+                return $"{truck.Name}: 불난 건물({cell.x},{cell.y}) 사거리 배치 — 도착 후 자동 살수 [세기 {building.Intensity:F0}]";
 
             // 한 칸(등급 하나)을 내리는 물과 완전히 끄는 물을 같이 보여준다 — 극한도 내려가지만 큰 칸이다.
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
@@ -1072,7 +1074,8 @@ namespace Bushfire.Units
         {
             CellState state = grid.InBounds(cell.x, cell.y)
                 ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
-            return state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
+            return state is CellState.Burning or CellState.Igniting or CellState.Smouldering ||
+                   (grid.Buildings != null && grid.InBounds(cell.x, cell.y) && grid.Buildings.IsBurningCell(cell.y * grid.Width + cell.x));
         }
 
         /// <summary>
@@ -1526,6 +1529,10 @@ namespace Bushfire.Units
 
                 waterPoints.Add(new WaterPoint(best));
             }
+
+            // 도시 지도 — 도로의 소화전도 급수 지점이다(기존 급수 지점 · 물탱크는 그대로 쓴다). 숲 지도는 없다.
+            if (grid.City != null)
+                foreach (Vector2Int hydrant in grid.City.Hydrants) waterPoints.Add(new WaterPoint(hydrant, isHydrant: true));
         }
     }
 }

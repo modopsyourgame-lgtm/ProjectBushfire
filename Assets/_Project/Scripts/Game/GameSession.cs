@@ -76,6 +76,7 @@ namespace Bushfire.Game
             IgnitionSeed = ignitionSeed;
             Mission = new Mission(config, ignitionSeed, Profile);
             RestoreWildfireGate(false);
+            RebuildBuildingFires(newGame: true);
         }
 
         // ── 한 틱 ──────────────────────────────────────────────────
@@ -99,6 +100,8 @@ namespace Bushfire.Game
                     Units.Tick(step, Grid);
             }
             Mission.Tick(step, Grid, Units, Units.Station);
+            // 건물 화재는 판 진행 뒤에 돈다 — 건물에서 초지로 번진 불이 판을 열면 다음 틱의 격자 계산이 먼저 그 불을 센다(자연 발화와 같은 순서).
+            TickBuildingFires(step);
             UpdateTraining();
 
             if (before == MissionPhase.Active && Mission.Phase == MissionPhase.Report)
@@ -265,6 +268,7 @@ namespace Bushfire.Game
             Mission = new Mission(Config, newIgnitionSeed, Profile) { DeferSettlement = deferSettlements };
             RebuildForNewFire();
             RestoreWildfireGate(false);
+            RebuildBuildingFires(newGame: true);
         }
 
         /// <summary>
@@ -552,6 +556,7 @@ namespace Bushfire.Game
             RebuildForNewFire();
             RestoreWinterPreparation(snapshot.winter);
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
+            RebuildBuildingFires(newGame: false);
             if (UsesAirBases)
             {
                 foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })

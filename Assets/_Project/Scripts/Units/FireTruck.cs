@@ -484,6 +484,25 @@ namespace Bushfire.Units
             float sprayRange = config.SprayRangeCells;
             float chaseRange = sprayRange * config.ChaseRangeMultiplier;
 
+            // 건물 화재(도시 화재 규칙) — 담당 구역 안에 타는 건물이 있으면 그것부터 맡는다. 사거리 안이면 뿌리고 밖이면 다가간다.
+            // 벤치 · 기존 검사는 격자에 건물 화재가 없어(null) 이 가지를 안 탄다.
+            if (grid.Buildings != null &&
+                grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out Building building, out Vector2Int aim))
+            {
+                targetCell = aim;
+                if (BuildingFires.DistanceTo(building, Position) <= sprayRange)
+                {
+                    Activity = TruckActivity.Suppressing;
+                    path.Clear();
+                    SprayBuilding(building, dt, grid, config);
+                    return;
+                }
+                Activity = TruckActivity.Moving;
+                if (TraverseGarageExit(dt, grid, config)) return;
+                MoveToward(CellCenter(aim), SpeedOf(config), dt, grid, config, true);
+                return;
+            }
+
             // 목표는 담당 구역 안의 활성 화선 중 가장 가까운 셀 하나다. 등급은 보지 않는다.
             // 구역 조건을 검색에 넘기는 이유: 바깥에서 판정하면 더 가까운 구역 밖 셀
             // 하나가 구역 안 셀 전부를 가려 소방차가 놀게 된다.
@@ -625,7 +644,9 @@ namespace Bushfire.Units
 
             path.Clear();
             Activity = TruckActivity.Refilling;
-            Water = Mathf.Min(WaterCapacity, Water + config.WaterPointRefillPerSecond * dt);
+            // 소화전(도시 도로)은 급수 지점보다 1.5배 빨리 채운다(임시 · hydrantRefillMultiplier).
+            float refillRate = config.WaterPointRefillPerSecond * (refillPoint.IsHydrant ? config.HydrantRefillMultiplier : 1f);
+            Water = Mathf.Min(WaterCapacity, Water + refillRate * dt);
             if (Water < WaterCapacity) return;
 
             // 자동 급수였다면 떠나기 전 자리로 돌아간다. 플레이어가 직접 보낸 급수는
@@ -731,6 +752,31 @@ namespace Bushfire.Units
                                    config.SprayDampRadiusCells);
             sprayedThisTick = true;
         }
+
+        /// <summary>
+        /// 타는 건물에 뿌린다 — 물은 진화 살수(<see cref="SprayAt"/>)와 같은 유량으로 쓰고, 세기를 게임분당 −6 내린다
+        /// (훈련 「불 끄는 속도」 · 살수 속도 업그레이드 배수를 곱한다 · 고층 절반은 건물 화재가 곱한다). 물이 모자라면 그만큼 덜 내린다.
+        /// </summary>
+        private void SprayBuilding(Building building, float dt, FireGrid grid, SimConfig config)
+        {
+            float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier;
+            if (InDangerZone) perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
+            perSecond *= TrainingWorkMultiplier;
+            float wanted = perSecond * dt;
+            float used = Mathf.Min(Water, wanted);
+            Water -= used;
+            TotalWaterUsed += used;
+            float share = wanted > 0f ? used / wanted : 0f;
+            float gameMinutes = dt * config.FireTimeScale / 60f;
+            float reduction = config.TruckBuildingSuppressionPerGameMinute * gameMinutes *
+                              TrainingWorkMultiplier * sprayRateMultiplier * share;
+            grid.Buildings.ApplyTruckSpray(building, reduction);
+            BuildingSprayTicks++;
+            sprayedThisTick = true;
+        }
+
+        /// <summary>건물에 뿌린 틱 수(검사용 계기).</summary>
+        public int BuildingSprayTicks { get; private set; }
 
         private WaterPoint NearestWaterPoint()
         {

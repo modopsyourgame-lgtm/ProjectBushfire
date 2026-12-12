@@ -1,5 +1,6 @@
 using System;
 using Bushfire.Sim;
+using UnityEngine;
 
 namespace Bushfire.Game
 {
@@ -44,6 +45,54 @@ namespace Bushfire.Game
             bool allowed = WildfireAllowed;
             Mission.NaturalIgnitionAllowed = allowed;
             if (Grid.SpotFiresAllowed != allowed) Grid.SpotFiresAllowed = allowed;
+        }
+
+        // ── 건물 화재 ─────────────────────────────────────────────
+
+        /// <summary>건물 화재(도시 화재 규칙 세션만 · 아니면 null). 격자(<see cref="FireGrid.Buildings"/>)에도 같은 객체가 붙는다.</summary>
+        public BuildingFires Buildings { get; private set; }
+
+        /// <summary>건물 화재 사건이 났다(알림). 새 게임 · 불러오기로 건물 화재 객체가 바뀌어도 구독을 다시 할 필요가 없다.</summary>
+        public event Action<BuildingIncident> BuildingIncidentStarted;
+
+        /// <summary>건물 화재 사건이 끝났다 — 모두 꺼지거나 무너졌다(정산 · 영수증).</summary>
+        public event Action<BuildingIncident> BuildingIncidentFinished;
+
+        /// <summary>
+        /// 지금 격자에 건물 화재를 새로 붙인다. 도시 화재 규칙이 아니면 떼어 낸다(벤치 · 기존 검사 — 옛 규칙).
+        /// 새 게임이면 첫 불(게임 2분 · 본부 근처 낮은 건물)을 예약한다. 난수는 발화 시드에서 갈라 산불과 다른 흐름이다.
+        /// </summary>
+        private void RebuildBuildingFires(bool newGame)
+        {
+            if (!CityFires || Grid.MeasurementMode)
+            {
+                Buildings = null;
+                Grid.Buildings = null;
+                return;
+            }
+            Buildings = BuildingFires.Create(Grid, Config, Units.Station.Cell, IgnitionSeed ^ 0x6B1D3F);
+            Buildings.IgniteVegetation = IgniteVegetationFromBuilding;
+            Buildings.IncidentStarted += incident => BuildingIncidentStarted?.Invoke(incident);
+            Buildings.IncidentFinished += incident => BuildingIncidentFinished?.Invoke(incident);
+            Grid.Buildings = Buildings;
+            if (newGame) Buildings.ScheduleFirstFire(Config.FirstBuildingFireGameMinutes);
+        }
+
+        /// <summary>건물 화재 한 틱 — 사계절 · 단계와 무관하게 돈다(겨울에도 건물 불은 난다).</summary>
+        private void TickBuildingFires(float step)
+        {
+            if (Buildings == null) return;
+            Buildings.Tick(step, Mission.Season.Year, Config.WindDirection);
+        }
+
+        /// <summary>
+        /// 건물 세기 80 이상 — 바로 옆 초지 · 관목에 불을 놓는다(숲 산불 조건과 무관). 여름에만 · 정산 틱 · 겨울은 안 붙인다
+        /// (겨울은 산불 판이 없다). 산불 판이 열려 있으면 그 판에 더하고, 대기 중이면 그 칸으로 판을 연다.
+        /// </summary>
+        private bool IgniteVegetationFromBuilding(Vector2Int cell)
+        {
+            if (!Mission.Season.IsFireSeason) return false;
+            return Mission.TryStartFireAt(Grid, Units, Units.Station, cell);
         }
 
         /// <summary>새 게임 · 불러오기 뒤 산불 상태를 정한다(알림 없음).</summary>

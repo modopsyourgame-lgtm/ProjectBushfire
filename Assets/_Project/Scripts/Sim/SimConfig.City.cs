@@ -46,8 +46,9 @@ namespace Bushfire.Sim
         [SerializeField] private float buildingCollapseGameMinutes = 30f;
         [Tooltip("옆 건물로 번지는 거리 — 두 건물 가장자리 사이 빈 칸 수가 이 값 이하.")]
         [SerializeField] private int buildingSpreadRangeCells = 3;
-        [Tooltip("세기 100 · 맞붙은 이웃 · 바람 무시일 때 게임 1분에 번질 확률. 세기의 제곱 · 거리 · 바람으로 줄고 는다.")]
-        [Range(0f, 1f)] [SerializeField] private float buildingSpreadChancePerGameMinute = .06f;
+        [Tooltip("세기 100 · 바람 무시일 때 번짐 거리 안 이웃 하나에 게임 1분에 번질 확률(세기에 비례 · 바람 배율). 임시 — " +
+                 "처음 0.06은 이웃이 열 채 남짓이라 방치한 불 둘이 200게임분에 452채로 번져 0.004로 내렸다(2026-12-12).")]
+        [Range(0f, 1f)] [SerializeField] private float buildingSpreadChancePerGameMinute = .004f;
         [Tooltip("바람이 향하는 쪽 이웃에 곱하는 최대 배율의 증가분(바람 정면 1 + 이 값, 맞바람 쪽은 줄어든다).")]
         [SerializeField] private float buildingSpreadWindBoost = 1.5f;
         [Tooltip("무작위 건물 불이 평균 이만큼(게임 분)마다 한 건 난다(1년 내내).")]
@@ -63,8 +64,8 @@ namespace Bushfire.Sim
         [SerializeField] private float firstBuildingFireMaxCells = 30f;
         [Tooltip("이 세기 이상인 건물은 바로 붙은 초지 · 관목 칸에 불을 옮길 수 있다(산불 조건과 무관 · 겨울 제외).")]
         [SerializeField] private float buildingVegetationIgniteIntensity = 80f;
-        [Tooltip("그런 칸 하나가 게임 1분에 착화할 확률.")]
-        [Range(0f, 1f)] [SerializeField] private float buildingVegetationIgniteChancePerGameMinute = .05f;
+        [Tooltip("그런 건물 하나가 게임 1분에 둘레 초지 · 관목 한 칸에 불을 놓을 확률(임시 · 처음 0.05에서 0.02로 내림 2026-12-12).")]
+        [Range(0f, 1f)] [SerializeField] private float buildingVegetationIgniteChancePerGameMinute = .02f;
         [Tooltip("건물 불이 옮겨 붙을 수 있는 연료(초지 · 관목).")]
         [SerializeField] private FuelType[] buildingIgnitesFuels = new FuelType[0];
         [Tooltip("소방차 한 대가 사거리 안 건물에 물을 뿌릴 때 게임 1분에 내리는 세기(기본 유량 기준 — 살수 강화 · 훈련 배율이 곱해진다).")]

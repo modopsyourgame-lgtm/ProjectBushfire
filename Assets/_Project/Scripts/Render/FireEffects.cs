@@ -369,7 +369,7 @@ namespace Bushfire.Render
                 Detail.Distant => (5, 40, 10),
                 _ => (0, 0, 6),
             };
-            bool burning = grid.BurningCount != 0;
+            bool burning = grid.BurningCount != 0 || (grid.Buildings != null && grid.Buildings.BurningCount != 0);
             CollectSmokeSources = grid != smokeGrid || smokeTier != Tier || smokeWasBurning != burning ||
                 timeSeconds >= smokeRefreshAt || (cameraGridPosition - cameraCell).sqrMagnitude > 2.25f;
             if (CollectSmokeSources)
@@ -647,8 +647,10 @@ namespace Bushfire.Render
             {
                 Vector2Int cell = smokeSources[index].Cell;
                 Cell live = smokeGrid.GetCell(cell.x, cell.y);
-                if (live.state is not (CellState.Burning or CellState.Igniting)) continue;
-                float intensity = live.state == CellState.Igniting ? live.peakIntensity : smokeGrid.CurrentIntensity(live);
+                // 건물 화재(도시) — 타는 건물 칸도 연기 기둥을 낸다(세기를 화선 강도 눈금으로).
+                float building = smokeGrid.Buildings != null ? smokeGrid.Buildings.FireEquivalentAt(cell.y * smokeGrid.Width + cell.x) : 0f;
+                if (building <= 0f && live.state is not (CellState.Burning or CellState.Igniting)) continue;
+                float intensity = building > 0f ? building : live.state == CellState.Igniting ? live.peakIntensity : smokeGrid.CurrentIntensity(live);
                 if (intensity < smokeThreshold) continue;
                 Vector3 source = surfaceAt(JitteredCell(cell));
                 uint id = CellSeed(cell.x, cell.y);

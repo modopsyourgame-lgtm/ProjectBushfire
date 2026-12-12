@@ -432,6 +432,31 @@ namespace Bushfire.Game
                 if (grid.TryIgnite(extra.x, extra.y)) IgnitionCount++;
             }
 
+            BeginActiveFire(grid, units, station, cell);
+        }
+
+        /// <summary>
+        /// 건물에서 번진 불(도시 화재 1단계) — 건물 세기 80 이상이면 바로 옆 초지 · 관목에 불을 놓는다. 숲 산불 조건과 무관하다.
+        /// 진행 중인 산불이 있으면 그 판에 더하고(격자 착화만), 발화 대기 중이면 그 칸 하나로 판을 연다(자연 발화와 같은 시작 —
+        /// 규모 · 난이도 · 방치 그림자). 여름 창이 닫혔거나 정산 · 겨울이면 안 붙인다. 붙였으면 참.
+        /// </summary>
+        public bool TryStartFireAt(FireGrid grid, UnitManager units, FireStation station, Vector2Int cell)
+        {
+            if (Phase == MissionPhase.Active) return grid.TryIgnite(cell.x, cell.y);
+            if (Phase != MissionPhase.Standby || !armed || Season.Expired || !Season.IsFireSeason) return false;
+
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Ignition);
+            FireScale = config.FireScaleAtYear(Season.Year);
+            grid.SetFireScale(FireScale);
+            if (!grid.TryIgnite(cell.x, cell.y)) return false;
+            IgnitionCount = 1;
+            BeginActiveFire(grid, units, station, cell);
+            return true;
+        }
+
+        /// <summary>발화가 다 붙은 뒤 판을 연다 — 자연 발화와 건물에서 번진 불이 같이 지난다.</summary>
+        private void BeginActiveFire(FireGrid grid, UnitManager units, FireStation station, Vector2Int cell)
+        {
             IgnitionCell = cell;
             using (LongFrameRecorder.Measure(LongFrameSection.IgnitionDifficulty))
             using (FrameProfile.IgnitionDifficulty.Auto())

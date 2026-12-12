@@ -23,6 +23,12 @@ namespace Bushfire.Sim
         /// </summary>
         public bool SpotFiresAllowed { get; set; } = true;
 
+        /// <summary>
+        /// 건물 화재(도시 화재 규칙 세션만 붙인다). 붙어 있으면 건물 칸은 격자가 직접 태우지 않는다 — 산불 열이 문턱을 넘거나 비화가
+        /// 떨어지면 건물에 넘긴다(<see cref="BuildingFires.IgniteFromWildfire"/>). 벤치 · 기존 검사 · 방치 그림자는 null — 옛 규칙 그대로.
+        /// </summary>
+        public BuildingFires Buildings { get; set; }
+
         /// <summary>도시 지도의 배치. 숲 지도면 null.</summary>
         public CityLayout City { get; private set; }
 
@@ -46,7 +52,8 @@ namespace Bushfire.Sim
         /// 자연 발화(산불)는 숲에서만 — 도시 지도면 도시 반지름 안은 후보에서 빠진다. 숲 지도(벤치 · 옛 저장)는 아무것도 안 뺀다
         /// (난수 흐름이 그대로다 — 후보를 고르는 저수지 표집은 건너뛴 칸에서 난수를 안 뽑는다).
         /// </summary>
-        private bool ExcludedFromNaturalIgnition(int x, int y) => City != null && City.InCity(x, y);
+        private bool ExcludedFromNaturalIgnition(int x, int y) =>
+            (City != null && City.InCity(x, y)) || (Buildings != null && Buildings.OwnsCell(y * Width + x));
 
         /// <summary>도시 안을 평평하게 — 도시 평균 고도로 끌어당기고 바깥 <c>cityFlattenBlendCells</c> 폭에서 원래 고도로 돌아간다.</summary>
         private void FlattenCity()

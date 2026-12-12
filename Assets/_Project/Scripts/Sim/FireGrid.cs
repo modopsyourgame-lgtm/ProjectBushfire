@@ -2140,6 +2140,8 @@ namespace Bushfire.Sim
         /// <returns>물에 맞은 연소 셀 수. 0이면 항공기는 다시 겨눈다.</returns>
         public int DropWater(Vector2 center, float radiusCells, float litres)
         {
+            // 건물 화재 — 반경에 닿은 타는 건물마다 한 번 −25(도시 화재 규칙 세션만). 맞은 건물도 「맞음」으로 센다.
+            int buildingHits = Buildings != null ? Buildings.ApplyAerialDrop(center, radiusCells) : 0;
             int r = Mathf.CeilToInt(radiusCells);
             float radiusSqr = radiusCells * radiusCells;
 
@@ -2172,7 +2174,7 @@ namespace Bushfire.Sim
             }
 
             // 불이 없으면 붓지 않고 돌아간다 — 항공기가 다시 겨누게 하는 약속이라 안 적신다.
-            if (targets.Count == 0) return 0;
+            if (targets.Count == 0) return buildingHits;
 
             float perCell = litres / targets.Count;
             int hitCells = 0;
@@ -2205,7 +2207,7 @@ namespace Bushfire.Sim
                 aerialLog.Add(record);
             }
 
-            return hitCells;
+            return hitCells + buildingHits;
         }
 
         /// <summary>안 탄 셀의 수분만 올린다. 작업량 계수(WettedCount)를 안 건드린다.</summary>
@@ -2239,6 +2241,7 @@ namespace Bushfire.Sim
                 if (!InBounds(nx, ny)) continue;
 
                 int i = ny * Width + nx;
+                if (Buildings != null) Buildings.ApplyLineDropCell(i, SimClock);
                 if (!IsCellFlammable(cells[i])) continue;
 
                 CellState st = cells[i].state;
@@ -3219,6 +3222,9 @@ namespace Bushfire.Sim
             if (cells[i].state != CellState.Unburnt) return false;
             if (!IsCellFlammable(cells[i])) return false;
 
+            // 건물 칸은 건물 화재가 맡는다(비화 착지 · 직접 착화). 격자 칸으로는 안 태운다.
+            if (Buildings != null && Buildings.IgniteFromWildfire(i)) return false;
+
             cells[i].heat = cells[i].fuel.IgnitionEnergy;
             cells[i].state = CellState.Igniting;
             RecordIgnition(x, y, i);
@@ -3445,7 +3451,11 @@ namespace Bushfire.Sim
                                             && cell.retardant >= blockConcentration)
                                            || cell.wetBlockSeconds > 0f;
 
-                            if (!sealed_ && IsCellFlammable(cell)
+                            // 건물 칸(도시 화재) — 타는 이웃에게서 열을 조금이라도 받았다 = 산불이 닿았다. 문턱을 안 기다리고 건물에 넘긴다.
+                            // 칸은 안 태우고 열은 비운다. 벤치 · 숲 지도는 Buildings가 없어 이 줄을 안 지난다.
+                            if (Buildings != null && !sealed_ && cell.heat > 0f && IsCellFlammable(cell) && Buildings.IgniteFromWildfire(i))
+                                cell.heat = 0f;
+                            else if (!sealed_ && IsCellFlammable(cell)
                                 && cell.heat >= IgnitionEnergyOf(cell))
                             {
                                 cell.state = CellState.Igniting;

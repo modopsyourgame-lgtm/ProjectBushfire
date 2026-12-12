@@ -333,7 +333,7 @@ MonoBehaviour:
   buildingFireGrowthPerGameMinute: 2
   buildingCollapseGameMinutes: 30
   buildingSpreadRangeCells: 3
-  buildingSpreadChancePerGameMinute: 0.06
+  buildingSpreadChancePerGameMinute: 0.004
   buildingSpreadWindBoost: 1.5
   buildingFireMeanIntervalGameMinutes: 90
   buildingFireMaxActiveFirstYear: 2
@@ -343,7 +343,7 @@ MonoBehaviour:
   firstBuildingFireMinCells: 12
   firstBuildingFireMaxCells: 30
   buildingVegetationIgniteIntensity: 80
-  buildingVegetationIgniteChancePerGameMinute: 0.05
+  buildingVegetationIgniteChancePerGameMinute: 0.02
   buildingIgnitesFuels:
   - {fileID: 11400000, guid: 6bc6cdb821c4d0940b26524d4293aba8, type: 2}
   - {fileID: 11400000, guid: 61760c96945e97745a83aecbca302e81, type: 2}

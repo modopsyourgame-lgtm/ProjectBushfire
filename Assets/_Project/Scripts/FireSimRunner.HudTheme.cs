@@ -32,6 +32,10 @@ namespace Bushfire
         internal static readonly Color HudOpenedFrameColor = new(.55f, .80f, 1f);
         internal static readonly Color HudPlacedFrameColor = new(1f, .88f, .20f);
 
+        // 건물 화재 세기 막대(도시 화재 1단계) — 짙은 바탕에 빨강 채움. 흑백에서도 채운 길이가 읽히게 휘도 차를 둔다.
+        internal static readonly Color HudBuildingFireBarBack = new(.07f, .06f, .09f, .88f);
+        internal static readonly Color HudBuildingFireBarFill = new(.93f, .17f, .10f, 1f);
+
         internal enum HudFunction { Purchase, Assign, Command }
 
         internal static Color HudFunctionColor(HudFunction kind) => kind switch

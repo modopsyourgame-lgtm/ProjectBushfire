@@ -216,8 +216,14 @@ namespace Bushfire.EditorTools
 
         private static bool CheckWildfireCondition(StringBuilder report)
         {
-            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
-            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            // 숲 자연 발화 · 비화 문만 본다 — 건물에서 마당 풀로 번진 불(산불 조건과 무관, ⑦이 본다)과 건물 번짐 · 무작위 건물 불은 끈 사본으로.
+            SimConfig config = QuietBuildingConfig(AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath));
+            try { return CheckWildfireCondition(report, config, AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath)); }
+            finally { UnityEngine.Object.DestroyImmediate(config); }
+        }
+
+        private static bool CheckWildfireCondition(StringBuilder report, SimConfig config, ShopCatalog catalog)
+        {
             bool ok = true;
             float tick = config.TickInterval;
             int TicksFor(float gameMinutes) => Mathf.CeilToInt(gameMinutes * 60f / config.FireTimeScale / tick);
