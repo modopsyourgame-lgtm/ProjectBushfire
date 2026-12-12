@@ -60,3 +60,9 @@ crashlytics-build.properties
 # 납품물 폴더의 파이썬 캐시
 /Deliverables/**/__pycache__/
 .codex-attachments/
+
+# Unity Performance Testing 패키지가 플레이어 빌드 때 만들었다가 지우는 실행 기록(자동 생성). 빌드가 중간에 끊기면 남는다.
+/Assets/Resources/PerformanceTestRunInfo.json
+/Assets/Resources/PerformanceTestRunInfo.json.meta
+/Assets/Resources/PerformanceTestRunSettings.json
+/Assets/Resources/PerformanceTestRunSettings.json.meta
