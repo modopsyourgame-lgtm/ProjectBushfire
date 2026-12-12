@@ -369,6 +369,9 @@ namespace Bushfire.Game
                     (phaseClock - IgnitionWaitSeconds) * config.FireTimeScale / 60f;
         }
 
+        /// <summary>숲 자연 발화를 허락하나. 도시 화재 규칙에서 산불이 열리기 전에는 세션이 끈다. 기본 참(벤치 · 옛 규칙).</summary>
+        public bool NaturalIgnitionAllowed { get; set; } = true;
+
         public void Tick(float dt, FireGrid grid, UnitManager units, FireStation station)
         {
             phaseClock += dt;
@@ -395,6 +398,9 @@ namespace Bushfire.Game
             // 「여름 2,160분」의 뜻이 판의 총 길이가 아니라 발화 창이라는 것이
             // 여기 한 줄이다.
             if (Season.Expired) return;
+
+            // 도시 화재 규칙 — 항공 장비를 갖추기 전에는 숲 자연 발화가 없다(세션이 정한다 · 기본 참).
+            if (!NaturalIgnitionAllowed) return;
 
             if (phaseClock < IgnitionWaitSeconds) return;
 
@@ -426,6 +432,31 @@ namespace Bushfire.Game
                 if (grid.TryIgnite(extra.x, extra.y)) IgnitionCount++;
             }
 
+            BeginActiveFire(grid, units, station, cell);
+        }
+
+        /// <summary>
+        /// 건물에서 번진 불(도시 화재 1단계) — 건물 세기 80 이상이면 바로 옆 초지 · 관목에 불을 놓는다. 숲 산불 조건과 무관하다.
+        /// 진행 중인 산불이 있으면 그 판에 더하고(격자 착화만), 발화 대기 중이면 그 칸 하나로 판을 연다(자연 발화와 같은 시작 —
+        /// 규모 · 난이도 · 방치 그림자). 여름 창이 닫혔거나 정산 · 겨울이면 안 붙인다. 붙였으면 참.
+        /// </summary>
+        public bool TryStartFireAt(FireGrid grid, UnitManager units, FireStation station, Vector2Int cell)
+        {
+            if (Phase == MissionPhase.Active) return grid.TryIgnite(cell.x, cell.y);
+            if (Phase != MissionPhase.Standby || !armed || Season.Expired || !Season.IsFireSeason) return false;
+
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Ignition);
+            FireScale = config.FireScaleAtYear(Season.Year);
+            grid.SetFireScale(FireScale);
+            if (!grid.TryIgnite(cell.x, cell.y)) return false;
+            IgnitionCount = 1;
+            BeginActiveFire(grid, units, station, cell);
+            return true;
+        }
+
+        /// <summary>발화가 다 붙은 뒤 판을 연다 — 자연 발화와 건물에서 번진 불이 같이 지난다.</summary>
+        private void BeginActiveFire(FireGrid grid, UnitManager units, FireStation station, Vector2Int cell)
+        {
             IgnitionCell = cell;
             using (LongFrameRecorder.Measure(LongFrameSection.IgnitionDifficulty))
             using (FrameProfile.IgnitionDifficulty.Auto())

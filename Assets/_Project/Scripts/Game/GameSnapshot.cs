@@ -22,7 +22,7 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 6;
+        public const int CurrentVersion = 7;
 
         public int version = CurrentVersion;
 
@@ -40,11 +40,14 @@ namespace Bushfire.Game
         public MissionCheckpointState mission = new();
         public YearSummary pendingYear;
 
-        /// <summary>열린 구역의 비트 집합. 0은 기록이 없어 보유 편성으로 처음 계산한다는 뜻이다.</summary>
-        public int openedRegionMask;
+        /// <summary>도시 화재 규칙 — 숲 산불이 열렸나(헬기나 고정익을 한 대라도 가진 적이 있다). 한 번 열리면 닫히지 않는다.</summary>
+        public bool wildfireUnlocked;
 
-        internal static bool IsValidOpenedRegionMask(int mask) =>
-            mask == 0 || ((mask & 1) != 0 && (mask & ~RegionLayout.AllOpenMask) == 0);
+        /// <summary>
+        /// 건물 화재(형식 7 · 도시 화재 1단계) — 타는 · 무너진 건물, 안 끝난 사건, 난수, 대조용 높이 등급 · 소화전 자리.
+        /// 형식 6 이하(숲 지도)는 비어(<c>present</c> 거짓) 마을 건물이 전부 멀쩡한 채로 건물 불을 시작한다.
+        /// </summary>
+        public BuildingFiresState buildings = new();
 
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
@@ -101,6 +104,9 @@ namespace Bushfire.Game
 
         /// <summary><see cref="Bushfire.Sim.FireGrid.MapSignature"/> — 연료 분포가 같은 지도인가.</summary>
         public int mapSignature;
+
+        /// <summary><see cref="Bushfire.Sim.MapKind"/> 정수 — 숲(0 · 형식 6 이하는 전부 숲) · 도시(1). 지도는 시드와 이 값으로 다시 만든다.</summary>
+        public int mapKind;
     }
 
     /// <summary>달력과 판 번호. <c>phase</c>는 <see cref="MissionPhase"/> 정수 — Standby(0) · Report(2) · OffSeason(3)만 나온다.</summary>

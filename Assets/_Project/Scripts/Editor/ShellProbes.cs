@@ -598,6 +598,7 @@ namespace Bushfire.EditorTools
                 ["SettlementConfirmed"] = "비저장: 이벤트",
                 ["ignitionSerial"] = "비저장: 확정이 늦게 올 때 새 불의 자를 덮지 않게 가르는 세션 안 번호",
                 ["DeferSettlement"] = "비저장: 실행 모드(게임 러너가 GameSession으로 켠다)",
+                ["NaturalIgnitionAllowed"] = "비저장: 세션이 매 틱 산불 조건(wildfireUnlocked)에서 다시 정한다",
                 ["Season"] = "저장: SeasonClock(위)",
                 ["Ledger"] = "저장: ledger",
                 ["LastYearSummary"] = "저장: pendingYear",
@@ -632,16 +633,19 @@ namespace Bushfire.EditorTools
                 ["ownsRuntimeConfig"] = "비저장: 불러오기용 복제 설정의 자원 소유권",
                 ["stationStorage"] = "비저장: 플레이어 러너의 차고 표시와 입구 배치 활성화",
                 ["UsesAirBases"] = "비저장: 게임 러너에서만 항공 기지 편성을 적용하는 실행 모드",
+                ["WildfireUnlocked"] = "저장: wildfireUnlocked",
+                ["WildfireStarted"] = "비저장: 산불 시작 알림 이벤트",
+                ["CityFires"] = "비저장: 게임 러너에서 켜는 도시 화재 규칙(지도 종류는 world.mapKind로 저장)",
+                ["Buildings"] = "저장: buildings(형식 7) — 타는 · 무너진 건물의 세기 · 탄 시간 · 사건 · 난수 · 누계. 건물 목록 · 소화전은 지도에서 다시 만들고 저장한 높이 · 소화전과 대 본다",
+                ["BuildingIncidentStarted"] = "비저장: 건물 화재 사건 알림 이벤트",
+                ["LastBuildingSettlement"] = "비저장: 마지막 건물 화재 정산(검사용 — 포인트 · 장부는 정산 때 반영돼 그쪽이 저장된다)",
+                ["BuildingIncidentFinished"] = "비저장: 건물 화재 정산 이벤트(포인트 · 장부는 정산 때 반영돼 그쪽이 저장된다)",
                 ["Grid"] = "저장: grid + world + firebreaks + winter.burnedCells — 지형은 저장한 시드에서 재생성",
                 ["Profile"] = "저장: profile",
                 ["Mission"] = "저장: calendar + ledger",
                 ["Units"] = "대원 소각 계획은 winter.burnPlans에 저장한다. 나머지 편성은 프로필과 지도에서 다시 만든다",
                 ["training"] = "저장: winter.training",
                 ["villageFacilities"] = "저장: winter.facilities",
-                ["regionUnlocks"] = "비저장: 게임 러너에서 켜는 구역 규칙",
-                ["regionLayout"] = "비저장: 지도와 기지 위치로부터 재생성",
-                ["openRegionMask"] = "저장: openedRegionMask",
-                ["RegionUnlocked"] = "비저장: 구역 해금 알림 이벤트",
                 ["IgnitionSeed"] = "저장: calendar.ignitionSeed",
                 ["Checkpoint"] = "비저장: 이벤트",
                 ["FleetPlaced"] = "비저장: 이벤트(새 장비 배치 알림)",
@@ -888,7 +892,6 @@ namespace Bushfire.EditorTools
             ok &= Control(report, "방화선 하나 누락", want, baseSnap, s => { if (s.firebreaks.Length > 0) { var t = new int[s.firebreaks.Length - 1]; Array.Copy(s.firebreaks, 1, t, 0, t.Length); s.firebreaks = t; } }, config, catalog);
             ok &= Control(report, "연차 +1", want, baseSnap, s => s.calendar.year += 1, config, catalog);
             ok &= Control(report, "계절 경과분 +1", want, baseSnap, s => s.calendar.clockGameMinutes += 1f, config, catalog);
-            ok &= Control(report, "열린 구역 변경", want, baseSnap, s => s.openedRegionMask = 3, config, catalog);
             ok &= Control(report, "장부 판 수 +1", want, baseSnap, s => s.ledger.fires += 1, config, catalog);
             ok &= Control(report, "장부 연초 레벨 누락", want, baseSnap, s => s.ledger.levelsAtOpen.Clear(), config, catalog, expectDiff: baseSnap.ledger.levelsAtOpen.Count > 0);
             ok &= Control(report, "단계 경과초 +0.1", want, baseSnap, s => s.calendar.phaseClock += 0.1f, config, catalog);

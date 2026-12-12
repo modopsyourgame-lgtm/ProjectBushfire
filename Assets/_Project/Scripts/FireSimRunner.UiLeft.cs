@@ -15,6 +15,7 @@ namespace Bushfire
 
         private string UiPhaseCaption() => mission.Phase switch
         {
+            MissionPhase.Standby when session != null && !session.WildfireAllowed => "건물 화재 대비 중",
             MissionPhase.Standby => $"발화 대기 {Mathf.Max(0f, mission.MinutesUntilIgnition):F1}분",
             MissionPhase.Active => ActivePhaseText(mission.ElapsedGameMinutes),
             MissionPhase.OffSeason => $"비화재 계절 · 방화선 {grid.FirebreakCount:N0}칸",
@@ -36,6 +37,19 @@ namespace Bushfire
             UiPanelBox(box);
             Rect inner = HudInset(box, 8f);
             UiLabel(new Rect(inner.x, inner.y, inner.width, 20f), UiPhaseCaption(), UiMuted);
+
+            if (session?.Buildings != null)
+            {
+                // 도시 화재(1단계) — 타는 불(타는 건물 + 못 잡은 산불) · 끈 불(끈 건물) · 무너진 건물.
+                var city = UiCitySituation();
+                Rect cells = new(inner.x, inner.y + 22f, inner.width, inner.height - 22f);
+                DrawUiSituationCell(HudColumn(cells, 0, 3), "타는 불", city.burning > 0 ? $"{city.burning}곳" : "없음",
+                    city.burning > 0 ? UiRed : UiMuted);
+                DrawUiSituationCell(HudColumn(cells, 1, 3), "끈 불", $"{city.extinguished:N0}", UiText);
+                DrawUiSituationCell(HudColumn(cells, 2, 3), "무너진 건물", city.collapsed > 0 ? $"{city.collapsed:N0}채" : "없음",
+                    city.collapsed > 0 ? UiYellow : UiMuted);
+                return;
+            }
 
             // 마을 피해는 지도를 훑는 값이라 반 초에 한 번만 센다.
             if (Time.unscaledTime - uiVillageCheckTime > .5f)

@@ -1,0 +1,553 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Bushfire.Sim
+{
+    /// <summary>건물의 상태. 정수로 저장하므로 끝에만 더한다.</summary>
+    public enum BuildingState { Intact = 0, Burning = 1, Collapsed = 2 }
+
+    /// <summary>
+    /// 건물 하나(도시 화재 1단계 · 2026-12-12). 층마다가 아니라 건물마다 세기 하나다. 칸 여러 개(도심 2×2 · 집 1×1)를 차지한다.
+    /// </summary>
+    public sealed class Building
+    {
+        public int Id { get; }
+        public RectInt Footprint { get; }
+        public BuildingHeight Height { get; }
+        public BuildingState State { get; internal set; }
+
+        /// <summary>불 세기 0~100. 탈 때만 0보다 크다.</summary>
+        public float Intensity { get; internal set; }
+
+        /// <summary>세기 100에 머문 게임분. 정해진 분을 채우면 무너진다.</summary>
+        public float MinutesAtFull { get; internal set; }
+
+        /// <summary>지금 속한 건물 화재 사건(-1 = 없음).</summary>
+        public int Incident { get; internal set; } = -1;
+
+        /// <summary>번짐 이웃(가장자리 틈 번짐 거리 안 건물 id · 오름차순).</summary>
+        public int[] Neighbours { get; internal set; } = Array.Empty<int>();
+
+        /// <summary>바로 둘레 칸(격자 인덱스) — 세기 80 이상일 때 초지 · 관목 착화 후보.</summary>
+        public int[] EdgeCells { get; internal set; } = Array.Empty<int>();
+        internal float LastLineDropSimTime = float.NegativeInfinity;
+
+        public Vector2 Center => Footprint.center;
+        public bool IsBurning => State == BuildingState.Burning;
+
+        /// <summary>새로 불이 붙을 수 있나 — 멀쩡하고 초고층이 아니다(초고층은 1단계에서 불이 안 난다).</summary>
+        public bool CanIgnite => State == BuildingState.Intact && Height != BuildingHeight.SuperTall;
+
+        internal Building(int id, RectInt footprint, BuildingHeight height)
+        {
+            Id = id;
+            Footprint = footprint;
+            Height = height;
+        }
+    }
+
+    /// <summary>건물 화재 사건 — 처음 붙은 건물과 거기서 번진 건물들. 다 꺼지거나 무너지면 끝나고 정산한다.</summary>
+    public sealed class BuildingIncident
+    {
+        public int Id { get; internal set; }
+        public int Origin { get; internal set; }
+        public string AreaName { get; internal set; }
+        public bool FromWildfire { get; internal set; }
+        public float StartedGameMinute { get; internal set; }
+        public List<int> Buildings { get; } = new();
+        internal readonly HashSet<int> ExtinguishedIds = new();
+        internal readonly HashSet<int> CollapsedIds = new();
+
+        /// <summary>이 사건에서 꺼진 건물 수(서로 다른 건물 — 같은 건물이 다시 붙었다 꺼져도 한 채, 뒤에 무너졌으면 무너진 쪽).</summary>
+        public int Extinguished => ExtinguishedIds.Count;
+
+        /// <summary>이 사건에서 무너진 건물 수.</summary>
+        public int Collapsed => CollapsedIds.Count;
+
+        /// <summary>끝났을 때 센다 — 사건 건물 옆(번짐 거리 안)에 있었는데 끝까지 불이 안 붙은 건물 수(초고층 · 이미 무너진 건물 제외).</summary>
+        public int Protected { get; internal set; }
+
+        public bool Finished { get; internal set; }
+        public Vector2Int OriginCell { get; internal set; }
+    }
+
+    /// <summary>
+    /// 건물 화재(도시 화재 1단계 · 2026-12-12). 시뮬 레이어 — 유니티 렌더링을 모른다. 격자에 붙어(<see cref="FireGrid.Buildings"/>)
+    /// 소방차 · 항공기 · 산불 착화가 같은 객체를 본다. 벤치 · 기존 검사는 붙이지 않아(null) 옛 규칙과 비트까지 같다.
+    ///
+    /// 규칙(값은 전부 임시 · <see cref="SimConfig"/> City 절):
+    ///   불 세기 0~100 · 탈 때 게임분당 +2 · 세기 100에서 30게임분 버티면 무너짐(손실 · 다시 안 탄다)
+    ///   번짐 — 가장자리 틈 3칸 안 이웃 건물에, 세기가 높을수록 · 바람 아래쪽일수록 잘 붙는다
+    ///   무작위 발화 — 낮은 · 고층 건물, 사계절, 평균 90게임분에 한 번, 동시 사건 수 상한은 연차로(1년 차 2 · 해마다 +1 · 최대 5)
+    ///   산불 칸이 건물에 닿으면(격자 착화) 건물에 붙는다 · 세기 80 이상이면 바로 옆 초지 · 관목 칸에 불을 놓을 수 있다(부른 쪽이 정함)
+    ///   소방차 살수 −6/게임분(훈련 · 업그레이드 배수, 고층 절반) · 항공 투하 한 번 −25 · 0이 되면 꺼진다
+    /// 난수는 산불과 다른 흐름(<see cref="CheckpointRandom"/>) — 같은 시드면 같은 결과다.
+    /// </summary>
+    public sealed partial class BuildingFires
+    {
+        private readonly FireGrid grid;
+        private readonly SimConfig config;
+        private readonly List<Building> buildings = new();
+        private readonly int[] buildingAt;
+        private readonly List<int> burning = new();
+        private readonly Dictionary<int, BuildingIncident> active = new();
+        private readonly Vector2Int headquarters;
+        private readonly CityLayout city;
+        private CheckpointRandom rng;
+        private int nextIncidentId = 1;
+        private int wildfireIncident = -1;
+        private float pendingFirstFireMinutes = -1f;
+
+        public IReadOnlyList<Building> All => buildings;
+        public int BurningCount => burning.Count;
+        public int ActiveIncidentCount => active.Count;
+        public IEnumerable<BuildingIncident> ActiveIncidents => active.Values;
+
+        /// <summary>달력과 무관하게 흐른 게임분(사건 시작 시각 · 첫 불 예약에 쓴다).</summary>
+        public float ElapsedGameMinutes { get; private set; }
+
+        /// <summary>새 게임 첫 불이 아직 예약 중인가(게임 2분 전).</summary>
+        public bool FirstFirePending => pendingFirstFireMinutes >= 0f;
+
+        /// <summary>지금까지 붙은 · 끈 · 무너진 건물(새 게임부터 누적 — 검사 · 상황 상자용).</summary>
+        public int TotalIgnited { get; private set; }
+        public int TotalExtinguished { get; private set; }
+        public int TotalCollapsed { get; private set; }
+        public int RandomIgnitions { get; private set; }
+        public int SpreadIgnitions { get; private set; }
+        public int WildfireIgnitions { get; private set; }
+        public int VegetationIgnitions { get; private set; }
+
+        /// <summary>건물이 옆 초지 · 관목에 불을 놓으려 한다. 부른 쪽(세션)이 계절 · 산불 단계를 보고 정한다. 붙였으면 참.</summary>
+        public Func<Vector2Int, bool> IgniteVegetation;
+
+        /// <summary>새 사건이 났다(알림).</summary>
+        public event Action<BuildingIncident> IncidentStarted;
+
+        /// <summary>사건이 끝났다 — 모두 꺼지거나 무너졌다(정산).</summary>
+        public event Action<BuildingIncident> IncidentFinished;
+
+        private BuildingFires(FireGrid grid, SimConfig config, Vector2Int headquarters, int seed)
+        {
+            this.grid = grid;
+            this.config = config;
+            this.headquarters = headquarters;
+            city = grid.City;
+            rng = new CheckpointRandom(seed);
+            buildingAt = new int[grid.Width * grid.Height];
+            Array.Fill(buildingAt, -1);
+        }
+
+        /// <summary>
+        /// 격자의 건물로 만든다. 도시 지도면 <see cref="CityLayout.Buildings"/>, 숲 지도(옛 저장)면 건물 연료 칸 하나하나를 낮은 집으로 본다.
+        /// </summary>
+        public static BuildingFires Create(FireGrid grid, SimConfig config, Vector2Int headquarters, int seed)
+        {
+            var fires = new BuildingFires(grid, config, headquarters, seed);
+            if (grid.City != null)
+            {
+                foreach (BuildingPlan plan in grid.City.Buildings) fires.Add(plan.Footprint, plan.Height);
+            }
+            else if (config.BuildingFuel != null)
+            {
+                for (int y = 0; y < grid.Height; y++)
+                    for (int x = 0; x < grid.Width; x++)
+                        if (grid.GetCell(x, y).fuel == config.BuildingFuel)
+                            fires.Add(new RectInt(x, y, 1, 1), BuildingHeight.Low);
+            }
+            fires.LinkNeighbours();
+            return fires;
+        }
+
+        private void Add(RectInt footprint, BuildingHeight height)
+        {
+            var building = new Building(buildings.Count, footprint, height);
+            foreach (Vector2Int cell in footprint.allPositionsWithin)
+                if (grid.InBounds(cell.x, cell.y)) buildingAt[cell.y * grid.Width + cell.x] = building.Id;
+            buildings.Add(building);
+        }
+
+        /// <summary>번짐 이웃(가장자리 틈 range칸 안)과 둘레 칸(초지 · 관목 착화 후보)을 한 번 구해 둔다.</summary>
+        private void LinkNeighbours()
+        {
+            int range = Mathf.Max(0, config.BuildingSpreadRangeCells);
+            var found = new List<int>();
+            var seen = new HashSet<int>();
+            var edge = new List<int>();
+            foreach (Building building in buildings)
+            {
+                found.Clear();
+                seen.Clear();
+                RectInt f = building.Footprint;
+                for (int y = f.yMin - range; y < f.yMax + range; y++)
+                    for (int x = f.xMin - range; x < f.xMax + range; x++)
+                    {
+                        if (!grid.InBounds(x, y)) continue;
+                        int other = buildingAt[y * grid.Width + x];
+                        if (other < 0 || other == building.Id || !seen.Add(other)) continue;
+                        found.Add(other);
+                    }
+                found.Sort();
+                building.Neighbours = found.ToArray();
+
+                edge.Clear();
+                for (int y = f.yMin - 1; y <= f.yMax; y++)
+                    for (int x = f.xMin - 1; x <= f.xMax; x++)
+                    {
+                        if (f.Contains(new Vector2Int(x, y)) || !grid.InBounds(x, y)) continue;
+                        edge.Add(y * grid.Width + x);
+                    }
+                building.EdgeCells = edge.ToArray();
+            }
+        }
+
+        // ── 질의 ──────────────────────────────────────────────────
+
+        public bool OwnsCell(int index) => index >= 0 && index < buildingAt.Length && buildingAt[index] >= 0;
+
+        public Building AtCell(int x, int y) =>
+            grid.InBounds(x, y) && buildingAt[y * grid.Width + x] is int id and >= 0 ? buildings[id] : null;
+
+        public bool IsBurningCell(int index) => OwnsCell(index) && buildings[buildingAt[index]].IsBurning;
+
+        public bool IsCollapsedCell(int index) => OwnsCell(index) && buildings[buildingAt[index]].State == BuildingState.Collapsed;
+
+        /// <summary>칸이 속한 건물의 세기(탈 때만 · 아니면 0).</summary>
+        public float IntensityAtCell(int index) =>
+            OwnsCell(index) && buildings[buildingAt[index]] is { IsBurning: true } b ? b.Intensity : 0f;
+
+        /// <summary>
+        /// 화면용 — 건물 세기(0~100)를 산불 화선 강도(kW/m) 눈금으로 옮긴다. 불꽃 · 연기 크기를 산불과 같은 그리기로 키운다(렌더 전용).
+        /// 세기 100 = 극한 문턱의 1.5배.
+        /// </summary>
+        public float FireEquivalentAt(int index)
+        {
+            float intensity = IntensityAtCell(index);
+            return intensity > 0f ? intensity * .01f * config.GradeThresholdExtreme * 1.5f : 0f;
+        }
+
+        /// <summary>점에서 건물 바닥 사각형까지의 거리(칸).</summary>
+        public static float DistanceTo(Building building, Vector2 point)
+        {
+            RectInt f = building.Footprint;
+            float dx = Mathf.Max(f.xMin - point.x, 0f, point.x - f.xMax);
+            float dy = Mathf.Max(f.yMin - point.y, 0f, point.y - f.yMax);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>
+        /// 소방차가 맡을 건물 — 담당 구역(배치 지점에서 zoneRadius칸) 안에서 지금 타는 건물 중 소방차에 가장 가까운 것.
+        /// aim은 그 건물 칸 중 소방차에 가장 가까운 칸이다.
+        /// </summary>
+        public bool TryFindForTruck(Vector2 position, Vector2 anchor, float zoneRadius, out Building target, out Vector2Int aim)
+        {
+            target = null;
+            aim = default;
+            float best = float.PositiveInfinity;
+            foreach (int id in burning)
+            {
+                Building b = buildings[id];
+                if (DistanceTo(b, anchor) > zoneRadius) continue;
+                float d = DistanceTo(b, position);
+                if (d >= best) continue;
+                best = d;
+                target = b;
+            }
+            if (target == null) return false;
+            RectInt f = target.Footprint;
+            aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(position.x), f.xMin, f.xMax - 1),
+                                 Mathf.Clamp(Mathf.FloorToInt(position.y), f.yMin, f.yMax - 1));
+            return true;
+        }
+
+        // ── 진압 ──────────────────────────────────────────────────
+
+        /// <summary>소방차 살수 한 틱 — reduction은 배수가 다 곱해진 세기 감소(고층 절반은 여기서). 0이 되면 꺼진다.</summary>
+        public void ApplyTruckSpray(Building building, float reduction)
+        {
+            if (building == null || !building.IsBurning || reduction <= 0f) return;
+            if (building.Height != BuildingHeight.Low) reduction *= config.HighRiseSuppressionFactor;
+            Reduce(building, reduction);
+        }
+
+        /// <summary>헬기 물 투하 — 반경과 닿은 타는 건물마다 한 번 −25. 맞은 건물 수를 돌려준다(0이면 항공기가 다시 겨눈다).</summary>
+        public int ApplyAerialDrop(Vector2 center, float radiusCells)
+        {
+            int hits = 0;
+            for (int n = burning.Count - 1; n >= 0; n--)
+            {
+                Building b = buildings[burning[n]];
+                if (DistanceTo(b, center) > radiusCells) continue;
+                hits++;
+                Reduce(b, config.AerialBuildingDropReduction);
+            }
+            return hits;
+        }
+
+        /// <summary>고정익 선 투하의 한 칸 — 그 칸의 타는 건물에 한 번 −25. 한 번의 투하가 같은 건물을 여러 칸 지나도 한 번만(1.5시뮬초 안 중복 무시).</summary>
+        public bool ApplyLineDropCell(int index, float simTime)
+        {
+            if (!OwnsCell(index)) return false;
+            Building b = buildings[buildingAt[index]];
+            if (!b.IsBurning || simTime - b.LastLineDropSimTime < 1.5f) return false;
+            b.LastLineDropSimTime = simTime;
+            Reduce(b, config.AerialBuildingDropReduction);
+            return true;
+        }
+
+        private void Reduce(Building building, float amount)
+        {
+            building.Intensity -= amount;
+            if (building.Intensity <= 0f) Extinguish(building);
+        }
+
+        // ── 착화 ──────────────────────────────────────────────────
+
+        /// <summary>
+        /// 산불 칸이 건물에 닿았다(격자 착화 · 비화 착지). 건물 칸이면 참을 돌려 격자가 그 칸을 직접 태우지 않게 한다 —
+        /// 붙을 수 있는 건물이면 산불 사건에 넣어 붙인다(초고층 · 무너진 · 이미 타는 건물은 그대로).
+        /// </summary>
+        public bool IgniteFromWildfire(int index)
+        {
+            if (!OwnsCell(index)) return false;
+            Building b = buildings[buildingAt[index]];
+            if (!b.CanIgnite) return true;
+            if (wildfireIncident < 0 || !active.ContainsKey(wildfireIncident))
+                wildfireIncident = OpenIncident(b, fromWildfire: true).Id;
+            Ignite(b, active[wildfireIncident]);
+            WildfireIgnitions++;
+            return true;
+        }
+
+        /// <summary>검사 · 실행기용 — 이 건물에 새 사건으로 불을 붙인다. 붙였으면 참.</summary>
+        public bool IgniteForTest(Building building)
+        {
+            if (building == null || !building.CanIgnite) return false;
+            Ignite(building, OpenIncident(building, fromWildfire: false));
+            return true;
+        }
+
+        /// <summary>검사 · 실행기용 — 타는 건물의 세기를 정한다(0 이하면 끈다).</summary>
+        public void SetIntensityForTest(Building building, float intensity)
+        {
+            if (building == null || !building.IsBurning) return;
+            building.Intensity = Mathf.Min(100f, intensity);
+            if (building.Intensity <= 0f) Extinguish(building);
+        }
+
+        private BuildingIncident OpenIncident(Building origin, bool fromWildfire)
+        {
+            var incident = new BuildingIncident
+            {
+                Id = nextIncidentId++,
+                Origin = origin.Id,
+                FromWildfire = fromWildfire,
+                StartedGameMinute = ElapsedGameMinutes,
+                OriginCell = Vector2Int.FloorToInt(origin.Center),
+                AreaName = AreaNameOf(origin),
+            };
+            active.Add(incident.Id, incident);
+            IncidentStarted?.Invoke(incident);
+            return incident;
+        }
+
+        private string AreaNameOf(Building building)
+        {
+            if (city == null) return "마을";
+            Vector2 c = building.Center;
+            return CityLayout.ZoneName(city.ZoneAt(Mathf.FloorToInt(c.x), Mathf.FloorToInt(c.y)));
+        }
+
+        private void Ignite(Building building, BuildingIncident incident)
+        {
+            building.State = BuildingState.Burning;
+            building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
+            building.MinutesAtFull = 0f;
+            building.Incident = incident.Id;
+            incident.Buildings.Add(building.Id);
+            InsertSorted(burning, building.Id);
+            TotalIgnited++;
+        }
+
+        private void Extinguish(Building building)
+        {
+            building.Intensity = 0f;
+            building.MinutesAtFull = 0f;
+            building.State = BuildingState.Intact;   // 다시 탈 수 있다(무너지지 않았다)
+            burning.Remove(building.Id);
+            TotalExtinguished++;
+            if (active.TryGetValue(building.Incident, out BuildingIncident incident)) incident.ExtinguishedIds.Add(building.Id);
+            CloseIfDone(building.Incident);
+            building.Incident = -1;
+        }
+
+        private void Collapse(Building building)
+        {
+            building.Intensity = 0f;
+            building.State = BuildingState.Collapsed;
+            burning.Remove(building.Id);
+            TotalCollapsed++;
+            if (active.TryGetValue(building.Incident, out BuildingIncident incident))
+            {
+                incident.CollapsedIds.Add(building.Id);
+                incident.ExtinguishedIds.Remove(building.Id);
+            }
+            CloseIfDone(building.Incident);
+            building.Incident = -1;
+        }
+
+        private void CloseIfDone(int id)
+        {
+            if (!active.TryGetValue(id, out BuildingIncident incident)) return;
+            foreach (int b in incident.Buildings)
+                if (buildings[b].IsBurning && buildings[b].Incident == id) return;
+
+            var exposed = new HashSet<int>();
+            var involved = new HashSet<int>(incident.Buildings);
+            foreach (int b in incident.Buildings)
+                foreach (int n in buildings[b].Neighbours)
+                    if (!involved.Contains(n) && buildings[n].CanIgnite) exposed.Add(n);
+            incident.Protected = exposed.Count;
+            incident.Finished = true;
+            active.Remove(id);
+            if (wildfireIncident == id) wildfireIncident = -1;
+            IncidentFinished?.Invoke(incident);
+        }
+
+        // ── 한 틱 ─────────────────────────────────────────────────
+
+        /// <summary>새 게임 첫 불을 예약한다(본부에서 정해진 거리 안 낮은 건물 · 게임 2분).</summary>
+        public void ScheduleFirstFire(float gameMinutes) => pendingFirstFireMinutes = gameMinutes;
+
+        /// <summary>
+        /// 시뮬 한 틱. year는 동시 사건 상한을 정한다. 무작위 발화는 사계절이다. 순서: 첫 불 → 무작위 발화 → 타는 건물(세기 · 번짐 ·
+        /// 옆 초지 착화 · 무너짐). 건물 id 순서로 돌아 같은 시드면 같은 결과다.
+        /// </summary>
+        public void Tick(float dt, int year, Vector2 windDirection)
+        {
+            float minutes = dt * config.FireTimeScale / 60f;
+            if (minutes <= 0f) return;
+            ElapsedGameMinutes += minutes;
+
+            if (pendingFirstFireMinutes >= 0f && ElapsedGameMinutes >= pendingFirstFireMinutes)
+            {
+                pendingFirstFireMinutes = -1f;
+                Building first = PickFirstFire();
+                if (first != null)
+                {
+                    Ignite(first, OpenIncident(first, fromWildfire: false));
+                    RandomIgnitions++;
+                }
+            }
+
+            int cap = config.BuildingFireMaxActiveAtYear(year);
+            float mean = Mathf.Max(1f, config.BuildingFireMeanIntervalGameMinutes);
+            if (rng.NextDouble() < 1.0 - Math.Exp(-minutes / mean) && CountRandomIncidents() < cap)
+            {
+                Building pick = PickRandomBuilding();
+                if (pick != null)
+                {
+                    Ignite(pick, OpenIncident(pick, fromWildfire: false));
+                    RandomIgnitions++;
+                }
+            }
+
+            if (burning.Count == 0) return;
+            Vector2 wind = windDirection.sqrMagnitude > 1e-6f ? windDirection.normalized : Vector2.zero;
+            float growth = config.BuildingFireGrowthPerGameMinute * minutes;
+            float spreadRate = config.BuildingSpreadChancePerGameMinute;
+            float boost = config.BuildingSpreadWindBoost;
+            float vegetationRate = config.BuildingVegetationIgniteChancePerGameMinute;
+            float vegetationAt = config.BuildingVegetationIgniteIntensity;
+
+            // 이 틱에 탄 건물들의 사본을 돈다(번져서 새로 붙은 건물은 다음 틱부터 번진다).
+            int[] snapshot = burning.ToArray();
+            foreach (int id in snapshot)
+            {
+                Building b = buildings[id];
+                if (!b.IsBurning) continue;
+
+                b.Intensity = Mathf.Min(100f, b.Intensity + growth);
+                if (b.Intensity >= 100f)
+                {
+                    b.MinutesAtFull += minutes;
+                    if (b.MinutesAtFull >= config.BuildingCollapseGameMinutes) { Collapse(b); continue; }
+                }
+
+                float strength = b.Intensity * .01f;
+                foreach (int n in b.Neighbours)
+                {
+                    Building other = buildings[n];
+                    if (!other.CanIgnite) continue;
+                    Vector2 toward = other.Center - b.Center;
+                    float along = toward.sqrMagnitude > 1e-6f && wind != Vector2.zero ? Vector2.Dot(toward.normalized, wind) : 0f;
+                    float windFactor = Mathf.Max(.25f, 1f + boost * along);
+                    double chance = 1.0 - Math.Exp(-spreadRate * strength * windFactor * minutes);
+                    if (rng.NextDouble() >= chance) continue;
+                    if (active.TryGetValue(b.Incident, out BuildingIncident incident))
+                    {
+                        Ignite(other, incident);
+                        SpreadIgnitions++;
+                    }
+                }
+
+                if (b.Intensity >= vegetationAt && IgniteVegetation != null &&
+                    rng.NextDouble() < 1.0 - Math.Exp(-vegetationRate * minutes))
+                {
+                    int start = rng.Next(Math.Max(1, b.EdgeCells.Length));
+                    for (int k = 0; k < b.EdgeCells.Length; k++)
+                    {
+                        int index = b.EdgeCells[(start + k) % b.EdgeCells.Length];
+                        Cell cell = grid.GetCell(index % grid.Width, index / grid.Width);
+                        if (cell.state != CellState.Unburnt || !FireGrid.IsCellFlammable(cell) || !config.BuildingIgnites(cell.fuel)) continue;
+                        if (IgniteVegetation(new Vector2Int(index % grid.Width, index / grid.Width))) VegetationIgnitions++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        private int CountRandomIncidents()
+        {
+            int count = 0;
+            foreach (BuildingIncident incident in active.Values)
+                if (!incident.FromWildfire) count++;
+            return count;
+        }
+
+        /// <summary>붙을 수 있는 건물 하나를 고르게 뽑는다(최대 40번 다시 뽑기 — 거의 다 타거나 무너진 도시에서 멈추지 않게).</summary>
+        private Building PickRandomBuilding()
+        {
+            if (buildings.Count == 0) return null;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                Building b = buildings[rng.Next(buildings.Count)];
+                if (b.CanIgnite) return b;
+            }
+            return null;
+        }
+
+        private Building PickFirstFire()
+        {
+            float min = config.FirstBuildingFireMinCells, max = config.FirstBuildingFireMaxCells;
+            var candidates = new List<Building>();
+            foreach (Building b in buildings)
+            {
+                if (!b.CanIgnite || b.Height != BuildingHeight.Low) continue;
+                float d = Vector2.Distance(b.Center, (Vector2)headquarters + Vector2.one * .5f);
+                if (d >= min && d <= max) candidates.Add(b);
+            }
+            if (candidates.Count == 0) return PickRandomBuilding();
+            return candidates[rng.Next(candidates.Count)];
+        }
+
+        private static void InsertSorted(List<int> list, int value)
+        {
+            int at = list.BinarySearch(value);
+            if (at >= 0) return;
+            list.Insert(~at, value);
+        }
+
+    }
+}

@@ -212,7 +212,7 @@ namespace Bushfire
                     {
                         Vector2Int cell = candidate + offset;
                         Cell here = grid.GetCell(cell.x, cell.y);
-                        if (grid.IsRegionLocked(cell.x, cell.y) || here.isWater || here.fuel == config.BuildingFuel ||
+                        if (here.isWater || here.fuel == config.BuildingFuel ||
                             !FireGrid.IsCellFlammable(here))
                         {
                             usable = false;

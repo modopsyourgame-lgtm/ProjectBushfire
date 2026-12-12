@@ -73,6 +73,9 @@ namespace Bushfire.Game
             void Place(StationKind kind, int id, float anchorX, float anchorY)
             {
                 Vector2 target = new(grid.Width * anchorX, grid.Height * anchorY);
+                // 도시 지도 — 헬기장은 도시 가장자리 목표점, 활주로는 도시 밖 평지(아래 거리 조건). 숲 지도는 위 그대로.
+                CityLayout city = grid.City;
+                if (city != null && kind == StationKind.Helipad) target = city.HelipadAnchors[id - FirstAirStation];
                 FireStation best = null;
                 float nearest = float.PositiveInfinity;
                 for (int y = 5; y <= grid.Height - 5; y++)
@@ -81,6 +84,7 @@ namespace Bushfire.Game
                     var cell = new Vector2Int(x, y);
                     float distance = ((Vector2)cell - target).sqrMagnitude;
                     if (kind == StationKind.Runway && (x < grid.Width / 2) != (anchorX < .5f)) continue;
+                    if (city != null && kind == StationKind.Runway && city.DistanceFromCenter(x, y) <= city.Radius + 4f) continue;
                     if (distance >= nearest) continue;
                     var horizontal = AirBounds(cell, true, kind == StationKind.Runway);
                     var vertical = AirBounds(cell, false, kind == StationKind.Runway);

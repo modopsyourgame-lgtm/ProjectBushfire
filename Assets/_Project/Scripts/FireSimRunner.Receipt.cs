@@ -34,7 +34,7 @@ namespace Bushfire
         private bool messageArchiveOpen;
         private Vector2 archiveScroll;
 
-        private sealed class IncidentReceipt
+        private sealed partial class IncidentReceipt
         {
             private readonly MissionScore publishedScore;
             private readonly float publishedLifetimePoints;
@@ -56,8 +56,11 @@ namespace Bushfire
             /// <summary>알림 카드를 눌러 치웠다 — 보관함에는 남는다.</summary>
             public bool Dismissed;
 
-            /// <summary>수익 계수(방치 계산)를 아직 모른다 — 획득 · 순이익 · 최종 · 누적 포인트는 「계산 중」으로 보인다.</summary>
+            /// <summary>수익 계수(방치 계산)를 아직 모른다 — 획득 · 순이익 · 최종 · 누적 포인트는 「계산 중」으로 보인다. 건물 화재 영수증은 늘 확정이다.</summary>
             public bool Pending => Settlement != null && !Settlement.Confirmed;
+
+            /// <summary>순이익이 음수인가(보유 포인트에는 0으로 반영) — 산불 · 건물 공통.</summary>
+            public bool Negative => Building != null ? Building.Net < 0f : !Pending && new ScoreReceipt(Score).Negative;
 
             /// <summary>확정된 점수. 확정 전에는 읽지 말고 <see cref="DisplayScore"/>와 <see cref="Pending"/>을 쓴다.</summary>
             public MissionScore Score => Settlement != null && Settlement.Confirmed ? Settlement.Score : publishedScore;
@@ -119,6 +122,8 @@ namespace Bushfire
         /// <summary>영수증 알림 세 줄(획득 · 지출 · 순이익)의 글. 확정 전에는 지출만 숫자다 — 지출은 수익 계수와 무관하다.</summary>
         private static (string earned, string expense, string net) ReceiptLines(IncidentReceipt entry)
         {
+            if (entry.Building != null)
+                return ("+ " + BuildingPoints(entry.Building.Earned), "− " + BuildingPoints(entry.Building.Penalty), BuildingNetText(entry.Building.Net));
             if (!entry.Pending)
             {
                 var amounts = new ScoreReceipt(entry.Score);
@@ -128,7 +133,7 @@ namespace Bushfire
         }
 
         private static Color? ReceiptNetColorOf(IncidentReceipt entry) =>
-            entry.Pending ? (Color?)null : ReceiptNetColor(new ScoreReceipt(entry.Score));
+            entry.Pending ? (Color?)null : entry.Negative ? HudNetLossColor : HudNetGainColor;
 
         private void PublishIncidentReceipt()
         {
@@ -136,7 +141,7 @@ namespace Bushfire
             incidentReceipts.Add(new IncidentReceipt(this, Time.realtimeSinceStartupAsDouble + ReceiptToastSeconds));
             unreadReceipts++;
             TrimArchivedReceipts();
-            if (tutorialStep != TutorialStep.None && mission.MissionIndex == 0) tutorialFirstReceipt = true;
+            ObserveTutorialReceipt();
             ObserveTutorialFire();
         }
 
@@ -156,7 +161,7 @@ namespace Bushfire
             incidentReceipts.Clear();
             placementNotices.Clear();
             placementHighlights.Clear();
-            regionGuidance.Clear();
+            wildfireGuidance = false;
             unreadReceipts = unreadNotices = 0;
             CloseMessageArchive();
         }
@@ -179,6 +184,7 @@ namespace Bushfire
             }
             selectedReceipt = index;
             messageArchiveOpen = true;
+            ObserveTutorialReceiptOpened();
         }
 
         private int VisibleReceiptCount(double now)
@@ -298,13 +304,13 @@ namespace Bushfire
             {
                 IncidentReceipt entry = incidentReceipts[i];
                 var lines = ReceiptLines(entry);
-                if (GUILayout.Button($"화재 {entry.Number} · 순이익 {lines.net}", receiptButton))
+                if (GUILayout.Button($"{entry.ArchiveLabel} · 순이익 {lines.net}", receiptButton))
                     clicked = i;
                 if (selectedReceipt != i) continue;
                 ReceiptRow("획득 포인트", lines.earned);
                 ReceiptRow("지출", lines.expense);
                 ReceiptRow("순이익", lines.net);
-                if (!entry.Pending && new ScoreReceipt(entry.Score).Negative) ReceiptNote("보유 포인트에는 0으로 반영");
+                if (entry.Negative) ReceiptNote("보유 포인트에는 0으로 반영");
                 DrawReceiptDetails(entry);
             }
             GUILayout.EndScrollView();
@@ -437,6 +443,11 @@ namespace Bushfire
             row ??= ReceiptRow;
             note ??= ReceiptNote;
             rule ??= ReceiptRule;
+            if (entry.Building != null)
+            {
+                DrawBuildingReceiptDetails(entry.Building, row, note, rule);
+                return;
+            }
             MissionScore s = entry.DisplayScore;
             bool pending = entry.Pending;
             note(entry.Contained ? "통제 완료" : "통제 실패 (시간 초과)");

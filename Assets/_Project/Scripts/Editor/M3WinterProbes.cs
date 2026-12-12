@@ -397,7 +397,7 @@ namespace Bushfire.EditorTools
             Require(saved.version == GameSnapshot.CurrentVersion && saved.winter.burnedCells.Length == 1 && saved.winter.burnsRecoverInWinterYear == 3 &&
                 saved.winter.burnPlans.Single().elapsedWorkSeconds > 0f && saved.winter.training.Single().effectiveLevel == 1 &&
                 saved.winter.training.Single().finishesAtGameMinute == config.WinterTrainingGameMinutes && saved.winter.facilities.Count == 2,
-                "형식 6의 소각·훈련·시설 필드");
+                "현재 형식의 소각·훈련·시설 필드");
 
             string former = SaveService.DirectoryOverride;
             string folder = Path.Combine(Path.GetTempPath(), "bushfire_m3_save_" + Guid.NewGuid().ToString("N"));
@@ -406,12 +406,12 @@ namespace Bushfire.EditorTools
             {
                 SaveService.Save(saved);
                 LoadResult read = SaveService.TryLoad();
-                Require(read.Ok, "형식 6 파일 다시 읽기");
+                Require(read.Ok, "현재 형식 파일 다시 읽기");
                 using var restored = new GameSession(config, catalog, 1, stationStorage: true);
                 restored.Apply(read.Snapshot, 1);
                 Require(JsonUtility.ToJson(restored.Capture().winter) == JsonUtility.ToJson(saved.winter) &&
                     restored.Profile.Points == game.Profile.Points && restored.Profile.SpentPoints == game.Profile.SpentPoints,
-                    "형식 6 겨울 활동·포인트 왕복");
+                    "현재 형식 겨울 활동·포인트 왕복");
                 Require(restored.Units.Crews[0].PrescribedBurnWorkCell == plan[1] &&
                     restored.Units.Trucks[0].IsTraining && restored.Units.Trucks[0].TrainingWorkMultiplier == 1.1f &&
                     restored.Units.WaterPoints.Any(w => w.Cell == restored.VillageFacilities.Single(f => f.Kind == VillageFacilityKind.WaterTank).Cell),
@@ -422,12 +422,12 @@ namespace Bushfire.EditorTools
                 restored.Mission.Season.ImportState(Season.OffSeason, 2, config.WinterGameMinutes);
                 Require(restored.Advance(step) == CalendarStep.EnterFireSeason && restored.Capture().winter.burnedCells.Length == 2 &&
                     Mathf.Approximately(restored.Units.Trucks[0].TrainingWorkMultiplier, 1.2f),
-                    "형식 6에서 이어간 다음 여름의 효과");
+                    "현재 형식에서 이어간 다음 여름의 효과");
 
                 saved.version = 4;
                 string json = JsonUtility.ToJson(saved);
                 var legacy = SaveService.Parse(json[..json.LastIndexOf(",\"winter\":", StringComparison.Ordinal)] + "}");
-                Require(legacy.Ok && legacy.Snapshot.version == GameSnapshot.CurrentVersion, "형식 4에서 6으로 이전");
+                Require(legacy.Ok && legacy.Snapshot.version == GameSnapshot.CurrentVersion, "형식 4에서 현재 형식으로 이전");
                 restored.Apply(legacy.Snapshot, 1);
                 WinterPreparationState empty = restored.Capture().winter;
                 Require(empty.burnedCells.Length == 0 && empty.burnPlans.Count == 0 && empty.training.Count == 0 &&
@@ -439,7 +439,7 @@ namespace Bushfire.EditorTools
                 SaveService.DirectoryOverride = former;
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
             }
-            Debug.Log("[겨울 저장] ✔ 형식 4 이전 · 형식 6 파일 왕복 · 진행 중 소각과 훈련 재개 · 포인트");
+            Debug.Log("[겨울 저장] ✔ 형식 4 이전 · 현재 형식 파일 왕복 · 진행 중 소각과 훈련 재개 · 포인트");
         }
 
         private static void Require(bool condition, string operation)

@@ -59,7 +59,7 @@ namespace Bushfire
                     mission.ImportCheckpoint(calendar);
 
                     bool controlled = session.IgnitionSeed == seed && mission.Season.Year == 1 && profile.Points == 0f &&
-                        session.Regions == null && !grid.MeasurementMode && !config.SpotFireEnabled &&
+                        !grid.MeasurementMode && !config.SpotFireEnabled &&
                         config.RevenueTimeScaleFraction == 0f;
                     check(controlled, $"교통 {(trafficOn ? "켜기" : "끄기")} · 지도 {config.Seed}, 발화 {seed}, 1년 차, 0점");
                     if (!controlled) yield break;

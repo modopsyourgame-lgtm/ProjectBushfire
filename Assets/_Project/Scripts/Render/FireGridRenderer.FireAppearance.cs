@@ -80,7 +80,7 @@ namespace Bushfire.Render
         private float PreIgnitionAppearance(in Cell cell, int x, int y)
         {
             if (cell.state != CellState.Unburnt || !FireGrid.IsCellFlammable(cell) ||
-                cell.wetBlockSeconds > 0f || grid.IsRegionLocked(x, y)) return 0f;
+                cell.wetBlockSeconds > 0f) return 0f;
             float block = simConfig.RetardantBlockConcentration;
             if (block > 0f && cell.retardant >= block) return 0f;
             float required = grid.IgnitionEnergyOf(cell);

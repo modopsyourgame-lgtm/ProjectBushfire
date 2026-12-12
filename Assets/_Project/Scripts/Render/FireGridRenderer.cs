@@ -453,13 +453,11 @@ namespace Bushfire.Render
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
             {
                 overlayLines.Begin(ViewCamera, ViewZoomCells);
-                DrawRegionBorders();
                 DrawUnitOverlay();
             }
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
-                ShadeLockedRegions();
                 texture.SetPixels32(buffer);
                 texture.Apply(false);
             }
@@ -528,29 +526,35 @@ namespace Bushfire.Render
             bool contours = palette.DrawsNormalContour && contourMask != null;
             float snowCover = WinterBlend * palette.WinterGroundCover;
             Color32 snow = palette.WinterGroundColor;
+            BuildingFires buildings = grid.Buildings;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
                 {
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
-                    bool burning = cell.state == CellState.Burning;
+                    // 건물 화재(도시) — 타는 건물 칸은 산불 칸과 같은 불꽃 · 연기로 그린다(세기를 화선 강도 눈금으로 옮겨). 무너진 건물은 탄 색.
+                    float buildingFire = buildings != null ? buildings.FireEquivalentAt(index) : 0f;
+                    bool collapsed = buildings != null && buildingFire <= 0f && buildings.IsCollapsedCell(index);
+                    bool burning = cell.state == CellState.Burning || buildingFire > 0f;
                     bool hasFlame = burning || cell.state == CellState.Igniting;
                     bool liveFire = hasFlame || cell.state == CellState.Smouldering;
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
+                    if (collapsed) color = palette.CharColor;
+                    float peak = buildingFire > 0f ? buildingFire : cell.peakIntensity;
                     float steam = SteamAmount(index, cell);
                     bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
                     float intensity = inFireView && hasFlame
-                        ? Mathf.Max(0f, burning ? grid.CurrentIntensity(cell) : cell.peakIntensity)
+                        ? Mathf.Max(0f, burning ? (buildingFire > 0f ? buildingFire : grid.CurrentIntensity(cell)) : cell.peakIntensity)
                         : 0f;
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
                     float visibility = hasFlame || flameTransitions[index].Active || flameTransitions[index].VisibilityAtChange > 0f
                         ? FlameVisibility(index, hasFlame, now) : 0f;
-                    if (collectSmoke && hasFlame && cell.peakIntensity >= smokeThreshold && (inFireView || !showParticles) &&
+                    if (collectSmoke && hasFlame && peak >= smokeThreshold && (inFireView || !showParticles) &&
                         fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
                     {
-                        float smokeIntensity = inFireView ? intensity : burning ? grid.CurrentIntensity(cell) : cell.peakIntensity;
+                        float smokeIntensity = inFireView ? intensity : burning ? (buildingFire > 0f ? buildingFire : grid.CurrentIntensity(cell)) : cell.peakIntensity;
                         if (smokeIntensity >= smokeThreshold)
                             fireEffects.AddSmokeSource(x, y, smokeDistance, smokeIntensity / (smokeIntensity + smokeThreshold));
                     }
@@ -1073,8 +1077,10 @@ namespace Bushfire.Render
             // 항상 켜두면 화면이 붉게 뒤덮여 정보가 못 된다.
             if (units.Selected.Count > 0 || ForceDangerZone) DrawDangerZone();
 
+            // 소화전(도시 도로)은 작은 파란 점 — 소방차를 고르면 3칸으로 키워 찾기 쉽게 한다. 급수 지점 · 물탱크는 그대로 5칸.
+            bool truckSelected = units.HasTruckSelected;
             foreach (WaterPoint point in units.WaterPoints)
-                FillSquare(point.Cell, waterPointMarkerSize, Tint(palette.WaterPointColor));
+                FillSquare(point.Cell, point.IsHydrant ? (truckSelected ? 3 : 1) : waterPointMarkerSize, Tint(palette.WaterPointColor));
 
             if (units.Station != null)
             {
