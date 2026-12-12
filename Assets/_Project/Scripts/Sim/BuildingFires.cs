@@ -84,7 +84,7 @@ namespace Bushfire.Sim
     ///   소방차 살수 −6/게임분(훈련 · 업그레이드 배수, 고층 절반) · 항공 투하 한 번 −25 · 0이 되면 꺼진다
     /// 난수는 산불과 다른 흐름(<see cref="CheckpointRandom"/>) — 같은 시드면 같은 결과다.
     /// </summary>
-    public sealed class BuildingFires
+    public sealed partial class BuildingFires
     {
         private readonly FireGrid grid;
         private readonly SimConfig config;
@@ -106,6 +106,9 @@ namespace Bushfire.Sim
 
         /// <summary>달력과 무관하게 흐른 게임분(사건 시작 시각 · 첫 불 예약에 쓴다).</summary>
         public float ElapsedGameMinutes { get; private set; }
+
+        /// <summary>새 게임 첫 불이 아직 예약 중인가(게임 2분 전).</summary>
+        public bool FirstFirePending => pendingFirstFireMinutes >= 0f;
 
         /// <summary>지금까지 붙은 · 끈 · 무너진 건물(새 게임부터 누적 — 검사 · 상황 상자용).</summary>
         public int TotalIgnited { get; private set; }

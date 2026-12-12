@@ -479,6 +479,7 @@ namespace Bushfire.Game
                 mission = Mission.ExportDetails(),
                 pendingYear = Mission.LastYearSummary,
                 wildfireUnlocked = WildfireUnlocked,
+                buildings = Buildings?.ExportState() ?? new BuildingFiresState(),
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
@@ -518,6 +519,7 @@ namespace Bushfire.Game
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
                 ValidateAirBases(snapshot.profile, candidate, candidateConfig);
                 ValidateStations(snapshot.profile, candidate, candidateConfig);
+                ValidateBuildingFires(snapshot.buildings, candidate, candidateConfig);
             }
             catch
             {
@@ -557,6 +559,7 @@ namespace Bushfire.Game
             RestoreWinterPreparation(snapshot.winter);
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             RebuildBuildingFires(newGame: false);
+            if (Buildings != null && snapshot.buildings is { present: true }) Buildings.ImportState(snapshot.buildings);
             if (UsesAirBases)
             {
                 foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })

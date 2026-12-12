@@ -22,7 +22,7 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 6;
+        public const int CurrentVersion = 7;
 
         public int version = CurrentVersion;
 
@@ -42,6 +42,12 @@ namespace Bushfire.Game
 
         /// <summary>도시 화재 규칙 — 숲 산불이 열렸나(헬기나 고정익을 한 대라도 가진 적이 있다). 한 번 열리면 닫히지 않는다.</summary>
         public bool wildfireUnlocked;
+
+        /// <summary>
+        /// 건물 화재(형식 7 · 도시 화재 1단계) — 타는 · 무너진 건물, 안 끝난 사건, 난수, 대조용 높이 등급 · 소화전 자리.
+        /// 형식 6 이하(숲 지도)는 비어(<c>present</c> 거짓) 마을 건물이 전부 멀쩡한 채로 건물 불을 시작한다.
+        /// </summary>
+        public BuildingFiresState buildings = new();
 
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;

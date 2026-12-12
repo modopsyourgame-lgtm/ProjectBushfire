@@ -115,6 +115,17 @@ namespace Bushfire.Game
             return Mission.TryStartFireAt(Grid, Units, Units.Station, cell);
         }
 
+        /// <summary>
+        /// 저장한 건물 화재 상태가 다시 만든 지도에 맞는지 — 현재 게임을 바꾸기 전에 후보 지도로 대 본다(맞지 않으면 이어하기 거부).
+        /// 도시 화재 규칙이 아닌 세션(벤치 · 옛 검사)은 건물 화재를 안 붙이므로 저장된 상태를 안 읽는다.
+        /// </summary>
+        private void ValidateBuildingFires(BuildingFiresState state, FireGrid candidate, SimConfig config)
+        {
+            if (!CityFires || candidate.MeasurementMode || state is not { present: true }) return;
+            string mismatch = BuildingFires.Create(candidate, config, Vector2Int.zero, 0).StateMismatch(state);
+            if (mismatch != null) throw new InvalidOperationException(mismatch + " 원래 저장은 보존했다.");
+        }
+
         /// <summary>새 게임 · 불러오기 뒤 산불 상태를 정한다(알림 없음).</summary>
         private void RestoreWildfireGate(bool unlocked)
         {
