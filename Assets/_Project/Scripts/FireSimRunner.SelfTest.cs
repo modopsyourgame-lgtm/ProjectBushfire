@@ -382,13 +382,6 @@ namespace Bushfire
                 yield break;
             }
 
-            if (selfTestMode == "region-unlocks")
-            {
-                yield return VerifyRegionUnlocks(Check);
-                SelfTestFinish(log, ok);
-                yield break;
-            }
-
             if (selfTestMode == "station-card-orders")
             {
                 yield return VerifyStationCardOrders(Check);

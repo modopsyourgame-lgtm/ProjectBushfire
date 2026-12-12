@@ -100,8 +100,6 @@ namespace Bushfire.Sim
                 sb.Append("|sprinkler:").Append(config.SprinklerMoistureFloor);
                 foreach (int index in live.SprinklerMoistureCells) sb.Append('/').Append(index);
             }
-            if (live.RegionRestrictionKey != null)
-                sb.Append("|regions:").Append(live.RegionRestrictionKey);
             return sb.ToString();
         }
 

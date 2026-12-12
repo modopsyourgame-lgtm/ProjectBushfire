@@ -236,10 +236,9 @@ namespace Bushfire
                 if (item == null) continue;
                 int siteId = StationId(site);
                 bool bought = OwnsStationSite(site);
-                bool locked = !bought && session.IsStationRegionLocked(site);
                 bool blocked = site is { Kind: StationKind.Garage, HasGarageAccess: false };
                 int price = profile.PriceOf(item.kind);
-                string reason = bought ? "인수 완료" : locked ? "구역 잠김" : blocked ? "출입로가 없어요" :
+                string reason = bought ? "인수 완료" : blocked ? "출입로가 없어요" :
                     profile.CurrentYear < item.unlockYear ? $"{item.unlockYear}년 차에 열려요" :
                     price < 0 ? "최대 개수예요" : price > profile.Points ? $"{price - profile.Points:N0}점 모자라요" : null;
                 FireStation captured = site;

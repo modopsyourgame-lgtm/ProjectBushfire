@@ -453,13 +453,11 @@ namespace Bushfire.Render
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto())
             {
                 overlayLines.Begin(ViewCamera, ViewZoomCells);
-                DrawRegionBorders();
                 DrawUnitOverlay();
             }
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
-                ShadeLockedRegions();
                 texture.SetPixels32(buffer);
                 texture.Apply(false);
             }

@@ -82,8 +82,6 @@ namespace Bushfire
                         Color32 natural = palette.NaturalColorFor(cell.fuel);
                         color = new Color32((byte)(natural.r * .5f), (byte)(natural.g * .5f), (byte)(natural.b * .5f), 255);
                     }
-                    if (!burning && grid.IsRegionLocked(x0, y0))
-                        color = new Color32((byte)(color.r * .45f), (byte)(color.g * .45f), (byte)(color.b * .45f), 255);
                     minimapBuffer[py * MinimapPixels + px] = color;
                 }
             minimapTexture.SetPixels32(minimapBuffer);

@@ -263,8 +263,6 @@ namespace Bushfire.Game
             snapshot.ledger.levelsAtOpen ??= new System.Collections.Generic.List<LevelEntry>();
 
             Migrate(snapshot);
-            if (!GameSnapshot.IsValidOpenedRegionMask(snapshot.openedRegionMask))
-                return new LoadResult(LoadStatus.Corrupt, null, "저장된 구역 해금 상태가 비정상이다.");
             if (snapshot.pendingYear != null)
             {
                 // JsonUtility는 null인 일반 클래스를 기본값 객체로 되살릴 수 있다. 연차 0은 '미확인 결과 없음'이다.
@@ -347,7 +345,7 @@ namespace Bushfire.Game
             snapshot.winter.facilities ??= new();
             if (snapshot.version < 6)
             {
-                snapshot.openedRegionMask = 0;
+                // 형식 6의 구역 해금 값(openedRegionMask)은 2026-12-12 구역 잠금을 없애며 안 읽는다 — JSON에 있어도 버린다.
                 if (snapshot.calendar.season == (int)Season.OffSeason)
                 {
                     // Keep the relative progress of winter (480 → 160) and training (240 → 80).

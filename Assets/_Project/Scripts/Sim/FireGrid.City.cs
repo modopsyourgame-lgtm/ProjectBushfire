@@ -36,6 +36,12 @@ namespace Bushfire.Sim
 
         private Vector2 CityCenter => new(Width * .5f, Height * .5f);
 
+        /// <summary>
+        /// 자연 발화(산불)는 숲에서만 — 도시 지도면 도시 반지름 안은 후보에서 빠진다. 숲 지도(벤치 · 옛 저장)는 아무것도 안 뺀다
+        /// (난수 흐름이 그대로다 — 후보를 고르는 저수지 표집은 건너뛴 칸에서 난수를 안 뽑는다).
+        /// </summary>
+        private bool ExcludedFromNaturalIgnition(int x, int y) => City != null && City.InCity(x, y);
+
         /// <summary>도시 안을 평평하게 — 도시 평균 고도로 끌어당기고 바깥 <c>cityFlattenBlendCells</c> 폭에서 원래 고도로 돌아간다.</summary>
         private void FlattenCity()
         {

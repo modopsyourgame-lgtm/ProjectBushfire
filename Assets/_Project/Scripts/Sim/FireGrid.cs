@@ -12,22 +12,6 @@ namespace Bushfire.Sim
     {
         private readonly SimConfig config;
         private readonly Cell[] cells;
-        private bool[] regionLockedCells;
-        private string regionRestrictionKey;
-
-        internal string RegionRestrictionKey => MeasurementMode ? null : regionRestrictionKey;
-
-        // The session replaces this mask on unlock. Shadow workers keep an immutable ignition-time mask.
-        internal void BindRegionRestrictions(bool[] lockedCells, string restrictionKey)
-        {
-            regionLockedCells = lockedCells;
-            regionRestrictionKey = restrictionKey;
-        }
-
-        public bool IsRegionLocked(int x, int y) => regionLockedCells != null && !MeasurementMode &&
-            InBounds(x, y) && regionLockedCells[y * Width + x];
-
-        private bool IsRegionLocked(int index) => regionLockedCells != null && !MeasurementMode && regionLockedCells[index];
 
         /// <summary>지킨 면적 BFS의 작업 버퍼. 정산 때만 쓰므로 재사용한다.</summary>
         private int[] bandDistance;
@@ -681,7 +665,7 @@ namespace Bushfire.Sim
                 for (int x = candidateBounds.xMin; x < candidateBounds.xMax; x++)
                 {
                     int index = y * Width + x;
-                    if (IsRegionLocked(index)) continue;
+                    if (ExcludedFromNaturalIgnition(x, y)) continue;
                     ref readonly Cell candidate = ref cells[index];
                     if (candidate.state != CellState.Unburnt || !IsCellFlammable(candidate)) continue;
 
@@ -1509,7 +1493,6 @@ namespace Bushfire.Sim
                     ApplyPrescribedBurnFuel();
                 }
                 sprinklerMoistureCells = terrain.sprinklerMoistureCells;
-                BindRegionRestrictions(terrain.regionLockedCells, terrain.regionRestrictionKey);
                 MaintainSprinklerMoisture();
             }
             dirty = true;
@@ -3231,7 +3214,7 @@ namespace Bushfire.Sim
             if (!InBounds(x, y)) return false;
 
             int i = y * Width + x;
-            if (cells[i].state != CellState.Unburnt || IsRegionLocked(i)) return false;
+            if (cells[i].state != CellState.Unburnt) return false;
             if (!IsCellFlammable(cells[i])) return false;
 
             cells[i].heat = cells[i].fuel.IgnitionEnergy;
@@ -3322,7 +3305,7 @@ namespace Bushfire.Sim
                             if (nx < 0 || nx >= Width) continue;
 
                             int n = ny * Width + nx;
-                            if (cells[n].state != CellState.Unburnt || IsRegionLocked(n)) continue;
+                            if (cells[n].state != CellState.Unburnt) continue;
                             if (!IsCellFlammable(cells[n])) continue;
 
                             int direction = (oy + 1) * 3 + (ox + 1);
@@ -3461,7 +3444,7 @@ namespace Bushfire.Sim
                                            || cell.wetBlockSeconds > 0f;
 
                             if (!sealed_ && IsCellFlammable(cell)
-                                && cell.heat >= IgnitionEnergyOf(cell) && !IsRegionLocked(i))
+                                && cell.heat >= IgnitionEnergyOf(cell))
                             {
                                 cell.state = CellState.Igniting;
                                 RecordIgnition(x, y, i);

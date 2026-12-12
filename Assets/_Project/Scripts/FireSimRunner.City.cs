@@ -10,7 +10,9 @@ namespace Bushfire
     /// </summary>
     public partial class FireSimRunner
     {
-        private bool CityFiresMode => performanceLabel == null &&
-            (selfTestMode == null || selfTestMode.StartsWith("city-"));
+        private bool CityFiresMode => performanceLabel == null && (selfTestMode == null || IsCitySelfTest);
+
+        /// <summary>도시 화재 자체 검사(<c>-m1selftest city-…</c>) — 보통 실행과 같은 규칙 · 화면으로 돈다.</summary>
+        private bool IsCitySelfTest => selfTestMode != null && selfTestMode.StartsWith("city-", System.StringComparison.Ordinal);
     }
 }

@@ -45,7 +45,7 @@ namespace Bushfire
         private bool TutorialSystemsEnabled => selfTestMode == null || selfTestMode is "m3-tutorial" or "m3-shots" or "winter-guide";
         private bool TutorialIgnitionAlert => tutorialStep == TutorialStep.FireLocation && mission.MissionIndex == 0;
         private bool GuidanceVisible => UsesFieldHud && !ShellBlocksGame &&
-            (selfTestMode is "region-unlocks" or "ui-shots" or "ui-layout" || (TutorialSystemsEnabled && selfTestMode != "m3-shots"));
+            (selfTestMode is "ui-shots" or "ui-layout" || IsCitySelfTest || (TutorialSystemsEnabled && selfTestMode != "m3-shots"));
         private bool TutorialStepVisible => tutorialStep switch
         {
             TutorialStep.FireLocation => mission.Phase == MissionPhase.Active && mission.MissionIndex == 0,

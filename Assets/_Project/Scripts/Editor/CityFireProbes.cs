@@ -93,7 +93,7 @@ namespace Bushfire.EditorTools
             finally { UnityEngine.Object.DestroyImmediate(other); }
 
             // 기지 후보 — 본부는 도시 안, 차고는 주택가, 헬기장은 도시 가장자리, 활주로는 도시 밖.
-            using (var session = new GameSession(config, catalog, 671, stationStorage: true, airBases: true, regionUnlocks: false, cityFires: true))
+            using (var session = new GameSession(config, catalog, 671, stationStorage: true, airBases: true, cityFires: true))
             {
                 float hq = layout.DistanceFromCenter(session.Units.Station.Cell.x, session.Units.Station.Cell.y);
                 var garages = session.GarageSites;
@@ -144,6 +144,69 @@ namespace Bushfire.EditorTools
         {
             public bool Equals(BuildingPlan a, BuildingPlan b) => a.Footprint.Equals(b.Footprint) && a.Height == b.Height;
             public int GetHashCode(BuildingPlan p) => p.Footprint.GetHashCode() ^ (int)p.Height;
+        }
+
+        // ── ② 구역 잠금 없음 ───────────────────────────────────────
+
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe No Region Locks")]
+        public static void RunNoRegions() => Run("구역 잠금 없음", CheckNoRegions);
+
+        private static bool CheckNoRegions(StringBuilder report)
+        {
+            var config = AssetDatabase.LoadAssetAtPath<SimConfig>(ConfigPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
+            bool ok = true;
+
+            // 구조 — 구역 API가 코드에서 사라졌다(바뀌기 전 코드에서는 이 검사가 ✘다: GameSession.IsRegionLocked · FireGrid.IsRegionLocked가 있었다).
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            string[] leftovers = new[] { typeof(GameSession), typeof(FireGrid), typeof(UnitManager), typeof(FireSimRunner) }
+                .SelectMany(type => type.GetMembers(all).Where(m => m.Name.Contains("RegionLock") || m.Name.Contains("RegionUnlock") ||
+                    m.Name == "Regions" || m.Name == "OpenRegionMask").Select(m => $"{type.Name}.{m.Name}"))
+                .Distinct().ToArray();
+            ok &= Expect(report, leftovers.Length == 0, "구역 잠금 코드가 없다" + (leftovers.Length > 0 ? " — 남음: " + string.Join(", ", leftovers) : ""));
+            ok &= Expect(report, Type.GetType("Bushfire.Game.RegionLayout, Assembly-CSharp") == null, "구역 배치(RegionLayout) 형식이 없다");
+
+            using var session = new GameSession(config, catalog, 671, stationStorage: true, airBases: true, cityFires: true);
+            session.Grid.Quiet = true;
+            FireGrid grid = session.Grid;
+            FireTruck truck = session.Units.Trucks[0];
+
+            // 지도 네 귀퉁이 · 가장자리 가운데 · 도시 한가운데 — 어디든 명령이 받아진다.
+            var points = new[]
+            {
+                new Vector2Int(6, 6), new Vector2Int(grid.Width - 7, 6), new Vector2Int(6, grid.Height - 7),
+                new Vector2Int(grid.Width - 7, grid.Height - 7), new Vector2Int(grid.Width / 2, 4), new Vector2Int(grid.Width / 2 + 3, grid.Height / 2 + 3),
+            };
+            int accepted = 0;
+            foreach (Vector2Int point in points)
+            {
+                session.Units.SelectOnly(truck);
+                string message = session.Units.CommandAt(grid, point, useRoads: true);
+                bool good = !string.IsNullOrEmpty(message) && !message.Contains("잠긴");
+                if (good) accepted++;
+                else report.AppendLine($"    {point}: {message ?? "(응답 없음)"}");
+            }
+            ok &= Expect(report, accepted == points.Length, $"지도 어디든 소방차 명령을 받는다 ({accepted}/{points.Length})");
+
+            // 기지 인수 — 차고 후보 넷 · 항공 기지 후보 다섯 모두 인수된다(구역 잠김 거부 없음).
+            session.Profile.Earn(5_000_000f);
+            int garages = 0;
+            foreach (FireStation site in session.GarageSites)
+                if (session.TryBuyGarage(site.Cell, out string why, allowDuringSeason: true)) garages++;
+                else report.AppendLine($"    차고 {site.Cell}: {why}");
+            ok &= Expect(report, garages == session.GarageSites.Count && garages == 4, $"차고 후보 {garages}/{session.GarageSites.Count} 인수");
+
+            var buyAir = typeof(GameSession).GetMethod("TryBuyAirStation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            int air = 0;
+            foreach (FireStation site in session.AirSites)
+            {
+                var args = new object[] { site.AirStationId, null };
+                if ((bool)buyAir.Invoke(session, args)) air++;
+                else report.AppendLine($"    {site.AirStationName}: {args[1]}");
+            }
+            ok &= Expect(report, air == session.AirSites.Count && air > 0, $"항공 기지 후보 {air}/{session.AirSites.Count} 인수");
+            return ok;
         }
 
         // ── 공통 ──────────────────────────────────────────────────

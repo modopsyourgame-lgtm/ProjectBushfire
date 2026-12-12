@@ -639,10 +639,6 @@ namespace Bushfire.EditorTools
                 ["Units"] = "대원 소각 계획은 winter.burnPlans에 저장한다. 나머지 편성은 프로필과 지도에서 다시 만든다",
                 ["training"] = "저장: winter.training",
                 ["villageFacilities"] = "저장: winter.facilities",
-                ["regionUnlocks"] = "비저장: 게임 러너에서 켜는 구역 규칙",
-                ["regionLayout"] = "비저장: 지도와 기지 위치로부터 재생성",
-                ["openRegionMask"] = "저장: openedRegionMask",
-                ["RegionUnlocked"] = "비저장: 구역 해금 알림 이벤트",
                 ["IgnitionSeed"] = "저장: calendar.ignitionSeed",
                 ["Checkpoint"] = "비저장: 이벤트",
                 ["FleetPlaced"] = "비저장: 이벤트(새 장비 배치 알림)",
@@ -889,7 +885,6 @@ namespace Bushfire.EditorTools
             ok &= Control(report, "방화선 하나 누락", want, baseSnap, s => { if (s.firebreaks.Length > 0) { var t = new int[s.firebreaks.Length - 1]; Array.Copy(s.firebreaks, 1, t, 0, t.Length); s.firebreaks = t; } }, config, catalog);
             ok &= Control(report, "연차 +1", want, baseSnap, s => s.calendar.year += 1, config, catalog);
             ok &= Control(report, "계절 경과분 +1", want, baseSnap, s => s.calendar.clockGameMinutes += 1f, config, catalog);
-            ok &= Control(report, "열린 구역 변경", want, baseSnap, s => s.openedRegionMask = 3, config, catalog);
             ok &= Control(report, "장부 판 수 +1", want, baseSnap, s => s.ledger.fires += 1, config, catalog);
             ok &= Control(report, "장부 연초 레벨 누락", want, baseSnap, s => s.ledger.levelsAtOpen.Clear(), config, catalog, expectDiff: baseSnap.ledger.levelsAtOpen.Count > 0);
             ok &= Control(report, "단계 경과초 +0.1", want, baseSnap, s => s.calendar.phaseClock += 0.1f, config, catalog);

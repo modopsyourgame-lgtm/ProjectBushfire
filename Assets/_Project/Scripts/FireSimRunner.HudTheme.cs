@@ -181,8 +181,9 @@ namespace Bushfire
             public string Text;
             public int Station;
             public bool IsTip => Station < 0;
-            public bool RegionUnlocked;
-            public bool IsHidden => IsTip && !RegionUnlocked && UserSettings.Current.disableTips;
+            /// <summary>팁 끄기와 무관하게 보이는 안내(산불 시작).</summary>
+            public bool Essential;
+            public bool IsHidden => IsTip && !Essential && UserSettings.Current.disableTips;
             public double VisibleUntil;
             public bool Read;
         }

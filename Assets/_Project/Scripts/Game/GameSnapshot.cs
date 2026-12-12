@@ -40,12 +40,6 @@ namespace Bushfire.Game
         public MissionCheckpointState mission = new();
         public YearSummary pendingYear;
 
-        /// <summary>열린 구역의 비트 집합. 0은 기록이 없어 보유 편성으로 처음 계산한다는 뜻이다.</summary>
-        public int openedRegionMask;
-
-        internal static bool IsValidOpenedRegionMask(int mask) =>
-            mask == 0 || ((mask & 1) != 0 && (mask & ~RegionLayout.AllOpenMask) == 0);
-
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
 
