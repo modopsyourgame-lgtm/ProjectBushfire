@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using Bushfire.Diagnostics;
+using Bushfire.Sim;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Bushfire.Render
+{
+    /// <summary>
+    /// 상자 건물(도시 화재 후속 · 2026-12-14) — 건물마다 바닥 칸 모양 그대로 세운 단순한 상자. 나중에 Meshy 모델로 바꿔 끼울 자리라
+    /// 높이 등급마다 프리팹 하나(Resources/Buildings/Building_Low · _High · _SuperTall · _Rubble)의 메시를 쓴다 — 메시 경계를
+    /// 바닥 사각형 × 높이에 맞춰 늘이므로 어떤 모델이든 그 자리에 맞는다.
+    ///   높이(임시) 낮음 8m · 고층 40m · 초고층 120m · 무너진 잔해 2m — 지형 과장(F5)과 무관한 실제 높이(바닥만 지형 표면을 따른다).
+    ///   색(임시 · 파랑 계열 안 씀) 주택 밝은 베이지 · 상가 밝은 회색 · 도심 큰 건물 중간 회색 · 잔해 진한 회색. 지붕은 벽보다 조금 어둡게.
+    ///   타는 건물은 벽이 탄 정도(세기 · 세기 100에 머문 분)에 따라 어두워진다.
+    ///   고층 · 초고층이 고른 장비 · 커서 근처 · 그 뒤의 타는 건물을 가리면 반투명(나무 가림과 같은 판정 · 같은 투명 재질).
+    /// 인스턴싱으로 묶어 그린다(재질 묶음마다 1,023개씩 한 번).
+    /// </summary>
+    public sealed class BuildingBoxes
+    {
+        public enum Look { House = 0, Shop = 1, Downtown = 2, Rubble = 3 }
+
+        /// <summary>타는 벽 어두움 단계 수(재질 묶음 수를 정한다).</summary>
+        public const int DarkSteps = 8;
+
+        /// <summary>세기 막대 — 화면의 건물 폭만큼(최소 60px) · 두께 8px.</summary>
+        public const float MinBarWidthPixels = 60f, BarThicknessPixels = 8f;
+        public static float BarWidthPixels(float projectedBuildingWidth) => Mathf.Max(MinBarWidthPixels, projectedBuildingWidth);
+
+        /// <summary>커서 둘레 가림 판정 사각형의 반 변(화면 px).</summary>
+        public const float CursorHalfPixels = 40f;
+
+        private const int BatchSize = 1023;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly string[] PrefabNames = { "Building_Low", "Building_High", "Building_SuperTall", "Building_Rubble" };
+
+        private readonly Mesh[] meshes = new Mesh[4];
+        private Material template, fadeTemplate;
+        private readonly Dictionary<int, Material> materials = new();
+        private readonly Dictionary<int, List<Matrix4x4>> batches = new();
+        private readonly List<int> batchKeys = new();
+        private Matrix4x4[] buffer = new Matrix4x4[BatchSize];
+        private readonly HashSet<int> faded = new();
+        private readonly List<TreeScatter.OcclusionTarget> targets = new();
+        private FirePalette palette;
+        private SimConfig config;
+
+        /// <summary>그리기를 켜고 끈다(성능 비교 · 검사용).</summary>
+        public bool Enabled { get; set; } = true;
+        public bool Bound => template != null && meshes[0] != null;
+
+        public int DrawnBuildings { get; private set; }
+        public int DrawCalls { get; private set; }
+        public int FadedBuildings => faded.Count;
+        public IReadOnlyCollection<int> FadedIds => faded;
+
+        public void Bind(FirePalette firePalette, SimConfig simConfig)
+        {
+            Release();
+            palette = firePalette;
+            config = simConfig;
+            for (int i = 0; i < PrefabNames.Length; i++)
+            {
+                GameObject prefab = Resources.Load<GameObject>("Buildings/" + PrefabNames[i]);
+                if (prefab == null) continue;
+                meshes[i] = prefab.GetComponent<MeshFilter>()?.sharedMesh;
+                template ??= prefab.GetComponent<MeshRenderer>()?.sharedMaterial;
+            }
+            fadeTemplate = Resources.Load<Material>("TreeOcclusionFade");
+            if (!Bound) Debug.LogWarning("[상자 건물] Resources/Buildings 프리팹이 없다 — 건물 상자를 안 그린다(Tools > ProjectBushfire > City Fire > Create Building Box Assets).");
+        }
+
+        public void Release()
+        {
+            foreach (Material material in materials.Values)
+                if (material != null) UnityEngine.Object.Destroy(material);
+            materials.Clear();
+            batches.Clear();
+            batchKeys.Clear();
+            faded.Clear();
+        }
+
+        // ── 규칙(검사가 화면 없이 부른다) ───────────────────────────────
+
+        /// <summary>상자 높이(m) — 높이 등급 · 무너지면 잔해 높이. 지형 과장과 무관하다.</summary>
+        public static float HeightMeters(Building building, SimConfig config) =>
+            building.State == BuildingState.Collapsed ? config.BuildingRubbleHeightMeters : config.BuildingBoxHeightMeters(building.Height);
+
+        /// <summary>겉모습 — 주택(주택가 낮은 건물) · 상가(도심 낮은 건물 · 주택가 고층) · 도심 큰 건물(도심 고층 · 초고층) · 잔해.</summary>
+        public static Look LookOf(Building building, CityLayout city)
+        {
+            if (building.State == BuildingState.Collapsed) return Look.Rubble;
+            bool downtown = city != null && city.ZoneAt(Mathf.FloorToInt(building.Center.x), Mathf.FloorToInt(building.Center.y)) == CityZone.Downtown;
+            if (building.Height == BuildingHeight.Low) return downtown ? Look.Shop : Look.House;
+            return downtown ? Look.Downtown : Look.Shop;
+        }
+
+        /// <summary>벽이 탄 정도(0~1) — 세기와 세기 100에 머문 분의 평균. 타지 않으면 0.</summary>
+        public static float Scorch(Building building, SimConfig config) =>
+            building.IsBurning
+                ? Mathf.Clamp01(.5f * building.Intensity / 100f + .5f * building.MinutesAtFull / config.BuildingCollapseGameMinutes)
+                : 0f;
+
+        public static int DarkStepOf(Building building, SimConfig config) =>
+            Mathf.Clamp(Mathf.RoundToInt(Scorch(building, config) * DarkSteps), 0, DarkSteps);
+
+        /// <summary>
+        /// 지형 좌표계(격자 칸 × 칸 크기 · 높이 m)에서 상자 행렬 — 바닥 사각형 그대로, 바닥은 baseY(지형 표면), 높이는 실제 m.
+        /// 메시 경계를 그 상자에 맞춰 늘인다(어떤 메시든 바닥 가운데 · 바닥면이 맞는다).
+        /// </summary>
+        public static Matrix4x4 LocalMatrix(RectInt footprint, float baseY, float heightMeters, float cellSize, Bounds mesh)
+        {
+            Vector3 size = new(footprint.width * cellSize, heightMeters, footprint.height * cellSize);
+            Vector3 center = new((footprint.xMin + footprint.width * .5f) * cellSize, baseY, (footprint.yMin + footprint.height * .5f) * cellSize);
+            Vector3 meshSize = new(Mathf.Max(1e-4f, mesh.size.x), Mathf.Max(1e-4f, mesh.size.y), Mathf.Max(1e-4f, mesh.size.z));
+            Vector3 scale = new(size.x / meshSize.x, size.y / meshSize.y, size.z / meshSize.z);
+            Vector3 pivot = new(mesh.center.x, mesh.min.y, mesh.center.z);
+            return Matrix4x4.TRS(center, Quaternion.identity, scale) * Matrix4x4.Translate(-pivot);
+        }
+
+        /// <summary>화면 사각형 · 가까운 깊이가 가림 대상 앞을 덮나(나무 가림과 같은 규칙 — 겹치고 앞에 있다).</summary>
+        public static bool Occludes(Rect building, float buildingNear, TreeScatter.OcclusionTarget target) =>
+            building.Overlaps(target.Pixels) && buildingNear < target.Depth;
+
+        /// <summary>
+        /// 가림 대상을 덮는 고층 · 초고층(타는 건물 자신은 빼고 — 자기 앞을 가리지 않는다). project가 건물의 화면 사각형과 깊이를 준다.
+        /// </summary>
+        public static void CollectFaded(IReadOnlyList<Building> all, Func<Building, (bool ok, Rect rect, float near, float far)> project,
+                                        IReadOnlyList<TreeScatter.OcclusionTarget> targets, HashSet<int> output)
+        {
+            output.Clear();
+            if (targets == null || targets.Count == 0) return;
+            foreach (Building b in all)
+            {
+                if (b.Height == BuildingHeight.Low || b.State == BuildingState.Collapsed) continue;
+                var p = project(b);
+                if (!p.ok) continue;
+                foreach (TreeScatter.OcclusionTarget target in targets)
+                    if (Occludes(p.rect, p.near, target)) { output.Add(b.Id); break; }
+            }
+        }
+
+        // ── 그리기 ────────────────────────────────────────────────────
+
+        /// <summary>
+        /// 상자를 그린다. unitTargets = 고른 장비 화면 사각형(나무 가림이 만든 것), cursor = 커서(없으면 null).
+        /// 타는 건물 화면 사각형은 여기서 더한다.
+        /// </summary>
+        public void Draw(Camera camera, int layer, Transform terrain, BuildingFires fires, CityLayout city,
+                         Func<float, float, float> surfaceAt, IReadOnlyList<TreeScatter.OcclusionTarget> unitTargets, Vector2? cursor)
+        {
+            DrawnBuildings = 0;
+            DrawCalls = 0;
+            faded.Clear();
+            if (!Enabled || !Bound || fires == null || camera == null || config == null || palette == null) return;
+            using var timing = LongFrameRecorder.Measure(LongFrameSection.Buildings);
+            float cell = config.CellSizeMeters;
+            Matrix4x4 toWorld = terrain != null ? terrain.localToWorldMatrix : Matrix4x4.identity;
+
+            (bool ok, Rect rect, float near, float far) Project(Building b)
+            {
+                Mesh mesh = meshes[(int)b.Height];
+                Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), HeightMeters(b, config), cell, mesh.bounds);
+                bool ok = TreeScatter.TryProjectBounds(camera, mesh.bounds, m, out Rect rect, out float near, out float far);
+                return (ok, rect, near, far);
+            }
+
+            targets.Clear();
+            if (unitTargets != null) targets.AddRange(unitTargets);
+            if (cursor is Vector2 pointer)
+                targets.Add(new TreeScatter.OcclusionTarget(new Rect(pointer.x - CursorHalfPixels, pointer.y - CursorHalfPixels,
+                    CursorHalfPixels * 2f, CursorHalfPixels * 2f), float.PositiveInfinity));
+            if (fires.BurningCount > 0)
+                foreach (Building b in fires.All)
+                    if (b.IsBurning && Project(b) is { ok: true } p) targets.Add(new TreeScatter.OcclusionTarget(p.rect, p.far));
+            CollectFaded(fires.All, b => b.IsBurning ? default : Project(b), targets, faded);
+
+            foreach (List<Matrix4x4> list in batches.Values) list.Clear();
+            batchKeys.Clear();
+            foreach (Building b in fires.All)
+            {
+                int meshIndex = b.State == BuildingState.Collapsed ? 3 : (int)b.Height;
+                Mesh mesh = meshes[meshIndex] ?? meshes[0];
+                Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), HeightMeters(b, config), cell, mesh.bounds);
+                int key = (((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkStepOf(b, config)) * 2 + (faded.Contains(b.Id) ? 1 : 0);
+                if (!batches.TryGetValue(key, out List<Matrix4x4> list)) batches.Add(key, list = new List<Matrix4x4>());
+                if (list.Count == 0) batchKeys.Add(key);
+                list.Add(m);
+                DrawnBuildings++;
+            }
+
+            foreach (int key in batchKeys)
+            {
+                int fade = key % 2, rest = key / 2;
+                int dark = rest % (DarkSteps + 1); rest /= DarkSteps + 1;
+                int look = rest % 4, meshIndex = rest / 4;
+                Mesh mesh = meshes[meshIndex] ?? meshes[0];
+                List<Matrix4x4> list = batches[key];
+                for (int sub = 0; sub < Mathf.Min(2, mesh.subMeshCount); sub++)
+                {
+                    Material material = MaterialFor((Look)look, dark, sub == 1, fade == 1);
+                    var parameters = new RenderParams(material)
+                    {
+                        layer = layer,
+                        shadowCastingMode = fade == 1 ? ShadowCastingMode.Off : ShadowCastingMode.On,
+                        receiveShadows = true,
+                        worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e6f),
+                    };
+                    for (int offset = 0; offset < list.Count; offset += BatchSize)
+                    {
+                        int count = Mathf.Min(BatchSize, list.Count - offset);
+                        list.CopyTo(offset, buffer, 0, count);
+                        Graphics.RenderMeshInstanced(parameters, mesh, sub, buffer, count);
+                        DrawCalls++;
+                    }
+                }
+            }
+        }
+
+        private Material MaterialFor(Look look, int dark, bool roof, bool fade)
+        {
+            int key = (((int)look * (DarkSteps + 1) + dark) * 2 + (roof ? 1 : 0)) * 2 + (fade ? 1 : 0);
+            if (materials.TryGetValue(key, out Material material) && material != null) return material;
+            Color color = palette.BuildingColor(look);
+            if (roof) color *= palette.BuildingRoofShade;
+            color = Color.Lerp(color, color * palette.BuildingScorchShade, dark / (float)DarkSteps);
+            color.a = fade ? palette.BuildingOccludedOpacity : 1f;
+            Material source = fade && fadeTemplate != null ? fadeTemplate : template;
+            material = new Material(source) { name = $"Building {look} {(roof ? "Roof" : "Wall")} {dark}{(fade ? " Fade" : "")}", enableInstancing = true };
+            material.SetColor(BaseColorId, color);
+            materials[key] = material;
+            return material;
+        }
+    }
+}

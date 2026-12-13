@@ -354,3 +354,7 @@ MonoBehaviour:
   buildingExtinguishPoints: 300
   buildingCollapsePenalty: 500
   waterSourceShowRadiusCells: 30
+  buildingBoxHeightLowMeters: 8
+  buildingBoxHeightHighMeters: 40
+  buildingBoxHeightSuperTallMeters: 120
+  buildingRubbleHeightMeters: 2

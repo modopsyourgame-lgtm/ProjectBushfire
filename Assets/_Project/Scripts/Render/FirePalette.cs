@@ -327,6 +327,18 @@ namespace Bushfire.Render
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
         [Tooltip("물을 싣는 장비를 골랐을 때 가장 가까운 물 공급원의 진한 테두리(2026-12-14). 물 색(파랑) 계열을 더 어둡게.")]
         [SerializeField] private Color waterSourceNearest = new Color(0.02f, 0.18f, 0.48f);
+
+        [Header("상자 건물 (임시 · 2026-12-14 — 파랑 계열은 안 쓴다. 파랑은 물 · 내 장비)")]
+        [SerializeField] private Color buildingHouse = new Color(0.90f, 0.82f, 0.66f);
+        [SerializeField] private Color buildingShop = new Color(0.80f, 0.80f, 0.78f);
+        [SerializeField] private Color buildingDowntown = new Color(0.56f, 0.56f, 0.55f);
+        [SerializeField] private Color buildingRubble = new Color(0.22f, 0.21f, 0.20f);
+        [Tooltip("지붕을 벽보다 이만큼 어둡게(곱).")]
+        [Range(0f, 1f)] [SerializeField] private float buildingRoofShade = 0.82f;
+        [Tooltip("가장 많이 탄 벽의 밝기(곱) — 탄 정도에 따라 1에서 이 값으로 내려간다.")]
+        [Range(0f, 1f)] [SerializeField] private float buildingScorchShade = 0.30f;
+        [Tooltip("고른 장비 · 커서 · 타는 건물을 가리는 고층 · 초고층의 불투명도.")]
+        [Range(0f, 1f)] [SerializeField] private float buildingOccludedOpacity = 0.22f;
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
         [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
 
@@ -424,6 +436,18 @@ namespace Bushfire.Render
         public Color32 CrewHelmetColor => crewHelmet;
         public Color32 WaterPointColor => waterPoint;
         public Color32 WaterSourceNearestColor => waterSourceNearest;
+        public float BuildingRoofShade => buildingRoofShade;
+        public float BuildingScorchShade => buildingScorchShade;
+        public float BuildingOccludedOpacity => buildingOccludedOpacity;
+
+        /// <summary>상자 건물 겉모습의 벽 색.</summary>
+        public Color BuildingColor(BuildingBoxes.Look look) => look switch
+        {
+            BuildingBoxes.Look.Shop => buildingShop,
+            BuildingBoxes.Look.Downtown => buildingDowntown,
+            BuildingBoxes.Look.Rubble => buildingRubble,
+            _ => buildingHouse,
+        };
         public Color32 FireStationColor => fireStation;
 
         /// <summary>소방서 테두리. 소방차 색을 빌려 쓰던 것을 뗐다 — 왜 남색인지는 필드 툴팁에.</summary>

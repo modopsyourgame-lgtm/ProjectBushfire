@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Bushfire.Game;
+using Bushfire.Render;
 using Bushfire.Sim;
 using UnityEngine;
 
@@ -9,49 +10,118 @@ namespace Bushfire
 {
     /// <summary>
     /// 건물 화재의 러너 쪽(도시 화재 1단계 · 2026-12-12) — 지도 위 세기 막대 · 알림(「건물 화재 · 도심」) · 정산 영수증(끈 · 지킨 · 무너진 건물).
-    /// 불꽃 · 연기는 렌더러가 산불과 같은 그리기로, 무너진 건물은 탄 색으로, 미니맵은 빨간 점으로 그린다. 새 모델 · 이펙트는 2단계다.
+    /// 불꽃 · 연기는 렌더러가 산불과 같은 그리기로 상자 건물 지붕 위에, 건물은 상자(BuildingBoxes · 2026-12-14), 미니맵은 빨간 점으로 그린다.
     /// docs/CITY_FIRE.md
     /// </summary>
     public partial class FireSimRunner
     {
-        /// <summary>건물 위 막대가 뜨는 높이(m) — 낮은 건물 · 고층. 초고층은 1단계에서 불이 안 난다.</summary>
-        private const float BuildingBarLiftLow = 14f, BuildingBarLiftHigh = 34f;
+        /// <summary>막대가 지붕 위로 뜨는 틈(m). 상자를 안 그릴 때(분석 화면)는 땅 위 이만큼.</summary>
+        private const float BuildingBarGapMeters = 6f;
 
-        /// <summary>지금 화면에 그린 세기 막대 수(검사용).</summary>
+        /// <summary>먼 줌(장비 아이콘이 보일 때) 타는 건물 아이콘 크기(px).</summary>
+        private const float BuildingFireIconSize = 22f;
+
+        private Texture2D buildingFireIcon;
+
+        /// <summary>지금 화면에 그린 세기 막대 수 · 불 아이콘 수 · 가장 좁은 막대 폭(검사용).</summary>
         internal int DrawnBuildingFireBars { get; private set; }
+        internal int DrawnBuildingFireIcons { get; private set; }
+        internal float NarrowestBuildingFireBar { get; private set; }
 
         /// <summary>
-        /// 타는 건물 위에 작은 빨간 막대 — 채운 길이가 불 세기(0~100)다. 화면 픽셀 그대로 그린다(지도 위 이름표와 같다).
-        /// 화면 밖 · 카메라 뒤는 건너뛴다.
+        /// 타는 건물 위 세기 막대(2026-12-14) — 지붕 위에 건물 폭만큼(최소 60px) · 두께 8px · 빨강, 옆에 「불 세기 n」. 화면 픽셀로 그려
+        /// 늘 카메라를 보고 다른 물체에 안 가린다. 먼 줌(장비 아이콘이 보이는 줌)에서는 빨간 불 아이콘 하나. 화면 밖 · 카메라 뒤는 건너뛴다.
         /// </summary>
         private void DrawBuildingFireBars()
         {
-            if (Event.current.type == EventType.Repaint) DrawnBuildingFireBars = 0;
+            if (Event.current.type == EventType.Repaint)
+            {
+                DrawnBuildingFireBars = 0;
+                DrawnBuildingFireIcons = 0;
+                NarrowestBuildingFireBar = 0f;
+            }
             BuildingFires fires = session?.Buildings;
             if (fires == null || fires.BurningCount == 0 || viewCamera == null || gridRenderer == null ||
                 Event.current.type != EventType.Repaint) return;
 
-            float width = Mathf.Round(Mathf.Clamp(Screen.height * .03f, 22f, 48f));
-            float height = Mathf.Round(Mathf.Clamp(Screen.height * .0055f, 4f, 8f));
             float size = config.CellSizeMeters;
+            bool boxes = gridRenderer.BuildingBoxesShown;
+            float narrowest = float.PositiveInfinity;
             foreach (Building building in fires.All)
             {
                 if (!building.IsBurning) continue;
                 Vector2 c = building.Center;
-                float lift = building.Height == BuildingHeight.Low ? BuildingBarLiftLow : BuildingBarLiftHigh;
-                Vector3 world = gridRenderer.transform.TransformPoint(
-                    new Vector3(c.x * size, gridRenderer.SurfaceHeightAtGrid(c.x, c.y) + lift, c.y * size));
-                Vector3 screen = viewCamera.WorldToScreenPoint(world);
-                if (screen.z <= 0f) continue;
-                float x = screen.x, y = Screen.height - screen.y;
+                float ground = gridRenderer.SurfaceHeightAtGrid(c.x, c.y);
+                float roof = ground + (boxes ? BuildingBoxes.HeightMeters(building, config) : 0f);
+                Vector3 top = viewCamera.WorldToScreenPoint(gridRenderer.transform.TransformPoint(
+                    new Vector3(c.x * size, roof + BuildingBarGapMeters, c.y * size)));
+                if (top.z <= 0f) continue;
+                float x = top.x, y = Screen.height - top.y;
+
+                if (UnitIconsVisible)
+                {
+                    var icon = new Rect(Mathf.Round(x - BuildingFireIconSize * .5f), Mathf.Round(y - BuildingFireIconSize),
+                        BuildingFireIconSize, BuildingFireIconSize);
+                    if (icon.xMax < 0f || icon.xMin > Screen.width || icon.yMax < 0f || icon.yMin > Screen.height) continue;
+                    Color saved = GUI.color;
+                    GUI.color = HudBuildingFireBarFill;
+                    GUI.DrawTexture(icon, BuildingFireIcon(), ScaleMode.ScaleToFit, true);
+                    GUI.color = saved;
+                    DrawnBuildingFireIcons++;
+                    continue;
+                }
+
+                // 화면의 건물 폭 — 지붕 네 모서리를 투영한 가로 폭.
+                RectInt f = building.Footprint;
+                float left = float.PositiveInfinity, right = float.NegativeInfinity;
+                for (int k = 0; k < 4; k++)
+                {
+                    Vector3 corner = viewCamera.WorldToScreenPoint(gridRenderer.transform.TransformPoint(new Vector3(
+                        ((k & 1) == 0 ? f.xMin : f.xMax) * size, roof, ((k & 2) == 0 ? f.yMin : f.yMax) * size)));
+                    if (corner.z <= 0f) continue;
+                    left = Mathf.Min(left, corner.x);
+                    right = Mathf.Max(right, corner.x);
+                }
+                float width = Mathf.Round(BuildingBoxes.BarWidthPixels(right > left ? right - left : 0f));
+                float height = BuildingBoxes.BarThicknessPixels;
                 if (x < -width || x > Screen.width + width || y < -height || y > Screen.height + height) continue;
 
                 var back = new Rect(Mathf.Round(x - width * .5f) - 1f, Mathf.Round(y - height) - 1f, width + 2f, height + 2f);
                 DrawFlat(back, HudBuildingFireBarBack);
                 float fill = Mathf.Clamp01(building.Intensity / 100f) * width;
                 if (fill >= .5f) DrawFlat(new Rect(back.x + 1f, back.y + 1f, Mathf.Max(1f, fill), height), HudBuildingFireBarFill);
+                var label = new Rect(back.xMax + 4f, back.center.y - 10f, 84f, 20f);
+                HudBackground(label);
+                HudLabel(HudInset(label, 1f), $"불 세기 {building.Intensity:F0}");
                 DrawnBuildingFireBars++;
+                narrowest = Mathf.Min(narrowest, width);
             }
+            if (DrawnBuildingFireBars > 0) NarrowestBuildingFireBar = narrowest;
+        }
+
+        /// <summary>빨간 불 아이콘(가장 단순한 모양 — 물방울을 뒤집은 불꽃). 흰색으로 만들어 그릴 때 빨강을 입힌다.</summary>
+        private Texture2D BuildingFireIcon()
+        {
+            if (buildingFireIcon != null) return buildingFireIcon;
+            const int n = 32;
+            var texture = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = "BuildingFireIcon", hideFlags = HideFlags.HideAndDontSave };
+            var pixels = new Color32[n * n];
+            for (int py = 0; py < n; py++)
+                for (int px = 0; px < n; px++)
+                {
+                    // 아래는 원(가운데 (16, 11) · 반지름 10), 위는 꼭짓점 (16, 31)로 좁아지는 끝.
+                    float dx = px + .5f - 16f, dy = py + .5f - 11f;
+                    bool inside = dx * dx + dy * dy <= 100f;
+                    if (!inside && py + .5f > 11f)
+                    {
+                        float t = (py + .5f - 11f) / 20f;   // 0(원 가운데 높이) → 1(꼭짓점)
+                        inside = t <= 1f && Mathf.Abs(dx) <= 10f * (1f - t);
+                    }
+                    pixels[py * n + px] = inside ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+                }
+            texture.SetPixels32(pixels);
+            texture.Apply(false);
+            return buildingFireIcon = texture;
         }
 
         // ── 알림 ──────────────────────────────────────────────────

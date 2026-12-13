@@ -238,7 +238,7 @@ namespace Bushfire.EditorTools
             "buildingVegetationIgniteIntensity", "buildingVegetationIgniteChancePerGameMinute",
             "truckBuildingSuppressionPerGameMinute", "highRiseSuppressionFactor", "aerialBuildingDropReduction",
             "hydrantRefillMultiplier", "buildingExtinguishPoints", "buildingCollapsePenalty",
-            "waterSourceShowRadiusCells",
+            "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
         };
 
         /// <summary>도시 화재의 참조 값(연료 · 연료 목록) — 줄이 있는지만 본다.</summary>
@@ -333,6 +333,8 @@ namespace Bushfire.EditorTools
 
             Read(palette, "steam", out _, isColor: true);
             Read(palette, "waterSourceNearest", out _, isColor: true);
+            foreach (string key in new[] { "buildingHouse", "buildingShop", "buildingDowntown", "buildingRubble" }) Read(palette, key, out _, isColor: true);
+            foreach (string key in new[] { "buildingRoofShade", "buildingScorchShade", "buildingOccludedOpacity" }) Read(palette, key, out _);
             Read(palette, "steamStrength", out _);
             if (Read(palette, "steamSeconds", out float steamSeconds))
                 shown.Add($"증기 {steamSeconds:G}초");

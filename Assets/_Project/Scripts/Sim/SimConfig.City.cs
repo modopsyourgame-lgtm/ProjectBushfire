@@ -84,6 +84,11 @@ namespace Bushfire.Sim
         [Header("도시 화재 후속 (임시값 · 2026-12-14)")]
         [Tooltip("물을 싣는 장비를 고르면 그 장비 반경 이만큼(셀) 안의 물 공급원만 크게 보인다.")]
         [SerializeField] private float waterSourceShowRadiusCells = 30f;
+        [Tooltip("상자 건물 높이(m) — 낮음 · 고층 · 초고층 · 무너진 잔해. 지형 과장(F5)과 무관한 실제 높이.")]
+        [SerializeField] private float buildingBoxHeightLowMeters = 8f;
+        [SerializeField] private float buildingBoxHeightHighMeters = 40f;
+        [SerializeField] private float buildingBoxHeightSuperTallMeters = 120f;
+        [SerializeField] private float buildingRubbleHeightMeters = 2f;
 
         public float CityDowntownRadiusCells => Mathf.Max(4f, cityDowntownRadiusCells);
         public float CityRadiusCells => Mathf.Max(CityDowntownRadiusCells + 4f, cityRadiusCells);
@@ -118,6 +123,15 @@ namespace Bushfire.Sim
         public float BuildingExtinguishPoints => Mathf.Max(0f, buildingExtinguishPoints);
         public float BuildingCollapsePenalty => Mathf.Max(0f, buildingCollapsePenalty);
         public float WaterSourceShowRadiusCells => Mathf.Max(1f, waterSourceShowRadiusCells);
+        public float BuildingRubbleHeightMeters => Mathf.Max(.1f, buildingRubbleHeightMeters);
+
+        /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>
+        public float BuildingBoxHeightMeters(BuildingHeight height) => Mathf.Max(.5f, height switch
+        {
+            BuildingHeight.High => buildingBoxHeightHighMeters,
+            BuildingHeight.SuperTall => buildingBoxHeightSuperTallMeters,
+            _ => buildingBoxHeightLowMeters,
+        });
 
         /// <summary>연차의 동시 건물 불 상한 — 1년 차 2곳, 연차마다 +1, 최대 5곳(임시).</summary>
         public int BuildingFireMaxActiveAtYear(int year) =>

@@ -175,6 +175,7 @@ namespace Bushfire
         private void DisposeUpgradeIcons()
         {
             foreach (Texture2D icon in equipmentIcons.Values) if (icon != null) Destroy(icon);
+            if (buildingFireIcon != null) Destroy(buildingFireIcon);
             equipmentIcons.Clear();
         }
 

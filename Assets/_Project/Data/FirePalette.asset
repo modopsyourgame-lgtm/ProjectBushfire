@@ -103,6 +103,13 @@ MonoBehaviour:
   crewHelmet: {r: 1, g: 0.9, b: 0.25, a: 1}
   waterPoint: {r: 0.2, g: 0.7, b: 0.95, a: 1}
   waterSourceNearest: {r: 0.02, g: 0.18, b: 0.48, a: 1}
+  buildingHouse: {r: 0.9, g: 0.82, b: 0.66, a: 1}
+  buildingShop: {r: 0.8, g: 0.8, b: 0.78, a: 1}
+  buildingDowntown: {r: 0.56, g: 0.56, b: 0.55, a: 1}
+  buildingRubble: {r: 0.22, g: 0.21, b: 0.2, a: 1}
+  buildingRoofShade: 0.82
+  buildingScorchShade: 0.3
+  buildingOccludedOpacity: 0.22
   selection: {r: 1, g: 1, b: 1, a: 1}
   orderMarker: {r: 0.35, g: 1, b: 0.45, a: 1}
   firebreakPlan: {r: 0.75, g: 0.6, b: 0.35, a: 1}

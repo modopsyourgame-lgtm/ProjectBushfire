@@ -472,8 +472,39 @@ namespace Bushfire.Render
                 trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
                            hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
 
+            // 상자 건물(2026-12-14) — 고른 장비 · 커서 · 타는 건물을 가리는 고층은 반투명.
+            if (!AnalysisMode && grid.Buildings != null)
+            {
+                selectedOcclusionTargets.Clear();
+                if (units != null)
+                    foreach (var entry in treeUnitBounds)
+                        if (units.IsSelected(entry.Key)) selectedOcclusionTargets.Add(entry.Value);
+                buildingBoxes.Draw(ViewCamera, gameObject.layer, transform, grid.Buildings, grid.City, SurfaceHeightAtGrid,
+                    selectedOcclusionTargets, CursorPixel);
+            }
+
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto()) overlayLines.End();
         }
+
+        private readonly BuildingBoxes buildingBoxes = new();
+
+        /// <summary>소화전 고리 반지름(칸) — 평소 · 고른 장비 반경 안 · 가장 가까운 것의 진한 바깥 고리 간격. 고리 마디 수(363개라 적게).</summary>
+        private const float HydrantRingCells = .3f, HydrantRingGrownCells = .55f, HydrantNearestGapCells = .3f;
+        private const int HydrantRingSegments = 12;
+        private readonly List<TreeScatter.OcclusionTarget> selectedOcclusionTargets = new();
+
+        /// <summary>상자 건물(도시) — 켜고 끄기 · 그린 수 · 반투명 수(검사 · 성능 비교).</summary>
+        public BuildingBoxes BuildingBoxRenderer => buildingBoxes;
+
+        /// <summary>지금 커서 화면 위치(px · 아래가 0). 러너가 프레임마다 넣는다 — 고층 가림 판정용.</summary>
+        public Vector2? CursorPixel { get; set; }
+
+        /// <summary>상자 건물이 그려지고 있나(지붕 높이를 쓸지).</summary>
+        public bool BuildingBoxesShown => buildingBoxes.Enabled && buildingBoxes.Bound && grid?.Buildings != null && !AnalysisMode;
+
+        private float RoofLiftAt(Vector2Int cell) =>
+            BuildingBoxesShown && grid.Buildings.AtCell(cell.x, cell.y) is { IsBurning: true } building
+                ? BuildingBoxes.HeightMeters(building, simConfig) : 0f;
 
         // 유닛 표식을 판(빌보드)으로 세우던 DrawUnitMarkers를 걷어냈다.
         //
@@ -506,6 +537,8 @@ namespace Bushfire.Render
             // 메시까지 잡는다. 비어 있으면 UnitModels가 옛 상자로 그리고 경고하며,
             // Validate Assets가 씬 파일의 참조를 따로 본다.
             unitModels.Bind(palette, fireTruckMesh, scooperMesh, garageStationMesh);
+            buildingBoxes.Bind(palette, simConfig);
+            fireEffects.RoofLift = RoofLiftAt;
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
 
@@ -1083,6 +1116,16 @@ namespace Bushfire.Render
             Color32 waterColor = Tint(palette.WaterPointColor);
             foreach (WaterSourceMark mark in waterSourceMarks)
             {
+                if (mark.Hydrant)
+                {
+                    // 소화전은 작은 고리(화면 굵기 선) — 바닥 텍스처의 한 칸으로 칠하면 가까이서 흐린 큰 파란 얼룩이 됐다(2026-12-14 캡처).
+                    overlayLines.Layer(OverlayLines.LayerOrder);
+                    var centre = new Vector2(mark.Cell.x + .5f, mark.Cell.y + .5f);
+                    float radius = mark.Size > WaterSourceMarks.HydrantSize ? HydrantRingGrownCells : HydrantRingCells;
+                    overlayLines.AddRing(waterColor, centre, radius, segments: HydrantRingSegments);
+                    if (mark.Nearest) overlayLines.AddRing(palette.WaterSourceNearestColor, centre, radius + HydrantNearestGapCells, segments: HydrantRingSegments);
+                    continue;
+                }
                 if (!mark.Scoop) FillSquare(mark.Cell, mark.Size, waterColor);
                 if (mark.Scoop || mark.Nearest)
                 {
@@ -1820,6 +1863,7 @@ namespace Bushfire.Render
             fireEffects.Dispose();
             trees.Dispose();
             unitModels.Dispose();
+            buildingBoxes.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();
             Release(terrainMesh);

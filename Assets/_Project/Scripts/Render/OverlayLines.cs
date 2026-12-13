@@ -308,14 +308,14 @@ namespace Bushfire.Render
         // ── 모양 ────────────────────────────────────────────────────
 
         /// <summary>유닛에 붙는 작은 원. "선택됨"만 뜻한다.</summary>
-        public void AddRing(Color32 color, Vector2 centre, float radiusCells, float floor = float.NegativeInfinity)
+        public void AddRing(Color32 color, Vector2 centre, float radiusCells, float floor = float.NegativeInfinity, int segments = RingSegments)
         {
             if (!Ready) return;
             Ribbon ribbon = For(color);
             Vector2 previous = centre + Vector2.right * radiusCells;
-            for (int i = 1; i <= RingSegments; i++)
+            for (int i = 1; i <= segments; i++)
             {
-                float angle = i / (float)RingSegments * Mathf.PI * 2f;
+                float angle = i / (float)segments * Mathf.PI * 2f;
                 Vector2 next = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radiusCells;
                 Span(ribbon, previous, next, floor);
                 previous = next;
