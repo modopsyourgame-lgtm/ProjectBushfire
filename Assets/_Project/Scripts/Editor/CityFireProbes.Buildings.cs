@@ -314,44 +314,49 @@ namespace Bushfire.EditorTools
                     $"산불이 집에 닿아 건물 불이 붙었다({ticks * config.TickInterval * config.FireTimeScale / 60f:F1}게임분 · 산불발 사건) · 집 칸은 격자로 안 탔다");
             }
 
-            // 건물(세기 80 이상) → 옆 초지 — 여름이면 산불 판이 열린다(산불 조건과 무관). 겨울이면 안 붙는다.
-            // 확률(임시 0.02/분)이 아니라 규칙을 본다 — 착화 확률 1 · 번짐 · 무작위 건물 불을 끈 사본.
+            // 건물(세기 80 이상) → 옆 초지 — 산불이 열린 뒤 · 여름에만 붙는다(2026-12-14). 산불 전 여름 · 겨울은 안 붙는다.
+            // 확률(임시 0.02/분)이 아니라 규칙을 본다 — 착화 확률 1 · 번짐 · 무작위 건물 불을 끈 사본. 세기 100에서 25게임분(무너지기 전).
             SimConfig sure = QuietBuildingConfig(config);
             var sureTweak = new SerializedObject(sure);
             sureTweak.FindProperty("buildingVegetationIgniteChancePerGameMinute").floatValue = 1f;
             sureTweak.ApplyModifiedPropertiesWithoutUndo();
-            (bool fireStarted, int vegetation, bool phaseActive) Vegetation(bool winter)
+            (bool fireStarted, int vegetation, int asked, bool unlocked) Vegetation(bool winter, bool unlock)
             {
                 using var session = new GameSession(sure, catalog, 909, cityFires: true);
                 session.Grid.Quiet = true;
                 FireGrid grid = session.Grid;
+                if (unlock)
+                {
+                    session.Mission.Season.ImportState(Season.Fire, 4, 0f);
+                    session.SyncShopYear();
+                    session.Profile.Earn(1_000_000f);
+                    session.Profile.TryBuy(UpgradeKind.LightHeli, out _);
+                }
+                if (winter) session.Mission.Season.ImportState(Season.Fire, 1, sure.SummerGameMinutes);
+                session.Advance(config.TickInterval, publishReceipt: () => { });
                 BuildingFires fires = session.Buildings;
                 foreach (FireTruck truck in session.Units.Trucks) truck.DrainForTest();
-                if (winter)
-                {
-                    session.Mission.Season.ImportState(Season.Fire, 1, sure.SummerGameMinutes);
-                    session.Advance(config.TickInterval, publishReceipt: () => { });
-                    fires = session.Buildings;
-                    foreach (FireTruck truck in session.Units.Trucks) truck.DrainForTest();
-                }
+                int asked = 0;
+                Func<Vector2Int, bool> inner = fires.IgniteVegetation;
+                fires.IgniteVegetation = cell => { asked++; return inner(cell); };
                 Vector2Int hq = session.Units.Station.Cell;
                 Building house = FarBuilding(fires, hq, 45f, b => b.Height == BuildingHeight.Low &&
                     b.EdgeCells.Count(i => sure.BuildingIgnites(grid.GetCell(i % grid.Width, i / grid.Width).fuel)) >= 3);
                 fires.IgniteForTest(house);
-                fires.SetIntensityForTest(house, 90f);
-                for (int i = 0, n = TicksForMinutes(sure, 60f); i < n && fires.VegetationIgnitions == 0; i++)
-                {
-                    if (house.IsBurning && house.Intensity < 85f) fires.SetIntensityForTest(house, 90f);
+                fires.SetIntensityForTest(house, 100f);
+                for (int i = 0, n = TicksForMinutes(sure, 25f); i < n && fires.VegetationIgnitions == 0; i++)
                     session.Advance(sure.TickInterval, publishReceipt: () => { });
-                }
-                return (session.Grid.BurningCount > 0 || session.Mission.Phase == MissionPhase.Active, fires.VegetationIgnitions,
-                    session.Mission.Phase == MissionPhase.Active);
+                return (session.Grid.BurningCount > 0 || session.Mission.Phase == MissionPhase.Active, fires.VegetationIgnitions, asked,
+                    session.WildfireUnlocked);
             }
-            var summer = Vegetation(false);
-            ok &= Expect(report, summer.vegetation > 0 && summer.fireStarted && summer.phaseActive,
-                $"여름 · 항공 장비 없음: 세기 90 건물이 옆 초지에 불을 놓고 산불 판이 열렸다(착화 {summer.vegetation})");
-            var winterRun = Vegetation(true);
-            ok &= Expect(report, winterRun.vegetation == 0 && !winterRun.phaseActive, "겨울: 건물에서 초지로 안 번진다(착화 확률 1에서도)");
+            var before = Vegetation(winter: false, unlock: false);
+            ok &= Expect(report, !before.unlocked && before.asked > 0 && before.vegetation == 0 && !before.fireStarted,
+                $"① 산불 전 여름: 세기 100 건물 옆 초지 착화 {before.vegetation}건(시도 {before.asked}번 · 착화 확률 1) · 숲 불 없음");
+            var after = Vegetation(winter: false, unlock: true);
+            ok &= Expect(report, after.unlocked && after.vegetation > 0 && after.fireStarted,
+                $"산불 연 뒤 여름(경헬기): 세기 100 건물이 옆 초지에 불을 놓는다(착화 {after.vegetation} · 시도 {after.asked}번)");
+            var winterRun = Vegetation(winter: true, unlock: false);
+            ok &= Expect(report, winterRun.vegetation == 0 && !winterRun.fireStarted, "겨울: 건물에서 초지로 안 번진다(착화 확률 1에서도)");
             UnityEngine.Object.DestroyImmediate(sure);
             return ok;
         }

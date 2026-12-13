@@ -106,12 +106,13 @@ namespace Bushfire.Game
         }
 
         /// <summary>
-        /// 건물 세기 80 이상 — 바로 옆 초지 · 관목에 불을 놓는다(숲 산불 조건과 무관). 여름에만 · 정산 틱 · 겨울은 안 붙인다
-        /// (겨울은 산불 판이 없다). 산불 판이 열려 있으면 그 판에 더하고, 대기 중이면 그 칸으로 판을 연다.
+        /// 건물 세기 80 이상 — 바로 옆 초지 · 관목에 불을 놓는다. 산불이 열린 뒤 · 여름에만(2026-12-14 — 산불이 열리기 전에는
+        /// 건물 불이 숲 칸에 붙지 않는다. 그 전에는 여름이면 산불 판을 열었다). 겨울은 산불 판이 없어 안 붙인다.
+        /// 산불 판이 열려 있으면 그 판에 더하고, 대기 중이면 그 칸으로 판을 연다. 난수는 부르기 전에 이미 뽑혀 거절해도 흐름이 같다.
         /// </summary>
         private bool IgniteVegetationFromBuilding(Vector2Int cell)
         {
-            if (!Mission.Season.IsFireSeason) return false;
+            if (!WildfireAllowed || !Mission.Season.IsFireSeason) return false;
             return Mission.TryStartFireAt(Grid, Units, Units.Station, cell);
         }
 
