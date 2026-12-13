@@ -809,7 +809,7 @@ namespace Bushfire.Units
                         break;
 
                     case Bulldozer dozer:
-                        dozer.OrderMove(cell);
+                        dozer.OrderMove(NearestVehicleCell(grid, cell, dozer.Position));
                         messages.Add($"{dozer.Name}: ({cell.x},{cell.y})로 이동 " +
                                      $"(느리다 — 불이 오기 전에 도착할지 계산할 것)");
                         break;
@@ -843,6 +843,34 @@ namespace Bushfire.Units
             // 도착하면 소방차가 알아서 자동 살수로 넘어가므로 별도 진화 명령이 필요 없다.
             float standoff = StandoffFor(grid, cell);
 
+            // 도시 안은 도로 칸으로(2026-12-14). 불(건물 · 산불 칸)을 찍었으면 물이 닿는 사거리 안 도로 칸 중 이 차에 가장 가까운 칸,
+            // 없으면 불에 가장 가까운 도로 칸까지 가서 멈춘다(알림 「도로에서 물이 닿지 않아요」). 빈 땅이면 찍은 점에 가장 가까운 도로 칸.
+            bool outOfReach = false;
+            if (grid.InCityCell(cell.x, cell.y) || grid.InCityCell(destination.x, destination.y))
+            {
+                Building burningBuilding = grid.Buildings?.AtCell(cell.x, cell.y) is { IsBurning: true } b ? b : null;
+                bool standFound;
+                Vector2Int road;
+                bool inRange;
+                if (burningBuilding != null)
+                    standFound = grid.TryVehicleStandCell(burningBuilding.Footprint, false, config.SprayRangeCells, truck.Position, out road, out inRange);
+                else if (onFire)
+                    standFound = grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, config.SprayRangeCells, truck.Position, out road, out inRange);
+                else
+                {
+                    inRange = true;
+                    road = destination;
+                    standFound = !grid.VehicleBlockedAt(destination.x, destination.y) ||
+                                 grid.TryVehicleStandCell(new RectInt(destination.x, destination.y, 1, 1), true, 0f, truck.Position, out road, out _);
+                }
+                if (standFound && road != destination)
+                {
+                    destination = road;
+                    standoff = .6f;
+                }
+                outOfReach = standFound && !inRange;
+            }
+
             // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
             // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.
             // 이 거부는 route가 null(직선)일 때만 걸린다 — 도로 경로(useRoads)는 A*가 셀을
@@ -857,6 +885,7 @@ namespace Bushfire.Units
             truck.OrderMove(destination, route, standoff);
             dispatched = true;
 
+            if (outOfReach) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로 칸({destination.x},{destination.y})에서 멈춥니다";
             if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
             if (grid.Buildings?.AtCell(cell.x, cell.y) is { IsBurning: true } building)
                 return $"{truck.Name}: 불난 건물({cell.x},{cell.y}) 사거리 배치 — 도착 후 자동 살수 [세기 {building.Intensity:F0}]";
@@ -1092,9 +1121,15 @@ namespace Bushfire.Units
 
         private IReadOnlyList<Vector2Int> Route(FireGrid grid, Vector2Int from, Vector2Int to, bool useRoads)
         {
-            if (!useRoads) return null;
+            // 도시 안은 더블 우클릭(직선)도 도로로 간다(2026-12-14) — 바퀴 달린 지상 장비는 도시 안 도로 밖 칸을 못 밟는다.
+            if (!useRoads && !(grid.InCityCell(from.x, from.y) || grid.InCityCell(to.x, to.y))) return null;
             return pathfinder.FindPath(grid, config, from, to);
         }
+
+        /// <summary>지상 장비가 갈 칸 — 도시 안 도로 밖이면 그 점에 가장 가까운 도로 칸(2026-12-14). 그 밖은 그대로.</summary>
+        private static Vector2Int NearestVehicleCell(FireGrid grid, Vector2Int cell, Vector2 from) =>
+            grid.VehicleBlockedAt(cell.x, cell.y) &&
+            grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, 0f, from, out Vector2Int road, out _) ? road : cell;
 
         private static bool IsOnFire(FireGrid grid, Vector2Int cell)
         {
@@ -1384,7 +1419,7 @@ namespace Bushfire.Units
             {
                 var offset = new Vector2(-6f, i * 3f - 3f);
                 string label = dozerCount > 1 ? $"불도저 {i + 1}" : "불도저";
-                var dozer = new Bulldozer(start + offset, rng, profile, label);
+                var dozer = new Bulldozer(start + offset, rng, profile, label) { Pathfinder = pathfinder };
                 dozers.Add(dozer);
                 units.Add(dozer);
             }

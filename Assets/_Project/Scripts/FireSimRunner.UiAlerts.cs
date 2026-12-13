@@ -87,7 +87,7 @@ namespace Bushfire
             AddBuildingFireAlerts(uiAlerts);
 
             List<Unit> endangered = unitManager.EndangeredUnits();
-            uiDismissedUnits.RemoveWhere(unit => !endangered.Contains(unit) && !LowWater(unit));
+            uiDismissedUnits.RemoveWhere(unit => !endangered.Contains(unit) && !LowWater(unit) && unit is not FireTruck { WaterOutOfReachFromRoad: true });
             foreach (Unit unit in endangered)
             {
                 if (uiDismissedUnits.Contains(unit)) continue;
@@ -108,6 +108,11 @@ namespace Bushfire
                 if (LowWater(truck) && !uiDismissedUnits.Contains(truck))
                     uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
                         Title = $"{truck.Name} 물 부족", Description = $"물 {truck.Water:N0}/{truck.WaterCapacity:N0}L · 누르면 선택" });
+            // 도시 안 도로에서 불에 물이 닿지 않아 가장 가까운 도로 칸에 멈춘 소방차(2026-12-14).
+            foreach (FireTruck truck in unitManager.Trucks)
+                if (truck.WaterOutOfReachFromRoad && !truck.Lost && !uiDismissedUnits.Contains(truck))
+                    uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
+                        Title = "도로에서 물이 닿지 않아요", Description = $"{truck.Name} · 가장 가까운 도로 칸에서 멈췄어요 · 누르면 선택" });
 
             double now = Time.realtimeSinceStartupAsDouble;
             for (int i = incidentReceipts.Count - 1; i >= 0 && incidentReceipts[i].VisibleUntil > now; i--)

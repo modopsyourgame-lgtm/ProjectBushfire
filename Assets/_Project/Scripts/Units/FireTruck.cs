@@ -66,6 +66,18 @@ namespace Bushfire.Units
         private Vector2 refillReturnPoint;
         private bool returningFromRefill;
 
+        // 도시 안에서 물을 뿌리려고 서는 도로 칸(2026-12-14). 목표가 바뀌어도 그 칸이 새 목표에 물이 닿으면 그대로 둔다 —
+        // 매 틱 경로를 다시 찾지 않게.
+        private bool hasStand;
+        private Vector2Int standCell;
+        private RectInt standTarget;
+        private bool standPoint;
+        private float standRange;
+        private bool standInRange;
+
+        /// <summary>도시 안 도로에서 목표에 물이 닿지 않아 가장 가까운 도로 칸에 멈췄다 — 알림(노랑) 「도로에서 물이 닿지 않아요」.</summary>
+        public bool WaterOutOfReachFromRoad { get; private set; }
+
 
         // 상점 업그레이드는 생성 시점에 한 번만 읽어 박아 둔다. 매 틱 조회하지 않는 이유는
         // 화재 도중 능력치가 바뀌면 안 되기 때문 — 구매 효과는 다음 화재부터다.
@@ -253,6 +265,7 @@ namespace Bushfire.Units
             // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
             commandAnchor = CellCenter(cell);
             returningFromRefill = false;
+            ClearStand();
             targetCell = cell;
             stopDistance = standoff;
             refillPoint = null;
@@ -341,9 +354,18 @@ namespace Bushfire.Units
 
             evacTarget = ChooseEscapeTarget(grid, config);
             returningFromRefill = false;
-            commandAnchor = evacTarget;
+            ClearStand();
             refillPoint = null;
             path.Clear();
+            // 도시 안이면 빠질 자리를 가장 가까운 도로 칸으로 옮기고 도로로 간다(2026-12-14).
+            Vector2Int evacCell = Vector2Int.FloorToInt(evacTarget);
+            if (CityRoadRules(grid, evacCell) &&
+                grid.TryVehicleStandCell(new RectInt(evacCell.x, evacCell.y, 1, 1), true, 0f, Position, out Vector2Int road, out _))
+            {
+                evacTarget = CellCenter(road);
+                SetPath(pathfinder.FindPath(grid, config, RouteStart, road));
+            }
+            commandAnchor = evacTarget;
             mode = Mode.Evacuating;
             Activity = TruckActivity.Evacuating;
         }
@@ -355,9 +377,16 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, evacTarget) > 1f)
             {
                 if (TraverseGarageExit(dt, grid, config)) return;
-                MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
-                           dt, grid, config, true);
-                return;
+                if (path.Count > 0)
+                {
+                    if (!FollowRoute(evacTarget, 1f, dt, grid, config, config.RetreatSpeedMultiplier)) return;
+                }
+                else
+                {
+                    MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
+                               dt, grid, config, true);
+                    return;
+                }
             }
 
             // 도착했다. 그 자리에서 대기한다 — 자동 복귀는 없다.
@@ -384,6 +413,7 @@ namespace Bushfire.Units
 
         private void SetPath(IReadOnlyList<Vector2Int> route)
         {
+            hasStand = false;   // 도로 칸 경로가 아닌 다른 경로로 바뀌었다(DriveToStand가 다시 잡는다)
             path.Clear();
             pathIndex = 0;
             if (route != null) path.AddRange(route);
@@ -460,6 +490,7 @@ namespace Bushfire.Units
         {
             IndirectMode = false;
             MoppingUp = false;
+            WaterOutOfReachFromRoad = false;   // 이번 틱에 도로 칸에서 못 닿으면 DriveToStand가 다시 세운다
 
             if (Water <= 0f)
             {
@@ -473,8 +504,7 @@ namespace Bushfire.Units
                 if (Vector2.Distance(Position, refillReturnPoint) > 0.6f)
                 {
                     Activity = TruckActivity.Moving;
-                    FollowRoute(refillReturnPoint, 0.6f, dt, grid, config);
-                    return;
+                    if (!FollowRoute(refillReturnPoint, 0.6f, dt, grid, config)) return;
                 }
 
                 returningFromRefill = false;
@@ -499,6 +529,11 @@ namespace Bushfire.Units
                 }
                 Activity = TruckActivity.Moving;
                 if (TraverseGarageExit(dt, grid, config)) return;
+                if (CityRoadRules(grid, aim))
+                {
+                    if (!DriveToStand(grid, config, building.Footprint, false, sprayRange, dt)) StandIdle();
+                    return;
+                }
                 MoveToward(CellCenter(aim), SpeedOf(config), dt, grid, config, true);
                 return;
             }
@@ -547,6 +582,11 @@ namespace Bushfire.Units
             // 극한 옆에 서면 위험도가 빠르게 차고 결국 죽는다. 그게 플레이어가 치를 대가다.
             Activity = TruckActivity.Moving;
             if (TraverseGarageExit(dt, grid, config)) return;
+            if (CityRoadRules(grid, fire))
+            {
+                if (!DriveToStand(grid, config, new RectInt(fire.x, fire.y, 1, 1), true, sprayRange, dt)) StandIdle();
+                return;
+            }
             MoveToward(CellCenter(fire), SpeedOf(config), dt, grid, config, true);
             return;
         }
@@ -589,8 +629,13 @@ namespace Bushfire.Units
             if (distance > config.IndirectRangeCells)
             {
                 Activity = TruckActivity.Moving;
-                if (!TraverseGarageExit(dt, grid, config))
-                    MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
+                if (TraverseGarageExit(dt, grid, config)) return;
+                if (CityRoadRules(grid, ahead))
+                {
+                    if (!DriveToStand(grid, config, new RectInt(ahead.x, ahead.y, 1, 1), true, config.IndirectRangeCells, dt)) StandIdle();
+                    return;
+                }
+                MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
                 return;
             }
 
@@ -628,7 +673,12 @@ namespace Bushfire.Units
                 return;
             }
 
-            FollowRoute(CellCenter(targetCell), stopDistance, dt, grid, config);
+            // 도시 안에서 목표 칸이 도로가 아니면 경로 끝(가장 가까운 도로 칸)에서 멈춘다 — 거기가 도착이다.
+            if (FollowRoute(CellCenter(targetCell), stopDistance, dt, grid, config))
+            {
+                path.Clear();
+                mode = Mode.Auto;
+            }
         }
 
         private void TickPlayerRefill(float dt, FireGrid grid, SimConfig config)
@@ -638,7 +688,13 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, refillPoint.Center) > config.WaterPointRadiusCells)
             {
                 Activity = TruckActivity.Refilling;
-                FollowRoute(refillPoint.Center, config.WaterPointRadiusCells, dt, grid, config);
+                if (!FollowRoute(refillPoint.Center, config.WaterPointRadiusCells, dt, grid, config)) return;
+                // 도시 안 도로에서 급수 지점 반경에 못 들어간다(물가 급수 지점 · 도로가 끊김) — 급수를 접는다.
+                path.Clear();
+                refillPoint = null;
+                mode = Mode.Auto;
+                Activity = TruckActivity.Idle;
+                IdleReason = "도로에서 급수 지점에 닿지 않음";
                 return;
             }
 
@@ -693,7 +749,7 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, CellCenter(targetCell)) > config.IndirectRangeCells)
             {
                 Activity = TruckActivity.Moving;
-                FollowRoute(CellCenter(targetCell), config.IndirectRangeCells, dt, grid, config);
+                if (FollowRoute(CellCenter(targetCell), config.IndirectRangeCells, dt, grid, config)) { path.Clear(); mode = Mode.Auto; }
                 return;
             }
 
@@ -818,25 +874,98 @@ namespace Bushfire.Units
         /// standoff 고리(게임 사거리 10셀 · 벤치 ①②는 9셀)를 지나쳐 안쪽까지 들어간다. 경로 끝의 직진은
         /// 예전 그대로다(한 구간이라 이어 쓸 것이 없다).
         /// </summary>
-        private void FollowRoute(Vector2 finalTarget, float stopDistance, float dt,
-                                 FireGrid grid, SimConfig config)
+        /// <returns>참이면 경로를 다 왔는데 마지막 직진이 도시 안 도로 밖 칸이라 더 못 간다(2026-12-14) — 부른 쪽이 거기를 도착으로 본다.</returns>
+        private bool FollowRoute(Vector2 finalTarget, float stopDistance, float dt,
+                                 FireGrid grid, SimConfig config, float speedScale = 1f)
         {
-            if (TraverseGarageExit(dt, grid, config)) return;
+            if (TraverseGarageExit(dt, grid, config)) return false;
             float budget = dt;
+            float speed = SpeedOf(config) * speedScale;
 
             while (pathIndex < path.Count && budget > 0f)
             {
                 Vector2Int next = path[pathIndex];
                 float terrain = Mathf.Max(1f, pathfinder.VehicleSpeedMultiplierAt(grid, config, next));
-                if (!AdvanceToward(CellCenter(next), SpeedOf(config), terrain, ref budget, config))
-                    return;                 // 예산을 다 썼다. 다음 틱에 이 구간부터 이어 간다
+                if (!AdvanceToward(CellCenter(next), speed, terrain, ref budget, config))
+                    return false;           // 예산을 다 썼다. 다음 틱에 이 구간부터 이어 간다
 
                 pathIndex++;
-                if (Vector2.Distance(Position, finalTarget) <= stopDistance) return;
+                if (Vector2.Distance(Position, finalTarget) <= stopDistance) return false;
             }
 
             if (budget > 0f)
-                MoveToward(finalTarget, SpeedOf(config), budget, grid, config, true);
+            {
+                Vector2Int tail = Vector2Int.FloorToInt(finalTarget);
+                if (grid.VehicleBlockedAt(tail.x, tail.y) && tail != CurrentCell) return true;
+                MoveToward(finalTarget, speed, budget, grid, config, true);
+            }
+            return false;
+        }
+
+        // ── 도시 안 도로 전용(2026-12-14) ─────────────────────────────
+
+        /// <summary>도시 지도이고 차나 목표가 도시 안이면 도로 규칙(바퀴 달린 지상 장비는 도로 칸만). 숲 지도는 늘 거짓.</summary>
+        private bool CityRoadRules(FireGrid grid, Vector2Int target) =>
+            grid.City != null && (grid.InCityCell(CurrentCell.x, CurrentCell.y) || grid.InCityCell(target.x, target.y));
+
+        private void ClearStand()
+        {
+            hasStand = false;
+            WaterOutOfReachFromRoad = false;
+        }
+
+        /// <summary>
+        /// 목표에 물이 닿는(range 안) 도로 칸으로 간다. 지금 잡아 둔 칸이 새 목표에도 닿으면 그대로 쓴다(경로를 다시 안 찾는다).
+        /// 가는 중이면 참, 그 칸에 와 있으면 거짓(그런데도 못 닿으면 <see cref="WaterOutOfReachFromRoad"/>).
+        /// </summary>
+        private bool DriveToStand(FireGrid grid, SimConfig config, RectInt target, bool pointTarget, float range, float dt)
+        {
+            bool sameTarget = hasStand && standTarget.Equals(target) && standPoint == pointTarget && Mathf.Approximately(standRange, range);
+            bool stillReaches = hasStand && standInRange && StandReaches(target, pointTarget, range, standCell);
+            if (!sameTarget && !stillReaches)
+            {
+                if (!grid.TryVehicleStandCell(target, pointTarget, range, Position, out Vector2Int cell, out bool inRange))
+                {
+                    hasStand = false;
+                    WaterOutOfReachFromRoad = true;
+                    return false;
+                }
+                bool newCell = !hasStand || cell != standCell;
+                standCell = cell;
+                standInRange = inRange;
+                if (newCell) SetPath(pathfinder.FindPath(grid, config, RouteStart, cell));
+                hasStand = true;
+            }
+            standTarget = target;
+            standPoint = pointTarget;
+            standRange = range;
+            WaterOutOfReachFromRoad = !standInRange;
+            Vector2 goal = CellCenter(standCell);
+            if (Vector2.Distance(Position, goal) <= .05f) { path.Clear(); return false; }
+            // 경로가 비었는데(살수하느라 지웠다 · 다른 일이 경로를 바꿨다) 칸에 아직 없다 — 다시 찾는다.
+            if (pathIndex >= path.Count || path[path.Count - 1] != standCell)
+            {
+                SetPath(pathfinder.FindPath(grid, config, RouteStart, standCell));
+                hasStand = true;
+            }
+            if (FollowRoute(goal, .05f, dt, grid, config)) { path.Clear(); return false; }
+            return true;
+        }
+
+        private static bool StandReaches(RectInt target, bool pointTarget, float range, Vector2Int cell)
+        {
+            Vector2 c = new(cell.x + .5f, cell.y + .5f);
+            if (pointTarget) return Vector2.Distance(c, target.center) <= range;
+            float dx = Mathf.Max(target.xMin - c.x, 0f, c.x - target.xMax);
+            float dy = Mathf.Max(target.yMin - c.y, 0f, c.y - target.yMax);
+            return dx * dx + dy * dy <= range * range;
+        }
+
+        /// <summary>도로 칸에 와 있는데 물이 안 닿는다 — 거기서 기다린다.</summary>
+        private void StandIdle()
+        {
+            Activity = TruckActivity.Idle;
+            IdleReason = WaterOutOfReachFromRoad ? "도로에서 물이 닿지 않음" : "도로로 가는 중";
         }
     }
 }

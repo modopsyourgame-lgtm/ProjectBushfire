@@ -30,6 +30,19 @@ namespace Bushfire.Units
         private readonly float speedMultiplier;
         private readonly float digSpeedMultiplier;
 
+        // 도시 안 도로 경로(2026-12-14) — 바퀴 달린 지상 장비라 도시 안에서는 도로 칸만 밟는다. 도시 밖은 지금처럼 직선.
+        private readonly List<Vector2Int> route = new();
+        private int routeIndex;
+        private Vector2Int routeGoal;
+        private bool hasRoute;
+
+        /// <summary>도시 안 도로 경로를 찾을 경로 탐색기(UnitManager가 꽂는다). 없으면 옛 직선 이동.</summary>
+        internal RoadPathfinder Pathfinder { get; set; }
+
+        /// <summary>남은 도로 경로(도시 안에서만 · 그리기 · 검사용).</summary>
+        public IReadOnlyList<Vector2Int> Route => route;
+        public int RouteIndex => routeIndex;
+
         /// <summary>아직 파지 않은 계획 셀. 렌더러가 미리보기로 그린다.</summary>
         public IReadOnlyList<Vector2Int> PlannedCells => plannedCells;
         public int PlanIndex => planIndex;
@@ -120,12 +133,14 @@ namespace Bushfire.Units
             if (Lost) return;
 
             evacTarget = ChooseEscapeTarget(grid, config);
+            hasRoute = false;
             state = DozerState.Evacuating;
         }
 
         public void OrderMove(Vector2Int cell)
         {
             moveTarget = cell;
+            hasRoute = false;
             plannedCells.Clear();
             planIndex = 0;
             state = DozerState.Moving;
@@ -136,6 +151,7 @@ namespace Bushfire.Units
         {
             plannedCells.Clear();
             plannedCells.AddRange(cells);
+            hasRoute = false;
             planIndex = 0;
             digElapsed = 0f;
             state = plannedCells.Count > 0 ? DozerState.MovingToWorkCell : DozerState.Idle;
@@ -159,7 +175,12 @@ namespace Bushfire.Units
             switch (state)
             {
                 case DozerState.Evacuating:
-                    if (Vector2.Distance(Position, evacTarget) > 1f)
+                    if (CityRoadRules(grid, Vector2Int.FloorToInt(evacTarget)))
+                    {
+                        if (!DriveRoad(Vector2Int.FloorToInt(evacTarget), SpeedOf(config) * config.RetreatSpeedMultiplier, dt, grid, config))
+                            break;
+                    }
+                    else if (Vector2.Distance(Position, evacTarget) > 1f)
                     {
                         MoveToward(evacTarget, SpeedOf(config) * config.RetreatSpeedMultiplier,
                                    dt, grid, config, true, config.DozerRoadSpeedMultiplier);
@@ -172,6 +193,11 @@ namespace Bushfire.Units
                     break;
 
                 case DozerState.Moving:
+                    if (CityRoadRules(grid, moveTarget))
+                    {
+                        if (DriveRoad(moveTarget, SpeedOf(config), dt, grid, config)) state = DozerState.Idle;
+                        break;
+                    }
                     // 도로를 만나면 빨라진다. 다만 경로 탐색은 하지 않으므로 우연히
                     // 도로를 지날 때만 보너스가 붙는다 — 길을 따라가려면 플레이어가 찍는다.
                     if (MoveToward(CellCenter(moveTarget), SpeedOf(config), dt, grid, config,
@@ -181,6 +207,14 @@ namespace Bushfire.Units
 
                 case DozerState.MovingToWorkCell:
                     if (planIndex >= plannedCells.Count) { state = DozerState.Idle; break; }
+                    Vector2Int work = plannedCells[planIndex];
+                    if (CityRoadRules(grid, work))
+                    {
+                        // 도시 안 도로 밖 칸은 파러 갈 수 없다 — 건너뛴다.
+                        if (grid.VehicleBlockedAt(work.x, work.y)) { planIndex++; hasRoute = false; break; }
+                        if (DriveRoad(work, SpeedOf(config), dt, grid, config)) { state = DozerState.Digging; digElapsed = 0f; }
+                        break;
+                    }
                     if (MoveToward(CellCenter(plannedCells[planIndex]), SpeedOf(config),
                                    dt, grid, config, true, config.DozerRoadSpeedMultiplier))
                     {
@@ -205,5 +239,35 @@ namespace Bushfire.Units
             }
         }
 
+        /// <summary>도시 지도이고 불도저나 목표가 도시 안이면 도로 규칙. 숲 지도 · 경로 탐색기 없음이면 거짓(옛 직선).</summary>
+        private bool CityRoadRules(FireGrid grid, Vector2Int target) =>
+            grid.City != null && Pathfinder != null &&
+            (grid.InCityCell(CurrentCell.x, CurrentCell.y) || grid.InCityCell(target.x, target.y));
+
+        /// <summary>도로 경로로 target까지(목표가 도로 밖이면 가장 가까운 도로 칸 — 경로 탐색기가 바꾼다). 경로 끝에 닿았으면 참.</summary>
+        private bool DriveRoad(Vector2Int target, float speed, float dt, FireGrid grid, SimConfig config)
+        {
+            if (!hasRoute || routeGoal != target)
+            {
+                route.Clear();
+                route.AddRange(Pathfinder.FindPath(grid, config, CurrentCell, target));
+                routeIndex = 0;
+                routeGoal = target;
+                hasRoute = true;
+            }
+            float budget = dt;
+            while (routeIndex < route.Count && budget > 0f)
+            {
+                Vector2Int next = route[routeIndex];
+                float terrain = grid.VehicleSpeedMultiplierAt(next.x, next.y) > 1f ? config.DozerRoadSpeedMultiplier : 1f;
+                if (!AdvanceToward(CellCenter(next), speed, terrain, ref budget, config)) return false;
+                routeIndex++;
+            }
+            if (routeIndex < route.Count) return false;
+            hasRoute = false;
+            route.Clear();
+            routeIndex = 0;
+            return true;
+        }
     }
 }

@@ -1,0 +1,96 @@
+using UnityEngine;
+
+namespace Bushfire.Sim
+{
+    /// <summary>
+    /// 도시 안 바퀴 달린 지상 장비(소방차 · 불도저)는 도로 칸으로만 다닌다(도시 화재 후속 · 2026-12-14).
+    /// 도시 밖은 그대로다. 숲 지도(벤치 · 기존 검사 · 옛 저장)는 <see cref="City"/>가 null이라 아무 칸도 막지 않는다 —
+    /// 그래서 벤치 경로는 이 파일의 어떤 분기도 안 탄다.
+    /// </summary>
+    public partial class FireGrid
+    {
+        private bool[] vehicleBlocked;
+
+        /// <summary>도시 반경 안의 칸인가(숲 지도면 늘 거짓).</summary>
+        public bool InCityCell(int x, int y) => City != null && InBounds(x, y) && City.InCity(x, y);
+
+        /// <summary>
+        /// 바퀴 달린 지상 장비가 못 들어가는 칸 — 도시 반경 안에서 도로가 아닌 칸. 도로는 지도를 만들 때 정해지므로 한 번 구해 둔다
+        /// (기지 연결로는 경로 탐색이 따로 허락한다).
+        /// </summary>
+        public bool VehicleBlockedAt(int x, int y)
+        {
+            if (City == null || !InBounds(x, y)) return false;
+            vehicleBlocked ??= BuildVehicleMask();
+            return vehicleBlocked[y * Width + x];
+        }
+
+        private bool[] BuildVehicleMask()
+        {
+            var mask = new bool[Width * Height];
+            for (int y = 0; y < Height; y++)
+                for (int x = 0; x < Width; x++)
+                    mask[y * Width + x] = City.InCity(x, y) && !IsRoad(x, y);
+            return mask;
+        }
+
+        /// <summary>지상 장비가 설 수 있는 칸인가 — 막힌 칸 · 수면이 아니다.</summary>
+        public bool VehicleCanStandAt(int x, int y) => InBounds(x, y) && !VehicleBlockedAt(x, y) && !IsWater(x, y);
+
+        /// <summary>
+        /// 목표에 물이 닿는(사거리 range 안) 설 수 있는 칸 중 from에 가장 가까운 칸. 그런 칸이 없으면 목표에 가장 가까운 설 수 있는 칸을
+        /// 주고 inRange가 거짓이다(거기서 멈추고 「도로에서 물이 닿지 않아요」). pointTarget이면 목표 칸 중심까지(산불 칸 · 빈 땅),
+        /// 아니면 바닥 사각형 가장자리까지(건물) 잰다 — 소방차가 뿌릴지 정하는 판정과 같은 거리다.
+        /// </summary>
+        public bool TryVehicleStandCell(RectInt target, bool pointTarget, float range, Vector2 from,
+                                        out Vector2Int cell, out bool inRange)
+        {
+            cell = default;
+            inRange = false;
+            int reach = Mathf.CeilToInt(Mathf.Max(0f, range)) + 1;
+            float best = float.MaxValue;
+            for (int y = target.yMin - reach; y < target.yMax + reach; y++)
+                for (int x = target.xMin - reach; x < target.xMax + reach; x++)
+                {
+                    if (!VehicleCanStandAt(x, y)) continue;
+                    Vector2 c = new(x + .5f, y + .5f);
+                    if (TargetDistance(target, pointTarget, c) > range) continue;
+                    float d = (c - from).sqrMagnitude;
+                    if (d >= best) continue;
+                    best = d;
+                    cell = new Vector2Int(x, y);
+                    inRange = true;
+                }
+            if (inRange) return true;
+
+            // 사거리 안에 설 칸이 없다 — 목표에 가장 가까운 설 수 있는 칸(같으면 from에 가까운 쪽). 둘레를 넓혀 가며 찾는다.
+            const int MaxSearch = 60;
+            float bestTarget = float.MaxValue;
+            best = float.MaxValue;
+            bool found = false;
+            for (int ring = reach; ring <= MaxSearch && !found; ring += 4)
+                for (int y = target.yMin - ring; y < target.yMax + ring; y++)
+                    for (int x = target.xMin - ring; x < target.xMax + ring; x++)
+                    {
+                        if (!VehicleCanStandAt(x, y)) continue;
+                        Vector2 c = new(x + .5f, y + .5f);
+                        float t = TargetDistance(target, pointTarget, c);
+                        float d = (c - from).sqrMagnitude;
+                        if (t > bestTarget + 1e-4f || (Mathf.Abs(t - bestTarget) <= 1e-4f && d >= best)) continue;
+                        bestTarget = t;
+                        best = d;
+                        cell = new Vector2Int(x, y);
+                        found = true;
+                    }
+            return found;
+        }
+
+        private static float TargetDistance(RectInt target, bool pointTarget, Vector2 point)
+        {
+            if (pointTarget) return Vector2.Distance(point, target.center);
+            float dx = Mathf.Max(target.xMin - point.x, 0f, point.x - target.xMax);
+            float dy = Mathf.Max(target.yMin - point.y, 0f, point.y - target.yMax);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+    }
+}

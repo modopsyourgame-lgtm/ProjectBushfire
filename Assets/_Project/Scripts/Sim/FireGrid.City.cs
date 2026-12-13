@@ -44,6 +44,7 @@ namespace Bushfire.Sim
             StampRiver(rng);
             StampRoads(rng);
             City = StampCity(rng);
+            vehicleBlocked = null;   // 도로가 새로 찍혔다 — 지상 장비 금지 칸을 다음 질의에서 다시 구한다
         }
 
         private Vector2 CityCenter => new(Width * .5f, Height * .5f);

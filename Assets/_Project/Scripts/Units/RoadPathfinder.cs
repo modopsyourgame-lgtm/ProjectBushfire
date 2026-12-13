@@ -62,6 +62,13 @@ namespace Bushfire.Units
                 return result;
             }
 
+            // 도시 안 지상 장비는 도로로만(2026-12-14) — 목표가 도로가 아니면 목표에 가장 가까운 설 수 있는 칸으로 바꾼다.
+            // 부른 쪽의 마지막 직진은 막힌 칸이면 안 간다(FireTruck.FollowRoute). 숲 지도는 막힌 칸이 없어 그대로다.
+            bool cityRules = grid.City != null;
+            if (cityRules && Blocked(grid, to.x, to.y) &&
+                grid.TryVehicleStandCell(new RectInt(to.x, to.y, 1, 1), true, 0f, new Vector2(from.x + .5f, from.y + .5f), out Vector2Int stand, out _))
+                to = stand;
+
             int start = from.y * width + from.x;
             int goal = to.y * width + to.x;
             if (start == goal) { result.Add(to); return result; }
@@ -84,6 +91,8 @@ namespace Bushfire.Units
 
                 int cx = current % width;
                 int cy = current / width;
+                // 도로 밖 칸에 선 차(출발 칸)만 도로 밖으로 나아갈 수 있다 — 도로에 오른 뒤에는 도로 밖 칸을 아예 안 넣는다(힙이 덜 찬다).
+                bool fromBlocked = cityRules && Blocked(grid, cx, cy);
 
                 for (int oy = -1; oy <= 1; oy++)
                 {
@@ -107,6 +116,14 @@ namespace Bushfire.Units
                         float distance = (ox != 0 && oy != 0) ? 1.41421f : 1f;
                         float speed = Mathf.Max(0.01f, VehicleSpeedMultiplierAt(grid, config, new Vector2Int(nx, ny)));
                         float tentative = gScore[current] + distance / speed;
+                        // 도시 안 도로 밖 칸 · 그런 칸의 모서리를 자르는 대각은 아주 비싸다 — 막지 않고 비싸게 두어 도로 밖에 선 차가
+                        // 가장 가까운 도로로 빠져나올 수 있게 한다(도로 사이를 지르는 데는 안 쓴다).
+                        if (cityRules && (Blocked(grid, nx, ny) ||
+                            (ox != 0 && oy != 0 && (Blocked(grid, nx, cy) || Blocked(grid, cx, ny)))))
+                        {
+                            if (!fromBlocked) continue;
+                            tentative += OffRoadPenalty;
+                        }
 
                         if (tentative >= gScore[neighbour]) continue;
 
@@ -127,6 +144,13 @@ namespace Bushfire.Units
             if (result.Count == 0) result.Add(to);
             return result;
         }
+
+        /// <summary>도시 안 도로 밖 칸에 들어가는 추가 비용 — 지도 전체를 도로로 도는 비용(약 200 × 0.4)보다 훨씬 크다.</summary>
+        private const float OffRoadPenalty = 10000f;
+
+        /// <summary>바퀴 달린 지상 장비가 못 들어가는 칸 — 도시 안 도로 밖(기지 연결로는 허락).</summary>
+        private bool Blocked(FireGrid grid, int x, int y) =>
+            grid.VehicleBlockedAt(x, y) && !(garageRoads.Count > 0 && garageRoads.Contains(new Vector2Int(x, y)));
 
         /// <summary>
         /// 최적 비용의 하한. 전부 도로라고 가정한 값이라 실제 비용을 넘지 않는다.
