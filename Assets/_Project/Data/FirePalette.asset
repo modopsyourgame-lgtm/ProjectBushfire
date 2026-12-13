@@ -102,6 +102,7 @@ MonoBehaviour:
   bulldozer: {r: 0.95, g: 0.8, b: 0.15, a: 1}
   crewHelmet: {r: 1, g: 0.9, b: 0.25, a: 1}
   waterPoint: {r: 0.2, g: 0.7, b: 0.95, a: 1}
+  waterSourceNearest: {r: 0.02, g: 0.18, b: 0.48, a: 1}
   selection: {r: 1, g: 1, b: 1, a: 1}
   orderMarker: {r: 0.35, g: 1, b: 0.45, a: 1}
   firebreakPlan: {r: 0.75, g: 0.6, b: 0.35, a: 1}

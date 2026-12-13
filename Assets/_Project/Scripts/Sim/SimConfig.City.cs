@@ -81,6 +81,10 @@ namespace Bushfire.Sim
         [Tooltip("무너진 건물 한 채의 감점.")]
         [SerializeField] private float buildingCollapsePenalty = 500f;
 
+        [Header("도시 화재 후속 (임시값 · 2026-12-14)")]
+        [Tooltip("물을 싣는 장비를 고르면 그 장비 반경 이만큼(셀) 안의 물 공급원만 크게 보인다.")]
+        [SerializeField] private float waterSourceShowRadiusCells = 30f;
+
         public float CityDowntownRadiusCells => Mathf.Max(4f, cityDowntownRadiusCells);
         public float CityRadiusCells => Mathf.Max(CityDowntownRadiusCells + 4f, cityRadiusCells);
         public float CityFlattenBlendCells => Mathf.Max(1f, cityFlattenBlendCells);
@@ -113,6 +117,7 @@ namespace Bushfire.Sim
         public float HydrantRefillMultiplier => Mathf.Max(0.1f, hydrantRefillMultiplier);
         public float BuildingExtinguishPoints => Mathf.Max(0f, buildingExtinguishPoints);
         public float BuildingCollapsePenalty => Mathf.Max(0f, buildingCollapsePenalty);
+        public float WaterSourceShowRadiusCells => Mathf.Max(1f, waterSourceShowRadiusCells);
 
         /// <summary>연차의 동시 건물 불 상한 — 1년 차 2곳, 연차마다 +1, 최대 5곳(임시).</summary>
         public int BuildingFireMaxActiveAtYear(int year) =>

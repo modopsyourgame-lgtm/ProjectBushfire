@@ -1077,10 +1077,19 @@ namespace Bushfire.Render
             // 항상 켜두면 화면이 붉게 뒤덮여 정보가 못 된다.
             if (units.Selected.Count > 0 || ForceDangerZone) DrawDangerZone();
 
-            // 소화전(도시 도로)은 작은 파란 점 — 소방차를 고르면 3칸으로 키워 찾기 쉽게 한다. 급수 지점 · 물탱크는 그대로 5칸.
-            bool truckSelected = units.HasTruckSelected;
-            foreach (WaterPoint point in units.WaterPoints)
-                FillSquare(point.Cell, point.IsHydrant ? (truckSelected ? 3 : 1) : waterPointMarkerSize, Tint(palette.WaterPointColor));
+            // 물 공급원(2026-12-14) — 소화전은 평소 작은 파란 점. 물을 싣는 장비를 고르면 그 장비 반경 안의 공급원만 한 단계 크게,
+            // 가장 가까운 하나에 진한 테두리(규칙은 WaterSourceMarks). 전에는 소방차를 고르면 지도의 소화전 전부가 커졌다.
+            WaterSourceMarks.Collect(units, grid, simConfig, waterPointMarkerSize, waterSourceMarks);
+            Color32 waterColor = Tint(palette.WaterPointColor);
+            foreach (WaterSourceMark mark in waterSourceMarks)
+            {
+                if (!mark.Scoop) FillSquare(mark.Cell, mark.Size, waterColor);
+                if (mark.Scoop || mark.Nearest)
+                {
+                    overlayLines.Layer(OverlayLines.LayerOrder);
+                    overlayLines.AddSquareOutline(mark.Nearest ? palette.WaterSourceNearestColor : palette.WaterPointColor, mark.Cell, mark.Size + 1);
+                }
+            }
 
             if (units.Station != null)
             {
@@ -1465,6 +1474,11 @@ namespace Bushfire.Render
             if (PrescribedBurnRange is RectInt range && range.width > 0 && range.height > 0)
                 overlayLines.AddRectOutline(color, new Rect(range.x, range.y, range.width, range.height));
         }
+
+        private readonly List<WaterSourceMark> waterSourceMarks = new();
+
+        /// <summary>진단 · 검사용 — 마지막으로 그린 물 공급원 표시.</summary>
+        public IReadOnlyList<WaterSourceMark> LastWaterSourceMarks => waterSourceMarks;
 
         private void FillSquare(Vector2Int center, int size, Color32 color)
         {

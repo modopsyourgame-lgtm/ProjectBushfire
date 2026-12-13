@@ -353,3 +353,4 @@ MonoBehaviour:
   hydrantRefillMultiplier: 1.5
   buildingExtinguishPoints: 300
   buildingCollapsePenalty: 500
+  waterSourceShowRadiusCells: 30

@@ -325,6 +325,8 @@ namespace Bushfire.Render
                  "표식은 소방차(빨강) 옆에 붙고 불도저는 따로 서 있어 자리로도 갈린다.")]
         [SerializeField] private Color crewHelmet = new Color(1.00f, 0.90f, 0.25f);
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
+        [Tooltip("물을 싣는 장비를 골랐을 때 가장 가까운 물 공급원의 진한 테두리(2026-12-14). 물 색(파랑) 계열을 더 어둡게.")]
+        [SerializeField] private Color waterSourceNearest = new Color(0.02f, 0.18f, 0.48f);
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
         [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
 
@@ -421,6 +423,7 @@ namespace Bushfire.Render
         /// <summary>대원을 태운 소방차에 붙는 안전헬멧 표식 색.</summary>
         public Color32 CrewHelmetColor => crewHelmet;
         public Color32 WaterPointColor => waterPoint;
+        public Color32 WaterSourceNearestColor => waterSourceNearest;
         public Color32 FireStationColor => fireStation;
 
         /// <summary>소방서 테두리. 소방차 색을 빌려 쓰던 것을 뗐다 — 왜 남색인지는 필드 툴팁에.</summary>
