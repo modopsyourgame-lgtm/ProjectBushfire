@@ -51,12 +51,12 @@ namespace Bushfire.Sim
         [Range(0f, 1f)] [SerializeField] private float buildingSpreadChancePerGameMinute = .004f;
         [Tooltip("바람이 향하는 쪽 이웃에 곱하는 최대 배율의 증가분(바람 정면 1 + 이 값, 맞바람 쪽은 줄어든다).")]
         [SerializeField] private float buildingSpreadWindBoost = 1.5f;
-        [Tooltip("무작위 건물 불이 평균 이만큼(게임 분)마다 한 건 난다(1년 내내).")]
-        [SerializeField] private float buildingFireMeanIntervalGameMinutes = 90f;
-        [Tooltip("동시에 타는 건물 불(사건)의 1년 차 상한. 연차마다 아래 값만큼 늘고 최대 상한에서 멈춘다. 번짐은 이 상한과 무관하다.")]
-        [SerializeField] private int buildingFireMaxActiveFirstYear = 2;
+        [Tooltip("무작위 건물 불이 평균 이만큼(게임 분)마다 한 건 난다(1년 내내). 임시 — 처음 90에서 30으로(2026-12-14 · 「너무 안 나옴」).")]
+        [SerializeField] private float buildingFireMeanIntervalGameMinutes = 30f;
+        [Tooltip("동시에 타는 건물 불(사건)의 1년 차 상한. 연차마다 아래 값만큼 늘고 최대 상한에서 멈춘다. 번짐은 이 상한과 무관하다. 임시 — 2 → 3, 최대 5 → 6(2026-12-14).")]
+        [SerializeField] private int buildingFireMaxActiveFirstYear = 3;
         [SerializeField] private int buildingFireMaxActivePerYear = 1;
-        [SerializeField] private int buildingFireMaxActiveCap = 5;
+        [SerializeField] private int buildingFireMaxActiveCap = 6;
         [Tooltip("새 게임의 첫 건물 불이 붙는 게임 분(튜토리얼이 이 불로 시작한다).")]
         [SerializeField] private float firstBuildingFireGameMinutes = 2f;
         [Tooltip("새 게임의 첫 건물 불을 고르는 거리(본부에서 셀) — 가깝고 낮은 건물.")]
@@ -133,7 +133,7 @@ namespace Bushfire.Sim
             _ => buildingBoxHeightLowMeters,
         });
 
-        /// <summary>연차의 동시 건물 불 상한 — 1년 차 2곳, 연차마다 +1, 최대 5곳(임시).</summary>
+        /// <summary>연차의 동시 건물 불 상한 — 1년 차 3곳, 연차마다 +1, 최대 6곳(임시 · 2026-12-14).</summary>
         public int BuildingFireMaxActiveAtYear(int year) =>
             Mathf.Clamp(buildingFireMaxActiveFirstYear + buildingFireMaxActivePerYear * (Mathf.Max(1, year) - 1),
                 0, Mathf.Max(buildingFireMaxActiveFirstYear, buildingFireMaxActiveCap));

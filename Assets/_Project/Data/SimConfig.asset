@@ -335,10 +335,10 @@ MonoBehaviour:
   buildingSpreadRangeCells: 3
   buildingSpreadChancePerGameMinute: 0.004
   buildingSpreadWindBoost: 1.5
-  buildingFireMeanIntervalGameMinutes: 90
-  buildingFireMaxActiveFirstYear: 2
+  buildingFireMeanIntervalGameMinutes: 30
+  buildingFireMaxActiveFirstYear: 3
   buildingFireMaxActivePerYear: 1
-  buildingFireMaxActiveCap: 5
+  buildingFireMaxActiveCap: 6
   firstBuildingFireGameMinutes: 2
   firstBuildingFireMinCells: 12
   firstBuildingFireMaxCells: 30
