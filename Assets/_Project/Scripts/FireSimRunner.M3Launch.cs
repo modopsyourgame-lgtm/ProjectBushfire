@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli";
+                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -53,6 +53,7 @@ namespace Bushfire
                 else if (scenario == "city-fires3") PrepareCityFires(3);
                 else if (scenario == "city-heli") PrepareCityHeli();
                 else if (scenario == "city-winter1") PrepareCityWinter();
+                else if (scenario == "city-mixed3") PrepareCityMixed();
                 paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -92,6 +93,32 @@ namespace Bushfire
                 if (picked.Count == count) break;
             }
             if (picked.Count < count) throw new InvalidOperationException($"불을 놓을 건물을 {count}곳 찾지 못했습니다.");
+            foreach (Building b in picked) fires.IgniteForTest(b);
+        }
+
+        /// <summary>
+        /// ⑤ 1년 차 여름 발화 대기 · 도심 고층 건물 불 1 + 주택가 건물 불 2(2026-12-14). 본부에서 22~60칸, 서로 15칸 이상 — 본부 차가 저절로 안 간다.
+        /// </summary>
+        private void PrepareCityMixed()
+        {
+            BuildingFires fires = session.Buildings ?? throw new InvalidOperationException("도시 화재 규칙이 아닙니다.");
+            CityLayout city = session.City;
+            fires.ScheduleFirstFire(-1f);
+            Vector2 hq = (Vector2)unitManager.Station.Cell + Vector2.one * .5f;
+            bool Far(Building b) => Vector2.Distance(b.Center, hq) is >= 22f and <= 60f;
+            var picked = new System.Collections.Generic.List<Building>();
+            Building tower = fires.All.Where(b => b.CanIgnite && b.Height != BuildingHeight.Low && Far(b) &&
+                    city.ZoneAt(b.Footprint.x, b.Footprint.y) == CityZone.Downtown)
+                .OrderBy(b => Vector2.Distance(b.Center, hq)).FirstOrDefault() ?? throw new InvalidOperationException("불을 놓을 도심 고층 건물이 없습니다.");
+            picked.Add(tower);
+            foreach (Building b in fires.All.Where(b => b.CanIgnite && b.Height == BuildingHeight.Low && Far(b) &&
+                         city.ZoneAt(b.Footprint.x, b.Footprint.y) == CityZone.Residential).OrderBy(b => Vector2.Distance(b.Center, hq)))
+            {
+                if (picked.Any(p => Vector2.Distance(p.Center, b.Center) < 15f)) continue;
+                picked.Add(b);
+                if (picked.Count == 3) break;
+            }
+            if (picked.Count < 3) throw new InvalidOperationException("불을 놓을 주택가 건물을 두 곳 찾지 못했습니다.");
             foreach (Building b in picked) fires.IgniteForTest(b);
         }
 
@@ -220,7 +247,7 @@ namespace Bushfire
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
             int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" => 4, _ => 1 };
             BuildingFires cityFires = session.Buildings;
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3") && (scenario switch
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -232,6 +259,8 @@ namespace Bushfire
                 "city-fires3" => summer && !paused && cityFires is { ActiveIncidentCount: 3, BurningCount: >= 3 } && tutorialStep == TutorialStep.None,
                 "city-heli" => summer && !paused && session.WildfireUnlocked && profile.LightHeliCount == 1 && wildfireGuidance,
                 "city-winter1" => InWinter && cityFires is { BurningCount: 1 } && winterTutorialStep == WinterTutorialStep.Welcome,
+                "city-mixed3" => summer && !paused && cityFires is { ActiveIncidentCount: 3, BurningCount: >= 3 } && tutorialStep == TutorialStep.None &&
+                    cityFires.All.Count(b => b.IsBurning && b.Height != BuildingHeight.Low) >= 1,
                 _ => false,
             });
             LoadResult saved = SaveService.TryLoad();
