@@ -14,9 +14,11 @@ namespace Bushfire.Render
     {
         public const string ProfilePath = "City/DayVolume";
 
+        /// <summary>성능 측정용 — 후처리 · SSAO를 끈다.</summary>
+        public bool PostHidden { get; set; }
         public bool Bloom { get; set; } = true;
         public bool AmbientOcclusion { get; set; } = true;
-        public int ShadowCascades { get; set; } = 4;
+        public int ShadowCascades { get; set; } = 2;
         /// <summary>그림자 거리 배율(0 = 그림자 끔).</summary>
         public float ShadowReach { get; set; } = 1f;
         public AntialiasingMode Antialiasing { get; set; } = AntialiasingMode.FastApproximateAntialiasing;
@@ -26,6 +28,7 @@ namespace Bushfire.Render
         private float savedDistance;
         private int savedCascades;
         private Vector3 savedSplit;
+        private float savedSplit2;
         private ScriptableRendererFeature occlusion;
         private bool savedOcclusion;
 
@@ -39,12 +42,12 @@ namespace Bushfire.Render
             Ensure(owner);
 
             UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
-            data.renderPostProcessing = !analysis;
-            data.antialiasing = analysis ? AntialiasingMode.None : Antialiasing;
+            data.renderPostProcessing = !analysis && !PostHidden;
+            data.antialiasing = analysis || PostHidden ? AntialiasingMode.None : Antialiasing;
             data.renderShadows = !analysis && ShadowReach > 0f;
             if (volume != null)
             {
-                volume.enabled = !analysis;
+                volume.enabled = !analysis && !PostHidden;
                 if (volume.profile.TryGet(out Bloom bloom)) bloom.active = Bloom;
             }
 
@@ -68,10 +71,11 @@ namespace Bushfire.Render
                 pipeline.shadowDistance = ShadowDistance;
                 pipeline.shadowCascadeCount = ShadowCascades;
                 pipeline.cascade4Split = new Vector3(.4f, .52f, .68f);
+                pipeline.cascade2Split = .5f;
             }
             else ShadowDistance = 0f;
 
-            if (occlusion != null) occlusion.SetActive(!analysis && AmbientOcclusion);
+            if (occlusion != null) occlusion.SetActive(!analysis && AmbientOcclusion && !PostHidden);
         }
 
         private void Ensure(Transform owner)
@@ -91,6 +95,7 @@ namespace Bushfire.Render
             savedDistance = pipeline.shadowDistance;
             savedCascades = pipeline.shadowCascadeCount;
             savedSplit = pipeline.cascade4Split;
+            savedSplit2 = pipeline.cascade2Split;
             foreach (ScriptableRendererData renderer in pipeline.rendererDataList)
             {
                 if (renderer == null) continue;
@@ -116,6 +121,7 @@ namespace Bushfire.Render
                 pipeline.shadowDistance = savedDistance;
                 pipeline.shadowCascadeCount = savedCascades;
                 pipeline.cascade4Split = savedSplit;
+                pipeline.cascade2Split = savedSplit2;
                 if (occlusion != null) occlusion.SetActive(savedOcclusion);
                 pipeline = null;
                 occlusion = null;

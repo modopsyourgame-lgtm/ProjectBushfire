@@ -218,6 +218,40 @@ namespace Bushfire
                 applied.Add($"{level}:{gridRenderer.Grass.DrawnBlades}");
             }
 
+            // ⑩ 성능 — 1920×1080 「보통」, 도시 가까이 · 중간 · 멀리 + 숲 가장자리. 항목을 하나씩 끄며 그 비용을 잰다.
+            var parts = new[] { (FireGridRenderer.LookPart.Grass, "풀"), (FireGridRenderer.LookPart.Trees, "나무"), (FireGridRenderer.LookPart.Water, "물"),
+                                (FireGridRenderer.LookPart.Post, "후처리·SSAO"), (FireGridRenderer.LookPart.Shadows, "그림자"), (FireGridRenderer.LookPart.People, "사람") };
+            var table = new System.Text.StringBuilder("[B2 프레임] 자리 · 전체ms · 항목을 끄면 줄어드는 ms\n");
+            var places = new[] { ("도시 가까이(12칸)", Vector2Int.FloorToInt(city.Center), 12f), ("도시 중간(48칸)", Vector2Int.FloorToInt(city.Center), 48f),
+                                 ("도시 멀리(220칸)", new Vector2Int(grid.Width / 2, grid.Height / 2), 220f), ("숲 가장자리(12칸)", spots.ForestEdge, 12f),
+                                 ("공원(8칸)", spots.Park, 8f) };
+            paused = false;
+            foreach (var (place, at, zoom) in places)
+            {
+                zoomVisibleCells = zoom;
+                CenterCameraOn(at);
+                yield return new WaitForSecondsRealtime(2f);
+                float all = 0f;
+                yield return MeasureMedian(150, v => all = v);
+                var row = new System.Text.StringBuilder($"  {place} {all:F2}ms (나무 CPU {trees.LastDrawMs:F2}ms · 그리기 {trees.DrawCalls}번 · 모델 {trees.ModelInstances:N0} · 임포스터 {trees.ImpostorInstances:N0} · 풀 {gridRenderer.Grass.DrawnBlades:N0})");
+                foreach (var (part, label) in parts)
+                {
+                    gridRenderer.HiddenParts = part;
+                    yield return new WaitForSecondsRealtime(.4f);
+                    float without = 0f;
+                    yield return MeasureMedian(100, v => without = v);
+                    gridRenderer.HiddenParts = FireGridRenderer.LookPart.None;
+                    row.Append($" · {label} {all - without:F2}");
+                }
+                float again = 0f;
+                yield return MeasureMedian(100, v => again = v);
+                row.Append($" · 다시 {again:F2}ms · 건물 원본 {gridRenderer.BuildingBoxRenderer.DetailBatcher.InstancesByLod[0]}");
+                table.AppendLine(row.ToString());
+                check(all > 0f && all <= 20f, $"⑩ {place} 프레임 중앙값 {all:F2}ms(목표 ≤ 20ms)");
+            }
+            Debug.Log(table.ToString());
+            paused = true;
+
             // 겨울 눈
             ClearIncidentMessages();
             mission.Season.ImportState(Season.Fire, 2, config.SummerGameMinutes);
@@ -226,6 +260,21 @@ namespace Bushfire
             paused = false;
             yield return Shot("look-winter", spots.Park, 30f, 2.5f);
             paused = true;
+        }
+
+        /// <summary>프레임 시간의 중앙값(ms). 가끔 튀는 프레임(다른 프로그램 · 쓰레기 수거)은 값을 안 흔든다.</summary>
+        private IEnumerator MeasureMedian(int frames, Action<float> result)
+        {
+            int vsync = QualitySettings.vSyncCount, target = Application.targetFrameRate;
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            yield return null;
+            var times = new float[frames];
+            for (int i = 0; i < frames; i++) { yield return null; times[i] = Time.unscaledDeltaTime * 1000f; }
+            Array.Sort(times);
+            result(times[frames / 2]);
+            QualitySettings.vSyncCount = vsync;
+            Application.targetFrameRate = target;
         }
 
         /// <summary>찍을 자리 — 도시 데이터에서 계산한다(같은 지도 = 같은 자리).</summary>

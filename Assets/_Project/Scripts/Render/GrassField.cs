@@ -242,17 +242,14 @@ namespace Bushfire.Render
                 float angle = b * 72f + (float)random.NextDouble() * 30f;
                 Quaternion turn = Quaternion.Euler(0f, angle, 0f);
                 Vector3 root = turn * new Vector3(0f, 0f, .08f + .18f * (float)random.NextDouble());
-                Vector3 side = turn * Vector3.right * .11f;
+                Vector3 side = turn * Vector3.right * .12f;
                 float height = Mathf.Lerp(.45f, .75f, (float)random.NextDouble());
                 Vector3 lean = turn * Vector3.forward * (.08f + .12f * (float)random.NextDouble());
+                // 잎 하나 = 삼각형 하나(내려다보는 거리에서는 굽은 마디가 안 보이고, 수가 곧 비용이다).
                 int start = v.Count;
-                v.Add(root - side); v.Add(root + side);
-                v.Add(root + lean * .4f + Vector3.up * height * .6f - side * .6f); v.Add(root + lean * .4f + Vector3.up * height * .6f + side * .6f);
-                v.Add(root + lean + Vector3.up * height);
-                c.Add(new Color(0f, 0f, 0f)); c.Add(new Color(0f, 0f, 0f));
-                c.Add(new Color(.6f, 0f, 0f)); c.Add(new Color(.6f, 0f, 0f));
-                c.Add(new Color(1f, 0f, 0f));
-                t.AddRange(new[] { start, start + 2, start + 1, start + 1, start + 2, start + 3, start + 2, start + 4, start + 3 });
+                v.Add(root - side); v.Add(root + side); v.Add(root + lean + Vector3.up * height);
+                c.Add(new Color(0f, 0f, 0f)); c.Add(new Color(0f, 0f, 0f)); c.Add(new Color(1f, 0f, 0f));
+                t.AddRange(new[] { start, start + 2, start + 1 });
             }
             var mesh = new Mesh { name = "Grass blades" };
             mesh.SetVertices(v);

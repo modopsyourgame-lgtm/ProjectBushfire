@@ -860,6 +860,9 @@ namespace Bushfire.Render
 
         /// <summary>직전 프레임에 모델로 · 임포스터로 그린 나무 인스턴스 수.</summary>
         public int ModelInstances => split.Near;
+        /// <summary>직전 프레임 나무 그리기의 CPU 시간(ms) — 성능 표.</summary>
+        public double LastDrawMs { get; private set; }
+        internal void ReportDrawTicks(long ticks) => LastDrawMs = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         public int ImpostorInstances => split.Far;
 
         // 측정 호출 때만 직전 Draw가 실제로 제출한 묶음을 읽는다. 배열에서 count 뒤는 예전 데이터다.

@@ -44,7 +44,7 @@ namespace Bushfire.Render
         }
 
         /// <summary>이 거리(m)보다 먼 나무는 임포스터. 품질 설정이 바꾼다.</summary>
-        public static float ImpostorDistance { get; set; } = 260f;
+        public static float ImpostorDistance { get; set; } = 200f;
     }
 
     /// <summary>

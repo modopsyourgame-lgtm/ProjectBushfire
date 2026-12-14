@@ -597,7 +597,7 @@ namespace Bushfire.Render
         private static Color32 LookUp(FuelDebugColor[] table, FuelType fuel, Color fallback,
                                       ref Dictionary<FuelType, Color32> lookup)
         {
-            if (fuel == null || table == null) return fallback;
+            if (fuel is null || table is null) return fallback;   // 칸마다 부른다 — Unity 객체의 == null은 네이티브 호출이라 느리다
             if (lookup == null)
             {
                 lookup = new Dictionary<FuelType, Color32>(table.Length);
@@ -668,7 +668,7 @@ namespace Bushfire.Render
             // 어떤 연료 위에 뿌렸는지가 판단 재료이기 때문이다.
             if (cell.retardant > 0f)
             {
-                Color baseColor = cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f
+                Color baseColor = cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f
                     ? firebreak
                     : (Color)NaturalColorFor(cell.fuel);
                 return Color.Lerp(baseColor, retardant,
@@ -676,7 +676,7 @@ namespace Bushfire.Render
             }
 
             // 연료 타입은 그대로인데 연료량만 0이면 대원이 판 방화선이다.
-            if (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f) return firebreak;
+            if (cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f) return firebreak;
 
             return NaturalColorFor(cell.fuel);
         }

@@ -390,6 +390,8 @@ namespace Bushfire.Render
         private readonly CrowdRenderer crowd = new();
         /// <summary>마지막 그리기에서 보행자에 쓴 모델 이름(검사용).</summary>
         public string WalkerModelName { get; private set; } = "";
+        /// <summary>성능 측정용 — 보행자를 안 그린다.</summary>
+        internal bool WalkersHidden { get; set; }
         /// <summary>이 화면 높이(픽셀)보다 작은 보행자는 안 그린다.</summary>
         public const float WalkerMinPixels = 4f;
         private Mesh walkerMesh;
@@ -420,6 +422,7 @@ namespace Bushfire.Render
                 DrawnCars++;
             }
             batcher.Flush(layer);
+            if (WalkersHidden) return;
 
             if (CrowdModel.Get("civilian") is CrowdModel civilian)
             {

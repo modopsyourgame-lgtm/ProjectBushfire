@@ -68,6 +68,7 @@ namespace Bushfire.Render
         private Matrix4x4 treeWorldFor;
         private readonly MaterialPropertyBlock treeSnow = new();
         private Color treeSnowColor = new(1f, 1f, 1f, 0f);
+        internal bool TreesHidden { get; set; }
         /// <summary>가로수가 그림자를 드리우는가(그래픽 품질).</summary>
         public bool TreeShadows { get; set; } = true;
 
@@ -385,7 +386,7 @@ namespace Bushfire.Render
 
         private void DrawProps(Camera camera, int layer, Matrix4x4 toWorld)
         {
-            DrawTrees(camera, layer, toWorld);
+            if (!TreesHidden) DrawTrees(camera, layer, toWorld);
             if (props.Count == 0) return;
             propBatcher.Clear();
             Vector3 eye = camera.transform.position;

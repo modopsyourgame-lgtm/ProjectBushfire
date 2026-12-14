@@ -13,13 +13,14 @@ namespace Bushfire.Render
         public readonly bool TreeShadows, AmbientOcclusion, Bloom, WaterReflections;
         public readonly float ShadowReach;      // 그림자 거리 배율
         public readonly int ShadowCascades;
+        public readonly int Buildings;          // 원본 모델로 그리는 건물 상한
         public readonly AntialiasingMode Antialiasing;
 
         private GraphicsLevel(Vector2 grass, float impostor, bool treeShadows, bool occlusion, bool bloom, bool reflections,
-                              float shadowReach, int cascades, AntialiasingMode antialiasing)
+                              float shadowReach, int cascades, AntialiasingMode antialiasing, int buildings)
         {
             Grass = grass; TreeImpostor = impostor; TreeShadows = treeShadows; AmbientOcclusion = occlusion; Bloom = bloom;
-            WaterReflections = reflections; ShadowReach = shadowReach; ShadowCascades = cascades; Antialiasing = antialiasing;
+            WaterReflections = reflections; ShadowReach = shadowReach; ShadowCascades = cascades; Antialiasing = antialiasing; Buildings = buildings;
         }
 
         public const int Default = 1;
@@ -27,9 +28,9 @@ namespace Bushfire.Render
 
         public static GraphicsLevel For(int level) => level switch
         {
-            0 => new GraphicsLevel(new Vector2(90f, 240f), 120f, false, false, false, false, .6f, 2, AntialiasingMode.FastApproximateAntialiasing),
-            2 => new GraphicsLevel(new Vector2(320f, 900f), 340f, true, true, true, true, 1.2f, 4, AntialiasingMode.SubpixelMorphologicalAntiAliasing),
-            _ => new GraphicsLevel(new Vector2(220f, 620f), 220f, true, true, true, true, 1f, 4, AntialiasingMode.FastApproximateAntialiasing),
+            0 => new GraphicsLevel(new Vector2(90f, 240f), 120f, false, false, false, false, .6f, 2, AntialiasingMode.FastApproximateAntialiasing, 250),
+            2 => new GraphicsLevel(new Vector2(320f, 900f), 340f, true, true, true, true, 1.2f, 4, AntialiasingMode.SubpixelMorphologicalAntiAliasing, 600),
+            _ => new GraphicsLevel(new Vector2(180f, 500f), 200f, true, true, true, true, 1f, 2, AntialiasingMode.FastApproximateAntialiasing, 400),
         };
     }
 }
