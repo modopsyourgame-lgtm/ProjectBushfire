@@ -343,6 +343,44 @@ namespace Bushfire.Render
         [SerializeField] private Color buildingHoverOutline = new Color(1.00f, 0.95f, 0.55f);
         [Tooltip("마우스를 올린 건물 상자를 흰색 쪽으로 밝히는 비율.")]
         [Range(0f, 1f)] [SerializeField] private float buildingHoverBrighten = 0.35f;
+
+        [Header("도시 v2 땅 · 도로 3D · 신호등 (임시 · 2026-12-14)")]
+        [Tooltip("도시 v2 땅 — 도로 칸 바닥(보도 · 아스팔트 메시 밖으로 보이는 부분).")]
+        [SerializeField] private Color cityGroundSidewalk = new Color(0.74f, 0.73f, 0.70f);
+        [Tooltip("도시 v2 땅 — 건물 대지 · 도심 · 상가 마당(따뜻한 포장색 · 회색 도심을 피한다).")]
+        [SerializeField] private Color cityGroundLot = new Color(0.71f, 0.67f, 0.58f);
+        [Tooltip("도시 v2 땅 — 주택 마당 · 뒷마당 잔디.")]
+        [SerializeField] private Color cityGroundLawn = new Color(0.47f, 0.60f, 0.31f);
+        [Tooltip("도시 v2 땅 — 공원 · 운동장.")]
+        [SerializeField] private Color cityGroundPark = new Color(0.33f, 0.55f, 0.25f);
+        [Tooltip("도시 v2 땅 — 공업 지대 포장 마당.")]
+        [SerializeField] private Color cityGroundIndustrial = new Color(0.58f, 0.57f, 0.54f);
+        [Tooltip("도로 3D — 아스팔트.")]
+        [SerializeField] private Color cityAsphalt = new Color(0.17f, 0.17f, 0.18f);
+        [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
+        [SerializeField] private Color cityMarkingWhite = new Color(0.93f, 0.93f, 0.90f);
+        [Tooltip("도로 3D — 노란 중앙선.")]
+        [SerializeField] private Color cityMarkingYellow = new Color(0.97f, 0.77f, 0.12f);
+        [Tooltip("도로 3D — 보도 윗면.")]
+        [SerializeField] private Color citySidewalk = new Color(0.72f, 0.71f, 0.68f);
+        [Tooltip("도로 3D — 연석.")]
+        [SerializeField] private Color cityCurb = new Color(0.82f, 0.81f, 0.78f);
+        [Tooltip("다리 — 상판 옆 · 밑면 · 교각 콘크리트.")]
+        [SerializeField] private Color cityBridge = new Color(0.63f, 0.62f, 0.59f);
+        [Tooltip("다리 — 난간.")]
+        [SerializeField] private Color cityRailing = new Color(0.52f, 0.54f, 0.56f);
+        [Tooltip("신호등 — 기둥 · 팔 · 머리.")]
+        [SerializeField] private Color citySignalPole = new Color(0.22f, 0.23f, 0.24f);
+        [Tooltip("신호등 — 빨강(켜짐).")]
+        [SerializeField] private Color citySignalRed = new Color(1.00f, 0.12f, 0.08f);
+        [Tooltip("신호등 — 노랑(켜짐).")]
+        [SerializeField] private Color citySignalYellow = new Color(1.00f, 0.74f, 0.10f);
+        [Tooltip("신호등 — 초록(켜짐).")]
+        [SerializeField] private Color citySignalGreen = new Color(0.10f, 0.95f, 0.45f);
+        [Tooltip("신호등 — 꺼진 불빛.")]
+        [SerializeField] private Color citySignalOff = new Color(0.10f, 0.10f, 0.10f);
+        [Tooltip("도시 보행자 몸.")]
+        [SerializeField] private Color cityWalker = new Color(0.30f, 0.33f, 0.44f);
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
         [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
 
@@ -445,6 +483,35 @@ namespace Bushfire.Render
         public float BuildingOccludedOpacity => buildingOccludedOpacity;
         public Color32 BuildingHoverOutlineColor => buildingHoverOutline;
         public float BuildingHoverBrighten => buildingHoverBrighten;
+        public Color CityGroundSidewalkColor => cityGroundSidewalk;
+        public Color CityGroundLotColor => cityGroundLot;
+        public Color CityGroundLawnColor => cityGroundLawn;
+        public Color CityGroundParkColor => cityGroundPark;
+        public Color CityGroundIndustrialColor => cityGroundIndustrial;
+        public Color CityAsphaltColor => cityAsphalt;
+        public Color CityMarkingWhiteColor => cityMarkingWhite;
+        public Color CityMarkingYellowColor => cityMarkingYellow;
+        public Color CitySidewalkColor => citySidewalk;
+        public Color CityCurbColor => cityCurb;
+        public Color CityBridgeColor => cityBridge;
+        public Color CityRailingColor => cityRailing;
+        public Color CitySignalPoleColor => citySignalPole;
+        public Color CitySignalRedColor => citySignalRed;
+        public Color CitySignalYellowColor => citySignalYellow;
+        public Color CitySignalGreenColor => citySignalGreen;
+        public Color CitySignalOffColor => citySignalOff;
+        public Color CityWalkerColor => cityWalker;
+
+        /// <summary>도시 v2 땅 종류의 색(자연 땅은 쓰지 않는다 — 연료 색 그대로).</summary>
+        public Color32 CityGroundColor(Bushfire.Sim.CityGround ground) => ground switch
+        {
+            Bushfire.Sim.CityGround.Sidewalk => cityGroundSidewalk,
+            Bushfire.Sim.CityGround.Lot => cityGroundLot,
+            Bushfire.Sim.CityGround.Lawn => cityGroundLawn,
+            Bushfire.Sim.CityGround.Park => cityGroundPark,
+            Bushfire.Sim.CityGround.IndustrialYard => cityGroundIndustrial,
+            _ => cityGroundLawn,
+        };
 
         /// <summary>상자 건물 겉모습의 벽 색.</summary>
         public Color BuildingColor(BuildingBoxes.Look look) => look switch

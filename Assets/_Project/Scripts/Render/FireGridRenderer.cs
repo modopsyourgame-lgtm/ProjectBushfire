@@ -611,6 +611,7 @@ namespace Bushfire.Render
             float snowCover = WinterBlend * palette.WinterGroundCover;
             Color32 snow = palette.WinterGroundColor;
             BuildingFires buildings = grid.Buildings;
+            bool cityGround = grid.City != null && grid.City.HasGround;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
@@ -625,6 +626,11 @@ namespace Bushfire.Render
                     bool liveFire = hasFlame || cell.state == CellState.Smouldering;
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
+                    // 도시 v2 땅(2026-12-14) — 안 탄 칸은 땅 종류 색(보도 · 대지 · 잔디 · 공원 · 공업 마당). 방화선 · 지연제 · 물은 그대로.
+                    if (cityGround && cell.state == CellState.Unburnt && !cell.isWater && cell.retardant <= 0f &&
+                        !(cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
+                        grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
+                        color = palette.CityGroundColor(ground);
                     if (collapsed) color = palette.CharColor;
                     float peak = buildingFire > 0f ? buildingFire : cell.peakIntensity;
                     float steam = SteamAmount(index, cell);

@@ -240,6 +240,19 @@ namespace Bushfire.EditorTools
             "hydrantRefillMultiplier", "buildingExtinguishPoints", "buildingCollapsePenalty",
             "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
             "visualAnimationMaxRate", "citySprayRangeCells", "cityIndirectRangeCells", "buildingStandSpacingCells", "cityHydrantClickRadiusCells", "vehicleAccelSeconds", "vehicleCornerRadiusCells", "vehicleCornerSpeedFraction", "cityLaneOffsetCells",
+            // 도시 생성기 v2(도시 다시 짓기 B1 · 2026-12-14)
+            "cityV2DowntownRadiusCells", "cityV2CollectorSpacingMin", "cityV2CollectorSpacingMax", "cityV2StreetSpacingMin", "cityV2StreetSpacingMax",
+            "cityV2DowntownSpacingMin", "cityV2DowntownSpacingMax", "cityV2AlleyMinBlockCells", "cityV2ParkBlockFraction", "cityV2ApartmentBlockFraction",
+            "cityV2HouseGapChance", "cityV2SuperTallCount", "cityV2SuperTallRadiusCells", "cityV2IndustrialRiverCells", "cityV2GarageCount",
+            "cityV2GarageMaxRoadCells", "cityV2HydrantSpacingCells", "cityV2HydrantCoverCells",
+        };
+
+        /// <summary>도시 v2 땅 · 도로 3D · 신호등 색(FirePalette.asset · 2026-12-14) — 줄이 빠지면 코드 초기값이 조용히 적용값이 된다.</summary>
+        private static readonly string[] CityPaletteKeys =
+        {
+            "cityGroundSidewalk", "cityGroundLot", "cityGroundLawn", "cityGroundPark", "cityGroundIndustrial", "cityAsphalt", "cityMarkingWhite",
+            "cityMarkingYellow", "citySidewalk", "cityCurb", "cityBridge", "cityRailing", "citySignalPole", "citySignalRed", "citySignalYellow",
+            "citySignalGreen", "citySignalOff", "cityWalker",
         };
 
         /// <summary>도시 화재의 참조 값(연료 · 연료 목록) — 줄이 있는지만 본다.</summary>
@@ -337,6 +350,9 @@ namespace Bushfire.EditorTools
             foreach (string key in new[] { "buildingHouse", "buildingShop", "buildingDowntown", "buildingRubble" }) Read(palette, key, out _, isColor: true);
             foreach (string key in new[] { "buildingRoofShade", "buildingScorchShade", "buildingOccludedOpacity", "buildingHoverBrighten" }) Read(palette, key, out _);
             Read(palette, "buildingHoverOutline", out _, isColor: true);
+            int cityColors = 0;
+            foreach (string key in CityPaletteKeys) if (Read(palette, key, out _, isColor: true)) cityColors++;
+            shown.Add($"도시 v2 색 {cityColors}/{CityPaletteKeys.Length}줄");
             Read(palette, "steamStrength", out _);
             if (Read(palette, "steamSeconds", out float steamSeconds))
                 shown.Add($"증기 {steamSeconds:G}초");
