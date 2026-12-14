@@ -156,7 +156,7 @@
 
 **확인용 실행기** — `Builds/WindowsCityFire_6000.3.21/` 옆에 다섯(원본 `Launchers/City/`): `01-NewGame-Tutorial.cmd` · `02-Summer1-ThreeBuildingFires.cmd` · `03-Summer4-HeliJustBought.cmd` · `04-Winter1-OneBuildingFire.cmd` · **`05-Summer1-TowerAndTwoHouses.cmd`**(1년 차 여름 · 도심 고층 건물 불 1 + 주택가 건물 불 2 · 본부에서 22~60칸). 다섯 다 `-m3launchcheck` PASS.
 
-## 4-2. 도시 조작 — 사용자 플레이 결과 반영 (2026-12-14 · 브랜치 `claude/city-control`)
+## 4-2. 도시 조작 — 사용자 플레이 결과 반영 (2026-12-14 · 브랜치 `claude/city-control` · PR #24)
 
 사용자 말은 [HANDOFF 3-1](HANDOFF.md) 맨 위 행 그대로. **새 규칙은 도시 지도(`FireGrid.CityControls` = `grid.City != null`)에서만 켜진다** — 숲 지도(벤치 · 옛 저장)는 옛 사거리 · 칸 따라가기 · 좌측 차선 · 소화전 반경 4칸 그대로라 벤치 경로 셀이 main과 비트까지 같다.
 
