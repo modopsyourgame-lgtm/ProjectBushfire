@@ -296,6 +296,11 @@ namespace Bushfire.Render
             // 애셋 머티리얼을 직접 건드리면 에디터에서 .mat 파일이 더러워진다.
             // .material 접근은 인스턴스 사본을 만들어 준다.
             instancedMaterial = GetComponent<MeshRenderer>().material;
+            // 지형 셰이더(B2) — 칸 색 텍스처는 그대로 읽고 땅 종류마다 결을 얹는다.
+            if (Resources.Load<Shader>("Shaders/Ground") is Shader ground && ground.isSupported) instancedMaterial.shader = ground;
+            instancedMaterial.SetTexture("_Detail", DetailNoise.Texture);
+            groundTypes = new byte[grid.Width * grid.Height];
+            groundUpload = new Color32[grid.Width * grid.Height];
 
             // URP Unlit의 메인 텍스처는 _BaseMap이다. mainTexture가 레거시 _MainTex로
             // 잡히는 경우가 있어 둘 다 지정한다.
@@ -507,8 +512,17 @@ namespace Bushfire.Render
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
-                texture.SetPixels32(buffer);
+                // 알파 = 땅 종류 코드(× 25) — 지형 셰이더가 결을 고른다. 색 버퍼 자체는 그대로.
+                for (int k = 0; k < buffer.Length; k++)
+                {
+                    Color32 pixel = buffer[k];
+                    pixel.a = (byte)(groundTypes[k] * 25);
+                    groundUpload[k] = pixel;
+                }
+                texture.SetPixels32(groundUpload);
                 texture.Apply(false);
+                instancedMaterial.SetFloat("_DetailStrength", AnalysisMode ? 0f : 1f);
+                instancedMaterial.SetFloat("_InverseExaggeration", 1f / Mathf.Max(.05f, bakedExaggeration));
             }
 
             // 나무는 텍스처와 무관하게 매 프레임 다시 넘긴다. 카메라가 움직이면
@@ -671,6 +685,7 @@ namespace Bushfire.Render
                     bool riverCell = cell.isWater || (grid.City != null && grid.City.IsBridge(x, y));
                     if (riverCell) color = palette.RiverBedColor;
                     if (collapsed) color = palette.CharColor;
+                    groundTypes[index] = GroundTypeCode(cell, riverCell, collapsed || liveFire || charred, x, y, cityGround);
                     float peak = buildingFire > 0f ? buildingFire : cell.peakIntensity;
                     float steam = SteamAmount(index, cell);
                     bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
@@ -782,6 +797,23 @@ namespace Bushfire.Render
         private readonly CityStreets cityStreets = new();
         private readonly RiverSurface river = new();
         internal RiverSurface River => river;
+
+        private byte[] groundTypes;
+        private Color32[] groundUpload;
+
+        /// <summary>땅 종류: 0 자연 풀 · 1 그 밖(탄 땅 · 길) · 2 보도 · 3 대지/마당 · 4 잔디밭 · 5 공원 · 6 공업 포장 · 7 강바닥 · 8 농지 · 9 숲 바닥.</summary>
+        private byte GroundTypeCode(in Cell cell, bool river, bool burnt, int x, int y, bool cityGround)
+        {
+            if (river) return 7;
+            if (burnt || (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f)) return 1;
+            if (cityGround && grid.City.GroundAt(x, y) is var ground && ground != CityGround.Natural) return (byte)((int)ground + 1);
+            if (cell.fuel == null || !cell.fuel.Flammable) return 1;
+            if (cell.fuel == simConfig.ForestFuel) return 9;
+            return cell.fuel.name.Contains("Farmland") ? (byte)8 : (byte)0;
+        }
+
+        /// <summary>검사용 — 지형 텍스처에 올린 칸의 땅 종류.</summary>
+        internal int GroundTypeAt(int x, int y) => groundTypes != null ? groundTypes[y * grid.Width + x] : -1;
 
         /// <summary>검사용 — 지형 텍스처에 이번에 찍은 칸 색.</summary>
         internal Color32 GroundTexel(int x, int y) => buffer != null ? buffer[y * grid.Width + x] : default;
