@@ -102,7 +102,7 @@ namespace Bushfire.Render
                 return false;
             }
 
-            float time = Time.unscaledTime;
+            float time = AnimationTime;
             if (fireGroundMask == null)
             {
                 var shader = Resources.Load<Shader>("FireGround");
@@ -171,7 +171,7 @@ namespace Bushfire.Render
         {
             using var timing = LongFrameRecorder.Measure(LongFrameSection.FireEffects);
             fireGroundMaterial.SetVector("_BedClock",
-                new Vector4(Time.unscaledTime, fireEffects.Tier == FireEffects.Detail.Distant ? 1f : 0f, 0f, 0f));
+                new Vector4(AnimationTime, fireEffects.Tier == FireEffects.Detail.Distant ? 1f : 0f, 0f, 0f));
             fireGroundMask.SetPixels32(fireGroundPixels);
             fireGroundMask.Apply(false);
             var parameters = new RenderParams(fireGroundMaterial)

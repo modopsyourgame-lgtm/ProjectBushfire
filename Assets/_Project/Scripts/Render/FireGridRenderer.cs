@@ -175,6 +175,44 @@ namespace Bushfire.Render
         private float[] renderedWetScale;
         private float steamDt;
 
+        // ── 표시 애니메이션 시계(2026-12-14 · 일시정지하면 다 멈춘다) ─────────────────
+        // 불꽃 · 연기 · 불씨 · 아지랑이 · 그을림 · 증기 · 마을 차와 사람 · 헬기 날개 · 눈 · 장비 몸통의 회전 따라가기가 이 시계를 쓴다.
+        // 게임 러너가 매 프레임 「일시정지면 0 · 아니면 배속(상한 SimConfig.VisualAnimationMaxRate)」만큼 민다(AdvanceAnimationClock).
+        // 아무도 밀지 않으면(편집기 검사 · 옛 자체 검사) 예전처럼 실제 시간을 쓴다. 시뮬에는 아무것도 안 넘긴다.
+        private bool animationDriven;
+        private float animationTime, animationDelta;
+
+        /// <summary>표시 애니메이션 시계를 민다 — 게임 러너만 부른다. 0이면 이번 프레임 화면 속 움직임이 멈춘다.</summary>
+        public void AdvanceAnimationClock(float delta)
+        {
+            animationDriven = true;
+            animationDelta = Mathf.Max(0f, delta);
+            animationTime += animationDelta;
+        }
+
+        /// <summary>표시 애니메이션 시각(초). 밀린 적이 없으면 실제 시간.</summary>
+        public float AnimationTime => animationDriven ? animationTime : Time.unscaledTime;
+
+        /// <summary>이번 프레임 표시 애니메이션 간격(초). 일시정지면 0.</summary>
+        public float AnimationDelta => animationDriven ? animationDelta : Time.unscaledDeltaTime;
+
+        /// <summary>
+        /// 검사용 — 화면 속 불 표현의 상태를 숫자 하나로(불꽃 자람 · 잦아듦 · 증기 · 마지막 불꽃 시각). 일시정지 동안 안 변해야 한다.
+        /// </summary>
+        internal double AnimationSignature()
+        {
+            if (flameTransitions == null) return 0d;
+            double sum = AnimationTime;
+            float now = AnimationTime;
+            for (int i = 0; i < flameTransitions.Length; i++)
+            {
+                if (flameTransitions[i].Active || flameTransitions[i].VisibilityAtChange > 0f)
+                    sum += flameTransitions[i].Visibility(now) * (1 + i % 97);
+                sum += steamLeft[i] * 3.1 + lastFlameAt[i] * .001;
+            }
+            return sum;
+        }
+
         // 나무는 텍스처가 아니라 3D 인스턴스라 별도로 그린다. 격자 색과 같은
         // 데이터를 읽지만 출력이 다르므로 클래스를 나눠 둔다.
         private readonly TreeScatter trees = new();
@@ -401,7 +439,7 @@ namespace Bushfire.Render
             bool hasRect = TryVisibleCellRect(ViewCamera, out int rx0, out int ry0, out int rx1, out int ry1);
             const int fireMargin = 4;  // flames and windborne smoke may extend outside the surface rectangle
             // 첫 프레임이나 정지 뒤의 큰 간격이 증기를 한 번에 지우지 않게 상한을 둔다.
-            steamDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            steamDt = Mathf.Min(AnimationDelta, 0.1f);
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
@@ -425,10 +463,10 @@ namespace Bushfire.Render
             if (units != null)
             {
                 unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
-                                        Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                        AnimationDelta, SurfaceHeightAtGrid,
                                         units.IsSelected);
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
-                                           Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                           AnimationDelta, SurfaceHeightAtGrid,
                                            units.IsSelected);
                 UnitVisualRevision++;
                 lastDrawnExaggeration = bakedExaggeration;
@@ -446,7 +484,7 @@ namespace Bushfire.Render
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode)
                 TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
                     trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
-                    Time.unscaledDeltaTime);
+                    AnimationDelta);
             else TrafficVisuals?.Hide();
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
@@ -551,7 +589,7 @@ namespace Bushfire.Render
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
             bool showPreheat = showFire && FireReadinessEnabled;
             bool drawGroundFire = false;
-            float now = Time.unscaledTime;
+            float now = AnimationTime;
             float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
             float strengthScale = showParticles ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : 1f;
             bool collectSmoke = showFire && fireEffects.CollectSmokeSources;
@@ -973,7 +1011,7 @@ namespace Bushfire.Render
             Color32 color = palette.WindColorForSpeed(simConfig.WindSpeed);
 
             int spacing = Mathf.Max(4, windSeedSpacingCells);
-            float phase = Time.time * windFlowSpeed;
+            float phase = AnimationTime * windFlowSpeed;
 
             for (int seedY = 0; seedY < grid.Height; seedY += spacing)
             {

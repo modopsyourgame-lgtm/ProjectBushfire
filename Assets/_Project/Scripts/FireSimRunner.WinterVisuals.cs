@@ -19,7 +19,7 @@ namespace Bushfire
             float previous = gridRenderer.WinterBlend;
             float blend = InWinter && !performanceRunning && performanceLabel == null
                 ? 1f
-                : Mathf.MoveTowards(previous, 0f, Time.unscaledDeltaTime / palette.SnowMeltSeconds);
+                : Mathf.MoveTowards(previous, 0f, gridRenderer.AnimationDelta / palette.SnowMeltSeconds);
             if (blend != previous)
             {
                 gridRenderer.WinterBlend = blend;
@@ -48,7 +48,7 @@ namespace Bushfire
             }
 
             if (normalViewBlend > 0f) snowfall ??= new WinterSnowfall();
-            snowfall?.Draw(viewCamera, normalViewBlend, palette.WinterFlakeColor, Time.unscaledTime);
+            snowfall?.Draw(viewCamera, normalViewBlend, palette.WinterFlakeColor, gridRenderer.AnimationTime);
         }
 
         private void DisposeWinterAppearance()

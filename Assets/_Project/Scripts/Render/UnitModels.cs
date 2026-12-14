@@ -298,6 +298,7 @@ namespace Bushfire.Render
 
         private Material bodyMaterial;
         private Material rotorMaterial;
+        private float splashSeconds;
         private Material discMaterial;
         private Material thumbnailMaterial;
         private readonly Dictionary<UpgradeKind, RenderTexture> equipmentThumbnails = new();
@@ -1500,6 +1501,7 @@ namespace Bushfire.Render
             if (!Ready || camera == null || aircraft == null) return;
 
             airDraws.Clear();
+            splashSeconds += Mathf.Max(0f, deltaTime);   // 물보라 맥동 — 표시 시계(일시정지면 멈춘다 · 2026-12-14)
 
             float cellSize = config.CellSizeMeters;
 
@@ -1663,7 +1665,7 @@ namespace Bushfire.Render
 
             float surfaceY = world.y - visual.altitude - lift + SplashLift;
             Vector3 back = -(rotation * Vector3.forward);
-            float pulse = Time.unscaledTime * SplashPulseRate;
+            float pulse = splashSeconds * SplashPulseRate;
 
             for (int i = 0; i < SplashDiscs; i++)
             {

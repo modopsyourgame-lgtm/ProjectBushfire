@@ -358,3 +358,4 @@ MonoBehaviour:
   buildingBoxHeightHighMeters: 40
   buildingBoxHeightSuperTallMeters: 120
   buildingRubbleHeightMeters: 2
+  visualAnimationMaxRate: 4
