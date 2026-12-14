@@ -66,7 +66,7 @@ namespace Bushfire.Render
         private readonly Dictionary<int, Matrix4x4[]> treeWorld = new();
         private readonly TreeSplit treeSplit = new();
         private Matrix4x4 treeWorldFor;
-        private readonly MaterialPropertyBlock treeSnow = new();
+        private MaterialPropertyBlock treeSnow;   // 생성자에서 못 만든다(Unity 규칙) — 처음 쓸 때 만든다.
         private Color treeSnowColor = new(1f, 1f, 1f, 0f);
         internal bool TreesHidden { get; set; }
         /// <summary>가로수가 그림자를 드리우는가(그래픽 품질).</summary>
@@ -407,6 +407,7 @@ namespace Bushfire.Render
             TreeModels treeModels = TreeModels.Shared;
             if (treeModels == null) return;
             treeSplit.Begin(camera);
+            treeSnow ??= new MaterialPropertyBlock();
             treeSnow.SetColor("_TreeCanopySnow", treeSnowColor);
             if (treeWorldFor != toWorld) treeWorld.Clear();
             treeWorldFor = toWorld;
