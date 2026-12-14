@@ -16,6 +16,7 @@ namespace Bushfire.EditorTools
     public static class CrowdModelBake
     {
         private const string SourceDir = "Assets/Art/Meshy/Characters";
+        private const string SourcePlants = "Assets/Art/Meshy/Plants";
         private const string OutDir = "Assets/_Project/Resources/Crowd";
         private const float Fps = 30f;
         private const float ClusterMeters = .03f;
@@ -28,6 +29,8 @@ namespace Bushfire.EditorTools
             BakeOne("firefighter", new[] { "idle", "walk", "run" }, report);
             BakeOne("civilian", new[] { "idle", "walk" }, report);
             InstancedMaterial("Assets/_Project/Resources/City/VertexLit.mat", "Assets/_Project/Resources/Shaders/VertexLit.shader", report);
+            InstancedMaterial("Assets/_Project/Resources/City/Grass.mat", "Assets/_Project/Resources/Shaders/Grass.shader", report);
+            BakeClump("grass_clump", .8f, .06f, "Assets/_Project/Resources/City/GrassClump.asset", "Assets/_Project/Resources/City/GrassClumpMaterial.mat", report);
             AssetDatabase.SaveAssets();
             Debug.Log(report.ToString());
         }
@@ -36,6 +39,84 @@ namespace Bushfire.EditorTools
         {
             try { Bake(); EditorApplication.Exit(0); }
             catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
+        /// <summary>
+        /// 식물 모델 하나를 <paramref name="height"/>m(바닥 0 · 가운데)로 맞추고 <paramref name="cluster"/>m 꼭짓점 묶기로 가볍게 해
+        /// 메시 · 재질(URP Lit · 양면 · 인스턴싱) 자산으로. 장식 덤불처럼 원본 면 수로는 못 뿌리는 것용.
+        /// </summary>
+        private static void BakeClump(string id, float height, float cluster, string meshPath, string materialPath, StringBuilder report)
+        {
+            (Mesh mesh, Texture2D albedo, int original) = PlantMesh(id, height, cluster);
+            AssetDatabase.DeleteAsset(meshPath);
+            AssetDatabase.CreateAsset(mesh, meshPath);
+            var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if (material == null)
+            {
+                material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { enableInstancing = true };
+                AssetDatabase.CreateAsset(material, materialPath);
+            }
+            material.SetTexture("_BaseMap", albedo);
+            material.SetFloat("_Smoothness", .05f);
+            material.SetFloat("_Cull", 0f);
+            material.enableInstancing = true;
+            EditorUtility.SetDirty(material);
+            report.AppendLine($"  {id}: 삼각형 {original:N0} → {mesh.triangles.Length / 3:N0} · 높이 {mesh.bounds.size.y:F2}m");
+        }
+
+        /// <summary><see cref="SourcePlants"/>의 glb를 한 메시로 모아 높이를 맞추고 꼭짓점을 묶는다.</summary>
+        internal static (Mesh mesh, Texture2D albedo, int originalTriangles) PlantMesh(string id, float height, float cluster)
+        {
+            string path = $"{SourcePlants}/{id}.glb";
+            AssetDatabase.ImportAsset(path);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path) ?? throw new System.Exception("가져오지 못함: " + path);
+            var positions = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var triangles = new List<int>();
+            Texture2D albedo = null;
+            Matrix4x4 toRoot = prefab.transform.worldToLocalMatrix;
+            foreach (MeshFilter filter in prefab.GetComponentsInChildren<MeshFilter>())
+            {
+                Mesh source = filter.sharedMesh;
+                Matrix4x4 m = toRoot * filter.transform.localToWorldMatrix;
+                int offset = positions.Count;
+                foreach (Vector3 p in source.vertices) positions.Add(m.MultiplyPoint3x4(p));
+                foreach (Vector3 n in source.normals) normals.Add(m.MultiplyVector(n).normalized);
+                uvs.AddRange(source.uv);
+                foreach (int i in source.triangles) triangles.Add(offset + i);
+                Material material = filter.GetComponent<MeshRenderer>().sharedMaterial;
+                albedo ??= (material.HasProperty("baseColorTexture") ? material.GetTexture("baseColorTexture") : material.mainTexture) as Texture2D;
+            }
+            var bounds = new Bounds(positions[0], Vector3.zero);
+            foreach (Vector3 p in positions) bounds.Encapsulate(p);
+            float scale = height / Mathf.Max(1e-4f, bounds.size.y);
+            var shift = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            for (int i = 0; i < positions.Count; i++) positions[i] = (positions[i] - shift) * scale;
+
+            var map = new int[positions.Count];
+            var clusters = new Dictionary<(int, int, int), int>();
+            var keep = new List<int>();
+            for (int i = 0; i < positions.Count; i++)
+            {
+                Vector3 p = positions[i];
+                var key = (Mathf.FloorToInt(p.x / cluster), Mathf.FloorToInt(p.y / cluster), Mathf.FloorToInt(p.z / cluster));
+                if (!clusters.TryGetValue(key, out int index)) { clusters[key] = index = keep.Count; keep.Add(i); }
+                map[i] = index;
+            }
+            var reduced = new List<int>();
+            for (int t = 0; t < triangles.Count; t += 3)
+            {
+                int a = map[triangles[t]], b = map[triangles[t + 1]], c = map[triangles[t + 2]];
+                if (a != b && b != c && a != c) reduced.AddRange(new[] { a, b, c });
+            }
+            var mesh = new Mesh { name = id, indexFormat = keep.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+            mesh.SetVertices(keep.Select(i => positions[i]).ToList());
+            mesh.SetNormals(keep.Select(i => normals[i]).ToList());
+            mesh.SetUVs(0, keep.Select(i => uvs[i]).ToList());
+            mesh.SetTriangles(reduced, 0);
+            mesh.RecalculateBounds();
+            return (mesh, albedo, triangles.Count / 3);
         }
 
         /// <summary>인스턴싱 켠 재질 자산 — 자산이 있어야 빌드가 그 셰이더의 인스턴싱 변형을 남긴다.</summary>

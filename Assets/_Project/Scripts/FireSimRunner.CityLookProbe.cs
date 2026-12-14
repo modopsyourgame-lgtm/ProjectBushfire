@@ -51,6 +51,25 @@ namespace Bushfire
             yield return Shot("look-park", spots.Park, 6f);
             yield return Shot("look-park-wind", spots.Park, 6f, .6f);
             paused = true;
+            yield return null;
+            float swayAtPause = gridRenderer.Grass.WindTime;
+            yield return new WaitForSecondsRealtime(.4f);
+            check(swayAtPause > 0f && Mathf.Approximately(swayAtPause, gridRenderer.Grass.WindTime), "⑧ 일시정지 중 풀 흔들림이 멈춘다");
+            // ⑥ 풀은 도로 · 보도 · 물 · 건물 위에 없다.
+            var grass = gridRenderer.Grass;
+            var field = gridRenderer.CityStreetVisuals.Field;
+            var river0 = gridRenderer.River;
+            int blades = 0, onRoad = 0, onWater = 0, onBuilding = 0;
+            foreach (Vector2 p in grass.PlacedPositions())
+            {
+                blades++;
+                int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+                if (field != null) { field.Sample(p, out float asphalt, out float outer); if (asphalt < 0f || outer < 0f) onRoad++; }
+                if (grid.IsWater(x, y) || river0.Coverage(p) > .5f) onWater++;
+                if (grid.Buildings?.AtCell(x, y) != null) onBuilding++;
+            }
+            check(grass.DrawnBlades > 500 && blades > 500 && onRoad == 0 && onWater == 0 && onBuilding == 0,
+                $"⑥ 풀 포기 {blades:N0}(이번 화면 {grass.DrawnBlades:N0} · 덤불 {grass.DrawnClumps}) · 길 {onRoad} · 물 {onWater} · 건물 {onBuilding}");
             yield return Shot("look-forest-edge", spots.ForestEdge, 14f);
             yield return Shot("look-downtown", Vector2Int.FloorToInt(city.Center), 36f, 2f);
             yield return Shot("look-whole", new Vector2Int(grid.Width / 2, grid.Height / 2), 220f, 2f);

@@ -495,6 +495,7 @@ namespace Bushfire.Render
             DrawVillageFacilities();
             DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
             DrawRiver();
+            DrawGrass();
 
             DrawUnitReadability();
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
@@ -796,6 +797,19 @@ namespace Bushfire.Render
         // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
         private readonly CityStreets cityStreets = new();
         private readonly RiverSurface river = new();
+        private readonly GrassField grass = new();
+        internal GrassField Grass => grass;
+        /// <summary>풀이 다 보이는 거리 · 사라지는 거리(m, 카메라에서). 품질 설정이 바꾼다. 0이면 풀 끔.</summary>
+        internal Vector2 GrassDistances { get; set; } = new(220f, 620f);
+
+        private void DrawGrass()
+        {
+            if (grid == null || simConfig == null || AnalysisMode) return;
+            grass.Ensure(grid, simConfig.CellSizeMeters, bakedExaggeration, SurfaceHeightAtGrid,
+                         grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null, river);
+            grass.Draw(ViewCamera, gameObject.layer, texture, simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime,
+                       WinterBlend, GrassDistances.x, GrassDistances.y, GrassDistances.y > 0f);
+        }
         internal RiverSurface River => river;
 
         private byte[] groundTypes;
@@ -2044,6 +2058,7 @@ namespace Bushfire.Render
             buildingBoxes.Release();
             cityStreets.Release();
             river.Release();
+            grass.Release();
             CityTrafficVisuals.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();
