@@ -22,7 +22,7 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 7;
+        public const int CurrentVersion = 8;
 
         public int version = CurrentVersion;
 
@@ -107,6 +107,9 @@ namespace Bushfire.Game
 
         /// <summary><see cref="Bushfire.Sim.MapKind"/> 정수 — 숲(0 · 형식 6 이하는 전부 숲) · 도시(1). 지도는 시드와 이 값으로 다시 만든다.</summary>
         public int mapKind;
+
+        /// <summary>도시 생성기 판(형식 8 · 2026-12-14) — 도시 지도만. 1 = 옛 격자 도시(형식 7 도시 저장) · 2 = 실제 도시 배치(v2). 숲은 0.</summary>
+        public int cityGenerator;
     }
 
     /// <summary>달력과 판 번호. <c>phase</c>는 <see cref="MissionPhase"/> 정수 — Standby(0) · Report(2) · OffSeason(3)만 나온다.</summary>

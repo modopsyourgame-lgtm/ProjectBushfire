@@ -371,6 +371,17 @@ namespace Bushfire.Game
                         PlayerProfile.IsAircraftItem((UpgradeKind)entry.kind))
                         snapshot.wildfireUnlocked = true;
             }
+            if (snapshot.version < 8)
+            {
+                // 형식 8(2026-12-14 · 도시 생성기 v2): 차고 후보가 최대 8곳이 되어 항공 기지 번호가 5~ → 9~로 밀렸다.
+                // 옛 저장의 항공 기지 번호와 항공기 소속을 같은 만큼 옮긴다. 도시 생성기 판이 없는 옛 도시 저장(형식 7)은 v1으로 다시 만든다.
+                int shift = FireStation.FirstAirStation - FireStation.LegacyFirstAirStation;
+                foreach (AirStationRecord station in snapshot.profile.airStations)
+                    if (station != null && station.id >= FireStation.LegacyFirstAirStation) station.id += shift;
+                foreach (AircraftHomeRecord home in snapshot.profile.aircraftHomes)
+                    if (home != null && home.station >= FireStation.LegacyFirstAirStation) home.station += shift;
+                if (snapshot.world.mapKind == (int)MapKind.City && snapshot.world.cityGenerator <= 0) snapshot.world.cityGenerator = 1;
+            }
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

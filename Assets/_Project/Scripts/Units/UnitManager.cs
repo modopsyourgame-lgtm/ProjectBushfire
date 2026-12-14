@@ -1542,7 +1542,13 @@ namespace Bushfire.Units
             {
                 var offset = new Vector2(-6f, i * 3f - 3f);
                 string label = dozerCount > 1 ? $"불도저 {i + 1}" : "불도저";
-                var dozer = new Bulldozer(start + offset, rng, profile, label) { Pathfinder = pathfinder };
+                Vector2 spot = start + offset;
+                // 도시 v2(2026-12-14) — 본부가 광장이 아니라 길가에 있어 옆자리가 남의 대지일 수 있다. 도시 안 도로 밖이면 가장 가까운 도로 칸 가운데에 둔다
+                // (그대로 두면 첫 명령에 대지를 가로질러 도로로 나온다). 숲 지도 · 옛 도시는 칸이 막히지 않아 그대로다.
+                Vector2Int spotCell = Vector2Int.FloorToInt(spot);
+                if (grid.VehicleBlockedAt(spotCell.x, spotCell.y))
+                    spot = NearestVehicleCell(grid, spotCell, start) + new Vector2(.5f, .5f);
+                var dozer = new Bulldozer(spot, rng, profile, label) { Pathfinder = pathfinder };
                 dozers.Add(dozer);
                 units.Add(dozer);
             }

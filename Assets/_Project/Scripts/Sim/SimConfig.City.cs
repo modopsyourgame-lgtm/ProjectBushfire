@@ -110,6 +110,58 @@ namespace Bushfire.Sim
         [Tooltip("건물을 찍어 여러 대를 보내면 그 건물 둘레 도로 지점끼리 이만큼(칸) 떨어져 선다 — 1이면 서로 다른 칸.")]
         [SerializeField] private float buildingStandSpacingCells = 1f;
 
+        [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
+        [Tooltip("v2 도심 반지름(셀) — 초고층 · 오피스 · 주상복합. 도시 반지름은 cityRadiusCells − 2(순환도로)까지.")]
+        [SerializeField] private float cityV2DowntownRadiusCells = 22f;
+        [Tooltip("남북 보조도로 간격(셀 · 블록의 긴 변) — 이 사이에서 무작위(블록 크기가 들쭉날쭉해지게). 도심은 아래 간격.")]
+        [SerializeField] private int cityV2CollectorSpacingMin = 8;
+        [SerializeField] private int cityV2CollectorSpacingMax = 13;
+        [Tooltip("동서 보조도로 간격(셀 · 블록의 짧은 변) — 길 양쪽 한 줄씩 집이 서고 가운데가 뒷마당이 되는 깊이. 도심은 아래 간격.")]
+        [SerializeField] private int cityV2StreetSpacingMin = 5;
+        [SerializeField] private int cityV2StreetSpacingMax = 7;
+        [SerializeField] private int cityV2DowntownSpacingMin = 6;
+        [SerializeField] private int cityV2DowntownSpacingMax = 8;
+        [Tooltip("한 변이 이만큼(셀) 이상인 블록 가운데로 골목을 낸다.")]
+        [SerializeField] private int cityV2AlleyMinBlockCells = 12;
+        [Tooltip("주택가 블록이 공원 · 운동장일 확률.")]
+        [Range(0f, 1f)] [SerializeField] private float cityV2ParkBlockFraction = .08f;
+        [Tooltip("주택가 블록이 아파트 단지일 확률.")]
+        [Range(0f, 1f)] [SerializeField] private float cityV2ApartmentBlockFraction = .16f;
+        [Tooltip("주택가에서 집 하나 뒤에 마당(빈 대지)을 남길 확률.")]
+        [Range(0f, 1f)] [SerializeField] private float cityV2HouseGapChance = .3f;
+        [Tooltip("초고층 수와 고르는 반지름(셀, 지도 중심 기준).")]
+        [SerializeField] private int cityV2SuperTallCount = 6;
+        [SerializeField] private float cityV2SuperTallRadiusCells = 10f;
+        [Tooltip("공업 지대 — 강에서 이만큼(셀) 안 · 도시 바깥쪽.")]
+        [SerializeField] private int cityV2IndustrialRiverCells = 14;
+        [Tooltip("차고형 소방서 후보 수(6~8).")]
+        [SerializeField] private int cityV2GarageCount = 8;
+        [Tooltip("후보를 다 사면 어느 건물에서든 가장 가까운 소방서(본부 · 차고)까지 도로 거리(셀)가 이 안이다(검사 ④의 기준 · 가정 — 50칸 = 1km).")]
+        [SerializeField] private int cityV2GarageMaxRoadCells = 50;
+        [Tooltip("소화전 간격(셀 · 도로를 따라) — v1의 8칸을 늘려 개수를 줄였다.")]
+        [SerializeField] private int cityV2HydrantSpacingCells = 16;
+        [Tooltip("어느 건물에서든 이만큼(셀) 안에 소화전이 하나는 있게 모자란 곳에 더한다.")]
+        [SerializeField] private float cityV2HydrantCoverCells = 10f;
+
+        public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);
+        public int CityV2CollectorSpacingMin => Mathf.Max(4, cityV2CollectorSpacingMin);
+        public int CityV2CollectorSpacingMax => Mathf.Max(CityV2CollectorSpacingMin, cityV2CollectorSpacingMax);
+        public int CityV2StreetSpacingMin => Mathf.Max(4, cityV2StreetSpacingMin);
+        public int CityV2StreetSpacingMax => Mathf.Max(CityV2StreetSpacingMin, cityV2StreetSpacingMax);
+        public int CityV2DowntownSpacingMin => Mathf.Max(4, cityV2DowntownSpacingMin);
+        public int CityV2DowntownSpacingMax => Mathf.Max(CityV2DowntownSpacingMin, cityV2DowntownSpacingMax);
+        public int CityV2AlleyMinBlockCells => Mathf.Max(6, cityV2AlleyMinBlockCells);
+        public float CityV2ParkBlockFraction => Mathf.Clamp01(cityV2ParkBlockFraction);
+        public float CityV2ApartmentBlockFraction => Mathf.Clamp01(cityV2ApartmentBlockFraction);
+        public float CityV2HouseGapChance => Mathf.Clamp01(cityV2HouseGapChance);
+        public int CityV2SuperTallCount => Mathf.Max(0, cityV2SuperTallCount);
+        public float CityV2SuperTallRadiusCells => Mathf.Max(2f, cityV2SuperTallRadiusCells);
+        public int CityV2IndustrialRiverCells => Mathf.Max(1, cityV2IndustrialRiverCells);
+        public int CityV2GarageCount => Mathf.Clamp(cityV2GarageCount, 1, 8);
+        public int CityV2GarageMaxRoadCells => Mathf.Max(1, cityV2GarageMaxRoadCells);
+        public int CityV2HydrantSpacingCells => Mathf.Max(2, cityV2HydrantSpacingCells);
+        public float CityV2HydrantCoverCells => Mathf.Max(1f, cityV2HydrantCoverCells);
+
         public float CityDowntownRadiusCells => Mathf.Max(4f, cityDowntownRadiusCells);
         public float CityRadiusCells => Mathf.Max(CityDowntownRadiusCells + 4f, cityRadiusCells);
         public float CityFlattenBlendCells => Mathf.Max(1f, cityFlattenBlendCells);

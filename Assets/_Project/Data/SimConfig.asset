@@ -362,6 +362,24 @@ MonoBehaviour:
   citySprayRangeCells: 2
   cityIndirectRangeCells: 3
   buildingStandSpacingCells: 1
+  cityV2DowntownRadiusCells: 22
+  cityV2CollectorSpacingMin: 8
+  cityV2CollectorSpacingMax: 13
+  cityV2StreetSpacingMin: 5
+  cityV2StreetSpacingMax: 7
+  cityV2DowntownSpacingMin: 6
+  cityV2DowntownSpacingMax: 8
+  cityV2AlleyMinBlockCells: 12
+  cityV2ParkBlockFraction: 0.08
+  cityV2ApartmentBlockFraction: 0.16
+  cityV2HouseGapChance: 0.3
+  cityV2SuperTallCount: 6
+  cityV2SuperTallRadiusCells: 10
+  cityV2IndustrialRiverCells: 14
+  cityV2GarageCount: 8
+  cityV2GarageMaxRoadCells: 50
+  cityV2HydrantSpacingCells: 16
+  cityV2HydrantCoverCells: 10
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

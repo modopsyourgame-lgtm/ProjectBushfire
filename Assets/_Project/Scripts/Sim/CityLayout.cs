@@ -9,8 +9,53 @@ namespace Bushfire.Sim
     /// <summary>건물 높이 등급. 저장에 정수로 들어간다 — 끝에만 추가.</summary>
     public enum BuildingHeight { Low = 0, High = 1, SuperTall = 2 }
 
-    /// <summary>도시 지도의 구역(알림의 지역 이름 · 자연 발화 후보).</summary>
-    public enum CityZone { Forest = 0, Residential = 1, Downtown = 2 }
+    /// <summary>도시 지도의 구역(알림의 지역 이름 · 자연 발화 후보 · 건물 종류). 끝에만 추가.</summary>
+    public enum CityZone { Forest = 0, Residential = 1, Downtown = 2, Commercial = 3, Industrial = 4, Park = 5 }
+
+    /// <summary>
+    /// 건물 종류(도시 생성기 v2 · 2026-12-14). <b>겉모습(Meshy 모델)과 높이 등급에만 쓴다</b> — 불 규칙은 높이 등급만 본다
+    /// (2026-12-14 사용자 결정: 목조 주택을 포함해 종류에 따라 불 규칙을 다르게 하지 않는다). 저장하지 않는다(시드에서 다시 만든다). 끝에만 추가.
+    /// </summary>
+    public enum BuildingType
+    {
+        Box = 0, House = 1, WoodenHouse = 2, House2 = 3, Townhouse = 4, Villa = 5, ShopLow = 6, ShopMid = 7,
+        Office = 8, Midrise = 9, Apartment = 10, SkyscraperGlass = 11, SkyscraperMixed = 12, Warehouse = 13, Factory = 14,
+    }
+
+    /// <summary>도로 등급(그리기 · 신호 · 교통). 시뮬의 도로는 그대로 도로 연료 칸이다. 끝에만 추가.</summary>
+    public enum RoadClass : byte { None = 0, Alley = 1, Collector = 2, Arterial = 3, Rural = 4 }
+
+    /// <summary>땅 종류(그리기만 — 연료는 그대로). 끝에만 추가.</summary>
+    public enum CityGround : byte { Natural = 0, Sidewalk = 1, Lot = 2, Lawn = 3, Park = 4, IndustrialYard = 5 }
+
+    /// <summary>건물 종류의 높이 등급 · 바닥 칸(정면 폭 × 깊이). 생성기가 이 표대로 짓는다.</summary>
+    public static class BuildingTypes
+    {
+        public static BuildingHeight HeightOf(BuildingType type) => type switch
+        {
+            BuildingType.ShopMid or BuildingType.Office or BuildingType.Midrise or BuildingType.Apartment => BuildingHeight.High,
+            BuildingType.SkyscraperGlass or BuildingType.SkyscraperMixed => BuildingHeight.SuperTall,
+            _ => BuildingHeight.Low,
+        };
+
+        /// <summary>바닥 칸 — 정면(도로 쪽) 폭 × 깊이.</summary>
+        public static Vector2Int CellsOf(BuildingType type) => type switch
+        {
+            BuildingType.Office or BuildingType.Apartment => new Vector2Int(2, 1),
+            BuildingType.Midrise or BuildingType.SkyscraperGlass or BuildingType.SkyscraperMixed or BuildingType.Factory => new Vector2Int(2, 2),
+            BuildingType.Warehouse => new Vector2Int(2, 3),
+            _ => new Vector2Int(1, 1),
+        };
+
+        public static string Name(BuildingType type) => type switch
+        {
+            BuildingType.House => "단독주택", BuildingType.WoodenHouse => "목조 주택", BuildingType.House2 => "2층 주택",
+            BuildingType.Townhouse => "연립", BuildingType.Villa => "빌라", BuildingType.ShopLow => "저층 상가",
+            BuildingType.ShopMid => "주상복합(4층)", BuildingType.Office => "오피스(10층)", BuildingType.Midrise => "15층 건물",
+            BuildingType.Apartment => "아파트(20층)", BuildingType.SkyscraperGlass => "유리 타워", BuildingType.SkyscraperMixed => "주상복합 타워",
+            BuildingType.Warehouse => "창고", BuildingType.Factory => "공장", _ => "상자",
+        };
+    }
 
     /// <summary>건물 한 채의 자리와 높이 등급 — 지도가 정한다(시드마다 같다). 불 상태는 건물 화재 시스템(<c>BuildingFires</c>)이 따로 든다.</summary>
     public readonly struct BuildingPlan
@@ -18,57 +63,147 @@ namespace Bushfire.Sim
         public readonly RectInt Footprint;
         public readonly BuildingHeight Height;
 
-        public BuildingPlan(RectInt footprint, BuildingHeight height)
+        /// <summary>겉모습(생성기 v2). v1은 <see cref="BuildingType.Box"/>.</summary>
+        public readonly BuildingType Type;
+
+        /// <summary>정면이 보는 방향(격자 단위 · 도로 쪽). v1은 (0, −1).</summary>
+        public readonly Vector2Int Facing;
+
+        public BuildingPlan(RectInt footprint, BuildingHeight height) : this(footprint, height, BuildingType.Box, Vector2Int.down) { }
+
+        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing)
         {
             Footprint = footprint;
             Height = height;
+            Type = type;
+            Facing = facing;
+        }
+    }
+
+    /// <summary>도로 한 줄(생성기 v2) — 4방향으로 이어진 칸 차례 · 등급. 입체 도로 메시와 교통이 이 줄을 따라간다.</summary>
+    public sealed class RoadLine
+    {
+        public RoadClass Class;
+        public bool Loop;
+        public readonly List<Vector2Int> Cells = new();
+    }
+
+    /// <summary>교차로(생성기 v2) — 줄 둘 이상이 만나는 칸. 신호는 간선끼리 · 간선과 보조도로가 만나는 곳만.</summary>
+    public readonly struct Intersection
+    {
+        public readonly Vector2Int Cell;
+        public readonly bool Signal;
+
+        /// <summary>교차로로 들어오는 길(위 · 오른쪽 · 아래 · 왼쪽 비트 1 · 2 · 4 · 8).</summary>
+        public readonly int Arms;
+
+        public Intersection(Vector2Int cell, bool signal, int arms)
+        {
+            Cell = cell;
+            Signal = signal;
+            Arms = arms;
         }
     }
 
     /// <summary>
     /// 도시 지도가 생성 때 정한 것 — 건물 목록 · 소화전 · 구역 반지름 · 기지 후보 목표점. <b>불변</b>이라 방치 그림자 격자와 그대로 나눠 쓴다.
-    /// 숲 지도에는 없다(<see cref="FireGrid.City"/>가 null).
+    /// 숲 지도에는 없다(<see cref="FireGrid.City"/>가 null). 생성기 v2(2026-12-14)는 도로 등급 · 다리 · 땅 · 구역 · 도로 줄 · 교차로 ·
+    /// 본부 · 차고 후보를 더 든다(<see cref="GeneratorVersion"/> ≥ 2).
     /// </summary>
     public sealed class CityLayout
     {
+        /// <summary>새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다.</summary>
+        public const int LatestGenerator = 2;
+
+        public int GeneratorVersion { get; }
         public Vector2 Center { get; }
         public float DowntownRadius { get; }
         public float Radius { get; }
         public IReadOnlyList<BuildingPlan> Buildings { get; }
         public IReadOnlyList<Vector2Int> Hydrants { get; }
 
-        /// <summary>차고형 소방서 후보를 찾을 네 목표점(주택가 · 사분면마다 하나).</summary>
+        /// <summary>차고형 소방서 후보를 찾을 네 목표점(v1 · 주택가 · 사분면마다 하나).</summary>
         public IReadOnlyList<Vector2> GarageTargets { get; }
 
         /// <summary>헬기장 후보를 찾을 세 목표점(도시 가장자리).</summary>
         public IReadOnlyList<Vector2> HelipadAnchors { get; }
 
-        internal CityLayout(Vector2 center, float downtownRadius, float radius, List<BuildingPlan> buildings,
-            List<Vector2Int> hydrants, List<Vector2> garageTargets, List<Vector2> helipadAnchors)
+        // ── 생성기 v2 ──
+        public int Width { get; }
+        public int Height { get; }
+        private readonly byte[] roadClass, ground, zone;
+        private readonly bool[] bridge, originalWater;
+        public IReadOnlyList<RoadLine> Roads { get; }
+        public IReadOnlyList<Intersection> Intersections { get; }
+
+        /// <summary>본부 칸(도로). v1은 null — 본부는 지도 중심에서 가장 가까운 도로 칸.</summary>
+        public Vector2Int? Headquarters { get; }
+
+        /// <summary>본부 건물 자리(도로 북쪽 대지).</summary>
+        public RectInt HeadquartersLot { get; }
+
+        /// <summary>차고형 소방서 후보의 입구 칸(동서 도로 칸 · 북쪽이 차고 대지). v1은 비어 있다.</summary>
+        public IReadOnlyList<Vector2Int> GarageEntrances { get; }
+
+        /// <summary>소화전 중 「간격 규칙으로 둔 것」의 수(나머지는 거리 조건을 채우려 더한 것).</summary>
+        public int RegularHydrantCount { get; }
+
+        internal CityLayout(int generator, Vector2 center, float downtownRadius, float radius, List<BuildingPlan> buildings,
+            List<Vector2Int> hydrants, List<Vector2> garageTargets, List<Vector2> helipadAnchors, int width, int height,
+            byte[] roadClass, bool[] bridge, byte[] ground, byte[] zone, List<RoadLine> roads, List<Intersection> intersections,
+            Vector2Int? headquarters, RectInt headquartersLot, List<Vector2Int> garageEntrances, int regularHydrants, bool[] originalWater = null)
         {
+            this.originalWater = originalWater;
+            GeneratorVersion = generator;
             Center = center;
             DowntownRadius = downtownRadius;
             Radius = radius;
             Buildings = buildings;
             Hydrants = hydrants;
-            GarageTargets = garageTargets;
+            GarageTargets = garageTargets ?? new List<Vector2>();
             HelipadAnchors = helipadAnchors;
+            Width = width;
+            Height = height;
+            this.roadClass = roadClass;
+            this.bridge = bridge;
+            this.ground = ground;
+            this.zone = zone;
+            Roads = roads ?? new List<RoadLine>();
+            Intersections = intersections ?? new List<Intersection>();
+            Headquarters = headquarters;
+            HeadquartersLot = headquartersLot;
+            GarageEntrances = garageEntrances ?? new List<Vector2Int>();
+            RegularHydrantCount = regularHydrants;
         }
 
         public float DistanceFromCenter(int x, int y) => Vector2.Distance(new Vector2(x + .5f, y + .5f), Center);
 
         public bool InCity(int x, int y) => DistanceFromCenter(x, y) <= Radius;
 
+        private bool Has(byte[] array, int x, int y) => array != null && x >= 0 && y >= 0 && x < Width && y < Height;
+
         public CityZone ZoneAt(int x, int y)
         {
+            if (Has(zone, x, y)) return (CityZone)zone[y * Width + x];
             float distance = DistanceFromCenter(x, y);
             return distance <= DowntownRadius ? CityZone.Downtown : distance <= Radius ? CityZone.Residential : CityZone.Forest;
         }
+
+        public RoadClass RoadClassAt(int x, int y) => Has(roadClass, x, y) ? (RoadClass)roadClass[y * Width + x] : RoadClass.None;
+        /// <summary>도로를 찍기 전에 물이었던 칸(v2) — 다리 아래 물을 그리고 「강 위 도로는 모두 다리」를 검사한다.</summary>
+        public bool WasWater(int x, int y) => originalWater != null && x >= 0 && y >= 0 && x < Width && y < Height && originalWater[y * Width + x];
+
+        public bool IsBridge(int x, int y) => bridge != null && x >= 0 && y >= 0 && x < Width && y < Height && bridge[y * Width + x];
+        public CityGround GroundAt(int x, int y) => Has(ground, x, y) ? (CityGround)ground[y * Width + x] : CityGround.Natural;
+        public bool HasGround => ground != null;
 
         public static string ZoneName(CityZone zone) => zone switch
         {
             CityZone.Downtown => "도심",
             CityZone.Residential => "주택가",
+            CityZone.Commercial => "상가",
+            CityZone.Industrial => "공업 지대",
+            CityZone.Park => "공원",
             _ => "숲",
         };
 

@@ -1461,10 +1461,11 @@ namespace Bushfire.Sim
 
         public FireGrid(SimConfig config) : this(config, null) { }
 
-        private FireGrid(SimConfig config, FireGrid terrain, MapKind kind = MapKind.Forest)
+        private FireGrid(SimConfig config, FireGrid terrain, MapKind kind = MapKind.Forest, int cityGenerator = 0)
         {
             this.config = config;
             Kind = terrain != null ? terrain.Kind : kind;
+            CityGenerator = terrain != null ? terrain.CityGenerator : Kind == MapKind.City ? Mathf.Max(1, cityGenerator) : 0;
             Width = config.GridWidth;
             Height = config.GridHeight;
             cells = new Cell[Width * Height];

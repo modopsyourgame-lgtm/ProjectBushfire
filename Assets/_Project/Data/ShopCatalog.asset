@@ -128,7 +128,7 @@ MonoBehaviour:
     description: "도로변 소방서를 인수하고 소방차를 배정한다. (가격 임시)"
     basePrice: 12000
     priceGrowth: 1
-    maxLevel: 4
+    maxLevel: 8
     effectPerLevel: 3
     unlockYear: 1
   - kind: 13

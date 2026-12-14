@@ -208,6 +208,26 @@ namespace Bushfire.EditorTools
                 ok &= Expect(report, lone.WaterOutOfReachFromRoad && far != null && far.Contains("도로에서 물이 닿지 않아요"),
                     $"닿는 도로가 없는 건물 ({hidden.Footprint.x},{hidden.Footprint.y}) → 가장 가까운 도로 · 알림 「{far}」");
             }
+            else if (grid.CityGenerator >= 2)
+            {
+                // 도시 생성기 v2에는 그런 건물이 없다(모든 건물이 도로에 맞닿음 — 검사 ②). 알림 경로는 옛 도시(v1 · 옛 저장)에서 본다.
+                GameSession.CityGeneratorForNewGames = 1;
+                try
+                {
+                    using var old = new GameSession(config, catalog, 2024, cityFires: true);
+                    old.Grid.Quiet = true;
+                    old.Buildings.ScheduleFirstFire(-1f);
+                    float oldRange = old.Grid.SprayRangeCells(config);
+                    Building oldHidden = old.Buildings.All.FirstOrDefault(b => b.CanIgnite && CountStands(old.Grid, b, oldRange) == 0 &&
+                        Vector2.Distance(b.Center, old.Units.Station.Cell) < 60f);
+                    FireTruck lone = old.Units.Trucks[0];
+                    old.Units.SelectOnly(lone);
+                    string far = oldHidden != null ? old.Units.CommandAt(old.Grid, oldHidden.Footprint.position, useRoads: true) : null;
+                    ok &= Expect(report, oldHidden != null && lone.WaterOutOfReachFromRoad && far != null && far.Contains("도로에서 물이 닿지 않아요"),
+                        $"(옛 도시 v1) 닿는 도로가 없는 건물 → 가장 가까운 도로 · 알림 「{far}」 — 새 도시(v2)에는 그런 건물이 없다(검사 ②)");
+                }
+                finally { GameSession.CityGeneratorForNewGames = CityLayout.LatestGenerator; }
+            }
             else ok &= Expect(report, false, "사거리 안 도로가 없는 건물을 못 찾았다");
 
             // 4) 건물이 아닌 곳(도로)을 찍으면 옛 이동 그대로(건물 대상 아님).
@@ -278,8 +298,14 @@ namespace Bushfire.EditorTools
             Vector2 offRoad = (Vector2)yard + new Vector2(.5f, .5f);
             Vector2 y1 = Arrive(offRoad, out int t4);
             Vector2Int onCell = Vector2Int.FloorToInt(y1);
-            ok &= Expect(report, foundYard && grid.IsRoad(onCell.x, onCell.y) && Vector2.Distance(y1, offRoad) <= 1.3f,
-                $"도로 밖 빈 땅 ({offRoad.x:F1},{offRoad.y:F1}) 우클릭 → 가장 가까운 도로 위 ({y1.x:F2},{y1.y:F2})(찍은 점까지 {Vector2.Distance(y1, offRoad):F2}칸 · 도로 {grid.IsRoad(onCell.x, onCell.y)})");
+            // 찍은 점에서 가장 가까운 도로 칸까지의 거리(칸 사각형 기준) — 도시 v2는 뒷마당이 있어 1칸이 넘을 수 있다(2026-12-14).
+            float nearestRoad = float.MaxValue;
+            for (int y = yard.y - 5; y <= yard.y + 5; y++)
+                for (int x = yard.x - 5; x <= yard.x + 5; x++)
+                    if (grid.InBounds(x, y) && grid.IsRoad(x, y))
+                        nearestRoad = Mathf.Min(nearestRoad, DistanceToRect(new RectInt(x, y, 1, 1), offRoad));
+            ok &= Expect(report, foundYard && grid.IsRoad(onCell.x, onCell.y) && Vector2.Distance(y1, offRoad) <= nearestRoad + .15f,
+                $"도로 밖 빈 땅 ({offRoad.x:F1},{offRoad.y:F1}) 우클릭 → 가장 가까운 도로 위 ({y1.x:F2},{y1.y:F2})(찍은 점까지 {Vector2.Distance(y1, offRoad):F2}칸 · 가장 가까운 도로까지 {nearestRoad:F2}칸 · 도로 {grid.IsRoad(onCell.x, onCell.y)})");
 
             // 4) 도시 밖(숲 · 들판)도 정확한 점.
             Vector2 outside = (Vector2)session.City.Center + new Vector2(session.City.Radius + 6.37f, .58f);

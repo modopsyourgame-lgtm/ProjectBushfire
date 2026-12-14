@@ -32,10 +32,14 @@ namespace Bushfire.Sim
         /// <summary>도시 지도의 배치. 숲 지도면 null.</summary>
         public CityLayout City { get; private set; }
 
-        public FireGrid(SimConfig config, MapKind kind) : this(config, null, kind) { }
+        /// <summary>도시 생성기 판(도시 지도만 · 숲은 0). 새 게임 = <see cref="CityLayout.LatestGenerator"/>, 옛 도시 저장(형식 7) = 1.</summary>
+        public int CityGenerator { get; private set; }
+
+        public FireGrid(SimConfig config, MapKind kind, int cityGenerator = CityLayout.LatestGenerator) : this(config, null, kind, cityGenerator) { }
 
         private void GenerateCity(System.Random rng)
         {
+            if (CityGenerator >= 2) { GenerateCityV2(rng); return; }
             if (!GenerateBaseFuel(rng)) return;
             GenerateElevation(rng);
             FlattenCity();
@@ -276,7 +280,8 @@ namespace Bushfire.Sim
                     cells[i].fuelAmount = yard.FuelAmount;
                 }
 
-            return new CityLayout(center, downtown, radius, buildings, hydrants, garageTargets, helipadAnchors);
+            return new CityLayout(1, center, downtown, radius, buildings, hydrants, garageTargets, helipadAnchors, 0, 0,
+                null, null, null, null, null, null, null, default, null, hydrants.Count);
 
             bool PlaceBuilding(RectInt footprint, bool nearHeadquarters)
             {

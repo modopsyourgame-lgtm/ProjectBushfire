@@ -740,12 +740,18 @@ namespace Bushfire.Units
             RefillTrips++;                  // 왕복 시작. 커버리지 계수기다
         }
 
+        /// <summary>정확한 지점 이동의 멈춤 거리(칸) 이하면 도착 때 그 점에 맞춰 선다.</summary>
+        private const float ExactStopCells = .06f;
+
         private void TickPlayerMove(float dt, FireGrid grid, SimConfig config)
         {
             Activity = TruckActivity.Moving;
 
             if (Vector2.Distance(Position, movePoint) <= stopDistance)
             {
+                // 정확한 지점 이동(지도 우클릭 · 멈춤 거리 0.05칸)은 남은 몇 cm를 마저 가 찍은 점에 선다(2026-12-14 — 감속 중 한 틱 걸음이
+                // 멈춤 거리 안에 먼저 들면 그 자리에 섰다). 큰 멈춤 거리(사거리 배치 등)는 그대로.
+                if (stopDistance <= ExactStopCells) Position = movePoint;
                 path.Clear();
                 mode = Mode.Auto;           // 도착하면 다시 자동 살수 태세
                 return;

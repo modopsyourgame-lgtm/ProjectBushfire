@@ -70,7 +70,7 @@ namespace Bushfire.Game
             UsesAirBases = airBases;
             Config = config;
             Catalog = catalog;
-            Grid = new FireGrid(config, cityFires ? MapKind.City : MapKind.Forest);
+            Grid = cityFires ? new FireGrid(config, MapKind.City, CityGeneratorForNewGames) : new FireGrid(config, MapKind.Forest);
             Profile = new PlayerProfile(catalog);
             Units = new UnitManager(Grid, config, Profile, stationStorage, UsesAirBases);
             IgnitionSeed = ignitionSeed;
@@ -253,11 +253,18 @@ namespace Bushfire.Game
         /// 새 장부). 객체는 그대로 두고 안을 바꾼다(<see cref="Apply"/>와 같은 이유). 타이틀에서 개발용 시작 설정이 포인트를
         /// 미리 줬어도 새 게임은 깨끗하게 시작한다.
         /// </summary>
+        /// <summary>
+        /// 새 게임 도시의 생성기 판 — 늘 최신(<see cref="CityLayout.LatestGenerator"/>). 검사만 바꾼다(옛 도시 저장을 만들거나 옛 도시 규칙을 볼 때 1).
+        /// </summary>
+        public static int CityGeneratorForNewGames { get; set; } = CityLayout.LatestGenerator;
+
         public void NewGame(int newIgnitionSeed)
         {
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
             // 도시 화재 규칙의 새 게임은 늘 도시 지도다 — 옛 숲 저장을 이어 하던 세션이면 격자를 새로 만든다(러너가 렌더러를 다시 묶는다).
-            if (CityFires && Grid.Kind != MapKind.City) Grid = new FireGrid(Config, MapKind.City);
+            // 옛 도시 저장(생성기 v1)을 이어 하던 세션도 새 게임은 지금 생성기로 다시 만든다(2026-12-14).
+            if (CityFires && (Grid.Kind != MapKind.City || Grid.CityGenerator != CityGeneratorForNewGames))
+                Grid = new FireGrid(Config, MapKind.City, CityGeneratorForNewGames);
             Grid.ResetForNewGame();
             Profile.ImportState(new ProfileState());
             training.Clear();
@@ -456,6 +463,7 @@ namespace Bushfire.Game
                     gridHeight = Grid.Height,
                     mapSignature = Grid.MapSignature(),
                     mapKind = (int)Grid.Kind,
+                    cityGenerator = Grid.CityGenerator,
                 },
                 calendar = new CalendarState
                 {
@@ -512,7 +520,10 @@ namespace Bushfire.Game
                 candidateConfig.RestoreWorldIdentity(snapshot.world.mapSeed, snapshot.world.gridWidth, snapshot.world.gridHeight);
                 if (!Enum.IsDefined(typeof(MapKind), snapshot.world.mapKind))
                     throw new InvalidOperationException("저장한 지도 종류를 이 빌드에서 알 수 없다.");
-                candidate = new FireGrid(candidateConfig, (MapKind)snapshot.world.mapKind);
+                var kind = (MapKind)snapshot.world.mapKind;
+                candidate = kind == MapKind.City
+                    ? new FireGrid(candidateConfig, kind, Mathf.Max(1, snapshot.world.cityGenerator))
+                    : new FireGrid(candidateConfig, kind);
                 if (candidate.MapSignature() != snapshot.world.mapSignature)
                     throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
                 if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))

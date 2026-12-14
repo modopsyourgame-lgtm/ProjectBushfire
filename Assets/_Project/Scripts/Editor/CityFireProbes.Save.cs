@@ -46,12 +46,12 @@ namespace Bushfire.EditorTools
             string atSave = Fingerprint(fires);
             string json = JsonUtility.ToJson(captured);
             LoadResult read = SaveService.Parse(json);
-            ok &= Expect(report, read.Ok && read.Snapshot.version == 7 && GameSnapshot.CurrentVersion == 7 &&
+            ok &= Expect(report, read.Ok && read.Snapshot.version == GameSnapshot.CurrentVersion && GameSnapshot.CurrentVersion >= 7 && read.Snapshot.world.cityGenerator == CityLayout.LatestGenerator &&
                 read.Snapshot.buildings.present && read.Snapshot.buildings.changed.Count == fires.BurningCount + fires.TotalCollapsed &&
                 read.Snapshot.buildings.incidents.Count == fires.ActiveIncidentCount &&
                 read.Snapshot.buildings.heights.Length == fires.All.Count &&
                 read.Snapshot.buildings.hydrants.Length == source.City.Hydrants.Count && read.Snapshot.world.mapKind == (int)MapKind.City,
-                $"형식 7 — 바뀐 건물 {read.Snapshot.buildings.changed.Count}채만 · 사건 {read.Snapshot.buildings.incidents.Count} · " +
+                $"형식 {read.Snapshot.version}(도시 생성기 {read.Snapshot.world.cityGenerator}) — 바뀐 건물 {read.Snapshot.buildings.changed.Count}채만 · 사건 {read.Snapshot.buildings.incidents.Count} · " +
                 $"높이 {read.Snapshot.buildings.heights.Length} · 소화전 {read.Snapshot.buildings.hydrants.Length} · 파일 {json.Length / 1024}KB");
             if (!read.Ok) return false;
 
@@ -110,7 +110,7 @@ namespace Bushfire.EditorTools
                 {
                     string oldJson = SerializeOld(old, version, withHeli);
                     LoadResult migrated = SaveService.Parse(oldJson);
-                    bool parsed = migrated.Ok && migrated.Snapshot.version == 7 && !migrated.Snapshot.buildings.present &&
+                    bool parsed = migrated.Ok && migrated.Snapshot.version == GameSnapshot.CurrentVersion && migrated.Snapshot.world.cityGenerator == 0 && !migrated.Snapshot.buildings.present &&
                         migrated.Snapshot.world.mapKind == (int)MapKind.Forest && migrated.Snapshot.wildfireUnlocked == withHeli &&
                         !oldJson.Contains("\"buildings\"") && !oldJson.Contains("wildfireUnlocked") && !oldJson.Contains("mapKind");
                     if (!parsed)
@@ -168,6 +168,10 @@ namespace Bushfire.EditorTools
             GameSnapshot copy = JsonUtility.FromJson<GameSnapshot>(JsonUtility.ToJson(current));
             copy.version = version;
             copy.wildfireUnlocked = false;
+            // 형식 7 이하의 항공 기지 번호 공간(5~) — 2026-12-14 차고 8곳으로 9~가 됐다.
+            int shift = FireStation.FirstAirStation - FireStation.LegacyFirstAirStation;
+            foreach (AirStationRecord record in copy.profile.airStations) if (record.id >= FireStation.FirstAirStation) record.id -= shift;
+            foreach (AircraftHomeRecord home in copy.profile.aircraftHomes) if (home.station >= FireStation.FirstAirStation) home.station -= shift;
             copy.buildings = new BuildingFiresState();
             copy.profile.levels.RemoveAll(e => PlayerProfile.IsAircraftItem((UpgradeKind)e.kind));
             if (withHeli) copy.profile.levels.Add(new LevelEntry { kind = (int)UpgradeKind.LightHeli, name = "LightHeli", level = 1 });

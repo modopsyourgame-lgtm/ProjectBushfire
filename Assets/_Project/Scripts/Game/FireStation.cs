@@ -48,6 +48,8 @@ namespace Bushfire.Game
         {
             var center = new Vector2Int(grid.Width / 2, grid.Height / 2);
             Cell = center;
+            // 도시 생성기 v2는 본부 칸을 정해 둔다(그 북쪽이 본부 건물 자리 — 생성기가 비워 둠).
+            if (grid.City?.Headquarters is Vector2Int headquarters) { Cell = headquarters; return; }
 
             for (int radius = 1; radius < grid.Width / 2; radius++)
             {
@@ -101,6 +103,13 @@ namespace Bushfire.Game
         public static List<FireStation> FindGarageSites(FireGrid grid, SimConfig config, FireStation main)
         {
             var sites = new List<FireStation>();
+            // 도시 생성기 v2 — 생성기가 고른 입구 6~8곳(직선 거리로 고르게 · 북쪽 대지를 비워 둠).
+            if (grid.City != null && grid.City.GarageEntrances.Count > 0)
+            {
+                foreach (Vector2Int entrance in grid.City.GarageEntrances)
+                    if (TryFindGarage(grid, config, entrance, out FireStation garage)) sites.Add(garage);
+                return sites;
+            }
             int separation = Mathf.Max(3, Mathf.Min(grid.Width, grid.Height) / 8);
             for (int row = 0; row < 2; row++)
             {
