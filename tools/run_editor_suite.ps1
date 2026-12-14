@@ -54,6 +54,8 @@ $checks = [ordered]@{
   v2bridges         = 'Bushfire.EditorTools.CityFireProbes.RunBridges'
   v2stations        = 'Bushfire.EditorTools.CityFireProbes.RunStationsV2'
   v2hydrants        = 'Bushfire.EditorTools.CityFireProbes.RunHydrantsV2'
+  v2traffic         = 'Bushfire.EditorTools.CityFireProbes.RunTrafficSignals'
+  v2types           = 'Bushfire.EditorTools.CityFireProbes.RunBuildingTypeRules'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

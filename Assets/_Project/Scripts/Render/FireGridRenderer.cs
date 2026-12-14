@@ -488,9 +488,10 @@ namespace Bushfire.Render
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
             DrawVillageFacilities();
+            DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
 
             DrawUnitReadability();
-            if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode)
+            if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
                 TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
                     trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
                     AnimationDelta);
@@ -737,6 +738,32 @@ namespace Bushfire.Render
                 if (drawSmoke)
                     fireEffects.AddPrescribedBurnSmoke(cell, FireCellSurface((Vector2)cell + Vector2.one * .5f));
             }
+        }
+
+        // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
+        private readonly CityStreets cityStreets = new();
+        internal CityTraffic CityTrafficVisuals { get; } = new();
+        internal CityStreets CityStreetVisuals => cityStreets;
+        private FireGrid trafficBoundGrid;
+
+        private void DrawCityStreets(bool hasRect, int rx0, int ry0, int rx1, int ry1)
+        {
+            if (grid?.City == null || grid.City.GeneratorVersion < 2 || simConfig == null)
+            {
+                if (cityStreets.Built) cityStreets.Release();
+                return;
+            }
+            if (AnalysisMode) return;
+            cityStreets.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid);
+            cityStreets.Draw(ViewCamera, gameObject.layer, transform, CityTrafficVisuals);
+            if (!ReferenceEquals(trafficBoundGrid, grid))
+            {
+                trafficBoundGrid = grid;
+                CityTrafficVisuals.Bind(grid, simConfig, simConfig.Seed);
+            }
+            RectInt view = hasRect && !ShowOverviewUnitIcons ? new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1) : default;
+            CityTrafficVisuals.Step(AnimationDelta, view);
+            if (view.width > 0) CityTrafficVisuals.Draw(ViewCamera, gameObject.layer, transform, SurfaceHeightAtGrid, palette);
         }
 
         private void DrawVillageFacilities()
@@ -1914,6 +1941,8 @@ namespace Bushfire.Render
             trees.Dispose();
             unitModels.Dispose();
             buildingBoxes.Release();
+            cityStreets.Release();
+            CityTrafficVisuals.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();
             Release(terrainMesh);
