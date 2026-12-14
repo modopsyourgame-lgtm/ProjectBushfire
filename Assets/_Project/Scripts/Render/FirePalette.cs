@@ -502,6 +502,25 @@ namespace Bushfire.Render
         public Color CitySignalOffColor => citySignalOff;
         public Color CityWalkerColor => cityWalker;
 
+        [Header("강 (B2)")]
+        [Tooltip("지형에서 물 칸(강바닥)의 색. 물 면은 따로 그린다 — 지형 텍스처에 파랑을 쓰면 옆 땅으로 번진다.")]
+        [SerializeField] private Color riverBed = new(0.52f, 0.44f, 0.31f);
+        [SerializeField] private Color waterShallow = new(0.16f, 0.58f, 0.58f);
+        [SerializeField] private Color waterDeep = new(0.02f, 0.20f, 0.27f);
+        [SerializeField] private Color waterFoam = new(0.88f, 0.94f, 0.94f);
+        [SerializeField] private Color waterSky = new(0.60f, 0.76f, 0.92f);
+        [SerializeField] private Color bankSand = new(0.66f, 0.57f, 0.40f);
+        [SerializeField] private Color bankGravel = new(0.47f, 0.43f, 0.36f);
+        [SerializeField] private Color bankRock = new(0.31f, 0.30f, 0.27f);
+        public Color32 RiverBedColor => riverBed;
+        public Color WaterShallowColor => waterShallow;
+        public Color WaterDeepColor => waterDeep;
+        public Color WaterFoamColor => waterFoam;
+        public Color WaterSkyColor => waterSky;
+        public Color BankSandColor => bankSand;
+        public Color BankGravelColor => bankGravel;
+        public Color BankRockColor => bankRock;
+
         /// <summary>도시 v2 땅 종류의 색(자연 땅은 쓰지 않는다 — 연료 색 그대로).</summary>
         public Color32 CityGroundColor(Bushfire.Sim.CityGround ground) => ground switch
         {

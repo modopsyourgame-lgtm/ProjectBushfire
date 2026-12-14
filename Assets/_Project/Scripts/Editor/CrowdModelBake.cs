@@ -27,6 +27,7 @@ namespace Bushfire.EditorTools
             Directory.CreateDirectory(OutDir);
             BakeOne("firefighter", new[] { "idle", "walk", "run" }, report);
             BakeOne("civilian", new[] { "idle", "walk" }, report);
+            InstancedMaterial("Assets/_Project/Resources/City/VertexLit.mat", "Assets/_Project/Resources/Shaders/VertexLit.shader", report);
             AssetDatabase.SaveAssets();
             Debug.Log(report.ToString());
         }
@@ -35,6 +36,16 @@ namespace Bushfire.EditorTools
         {
             try { Bake(); EditorApplication.Exit(0); }
             catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
+        /// <summary>인스턴싱 켠 재질 자산 — 자산이 있어야 빌드가 그 셰이더의 인스턴싱 변형을 남긴다.</summary>
+        private static void InstancedMaterial(string path, string shaderPath, StringBuilder report)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            AssetDatabase.Refresh();
+            if (AssetDatabase.LoadAssetAtPath<Material>(path) == null)
+                AssetDatabase.CreateAsset(new Material(AssetDatabase.LoadAssetAtPath<Shader>(shaderPath)) { enableInstancing = true }, path);
+            report.AppendLine("  인스턴싱 재질: " + path);
         }
 
         private sealed class Sampled

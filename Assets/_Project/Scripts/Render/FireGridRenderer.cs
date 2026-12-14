@@ -489,6 +489,7 @@ namespace Bushfire.Render
             }
             DrawVillageFacilities();
             DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
+            DrawRiver();
 
             DrawUnitReadability();
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
@@ -666,6 +667,9 @@ namespace Bushfire.Render
                         !(cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
                         grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
                         color = palette.CityGroundColor(ground);
+                    // 물 칸 · 다리 밑은 강바닥 색 — 물 면은 RiverSurface가 위에 따로 그린다(파랑이 옆 땅으로 안 번지게).
+                    bool riverCell = cell.isWater || (grid.City != null && grid.City.IsBridge(x, y));
+                    if (riverCell) color = palette.RiverBedColor;
                     if (collapsed) color = palette.CharColor;
                     float peak = buildingFire > 0f ? buildingFire : cell.peakIntensity;
                     float steam = SteamAmount(index, cell);
@@ -722,7 +726,7 @@ namespace Bushfire.Render
                     if (residual)
                         fireEffects.AddVapor(x, y, emberLife, false);
 
-                    if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
+                    if ((cell.state == CellState.Unburnt || liveFire || charred) && !riverCell)
                     {
                         if (snowCover > 0f && cell.state == CellState.Unburnt && simConfig != null &&
                             cell.fuel != simConfig.LinearFeatureFuel && cell.fuel != simConfig.BuildingFuel &&
@@ -776,6 +780,19 @@ namespace Bushfire.Render
 
         // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
         private readonly CityStreets cityStreets = new();
+        private readonly RiverSurface river = new();
+        internal RiverSurface River => river;
+
+        /// <summary>검사용 — 지형 텍스처에 이번에 찍은 칸 색.</summary>
+        internal Color32 GroundTexel(int x, int y) => buffer != null ? buffer[y * grid.Width + x] : default;
+
+        private void DrawRiver()
+        {
+            if (grid == null || simConfig == null || AnalysisMode) return;
+            river.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid,
+                         grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null);
+            river.Draw(ViewCamera, gameObject.layer, transform, AnimationTime, WinterBlend, true);
+        }
         internal CityTraffic CityTrafficVisuals { get; } = new();
         internal CityStreets CityStreetVisuals => cityStreets;
         /// <summary>마지막 프레임의 CPU 시간(ms) — 건물 그리기 · 도로와 교통 그리기(자체 검사 프레임 기록용).</summary>
@@ -1994,6 +2011,7 @@ namespace Bushfire.Render
             unitModels.Dispose();
             buildingBoxes.Release();
             cityStreets.Release();
+            river.Release();
             CityTrafficVisuals.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();

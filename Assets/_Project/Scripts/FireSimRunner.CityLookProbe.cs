@@ -127,6 +127,28 @@ namespace Bushfire
             check(models.CrewGait(crew) == "idle", $"④ 서 있는 분대의 동작 {models.CrewGait(crew)}");
             paused = true;
 
+            // ⑤ 물 색은 물이 아닌 땅에 섞이지 않는다 — 지형 텍스처의 물 · 다리 칸은 강바닥 색, 땅 칸은 물 색이 아니다.
+            var palette = gridRenderer.Palette;
+            Color32 bed = palette.RiverBedColor, blue = default;
+            int wetCells = 0, wetWrong = 0, landWrong = 0;
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                    if (grid.IsWater(x, y)) { blue = palette.ColorFor(grid.GetCell(x, y)); y = grid.Height; break; }
+            bool Near(Color32 a, Color32 b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 30;
+            for (int y = 0; y < grid.Height; y++)
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    Color32 texel = gridRenderer.GroundTexel(x, y);
+                    if (grid.IsWater(x, y) || (grid.City != null && grid.City.IsBridge(x, y))) { wetCells++; if (!Near(texel, bed)) wetWrong++; }
+                    else if (Near(texel, blue)) landWrong++;
+                }
+            check(wetCells > 0 && wetWrong == 0 && landWrong == 0, $"⑤ 지형 색 — 물·다리 {wetCells}칸 중 강바닥 아닌 칸 {wetWrong} · 물 색이 섞인 땅 칸 {landWrong}");
+            var river = gridRenderer.River;
+            check(river.WaterMesh != null && river.WaterMesh.vertexCount > 100 && river.RockCount > 0, $"⑤ 물 면 꼭짓점 {river.WaterMesh?.vertexCount} · 바위 {river.RockCount}");
+            float flowAtPause = river.FlowTime;
+            yield return new WaitForSecondsRealtime(.5f);
+            check(paused && Mathf.Approximately(flowAtPause, river.FlowTime), "⑧ 일시정지 중 강 흐름이 멈춘다");
+
             // 겨울 눈
             ClearIncidentMessages();
             mission.Season.ImportState(Season.Fire, 2, config.SummerGameMinutes);
