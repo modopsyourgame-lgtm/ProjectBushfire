@@ -132,7 +132,9 @@ namespace Bushfire.EditorTools
             }
 
             // ── 도로에서 물이 안 닿는 건물(사거리를 1칸으로 줄인 사본) ─────────────
+            // 도시 생성기 v2는 모든 건물이 도로에 맞닿아 이런 건물이 없다(검사 ② · 2026-12-14). 메시지 경로는 옛 도시(v1 · 옛 저장)에서 본다.
             SimConfig shortRange = UnityEngine.Object.Instantiate(config);
+            GameSession.CityGeneratorForNewGames = 1;
             try
             {
                 var tweak = new SerializedObject(shortRange);
@@ -158,7 +160,11 @@ namespace Bushfire.EditorTools
                     BlockedVisits(session, visits) == 0 && message != null && message.Contains("도로에서 물이 닿지 않아요"),
                     $"사거리 안에 도로가 없는 건물: 가장 가까운 도로 칸 {stop}에서 멈추고 「도로에서 물이 닿지 않아요」 · 뿌림 {truck.BuildingSprayTicks}틱 · {message}");
             }
-            finally { UnityEngine.Object.DestroyImmediate(shortRange); }
+            finally
+            {
+                GameSession.CityGeneratorForNewGames = CityLayout.LatestGenerator;
+                UnityEngine.Object.DestroyImmediate(shortRange);
+            }
 
             // ── 차고 · 불도저 · 항공기 ────────────────────────────────
             using (var session = new GameSession(config, catalog, 671, stationStorage: true, cityFires: true))
@@ -199,7 +205,8 @@ namespace Bushfire.EditorTools
                     Vector2Int end = Vector2Int.FloorToInt(dozer.Position);
                     int dozerBlocked = BlockedVisits(session, visits.Skip(1));   // 출발 칸(기지 옆 마당일 수 있다)은 뺀다
                     ok &= Expect(report, !dozer.HasOrderTarget && grid.IsRoad(end.x, end.y) && dozerBlocked == 0,
-                        $"불도저 → 도시 안 {yard}(도로 아님): 도로 칸 {end}에서 멈춘다 · 금지 칸 {dozerBlocked}");
+                        $"불도저 → 도시 안 {yard}(도로 아님): 도로 칸 {end}에서 멈춘다 · 금지 칸 {dozerBlocked}" +
+                        (dozerBlocked > 0 ? $" — 밟은 칸 {string.Join(" ", visits.Take(12))} · 출발 {visits.First()} · 본부 {session.Units.Station.Cell}" : ""));
                 }
                 else ok &= Expect(report, false, "불도저를 못 샀다");
 

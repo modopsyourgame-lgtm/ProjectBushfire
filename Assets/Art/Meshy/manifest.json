@@ -1,0 +1,272 @@
+[
+ {
+  "id": "house_1storey",
+  "real_size": "폭 14m, 높이 5m",
+  "tris_game": 19752,
+  "tris_original": 3706720,
+  "meshy_preview_task": "01a27393-1379-7370-a689-aafc2a09a760",
+  "meshy_refine_task": "01a27393-ce78-7009-ac2a-6e500edba59d",
+  "prompt": "Single-storey detached suburban house with low hipped tiled roof, light brick walls, wide windows and a small front verandah."
+ },
+ {
+  "id": "wooden_house",
+  "real_size": "폭 12m, 높이 6m",
+  "tris_game": 18338,
+  "tris_original": 4848264,
+  "meshy_preview_task": "01a27393-1175-7393-b9e8-a8609ae2242f",
+  "meshy_refine_task": "01a27393-cb75-7180-89fa-f00f37ecf24b",
+  "prompt": "Single-storey timber house with horizontal weatherboard cladding painted cream, corrugated metal gable roof, raised timber floor on stumps and a front verandah with timber posts."
+ },
+ {
+  "id": "house_2storey",
+  "real_size": "폭 13m, 높이 8m",
+  "tris_game": 11998,
+  "tris_original": 1874872,
+  "meshy_preview_task": "01a2738f-b521-7165-975a-20ce0a942318",
+  "meshy_refine_task": "01a27391-a4bb-72fb-a648-5b023031bc77",
+  "prompt": "Two-storey detached suburban family house with pitched tiled roof, light rendered walls, white window frames, small front porch and attached single garage."
+ },
+ {
+  "id": "townhouse_row",
+  "real_size": "폭 20m, 높이 8m",
+  "tris_game": 11998,
+  "tris_original": 1874902,
+  "meshy_preview_task": "01a27393-12be-777e-9e59-c26e9a524a1c",
+  "meshy_refine_task": "01a27393-cb58-70c2-a0d8-246f15f33d80",
+  "prompt": "Row of three attached two-storey townhouses with flat roofs, modern facades in light and grey tones, small balconies and front doors at street level."
+ },
+ {
+  "id": "villa_4f",
+  "real_size": "폭 12m, 높이 14m",
+  "tris_game": 12000,
+  "tris_original": 2479558,
+  "meshy_preview_task": "01a27393-11f2-7670-8c1f-dd108a924823",
+  "meshy_refine_task": "01a27393-caff-7078-a29b-3e57e47629ef",
+  "prompt": "Four-storey low-rise residential apartment building of red brick, small windows and narrow balconies, open ground floor carport with pillars underneath, flat roof with water tank."
+ },
+ {
+  "id": "shop_lowrise",
+  "real_size": "폭 16m, 높이 8m",
+  "tris_game": 11988,
+  "tris_original": 2416988,
+  "meshy_preview_task": "01a27393-132a-7028-9d7e-7597a31a06be",
+  "meshy_refine_task": "01a27393-d43a-7030-80a3-26930484e295",
+  "prompt": "One to two storey corner retail shop building with large glass shopfront windows, awning over the footpath, flat roof with small rooftop air conditioning units."
+ },
+ {
+  "id": "shop_midrise",
+  "real_size": "폭 20m, 높이 14m",
+  "tris_game": 20734,
+  "tris_original": 3332550,
+  "meshy_preview_task": "01a27394-d017-71a9-b765-2989a4d36545",
+  "meshy_refine_task": "01a27395-836c-7726-898e-ad9424d81260",
+  "prompt": "Four-storey mixed-use building with ground floor shops behind glass shopfronts and three floors of apartments with balconies above, flat roof."
+ },
+ {
+  "id": "office_10f",
+  "real_size": "폭 25m, 높이 40m",
+  "tris_game": 14992,
+  "tris_original": 2361108,
+  "meshy_preview_task": "01a27394-d07b-7422-9070-bc58ed359dda",
+  "meshy_refine_task": "01a27395-8381-7541-8326-873e153d1fb2",
+  "prompt": "Ten-storey modern office building, rectangular block, grey concrete frame with rows of blue-grey glass windows, flat roof with rooftop plant equipment."
+ },
+ {
+  "id": "apartment_slab_20f",
+  "real_size": "폭 40m, 높이 60m",
+  "tris_game": 15174,
+  "tris_original": 2098190,
+  "meshy_preview_task": "01a27395-1f2b-7731-9b35-5833f8c9215c",
+  "meshy_refine_task": "01a27395-cfbb-706c-a168-d0a561975de7",
+  "prompt": "Twenty-storey residential apartment block, long slab shape, repeated balconies with glass railings on every floor, light concrete facade with a few colour accents, flat roof with lift overrun."
+ },
+ {
+  "id": "midrise_15f",
+  "real_size": "폭 22m, 높이 50m",
+  "tris_game": 14992,
+  "tris_original": 1658626,
+  "meshy_preview_task": "01a27395-2099-71dd-8844-940d01c15bff",
+  "meshy_refine_task": "01a27395-d764-7187-b45d-34a5d0a22ffa",
+  "prompt": "Fifteen-storey slender commercial tower with stepped setback near the top, stone and glass facade, flat roof."
+ },
+ {
+  "id": "skyscraper_glass",
+  "real_size": "폭 30m, 높이 160m",
+  "tris_game": 14994,
+  "tris_original": 1598570,
+  "meshy_preview_task": "01a27395-6fff-719f-9dbf-76146660c24d",
+  "meshy_refine_task": "01a27396-212a-7297-8e6b-9327e86e6c91",
+  "prompt": "Forty-storey glass curtain wall office skyscraper, tall slender rectangular tower with vertical fins, crown at the top with helipad markings."
+ },
+ {
+  "id": "skyscraper_mixed",
+  "real_size": "폭 35m, 높이 120m",
+  "tris_game": 14988,
+  "tris_original": 2328090,
+  "meshy_preview_task": "01a27396-8080-75d6-bfa2-39d30ac6e214",
+  "meshy_refine_task": "01a27397-31e1-76a3-ae2d-09bb0b12545b",
+  "prompt": "Thirty-five-storey mixed-use skyscraper with a wide podium of shops at the base and a tall residential tower with balconies above."
+ },
+ {
+  "id": "warehouse",
+  "real_size": "폭 40m, 높이 9m",
+  "tris_game": 11990,
+  "tris_original": 2035768,
+  "meshy_preview_task": "01a27396-d7bd-76f0-8e41-d0cec1b30192",
+  "meshy_refine_task": "01a27397-8cc4-70fe-bad7-f7179f140b90",
+  "prompt": "Large single-storey industrial warehouse with corrugated metal walls, shallow pitched roof, roller doors and a loading dock."
+ },
+ {
+  "id": "factory",
+  "real_size": "폭 40m, 높이 12m(굴뚝 30m)",
+  "tris_game": 21592,
+  "tris_original": 5330764,
+  "meshy_preview_task": "01a27396-db02-756b-a254-95eeabff57c5",
+  "meshy_refine_task": "01a27397-db14-76c3-94c5-bae4afdf016f",
+  "prompt": "Industrial factory building with saw-tooth roof, brick and metal walls, two tall chimneys and pipework along one side."
+ },
+ {
+  "id": "station_hq",
+  "real_size": "폭 35m, 높이 10m(훈련탑 18m)",
+  "tris_game": 14992,
+  "tris_original": 1824080,
+  "meshy_preview_task": "01a27396-dc2d-77db-8274-6ee00e8c0a51",
+  "meshy_refine_task": "01a27397-94eb-7182-892f-6df26e1be1e3",
+  "prompt": "Large modern fire station headquarters, two storeys, red and white facade, four big roller door vehicle bays facing the front, training tower at the side, flat roof."
+ },
+ {
+  "id": "station_garage",
+  "real_size": "폭 18m, 높이 7m",
+  "tris_game": 15002,
+  "tris_original": 2436032,
+  "meshy_preview_task": "01a27396-dbb1-73da-8773-335b120ae540",
+  "meshy_refine_task": "01a27397-952d-73be-b449-2a0a816c9555",
+  "prompt": "Small suburban fire station, single storey, two roller door vehicle bays facing the front, red trim on light brick walls, small office at the side."
+ },
+ {
+  "id": "helibase",
+  "real_size": "폭 30m(헬기장 포함), 높이 6m",
+  "tris_game": 15002,
+  "tris_original": 1117928,
+  "meshy_preview_task": "01a27398-2f24-701b-9ae0-e08288131358",
+  "meshy_refine_task": "01a27398-de9b-71bb-8e2b-9ce4a980bcbd",
+  "prompt": "Small helicopter base building: single storey operations building with control room windows next to a square concrete helipad with H marking and edge lights."
+ },
+ {
+  "id": "hangar",
+  "real_size": "폭 40m, 높이 14m",
+  "tris_game": 14986,
+  "tris_original": 5296420,
+  "meshy_preview_task": "01a27398-8e59-76ed-924a-09a669510211",
+  "meshy_refine_task": "01a27399-3ed9-7472-b4ab-56a562659013",
+  "prompt": "Aircraft hangar for firefighting planes: large curved metal roof hangar with wide open front doors, small attached office, concrete apron in front."
+ },
+ {
+  "id": "fire_engine",
+  "real_size": "길이 9m",
+  "tris_game": 15002,
+  "tris_original": 2233254,
+  "meshy_preview_task": "01a27398-9756-7227-af4e-4f529727383b",
+  "meshy_refine_task": "01a27399-4b85-760b-abd5-17080615937c",
+  "prompt": "Modern red firefighting pumper truck, two axles, crew cab, side compartments with roller shutters, roof mounted water monitor, white stripe, emergency light bar."
+ },
+ {
+  "id": "ladder_truck",
+  "real_size": "길이 11m",
+  "tris_game": 23262,
+  "tris_original": 3921270,
+  "meshy_preview_task": "01a27398-9796-75f3-98b5-8b50371a796c",
+  "meshy_refine_task": "01a27399-4cc1-75a6-afcb-06c16d7f2d1f",
+  "prompt": "Red aerial ladder fire truck with long folded extendable ladder on top, three axles, outriggers stowed, crew cab, emergency light bar."
+ },
+ {
+  "id": "bulldozer",
+  "real_size": "길이 6m",
+  "tris_game": 31600,
+  "tris_original": 5175668,
+  "meshy_preview_task": "01a27399-7e29-774a-8ecf-d0a070bc3be2",
+  "meshy_refine_task": "01a2739a-2f74-7233-b5c4-a40bbefb785a",
+  "prompt": "Yellow tracked bulldozer with large front blade and enclosed cab with protective cage, used for cutting firebreaks."
+ },
+ {
+  "id": "firefighting_helicopter",
+  "real_size": "길이 17m",
+  "tris_game": 14996,
+  "tris_original": 563108,
+  "meshy_preview_task": "01a27399-dbe1-75ee-a3ec-846ddefcfa37",
+  "meshy_refine_task": "01a2739a-8e9d-7242-8e12-c4afbb810f37",
+  "prompt": "Medium firefighting helicopter in red and white livery with a water bucket hanging below on a cable, main and tail rotors."
+ },
+ {
+  "id": "seat_plane",
+  "real_size": "날개 폭 18m",
+  "tris_game": 14996,
+  "tris_original": 757022,
+  "meshy_preview_task": "01a2739a-47eb-7646-9c61-d1220a45ae7b",
+  "meshy_refine_task": "01a2739a-fcd1-7570-8b53-2df1f8ce3ef8",
+  "prompt": "Single engine air tanker firefighting plane, single turboprop engine, high clearance landing gear, yellow and red livery, belly water tank."
+ },
+ {
+  "id": "large_air_tanker",
+  "real_size": "날개 폭 60m",
+  "tris_game": 15000,
+  "tris_original": 591322,
+  "meshy_preview_task": "01a2739a-e9e4-716f-bee9-9ada89ac26a3",
+  "meshy_refine_task": "01a2739b-9b60-7013-9429-9b69b74d541b",
+  "prompt": "Large four-engine firefighting air tanker plane converted from an airliner, red and white livery, belly retardant tank."
+ },
+ {
+  "id": "scooper_plane",
+  "real_size": "날개 폭 28m",
+  "tris_game": 15002,
+  "tris_original": 624322,
+  "meshy_preview_task": "01a2739b-3090-723c-97a7-deba55f66ba1",
+  "meshy_refine_task": "01a2739b-e361-7001-9467-87db010a0e3c",
+  "prompt": "Amphibious water scooper firefighting plane with boat hull fuselage, high wings with two turboprop engines and wingtip floats, yellow and red livery."
+ },
+ {
+  "id": "car_sedan",
+  "real_size": "길이 4.7m",
+  "tris_game": 15002,
+  "tris_original": 1543472,
+  "meshy_preview_task": "01a2739b-3ac7-760f-84db-73de341cd4dd",
+  "meshy_refine_task": "01a2739b-ea2d-701b-816c-851591129102",
+  "prompt": "Ordinary modern four-door sedan car in silver, realistic proportions."
+ },
+ {
+  "id": "city_bus",
+  "real_size": "길이 12m",
+  "tris_game": 14998,
+  "tris_original": 1107094,
+  "meshy_preview_task": "01a2739b-a85d-727c-8fef-8920d421fdd6",
+  "meshy_refine_task": "01a2739c-58b0-74b8-8bb1-3a6d98a75c1a",
+  "prompt": "Modern single deck city bus, white with blue stripe, large windows, two axles."
+ },
+ {
+  "id": "fire_hydrant",
+  "real_size": "높이 0.8m",
+  "tris_game": 5954,
+  "tris_original": 1366594,
+  "meshy_preview_task": "01a2739c-2160-77be-b4a1-c37741cd5b33",
+  "meshy_refine_task": "01a2739d-1fa0-743c-926e-db5ee45e7bb2",
+  "prompt": "Classic red street fire hydrant with two side outlets and a domed cap."
+ },
+ {
+  "id": "street_tree",
+  "real_size": "높이 8m",
+  "tris_game": 264708,
+  "tris_original": 7975812,
+  "meshy_preview_task": "01a2739c-47a2-74b7-a0d7-03852e7607e0",
+  "meshy_refine_task": "01a2739d-4a5e-749f-9fcf-3f5fff30eb82",
+  "prompt": "Deciduous street tree with a rounded green canopy and straight trunk, about eight metres tall."
+ },
+ {
+  "id": "eucalyptus_tree",
+  "real_size": "높이 20m",
+  "tris_game": 72714,
+  "tris_original": 5618656,
+  "meshy_preview_task": "01a2739c-9012-7759-875c-ace2aadb0925",
+  "meshy_refine_task": "01a2739d-4660-723c-843a-c69782b27554",
+  "prompt": "Tall Australian eucalyptus gum tree with pale smooth bark, sparse grey-green foliage in open clumps, about twenty metres tall."
+ }
+]

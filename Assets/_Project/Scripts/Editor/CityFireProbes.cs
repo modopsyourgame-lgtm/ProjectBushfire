@@ -32,8 +32,9 @@ namespace Bushfire.EditorTools
             var catalog = AssetDatabase.LoadAssetAtPath<ShopCatalog>(ShopPath);
             bool ok = true;
 
-            var city = new FireGrid(config, MapKind.City);
-            var again = new FireGrid(config, MapKind.City);
+            // 옛 생성기(v1) — 옛 도시 저장(형식 7)이 이것으로 다시 만든다. 새 게임(v2)은 CityFireProbes.Rebuild의 ①.
+            var city = new FireGrid(config, MapKind.City, 1);
+            var again = new FireGrid(config, MapKind.City, 1);
             var forest = new FireGrid(config);
             CityLayout layout = city.City;
             ok &= Expect(report, layout != null && forest.City == null && forest.Kind == MapKind.Forest,
@@ -84,7 +85,7 @@ namespace Bushfire.EditorTools
             try
             {
                 other.RestoreWorldIdentity(777, config.GridWidth, config.GridHeight);
-                var otherCity = new FireGrid(other, MapKind.City);
+                var otherCity = new FireGrid(other, MapKind.City, 1);
                 var (l2, h2, s2) = otherCity.City.CountByHeight();
                 report.AppendLine($"  시드 777: 건물 {otherCity.City.Buildings.Count}채(낮음 {l2} · 고층 {h2} · 초고층 {s2}) · 소화전 {otherCity.City.Hydrants.Count}개");
                 ok &= Expect(report, otherCity.MapSignature() != city.MapSignature() && s2 == config.CitySuperTallCount && l2 > 0 && h2 > 0,
@@ -92,9 +93,11 @@ namespace Bushfire.EditorTools
             }
             finally { UnityEngine.Object.DestroyImmediate(other); }
 
-            // 기지 후보 — 본부는 도시 안, 차고는 주택가, 헬기장은 도시 가장자리, 활주로는 도시 밖.
+            // 기지 후보 — 본부는 도시 안, 차고는 도심 밖 6~8곳(도시 생성기 v2 · 2026-12-14 — 옛 도시는 주택가 넷), 헬기장은 도시 가장자리, 활주로는 도시 밖.
+            // 새 게임 세션은 v2 도시라 판정도 그 세션의 도시로 한다(위의 layout은 옛 생성기 v1 지도).
             using (var session = new GameSession(config, catalog, 671, stationStorage: true, airBases: true, cityFires: true))
             {
+                layout = session.Grid.City;
                 float hq = layout.DistanceFromCenter(session.Units.Station.Cell.x, session.Units.Station.Cell.y);
                 var garages = session.GarageSites;
                 var air = session.AirSites;
@@ -123,8 +126,8 @@ namespace Bushfire.EditorTools
                     report.AppendLine($"    급수 지점 {wp} · 차고 자리들 {others} · 입구 칸 {session.Grid.GetCell(e.x, e.y).fuel?.name} 물 {session.Grid.IsWater(e.x, e.y)}");
                 }
                 ok &= Expect(report, hq <= layout.DowntownRadius, "본부는 도시(도심) 안");
-                ok &= Expect(report, garages.Count == 4 && garages.All(s => s.HasGarageAccess &&
-                        layout.ZoneAt(s.Cell.x, s.Cell.y) == CityZone.Residential), "차고 후보 넷 모두 주택가 · 출입로 있음");
+                ok &= Expect(report, garages.Count >= 6 && garages.Count <= FireStation.MaxGarages && garages.All(s => s.HasGarageAccess &&
+                        layout.ZoneAt(s.Cell.x, s.Cell.y) != CityZone.Downtown), $"차고 후보 {garages.Count}곳(6~8) 모두 도심 밖 · 출입로 있음");
                 var pads = air.Where(s => s.Kind == StationKind.Helipad).ToList();
                 var runways = air.Where(s => s.Kind == StationKind.Runway).ToList();
                 ok &= Expect(report, pads.Count == FireStation.HelipadSiteCount && pads.All(s =>
@@ -189,13 +192,13 @@ namespace Bushfire.EditorTools
             }
             ok &= Expect(report, accepted == points.Length, $"지도 어디든 소방차 명령을 받는다 ({accepted}/{points.Length})");
 
-            // 기지 인수 — 차고 후보 넷 · 항공 기지 후보 다섯 모두 인수된다(구역 잠김 거부 없음).
+            // 기지 인수 — 차고 후보 전부(도시 v2 6~8곳) · 항공 기지 후보 다섯 모두 인수된다(구역 잠김 거부 없음).
             session.Profile.Earn(5_000_000f);
             int garages = 0;
             foreach (FireStation site in session.GarageSites)
                 if (session.TryBuyGarage(site.Cell, out string why, allowDuringSeason: true)) garages++;
                 else report.AppendLine($"    차고 {site.Cell}: {why}");
-            ok &= Expect(report, garages == session.GarageSites.Count && garages == 4, $"차고 후보 {garages}/{session.GarageSites.Count} 인수");
+            ok &= Expect(report, garages == session.GarageSites.Count && garages >= 6, $"차고 후보 {garages}/{session.GarageSites.Count} 인수");
 
             var buyAir = typeof(GameSession).GetMethod("TryBuyAirStation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             int air = 0;

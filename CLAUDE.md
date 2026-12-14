@@ -9,6 +9,17 @@
 **2026-12-11부터 코드 작업 실행은 Claude Code, Codex는 쓰지 않음**(사용자 결정). 그 전에는 한도에 따라 두 AI가 번갈아 맡았고, 아래 절들의 「Codex」·「코덱스」 기록은 그때의 것이다.
 `AGENTS.md`의 공통 규칙(추론 강도 · 보고 형식)은 Claude Code에도 그대로 걸린다. M3 정리와 그 뒤 상태는 [인계 문서](docs/HANDOFF.md) 1절과 [M3 정리](docs/M3_CLEANUP.md)를 본다.
 
+## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1)
+
+- **원본** `D:\Unity\MeshyAssets`(glb 30 · 미리보기 PNG · `manifest.json` · `README.md`) — **원본 보관용이다. 고치지 말고 복사해서 쓴다.**
+- **프로젝트 사본** `Assets/Art/Meshy/Source/<id>.glb`(glTFast 6.21.0이 가져온다) · `manifest.json` 사본 `Assets/Art/Meshy/manifest.json`(real_size가 크기 기준) ·
+  면 10% 단계 `Assets/Art/Meshy/LOD1/<id>_lod1.glb`(`tools/meshy_lod.py` — numpy 꼭짓점 묶기, 건물 · 차는 구겨져 보여 **나무 빌보드에만** 쓴다) · 상자 · 빌보드 `Assets/Art/Meshy/Baked`.
+- **가져오기** — `Tools > ProjectBushfire > City Rebuild > Import Meshy Models`(배치 `Bushfire.EditorTools.MeshyModelImport.RunBatch`)가 모델마다
+  프리팹 `Assets/_Project/Resources/Meshy/<id>.prefab`(컴포넌트 `MeshyModel` — 실제 크기 · 바닥 y=0 · 앞 +Z · 단계 셋 · URP Lit 재질)을 만든다. 새 모델은 원본을 `Source`로 복사하고
+  `manifest.json` 사본에 줄을 더한 뒤 다시 가져온다. 검사 `CityFireProbes.RunMeshyModels`(크기 ±10% · 바닥 · 단계 · 인스턴싱).
+- **그리기** — `MeshyLibrary.Get(id)` · 단계 `MeshyLibrary.LodFor(model, 화면 px)`(건물 28px · 차와 장비 6px · 나무 160px 아래는 상자 · 빌보드) · `MeshyBatcher`(같은 모델 · 단계 · 재질끼리 `RenderMeshInstanced`).
+  건물은 화면에 큰 600채까지만 원본(`BuildingBoxes.DetailBudget`). 어디에 무엇을 쓰는지는 [도시 다시 짓기](docs/CITY_REBUILD.md) 2절.
+
 ## M2 다중 기지 — 차고형 (2026-11-26)
 
 > **이 시점 이전의 대응 시간과 거리에 따른 밸런스 실측은 단일 기지 기준이다.** 다중 기지의 출동 거리나 통제 성과는 M5에서 다시 본다.

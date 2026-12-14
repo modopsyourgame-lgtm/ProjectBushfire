@@ -18,7 +18,7 @@ namespace Bushfire
         // 12-07 플레이 확인 「버튼을 세로로 길게」: 전술 버튼 38 → 52px, 바 130 → 158px. 내 소방서 칸은 한 줄짜리 타일이 머리줄 아래 전체
         // (158 − 20 − 28 = 110px)를 채운다.
         private const float HudBarButtonMinHeight = 52f;
-        private const int HudBarBaseColumns = 5;   // 본부 + 후보지 넷(FireStation.FindGarageSites가 2×2)
+        private const int HudBarBaseColumns = 1 + FireStation.MaxGarages;   // 본부 + 차고 후보(도시 v2는 최대 8 · 숲 지도는 넷)
         private const int HudBarButtonRows = 2;
         private const float HudBarPadding = 10f;
         private const float HudBarHeaderGap = 4f;

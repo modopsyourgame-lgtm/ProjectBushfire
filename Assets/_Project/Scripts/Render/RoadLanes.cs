@@ -33,6 +33,10 @@ namespace Bushfire.Render
             // 도시 지도(게임)는 우측통행(2026-12-14 · 도로 가운데서 오른쪽으로). 숲 지도(벤치 · 옛 저장)는 옛 좌측통행 그대로.
             bool rightHand = grid.CityControls;
             float amount = rightHand ? config.CityLaneOffsetCells : config.RoadLaneOffsetCells;
+            // 도시 v2(2026-12-14) — 도로 등급의 오른쪽 바깥 차로 가운데(일반 차 · 그려진 차선과 같은 자리 · CityStreets.RightLaneMeters).
+            if (rightHand && grid.City is { GeneratorVersion: >= 2 } city &&
+                city.RoadClassAt(Mathf.FloorToInt(position.x), Mathf.FloorToInt(position.y)) is var roadClass and not RoadClass.None)
+                amount = CityStreets.RightLaneMeters(roadClass) / config.CellSizeMeters;
             if (amount <= 0f) return Vector2.zero;
 
             float length = direction.magnitude;

@@ -112,6 +112,24 @@ MonoBehaviour:
   buildingOccludedOpacity: 0.22
   buildingHoverOutline: {r: 1, g: 0.95, b: 0.55, a: 1}
   buildingHoverBrighten: 0.35
+  cityGroundSidewalk: {r: 0.74, g: 0.73, b: 0.7, a: 1}
+  cityGroundLot: {r: 0.71, g: 0.67, b: 0.58, a: 1}
+  cityGroundLawn: {r: 0.47, g: 0.6, b: 0.31, a: 1}
+  cityGroundPark: {r: 0.33, g: 0.55, b: 0.25, a: 1}
+  cityGroundIndustrial: {r: 0.58, g: 0.57, b: 0.54, a: 1}
+  cityAsphalt: {r: 0.17, g: 0.17, b: 0.18, a: 1}
+  cityMarkingWhite: {r: 0.93, g: 0.93, b: 0.9, a: 1}
+  cityMarkingYellow: {r: 0.97, g: 0.77, b: 0.12, a: 1}
+  citySidewalk: {r: 0.72, g: 0.71, b: 0.68, a: 1}
+  cityCurb: {r: 0.82, g: 0.81, b: 0.78, a: 1}
+  cityBridge: {r: 0.63, g: 0.62, b: 0.59, a: 1}
+  cityRailing: {r: 0.52, g: 0.54, b: 0.56, a: 1}
+  citySignalPole: {r: 0.22, g: 0.23, b: 0.24, a: 1}
+  citySignalRed: {r: 1, g: 0.12, b: 0.08, a: 1}
+  citySignalYellow: {r: 1, g: 0.74, b: 0.1, a: 1}
+  citySignalGreen: {r: 0.1, g: 0.95, b: 0.45, a: 1}
+  citySignalOff: {r: 0.1, g: 0.1, b: 0.1, a: 1}
+  cityWalker: {r: 0.3, g: 0.33, b: 0.44, a: 1}
   selection: {r: 1, g: 1, b: 1, a: 1}
   orderMarker: {r: 0.35, g: 1, b: 0.45, a: 1}
   firebreakPlan: {r: 0.75, g: 0.6, b: 0.35, a: 1}

@@ -33,10 +33,12 @@ namespace Bushfire.EditorTools
             var applied = game.Apply(migrated.Snapshot, 0);
             Require(game.Profile.LightHeliCount == 1 && game.Profile.LatCount == 1 && game.Units.Aircraft.Count == 0 &&
                 applied.Notice.Contains("헬기장") && applied.Notice.Contains("활주로"), "이전한 항공기의 보유·출격 대기·안내");
-            Require(BuyFacility(game, 5) && BuyFacility(game, 8), "맞는 시설을 사면 빈자리에 자동 배정");
+            // 항공 기지 번호: 헬기장 첫 자리 = FirstAirStation, 활주로 첫 자리 = FirstAirStation + 헬기장 수(2026-12-14 — 차고 8곳으로 5 → 9).
+            int pad = FireStation.FirstAirStation, strip = FireStation.FirstAirStation + FireStation.HelipadSiteCount;
+            Require(BuyFacility(game, pad) && BuyFacility(game, strip), "맞는 시설을 사면 빈자리에 자동 배정");
             game.RebuildForNewFire();
-            Require(game.Profile.AircraftStationOf(AircraftKind.LightHeli, 0) == 5 &&
-                game.Profile.AircraftStationOf(AircraftKind.Lat, 0) == 8 && game.Units.Aircraft.Count == 2, "자동 배정 후 실제 편성");
+            Require(game.Profile.AircraftStationOf(AircraftKind.LightHeli, 0) == pad &&
+                game.Profile.AircraftStationOf(AircraftKind.Lat, 0) == strip && game.Units.Aircraft.Count == 2, "자동 배정 후 실제 편성");
 
             string former = SaveService.DirectoryOverride;
             SaveService.DirectoryOverride = Path.Combine(Path.GetTempPath(), "bushfire_air_save_" + Guid.NewGuid().ToString("N"));
@@ -52,9 +54,9 @@ namespace Bushfire.EditorTools
                 Require(SessionSignature.Diff(SessionSignature.Of(game), SessionSignature.Of(restored)).Count == 0 &&
                     SessionSignature.UnitsMatchProfile(restored) == null, "시설·소속·편성 왕복");
 
-                read.Snapshot.profile.aircraftHomes[0].station = 8;
+                read.Snapshot.profile.aircraftHomes[0].station = strip;
                 Require(Refused(restored, read.Snapshot), "헬기를 활주로에 배정한 파일 거부");
-                read.Snapshot.profile.aircraftHomes[0].station = 5;
+                read.Snapshot.profile.aircraftHomes[0].station = pad;
                 read.Snapshot.profile.airStations[0].cell += Vector2Int.one;
                 Require(Refused(restored, read.Snapshot), "후보지 밖 항공 시설 저장 거부");
             }

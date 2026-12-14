@@ -1195,6 +1195,20 @@ namespace Bushfire.Render
                 visual.lastDrawnCell = drawn;
                 visual.bodyWorldCenter = matrix.MultiplyPoint3x4(model.mesh.bounds.center);
 
+                // Meshy 모델(도시 다시 짓기 B1 · 2026-12-14) — 소방차 · 불도저. 모델 바닥이 0이라 띄우지 않는다.
+                string meshyId = unit is FireTruck ? "fire_engine" : unit is Bulldozer ? "bulldozer" : null;
+                if (meshyId != null)
+                {
+                    Vector3 ground = terrain != null ? terrain.TransformPoint(new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize))
+                        : new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize);
+                    var placement = Matrix4x4.TRS(ground, Quaternion.Euler(0f, visual.heading, 0f), Vector3.one * model.scale);
+                    if (TryDrawMeshy(meshyId, placement, camera, unit, isSelected, groundDraws, "몸통", out Vector3 bodyCenter))
+                    {
+                        visual.bodyWorldCenter = bodyCenter;
+                        continue;
+                    }
+                }
+
                 // 서브메시마다 한 번씩 넘긴다. 소방차는 슬롯 넷이라 드로우 넷이고,
                 // 불도저·대원은 하나다. 유닛은 수십 개뿐이라 인스턴싱으로 묶을
                 // 이유가 없다 — 실측 호출당 0.97µs, 소방차 6대 최대 24콜이면 0.023ms다.
@@ -1231,6 +1245,14 @@ namespace Bushfire.Render
             {
                 if (station == null || !station.HasGarageFootprint) continue;
                 Vector2 center = station.GarageBounds.center;
+                if (MeshyLibrary.Get("station_garage") is MeshyModel garage && UseMeshyModels)
+                {
+                    float fit = station.GarageBounds.width * cellSize / Mathf.Max(.1f, garage.sizeMeters.x);
+                    Vector2Int front = station.GarageFront;
+                    Vector3 at = new(center.x * cellSize, surfaceHeight(center.x, center.y), center.y * cellSize);
+                    var placement = terrain.localToWorldMatrix * Matrix4x4.TRS(at, Quaternion.LookRotation(new Vector3(front.x, 0f, front.y)), Vector3.one * fit);
+                    if (TryDrawMeshy("station_garage", placement, camera, null, null, null, "차고", out _, station)) continue;
+                }
                 var matrix = terrain.localToWorldMatrix * GarageModelMatrix(station, stationMeshAsset.bounds, cellSize,
                                                                              surfaceHeight(center.x, center.y));
                 int slots = Mathf.Min(stationMeshAsset.subMeshCount, stationMaterials.Length);
@@ -1253,6 +1275,24 @@ namespace Bushfire.Render
             var matrix = terrain.localToWorldMatrix * Matrix4x4.TRS(position, turn,
                 new Vector3(cell * length / 200f, 1f, cell * width / 100f));
             Mesh mesh = AirFacilityMesh(station.Kind == StationKind.Runway);
+            // Meshy(2026-12-14) — 헬기장은 helibase 모델 하나, 활주로는 옛 활주로 바닥에 격납고(hangar)를 한쪽 끝 옆에 얹는다.
+            if (UseMeshyModels && station.Kind != StationKind.Runway && MeshyLibrary.Get("helibase") is MeshyModel helibase)
+            {
+                // 실제 크기 × 장비 표시 배율(헬기와 같은 비) — 대지(12×12칸)에 맞춰 늘리면 H가 헬기의 일곱 배가 됐다(2026-12-14 캡처).
+                // 헬기는 대지 가운데에서 한쪽(-along)에 선다(UnitManager.SpawnStationAircraft) — 그 자리는 옛 평평한 패드 그대로 두고, 건물은 반대쪽에.
+                Vector3 beside = position + turn * Vector3.right * (length * cell * .28f);
+                beside.y = surfaceHeight(center.x, center.y);
+                var pad = terrain.localToWorldMatrix * Matrix4x4.TRS(beside, turn * Quaternion.Euler(0f, -90f, 0f), Vector3.one * DisplayScale);
+                TryDrawMeshy("helibase", pad, camera, null, null, null, "헬기장", out _, station);
+            }
+            if (UseMeshyModels && station.Kind == StationKind.Runway && MeshyLibrary.Get("hangar") is MeshyModel hangar)
+            {
+                Vector3 along = turn * Vector3.right, side = turn * Vector3.forward;
+                Vector3 at = position + along * (length * cell * .32f) + side * (width * cell * .5f + hangar.sizeMeters.z * DisplayScale * .55f);
+                at.y = surfaceHeight(center.x, center.y);
+                var shed = terrain.localToWorldMatrix * Matrix4x4.TRS(at, turn * Quaternion.Euler(0f, 180f, 0f), Vector3.one * DisplayScale);
+                TryDrawMeshy("hangar", shed, camera, null, null, null, "격납고", out _, station);
+            }
             for (int slot = 0; slot < airFacilityMaterials.Length; slot++)
             {
                 Matrix4x4 placement = slot == 0
@@ -1559,6 +1599,23 @@ namespace Bushfire.Render
                 Matrix4x4 matrix = Matrix4x4.TRS(world, rotation, scale);
                 visual.bodyWorldCenter = matrix.MultiplyPoint3x4(model.body.bounds.center);
 
+                string meshyAir = craft.Kind switch
+                {
+                    AircraftKind.LightHeli or AircraftKind.MediumHeli => "firefighting_helicopter",
+                    AircraftKind.Seat => "seat_plane",
+                    AircraftKind.Lat => "large_air_tanker",
+                    _ => null,
+                };
+                if (meshyAir != null)
+                {
+                    Vector3 hull = terrain != null ? terrain.TransformPoint(local - Vector3.up * lift) : local - Vector3.up * lift;
+                    if (TryDrawMeshy(meshyAir, Matrix4x4.TRS(hull, rotation, scale), camera, craft, isSelected, airDraws, "동체", out Vector3 airCenter))
+                    {
+                        visual.bodyWorldCenter = airCenter;
+                        continue;
+                    }
+                }
+
                 Material material = Lit(bodyMaterial, isSelected, craft);
 
                 airDraws.Add(new DrawRecord(craft, "동체", model.body, material, matrix));
@@ -1650,8 +1707,13 @@ namespace Bushfire.Render
             visual.lastDrawnCell = drawPosition;
             visual.bodyWorldCenter = matrix.MultiplyPoint3x4(scooperModel.mesh.bounds.center);
 
+            // Meshy 스쿠퍼(2026-12-14) — 있으면 그것을, 없으면 애셋 메시 슬롯 넷.
+            Vector3 hullAt = terrain != null ? terrain.TransformPoint(local - Vector3.up * lift) : local - Vector3.up * lift;
+            bool meshyScooper = TryDrawMeshy("scooper_plane", Matrix4x4.TRS(hullAt, rotation, Vector3.one * DisplayScale), camera, craft, isSelected,
+                airDraws, "몸통", out Vector3 scooperCenter);
+            if (meshyScooper) visual.bodyWorldCenter = scooperCenter;
             // 서브메시마다 한 번씩 — 소방차와 같다. 선택 발광은 슬롯마다 자기 색을 얹는다.
-            int slots = Mathf.Min(scooperModel.mesh.subMeshCount, scooperModel.materials.Length);
+            int slots = meshyScooper ? 0 : Mathf.Min(scooperModel.mesh.subMeshCount, scooperModel.materials.Length);
             for (int slot = 0; slot < slots; slot++)
             {
                 Material material = Lit(scooperModel.materials[slot], isSelected, craft);
@@ -1947,6 +2009,35 @@ namespace Bushfire.Render
         // 처음 쓸 때 만든다. Draw는 Bind 뒤에만 불리므로 Awake 이후가 보장된다.
         // ??= 라 여러 번 불려도 한 번만 만든다.
         private MaterialPropertyBlock block;
+
+        /// <summary>Meshy 모델을 쓰나(끄면 옛 메시 — 캡처 비교 · 되돌릴 자리).</summary>
+        public static bool UseMeshyModels = true;
+
+        /// <summary>
+        /// Meshy 모델 하나(도시 다시 짓기 B1 · 2026-12-14). placement = 모델 좌표(바닥 가운데 · 앞 +Z) → 월드(배율 포함).
+        /// 화면 크기로 단계(가까이 원본 · 중간 10% · 멀리 상자)를 고르고, 선택이면 발광. 모델이 없으면 거짓(부른 쪽이 옛 메시로).
+        /// </summary>
+        private bool TryDrawMeshy(string id, Matrix4x4 placement, Camera camera, Unit unit, System.Func<Unit, bool> isSelected,
+                                  List<DrawRecord> records, string part, out Vector3 bodyCenter, FireStation station = null)
+        {
+            bodyCenter = default;
+            MeshyModel model = UseMeshyModels ? MeshyLibrary.Get(id) : null;
+            if (model == null || camera == null) return false;
+            float scale = placement.lossyScale.x;
+            Vector3 center = placement.MultiplyPoint3x4(Vector3.up * model.sizeMeters.y * .5f);
+            int lod = MeshyLibrary.LodFor(model, MeshyLibrary.ProjectedPixels(camera.transform.position, camera.fieldOfView, camera.pixelHeight,
+                center, model.sizeMeters.magnitude * scale));
+            Mesh mesh = model.Lod(lod);
+            Material source = model.Material(lod);
+            if (mesh == null || source == null) return false;
+            Material material = unit != null ? Lit(source, isSelected, unit) : source;
+            Matrix4x4 matrix = placement * model.MeshToModel(lod);
+            if (unit != null) records?.Add(new DrawRecord(unit, part, mesh, material, matrix));
+            if (station != null) StationDrawAudit?.Add((station, mesh, material, matrix, 0));
+            Draw(mesh, material, matrix, camera);
+            bodyCenter = center;
+            return true;
+        }
 
         /// <param name="subMesh">
         /// 넘길 서브메시. 코드로 만든 메시는 전부 0이고, 슬롯이 있는 애셋 메시만

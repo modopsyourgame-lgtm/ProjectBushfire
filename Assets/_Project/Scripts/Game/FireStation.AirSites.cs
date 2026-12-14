@@ -6,7 +6,12 @@ namespace Bushfire.Game
 {
     public partial class FireStation
     {
-        public const int FirstAirStation = 5; // 0 is HQ, 1–4 are purchased garages.
+        /// <summary>기지 번호: 0 = 본부 · 1~8 = 산 차고(구매 순) · 9~ = 항공 기지(2026-12-14 · 도시 생성기 v2의 차고 후보 최대 8곳).</summary>
+        public const int MaxGarages = 8;
+        public const int FirstAirStation = MaxGarages + 1;
+
+        /// <summary>형식 7 이하 저장의 첫 항공 기지 번호(차고 최대 4곳이던 때) — 불러올 때 옮긴다(SaveService).</summary>
+        public const int LegacyFirstAirStation = 5;
         public const int HelipadSiteCount = 3;
         public const int RunwaySiteCount = 2;
         public const float RunwayMaxGrade = .04f;

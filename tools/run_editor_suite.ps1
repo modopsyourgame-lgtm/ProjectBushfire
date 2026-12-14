@@ -1,0 +1,76 @@
+﻿<#
+편집기 검사 묶음 전체를 배치모드로 차례로 돌린다 — 도시 다시 짓기 B1(2026-12-14). 각 검사는 유니티를 따로 띄운다(검사 하나가 실패하면
+그 프로세스만 종료 코드 1로 끝난다). 결과는 D:\Unity\_BushfireTemp\<Out>\ 아래 이름.log와 summary.txt.
+벤치 셀 동일성(PerformanceIdentity)은 -identityout으로 따로 돌리고 SHA-256 앞 8자리를 찍는다 — main 기준은 F7AE6427 · C9D6CB85 · 7C16BE20 · 9C860575.
+
+  powershell -ExecutionPolicy Bypass -File tools\run_editor_suite.ps1 -Out b1\suite
+
+  -Only  「이름,이름」 — 이 이름만 돌린다(다시 돌릴 때).
+#>
+param([string]$Out = 'suite', [string]$Only = '', [string]$Project = '', [switch]$DryRun)
+$checks = [ordered]@{
+  glyphs            = 'Bushfire.EditorTools.HudGlyphs.UpdateMenu'
+  validate          = 'Bushfire.EditorTools.AssetValidator.Validate'
+  receipt           = 'Bushfire.EditorTools.ReceiptProbes.Run'
+  settle            = 'Bushfire.EditorTools.SettleFreezeProbes.Run'
+  saveroundtrip     = 'Bushfire.EditorTools.ShellProbes.RunSaveRoundtrip'
+  shellflow         = 'Bushfire.EditorTools.ShellProbes.RunShellFlow'
+  garagelayout      = 'Bushfire.EditorTools.ShellProbes.RunGarageLayout'
+  garageaccess      = 'Bushfire.EditorTools.ShellProbes.RunGarageAccess'
+  playclock         = 'Bushfire.EditorTools.PlaybackProbes.RunClock'
+  playverify        = 'Bushfire.EditorTools.PlaybackProbes.RunVerification'
+  cellid            = 'Bushfire.EditorTools.PlaybackProbes.RunCellIdentity'
+  heightcellid      = 'Bushfire.EditorTools.PlaybackProbes.RunHeightCellIdentity'
+  citymap           = 'Bushfire.EditorTools.CityFireProbes.RunCityMap'
+  citynoregion      = 'Bushfire.EditorTools.CityFireProbes.RunNoRegions'
+  citywildfire      = 'Bushfire.EditorTools.CityFireProbes.RunWildfireCondition'
+  cityrules         = 'Bushfire.EditorTools.CityFireProbes.RunBuildingRules'
+  citysuppress      = 'Bushfire.EditorTools.CityFireProbes.RunBuildingSuppression'
+  cityhydrant       = 'Bushfire.EditorTools.CityFireProbes.RunHydrantRefill'
+  citywildbuild     = 'Bushfire.EditorTools.CityFireProbes.RunWildfireBuildings'
+  citydeterm        = 'Bushfire.EditorTools.CityFireProbes.RunCityDeterminism'
+  citysettle        = 'Bushfire.EditorTools.CityFireProbes.RunBuildingSettlement'
+  citywinter        = 'Bushfire.EditorTools.CityFireProbes.RunWinterBuildingFires'
+  citywatermarks    = 'Bushfire.EditorTools.CityFireProbes.RunWaterSourceMarks'
+  cityroads         = 'Bushfire.EditorTools.CityFireProbes.RunCityRoads'
+  cityboxes         = 'Bushfire.EditorTools.CityFireProbes.RunBuildingBoxes'
+  cityocclusion     = 'Bushfire.EditorTools.CityFireProbes.RunBuildingOcclusion'
+  cityfrequency     = 'Bushfire.EditorTools.CityFireProbes.RunBuildingFrequency'
+  cityrange         = 'Bushfire.EditorTools.CityFireProbes.RunRangeSight'
+  citybuildtarget   = 'Bushfire.EditorTools.CityFireProbes.RunBuildingTarget'
+  cityexact         = 'Bushfire.EditorTools.CityFireProbes.RunExactPoint'
+  citysmooth        = 'Bushfire.EditorTools.CityFireProbes.RunSmoothDriving'
+  citycontroldeterm = 'Bushfire.EditorTools.CityFireProbes.RunControlDeterminism'
+  citysave          = 'Bushfire.EditorTools.CityFireProbes.RunCitySave'
+  airsave           = 'Bushfire.EditorTools.AirSaveProbes.Run'
+  wintersave        = 'Bushfire.EditorTools.M3WinterProbes.RunWinterSaveRoundtrip'
+  scooper           = 'Bushfire.EditorTools.ScooperProbes.ProbeScooper'
+  m3save            = 'Bushfire.EditorTools.M3FollowupSaveProbes.Run'
+  smoke             = 'Bushfire.EditorTools.SimBench.RunPlayModeSmokeTest'
+  # 도시 다시 짓기 B1(2026-12-14)
+  meshy             = 'Bushfire.EditorTools.CityFireProbes.RunMeshyModels'
+  v2city            = 'Bushfire.EditorTools.CityFireProbes.RunCityV2'
+  v2reach           = 'Bushfire.EditorTools.CityFireProbes.RunBuildingReach'
+  v2bridges         = 'Bushfire.EditorTools.CityFireProbes.RunBridges'
+  v2stations        = 'Bushfire.EditorTools.CityFireProbes.RunStationsV2'
+  v2hydrants        = 'Bushfire.EditorTools.CityFireProbes.RunHydrantsV2'
+  v2traffic         = 'Bushfire.EditorTools.CityFireProbes.RunTrafficSignals'
+  v2types           = 'Bushfire.EditorTools.CityFireProbes.RunBuildingTypeRules'
+  v2save            = 'Bushfire.EditorTools.CityFireProbes.RunSaveGenerator'
+}
+$tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
+$names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
+$methods = ($checks.Keys | Where-Object { $names.Count -eq 0 -or $names -contains $_ } | ForEach-Object { "$_=$($checks[$_])" }) -join ';'
+if ($DryRun) { "names=$($names.Count) methods=$($methods.Length)"; $methods -split ';' | Select-Object -First 3; return }
+# 같은 프로세스에서 스크립트로 부른다 — powershell.exe -File로 넘기면 「;」가 든 -Methods가 깨진다(2026-12-14 겪음).
+$common = @{ Out = $Out }
+if ($Project) { $common.Project = $Project }
+if ($methods) { & $tool @common -Methods $methods | Out-Null }
+if ($names.Count -eq 0 -or $names -contains 'identity') {
+  $dir = Join-Path (Join-Path 'D:\Unity\_BushfireTemp' $Out) 'identity'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  & $tool @common -Methods 'identity=Bushfire.EditorTools.PerformanceIdentity.Capture' -Extra "-identityout $dir -identityticks 3060" | Out-Null
+  Get-ChildItem $dir -File | Sort-Object Name | ForEach-Object { '{0} {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0, 8), $_.Name } |
+    Add-Content (Join-Path (Join-Path 'D:\Unity\_BushfireTemp' $Out) 'summary.txt')
+}
+Get-Content (Join-Path (Join-Path 'D:\Unity\_BushfireTemp' $Out) 'summary.txt')

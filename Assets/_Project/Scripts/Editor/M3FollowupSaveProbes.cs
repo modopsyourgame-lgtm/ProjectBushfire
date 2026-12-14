@@ -103,6 +103,10 @@ namespace Bushfire.EditorTools
         private static string SerializeVersion5(GameSnapshot snapshot)
         {
             snapshot.version = 5;
+            // 형식 7 이하의 항공 기지 번호는 5부터였다(차고 넷) — 지금 번호(9~)를 옛 공간으로 되돌려 적는다(2026-12-14).
+            int shift = FireStation.FirstAirStation - FireStation.LegacyFirstAirStation;
+            foreach (AirStationRecord record in snapshot.profile.airStations) if (record.id >= FireStation.FirstAirStation) record.id -= shift;
+            foreach (AircraftHomeRecord home in snapshot.profile.aircraftHomes) if (home.station >= FireStation.FirstAirStation) home.station -= shift;
             return Regex.Replace(JsonUtility.ToJson(snapshot), @",\x22openedRegionMask\x22:\d+", "");
         }
 

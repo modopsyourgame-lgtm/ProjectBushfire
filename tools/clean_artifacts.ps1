@@ -1,5 +1,6 @@
 ﻿<#
-Logs/ · Builds/ 정리 — 2026-12-11 사용자 결정(M3 정리)의 규칙을 그대로 되풀이한다. git 밖 폴더만 다룬다.
+Logs/ · Builds/ · D:\Unity\_BushfireTemp 정리 — 2026-12-11 사용자 결정(M3 정리)의 규칙을 그대로 되풀이한다. git 밖 폴더만 다룬다.
+_BushfireTemp(2026-12-14 · 검사 · 캡처 임시 출력)은 맨 위 폴더 중 마지막 수정이 -Days일보다 오래된 것만.
 
   미리 보기(아무것도 안 지움):  powershell -ExecutionPolicy Bypass -File tools\clean_artifacts.ps1
   실제로 지움:                   powershell -ExecutionPolicy Bypass -File tools\clean_artifacts.ps1 -Apply
@@ -98,5 +99,23 @@ if (Test-Path $builds) {
   }
 }
 Say ("Builds/ — {0:N2} GB {1}" -f ($buildBytes / 1GB), $(if ($Apply) { '지움' } else { '(미리 보기)' }))
-Say ("합계 {0:N2} GB" -f (($logBytes + $buildBytes) / 1GB))
+# ── D:\Unity\_BushfireTemp (검사 · 캡처 임시 출력 — 2026-12-14 도시 다시 짓기 B1부터 한 곳) ─────────────
+# 맨 위 폴더 하나하나를 본다 — 마지막 수정이 -Days일보다 오래된 것만. 이 폴더 밖은 절대 안 건드린다.
+$tempRoot = 'D:\Unity\_BushfireTemp'
+$tempBytes = 0L
+if (Test-Path $tempRoot) {
+  foreach ($d in Get-ChildItem $tempRoot -Directory -Force) {
+    $latest = (Get-ChildItem $d.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object LastWriteTime -Maximum).Maximum
+    if ($null -eq $latest) { $latest = $d.LastWriteTime }
+    if ($latest -ge $cutoff) { continue }
+    $full = [IO.Path]::GetFullPath($d.FullName)
+    if (-not $full.StartsWith($tempRoot + '\', 'OrdinalIgnoreCase')) { throw "정리 범위 밖 경로라 멈춘다: $full" }
+    $size = (Get-ChildItem $d.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+    $tempBytes += $size
+    Say ("  {0,10:N1} MB  _BushfireTemp\{1}  ({2:yyyy-MM-dd HH:mm})" -f ($size / 1MB), $d.Name, $latest)
+    if ($Apply) { try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop } catch { Say "  ! 못 지움 _BushfireTemp\$($d.Name) — $($_.Exception.Message)" } }
+  }
+}
+Say ("_BushfireTemp — {0}일보다 오래된 폴더 {1:N2} GB {2}" -f $Days, ($tempBytes / 1GB), $(if ($Apply) { '지움' } else { '(미리 보기)' }))
+Say ("합계 {0:N2} GB" -f (($logBytes + $buildBytes + $tempBytes) / 1GB))
 if ($ListOut) { [IO.File]::WriteAllLines($ListOut, $lines, (New-Object Text.UTF8Encoding($true))) }

@@ -239,3 +239,8 @@
 - **캡처**(`D:\Unity\_cityregress\…` — 저장소 밖) — 도시 전체 `city-shots\city-overview.png` · 도심/주택가/숲 경계 `city-shots\city-boundary.png` · 타는 건물과 세기 막대 `city-shots\city-building-fire.png` · 무너진 건물 `city-shots\city-collapsed.png` · 소화전과 급수 중인 소방차 `city-shots\city-hydrant-refill.png` · 산불 시작 알림 `city-shots\city-wildfire-start.png` · 겨울 건물 불 `city-winter\city-winter-fire.png` · 튜토리얼 `city-tutorial-1920x1080\tutorial-*.png`.
 - **확인용 실행기** — `Builds/WindowsCityFire_6000.3.21/` 옆에 넷(원본은 저장소 `Launchers/City/`). 저장은 `%LOCALAPPDATA%\ProjectBushfire\CityFire1\<이름>`(실제 저장과 따로).
   ① `01-NewGame-Tutorial.cmd` 새 게임 · 튜토리얼 켜짐 ② `02-Summer1-ThreeBuildingFires.cmd` 1년 차 여름 · 건물 불 3곳 ③ `03-Summer4-HeliJustBought.cmd` 4년 차 여름 · 헬기장과 경헬기를 막 산 상태(산불 열림 알림) ④ `04-Winter1-OneBuildingFire.cmd` 1년 차 첫 겨울 · 건물 불 1곳 · 첫 겨울 안내.
+
+## 5. 도시 다시 짓기 B1 (2026-12-14 · 브랜치 `claude/city-rebuild`)
+
+새 게임의 도시는 생성기 v2다 — 블록 · 등급 도로(간선 · 보조 · 골목 · 산지) · 다리 · 구역 · 건물 14종(Meshy 모델) · 소방서 후보 8곳 · 소화전 118개 · 입체 도로 · 신호 · 일반 차와 보행자. 위 1~4절의 v1 도시(격자 · 상자 건물 · 소화전 8칸)는 **옛 도시 저장(형식 7 이하)이 그대로 쓴다**(생성기 판 1). 건물 불 규칙은 바뀌지 않았다 — 건물 종류와 무관하게 바닥 크기 · 높이 등급만 본다(사용자 결정 2026-12-14). 기지 번호: 차고 1~8 · 항공 기지 9~(형식 7 이하는 불러올 때 +4). 상세 · 통계 · 성능 · 가정은 [도시 다시 짓기](CITY_REBUILD.md).
+

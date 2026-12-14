@@ -488,9 +488,10 @@ namespace Bushfire.Render
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
             DrawVillageFacilities();
+            DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
 
             DrawUnitReadability();
-            if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode)
+            if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
                 TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
                     trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
                     AnimationDelta);
@@ -527,8 +528,10 @@ namespace Bushfire.Render
                     foreach (var entry in treeUnitBounds)
                         if (units.IsSelected(entry.Key)) selectedOcclusionTargets.Add(entry.Value);
                 buildingBoxes.HighlightId = HoverBuilding is { State: not BuildingState.Collapsed } lit ? lit.Id : -1;
+                long buildingStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 buildingBoxes.Draw(ViewCamera, gameObject.layer, transform, grid.Buildings, grid.City, SurfaceHeightAtGrid,
                     selectedOcclusionTargets, CursorPixel);
+                BuildingDrawMs = (System.Diagnostics.Stopwatch.GetTimestamp() - buildingStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
             using (Bushfire.Diagnostics.FrameProfile.Overlays.Auto()) overlayLines.End();
@@ -555,7 +558,7 @@ namespace Bushfire.Render
 
         private float RoofLiftAt(Vector2Int cell) =>
             BuildingBoxesShown && grid.Buildings.AtCell(cell.x, cell.y) is { IsBurning: true } building
-                ? BuildingBoxes.HeightMeters(building, simConfig) : 0f;
+                ? buildingBoxes.FlameHeightMeters(building, grid.City, SurfaceHeightAtGrid) : 0f;
 
         // 유닛 표식을 판(빌보드)으로 세우던 DrawUnitMarkers를 걷어냈다.
         //
@@ -611,6 +614,7 @@ namespace Bushfire.Render
             float snowCover = WinterBlend * palette.WinterGroundCover;
             Color32 snow = palette.WinterGroundColor;
             BuildingFires buildings = grid.Buildings;
+            bool cityGround = grid.City != null && grid.City.HasGround;
             for (int y = 0; y < grid.Height; y++)
             {
                 for (int x = 0; x < grid.Width; x++)
@@ -625,6 +629,11 @@ namespace Bushfire.Render
                     bool liveFire = hasFlame || cell.state == CellState.Smouldering;
                     bool charred = cell.state == CellState.Burnt;
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
+                    // 도시 v2 땅(2026-12-14) — 안 탄 칸은 땅 종류 색(보도 · 대지 · 잔디 · 공원 · 공업 마당). 방화선 · 지연제 · 물은 그대로.
+                    if (cityGround && cell.state == CellState.Unburnt && !cell.isWater && cell.retardant <= 0f &&
+                        !(cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
+                        grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
+                        color = palette.CityGroundColor(ground);
                     if (collapsed) color = palette.CharColor;
                     float peak = buildingFire > 0f ? buildingFire : cell.peakIntensity;
                     float steam = SteamAmount(index, cell);
@@ -731,6 +740,37 @@ namespace Bushfire.Render
                 if (drawSmoke)
                     fireEffects.AddPrescribedBurnSmoke(cell, FireCellSurface((Vector2)cell + Vector2.one * .5f));
             }
+        }
+
+        // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
+        private readonly CityStreets cityStreets = new();
+        internal CityTraffic CityTrafficVisuals { get; } = new();
+        internal CityStreets CityStreetVisuals => cityStreets;
+        /// <summary>마지막 프레임의 CPU 시간(ms) — 건물 그리기 · 도로와 교통 그리기(자체 검사 프레임 기록용).</summary>
+        internal double BuildingDrawMs { get; private set; }
+        internal double StreetDrawMs { get; private set; }
+        private FireGrid trafficBoundGrid;
+
+        private void DrawCityStreets(bool hasRect, int rx0, int ry0, int rx1, int ry1)
+        {
+            if (grid?.City == null || grid.City.GeneratorVersion < 2 || simConfig == null)
+            {
+                if (cityStreets.Built) cityStreets.Release();
+                return;
+            }
+            if (AnalysisMode) return;
+            cityStreets.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid);
+            long streetStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            cityStreets.Draw(ViewCamera, gameObject.layer, transform, CityTrafficVisuals);
+            if (!ReferenceEquals(trafficBoundGrid, grid))
+            {
+                trafficBoundGrid = grid;
+                CityTrafficVisuals.Bind(grid, simConfig, simConfig.Seed);
+            }
+            RectInt view = hasRect && !ShowOverviewUnitIcons ? new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1) : default;
+            CityTrafficVisuals.Step(AnimationDelta, view);
+            if (view.width > 0) CityTrafficVisuals.Draw(ViewCamera, gameObject.layer, transform, SurfaceHeightAtGrid, palette);
+            StreetDrawMs = (System.Diagnostics.Stopwatch.GetTimestamp() - streetStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         }
 
         private void DrawVillageFacilities()
@@ -1178,7 +1218,17 @@ namespace Bushfire.Render
             foreach (WaterPoint point in units.WaterPoints)
                 if (!point.IsHydrant) FillSquare(point.Cell, waterPointMarkerSize, waterColor);
 
-            if (units.Station != null)
+            if (units.Station != null && grid.City is { GeneratorVersion: >= 2 } hqCity && hqCity.HeadquartersLot.width > 0)
+            {
+                // 도시 v2(2026-12-14) — 본부는 길가 대지의 건물 모델(station_hq)이다. 옛 흰 판(7×7)은 「본부 근처만 회색」을 다시 만들므로
+                // 칠하지 않고, 본부 칸과 대지를 감싸는 테두리만 그린다.
+                RectInt lot = hqCity.HeadquartersLot;
+                Vector2Int hq = units.Station.Cell;
+                float x0 = Mathf.Min(lot.xMin, hq.x), y0 = Mathf.Min(lot.yMin, hq.y), x1 = Mathf.Max(lot.xMax, hq.x + 1), y1 = Mathf.Max(lot.yMax, hq.y + 1);
+                overlayLines.Layer(OverlayLines.LayerStation);
+                overlayLines.AddRectOutline(Tint(palette.FireStationOutlineColor), new Rect(x0 - .1f, y0 - .1f, x1 - x0 + .2f, y1 - y0 + .2f));
+            }
+            else if (units.Station != null)
             {
                 // 채움은 면이라 텍스처가 맞다. 테두리만 리본으로 뺀다.
                 //
@@ -1908,6 +1958,8 @@ namespace Bushfire.Render
             trees.Dispose();
             unitModels.Dispose();
             buildingBoxes.Release();
+            cityStreets.Release();
+            CityTrafficVisuals.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();
             Release(terrainMesh);
