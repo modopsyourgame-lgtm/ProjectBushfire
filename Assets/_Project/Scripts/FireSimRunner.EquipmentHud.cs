@@ -71,7 +71,7 @@ namespace Bushfire
             return kind switch
             {
                 UpgradeKind.ExtraTruck => (Capacity(unit is FireTruck truck ? truck.WaterCapacity : config.TruckWaterCapacity + profile.WaterCapacityBonus),
-                    $"{Speed(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier)} · 사거리 {config.SprayRangeCells * config.CellSizeMeters:N0}m"),
+                    $"{Speed(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier)} · 사거리 {(grid != null ? grid.SprayRangeCells(config) : config.SprayRangeCells) * config.CellSizeMeters:N0}m"),
                 UpgradeKind.ExtraCrew => (Speed(config.CrewSpeedCellsPerSecond * profile.MoveSpeedMultiplier), $"방화선 폭 {unitManager.CrewFirebreakWidth}셀"),
                 UpgradeKind.ExtraDozer => (Speed(config.DozerSpeedCellsPerSecond), $"방화선 폭 {config.DozerFirebreakWidthCells}셀"),
                 UpgradeKind.LightHeli => Air(AircraftKind.LightHeli, config.LightHeliWater),

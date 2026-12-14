@@ -359,3 +359,5 @@ MonoBehaviour:
   buildingBoxHeightSuperTallMeters: 120
   buildingRubbleHeightMeters: 2
   visualAnimationMaxRate: 4
+  citySprayRangeCells: 2
+  cityIndirectRangeCells: 3

@@ -853,9 +853,9 @@ namespace Bushfire.Units
                 Vector2Int road;
                 bool inRange;
                 if (burningBuilding != null)
-                    standFound = grid.TryVehicleStandCell(burningBuilding.Footprint, false, config.SprayRangeCells, truck.Position, out road, out inRange);
+                    standFound = grid.TryVehicleStandCell(burningBuilding.Footprint, false, grid.SprayRangeCells(config), truck.Position, out road, out inRange, burningBuilding);
                 else if (onFire)
-                    standFound = grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, config.SprayRangeCells, truck.Position, out road, out inRange);
+                    standFound = grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, grid.SprayRangeCells(config), truck.Position, out road, out inRange);
                 else
                 {
                     inRange = true;
@@ -1158,7 +1158,7 @@ namespace Bushfire.Units
         ///   approachMarginCells · minApproachCells는 소비처 0이 됐다 — CLAUDE.md 「애셋에 있고 코드에 있는데 실행되지 않는 것」.
         /// </summary>
         public float StandoffFor(FireGrid grid, Vector2Int cell) =>
-            IsOnFire(grid, cell) ? config.SprayRangeCells : 0.6f;
+            IsOnFire(grid, cell) ? grid.SprayRangeCells(config) : 0.6f;
 
         /// <summary>
         /// 벤치용 — 플레이어 우클릭(CommandAt → OrderTruck)과 <b>같은 함수</b>를 지난다:

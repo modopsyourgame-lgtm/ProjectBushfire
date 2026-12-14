@@ -93,6 +93,10 @@ namespace Bushfire.Sim
         [Header("도시 조작 (임시값 · 2026-12-14)")]
         [Tooltip("표시 애니메이션(불꽃 · 연기 · 마을 차와 사람 · 눈 …)이 배속을 따라 빨라지는 상한 배율. 일시정지면 0(다 멈춘다).")]
         [SerializeField] private float visualAnimationMaxRate = 4f;
+        [Tooltip("도시 지도(게임) 소방차 물줄기 사거리(칸) — 실제 비율(칸 20m · 호스 20~30m · 차량 방수포 50m 안팎). 숲 지도(벤치)는 sprayRangeCells 그대로.")]
+        [SerializeField] private float citySprayRangeCells = 2f;
+        [Tooltip("도시 지도 확산 억제 · 예방 살수 사거리(칸) — indirectRangeCells(15)를 같은 비율(×0.2)로.")]
+        [SerializeField] private float cityIndirectRangeCells = 3f;
 
         public float CityDowntownRadiusCells => Mathf.Max(4f, cityDowntownRadiusCells);
         public float CityRadiusCells => Mathf.Max(CityDowntownRadiusCells + 4f, cityRadiusCells);
@@ -129,6 +133,8 @@ namespace Bushfire.Sim
         public float WaterSourceShowRadiusCells => Mathf.Max(1f, waterSourceShowRadiusCells);
         public float BuildingRubbleHeightMeters => Mathf.Max(.1f, buildingRubbleHeightMeters);
         public float VisualAnimationMaxRate => Mathf.Max(1f, visualAnimationMaxRate);
+        public float CitySprayRangeCells => Mathf.Max(.5f, citySprayRangeCells);
+        public float CityIndirectRangeCells => Mathf.Max(.5f, cityIndirectRangeCells);
 
         /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>
         public float BuildingBoxHeightMeters(BuildingHeight height) => Mathf.Max(.5f, height switch

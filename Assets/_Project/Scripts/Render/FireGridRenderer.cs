@@ -1415,7 +1415,7 @@ namespace Bushfire.Render
                         overlayLines.Width(
                             simConfig.OverlayLineWidthPixels * RangeRingWidthFraction);
                         overlayLines.AddRing(palette.RangeRingColor, unit.Position,
-                                             simConfig.SprayRangeCells);
+                                             grid.SprayRangeCells(simConfig));
                         overlayLines.WidthDefault();
                     }
                 }

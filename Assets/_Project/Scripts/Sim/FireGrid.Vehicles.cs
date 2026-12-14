@@ -43,7 +43,7 @@ namespace Bushfire.Sim
         /// 아니면 바닥 사각형 가장자리까지(건물) 잰다 — 소방차가 뿌릴지 정하는 판정과 같은 거리다.
         /// </summary>
         public bool TryVehicleStandCell(RectInt target, bool pointTarget, float range, Vector2 from,
-                                        out Vector2Int cell, out bool inRange)
+                                        out Vector2Int cell, out bool inRange, Building sightTarget = null)
         {
             cell = default;
             inRange = false;
@@ -55,6 +55,7 @@ namespace Bushfire.Sim
                     if (!VehicleCanStandAt(x, y)) continue;
                     Vector2 c = new(x + .5f, y + .5f);
                     if (TargetDistance(target, pointTarget, c) > range) continue;
+                    if (!StandSees(target, pointTarget, c, sightTarget)) continue;
                     float d = (c - from).sqrMagnitude;
                     if (d >= best) continue;
                     best = d;
@@ -83,6 +84,18 @@ namespace Bushfire.Sim
                         found = true;
                     }
             return found;
+        }
+
+        /// <summary>도시 지도 — 이 자리에서 목표까지 다른 건물이 안 가로막나(2026-12-14). 숲 지도는 늘 참.</summary>
+        public bool StandSees(RectInt target, bool pointTarget, Vector2 stand, Building sightTarget)
+        {
+            if (!CityControls) return true;
+            if (pointTarget)
+            {
+                Vector2 aim = target.center;
+                return SightClear(stand, aim, sightTarget ?? Buildings?.AtCell(Mathf.FloorToInt(aim.x), Mathf.FloorToInt(aim.y)));
+            }
+            return SightClear(stand, NearestPointOn(target, stand), sightTarget);
         }
 
         private static float TargetDistance(RectInt target, bool pointTarget, Vector2 point)
