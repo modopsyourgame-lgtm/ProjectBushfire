@@ -137,6 +137,98 @@ namespace Bushfire.EditorTools
             return ok;
         }
 
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Building Target")]
+        public static void RunBuildingTarget() => Run("건물을 찍으면 그 건물로", CheckBuildingTarget);
+
+        private static bool CheckBuildingTarget(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            bool ok = true;
+            float dt = config.TickInterval;
+            using var session = new GameSession(config, catalog, 2024, cityFires: true);
+            session.Grid.Quiet = true;
+            FireGrid grid = session.Grid;
+            BuildingFires fires = session.Buildings;
+            UnitManager units = session.Units;
+            fires.ScheduleFirstFire(-1f);
+            float range = grid.SprayRangeCells(config);
+            Vector2Int hq = units.Station.Cell;
+
+            // 1) 한 대 — 타는 건물을 찍으면 그 건물 앞 도로(사거리 · 시야 안)로 가서 뿌린다.
+            Building target = fires.All.Where(b => b.CanIgnite && Vector2.Distance(b.Center, hq) is > 20f and < 45f &&
+                    CountStands(grid, b, range) >= 3)
+                .OrderBy(b => Vector2.Distance(b.Center, hq)).First();
+            fires.IgniteForTest(target);
+            fires.SetIntensityForTest(target, 50f);
+            FireTruck first = units.Trucks[0];
+            units.SelectOnly(first);
+            Vector2Int clicked = new(target.Footprint.xMax - 1, target.Footprint.yMax - 1);   // 건물 한구석을 찍는다(그 근처 땅이 아니다)
+            string message = units.CommandAt(grid, clicked, useRoads: true, out bool dispatched);
+            int sprayed = 0, ticks = 0;
+            for (; ticks < 3000 && sprayed == 0; ticks++)
+            {
+                int before = first.BuildingSprayTicks;
+                session.Advance(dt);
+                sprayed = first.BuildingSprayTicks - before;
+            }
+            Vector2Int stand = Vector2Int.FloorToInt(first.Position);
+            ok &= Expect(report, dispatched && first.FocusBuilding == target && grid.IsRoad(stand.x, stand.y) &&
+                                 grid.ReachesBuilding(first.Position, target, range) && sprayed > 0,
+                $"건물 구석 ({clicked.x},{clicked.y}) 우클릭 → 그 건물 앞 도로 {stand}에 서서 {ticks}틱 만에 자동 살수(거리 {BuildingFires.DistanceTo(target, first.Position):F2}칸 ≤ {range:G}) · 「{message}」");
+
+            // 2) 여러 대 — 그 건물 둘레의 서로 다른 도로 지점에 나눠 선다(간격 ≥ 1칸 · 모두 물이 닿는다).
+            Building second = fires.All.Where(b => b.CanIgnite && b != target && CountStands(grid, b, range) >= 4 &&
+                    Vector2.Distance(b.Center, hq) is > 15f and < 50f)
+                .OrderBy(b => Vector2.Distance(b.Center, hq)).First();
+            fires.SetIntensityForTest(target, 0f);   // 첫 건물은 끈다(담당 구역 안 다른 불로 차가 가지 않게)
+            fires.IgniteForTest(second);
+            fires.SetIntensityForTest(second, 40f);
+            var trucks = units.Trucks.Take(3).ToList();
+            units.SelectInBox(u => trucks.Contains(u as FireTruck));
+            var stands = units.AssignBuildingStands(grid, second);
+            units.CommandAt(grid, second.Footprint.position, useRoads: true);
+            for (int i = 0; i < 3000 && (i < 20 || trucks.Any(t => t.Activity != TruckActivity.Suppressing)); i++) session.Advance(dt);
+            var cells = trucks.Select(t => Vector2Int.FloorToInt(t.Position)).ToList();
+            float minGap = float.MaxValue;
+            for (int a = 0; a < cells.Count; a++)
+                for (int b = a + 1; b < cells.Count; b++) minGap = Mathf.Min(minGap, Vector2.Distance(cells[a], cells[b]));
+            bool allReach = trucks.All(t => grid.ReachesBuilding(t.Position, second, range));
+            ok &= Expect(report, stands.Count == 3 && stands.Values.All(v => v.inRange) && cells.Distinct().Count() == 3 &&
+                                 minGap >= config.BuildingStandSpacingCells - 1e-3f && allReach && trucks.All(t => t.FocusBuilding == second && t.Activity == TruckActivity.Suppressing),
+                $"3대 → 건물 ({second.Footprint.x},{second.Footprint.y}) 둘레 서로 다른 도로 {string.Join(" ", cells)} · 최소 간격 {minGap:F2}칸 · 모두 물이 닿음 {allReach} · 모두 그 건물에 살수 {trucks.All(t => t.Activity == TruckActivity.Suppressing)}");
+
+            // 3) 닿는 도로가 없는 건물 — 가장 가까운 도로에 서고 노란 알림.
+            Building hidden = fires.All.FirstOrDefault(b => b.CanIgnite && CountStands(grid, b, range) == 0 && Vector2.Distance(b.Center, hq) < 60f);
+            if (hidden != null)
+            {
+                FireTruck lone = units.Trucks[3 % units.Trucks.Count];
+                units.SelectOnly(lone);
+                string far = units.CommandAt(grid, hidden.Footprint.position, useRoads: true);
+                ok &= Expect(report, lone.WaterOutOfReachFromRoad && far != null && far.Contains("도로에서 물이 닿지 않아요"),
+                    $"닿는 도로가 없는 건물 ({hidden.Footprint.x},{hidden.Footprint.y}) → 가장 가까운 도로 · 알림 「{far}」");
+            }
+            else ok &= Expect(report, false, "사거리 안 도로가 없는 건물을 못 찾았다");
+
+            // 4) 건물이 아닌 곳(도로)을 찍으면 옛 이동 그대로(건물 대상 아님).
+            FireTruck mover = units.Trucks[0];
+            units.SelectOnly(mover);
+            Vector2Int road = Vector2Int.FloorToInt(mover.Position) + new Vector2Int(0, 0);
+            units.CommandAt(grid, road, useRoads: true);
+            ok &= Expect(report, mover.FocusBuilding == null, "도로를 찍으면 건물 대상이 풀린다");
+            return ok;
+        }
+
+        private static int CountStands(FireGrid grid, Building b, float range)
+        {
+            int n = 0;
+            RectInt f = b.Footprint;
+            int box = Mathf.CeilToInt(range) + 1;
+            for (int y = f.yMin - box; y < f.yMax + box; y++)
+                for (int x = f.xMin - box; x < f.xMax + box; x++)
+                    if (grid.VehicleCanStandAt(x, y) && grid.ReachesBuilding(new Vector2(x + .5f, y + .5f), b, range)) n++;
+            return n;
+        }
+
         private static bool SightCrosses(FireGrid grid, Vector2 from, Building target, Building other)
         {
             Vector2 to = FireGrid.NearestPointOn(target.Footprint, from);

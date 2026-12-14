@@ -38,6 +38,10 @@ namespace Bushfire
                 foreach (FireTruck truck in unitManager.Trucks)
                     if (LowWater(truck)) lowWaterTrucks.Add(truck);
             gridRenderer.LowWaterTrucks = lowWaterTrucks;
+            // 소방차를 고르고 건물 위에 마우스를 올리면 그 건물 외곽선을 밝힌다(우클릭하면 그 건물로 간다).
+            gridRenderer.HoverBuilding = grid.CityControls && hasHoveredCell && !ShellBlocksGame && unitManager != null &&
+                unitManager.HasTruckSelected && hudOrder == HudOrder.None &&
+                grid.Buildings?.AtCell(hoveredCell.x, hoveredCell.y) is { State: not Sim.BuildingState.Collapsed } b ? b : null;
         }
 
         /// <summary>물 공급원 작은 점(지름 약 10px · 파랑) — 가장 가까운 하나(물 부족 표시 포함)는 진한 테두리.</summary>

@@ -517,6 +517,7 @@ namespace Bushfire.Render
                 if (units != null)
                     foreach (var entry in treeUnitBounds)
                         if (units.IsSelected(entry.Key)) selectedOcclusionTargets.Add(entry.Value);
+                buildingBoxes.HighlightId = HoverBuilding is { State: not BuildingState.Collapsed } lit ? lit.Id : -1;
                 buildingBoxes.Draw(ViewCamera, gameObject.layer, transform, grid.Buildings, grid.City, SurfaceHeightAtGrid,
                     selectedOcclusionTargets, CursorPixel);
             }
@@ -529,6 +530,9 @@ namespace Bushfire.Render
         /// <summary>소화전 고리 반지름(칸) — 평소 · 고른 장비 반경 안 · 가장 가까운 것의 진한 바깥 고리 간격. 고리 마디 수(363개라 적게).</summary>
         /// <summary>「물 부족」 경고가 뜬 소방차(게임 러너가 매 프레임 넣는다) — 그 차에서 가장 가까운 물 공급원에 표시가 뜬다.</summary>
         public IReadOnlyList<FireTruck> LowWaterTrucks { get; set; }
+
+        /// <summary>소방차를 고르고 마우스를 올린 건물(게임 러너가 넣는다) — 외곽선을 밝게 그리고 상자를 밝힌다(우클릭하면 그 건물로 간다).</summary>
+        public Building HoverBuilding { get; set; }
         private readonly List<TreeScatter.OcclusionTarget> selectedOcclusionTargets = new();
 
         /// <summary>상자 건물(도시) — 켜고 끄기 · 그린 수 · 반투명 수(검사 · 성능 비교).</summary>
@@ -1153,6 +1157,14 @@ namespace Bushfire.Render
             // 2026-12-14 두 번째 정리 — 소화전은 평소 안 보이고, 고른 장비 · 물 부족 장비를 위한 작은 점은 게임 러너가 화면 픽셀로 그린다
             // (LastWaterSourceMarks). 바닥에는 들판의 급수 지점 · 마을 물탱크만 원래 크기로 칠한다(지도 지형지물).
             WaterSourceMarks.Collect(units, grid, simConfig, LowWaterTrucks, waterSourceMarks);
+            if (HoverBuilding is { State: not BuildingState.Collapsed } hover)
+            {
+                RectInt f = hover.Footprint;
+                overlayLines.Layer(OverlayLines.LayerOrder);
+                overlayLines.Width(simConfig.OverlayLineWidthPixels * 1.5f);
+                overlayLines.AddRectOutline(palette.BuildingHoverOutlineColor, new Rect(f.xMin - .15f, f.yMin - .15f, f.width + .3f, f.height + .3f));
+                overlayLines.WidthDefault();
+            }
             Color32 waterColor = Tint(palette.WaterPointColor);
             foreach (WaterPoint point in units.WaterPoints)
                 if (!point.IsHydrant) FillSquare(point.Cell, waterPointMarkerSize, waterColor);

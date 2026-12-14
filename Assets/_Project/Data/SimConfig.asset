@@ -361,3 +361,4 @@ MonoBehaviour:
   visualAnimationMaxRate: 4
   citySprayRangeCells: 2
   cityIndirectRangeCells: 3
+  buildingStandSpacingCells: 1

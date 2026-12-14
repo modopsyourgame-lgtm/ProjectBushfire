@@ -75,6 +75,13 @@ namespace Bushfire.Units
         private float standRange;
         private bool standInRange;
 
+        // 플레이어가 우클릭으로 찍은 건물(2026-12-14 · 도시 지도). 그 건물 앞 도로에 서고, 타고 있으면 그 건물부터 뿌린다.
+        // 다른 명령을 받으면 지운다. 불이 꺼지거나 무너지면 평소대로(담당 구역 안 가장 가까운 타는 건물).
+        private Building focusBuilding;
+
+        /// <summary>플레이어가 찍은 건물(없으면 null).</summary>
+        public Building FocusBuilding => focusBuilding;
+
         /// <summary>도시 안 도로에서 목표에 물이 닿지 않아 가장 가까운 도로 칸에 멈췄다 — 알림(노랑) 「도로에서 물이 닿지 않아요」.</summary>
         public bool WaterOutOfReachFromRoad { get; private set; }
 
@@ -265,6 +272,7 @@ namespace Bushfire.Units
             // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
             commandAnchor = CellCenter(cell);
             returningFromRefill = false;
+            focusBuilding = null;
             ClearStand();
             targetCell = cell;
             stopDistance = standoff;
@@ -273,8 +281,20 @@ namespace Bushfire.Units
             mode = Mode.PlayerMove;
         }
 
+        /// <summary>
+        /// 건물을 찍은 이동(2026-12-14) — 그 건물에 물이 닿는 도로 지점 stand로 가서 선다. 도착하면 그 건물이 타고 있으면 자동으로 뿌린다.
+        /// outOfReach면 물이 닿는 도로 지점이 없어 가장 가까운 도로에 서는 것이다(노란 알림이 바로 뜬다).
+        /// </summary>
+        public void OrderToBuilding(Building building, Vector2Int stand, IReadOnlyList<Vector2Int> route, bool outOfReach)
+        {
+            OrderMove(stand, route, .05f);
+            focusBuilding = building;
+            WaterOutOfReachFromRoad = outOfReach;
+        }
+
         internal void OrderReturnToStation(FireGrid grid, SimConfig config)
         {
+            focusBuilding = null;
             targetCell = (homeGarage ?? StorageStation).EntranceCell;
             if (homeGarage == null)
                 SetPath(pathfinder.FindPath(grid, config, CurrentCell, targetCell));
@@ -354,6 +374,7 @@ namespace Bushfire.Units
 
             evacTarget = ChooseEscapeTarget(grid, config);
             returningFromRefill = false;
+            focusBuilding = null;
             ClearStand();
             refillPoint = null;
             path.Clear();
@@ -397,6 +418,7 @@ namespace Bushfire.Units
         /// <summary>명시적 예방 살수. 미착화 셀에 수분을 넣는다.</summary>
         public void OrderPreventiveSpray(Vector2Int cell, IReadOnlyList<Vector2Int> route)
         {
+            focusBuilding = null;
             targetCell = cell;
             refillPoint = null;
             SetPath(route);
@@ -405,6 +427,7 @@ namespace Bushfire.Units
 
         public void OrderRefill(WaterPoint point, IReadOnlyList<Vector2Int> route)
         {
+            focusBuilding = null;
             refillPoint = point;
             targetCell = point.Cell;
             SetPath(route);
@@ -518,8 +541,18 @@ namespace Bushfire.Units
 
             // 건물 화재(도시 화재 규칙) — 담당 구역 안에 타는 건물이 있으면 그것부터 맡는다. 사거리 안이면 뿌리고 밖이면 다가간다.
             // 벤치 · 기존 검사는 격자에 건물 화재가 없어(null) 이 가지를 안 탄다.
-            if (grid.Buildings != null &&
-                grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out Building building, out Vector2Int aim))
+            // 플레이어가 찍은 건물이 타고 있으면 그것부터(2026-12-14).
+            Building building = null;
+            Vector2Int aim = default;
+            if (focusBuilding is { IsBurning: true })
+            {
+                building = focusBuilding;
+                RectInt f = building.Footprint;
+                aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), f.xMin, f.xMax - 1),
+                                     Mathf.Clamp(Mathf.FloorToInt(Position.y), f.yMin, f.yMax - 1));
+            }
+            if (building != null || (grid.Buildings != null &&
+                grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim)))
             {
                 targetCell = aim;
                 if (grid.ReachesBuilding(Position, building, sprayRange))

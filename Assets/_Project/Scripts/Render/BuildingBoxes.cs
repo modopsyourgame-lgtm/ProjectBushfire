@@ -55,6 +55,9 @@ namespace Bushfire.Render
         public int FadedBuildings => faded.Count;
         public IReadOnlyCollection<int> FadedIds => faded;
 
+        /// <summary>밝혀 그릴 건물(마우스를 올린 건물 · 2026-12-14). 없으면 −1.</summary>
+        public int HighlightId { get; set; } = -1;
+
         public void Bind(FirePalette firePalette, SimConfig simConfig)
         {
             Release();
@@ -183,7 +186,8 @@ namespace Bushfire.Render
                 int meshIndex = b.State == BuildingState.Collapsed ? 3 : (int)b.Height;
                 Mesh mesh = meshes[meshIndex] ?? meshes[0];
                 Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), HeightMeters(b, config), cell, mesh.bounds);
-                int key = (((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkStepOf(b, config)) * 2 + (faded.Contains(b.Id) ? 1 : 0);
+                int key = ((((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkStepOf(b, config)) * 2 + (faded.Contains(b.Id) ? 1 : 0)) * 2 +
+                          (b.Id == HighlightId ? 1 : 0);
                 if (!batches.TryGetValue(key, out List<Matrix4x4> list)) batches.Add(key, list = new List<Matrix4x4>());
                 if (list.Count == 0) batchKeys.Add(key);
                 list.Add(m);
@@ -192,14 +196,14 @@ namespace Bushfire.Render
 
             foreach (int key in batchKeys)
             {
-                int fade = key % 2, rest = key / 2;
+                int lit = key % 2, fade = key / 2 % 2, rest = key / 4;
                 int dark = rest % (DarkSteps + 1); rest /= DarkSteps + 1;
                 int look = rest % 4, meshIndex = rest / 4;
                 Mesh mesh = meshes[meshIndex] ?? meshes[0];
                 List<Matrix4x4> list = batches[key];
                 for (int sub = 0; sub < Mathf.Min(2, mesh.subMeshCount); sub++)
                 {
-                    Material material = MaterialFor((Look)look, dark, sub == 1, fade == 1);
+                    Material material = MaterialFor((Look)look, dark, sub == 1, fade == 1, lit == 1);
                     var parameters = new RenderParams(material)
                     {
                         layer = layer,
@@ -218,16 +222,17 @@ namespace Bushfire.Render
             }
         }
 
-        private Material MaterialFor(Look look, int dark, bool roof, bool fade)
+        private Material MaterialFor(Look look, int dark, bool roof, bool fade, bool lit = false)
         {
-            int key = (((int)look * (DarkSteps + 1) + dark) * 2 + (roof ? 1 : 0)) * 2 + (fade ? 1 : 0);
+            int key = ((((int)look * (DarkSteps + 1) + dark) * 2 + (roof ? 1 : 0)) * 2 + (fade ? 1 : 0)) * 2 + (lit ? 1 : 0);
             if (materials.TryGetValue(key, out Material material) && material != null) return material;
             Color color = palette.BuildingColor(look);
             if (roof) color *= palette.BuildingRoofShade;
             color = Color.Lerp(color, color * palette.BuildingScorchShade, dark / (float)DarkSteps);
+            if (lit) color = Color.Lerp(color, Color.white, palette.BuildingHoverBrighten);
             color.a = fade ? palette.BuildingOccludedOpacity : 1f;
             Material source = fade && fadeTemplate != null ? fadeTemplate : template;
-            material = new Material(source) { name = $"Building {look} {(roof ? "Roof" : "Wall")} {dark}{(fade ? " Fade" : "")}", enableInstancing = true };
+            material = new Material(source) { name = $"Building {look} {(roof ? "Roof" : "Wall")} {dark}{(fade ? " Fade" : "")}{(lit ? " Lit" : "")}", enableInstancing = true };
             material.SetColor(BaseColorId, color);
             materials[key] = material;
             return material;
