@@ -32,11 +32,6 @@ namespace Bushfire
         private bool ReturnStationAircraft(Aircraft aircraft, FireStation station = null)
         {
             if (!CanReturnAircraft(aircraft, station)) return false;
-            if (session.IsStationRegionLocked(aircraft.HomeStation))
-            {
-                RefuseLockedRegion();
-                return false;
-            }
             aircraft.OrderEmergencyRetreat(grid, config);
             return true;
         }

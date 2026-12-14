@@ -100,6 +100,16 @@ namespace Bushfire.Game
         }
 
         /// <summary>
+        /// 건물 화재 사건 하나가 정산됐다(도시 화재 1단계) — 불 수에 하나를 더하고, 보유 포인트에 실제로 들어간 값(음수면 0)을 번 돈에 더한다.
+        /// 잃은 땅 · 순직은 산불 판의 값이라 안 건드린다. 정산에서 한 번만 부른다(<c>GameSession.SettleBuildingIncident</c>).
+        /// </summary>
+        public void RecordBuildingIncident(float creditedPoints)
+        {
+            Fires++;
+            EarnedPoints += Math.Max(0f, creditedPoints);
+        }
+
+        /// <summary>
         /// 한 해를 닫고 요약을 낸 뒤 새 해를 연다. <b>호출 순서가 규칙이다</b> — <c>Season.Advance()</c> 전에 불러야 한다
         /// (뒤에 부르면 연차가 N+1로 찍힌다). <paramref name="profile"/>이 null이어도 터지지 않는다(벤치).
         /// </summary>

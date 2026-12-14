@@ -22,7 +22,7 @@ namespace Bushfire.Diagnostics
         FireEffects, GridRender, Shadow, IgnitionPick, IgnitionDifficulty, ShadowWait, SaveJson,
         SaveIO, FrontPrediction, Trees, Hud, GridTick, UnitTick,
         HudTop, HudScore, HudStations, HudBottom, HudAlerts, HudIgnition, HudIgnitionButton,
-        HudMessages, HudLabelsLayout, HudIcons, HudTextFit
+        HudMessages, HudLabelsLayout, HudIcons, HudTextFit, Buildings
     }
 
     /// <summary>Section totals are inclusive. Read them or copy the line during FrameCompleted.</summary>

@@ -54,6 +54,7 @@ namespace Bushfire
             }
             float stepX = grid.Width / (float)MinimapPixels, stepY = grid.Height / (float)MinimapPixels;
             var palette = gridRenderer.Palette;
+            BuildingFires buildings = grid.Buildings;   // 타는 건물도 빨간 점 · 무너진 건물은 탄 색(도시 화재)
             for (int py = 0; py < MinimapPixels; py++)
                 for (int px = 0; px < MinimapPixels; px++)
                 {
@@ -66,8 +67,10 @@ namespace Bushfire
                         {
                             CellState state = grid.GetCell(x, y).state;
                             if (state is CellState.Burning or CellState.Igniting) { burning = true; break; }
+                            if (buildings != null && buildings.IsBurningCell(y * grid.Width + x)) { burning = true; break; }
                             suppressed |= state == CellState.Suppressed;
-                            burnt |= state is CellState.Burnt or CellState.Smouldering;
+                            burnt |= state is CellState.Burnt or CellState.Smouldering ||
+                                (buildings != null && buildings.IsCollapsedCell(y * grid.Width + x));
                         }
                     Cell cell = grid.GetCell(x0, y0);
                     Color32 color;
@@ -82,8 +85,6 @@ namespace Bushfire
                         Color32 natural = palette.NaturalColorFor(cell.fuel);
                         color = new Color32((byte)(natural.r * .5f), (byte)(natural.g * .5f), (byte)(natural.b * .5f), 255);
                     }
-                    if (!burning && grid.IsRegionLocked(x0, y0))
-                        color = new Color32((byte)(color.r * .45f), (byte)(color.g * .45f), (byte)(color.b * .45f), 255);
                     minimapBuffer[py * MinimapPixels + px] = color;
                 }
             minimapTexture.SetPixels32(minimapBuffer);

@@ -8,26 +8,10 @@ namespace Bushfire.Sim
     /// 확산 시뮬레이션 본체. 렌더링·3D·GameObject를 전혀 모른다.
     /// 1단계: 바람·경사 없이 기본 열전달만.
     /// </summary>
-    public class FireGrid
+    public partial class FireGrid
     {
         private readonly SimConfig config;
         private readonly Cell[] cells;
-        private bool[] regionLockedCells;
-        private string regionRestrictionKey;
-
-        internal string RegionRestrictionKey => MeasurementMode ? null : regionRestrictionKey;
-
-        // The session replaces this mask on unlock. Shadow workers keep an immutable ignition-time mask.
-        internal void BindRegionRestrictions(bool[] lockedCells, string restrictionKey)
-        {
-            regionLockedCells = lockedCells;
-            regionRestrictionKey = restrictionKey;
-        }
-
-        public bool IsRegionLocked(int x, int y) => regionLockedCells != null && !MeasurementMode &&
-            InBounds(x, y) && regionLockedCells[y * Width + x];
-
-        private bool IsRegionLocked(int index) => regionLockedCells != null && !MeasurementMode && regionLockedCells[index];
 
         /// <summary>지킨 면적 BFS의 작업 버퍼. 정산 때만 쓰므로 재사용한다.</summary>
         private int[] bandDistance;
@@ -681,7 +665,7 @@ namespace Bushfire.Sim
                 for (int x = candidateBounds.xMin; x < candidateBounds.xMax; x++)
                 {
                     int index = y * Width + x;
-                    if (IsRegionLocked(index)) continue;
+                    if (ExcludedFromNaturalIgnition(x, y)) continue;
                     ref readonly Cell candidate = ref cells[index];
                     if (candidate.state != CellState.Unburnt || !IsCellFlammable(candidate)) continue;
 
@@ -1477,9 +1461,10 @@ namespace Bushfire.Sim
 
         public FireGrid(SimConfig config) : this(config, null) { }
 
-        private FireGrid(SimConfig config, FireGrid terrain)
+        private FireGrid(SimConfig config, FireGrid terrain, MapKind kind = MapKind.Forest)
         {
             this.config = config;
+            Kind = terrain != null ? terrain.Kind : kind;
             Width = config.GridWidth;
             Height = config.GridHeight;
             cells = new Cell[Width * Height];
@@ -1487,6 +1472,8 @@ namespace Bushfire.Sim
             if (terrain == null) Generate();
             else
             {
+                City = terrain.City;   // 불변 — 방치 그림자와 나눠 쓴다
+                SpotFiresAllowed = terrain.SpotFiresAllowed;
                 for (int i = 0; i < cells.Length; i++)
                 {
                     ref readonly Cell source = ref terrain.cells[i];
@@ -1507,7 +1494,6 @@ namespace Bushfire.Sim
                     ApplyPrescribedBurnFuel();
                 }
                 sprinklerMoistureCells = terrain.sprinklerMoistureCells;
-                BindRegionRestrictions(terrain.regionLockedCells, terrain.regionRestrictionKey);
                 MaintainSprinklerMoisture();
             }
             dirty = true;
@@ -2154,6 +2140,8 @@ namespace Bushfire.Sim
         /// <returns>물에 맞은 연소 셀 수. 0이면 항공기는 다시 겨눈다.</returns>
         public int DropWater(Vector2 center, float radiusCells, float litres)
         {
+            // 건물 화재 — 반경에 닿은 타는 건물마다 한 번 −25(도시 화재 규칙 세션만). 맞은 건물도 「맞음」으로 센다.
+            int buildingHits = Buildings != null ? Buildings.ApplyAerialDrop(center, radiusCells) : 0;
             int r = Mathf.CeilToInt(radiusCells);
             float radiusSqr = radiusCells * radiusCells;
 
@@ -2186,7 +2174,7 @@ namespace Bushfire.Sim
             }
 
             // 불이 없으면 붓지 않고 돌아간다 — 항공기가 다시 겨누게 하는 약속이라 안 적신다.
-            if (targets.Count == 0) return 0;
+            if (targets.Count == 0) return buildingHits;
 
             float perCell = litres / targets.Count;
             int hitCells = 0;
@@ -2219,7 +2207,7 @@ namespace Bushfire.Sim
                 aerialLog.Add(record);
             }
 
-            return hitCells;
+            return hitCells + buildingHits;
         }
 
         /// <summary>안 탄 셀의 수분만 올린다. 작업량 계수(WettedCount)를 안 건드린다.</summary>
@@ -2253,6 +2241,7 @@ namespace Bushfire.Sim
                 if (!InBounds(nx, ny)) continue;
 
                 int i = ny * Width + nx;
+                if (Buildings != null) Buildings.ApplyLineDropCell(i, SimClock);
                 if (!IsCellFlammable(cells[i])) continue;
 
                 CellState st = cells[i].state;
@@ -3060,6 +3049,7 @@ namespace Bushfire.Sim
         private void CacheSpotFireGate()
         {
             spotGateOpen = !MeasurementMode
+                           && SpotFiresAllowed
                            && config.SpotFireEnabled
                            && EffectiveWindSpeed >= config.SpotFireMinWindSpeed;
 
@@ -3229,8 +3219,11 @@ namespace Bushfire.Sim
             if (!InBounds(x, y)) return false;
 
             int i = y * Width + x;
-            if (cells[i].state != CellState.Unburnt || IsRegionLocked(i)) return false;
+            if (cells[i].state != CellState.Unburnt) return false;
             if (!IsCellFlammable(cells[i])) return false;
+
+            // 건물 칸은 건물 화재가 맡는다(비화 착지 · 직접 착화). 격자 칸으로는 안 태운다.
+            if (Buildings != null && Buildings.IgniteFromWildfire(i)) return false;
 
             cells[i].heat = cells[i].fuel.IgnitionEnergy;
             cells[i].state = CellState.Igniting;
@@ -3320,7 +3313,7 @@ namespace Bushfire.Sim
                             if (nx < 0 || nx >= Width) continue;
 
                             int n = ny * Width + nx;
-                            if (cells[n].state != CellState.Unburnt || IsRegionLocked(n)) continue;
+                            if (cells[n].state != CellState.Unburnt) continue;
                             if (!IsCellFlammable(cells[n])) continue;
 
                             int direction = (oy + 1) * 3 + (ox + 1);
@@ -3458,8 +3451,12 @@ namespace Bushfire.Sim
                                             && cell.retardant >= blockConcentration)
                                            || cell.wetBlockSeconds > 0f;
 
-                            if (!sealed_ && IsCellFlammable(cell)
-                                && cell.heat >= IgnitionEnergyOf(cell) && !IsRegionLocked(i))
+                            // 건물 칸(도시 화재) — 타는 이웃에게서 열을 조금이라도 받았다 = 산불이 닿았다. 문턱을 안 기다리고 건물에 넘긴다.
+                            // 칸은 안 태우고 열은 비운다. 벤치 · 숲 지도는 Buildings가 없어 이 줄을 안 지난다.
+                            if (Buildings != null && !sealed_ && cell.heat > 0f && IsCellFlammable(cell) && Buildings.IgniteFromWildfire(i))
+                                cell.heat = 0f;
+                            else if (!sealed_ && IsCellFlammable(cell)
+                                && cell.heat >= IgnitionEnergyOf(cell))
                             {
                                 cell.state = CellState.Igniting;
                                 RecordIgnition(x, y, i);
@@ -3751,6 +3748,10 @@ namespace Bushfire.Sim
             // 측정 모드도 스냅숏을 남겨야 한다. 안 그러면 baseFuelAmount가 비어
             // ResetFireState가 셀을 하나도 안 되돌린다 — 조용히 아무 일도 안 난다.
             if (MeasurementMode) { GenerateUniformField(); SnapshotBaseline(); return; }
+
+            // 도시 지도(게임) — 숲 규칙 바탕 위에 도시를 찍는다(FireGrid.City.cs). 숲 지도는 아래 그대로다.
+            City = null;
+            if (Kind == MapKind.City) { GenerateCity(rng); SnapshotBaseline(); return; }
 
             if (!GenerateBaseFuel(rng)) return;   // 셀을 초기화하므로 고도보다 먼저다
             GenerateElevation(rng);

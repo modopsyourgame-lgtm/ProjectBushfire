@@ -369,7 +369,7 @@ namespace Bushfire.Render
                 Detail.Distant => (5, 40, 10),
                 _ => (0, 0, 6),
             };
-            bool burning = grid.BurningCount != 0;
+            bool burning = grid.BurningCount != 0 || (grid.Buildings != null && grid.Buildings.BurningCount != 0);
             CollectSmokeSources = grid != smokeGrid || smokeTier != Tier || smokeWasBurning != burning ||
                 timeSeconds >= smokeRefreshAt || (cameraGridPosition - cameraCell).sqrMagnitude > 2.25f;
             if (CollectSmokeSources)
@@ -413,12 +413,21 @@ namespace Bushfire.Render
             smokeSourceCount = Mathf.Min(smokeSourceCount + 1, capacity);
         }
 
+        /// <summary>그 칸의 불꽃 · 연기를 올릴 높이(m) — 타는 건물 상자의 지붕(2026-12-14). 없으면 0(땅).</summary>
+        internal Func<Vector2Int, float> RoofLift;
+
+        private float RoofOf(Vector2Int cell) => RoofLift != null ? RoofLift(cell) : 0f;
+
+        /// <summary>지붕 위 불꽃 크기 배율 = 기본 + 세기(0~1) × 이 값. 땅 불꽃 크기로는 40m 상자 위에서 점으로만 보였다(2026-12-14 캡처).</summary>
+        private const float RoofFlameBase = 1.8f, RoofFlameByStrength = 2.2f;
+
         internal void AddCell(int x, int y, FireIntensityGrade grade, FuelType fuel, float normalizedStrength, float wetScale,
                               float visibility, TreeLibrary treeLibrary)
         {
             if (camera == null || Tier == Detail.Overview) return;
 
-            if (Region.Collecting)
+            // 지붕 위 불꽃은 땅 위 불길 막(Region)에 넣지 않는다 — 막은 땅에 서서 상자 안에 묻힌다. 따로 선 불꽃으로 그린다.
+            if (Region.Collecting && RoofOf(new Vector2Int(x, y)) <= 0f)
             {
                 TreeKind kind = treeLibrary?.KindFor(fuel);
                 float canopy = kind != null && kind.treesPerCell > 0 ? kind.heightMeters * .8f : 0f;
@@ -510,6 +519,8 @@ namespace Bushfire.Render
                 if (!showPillar && !addHaze) continue;
 
                 Vector3 ground = surfaceAt(JitteredCell(candidate.Cell));
+                float roof = RoofOf(candidate.Cell);
+                if (roof > 0f) ground = surfaceAt(CellCenter(candidate.Cell)) + Vector3.up * roof;
                 if (!SphereVisible(ground, 1.8f * cellSize)) continue;
                 if (showPillar)
                 {
@@ -519,8 +530,9 @@ namespace Bushfire.Render
                     float heightSeed = UnitFloat(Hash(candidate.Seed ^ 0x8da6b343u));
                     size.x *= FlameWidthScale;
                     size.y *= 1f + (2f * heightSeed - 1f) * FlameHeightVariation;
+                    if (roof > 0f) size *= RoofFlameBase + RoofFlameByStrength * candidate.Strength;   // 지붕 불은 세기만큼 크게
                     Vector3 source = ground;
-                    if (vegetation != null && vegetation.treesPerCell > 0)
+                    if (roof <= 0f && vegetation != null && vegetation.treesPerCell > 0)
                     {
                         Vector3 center = surfaceAt(CellCenter(candidate.Cell));
                         Vector3 canopy = trees.CanopyAnchor(candidate.Cell, center);
@@ -647,10 +659,12 @@ namespace Bushfire.Render
             {
                 Vector2Int cell = smokeSources[index].Cell;
                 Cell live = smokeGrid.GetCell(cell.x, cell.y);
-                if (live.state is not (CellState.Burning or CellState.Igniting)) continue;
-                float intensity = live.state == CellState.Igniting ? live.peakIntensity : smokeGrid.CurrentIntensity(live);
+                // 건물 화재(도시) — 타는 건물 칸도 연기 기둥을 낸다(세기를 화선 강도 눈금으로).
+                float building = smokeGrid.Buildings != null ? smokeGrid.Buildings.FireEquivalentAt(cell.y * smokeGrid.Width + cell.x) : 0f;
+                if (building <= 0f && live.state is not (CellState.Burning or CellState.Igniting)) continue;
+                float intensity = building > 0f ? building : live.state == CellState.Igniting ? live.peakIntensity : smokeGrid.CurrentIntensity(live);
                 if (intensity < smokeThreshold) continue;
-                Vector3 source = surfaceAt(JitteredCell(cell));
+                Vector3 source = surfaceAt(JitteredCell(cell)) + Vector3.up * (building > 0f ? RoofOf(cell) : 0f);
                 uint id = CellSeed(cell.x, cell.y);
                 float seed = UnitFloat(Hash(id ^ 0x091e2d3bu));
                 float height = Mathf.Lerp(380f, 510f, seed);

@@ -10,27 +10,30 @@ namespace Bushfire
 
         private bool WinterGuidanceActive => winterTutorialStep != WinterTutorialStep.None;
         private int GuidanceCurrentStep => WinterGuidanceActive ? (int)winterTutorialStep : (int)tutorialStep;
-        private string[] GuidanceChecklist => WinterGuidanceActive ? WinterTutorialChecklist :
+        private string[] GuidanceChecklist => WinterGuidanceActive ? WinterGuideChecklist :
             tutorialStep != TutorialStep.None ? FirstFireChecklist : null;
 
         private string GuidanceInstruction
         {
             get
             {
-                if (WinterGuidanceActive) return WinterTutorialText[(int)winterTutorialStep];
+                if (WinterGuidanceActive) return WinterTutorialTextOf(winterTutorialStep);
                 if (tutorialStep == TutorialStep.None) return null;
                 if (TutorialStepVisible) return TutorialText[(int)tutorialStep];
-                return tutorialStep == TutorialStep.FireLocation ? "첫 불을 기다리고 있어요." : "첫 정산을 기다리고 있어요.";
+                return tutorialStep == TutorialStep.FireLocation ? "첫 불을 기다리고 있어요." : "불을 다 끌 때까지 기다리고 있어요.";
             }
         }
 
         private bool GuidanceCanConfirm => WinterGuidanceActive
             ? (winterTutorialStep is WinterTutorialStep.Welcome or WinterTutorialStep.BurnResult)
-            : TutorialStepVisible && (tutorialStep is TutorialStep.Extreme or TutorialStep.Receipt);
+            : TutorialStepVisible && (tutorialStep is TutorialStep.Intensity or TutorialStep.Spread or TutorialStep.Refill or
+                TutorialStep.Receipt or TutorialStep.Wildfire);
+
+        /// <summary>「확인」이 입력을 잠그나 — 급수 단계는 「확인」 단추를 보이되 명령 칸의 「급수」도 누를 수 있게 잠그지 않는다.</summary>
+        private bool GuidanceConfirmLocks => GuidanceCanConfirm && (WinterGuidanceActive || tutorialStep != TutorialStep.Refill);
 
         private bool GuidanceCanSkipStep => WinterGuidanceActive
-            ? (winterTutorialStep is WinterTutorialStep.Train or WinterTutorialStep.PlaceFacility)
-            : tutorialStep == TutorialStep.Firebreak;
+            && (winterTutorialStep is WinterTutorialStep.Train or WinterTutorialStep.PlaceFacility);
 
         private void ConfirmActiveGuidance()
         {
@@ -47,10 +50,10 @@ namespace Bushfire
         private void SkipActiveGuidanceStep()
         {
             if (WinterGuidanceActive) AdvanceWinterTutorial(winterTutorialStep);
-            else AdvanceTutorial(TutorialStep.Firebreak);
+            else AdvanceTutorial(tutorialStep);
         }
 
-        private GuidanceTarget ActiveGuidanceTarget => GuidanceCanConfirm ? GuidanceTarget.PanelConfirm : WinterGuidanceActive
+        private GuidanceTarget ActiveGuidanceTarget => GuidanceConfirmLocks ? GuidanceTarget.PanelConfirm : WinterGuidanceActive
             ? winterTutorialStep switch
             {
                 WinterTutorialStep.BurnTool => GuidanceTarget.BurnTool,
@@ -63,7 +66,7 @@ namespace Bushfire
             : tutorialStep switch
             {
                 TutorialStep.FireLocation when TutorialStepVisible => GuidanceTarget.Ignition,
-                TutorialStep.Headquarters => GuidanceTarget.Headquarters,
+                TutorialStep.SelectTruck => GuidanceTarget.Headquarters,
                 _ => GuidanceTarget.None,
             };
 

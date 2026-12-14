@@ -19,7 +19,7 @@ namespace Bushfire
         /// <summary>물 부족 경고가 뜨는 물 비율(탱크 대비). 소방차가 기지 밖에 있고 급수 중이 아닐 때만.</summary>
         private const float UiLowWaterFraction = .2f;
 
-        private enum UiAlertKind { Fire, Danger, Warning, Receipt, Notice }
+        private enum UiAlertKind { Fire, Danger, Warning, Receipt, Notice, BuildingFire }
 
         private sealed class UiAlert
         {
@@ -30,6 +30,7 @@ namespace Bushfire
             public Vector2Int Cell;
             public IncidentReceipt Receipt;
             public PlacementNotice Notice;
+            public int BuildingIncident = -1;
         }
 
         private readonly List<UiAlert> uiAlerts = new();
@@ -83,8 +84,10 @@ namespace Bushfire
                 });
             }
 
+            AddBuildingFireAlerts(uiAlerts);
+
             List<Unit> endangered = unitManager.EndangeredUnits();
-            uiDismissedUnits.RemoveWhere(unit => !endangered.Contains(unit) && !LowWater(unit));
+            uiDismissedUnits.RemoveWhere(unit => !endangered.Contains(unit) && !LowWater(unit) && unit is not FireTruck { WaterOutOfReachFromRoad: true });
             foreach (Unit unit in endangered)
             {
                 if (uiDismissedUnits.Contains(unit)) continue;
@@ -105,6 +108,11 @@ namespace Bushfire
                 if (LowWater(truck) && !uiDismissedUnits.Contains(truck))
                     uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
                         Title = $"{truck.Name} 물 부족", Description = $"물 {truck.Water:N0}/{truck.WaterCapacity:N0}L · 누르면 선택" });
+            // 도시 안 도로에서 불에 물이 닿지 않아 가장 가까운 도로 칸에 멈춘 소방차(2026-12-14).
+            foreach (FireTruck truck in unitManager.Trucks)
+                if (truck.WaterOutOfReachFromRoad && !truck.Lost && !uiDismissedUnits.Contains(truck))
+                    uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
+                        Title = "도로에서 물이 닿지 않아요", Description = $"{truck.Name} · 가장 가까운 도로 칸에서 멈췄어요 · 누르면 선택" });
 
             double now = Time.realtimeSinceStartupAsDouble;
             for (int i = incidentReceipts.Count - 1; i >= 0 && incidentReceipts[i].VisibleUntil > now; i--)
@@ -114,7 +122,7 @@ namespace Bushfire
                 uiAlerts.Add(new UiAlert
                 {
                     Kind = UiAlertKind.Receipt, Receipt = entry, Strip = UiGreen,
-                    Title = entry.Pending ? $"{entry.Number}번 불 정산 중" : entry.Contained ? $"{entry.Number}번 불 진화 완료" : $"{entry.Number}번 불 정산",
+                    Title = entry.Title,
                     Description = entry.Pending ? $"받은 포인트 {ReceiptPendingText}" : $"받은 포인트 {lines.net} · 누르면 영수증",
                 });
             }
@@ -147,7 +155,7 @@ namespace Bushfire
                 Rect text = new(rect.x + 14f, rect.y + 6f, rect.width - 22f, rect.height - 12f);
                 UiLabel(new Rect(text.x, text.y, text.width, 24f), alert.Title, UiText, UiFontMid);
                 UiLabel(new Rect(text.x, text.y + 26f, text.width, 20f), alert.Description, UiMuted);
-                if (alert.Kind == UiAlertKind.Fire)
+                if (alert.Kind is UiAlertKind.Fire or UiAlertKind.BuildingFire)
                 {
                     uiFireAlertRect = rect;
                     ignitionNoticeRect = rect;
@@ -185,6 +193,9 @@ namespace Bushfire
                 case UiAlertKind.Notice:
                     alert.Notice.VisibleUntil = 0d;
                     OpenPlacementNotice(alert.Notice);
+                    break;
+                case UiAlertKind.BuildingFire:
+                    ClickBuildingFireAlert(alert);
                     break;
             }
         }

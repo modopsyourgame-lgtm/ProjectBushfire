@@ -261,10 +261,13 @@ namespace Bushfire.Game
             snapshot.profile.garages ??= new System.Collections.Generic.List<UnityEngine.Vector2Int>();
             snapshot.profile.truckStations ??= Array.Empty<int>();
             snapshot.ledger.levelsAtOpen ??= new System.Collections.Generic.List<LevelEntry>();
+            snapshot.buildings ??= new BuildingFiresState();
+            snapshot.buildings.heights ??= Array.Empty<int>();
+            snapshot.buildings.hydrants ??= Array.Empty<int>();
+            snapshot.buildings.changed ??= new System.Collections.Generic.List<BuildingRecord>();
+            snapshot.buildings.incidents ??= new System.Collections.Generic.List<BuildingIncidentState>();
 
             Migrate(snapshot);
-            if (!GameSnapshot.IsValidOpenedRegionMask(snapshot.openedRegionMask))
-                return new LoadResult(LoadStatus.Corrupt, null, "저장된 구역 해금 상태가 비정상이다.");
             if (snapshot.pendingYear != null)
             {
                 // JsonUtility는 null인 일반 클래스를 기본값 객체로 되살릴 수 있다. 연차 0은 '미확인 결과 없음'이다.
@@ -347,7 +350,7 @@ namespace Bushfire.Game
             snapshot.winter.facilities ??= new();
             if (snapshot.version < 6)
             {
-                snapshot.openedRegionMask = 0;
+                // 형식 6의 구역 해금 값(openedRegionMask)은 2026-12-12 구역 잠금을 없애며 안 읽는다 — JSON에 있어도 버린다.
                 if (snapshot.calendar.season == (int)Season.OffSeason)
                 {
                     // Keep the relative progress of winter (480 → 160) and training (240 → 80).
@@ -357,6 +360,16 @@ namespace Bushfire.Game
                         if (course != null && course.finishesAtGameMinute > 0f)
                             course.finishesAtGameMinute /= oldMinutesPerNewMinute;
                 }
+            }
+            if (snapshot.version < 7)
+            {
+                // 형식 6 이하는 전부 숲 지도다(world.mapKind 0). 숲 지도로 읽고 마을 건물(건물 연료 칸)에 건물 불을 붙인다 —
+                // 저장된 건물 상태가 없으니 전부 멀쩡한 채로 시작한다. 산불은 헬기 · 고정익을 지금 가졌으면 열린 채로(알림 없이).
+                snapshot.buildings = new BuildingFiresState();
+                foreach (LevelEntry entry in snapshot.profile.levels)
+                    if (entry != null && entry.level > 0 && Enum.IsDefined(typeof(UpgradeKind), entry.kind) &&
+                        PlayerProfile.IsAircraftItem((UpgradeKind)entry.kind))
+                        snapshot.wildfireUnlocked = true;
             }
             snapshot.version = GameSnapshot.CurrentVersion;
         }

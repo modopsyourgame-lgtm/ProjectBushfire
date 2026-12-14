@@ -48,7 +48,7 @@ namespace Bushfire.Units
         {
             if (airSites != null) return airSites;
             var facilities = new List<Vector2Int>();
-            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            foreach (WaterPoint point in waterPoints) if (!point.IsHydrant) facilities.Add(point.Cell);   // 소화전은 도로 위 점이라 기지 자리를 안 막는다
             airSites = Game.FireStation.FindAirSites(grid, config, Station, GetGarageSites(grid), facilities);
             return airSites;
         }
@@ -58,7 +58,7 @@ namespace Bushfire.Units
             if (garageSites != null) return garageSites;
             garageSites = Game.FireStation.FindGarageSites(grid, config, Station);
             var facilities = new List<Vector2Int> { Station.Cell };
-            foreach (WaterPoint point in waterPoints) facilities.Add(point.Cell);
+            foreach (WaterPoint point in waterPoints) if (!point.IsHydrant) facilities.Add(point.Cell);   // 소화전은 도로 위 점이라 기지 자리를 안 막는다
             Game.FireStation.PlaceGarages(garageSites, grid, config, facilities);
             return garageSites;
         }
@@ -716,7 +716,6 @@ namespace Bushfire.Units
         {
             dispatchedTruck = false;
             if (selected.Count == 0) return null;
-            if (grid.IsRegionLocked(cell.x, cell.y)) return Game.GameSession.LockedRegionMessage;
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
             // 방식은 기체가 여러 대가 되는 순간 조작이 불가능해진다.
@@ -757,6 +756,8 @@ namespace Bushfire.Units
             // 우클릭했을 때 소방차가 아무 명령도 못 받고 제자리에 남는다.
             // 드래그로 전부 잡고 한 점을 찍는 것이 기본 조작이라 그게 곧 버그였다.
             WaterPoint point = FindWaterPointNear(grid, cell);
+            // 소화전(도시)은 도로를 따라 촘촘해서 불난 건물을 찍어도 반경 안에 걸린다 — 불을 찍었으면 진화가 먼저다(2026-12-12).
+            if (point is { IsHydrant: true } && IsOnFire(grid, cell)) point = null;
 
             // 차가 여러 대면 "찍은 그 차"에 타야 한다. 선두 차만 보면 옆 차를 찍었을 때
             // 이동 명령으로 해석돼 대원이 엉뚱한 데로 걸어간다.
@@ -808,7 +809,7 @@ namespace Bushfire.Units
                         break;
 
                     case Bulldozer dozer:
-                        dozer.OrderMove(cell);
+                        dozer.OrderMove(NearestVehicleCell(grid, cell, dozer.Position));
                         messages.Add($"{dozer.Name}: ({cell.x},{cell.y})로 이동 " +
                                      $"(느리다 — 불이 오기 전에 도착할지 계산할 것)");
                         break;
@@ -842,6 +843,34 @@ namespace Bushfire.Units
             // 도착하면 소방차가 알아서 자동 살수로 넘어가므로 별도 진화 명령이 필요 없다.
             float standoff = StandoffFor(grid, cell);
 
+            // 도시 안은 도로 칸으로(2026-12-14). 불(건물 · 산불 칸)을 찍었으면 물이 닿는 사거리 안 도로 칸 중 이 차에 가장 가까운 칸,
+            // 없으면 불에 가장 가까운 도로 칸까지 가서 멈춘다(알림 「도로에서 물이 닿지 않아요」). 빈 땅이면 찍은 점에 가장 가까운 도로 칸.
+            bool outOfReach = false;
+            if (grid.InCityCell(cell.x, cell.y) || grid.InCityCell(destination.x, destination.y))
+            {
+                Building burningBuilding = grid.Buildings?.AtCell(cell.x, cell.y) is { IsBurning: true } b ? b : null;
+                bool standFound;
+                Vector2Int road;
+                bool inRange;
+                if (burningBuilding != null)
+                    standFound = grid.TryVehicleStandCell(burningBuilding.Footprint, false, config.SprayRangeCells, truck.Position, out road, out inRange);
+                else if (onFire)
+                    standFound = grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, config.SprayRangeCells, truck.Position, out road, out inRange);
+                else
+                {
+                    inRange = true;
+                    road = destination;
+                    standFound = !grid.VehicleBlockedAt(destination.x, destination.y) ||
+                                 grid.TryVehicleStandCell(new RectInt(destination.x, destination.y, 1, 1), true, 0f, truck.Position, out road, out _);
+                }
+                if (standFound && road != destination)
+                {
+                    destination = road;
+                    standoff = .6f;
+                }
+                outOfReach = standFound && !inRange;
+            }
+
             // 명령은 자동 후퇴보다 우선한다 — 위험을 감수할지는 플레이어가 정한다.
             // 다만 경로가 실제로 타는 셀을 관통하면 거부한다. 불 속으로 차를 몰 수는 없다.
             // 이 거부는 route가 null(직선)일 때만 걸린다 — 도로 경로(useRoads)는 A*가 셀을
@@ -856,7 +885,10 @@ namespace Bushfire.Units
             truck.OrderMove(destination, route, standoff);
             dispatched = true;
 
+            if (outOfReach) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로 칸({destination.x},{destination.y})에서 멈춥니다";
             if (!onFire) return $"{truck.Name}: ({destination.x},{destination.y})로 이동";
+            if (grid.Buildings?.AtCell(cell.x, cell.y) is { IsBurning: true } building)
+                return $"{truck.Name}: 불난 건물({cell.x},{cell.y}) 사거리 배치 — 도착 후 자동 살수 [세기 {building.Intensity:F0}]";
 
             // 한 칸(등급 하나)을 내리는 물과 완전히 끄는 물을 같이 보여준다 — 극한도 내려가지만 큰 칸이다.
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
@@ -879,7 +911,6 @@ namespace Bushfire.Units
         /// </summary>
         public string CommandSpray(FireGrid grid, Vector2Int cell)
         {
-            if (grid.IsRegionLocked(cell.x, cell.y)) return Game.GameSession.LockedRegionMessage;
             foreach (Unit unit in selected)
             {
                 if (unit is not FireTruck truck || truck.Lost) continue;
@@ -963,7 +994,7 @@ namespace Bushfire.Units
                             if (ring > 0 && Mathf.Abs(ox) != ring && Mathf.Abs(oy) != ring) continue;
 
                             var candidate = new Vector2Int(centre.x + ox, centre.y + oy);
-                            if (!CanStandAt(grid, candidate) || grid.IsRegionLocked(candidate.x, candidate.y)) continue;
+                            if (!CanStandAt(grid, candidate)) continue;
 
                             Vector2 point = CellCentre(candidate);
                             if (TooClose(point, occupied, spacingSqr)) continue;
@@ -1021,7 +1052,7 @@ namespace Bushfire.Units
                             if (ring > 0 && Mathf.Abs(ox) != ring && Mathf.Abs(oy) != ring) continue;
 
                             var candidate = new Vector2Int(centre.x + ox, centre.y + oy);
-                            if (!grid.InBounds(candidate.x, candidate.y) || grid.IsRegionLocked(candidate.x, candidate.y)) continue;
+                            if (!grid.InBounds(candidate.x, candidate.y)) continue;
 
                             if (TooClose(CellCentre(candidate), taken, spacingSqr)) continue;
 
@@ -1064,17 +1095,48 @@ namespace Bushfire.Units
         }
 
         /// <summary>도로 우선 경로. 직선 모드면 경로 없이 목표만 준다.</summary>
+        /// <summary>
+        /// 고른 소방차를 저마다 가장 가까운 급수 지점(소화전 · 급수지 · 물탱크)으로 보내 채운다(명령 칸 「급수」 · 도시 화재 1단계).
+        /// 보낸 대수를 돌려준다. 소실 · 보관 · 훈련 중인 차는 뺀다.
+        /// </summary>
+        public int CommandRefillNearest(FireGrid grid)
+        {
+            int sent = 0;
+            foreach (Unit unit in selected)
+            {
+                if (unit is not FireTruck { Lost: false, IsStored: false, IsTraining: false } truck) continue;
+                WaterPoint best = null;
+                float bestDistance = float.MaxValue;
+                foreach (WaterPoint point in waterPoints)
+                {
+                    float d = Vector2.Distance(truck.Position, point.Center);
+                    if (d < bestDistance) { bestDistance = d; best = point; }
+                }
+                if (best == null) continue;
+                truck.OrderRefill(best, Route(grid, truck.RouteStart, best.Cell, true));
+                sent++;
+            }
+            return sent;
+        }
+
         private IReadOnlyList<Vector2Int> Route(FireGrid grid, Vector2Int from, Vector2Int to, bool useRoads)
         {
-            if (!useRoads) return null;
+            // 도시 안은 더블 우클릭(직선)도 도로로 간다(2026-12-14) — 바퀴 달린 지상 장비는 도시 안 도로 밖 칸을 못 밟는다.
+            if (!useRoads && !(grid.InCityCell(from.x, from.y) || grid.InCityCell(to.x, to.y))) return null;
             return pathfinder.FindPath(grid, config, from, to);
         }
+
+        /// <summary>지상 장비가 갈 칸 — 도시 안 도로 밖이면 그 점에 가장 가까운 도로 칸(2026-12-14). 그 밖은 그대로.</summary>
+        private static Vector2Int NearestVehicleCell(FireGrid grid, Vector2Int cell, Vector2 from) =>
+            grid.VehicleBlockedAt(cell.x, cell.y) &&
+            grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, 0f, from, out Vector2Int road, out _) ? road : cell;
 
         private static bool IsOnFire(FireGrid grid, Vector2Int cell)
         {
             CellState state = grid.InBounds(cell.x, cell.y)
                 ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;
-            return state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
+            return state is CellState.Burning or CellState.Igniting or CellState.Smouldering ||
+                   (grid.Buildings != null && grid.InBounds(cell.x, cell.y) && grid.Buildings.IsBurningCell(cell.y * grid.Width + cell.x));
         }
 
         /// <summary>
@@ -1142,15 +1204,6 @@ namespace Bushfire.Units
         public string CommandAerialLine(FireGrid grid, IReadOnlyList<Vector2Int> cells, out string refusal)
         {
             refusal = null;
-            if (grid.RegionRestrictionKey != null && cells != null)
-            {
-                foreach (Vector2Int cell in cells)
-                {
-                    if (!grid.IsRegionLocked(cell.x, cell.y)) continue;
-                    refusal = Game.GameSession.LockedRegionMessage;
-                    return null;
-                }
-            }
             var messages = new List<string>();
             bool scooperRefused = false;
 
@@ -1227,7 +1280,7 @@ namespace Bushfire.Units
 
             foreach (FireTruck truck in trucks)
             {
-                if (truck.Lost || truck.IsStored || grid.IsRegionLocked(truck.CurrentCell.x, truck.CurrentCell.y)) continue;
+                if (truck.Lost || truck.IsStored) continue;
                 float distance = Vector2.Distance(truck.Position, point);
                 if (distance > bestDistance) continue;
                 bestDistance = distance;
@@ -1241,8 +1294,7 @@ namespace Bushfire.Units
         {
             var point = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
             foreach (WaterPoint waterPoint in waterPoints)
-                if (Vector2.Distance(waterPoint.Center, point) <= config.WaterPointRadiusCells &&
-                    !grid.IsRegionLocked(waterPoint.Cell.x, waterPoint.Cell.y)) return waterPoint;
+                if (Vector2.Distance(waterPoint.Center, point) <= config.WaterPointRadiusCells) return waterPoint;
             return null;
         }
 
@@ -1367,7 +1419,7 @@ namespace Bushfire.Units
             {
                 var offset = new Vector2(-6f, i * 3f - 3f);
                 string label = dozerCount > 1 ? $"불도저 {i + 1}" : "불도저";
-                var dozer = new Bulldozer(start + offset, rng, profile, label);
+                var dozer = new Bulldozer(start + offset, rng, profile, label) { Pathfinder = pathfinder };
                 dozers.Add(dozer);
                 units.Add(dozer);
             }
@@ -1538,6 +1590,10 @@ namespace Bushfire.Units
 
                 waterPoints.Add(new WaterPoint(best));
             }
+
+            // 도시 지도 — 도로의 소화전도 급수 지점이다(기존 급수 지점 · 물탱크는 그대로 쓴다). 숲 지도는 없다.
+            if (grid.City != null)
+                foreach (Vector2Int hydrant in grid.City.Hydrants) waterPoints.Add(new WaterPoint(hydrant, isHydrant: true));
         }
     }
 }

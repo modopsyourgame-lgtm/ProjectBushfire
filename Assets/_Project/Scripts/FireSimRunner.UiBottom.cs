@@ -403,6 +403,8 @@ namespace Bushfire
                 list.Add(new UiCommand("지점 명령", "우클릭", () => SetHudOrder(HudOrder.Point), hudOrder == HudOrder.Point));
             if (UiAll(sel, u => u is FireTruck))
                 list.Add(new UiCommand("예방 살수", "T", ToggleSprayAim, sprayAimMode));
+            if (UiAll(sel, u => u is FireTruck))
+                list.Add(new UiCommand("급수", "가까운 소화전", RefillHudSelection));
             if (UiAll(sel, u => u is FireTruck or Aircraft { HomeStation: not null }))
                 list.Add(new UiCommand("귀소", "기지 우클릭", ReturnHudSelection));
             if (UiAll(sel, u => u is CrewSquad))

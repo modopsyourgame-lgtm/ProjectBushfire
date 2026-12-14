@@ -173,6 +173,7 @@ namespace Bushfire
             if (Event.current.type == EventType.Repaint) ClearGuidanceTarget();
             // 영수증 창은 맨 위(마지막)에 그려지지만 IMGUI는 먼저 그린 컨트롤이 클릭을 먼저 받는다 — 창이 열린 동안 그 아래 바 · 카드 · 버튼은 꺼 둔다.
             var modalScope = new GuiEnabledScope(!ReceiptWindowOpen);
+            if (!shopOpen) DrawBuildingFireBars();   // 지도 위 막대 — 화면 픽셀 그대로, 패널보다 먼저(아래)
             // 패널은 가상 화면(UI 크기)에 그리고, 지도 위 이름표(DrawStoredStations)는 화면 픽셀 그대로 그린다 — 그리는 순서는 옛 그대로다.
             var scale = new UiScaleScope(true);
             using (LongFrameRecorder.Measure(LongFrameSection.HudTop)) DrawHudTop();
@@ -433,22 +434,21 @@ namespace Bushfire
 
         private void ReportUnitOrder(string message)
         {
-            if (string.IsNullOrEmpty(message) || message == GameSession.LockedRegionMessage) return;
+            if (string.IsNullOrEmpty(message)) return;
             Debug.Log($"[명령] {message}");
             NotifyCommandIssued();
         }
 
         private void ClickHudBaseTile(int station)
         {
-            bool tutorialHeadquarters = station == 0 && tutorialStep == TutorialStep.Headquarters;
+            bool tutorialHeadquarters = station == 0 && tutorialStep == TutorialStep.SelectTruck;
             OpenHudStation(station, focus: !tutorialHeadquarters);
-            if (tutorialHeadquarters) AdvanceTutorial(TutorialStep.Headquarters);
+            if (tutorialHeadquarters && unitManager.HasTruckSelected) AdvanceTutorial(TutorialStep.SelectTruck);
             if (station == 0) AdvanceWinterTutorial(WinterTutorialStep.Headquarters);
         }
 
         private string OrderGroundPoint(Vector2Int cell, bool useRoads)
         {
-            if (session.IsRegionLocked(cell)) return RefuseLockedRegion();
             string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck);
             if (dispatchedTruck) AdvanceTutorial(TutorialStep.Dispatch);
             return message;
@@ -457,13 +457,9 @@ namespace Bushfire
         private string OrderFieldLine(HudOrder order, Vector2 from, Vector2 to)
         {
             var line = LineCells(ToCell(from), ToCell(to));
-            foreach (Vector2Int cell in line)
-                if (session.IsRegionLocked(cell)) return RefuseLockedRegion();
             if (order == HudOrder.Firebreak)
             {
-                string result = unitManager.CommandFirebreak(line);
-                if (unitManager.HasCrewSelected) AdvanceTutorial(TutorialStep.Firebreak);
-                return result;
+                return unitManager.CommandFirebreak(line);
             }
             string message = unitManager.CommandAerialLine(grid, line, out string refusal);
             if (!string.IsNullOrEmpty(refusal)) ShowShellToast(refusal, error: true);
@@ -586,35 +582,29 @@ namespace Bushfire
         {
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
-            if (session.IsStationRegionLocked(station))
-            {
-                RefuseLockedRegion();
-                return false;
-            }
             truck.OrderReturnToStation(grid, config);
             return true;
+        }
+
+        /// <summary>명령 칸 「급수」 — 고른 소방차를 가장 가까운 급수 지점(도시는 대개 소화전)으로 보낸다(도시 화재 1단계).</summary>
+        private void RefillHudSelection()
+        {
+            int sent = unitManager.CommandRefillNearest(grid);
+            if (sent == 0) { ShowShellToast("급수할 소방차가 없습니다"); return; }
+            ReportUnitOrder($"소방차 {sent}대 · 가까운 급수 지점으로");
+            AdvanceTutorial(TutorialStep.Refill);
         }
 
         private void ReturnHudSelection()
         {
             bool issued = false, airIssued = false;
-            bool aHomeIsLocked = false;
             foreach (Unit unit in unitManager.Selected)
             {
-                if (unit is FireTruck truck)
-                {
-                    aHomeIsLocked |= session.IsStationRegionLocked(truck.StorageStation);
-                    issued |= ReturnHudTruck(truck);
-                }
-                else if (unit is Aircraft aircraft)
-                {
-                    aHomeIsLocked |= session.IsStationRegionLocked(aircraft.HomeStation);
-                    airIssued |= ReturnStationAircraft(aircraft);
-                }
+                if (unit is FireTruck truck) issued |= ReturnHudTruck(truck);
+                else if (unit is Aircraft aircraft) airIssued |= ReturnStationAircraft(aircraft);
             }
             if (airIssued) ReportUnitOrder("소속 기지로 복귀");
             else if (issued) ReportUnitOrder("소방서로 복귀");
-            else if (aHomeIsLocked) RefuseLockedRegion();
             else if (HasSelectedStationAircraft()) ShowShellToast("돌아갈 항공기가 없습니다");
             else ShowShellToast("돌아갈 소방차가 없습니다");
         }

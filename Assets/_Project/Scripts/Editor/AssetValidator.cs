@@ -225,6 +225,25 @@ namespace Bushfire.EditorTools
         ///   SimConfig.asset  — suppressionWaterExtreme(극한 한 칸 · 0 이하면 사다리가 무너진다) · globalSpeedMultiplier(전역 이동 배율) · playbackRate(1배속 재생 배율)
         ///   FirePalette.asset — steam · steamStrength · steamSeconds(물을 맞은 셀의 흰 증기)
         /// </summary>
+        /// <summary>도시 화재의 숫자 값(SimConfig.City.cs). 필드를 더하면 여기에도 더한다.</summary>
+        private static readonly string[] CityFireKeys =
+        {
+            "cityDowntownRadiusCells", "cityRadiusCells", "cityFlattenBlendCells", "cityBlockCells", "cityDowntownBuildingCells",
+            "cityDowntownHighFraction", "citySuperTallCount", "citySuperTallRadiusCells", "cityHouseChance", "cityResidentialHighFraction",
+            "cityParkBlockFraction", "cityHydrantSpacingCells",
+            "buildingFireStartIntensity", "buildingFireGrowthPerGameMinute", "buildingCollapseGameMinutes", "buildingSpreadRangeCells",
+            "buildingSpreadChancePerGameMinute", "buildingSpreadWindBoost", "buildingFireMeanIntervalGameMinutes",
+            "buildingFireMaxActiveFirstYear", "buildingFireMaxActivePerYear", "buildingFireMaxActiveCap",
+            "firstBuildingFireGameMinutes", "firstBuildingFireMinCells", "firstBuildingFireMaxCells",
+            "buildingVegetationIgniteIntensity", "buildingVegetationIgniteChancePerGameMinute",
+            "truckBuildingSuppressionPerGameMinute", "highRiseSuppressionFactor", "aerialBuildingDropReduction",
+            "hydrantRefillMultiplier", "buildingExtinguishPoints", "buildingCollapsePenalty",
+            "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
+        };
+
+        /// <summary>도시 화재의 참조 값(연료 · 연료 목록) — 줄이 있는지만 본다.</summary>
+        private static readonly string[] CityFireReferenceKeys = { "cityYardFuel", "buildingIgnitesFuels" };
+
         private static void ValidateSimulationKeys(List<string> problems, List<string> notes)
         {
             var shown = new List<string>();
@@ -300,7 +319,22 @@ namespace Bushfire.EditorTools
                 shown.Add($"선회 반경 {loiterRadius:G}셀");
             }
 
+            // 도시 화재(2026-12-12) — 새 직렬화 필드는 애셋에 줄을 직접 넣었다. 하나라도 빠지면 코드 초기값이 조용히 적용값이 된다.
+            int cityFound = 0;
+            foreach (string key in CityFireKeys)
+                if (Read(config, key, out float cityValue))
+                {
+                    cityFound++;
+                    if (cityValue < 0f) problems.Add($"SimConfig.asset의 {key}가 음수다({cityValue:G}).");
+                }
+            foreach (string key in CityFireReferenceKeys)
+                if (Read(config, key, out _, isColor: true)) cityFound++;
+            shown.Add($"도시 화재 값 {cityFound}/{CityFireKeys.Length + CityFireReferenceKeys.Length}줄");
+
             Read(palette, "steam", out _, isColor: true);
+            Read(palette, "waterSourceNearest", out _, isColor: true);
+            foreach (string key in new[] { "buildingHouse", "buildingShop", "buildingDowntown", "buildingRubble" }) Read(palette, key, out _, isColor: true);
+            foreach (string key in new[] { "buildingRoofShade", "buildingScorchShade", "buildingOccludedOpacity" }) Read(palette, key, out _);
             Read(palette, "steamStrength", out _);
             if (Read(palette, "steamSeconds", out float steamSeconds))
                 shown.Add($"증기 {steamSeconds:G}초");

@@ -21,13 +21,12 @@ namespace Bushfire
         private void PrepareUiSummerScenario()
         {
             profile.Earn(900000f);
-            // 헬기 · 헬기장은 4년 차에야 열리지만(구역 3은 항공기를 보유해야 열린다) 확인용 상태는 2년 차 여름이다 —
-            // 4년 차로 잠깐 올려 사고 2년 차로 되돌린다(구역은 다시 잠기지 않는다).
+            // 헬기 · 헬기장은 4년 차에야 열리지만 확인용 상태는 2년 차 여름이다 — 4년 차로 잠깐 올려 사고 2년 차로 되돌린다.
             mission.Season.ImportState(Season.Fire, 4, 0f);
             session.SyncShopYear();
             foreach (UpgradeKind kind in new[] { UpgradeKind.LightHeli, UpgradeKind.ExtraTruck })
                 profile.TryBuy(kind, out _);
-            PrepareM3Region();   // 소방서 1 인수
+            PrepareM3Garage();   // 소방서 1 인수
             session.TryBuyAirStation(FireStation.FirstAirStation, out string airNotice);
             Debug.Log($"[UI 확인] 헬기장: {airNotice}");
             mission.Season.ImportState(Season.Fire, 2, 0f);
@@ -45,7 +44,7 @@ namespace Bushfire
             timeScaleIndex = 0;
             for (int i = 0; i < 3000 && mission.Phase != MissionPhase.Active; i++) TickOnce(config.TickInterval);
             check(mission.Phase == MissionPhase.Active, "확인용 ① 불이 붙었다");
-            regionGuidance.Add(2);   // 안내 패널이 펼쳐진 모습을 찍는다(구역 열림 안내)
+            wildfireGuidance = true;   // 안내 패널이 펼쳐진 모습을 찍는다(산불 시작 안내)
             for (int i = 0; i < 40; i++) TickOnce(config.TickInterval);
             var trucks = unitManager.Trucks.Where(t => !t.Lost).Take(2).ToList();
             foreach (FireTruck truck in trucks) unitManager.ToggleSelection(truck);
@@ -221,7 +220,7 @@ namespace Bushfire
         {
             StartNewGame();   // 첫 불 안내를 끄지 않는다 — 안내 패널이 펼쳐진 상태가 가장 붐빈다
             PrepareUiSummerScenario();
-            regionGuidance.Add(2);   // 안내 패널을 펼친다(구역 열림 안내) — 왼쪽 위가 가장 붐빈 상태
+            wildfireGuidance = true;   // 안내 패널을 펼친다(산불 시작 안내) — 왼쪽 위가 가장 붐빈 상태
             RebuildForNewFire();
             paused = false;
             timeScaleIndex = 0;

@@ -108,6 +108,8 @@ namespace Bushfire.Game
                 {
                     Vector2 target = new((2 * column + 1) * grid.Width * 0.25f,
                                          (2 * row + 1) * grid.Height * 0.25f);
+                    // 도시 지도는 주택가 안 목표점(사분면 대각선 · CityLayout.GarageTargets)을 쓴다. 숲 지도는 위 그대로.
+                    if (grid.City != null) target = grid.City.GarageTargets[row * 2 + column];
                     FireStation best = null;
                     float bestDistance = float.PositiveInfinity;
                     for (int y = row * grid.Height / 2; y < (row + 1) * grid.Height / 2; y++)

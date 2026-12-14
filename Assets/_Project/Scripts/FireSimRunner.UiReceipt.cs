@@ -32,9 +32,8 @@ namespace Bushfire
 
         private static string ReceiptSignedPoints(IncidentReceipt entry, out Color color)
         {
-            var amounts = new ScoreReceipt(entry.Score);
-            color = amounts.Negative ? new Color(.85f, .12f, .10f) : new Color(.0f, .62f, .22f);
-            string net = amounts.NetText;
+            color = entry.Negative ? new Color(.85f, .12f, .10f) : new Color(.0f, .62f, .22f);
+            string net = entry.Building != null ? BuildingNetText(entry.Building.Net) : new ScoreReceipt(entry.Score).NetText;
             return net.StartsWith("-") || net.StartsWith("−") || net.StartsWith("+") ? net : "+" + net;
         }
 
@@ -56,8 +55,7 @@ namespace Bushfire
             DrawFrame(window, new Color(.75f, .74f, .70f), 1f);
             Rect inner = HudInset(window, 18f);
 
-            string title = entry.Pending ? $"{entry.Number}번 불 정산 중" : entry.Contained ? $"{entry.Number}번 불 진화 완료" : $"{entry.Number}번 불 정산";
-            UiLabel(new Rect(inner.x, inner.y, inner.width, 32f), title, HudInkColor, UiFontPoints);
+            UiLabel(new Rect(inner.x, inner.y, inner.width, 32f), entry.Title, HudInkColor, UiFontPoints);
             UiLabel(new Rect(inner.x, inner.y + 34f, inner.width, 22f), $"{entry.Year}년 차 {entry.SeasonName}", new Color(.38f, .38f, .38f));
 
             UiLabel(new Rect(inner.x, inner.y + 66f, inner.width, 22f), "받은 포인트", new Color(.38f, .38f, .38f));
@@ -68,7 +66,7 @@ namespace Bushfire
                 string points = ReceiptSignedPoints(entry, out Color color);
                 UiLabel(new Rect(inner.x, inner.y + 88f, inner.width, 52f), points, color, 36);
             }
-            if (!entry.Pending && new ScoreReceipt(entry.Score).Negative)
+            if (entry.Negative)
                 UiLabel(new Rect(inner.x, inner.y + 140f, inner.width, 20f), "보유 포인트에는 0으로 반영돼요", new Color(.38f, .38f, .38f));
 
             MissionScore s = entry.DisplayScore;
@@ -80,9 +78,19 @@ namespace Bushfire
                 DrawFlat(new Rect(inner.x, y + 29f, inner.width, 1f), new Color(0f, 0f, 0f, .12f));
                 y += 32f;
             }
-            Key("진화한 셀", $"{s.SuppressedCells:N0}셀");
-            Key("마을 소실", $"{s.AssetLostCells:N0}셀");
-            Key("대원 생환", $"{s.CrewAlive:N0}/{s.CrewTotal:N0}");
+            if (entry.Building != null)
+            {
+                // 건물 화재 영수증의 주요 항목 셋(도시 화재 1단계) — 끈 · 지킨 · 무너진 건물.
+                Key("끈 건물", $"{entry.Building.Extinguished:N0}채");
+                Key("지킨 건물", $"{entry.Building.Protected:N0}채");
+                Key("무너진 건물", $"{entry.Building.Collapsed:N0}채");
+            }
+            else
+            {
+                Key("진화한 셀", $"{s.SuppressedCells:N0}셀");
+                Key("마을 소실", $"{s.AssetLostCells:N0}셀");
+                Key("대원 생환", $"{s.CrewAlive:N0}/{s.CrewTotal:N0}");
+            }
 
             float footerTop = inner.yMax - 40f;
             var toggle = new Rect(inner.x, footerTop, inner.width * .62f - 6f, 36f);
@@ -160,9 +168,9 @@ namespace Bushfire
                 DrawFlat(row, UiCard);
                 DrawFlat(new Rect(row.x, row.y, 5f, row.height), UiGreen);
                 var lines = ReceiptLines(entry);
-                UiLabel(new Rect(row.x + 12f, row.y, row.width * .5f, row.height), (entry.Read ? "" : "● ") + $"{entry.Number}번 불", UiText);
-                UiLabel(new Rect(row.x + row.width * .4f, row.y, row.width * .6f - 8f, row.height), entry.Pending ? ReceiptPendingText : lines.net,
-                    entry.Pending ? UiMuted : ReceiptNetColor(new ScoreReceipt(entry.Score)).Equals(HudNetLossColor) ? UiRed : UiGreen, UiFont, TextAnchor.MiddleRight);
+                UiLabel(new Rect(row.x + 12f, row.y, row.width * .6f, row.height), (entry.Read ? "" : "● ") + entry.ArchiveLabel, UiText);
+                UiLabel(new Rect(row.x + row.width * .6f, row.y, row.width * .4f - 8f, row.height), entry.Pending ? ReceiptPendingText : lines.net,
+                    entry.Pending ? UiMuted : entry.Negative ? UiRed : UiGreen, UiFont, TextAnchor.MiddleRight);
                 if (GUI.Button(row, GUIContent.none, GUIStyle.none)) opened = i;
                 y += 38f;
             }

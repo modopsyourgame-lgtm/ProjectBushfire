@@ -42,6 +42,9 @@ namespace Bushfire.Game
         public bool winterTutorialFinished;
         public int winterTutorialStep;
         public int winterTutorialSeed;
+
+        /// <summary>산불이 열린 뒤 첫 겨울의 계획 소각 · 마을 대비 시설 안내를 마쳤다(도시 화재 1단계 · 2026-12-12).</summary>
+        public bool wildfireWinterTutorialFinished;
         /// <summary>
         /// 2026-12-12 「UI 크기」 — 0 = 작게(90%) · 1 = 보통(100%) · 2 = 크게(125%). 위쪽 바 · 알림 · 안내 · 아래 바 · 상점 · 업그레이드 창에 걸린다.
         /// 화면이 너무 작아 못 쓰는 크기는 <c>FireSimRunner.UiScaleFor</c>가 한 칸 작은 것으로 내린다(저장값은 그대로). 이전 settings.json에는 없어 보통(1)이 아니라
@@ -136,7 +139,7 @@ namespace Bushfire.Game
             defaultTimeScaleIndex = Mathf.Clamp(defaultTimeScaleIndex, 0, TimeScaleSlots - 1);
             tutorialStep = Mathf.Clamp(tutorialStep, 0, 8);
             winterTutorialStep = Mathf.Clamp(winterTutorialStep, 0, 10);
-            seenTipMask &= 0x7f;
+            seenTipMask &= 0xff;   // 상황 팁 8개(2026-12-12 건물 불 팁 추가)
             uiScaleIndex = Mathf.Clamp(uiScaleIndex, 0, 2);
             windowedWidth = Mathf.Clamp(windowedWidth, 640, 7680);
             windowedHeight = Mathf.Clamp(windowedHeight, 360, 4320);
