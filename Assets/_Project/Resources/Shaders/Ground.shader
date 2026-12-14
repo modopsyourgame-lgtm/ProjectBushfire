@@ -46,6 +46,10 @@ Shader "Bushfire/Ground"
 
             TEXTURE2D(_BaseMap); TEXTURE2D(_EmissionMap);
             TEXTURE2D(_Detail); SAMPLER(sampler_Detail);
+            // 물 모양(RiverSurface가 전역으로 넣는다) — 물 면 아래는 칸 색이 아니라 강바닥이 되어 네모난 땅 색이 비치지 않는다.
+            TEXTURE2D(_WaterField);
+            float4 _WaterFieldInfo;   // 가로 · 세로 · 칸당 표본 · 켜짐
+            half4 _WaterBedColor;
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_TexelSize;
                 half4 _EmissionColor;
@@ -130,6 +134,11 @@ Shader "Bushfire/Ground"
                     }
                     else albedo *= 1 + (fine.r - 0.5) * 0.3;
                     albedo *= 1 + (macro.g - 0.5) * 0.22;
+                    if (_WaterFieldInfo.w > 0.5)
+                    {
+                        float wet = SAMPLE_TEXTURE2D_LOD(_WaterField, sampler_LinearClamp, (texel * _WaterFieldInfo.z + 0.5) / _WaterFieldInfo.xy, 0).r;
+                        albedo = lerp(albedo, _WaterBedColor.rgb * (1 + (fine.r - 0.5) * 0.6), smoothstep(0.3, 0.45, wet));
+                    }
                     albedo = lerp(cell.rgb, albedo, _DetailStrength);
                 }
 

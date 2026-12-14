@@ -19,7 +19,9 @@ namespace Bushfire.Render
         private Mesh water, banks;
         private Mesh rock;
         private Material waterMaterial, bankMaterial;
-        private Texture2D waves;
+        private Texture2D waves, fieldTexture;
+        private static readonly int WaterFieldId = Shader.PropertyToID("_WaterField"),
+            WaterFieldInfoId = Shader.PropertyToID("_WaterFieldInfo"), WaterBedId = Shader.PropertyToID("_WaterBedColor");
         private readonly List<Matrix4x4> rocks = new();
         private readonly Matrix4x4[] buffer = new Matrix4x4[1023];
         private FireGrid builtGrid;
@@ -54,6 +56,7 @@ namespace Bushfire.Render
                     any |= wet[y * w + x] = grid.IsWater(x, y) || (city != null && city.IsBridge(x, y));
             if (!any) return;
             field = BuildField(wet, w, h);
+            ShareField(palette);
             Vector2[] flow = FlowDirections(grid, wet, w, h);
             EnsureMaterials(palette);
             BuildMeshes(wet, flow, palette, cell, surface, w, h);
@@ -89,6 +92,9 @@ namespace Bushfire.Render
             waves = null;
             rocks.Clear();
             field = null;
+            Shader.SetGlobalVector(WaterFieldInfoId, Vector4.zero);
+            Discard(fieldTexture);
+            fieldTexture = null;
             builtGrid = null;
             builtExaggeration = -1f;
         }
@@ -98,6 +104,20 @@ namespace Bushfire.Render
             if (o == null) return;
             if (Application.isPlaying) UnityEngine.Object.Destroy(o);
             else UnityEngine.Object.DestroyImmediate(o);
+        }
+
+        /// <summary>지형 셰이더가 같은 물 모양으로 강바닥을 칠하게 전역 텍스처로 넘긴다(물 면 아래 네모난 땅 색 없애기).</summary>
+        private void ShareField(FirePalette palette)
+        {
+            fieldTexture = new Texture2D(fineWidth, fineHeight, TextureFormat.R8, false, true)
+            { name = "Water field", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
+            var bytes = new byte[field.Length];
+            for (int i = 0; i < field.Length; i++) bytes[i] = (byte)Mathf.RoundToInt(Mathf.Clamp01(field[i]) * 255f);
+            fieldTexture.SetPixelData(bytes, 0);
+            fieldTexture.Apply(false, true);
+            Shader.SetGlobalTexture(WaterFieldId, fieldTexture);
+            Shader.SetGlobalColor(WaterBedId, palette.RiverBedColor);
+            Shader.SetGlobalVector(WaterFieldInfoId, new Vector4(fineWidth, fineHeight, SamplesPerCell, 1f));
         }
 
         // ── 물 모양 ─────────────────────────────────────────

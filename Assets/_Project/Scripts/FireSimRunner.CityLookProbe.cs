@@ -193,6 +193,7 @@ namespace Bushfire
             check(wetCells > 0 && wetWrong == 0 && landWrong == 0, $"⑤ 지형 색 — 물·다리 {wetCells}칸 중 강바닥 아닌 칸 {wetWrong} · 물 색이 섞인 땅 칸 {landWrong}");
             var river = gridRenderer.River;
             check(river.WaterMesh != null && river.WaterMesh.vertexCount > 100 && river.RockCount > 0, $"⑤ 물 면 꼭짓점 {river.WaterMesh?.vertexCount} · 바위 {river.RockCount}");
+            check(Shader.GetGlobalVector("_WaterFieldInfo").w > .5f, "⑤ 지형 셰이더가 물 모양을 받아 물 아래를 강바닥으로 칠함");
             float flowAtPause = river.FlowTime;
             yield return new WaitForSecondsRealtime(.5f);
             check(paused && Mathf.Approximately(flowAtPause, river.FlowTime), "⑧ 일시정지 중 강 흐름이 멈춘다");
