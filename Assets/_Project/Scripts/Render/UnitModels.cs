@@ -2090,7 +2090,8 @@ namespace Bushfire.Render
             var parameters = new RenderParams(material)
             {
                 camera = camera,
-                shadowCastingMode = ShadowCastingMode.Off,
+                // 장비도 해 그림자를 드리운다(B2). 투명(반투명 미리보기)은 그림자를 안 낸다.
+                shadowCastingMode = alpha < 0.999f ? ShadowCastingMode.Off : ShadowCastingMode.On,
                 receiveShadows = true,
                 worldBounds = new Bounds(matrix.GetPosition(), Vector3.one * 200f),
             };

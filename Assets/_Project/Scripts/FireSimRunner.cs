@@ -2708,7 +2708,7 @@ namespace Bushfire
 
             viewCamera.backgroundColor = gridRenderer.AnalysisMode
                 ? gridRenderer.Palette.BlueprintBackgroundColor
-                : Color.Lerp(Color.black, gridRenderer.Palette.WinterSkyColor, gridRenderer.WinterBlend);
+                : Color.Lerp(gridRenderer.Palette.SkyHazeColor, gridRenderer.Palette.WinterHazeColor, gridRenderer.WinterBlend);
         }
 
         /// <summary>

@@ -496,6 +496,7 @@ namespace Bushfire.Render
             DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
             DrawRiver();
             DrawGrass();
+            ApplyDayLook();
 
             DrawUnitReadability();
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
@@ -531,6 +532,7 @@ namespace Bushfire.Render
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
             trees.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
+            cityStreets.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
             // 나무 잎 흔들림 — 시뮬 바람 방향 · 세기, 표시 시각(일시정지하면 멈춘다).
             TreeModels.SetWind(simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime);
             using (LongFrameRecorder.Measure(LongFrameSection.Trees))
@@ -833,6 +835,17 @@ namespace Bushfire.Render
 
         /// <summary>검사용 — 지형 텍스처에 이번에 찍은 칸 색.</summary>
         internal Color32 GroundTexel(int x, int y) => buffer != null ? buffer[y * grid.Width + x] : default;
+
+        private readonly DayLook dayLook = new();
+        internal DayLook Day => dayLook;
+
+        /// <summary>맑은 낮 — 화면 세로 셀 수에서 카메라와 화면 가운데의 거리를 낸다.</summary>
+        private void ApplyDayLook()
+        {
+            if (ViewCamera == null || simConfig == null) return;
+            float focus = ViewZoomCells * simConfig.CellSizeMeters / (2f * Mathf.Tan(ViewCamera.fieldOfView * .5f * Mathf.Deg2Rad));
+            dayLook.Apply(ViewCamera, transform, palette, focus, AnalysisMode, WinterBlend);
+        }
 
         private void DrawRiver()
         {
@@ -2061,6 +2074,7 @@ namespace Bushfire.Render
             cityStreets.Release();
             river.Release();
             grass.Release();
+            dayLook.Dispose();
             CityTrafficVisuals.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();

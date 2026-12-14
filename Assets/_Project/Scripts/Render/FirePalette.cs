@@ -356,7 +356,7 @@ namespace Bushfire.Render
         [Tooltip("도시 v2 땅 — 공업 지대 포장 마당.")]
         [SerializeField] private Color cityGroundIndustrial = new Color(0.58f, 0.57f, 0.54f);
         [Tooltip("도로 3D — 아스팔트.")]
-        [SerializeField] private Color cityAsphalt = new Color(0.17f, 0.17f, 0.18f);
+        [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
         [SerializeField] private Color cityMarkingWhite = new Color(0.93f, 0.93f, 0.90f);
         [Tooltip("도로 3D — 노란 중앙선.")]
@@ -501,6 +501,20 @@ namespace Bushfire.Render
         public Color CitySignalGreenColor => citySignalGreen;
         public Color CitySignalOffColor => citySignalOff;
         public Color CityWalkerColor => cityWalker;
+
+        [Header("맑은 낮 (B2) — 해의 색 · 방향은 씬의 Sun")]
+        [Tooltip("하늘(지도 너머 배경)과 대기 원근(fog) 색.")]
+        [SerializeField] private Color skyHaze = new(0.68f, 0.79f, 0.90f);
+        [SerializeField] private Color winterHaze = new(0.73f, 0.77f, 0.83f);
+        [Tooltip("환경광 — 위 · 옆 · 아래.")]
+        [SerializeField] private Color ambientSky = new(0.70f, 0.78f, 0.92f);
+        [SerializeField] private Color ambientEquator = new(0.66f, 0.64f, 0.60f);
+        [SerializeField] private Color ambientGround = new(0.46f, 0.43f, 0.36f);
+        public Color SkyHazeColor => skyHaze;
+        public Color WinterHazeColor => winterHaze;
+        public Color AmbientSkyColor => ambientSky;
+        public Color AmbientEquatorColor => ambientEquator;
+        public Color AmbientGroundColor => ambientGround;
 
         [Header("강 (B2)")]
         [Tooltip("지형에서 물 칸(강바닥)의 색. 물 면은 따로 그린다 — 지형 텍스처에 파랑을 쓰면 옆 땅으로 번진다.")]

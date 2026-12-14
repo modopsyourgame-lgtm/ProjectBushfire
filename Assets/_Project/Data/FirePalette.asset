@@ -117,7 +117,7 @@ MonoBehaviour:
   cityGroundLawn: {r: 0.47, g: 0.6, b: 0.31, a: 1}
   cityGroundPark: {r: 0.33, g: 0.55, b: 0.25, a: 1}
   cityGroundIndustrial: {r: 0.58, g: 0.57, b: 0.54, a: 1}
-  cityAsphalt: {r: 0.17, g: 0.17, b: 0.18, a: 1}
+  cityAsphalt: {r: 0.25, g: 0.25, b: 0.26, a: 1}
   cityMarkingWhite: {r: 0.93, g: 0.93, b: 0.9, a: 1}
   cityMarkingYellow: {r: 0.97, g: 0.77, b: 0.12, a: 1}
   citySidewalk: {r: 0.72, g: 0.71, b: 0.68, a: 1}
@@ -144,6 +144,11 @@ MonoBehaviour:
   steam: {r: 0.96, g: 0.97, b: 1, a: 1}
   steamStrength: 0.65
   steamSeconds: 0.9
+  skyHaze: {r: 0.68, g: 0.79, b: 0.9, a: 1}
+  winterHaze: {r: 0.73, g: 0.77, b: 0.83, a: 1}
+  ambientSky: {r: 0.7, g: 0.78, b: 0.92, a: 1}
+  ambientEquator: {r: 0.66, g: 0.64, b: 0.6, a: 1}
+  ambientGround: {r: 0.46, g: 0.43, b: 0.36, a: 1}
   riverBed: {r: 0.52, g: 0.44, b: 0.31, a: 1}
   waterShallow: {r: 0.16, g: 0.58, b: 0.58, a: 1}
   waterDeep: {r: 0.02, g: 0.2, b: 0.27, a: 1}

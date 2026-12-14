@@ -66,6 +66,15 @@ namespace Bushfire.Render
         private readonly Dictionary<int, Matrix4x4[]> treeWorld = new();
         private readonly TreeSplit treeSplit = new();
         private Matrix4x4 treeWorldFor;
+        private readonly MaterialPropertyBlock treeSnow = new();
+        private Color treeSnowColor = new(1f, 1f, 1f, 0f);
+
+        /// <summary>가로수 · 공원 나무 수관의 눈(겨울).</summary>
+        public void SetWinterCanopy(float amount, Color snowColor)
+        {
+            snowColor.a = Mathf.Clamp01(amount);
+            treeSnowColor = snowColor;
+        }
         public int TreeModelInstances => treeSplit.Near;
         public int TreeImpostorInstances => treeSplit.Far;
         public int Props => props.Count;
@@ -395,6 +404,7 @@ namespace Bushfire.Render
             TreeModels treeModels = TreeModels.Shared;
             if (treeModels == null) return;
             treeSplit.Begin(camera);
+            treeSnow.SetColor("_TreeCanopySnow", treeSnowColor);
             if (treeWorldFor != toWorld) treeWorld.Clear();
             treeWorldFor = toWorld;
             foreach (var pair in treeSpots)
@@ -408,7 +418,7 @@ namespace Bushfire.Render
                 TreeModels.Species species = treeModels.species[pair.Key];
                 var parameters = new RenderParams(species.model)
                 {
-                    camera = camera, layer = layer, receiveShadows = true,
+                    camera = camera, layer = layer, receiveShadows = true, matProps = treeSnow,
                     shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On,
                     worldBounds = new Bounds(toWorld.MultiplyPoint3x4(Vector3.zero), Vector3.one * 20000f),
                 };
