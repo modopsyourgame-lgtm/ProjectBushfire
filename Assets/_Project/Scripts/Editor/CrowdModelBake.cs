@@ -1,0 +1,215 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Bushfire.Render;
+using UnityEditor;
+using UnityEngine;
+
+namespace Bushfire.EditorTools
+{
+    /// <summary>
+    /// 뼈대 있는 사람 모델(<c>Assets/Art/Meshy/Characters</c> — MeshyAssets의 사본)을 인스턴싱용 <see cref="CrowdModel"/>로 굽는다:
+    /// 동작마다 30fps로 뼈 행렬을 텍스처에 담고, 메시는 3cm 꼭짓점 묶기로 가볍게 한다(화면에서 사람은 16픽셀 안팎).
+    /// 걷기 · 뛰기의 자연 속도는 땅에 디딘 발이 뒤로 가는 속도의 중앙값이다. 배치: <c>Bushfire.EditorTools.CrowdModelBake.RunBatch</c>.
+    /// </summary>
+    public static class CrowdModelBake
+    {
+        private const string SourceDir = "Assets/Art/Meshy/Characters";
+        private const string OutDir = "Assets/_Project/Resources/Crowd";
+        private const float Fps = 30f;
+        private const float ClusterMeters = .03f;
+
+        [MenuItem("Tools/ProjectBushfire/City Look/Bake Crowd Models")]
+        public static void Bake()
+        {
+            var report = new StringBuilder("[사람 모델 굽기]\n");
+            Directory.CreateDirectory(OutDir);
+            BakeOne("firefighter", new[] { "idle", "walk", "run" }, report);
+            BakeOne("civilian", new[] { "idle", "walk" }, report);
+            AssetDatabase.SaveAssets();
+            Debug.Log(report.ToString());
+        }
+
+        public static void RunBatch()
+        {
+            try { Bake(); EditorApplication.Exit(0); }
+            catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
+        private sealed class Sampled
+        {
+            public string name;
+            public List<Matrix4x4[]> frames = new();
+            public float speed;
+        }
+
+        private static void BakeOne(string id, string[] clipNames, StringBuilder report)
+        {
+            var sampled = new List<Sampled>();
+            Mesh source = null;
+            Texture2D albedo = null;
+            string[] boneNames = null;
+            bool facesBack = false;
+            foreach (string clipName in clipNames)
+            {
+                string path = $"{SourceDir}/{id}_{clipName}.glb";
+                AssetDatabase.ImportAsset(path);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path) ?? throw new System.Exception("가져오지 못함: " + path);
+                AnimationClip clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().First();
+                GameObject instance = Object.Instantiate(prefab);
+                try
+                {
+                    var skin = instance.GetComponentInChildren<SkinnedMeshRenderer>();
+                    Transform[] bones = skin.bones;
+                    Matrix4x4[] binds = skin.sharedMesh.bindposes;
+                    string[] names = bones.Select(b => b.name).ToArray();
+                    if (boneNames == null)
+                    {
+                        boneNames = names;
+                        source = skin.sharedMesh;
+                        Material material = skin.sharedMaterial;
+                        albedo = (material.HasProperty("baseColorTexture") ? material.GetTexture("baseColorTexture") : material.mainTexture) as Texture2D;
+                    }
+                    else if (!names.SequenceEqual(boneNames)) throw new System.Exception($"{id}: {clipName}의 뼈 순서가 다르다");
+
+                    var result = new Sampled { name = clipName };
+                    int frames = Mathf.Max(1, Mathf.RoundToInt(clip.length * Fps));
+                    var feet = new List<(Vector3 left, Vector3 right)>();
+                    int leftFoot = System.Array.IndexOf(names, "LeftToeBase"), rightFoot = System.Array.IndexOf(names, "RightToeBase");
+                    int head = System.Array.IndexOf(names, "Head"), front = System.Array.IndexOf(names, "headfront");
+                    for (int f = 0; f < frames; f++)
+                    {
+                        clip.SampleAnimation(instance, f / Fps);
+                        Matrix4x4 toRoot = instance.transform.worldToLocalMatrix;
+                        var matrices = new Matrix4x4[bones.Length];
+                        for (int j = 0; j < bones.Length; j++) matrices[j] = toRoot * bones[j].localToWorldMatrix * binds[j];
+                        result.frames.Add(matrices);
+                        feet.Add((toRoot.MultiplyPoint3x4(bones[leftFoot].position), toRoot.MultiplyPoint3x4(bones[rightFoot].position)));
+                        if (f == 0 && clipName == "idle" && head >= 0 && front >= 0)
+                            facesBack = (toRoot.MultiplyPoint3x4(bones[front].position) - toRoot.MultiplyPoint3x4(bones[head].position)).z < 0f;
+                    }
+                    if (clipName != "idle")
+                    {
+                        var planted = new List<float>();
+                        for (int f = 0; f < frames; f++)
+                        {
+                            var (left, right) = feet[f];
+                            var (nextLeft, nextRight) = feet[(f + 1) % frames];
+                            bool useLeft = left.y <= right.y;
+                            float back = -((useLeft ? nextLeft.z - left.z : nextRight.z - right.z) * Fps) * (facesBack ? -1f : 1f);
+                            if (back > 0f) planted.Add(back);
+                        }
+                        planted.Sort();
+                        result.speed = planted.Count > 0 ? planted[planted.Count / 2] : (clipName == "run" ? 3.5f : 1.4f);
+                    }
+                    sampled.Add(result);
+                }
+                finally { Object.DestroyImmediate(instance); }
+            }
+
+            // ── 가벼운 메시 ─────────────────────────────────
+            Vector3[] positions = source.vertices, normals = source.normals;
+            Vector2[] uvs = source.uv;
+            BoneWeight[] weights = source.boneWeights;
+            var map = new int[positions.Length];
+            var clusters = new Dictionary<(int, int, int, int), int>();
+            var keep = new List<int>();
+            for (int i = 0; i < positions.Length; i++)
+            {
+                Vector3 p = positions[i];
+                var key = (Mathf.FloorToInt(p.x / ClusterMeters), Mathf.FloorToInt(p.y / ClusterMeters), Mathf.FloorToInt(p.z / ClusterMeters), weights[i].boneIndex0);
+                if (!clusters.TryGetValue(key, out int index)) { clusters[key] = index = keep.Count; keep.Add(i); }
+                map[i] = index;
+            }
+            var triangles = new List<int>();
+            int[] full = source.triangles;
+            for (int t = 0; t < full.Length; t += 3)
+            {
+                int a = map[full[t]], b = map[full[t + 1]], c = map[full[t + 2]];
+                if (a != b && b != c && a != c) triangles.AddRange(new[] { a, b, c });
+            }
+            var mesh = new Mesh { name = id + " crowd" };
+            mesh.SetVertices(keep.Select(i => positions[i]).ToList());
+            mesh.SetNormals(keep.Select(i => normals[i]).ToList());
+            mesh.SetUVs(0, keep.Select(i => uvs[i]).ToList());
+            mesh.SetUVs(1, keep.Select(i => new Vector4(weights[i].boneIndex0, weights[i].boneIndex1, weights[i].boneIndex2, weights[i].boneIndex3)).ToList());
+            mesh.SetUVs(2, keep.Select(i => new Vector4(weights[i].weight0, weights[i].weight1, weights[i].weight2, weights[i].weight3)).ToList());
+            mesh.SetTriangles(triangles, 0);
+            mesh.bounds = new Bounds(new Vector3(0f, source.bounds.size.y * .5f, 0f), Vector3.one * (source.bounds.size.y * 1.4f));
+
+            // ── 서 있는 첫 자세 고정 메시(외곽선 · 원 크기) ───────────
+            Matrix4x4[] rest = sampled[0].frames[0];
+            var posed = new List<Vector3>(keep.Count);
+            var posedNormals = new List<Vector3>(keep.Count);
+            float height = 0f;
+            foreach (int i in keep)
+            {
+                BoneWeight w = weights[i];
+                Vector3 p = Vector3.zero, n = Vector3.zero;
+                void Add(int bone, float weight)
+                {
+                    if (weight <= 0f) return;
+                    p += rest[bone].MultiplyPoint3x4(positions[i]) * weight;
+                    n += rest[bone].MultiplyVector(normals[i]) * weight;
+                }
+                Add(w.boneIndex0, w.weight0); Add(w.boneIndex1, w.weight1); Add(w.boneIndex2, w.weight2); Add(w.boneIndex3, w.weight3);
+                posed.Add(p);
+                posedNormals.Add(n.normalized);
+                height = Mathf.Max(height, p.y);
+            }
+            var pose = new Mesh { name = id + " pose" };
+            pose.SetVertices(posed);
+            pose.SetNormals(posedNormals);
+            pose.SetTriangles(triangles, 0);
+            pose.RecalculateBounds();
+
+            // ── 뼈 행렬 텍스처: 가로 = 뼈 × 3(행렬 세 줄), 세로 = 전체 프레임 ──
+            int boneCount = boneNames.Length, total = sampled.Sum(s => s.frames.Count);
+            var texture = new Texture2D(boneCount * 3, total, TextureFormat.RGBAHalf, false, true)
+            { name = id + " bones", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color[boneCount * 3 * total];
+            var clips = new List<CrowdModel.Clip>();
+            int row = 0;
+            foreach (Sampled s in sampled)
+            {
+                clips.Add(new CrowdModel.Clip { name = s.name, start = row, frames = s.frames.Count, fps = Fps, speed = s.speed });
+                foreach (Matrix4x4[] matrices in s.frames)
+                {
+                    for (int j = 0; j < boneCount; j++)
+                        for (int r = 0; r < 3; r++)
+                        {
+                            Vector4 line = matrices[j].GetRow(r);
+                            pixels[row * boneCount * 3 + j * 3 + r] = new Color(line.x, line.y, line.z, line.w);
+                        }
+                    row++;
+                }
+            }
+            texture.SetPixels(pixels);
+            texture.Apply(false, false);
+
+            string assetPath = $"{OutDir}/{id}.asset";
+            AssetDatabase.DeleteAsset(assetPath);
+            var model = ScriptableObject.CreateInstance<CrowdModel>();
+            var crowdMaterial = new Material(AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Project/Art/Crowd.shader")) { name = id + " crowd", enableInstancing = true };
+            crowdMaterial.SetTexture("_BaseMap", albedo);
+            crowdMaterial.SetTexture("_BoneTex", texture);
+            model.material = crowdMaterial;
+            model.mesh = mesh;
+            model.poseMesh = pose;
+            model.bones = texture;
+            model.heightMeters = height;
+            model.yawOffset = facesBack ? 180f : 0f;
+            model.clips = clips.ToArray();
+            AssetDatabase.CreateAsset(model, assetPath);
+            AssetDatabase.AddObjectToAsset(mesh, model);
+            AssetDatabase.AddObjectToAsset(pose, model);
+            AssetDatabase.AddObjectToAsset(texture, model);
+            AssetDatabase.AddObjectToAsset(crowdMaterial, model);
+
+            report.AppendLine($"  {id}: 삼각형 {full.Length / 3:N0} → {triangles.Count / 3:N0} · 뼈 {boneCount} · 프레임 {total} · 키 {height:F2}m · " +
+                              $"앞 {(facesBack ? "-Z" : "+Z")} · 그림 {(albedo != null ? albedo.width + "px" : "없음")}");
+            foreach (CrowdModel.Clip c in clips) report.AppendLine($"      {c.name}: {c.frames}프레임 · 자연 속도 {c.speed:F2}m/s");
+        }
+    }
+}

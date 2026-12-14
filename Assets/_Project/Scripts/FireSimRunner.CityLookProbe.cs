@@ -47,8 +47,10 @@ namespace Bushfire
             yield return Shot("look-cross-junction", spots.CrossJunction, 7f, 4f);
             yield return Shot("look-bridge-river", spots.Bridge, 18f);
             yield return Shot("look-riverbank", spots.Riverbank, 6f);
+            paused = false;   // 흔들림 두 장 — 시간이 흘러야 한다
             yield return Shot("look-park", spots.Park, 6f);
             yield return Shot("look-park-wind", spots.Park, 6f, .6f);
+            paused = true;
             yield return Shot("look-forest-edge", spots.ForestEdge, 14f);
             yield return Shot("look-downtown", Vector2Int.FloorToInt(city.Center), 36f, 2f);
             yield return Shot("look-whole", new Vector2Int(grid.Width / 2, grid.Height / 2), 220f, 2f);
@@ -97,15 +99,32 @@ namespace Bushfire
             UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior = background;
             ignoreCursorOcclusion = true;
 
-            // 걷는 대원과 보행자 — 교차로 옆에서 대원이 길을 따라 걷는다.
+            // 걷는 대원과 보행자 — 남쪽이 트인 길에서 대원이 길을 따라 걷는다.
             CrewSquad crew = unitManager.Crews[0];
-            Vector2Int walkFrom = spots.CrossJunction + new Vector2Int(-3, -1);
-            crew.Position = (Vector2)walkFrom + new Vector2(.5f, .5f);
+            crew.Position = (Vector2)spots.WalkRoad + new Vector2(.5f, .5f);
             crew.PreviousPosition = crew.Position;
             unitManager.SelectOnly(null);
-            crew.OrderMove(spots.CrossJunction + new Vector2Int(4, -1));
+            crew.OrderMove(spots.WalkRoad + new Vector2Int(6, 0));
             paused = false;
-            yield return Shot("look-people", spots.CrossJunction + new Vector2Int(-1, -1), 5f, 2f);
+            yield return Shot("look-people", spots.WalkRoad + new Vector2Int(1, 0), 4f, 2f);
+            // ④ 대원은 firefighter 모델 다섯 · 움직이면 걷기/뛰기 · 보행자는 civilian. ⑧ 일시정지면 동작도 멈춘다.
+            var models = gridRenderer.UnitModels;
+            var men = models.LastGroundDraws.Where(d => ReferenceEquals(d.unit, crew)).ToList();
+            check(men.Count == 5 && men.All(d => d.mesh.name == "firefighter pose"),
+                $"④ 대원 {men.Count}명 · 모델 {string.Join(",", men.Select(d => d.mesh.name).Distinct())}");
+            string moving = models.CrewGait(crew);
+            check(moving == "walk" || moving == "run", $"④ 걷는 분대의 동작 {moving}");
+            var traffic = gridRenderer.CityTrafficVisuals;
+            check(traffic.WalkerModelName == "civilian" && traffic.DrawnWalkers > 0, $"④ 보행자 {traffic.WalkerModelName} {traffic.DrawnWalkers}명");
+            paused = true;
+            yield return null;
+            float gaitAtPause = models.CrewGaitTime(crew);
+            yield return new WaitForSecondsRealtime(.6f);
+            check(Mathf.Approximately(gaitAtPause, models.CrewGaitTime(crew)), "⑧ 일시정지 중 대원 동작이 멈춘다");
+            for (int i = 0; i < 400 && crew.HasOrderTarget; i++) TickOnce(config.TickInterval);
+            paused = false;
+            yield return new WaitForSecondsRealtime(1.2f);
+            check(models.CrewGait(crew) == "idle", $"④ 서 있는 분대의 동작 {models.CrewGait(crew)}");
             paused = true;
 
             // 겨울 눈
@@ -122,9 +141,9 @@ namespace Bushfire
         private struct CityLookSpots
         {
             public bool Valid;
-            public Vector2Int CurveJunction, CrossJunction, Bridge, Riverbank, Park, ForestEdge;
+            public Vector2Int CurveJunction, CrossJunction, Bridge, Riverbank, Park, ForestEdge, WalkRoad;
             public override string ToString() =>
-                $"곡선 교차로 {CurveJunction} · 십자 {CrossJunction} · 다리 {Bridge} · 강둑 {Riverbank} · 공원 {Park} · 숲 가장자리 {ForestEdge}";
+                $"곡선 교차로 {CurveJunction} · 십자 {CrossJunction} · 다리 {Bridge} · 강둑 {Riverbank} · 공원 {Park} · 숲 가장자리 {ForestEdge} · 트인 길 {WalkRoad}";
         }
 
         private CityLookSpots FindCityLookSpots(CityLayout city)
@@ -167,6 +186,18 @@ namespace Bushfire
             spots.ForestEdge = cells.Where(c => !grid.InCityCell(c.x, c.y) && Forest(c.x, c.y) && !Forest(c.x + 3, c.y) &&
                     Forest(c.x - 1, c.y) && Forest(c.x, c.y + 1))
                 .OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(center).First();
+            // 걷기 · 소방차 사진 자리 — 가로로 곧은 길 · 남쪽(카메라 쪽)에 건물이 없어 안 가린다.
+            bool OpenSouth(Vector2Int c)
+            {
+                for (int dx = -2; dx <= 7; dx++)
+                {
+                    if (!grid.InBounds(c.x + dx, c.y) || !grid.IsRoad(c.x + dx, c.y)) return false;
+                    for (int dy = 1; dy <= 8; dy++)
+                        if (!grid.InBounds(c.x + dx, c.y - dy) || grid.Buildings?.AtCell(c.x + dx, c.y - dy) != null) return false;
+                }
+                return true;
+            }
+            spots.WalkRoad = cells.Where(OpenSouth).OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(spots.CrossJunction).First();
             spots.Valid = true;
             return spots;
         }

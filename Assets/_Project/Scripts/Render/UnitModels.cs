@@ -164,6 +164,62 @@ namespace Bushfire.Render
 
             /// <summary>겹침을 피해 그려질 때 밀려난 양(셀). 그리기 전용이다.</summary>
             public Vector2 nudge;
+
+            /// <summary>대원 동작 — 지난 창의 이동 속도(m/s) · 동작 이름 · 동작 시간(초).</summary>
+            public Vector2 gaitAt;
+            public float gaitDistance, gaitWindow, gaitSpeed, gaitTime;
+            public string gait = "idle";
+            public bool gaitStarted;
+        }
+
+        /// <summary>대원 다섯 명의 자리(대형 크기의 배수). 앞선 한 명 + 뒤의 넷.</summary>
+        private static readonly Vector2[] CrewSpots = { new(0f, .5f), new(-.3f, 0f), new(.3f, 0f), new(-.26f, -.5f), new(.26f, -.5f) };
+        private const float FirefighterSpreadMeters = 3.2f;
+        private readonly CrowdRenderer crowd = new();
+
+        /// <summary>대원 분대의 지금 동작(idle · walk · run). 사람 모델로 그리지 않았으면 빈 문자열.</summary>
+        public string CrewGait(Unit unit) => visuals.TryGetValue(unit, out Visual v) && v.gaitStarted ? v.gait : "";
+        public float CrewGaitTime(Unit unit) => visuals.TryGetValue(unit, out Visual v) ? v.gaitTime : 0f;
+
+        private void DrawFirefighters(CrewSquad squad, CrowdModel model, Visual visual, Vector2 at, Camera camera,
+                                      Transform terrain, float cellSize, float deltaTime, System.Func<float, float, float> surfaceHeight)
+        {
+            if (!visual.gaitStarted) { visual.gaitStarted = true; visual.gaitAt = at; }
+            if (deltaTime > 1e-5f)
+            {
+                // 틱마다 움직이므로 0.4초 창의 평균 속도를 쓴다. 일시정지(deltaTime 0)면 동작도 멈춘다.
+                visual.gaitDistance += (at - visual.gaitAt).magnitude * cellSize;
+                visual.gaitAt = at;
+                visual.gaitWindow += deltaTime;
+                if (visual.gaitWindow >= .4f)
+                {
+                    visual.gaitSpeed = visual.gaitDistance / visual.gaitWindow;
+                    visual.gaitDistance = visual.gaitWindow = 0f;
+                }
+                visual.gait = squad.IsWorking || visual.gaitSpeed < .3f ? "idle" : visual.gaitSpeed < 2.5f ? "walk" : "run";
+                float rate = visual.gait != "idle" && model.TryClip(visual.gait, out CrowdModel.Clip clip) && clip.speed > 0f
+                    ? Mathf.Clamp(visual.gaitSpeed / clip.speed, .6f, 2.5f) : 1f;
+                visual.gaitTime += deltaTime * rate;
+            }
+
+            Quaternion facing = Quaternion.Euler(0f, visual.heading, 0f);
+            Quaternion rotation = facing * Quaternion.Euler(0f, model.yawOffset, 0f);
+            Material material = model.material;
+            for (int i = 0; i < CrewSpots.Length; i++)
+            {
+                Vector3 offset = facing * new Vector3(CrewSpots[i].x, 0f, CrewSpots[i].y) * FirefighterSpreadMeters;
+                Vector2 member = at + new Vector2(offset.x, offset.z) / cellSize;
+                var local = new Vector3(member.x * cellSize, surfaceHeight(member.x, member.y), member.y * cellSize);
+                Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
+                var matrix = Matrix4x4.TRS(world, rotation, Vector3.one);
+                crowd.Add(model, model.Frame(visual.gait, visual.gaitTime + i * .37f), matrix);
+                // 외곽선 · 선택 원 · 나무 가림은 서 있는 고정 메시로 본다(화면에서 사람은 16픽셀 안팎).
+                groundDraws.Add(new DrawRecord(squad, "대원", model.poseMesh, material, matrix));
+            }
+            var centre = new Vector3(at.x * cellSize, surfaceHeight(at.x, at.y), at.y * cellSize);
+            visual.lastDraw = Matrix4x4.TRS(terrain != null ? terrain.TransformPoint(centre) : centre, facing, Vector3.one);
+            visual.lastDrawnCell = at;
+            visual.bodyWorldCenter = visual.lastDraw.MultiplyPoint3x4(Vector3.up * model.heightMeters * .5f);
         }
 
         private readonly Dictionary<AircraftKind, Model> models = new();
@@ -658,6 +714,7 @@ namespace Bushfire.Render
             foreach (Material material in materials)
                 if (material != null) Release(material);
 
+            crowd.Release();
             models.Clear();
             visuals.Clear();
             groundDraws.Clear();
@@ -1163,6 +1220,13 @@ namespace Bushfire.Render
                 Vector2 simDrawn = InterpolatedPosition(unit);
                 Visual visual = VisualFor(unit, deltaTime, simDrawn, InterpolationAlpha >= 0f ? 4f : 1f);
 
+                // 대원은 사람 모델 다섯(B2 · 2026-12-15). 모델이 없으면 옛 상자.
+                if (unit is CrewSquad walkingCrew && UseMeshyModels && CrowdModel.Get("firefighter") is CrowdModel firefighter)
+                {
+                    DrawFirefighters(walkingCrew, firefighter, visual, simDrawn, camera, terrain, cellSize, deltaTime, surfaceHeight);
+                    continue;
+                }
+
                 // 좌측통행. 도로 위를 달리는 차량만 진행 방향 왼쪽으로 민다.
                 //
                 // 그리는 자리만 옮긴다 — 시뮬 좌표(unit.Position)는 어디에 물을
@@ -1227,6 +1291,7 @@ namespace Bushfire.Render
                 }
             }
 
+            crowd.Flush(camera, 0);
             DrawCrewHelmets(units, camera, terrain, config, surfaceHeight);
 
             // 이번 프레임에 못 본 유닛의 상태는 버린다. 소실된 유닛이 사전에

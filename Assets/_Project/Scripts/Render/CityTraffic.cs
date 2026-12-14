@@ -387,6 +387,11 @@ namespace Bushfire.Render
         // ── 그리기 ─────────────────────────────────────────────
 
         private readonly MeshyBatcher batcher = new();
+        private readonly CrowdRenderer crowd = new();
+        /// <summary>마지막 그리기에서 보행자에 쓴 모델 이름(검사용).</summary>
+        public string WalkerModelName { get; private set; } = "";
+        /// <summary>이 화면 높이(픽셀)보다 작은 보행자는 안 그린다.</summary>
+        public const float WalkerMinPixels = 4f;
         private Mesh walkerMesh;
         private Material walkerMaterial;
         private readonly List<Matrix4x4> walkerMatrices = new();
@@ -416,6 +421,12 @@ namespace Bushfire.Render
             }
             batcher.Flush(layer);
 
+            if (CrowdModel.Get("civilian") is CrowdModel civilian)
+            {
+                DrawCivilians(civilian, camera, layer, toWorld, surface);
+                return;
+            }
+            WalkerModelName = "box";
             if (palette == null) return;
             walkerMesh ??= BuildWalkerMesh();
             if (walkerMaterial == null)
@@ -441,9 +452,31 @@ namespace Bushfire.Render
             }
         }
 
+        private void DrawCivilians(CrowdModel model, Camera camera, int layer, Matrix4x4 toWorld, Func<float, float, float> surface)
+        {
+            WalkerModelName = model.name;
+            float walkSpeed = model.TryClip("walk", out CrowdModel.Clip walk) && walk.speed > 0f ? walk.speed : 1.4f;
+            Quaternion front = Quaternion.Euler(0f, model.yawOffset, 0f);
+            Vector3 cameraAt = camera.transform.position;
+            foreach (Walker w in walkers)
+            {
+                if (!w.Active) continue;
+                Vector3 local = new(w.Position.x * cellMeters, surface(w.Position.x, w.Position.y) + CityStreets.CurbHeight, w.Position.y * cellMeters);
+                Matrix4x4 matrix = toWorld * Matrix4x4.TRS(local, Quaternion.Euler(0f, w.Yaw, 0f) * front, Vector3.one);
+                if (MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, matrix.GetPosition(), model.heightMeters) < WalkerMinPixels)
+                    continue;
+                // 걷기는 걸은 거리에 맞춘다(발이 안 미끄러짐). 신호에 서면 서 있기.
+                float time = w.Waiting ? Clock + w.Stride : w.Stride / 35f * cellMeters / walkSpeed;
+                crowd.Add(model, model.Frame(w.Waiting ? "idle" : "walk", time), matrix);
+                DrawnWalkers++;
+            }
+            crowd.Flush(camera, layer);
+        }
+
         /// <summary>만든 메시 · 재질을 놓는다(렌더러가 사라질 때). 다시 그리면 새로 만든다.</summary>
         public void Release()
         {
+            crowd.Release();
             if (walkerMesh != null) Discard(walkerMesh);
             if (walkerMaterial != null) Discard(walkerMaterial);
             walkerMesh = null;
