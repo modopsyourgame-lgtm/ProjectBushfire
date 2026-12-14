@@ -110,6 +110,8 @@ MonoBehaviour:
   buildingRoofShade: 0.82
   buildingScorchShade: 0.3
   buildingOccludedOpacity: 0.22
+  buildingHoverOutline: {r: 1, g: 0.95, b: 0.55, a: 1}
+  buildingHoverBrighten: 0.35
   selection: {r: 1, g: 1, b: 1, a: 1}
   orderMarker: {r: 0.35, g: 1, b: 0.45, a: 1}
   firebreakPlan: {r: 0.75, g: 0.6, b: 0.35, a: 1}

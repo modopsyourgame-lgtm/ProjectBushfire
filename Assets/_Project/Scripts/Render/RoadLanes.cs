@@ -30,7 +30,9 @@ namespace Bushfire.Render
         {
             if (grid == null || config == null) return Vector2.zero;
 
-            float amount = config.RoadLaneOffsetCells;
+            // 도시 지도(게임)는 우측통행(2026-12-14 · 도로 가운데서 오른쪽으로). 숲 지도(벤치 · 옛 저장)는 옛 좌측통행 그대로.
+            bool rightHand = grid.CityControls;
+            float amount = rightHand ? config.CityLaneOffsetCells : config.RoadLaneOffsetCells;
             if (amount <= 0f) return Vector2.zero;
 
             float length = direction.magnitude;
@@ -43,7 +45,7 @@ namespace Bushfire.Render
             // 격자 +x가 월드 +X, +y가 월드 +Z다. 위에서 봤을 때 (dx,dy)로
             // 나아가는 차의 왼쪽은 (-dy,dx)다.
             var left = new Vector2(-direction.y, direction.x);
-            return left * (amount * factor);
+            return (rightHand ? -left : left) * (amount * factor);
         }
 
         /// <summary>

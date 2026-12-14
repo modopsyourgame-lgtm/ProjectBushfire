@@ -175,12 +175,59 @@ namespace Bushfire.Render
         private float[] renderedWetScale;
         private float steamDt;
 
+        // ── 표시 애니메이션 시계(2026-12-14 · 일시정지하면 다 멈춘다) ─────────────────
+        // 불꽃 · 연기 · 불씨 · 아지랑이 · 그을림 · 증기 · 마을 차와 사람 · 헬기 날개 · 눈 · 장비 몸통의 회전 따라가기가 이 시계를 쓴다.
+        // 게임 러너가 매 프레임 「일시정지면 0 · 아니면 배속(상한 SimConfig.VisualAnimationMaxRate)」만큼 민다(AdvanceAnimationClock).
+        // 아무도 밀지 않으면(편집기 검사 · 옛 자체 검사) 예전처럼 실제 시간을 쓴다. 시뮬에는 아무것도 안 넘긴다.
+        private bool animationDriven;
+        private float animationTime, animationDelta;
+
+        /// <summary>표시 애니메이션 시계를 민다 — 게임 러너만 부른다. 0이면 이번 프레임 화면 속 움직임이 멈춘다.</summary>
+        public void AdvanceAnimationClock(float delta)
+        {
+            animationDriven = true;
+            animationDelta = Mathf.Max(0f, delta);
+            animationTime += animationDelta;
+        }
+
+        /// <summary>표시 애니메이션 시각(초). 밀린 적이 없으면 실제 시간.</summary>
+        public float AnimationTime => animationDriven ? animationTime : Time.unscaledTime;
+
+        /// <summary>이번 프레임 표시 애니메이션 간격(초). 일시정지면 0.</summary>
+        public float AnimationDelta => animationDriven ? animationDelta : Time.unscaledDeltaTime;
+
+        /// <summary>
+        /// 검사용 — 화면 속 불 표현의 상태를 숫자 하나로(불꽃 자람 · 잦아듦 · 증기 · 마지막 불꽃 시각). 일시정지 동안 안 변해야 한다.
+        /// </summary>
+        internal double AnimationSignature()
+        {
+            if (flameTransitions == null) return 0d;
+            double sum = AnimationTime;
+            float now = AnimationTime;
+            for (int i = 0; i < flameTransitions.Length; i++)
+            {
+                if (flameTransitions[i].Active || flameTransitions[i].VisibilityAtChange > 0f)
+                    sum += flameTransitions[i].Visibility(now) * (1 + i % 97);
+                sum += steamLeft[i] * 3.1 + lastFlameAt[i] * .001;
+            }
+            return sum;
+        }
+
         // 나무는 텍스처가 아니라 3D 인스턴스라 별도로 그린다. 격자 색과 같은
         // 데이터를 읽지만 출력이 다르므로 클래스를 나눠 둔다.
         private readonly TreeScatter trees = new();
 
         // 유닛 몸통. 지상·항공을 통틀어 유닛 전부가 여기서 3D로 그려진다.
         private readonly UnitModels unitModels = new();
+
+        /// <summary>지상 장비 틱 사이 보간 비율(게임 러너가 매 프레임 넣는다 · 음수면 끔). <see cref="UnitModels.InterpolationAlpha"/>.</summary>
+        public float UnitInterpolationAlpha { get => unitModels.InterpolationAlpha; set => unitModels.InterpolationAlpha = value; }
+
+        /// <summary>그리기용 지상 자리(보간 · 차선 전). 진단용.</summary>
+        public Vector2 InterpolatedPosition(Unit unit) => unitModels.InterpolatedPosition(unit);
+
+        /// <summary>직전 프레임에 그린 지상 장비 자리(차선 포함)와 기수 방향(진단 · 캡처).</summary>
+        public bool TryLastUnitDraw(Unit unit, out Vector2 drawn, out Vector2 nose) => unitModels.TryLastDraw(unit, out drawn, out nose, out _);
         private readonly VillageFacilityModels villageFacilityModels = new();
         internal IReadOnlyList<VillageFacility> VillageFacilities { get; set; }
         internal VillageFacility? VillageFacilityPreview { get; set; }
@@ -401,7 +448,7 @@ namespace Bushfire.Render
             bool hasRect = TryVisibleCellRect(ViewCamera, out int rx0, out int ry0, out int rx1, out int ry1);
             const int fireMargin = 4;  // flames and windborne smoke may extend outside the surface rectangle
             // 첫 프레임이나 정지 뒤의 큰 간격이 증기를 한 번에 지우지 않게 상한을 둔다.
-            steamDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            steamDt = Mathf.Min(AnimationDelta, 0.1f);
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
@@ -425,10 +472,10 @@ namespace Bushfire.Render
             if (units != null)
             {
                 unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
-                                        Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                        AnimationDelta, SurfaceHeightAtGrid,
                                         units.IsSelected);
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
-                                           Time.unscaledDeltaTime, SurfaceHeightAtGrid,
+                                           AnimationDelta, SurfaceHeightAtGrid,
                                            units.IsSelected);
                 UnitVisualRevision++;
                 lastDrawnExaggeration = bakedExaggeration;
@@ -446,7 +493,7 @@ namespace Bushfire.Render
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode)
                 TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
                     trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
-                    Time.unscaledDeltaTime);
+                    AnimationDelta);
             else TrafficVisuals?.Hide();
 
             // 얇은 표시는 텍스처가 아니라 리본이다. DrawUnitOverlay가 둘 다 채운다.
@@ -479,6 +526,7 @@ namespace Bushfire.Render
                 if (units != null)
                     foreach (var entry in treeUnitBounds)
                         if (units.IsSelected(entry.Key)) selectedOcclusionTargets.Add(entry.Value);
+                buildingBoxes.HighlightId = HoverBuilding is { State: not BuildingState.Collapsed } lit ? lit.Id : -1;
                 buildingBoxes.Draw(ViewCamera, gameObject.layer, transform, grid.Buildings, grid.City, SurfaceHeightAtGrid,
                     selectedOcclusionTargets, CursorPixel);
             }
@@ -489,8 +537,11 @@ namespace Bushfire.Render
         private readonly BuildingBoxes buildingBoxes = new();
 
         /// <summary>소화전 고리 반지름(칸) — 평소 · 고른 장비 반경 안 · 가장 가까운 것의 진한 바깥 고리 간격. 고리 마디 수(363개라 적게).</summary>
-        private const float HydrantRingCells = .3f, HydrantRingGrownCells = .55f, HydrantNearestGapCells = .3f;
-        private const int HydrantRingSegments = 12;
+        /// <summary>「물 부족」 경고가 뜬 소방차(게임 러너가 매 프레임 넣는다) — 그 차에서 가장 가까운 물 공급원에 표시가 뜬다.</summary>
+        public IReadOnlyList<FireTruck> LowWaterTrucks { get; set; }
+
+        /// <summary>소방차를 고르고 마우스를 올린 건물(게임 러너가 넣는다) — 외곽선을 밝게 그리고 상자를 밝힌다(우클릭하면 그 건물로 간다).</summary>
+        public Building HoverBuilding { get; set; }
         private readonly List<TreeScatter.OcclusionTarget> selectedOcclusionTargets = new();
 
         /// <summary>상자 건물(도시) — 켜고 끄기 · 그린 수 · 반투명 수(검사 · 성능 비교).</summary>
@@ -551,7 +602,7 @@ namespace Bushfire.Render
             bool showParticles = showFire && fireEffects.Tier != FireEffects.Detail.Overview;
             bool showPreheat = showFire && FireReadinessEnabled;
             bool drawGroundFire = false;
-            float now = Time.unscaledTime;
+            float now = AnimationTime;
             float flameEase = 1f - Mathf.Exp(-4.6f * steamDt);
             float strengthScale = showParticles ? Mathf.Max(1f, simConfig.GradeThresholdHigh) : 1f;
             bool collectSmoke = showFire && fireEffects.CollectSmokeSources;
@@ -973,7 +1024,7 @@ namespace Bushfire.Render
             Color32 color = palette.WindColorForSpeed(simConfig.WindSpeed);
 
             int spacing = Mathf.Max(4, windSeedSpacingCells);
-            float phase = Time.time * windFlowSpeed;
+            float phase = AnimationTime * windFlowSpeed;
 
             for (int seedY = 0; seedY < grid.Height; seedY += spacing)
             {
@@ -1112,27 +1163,20 @@ namespace Bushfire.Render
 
             // 물 공급원(2026-12-14) — 소화전은 평소 작은 파란 점. 물을 싣는 장비를 고르면 그 장비 반경 안의 공급원만 한 단계 크게,
             // 가장 가까운 하나에 진한 테두리(규칙은 WaterSourceMarks). 전에는 소방차를 고르면 지도의 소화전 전부가 커졌다.
-            WaterSourceMarks.Collect(units, grid, simConfig, waterPointMarkerSize, waterSourceMarks);
-            Color32 waterColor = Tint(palette.WaterPointColor);
-            foreach (WaterSourceMark mark in waterSourceMarks)
+            // 2026-12-14 두 번째 정리 — 소화전은 평소 안 보이고, 고른 장비 · 물 부족 장비를 위한 작은 점은 게임 러너가 화면 픽셀로 그린다
+            // (LastWaterSourceMarks). 바닥에는 들판의 급수 지점 · 마을 물탱크만 원래 크기로 칠한다(지도 지형지물).
+            WaterSourceMarks.Collect(units, grid, simConfig, LowWaterTrucks, waterSourceMarks);
+            if (HoverBuilding is { State: not BuildingState.Collapsed } hover)
             {
-                if (mark.Hydrant)
-                {
-                    // 소화전은 작은 고리(화면 굵기 선) — 바닥 텍스처의 한 칸으로 칠하면 가까이서 흐린 큰 파란 얼룩이 됐다(2026-12-14 캡처).
-                    overlayLines.Layer(OverlayLines.LayerOrder);
-                    var centre = new Vector2(mark.Cell.x + .5f, mark.Cell.y + .5f);
-                    float radius = mark.Size > WaterSourceMarks.HydrantSize ? HydrantRingGrownCells : HydrantRingCells;
-                    overlayLines.AddRing(waterColor, centre, radius, segments: HydrantRingSegments);
-                    if (mark.Nearest) overlayLines.AddRing(palette.WaterSourceNearestColor, centre, radius + HydrantNearestGapCells, segments: HydrantRingSegments);
-                    continue;
-                }
-                if (!mark.Scoop) FillSquare(mark.Cell, mark.Size, waterColor);
-                if (mark.Scoop || mark.Nearest)
-                {
-                    overlayLines.Layer(OverlayLines.LayerOrder);
-                    overlayLines.AddSquareOutline(mark.Nearest ? palette.WaterSourceNearestColor : palette.WaterPointColor, mark.Cell, mark.Size + 1);
-                }
+                RectInt f = hover.Footprint;
+                overlayLines.Layer(OverlayLines.LayerOrder);
+                overlayLines.Width(simConfig.OverlayLineWidthPixels * 1.5f);
+                overlayLines.AddRectOutline(palette.BuildingHoverOutlineColor, new Rect(f.xMin - .15f, f.yMin - .15f, f.width + .3f, f.height + .3f));
+                overlayLines.WidthDefault();
             }
+            Color32 waterColor = Tint(palette.WaterPointColor);
+            foreach (WaterPoint point in units.WaterPoints)
+                if (!point.IsHydrant) FillSquare(point.Cell, waterPointMarkerSize, waterColor);
 
             if (units.Station != null)
             {
@@ -1233,7 +1277,7 @@ namespace Bushfire.Render
             foreach (FireTruck truck in units.Trucks)
             {
                 var exit = truck.PendingGarageExit;
-                Vector2 head = truck.Position;
+                Vector2 head = unitModels.InterpolatedPosition(truck);   // 그려진 차에서 시작(틱 사이 보간 · 2026-12-14)
                 if (exit != null)
                 {
                     overlayLines.AddCellPath(palette.MovePathColor, exit, truck.GarageExitIndex, head: head);
@@ -1392,7 +1436,7 @@ namespace Bushfire.Render
                         overlayLines.Width(
                             simConfig.OverlayLineWidthPixels * RangeRingWidthFraction);
                         overlayLines.AddRing(palette.RangeRingColor, unit.Position,
-                                             simConfig.SprayRangeCells);
+                                             grid.SprayRangeCells(simConfig));
                         overlayLines.WidthDefault();
                     }
                 }

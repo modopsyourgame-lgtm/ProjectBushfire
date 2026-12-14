@@ -339,6 +339,10 @@ namespace Bushfire.Render
         [Range(0f, 1f)] [SerializeField] private float buildingScorchShade = 0.30f;
         [Tooltip("고른 장비 · 커서 · 타는 건물을 가리는 고층 · 초고층의 불투명도.")]
         [Range(0f, 1f)] [SerializeField] private float buildingOccludedOpacity = 0.22f;
+        [Tooltip("소방차를 고르고 건물 위에 마우스를 올렸을 때 그 건물 외곽선(2026-12-14 · 우클릭하면 그 건물로 간다).")]
+        [SerializeField] private Color buildingHoverOutline = new Color(1.00f, 0.95f, 0.55f);
+        [Tooltip("마우스를 올린 건물 상자를 흰색 쪽으로 밝히는 비율.")]
+        [Range(0f, 1f)] [SerializeField] private float buildingHoverBrighten = 0.35f;
         [SerializeField] private Color selection = new Color(1.00f, 1.00f, 1.00f);
         [SerializeField] private Color orderMarker = new Color(0.35f, 1.00f, 0.45f);
 
@@ -439,6 +443,8 @@ namespace Bushfire.Render
         public float BuildingRoofShade => buildingRoofShade;
         public float BuildingScorchShade => buildingScorchShade;
         public float BuildingOccludedOpacity => buildingOccludedOpacity;
+        public Color32 BuildingHoverOutlineColor => buildingHoverOutline;
+        public float BuildingHoverBrighten => buildingHoverBrighten;
 
         /// <summary>상자 건물 겉모습의 벽 색.</summary>
         public Color BuildingColor(BuildingBoxes.Look look) => look switch

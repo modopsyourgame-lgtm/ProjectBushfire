@@ -5,46 +5,44 @@ using Bushfire.Units;
 
 namespace Bushfire.Render
 {
-    /// <summary>물 공급원 표시 하나 — 칸 · 한 변(셀, 홀수) · 가장 가까운 것(진한 테두리) · 소화전 · 항공기가 물 뜨는 곳.</summary>
+    /// <summary>물 공급원 표시 하나 — 칸 · 가장 가까운 것(진한 테두리) · 소화전 · 항공기가 물 뜨는 곳 · 물 부족 장비를 위한 표시.</summary>
     public readonly struct WaterSourceMark
     {
         public readonly Vector2Int Cell;
-        public readonly int Size;
         public readonly bool Nearest;
         public readonly bool Hydrant;
         public readonly bool Scoop;
+        public readonly bool Shortage;
 
-        public WaterSourceMark(Vector2Int cell, int size, bool nearest, bool hydrant, bool scoop)
+        public WaterSourceMark(Vector2Int cell, bool nearest, bool hydrant, bool scoop, bool shortage = false)
         {
             Cell = cell;
-            Size = size;
             Nearest = nearest;
             Hydrant = hydrant;
             Scoop = scoop;
+            Shortage = shortage;
         }
+
+        public Vector2 Center => new(Cell.x + .5f, Cell.y + .5f);
     }
 
     /// <summary>
-    /// 물 공급원 표시 규칙(도시 화재 후속 · 2026-12-14). 그리기와 떨어진 순수 계산이라 검사가 화면 없이 부른다.
-    ///   평소 — 소화전은 작은 파란 점(1칸), 급수 지점 · 물탱크는 원래 크기.
-    ///   물을 싣는 장비(소방차 · 헬기 · 스쿠퍼)를 고르면 그 장비들 반경 <see cref="SimConfig.WaterSourceShowRadiusCells"/>칸 안의
-    ///   물 공급원만 한 단계(+2칸) 크게, 그중 가장 가까운 하나에 진한 테두리. 소방차는 소화전 · 급수 지점 · 물탱크,
-    ///   헬기는 가장 가까운 수면 칸, 스쿠퍼는 가장 가까운 급수 구간 입구. 반경 밖은 평소 그대로다.
-    /// 전에는 소방차를 고르면 지도의 소화전 전부(기본 시드 363개)가 1칸 → 3칸으로 커졌다.
+    /// 물 공급원 표시 규칙(2026-12-14 도시 조작 · 두 번째 정리). 그리기와 떨어진 순수 계산이라 검사가 화면 없이 부른다.
+    ///   평소 — 아무 표시도 없다(소화전은 지도에 안 보인다. 들판의 급수 지점 · 마을 물탱크는 바닥 칠 그대로 — 지도 지형지물).
+    ///   물을 싣는 장비를 고르면 — 그 장비들 반경 <see cref="SimConfig.WaterSourceShowRadiusCells"/>칸 안의 물 공급원만 작은 파란 점,
+    ///   그중 가장 가까운 하나에 진한 테두리. 소방차는 소화전 · 급수 지점 · 물탱크, 헬기는 가장 가까운 수면 칸, 스쿠퍼는 가장 가까운 급수 구간 입구
+    ///   (대형 공중급수기 · SEAT는 기지에서 싣는다 — 표시 없음).
+    ///   「물 부족」 경고가 뜬 소방차가 있으면 — 고르지 않아도 그 차에서 가장 가까운 물 공급원 하나(진한 테두리).
+    /// 점의 크기는 화면 픽셀(지름 약 10px)이라 그리기(게임 러너 화면 그림)가 정한다.
     /// </summary>
     public static class WaterSourceMarks
     {
-        /// <summary>평소 소화전 크기(칸).</summary>
-        public const int HydrantSize = 1;
-
-        /// <summary>반경 안에서 커지는 양(칸 · 양쪽 한 칸씩).</summary>
-        public const int Grow = 2;
-
         private static readonly List<Vector2> truckCarriers = new();
         private static readonly List<Aircraft> aircraftCarriers = new();
 
-        /// <summary>표시 목록을 채운다. pointSize = 급수 지점 · 물탱크의 평소 크기(칸).</summary>
-        public static void Collect(UnitManager units, FireGrid grid, SimConfig config, int pointSize, List<WaterSourceMark> output)
+        /// <summary>표시 목록을 채운다. shortage = 「물 부족」 경고가 뜬 소방차(없으면 null).</summary>
+        public static void Collect(UnitManager units, FireGrid grid, SimConfig config, IReadOnlyList<FireTruck> shortage,
+                                   List<WaterSourceMark> output)
         {
             output.Clear();
             if (units == null) return;
@@ -62,17 +60,14 @@ namespace Bushfire.Render
             int nearestIndex = -1;
             float nearestSq = float.MaxValue;
 
-            foreach (WaterPoint point in units.WaterPoints)
-            {
-                int size = point.IsHydrant ? HydrantSize : pointSize;
-                float closest = ClosestSq(point.Center, truckCarriers);
-                if (closest <= radiusSq)
+            if (truckCarriers.Count > 0)
+                foreach (WaterPoint point in units.WaterPoints)
                 {
-                    size += Grow;
+                    float closest = ClosestSq(point.Center, truckCarriers);
+                    if (closest > radiusSq) continue;
                     if (closest < nearestSq) { nearestSq = closest; nearestIndex = output.Count; }
+                    output.Add(new WaterSourceMark(point.Cell, false, point.IsHydrant, false));
                 }
-                output.Add(new WaterSourceMark(point.Cell, size, false, point.IsHydrant, false));
-            }
 
             if (grid != null)
             {
@@ -91,14 +86,34 @@ namespace Bushfire.Render
                     float d = ((Vector2)cell + Vector2.one * .5f - craft.Position).sqrMagnitude;
                     if (d > radiusSq) continue;
                     if (d < nearestSq) { nearestSq = d; nearestIndex = output.Count; }
-                    output.Add(new WaterSourceMark(cell, HydrantSize + Grow, false, false, true));
+                    output.Add(new WaterSourceMark(cell, false, false, true));
                 }
             }
 
             if (nearestIndex >= 0)
             {
                 WaterSourceMark m = output[nearestIndex];
-                output[nearestIndex] = new WaterSourceMark(m.Cell, m.Size, true, m.Hydrant, m.Scoop);
+                output[nearestIndex] = new WaterSourceMark(m.Cell, true, m.Hydrant, m.Scoop);
+            }
+
+            // 물 부족 — 그 차에서 가장 가까운 물 공급원 하나(거리 제한 없음).
+            if (shortage == null) return;
+            foreach (FireTruck truck in shortage)
+            {
+                if (truck == null || truck.Lost) continue;
+                WaterPoint best = null;
+                float bestSq = float.MaxValue;
+                foreach (WaterPoint point in units.WaterPoints)
+                {
+                    float d = (point.Center - truck.Position).sqrMagnitude;
+                    if (d >= bestSq) continue;
+                    bestSq = d;
+                    best = point;
+                }
+                if (best == null) continue;
+                int existing = output.FindIndex(m => m.Cell == best.Cell && !m.Scoop);
+                if (existing >= 0) output[existing] = new WaterSourceMark(best.Cell, true, best.IsHydrant, false, true);
+                else output.Add(new WaterSourceMark(best.Cell, true, best.IsHydrant, false, true));
             }
         }
 

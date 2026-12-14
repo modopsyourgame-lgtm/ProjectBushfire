@@ -79,9 +79,9 @@ namespace Bushfire.EditorTools
                 var visited = Track(session, truck, 30f, () => truck.BuildingSprayTicks > 0);
                 Vector2Int stand = Vector2Int.FloorToInt(truck.Position);
                 ok &= Expect(report, truck.BuildingSprayTicks > 0 && pathOnRoads && BlockedVisits(session, visited) == 0 &&
-                    grid.IsRoad(stand.x, stand.y) && BuildingFires.DistanceTo(target, truck.Position) <= config.SprayRangeCells &&
+                    grid.IsRoad(stand.x, stand.y) && BuildingFires.DistanceTo(target, truck.Position) <= grid.SprayRangeCells(config) &&
                     !truck.WaterOutOfReachFromRoad,
-                    $"소방차 → 건물 불: 도로 칸만 밟고({visited.Count}칸 · 금지 칸 {BlockedVisits(session, visited)}) 도로 {stand}에서 뿌린다(거리 {BuildingFires.DistanceTo(target, truck.Position):F1} ≤ 사거리 {config.SprayRangeCells:G}) · {message}");
+                    $"소방차 → 건물 불: 도로 칸만 밟고({visited.Count}칸 · 금지 칸 {BlockedVisits(session, visited)}) 도로 {stand}에서 뿌린다(거리 {BuildingFires.DistanceTo(target, truck.Position):F1} ≤ 사거리 {grid.SprayRangeCells(config):G}) · {message}");
 
                 // 도시 안 빈 땅(도로 아닌 칸) — 그 점에 가장 가까운 도로 칸으로 간다.
                 FireTruck second = session.Units.Trucks[Math.Min(1, session.Units.Trucks.Count - 1)];

@@ -656,6 +656,8 @@ namespace Bushfire
             gridRenderer.ShowOverviewUnitIcons = UnitIconsVisible;
             // 고층 가림 반투명 — 커서 근처(2026-12-14).
             gridRenderer.CursorPixel = Mouse.current != null && !ShellBlocksGame && !ignoreCursorOcclusion ? Mouse.current.position.ReadValue() : null;
+            DriveAnimationClock();
+            FeedLowWaterTrucks();
             UpdateWinterAppearance();
             gridRenderer.Refresh();
         }
@@ -3014,7 +3016,7 @@ namespace Bushfire
                 return "항공기는 소속 항공 기지에만 귀소할 수 있습니다.";
             }
 
-            string message = OrderGroundPoint(ToCell(point), useRoads);
+            string message = OrderGroundPoint(ToCell(point), useRoads, point);   // 찍은 정확한 점(2026-12-14)
             if (!fromStationCard || !unitManager.HasLineAircraftSelected)
                 return message;
 

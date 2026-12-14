@@ -6,7 +6,7 @@ using Bushfire.Units;
 namespace Bushfire
 {
     /// <summary>
-    /// 4단계 왼쪽 미니맵(약 200×124) — 지도 전체 축소. 불은 빨간 점, 내 장비는 파란 점, 지금 카메라 범위는 흰 사각형, 잠긴 구역은 어둡게. 누르면 그 위치로 카메라가 간다.
+    /// 4단계 왼쪽 미니맵(약 200×124) — 지도 전체 축소. 불은 빨간 점, 내 장비는 파란 점, 지금 카메라 범위는 흰 사각형(지도는 처음부터 전부 열려 있다 — 2026-12-12 구역 잠금 삭제). 누르면 그 위치로 카메라가 간다.
     ///
     /// <b>비용 방법.</b> 지도는 <see cref="MinimapPixels"/>² 낮은 해상도 텍스처 한 장에 <see cref="MinimapBakeSeconds"/>초(실시간)마다 한 번만 다시 굽는다(셀 4만 개를 매 프레임 안 읽는다).
     /// 장비 점과 카메라 사각형은 그 위에 매 프레임 그린다(장비 수십 개 + 선 네 개). 카메라 네 모서리의 지형 광선은 <see cref="MinimapCornerSeconds"/>초마다만 다시 푼다.
@@ -162,7 +162,7 @@ namespace Bushfire
             DrawFrame(new Rect(legendX, box.y + 92f, 12f, 12f), Color.white, 1.5f);
             UiLabel(new Rect(legendX + 16f, box.y + 87f, legendWidth - 16f, 24f), "화면", UiText, UiFontMid);
             UiLabel(new Rect(legendX, box.y + 124f, legendWidth, 22f), "눌러 이동", UiMuted);
-            GUI.Label(map, new GUIContent(string.Empty, "지도 전체 — 누르면 그 위치로 카메라가 이동해요 (어두운 곳은 잠긴 구역)"), GUIStyle.none);
+            GUI.Label(map, new GUIContent(string.Empty, "지도 전체 — 누르면 그 위치로 카메라가 이동해요"), GUIStyle.none);
 
             Event e = Event.current;
             if (e.type == EventType.MouseDown && e.button == 0 && map.Contains(e.mousePosition)) { minimapDragging = true; MoveCameraFromMinimap(map, e.mousePosition); e.Use(); }

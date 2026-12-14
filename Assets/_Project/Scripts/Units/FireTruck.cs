@@ -42,6 +42,34 @@ namespace Bushfire.Units
 
         private Mode mode = Mode.Auto;
         private Vector2Int targetCell;
+        // 플레이어 이동의 도착 지점. 옛 명령(OrderMove · 벤치)은 칸 중심, 지도를 찍은 이동(OrderMovePoint · 2026-12-14)은 찍은 정확한 점.
+        private Vector2 movePoint;
+
+        // 매끈한 이동(2026-12-14 · 도시 지도에서만). 숲 지도(벤치 · 옛 저장)는 옛 칸 따라가기 그대로.
+        private readonly SmoothDrive smooth = new();
+        private int pathVersion, smoothBuiltVersion = -1, tickCounter, smoothDrivenTick = -10;
+        private Vector2 smoothBuiltGoal;
+        private float smoothBuiltStop;
+
+        /// <summary>지금 달리는 속도(칸/시뮬초 · 도시 지도의 매끈한 이동). 서 있거나 숲 지도면 0.</summary>
+        public float DriveSpeed => smoothDrivenTick == tickCounter ? smooth.Speed : 0f;
+        private float driveTopSpeed;
+
+        /// <summary>이번 틱에 둥근 선 위를 달렸나(도시 지도의 매끈한 이동).</summary>
+        public bool SmoothDriving => smoothDrivenTick == tickCounter;
+
+        /// <summary>그리기 차선 비율(0~1) — 달리는 속도의 제곱근 비율. 서면 0이라 목표 지점에 정확히 선다.</summary>
+        public float DriveSpeedFraction => driveTopSpeed > 0f && SmoothDriving ? Mathf.Sqrt(Mathf.Clamp01(smooth.Speed / driveTopSpeed)) : 0f;
+
+        /// <summary>이번 틱 동안 둥근 선 위를 달렸으면 틱 사이 그리기 자리(alpha 0 = 틱 시작 · 1 = 지금).</summary>
+        public bool TryInterpolateDrive(float alpha, out Vector2 point)
+        {
+            point = Position;
+            return smoothDrivenTick == tickCounter && smooth.TryInterpolate(alpha, out point);
+        }
+
+        /// <summary>지금 깔린 둥근 선(진단 · 그리기). 숲 지도면 비어 있다.</summary>
+        public IReadOnlyList<Vector2> DriveLine => smooth.Points;
         private WaterPoint refillPoint;
         private int pathIndex;
         private float stopDistance = 0.6f;
@@ -74,6 +102,13 @@ namespace Bushfire.Units
         private bool standPoint;
         private float standRange;
         private bool standInRange;
+
+        // 플레이어가 우클릭으로 찍은 건물(2026-12-14 · 도시 지도). 그 건물 앞 도로에 서고, 타고 있으면 그 건물부터 뿌린다.
+        // 다른 명령을 받으면 지운다. 불이 꺼지거나 무너지면 평소대로(담당 구역 안 가장 가까운 타는 건물).
+        private Building focusBuilding;
+
+        /// <summary>플레이어가 찍은 건물(없으면 null).</summary>
+        public Building FocusBuilding => focusBuilding;
 
         /// <summary>도시 안 도로에서 목표에 물이 닿지 않아 가장 가까운 도로 칸에 멈췄다 — 알림(노랑) 「도로에서 물이 닿지 않아요」.</summary>
         public bool WaterOutOfReachFromRoad { get; private set; }
@@ -265,16 +300,42 @@ namespace Bushfire.Units
             // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
             commandAnchor = CellCenter(cell);
             returningFromRefill = false;
+            focusBuilding = null;
             ClearStand();
             targetCell = cell;
             stopDistance = standoff;
             refillPoint = null;
             SetPath(route);
+            movePoint = CellCenter(cell);
             mode = Mode.PlayerMove;
+        }
+
+        /// <summary>
+        /// 찍은 정확한 점으로 이동(2026-12-14) — 칸 중심에 맞추지 않는다. 같은 칸 안(1칸 안)으로 옮기는 명령도 그 점으로 바로 간다.
+        /// 도착하면 그 점이 담당 구역의 중심이다.
+        /// </summary>
+        public void OrderMovePoint(Vector2Int cell, Vector2 point, IReadOnlyList<Vector2Int> route, float standoff)
+        {
+            if (route != null && route.Count == 1 && route[0] == CurrentCell) route = null;   // 같은 칸 — 칸 중심을 들르지 않는다
+            OrderMove(cell, route, standoff);
+            movePoint = point;
+            commandAnchor = point;
+        }
+
+        /// <summary>
+        /// 건물을 찍은 이동(2026-12-14) — 그 건물에 물이 닿는 도로 지점 stand로 가서 선다. 도착하면 그 건물이 타고 있으면 자동으로 뿌린다.
+        /// outOfReach면 물이 닿는 도로 지점이 없어 가장 가까운 도로에 서는 것이다(노란 알림이 바로 뜬다).
+        /// </summary>
+        public void OrderToBuilding(Building building, Vector2Int stand, IReadOnlyList<Vector2Int> route, bool outOfReach)
+        {
+            OrderMove(stand, route, .05f);
+            focusBuilding = building;
+            WaterOutOfReachFromRoad = outOfReach;
         }
 
         internal void OrderReturnToStation(FireGrid grid, SimConfig config)
         {
+            focusBuilding = null;
             targetCell = (homeGarage ?? StorageStation).EntranceCell;
             if (homeGarage == null)
                 SetPath(pathfinder.FindPath(grid, config, CurrentCell, targetCell));
@@ -354,6 +415,7 @@ namespace Bushfire.Units
 
             evacTarget = ChooseEscapeTarget(grid, config);
             returningFromRefill = false;
+            focusBuilding = null;
             ClearStand();
             refillPoint = null;
             path.Clear();
@@ -397,6 +459,7 @@ namespace Bushfire.Units
         /// <summary>명시적 예방 살수. 미착화 셀에 수분을 넣는다.</summary>
         public void OrderPreventiveSpray(Vector2Int cell, IReadOnlyList<Vector2Int> route)
         {
+            focusBuilding = null;
             targetCell = cell;
             refillPoint = null;
             SetPath(route);
@@ -405,6 +468,7 @@ namespace Bushfire.Units
 
         public void OrderRefill(WaterPoint point, IReadOnlyList<Vector2Int> route)
         {
+            focusBuilding = null;
             refillPoint = point;
             targetCell = point.Cell;
             SetPath(route);
@@ -416,6 +480,7 @@ namespace Bushfire.Units
             hasStand = false;   // 도로 칸 경로가 아닌 다른 경로로 바뀌었다(DriveToStand가 다시 잡는다)
             path.Clear();
             pathIndex = 0;
+            pathVersion++;
             if (route != null) path.AddRange(route);
         }
 
@@ -423,6 +488,8 @@ namespace Bushfire.Units
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
             if (Lost || IsTraining) return;
+            tickCounter++;
+            smooth.MarkTickStart();
 
             // 자체 방어 살수. 위험 구역 안이면 물을 써서 위험도 상승을 늦춘다.
             // InDangerZone은 직전 틱 값이지만 틱이 0.1초라 판정에 영향이 없다.
@@ -511,16 +578,28 @@ namespace Bushfire.Units
                 path.Clear();
             }
 
-            float sprayRange = config.SprayRangeCells;
-            float chaseRange = sprayRange * config.ChaseRangeMultiplier;
+            // 도시 지도(게임)는 실제 비율 사거리(2칸 = 40m) · 다른 건물이 가로막으면 못 뿌린다(2026-12-14). 숲 지도(벤치)는 옛 값 그대로.
+            // 찾는 반경(추격)은 옛 사거리 기준 그대로 — 물줄기가 짧아져도 담당 구역 안 불은 찾아 다가간다.
+            float sprayRange = grid.SprayRangeCells(config);
+            float chaseRange = config.SprayRangeCells * config.ChaseRangeMultiplier;
 
             // 건물 화재(도시 화재 규칙) — 담당 구역 안에 타는 건물이 있으면 그것부터 맡는다. 사거리 안이면 뿌리고 밖이면 다가간다.
             // 벤치 · 기존 검사는 격자에 건물 화재가 없어(null) 이 가지를 안 탄다.
-            if (grid.Buildings != null &&
-                grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out Building building, out Vector2Int aim))
+            // 플레이어가 찍은 건물이 타고 있으면 그것부터(2026-12-14).
+            Building building = null;
+            Vector2Int aim = default;
+            if (focusBuilding is { IsBurning: true })
+            {
+                building = focusBuilding;
+                RectInt f = building.Footprint;
+                aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), f.xMin, f.xMax - 1),
+                                     Mathf.Clamp(Mathf.FloorToInt(Position.y), f.yMin, f.yMax - 1));
+            }
+            if (building != null || (grid.Buildings != null &&
+                grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim)))
             {
                 targetCell = aim;
-                if (BuildingFires.DistanceTo(building, Position) <= sprayRange)
+                if (grid.ReachesBuilding(Position, building, sprayRange))
                 {
                     Activity = TruckActivity.Suppressing;
                     path.Clear();
@@ -531,7 +610,7 @@ namespace Bushfire.Units
                 if (TraverseGarageExit(dt, grid, config)) return;
                 if (CityRoadRules(grid, aim))
                 {
-                    if (!DriveToStand(grid, config, building.Footprint, false, sprayRange, dt)) StandIdle();
+                    if (!DriveToStand(grid, config, building.Footprint, false, sprayRange, dt, building)) StandIdle();
                     return;
                 }
                 MoveToward(CellCenter(aim), SpeedOf(config), dt, grid, config, true);
@@ -563,10 +642,9 @@ namespace Bushfire.Units
             }
 
             targetCell = fire;
-            float distance = Vector2.Distance(Position, CellCenter(fire));
 
             // 사거리 안이면 선 자리가 어디든 뿌린다. 위험하면 후퇴 판정이 따로 뺀다.
-            if (distance <= sprayRange)
+            if (grid.ReachesCell(Position, fire, sprayRange))
             {
                 Activity = TruckActivity.Suppressing;
                 MoppingUp = moppingUp;
@@ -624,15 +702,15 @@ namespace Bushfire.Units
             }
 
             targetCell = ahead;
-            float distance = Vector2.Distance(Position, CellCenter(ahead));
+            float indirectRange = grid.IndirectRangeCells(config);
 
-            if (distance > config.IndirectRangeCells)
+            if (!grid.ReachesCell(Position, ahead, indirectRange))
             {
                 Activity = TruckActivity.Moving;
                 if (TraverseGarageExit(dt, grid, config)) return;
                 if (CityRoadRules(grid, ahead))
                 {
-                    if (!DriveToStand(grid, config, new RectInt(ahead.x, ahead.y, 1, 1), true, config.IndirectRangeCells, dt)) StandIdle();
+                    if (!DriveToStand(grid, config, new RectInt(ahead.x, ahead.y, 1, 1), true, indirectRange, dt)) StandIdle();
                     return;
                 }
                 MoveToward(CellCenter(ahead), SpeedOf(config), dt, grid, config, true);
@@ -666,7 +744,7 @@ namespace Bushfire.Units
         {
             Activity = TruckActivity.Moving;
 
-            if (Vector2.Distance(Position, CellCenter(targetCell)) <= stopDistance)
+            if (Vector2.Distance(Position, movePoint) <= stopDistance)
             {
                 path.Clear();
                 mode = Mode.Auto;           // 도착하면 다시 자동 살수 태세
@@ -674,7 +752,7 @@ namespace Bushfire.Units
             }
 
             // 도시 안에서 목표 칸이 도로가 아니면 경로 끝(가장 가까운 도로 칸)에서 멈춘다 — 거기가 도착이다.
-            if (FollowRoute(CellCenter(targetCell), stopDistance, dt, grid, config))
+            if (FollowRoute(movePoint, stopDistance, dt, grid, config))
             {
                 path.Clear();
                 mode = Mode.Auto;
@@ -746,10 +824,11 @@ namespace Bushfire.Units
 
             if (Water <= 0f) { BeginAutoRefill(grid, config); return; }
 
-            if (Vector2.Distance(Position, CellCenter(targetCell)) > config.IndirectRangeCells)
+            float preventiveRange = grid.IndirectRangeCells(config);
+            if (!grid.ReachesCell(Position, targetCell, preventiveRange))
             {
                 Activity = TruckActivity.Moving;
-                if (FollowRoute(CellCenter(targetCell), config.IndirectRangeCells, dt, grid, config)) { path.Clear(); mode = Mode.Auto; }
+                if (FollowRoute(CellCenter(targetCell), preventiveRange, dt, grid, config)) { path.Clear(); mode = Mode.Auto; }
                 return;
             }
 
@@ -879,6 +958,7 @@ namespace Bushfire.Units
                                  FireGrid grid, SimConfig config, float speedScale = 1f)
         {
             if (TraverseGarageExit(dt, grid, config)) return false;
+            if (grid.CityControls) return FollowSmooth(finalTarget, stopDistance, dt, grid, config, speedScale);
             float budget = dt;
             float speed = SpeedOf(config) * speedScale;
 
@@ -902,6 +982,56 @@ namespace Bushfire.Units
             return false;
         }
 
+        /// <summary>
+        /// 도시 지도의 경로 따라가기(2026-12-14) — 칸 중심을 잇는 꺾은선 대신 모퉁이를 둥글린 선을 따라 가속 · 감속하고, 목표 지점에 정확히 선다.
+        /// 최고 속도는 옛 값(칸마다 도로 배율) 그대로다. 돌려주는 값은 옛 <see cref="FollowRoute"/>와 같다(도로가 아닌 목표 칸이라 경로 끝에 섰으면 참).
+        /// </summary>
+        private bool FollowSmooth(Vector2 finalTarget, float stopDistance, float dt, FireGrid grid, SimConfig config, float speedScale)
+        {
+            if (smoothDrivenTick < tickCounter - 1) { smooth.Clear(); smoothBuiltVersion = -1; }   // 한 틱이라도 쉬었으면 서 있던 것이다
+            smoothDrivenTick = tickCounter;
+
+            Vector2Int tail = Vector2Int.FloorToInt(finalTarget);
+            bool blockedTail = grid.VehicleBlockedAt(tail.x, tail.y) && tail != CurrentCell;
+            Vector2 goal = finalTarget;
+            // 1칸 안쪽의 여유(도착 판정용 0.05 · 도로 칸 0.6)는 「그 지점에 선다」는 뜻 — 매끈한 이동은 목표 점에 정확히 선다.
+            // 사거리만큼 떨어져 서는 것(불 · 급수 지점)은 그대로.
+            float stop = stopDistance < 1f ? 0f : stopDistance;
+            if (blockedTail)
+            {
+                goal = path.Count > 0 ? CellCenter(path[path.Count - 1]) : Position;
+                if (Vector2Int.FloorToInt(goal) == tail) goal = Position;
+                stop = 0f;
+            }
+            if (smoothBuiltVersion != pathVersion || (smoothBuiltGoal - goal).sqrMagnitude > 1e-6f || !Mathf.Approximately(smoothBuiltStop, stop))
+            {
+                smooth.Build(Position, path, pathIndex, goal, stop, config.VehicleCornerRadiusCells, config.VehicleCornerSpeedFraction);
+                smoothBuiltVersion = pathVersion;
+                smoothBuiltGoal = goal;
+                smoothBuiltStop = stop;
+            }
+
+            float baseSpeed = SpeedOf(config) * speedScale;
+            float SpeedAt(Vector2 p) => baseSpeed * Mathf.Max(1f, pathfinder.VehicleSpeedMultiplierAt(grid, config, Vector2Int.FloorToInt(p)));
+            driveTopSpeed = SpeedAt(Position);
+            float accel = driveTopSpeed / config.VehicleAccelSeconds;
+            Vector2 position = Position;
+            bool arrived = smooth.Advance(ref position, SpeedAt, accel, dt);
+            Position = position;
+
+            // 지나온 경로 칸은 넘긴다(RouteStart · 남은 경로 표시가 쓴다). 한 틱에 2칸 넘게 달리므로 바로 다음 칸만 보면
+            // 지나쳐 버린 칸에서 멈춘다 — 앞으로 몇 칸을 훑어 지금 자리(칸 · 0.75칸 안)에 닿은 마지막 칸 다음으로 옮긴다.
+            if (arrived) pathIndex = path.Count;
+            else
+            {
+                int reached = -1;
+                for (int k = pathIndex; k < path.Count && k < pathIndex + 12; k++)
+                    if (path[k] == CurrentCell || Vector2.Distance(Position, CellCenter(path[k])) < .75f) reached = k;
+                if (reached >= 0) pathIndex = reached + 1;
+            }
+            return arrived && blockedTail;
+        }
+
         // ── 도시 안 도로 전용(2026-12-14) ─────────────────────────────
 
         /// <summary>도시 지도이고 차나 목표가 도시 안이면 도로 규칙(바퀴 달린 지상 장비는 도로 칸만). 숲 지도는 늘 거짓.</summary>
@@ -918,13 +1048,14 @@ namespace Bushfire.Units
         /// 목표에 물이 닿는(range 안) 도로 칸으로 간다. 지금 잡아 둔 칸이 새 목표에도 닿으면 그대로 쓴다(경로를 다시 안 찾는다).
         /// 가는 중이면 참, 그 칸에 와 있으면 거짓(그런데도 못 닿으면 <see cref="WaterOutOfReachFromRoad"/>).
         /// </summary>
-        private bool DriveToStand(FireGrid grid, SimConfig config, RectInt target, bool pointTarget, float range, float dt)
+        private bool DriveToStand(FireGrid grid, SimConfig config, RectInt target, bool pointTarget, float range, float dt,
+                                  Building building = null)
         {
             bool sameTarget = hasStand && standTarget.Equals(target) && standPoint == pointTarget && Mathf.Approximately(standRange, range);
-            bool stillReaches = hasStand && standInRange && StandReaches(target, pointTarget, range, standCell);
+            bool stillReaches = hasStand && standInRange && StandReaches(grid, target, pointTarget, range, standCell, building);
             if (!sameTarget && !stillReaches)
             {
-                if (!grid.TryVehicleStandCell(target, pointTarget, range, Position, out Vector2Int cell, out bool inRange))
+                if (!grid.TryVehicleStandCell(target, pointTarget, range, Position, out Vector2Int cell, out bool inRange, building))
                 {
                     hasStand = false;
                     WaterOutOfReachFromRoad = true;
@@ -952,13 +1083,18 @@ namespace Bushfire.Units
             return true;
         }
 
-        private static bool StandReaches(RectInt target, bool pointTarget, float range, Vector2Int cell)
+        private static bool StandReaches(FireGrid grid, RectInt target, bool pointTarget, float range, Vector2Int cell, Building building)
         {
             Vector2 c = new(cell.x + .5f, cell.y + .5f);
-            if (pointTarget) return Vector2.Distance(c, target.center) <= range;
-            float dx = Mathf.Max(target.xMin - c.x, 0f, c.x - target.xMax);
-            float dy = Mathf.Max(target.yMin - c.y, 0f, c.y - target.yMax);
-            return dx * dx + dy * dy <= range * range;
+            bool near;
+            if (pointTarget) near = Vector2.Distance(c, target.center) <= range;
+            else
+            {
+                float dx = Mathf.Max(target.xMin - c.x, 0f, c.x - target.xMax);
+                float dy = Mathf.Max(target.yMin - c.y, 0f, c.y - target.yMax);
+                near = dx * dx + dy * dy <= range * range;
+            }
+            return near && grid.StandSees(target, pointTarget, c, building);
         }
 
         /// <summary>도로 칸에 와 있는데 물이 안 닿는다 — 거기서 기다린다.</summary>

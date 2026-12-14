@@ -358,3 +358,12 @@ MonoBehaviour:
   buildingBoxHeightHighMeters: 40
   buildingBoxHeightSuperTallMeters: 120
   buildingRubbleHeightMeters: 2
+  visualAnimationMaxRate: 4
+  citySprayRangeCells: 2
+  cityIndirectRangeCells: 3
+  buildingStandSpacingCells: 1
+  cityHydrantClickRadiusCells: 0.75
+  vehicleAccelSeconds: 0.3
+  vehicleCornerRadiusCells: 0.45
+  vehicleCornerSpeedFraction: 0.55
+  cityLaneOffsetCells: 0.25
