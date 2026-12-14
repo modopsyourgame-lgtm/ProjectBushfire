@@ -258,6 +258,9 @@ namespace Bushfire.Game
         /// </summary>
         public static int CityGeneratorForNewGames { get; set; } = CityLayout.LatestGenerator;
 
+        /// <summary>도시 저장을 이 빌드의 생성기로 다시 만들 수 없을 때의 안내(2026-12-14 사용자 지시 문구).</summary>
+        public const string OldCitySaveRefusal = "이전 버전 도시 저장은 불러올 수 없어요.";
+
         public void NewGame(int newIgnitionSeed)
         {
             if (Grid.MeasurementMode) Grid.SetMeasurementMode(false);
@@ -521,11 +524,17 @@ namespace Bushfire.Game
                 if (!Enum.IsDefined(typeof(MapKind), snapshot.world.mapKind))
                     throw new InvalidOperationException("저장한 지도 종류를 이 빌드에서 알 수 없다.");
                 var kind = (MapKind)snapshot.world.mapKind;
+                int generator = Mathf.Max(1, snapshot.world.cityGenerator);
+                // 도시 생성기 판(2026-12-14 · 도시 다시 짓기 B1) — 옛 판은 그 판으로 다시 만든다. 이 빌드가 모르는 판이거나 다시 만든 지도가 안 맞으면 막는다.
+                if (kind == MapKind.City && generator > CityLayout.LatestGenerator)
+                    throw new InvalidOperationException(OldCitySaveRefusal + " (이 빌드보다 새 도시)");
                 candidate = kind == MapKind.City
-                    ? new FireGrid(candidateConfig, kind, Mathf.Max(1, snapshot.world.cityGenerator))
+                    ? new FireGrid(candidateConfig, kind, generator)
                     : new FireGrid(candidateConfig, kind);
                 if (candidate.MapSignature() != snapshot.world.mapSignature)
-                    throw new InvalidOperationException("저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
+                    throw new InvalidOperationException(kind == MapKind.City
+                        ? OldCitySaveRefusal + " 원래 저장은 보존했다."
+                        : "저장한 지도를 이 빌드에서 재현할 수 없다. 원래 저장은 보존했다.");
                 if (!CheckpointRandom.IsValid(snapshot.calendar.ignitionRandom) || !CheckpointRandom.IsValid(snapshot.grid.spotRandom))
                     throw new InvalidOperationException("저장한 난수 상태를 읽을 수 없다.");
                 ValidateAirBases(snapshot.profile, candidate, candidateConfig);
