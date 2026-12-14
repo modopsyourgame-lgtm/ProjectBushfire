@@ -556,7 +556,7 @@ namespace Bushfire.Render
 
         private float RoofLiftAt(Vector2Int cell) =>
             BuildingBoxesShown && grid.Buildings.AtCell(cell.x, cell.y) is { IsBurning: true } building
-                ? BuildingBoxes.HeightMeters(building, simConfig) : 0f;
+                ? buildingBoxes.FlameHeightMeters(building, grid.City, SurfaceHeightAtGrid) : 0f;
 
         // 유닛 표식을 판(빌보드)으로 세우던 DrawUnitMarkers를 걷어냈다.
         //

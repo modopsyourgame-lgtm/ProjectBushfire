@@ -45,6 +45,13 @@ namespace Bushfire.Render
         private readonly List<TreeScatter.OcclusionTarget> targets = new();
         private FirePalette palette;
         private SimConfig config;
+        private readonly MeshyBatcher modelBatcher = new(), fadedBatcher = new();
+        private readonly Dictionary<(MeshyModel, int, int), Material> modelMaterials = new();
+
+        /// <summary>도시 v2 건물을 Meshy 모델로 그리나(끄면 옛 상자 — 성능 비교 · 「모델 켬/끔」 캡처용).</summary>
+        public bool ModelsEnabled { get; set; } = true;
+        public int DrawnModels { get; private set; }
+        public MeshyBatcher ModelBatcher => modelBatcher;
 
         /// <summary>그리기를 켜고 끈다(성능 비교 · 검사용).</summary>
         public bool Enabled { get; set; } = true;
@@ -79,6 +86,9 @@ namespace Bushfire.Render
             foreach (Material material in materials.Values)
                 if (material != null) UnityEngine.Object.Destroy(material);
             materials.Clear();
+            foreach (Material material in modelMaterials.Values)
+                if (material != null) UnityEngine.Object.Destroy(material);
+            modelMaterials.Clear();
             batches.Clear();
             batchKeys.Clear();
             faded.Clear();
@@ -89,6 +99,55 @@ namespace Bushfire.Render
         /// <summary>상자 높이(m) — 높이 등급 · 무너지면 잔해 높이. 지형 과장과 무관하다.</summary>
         public static float HeightMeters(Building building, SimConfig config) =>
             building.State == BuildingState.Collapsed ? config.BuildingRubbleHeightMeters : config.BuildingBoxHeightMeters(building.Height);
+
+        /// <summary>건물 종류 → Meshy 모델(도시 다시 짓기 B1 · 2026-12-14). 옛 도시(Box)는 없다 — 상자로 그린다.</summary>
+        public static string ModelIdFor(BuildingType type) => type switch
+        {
+            BuildingType.House => "house_1storey", BuildingType.WoodenHouse => "wooden_house", BuildingType.House2 => "house_2storey",
+            BuildingType.Townhouse => "townhouse_row", BuildingType.Villa => "villa_4f", BuildingType.ShopLow => "shop_lowrise",
+            BuildingType.ShopMid => "shop_midrise", BuildingType.Office => "office_10f", BuildingType.Midrise => "midrise_15f",
+            BuildingType.Apartment => "apartment_slab_20f", BuildingType.SkyscraperGlass => "skyscraper_glass",
+            BuildingType.SkyscraperMixed => "skyscraper_mixed", BuildingType.Warehouse => "warehouse", BuildingType.Factory => "factory",
+            _ => null,
+        };
+
+        /// <summary>건물마다 고정된 0~1 값(크기 · 색 변화 · 같은 건물은 늘 같다).</summary>
+        public static float Hash01(int id, int salt) => (uint)((id + 1) * 2654435761u ^ (uint)salt * 40503u) % 10007 / 10007f;
+
+        /// <summary>
+        /// 모델 자리(지형 좌표계 · 모델 좌표 → 지형) — 바닥 가운데, 정면이 도로(<see cref="BuildingPlan.Facing"/>), 실제 크기(바닥 칸 안에 들게 줄이고
+        /// 0.92~1.04배 변화). 옛 도시 · 무너진 건물 · 모델 없음이면 거짓. heightMeters = 그려진 모델 높이(불꽃 · 연기 자리).
+        /// </summary>
+        public static bool TryModelPlacement(Building building, CityLayout city, SimConfig config, Func<float, float, float> surfaceAt,
+                                             out MeshyModel model, out Matrix4x4 local, out float heightMeters)
+        {
+            model = null;
+            local = default;
+            heightMeters = 0f;
+            if (city == null || city.GeneratorVersion < 2 || building.State == BuildingState.Collapsed || building.Id >= city.Buildings.Count) return false;
+            BuildingPlan plan = city.Buildings[building.Id];
+            string id = ModelIdFor(plan.Type);
+            model = id != null ? MeshyLibrary.Get(id) : null;
+            if (model == null) return false;
+            float cell = config.CellSizeMeters;
+            bool sideways = plan.Facing.x != 0;
+            float acrossMeters = (sideways ? building.Footprint.height : building.Footprint.width) * cell;
+            float deepMeters = (sideways ? building.Footprint.width : building.Footprint.height) * cell;
+            float fit = Mathf.Min(1.1f, acrossMeters * .96f / Mathf.Max(.1f, model.sizeMeters.x), deepMeters * .96f / Mathf.Max(.1f, model.sizeMeters.z));
+            float scale = Mathf.Min(fit, .92f + .12f * Hash01(building.Id, 1));
+            Vector2 c = building.Footprint.center;
+            float yaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg;
+            local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scale);
+            heightMeters = model.sizeMeters.y * scale;
+            return true;
+        }
+
+        /// <summary>불꽃 · 연기를 얹을 높이(m) — 모델이면 그 높이의 0.9(지붕 · 윗층), 아니면 상자 높이.</summary>
+        public float FlameHeightMeters(Building building, CityLayout city, Func<float, float, float> surfaceAt)
+        {
+            if (ModelsEnabled && TryModelPlacement(building, city, config, surfaceAt, out _, out _, out float h)) return h * .9f;
+            return HeightMeters(building, config);
+        }
 
         /// <summary>겉모습 — 주택(주택가 낮은 건물) · 상가(도심 낮은 건물 · 주택가 고층) · 도심 큰 건물(도심 고층 · 초고층) · 잔해.</summary>
         public static Look LookOf(Building building, CityLayout city)
@@ -163,6 +222,13 @@ namespace Bushfire.Render
 
             (bool ok, Rect rect, float near, float far) Project(Building b)
             {
+                if (ModelsEnabled && city != null && city.GeneratorVersion >= 2 &&
+                    TryModelPlacement(b, city, config, surfaceAt, out MeshyModel model, out Matrix4x4 local, out _))
+                {
+                    Mesh lod0 = model.Lod(0);
+                    bool fits = TreeScatter.TryProjectBounds(camera, lod0.bounds, toWorld * local * model.MeshToModel(0), out Rect r, out float n0, out float f0);
+                    return (fits, r, n0, f0);
+                }
                 Mesh mesh = meshes[(int)b.Height];
                 Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), HeightMeters(b, config), cell, mesh.bounds);
                 bool ok = TreeScatter.TryProjectBounds(camera, mesh.bounds, m, out Rect rect, out float near, out float far);
@@ -181,8 +247,26 @@ namespace Bushfire.Render
 
             foreach (List<Matrix4x4> list in batches.Values) list.Clear();
             batchKeys.Clear();
+            modelBatcher.Clear();
+            fadedBatcher.Clear();
+            DrawnModels = 0;
+            bool models = ModelsEnabled && city != null && city.GeneratorVersion >= 2;
+            Vector3 cameraAt = camera.transform.position;
             foreach (Building b in fires.All)
             {
+                if (models && TryModelPlacement(b, city, config, surfaceAt, out MeshyModel model, out Matrix4x4 local, out _))
+                {
+                    Matrix4x4 placement = toWorld * local;
+                    Vector3 center = placement.MultiplyPoint3x4(Vector3.up * model.sizeMeters.y * .5f);
+                    int lod = MeshyLibrary.LodFor(MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, center, model.sizeMeters.magnitude));
+                    bool fade = faded.Contains(b.Id);
+                    int tint = Mathf.FloorToInt(Hash01(b.Id, 2) * 3f) % 3;
+                    Material material = ModelMaterial(model, lod, DarkStepOf(b, config), fade, b.Id == HighlightId, tint);
+                    (fade ? fadedBatcher : modelBatcher).Add(model, lod, placement, material);
+                    DrawnBuildings++;
+                    DrawnModels++;
+                    continue;
+                }
                 int meshIndex = b.State == BuildingState.Collapsed ? 3 : (int)b.Height;
                 Mesh mesh = meshes[meshIndex] ?? meshes[0];
                 Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), HeightMeters(b, config), cell, mesh.bounds);
@@ -194,6 +278,11 @@ namespace Bushfire.Render
                 DrawnBuildings++;
             }
 
+            if (DrawnModels > 0)
+            {
+                DrawCalls += modelBatcher.Flush(layer);
+                DrawCalls += fadedBatcher.Flush(layer, ShadowCastingMode.Off);
+            }
             foreach (int key in batchKeys)
             {
                 int lit = key % 2, fade = key / 2 % 2, rest = key / 4;
@@ -220,6 +309,31 @@ namespace Bushfire.Render
                     }
                 }
             }
+        }
+
+        /// <summary>모델 재질 변형 — 원래 재질(텍스처)에 색 변화(3단) · 탄 정도로 어둡게 · 반투명 · 밝힘을 얹는다(쓰인 조합만 만든다).</summary>
+        private Material ModelMaterial(MeshyModel model, int lod, int dark, bool fade, bool lit, int tint)
+        {
+            Material source = model.Material(lod);
+            if (dark == 0 && !fade && !lit && tint == 1) return source;
+            int key = (((dark * 2 + (fade ? 1 : 0)) * 2 + (lit ? 1 : 0)) * 3 + tint);
+            if (modelMaterials.TryGetValue((model, lod, key), out Material material) && material != null) return material;
+            Color baseColor = source.HasProperty(BaseColorId) ? source.GetColor(BaseColorId) : Color.white;
+            Color color = baseColor * (tint == 0 ? .9f : tint == 2 ? 1.07f : 1f);
+            color = Color.Lerp(color, color * palette.BuildingScorchShade, dark / (float)DarkSteps);
+            if (lit) color = Color.Lerp(color, Color.white, palette.BuildingHoverBrighten);
+            color.a = fade ? palette.BuildingOccludedOpacity : 1f;
+            if (fade && fadeTemplate != null)
+            {
+                material = new Material(fadeTemplate) { enableInstancing = true };
+                Texture map = source.HasProperty("_BaseMap") ? source.GetTexture("_BaseMap") : null;
+                if (map != null && material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", map);
+            }
+            else material = new Material(source) { enableInstancing = true };
+            material.name = $"{source.name} d{dark}{(fade ? " Fade" : "")}{(lit ? " Lit" : "")} t{tint}";
+            material.SetColor(BaseColorId, color);
+            modelMaterials[(model, lod, key)] = material;
+            return material;
         }
 
         private Material MaterialFor(Look look, int dark, bool roof, bool fade, bool lit = false)

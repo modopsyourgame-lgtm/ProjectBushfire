@@ -586,11 +586,22 @@ namespace Bushfire.EditorTools
             var models = new Render.UnitModels();
             var fallbackModels = new Render.UnitModels();
 
+            bool formerMeshy = Render.UnitModels.UseMeshyModels;
             try
             {
                 models.Bind(palette, UnitModelImport.LoadTruckMesh(), scooperAsset);
                 Func<float, float, float> flat = (x, y) => 0f;
                 const float frame = 1f / 60f;
+
+                // 0) Meshy 스쿠퍼(도시 다시 짓기 B1 · 2026-12-14) — 켜져 있으면 모델 하나로 그리고 땅에 앉는다. 아래 1~5는 애셋 메시 경로(대체 · 되돌릴 자리)를 본다.
+                Render.UnitModels.UseMeshyModels = true;
+                models.DrawAircraft(units.Aircraft, camera, null, config, frame, flat);
+                List<Render.UnitModels.DrawRecord> meshy = models.LastAirDraws.Where(d => ReferenceEquals(d.unit, scooper)).ToList();
+                Render.MeshyModel scooperModel = Render.MeshyLibrary.Get("scooper_plane");
+                report.Check(scooperModel != null && meshy.Count == 1 && scooperModel.lods.Contains(meshy[0].mesh) &&
+                             Mathf.Abs(meshy[0].matrix.MultiplyPoint3x4(meshy[0].mesh.bounds.center - Vector3.up * meshy[0].mesh.bounds.extents.y).y) < .3f,
+                             $"Meshy 스쿠퍼 모델 하나로 그리고 기지 바닥에 앉는다({meshy.Count}건)");
+                Render.UnitModels.UseMeshyModels = false;
 
                 List<Render.UnitModels.DrawRecord> Mine() =>
                     models.LastAirDraws.Where(d => ReferenceEquals(d.unit, scooper)).ToList();
@@ -654,6 +665,7 @@ namespace Bushfire.EditorTools
             }
             finally
             {
+                Render.UnitModels.UseMeshyModels = formerMeshy;
                 models.Dispose();
                 fallbackModels.Dispose();
                 UnityEngine.Object.DestroyImmediate(cameraObject);

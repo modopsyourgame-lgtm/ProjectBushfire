@@ -23,7 +23,7 @@ namespace Bushfire.Render
         private readonly Actor[] pedestrians = new Actor[PedestrianLimit];
         private readonly List<Vector2Int> visibleRoads = new();
         private readonly List<Vector2Int> visibleSidewalks = new();
-        private readonly Model carModel = new("VillageTraffic/CivilianCar", CarLimit);
+        private readonly Model carModel = new("VillageTraffic/CivilianCar", CarLimit, "car_sedan");
         private readonly Model pedestrianModel = new("VillageTraffic/Pedestrian", PedestrianLimit);
         private FireGrid grid;
         private FireStation headquarters;
@@ -431,7 +431,7 @@ namespace Bushfire.Render
         // Only meshes and materials are taken from the prefab. Nothing joins the scene's physics or input.
         private sealed class Model
         {
-            private readonly string path;
+            private readonly string path, meshyId;
             private readonly Matrix4x4[] poses;
             private readonly Matrix4x4[] instances;
             private readonly List<Part> parts = new();
@@ -460,9 +460,10 @@ namespace Bushfire.Render
             public bool IsReady => parts.Count > 0;
             public bool HasCollider { get; private set; }
 
-            public Model(string path, int limit)
+            public Model(string path, int limit, string meshyId = null)
             {
                 this.path = path;
+                this.meshyId = meshyId;
                 poses = new Matrix4x4[limit];
                 instances = new Matrix4x4[limit];
             }
@@ -477,6 +478,14 @@ namespace Bushfire.Render
                 layer = objectLayer;
                 if (loaded) return;
                 loaded = true;
+
+                // Meshy 모델이 있으면 그것(도시 다시 짓기 B1 · 2026-12-14 — 마을 차 → car_sedan). 모델 좌표는 바닥 가운데 · 앞 +Z로 옛 프리팹과 같다.
+                if (meshyId != null && MeshyLibrary.Get(meshyId) is MeshyModel meshy && meshy.Lod(0) is Mesh meshyMesh && meshy.Material(0) is Material meshyMaterial)
+                {
+                    parts.Add(new Part(meshyMesh, meshyMaterial, 0, meshy.MeshToModel(0)));
+                    Radius = meshy.sizeMeters.magnitude * .5f;
+                    return;
+                }
 
                 GameObject prefab = Resources.Load<GameObject>(path);
                 if (prefab == null)
