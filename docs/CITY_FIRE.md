@@ -195,7 +195,14 @@
 
 ### 검사 (2026-12-14 · Unity 6000.3.21f1)
 
-에디터 — `Probe Range And Sight`(③) · `Probe Building Target`(④) · `Probe Exact Point Move`(⑤) · `Probe Smooth Driving`(⑥) · `Probe City Control Determinism`(⑦) · `CheckWaterSourceMarks`(②) 통과. Windows 자체 검사 `city-control`(①)와 전체 회귀 · 셀 동일성 · 저장 왕복 · 정산 최장 프레임 · 캡처 · 실행기는 아래에 덧붙인다.
+- **컴파일 · 빌드** — 경고 0 · 오류 0. Windows 릴리스 `Builds/WindowsCityFire_6000.3.21/ProjectBushfire.exe`(104MB). `Validate Assets` ✔(새 한글은 `HudGlyphs` 871자).
+- **에디터 검사 39개** 통과 — 새 검사 ②(`RunWaterSourceMarks` 새 규칙) · ③ `Probe Range And Sight` · ④ `Probe Building Target` · ⑤ `Probe Exact Point Move` · ⑥ `Probe Smooth Driving`(가속 첫 틱 8.3 · 감속 · 찍은 점에 정확히 · 그리기 표본 사이 진행 방향 최대 28.4° · 다음 경로 칸 최대 1.82칸 · 차선 오른쪽 0.25 / 숲 지도 왼쪽) · ⑦ `Probe City Control Determinism`, 저장 왕복 · 도시 저장 · 형식 이전 포함. 건물 진압 검사는 사거리 2칸 · 가감속에서 소방차가 달려가는 시간이 살수 틱을 흔들어(−26.6 대 −28.0) 처음부터 물이 닿는 도로 칸에 세우게 고쳤다.
+- **벤치 경로 셀 동일성** — 네 파일 SHA-256 앞 8자리 `F7AE6427 · C9D6CB85 · 7C16BE20 · 9C860575`, main과 비트 단위로 같다(마지막 고침 뒤 다시 재서 같음).
+- **Windows 자동 회귀** — 새 `city-control`(①)을 넣어 52개. 처음 실행에서 45개 통과, 실패 여섯 중 — `wargame-icons`는 2단계의 새 선택 표시(아이콘 네모 테두리 → 얇은 원)를 옛 자리에서 보고 있어 검사를 새 원 맨 위 고리 줄로 고쳤다 · `field-flow` · `receipt-ui` · `title-ready`는 실제 키보드 · 마우스 입력이 창에 안 닿았다(F4가 1→1→1→1) · `fire-appearance` · `settle-freeze`는 다른 프로젝트(ProjectMountain)의 Unity 배치 테스트가 CPU를 쓰던 중이었다. 고친 빌드로 다시 돌려 여섯 다 통과(부하가 내려간 뒤 `settle-freeze` 정산 · 확정 최장 30.11ms). 도시 항목(`city-control` 16/16 · `city-shots` · `city-boxes` · `city-winter` · `city-tutorial` 둘)도 고친 빌드로 다시 돌려 통과.
+- **8배속 정산 · 자연 발화** — 정산 · 확정 최장 30.11ms(기준 50ms). 자연 발화 6회(`-aircheck -ignitionprofile` 세 번) 최장 24.93 · 15.89 · 26.31 · 15.92 · 27.41 · 18.21ms — 전부 50ms 이하.
+- **새 검사가 바꾸기 전 동작에서 실패하는가** — 하나씩 되돌려 확인: ① 표시 시계를 안 돌림(옛 실제 시간) → ✘ 4개(일시정지 중 시계 8.41 → 9.92 · 마을 차 움직임 · 8배속 1.00배) · ② 반경 무시 → ✘ 반경 밖 295개 · ③ 사거리 10칸 → ✘ 2개 · ④ 건물 클릭을 끔 → ✘ 3개(같은 칸에 두 대 · 알림 없음) · ⑤ 찍은 점을 버림 → ✘ 4개 · ⑥ 매끈한 이동을 끔 → ✘ 3개 · ⑦ 나눠 설 차 순서를 무작위로 → ✘ 「다름」.
+- **실행기** — `02-Summer1-ThreeBuildingFires.cmd` · `05-Summer1-TowerAndTwoHouses.cmd`를 새 빌드 옆에서 `-m3launchcheck`로 돌려 둘 다 PASS(`city-fires3` · `city-mixed3`).
+- **캡처** — `D:\Unity\_ctlwin2\city-control\`의 `city-control-water-marks.png`(소방차를 고르면 30칸 안 물 공급원 점 · 가장 가까운 것 진한 테두리) · `city-control-range-ring.png`(사거리 원) · `city-control-building-hover.png`(건물 외곽선) · `city-control-trucks-around-building.png`(소방차 셋이 건물 둘레 서로 다른 도로 칸) · `city-control-corner-1~3.png`(모퉁이를 도는 소방차 연속 세 프레임 — 기수 −90° → −92° → −136°).
 
 ## 5. 저장 형식 7과 옛 저장 이전
 
