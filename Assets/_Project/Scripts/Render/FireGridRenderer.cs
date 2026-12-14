@@ -524,13 +524,15 @@ namespace Bushfire.Render
             if (!AnalysisMode && grid.Buildings != null)
             {
                 selectedOcclusionTargets.Clear();
+                // 고른 장비 · 마우스가 가리킨 장비만(빈 곳에 마우스를 대면 아무것도 안 바뀐다 — 2026-12-15).
                 if (units != null)
                     foreach (var entry in treeUnitBounds)
-                        if (units.IsSelected(entry.Key)) selectedOcclusionTargets.Add(entry.Value);
+                        if (units.IsSelected(entry.Key) || CursorPixel is Vector2 pointer && entry.Value.Pixels.Contains(pointer))
+                            selectedOcclusionTargets.Add(entry.Value);
                 buildingBoxes.HighlightId = HoverBuilding is { State: not BuildingState.Collapsed } lit ? lit.Id : -1;
                 long buildingStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 buildingBoxes.Draw(ViewCamera, gameObject.layer, transform, grid.Buildings, grid.City, SurfaceHeightAtGrid,
-                    selectedOcclusionTargets, CursorPixel);
+                    selectedOcclusionTargets, null);
                 BuildingDrawMs = (System.Diagnostics.Stopwatch.GetTimestamp() - buildingStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 

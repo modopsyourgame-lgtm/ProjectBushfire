@@ -45,6 +45,7 @@ $entries = @(
   'city-boxes,1920x1080,city-boxes,',
   'city-control,1920x1080,city-control,',
   'city-rebuild,1920x1080,city-rebuild,',
+  'city-look,1920x1080,city-look,',
   'm3-shots,1440x900,m3-shots,-m3winter',
   'garage-camera,1440x900,garage-camera,',
   'garage-reopen,1440x900,garage-reopen,',

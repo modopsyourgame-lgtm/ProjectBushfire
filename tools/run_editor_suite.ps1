@@ -57,6 +57,7 @@ $checks = [ordered]@{
   v2traffic         = 'Bushfire.EditorTools.CityFireProbes.RunTrafficSignals'
   v2types           = 'Bushfire.EditorTools.CityFireProbes.RunBuildingTypeRules'
   v2save            = 'Bushfire.EditorTools.CityFireProbes.RunSaveGenerator'
+  v2look_roads      = 'Bushfire.EditorTools.CityFireProbes.RunRoadGeometry'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

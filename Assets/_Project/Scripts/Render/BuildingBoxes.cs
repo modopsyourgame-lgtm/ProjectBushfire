@@ -30,6 +30,8 @@ namespace Bushfire.Render
 
         /// <summary>커서 둘레 가림 판정 사각형의 반 변(화면 px).</summary>
         public const float CursorHalfPixels = 40f;
+        /// <summary>장비를 가리는 고층은 반투명 대신 이 높이(m)까지만 그린다(2026-12-15 — 반투명 고층이 도로 위에 띠처럼 겹쳤다).</summary>
+        public const float CutAwayMeters = 2.5f;
 
         private const int BatchSize = 1023;
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -335,9 +337,18 @@ namespace Bushfire.Render
                     int lod = pixels < detailCutoff ? 2 : MeshyLibrary.LodFor(model, pixels);
                     bool fade = faded.Contains(b.Id);
                     int tint = Mathf.FloorToInt(Hash01(b.Id, 2) * 3f) % 3;
-                    Material material = ModelMaterial(model, lod, DarkStepOf(b, config), fade, b.Id == HighlightId, tint);
-                    if (fade) fadedBatcher.Add(model, lod, placement, material);
-                    else if (lod == 0)
+                    if (fade)
+                    {
+                        // 잘라 보이기 — 낮은 상자(단계 2)로. 반투명이 아니라 도로 · 장비 위에 아무것도 안 겹친다.
+                        float tall = model.sizeMeters.y * placement.GetColumn(1).magnitude;
+                        Matrix4x4 low = placement * Matrix4x4.Scale(new Vector3(1f, Mathf.Min(1f, CutAwayMeters / Mathf.Max(.1f, tall)), 1f));
+                        modelBatcher.Add(model, 2, low, ModelMaterial(model, 2, DarkStepOf(b, config), false, b.Id == HighlightId, 2));
+                        DrawnBuildings++;
+                        DrawnModels++;
+                        continue;
+                    }
+                    Material material = ModelMaterial(model, lod, DarkStepOf(b, config), false, b.Id == HighlightId, tint);
+                    if (lod == 0)
                     {
                         // 원본(면 1~2만)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).
                         detailBatcher.Add(model, 0, placement, material);
@@ -350,8 +361,9 @@ namespace Bushfire.Render
                 }
                 int meshIndex = b.State == BuildingState.Collapsed ? 3 : (int)b.Height;
                 Mesh mesh = meshes[meshIndex] ?? meshes[0];
-                Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), HeightMeters(b, config), cell, mesh.bounds);
-                int key = ((((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkStepOf(b, config)) * 2 + (faded.Contains(b.Id) ? 1 : 0)) * 2 +
+                float boxHeight = faded.Contains(b.Id) ? Mathf.Min(CutAwayMeters, HeightMeters(b, config)) : HeightMeters(b, config);
+                Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), boxHeight, cell, mesh.bounds);
+                int key = ((((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkStepOf(b, config)) * 2) * 2 +
                           (b.Id == HighlightId ? 1 : 0);
                 if (!batches.TryGetValue(key, out List<Matrix4x4> list)) batches.Add(key, list = new List<Matrix4x4>());
                 if (list.Count == 0) batchKeys.Add(key);

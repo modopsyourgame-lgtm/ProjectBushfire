@@ -1,0 +1,140 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Bushfire.Game;
+using Bushfire.Render;
+using Bushfire.Sim;
+using Bushfire.Units;
+using UnityEngine;
+
+namespace Bushfire
+{
+    public partial class FireSimRunner
+    {
+        /// <summary>
+        /// 도시 풍경(B2 · 2026-12-15) 확인용 캡처 · 화면 검사 — <c>-m1selftest city-look</c>. 1920×1080.
+        /// 찍는 자리는 <b>지도 데이터에서 계산</b>한다(같은 시드면 고치기 전후가 같은 자리) — 곡선 교차로 · 십자 교차로 · 강과 다리 ·
+        /// 강둑 · 공원 풀밭 · 숲 가장자리 · 도심 · 선택한 소방차 · 걷는 대원과 보행자 · 겨울.
+        /// </summary>
+        private IEnumerator VerifyCityLook(Action<bool, string> check)
+        {
+            ignoreCursorOcclusion = true;
+            StartNewGame();
+            SetSituationTipsDisabled(true);
+            CityLayout city = session.City;
+            BuildingFires fires = session.Buildings;
+            check(fires != null && city != null && city.GeneratorVersion >= 2, "새 게임 = 도시 생성기 v2");
+            if (fires == null || city == null || city.GeneratorVersion < 2) yield break;
+            fires.ScheduleFirstFire(-1f);
+            fires.RandomFiresEnabled = false;
+            paused = false;
+            timeScaleIndex = 0;
+
+            CityLookSpots spots = FindCityLookSpots(city);
+            check(spots.Valid, $"찍을 자리 — {spots}");
+            if (!spots.Valid) yield break;
+
+            IEnumerator Shot(string name, Vector2Int at, float zoom, float settle = 1.5f)
+            {
+                zoomVisibleCells = zoom;
+                CenterCameraOn(at);
+                yield return new WaitForSecondsRealtime(settle);
+                yield return CaptureM3Frame(name, check);
+            }
+
+            yield return Shot("look-curve-junction", spots.CurveJunction, 7f);
+            yield return Shot("look-cross-junction", spots.CrossJunction, 7f, 4f);
+            yield return Shot("look-bridge-river", spots.Bridge, 18f);
+            yield return Shot("look-riverbank", spots.Riverbank, 6f);
+            yield return Shot("look-park", spots.Park, 6f);
+            yield return Shot("look-park-wind", spots.Park, 6f, .6f);
+            yield return Shot("look-forest-edge", spots.ForestEdge, 14f);
+            yield return Shot("look-downtown", Vector2Int.FloorToInt(city.Center), 36f, 2f);
+            yield return Shot("look-whole", new Vector2Int(grid.Width / 2, grid.Height / 2), 220f, 2f);
+
+            // 선택한 소방차 — 본부에서 조금 나와 세운 뒤 고른다.
+            Vector2Int hq = unitManager.Station.Cell;
+            FireTruck truck = unitManager.Trucks.First(t => !t.Lost);
+            unitManager.SelectOnly(truck);
+            OrderGroundPoint(hq + new Vector2Int(-3, 0), useRoads: true);
+            for (int i = 0; i < 900 && truck.IsStored; i++) TickOnce(config.TickInterval);
+            for (int i = 0; i < 200; i++) TickOnce(config.TickInterval);   // 지점까지 간다
+            unitManager.SelectOnly(truck);
+            yield return Shot("look-selected-truck", Vector2Int.FloorToInt(truck.Position), 6f);
+
+            // 걷는 대원과 보행자 — 교차로 옆에서 대원이 길을 따라 걷는다.
+            CrewSquad crew = unitManager.Crews[0];
+            Vector2Int walkFrom = spots.CrossJunction + new Vector2Int(-3, -1);
+            crew.Position = (Vector2)walkFrom + new Vector2(.5f, .5f);
+            crew.PreviousPosition = crew.Position;
+            unitManager.SelectOnly(null);
+            crew.OrderMove(spots.CrossJunction + new Vector2Int(4, -1));
+            paused = false;
+            yield return Shot("look-people", spots.CrossJunction + new Vector2Int(-1, -1), 5f, 2f);
+            paused = true;
+
+            // 겨울 눈
+            ClearIncidentMessages();
+            mission.Season.ImportState(Season.Fire, 2, config.SummerGameMinutes);
+            bool winter = TickOnce(config.TickInterval) == CalendarStep.EnterOffSeason && InWinter;
+            check(winter, "겨울 진입");
+            paused = false;
+            yield return Shot("look-winter", spots.Park, 30f, 2.5f);
+            paused = true;
+        }
+
+        /// <summary>찍을 자리 — 도시 데이터에서 계산한다(같은 지도 = 같은 자리).</summary>
+        private struct CityLookSpots
+        {
+            public bool Valid;
+            public Vector2Int CurveJunction, CrossJunction, Bridge, Riverbank, Park, ForestEdge;
+            public override string ToString() =>
+                $"곡선 교차로 {CurveJunction} · 십자 {CrossJunction} · 다리 {Bridge} · 강둑 {Riverbank} · 공원 {Park} · 숲 가장자리 {ForestEdge}";
+        }
+
+        private CityLookSpots FindCityLookSpots(CityLayout city)
+        {
+            var spots = new CityLookSpots();
+            Vector2Int center = Vector2Int.FloorToInt(city.Center);
+
+            // 도로 줄에서 꺾이는 칸 — 앞 방향과 뒤 방향이 다른 칸.
+            var corners = new List<Vector2Int>();
+            foreach (RoadLine line in city.Roads)
+                for (int i = 1; i < line.Cells.Count - 1; i++)
+                    if (line.Cells[i] - line.Cells[i - 1] != line.Cells[i + 1] - line.Cells[i]) corners.Add(line.Cells[i]);
+            int CornersNear(Vector2Int c, int r) => corners.Count(k => Mathf.Abs(k.x - c.x) <= r && Mathf.Abs(k.y - c.y) <= r);
+            var junctions = city.Intersections.Where(i => (i.Cell - center).sqrMagnitude < city.Radius * city.Radius).ToList();
+            if (junctions.Count == 0) return spots;
+            // 곡선 교차로 = 본부에서 가까우면서 꺾임이 가장 많은 신호 교차로.
+            spots.CurveJunction = junctions.OrderByDescending(i => CornersNear(i.Cell, 3) * 1000 + (i.Signal ? 500 : 0) - (i.Cell - center).magnitude)
+                .First().Cell;
+            // 십자 = 네 팔 · 신호 · 꺾임 없음 · 본부에서 가장 가까움.
+            spots.CrossJunction = junctions.Where(i => i.Signal && i.Arms == 15 && CornersNear(i.Cell, 4) == 0)
+                .OrderBy(i => (i.Cell - center).sqrMagnitude).Select(i => i.Cell).DefaultIfEmpty(junctions[0].Cell).First();
+
+            var cells = Enumerable.Range(0, grid.Width * grid.Height).Select(i => new Vector2Int(i % grid.Width, i / grid.Width)).ToList();
+            spots.Bridge = cells.Where(c => city.IsBridge(c.x, c.y)).OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(center).First();
+            bool Land(int x, int y) => grid.InBounds(x, y) && !grid.IsWater(x, y) && !grid.IsRoad(x, y);
+            spots.Riverbank = cells.Where(c => grid.IsWater(c.x, c.y) && (c - center).sqrMagnitude > 100 &&
+                    (Land(c.x + 1, c.y) || Land(c.x - 1, c.y)) && (Land(c.x, c.y + 1) || Land(c.x, c.y - 1)))
+                .OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(spots.Bridge).First();
+            int ParkAround(Vector2Int c)
+            {
+                int n = 0;
+                for (int dy = -2; dy <= 2; dy++)
+                    for (int dx = -2; dx <= 2; dx++)
+                        if (grid.InBounds(c.x + dx, c.y + dy) && city.GroundAt(c.x + dx, c.y + dy) == CityGround.Park) n++;
+                return n;
+            }
+            spots.Park = cells.Where(c => city.GroundAt(c.x, c.y) == CityGround.Park)
+                .OrderByDescending(c => ParkAround(c) * 1000 - (c - center).magnitude).DefaultIfEmpty(center).First();
+            bool Forest(int x, int y) => grid.InBounds(x, y) && grid.GetCell(x, y).fuel == config.ForestFuel;
+            spots.ForestEdge = cells.Where(c => !grid.InCityCell(c.x, c.y) && Forest(c.x, c.y) && !Forest(c.x + 3, c.y) &&
+                    Forest(c.x - 1, c.y) && Forest(c.x, c.y + 1))
+                .OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(center).First();
+            spots.Valid = true;
+            return spots;
+        }
+    }
+}
