@@ -444,7 +444,7 @@ namespace Bushfire
 
         private void DrawSettings(Vector2 view)
         {
-            const float width = 600f, height = 650f;
+            const float width = 600f, height = 724f;
             UserSettings settings = UserSettings.Current;
             GUILayout.BeginArea(Centered(view, width, height), GUI.skin.box);
 
@@ -477,6 +477,15 @@ namespace Bushfire
             {
                 settings.fullscreen = screen == 0;
                 settings.Apply();
+                settingsDirty = true;
+            }
+
+            GUILayout.Space(8f);
+            GUILayout.Label("그래픽 품질   (풀 · 그림자 · 그늘 · 나무 거리 · 물 반사)", shLabel);
+            int quality = GUILayout.Toolbar(settings.graphicsQuality, Bushfire.Render.GraphicsLevel.Names, shButton, GUILayout.Height(40f));
+            if (quality != settings.graphicsQuality)
+            {
+                settings.graphicsQuality = quality;
                 settingsDirty = true;
             }
 

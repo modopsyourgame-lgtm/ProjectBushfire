@@ -68,6 +68,8 @@ namespace Bushfire.Render
         private Matrix4x4 treeWorldFor;
         private readonly MaterialPropertyBlock treeSnow = new();
         private Color treeSnowColor = new(1f, 1f, 1f, 0f);
+        /// <summary>가로수가 그림자를 드리우는가(그래픽 품질).</summary>
+        public bool TreeShadows { get; set; } = true;
 
         /// <summary>가로수 · 공원 나무 수관의 눈(겨울).</summary>
         public void SetWinterCanopy(float amount, Color snowColor)
@@ -419,7 +421,7 @@ namespace Bushfire.Render
                 var parameters = new RenderParams(species.model)
                 {
                     camera = camera, layer = layer, receiveShadows = true, matProps = treeSnow,
-                    shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On,
+                    shadowCastingMode = TreeShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off,
                     worldBounds = new Bounds(toWorld.MultiplyPoint3x4(Vector3.zero), Vector3.one * 20000f),
                 };
                 RenderParams card = parameters;

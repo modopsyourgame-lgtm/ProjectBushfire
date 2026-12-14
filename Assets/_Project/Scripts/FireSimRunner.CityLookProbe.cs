@@ -197,6 +197,27 @@ namespace Bushfire
             yield return new WaitForSecondsRealtime(.5f);
             check(paused && Mathf.Approximately(flowAtPause, river.FlowTime), "⑧ 일시정지 중 강 흐름이 멈춘다");
 
+            // ⑨ 그래픽 품질 — 세 단계가 저장되고 그림에 걸린다.
+            var settings = UserSettings.Current;
+            var applied = new List<string>();
+            foreach (int level in new[] { 0, 2, 1 })
+            {
+                settings.graphicsQuality = level;
+                bool saved = UserSettings.Save() && UserSettings.Load().graphicsQuality == level;
+                settings = UserSettings.Current;
+                paused = false;
+                yield return Shot($"look-quality-{level}", spots.ForestEdge, 8f, 2.5f);
+                paused = true;
+                var want = GraphicsLevel.For(level);
+                var day = gridRenderer.Day;
+                bool ok = saved && gridRenderer.Quality == level && gridRenderer.GrassDistances == want.Grass &&
+                          Mathf.Approximately(TreeModels.ImpostorDistance, want.TreeImpostor) && trees.CastShadows == want.TreeShadows &&
+                          day.AmbientOcclusion == want.AmbientOcclusion && day.Bloom == want.Bloom && day.ShadowCascades == want.ShadowCascades;
+                check(ok, $"⑨ 품질 「{GraphicsLevel.Names[level]}」 저장 · 적용 — 풀 {gridRenderer.GrassDistances.y:F0}m · 임포스터 {TreeModels.ImpostorDistance:F0}m · " +
+                          $"그림자 {day.ShadowDistance:F0}m · SSAO {(day.AmbientOcclusion ? "켬" : "끔")} · 풀 포기 {gridRenderer.Grass.DrawnBlades:N0}");
+                applied.Add($"{level}:{gridRenderer.Grass.DrawnBlades}");
+            }
+
             // 겨울 눈
             ClearIncidentMessages();
             mission.Season.ImportState(Season.Fire, 2, config.SummerGameMinutes);

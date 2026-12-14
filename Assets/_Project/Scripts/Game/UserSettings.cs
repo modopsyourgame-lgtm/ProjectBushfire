@@ -52,6 +52,9 @@ namespace Bushfire.Game
         /// </summary>
         public int uiScaleIndex = UiScaleIndexDefault;
         public const int UiScaleIndexDefault = 1;
+        /// <summary>그래픽 품질 — 0 낮음 · 1 보통 · 2 높음(B2). 단계별 값은 <c>Render.GraphicsLevel</c>. 옛 파일에 없으면 보통.</summary>
+        public int graphicsQuality = GraphicsQualityDefault;
+        public const int GraphicsQualityDefault = 1;
         public bool disableTips;
         public int seenTipMask;
 
@@ -141,6 +144,7 @@ namespace Bushfire.Game
             winterTutorialStep = Mathf.Clamp(winterTutorialStep, 0, 10);
             seenTipMask &= 0xff;   // 상황 팁 8개(2026-12-12 건물 불 팁 추가)
             uiScaleIndex = Mathf.Clamp(uiScaleIndex, 0, 2);
+            graphicsQuality = Mathf.Clamp(graphicsQuality, 0, 2);
             windowedWidth = Mathf.Clamp(windowedWidth, 640, 7680);
             windowedHeight = Mathf.Clamp(windowedHeight, 360, 4320);
         }

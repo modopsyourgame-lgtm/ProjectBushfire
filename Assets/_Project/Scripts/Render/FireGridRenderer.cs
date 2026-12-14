@@ -839,6 +839,31 @@ namespace Bushfire.Render
         private readonly DayLook dayLook = new();
         internal DayLook Day => dayLook;
 
+        private int quality = GraphicsLevel.Default;
+        private bool waterReflections = true;
+
+        /// <summary>그래픽 품질(설정) — 값은 <see cref="GraphicsLevel"/>. 같은 값이면 아무것도 안 한다.</summary>
+        public int Quality
+        {
+            get => quality;
+            set
+            {
+                if (value == quality) return;
+                quality = value;
+                GraphicsLevel level = GraphicsLevel.For(value);
+                GrassDistances = level.Grass;
+                TreeModels.ImpostorDistance = level.TreeImpostor;
+                trees.CastShadows = level.TreeShadows;
+                cityStreets.TreeShadows = level.TreeShadows;
+                waterReflections = level.WaterReflections;
+                dayLook.Bloom = level.Bloom;
+                dayLook.AmbientOcclusion = level.AmbientOcclusion;
+                dayLook.ShadowReach = level.ShadowReach;
+                dayLook.ShadowCascades = level.ShadowCascades;
+                dayLook.Antialiasing = level.Antialiasing;
+            }
+        }
+
         /// <summary>맑은 낮 — 화면 세로 셀 수에서 카메라와 화면 가운데의 거리를 낸다.</summary>
         private void ApplyDayLook()
         {
@@ -852,7 +877,7 @@ namespace Bushfire.Render
             if (grid == null || simConfig == null || AnalysisMode) return;
             river.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid,
                          grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null);
-            river.Draw(ViewCamera, gameObject.layer, transform, AnimationTime, WinterBlend, true);
+            river.Draw(ViewCamera, gameObject.layer, transform, AnimationTime, WinterBlend, waterReflections);
         }
         internal CityTraffic CityTrafficVisuals { get; } = new();
         internal CityStreets CityStreetVisuals => cityStreets;

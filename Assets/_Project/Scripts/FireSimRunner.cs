@@ -427,6 +427,7 @@ namespace Bushfire
             float height = FramingHeight(pitch);
             Vector3 position = CameraPositionFor(cameraFocus, height, HorizontalSetback(height, pitch));
             gridRenderer.ViewZoomCells = zoomVisibleCells;
+            gridRenderer.Quality = Bushfire.Game.UserSettings.Current.graphicsQuality;
             UpdateUnitIconVisibility(zoomVisibleCells);
             viewCamera.orthographic = false;
             viewCamera.fieldOfView = config.CameraFieldOfView;
