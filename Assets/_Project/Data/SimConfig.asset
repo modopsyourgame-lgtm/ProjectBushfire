@@ -363,3 +363,7 @@ MonoBehaviour:
   cityIndirectRangeCells: 3
   buildingStandSpacingCells: 1
   cityHydrantClickRadiusCells: 0.75
+  vehicleAccelSeconds: 0.3
+  vehicleCornerRadiusCells: 0.45
+  vehicleCornerSpeedFraction: 0.55
+  cityLaneOffsetCells: 0.25

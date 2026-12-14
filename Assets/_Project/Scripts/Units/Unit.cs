@@ -33,6 +33,9 @@ namespace Bushfire.Units
         /// <summary>격자 좌표. (0,0)이 왼쪽 아래 셀의 중심.</summary>
         public Vector2 Position;
 
+        /// <summary>직전 틱이 시작할 때의 자리(2026-12-14) — 그리기가 틱 사이를 메운다(시뮬은 안 읽는다).</summary>
+        public Vector2 PreviousPosition;
+
         public string Name { get; protected set; }
 
         /// <summary>HUD에 그대로 찍히는 현재 작업 설명.</summary>

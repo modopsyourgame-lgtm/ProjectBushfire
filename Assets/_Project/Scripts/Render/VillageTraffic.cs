@@ -38,8 +38,11 @@ namespace Bushfire.Render
         {
             public bool Active, Drawn;
             public Vector2Int From, To;
+            // 차만(2026-12-14) — 지나온 칸 · 다음 칸을 미리 알아 모퉁이를 곡선으로 돈다. Ramp = 출발 가속(0 → 1).
+            public Vector2Int Back, Next;
+            public bool HasNext;
             public Vector2 Position, LaneOffset;
-            public float Progress, Yaw, Speed, Stride;
+            public float Progress, Yaw, Speed, Stride, Ramp;
         }
 
         internal readonly struct Sample
@@ -124,21 +127,38 @@ namespace Bushfire.Render
                         continue;
                     }
 
-                    actor.Progress = Mathf.MoveTowards(actor.Progress, 1f, actor.Speed * dt);
+                    if (isCar) actor.Ramp = Mathf.MoveTowards(actor.Ramp, 1f, dt / CarRampSeconds);
+                    actor.Progress = Mathf.MoveTowards(actor.Progress, 1f, actor.Speed * (isCar ? actor.Ramp : 1f) * dt);
                     if (actor.Progress >= 1f)
                     {
                         Vector2Int previous = actor.From;
-                        actor.From = actor.To;
-                        if (!ChooseNext(actor.From, previous, isCar, out actor.To))
+                        if (isCar)
                         {
-                            actor.Active = false;
-                            continue;
+                            if (!actor.HasNext)
+                            {
+                                actor.Active = false;
+                                continue;
+                            }
+                            actor.Back = actor.From;
+                            actor.From = actor.To;
+                            actor.To = actor.Next;
+                            actor.HasNext = ChooseNext(actor.To, actor.From, true, out actor.Next);
+                        }
+                        else
+                        {
+                            actor.From = actor.To;
+                            if (!ChooseNext(actor.From, previous, isCar, out actor.To))
+                            {
+                                actor.Active = false;
+                                continue;
+                            }
                         }
                         actor.Progress = 0f;
                     }
 
                     Vector2 direction = actor.To - actor.From;
                     Vector2 center = Vector2.Lerp(Center(actor.From), Center(actor.To), actor.Progress);
+                    if (isCar) center = CornerPoint(actor, out direction);
                     Vector2 lane = isCar ? RoadLanes.Offset(grid, config, center, direction) : Vector2.zero;
                     actor.LaneOffset = Vector2.MoveTowards(actor.LaneOffset, lane, 2.4f * dt);
                     actor.Position = center + actor.LaneOffset;
@@ -280,11 +300,17 @@ namespace Bushfire.Render
                     if (!IsSafe(start) || HasSpawnNeighbor(population, start) ||
                         !ChooseNext(start, start, isCar, out Vector2Int next)) continue;
                     Vector2 direction = next - start;
+                    bool hasNext = false;
+                    Vector2Int after = default;
+                    if (isCar) hasNext = ChooseNext(next, start, true, out after);
                     population[i] = new Actor
                     {
                         Active = true,
                         From = start,
                         To = next,
+                        Back = start - (next - start),
+                        Next = after,
+                        HasNext = hasNext,
                         Position = Center(start),
                         Yaw = Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg,
                         Speed = isCar ? Range(.42f, .68f) : Range(.07f, .12f),
@@ -294,6 +320,38 @@ namespace Bushfire.Render
                     break;
                 }
             }
+        }
+
+        /// <summary>차가 서 있다가 제 속도에 닿는 시간(실시간 초 · 그리기만).</summary>
+        private const float CarRampSeconds = 1f;
+
+        /// <summary>
+        /// 차의 자리 — 칸 중심을 꺾어 잇지 않고 모퉁이를 이차 곡선으로 돈다(2026-12-14). 앞 절반은 From 모퉁이(지나온 칸 → From → To),
+        /// 뒤 절반은 To 모퉁이(From → To → 다음 칸)의 곡선이다. 곧은 길이면 곡선이 직선이 되고 칸 경계에서 이어진다.
+        /// </summary>
+        private static Vector2 CornerPoint(in Actor actor, out Vector2 direction)
+        {
+            Vector2Int next = actor.HasNext ? actor.Next : actor.To + (actor.To - actor.From);
+            Vector2 p0, c, p2;
+            float t;
+            if (actor.Progress < .5f)
+            {
+                p0 = (Center(actor.Back) + Center(actor.From)) * .5f;
+                c = Center(actor.From);
+                p2 = (Center(actor.From) + Center(actor.To)) * .5f;
+                t = .5f + actor.Progress;
+            }
+            else
+            {
+                p0 = (Center(actor.From) + Center(actor.To)) * .5f;
+                c = Center(actor.To);
+                p2 = (Center(actor.To) + Center(next)) * .5f;
+                t = actor.Progress - .5f;
+            }
+            float u = 1f - t;
+            direction = 2f * u * (c - p0) + 2f * t * (p2 - c);
+            if (direction.sqrMagnitude < 1e-8f) direction = actor.To - actor.From;
+            return u * u * p0 + 2f * u * t * c + t * t * p2;
         }
 
         private bool ChooseNext(Vector2Int from, Vector2Int previous, bool isCar, out Vector2Int next)

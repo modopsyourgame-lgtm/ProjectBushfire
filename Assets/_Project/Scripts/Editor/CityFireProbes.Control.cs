@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -286,6 +287,175 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, Vector2.Distance(o1, outside) < .06f || !grid.InBounds((int)outside.x, (int)outside.y),
                 $"도시 밖 ({outside.x:F2},{outside.y:F2}) → ({o1.x:F3},{o1.y:F3})(찍은 점까지 {Vector2.Distance(o1, outside):F3}칸 · {t5}틱)");
             return ok;
+        }
+
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Smooth Driving")]
+        public static void RunSmoothDriving() => Run("부드러운 이동", CheckSmoothDriving);
+
+        private static bool CheckSmoothDriving(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            bool ok = true;
+            float dt = config.TickInterval;
+            using var session = new GameSession(config, catalog, 2024, cityFires: true);
+            session.Grid.Quiet = true;
+            FireGrid grid = session.Grid;
+            session.Buildings.ScheduleFirstFire(-1f);
+            UnitManager units = session.Units;
+            FireTruck truck = units.Trucks[0];
+            units.SelectOnly(truck);
+
+            // 모퉁이가 있는 길 — 도시 안 도로 칸 둘(가로 · 세로로 다 떨어진).
+            Vector2Int a = FindRoad(grid, (Vector2)session.City.Center + new Vector2(-14f, -10f));
+            Vector2Int b = FindRoad(grid, (Vector2)session.City.Center + new Vector2(12f, 13f), a);
+            truck.TeleportForTest((Vector2)a + Vector2.one * .5f);
+            truck.SetAnchorForTest(truck.Position);
+            Vector2 goal = (Vector2)b + new Vector2(.62f, .38f);
+            units.CommandAt(grid, b, useRoads: true, out _, goal);
+            var route = new List<Vector2Int>(truck.Path);
+            float oldSeconds = OldRouteSeconds(grid, config, truck.Position, route, goal);
+
+            var speeds = new List<float>();
+            var samples = new List<Vector2>();
+            int ticks = 0;
+            float topSeen = 0f;
+            for (; ticks < 4000; ticks++)
+            {
+                session.Advance(dt);
+                for (int k = 1; k <= 10; k++)
+                    if (truck.TryInterpolateDrive(k / 10f, out Vector2 p)) samples.Add(p);
+                speeds.Add(truck.DriveSpeed);
+                topSeen = Mathf.Max(topSeen, truck.DriveSpeed);
+                if (ticks > 2 && truck.Activity != TruckActivity.Moving) break;
+            }
+            float newSeconds = (ticks + 1) * dt;
+            float roadTop = config.TruckSpeedCellsPerSecond * config.RoadSpeedMultiplier;
+
+            // 가속 — 첫 틱은 최고 속도의 일부만. 감속 — 마지막 몇 틱은 줄어든다. 정확히 선다.
+            ok &= Expect(report, speeds.Count > 4 && speeds[0] <= roadTop * .35f && speeds[1] > speeds[0],
+                $"가속 — 첫 틱 {speeds[0]:F1} · 둘째 {speeds[1]:F1} · 셋째 {speeds[2]:F1}칸/초(최고 {roadTop:F1} · 본 최고 {topSeen:F1})");
+            int n = speeds.Count;
+            ok &= Expect(report, n > 4 && speeds[n - 3] < topSeen && speeds[n - 2] <= speeds[n - 3] + 1e-3f,
+                $"감속 — 끝 세 틱 {speeds[n - 4]:F1} → {speeds[n - 3]:F1} → {speeds[n - 2]:F1} → {speeds[n - 1]:F1}");
+            ok &= Expect(report, Vector2.Distance(truck.Position, goal) < 1e-3f,
+                $"찍은 점에 정확히 선다 — ({truck.Position.x:F3},{truck.Position.y:F3}) 대 ({goal.x:F3},{goal.y:F3})");
+
+            // 모퉁이 — 틱 사이 그리기 자리를 이어 본 진행 방향이 한 번에 크게 꺾이지 않는다(옛 칸 따라가기는 90도로 꺾였다).
+            float maxTurn = 0f, maxStep = 0f;
+            int turns = 0;
+            for (int i = 2; i < samples.Count; i++)
+            {
+                Vector2 d1 = samples[i - 1] - samples[i - 2], d2 = samples[i] - samples[i - 1];
+                maxStep = Mathf.Max(maxStep, d2.magnitude);
+                if (d1.sqrMagnitude < 1e-6f || d2.sqrMagnitude < 1e-6f) continue;
+                float angle = Vector2.Angle(d1, d2);
+                maxTurn = Mathf.Max(maxTurn, angle);
+                if (angle > 1f) turns++;
+            }
+            int corners = 0;
+            for (int i = 2; i < route.Count; i++)
+                if (route[i] - route[i - 1] != route[i - 1] - route[i - 2]) corners++;
+            ok &= Expect(report, corners > 0 && maxTurn <= 35f && samples.Count > 20,
+                $"길 꺾임 {corners}곳 — 그리기 표본 {samples.Count}개 사이 진행 방향 최대 변화 {maxTurn:F1}°(≤ 35°) · 표본 간 최대 {maxStep:F2}칸");
+
+            // 차선 — 도시 지도는 오른쪽, 숲 지도는 옛 왼쪽.
+            Vector2Int straight = FindStraightRoad(grid, session.City.Center);
+            Vector2 cityLane = Bushfire.Render.RoadLanes.Offset(grid, config, (Vector2)straight + Vector2.one * .5f, Vector2.right);
+            using (var forest = new GameSession(config, catalog, 7))
+            {
+                Vector2Int forestRoad = FindStraightRoad(forest.Grid, new Vector2(forest.Grid.Width * .5f, forest.Grid.Height * .5f), 100);
+                Vector2 forestLane = Bushfire.Render.RoadLanes.Offset(forest.Grid, config, (Vector2)forestRoad + Vector2.one * .5f, Vector2.right);
+                ok &= Expect(report, cityLane.y < -.01f && Mathf.Abs(cityLane.y) <= config.CityLaneOffsetCells + 1e-4f && forestLane.y > .01f,
+                    $"차선 — 도시 동쪽으로 달리면 ({cityLane.x:F2},{cityLane.y:F2}) = 오른쪽 {Mathf.Abs(cityLane.y):F2}칸 · 숲 지도 ({forestLane.x:F2},{forestLane.y:F2}) = 옛 왼쪽");
+            }
+
+            // 도착 시간 — 최고 속도는 그대로, 가감속 · 모퉁이 감속만큼 늦다.
+            report.AppendLine($"  · 도착 시간 — 옛 칸 따라가기 {oldSeconds:F2}시뮬초 · 새 이동 {newSeconds:F2}시뮬초({(newSeconds / Mathf.Max(.01f, oldSeconds) - 1f) * 100f:+0;-0}%) · 경로 {route.Count}칸");
+            var diffs = new List<float>();
+            for (int trip = 0; trip < 8; trip++)
+            {
+                Vector2Int from = FindRoad(grid, (Vector2)session.City.Center + new Vector2(-20f + trip * 5f, -18f + trip * 3f));
+                Vector2Int to = FindRoad(grid, (Vector2)session.City.Center + new Vector2(18f - trip * 4f, 16f - trip * 5f), from);
+                truck.TeleportForTest((Vector2)from + Vector2.one * .5f);
+                truck.SetAnchorForTest(truck.Position);
+                for (int w = 0; w < 3; w++) session.Advance(dt);
+                Vector2 target = (Vector2)to + Vector2.one * .5f;
+                units.CommandAt(grid, to, useRoads: true, out _, target);
+                float old = OldRouteSeconds(grid, config, truck.Position, truck.Path, target);
+                int t = 0;
+                for (; t < 4000; t++)
+                {
+                    session.Advance(dt);
+                    if (t > 2 && truck.Activity != TruckActivity.Moving) break;
+                }
+                if (old > .5f) diffs.Add((t + 1) * dt / old - 1f);
+            }
+            diffs.Sort();
+            if (diffs.Count > 0)
+                report.AppendLine($"  · 도착 시간 차 {diffs.Count}구간 — 최소 {diffs[0] * 100f:+0;-0}% · 중앙 {diffs[diffs.Count / 2] * 100f:+0;-0}% · 최대 {diffs[diffs.Count - 1] * 100f:+0;-0}%");
+            return ok;
+        }
+
+        /// <summary>옛 칸 따라가기의 도착 시간 — 칸 중심을 잇는 꺾은선을 진입 칸의 도로 배율로(가감속 없음 · Probe Route Timing의 항등식).</summary>
+        private static float OldRouteSeconds(FireGrid grid, SimConfig config, Vector2 start, IReadOnlyList<Vector2Int> route, Vector2 goal)
+        {
+            float seconds = 0f, speed = config.TruckSpeedCellsPerSecond;
+            Vector2 at = start;
+            Vector2Int startCell = Vector2Int.FloorToInt(start), goalCell = Vector2Int.FloorToInt(goal);
+            foreach (Vector2Int c in route)
+            {
+                if (c == startCell && at == start) continue;
+                if (c == goalCell) break;
+                Vector2 next = (Vector2)c + Vector2.one * .5f;
+                seconds += Vector2.Distance(at, next) / (speed * Mathf.Max(1f, grid.VehicleSpeedMultiplierAt(c.x, c.y)));
+                at = next;
+            }
+            seconds += Vector2.Distance(at, goal) / (speed * Mathf.Max(1f, grid.VehicleSpeedMultiplierAt(goalCell.x, goalCell.y)));
+            return seconds;
+        }
+
+        private static Vector2Int FindStraightRoad(FireGrid grid, Vector2 near, int radius = 40)
+        {
+            Vector2Int c = Vector2Int.FloorToInt(near);
+            for (int r = 0; r < radius; r++)
+                for (int y = c.y - r; y <= c.y + r; y++)
+                    for (int x = c.x - r; x <= c.x + r; x++)
+                        if (grid.IsRoad(x, y) && grid.IsRoad(x - 1, y) && grid.IsRoad(x + 1, y) && grid.IsRoad(x - 2, y) && grid.IsRoad(x + 2, y) &&
+                            !grid.IsRoad(x, y + 1) && !grid.IsRoad(x, y - 1)) return new Vector2Int(x, y);
+            return c;
+        }
+
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe City Control Determinism")]
+        public static void RunControlDeterminism() => Run("도시 조작 결정론", CheckControlDeterminism);
+
+        private static bool CheckControlDeterminism(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            string Play()
+            {
+                using var session = new GameSession(config, catalog, 2024, cityFires: true);
+                session.Grid.Quiet = true;
+                FireGrid grid = session.Grid;
+                UnitManager units = session.Units;
+                float dt = config.TickInterval;
+                Building target = session.Buildings.All.Where(b => b.CanIgnite && Vector2.Distance(b.Center, units.Station.Cell) is > 20f and < 40f)
+                    .OrderBy(b => b.Id).First();
+                session.Buildings.IgniteForTest(target);
+                var trucks = units.Trucks.Take(3).ToList();
+                units.SelectInBox(u => trucks.Contains(u as FireTruck));
+                units.CommandAt(grid, target.Footprint.position, useRoads: true);   // 건물을 찍는다 — 나눠 서기 · 매끈한 이동 · 시야 · 사거리
+                for (int i = 0; i < 600; i++) session.Advance(dt);
+                units.SelectOnly(units.Trucks[0]);
+                Vector2 exact = (Vector2)FindRoad(grid, units.Trucks[0].Position + new Vector2(0f, 6f)) + new Vector2(.31f, .77f);
+                units.CommandAt(grid, Vector2Int.FloorToInt(exact), useRoads: true, out _, exact);
+                for (int i = 0; i < 600; i++) session.Advance(dt);
+                var sb = new StringBuilder();
+                foreach (FireTruck t in units.Trucks) sb.Append(BitConverter.SingleToInt32Bits(t.Position.x)).Append(',').Append(BitConverter.SingleToInt32Bits(t.Position.y)).Append(';').Append(t.Water).Append('|');
+                sb.Append(target.Intensity.ToString("R")).Append('|').Append(session.Buildings.All.Count(b => b.IsBurning));
+                return sb.ToString();
+            }
+            string first = Play(), second = Play();
+            return Expect(report, first == second, $"같은 입력 두 번 — 장비 자리 · 물 · 불 세기가 비트까지 같다({first.Length}자 · {(first == second ? "같음" : "다름")})");
         }
 
         private static Vector2Int FindRoad(FireGrid grid, Vector2 near, Vector2Int? not = null)

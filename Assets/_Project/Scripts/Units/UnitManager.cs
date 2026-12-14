@@ -231,6 +231,7 @@ namespace Bushfire.Units
             if (planHoldSeconds > 0f) PlanHoldActiveTicks++;
 
             SampleCrewExposure();
+            foreach (Unit unit in units) unit.PreviousPosition = unit.Position;
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
             if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
         }

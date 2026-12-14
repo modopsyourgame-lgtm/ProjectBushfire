@@ -219,6 +219,12 @@ namespace Bushfire.Render
 
         // 유닛 몸통. 지상·항공을 통틀어 유닛 전부가 여기서 3D로 그려진다.
         private readonly UnitModels unitModels = new();
+
+        /// <summary>지상 장비 틱 사이 보간 비율(게임 러너가 매 프레임 넣는다 · 음수면 끔). <see cref="UnitModels.InterpolationAlpha"/>.</summary>
+        public float UnitInterpolationAlpha { get => unitModels.InterpolationAlpha; set => unitModels.InterpolationAlpha = value; }
+
+        /// <summary>그리기용 지상 자리(보간 · 차선 전). 진단용.</summary>
+        public Vector2 InterpolatedPosition(Unit unit) => unitModels.InterpolatedPosition(unit);
         private readonly VillageFacilityModels villageFacilityModels = new();
         internal IReadOnlyList<VillageFacility> VillageFacilities { get; set; }
         internal VillageFacility? VillageFacilityPreview { get; set; }

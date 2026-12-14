@@ -20,6 +20,8 @@ namespace Bushfire
             if (selfTestMode != null && selfTestMode != "city-control") return;
             float rate = ShellBlocksGame || paused ? 0f : Mathf.Min(CurrentTimeScale, config.VisualAnimationMaxRate);
             gridRenderer.AdvanceAnimationClock(Time.unscaledDeltaTime * rate);
+            // 지상 장비는 틱(0.1시뮬초) 사이를 메워 그린다 — 도시 지도에서만(2026-12-14). 밀린 시뮬 시간 ÷ 틱 = 이번 틱 안에서 간 비율.
+            gridRenderer.UnitInterpolationAlpha = grid != null && grid.CityControls ? Mathf.Clamp01(accumulator / config.TickInterval) : -1f;
         }
 
         // ── 물 공급원 표시(2026-12-14 두 번째 정리) ─────────────────────────────

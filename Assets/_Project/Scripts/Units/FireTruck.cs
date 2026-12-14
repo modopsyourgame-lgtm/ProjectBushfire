@@ -44,6 +44,32 @@ namespace Bushfire.Units
         private Vector2Int targetCell;
         // 플레이어 이동의 도착 지점. 옛 명령(OrderMove · 벤치)은 칸 중심, 지도를 찍은 이동(OrderMovePoint · 2026-12-14)은 찍은 정확한 점.
         private Vector2 movePoint;
+
+        // 매끈한 이동(2026-12-14 · 도시 지도에서만). 숲 지도(벤치 · 옛 저장)는 옛 칸 따라가기 그대로.
+        private readonly SmoothDrive smooth = new();
+        private int pathVersion, smoothBuiltVersion = -1, tickCounter, smoothDrivenTick = -10;
+        private Vector2 smoothBuiltGoal;
+        private float smoothBuiltStop;
+
+        /// <summary>지금 달리는 속도(칸/시뮬초 · 도시 지도의 매끈한 이동). 서 있거나 숲 지도면 0.</summary>
+        public float DriveSpeed => smoothDrivenTick == tickCounter ? smooth.Speed : 0f;
+        private float driveTopSpeed;
+
+        /// <summary>이번 틱에 둥근 선 위를 달렸나(도시 지도의 매끈한 이동).</summary>
+        public bool SmoothDriving => smoothDrivenTick == tickCounter;
+
+        /// <summary>그리기 차선 비율(0~1) — 달리는 속도의 제곱근 비율. 서면 0이라 목표 지점에 정확히 선다.</summary>
+        public float DriveSpeedFraction => driveTopSpeed > 0f && SmoothDriving ? Mathf.Sqrt(Mathf.Clamp01(smooth.Speed / driveTopSpeed)) : 0f;
+
+        /// <summary>이번 틱 동안 둥근 선 위를 달렸으면 틱 사이 그리기 자리(alpha 0 = 틱 시작 · 1 = 지금).</summary>
+        public bool TryInterpolateDrive(float alpha, out Vector2 point)
+        {
+            point = Position;
+            return smoothDrivenTick == tickCounter && smooth.TryInterpolate(alpha, out point);
+        }
+
+        /// <summary>지금 깔린 둥근 선(진단 · 그리기). 숲 지도면 비어 있다.</summary>
+        public IReadOnlyList<Vector2> DriveLine => smooth.Points;
         private WaterPoint refillPoint;
         private int pathIndex;
         private float stopDistance = 0.6f;
@@ -454,6 +480,7 @@ namespace Bushfire.Units
             hasStand = false;   // 도로 칸 경로가 아닌 다른 경로로 바뀌었다(DriveToStand가 다시 잡는다)
             path.Clear();
             pathIndex = 0;
+            pathVersion++;
             if (route != null) path.AddRange(route);
         }
 
@@ -461,6 +488,8 @@ namespace Bushfire.Units
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
             if (Lost || IsTraining) return;
+            tickCounter++;
+            smooth.MarkTickStart();
 
             // 자체 방어 살수. 위험 구역 안이면 물을 써서 위험도 상승을 늦춘다.
             // InDangerZone은 직전 틱 값이지만 틱이 0.1초라 판정에 영향이 없다.
@@ -929,6 +958,7 @@ namespace Bushfire.Units
                                  FireGrid grid, SimConfig config, float speedScale = 1f)
         {
             if (TraverseGarageExit(dt, grid, config)) return false;
+            if (grid.CityControls) return FollowSmooth(finalTarget, stopDistance, dt, grid, config, speedScale);
             float budget = dt;
             float speed = SpeedOf(config) * speedScale;
 
@@ -950,6 +980,52 @@ namespace Bushfire.Units
                 MoveToward(finalTarget, speed, budget, grid, config, true);
             }
             return false;
+        }
+
+        /// <summary>
+        /// 도시 지도의 경로 따라가기(2026-12-14) — 칸 중심을 잇는 꺾은선 대신 모퉁이를 둥글린 선을 따라 가속 · 감속하고, 목표 지점에 정확히 선다.
+        /// 최고 속도는 옛 값(칸마다 도로 배율) 그대로다. 돌려주는 값은 옛 <see cref="FollowRoute"/>와 같다(도로가 아닌 목표 칸이라 경로 끝에 섰으면 참).
+        /// </summary>
+        private bool FollowSmooth(Vector2 finalTarget, float stopDistance, float dt, FireGrid grid, SimConfig config, float speedScale)
+        {
+            if (smoothDrivenTick < tickCounter - 1) { smooth.Clear(); smoothBuiltVersion = -1; }   // 한 틱이라도 쉬었으면 서 있던 것이다
+            smoothDrivenTick = tickCounter;
+
+            Vector2Int tail = Vector2Int.FloorToInt(finalTarget);
+            bool blockedTail = grid.VehicleBlockedAt(tail.x, tail.y) && tail != CurrentCell;
+            Vector2 goal = finalTarget;
+            // 1칸 안쪽의 여유(도착 판정용 0.05 · 도로 칸 0.6)는 「그 지점에 선다」는 뜻 — 매끈한 이동은 목표 점에 정확히 선다.
+            // 사거리만큼 떨어져 서는 것(불 · 급수 지점)은 그대로.
+            float stop = stopDistance < 1f ? 0f : stopDistance;
+            if (blockedTail)
+            {
+                goal = path.Count > 0 ? CellCenter(path[path.Count - 1]) : Position;
+                if (Vector2Int.FloorToInt(goal) == tail) goal = Position;
+                stop = 0f;
+            }
+            if (smoothBuiltVersion != pathVersion || (smoothBuiltGoal - goal).sqrMagnitude > 1e-6f || !Mathf.Approximately(smoothBuiltStop, stop))
+            {
+                smooth.Build(Position, path, pathIndex, goal, stop, config.VehicleCornerRadiusCells, config.VehicleCornerSpeedFraction);
+                smoothBuiltVersion = pathVersion;
+                smoothBuiltGoal = goal;
+                smoothBuiltStop = stop;
+            }
+
+            float baseSpeed = SpeedOf(config) * speedScale;
+            float SpeedAt(Vector2 p) => baseSpeed * Mathf.Max(1f, pathfinder.VehicleSpeedMultiplierAt(grid, config, Vector2Int.FloorToInt(p)));
+            driveTopSpeed = SpeedAt(Position);
+            float accel = driveTopSpeed / config.VehicleAccelSeconds;
+            Vector2 position = Position;
+            bool arrived = smooth.Advance(ref position, SpeedAt, accel, dt);
+            Position = position;
+
+            // 지나온 경로 칸은 넘긴다(RouteStart · 남은 경로 표시가 쓴다).
+            if (arrived) pathIndex = path.Count;
+            else
+                while (pathIndex < path.Count &&
+                       (path[pathIndex] == CurrentCell || Vector2.Distance(Position, CellCenter(path[pathIndex])) < .75f))
+                    pathIndex++;
+            return arrived && blockedTail;
         }
 
         // ── 도시 안 도로 전용(2026-12-14) ─────────────────────────────

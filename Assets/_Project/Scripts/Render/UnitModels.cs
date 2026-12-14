@@ -1161,7 +1161,8 @@ namespace Bushfire.Render
 
                 if (model == null) continue;
 
-                Visual visual = VisualFor(unit, deltaTime);
+                Vector2 simDrawn = InterpolatedPosition(unit);
+                Visual visual = VisualFor(unit, deltaTime, simDrawn, InterpolationAlpha >= 0f ? 4f : 1f);
 
                 // 좌측통행. 도로 위를 달리는 차량만 진행 방향 왼쪽으로 민다.
                 //
@@ -1170,10 +1171,11 @@ namespace Bushfire.Render
                 // RoadLanes를 쓰므로 차와 선이 같은 차선에 놓인다.
                 //
                 // 대원은 차량이 아니라 도보라 차선을 주지 않는다.
-                Vector2 drawn = unit.Position;
+                Vector2 drawn = simDrawn;
 
+                // 도시 지도는 우측통행이고 차가 서면 차선을 거둬 목표 지점에 정확히 선다(달리는 속도에 따라 · 2026-12-14).
                 if (unit is FireTruck or Bulldozer)
-                    drawn += RoadLanes.Offset(grid, config, unit.Position, visual.facing);
+                    drawn += RoadLanes.Offset(grid, config, simDrawn, visual.facing) * LaneScale(unit, grid);
 
                 // 지표에 앉힌다. 원점이 몸통 한가운데라 바닥만큼 띄워야
                 // 절반이 묻히지 않는다. 경사면에서도 그 셀의 지표를 그대로 쓴다.
@@ -1783,6 +1785,22 @@ namespace Bushfire.Render
         /// <summary>기수가 도는 속도(도/초). 90도 코너를 0.5초에 돈다.</summary>
         private const float TurnDegreesPerSecond = 180f;
 
+        /// <summary>
+        /// 틱 사이 보간 비율(2026-12-14 · 게임 러너가 매 프레임 넣는다 = 밀린 시뮬 시간 ÷ 틱). 0보다 작으면 보간하지 않는다(옛 그리기 · 숲 지도).
+        /// 소방차는 둥근 선 위에서, 나머지 지상 장비는 직전 자리와 지금 자리 사이에서 메운다. 시뮬 좌표는 그대로다.
+        /// </summary>
+        public float InterpolationAlpha { get; set; } = -1f;
+
+        /// <summary>그리기용 지상 자리(시뮬 좌표 · 차선 전). 보간이 꺼져 있으면 unit.Position.</summary>
+        public Vector2 InterpolatedPosition(Unit unit)
+        {
+            if (InterpolationAlpha < 0f) return unit.Position;
+            float alpha = Mathf.Clamp01(InterpolationAlpha);
+            if (unit is FireTruck truck && truck.TryInterpolateDrive(alpha, out Vector2 onLine)) return onLine;
+            Vector2 jump = unit.Position - unit.PreviousPosition;
+            return jump.sqrMagnitude <= 9f ? unit.PreviousPosition + jump * alpha : unit.Position;   // 3칸 넘게 뛰었으면(순간 이동 · 새 판) 그대로
+        }
+
         public void RetainHeading(Unit previous, Unit next)
         {
             if (!visuals.TryGetValue(previous, out Visual visual)) return;
@@ -1791,7 +1809,16 @@ namespace Bushfire.Render
             retained.facing = visual.facing;
         }
 
-        private Visual VisualFor(Unit craft, float deltaTime)
+        private static float LaneScale(Unit unit, FireGrid grid)
+        {
+            if (grid == null || !grid.CityControls) return 1f;
+            if (unit is FireTruck { SmoothDriving: true } truck) return truck.DriveSpeedFraction;
+            return (unit.Position - unit.PreviousPosition).sqrMagnitude > 1e-8f ? 1f : 0f;
+        }
+
+        private Visual VisualFor(Unit craft, float deltaTime) => VisualFor(craft, deltaTime, craft.Position, 1f);
+
+        private Visual VisualFor(Unit craft, float deltaTime, Vector2 at, float turnRateScale)
         {
             if (!visuals.TryGetValue(craft, out Visual visual))
             {
@@ -1800,7 +1827,7 @@ namespace Bushfire.Render
                 // 지상 유닛은 로터가 없으므로 이 값을 안 쓴다.
                 visuals[craft] = visual = new Visual
                 {
-                    lastPosition = craft.Position,
+                    lastPosition = at,
                     spin = craft is Aircraft heli && !ParkedAtPad(heli) ? 1f : 0f,
                 };
             }
@@ -1813,18 +1840,18 @@ namespace Bushfire.Render
             //   메시 기수는 로컬 +Z
             //   Quaternion.Euler(0,θ,0)은 +Z를 (sinθ, 0, cosθ) = 격자 (sinθ, cosθ)로 보낸다
             //   ⇒ 격자 (dx,dy)를 향하려면 θ = Atan2(dx, dy)
-            Vector2 delta = craft.Position - visual.lastPosition;
+            Vector2 delta = at - visual.lastPosition;
             if (delta.sqrMagnitude > 0.0001f)
             {
                 visual.facing = delta.normalized;
                 visual.headingTarget = Mathf.Atan2(delta.x, delta.y) * Mathf.Rad2Deg;
-                visual.lastPosition = craft.Position;
+                visual.lastPosition = at;
             }
 
             // 회전은 자리가 바뀌었든 아니든 매 프레임 돌린다. 안 그러면 실제
-            // 회전 속도가 틱 빈도에 묶여 6분의 1로 떨어진다.
+            // 회전 속도가 틱 빈도에 묶여 6분의 1로 떨어진다. 보간 중(도시)에는 자리가 매 프레임 곡선을 따라 조금씩 바뀌므로 더 빨리 따라간다.
             visual.heading = Mathf.MoveTowardsAngle(visual.heading, visual.headingTarget,
-                                                    deltaTime * TurnDegreesPerSecond);
+                                                    deltaTime * TurnDegreesPerSecond * turnRateScale);
 
             visual.seen = true;
             return visual;

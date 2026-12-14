@@ -97,6 +97,14 @@ namespace Bushfire.Sim
         [SerializeField] private float citySprayRangeCells = 2f;
         [Tooltip("도시 지도 확산 억제 · 예방 살수 사거리(칸) — indirectRangeCells(15)를 같은 비율(×0.2)로.")]
         [SerializeField] private float cityIndirectRangeCells = 3f;
+        [Tooltip("도시 지도의 지상 장비가 서 있다가 최고 속도까지 오르는 데 걸리는 시뮬 초(가속). 감속은 그 두 배로 빠르다.")]
+        [SerializeField] private float vehicleAccelSeconds = .3f;
+        [Tooltip("모퉁이를 둥글리는 반지름(칸) — 칸 중심을 잇는 꺾은선 대신 이 반지름의 곡선으로 돈다.")]
+        [SerializeField] private float vehicleCornerRadiusCells = .45f;
+        [Tooltip("90도 모퉁이를 도는 속도(최고 속도에 대한 비율). 더 무른 모퉁이는 1에 가깝게.")]
+        [SerializeField] private float vehicleCornerSpeedFraction = .55f;
+        [Tooltip("도시 지도에서 차량을 도로 가운데서 오른쪽으로 미는 양(칸 · 그리기만). 숲 지도는 옛 왼쪽 차선 그대로.")]
+        [SerializeField] private float cityLaneOffsetCells = .25f;
         [Tooltip("도시 지도에서 소화전 급수로 읽는 클릭 반경(칸) — 표시(작은 파란 점)를 찍어야 급수. 그 밖은 정확한 지점 이동.")]
         [SerializeField] private float cityHydrantClickRadiusCells = .75f;
         [Tooltip("건물을 찍어 여러 대를 보내면 그 건물 둘레 도로 지점끼리 이만큼(칸) 떨어져 선다 — 1이면 서로 다른 칸.")]
@@ -139,6 +147,10 @@ namespace Bushfire.Sim
         public float VisualAnimationMaxRate => Mathf.Max(1f, visualAnimationMaxRate);
         public float CitySprayRangeCells => Mathf.Max(.5f, citySprayRangeCells);
         public float CityIndirectRangeCells => Mathf.Max(.5f, cityIndirectRangeCells);
+        public float VehicleAccelSeconds => Mathf.Max(.05f, vehicleAccelSeconds);
+        public float VehicleCornerRadiusCells => Mathf.Clamp(vehicleCornerRadiusCells, 0f, 1f);
+        public float VehicleCornerSpeedFraction => Mathf.Clamp(vehicleCornerSpeedFraction, .1f, 1f);
+        public float CityLaneOffsetCells => Mathf.Clamp(cityLaneOffsetCells, 0f, .45f);
         public float CityHydrantClickRadiusCells => Mathf.Max(.25f, cityHydrantClickRadiusCells);
         public float BuildingStandSpacingCells => Mathf.Max(0f, buildingStandSpacingCells);
 
