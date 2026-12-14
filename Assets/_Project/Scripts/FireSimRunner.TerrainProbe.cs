@@ -70,7 +70,7 @@ namespace Bushfire
                 GroundAt(water).Equals(summerWater) && GroundAt(house).Equals(summerHouse) &&
                 Brightness(GroundAt(land[2])) < Brightness(winterGround) - 36f,
                 "방화선·소각지·도로·물·건물이 눈 위에서 구분된다");
-            check(viewCamera.backgroundColor == gridRenderer.Palette.WinterSkyColor &&
+            check(viewCamera.backgroundColor == gridRenderer.Palette.WinterHazeColor &&
                 sun.color == gridRenderer.Palette.WinterLightColor && sun.intensity < summerIntensity &&
                 (snowfall?.VisibleFlakeCount ?? 0) > 0, "겨울 하늘·조명과 눈발 그리기");
 

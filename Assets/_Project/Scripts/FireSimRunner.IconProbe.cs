@@ -159,12 +159,17 @@ namespace Bushfire
                             $"초기 포인터={startPointer} 초점={startFocus} 누름초점={downFocus} 누름표식=[{downHits}]");
                     yield return new WaitForEndOfFrame();
                     Color32[] after = SelectionRingTop(DrawnOrExpected(first));
-                    int changed = 0;
-                    for (int i = 0; i < before.Length; i++)
-                        if (Mathf.Abs(before[i].r - after[i].r) + Mathf.Abs(before[i].g - after[i].g) +
-                            Mathf.Abs(before[i].b - after[i].b) > 40) changed++;
-                    check(changed >= before.Length / 2,
-                        $"{width}×{height} 선택 직후 아이콘 둘레 선택 원(얇은 파란 원 · 2026-12-14) 맨 위에서 색이 바뀐 픽셀 {changed}/{before.Length}");
+                    // 6칸 × 3줄 — 세로줄마다 셋 중 하나라도 바뀌면 센다(후처리 뒤 얇은 선이 1px 어긋나도 원이 있으면 잡힌다).
+                    int columns = before.Length / 3, changed = 0;
+                    for (int column = 0; column < columns; column++)
+                        for (int row = 0; row < 3; row++)
+                        {
+                            int i = row * columns + column;
+                            if (Mathf.Abs(before[i].r - after[i].r) + Mathf.Abs(before[i].g - after[i].g) +
+                                Mathf.Abs(before[i].b - after[i].b) > 40) { changed++; break; }
+                        }
+                    check(changed >= columns / 2,
+                        $"{width}×{height} 선택 직후 아이콘 둘레 선택 원(얇은 파란 원 · 2026-12-14) 맨 위에서 색이 바뀐 세로줄 {changed}/{columns}");
 
                     // 같은 높이에 실제 메시를 놓고 아이콘 중앙만 가로지르는 가는 박스를 긋는다.
                     SetCameraProbeView(focus, 96f, 0f);
@@ -237,15 +242,15 @@ namespace Bushfire
 
         /// <summary>선택 원 맨 위 고리 줄(가운데 14px · 2026-12-14 선택 표시가 아이콘 네모 테두리에서 얇은 원으로 바뀌었다).</summary>
         private static Color32[] SelectionRingTop(Rect icon) =>
-            IconTopBorder(new Rect(icon.x, SelectionRingTopY(icon), icon.width, icon.height));
+            IconTopBorder(new Rect(icon.x, SelectionRingTopY(icon), icon.width, icon.height), rows: 3);
 
-        private static Color32[] IconTopBorder(Rect gui)
+        private static Color32[] IconTopBorder(Rect gui, int rows = 1)
         {
             const int count = 6;
-            var pixels = new Texture2D(count, 1, TextureFormat.RGB24, false);
+            var pixels = new Texture2D(count, rows, TextureFormat.RGB24, false);
             int x = Mathf.Clamp(Mathf.RoundToInt(gui.center.x) - count / 2, 0, Screen.width - count);
-            int y = Mathf.Clamp(Screen.height - Mathf.CeilToInt(gui.yMin) - 1, 0, Screen.height - 1);
-            pixels.ReadPixels(new Rect(x, y, count, 1), 0, 0);
+            int y = Mathf.Clamp(Screen.height - Mathf.CeilToInt(gui.yMin) - 1 - rows / 2, 0, Screen.height - rows);
+            pixels.ReadPixels(new Rect(x, y, count, rows), 0, 0);
             pixels.Apply();
             Color32[] row = pixels.GetPixels32();
             Destroy(pixels);
