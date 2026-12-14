@@ -225,6 +225,9 @@ namespace Bushfire.Render
 
         /// <summary>그리기용 지상 자리(보간 · 차선 전). 진단용.</summary>
         public Vector2 InterpolatedPosition(Unit unit) => unitModels.InterpolatedPosition(unit);
+
+        /// <summary>직전 프레임에 그린 지상 장비 자리(차선 포함)와 기수 방향(진단 · 캡처).</summary>
+        public bool TryLastUnitDraw(Unit unit, out Vector2 drawn, out Vector2 nose) => unitModels.TryLastDraw(unit, out drawn, out nose, out _);
         private readonly VillageFacilityModels villageFacilityModels = new();
         internal IReadOnlyList<VillageFacility> VillageFacilities { get; set; }
         internal VillageFacility? VillageFacilityPreview { get; set; }

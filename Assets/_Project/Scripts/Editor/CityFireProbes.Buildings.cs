@@ -178,7 +178,10 @@ namespace Bushfire.EditorTools
                 if (withTruck)
                 {
                     truck.RefillForTest();
-                    Vector2 stand = b.Center + new Vector2(4f, 0f);
+                    // 처음부터 물이 닿는 도로 칸에 세운다(2026-12-14 · 사거리 2칸 · 가감속 — 달려가는 시간이 살수 틱을 흔들지 않게).
+                    Vector2 stand = session.Grid.TryVehicleStandCell(b.Footprint, false, session.Grid.SprayRangeCells(config), b.Center,
+                                        out Vector2Int standCell, out bool standInRange, b) && standInRange
+                        ? (Vector2)standCell + Vector2.one * .5f : b.Center + new Vector2(4f, 0f);
                     truck.TeleportForTest(stand);
                     truck.SetAnchorForTest(stand);
                     typeof(Unit).GetProperty("TrainingWorkMultiplier").SetValue(truck, training);

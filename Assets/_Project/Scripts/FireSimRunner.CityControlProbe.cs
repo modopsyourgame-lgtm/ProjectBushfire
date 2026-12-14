@@ -39,6 +39,9 @@ namespace Bushfire
                 .Where(c => !grid.InCityCell(c.x, c.y) && grid.GetCell(c.x, c.y).fuelAmount > 0f && !grid.IsRoad(c.x, c.y) && grid.GetCell(c.x, c.y).state == CellState.Unburnt)
                 .OrderBy(c => Vector2.Distance(c, city.Center)).First();
             grid.TryIgnite(forest.x, forest.y);
+            // 소방차 한 대를 멀리 보내 두고 달리는 중에 멈춘다(그려진 자리 · 틱 사이 보간도 멈춰야 한다).
+            unitManager.SelectOnly(unitManager.Trucks[0]);
+            unitManager.CommandAt(grid, Vector2Int.FloorToInt(burning.Center), useRoads: true);
             paused = false;
             timeScaleIndex = 0;
             zoomVisibleCells = 36f;
@@ -75,6 +78,95 @@ namespace Bushfire
                 $"8배속에서 표시 애니메이션 {rate:F2}배(상한 {config.VisualAnimationMaxRate:F0}배)");
             timeScaleIndex = 0;
             paused = true;
+
+            yield return CaptureCityControl(check, burning, hq);
+        }
+
+        /// <summary>캡처 다섯 — 물 공급원 점 · 사거리 원 · 건물 외곽선 · 건물 둘레에 나눠 선 소방차 · 모퉁이를 도는 소방차(연속 세 프레임).</summary>
+        private IEnumerator CaptureCityControl(Action<bool, string> check, Building burning, Vector2Int hq)
+        {
+            BuildingFires fires = session.Buildings;
+            FireTruck truck = unitManager.Trucks[0];
+
+            // 물 공급원 점 — 소방차를 고른 화면.
+            unitManager.SelectOnly(truck);
+            zoomVisibleCells = 40f;
+            CenterCameraOn(truck.CurrentCell);
+            yield return null;
+            yield return null;
+            check(DrawnWaterMarks > 0, $"소방차를 고르면 30칸 안 물 공급원 점 {DrawnWaterMarks}개");
+            yield return CaptureM3Frame("city-control-water-marks", check);
+
+            // 사거리 원 — 가까이.
+            zoomVisibleCells = 12f;
+            CenterCameraOn(truck.CurrentCell);
+            yield return CaptureM3Frame("city-control-range-ring", check);
+
+            // 건물 외곽선 — 고른 소방차 · 마우스를 올린 건물(검사는 커서 대신 건물을 넣는다).
+            Building hover = fires.All.Where(b => b.CanIgnite && b != burning && Vector2.Distance(b.Center, truck.Position) < 10f)
+                .OrderBy(b => Vector2.Distance(b.Center, truck.Position)).FirstOrDefault();
+            hoverBuildingForTest = hover;
+            zoomVisibleCells = 20f;
+            if (hover != null) CenterCameraOn(Vector2Int.FloorToInt(hover.Center));
+            yield return null;
+            check(hover != null && gridRenderer.HoverBuilding == hover, "마우스를 올린 건물 외곽선 · 밝히기");
+            yield return CaptureM3Frame("city-control-building-hover", check);
+            hoverBuildingForTest = null;
+
+            // 건물 둘레에 나눠 선 소방차 셋.
+            var three = unitManager.Trucks.Where(t => !t.IsStored || true).Take(3).ToList();
+            unitManager.SelectInBox(u => three.Contains(u as FireTruck));
+            unitManager.CommandAt(grid, Vector2Int.FloorToInt(burning.Center), useRoads: true);
+            paused = false;
+            for (float waited = 0f; waited < 40f && three.Any(t => t.Activity is TruckActivity.Moving or TruckActivity.Idle); waited += Time.unscaledDeltaTime)
+                yield return null;
+            paused = true;
+            var stands = three.Select(t => t.CurrentCell).ToList();
+            check(stands.Distinct().Count() == three.Count && three.All(t => t.FocusBuilding == burning),
+                $"건물 둘레 서로 다른 도로 칸에 섰다 — {string.Join(" ", stands)}");
+            zoomVisibleCells = 16f;
+            CenterCameraOn(Vector2Int.FloorToInt(burning.Center));
+            yield return CaptureM3Frame("city-control-trucks-around-building", check);
+
+            // 모퉁이를 도는 소방차 — 연속 세 프레임.
+            FireTruck mover = unitManager.Trucks[3 % unitManager.Trucks.Count];
+            unitManager.SelectOnly(mover);
+            Vector2Int far = Vector2Int.FloorToInt((Vector2)hq + new Vector2(-14f, 12f));
+            for (int r = 0; r < 20 && !grid.IsRoad(far.x, far.y); r++) far += new Vector2Int(r % 2 == 0 ? 1 : 0, r % 2 == 1 ? -1 : 0);
+            unitManager.CommandAt(grid, far, useRoads: true);
+            var route = mover.Path.ToList();
+            Vector2Int corner = default;
+            bool hasCorner = false;
+            for (int i = 2; i < route.Count && !hasCorner; i++)
+                if (route[i] - route[i - 1] != route[i - 1] - route[i - 2] && Vector2.Distance(route[i - 1], mover.Position) > 4f)
+                { corner = route[i - 1]; hasCorner = true; }
+            check(hasCorner, $"모퉁이가 있는 길({route.Count}칸)");
+            if (!hasCorner) yield break;
+            zoomVisibleCells = 9f;
+            CenterCameraOn(corner);
+            paused = false;
+            timeScaleIndex = 0;
+            Vector2 cornerCenter = (Vector2)corner + Vector2.one * .5f;
+            for (float waited = 0f; waited < 30f && Vector2.Distance(gridRenderer.InterpolatedPosition(mover), cornerCenter) > .9f; waited += Time.unscaledDeltaTime)
+                yield return null;
+            var frames = new List<(Vector2 at, float heading)>();
+            for (int f = 0; f < 3; f++)
+            {
+                yield return new WaitForEndOfFrame();
+                Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+                string path = System.IO.Path.Combine(SaveService.Directory, $"city-control-corner-{f + 1}.png");
+                System.IO.File.WriteAllBytes(path, shot.EncodeToPNG());
+                Destroy(shot);
+                gridRenderer.TryLastUnitDraw(mover, out Vector2 drawn, out Vector2 nose);
+                frames.Add((drawn, Mathf.Atan2(nose.x, nose.y) * Mathf.Rad2Deg));
+                yield return null;
+            }
+            paused = true;
+            string line = string.Join(" → ", frames.Select(x => $"({x.at.x:F2},{x.at.y:F2}) {x.heading:F0}°"));
+            Debug.Log($"[도시 조작] 모퉁이 연속 세 프레임 {line}");
+            check(System.IO.File.Exists(System.IO.Path.Combine(SaveService.Directory, "city-control-corner-3.png")) &&
+                  Vector2.Distance(frames[0].at, frames[2].at) > 1e-3f,
+                $"모퉁이 연속 세 프레임 캡처 — {line}");
         }
 
         private (float anim, double signature, List<Vector2> traffic, List<Vector2> units) PauseSnapshot()
@@ -83,7 +175,7 @@ namespace Bushfire
             gridRenderer.TrafficVisuals?.CollectDrawn(samples);
             return (gridRenderer.AnimationTime, gridRenderer.AnimationSignature(),
                 samples.Select(s => s.Position).ToList(),
-                unitManager.Units.Where(u => !u.Lost).Select(u => u.Position).ToList());
+                unitManager.Units.Where(u => !u.Lost).Select(u => gridRenderer.InterpolatedPosition(u)).ToList());
         }
     }
 }

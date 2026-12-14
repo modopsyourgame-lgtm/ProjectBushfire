@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Bushfire.Render;
+using Bushfire.Sim;
 using Bushfire.Units;
 using UnityEngine;
 
@@ -29,6 +30,8 @@ namespace Bushfire
         internal const float WaterMarkDiameterPixels = 10f, WaterMarkNearestDiameterPixels = 16f;
         private Texture2D markDiscTexture, markRingTexture;
         private readonly List<FireTruck> lowWaterTrucks = new();
+        /// <summary>자체 검사 캡처용 — 커서 대신 이 건물을 「마우스를 올린 건물」로 쓴다.</summary>
+        private Building hoverBuildingForTest;
         /// <summary>검사용 — 직전 프레임에 그린 물 공급원 점 수와 점 지름(px).</summary>
         internal int DrawnWaterMarks { get; private set; }
 
@@ -41,9 +44,9 @@ namespace Bushfire
                     if (LowWater(truck)) lowWaterTrucks.Add(truck);
             gridRenderer.LowWaterTrucks = lowWaterTrucks;
             // 소방차를 고르고 건물 위에 마우스를 올리면 그 건물 외곽선을 밝힌다(우클릭하면 그 건물로 간다).
-            gridRenderer.HoverBuilding = grid.CityControls && hasHoveredCell && !ShellBlocksGame && unitManager != null &&
+            gridRenderer.HoverBuilding = hoverBuildingForTest != null ? hoverBuildingForTest : grid.CityControls && hasHoveredCell && !ShellBlocksGame && unitManager != null &&
                 unitManager.HasTruckSelected && hudOrder == HudOrder.None &&
-                grid.Buildings?.AtCell(hoveredCell.x, hoveredCell.y) is { State: not Sim.BuildingState.Collapsed } b ? b : null;
+                grid.Buildings?.AtCell(hoveredCell.x, hoveredCell.y) is { State: not BuildingState.Collapsed } b ? b : null;
         }
 
         /// <summary>물 공급원 작은 점(지름 약 10px · 파랑) — 가장 가까운 하나(물 부족 표시 포함)는 진한 테두리.</summary>
