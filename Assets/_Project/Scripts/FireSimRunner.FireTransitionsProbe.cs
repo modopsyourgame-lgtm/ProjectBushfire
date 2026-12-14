@@ -38,7 +38,7 @@ namespace Bushfire
                 gridRenderer.ResetFireVisualTransitions();
 
                 bool found = TryFindFireTransitionFixture(offsets, out Vector2Int origin);
-                check(found, "도로·물·건물·잠긴 구역을 피한 산불 표시 검사 위치");
+                check(found, "도로·물·건물을 피한 산불 표시 검사 위치");
                 if (!found) yield break;
                 Vector2Int isolated = origin + offsets[0], root = origin + offsets[1], extension = origin + offsets[2];
                 Vector2Int[] heated = offsets.Skip(3).Select(offset => origin + offset).ToArray();
