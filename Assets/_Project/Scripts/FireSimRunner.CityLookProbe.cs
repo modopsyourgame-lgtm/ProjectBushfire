@@ -152,9 +152,19 @@ namespace Bushfire
             crew.Position = (Vector2)spots.WalkRoad + new Vector2(.5f, .5f);
             crew.PreviousPosition = crew.Position;
             unitManager.SelectOnly(null);
-            crew.OrderMove(spots.WalkRoad + new Vector2Int(6, 0));
             paused = false;
-            yield return Shot("look-people", spots.WalkRoad + new Vector2Int(1, 0), 4f, 2f);
+            zoomVisibleCells = 4f;
+            CenterCameraOn(spots.WalkRoad);
+            yield return new WaitForSecondsRealtime(1.5f);
+            // 보행자가 함께 찍히게 — 가장 가까운 보행자가 걷는 길에 분대를 세워 같은 방향으로 걷게 한다.
+            var walker = gridRenderer.CityTrafficVisuals.Walkers.Where(w => w.Active)
+                .OrderBy(w => (w.Position - (Vector2)spots.WalkRoad).sqrMagnitude).FirstOrDefault();
+            Vector2Int road = walker.Active ? walker.From : spots.WalkRoad;
+            Vector2Int along = walker.Active ? walker.To - walker.From : new Vector2Int(1, 0);
+            crew.Position = (Vector2)road + new Vector2(.5f, .5f);
+            crew.PreviousPosition = crew.Position;
+            crew.OrderMove(road + along * 6);
+            yield return Shot("look-people", walker.Active ? Vector2Int.FloorToInt(walker.Position) : spots.WalkRoad, 4f, 1.2f);
             // ④ 대원은 firefighter 모델 다섯 · 움직이면 걷기/뛰기 · 보행자는 civilian. ⑧ 일시정지면 동작도 멈춘다.
             var models = gridRenderer.UnitModels;
             var men = models.LastGroundDraws.Where(d => ReferenceEquals(d.unit, crew)).ToList();

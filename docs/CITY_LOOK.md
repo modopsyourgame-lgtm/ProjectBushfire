@@ -19,7 +19,7 @@
 | 도로 | `Render/RoadField.cs` · `Render/CityStreets.cs` | 거리장 띠 · 둥근 연석 · 차선 · 횡단보도 · 정지선 |
 | 선택 표시 | `Render/FireGridRenderer.cs` · `Render/FireGridRenderer.UnitReadability.cs` | 바닥 파란 원(장비 크기에 맞춤 · 먼 줌은 예전 크기) + 2px 파란 외곽선, 올리면 흰 외곽선. 재질 색은 안 바꾼다 |
 | 사람 | `Render/CrowdRenderer.cs` · `Render/CrowdModel.cs` · `Editor/CrowdModelBake.cs` · `Resources/Shaders/Crowd` | 동작을 텍스처에 구운 **GPU 스키닝 + 인스턴싱**. 대원 = `firefighter`, 보행자 = `civilian` |
-| 물 | `Render/RiverSurface.cs` · `Resources/Shaders/River.shader` | 흐름 방향 물결 · 깊이 색 · 하늘 반사 · 거품선 · 둑(모래 · 자갈 · 바위) |
+| 물 | `Render/RiverSurface.cs` · `Resources/Shaders/River.shader` | 흐름 방향 물결 · 깊이 색 · 하늘 반사 · 거품선 · 둑(모래 · 자갈 · 바위). 지형 셰이더도 같은 물 모양(전역 `_WaterField`)을 받아 **물 아래를 강바닥 색**으로 칠한다 — 안 그러면 반투명한 얕은 물 밑에 네모난 땅 칸 색이 비친다 |
 | 땅 | `Resources/Shaders/Ground.shader` · `Render/DetailNoise.cs` | 칸 종류 + 경사로 풀 · 흙 · 바위 섞기 · 큰 규모 색 변화 · 도시 대지 질감. 잡음 텍스처는 코드로 만든다 |
 | 풀 | `Render/GrassField.cs` · `Resources/Shaders/Grass.shader` | 인스턴스 풀잎 · 바람 · 거리에 따라 솎음 · 덤불 장식(`grass_clump`). 도로 · 보도 · 건물 · 물 · 탄 칸 제외 |
 | 나무 | `Render/TreeModels.cs` · `Editor/TreeBake.cs` · `Render/TreeScatter.cs` · `Resources/Shaders/Tree.shader` | 가까이 = 모델, 멀리 = 8방향 × 3높이각 임포스터. 숲 = 유칼립투스 3종 섞음, 관목 지대 = `shrub`, 가로수 = `street_tree` |
