@@ -1277,7 +1277,7 @@ namespace Bushfire.Render
             foreach (FireTruck truck in units.Trucks)
             {
                 var exit = truck.PendingGarageExit;
-                Vector2 head = truck.Position;
+                Vector2 head = unitModels.InterpolatedPosition(truck);   // 그려진 차에서 시작(틱 사이 보간 · 2026-12-14)
                 if (exit != null)
                 {
                     overlayLines.AddCellPath(palette.MovePathColor, exit, truck.GarageExitIndex, head: head);

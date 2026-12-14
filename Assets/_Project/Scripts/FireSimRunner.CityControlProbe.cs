@@ -58,15 +58,18 @@ namespace Bushfire
             var after = PauseSnapshot();
             check(before.anim == after.anim && Math.Abs(before.signature - after.signature) < 1e-6,
                 $"일시정지 1.5초 — 표시 시계 {before.anim:F3} → {after.anim:F3} · 불 표현 상태 {before.signature:F4} → {after.signature:F4}");
-            check(before.traffic.Count > 0 && before.traffic.SequenceEqual(after.traffic),
-                $"일시정지 — 마을 차 · 사람 {before.traffic.Count}명 위치 그대로({(before.traffic.SequenceEqual(after.traffic) ? "같음" : "달라짐")})");
+            // 카메라를 옮기면 화면 밖으로 나간 차 · 사람은 안 그려진다 — 두 번 다 그려진 같은 자리(차/사람 · 슬롯)끼리 댄다.
+            var common = before.traffic.Keys.Intersect(after.traffic.Keys).ToList();
+            bool trafficFrozen = common.Count > 0 && common.All(k => before.traffic[k] == after.traffic[k]);
+            check(trafficFrozen, $"일시정지 — 마을 차 · 사람 {common.Count}명(두 번 다 화면 안) 위치 그대로({(trafficFrozen ? "같음" : "달라짐")})");
             check(before.units.SequenceEqual(after.units), $"일시정지 — 장비 {before.units.Count}대 위치 그대로");
             check((viewCamera.transform.position - cameraBefore).sqrMagnitude > 1f, "일시정지 중에도 카메라는 움직인다");
 
             paused = false;
             yield return new WaitForSecondsRealtime(1f);
             var resumed = PauseSnapshot();
-            check(resumed.anim > after.anim + .5f && !resumed.traffic.SequenceEqual(after.traffic),
+            var again = after.traffic.Keys.Intersect(resumed.traffic.Keys).ToList();
+            check(resumed.anim > after.anim + .5f && again.Any(k => after.traffic[k] != resumed.traffic[k]),
                 $"다시 흐르면 움직인다 — 표시 시계 +{resumed.anim - after.anim:F2}초 · 마을 차 · 사람 위치 바뀜");
 
             // 배속 상한 — 8배속이어도 표시 애니메이션은 상한(4배)까지만.
@@ -131,15 +134,23 @@ namespace Bushfire
             // 모퉁이를 도는 소방차 — 연속 세 프레임.
             FireTruck mover = unitManager.Trucks[3 % unitManager.Trucks.Count];
             unitManager.SelectOnly(mover);
-            Vector2Int far = Vector2Int.FloorToInt((Vector2)hq + new Vector2(-14f, 12f));
-            for (int r = 0; r < 20 && !grid.IsRoad(far.x, far.y); r++) far += new Vector2Int(r % 2 == 0 ? 1 : 0, r % 2 == 1 ? -1 : 0);
-            unitManager.CommandAt(grid, far, useRoads: true);
-            var route = mover.Path.ToList();
+            // 18~30칸 떨어진 도로 칸 중 출발 4칸 뒤에 직각으로 꺾이는 길이 있는 곳.
+            var route = new List<Vector2Int>();
             Vector2Int corner = default;
             bool hasCorner = false;
-            for (int i = 2; i < route.Count && !hasCorner; i++)
-                if (route[i] - route[i - 1] != route[i - 1] - route[i - 2] && Vector2.Distance(route[i - 1], mover.Position) > 4f)
-                { corner = route[i - 1]; hasCorner = true; }
+            Vector2Int from = mover.CurrentCell;
+            foreach (Vector2Int far in Enumerable.Range(0, grid.Height).SelectMany(y => Enumerable.Range(0, grid.Width).Select(x => new Vector2Int(x, y)))
+                         .Where(c => grid.IsRoad(c.x, c.y) && Vector2.Distance(c, from) is > 18f and < 30f)
+                         .OrderBy(c => (c.x * 7919 + c.y * 104729) % 9973).Take(40))
+            {
+                unitManager.CommandAt(grid, far, useRoads: true);
+                route = mover.Path.ToList();
+                for (int i = 2; i < route.Count && !hasCorner; i++)
+                    if (route[i] - route[i - 1] != route[i - 1] - route[i - 2] && Vector2.Distance(route[i - 1], mover.Position) > 4f &&
+                        (route[i] - route[i - 1]).sqrMagnitude == 1 && (route[i - 1] - route[i - 2]).sqrMagnitude == 1)
+                    { corner = route[i - 1]; hasCorner = true; }
+                if (hasCorner) break;
+            }
             check(hasCorner, $"모퉁이가 있는 길({route.Count}칸)");
             if (!hasCorner) yield break;
             zoomVisibleCells = 9f;
@@ -169,12 +180,12 @@ namespace Bushfire
                 $"모퉁이 연속 세 프레임 캡처 — {line}");
         }
 
-        private (float anim, double signature, List<Vector2> traffic, List<Vector2> units) PauseSnapshot()
+        private (float anim, double signature, Dictionary<(bool, int), Vector2> traffic, List<Vector2> units) PauseSnapshot()
         {
             var samples = new List<VillageTraffic.Sample>();
             gridRenderer.TrafficVisuals?.CollectDrawn(samples);
             return (gridRenderer.AnimationTime, gridRenderer.AnimationSignature(),
-                samples.Select(s => s.Position).ToList(),
+                samples.ToDictionary(s => (s.IsCar, s.Slot), s => s.Position),
                 unitManager.Units.Where(u => !u.Lost).Select(u => gridRenderer.InterpolatedPosition(u)).ToList());
         }
     }

@@ -86,10 +86,15 @@ namespace Bushfire
             markRingTexture ??= RoundTexture(filled: false);
             Color saved = GUI.color;
             GUI.color = color;
-            float d = Mathf.Max(icon.width, icon.height) * 1.35f;
-            GUI.DrawTexture(Square(icon.center, d), markRingTexture);
+            GUI.DrawTexture(Square(icon.center, SelectionRingDiameter(icon)), markRingTexture);
             GUI.color = saved;
         }
+
+        /// <summary>먼 줌 선택 원의 지름(아이콘의 1.35배 · 임시).</summary>
+        internal static float SelectionRingDiameter(Rect icon) => Mathf.Max(icon.width, icon.height) * 1.35f;
+
+        /// <summary>선택 원 고리의 맨 위 GUI y(고리 반지름 = 질감 64px에서 가운데부터 29px).</summary>
+        internal static float SelectionRingTopY(Rect icon) => icon.center.y - SelectionRingDiameter(icon) * .5f * (29f / 32f);
 
         private static Rect Square(Vector2 centre, float diameter) =>
             new(centre.x - diameter * .5f, centre.y - diameter * .5f, diameter, diameter);

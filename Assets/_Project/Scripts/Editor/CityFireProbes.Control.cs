@@ -318,7 +318,7 @@ namespace Bushfire.EditorTools
             var speeds = new List<float>();
             var samples = new List<Vector2>();
             int ticks = 0;
-            float topSeen = 0f;
+            float topSeen = 0f, pathLag = 0f;
             for (; ticks < 4000; ticks++)
             {
                 session.Advance(dt);
@@ -326,6 +326,8 @@ namespace Bushfire.EditorTools
                     if (truck.TryInterpolateDrive(k / 10f, out Vector2 p)) samples.Add(p);
                 speeds.Add(truck.DriveSpeed);
                 topSeen = Mathf.Max(topSeen, truck.DriveSpeed);
+                if (truck.PathIndex < truck.Path.Count)
+                    pathLag = Mathf.Max(pathLag, Vector2.Distance(truck.Position, (Vector2)truck.Path[truck.PathIndex] + Vector2.one * .5f));
                 if (ticks > 2 && truck.Activity != TruckActivity.Moving) break;
             }
             float newSeconds = (ticks + 1) * dt;
@@ -357,6 +359,9 @@ namespace Bushfire.EditorTools
                 if (route[i] - route[i - 1] != route[i - 1] - route[i - 2]) corners++;
             ok &= Expect(report, corners > 0 && maxTurn <= 35f && samples.Count > 20,
                 $"길 꺾임 {corners}곳 — 그리기 표본 {samples.Count}개 사이 진행 방향 최대 변화 {maxTurn:F1}°(≤ 35°) · 표본 간 최대 {maxStep:F2}칸");
+
+            // 남은 경로(경로선 · 다시 찾기의 출발)가 차를 따라온다 — 다음 경로 칸이 차에서 멀리 뒤처지지 않는다.
+            ok &= Expect(report, pathLag <= 4f, $"달리는 동안 다음 경로 칸까지 최대 {pathLag:F2}칸(≤ 4 · 한 틱에 2.5칸을 간다)");
 
             // 차선 — 도시 지도는 오른쪽, 숲 지도는 옛 왼쪽.
             Vector2Int straight = FindStraightRoad(grid, session.City.Center);

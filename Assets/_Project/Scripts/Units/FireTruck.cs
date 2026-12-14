@@ -1019,12 +1019,16 @@ namespace Bushfire.Units
             bool arrived = smooth.Advance(ref position, SpeedAt, accel, dt);
             Position = position;
 
-            // 지나온 경로 칸은 넘긴다(RouteStart · 남은 경로 표시가 쓴다).
+            // 지나온 경로 칸은 넘긴다(RouteStart · 남은 경로 표시가 쓴다). 한 틱에 2칸 넘게 달리므로 바로 다음 칸만 보면
+            // 지나쳐 버린 칸에서 멈춘다 — 앞으로 몇 칸을 훑어 지금 자리(칸 · 0.75칸 안)에 닿은 마지막 칸 다음으로 옮긴다.
             if (arrived) pathIndex = path.Count;
             else
-                while (pathIndex < path.Count &&
-                       (path[pathIndex] == CurrentCell || Vector2.Distance(Position, CellCenter(path[pathIndex])) < .75f))
-                    pathIndex++;
+            {
+                int reached = -1;
+                for (int k = pathIndex; k < path.Count && k < pathIndex + 12; k++)
+                    if (path[k] == CurrentCell || Vector2.Distance(Position, CellCenter(path[k])) < .75f) reached = k;
+                if (reached >= 0) pathIndex = reached + 1;
+            }
             return arrived && blockedTail;
         }
 

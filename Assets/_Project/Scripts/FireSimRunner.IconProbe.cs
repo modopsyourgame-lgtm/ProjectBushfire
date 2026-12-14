@@ -134,7 +134,7 @@ namespace Bushfire
                     Vector3 startFocus = cameraFocus;
                     Vector2 startPointer = Mouse.current.position.ReadValue();
                     yield return new WaitForEndOfFrame();
-                    Color32[] before = IconTopBorder(firstRect);
+                    Color32[] before = SelectionRingTop(firstRect);
                     Vector2 aim = new(firstRect.center.x, firstRect.yMin + 3f);
                     string IconCandidates(Vector2 gui)
                     {
@@ -158,13 +158,13 @@ namespace Bushfire
                             $"이름표={labelHit} HUD차단={BlocksFieldHudPointer(aim)} 열린패널={openedStation} " +
                             $"초기 포인터={startPointer} 초점={startFocus} 누름초점={downFocus} 누름표식=[{downHits}]");
                     yield return new WaitForEndOfFrame();
-                    Color32[] after = IconTopBorder(DrawnOrExpected(first));
+                    Color32[] after = SelectionRingTop(DrawnOrExpected(first));
                     int changed = 0;
                     for (int i = 0; i < before.Length; i++)
                         if (Mathf.Abs(before[i].r - after[i].r) + Mathf.Abs(before[i].g - after[i].g) +
                             Mathf.Abs(before[i].b - after[i].b) > 40) changed++;
                     check(changed >= before.Length / 2,
-                        $"{width}×{height} 선택 직후 실제 아이콘 윗테두리에서 색이 바뀐 픽셀 {changed}/{before.Length}");
+                        $"{width}×{height} 선택 직후 아이콘 둘레 선택 원(얇은 파란 원 · 2026-12-14) 맨 위에서 색이 바뀐 픽셀 {changed}/{before.Length}");
 
                     // 같은 높이에 실제 메시를 놓고 아이콘 중앙만 가로지르는 가는 박스를 긋는다.
                     SetCameraProbeView(focus, 96f, 0f);
@@ -235,9 +235,13 @@ namespace Bushfire
             }
         }
 
+        /// <summary>선택 원 맨 위 고리 줄(가운데 14px · 2026-12-14 선택 표시가 아이콘 네모 테두리에서 얇은 원으로 바뀌었다).</summary>
+        private static Color32[] SelectionRingTop(Rect icon) =>
+            IconTopBorder(new Rect(icon.x, SelectionRingTopY(icon), icon.width, icon.height));
+
         private static Color32[] IconTopBorder(Rect gui)
         {
-            const int count = 14;
+            const int count = 6;
             var pixels = new Texture2D(count, 1, TextureFormat.RGB24, false);
             int x = Mathf.Clamp(Mathf.RoundToInt(gui.center.x) - count / 2, 0, Screen.width - count);
             int y = Mathf.Clamp(Screen.height - Mathf.CeilToInt(gui.yMin) - 1, 0, Screen.height - 1);
