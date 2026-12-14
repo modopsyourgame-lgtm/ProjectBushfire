@@ -218,6 +218,86 @@ namespace Bushfire.EditorTools
             return ok;
         }
 
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Exact Point Move")]
+        public static void RunExactPoint() => Run("정확한 지점 이동", CheckExactPoint);
+
+        private static bool CheckExactPoint(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            bool ok = true;
+            float dt = config.TickInterval;
+            using var session = new GameSession(config, catalog, 2024, cityFires: true);
+            session.Grid.Quiet = true;
+            FireGrid grid = session.Grid;
+            session.Buildings.ScheduleFirstFire(-1f);
+            UnitManager units = session.Units;
+            FireTruck truck = units.Trucks[0];
+            units.SelectOnly(truck);
+
+            Vector2 Arrive(Vector2 exact, out int ticks)
+            {
+                units.CommandAt(grid, Vector2Int.FloorToInt(exact), useRoads: true, out _, exact);
+                for (ticks = 0; ticks < 3000; ticks++)
+                {
+                    session.Advance(dt);
+                    if (ticks > 2 && truck.Activity != TruckActivity.Moving) break;
+                }
+                return truck.Position;
+            }
+
+            // 출발 — 도시 안 도로 칸 한가운데.
+            Vector2Int start = FindRoad(grid, (Vector2)session.City.Center + new Vector2(20f, 6f));
+            truck.TeleportForTest((Vector2)start + Vector2.one * .5f);
+            truck.SetAnchorForTest(truck.Position);
+
+            // 1) 몇 칸 떨어진 도로 칸의 정확한 점 — 칸 중심이 아니라 찍은 점에 선다.
+            Vector2Int roadTarget = FindRoad(grid, (Vector2)start + new Vector2(0f, 7f), start);
+            Vector2 exact = (Vector2)roadTarget + new Vector2(.27f, .81f);
+            Vector2 at = Arrive(exact, out int t1);
+            float fromCenter = Vector2.Distance(at, (Vector2)roadTarget + Vector2.one * .5f);
+            ok &= Expect(report, Vector2.Distance(at, exact) < .06f && fromCenter > .2f,
+                $"도로 ({exact.x:F2},{exact.y:F2}) 우클릭 → ({at.x:F3},{at.y:F3})에 섰다(찍은 점까지 {Vector2.Distance(at, exact):F3}칸 · 칸 중심에서 {fromCenter:F2}칸 · {t1}틱)");
+
+            // 2) 아주 가까이(1칸 안) — 같은 칸 · 옆 칸.
+            Vector2 nudge = at + new Vector2(.0f, -.45f);
+            Vector2 n1 = Arrive(nudge, out int t2);
+            ok &= Expect(report, Vector2.Distance(n1, nudge) < .06f, $"0.45칸 옆으로 → ({n1.x:F3},{n1.y:F3})(찍은 점까지 {Vector2.Distance(n1, nudge):F3}칸 · {t2}틱)");
+            Vector2 nudge2 = n1 + new Vector2(0f, .8f);
+            Vector2 n2 = Arrive(nudge2, out int t3);
+            ok &= Expect(report, Vector2.Distance(n2, nudge2) < .06f, $"0.8칸 옆으로(칸 경계 넘음) → ({n2.x:F3},{n2.y:F3})(찍은 점까지 {Vector2.Distance(n2, nudge2):F3}칸 · {t3}틱)");
+
+            // 3) 도시 안 도로 밖(건물이 아닌 칸) — 그 점에 가장 가까운 도로 위의 정확한 점.
+            Vector2Int yard = default;
+            bool foundYard = false;
+            for (int r = 1; r < 20 && !foundYard; r++)
+                for (int y = start.y - r; y <= start.y + r && !foundYard; y++)
+                    for (int x = start.x - r; x <= start.x + r && !foundYard; x++)
+                        if (grid.InCityCell(x, y) && grid.VehicleBlockedAt(x, y) && session.Buildings.AtCell(x, y) == null && !grid.IsWater(x, y))
+                        { yard = new Vector2Int(x, y); foundYard = true; }
+            Vector2 offRoad = (Vector2)yard + new Vector2(.5f, .5f);
+            Vector2 y1 = Arrive(offRoad, out int t4);
+            Vector2Int onCell = Vector2Int.FloorToInt(y1);
+            ok &= Expect(report, foundYard && grid.IsRoad(onCell.x, onCell.y) && Vector2.Distance(y1, offRoad) <= 1.3f,
+                $"도로 밖 빈 땅 ({offRoad.x:F1},{offRoad.y:F1}) 우클릭 → 가장 가까운 도로 위 ({y1.x:F2},{y1.y:F2})(찍은 점까지 {Vector2.Distance(y1, offRoad):F2}칸 · 도로 {grid.IsRoad(onCell.x, onCell.y)})");
+
+            // 4) 도시 밖(숲 · 들판)도 정확한 점.
+            Vector2 outside = (Vector2)session.City.Center + new Vector2(session.City.Radius + 6.37f, .58f);
+            Vector2 o1 = Arrive(outside, out int t5);
+            ok &= Expect(report, Vector2.Distance(o1, outside) < .06f || !grid.InBounds((int)outside.x, (int)outside.y),
+                $"도시 밖 ({outside.x:F2},{outside.y:F2}) → ({o1.x:F3},{o1.y:F3})(찍은 점까지 {Vector2.Distance(o1, outside):F3}칸 · {t5}틱)");
+            return ok;
+        }
+
+        private static Vector2Int FindRoad(FireGrid grid, Vector2 near, Vector2Int? not = null)
+        {
+            Vector2Int c = Vector2Int.FloorToInt(near);
+            for (int r = 0; r < 30; r++)
+                for (int y = c.y - r; y <= c.y + r; y++)
+                    for (int x = c.x - r; x <= c.x + r; x++)
+                        if (grid.IsRoad(x, y) && (not == null || Mathf.Abs(x - not.Value.x) + Mathf.Abs(y - not.Value.y) >= 4)) return new Vector2Int(x, y);
+            return c;
+        }
+
         private static int CountStands(FireGrid grid, Building b, float range)
         {
             int n = 0;

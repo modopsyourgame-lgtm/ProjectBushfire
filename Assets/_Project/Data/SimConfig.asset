@@ -362,3 +362,4 @@ MonoBehaviour:
   citySprayRangeCells: 2
   cityIndirectRangeCells: 3
   buildingStandSpacingCells: 1
+  cityHydrantClickRadiusCells: 0.75

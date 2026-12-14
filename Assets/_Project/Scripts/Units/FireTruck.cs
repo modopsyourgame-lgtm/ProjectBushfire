@@ -42,6 +42,8 @@ namespace Bushfire.Units
 
         private Mode mode = Mode.Auto;
         private Vector2Int targetCell;
+        // 플레이어 이동의 도착 지점. 옛 명령(OrderMove · 벤치)은 칸 중심, 지도를 찍은 이동(OrderMovePoint · 2026-12-14)은 찍은 정확한 점.
+        private Vector2 movePoint;
         private WaterPoint refillPoint;
         private int pathIndex;
         private float stopDistance = 0.6f;
@@ -278,7 +280,20 @@ namespace Bushfire.Units
             stopDistance = standoff;
             refillPoint = null;
             SetPath(route);
+            movePoint = CellCenter(cell);
             mode = Mode.PlayerMove;
+        }
+
+        /// <summary>
+        /// 찍은 정확한 점으로 이동(2026-12-14) — 칸 중심에 맞추지 않는다. 같은 칸 안(1칸 안)으로 옮기는 명령도 그 점으로 바로 간다.
+        /// 도착하면 그 점이 담당 구역의 중심이다.
+        /// </summary>
+        public void OrderMovePoint(Vector2Int cell, Vector2 point, IReadOnlyList<Vector2Int> route, float standoff)
+        {
+            if (route != null && route.Count == 1 && route[0] == CurrentCell) route = null;   // 같은 칸 — 칸 중심을 들르지 않는다
+            OrderMove(cell, route, standoff);
+            movePoint = point;
+            commandAnchor = point;
         }
 
         /// <summary>
@@ -700,7 +715,7 @@ namespace Bushfire.Units
         {
             Activity = TruckActivity.Moving;
 
-            if (Vector2.Distance(Position, CellCenter(targetCell)) <= stopDistance)
+            if (Vector2.Distance(Position, movePoint) <= stopDistance)
             {
                 path.Clear();
                 mode = Mode.Auto;           // 도착하면 다시 자동 살수 태세
@@ -708,7 +723,7 @@ namespace Bushfire.Units
             }
 
             // 도시 안에서 목표 칸이 도로가 아니면 경로 끝(가장 가까운 도로 칸)에서 멈춘다 — 거기가 도착이다.
-            if (FollowRoute(CellCenter(targetCell), stopDistance, dt, grid, config))
+            if (FollowRoute(movePoint, stopDistance, dt, grid, config))
             {
                 path.Clear();
                 mode = Mode.Auto;

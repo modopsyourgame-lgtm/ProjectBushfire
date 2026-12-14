@@ -448,9 +448,9 @@ namespace Bushfire
             if (station == 0) AdvanceWinterTutorial(WinterTutorialStep.Headquarters);
         }
 
-        private string OrderGroundPoint(Vector2Int cell, bool useRoads)
+        private string OrderGroundPoint(Vector2Int cell, bool useRoads, Vector2? exact = null)
         {
-            string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck);
+            string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck, exact);
             if (dispatchedTruck) AdvanceTutorial(TutorialStep.Dispatch);
             return message;
         }

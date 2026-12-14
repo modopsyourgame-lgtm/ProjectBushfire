@@ -239,7 +239,7 @@ namespace Bushfire.EditorTools
             "truckBuildingSuppressionPerGameMinute", "highRiseSuppressionFactor", "aerialBuildingDropReduction",
             "hydrantRefillMultiplier", "buildingExtinguishPoints", "buildingCollapsePenalty",
             "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
-            "visualAnimationMaxRate", "citySprayRangeCells", "cityIndirectRangeCells", "buildingStandSpacingCells",
+            "visualAnimationMaxRate", "citySprayRangeCells", "cityIndirectRangeCells", "buildingStandSpacingCells", "cityHydrantClickRadiusCells",
         };
 
         /// <summary>도시 화재의 참조 값(연료 · 연료 목록) — 줄이 있는지만 본다.</summary>

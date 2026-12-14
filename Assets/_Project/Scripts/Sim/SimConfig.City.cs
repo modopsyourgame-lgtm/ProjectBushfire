@@ -97,6 +97,8 @@ namespace Bushfire.Sim
         [SerializeField] private float citySprayRangeCells = 2f;
         [Tooltip("도시 지도 확산 억제 · 예방 살수 사거리(칸) — indirectRangeCells(15)를 같은 비율(×0.2)로.")]
         [SerializeField] private float cityIndirectRangeCells = 3f;
+        [Tooltip("도시 지도에서 소화전 급수로 읽는 클릭 반경(칸) — 표시(작은 파란 점)를 찍어야 급수. 그 밖은 정확한 지점 이동.")]
+        [SerializeField] private float cityHydrantClickRadiusCells = .75f;
         [Tooltip("건물을 찍어 여러 대를 보내면 그 건물 둘레 도로 지점끼리 이만큼(칸) 떨어져 선다 — 1이면 서로 다른 칸.")]
         [SerializeField] private float buildingStandSpacingCells = 1f;
 
@@ -137,6 +139,7 @@ namespace Bushfire.Sim
         public float VisualAnimationMaxRate => Mathf.Max(1f, visualAnimationMaxRate);
         public float CitySprayRangeCells => Mathf.Max(.5f, citySprayRangeCells);
         public float CityIndirectRangeCells => Mathf.Max(.5f, cityIndirectRangeCells);
+        public float CityHydrantClickRadiusCells => Mathf.Max(.25f, cityHydrantClickRadiusCells);
         public float BuildingStandSpacingCells => Mathf.Max(0f, buildingStandSpacingCells);
 
         /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>

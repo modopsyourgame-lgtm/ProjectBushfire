@@ -712,7 +712,11 @@ namespace Bushfire.Units
         public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads) =>
             CommandAt(grid, cell, useRoads, out _);
 
-        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck)
+        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck) =>
+            CommandAt(grid, cell, useRoads, out dispatchedTruck, null);
+
+        /// <param name="exact">지도에서 찍은 정확한 점(격자 좌표). 있으면 소방차는 칸 중심이 아니라 그 점으로 간다(불 · 건물을 찍은 때는 빼고 · 2026-12-14).</param>
+        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck, Vector2? exact)
         {
             dispatchedTruck = false;
             if (selected.Count == 0) return null;
@@ -801,10 +805,10 @@ namespace Bushfire.Units
                     // 불붙은 셀을 찍으면 진화 임무, 빈 땅이면 단순 이동이다.
                     // 물을 쓰는 쪽은 명확히 "불"을 찍었을 때만 발동한다.
                     case FireTruck truck:
-                        messages.Add(OrderTruck(grid, truck, cell,
-                                                spread != null && spread.TryGetValue(truck, out Vector2Int spot)
-                                                    ? spot : cell,
-                                                useRoads, out bool dispatched));
+                        Vector2Int dest = spread != null && spread.TryGetValue(truck, out Vector2Int spot) ? spot : cell;
+                        // 찍은 점의 칸 안 자리를 흩은 칸에도 그대로 — 가운데 차는 찍은 바로 그 점에 선다.
+                        Vector2? exactDest = exact is Vector2 e ? e + (dest - cell) : null;
+                        messages.Add(OrderTruck(grid, truck, cell, dest, useRoads, out bool dispatched, exactDest));
                         dispatchedTruck |= dispatched;
                         break;
 
@@ -844,7 +848,7 @@ namespace Bushfire.Units
         /// "불을 찍었는데 단순 이동"이 되어 접근 거리 없이 불 속으로 들어가기 때문이다.
         /// </param>
         private string OrderTruck(FireGrid grid, FireTruck truck, Vector2Int cell,
-                                  Vector2Int destination, bool useRoads, out bool dispatched)
+                                  Vector2Int destination, bool useRoads, out bool dispatched, Vector2? exact = null)
         {
             dispatched = false;
             for (int i = 1; i < stations.Count; i++)
@@ -895,6 +899,14 @@ namespace Bushfire.Units
                 return $"{truck.Name}: 그 직선 경로가 불을 통과한다 — 우회하거나 도로로 갈 것";
 
             // 담당 구역은 이 차가 실제로 선 자리로 잡힌다. OrderMove가 그렇게 한다.
+            // 불이 아닌 곳을 찍은 정확한 점이 있으면(지도 우클릭 · 2026-12-14) 칸 중심 대신 그 점 — 도시 안 도로 밖이면 가장 가까운 도로 칸 안의 가장 가까운 점.
+            if (exact is Vector2 aimPoint && !onFire)
+            {
+                Vector2 point = destination == Vector2Int.FloorToInt(aimPoint) ? aimPoint : ClosestPointIn(destination, aimPoint);
+                truck.OrderMovePoint(destination, point, route, .05f);
+                dispatched = true;
+                return $"{truck.Name}: ({point.x:F1},{point.y:F1})로 이동";
+            }
             truck.OrderMove(destination, route, standoff);
             dispatched = true;
 
@@ -1229,6 +1241,10 @@ namespace Bushfire.Units
             return pathfinder.FindPath(grid, config, from, to);
         }
 
+        /// <summary>칸 안(가장자리 0.05칸 안쪽)에서 point에 가장 가까운 점 — 도로 밖을 찍으면 가장 가까운 도로 칸 위의 정확한 점.</summary>
+        private static Vector2 ClosestPointIn(Vector2Int cell, Vector2 point) =>
+            new(Mathf.Clamp(point.x, cell.x + .05f, cell.x + .95f), Mathf.Clamp(point.y, cell.y + .05f, cell.y + .95f));
+
         /// <summary>지상 장비가 갈 칸 — 도시 안 도로 밖이면 그 점에 가장 가까운 도로 칸(2026-12-14). 그 밖은 그대로.</summary>
         private static Vector2Int NearestVehicleCell(FireGrid grid, Vector2Int cell, Vector2 from) =>
             grid.VehicleBlockedAt(cell.x, cell.y) &&
@@ -1396,8 +1412,11 @@ namespace Bushfire.Units
         private WaterPoint FindWaterPointNear(FireGrid grid, Vector2Int cell)
         {
             var point = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+            // 도시 지도의 소화전은 도로를 따라 촘촘하다 — 반경 4칸이면 도로 어디를 찍어도 급수가 돼 조금씩 옮기기가 안 된다(2026-12-14).
+            // 소화전은 그 표시(작은 파란 점)를 찍었을 때만 급수로 읽는다. 시골 급수 지점 · 마을 물탱크는 그대로.
+            float hydrantRadius = grid.CityControls ? config.CityHydrantClickRadiusCells : config.WaterPointRadiusCells;
             foreach (WaterPoint waterPoint in waterPoints)
-                if (Vector2.Distance(waterPoint.Center, point) <= config.WaterPointRadiusCells) return waterPoint;
+                if (Vector2.Distance(waterPoint.Center, point) <= (waterPoint.IsHydrant ? hydrantRadius : config.WaterPointRadiusCells)) return waterPoint;
             return null;
         }
 
