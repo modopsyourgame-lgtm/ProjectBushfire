@@ -60,8 +60,42 @@ namespace Bushfire
             OrderGroundPoint(hq + new Vector2Int(-3, 0), useRoads: true);
             for (int i = 0; i < 900 && truck.IsStored; i++) TickOnce(config.TickInterval);
             for (int i = 0; i < 200; i++) TickOnce(config.TickInterval);   // 지점까지 간다
+            unitManager.SelectOnly(null);
+            zoomVisibleCells = 6f;
+            CenterCameraOn(Vector2Int.FloorToInt(truck.Position));
+            yield return new WaitForSecondsRealtime(.5f);
+            // ③ 선택해도 재질은 그대로 · 원과 외곽선이 생긴다.
+            var unselected = gridRenderer.UnitModels.LastGroundDraws.Where(d => d.unit == truck).Select(d => d.material).ToList();
             unitManager.SelectOnly(truck);
             yield return Shot("look-selected-truck", Vector2Int.FloorToInt(truck.Position), 6f);
+            var selected = gridRenderer.UnitModels.LastGroundDraws.Where(d => d.unit == truck).Select(d => d.material).ToList();
+            check(unselected.Count > 0 && selected.Count == unselected.Count && selected.SequenceEqual(unselected) &&
+                  selected.All(m => !m.name.EndsWith("_Selected") && !m.IsKeywordEnabled("_EMISSION")),
+                $"③ 선택해도 장비 재질이 그대로({string.Join(" · ", selected.Select(m => m.name))})");
+            object rings = typeof(FireGridRenderer).GetProperty("DrawnSelectionRings",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(gridRenderer);
+            check(rings is int r && r > 0, $"③ 선택 원 {rings}개");
+            check(gridRenderer.DrawnUnitOutlines >= 1, $"③ 선택 외곽선 {gridRenderer.DrawnUnitOutlines}개");
+
+            // ③ 마우스를 올리면 흰 외곽선(선택하지 않은 장비) — 가상 마우스.
+            unitManager.SelectOnly(null);
+            var mouse = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Mouse>();
+            var background = UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior;
+            UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior = UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
+            ignoreCursorOcclusion = false;
+            yield return null;
+            if (TryUnitScreenPoint(truck, out Vector2 onTruck))
+            {
+                yield return GarageMouseFrame(mouse, onTruck);
+                yield return new WaitForSecondsRealtime(.3f);
+                yield return CaptureM3Frame("look-hovered-truck", check);
+            }
+            object hovered = typeof(FireGridRenderer).GetProperty("HoveredUnit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(gridRenderer);
+            check(ReferenceEquals(hovered, truck), "③ 마우스를 올린 장비가 흰 외곽선 대상");
+            UnityEngine.InputSystem.InputSystem.RemoveDevice(mouse);
+            UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior = background;
+            ignoreCursorOcclusion = true;
 
             // 걷는 대원과 보행자 — 교차로 옆에서 대원이 길을 따라 걷는다.
             CrewSquad crew = unitManager.Crews[0];

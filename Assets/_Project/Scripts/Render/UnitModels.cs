@@ -243,18 +243,18 @@ namespace Bushfire.Render
         private readonly UnitOutlineRendererFeature.Frame outlineFrame = new();
 
         /// <summary>이번 프레임의 모델 중 가림 판정을 받은 장비의 외곽선을 그린다.</summary>
-        public int DrawOccludedOutlines(HashSet<Unit> units, Camera camera)
+        public int DrawOccludedOutlines(HashSet<Unit> units, Camera camera, IReadOnlyDictionary<Unit, Color32> colors = null)
         {
             outlineFrame.Clear();
             if (!Ready || camera == null || units.Count == 0) return 0;
 
-            CollectOutlineParts(groundDraws, units, camera);
-            CollectOutlineParts(airDraws, units, camera);
+            CollectOutlineParts(groundDraws, units, camera, colors);
+            CollectOutlineParts(airDraws, units, camera, colors);
             if (outlineFrame.Count > 0) outlineFrame.Submit(camera, palette.UnitShadowColor);
             return outlineFrame.Count;
         }
 
-        private void CollectOutlineParts(List<DrawRecord> draws, HashSet<Unit> units, Camera camera)
+        private void CollectOutlineParts(List<DrawRecord> draws, HashSet<Unit> units, Camera camera, IReadOnlyDictionary<Unit, Color32> colors)
         {
             foreach (DrawRecord draw in draws)
             {
@@ -270,6 +270,7 @@ namespace Bushfire.Render
                     Aircraft { IsScooper: true } => palette.ScooperColor,
                     _ => palette.AircraftColor,
                 };
+                if (colors != null && colors.TryGetValue(draw.unit, out Color32 chosen)) color = chosen;
                 outlineFrame.Add(draw, camera, color);
             }
         }
@@ -654,13 +655,11 @@ namespace Bushfire.Render
                 foreach (Material material in airFacilityMaterials) materials.Add(material);
             airFacilityMaterials = null;
             // 선택 발광 복제본은 별도 소유 자원이다. 원본과 구분하되 한 번씩만 해제한다.
-            foreach (Material material in glowing.Values) materials.Add(material);
             foreach (Material material in materials)
                 if (material != null) Release(material);
 
             models.Clear();
             visuals.Clear();
-            glowing.Clear();
             groundDraws.Clear();
             airDraws.Clear();
             truckModel = dozerModel = crewModel = scooperModel = null;
@@ -1465,35 +1464,10 @@ namespace Bushfire.Render
         }
 
         /// <summary>
-        /// 선택된 유닛이면 빛나는 재질로 바꿔 준다.
-        ///
-        /// 발광 색은 <b>그 유닛 자신의 색</b>이다. 흰색으로 빛내면 빨강·노랑·주황이
-        /// 전부 하얗게 떠서 "골랐는데 어느 유닛인지 모르는" 상태가 된다.
-        /// 자기 색을 밝히면 정체는 유지되면서 밝기만 오른다.
+        /// 선택은 장비 색을 안 바꾼다(2026-12-15) — 발치의 파란 원과 얇은 파란 외곽선(<see cref="DrawOccludedOutlines"/>)으로만 알린다.
+        /// 예전에는 자기 색을 1.6배로 더해 빛나게 했는데 텍스처 모델은 통째로 하얗게 떴다. 부르는 곳은 그대로 두고 원래 재질을 돌려준다.
         /// </summary>
-        private Material Lit(Material baseMaterial, System.Func<Unit, bool> isSelected, Unit unit)
-        {
-            if (baseMaterial == null || isSelected == null || !isSelected(unit))
-                return baseMaterial;
-
-            if (glowing.TryGetValue(baseMaterial, out Material lit)) return lit;
-
-            lit = new Material(baseMaterial) { name = baseMaterial.name + "_Selected" };
-
-            Color own = baseMaterial.GetColor("_BaseColor");
-
-            lit.EnableKeyword("_EMISSION");
-            lit.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-            lit.SetColor("_EmissionColor", own * SelectionGlow);
-
-            glowing[baseMaterial] = lit;
-            return lit;
-        }
-
-        /// <summary>발광 세기. 자기 색을 이 배로 얹는다.</summary>
-        private const float SelectionGlow = 1.6f;
-
-        private readonly Dictionary<Material, Material> glowing = new();
+        private static Material Lit(Material baseMaterial, System.Func<Unit, bool> isSelected, Unit unit) => baseMaterial;
 
         private static Material Opaque(Shader shader, string name, Color color)
         {

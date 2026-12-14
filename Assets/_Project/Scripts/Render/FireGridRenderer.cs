@@ -541,6 +541,36 @@ namespace Bushfire.Render
 
         private readonly BuildingBoxes buildingBoxes = new();
 
+        /// <summary>이번 프레임에 그린 선택 원 수(검사용).</summary>
+        internal int DrawnSelectionRings { get; private set; }
+
+        /// <summary>장비가 그려진 크기(세 조각의 바닥 사각형)를 두르는 원의 반지름(칸). 그린 것이 없으면 기본 반지름.</summary>
+        private float FittedRingCells(Unit unit)
+        {
+            Bounds bounds = default;
+            bool any = false;
+            void Add(IReadOnlyList<UnitModels.DrawRecord> draws)
+            {
+                foreach (var draw in draws)
+                {
+                    if (!ReferenceEquals(draw.unit, unit) || draw.part == "물보라" || draw.mesh == null) continue;
+                    Bounds local = draw.mesh.bounds;
+                    for (int corner = 0; corner < 8; corner++)
+                    {
+                        Vector3 p = draw.matrix.MultiplyPoint3x4(local.center + Vector3.Scale(local.extents,
+                            new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1)));
+                        if (!any) { bounds = new Bounds(p, Vector3.zero); any = true; }
+                        else bounds.Encapsulate(p);
+                    }
+                }
+            }
+            Add(unitModels.LastGroundDraws);
+            Add(unitModels.LastAirDraws);
+            if (!any || simConfig == null) return simConfig != null ? simConfig.SelectionRingRadiusCells : 1f;
+            float radius = .55f * Mathf.Max(bounds.size.x, bounds.size.z) + 1.5f;
+            return radius / simConfig.CellSizeMeters;
+        }
+
         /// <summary>소화전 고리 반지름(칸) — 평소 · 고른 장비 반경 안 · 가장 가까운 것의 진한 바깥 고리 간격. 고리 마디 수(363개라 적게).</summary>
         /// <summary>「물 부족」 경고가 뜬 소방차(게임 러너가 매 프레임 넣는다) — 그 차에서 가장 가까운 물 공급원에 표시가 뜬다.</summary>
         public IReadOnlyList<FireTruck> LowWaterTrucks { get; set; }
@@ -1432,6 +1462,7 @@ namespace Bushfire.Render
                 // 경로선의 끝이 곧 목표다.
             }
 
+            DrawnSelectionRings = 0;
             foreach (Unit unit in units.Units)
             {
                 if (unit is FireTruck { IsStored: true }) continue;
@@ -1461,8 +1492,10 @@ namespace Bushfire.Render
                     float deckHeight = unit is Aircraft craft && UnitModels.ParkedAtPad(craft)
                         ? UnitModels.AirDeckRange(craft.HomeStation, SurfaceHeightAtGrid).high
                         : float.NegativeInfinity;
+                    // 모델 가까이 볼 때는 장비 크기에 맞춘 원(2026-12-15), 먼 줌 아이콘 화면은 전처럼 SelectionRingRadiusCells.
                     overlayLines.AddRing(palette.RangeRingColor, unitModels.GroundMarkerCell(unit),
-                                         simConfig.SelectionRingRadiusCells, deckHeight);
+                                         ShowOverviewUnitIcons ? simConfig.SelectionRingRadiusCells : FittedRingCells(unit), deckHeight);
+                    DrawnSelectionRings++;
 
                     // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.
                     //

@@ -5875,7 +5875,7 @@ namespace Bushfire.EditorTools
 
                 // ── 5. 선택 표시가 대원에게도 걸리는가 ───────────────
                 report.AppendLine();
-                report.AppendLine("── 5. 선택 원과 발광 ──");
+                report.AppendLine("── 5. 선택 원(재질은 안 바뀐다) ──");
 
                 Units.CrewSquad crewOne = units.Crews.Count > 0 ? units.Crews[0] : null;
                 if (crewOne != null)
@@ -7178,9 +7178,7 @@ namespace Bushfire.EditorTools
                     emission.r, emission.g, emission.b));
             }
 
-            report.AppendLine("  선택 발광은 흰색이 아니라 <b>자기 색 × 1.6</b>이다.");
-            report.AppendLine("  그래서 선택해도 색이 바뀌지 않고 같은 보라가 밝아지기만 한다 —");
-            report.AppendLine("  보라 자체는 선택과 무관하게 팔레트에서 온다.");
+            report.AppendLine("  선택은 재질을 안 바꾼다(2026-12-15) — 파란 원과 외곽선으로 알린다. 발광 열은 늘 False여야 한다.");
         }
 
         /// <summary>

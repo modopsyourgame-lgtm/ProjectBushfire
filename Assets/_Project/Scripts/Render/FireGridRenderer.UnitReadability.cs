@@ -42,13 +42,24 @@ namespace Bushfire.Render
             if (ViewCamera == null) return;
             if (!UnitReadabilityEnabled || ShowOverviewUnitIcons || AnalysisMode || units == null)
             {
-                unitModels.DrawOccludedOutlines(outlinedUnits, ViewCamera);
+                // 가림 외곽선은 끄더라도 선택 · 가리킴 외곽선은 남긴다(먼 줌 아이콘 화면은 아이콘이 알린다).
+                outlineColors.Clear();
+                if (!ShowOverviewUnitIcons && units != null)
+                {
+                    treeUnitBounds.Clear();
+                    CollectTreeUnitBounds(unitModels.LastGroundDraws);
+                    CollectTreeUnitBounds(unitModels.LastAirDraws);
+                    MarkSelection();
+                }
+                else HoveredUnit = null;
+                DrawnUnitOutlines = unitModels.DrawOccludedOutlines(outlinedUnits, ViewCamera, outlineColors);
                 return;
             }
 
             treeUnitBounds.Clear();
             CollectTreeUnitBounds(unitModels.LastGroundDraws);
             CollectTreeUnitBounds(unitModels.LastAirDraws);
+            MarkSelection();
             foreach (var model in treeUnitBounds.Values)
             {
                 Rect rect = model.Pixels;
@@ -98,7 +109,42 @@ namespace Bushfire.Render
                 outlinedUnits.Add(unit);
             }
 
-            DrawnUnitOutlines = unitModels.DrawOccludedOutlines(outlinedUnits, ViewCamera);
+            DrawnUnitOutlines = unitModels.DrawOccludedOutlines(outlinedUnits, ViewCamera, outlineColors);
+        }
+
+        private readonly Dictionary<Unit, Color32> outlineColors = new();
+
+        /// <summary>마우스가 가리키는 장비(화면 사각형이 커서를 덮는 것 중 가장 작은 것). 없으면 null.</summary>
+        internal Unit HoveredUnit { get; private set; }
+
+        /// <summary>선택한 장비는 파란 외곽선, 마우스를 올린 장비는 흰 외곽선(색은 안 바꾼다).</summary>
+        private void MarkSelection()
+        {
+            outlineColors.Clear();
+            HoveredUnit = null;
+            if (CursorPixel is Vector2 pointer)
+            {
+                float smallest = float.MaxValue;
+                foreach (var entry in treeUnitBounds)
+                {
+                    Rect r = entry.Value.Pixels;
+                    if (!r.Contains(pointer) || r.width * r.height >= smallest) continue;
+                    smallest = r.width * r.height;
+                    HoveredUnit = entry.Key;
+                }
+            }
+            if (units == null) return;
+            foreach (Unit unit in units.Units)
+                if (!unit.Lost && unit is not FireTruck { IsStored: true } && units.IsSelected(unit))
+                {
+                    outlinedUnits.Add(unit);
+                    outlineColors[unit] = palette.RangeRingColor;
+                }
+            if (HoveredUnit != null && !outlineColors.ContainsKey(HoveredUnit))
+            {
+                outlinedUnits.Add(HoveredUnit);
+                outlineColors[HoveredUnit] = palette.SelectionColor;
+            }
         }
 
         private void CollectTreeUnitBounds(IReadOnlyList<UnitModels.DrawRecord> draws)
