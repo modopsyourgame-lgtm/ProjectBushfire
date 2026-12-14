@@ -67,11 +67,14 @@ namespace Bushfire.EditorTools
             MeshyModel house = MeshyLibrary.Get("house_1storey");
             if (house == null) return false;
             float size14 = house.sizeMeters.magnitude;
-            int Level(float distance) => MeshyLibrary.LodFor(MeshyLibrary.ProjectedPixels(Vector3.zero, 45f, 1080f, new Vector3(0f, 0f, distance), size14));
-            int near = Level(100f), middle = Level(500f), far = Level(2000f);
+            int Level(MeshyModel m, float distance) => MeshyLibrary.LodFor(m, MeshyLibrary.ProjectedPixels(Vector3.zero, 45f, 1080f, new Vector3(0f, 0f, distance), m.sizeMeters.magnitude));
+            int near = Level(house, 100f), middle = Level(house, 500f), far = Level(house, 2000f);
             report.AppendLine($"  단계 전환(집 {size14:F1}m · 1080p · 45°) — 100m {near} · 500m {middle} · 2,000m {far} " +
-                              $"(문턱 {MeshyLibrary.Lod0Pixels}px · {MeshyLibrary.Lod1Pixels}px)");
-            ok &= Expect(report, near == 0 && middle == 1 && far == 2, "가까이 0 → 중간 1 → 멀리 2로 바뀐다");
+                              $"(원본 문턱 건물 {MeshyLibrary.DetailPixels}px · 차 {MeshyLibrary.VehicleDetailPixels}px · 나무 {MeshyLibrary.TreeDetailPixels}px)");
+            ok &= Expect(report, near == 0 && middle == 0 && far == 2, "건물은 가까이 · 중간 원본(0) → 멀리 상자(2) — 구겨지는 단계 1을 안 쓴다");
+            MeshyModel sedan = MeshyLibrary.Get("car_sedan"), tree = MeshyLibrary.Get("street_tree");
+            ok &= Expect(report, sedan != null && Level(sedan, 500f) == 0 && tree != null && Level(tree, 500f) == 1 && Level(tree, 20f) == 0,
+                $"차는 500m에서도 원본({Level(sedan, 500f)}) · 나무는 500m 빌보드({Level(tree, 500f)}) · 20m 원본({Level(tree, 20f)})");
 
             // ⑦ 인스턴싱 묶음 — 같은 모델 · 같은 단계는 1,023개씩 한 번. 집 단계 1 1,500채 + 단계 0 10채 + 다른 모델 3대.
             var batcher = new MeshyBatcher();

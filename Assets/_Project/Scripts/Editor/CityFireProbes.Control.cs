@@ -396,7 +396,11 @@ namespace Bushfire.EditorTools
             {
                 Vector2Int forestRoad = FindStraightRoad(forest.Grid, new Vector2(forest.Grid.Width * .5f, forest.Grid.Height * .5f), 100);
                 Vector2 forestLane = Bushfire.Render.RoadLanes.Offset(forest.Grid, config, (Vector2)forestRoad + Vector2.one * .5f, Vector2.right);
-                ok &= Expect(report, cityLane.y < -.01f && Mathf.Abs(cityLane.y) <= config.CityLaneOffsetCells + 1e-4f && forestLane.y > .01f,
+                // 도시 v2는 도로 등급의 오른쪽 바깥 차로(간선 5.25m · 보조 2m — CityStreets.RightLaneMeters), 옛 도시는 CityLaneOffsetCells.
+                float laneLimit = session.City.GeneratorVersion >= 2
+                    ? Bushfire.Render.CityStreets.RightLaneMeters(session.City.RoadClassAt(straight.x, straight.y)) / config.CellSizeMeters
+                    : config.CityLaneOffsetCells;
+                ok &= Expect(report, cityLane.y < -.01f && Mathf.Abs(cityLane.y) <= laneLimit + 1e-4f && forestLane.y > .01f,
                     $"차선 — 도시 동쪽으로 달리면 ({cityLane.x:F2},{cityLane.y:F2}) = 오른쪽 {Mathf.Abs(cityLane.y):F2}칸 · 숲 지도 ({forestLane.x:F2},{forestLane.y:F2}) = 옛 왼쪽");
             }
 

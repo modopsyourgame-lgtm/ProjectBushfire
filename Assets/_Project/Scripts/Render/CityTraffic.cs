@@ -410,7 +410,7 @@ namespace Bushfire.Render
                 Vector3 local = new(car.Position.x * cellMeters, surface(car.Position.x, car.Position.y) + CityStreets.AsphaltLift, car.Position.y * cellMeters);
                 Matrix4x4 placement = toWorld * Matrix4x4.TRS(local, Quaternion.Euler(0f, car.Yaw, 0f), Vector3.one);
                 Vector3 world = placement.MultiplyPoint3x4(Vector3.zero);
-                int lod = MeshyLibrary.LodFor(MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, world, model.sizeMeters.magnitude));
+                int lod = MeshyLibrary.LodFor(model, MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, world, model.sizeMeters.magnitude));
                 batcher.Add(model, lod, placement);
                 DrawnCars++;
             }

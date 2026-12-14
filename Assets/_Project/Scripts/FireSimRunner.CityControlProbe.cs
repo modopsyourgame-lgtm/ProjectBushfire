@@ -61,7 +61,7 @@ namespace Bushfire
             // 카메라를 옮기면 화면 밖으로 나간 차 · 사람은 안 그려진다 — 두 번 다 그려진 같은 자리(차/사람 · 슬롯)끼리 댄다.
             var common = before.traffic.Keys.Intersect(after.traffic.Keys).ToList();
             bool trafficFrozen = common.Count > 0 && common.All(k => before.traffic[k] == after.traffic[k]);
-            check(trafficFrozen, $"일시정지 — 마을 차 · 사람 {common.Count}명(두 번 다 화면 안) 위치 그대로({(trafficFrozen ? "같음" : "달라짐")})");
+            check(trafficFrozen, $"일시정지 — 차 · 사람 {common.Count}명(두 번 다 화면 안) 위치 그대로({(trafficFrozen ? "같음" : "달라짐")})");
             check(before.units.SequenceEqual(after.units), $"일시정지 — 장비 {before.units.Count}대 위치 그대로");
             check((viewCamera.transform.position - cameraBefore).sqrMagnitude > 1f, "일시정지 중에도 카메라는 움직인다");
 
@@ -70,7 +70,7 @@ namespace Bushfire
             var resumed = PauseSnapshot();
             var again = after.traffic.Keys.Intersect(resumed.traffic.Keys).ToList();
             check(resumed.anim > after.anim + .5f && again.Any(k => after.traffic[k] != resumed.traffic[k]),
-                $"다시 흐르면 움직인다 — 표시 시계 +{resumed.anim - after.anim:F2}초 · 마을 차 · 사람 위치 바뀜");
+                $"다시 흐르면 움직인다 — 표시 시계 +{resumed.anim - after.anim:F2}초 · 차 · 사람 위치 바뀜");
 
             // 배속 상한 — 8배속이어도 표시 애니메이션은 상한(4배)까지만.
             timeScaleIndex = 3;
@@ -184,8 +184,17 @@ namespace Bushfire
         {
             var samples = new List<VillageTraffic.Sample>();
             gridRenderer.TrafficVisuals?.CollectDrawn(samples);
-            return (gridRenderer.AnimationTime, gridRenderer.AnimationSignature(),
-                samples.ToDictionary(s => (s.IsCar, s.Slot), s => s.Position),
+            var traffic = samples.ToDictionary(s => (s.IsCar, s.Slot), s => s.Position);
+            // 도시 v2(2026-12-14)는 마을 교통 대신 도시 교통(신호를 지키는 차 · 보행자)이다 — 같은 자리(차/사람 · 슬롯)로 댄다.
+            CityTraffic city = gridRenderer.CityTrafficVisuals;
+            if (city.Bound)
+            {
+                for (int i = 0; i < city.Cars.Count; i++)
+                    if (city.Cars[i].Active) traffic[(true, 1000 + i)] = city.Cars[i].Position;
+                for (int i = 0; i < city.Walkers.Count; i++)
+                    if (city.Walkers[i].Active) traffic[(false, 1000 + i)] = city.Walkers[i].Position;
+            }
+            return (gridRenderer.AnimationTime, gridRenderer.AnimationSignature(), traffic,
                 unitManager.Units.Where(u => !u.Lost).Select(u => gridRenderer.InterpolatedPosition(u)).ToList());
         }
     }

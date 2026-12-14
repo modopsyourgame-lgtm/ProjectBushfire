@@ -45,13 +45,46 @@ namespace Bushfire.Render
         private readonly List<TreeScatter.OcclusionTarget> targets = new();
         private FirePalette palette;
         private SimConfig config;
-        private readonly MeshyBatcher modelBatcher = new(), fadedBatcher = new();
+        private readonly MeshyBatcher modelBatcher = new(), fadedBatcher = new(), detailBatcher = new(), shadowBatcher = new();
         private readonly Dictionary<(MeshyModel, int, int), Material> modelMaterials = new();
 
         /// <summary>도시 v2 건물을 Meshy 모델로 그리나(끄면 옛 상자 — 성능 비교 · 「모델 켬/끔」 캡처용).</summary>
         public bool ModelsEnabled { get; set; } = true;
+
+        /// <summary>한 프레임에 원본(단계 0)으로 그리는 건물 수의 상한(임시 · 2026-12-14) — 화면에 큰 순서로. 나머지는 상자.</summary>
+        public const int DetailBudget = 600;
+        private readonly List<float> pixelBuffer = new();
+        private MeshyModel[] placedModel = Array.Empty<MeshyModel>();
+        // 프레임 사이에 담아 두는 건물 모델 자리(2026-12-14 측정 — 매 프레임 4,087채를 다시 계산하면 CPU 3.6~7.8ms).
+        private MeshyModel[] staticModel = Array.Empty<MeshyModel>();
+        private Matrix4x4[] staticLocal = Array.Empty<Matrix4x4>();
+        private CityLayout staticCity;
+        private float staticProbe = float.NaN;
+
+        /// <summary>도시가 바뀌었거나 지형 높이(과장)가 바뀌었으면 건물 모델 자리를 다시 담는다 — 지형은 두 점의 높이로 알아챈다.</summary>
+        private void EnsureStaticPlacements(BuildingFires fires, CityLayout city, Func<float, float, float> surfaceAt)
+        {
+            int total = fires.All.Count;
+            float probe = surfaceAt(city.Center.x, city.Center.y) + 3f * surfaceAt(city.Center.x + city.Radius * .5f, city.Center.y);
+            if (ReferenceEquals(city, staticCity) && probe == staticProbe && staticModel.Length == total) return;
+            staticCity = city;
+            staticProbe = probe;
+            staticModel = new MeshyModel[total];
+            staticLocal = new Matrix4x4[total];
+            for (int i = 0; i < total; i++)
+                if (TryStaticModelPlacement(fires.All[i], city, config, surfaceAt, out MeshyModel m, out Matrix4x4 l, out _))
+                {
+                    staticModel[i] = m;
+                    staticLocal[i] = l;
+                }
+        }
+        private Matrix4x4[] placedMatrix = Array.Empty<Matrix4x4>();
+        private float[] placedPixels = Array.Empty<float>();
         public int DrawnModels { get; private set; }
         public MeshyBatcher ModelBatcher => modelBatcher;
+        /// <summary>원본(단계 0)으로 그린 건물 묶음 · 그 그림자 상자 묶음(검사 · 프레임 기록용).</summary>
+        public MeshyBatcher DetailBatcher => detailBatcher;
+        public MeshyBatcher ShadowBatcher => shadowBatcher;
 
         /// <summary>그리기를 켜고 끈다(성능 비교 · 검사용).</summary>
         public bool Enabled { get; set; } = true;
@@ -124,7 +157,18 @@ namespace Bushfire.Render
             model = null;
             local = default;
             heightMeters = 0f;
-            if (city == null || city.GeneratorVersion < 2 || building.State == BuildingState.Collapsed || building.Id >= city.Buildings.Count) return false;
+            if (building.State == BuildingState.Collapsed) return false;
+            return TryStaticModelPlacement(building, city, config, surfaceAt, out model, out local, out heightMeters);
+        }
+
+        /// <summary><see cref="TryModelPlacement"/>에서 무너짐만 안 본 것 — 도시 · 지형이 같으면 늘 같아 프레임 사이에 담아 둔다.</summary>
+        private static bool TryStaticModelPlacement(Building building, CityLayout city, SimConfig config, Func<float, float, float> surfaceAt,
+                                                    out MeshyModel model, out Matrix4x4 local, out float heightMeters)
+        {
+            model = null;
+            local = default;
+            heightMeters = 0f;
+            if (city == null || city.GeneratorVersion < 2 || building.Id >= city.Buildings.Count) return false;
             BuildingPlan plan = city.Buildings[building.Id];
             string id = ModelIdFor(plan.Type);
             model = id != null ? MeshyLibrary.Get(id) : null;
@@ -248,21 +292,58 @@ namespace Bushfire.Render
             foreach (List<Matrix4x4> list in batches.Values) list.Clear();
             batchKeys.Clear();
             modelBatcher.Clear();
+            detailBatcher.Clear();
+            shadowBatcher.Clear();
             fadedBatcher.Clear();
             DrawnModels = 0;
             bool models = ModelsEnabled && city != null && city.GeneratorVersion >= 2;
             Vector3 cameraAt = camera.transform.position;
-            foreach (Building b in fires.All)
+            // 원본 예산(2026-12-14 측정) — 원본 한 채 ≈ 12µs. 가까운 줌은 지평선까지 보여 문턱(28px)만으로는 2,276채(45.8ms)가 원본이 됐다.
+            // 화면에 가장 크게 보이는 DetailBudget채까지만 원본, 나머지는 상자 — 가까이 본 건물은 늘 원본이다.
+            float detailCutoff = 0f;
+            int total = fires.All.Count;
+            if (placedModel.Length < total) { placedModel = new MeshyModel[total]; placedMatrix = new Matrix4x4[total]; placedPixels = new float[total]; }
+            if (models)
             {
-                if (models && TryModelPlacement(b, city, config, surfaceAt, out MeshyModel model, out Matrix4x4 local, out _))
+                pixelBuffer.Clear();
+                EnsureStaticPlacements(fires, city, surfaceAt);
+                for (int i = 0; i < total; i++)
                 {
-                    Matrix4x4 placement = toWorld * local;
-                    Vector3 center = placement.MultiplyPoint3x4(Vector3.up * model.sizeMeters.y * .5f);
-                    int lod = MeshyLibrary.LodFor(MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, center, model.sizeMeters.magnitude));
+                    placedModel[i] = null;
+                    MeshyModel m = staticModel[i];
+                    if (m == null || fires.All[i].State == BuildingState.Collapsed) continue;
+                    Matrix4x4 p = toWorld * staticLocal[i];
+                    float px = MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, p.MultiplyPoint3x4(Vector3.up * m.sizeMeters.y * .5f), m.sizeMeters.magnitude);
+                    placedModel[i] = m;
+                    placedMatrix[i] = p;
+                    placedPixels[i] = px;
+                    if (px >= MeshyLibrary.DetailPixels) pixelBuffer.Add(px);
+                }
+                if (pixelBuffer.Count > DetailBudget)
+                {
+                    pixelBuffer.Sort();
+                    detailCutoff = pixelBuffer[pixelBuffer.Count - DetailBudget];
+                }
+            }
+            for (int index = 0; index < total; index++)
+            {
+                Building b = fires.All[index];
+                if (models && placedModel[index] is MeshyModel model)
+                {
+                    Matrix4x4 placement = placedMatrix[index];
+                    float pixels = placedPixels[index];
+                    int lod = pixels < detailCutoff ? 2 : MeshyLibrary.LodFor(model, pixels);
                     bool fade = faded.Contains(b.Id);
                     int tint = Mathf.FloorToInt(Hash01(b.Id, 2) * 3f) % 3;
                     Material material = ModelMaterial(model, lod, DarkStepOf(b, config), fade, b.Id == HighlightId, tint);
-                    (fade ? fadedBatcher : modelBatcher).Add(model, lod, placement, material);
+                    if (fade) fadedBatcher.Add(model, lod, placement, material);
+                    else if (lod == 0)
+                    {
+                        // 원본(면 1~2만)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).
+                        detailBatcher.Add(model, 0, placement, material);
+                        shadowBatcher.Add(model, 2, placement);
+                    }
+                    else modelBatcher.Add(model, lod, placement, material);
                     DrawnBuildings++;
                     DrawnModels++;
                     continue;
@@ -281,6 +362,8 @@ namespace Bushfire.Render
             if (DrawnModels > 0)
             {
                 DrawCalls += modelBatcher.Flush(layer);
+                DrawCalls += detailBatcher.Flush(layer, ShadowCastingMode.Off);
+                DrawCalls += shadowBatcher.Flush(layer, ShadowCastingMode.ShadowsOnly);
                 DrawCalls += fadedBatcher.Flush(layer, ShadowCastingMode.Off);
             }
             foreach (int key in batchKeys)

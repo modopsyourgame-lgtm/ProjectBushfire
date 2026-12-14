@@ -1278,16 +1278,19 @@ namespace Bushfire.Render
             // Meshy(2026-12-14) — 헬기장은 helibase 모델 하나, 활주로는 옛 활주로 바닥에 격납고(hangar)를 한쪽 끝 옆에 얹는다.
             if (UseMeshyModels && station.Kind != StationKind.Runway && MeshyLibrary.Get("helibase") is MeshyModel helibase)
             {
-                float fit = Mathf.Min(length, width) * cell * .9f / Mathf.Max(.1f, Mathf.Max(helibase.sizeMeters.x, helibase.sizeMeters.z));
-                var pad = terrain.localToWorldMatrix * Matrix4x4.TRS(position, turn, Vector3.one * fit);
-                if (TryDrawMeshy("helibase", pad, camera, null, null, null, "헬기장", out _, station)) return;
+                // 실제 크기 × 장비 표시 배율(헬기와 같은 비) — 대지(12×12칸)에 맞춰 늘리면 H가 헬기의 일곱 배가 됐다(2026-12-14 캡처).
+                // 헬기는 대지 가운데에서 한쪽(-along)에 선다(UnitManager.SpawnStationAircraft) — 그 자리는 옛 평평한 패드 그대로 두고, 건물은 반대쪽에.
+                Vector3 beside = position + turn * Vector3.right * (length * cell * .28f);
+                beside.y = surfaceHeight(center.x, center.y);
+                var pad = terrain.localToWorldMatrix * Matrix4x4.TRS(beside, turn * Quaternion.Euler(0f, -90f, 0f), Vector3.one * DisplayScale);
+                TryDrawMeshy("helibase", pad, camera, null, null, null, "헬기장", out _, station);
             }
             if (UseMeshyModels && station.Kind == StationKind.Runway && MeshyLibrary.Get("hangar") is MeshyModel hangar)
             {
                 Vector3 along = turn * Vector3.right, side = turn * Vector3.forward;
-                Vector3 at = position + along * (length * cell * .32f) + side * (width * cell * .5f + hangar.sizeMeters.z * .55f);
+                Vector3 at = position + along * (length * cell * .32f) + side * (width * cell * .5f + hangar.sizeMeters.z * DisplayScale * .55f);
                 at.y = surfaceHeight(center.x, center.y);
-                var shed = terrain.localToWorldMatrix * Matrix4x4.TRS(at, turn * Quaternion.Euler(0f, 180f, 0f), Vector3.one);
+                var shed = terrain.localToWorldMatrix * Matrix4x4.TRS(at, turn * Quaternion.Euler(0f, 180f, 0f), Vector3.one * DisplayScale);
                 TryDrawMeshy("hangar", shed, camera, null, null, null, "격납고", out _, station);
             }
             for (int slot = 0; slot < airFacilityMaterials.Length; slot++)
@@ -2022,7 +2025,7 @@ namespace Bushfire.Render
             if (model == null || camera == null) return false;
             float scale = placement.lossyScale.x;
             Vector3 center = placement.MultiplyPoint3x4(Vector3.up * model.sizeMeters.y * .5f);
-            int lod = MeshyLibrary.LodFor(MeshyLibrary.ProjectedPixels(camera.transform.position, camera.fieldOfView, camera.pixelHeight,
+            int lod = MeshyLibrary.LodFor(model, MeshyLibrary.ProjectedPixels(camera.transform.position, camera.fieldOfView, camera.pixelHeight,
                 center, model.sizeMeters.magnitude * scale));
             Mesh mesh = model.Lod(lod);
             Material source = model.Material(lod);

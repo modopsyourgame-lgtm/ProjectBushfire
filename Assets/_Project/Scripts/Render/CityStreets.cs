@@ -251,7 +251,8 @@ namespace Bushfire.Render
 
         /// <summary>
         /// 본부 건물(station_hq · 본부 대지 2×2 · 남쪽 도로를 본다) · 소화전(fire_hydrant · 도로 칸 가장자리 보도 · 표시 1.5배) ·
-        /// 가로수(street_tree · 간선 · 보조도로 칸 넷 중 하나 꼴 · 보도 한쪽) · 공원 나무(공원 칸 둘 중 하나 꼴 · 가로수와 유칼립투스 반반).
+        /// 가로수(street_tree · 간선 · 보조도로 칸 넷 중 하나 꼴 · 보도 한쪽) · 공원 나무(공원 칸 둘 중 하나 꼴 · 가로수와 유칼립투스 반반) ·
+        /// 뒷마당 나무(잔디 칸 셋 중 하나 꼴).
         /// </summary>
         private void BuildProps(FireGrid grid, CityLayout city, System.Func<float, float, float> surface, float cell, HashSet<Vector2Int> junction)
         {
@@ -300,6 +301,14 @@ namespace Bushfire.Render
                         props.Add((kind, Place(new Vector2(x + .5f, y + .5f) + jitter * .6f, hash % 360, scale), scale, true));
                         Trees++;
                     }
+                    else if (c == RoadClass.None && city.GroundAt(x, y) == CityGround.Lawn && hash % 3 == 0)
+                    {
+                        // 뒷마당 나무(2026-12-14 캡처 뒤) — 주택가 블록 안쪽 잔디가 빈 공원처럼 보였다. 셋 중 하나 꼴 · 칸 안에서 조금 비켜(건물 칸을 안 넘게).
+                        Vector2 jitter = new((hash % 11) / 11f - .5f, (hash / 11 % 11) / 11f - .5f);
+                        float scale = .7f + .3f * (hash % 83) / 83f;
+                        props.Add((street, Place(new Vector2(x + .5f, y + .5f) + jitter * .4f, hash % 360, scale), scale, true));
+                        Trees++;
+                    }
                 }
         }
 
@@ -313,7 +322,7 @@ namespace Bushfire.Render
             {
                 Matrix4x4 placement = toWorld * local;
                 Vector3 baseAt = placement.MultiplyPoint3x4(Vector3.zero);
-                int lod = MeshyLibrary.LodFor(MeshyLibrary.ProjectedPixels(eye, fov, screen, baseAt + Vector3.up * model.sizeMeters.y * scale * .5f,
+                int lod = MeshyLibrary.LodFor(model, MeshyLibrary.ProjectedPixels(eye, fov, screen, baseAt + Vector3.up * model.sizeMeters.y * scale * .5f,
                     model.sizeMeters.magnitude * scale));
                 if (tree && lod > 0) placement = MeshyBatcher.BillboardPlacement(baseAt, camera, scale);
                 propBatcher.Add(model, lod, placement);
@@ -336,11 +345,28 @@ namespace Bushfire.Render
             return m;
         }
 
-        /// <summary>칸 중심 목록을 두 번 다듬는다(Chaikin · 닫힌 줄이면 고리로). 끝점은 그대로 둔다.</summary>
-        public static List<Vector2> Smooth(IReadOnlyList<Vector2Int> cells, bool loop)
+        /// <summary>
+        /// 칸 중심 목록 → 그릴 곡선(2026-12-14 캡처 뒤 고침). ① 꺾이는 칸 중심(앞 방향과 뒤 방향이 다른 칸)을 뺀다 — 한 칸 비켜 가는 계단 ·
+        /// ㄱ자 모서리가 대각선이 되어 굽음이 완만해진다(교차로 칸 <paramref name="keep"/>는 남긴다). 그대로 두면 다듬은 굽음의 반지름이 도로 반폭보다
+        /// 작아져 안쪽에서 아스팔트 조각이 부채처럼 튀어나왔다. ② 두 번 다듬는다(Chaikin — 자르는 길이는 0.45칸까지라 곡선이 도로 칸을 안 벗어난다).
+        /// 닫힌 줄이면 고리로. 끝점은 그대로.
+        /// </summary>
+        public static List<Vector2> Smooth(IReadOnlyList<Vector2Int> cells, bool loop, ICollection<Vector2Int> keep = null)
         {
-            var points = new List<Vector2>(cells.Count);
-            foreach (Vector2Int c in cells) points.Add(new Vector2(c.x + .5f, c.y + .5f));
+            int count = cells.Count;
+            var points = new List<Vector2>(count);
+            for (int i = 0; i < count; i++)
+            {
+                bool end = !loop && (i == 0 || i == count - 1);
+                if (!end && count >= 3)
+                {
+                    Vector2Int before = cells[(i - 1 + count) % count], here = cells[i], after = cells[(i + 1) % count];
+                    bool corner = here - before != after - here;
+                    if (corner && (keep == null || !keep.Contains(here))) continue;
+                }
+                points.Add(new Vector2(cells[i].x + .5f, cells[i].y + .5f));
+            }
+            if (points.Count < 2) { points.Clear(); foreach (Vector2Int c in cells) points.Add(new Vector2(c.x + .5f, c.y + .5f)); }
             for (int pass = 0; pass < 2 && points.Count >= 3; pass++)
             {
                 var next = new List<Vector2>(points.Count * 2);
@@ -349,8 +375,9 @@ namespace Bushfire.Render
                 for (int i = 0; i < (loop ? n : n - 1); i++)
                 {
                     Vector2 a = points[i], b = points[(i + 1) % n];
-                    next.Add(Vector2.Lerp(a, b, .25f));
-                    next.Add(Vector2.Lerp(a, b, .75f));
+                    float t = Mathf.Min(.25f, .45f / Mathf.Max(1e-4f, Vector2.Distance(a, b)));
+                    next.Add(Vector2.Lerp(a, b, t));
+                    next.Add(Vector2.Lerp(a, b, 1f - t));
                 }
                 if (!loop) next.Add(points[n - 1]);
                 points = next;
@@ -363,7 +390,7 @@ namespace Bushfire.Render
         {
             if (line.Cells.Count < 2) return;
             RoadClass roadClass = line.Class;
-            List<Vector2> path = Smooth(line.Cells, line.Loop);
+            List<Vector2> path = Smooth(line.Cells, line.Loop, junction);
             int n = path.Count;
             if (line.Loop) { path.Add(path[0]); n++; }
 

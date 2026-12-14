@@ -421,6 +421,12 @@ namespace Bushfire.Sim
         public void ScheduleFirstFire(float gameMinutes) => pendingFirstFireMinutes = gameMinutes;
 
         /// <summary>
+        /// 새 건물 불(무작위 발화)을 내나 — 기본 켬. 끄는 곳은 확인용 실행기 ⑥ 「도시 둘러보기」뿐이다(2026-12-14 · 저장하지 않는다 —
+        /// 그 저장을 이어 하면 다시 켜진다). 이미 타는 불 · 번짐은 그대로.
+        /// </summary>
+        public bool RandomFiresEnabled { get; set; } = true;
+
+        /// <summary>
         /// 시뮬 한 틱. year는 동시 사건 상한을 정한다. 무작위 발화는 사계절이다. 순서: 첫 불 → 무작위 발화 → 타는 건물(세기 · 번짐 ·
         /// 옆 초지 착화 · 무너짐). 건물 id 순서로 돌아 같은 시드면 같은 결과다.
         /// </summary>
@@ -443,7 +449,7 @@ namespace Bushfire.Sim
 
             int cap = config.BuildingFireMaxActiveAtYear(year);
             float mean = Mathf.Max(1f, config.BuildingFireMeanIntervalGameMinutes);
-            if (rng.NextDouble() < 1.0 - Math.Exp(-minutes / mean) && CountRandomIncidents() < cap)
+            if (RandomFiresEnabled && rng.NextDouble() < 1.0 - Math.Exp(-minutes / mean) && CountRandomIncidents() < cap)
             {
                 Building pick = PickRandomBuilding();
                 if (pick != null)

@@ -236,8 +236,9 @@ namespace Bushfire.Sim
                 }
                 headquarters = best;
                 headquartersLot = new RectInt(best.x, best.y + 1, 2, 2);
-                for (int y = best.y - 3; y <= best.y + 3; y++)
-                    for (int x = best.x - 3; x <= best.x + 3; x++)
+                // 대지(2×2)와 그 둘레 한 칸만 비운다(2026-12-14 캡처 뒤 — 옛 7×7을 비우니 본부 둘레만 빈 회색 땅이 됐다).
+                for (int y = best.y + 1; y <= best.y + 3; y++)
+                    for (int x = best.x - 1; x <= best.x + 2; x++)
                         if (g.InBounds(x, y)) reserved[y * w + x] = true;
             }
 
