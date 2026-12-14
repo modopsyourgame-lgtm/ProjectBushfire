@@ -65,9 +65,9 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary><see cref="SourcePlants"/>의 glb를 한 메시로 모아 높이를 맞추고 꼭짓점을 묶는다.</summary>
-        internal static (Mesh mesh, Texture2D albedo, int originalTriangles) PlantMesh(string id, float height, float cluster)
+        internal static (Mesh mesh, Texture2D albedo, int originalTriangles) PlantMesh(string id, float height, float cluster, string folder = SourcePlants)
         {
-            string path = $"{SourcePlants}/{id}.glb";
+            string path = $"{folder}/{id}.glb";
             AssetDatabase.ImportAsset(path);
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path) ?? throw new System.Exception("가져오지 못함: " + path);
             var positions = new List<Vector3>();

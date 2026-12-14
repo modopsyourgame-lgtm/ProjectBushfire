@@ -300,8 +300,8 @@ MonoBehaviour:
   cameraFieldOfView: 45
   cameraAngleStep: 2.5
   cameraMinHeightMeters: 40
-  treeShowZoomLevel: 42
-  treeHideZoomLevel: 24
+  treeShowZoomLevel: 0
+  treeHideZoomLevel: 0
   treeChunkCells: 16
   treeThinStartCells: 12
   treeThinMinRatio: 0.25

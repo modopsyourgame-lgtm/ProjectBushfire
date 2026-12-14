@@ -71,6 +71,35 @@ namespace Bushfire
             check(grass.DrawnBlades > 500 && blades > 500 && onRoad == 0 && onWater == 0 && onBuilding == 0,
                 $"⑥ 풀 포기 {blades:N0}(이번 화면 {grass.DrawnBlades:N0} · 덤불 {grass.DrawnClumps}) · 길 {onRoad} · 물 {onWater} · 건물 {onBuilding}");
             yield return Shot("look-forest-edge", spots.ForestEdge, 14f);
+            // ⑦ 나무 — 종류가 섞이고(유칼립투스 셋 · 덤불), 가까이는 모델 · 멀면 임포스터.
+            var trees = gridRenderer.Trees;
+            Dictionary<string, int> TreeMix()
+            {
+                var mix = new Dictionary<string, int>();
+                trees.VisitDrawnTreeGroups((_, mesh, _, count) => mix[mesh.name] = mix.GetValueOrDefault(mesh.name) + count);
+                return mix;
+            }
+            var forestMix = TreeMix();
+            string Describe(Dictionary<string, int> mix) => string.Join(" · ", mix.Select(p => $"{p.Key} {p.Value:N0}"));
+            check(forestMix.GetValueOrDefault("eucalyptus_tall") > 0 && forestMix.GetValueOrDefault("eucalyptus_tree") > 0 &&
+                  forestMix.GetValueOrDefault("eucalyptus_spread") > 0, $"⑦ 유칼립투스림 나무 셋이 섞임 — {Describe(forestMix)}");
+            yield return Shot("look-shrubland", spots.Shrubland, 8f);
+            var shrubMix = TreeMix();
+            check(shrubMix.GetValueOrDefault("shrub") > 0, $"⑦ 관목 지대 = 덤불 — {Describe(shrubMix)}");
+            yield return Shot("look-forest-close", spots.ForestEdge, 6f);
+            int nearModels = trees.ModelInstances, nearCards = trees.ImpostorInstances;
+            yield return Shot("look-forest-far", spots.ForestEdge, 60f, 2f);
+            check(nearModels > 0 && trees.ModelInstances == 0 && trees.ImpostorInstances > 1000,
+                $"⑦ 임포스터 전환 — 가까이 모델 {nearModels:N0} · 임포스터 {nearCards:N0} → 멀리 모델 {trees.ModelInstances:N0} · 임포스터 {trees.ImpostorInstances:N0}");
+            var streets = gridRenderer.CityStreetVisuals;
+            check(streets.Trees > 100 && streets.TreeModelInstances + streets.TreeImpostorInstances > 0, $"⑦ 가로수 · 공원 나무 {streets.Trees:N0}(모델 {streets.TreeModelInstances} · 임포스터 {streets.TreeImpostorInstances:N0})");
+            paused = false;
+            yield return new WaitForSecondsRealtime(.3f);
+            paused = true;
+            yield return null;
+            float treeWind = Shader.GetGlobalVector("_BushWind").w;
+            yield return new WaitForSecondsRealtime(.4f);
+            check(treeWind > 0f && Mathf.Approximately(treeWind, Shader.GetGlobalVector("_BushWind").w), "⑧ 일시정지 중 나무 흔들림이 멈춘다");
             yield return Shot("look-downtown", Vector2Int.FloorToInt(city.Center), 36f, 2f);
             yield return Shot("look-whole", new Vector2Int(grid.Width / 2, grid.Height / 2), 220f, 2f);
 
@@ -182,7 +211,7 @@ namespace Bushfire
         private struct CityLookSpots
         {
             public bool Valid;
-            public Vector2Int CurveJunction, CrossJunction, Bridge, Riverbank, Park, ForestEdge, WalkRoad;
+            public Vector2Int CurveJunction, CrossJunction, Bridge, Riverbank, Park, ForestEdge, WalkRoad, Shrubland;
             public override string ToString() =>
                 $"곡선 교차로 {CurveJunction} · 십자 {CrossJunction} · 다리 {Bridge} · 강둑 {Riverbank} · 공원 {Park} · 숲 가장자리 {ForestEdge} · 트인 길 {WalkRoad}";
         }
@@ -239,6 +268,10 @@ namespace Bushfire
                 return true;
             }
             spots.WalkRoad = cells.Where(OpenSouth).OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(spots.CrossJunction).First();
+            bool Shrub(int x, int y) => grid.InBounds(x, y) && !grid.InCityCell(x, y) && grid.GetCell(x, y).fuel != null &&
+                grid.GetCell(x, y).fuel.name.Contains("Shrub");
+            spots.Shrubland = cells.Where(c => Shrub(c.x, c.y) && Shrub(c.x + 2, c.y) && Shrub(c.x - 2, c.y) && Shrub(c.x, c.y + 2) && Shrub(c.x, c.y - 2))
+                .OrderBy(c => (c - center).sqrMagnitude).DefaultIfEmpty(spots.ForestEdge).First();
             spots.Valid = true;
             return spots;
         }

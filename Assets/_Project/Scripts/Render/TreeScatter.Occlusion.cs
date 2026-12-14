@@ -26,20 +26,22 @@ namespace Bushfire.Render
         private MaterialPropertyBlock fireAppearanceProperties;
         private Color canopySnow;
 
-        /// <summary>수관에 쌓인 눈의 색과 양을 기존 가림 재질에 적용한다.</summary>
+        /// <summary>수관에 쌓인 눈의 색과 양을 나무 재질(그대로 · 옅게)에 적용한다.</summary>
         public void SetWinterCanopy(float amount, Color snowColor)
         {
             snowColor.a = Mathf.Clamp01(amount);
             if (canopySnow.Equals(snowColor)) return;
             canopySnow = snowColor;
-            if (fadeMaterials == null) return;
-
-            for (int groupIndex = GroupBlob; groupIndex < fadeMaterials.GetLength(0); groupIndex++)
-                for (int type = 0; type < fadeMaterials.GetLength(1); type++)
+            if (speciesModel != null)
+                for (int i = 0; i < speciesModel.Length; i++)
                 {
-                    Material material = fadeMaterials[groupIndex, type];
-                    if (material != null) material.SetColor(CanopySnowId, canopySnow);
+                    speciesModel[i].SetColor(CanopySnowId, canopySnow);
+                    speciesImpostor[i].SetColor(CanopySnowId, canopySnow);
                 }
+            if (fadeMaterials == null) return;
+            for (int key = GroupSpeciesFirst; key < fadeMaterials.GetLength(0); key++)
+                for (int type = 0; type < fadeMaterials.GetLength(1); type++)
+                    if (key != groupCount && fadeMaterials[key, type] != null) fadeMaterials[key, type].SetColor(CanopySnowId, canopySnow);
         }
 
         internal void SetFireAppearance(Texture mask, Color charColor, Color edgeColor)
@@ -68,8 +70,8 @@ namespace Bushfire.Render
             for (int i = range.start; i < range.end; i++)
             {
                 TreePlacement placement = chunk.placements[i];
-                ChunkGroup group = chunk.groups[placement.canopyGroup];
-                Matrix4x4 model = group.matrices[placement.canopyIndex];
+                ChunkGroup group = chunk.groups[placement.group];
+                Matrix4x4 model = group.matrices[placement.index];
                 Vector3 crown = model.MultiplyPoint3x4(group.mesh.bounds.max);
                 crown.x = model.m03;
                 crown.z = model.m23;
@@ -103,14 +105,13 @@ namespace Bushfire.Render
 
         private readonly struct TreePlacement
         {
-            public readonly int treeIndex, trunkIndex, canopyGroup, canopyIndex;
+            public readonly int treeIndex, group, index;
 
-            public TreePlacement(int treeIndex, int trunkIndex, int canopyGroup, int canopyIndex)
+            public TreePlacement(int treeIndex, int group, int index)
             {
                 this.treeIndex = treeIndex;
-                this.trunkIndex = trunkIndex;
-                this.canopyGroup = canopyGroup;
-                this.canopyIndex = canopyIndex;
+                this.group = group;
+                this.index = index;
             }
         }
 
@@ -303,15 +304,12 @@ namespace Bushfire.Render
         {
             var key = (cell, tree.treeIndex);
             if (fadedTrees.ContainsKey(key)) return;
-            ChunkGroup canopy = chunk.groups[tree.canopyGroup];
-            ChunkGroup trunk = chunk.groups[GroupTrunk];
-            if (!volume.Overlaps(canopy.meshBounds, canopy.matrices[tree.canopyIndex]) &&
-                (tree.trunkIndex < 0 || !volume.Overlaps(trunk.meshBounds, trunk.matrices[tree.trunkIndex]))) return;
+            ChunkGroup group = chunk.groups[tree.group];
+            if (!volume.Overlaps(group.meshBounds, group.matrices[tree.index])) return;
 
             bool burning = grid.GetCell(cell.x, cell.y).state is CellState.Igniting or CellState.Burning;
             fadedTrees.Add(key, burning ? BurningOccludedOpacity : OccludedOpacity);
-            AddOccludedInstance(canopy, tree.canopyIndex, burning);
-            if (tree.trunkIndex >= 0) AddOccludedInstance(trunk, tree.trunkIndex, burning);
+            AddOccludedInstance(group, tree.index, burning);
             if (burning) FadedBurningTrees++;
         }
 
@@ -370,32 +368,34 @@ namespace Bushfire.Render
                 Array.Copy(group.matrices, source, opaqueBuffer, opaque, group.count - source);
             faded.Clear();
 
-            SubmitInstances(parameters, group.mesh, opaqueBuffer, opaqueCount);
-            if (clear > 0)
-            {
-                parameters.material = FadeMaterial(group.material, groupIndex, 0);
-                SubmitInstances(parameters, group.mesh, fadedBuffer, clear);
-            }
-            if (burning > 0)
-            {
-                parameters.material = FadeMaterial(group.material, groupIndex, 1);
-                SubmitInstances(parameters, group.mesh, burningBuffer, burning);
-            }
+            SubmitGroup(parameters, group, groupIndex, opaqueBuffer, opaqueCount, -1);
+            SubmitGroup(parameters, group, groupIndex, fadedBuffer, clear, 0);
+            SubmitGroup(parameters, group, groupIndex, burningBuffer, burning, 1);
         }
 
-        private Material FadeMaterial(Material original, int groupIndex, int type)
+        private Material FadeMaterial(Material original, int key, int type)
         {
-            fadeMaterials ??= new Material[groupCount, 3];
-            Material material = fadeMaterials[groupIndex, type];
+            fadeMaterials ??= new Material[groupCount * 2, 3];
+            Material material = fadeMaterials[key, type];
             if (material != null) return material;
 
-            Color color = original.GetColor("_BaseColor");
-            color.a = type == 2 ? 1f : type == 1 ? BurningOccludedOpacity : OccludedOpacity;
-            material = new Material(fadeTemplate) { name = original.name + " Fade", enableInstancing = true };
-            material.SetColor("_BaseColor", color);
-            material.SetFloat("_Smoothness", original.GetFloat("_Smoothness"));
-            if (groupIndex != GroupTrunk) material.SetColor(CanopySnowId, canopySnow);
-            fadeMaterials[groupIndex, type] = material;
+            float alpha = type == 2 ? 1f : type == 1 ? BurningOccludedOpacity : OccludedOpacity;
+            if (key == GroupTrunk)
+            {
+                Color color = original.GetColor("_BaseColor");
+                color.a = alpha;
+                material = new Material(fadeTemplate) { name = original.name + " Fade", enableInstancing = true };
+                material.SetColor("_BaseColor", color);
+                material.SetFloat("_Smoothness", original.GetFloat("_Smoothness"));
+            }
+            else
+            {
+                material = new Material(original) { name = original.name + " Fade" };
+                Color color = material.GetColor("_BaseColor");
+                color.a = alpha;
+                material.SetColor("_BaseColor", color);
+            }
+            fadeMaterials[key, type] = material;
             return material;
         }
 

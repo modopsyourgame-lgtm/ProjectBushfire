@@ -59,8 +59,15 @@ namespace Bushfire.Render
         }
 
         // 자리가 정해진 소품(Meshy) — 본부 건물 · 소화전 · 가로수 · 공원 나무. 지형 좌표계 행렬.
-        private readonly List<(MeshyModel model, Matrix4x4 local, float scale, bool tree)> props = new();
+        private readonly List<(MeshyModel model, Matrix4x4 local, float scale)> props = new();
         private readonly MeshyBatcher propBatcher = new();
+        /// <summary>가로수 · 공원 · 뒷마당 나무 — 숲과 같은 나무 모델(B2). 종류별 자리.</summary>
+        private readonly Dictionary<int, List<Matrix4x4>> treeSpots = new();
+        private readonly Dictionary<int, Matrix4x4[]> treeWorld = new();
+        private readonly TreeSplit treeSplit = new();
+        private Matrix4x4 treeWorldFor;
+        public int TreeModelInstances => treeSplit.Near;
+        public int TreeImpostorInstances => treeSplit.Far;
         public int Props => props.Count;
         public int Trees { get; private set; }
         public int HydrantModels { get; private set; }
@@ -288,6 +295,9 @@ namespace Bushfire.Render
 
         private static uint Hash(int x, int y, int salt) => (uint)(x * 73856093 ^ y * 19349663 ^ salt * 83492791);
 
+        /// <summary>가로수 · 유칼립투스의 실제 키(m) — Meshy manifest real_size와 같다.</summary>
+        private const float StreetTreeMeters = 8f, GumTreeMeters = 20f;
+
         /// <summary>
         /// 본부 건물(station_hq · 본부 대지 2×2 · 남쪽 도로를 본다) · 소화전(fire_hydrant · 도로 칸 가장자리 보도 · 표시 1.5배) ·
         /// 가로수(street_tree · 간선 · 보조도로 칸 넷 중 하나 꼴 · 보도 한쪽) · 공원 나무(공원 칸 둘 중 하나 꼴 · 가로수와 유칼립투스 반반) ·
@@ -296,6 +306,8 @@ namespace Bushfire.Render
         private void BuildProps(FireGrid grid, CityLayout city, System.Func<float, float, float> surface, float cell, HashSet<Vector2Int> junction)
         {
             props.Clear();
+            treeSpots.Clear();
+            treeWorld.Clear();
             Trees = HydrantModels = 0;
             Matrix4x4 Place(Vector2 at, float yaw, float scale) =>
                 Matrix4x4.TRS(new Vector3(at.x * cell, surface(at.x, at.y), at.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scale);
@@ -303,7 +315,7 @@ namespace Bushfire.Render
             {
                 RectInt lot = city.HeadquartersLot;
                 float fit = Mathf.Min(lot.width * cell * .95f / hqModel.sizeMeters.x, lot.height * cell * .95f / hqModel.sizeMeters.z, 1.15f);
-                props.Add((hqModel, Place(lot.center, 180f, fit), fit, false));
+                props.Add((hqModel, Place(lot.center, 180f, fit), fit));
             }
             if (MeshyLibrary.Get("fire_hydrant") is MeshyModel hydrant)
                 foreach (Vector2Int h in city.Hydrants)
@@ -313,11 +325,18 @@ namespace Bushfire.Render
                         if (city.RoadClassAt(h.x + d.x, h.y + d.y) == RoadClass.None) { side = d; break; }
                     Vector2 at = new Vector2(h.x + .5f, h.y + .5f) + (Vector2)side * .44f;
                     if (field.Asphalt(at) < .3f) continue;   // 굽은 길이 칸 가장자리까지 오는 곳
-                    props.Add((hydrant, Place(at, Mathf.Atan2(-side.x, -side.y) * Mathf.Rad2Deg, 1.5f), 1.5f, false));
+                    props.Add((hydrant, Place(at, Mathf.Atan2(-side.x, -side.y) * Mathf.Rad2Deg, 1.5f), 1.5f));
                     HydrantModels++;
                 }
-            MeshyModel street = MeshyLibrary.Get("street_tree"), gum = MeshyLibrary.Get("eucalyptus_tree");
-            if (street == null) return;
+            TreeModels treeModels = TreeModels.Shared;
+            if (treeModels == null) return;
+            int street = treeModels.IndexOf("street_tree"), gum = treeModels.IndexOf("eucalyptus_tree");
+            void Plant(int species, Vector2 at, float yaw, float height)
+            {
+                if (!treeSpots.TryGetValue(species, out List<Matrix4x4> list)) treeSpots[species] = list = new List<Matrix4x4>();
+                list.Add(Matrix4x4.TRS(new Vector3(at.x * cell, surface(at.x, at.y), at.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * height));
+                Trees++;
+            }
             for (int y = 0; y < grid.Height; y++)
                 for (int x = 0; x < grid.Width; x++)
                 {
@@ -332,17 +351,15 @@ namespace Bushfire.Render
                         float scale = .85f + .3f * (hash % 97) / 97f;
                         Vector2 spot = new Vector2(x + .5f, y + .5f) + side * .465f;
                         if (field.Asphalt(spot) < 1f) continue;
-                        props.Add((street, Place(spot, hash % 360, scale), scale, true));
-                        Trees++;
+                        Plant(street, spot, hash % 360, StreetTreeMeters * scale);
                     }
                     else if (c == RoadClass.None && city.GroundAt(x, y) == CityGround.Park && hash % 2 == 0)
                     {
                         Vector2 jitter = new((hash % 13) / 13f - .5f, (hash / 13 % 13) / 13f - .5f);
-                        MeshyModel kind = gum != null && hash % 4 == 0 ? gum : street;
+                        int kind = hash % 4 == 0 ? gum : street;
                         float scale = (kind == gum ? .55f : .9f) + .25f * (hash % 89) / 89f;
                         if (field.Asphalt(new Vector2(x + .5f, y + .5f) + jitter * .6f) < 2f) continue;
-                        props.Add((kind, Place(new Vector2(x + .5f, y + .5f) + jitter * .6f, hash % 360, scale), scale, true));
-                        Trees++;
+                        Plant(kind, new Vector2(x + .5f, y + .5f) + jitter * .6f, hash % 360, (kind == gum ? GumTreeMeters : StreetTreeMeters) * scale);
                     }
                     else if (c == RoadClass.None && city.GroundAt(x, y) == CityGround.Lawn && hash % 3 == 0)
                     {
@@ -350,28 +367,56 @@ namespace Bushfire.Render
                         Vector2 jitter = new((hash % 11) / 11f - .5f, (hash / 11 % 11) / 11f - .5f);
                         float scale = .7f + .3f * (hash % 83) / 83f;
                         if (field.Asphalt(new Vector2(x + .5f, y + .5f) + jitter * .4f) < 2f) continue;
-                        props.Add((street, Place(new Vector2(x + .5f, y + .5f) + jitter * .4f, hash % 360, scale), scale, true));
-                        Trees++;
+                        Plant(street, new Vector2(x + .5f, y + .5f) + jitter * .4f, hash % 360, StreetTreeMeters * scale);
                     }
                 }
         }
 
         private void DrawProps(Camera camera, int layer, Matrix4x4 toWorld)
         {
+            DrawTrees(camera, layer, toWorld);
             if (props.Count == 0) return;
             propBatcher.Clear();
             Vector3 eye = camera.transform.position;
             float fov = camera.fieldOfView, screen = camera.pixelHeight;
-            foreach (var (model, local, scale, tree) in props)
+            foreach (var (model, local, scale) in props)
             {
                 Matrix4x4 placement = toWorld * local;
                 Vector3 baseAt = placement.MultiplyPoint3x4(Vector3.zero);
                 int lod = MeshyLibrary.LodFor(model, MeshyLibrary.ProjectedPixels(eye, fov, screen, baseAt + Vector3.up * model.sizeMeters.y * scale * .5f,
                     model.sizeMeters.magnitude * scale));
-                if (tree && lod > 0) placement = MeshyBatcher.BillboardPlacement(baseAt, camera, scale);
                 propBatcher.Add(model, lod, placement);
             }
             DrawCalls += propBatcher.Flush(layer);
+        }
+
+        private void DrawTrees(Camera camera, int layer, Matrix4x4 toWorld)
+        {
+            TreeModels treeModels = TreeModels.Shared;
+            if (treeModels == null) return;
+            treeSplit.Begin(camera);
+            if (treeWorldFor != toWorld) treeWorld.Clear();
+            treeWorldFor = toWorld;
+            foreach (var pair in treeSpots)
+            {
+                if (!treeWorld.TryGetValue(pair.Key, out Matrix4x4[] world))
+                {
+                    world = new Matrix4x4[pair.Value.Count];
+                    for (int i = 0; i < world.Length; i++) world[i] = toWorld * pair.Value[i];
+                    treeWorld[pair.Key] = world;
+                }
+                TreeModels.Species species = treeModels.species[pair.Key];
+                var parameters = new RenderParams(species.model)
+                {
+                    camera = camera, layer = layer, receiveShadows = true,
+                    shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On,
+                    worldBounds = new Bounds(toWorld.MultiplyPoint3x4(Vector3.zero), Vector3.one * 20000f),
+                };
+                RenderParams card = parameters;
+                card.material = species.impostor;
+                card.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                DrawCalls += treeSplit.Submit(parameters, species.mesh, card, treeModels.card, world, 0, world.Length);
+            }
         }
 
         private static Material Lit(string name, Color color, bool glow = false)

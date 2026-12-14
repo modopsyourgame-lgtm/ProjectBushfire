@@ -49,12 +49,20 @@ namespace Bushfire.Render
         private int seed;
 
 
+        // 살아 있는 나무는 Meshy 모델(TreeModels · 가까이 모델 · 멀리 임포스터 · B2). 탄 셀은 줄기(그루터기)만 남는다.
         private Mesh cylinderMesh;
-        private Mesh sphereMesh;
-        private Mesh[] coneMeshes;
         private Material trunkMaterial;
-        private Material blobMaterial;
-        private Material[] canopyMaterials;
+        private TreeModels models;
+        private Material[] speciesModel, speciesImpostor;
+        private readonly TreeSplit split = new();
+        private int shrub, gumTall, gum, gumSpread;
+
+        /// <summary>종류별 키 배율(<see cref="TreeKind.heightMeters"/> 기준)과 가로 비 — 넓게 퍼지는 종류는 셀을 덮지 않게 줄인다.</summary>
+        private static float HeightFactor(string id) => id == "eucalyptus_spread" ? .65f : id == "eucalyptus_tree" ? .85f : id == "shrub" ? .8f : 1f;
+        private static float WidthFactor(string id) => id == "eucalyptus_spread" ? .85f : 1f;
+
+        /// <summary>가까운 나무가 그림자를 드리우는가(그래픽 품질).</summary>
+        public bool CastShadows { get; set; } = true;
 
         // 셀마다 지금 그려지는 크기 비율. 목표값으로 서서히 따라간다.
         // 렌더 전용 상태다 — 시뮬은 이 배열의 존재를 모른다.
@@ -139,17 +147,15 @@ namespace Bushfire.Render
         /// <summary>직전 빌드의 내용 해시. <see cref="TrackContentHash"/>가 켜져 있을 때만.</summary>
         public ulong ContentHash { get; private set; }
 
-        public bool Ready => grid != null && library != null && trunkMaterial != null;
+        public bool Ready => grid != null && library != null && trunkMaterial != null && models != null;
 
         /// <summary>진단이 메시를 직접 훑어볼 수 있게. 이름과 메시 짝을 돌려준다.</summary>
         public IEnumerable<(string name, Mesh mesh)> DebugMeshes()
         {
             yield return ("줄기", cylinderMesh);
-            yield return ("수관구(관목)", sphereMesh);
-
-            if (coneMeshes == null) yield break;
-            for (int i = 0; i < coneMeshes.Length; i++)
-                yield return ($"수관원뿔{i}", coneMeshes[i]);
+            if (models == null) yield break;
+            foreach (TreeModels.Species species in models.species)
+                yield return ($"나무({species.id})", species.mesh);
         }
 
         /// <summary>
@@ -159,23 +165,16 @@ namespace Bushfire.Render
         public string DescribeRenderSetup()
         {
             string MeshInfo(Mesh mesh, string label) => mesh == null
-                ? $"    {label,-8} 없음"
-                : $"    {label,-8} 정점 {mesh.vertexCount,5} · 삼각형 {mesh.triangles.Length / 3,5}";
+                ? $"    {label,-18} 없음"
+                : $"    {label,-18} 정점 {mesh.vertexCount,6} · 삼각형 {mesh.triangles.Length / 3,6}";
 
-            string MaterialInfo(Material material, string label) => material == null
-                ? $"    {label,-8} 없음"
-                : $"    {label,-8} 셰이더 {material.shader.name} · " +
-                  $"인스턴싱 {material.enableInstancing}";
-
-            return "  메시\n" +
-                   MeshInfo(cylinderMesh, "줄기") + "\n" +
-                   MeshInfo(coneMeshes != null && coneMeshes.Length > 0 ? coneMeshes[0] : null, "수관원뿔") + "\n" +
-                   MeshInfo(sphereMesh, "수관구") + "\n" +
-                   "  재질\n" +
-                   MaterialInfo(trunkMaterial, "줄기") + "\n" +
-                   MaterialInfo(canopyMaterials != null && canopyMaterials.Length > 0 ? canopyMaterials[0] : null, "수관") + "\n" +
-                   $"  그림자   캐스팅 {ShadowCastingMode.Off} · 받기 true\n" +
-                   $"  게임오브젝트  0개 (전부 Graphics.RenderMeshInstanced)";
+            var text = new System.Text.StringBuilder("  메시\n").Append(MeshInfo(cylinderMesh, "그루터기")).Append('\n');
+            if (models != null)
+                foreach (TreeModels.Species species in models.species)
+                    text.Append(MeshInfo(species.mesh, species.id)).Append(" · 인스턴싱 ").Append(species.model.enableInstancing).Append('\n');
+            return text.Append($"  그림자   캐스팅 {(CastShadows ? "가까운 모델" : "끔")} · 받기 true\n")
+                .Append($"  거리     {TreeModels.ImpostorDistance:F0}m 너머는 임포스터\n")
+                .Append("  게임오브젝트  0개 (전부 Graphics.RenderMeshInstanced)").ToString();
         }
 
         // 연료 → 나무 설정. 목록을 셀마다 훑으면 UnityEngine.Object의 ==(네이티브
@@ -206,7 +205,7 @@ namespace Bushfire.Render
         {
             public Mesh mesh;
             public Bounds meshBounds;
-            public Material material;
+            public Material material, impostor;   // impostor가 있으면 나무 모델(가까이 · 멀리를 나눠 그린다)
 
             // 메시의 삼각형 수는 만들 때 한 번만 읽는다. Mesh.triangles는 부를 때마다
             // 인덱스 버퍼를 통째로 복사한다.
@@ -257,18 +256,11 @@ namespace Bushfire.Render
             public int band;
         }
 
-        // 메시·재질 조합은 셋뿐이다 — 줄기, 원뿔 수관, 둥근 수관.
-        // 사전을 두지 않고 인덱스로 직접 꽂는다.
-        // 0 = 줄기, 1 = 둥근 수관(관목), 2부터 유칼립투스 수관 변이들.
-        //
-        // 변이는 모양과 색을 한 벌로 묶는다. 모양 N가지 × 색 M가지로 하면 그룹이
-        // N×M개가 되는데, 위에서 내려다보는 그림에서는 그 조합까지 필요 없다.
-        // 한 벌로 묶으면 변이 수만큼만 그룹이 늘어난다.
+        // 메시·재질 묶음: 0 = 그루터기(줄기), 1부터 나무 종류(TreeModels 순서).
         private const int GroupTrunk = 0;
-        private const int GroupBlob = 1;
-        private const int GroupConeFirst = 2;
+        private const int GroupSpeciesFirst = 1;
 
-        private int groupCount = 3;
+        private int groupCount = 1;
 
         /// <summary>
         /// 셀 크기 비율을 이 단계로 끊어 저장한다.
@@ -419,25 +411,14 @@ namespace Bushfire.Render
             ChunkGroup group = chunk.groups[index];
             if (group != null) return group;
 
-            Mesh mesh = index switch
-            {
-                GroupTrunk => cylinderMesh,
-                GroupBlob => sphereMesh,
-                _ => coneMeshes[index - GroupConeFirst],
-            };
-
-            Material material = index switch
-            {
-                GroupTrunk => trunkMaterial,
-                GroupBlob => blobMaterial,
-                _ => canopyMaterials[index - GroupConeFirst],
-            };
-
+            bool trunk = index == GroupTrunk;
+            Mesh mesh = trunk ? cylinderMesh : models.species[index - GroupSpeciesFirst].mesh;
             group = new ChunkGroup
             {
                 mesh = mesh,
                 meshBounds = mesh.bounds,
-                material = material,
+                material = trunk ? trunkMaterial : speciesModel[index - GroupSpeciesFirst],
+                impostor = trunk ? null : speciesImpostor[index - GroupSpeciesFirst],
                 triangles = mesh.triangles.Length / 3,
             };
 
@@ -469,13 +450,22 @@ namespace Bushfire.Render
                 if (kind?.fuel == null) continue;
                 kindByFuel[kind.fuel] = kind;
                 tallestTree = Mathf.Max(tallestTree, kind.heightMeters * (1f + kind.heightJitter));
-                float reach = Mathf.Max(kind.canopyRadiusMeters * 2f, kind.trunkRadiusMeters) * (1f + kind.heightJitter);
-                canopyReach = Mathf.Max(canopyReach, reach);
+                canopyReach = Mathf.Max(canopyReach, kind.trunkRadiusMeters * (1f + kind.heightJitter));
             }
 
             EnsureMeshes();
             EnsureMaterials();
             fadeTemplate = Resources.Load<Material>("TreeOcclusionFade");
+            foreach (TreeKind kind in library.Kinds)
+            {
+                if (kind?.fuel == null || kind.treesPerCell <= 0 || models == null) continue;
+                foreach (TreeModels.Species species in models.species)
+                {
+                    bool used = kind.canopyShape == CanopyShape.Sphere ? species.id == "shrub" : species.id.StartsWith("eucalyptus");
+                    if (used) canopyReach = Mathf.Max(canopyReach, species.width * WidthFactor(species.id) * HeightFactor(species.id) *
+                        kind.heightMeters * (1f + kind.heightJitter) * 1.12f);
+                }
+            }
             BuildChunkGrid();
         }
 
@@ -483,19 +473,17 @@ namespace Bushfire.Render
         public void Dispose()
         {
             Release(cylinderMesh);
-            Release(sphereMesh);
-            if (coneMeshes != null)
-                foreach (Mesh mesh in coneMeshes) Release(mesh);
             Release(trunkMaterial);
-            Release(blobMaterial);
-            if (canopyMaterials != null)
-                foreach (Material material in canopyMaterials) Release(material);
+            if (speciesModel != null)
+                foreach (Material material in speciesModel) Release(material);
+            if (speciesImpostor != null)
+                foreach (Material material in speciesImpostor) Release(material);
 
             DisposeOcclusion();
-            cylinderMesh = sphereMesh = null;
-            coneMeshes = null;
-            trunkMaterial = blobMaterial = null;
-            canopyMaterials = null;
+            cylinderMesh = null;
+            trunkMaterial = null;
+            speciesModel = speciesImpostor = null;
+            models = null;
             chunks = null;
             scratch = null;
             scratchSeen = false;
@@ -630,6 +618,7 @@ namespace Bushfire.Render
             ClearOcclusion();
 
             if (!Enabled || camera == null || !Ready) return;
+            split.Begin(camera);
 
             LastZoomCells = zoomCells;
             LastZoomLevel = config.ZoomLevelAt(zoomCells);
@@ -824,18 +813,15 @@ namespace Bushfire.Render
                 if (group == null || group.count == 0) continue;
 
                 DrawnInstances += group.count;
-                TrianglesSubmitted += (long)group.count * group.triangles;
 
                 // 카메라가 없으면 배치모드다 — 만드는 비용만 재고 그리지 않는다.
-                if (camera == null) { DrawCalls++; continue; }
+                if (camera == null) { DrawCalls++; TrianglesSubmitted += (long)group.count * group.triangles; continue; }
 
-                bool snowyCanopy = groupIndex != GroupTrunk && canopySnow.a > 0f && fadeTemplate != null;
-                var parameters = new RenderParams(fireAppearanceProperties != null || snowyCanopy
-                    ? FadeMaterial(group.material, groupIndex, 2) : group.material)
+                var parameters = new RenderParams(group.material)
                 {
                     camera = camera,
                     matProps = fireAppearanceProperties,
-                    shadowCastingMode = ShadowCastingMode.Off,
+                    shadowCastingMode = groupIndex != GroupTrunk && CastShadows ? ShadowCastingMode.On : ShadowCastingMode.Off,
                     receiveShadows = true,
                     worldBounds = chunk.bounds,
                 };
@@ -846,9 +832,35 @@ namespace Bushfire.Render
                     using (occlusionMarker.Auto())
                         SubmitOcclusionGroup(parameters, group, groupIndex);
                 }
-                else SubmitInstances(parameters, group.mesh, group.matrices, group.count);
+                else SubmitGroup(parameters, group, groupIndex, group.matrices, group.count, -1);
             }
         }
+
+        /// <summary>묶음 하나를 그린다. type −1 = 그대로 · 0 = 가려서 옅게 · 1 = 타는 것을 가려서 옅게.</summary>
+        private void SubmitGroup(RenderParams parameters, ChunkGroup group, int groupIndex, Matrix4x4[] matrices, int count, int type)
+        {
+            if (count == 0) return;
+            if (groupIndex == GroupTrunk)
+            {
+                parameters.material = type >= 0 ? FadeMaterial(group.material, GroupTrunk, type)
+                    : fireAppearanceProperties != null && fadeTemplate != null ? FadeMaterial(group.material, GroupTrunk, 2)
+                    : group.material;
+                SubmitInstances(parameters, group.mesh, matrices, count);
+                TrianglesSubmitted += (long)count * group.triangles;
+                return;
+            }
+            RenderParams card = parameters;
+            parameters.material = type >= 0 ? FadeMaterial(group.material, groupIndex, type) : group.material;
+            card.material = type >= 0 ? FadeMaterial(group.impostor, groupIndex + groupCount, type) : group.impostor;
+            card.shadowCastingMode = ShadowCastingMode.Off;
+            int near = split.Near, far = split.Far;
+            DrawCalls += split.Submit(parameters, group.mesh, card, models.card, matrices, 0, count);
+            TrianglesSubmitted += (long)(split.Near - near) * group.triangles + (long)(split.Far - far) * 2;
+        }
+
+        /// <summary>직전 프레임에 모델로 · 임포스터로 그린 나무 인스턴스 수.</summary>
+        public int ModelInstances => split.Near;
+        public int ImpostorInstances => split.Far;
 
         // 측정 호출 때만 직전 Draw가 실제로 제출한 묶음을 읽는다. 배열에서 count 뒤는 예전 데이터다.
         internal void VisitDrawnTreeGroups(System.Action<Bounds, Mesh, Matrix4x4[], int> visit)
@@ -884,13 +896,8 @@ namespace Bushfire.Render
                     for (int i = range.start; i < range.end; i++)
                     {
                         TreePlacement part = chunk.placements[i];
-                        ChunkGroup canopy = chunk.groups[part.canopyGroup];
-                        visit(cell, part.treeIndex, canopy.mesh.bounds, canopy.matrices[part.canopyIndex]);
-                        if (part.trunkIndex >= 0)
-                        {
-                            ChunkGroup trunk = chunk.groups[GroupTrunk];
-                            visit(cell, part.treeIndex, trunk.mesh.bounds, trunk.matrices[part.trunkIndex]);
-                        }
+                        ChunkGroup group = chunk.groups[part.group];
+                        visit(cell, part.treeIndex, group.mesh.bounds, group.matrices[part.index]);
                     }
                 }
             }
@@ -944,12 +951,8 @@ namespace Bushfire.Render
         private void EmitCell(Chunk chunk, int x, int y, in Cell cell, TreeKind kind,
                               float fade, float cellSize, float keepRatio)
         {
-            ChunkGroup trunkGroup = GroupFor(chunk, GroupTrunk);
-            bool sphereCanopy = kind.canopyShape == CanopyShape.Sphere;
-            // 관목(구)은 판정을 통과한 모양이라 변이를 두지 않는다.
-            // 유칼립투스만 그루마다 변이를 골라 쓴다.
-            ChunkGroup blobGroup = sphereCanopy ? GroupFor(chunk, GroupBlob) : null;
-            int variants = coneMeshes?.Length ?? 1;
+            bool shrubs = kind.canopyShape == CanopyShape.Sphere;
+            bool burnt = cell.state == CellState.Burnt;
             int cellStart = chunk.placements?.Count ?? 0;
 
             for (int i = 0; i < kind.treesPerCell; i++)
@@ -981,15 +984,6 @@ namespace Bushfire.Render
                 float height = kind.heightMeters * sizeJitter * fade;
                 if (height <= 0.01f) continue;
 
-                float canopyHeight = height * kind.canopyRatio;
-                float trunkHeight = height - canopyHeight;
-                float radiusScale = sizeJitter * fade;
-                if (cell.state == CellState.Burnt)
-                {
-                    trunkHeight = height * .94f;
-                    canopyHeight = height * .06f;
-                }
-
                 float localX = (x + fx) * cellSize;
                 float localZ = (y + fy) * cellSize;
                 float groundY = surfaceHeight != null ? surfaceHeight(x + fx, y + fy) : cell.elevation * verticalExaggeration;
@@ -1003,34 +997,28 @@ namespace Bushfire.Render
 
                 chunk.treeCount++;
 
-                int trunkIndex = -1;
-                if (trunkHeight > 0.01f)
+                if (burnt)
                 {
-                    trunkIndex = trunkGroup.count;
-                    float trunkDiameter = kind.trunkRadiusMeters * 2f * radiusScale;
-                    Push(trunkGroup, basePoint.x, basePoint.y + trunkHeight * 0.5f, basePoint.z,
-                         sin, cos, trunkDiameter, trunkHeight * 0.5f, trunkDiameter);
+                    // 다 탄 셀 — 그루터기(검게 그을린 줄기)만 남는다.
+                    ChunkGroup stump = GroupFor(chunk, GroupTrunk);
+                    float stumpHeight = height * .94f;
+                    float diameter = kind.trunkRadiusMeters * 2f * sizeJitter * fade;
+                    chunk.placements?.Add(new TreePlacement(i, GroupTrunk, stump.count));
+                    Push(stump, basePoint.x, basePoint.y + stumpHeight * 0.5f, basePoint.z, sin, cos, diameter, stumpHeight * 0.5f, diameter);
+                    continue;
                 }
 
-                float canopyDiameter = cell.state == CellState.Burnt
-                    ? kind.trunkRadiusMeters * 2f * radiusScale
-                    : kind.canopyRadiusMeters * 2f * radiusScale;
+                // 종류: 관목 지대는 덤불, 유칼립투스림은 큰 것 45% · 보통 35% · 퍼진 것 20%.
+                uint pick = (Hash(x, y, i + 101) >> 7) % 100u;
+                int species = shrubs ? shrub : pick < 45 ? gumTall : pick < 80 ? gum : gumSpread;
+                string id = models.species[species].id;
+                float treeHeight = height * HeightFactor(id);
+                float width = treeHeight * WidthFactor(id);
+                float squash = 0.88f + ((h >> 6) & 0x1Fu) * (0.24f / 31f);
 
-                // 구는 지름 1에 원점 중심이라 수관 한가운데, 원뿔은 밑면이 y=0이라
-                // 줄기 끝에 그대로 얹는다.
-                float canopyY = sphereCanopy
-                    ? basePoint.y + trunkHeight + canopyHeight * 0.5f
-                    : basePoint.y + trunkHeight;
-
-                // 변이와 타원 비율은 같은 해시에서 나와 재생성해도 그대로다.
-                int canopyGroupIndex = sphereCanopy
-                    ? GroupBlob
-                    : GroupConeFirst + (int)(((h >> 30) ^ (h >> 12)) % (uint)variants);
-                float squash = sphereCanopy ? 1f : 0.85f + ((h >> 6) & 0x1Fu) * (0.30f / 31f);
-                ChunkGroup canopyGroup = blobGroup ?? GroupFor(chunk, canopyGroupIndex);
-                chunk.placements?.Add(new TreePlacement(i, trunkIndex, canopyGroupIndex, canopyGroup.count));
-                Push(canopyGroup, basePoint.x, canopyY, basePoint.z, sin, cos,
-                     canopyDiameter * squash, canopyHeight, canopyDiameter / squash);
+                ChunkGroup group = GroupFor(chunk, GroupSpeciesFirst + species);
+                chunk.placements?.Add(new TreePlacement(i, GroupSpeciesFirst + species, group.count));
+                Push(group, basePoint.x, basePoint.y, basePoint.z, sin, cos, width * squash, treeHeight, width / squash);
             }
 
             if (chunk.treeRanges != null)
@@ -1171,32 +1159,20 @@ namespace Bushfire.Render
         // ── 메시·재질 ───────────────────────────────────────────────
         private void EnsureMeshes()
         {
-            // 유니티 기본 프리미티브를 쓰다가 전부 직접 만드는 것으로 바꿨다.
-            //
-            // 기본 구는 삼각형이 768개다. 관목이 셀당 9그루씩 서는데 그 전부가
-            // 768삼각형짜리 구를 달고 있었다. 실측에서 최대 확대 5,970그루에
-            // 삼각형 494만, 실제 게임 20,847그루면 1,700만이 나왔고 그게 15ms의
-            // 정체였다. 인스턴싱도 드로우콜도 멀쩡했다 — 문제는 그릴 양이었다.
-            //
-            // 배경 소품이라 실루엣만 맞으면 된다. 20m 셀에 선 나무를 위에서
-            // 비스듬히 보는 그림에서 구의 면 개수는 보이지 않는다.
+            // 살아 있는 나무는 구운 모델(TreeModels), 그루터기만 직접 만든 6각 기둥.
             if (cylinderMesh == null) cylinderMesh = BuildTrunk(6);
-            if (sphereMesh == null) sphereMesh = BuildBlob(8, 3);
-
-            // 유칼립투스 수관은 변이를 여러 벌 굽는다.
-            //
-            // 기울기 75도에서는 수관을 거의 위에서 본다. 옆모습 단서(흰 줄기,
-            // 늘어진 잎)는 안 보이고 윤곽만 남는데, 정팔각형 하나를 모든 그루가
-            // 쓰면 같은 원이 반복되는 것으로 읽힌다. 변이마다 반지름을 다르게
-            // 흩뜨려 구워 두고 그루마다 골라 쓴다.
-            int variants = library.CanopyVariants;
-            if (coneMeshes == null || coneMeshes.Length != variants)
+            models = TreeModels.Shared;
+            if (models == null || models.species == null)
             {
-                coneMeshes = new Mesh[variants];
-                for (int i = 0; i < variants; i++) coneMeshes[i] = BuildCone(12, i);
+                Debug.LogError("[TreeScatter] Resources/City/TreeModels가 없다 — Tools/ProjectBushfire/City Look/Bake Trees를 돌릴 것.");
+                models = null;
+                return;
             }
-
-            groupCount = GroupConeFirst + variants;
+            shrub = models.IndexOf("shrub");
+            gumTall = models.IndexOf("eucalyptus_tall");
+            gum = models.IndexOf("eucalyptus_tree");
+            gumSpread = models.IndexOf("eucalyptus_spread");
+            groupCount = GroupSpeciesFirst + models.species.Length;
         }
 
         /// <summary>
@@ -1230,56 +1206,6 @@ namespace Bushfire.Render
             return Finish(vertices, triangles, "TreeTrunk");
         }
 
-        /// <summary>
-        /// 둥근 수관. 위경도 구인데 면을 최소로 뽑았다. 기본 구와 같은 규약
-        /// (지름 1·원점 중심)이라 호출부는 그대로다.
-        /// </summary>
-        private static Mesh BuildBlob(int segments, int rings)
-        {
-            segments = Mathf.Max(3, segments);
-            rings = Mathf.Max(2, rings);
-
-            var vertices = new List<Vector3>();
-            var triangles = new List<int>();
-
-            Vector3 At(int ring, int segment)
-            {
-                float phi = ring / (float)rings * Mathf.PI;          // 0 = 위, PI = 아래
-                float theta = segment / (float)segments * Mathf.PI * 2f;
-                float r = Mathf.Sin(phi) * 0.5f;
-                return new Vector3(Mathf.Cos(theta) * r, Mathf.Cos(phi) * 0.5f,
-                                   Mathf.Sin(theta) * r);
-            }
-
-            for (int ring = 0; ring < rings; ring++)
-            {
-                for (int i = 0; i < segments; i++)
-                {
-                    Vector3 a = At(ring, i), b = At(ring, i + 1);
-                    Vector3 c = At(ring + 1, i + 1), d = At(ring + 1, i);
-
-                    int at = vertices.Count;
-                    vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
-
-                    // 감는 방향이 뒤집혀 있었다. 줄기·원뿔과 반대로 감아서 구 전체가
-                    // 안팎이 뒤집힌 상태였고, 뒷면 컬링에 잘려 위에서 보면 수관 속이
-                    // 들여다보였다. 옆에서 볼 때는 반대쪽 안쪽 면이 실루엣을 채워
-                    // 티가 안 났는데, 기울기 75도로 올리면서 꼭대기를 정면으로
-                    // 내려다보게 되어 드러났다.
-                    //
-                    // 극에서는 두 정점이 겹쳐 삼각형 하나가 납작해진다. 그 하나는 뺀다.
-                    // 이건 넓이 0짜리라 빼도 구멍이 나지 않는다 — 꼭대기는 아래
-                    // 삼각형(a,c,d)이 덮는다.
-                    if (ring > 0) { triangles.Add(at); triangles.Add(at + 1); triangles.Add(at + 2); }
-                    if (ring < rings - 1)
-                    { triangles.Add(at); triangles.Add(at + 2); triangles.Add(at + 3); }
-                }
-            }
-
-            Mesh mesh = Finish(vertices, triangles, "TreeBlob");
-            SetCanopyHeightUvs(mesh, vertices, 0.5f);
-            return mesh;
-        }
 
         private static Mesh Finish(List<Vector3> vertices, List<int> triangles, string name)
         {
@@ -1291,49 +1217,6 @@ namespace Bushfire.Render
             return mesh;
         }
 
-        /// <summary>
-        /// 원뿔. 유니티에 기본 프리미티브가 없어 직접 만든다.
-        /// 밑면 y=0, 꼭대기 y=1, 반지름 0.5 — 스케일만 곱하면 되는 단위 크기다.
-        /// </summary>
-        /// <param name="variant">
-        /// 변이 번호. 이 번호로 반지름 흩뜨림을 정한다 — 번호가 같으면 항상 같은
-        /// 모양이 나오므로 결정론이 깨지지 않는다.
-        /// </param>
-        private static Mesh BuildCone(int segments, int variant)
-        {
-            segments = Mathf.Max(3, segments);
-
-            // 옆면은 꼭짓점마다 노멀이 달라야 각져 보이므로 정점을 공유하지 않는다.
-            var vertices = new List<Vector3>();
-            var triangles = new List<int>();
-
-            Vector3 apex = new Vector3(0f, 1f, 0f);
-
-            for (int i = 0; i < segments; i++)
-            {
-                float a0 = i / (float)segments * Mathf.PI * 2f;
-                float a1 = (i + 1) / (float)segments * Mathf.PI * 2f;
-
-                // 꼭짓점마다 반지름을 흩뜨려 윤곽을 찌그러뜨린다. 이웃한 두 꼭짓점이
-                // 같은 값을 써야 면이 벌어지지 않으므로 각도 인덱스로 뽑는다.
-                float r0 = ConeRadius(i, segments, variant);
-                float r1 = ConeRadius(i + 1, segments, variant);
-
-                var p0 = new Vector3(Mathf.Cos(a0) * r0, 0f, Mathf.Sin(a0) * r0);
-                var p1 = new Vector3(Mathf.Cos(a1) * r1, 0f, Mathf.Sin(a1) * r1);
-
-                int baseIndex = vertices.Count;
-
-                // 옆면만. 밑면은 줄기 끝에 얹혀 가려지므로 안 만든다 —
-                // 그루당 삼각형을 절반으로 줄이는 자리다.
-                vertices.Add(p0); vertices.Add(p1); vertices.Add(apex);
-                triangles.Add(baseIndex); triangles.Add(baseIndex + 2); triangles.Add(baseIndex + 1);
-            }
-
-            Mesh mesh = Finish(vertices, triangles, $"TreeCone{variant}");
-            SetCanopyHeightUvs(mesh, vertices, 0f);
-            return mesh;
-        }
 
         // 삼각형 면의 방향이 일정한 원뿔도 눈은 위쪽에만 쌓인다.
         // 이 수관은 단색 재질이라 UV에 수관 밑에서 꼭대기까지의 높이를 담는다.
@@ -1346,7 +1229,7 @@ namespace Bushfire.Render
 
         private void EnsureMaterials()
         {
-            if (library == null) return;
+            if (library == null || models == null) return;
 
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null)
@@ -1356,34 +1239,15 @@ namespace Bushfire.Render
             }
 
             trunkMaterial = MakeMaterial(shader, "TreeTrunk", library.TrunkColor);
-            blobMaterial = MakeMaterial(shader, "TreeBlob", library.CanopyColor);
-
-            // 변이마다 색을 하나씩. 색은 전부 애셋에서 나온다 — 여기서 만들지 않는다.
-            // 인스턴싱은 재질 단위라 그루마다 색을 다르게 하려면 재질을 나누는
-            // 수밖에 없다. 변이 수만큼만 나눈다.
-            int variants = library.CanopyVariants;
-            canopyMaterials = new Material[variants];
-            for (int i = 0; i < variants; i++)
-                canopyMaterials[i] = MakeMaterial(shader, $"TreeCanopy{i}", library.CanopyShade(i));
-        }
-
-        /// <summary>
-        /// 변이 하나의 한 꼭짓점 반지름. 기준 0.5에서 흩뜨린다.
-        /// 각도 인덱스를 감싸(wrap) 첫 점과 끝 점이 같은 값이 되게 한다 —
-        /// 안 그러면 한 바퀴 돈 자리에서 면이 벌어진다.
-        /// </summary>
-        private static float ConeRadius(int index, int segments, int variant)
-        {
-            unchecked
+            // 종류 재질은 복제해 쓴다 — 눈과 가림 값을 바꾸면 원본 애셋이 바뀐다.
+            speciesModel = new Material[models.species.Length];
+            speciesImpostor = new Material[models.species.Length];
+            for (int i = 0; i < models.species.Length; i++)
             {
-                uint h = 2166136261u;
-                h = (h ^ (uint)(index % segments)) * 16777619u;
-                h = (h ^ (uint)variant) * 16777619u;
-                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-
-                // 0.62 ~ 1.0 배. 아래로만 깎아 기준 반지름을 넘지 않게 한다 —
-                // 넘치면 셀 밖으로 삐져나가 이웃 셀 나무와 겹친다.
-                return 0.5f * (0.62f + (h & 0xFFFFu) / 65535f * 0.38f);
+                speciesModel[i] = new Material(models.species[i].model) { name = models.species[i].id };
+                speciesImpostor[i] = new Material(models.species[i].impostor) { name = models.species[i].id + " impostor" };
+                speciesModel[i].SetColor(CanopySnowId, canopySnow);
+                speciesImpostor[i].SetColor(CanopySnowId, canopySnow);
             }
         }
 

@@ -531,6 +531,8 @@ namespace Bushfire.Render
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
             trees.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
+            // 나무 잎 흔들림 — 시뮬 바람 방향 · 세기, 표시 시각(일시정지하면 멈춘다).
+            TreeModels.SetWind(simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime);
             using (LongFrameRecorder.Measure(LongFrameSection.Trees))
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
                 trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
