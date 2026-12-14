@@ -527,8 +527,8 @@ namespace Bushfire.Render
         private readonly BuildingBoxes buildingBoxes = new();
 
         /// <summary>소화전 고리 반지름(칸) — 평소 · 고른 장비 반경 안 · 가장 가까운 것의 진한 바깥 고리 간격. 고리 마디 수(363개라 적게).</summary>
-        private const float HydrantRingCells = .3f, HydrantRingGrownCells = .55f, HydrantNearestGapCells = .3f;
-        private const int HydrantRingSegments = 12;
+        /// <summary>「물 부족」 경고가 뜬 소방차(게임 러너가 매 프레임 넣는다) — 그 차에서 가장 가까운 물 공급원에 표시가 뜬다.</summary>
+        public IReadOnlyList<FireTruck> LowWaterTrucks { get; set; }
         private readonly List<TreeScatter.OcclusionTarget> selectedOcclusionTargets = new();
 
         /// <summary>상자 건물(도시) — 켜고 끄기 · 그린 수 · 반투명 수(검사 · 성능 비교).</summary>
@@ -1150,27 +1150,12 @@ namespace Bushfire.Render
 
             // 물 공급원(2026-12-14) — 소화전은 평소 작은 파란 점. 물을 싣는 장비를 고르면 그 장비 반경 안의 공급원만 한 단계 크게,
             // 가장 가까운 하나에 진한 테두리(규칙은 WaterSourceMarks). 전에는 소방차를 고르면 지도의 소화전 전부가 커졌다.
-            WaterSourceMarks.Collect(units, grid, simConfig, waterPointMarkerSize, waterSourceMarks);
+            // 2026-12-14 두 번째 정리 — 소화전은 평소 안 보이고, 고른 장비 · 물 부족 장비를 위한 작은 점은 게임 러너가 화면 픽셀로 그린다
+            // (LastWaterSourceMarks). 바닥에는 들판의 급수 지점 · 마을 물탱크만 원래 크기로 칠한다(지도 지형지물).
+            WaterSourceMarks.Collect(units, grid, simConfig, LowWaterTrucks, waterSourceMarks);
             Color32 waterColor = Tint(palette.WaterPointColor);
-            foreach (WaterSourceMark mark in waterSourceMarks)
-            {
-                if (mark.Hydrant)
-                {
-                    // 소화전은 작은 고리(화면 굵기 선) — 바닥 텍스처의 한 칸으로 칠하면 가까이서 흐린 큰 파란 얼룩이 됐다(2026-12-14 캡처).
-                    overlayLines.Layer(OverlayLines.LayerOrder);
-                    var centre = new Vector2(mark.Cell.x + .5f, mark.Cell.y + .5f);
-                    float radius = mark.Size > WaterSourceMarks.HydrantSize ? HydrantRingGrownCells : HydrantRingCells;
-                    overlayLines.AddRing(waterColor, centre, radius, segments: HydrantRingSegments);
-                    if (mark.Nearest) overlayLines.AddRing(palette.WaterSourceNearestColor, centre, radius + HydrantNearestGapCells, segments: HydrantRingSegments);
-                    continue;
-                }
-                if (!mark.Scoop) FillSquare(mark.Cell, mark.Size, waterColor);
-                if (mark.Scoop || mark.Nearest)
-                {
-                    overlayLines.Layer(OverlayLines.LayerOrder);
-                    overlayLines.AddSquareOutline(mark.Nearest ? palette.WaterSourceNearestColor : palette.WaterPointColor, mark.Cell, mark.Size + 1);
-                }
-            }
+            foreach (WaterPoint point in units.WaterPoints)
+                if (!point.IsHydrant) FillSquare(point.Cell, waterPointMarkerSize, waterColor);
 
             if (units.Station != null)
             {

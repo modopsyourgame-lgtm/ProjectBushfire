@@ -107,7 +107,7 @@ namespace Bushfire
                 if (unitIconRects.TryGetValue(unit, out Rect rect))
                 {
                     DrawIcon(unit, rect);
-                    DrawFrame(rect, gridRenderer.Palette.RangeRingColor, 2f);
+                    DrawSelectionRing(rect, gridRenderer.Palette.RangeRingColor);   // 얇은 원(2026-12-14 — 전에는 네모 틀)
                 }
             GUI.color = saved;
 

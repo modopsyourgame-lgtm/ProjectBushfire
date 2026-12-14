@@ -176,6 +176,8 @@ namespace Bushfire
         {
             foreach (Texture2D icon in equipmentIcons.Values) if (icon != null) Destroy(icon);
             if (buildingFireIcon != null) Destroy(buildingFireIcon);
+            if (markDiscTexture != null) Destroy(markDiscTexture);
+            if (markRingTexture != null) Destroy(markRingTexture);
             equipmentIcons.Clear();
         }
 

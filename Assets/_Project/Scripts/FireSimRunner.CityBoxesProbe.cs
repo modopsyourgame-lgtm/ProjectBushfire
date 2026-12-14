@@ -100,9 +100,10 @@ namespace Bushfire
             yield return new WaitForSecondsRealtime(.4f);
             yield return new WaitForEndOfFrame();
             var marks = gridRenderer.LastWaterSourceMarks;
-            int grown = marks.Count(m => m.Size > (m.Hydrant ? WaterSourceMarks.HydrantSize : 5));
+            int shown = marks.Count;
             int nearest = marks.Count(m => m.Nearest);
-            check(grown > 0 && nearest == 1 && marks.Max(m => m.Size) <= 7, $"소방차 선택: 반경 안 물 공급원 {grown}개만 크게 · 진한 테두리 {nearest}개 · 가장 큰 표시 {marks.Max(m => m.Size)}칸");
+            int outside = marks.Count(m => Vector2.Distance(m.Center, truck.Position) > config.WaterSourceShowRadiusCells);
+            check(shown > 0 && nearest == 1 && outside == 0, $"소방차 선택: 반경 안 물 공급원 {shown}개만 작은 점 · 진한 테두리 {nearest}개 · 반경 밖 {outside}개");
             yield return CaptureM3Frame("city-boxes-water-sources", check);
 
             // 5) 도로로 가는 소방차 경로 — 도시 반대편 건물 불로 보낸다.

@@ -657,6 +657,7 @@ namespace Bushfire
             // 고층 가림 반투명 — 커서 근처(2026-12-14).
             gridRenderer.CursorPixel = Mouse.current != null && !ShellBlocksGame && !ignoreCursorOcclusion ? Mouse.current.position.ReadValue() : null;
             DriveAnimationClock();
+            FeedLowWaterTrucks();
             UpdateWinterAppearance();
             gridRenderer.Refresh();
         }

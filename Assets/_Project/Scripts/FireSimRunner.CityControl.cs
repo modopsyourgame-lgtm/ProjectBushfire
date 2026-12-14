@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using Bushfire.Render;
+using Bushfire.Units;
 using UnityEngine;
 
 namespace Bushfire
@@ -17,6 +20,88 @@ namespace Bushfire
             if (selfTestMode != null && selfTestMode != "city-control") return;
             float rate = ShellBlocksGame || paused ? 0f : Mathf.Min(CurrentTimeScale, config.VisualAnimationMaxRate);
             gridRenderer.AdvanceAnimationClock(Time.unscaledDeltaTime * rate);
+        }
+
+        // ── 물 공급원 표시(2026-12-14 두 번째 정리) ─────────────────────────────
+        /// <summary>물 공급원 점의 지름(화면 px · 임시) · 가장 가까운 것의 진한 테두리 지름.</summary>
+        internal const float WaterMarkDiameterPixels = 10f, WaterMarkNearestDiameterPixels = 16f;
+        private Texture2D markDiscTexture, markRingTexture;
+        private readonly List<FireTruck> lowWaterTrucks = new();
+        /// <summary>검사용 — 직전 프레임에 그린 물 공급원 점 수와 점 지름(px).</summary>
+        internal int DrawnWaterMarks { get; private set; }
+
+        /// <summary>「물 부족」 경고가 뜬 소방차를 그리기에 넘긴다(그 차에서 가장 가까운 물 공급원에 점).</summary>
+        private void FeedLowWaterTrucks()
+        {
+            lowWaterTrucks.Clear();
+            if (unitManager != null)
+                foreach (FireTruck truck in unitManager.Trucks)
+                    if (LowWater(truck)) lowWaterTrucks.Add(truck);
+            gridRenderer.LowWaterTrucks = lowWaterTrucks;
+        }
+
+        /// <summary>물 공급원 작은 점(지름 약 10px · 파랑) — 가장 가까운 하나(물 부족 표시 포함)는 진한 테두리.</summary>
+        private void DrawWaterSourceMarks()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            DrawnWaterMarks = 0;
+            IReadOnlyList<WaterSourceMark> marks = gridRenderer.LastWaterSourceMarks;
+            if (marks == null || marks.Count == 0 || viewCamera == null) return;
+            markDiscTexture ??= RoundTexture(filled: true);
+            FirePalette palette = gridRenderer.Palette;
+            Color saved = GUI.color;
+            float size = config.CellSizeMeters;
+            foreach (WaterSourceMark mark in marks)
+            {
+                Vector2 c = mark.Center;
+                Vector3 at = viewCamera.WorldToScreenPoint(gridRenderer.transform.TransformPoint(
+                    new Vector3(c.x * size, gridRenderer.SurfaceHeightAtGrid(c.x, c.y) + 1f, c.y * size)));
+                if (at.z <= 0f) continue;
+                var centre = new Vector2(at.x, Screen.height - at.y);
+                if (mark.Nearest)
+                {
+                    GUI.color = palette.WaterSourceNearestColor;
+                    GUI.DrawTexture(Square(centre, WaterMarkNearestDiameterPixels), markDiscTexture);
+                }
+                GUI.color = palette.WaterPointColor;
+                GUI.DrawTexture(Square(centre, WaterMarkDiameterPixels), markDiscTexture);
+                DrawnWaterMarks++;
+            }
+            GUI.color = saved;
+        }
+
+        /// <summary>먼 줌에서 고른 장비 아이콘의 얇은 파란 원(전에는 네모 틀).</summary>
+        private void DrawSelectionRing(Rect icon, Color color)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            markRingTexture ??= RoundTexture(filled: false);
+            Color saved = GUI.color;
+            GUI.color = color;
+            float d = Mathf.Max(icon.width, icon.height) * 1.35f;
+            GUI.DrawTexture(Square(icon.center, d), markRingTexture);
+            GUI.color = saved;
+        }
+
+        private static Rect Square(Vector2 centre, float diameter) =>
+            new(centre.x - diameter * .5f, centre.y - diameter * .5f, diameter, diameter);
+
+        /// <summary>흰 원판 · 얇은 고리(64px · 가장자리 부드럽게) — 색은 GUI.color로 입힌다.</summary>
+        private static Texture2D RoundTexture(bool filled)
+        {
+            const int n = 64;
+            var texture = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+            var pixels = new Color32[n * n];
+            float r = n * .5f - 1f;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + .5f, y + .5f), new Vector2(n * .5f, n * .5f));
+                    float a = filled ? Mathf.Clamp01(r - d + .5f) : Mathf.Clamp01(1.6f - Mathf.Abs(d - (r - 2f)));
+                    pixels[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
         }
     }
 }
