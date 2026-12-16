@@ -377,7 +377,11 @@ namespace Bushfire.Render
                     placedModel[i] = m;
                     placedMatrix[i] = p;
                     placedPixels[i] = px;
-                    if (px >= MeshyLibrary.DetailPixels) pixelBuffer.Add(px);
+                    if (px >= MeshyLibrary.DetailPixels)
+                    {
+                        pixelBuffer.Add(px);
+                        if (staticModel2[i] != null) pixelBuffer.Add(px);   // 뒷집도 원본 상한(DetailBudget)에 센다 — 원본이 늘어 프레임이 느려지지 않게
+                    }
                 }
                 if (pixelBuffer.Count > DetailBudget)
                 {
@@ -431,8 +435,9 @@ namespace Bushfire.Render
                         Matrix4x4 backPlacement = toWorld * staticLocal2[index];
                         Matrix4x4 backPlain = mirrored ? backPlacement * FlipX : backPlacement;
                         Material backMaterial = ModelMaterial(back, lod, DarkStepOf(b, config), false, b.Id == HighlightId, tint, mirrored && lod == 0);
-                        if (lod == 0) { detailBatcher.Add(back, 0, backPlacement, backMaterial); shadowBatcher.Add(back, 2, backPlain); }
-                        else if (lod == 1) { modelBatcher.Add(back, 1, backPlacement, backMaterial); shadowBatcher.Add(back, 2, backPlain); }
+                        // 그림자는 앞집 상자가 드리운 것으로 갈음한다(뒷집 그림자 상자를 더 그리지 않는다 — 그림자 패스 비용).
+                        if (lod == 0) detailBatcher.Add(back, 0, backPlacement, backMaterial);
+                        else if (lod == 1) modelBatcher.Add(back, 1, backPlacement, backMaterial);
                         else modelBatcher.Add(back, 2, backPlain, backMaterial);
                     }
                     DrawnBuildings++;
