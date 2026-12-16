@@ -22,6 +22,10 @@ namespace Bushfire.Render
         public const float GreenSeconds = 12f, YellowSeconds = 3f, AllRedSeconds = 1.5f;
         public const float Cycle = 2f * (GreenSeconds + YellowSeconds + AllRedSeconds);
         public const int CarLimit = 40, WalkerLimit = 40;
+        /// <summary>한 대가 이만큼(초) 계속 서 있으면 서로 막힌 것으로 보고 치운다 — 신호 한 주기(33초)보다 길게. 표시용 교통이라 교착이 화면에 남지 않게 하는 안전판.</summary>
+        public const float StuckLimitSeconds = 45f;
+        /// <summary>안전판이 치운 차 수(검사용).</summary>
+        public int StuckRemovals { get; private set; }
         public const float SidewalkOffsetCells = .42f, CarGapMeters = 2.5f;
         private const float SpawnInterval = .35f, Accel = 1.6f;
         private static readonly Vector2Int[] Four = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
@@ -29,6 +33,8 @@ namespace Bushfire.Render
         public struct Car
         {
             public bool Active, Bus;
+            /// <summary>서 있던 시간(초) — 신호 · 앞차 때문이 아니라 교차로에서 서로 막혀 45초 넘게 못 움직이면 치운다(<see cref="StuckLimitSeconds"/>).</summary>
+            public float StuckSeconds;
             public Vector2Int Back, From, To, Next;
             public bool HasNext;
             public float Progress, Speed, Cruise, LaneMeters, HalfLength;
@@ -233,6 +239,7 @@ namespace Bushfire.Render
             if (!car.Active) return;
             if (!keep.Contains(car.From) || !Safe(car.From) || !Safe(car.To)) { car.Active = false; return; }
 
+            if (car.StuckSeconds > StuckLimitSeconds) { car.Active = false; car.StuckSeconds = 0f; StuckRemovals++; return; }
             float allowed = float.PositiveInfinity;
             float stop = DistanceToRedStop(car, out Vector2Int? holdAt);
             if (stop < allowed) allowed = stop;
@@ -243,6 +250,7 @@ namespace Bushfire.Render
             float target = car.Cruise;
             if (allowed < 1.2f) target = Mathf.Min(target, Mathf.Max(0f, allowed) * 1.4f);
             car.Speed = Mathf.MoveTowards(car.Speed, target, Accel * dt);
+            car.StuckSeconds = car.Speed < .01f ? car.StuckSeconds + dt : 0f;
             float move = Mathf.Min(car.Speed * dt, Mathf.Max(0f, allowed));
             car.Progress += move;
             while (car.Progress >= 1f)
