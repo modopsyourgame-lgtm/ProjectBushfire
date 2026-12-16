@@ -58,6 +58,13 @@ $checks = [ordered]@{
   v2types           = 'Bushfire.EditorTools.CityFireProbes.RunBuildingTypeRules'
   v2save            = 'Bushfire.EditorTools.CityFireProbes.RunSaveGenerator'
   v2look_roads      = 'Bushfire.EditorTools.CityFireProbes.RunRoadGeometry'
+  # 도시 다듬기(2026-12-16)
+  polish_holes      = 'Bushfire.EditorTools.CityFireProbes.RunModelHoles'
+  polish_v2source   = 'Bushfire.EditorTools.CityFireProbes.RunMeshyV2Source'
+  polish_lot        = 'Bushfire.EditorTools.CityFireProbes.RunLotGround'
+  polish_repeat     = 'Bushfire.EditorTools.CityFireProbes.RunBuildingRepetition'
+  polish_signals    = 'Bushfire.EditorTools.CityFireProbes.RunAllSignals'
+  polish_quality    = 'Bushfire.EditorTools.CityFireProbes.RunQualityLevels'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

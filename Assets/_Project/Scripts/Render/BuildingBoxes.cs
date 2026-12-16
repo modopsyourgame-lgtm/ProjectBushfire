@@ -55,7 +55,7 @@ namespace Bushfire.Render
 
         /// <summary>한 프레임에 원본(단계 0)으로 그리는 건물 수의 상한(임시 · 2026-12-14) — 화면에 큰 순서로. 나머지는 상자.</summary>
         /// <summary>원본으로 그리는 건물 채 수 상한 — 그래픽 품질이 바꾼다(B2).</summary>
-        public int DetailBudget { get; set; } = 400;
+        public int DetailBudget { get; set; } = 250;
         private readonly List<float> pixelBuffer = new();
         private MeshyModel[] placedModel = Array.Empty<MeshyModel>();
         // 프레임 사이에 담아 두는 건물 모델 자리(2026-12-14 측정 — 매 프레임 4,087채를 다시 계산하면 CPU 3.6~7.8ms).

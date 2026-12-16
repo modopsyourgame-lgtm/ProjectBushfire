@@ -18,7 +18,9 @@ namespace Bushfire
         /// </summary>
         private void DriveAnimationClock()
         {
-            if (selfTestMode != null && selfTestMode != "city-control" && selfTestMode != "city-look") return;
+            // 그래픽 품질은 설정에서 바꾼 바로 다음 프레임에 걸린다(전에는 카메라를 움직여 ApplyCamera가 불려야 걸렸다 — 도시 다듬기 2026-12-16).
+            if (gridRenderer != null && Bushfire.Game.UserSettings.Current != null) gridRenderer.Quality = Bushfire.Game.UserSettings.Current.graphicsQuality;
+            if (selfTestMode != null && selfTestMode != "city-control" && selfTestMode != "city-look" && selfTestMode != "city-polish") return;
             float rate = ShellBlocksGame || paused ? 0f : Mathf.Min(CurrentTimeScale, config.VisualAnimationMaxRate);
             gridRenderer.AdvanceAnimationClock(Time.unscaledDeltaTime * rate);
             // 지상 장비는 틱(0.1시뮬초) 사이를 메워 그린다 — 도시 지도에서만(2026-12-14). 밀린 시뮬 시간 ÷ 틱 = 이번 틱 안에서 간 비율.
@@ -93,8 +95,8 @@ namespace Bushfire
         /// <summary>먼 줌 선택 원의 지름(아이콘의 1.35배 · 임시).</summary>
         internal static float SelectionRingDiameter(Rect icon) => Mathf.Max(icon.width, icon.height) * 1.35f;
 
-        /// <summary>선택 원 고리의 맨 위 GUI y(고리 반지름 = 질감 64px에서 가운데부터 29px).</summary>
-        internal static float SelectionRingTopY(Rect icon) => icon.center.y - SelectionRingDiameter(icon) * .5f * (29f / 32f);
+        /// <summary>선택 표시의 맨 위 GUI y — 도시 다듬기(2026-12-16)부터 선택은 이름표 테두리라 이름표 윗변이다(전에는 아이콘 둘레 원의 맨 위).</summary>
+        internal static float SelectionRingTopY(Rect icon) => icon.yMin;
 
         private static Rect Square(Vector2 centre, float diameter) =>
             new(centre.x - diameter * .5f, centre.y - diameter * .5f, diameter, diameter);
