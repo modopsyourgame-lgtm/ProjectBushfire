@@ -71,6 +71,7 @@ $checks = [ordered]@{
   blocks_fill       = 'Bushfire.EditorTools.CityFireProbes.RunBlockFill'
   blocks_v2save     = 'Bushfire.EditorTools.CityFireProbes.RunV2SaveRoundtrip'
   blocks_angles     = 'Bushfire.EditorTools.CityFireProbes.RunImpostorAngles'
+  blocks_equipment  = 'Bushfire.EditorTools.CityFireProbes.RunEquipmentSize'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

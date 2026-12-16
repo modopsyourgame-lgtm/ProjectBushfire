@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
@@ -465,6 +465,48 @@ namespace Bushfire.EditorTools
             string DistanceOf(float heightMeters, float px) => $"{heightMeters * 1080f / (2f * px * tan):F0}m";
             report.AppendLine($"  전환 거리(1080p · 높이 8m 주택 / 14m 상가 / 40m 오피스): 옛 보통 {oldNormalPixels:F0}px → {DistanceOf(8f, oldNormalPixels)} / {DistanceOf(14f, oldNormalPixels)} / {DistanceOf(40f, oldNormalPixels)} · 지금 보통 {normalPixels:F0}px → {DistanceOf(8f, normalPixels)} / {DistanceOf(14f, normalPixels)} / {DistanceOf(40f, normalPixels)}");
             ok &= Expect(report, normalPixels < oldNormalPixels, $"「보통」에서 원본 → 임포스터로 바뀌는 크기가 {oldNormalPixels:F0}px → {normalPixels:F0}px — 더 멀리서 바뀐다");
+            return ok;
+        }
+        // ═══ ⑥ 장비 크기 1.0배 · 차선 안에 들어감 ═════════════════════════════════════
+
+        [MenuItem("Tools/ProjectBushfire/City Blocks/Probe Equipment Size (6)")]
+        public static void RunEquipmentSize() => Run("장비 크기", CheckEquipmentSize);
+
+        private static float RealMeters(string realSize)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(realSize ?? "", @"(\d+(?:\.\d+)?)\s*m");
+            return match.Success ? float.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0f;
+        }
+
+        private static bool CheckEquipmentSize(StringBuilder report)
+        {
+            bool ok = true;
+            ok &= Expect(report, Mathf.Approximately(UnitModels.DisplayScale, 1f), $"장비 표시 배율 {UnitModels.DisplayScale:G}(1.0 = manifest real_size 그대로 · B1의 1.5배를 되돌림)");
+            var manifest = MeshyModelImport.ReadManifest().ToDictionary(e => e.id, e => e);
+            foreach (string id in new[] { "fire_engine", "ladder_truck", "bulldozer", "firefighting_helicopter" })
+            {
+                MeshyModel model = MeshyLibrary.Get(id);
+                float real = RealMeters(manifest[id].realSize);
+                // 길이 = 모델의 가장 긴 변 · 헬기는 길이 17m(동체 기준 z) — 그려지는 길이가 real_size와 ±8% 안.
+                float drawnLength = Mathf.Max(model.sizeMeters.z, id == "firefighting_helicopter" ? 0f : model.sizeMeters.x) * UnitModels.DisplayScale;
+                float old = drawnLength * 1.5f;
+                ok &= Expect(report, Mathf.Abs(drawnLength - real) <= real * .08f, $"{id} 그려지는 길이 {drawnLength:F1}m ↔ real_size {real:F0}m(옛 1.5배는 {old:F1}m · {manifest[id].realSize})");
+            }
+            // 차선 — 소방차 폭이 지상 차로 폭보다 작다(간선 4차로 3.5m · 보조 2차로 4m · 골목 2.75m · 산지 3.5m).
+            MeshyModel engine = MeshyLibrary.Get("fire_engine"), ladder = MeshyLibrary.Get("ladder_truck");
+            foreach (RoadClass roadClass in new[] { RoadClass.Arterial, RoadClass.Collector, RoadClass.Alley, RoadClass.Rural })
+            {
+                float lane = CityStreets.LaneWidthMeters(roadClass);
+                float width = engine.sizeMeters.x * UnitModels.DisplayScale;
+                float oldWidth = engine.sizeMeters.x * 1.5f;
+                bool fits = width < lane;
+                report.AppendLine($"    {roadClass,-10} 차로 폭 {lane:F2}m · 소방차 폭 {width:F2}m({(fits ? "들어감" : "안 들어감")}) · 옛 1.5배 {oldWidth:F2}m({(oldWidth < lane ? "들어감" : "안 들어감")})");
+                if (roadClass is RoadClass.Arterial or RoadClass.Collector) ok &= Expect(report, fits, $"{roadClass} 차로({lane:F2}m)에 소방차(폭 {width:F2}m · 길이 {engine.sizeMeters.z * UnitModels.DisplayScale:F1}m)가 들어간다");
+            }
+            // 대조군 — 옛 1.5배는 같은 판정에서 (적어도 한 도로 등급에서) 차선보다 컸다.
+            bool oldBroke = new[] { RoadClass.Arterial, RoadClass.Collector, RoadClass.Alley }.Any(c => engine.sizeMeters.x * 1.5f >= CityStreets.LaneWidthMeters(c));
+            ok &= Expect(report, oldBroke, $"대조군 — 옛 1.5배(폭 {engine.sizeMeters.x * 1.5f:F2}m)는 같은 판정에서 차선에 안 들어가는 도로가 있다(검사가 ✘를 낼 수 있다)");
+            report.AppendLine($"    사다리차 폭 {ladder.sizeMeters.x * UnitModels.DisplayScale:F2}m · 길이 {ladder.sizeMeters.z * UnitModels.DisplayScale:F1}m");
             return ok;
         }    }
 }

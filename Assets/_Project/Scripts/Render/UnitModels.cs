@@ -1,4 +1,4 @@
-using Bushfire.Diagnostics;
+﻿using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -34,8 +34,12 @@ namespace Bushfire.Render
         /// 2.5배로 잡았다가 1.5배로 내렸다. 최대 확대를 6셀(120m)까지 넓히고 나니
         /// 2.5배에서 중형 동체가 62m — 화면 세로의 절반을 차지했다.
         /// 1.5배면 중형이 로터 지름 24m(1.2셀)·동체 37m, 경헬기가 16.5m·26m다.
+        ///
+        /// <b>2026-12-17 1.5 → 1.0.</b> Meshy 모델(실제 크기 — manifest real_size · 소방차 길이 9m)을 1.5배로 그리니 소방차 폭이 차선(3.5~4m)보다 커졌다(사용자 플레이:
+        /// 「소방차가 너무 큼, 차선보다 크다」). 늘 떠 있는 이름표 · 몸통 클릭이 장비를 찾게 해 주므로 실제 크기로 되돌렸다. 선택 원은 그려진 몸통 크기에 맞고
+        /// 살수 사거리 원은 시뮬 사거리 그대로다(둘 다 이 값을 따로 안 쓴다).
         /// </summary>
-        private const float DisplayScale = 1.5f;
+        public const float DisplayScale = 1f;
 
         /// <summary>비행 중 지표 위 높이(m). 지형 과장과 무관하게 그대로 더한다.</summary>
         private const float CruiseAltitude = 45f;
