@@ -619,8 +619,8 @@ namespace Bushfire.EditorTools
                              SameColor(parked[3].material.GetColor("_BaseColor"), palette.ScooperBeaconColor),
                              "슬롯 색이 팔레트의 스쿠퍼 네 색이다(코드에 박힌 색 없음)");
                 report.Check(parked.Count > 0 && Mathf.Abs(parked[0].matrix.GetPosition().y) < 0.01f &&
-                             Mathf.Approximately(parked[0].matrix.lossyScale.x, 1.5f),
-                             $"기지에서는 땅에 앉고(고도 {(parked.Count > 0 ? parked[0].matrix.GetPosition().y : -1f):F2}m) 표시 배율은 다른 기체와 같은 1.5다");
+                             Mathf.Approximately(parked[0].matrix.lossyScale.x, Render.UnitModels.DisplayScale),
+                             $"기지에서는 땅에 앉고(고도 {(parked.Count > 0 ? parked[0].matrix.GetPosition().y : -1f):F2}m) 표시 배율은 다른 기체와 같은 {Render.UnitModels.DisplayScale:F1}(실제 크기 · 2026-12-17부터 1.0)다");
 
                 // 2) 선을 주면 출격 상태가 되어 순항 고도로 오른다: 45m, 물보라 없음(시뮬을 안 돌리고 그리기만 1.5초)
                 List<Vector2Int> line = FindDropLine(grid, 30);
