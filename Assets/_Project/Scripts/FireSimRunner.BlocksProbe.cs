@@ -78,7 +78,10 @@ namespace Bushfire
             // ── 차선 위 소방차 셋 — 보조도로(차로 4~4.5m)의 곧은 구간 ──
             RoadLine best = null;
             int bestStart = -1;
+            float bestScore = float.MaxValue;
             bool Road(int x, int y) => city.RoadClassAt(x, y) is not (RoadClass.None or RoadClass.Rural);
+            // 곧은 동서 12칸 중 둘레에 높은 건물이 가장 적은 자리(소방차가 건물에 가려 안 보이면 크기를 못 본다) — 같으면 도시 중심에 가까운 곳.
+            var tallCenters = fires.All.Where(b => city.Buildings[b.Id].Height != BuildingHeight.Low).Select(b => b.Center).ToList();
             foreach (RoadLine line in city.Roads.Where(l => l.Class == RoadClass.Collector))
             {
                 int run = 0;
@@ -87,11 +90,15 @@ namespace Bushfire
                     Vector2Int c = line.Cells[k];
                     bool straight = Road(c.x - 1, c.y) && Road(c.x + 1, c.y) && !Road(c.x, c.y - 1) && !Road(c.x, c.y + 1) && !city.IsBridge(c.x, c.y) && k > 0 && line.Cells[k - 1].y == c.y && line.Cells[k - 1].x == c.x - 1;
                     run = straight ? run + 1 : 0;
-                    if (run >= 12 && Vector2.Distance(c, city.Center) < city.Radius * .6f) { best = line; bestStart = k - 11; break; }
+                    if (run < 12) continue;
+                    Vector2 mid = new(c.x - 5.5f, c.y + .5f);
+                    float distance = Vector2.Distance(mid, city.Center);
+                    if (distance >= city.Radius * .8f) continue;
+                    float score = tallCenters.Count(t => Mathf.Abs(t.x - mid.x) < 12f && Mathf.Abs(t.y - mid.y) < 6f) * 1000f + distance;
+                    if (score >= bestScore) continue;
+                    best = line; bestStart = k - 11; bestScore = score;
                 }
-                if (best != null) break;
-            }
-            check(best != null, "보조도로의 곧은 동서 구간(12칸)이 있다");
+            }            check(best != null, "보조도로의 곧은 동서 구간(12칸)이 있다");
             if (best == null) yield break;
             Vector2Int roadStart = best.Cells[bestStart + 1];
             List<FireTruck> trucks = unitManager.Trucks.Where(t => !t.Lost).Take(3).ToList();
