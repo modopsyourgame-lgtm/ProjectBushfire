@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3" or "city-tour"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3, city-tour 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3" or "city-tour" or "city-river"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3, city-tour, city-river 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3" or "city-tour";
+                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3" or "city-tour" or "city-river";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -55,6 +55,7 @@ namespace Bushfire
                 else if (scenario == "city-winter1") PrepareCityWinter();
                 else if (scenario == "city-mixed3") PrepareCityMixed();
                 else if (scenario == "city-tour") PrepareCityTour();
+                else if (scenario == "city-river") PrepareCityRiver();
                 paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -136,6 +137,31 @@ namespace Bushfire
             timeScaleIndex = 0;
             zoomVisibleCells = 60f;
             CenterCameraOn(Vector2Int.FloorToInt(session.City.Center));
+        }
+
+        /// <summary>
+        /// ⑦ 강과 숲 가장자리 둘러보기(도시 풍경 B2 · 2026-12-15) — ⑥과 같되 숲 가장자리에 가장 가까운 다리와 그 숲이 함께 보이는 자리에서 시작한다(불 없음 · 1배속).
+        /// </summary>
+        private void PrepareCityRiver()
+        {
+            PrepareCityTour();
+            CityLayout city = session.City;
+            var bridges = new System.Collections.Generic.List<Vector2Int>();
+            var edges = new System.Collections.Generic.List<Vector2Int>();
+            for (int y = 1; y < grid.Height - 1; y++)
+                for (int x = 1; x < grid.Width - 1; x++)
+                {
+                    if (city.IsBridge(x, y)) bridges.Add(new Vector2Int(x, y));
+                    else if (!grid.InCityCell(x, y) && grid.GetCell(x, y).fuel == config.ForestFuel && grid.GetCell(x + 1, y).fuel != config.ForestFuel)
+                        edges.Add(new Vector2Int(x, y));
+                }
+            if (bridges.Count == 0 || edges.Count == 0) throw new InvalidOperationException("다리나 숲 가장자리를 찾지 못했습니다.");
+            Vector2Int bridge = bridges.OrderBy(b => edges.Min(e => (e - b).sqrMagnitude)).First();
+            Vector2Int edge = edges.OrderBy(e => (e - bridge).sqrMagnitude).First();
+            float apart = Vector2Int.Distance(bridge, edge);
+            zoomVisibleCells = Mathf.Clamp(apart * 1.6f, 30f, 90f);   // 다리와 숲이 함께 보이는 높이
+            CenterCameraOn((bridge + edge) / 2);
+            Debug.Log($"[M3 실행기] city-river 다리 {bridge} · 숲 가장자리 {edge} · 거리 {apart:F0}칸 · 확대 {zoomVisibleCells:F0}칸");
         }
 
         /// <summary>③ 4년 차 여름 발화 대기 — 경헬기와 헬기장 하나를 산 직후(산불 시작 알림 · 안내가 뜬 상태).</summary>
@@ -263,7 +289,7 @@ namespace Bushfire
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
             int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" => 4, _ => 1 };
             BuildingFires cityFires = session.Buildings;
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour") && (scenario switch
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -277,6 +303,8 @@ namespace Bushfire
                 "city-winter1" => InWinter && cityFires is { BurningCount: 1 } && winterTutorialStep == WinterTutorialStep.Welcome,
                 "city-mixed3" => summer && !paused && cityFires is { ActiveIncidentCount: 3, BurningCount: >= 3 } && tutorialStep == TutorialStep.None &&
                     cityFires.All.Count(b => b.IsBurning && b.Height != BuildingHeight.Low) >= 1,
+                "city-river" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
+                    session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,
                 "city-tour" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
                     session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,
                 _ => false,

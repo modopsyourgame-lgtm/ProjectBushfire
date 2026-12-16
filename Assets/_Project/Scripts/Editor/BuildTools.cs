@@ -74,6 +74,11 @@ namespace Bushfire.EditorTools
             // IL2CPP는 설치돼 있지 않다 — Mono로 못박는다.
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
 
+            // 그래픽 API는 D3D11 — D3D12로는 B2 그래픽(SSAO 불투명 뒤 합성)을 켠 채 게임을 끝낼 때 D3D12Core에서 접근 위반이 난다
+            // (2026-12-15 · Unity 6000.3.21f1 · Intel Arc · 기본 실행 12/12). D3D11은 11/11 정상 종료하고 프레임 시간도 같거나 짧다.
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 });
+
             Directory.CreateDirectory(outDir);
             var options = new BuildPlayerOptions
             {

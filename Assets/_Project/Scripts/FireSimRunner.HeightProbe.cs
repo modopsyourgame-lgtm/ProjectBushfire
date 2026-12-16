@@ -143,7 +143,8 @@ namespace Bushfire
             check(GarageAt(.05f) && !GarageAt(-.05f),
                 $"과장 {expected:F1} 구매 차고 바닥은 지표 ±0.05m 수평 레이 사이");
 
-            // 일반 렌더러와 같은 RebuildChunk가 산출한 줄기 인스턴스의 실제 메시 바닥을 검사한다.
+            // 일반 렌더러와 같은 RebuildChunk가 산출한 나무 인스턴스의 바닥을 검사한다. 그루터기는 가운데가 원점인 원기둥,
+            // 나무 모델(B2)은 바닥이 원점이다 — 모델 메시 자체도 원점 위로 떠 있으면 안 된다.
             var trees = gridRenderer.Trees;
             int middleX = grid.Width / 2, middleZ = grid.Height / 2;
             trees.BuildForTest(middleX - 16, middleZ - 16, middleX + 16, middleZ + 16, 1f);
@@ -151,24 +152,27 @@ namespace Bushfire
             object scratch = trees.GetType().GetField("scratch", fields)?.GetValue(trees);
             Array groups = scratch?.GetType().GetField("groups", fields)?.GetValue(scratch) as Array;
             int trunks = 0;
-            float treeError = 0f;
+            float treeError = 0f, modelFloat = 0f;
             if (groups != null)
                 foreach (var group in groups)
                 {
                     if (group == null) continue;
                     Type type = group.GetType();
-                    if (type.GetField("mesh", fields)?.GetValue(group) is not Mesh mesh || mesh.name != "TreeTrunk") continue;
+                    if (type.GetField("mesh", fields)?.GetValue(group) is not Mesh mesh) continue;
+                    bool stump = mesh.name == "TreeTrunk";
                     var matrices = (Matrix4x4[])type.GetField("matrices", fields).GetValue(group);
                     int count = (int)type.GetField("count", fields).GetValue(group);
+                    if (!stump && count > 0) modelFloat = Mathf.Max(modelFloat, mesh.bounds.min.y);
                     for (int i = 0; i < count; i++)
                     {
                         Vector3 bottom = gridRenderer.transform.InverseTransformPoint(matrices[i].MultiplyPoint3x4(
-                            new Vector3(0f, mesh.bounds.min.y, 0f)));
+                            stump ? new Vector3(0f, mesh.bounds.min.y, 0f) : Vector3.zero));
                         treeError = Mathf.Max(treeError, Mathf.Abs(bottom.y - MeshHeight(bottom)));
                         trunks++;
                     }
                 }
-            check(trunks > 0 && treeError < .01f, $"과장 {expected:F1} 나무 줄기 {trunks}그루 바닥 최대 오차 {treeError:F4}m");
+            check(trunks > 0 && treeError < .01f && modelFloat <= .02f,
+                $"과장 {expected:F1} 나무 {trunks}그루 바닥 최대 오차 {treeError:F4}m · 모델 바닥 높이 {modelFloat:F3}(단위 높이)");
         }
     }
 }

@@ -86,6 +86,16 @@ namespace Bushfire
                     gridRenderer.UnitReadabilityEnabled = true;
                     yield return end;
                     CaptureGarageCheck("truck-in-trees-after.png");
+                    // 가림을 다시 켠 직후에는 나무가 한두 프레임에 걸쳐 옅어진다 — 목록이 자리 잡은 뒤에 센다(선택과 무관한 변화를 빼려고).
+                    int last = -1;
+                    double changedAt = Time.realtimeSinceStartupAsDouble, giveUp = changedAt + 4;
+                    while (Time.realtimeSinceStartupAsDouble - changedAt < .6 && Time.realtimeSinceStartupAsDouble < giveUp)
+                    {
+                        yield return end;
+                        if (gridRenderer.Trees.FadedTrees == last) continue;
+                        last = gridRenderer.Trees.FadedTrees;
+                        changedAt = Time.realtimeSinceStartupAsDouble;
+                    }
                     int unselected = gridRenderer.Trees.FadedTrees;
                     unitManager.SelectOnly(truck);
                     yield return end;

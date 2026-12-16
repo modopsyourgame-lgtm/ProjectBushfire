@@ -259,6 +259,8 @@ namespace Bushfire.Render
         public void Bind(FireGrid target, SimConfig config)
         {
             fireEffects.WarmUp();
+            baseCache = null;
+            lastFireVisual = float.NegativeInfinity;
             grid = target;
             simConfig = config;
 
@@ -296,6 +298,11 @@ namespace Bushfire.Render
             // 애셋 머티리얼을 직접 건드리면 에디터에서 .mat 파일이 더러워진다.
             // .material 접근은 인스턴스 사본을 만들어 준다.
             instancedMaterial = GetComponent<MeshRenderer>().material;
+            // 지형 셰이더(B2) — 칸 색 텍스처는 그대로 읽고 땅 종류마다 결을 얹는다.
+            if (Resources.Load<Shader>("Shaders/Ground") is Shader ground && ground.isSupported) instancedMaterial.shader = ground;
+            instancedMaterial.SetTexture("_Detail", DetailNoise.Texture);
+            groundTypes = new byte[grid.Width * grid.Height];
+            groundUpload = new Color32[grid.Width * grid.Height];
 
             // URP Unlit의 메인 텍스처는 _BaseMap이다. mainTexture가 레거시 _MainTex로
             // 잡히는 경우가 있어 둘 다 지정한다.
@@ -457,8 +464,14 @@ namespace Bushfire.Render
                     fireEffects.ClearFrame();
                     trees.SetFireAppearance(null, default, default);
                     DrawBlueprintBase();
+                    baseCache = null;
                 }
-                else DrawNormalBase(hasRect, rx0 - fireMargin, ry0 - fireMargin, rx1 + fireMargin, ry1 + fireMargin);
+                else if (BaseUnchanged()) System.Array.Copy(baseCache, buffer, buffer.Length);
+                else
+                {
+                    DrawNormalBase(hasRect, rx0 - fireMargin, ry0 - fireMargin, rx1 + fireMargin, ry1 + fireMargin);
+                    KeepBase();
+                }
             }
 
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
@@ -489,6 +502,9 @@ namespace Bushfire.Render
             }
             DrawVillageFacilities();
             DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
+            DrawRiver();
+            DrawGrass();
+            ApplyDayLook();
 
             DrawUnitReadability();
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
@@ -506,8 +522,17 @@ namespace Bushfire.Render
 
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
-                texture.SetPixels32(buffer);
+                // 알파 = 땅 종류 코드(× 25) — 지형 셰이더가 결을 고른다. 색 버퍼 자체는 그대로.
+                for (int k = 0; k < buffer.Length; k++)
+                {
+                    Color32 pixel = buffer[k];
+                    pixel.a = (byte)(groundTypes[k] * 25);
+                    groundUpload[k] = pixel;
+                }
+                texture.SetPixels32(groundUpload);
                 texture.Apply(false);
+                instancedMaterial.SetFloat("_DetailStrength", AnalysisMode ? 0f : 1f);
+                instancedMaterial.SetFloat("_InverseExaggeration", 1f / Mathf.Max(.05f, bakedExaggeration));
             }
 
             // 나무는 텍스처와 무관하게 매 프레임 다시 넘긴다. 카메라가 움직이면
@@ -515,22 +540,31 @@ namespace Bushfire.Render
             // 보이는 사각형은 지형을 아는 이쪽이 낸다. 스캐터는 격자만 알아서
             // 지형 표면과 광선을 자를 수 없다.
             trees.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
+            cityStreets.SetWinterCanopy(AnalysisMode ? 0f : WinterBlend, palette.WinterCanopyColor);
+            // 나무 잎 흔들림 — 시뮬 바람 방향 · 세기, 표시 시각(일시정지하면 멈춘다).
+            TreeModels.SetWind(simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime);
             using (LongFrameRecorder.Measure(LongFrameSection.Trees))
             using (Bushfire.Diagnostics.FrameProfile.Trees.Auto())
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 trees.Draw(ViewCamera, Time.deltaTime, ViewZoomCells,
                            hasRect, rx0, ry0, rx1, ry1, treeReadabilityTargets);
+                trees.ReportDrawTicks(System.Diagnostics.Stopwatch.GetTimestamp() - started);
+            }
 
             // 상자 건물(2026-12-14) — 고른 장비 · 커서 · 타는 건물을 가리는 고층은 반투명.
             if (!AnalysisMode && grid.Buildings != null)
             {
                 selectedOcclusionTargets.Clear();
+                // 고른 장비 · 마우스가 가리킨 장비만(빈 곳에 마우스를 대면 아무것도 안 바뀐다 — 2026-12-15).
                 if (units != null)
                     foreach (var entry in treeUnitBounds)
-                        if (units.IsSelected(entry.Key)) selectedOcclusionTargets.Add(entry.Value);
+                        if (units.IsSelected(entry.Key) || CursorPixel is Vector2 pointer && entry.Value.Pixels.Contains(pointer))
+                            selectedOcclusionTargets.Add(entry.Value);
                 buildingBoxes.HighlightId = HoverBuilding is { State: not BuildingState.Collapsed } lit ? lit.Id : -1;
                 long buildingStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 buildingBoxes.Draw(ViewCamera, gameObject.layer, transform, grid.Buildings, grid.City, SurfaceHeightAtGrid,
-                    selectedOcclusionTargets, CursorPixel);
+                    selectedOcclusionTargets, null);
                 BuildingDrawMs = (System.Diagnostics.Stopwatch.GetTimestamp() - buildingStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
 
@@ -538,6 +572,36 @@ namespace Bushfire.Render
         }
 
         private readonly BuildingBoxes buildingBoxes = new();
+
+        /// <summary>이번 프레임에 그린 선택 원 수(검사용).</summary>
+        internal int DrawnSelectionRings { get; private set; }
+
+        /// <summary>장비가 그려진 크기(세 조각의 바닥 사각형)를 두르는 원의 반지름(칸). 그린 것이 없으면 기본 반지름.</summary>
+        private float FittedRingCells(Unit unit)
+        {
+            Bounds bounds = default;
+            bool any = false;
+            void Add(IReadOnlyList<UnitModels.DrawRecord> draws)
+            {
+                foreach (var draw in draws)
+                {
+                    if (!ReferenceEquals(draw.unit, unit) || draw.part == "물보라" || draw.mesh == null) continue;
+                    Bounds local = draw.mesh.bounds;
+                    for (int corner = 0; corner < 8; corner++)
+                    {
+                        Vector3 p = draw.matrix.MultiplyPoint3x4(local.center + Vector3.Scale(local.extents,
+                            new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1)));
+                        if (!any) { bounds = new Bounds(p, Vector3.zero); any = true; }
+                        else bounds.Encapsulate(p);
+                    }
+                }
+            }
+            Add(unitModels.LastGroundDraws);
+            Add(unitModels.LastAirDraws);
+            if (!any || simConfig == null) return simConfig != null ? simConfig.SelectionRingRadiusCells : 1f;
+            float radius = .55f * Mathf.Max(bounds.size.x, bounds.size.z) + 1.5f;
+            return radius / simConfig.CellSizeMeters;
+        }
 
         /// <summary>소화전 고리 반지름(칸) — 평소 · 고른 장비 반경 안 · 가장 가까운 것의 진한 바깥 고리 간격. 고리 마디 수(363개라 적게).</summary>
         /// <summary>「물 부족」 경고가 뜬 소방차(게임 러너가 매 프레임 넣는다) — 그 차에서 가장 가까운 물 공급원에 표시가 뜬다.</summary>
@@ -631,10 +695,14 @@ namespace Bushfire.Render
                     Color32 color = liveFire || charred ? palette.NaturalColorFor(cell.fuel) : palette.ColorFor(cell);
                     // 도시 v2 땅(2026-12-14) — 안 탄 칸은 땅 종류 색(보도 · 대지 · 잔디 · 공원 · 공업 마당). 방화선 · 지연제 · 물은 그대로.
                     if (cityGround && cell.state == CellState.Unburnt && !cell.isWater && cell.retardant <= 0f &&
-                        !(cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
+                        !(cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
                         grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
                         color = palette.CityGroundColor(ground);
+                    // 물 칸 · 다리 밑은 강바닥 색 — 물 면은 RiverSurface가 위에 따로 그린다(파랑이 옆 땅으로 안 번지게).
+                    bool riverCell = cell.isWater || (grid.City != null && grid.City.IsBridge(x, y));
+                    if (riverCell) color = palette.RiverBedColor;
                     if (collapsed) color = palette.CharColor;
+                    groundTypes[index] = GroundTypeCode(cell, riverCell, collapsed || liveFire || charred, x, y, cityGround);
                     float peak = buildingFire > 0f ? buildingFire : cell.peakIntensity;
                     float steam = SteamAmount(index, cell);
                     bool inFireView = showParticles && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY));
@@ -690,9 +758,9 @@ namespace Bushfire.Render
                     if (residual)
                         fireEffects.AddVapor(x, y, emberLife, false);
 
-                    if ((cell.state == CellState.Unburnt || liveFire || charred) && !cell.isWater)
+                    if ((cell.state == CellState.Unburnt || liveFire || charred) && !riverCell)
                     {
-                        if (snowCover > 0f && cell.state == CellState.Unburnt && simConfig != null &&
+                        if (snowCover > 0f && cell.state == CellState.Unburnt && simConfig is not null &&
                             cell.fuel != simConfig.LinearFeatureFuel && cell.fuel != simConfig.BuildingFuel &&
                             !grid.IsFirebreak(x, y))
                             color = Color32.Lerp(color, snow, snowCover);
@@ -744,6 +812,143 @@ namespace Bushfire.Render
 
         // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
         private readonly CityStreets cityStreets = new();
+        private readonly RiverSurface river = new();
+        private readonly GrassField grass = new();
+        internal GrassField Grass => grass;
+        /// <summary>풀이 다 보이는 거리 · 사라지는 거리(m, 카메라에서). 품질 설정이 바꾼다. 0이면 풀 끔.</summary>
+        internal Vector2 GrassDistances { get; set; } = new(180f, 500f);
+
+        private void DrawGrass()
+        {
+            if (grid == null || simConfig == null || AnalysisMode || (hiddenParts & LookPart.Grass) != 0) return;
+            grass.Ensure(grid, simConfig.CellSizeMeters, bakedExaggeration, SurfaceHeightAtGrid,
+                         grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null, river);
+            grass.Draw(ViewCamera, gameObject.layer, texture, simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime,
+                       WinterBlend, GrassDistances.x, GrassDistances.y, GrassDistances.y > 0f);
+        }
+        internal RiverSurface River => river;
+
+        // 불이 없을 때는 시뮬이 바뀌었거나 네 프레임이 지났을 때만 칸을 다시 칠한다 — 4만 칸을 매 프레임 칠하는 것이
+        // 도시 화면에서 가장 큰 CPU 몫이었다(B2 측정 약 7ms). 불꽃 · 증기 · 소각 연기가 있거나 끝난 지 15초 안이면 매 프레임.
+        private Color32[] baseCache;
+        private (float clock, float winter, int shade, float exaggeration, int firebreaks) baseKey;
+        private int baseFrame;
+        private float lastFireVisual = float.NegativeInfinity;
+
+        private bool FireBusy()
+        {
+            if (grid.BurningCount > 0 || grid.Buildings is { BurningCount: > 0 }) return true;
+            if (units != null)
+                foreach (CrewSquad crew in units.Crews)
+                    if (crew.PrescribedBurnWorkCell.HasValue) return true;
+            return false;
+        }
+
+        private bool BaseUnchanged() =>
+            Application.isPlaying && baseCache != null && baseCache.Length == buffer.Length &&
+            Time.frameCount - baseFrame < 4 && AnimationTime - lastFireVisual > 15f && !FireBusy() &&
+            baseKey.Equals((grid.SimClock, WinterBlend, TerrainShadeLevel, bakedExaggeration, grid.FirebreakCount));
+
+        private void KeepBase()
+        {
+            if (FireBusy()) lastFireVisual = AnimationTime;
+            if (baseCache == null || baseCache.Length != buffer.Length) baseCache = new Color32[buffer.Length];
+            System.Array.Copy(buffer, baseCache, buffer.Length);
+            baseKey = (grid.SimClock, WinterBlend, TerrainShadeLevel, bakedExaggeration, grid.FirebreakCount);
+            baseFrame = Time.frameCount;
+        }
+
+        private byte[] groundTypes;
+        private Color32[] groundUpload;
+
+        /// <summary>땅 종류: 0 자연 풀 · 1 그 밖(탄 땅 · 길) · 2 보도 · 3 대지/마당 · 4 잔디밭 · 5 공원 · 6 공업 포장 · 7 강바닥 · 8 농지 · 9 숲 바닥.</summary>
+        private byte GroundTypeCode(in Cell cell, bool river, bool burnt, int x, int y, bool cityGround)
+        {
+            if (river) return 7;
+            // 칸마다 부른다 — Unity 객체의 == null은 네이티브 호출이라 4만 칸이면 몇 ms다(연료는 파괴되지 않는 애셋).
+            if (burnt || (cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f)) return 1;
+            if (cityGround && grid.City.GroundAt(x, y) is var ground && ground != CityGround.Natural) return (byte)((int)ground + 1);
+            if (cell.fuel is null || !cell.fuel.Flammable) return 1;
+            if (cell.fuel == simConfig.ForestFuel) return 9;
+            return IsFarmland(cell.fuel) ? (byte)8 : (byte)0;
+        }
+
+        // 연료 이름은 읽을 때마다 문자열을 새로 만든다 — 칸마다 부르면 프레임이 무너진다(2026-12-15 9ms). 연료별로 한 번만.
+        private readonly System.Collections.Generic.Dictionary<FuelType, bool> farmland = new();
+        private bool IsFarmland(FuelType fuel)
+        {
+            if (!farmland.TryGetValue(fuel, out bool yes)) farmland[fuel] = yes = fuel.name.Contains("Farmland");
+            return yes;
+        }
+
+        /// <summary>검사용 — 지형 텍스처에 올린 칸의 땅 종류.</summary>
+        internal int GroundTypeAt(int x, int y) => groundTypes != null ? groundTypes[y * grid.Width + x] : -1;
+
+        /// <summary>검사용 — 지형 텍스처에 이번에 찍은 칸 색.</summary>
+        internal Color32 GroundTexel(int x, int y) => buffer != null ? buffer[y * grid.Width + x] : default;
+
+        private readonly DayLook dayLook = new();
+        internal DayLook Day => dayLook;
+
+        /// <summary>성능 측정용 — 항목을 하나씩 끄고 프레임 비용을 잰다(B2 검사). 게임은 안 쓴다.</summary>
+        [System.Flags]
+        internal enum LookPart { None = 0, Grass = 1, Trees = 2, Water = 4, Post = 8, Shadows = 16, People = 32 }
+        private LookPart hiddenParts;
+        internal LookPart HiddenParts
+        {
+            get => hiddenParts;
+            set
+            {
+                hiddenParts = value;
+                trees.Enabled = (value & LookPart.Trees) == 0;
+                cityStreets.TreesHidden = (value & LookPart.Trees) != 0;
+                CityTrafficVisuals.WalkersHidden = (value & LookPart.People) != 0;
+                dayLook.PostHidden = (value & LookPart.Post) != 0;
+                dayLook.ShadowReach = (value & LookPart.Shadows) != 0 ? 0f : GraphicsLevel.For(quality).ShadowReach;
+            }
+        }
+
+        private int quality = GraphicsLevel.Default;
+        private bool waterReflections = true;
+
+        /// <summary>그래픽 품질(설정) — 값은 <see cref="GraphicsLevel"/>. 같은 값이면 아무것도 안 한다.</summary>
+        public int Quality
+        {
+            get => quality;
+            set
+            {
+                if (value == quality) return;
+                quality = value;
+                GraphicsLevel level = GraphicsLevel.For(value);
+                GrassDistances = level.Grass;
+                TreeModels.ImpostorDistance = level.TreeImpostor;
+                trees.CastShadows = level.TreeShadows;
+                cityStreets.TreeShadows = level.TreeShadows;
+                buildingBoxes.DetailBudget = level.Buildings;
+                waterReflections = level.WaterReflections;
+                dayLook.Bloom = level.Bloom;
+                dayLook.AmbientOcclusion = level.AmbientOcclusion;
+                dayLook.ShadowReach = level.ShadowReach;
+                dayLook.ShadowCascades = level.ShadowCascades;
+                dayLook.Antialiasing = level.Antialiasing;
+            }
+        }
+
+        /// <summary>맑은 낮 — 화면 세로 셀 수에서 카메라와 화면 가운데의 거리를 낸다.</summary>
+        private void ApplyDayLook()
+        {
+            if (ViewCamera == null || simConfig == null) return;
+            float focus = ViewZoomCells * simConfig.CellSizeMeters / (2f * Mathf.Tan(ViewCamera.fieldOfView * .5f * Mathf.Deg2Rad));
+            dayLook.Apply(ViewCamera, transform, palette, focus, AnalysisMode, WinterBlend);
+        }
+
+        private void DrawRiver()
+        {
+            if (grid == null || simConfig == null || AnalysisMode || (hiddenParts & LookPart.Water) != 0) return;
+            river.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid,
+                         grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null);
+            river.Draw(ViewCamera, gameObject.layer, transform, AnimationTime, WinterBlend, waterReflections);
+        }
         internal CityTraffic CityTrafficVisuals { get; } = new();
         internal CityStreets CityStreetVisuals => cityStreets;
         /// <summary>마지막 프레임의 CPU 시간(ms) — 건물 그리기 · 도로와 교통 그리기(자체 검사 프레임 기록용).</summary>
@@ -1430,6 +1635,7 @@ namespace Bushfire.Render
                 // 경로선의 끝이 곧 목표다.
             }
 
+            DrawnSelectionRings = 0;
             foreach (Unit unit in units.Units)
             {
                 if (unit is FireTruck { IsStored: true }) continue;
@@ -1459,8 +1665,10 @@ namespace Bushfire.Render
                     float deckHeight = unit is Aircraft craft && UnitModels.ParkedAtPad(craft)
                         ? UnitModels.AirDeckRange(craft.HomeStation, SurfaceHeightAtGrid).high
                         : float.NegativeInfinity;
+                    // 모델 가까이 볼 때는 장비 크기에 맞춘 원(2026-12-15), 먼 줌 아이콘 화면은 전처럼 SelectionRingRadiusCells.
                     overlayLines.AddRing(palette.RangeRingColor, unitModels.GroundMarkerCell(unit),
-                                         simConfig.SelectionRingRadiusCells, deckHeight);
+                                         ShowOverviewUnitIcons ? simConfig.SelectionRingRadiusCells : FittedRingCells(unit), deckHeight);
+                    DrawnSelectionRings++;
 
                     // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.
                     //
@@ -1959,6 +2167,9 @@ namespace Bushfire.Render
             unitModels.Dispose();
             buildingBoxes.Release();
             cityStreets.Release();
+            river.Release();
+            grass.Release();
+            dayLook.Dispose();
             CityTrafficVisuals.Release();
             villageFacilityModels.Dispose();
             overlayLines.Dispose();

@@ -147,7 +147,6 @@ namespace Bushfire.Render
         [SerializeField] private Color winterGround = new Color(.95f, .97f, 1f);
         [SerializeField, Range(0f, 1f)] private float winterGroundCover = .86f;
         [SerializeField] private Color winterCanopy = new Color(.96f, .98f, 1f);
-        [SerializeField] private Color winterSky = new Color(.45f, .51f, .58f);
         [SerializeField] private Color winterLight = new Color(.84f, .90f, 1f);
         [SerializeField, Range(0f, 1f)] private float winterLightIntensity = .76f;
         [SerializeField] private Color winterFlake = new Color(.92f, .96f, 1f);
@@ -156,7 +155,6 @@ namespace Bushfire.Render
         public Color32 WinterGroundColor => winterGround;
         public float WinterGroundCover => winterGroundCover;
         public Color WinterCanopyColor => winterCanopy;
-        public Color WinterSkyColor => winterSky;
         public Color WinterLightColor => winterLight;
         public float WinterLightIntensity => winterLightIntensity;
         public Color WinterFlakeColor => winterFlake;
@@ -356,7 +354,7 @@ namespace Bushfire.Render
         [Tooltip("도시 v2 땅 — 공업 지대 포장 마당.")]
         [SerializeField] private Color cityGroundIndustrial = new Color(0.58f, 0.57f, 0.54f);
         [Tooltip("도로 3D — 아스팔트.")]
-        [SerializeField] private Color cityAsphalt = new Color(0.17f, 0.17f, 0.18f);
+        [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
         [SerializeField] private Color cityMarkingWhite = new Color(0.93f, 0.93f, 0.90f);
         [Tooltip("도로 3D — 노란 중앙선.")]
@@ -502,6 +500,39 @@ namespace Bushfire.Render
         public Color CitySignalOffColor => citySignalOff;
         public Color CityWalkerColor => cityWalker;
 
+        [Header("맑은 낮 (B2) — 해의 색 · 방향은 씬의 Sun")]
+        [Tooltip("하늘(지도 너머 배경)과 대기 원근(fog) 색.")]
+        [SerializeField] private Color skyHaze = new(0.68f, 0.79f, 0.90f);
+        [SerializeField] private Color winterHaze = new(0.73f, 0.77f, 0.83f);
+        [Tooltip("환경광 — 위 · 옆 · 아래.")]
+        [SerializeField] private Color ambientSky = new(0.70f, 0.78f, 0.92f);
+        [SerializeField] private Color ambientEquator = new(0.66f, 0.64f, 0.60f);
+        [SerializeField] private Color ambientGround = new(0.46f, 0.43f, 0.36f);
+        public Color SkyHazeColor => skyHaze;
+        public Color WinterHazeColor => winterHaze;
+        public Color AmbientSkyColor => ambientSky;
+        public Color AmbientEquatorColor => ambientEquator;
+        public Color AmbientGroundColor => ambientGround;
+
+        [Header("강 (B2)")]
+        [Tooltip("지형에서 물 칸(강바닥)의 색. 물 면은 따로 그린다 — 지형 텍스처에 파랑을 쓰면 옆 땅으로 번진다.")]
+        [SerializeField] private Color riverBed = new(0.52f, 0.44f, 0.31f);
+        [SerializeField] private Color waterShallow = new(0.16f, 0.58f, 0.58f);
+        [SerializeField] private Color waterDeep = new(0.02f, 0.20f, 0.27f);
+        [SerializeField] private Color waterFoam = new(0.88f, 0.94f, 0.94f);
+        [SerializeField] private Color waterSky = new(0.60f, 0.76f, 0.92f);
+        [SerializeField] private Color bankSand = new(0.66f, 0.57f, 0.40f);
+        [SerializeField] private Color bankGravel = new(0.47f, 0.43f, 0.36f);
+        [SerializeField] private Color bankRock = new(0.31f, 0.30f, 0.27f);
+        public Color32 RiverBedColor => riverBed;
+        public Color WaterShallowColor => waterShallow;
+        public Color WaterDeepColor => waterDeep;
+        public Color WaterFoamColor => waterFoam;
+        public Color WaterSkyColor => waterSky;
+        public Color BankSandColor => bankSand;
+        public Color BankGravelColor => bankGravel;
+        public Color BankRockColor => bankRock;
+
         /// <summary>도시 v2 땅 종류의 색(자연 땅은 쓰지 않는다 — 연료 색 그대로).</summary>
         public Color32 CityGroundColor(Bushfire.Sim.CityGround ground) => ground switch
         {
@@ -564,7 +595,7 @@ namespace Bushfire.Render
         private static Color32 LookUp(FuelDebugColor[] table, FuelType fuel, Color fallback,
                                       ref Dictionary<FuelType, Color32> lookup)
         {
-            if (fuel == null || table == null) return fallback;
+            if (fuel is null || table is null) return fallback;   // 칸마다 부른다 — Unity 객체의 == null은 네이티브 호출이라 느리다
             if (lookup == null)
             {
                 lookup = new Dictionary<FuelType, Color32>(table.Length);
@@ -635,7 +666,7 @@ namespace Bushfire.Render
             // 어떤 연료 위에 뿌렸는지가 판단 재료이기 때문이다.
             if (cell.retardant > 0f)
             {
-                Color baseColor = cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f
+                Color baseColor = cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f
                     ? firebreak
                     : (Color)NaturalColorFor(cell.fuel);
                 return Color.Lerp(baseColor, retardant,
@@ -643,7 +674,7 @@ namespace Bushfire.Render
             }
 
             // 연료 타입은 그대로인데 연료량만 0이면 대원이 판 방화선이다.
-            if (cell.fuel != null && cell.fuel.Flammable && cell.fuelAmount <= 0f) return firebreak;
+            if (cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f) return firebreak;
 
             return NaturalColorFor(cell.fuel);
         }

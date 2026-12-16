@@ -228,6 +228,9 @@ namespace Bushfire.Units
         /// <summary>지금 방화선을 파는 중인가. 작업 중 위치를 표본할 때 쓴다.</summary>
         public bool IsDigging => state == CrewState.Digging && !prescribedBurn;
 
+        /// <summary>방화선을 파거나 계획 소각 중(그림은 서 있는 동작).</summary>
+        public bool IsWorking => state == CrewState.Digging;
+
         /// <summary>
         /// 서 있는 자리가 주는 보호 배율. 안 타는 땅 위면 복사열이 덜 온다.
         ///
