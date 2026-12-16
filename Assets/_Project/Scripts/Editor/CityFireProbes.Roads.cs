@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -94,8 +94,9 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"    빈 땅 명령: {yardMessage} · 경로 끝 {(second.Path.Count > 0 ? second.Path[second.Path.Count - 1].ToString() : "없음")} · 출발 {Vector2Int.FloorToInt(second.Position)}");
                 var yardVisits = Track(session, second, 30f, () => second.Activity == TruckActivity.Idle && second.Path.Count == 0);
                 Vector2Int end = Vector2Int.FloorToInt(second.Position);
-                ok &= Expect(report, BlockedVisits(session, yardVisits) == 0 && end == expectRoad,
-                    $"도시 안 빈 땅 {yard} 우클릭(직선 명령) → 가장 가까운 도로 칸 {expectRoad}에 섰다({end} · 금지 칸 {BlockedVisits(session, yardVisits)})");
+                // 빈 땅 이동의 멈춤 거리(0.6칸)만큼 못 미쳐 설 수 있다 — 어느 쪽에서 오느냐에 따라 이웃 칸 가장자리에 서므로 칸 같음이 아니라 가장 가까운 도로 칸 가운데에서 0.75칸 안으로 본다(생성기 v3 · 2026-12-17).
+                ok &= Expect(report, BlockedVisits(session, yardVisits) == 0 && Vector2.Distance(second.Position, (Vector2)expectRoad + Vector2.one * .5f) <= .75f && grid.IsRoad(end.x, end.y),
+                    $"도시 안 빈 땅 {yard} 우클릭(직선 명령) → 가장 가까운 도로 칸 {expectRoad}에 섰다({end} · 가운데에서 {Vector2.Distance(second.Position, (Vector2)expectRoad + Vector2.one * .5f):F2}칸 · 금지 칸 {BlockedVisits(session, yardVisits)})");
 
                 // 소화전 급수 — 도로 칸에서 한다.
                 second.DrainForTest();

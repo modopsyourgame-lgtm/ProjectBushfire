@@ -461,7 +461,7 @@ namespace Bushfire.EditorTools
                     bool sim = true;
                     foreach (BuildingPlan plan in city.Buildings)
                     {
-                        Vector2Int cells = BuildingTypes.CellsOf(plan.Type);
+                        Vector2Int cells = BuildingTypes.CellsOf(plan.Type, city.GeneratorVersion);
                         bool sizeOk = (plan.Footprint.width == cells.x && plan.Footprint.height == cells.y) || (plan.Footprint.width == cells.y && plan.Footprint.height == cells.x);
                         string[] ids = BuildingTypes.ModelIds(plan.Type);
                         sim &= sizeOk && plan.Height == BuildingTypes.HeightOf(plan.Type) && ids != null && plan.Variant < ids.Length;

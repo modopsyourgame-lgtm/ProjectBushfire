@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Bushfire.Sim
@@ -48,6 +48,8 @@ namespace Bushfire.Sim
 
             private readonly byte[] cls, ground, zone;
             private readonly bool[] bridge, reserved, occupied, gap;
+            private readonly byte[] fill;
+            private readonly int version;
             private readonly List<RoadLine> lines = new();
             private readonly List<BuildingPlan> buildings = new();
             private readonly List<Vector2> helipadAnchors = new();
@@ -82,6 +84,8 @@ namespace Bushfire.Sim
                 reserved = new bool[n];
                 occupied = new bool[n];
                 gap = new bool[n];
+                fill = new byte[n];
+                version = grid.CityGenerator;
             }
 
             private float Dist(int x, int y) => Vector2.Distance(new Vector2(x + .5f, y + .5f), center);
@@ -100,19 +104,20 @@ namespace Bushfire.Sim
                 StampCollectors(true);
                 StampCollectors(false);
                 FindBlocks();
-                StampAlleys();
+                if (version >= 3) SubdivideDeepBlocks(); else StampAlleys();
                 PruneDisconnected();
                 FindBlocks();
                 AssignZones();
                 ChooseGarages();
                 PlaceBuildings();
+                if (version >= 3) FillLeftovers();
                 AssignVariants();
                 List<Vector2Int> hydrants = PlaceHydrants(out int regular);
                 MarkRuralRoads();
                 PaintGround();
                 List<Intersection> intersections = FindIntersections();
-                return new CityLayout(2, center, downtown, radius, buildings, hydrants, null, helipadAnchors, w, h,
-                    cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore);
+                return new CityLayout(version, center, downtown, radius, buildings, hydrants, null, helipadAnchors, w, h,
+                    cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, version >= 3 ? fill : null);
             }
 
             // ── 바탕 ───────────────────────────────────────────────
@@ -288,6 +293,8 @@ namespace Bushfire.Sim
                         // 동서 줄(horizontal)은 블록의 짧은 변 — 길 양쪽 집 한 줄씩과 뒷마당. 남북 줄은 긴 변.
                         int min = dense ? config.CityV2DowntownSpacingMin : horizontal ? config.CityV2StreetSpacingMin : config.CityV2CollectorSpacingMin;
                         int max = dense ? config.CityV2DowntownSpacingMax : horizontal ? config.CityV2StreetSpacingMax : config.CityV2CollectorSpacingMax;
+                        // v3 — 동서 줄 사이(블록 깊이)는 최대 5칸: 간격 = 깊이 + 길 한 칸.
+                        if (version >= 3 && horizontal) { max = Mathf.Min(max, config.CityV3MaxBlockDepthCells + 1); min = Mathf.Min(min, max); }
                         d += rng.Next(min, max + 1);
                         if (d > ring - 4f) break;
                         offsets.Add(sign * d);
@@ -442,6 +449,172 @@ namespace Bushfire.Sim
                 }
             }
 
+            /// <summary>
+            /// 생성기 v3 — 블록 깊이를 최대 <see cref="SimConfig.CityV3MaxBlockDepthCells"/>칸으로 가른다. 길에서 (깊이 + 1) / 2칸보다 먼 칸이 있는 블록은 그 칸을 지나는
+            /// 골목(도로 → 도로)을 짧은 쪽으로 낸다 — 간선이 굽어 두 줄 사이가 벌어진 자리가 이렇게 메워진다. 골목을 못 내는 블록(물 · 예약 자리에 막힘)은 그대로 둔다.
+            /// </summary>
+            private void SubdivideDeepBlocks()
+            {
+                int limit = (config.CityV3MaxBlockDepthCells + 1) / 2;
+                var skip = new HashSet<int>();
+                for (int pass = 0; pass < 600; pass++)
+                {
+                    FindBlocks();
+                    int[] distance = BlockRoadDistances();
+                    int deepest = -1, deepestDistance = limit;
+                    for (int i = 0; i < n; i++)
+                        if (distance[i] > deepestDistance && !skip.Contains(i)) { deepest = i; deepestDistance = distance[i]; }
+                    if (deepest < 0) break;
+                    if (TryCutAlley(deepest)) continue;
+                    foreach (int i in blocks[blockId[deepest]]) skip.Add(i);
+                }
+            }
+
+            /// <summary>블록 칸마다 가장 가까운 도시 도로까지 칸 수(도로 바로 옆 = 1 · 블록 안에서만 센다). 도로에 닿지 않는 블록 칸은 0.</summary>
+            private int[] BlockRoadDistances()
+            {
+                var distance = new int[n];
+                var queue = new Queue<int>();
+                for (int i = 0; i < n; i++)
+                {
+                    if (blockId[i] < 0) continue;
+                    int px = i % w, py = i / w;
+                    foreach (Vector2Int d in Four)
+                    {
+                        int nx = px + d.x, ny = py + d.y;
+                        if (!g.InBounds(nx, ny) || !IsCityRoad(ny * w + nx)) continue;
+                        distance[i] = 1;
+                        queue.Enqueue(i);
+                        break;
+                    }
+                }
+                while (queue.Count > 0)
+                {
+                    int i = queue.Dequeue();
+                    int px = i % w, py = i / w;
+                    foreach (Vector2Int d in Four)
+                    {
+                        int nx = px + d.x, ny = py + d.y;
+                        if (!g.InBounds(nx, ny)) continue;
+                        int j = ny * w + nx;
+                        if (blockId[j] < 0 || distance[j] != 0) continue;
+                        distance[j] = distance[i] + 1;
+                        queue.Enqueue(j);
+                    }
+                }
+                return distance;
+            }
+
+            /// <summary>
+            /// 칸 c를 지나는 골목을 낸다 — 동서 · 남북 중 양 끝이 도시 도로(다리 아님)에 닿는 쪽(짧은 쪽 먼저). 둘 다 안 되면 한 끝만 도로에 닿고 반대쪽이 물 · 순환도로 밖 · 예약 자리에
+            /// 막힌 막다른 골목(강가 블록 — 신호 없는 막다른 길)을 짧은 쪽으로 낸다. 못 내면 false.
+            /// </summary>
+            private bool TryCutAlley(int cell)
+            {
+                int b = blockId[cell];
+                var origin = new Vector2Int(cell % w, cell / w);
+                List<Vector2Int> through = null, deadEnd = null;
+                foreach (Vector2Int axis in new[] { Vector2Int.right, Vector2Int.up })
+                {
+                    var sides = new List<Vector2Int>[2];
+                    var reachesRoad = new bool[2];
+                    for (int s2 = 0; s2 < 2; s2++)
+                    {
+                        int sign = s2 == 0 ? -1 : 1;
+                        var side = new List<Vector2Int>();
+                        Vector2Int p = origin + axis * sign;
+                        while (g.InBounds(p.x, p.y) && blockId[p.y * w + p.x] == b) { side.Add(p); p += axis * sign; }
+                        reachesRoad[s2] = g.InBounds(p.x, p.y) && IsCityRoad(p.y * w + p.x) && !bridge[p.y * w + p.x];
+                        if (reachesRoad[s2]) side.Add(p);   // 끝 도로 칸
+                        sides[s2] = side;
+                    }
+                    List<Vector2Int> Build(int roadSide)
+                    {
+                        // roadSide 쪽 끝 도로 칸에서 시작해 칸 c를 지나 반대쪽 블록 끝까지.
+                        var run = new List<Vector2Int>();
+                        List<Vector2Int> first = new(sides[roadSide]); first.Reverse();
+                        run.AddRange(first);
+                        run.Add(origin);
+                        run.AddRange(sides[1 - roadSide]);
+                        return run;
+                    }
+                    if (reachesRoad[0] && reachesRoad[1])
+                    {
+                        List<Vector2Int> run = Build(0);
+                        if (through == null || run.Count < through.Count) through = run;
+                    }
+                    else if (reachesRoad[0] || reachesRoad[1])
+                    {
+                        List<Vector2Int> run = Build(reachesRoad[0] ? 0 : 1);
+                        if (deadEnd == null || run.Count < deadEnd.Count) deadEnd = run;
+                    }
+                }
+                List<Vector2Int> best = through ?? deadEnd;
+                if (best == null) return false;
+                var line = new RoadLine { Class = RoadClass.Alley };
+                foreach (Vector2Int c in best)
+                {
+                    if (blockId[c.y * w + c.x] == b) Stamp(line, c.x, c.y);
+                    else line.Cells.Add(c);
+                }
+                lines.Add(line);
+                return true;
+            }
+            /// <summary>
+            /// 생성기 v3 — 건물 뒤에 남은 빈 땅(어느 건물에서도 한 칸 넘게 떨어진 칸)을 용도로 채운다. 이어진 덩어리가 크면 소공원, 도심 · 상가 · 아파트 · 공업은 주차장,
+            /// 작은 도심 땅은 광장(포장 + 가로수), 주택가 · 작은 땅은 가까운 집의 마당. 건물 한 칸 안쪽(마당 · 좁은 틈)은 그대로 둔다. 본부 · 차고 · 헬기장 자리는 예약으로 적는다.
+            /// </summary>
+            private void FillLeftovers()
+            {
+                var near = new bool[n];
+                for (int i = 0; i < n; i++)
+                {
+                    if (!occupied[i]) continue;
+                    int px = i % w, py = i / w;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if (g.InBounds(px + dx, py + dy)) near[(py + dy) * w + px + dx] = true;
+                }
+                bool Free(int i) => blockId[i] >= 0 && !occupied[i] && !reserved[i] && !near[i];
+                for (int i = 0; i < n; i++)
+                    if (reserved[i] && !occupied[i] && !IsCityRoad(i) && !Water(i) && Dist(i % w, i / w) <= radius) fill[i] = (byte)CityFill.Reserved;
+                var queue = new Queue<int>();
+                var component = new List<int>();
+                int parkMin = config.CityV3PocketParkMinCells, parkingMin = config.CityV3ParkingMinCells;
+                for (int start = 0; start < n; start++)
+                {
+                    if (!Free(start) || fill[start] != 0) continue;
+                    int b = blockId[start];
+                    BlockKind kind = kinds[b];
+                    if (kind == BlockKind.Park) continue;
+                    component.Clear();
+                    fill[start] = (byte)CityFill.Yard;   // 임시 표시(다시 안 들어오게)
+                    queue.Enqueue(start);
+                    while (queue.Count > 0)
+                    {
+                        int i = queue.Dequeue();
+                        component.Add(i);
+                        int px = i % w, py = i / w;
+                        foreach (Vector2Int d in Four)
+                        {
+                            int nx = px + d.x, ny = py + d.y;
+                            if (!g.InBounds(nx, ny)) continue;
+                            int j = ny * w + nx;
+                            if (!Free(j) || fill[j] != 0 || blockId[j] != b) continue;
+                            fill[j] = (byte)CityFill.Yard;
+                            queue.Enqueue(j);
+                        }
+                    }
+                    bool urban = kind is BlockKind.Downtown or BlockKind.Commercial;
+                    CityFill use;
+                    if (kind == BlockKind.Industrial) use = component.Count >= parkingMin ? CityFill.Parking : CityFill.Yard;
+                    else if (component.Count >= parkMin) use = CityFill.PocketPark;
+                    else if (urban) use = component.Count >= parkingMin ? CityFill.Parking : CityFill.Plaza;
+                    else if (kind == BlockKind.Apartments && component.Count >= parkingMin) use = CityFill.Parking;
+                    else use = CityFill.Yard;
+                    foreach (int i in component) fill[i] = (byte)use;
+                }
+            }
             /// <summary>본부에서 도로로 닿지 않는 도시 도로 조각을 지운다(물에서 끊긴 짧은 토막 등).</summary>
             private void PruneDisconnected()
             {
@@ -841,7 +1014,7 @@ namespace Bushfire.Sim
             private bool TryPlace(int i, BuildingType type)
             {
                 if (building == null || !Frontage(i, out Vector2Int facing)) return false;
-                Vector2Int size = BuildingTypes.CellsOf(type);
+                Vector2Int size = BuildingTypes.CellsOf(type, version);
                 int b = blockId[i];
                 var origin = new Vector2Int(i % w, i / w);
                 var depth = -facing;
@@ -1006,6 +1179,19 @@ namespace Bushfire.Sim
                                 if (!g.InBounds(nx, ny) || !occupied[ny * w + nx]) continue;
                                 if (typeAt[ny * w + nx] is BuildingType.Apartment or BuildingType.Villa) { ground[i] = (byte)CityGround.Parking; break; }
                             }
+                    }
+                // v3 — 남는 빈 땅을 채운 용도가 땅을 정한다(광장 = 포장 · 주차장 · 소공원 · 마당).
+                if (version >= 3)
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (occupied[i] || IsCityRoad(i) || Water(i)) continue;
+                        switch ((CityFill)fill[i])
+                        {
+                            case CityFill.Plaza: ground[i] = (byte)CityGround.Lot; break;
+                            case CityFill.Parking: ground[i] = (byte)CityGround.Parking; break;
+                            case CityFill.PocketPark: ground[i] = (byte)CityGround.Park; break;
+                            case CityFill.Yard: ground[i] = (byte)(zone[i] == (byte)CityZone.Industrial ? CityGround.IndustrialYard : CityGround.Lawn); break;
+                        }
                     }
             }
 

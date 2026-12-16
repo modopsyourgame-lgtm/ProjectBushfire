@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Bushfire.Sim
@@ -28,6 +28,9 @@ namespace Bushfire.Sim
     /// <summary>땅 종류(그리기만 — 연료는 그대로). 끝에만 추가.</summary>
     public enum CityGround : byte { Natural = 0, Sidewalk = 1, Lot = 2, Lawn = 3, Park = 4, IndustrialYard = 5, Parking = 6 }
 
+    /// <summary>생성기 v3가 남는 빈 땅을 무엇으로 채웠나(그리기 · 검사용). 끝에만 추가.</summary>
+    public enum CityFill : byte { None = 0, Plaza = 1, Parking = 2, PocketPark = 3, Yard = 4, Reserved = 5 }
+
     /// <summary>건물 종류의 높이 등급 · 바닥 칸(정면 폭 × 깊이). 생성기가 이 표대로 짓는다.</summary>
     public static class BuildingTypes
     {
@@ -38,7 +41,24 @@ namespace Bushfire.Sim
             _ => BuildingHeight.Low,
         };
 
-        /// <summary>바닥 칸 — 정면(도로 쪽) 폭 × 깊이.</summary>
+        /// <summary>
+        /// 생성기 v3(블록 채우기 · 2026-12-17)의 바닥 칸 — <b>모든 건물이 깊이 2칸 이상</b>이다(주택 · 상가 1×2 · 오피스 · 아파트 2×2). 블록 깊이가 5칸이라 길가 양쪽에서
+        /// 2칸씩 건물이 서고 가운데 한 칸이 뒷마당이 된다. 깊이 1칸 건물 뒤에 건물을 또 세우면 앞 건물에 시선이 가로막혀 소방차가 못 닿으므로(사거리 · 시야 규칙)
+        /// 건물 자체를 깊게 만들었다. 생성기 v2 이하는 <see cref="CellsOf(BuildingType)"/> 그대로.
+        /// </summary>
+        public static Vector2Int CellsOf(BuildingType type, int generator)
+        {
+            if (generator < 3) return CellsOf(type);
+            return type switch
+            {
+                BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa or
+                    BuildingType.ShopLow or BuildingType.ShopMid => new Vector2Int(1, 2),
+                BuildingType.Office or BuildingType.Apartment => new Vector2Int(2, 2),
+                _ => CellsOf(type),
+            };
+        }
+
+        /// <summary>바닥 칸 — 정면(도로 쪽) 폭 × 깊이(생성기 v2 이하).</summary>
         public static Vector2Int CellsOf(BuildingType type) => type switch
         {
             BuildingType.Office or BuildingType.Apartment => new Vector2Int(2, 1),
@@ -152,7 +172,7 @@ namespace Bushfire.Sim
     public sealed class CityLayout
     {
         /// <summary>새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다.</summary>
-        public const int LatestGenerator = 2;
+        public const int LatestGenerator = 3;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }
@@ -172,6 +192,7 @@ namespace Bushfire.Sim
         public int Height { get; }
         private readonly byte[] roadClass, ground, zone;
         private readonly bool[] bridge, originalWater;
+        private readonly byte[] fill;
         public IReadOnlyList<RoadLine> Roads { get; }
         public IReadOnlyList<Intersection> Intersections { get; }
 
@@ -190,9 +211,10 @@ namespace Bushfire.Sim
         internal CityLayout(int generator, Vector2 center, float downtownRadius, float radius, List<BuildingPlan> buildings,
             List<Vector2Int> hydrants, List<Vector2> garageTargets, List<Vector2> helipadAnchors, int width, int height,
             byte[] roadClass, bool[] bridge, byte[] ground, byte[] zone, List<RoadLine> roads, List<Intersection> intersections,
-            Vector2Int? headquarters, RectInt headquartersLot, List<Vector2Int> garageEntrances, int regularHydrants, bool[] originalWater = null)
+            Vector2Int? headquarters, RectInt headquartersLot, List<Vector2Int> garageEntrances, int regularHydrants, bool[] originalWater = null, byte[] fill = null)
         {
             this.originalWater = originalWater;
+            this.fill = fill;
             GeneratorVersion = generator;
             Center = center;
             DowntownRadius = downtownRadius;
@@ -235,6 +257,9 @@ namespace Bushfire.Sim
         public bool IsBridge(int x, int y) => bridge != null && x >= 0 && y >= 0 && x < Width && y < Height && bridge[y * Width + x];
         public CityGround GroundAt(int x, int y) => Has(ground, x, y) ? (CityGround)ground[y * Width + x] : CityGround.Natural;
         public bool HasGround => ground != null;
+
+        /// <summary>생성기 v3가 남는 빈 땅을 채운 용도(광장 · 주차장 · 소공원 · 마당). 안 채운 칸 · v2 이하는 <see cref="CityFill.None"/>.</summary>
+        public CityFill FillAt(int x, int y) => Has(fill, x, y) ? (CityFill)fill[y * Width + x] : CityFill.None;
 
         public static string ZoneName(CityZone zone) => zone switch
         {

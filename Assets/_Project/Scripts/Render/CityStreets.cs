@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Bushfire.Sim;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -326,13 +326,16 @@ namespace Bushfire.Render
         private void BuildDriveways(CityLayout city, System.Func<float, float, float> surface, float cell, Builder[] parts)
         {
             Driveways = 0;
-            float half = 1.75f / cell, depth = 5f / cell;
+            float half = 1.75f / cell;
             foreach (BuildingPlan plan in city.Buildings)
             {
                 if (plan.Type is not (BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa)) continue;
                 if (city.GroundAt(plan.Footprint.x, plan.Footprint.y) != CityGround.Lawn) continue;
                 Vector2 centre = plan.Footprint.center, forward = new(plan.Facing.x, plan.Facing.y), across = new(-forward.y, forward.x);
-                Vector2 edge = centre + forward * .5f;
+                // 대지 깊이(칸) — 생성기 v3의 주택은 1×2칸이라 집이 대지 가운데에 서고, 진입로는 길가 가장자리에서 집 앞까지 이어진다(깊이 1칸이면 옛 5m 그대로).
+                float lotDepth = plan.Facing.x != 0 ? plan.Footprint.width : plan.Footprint.height;
+                float depth = Mathf.Max(5f, lotDepth * cell * .5f - 5f) / cell;
+                Vector2 edge = centre + forward * (lotDepth * .5f);
                 Vector3 W(Vector2 p) => new(p.x * cell, surface(p.x, p.y) + .07f, p.y * cell);
                 parts[(int)Part.Sidewalk].Quad(W(edge + across * half), W(edge - across * half), W(edge - across * half - forward * depth), W(edge + across * half - forward * depth), Vector3.up);
                 Driveways++;
@@ -388,6 +391,14 @@ namespace Bushfire.Render
                         Vector2 spot = new Vector2(x + .5f, y + .5f) + side * .465f;
                         if (field.Asphalt(spot) < 1f) continue;
                         Plant(street, spot, hash % 360, StreetTreeMeters * scale);
+                    }
+                    else if (c == RoadClass.None && city.FillAt(x, y) == CityFill.Plaza && hash % 2 == 0)
+                    {
+                        // 광장(생성기 v3 · 도심의 작은 빈 땅) — 포장 위에 가로수.
+                        Vector2 jitter = new((hash % 9) / 9f - .5f, (hash / 9 % 9) / 9f - .5f);
+                        float scale = .85f + .3f * (hash % 79) / 79f;
+                        if (field.Asphalt(new Vector2(x + .5f, y + .5f) + jitter * .4f) < 2f) continue;
+                        Plant(street, new Vector2(x + .5f, y + .5f) + jitter * .4f, hash % 360, StreetTreeMeters * scale);
                     }
                     else if (c == RoadClass.None && city.GroundAt(x, y) == CityGround.Park && hash % 2 == 0)
                     {
