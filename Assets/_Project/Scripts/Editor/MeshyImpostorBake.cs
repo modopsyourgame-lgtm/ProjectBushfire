@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using Bushfire.Render;
 using UnityEditor;
 using UnityEngine;

@@ -1,4 +1,4 @@
-﻿using Bushfire.Diagnostics;
+using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
