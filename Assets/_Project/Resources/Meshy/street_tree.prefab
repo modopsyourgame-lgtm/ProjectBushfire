@@ -200,6 +200,9 @@ MonoBehaviour:
   - {fileID: 2100000, guid: 89a9d9023a2b4f24baf3404c4f819d77, type: 2}
   - {fileID: 2100000, guid: 89a9d9023a2b4f24baf3404c4f819d77, type: 2}
   billboard: 1
+  impostor: 0
+  impostorRadius: 0
+  impostorCenterY: 0
   averageColor: {r: 0.362301, g: 0.44647732, b: 0.1308518, a: 1}
 --- !u!205 &962832190676555406
 LODGroup:

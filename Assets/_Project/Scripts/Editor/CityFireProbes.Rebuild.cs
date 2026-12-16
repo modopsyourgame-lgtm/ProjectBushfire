@@ -68,10 +68,11 @@ namespace Bushfire.EditorTools
             if (house == null) return false;
             float size14 = house.sizeMeters.magnitude;
             int Level(MeshyModel m, float distance) => MeshyLibrary.LodFor(m, MeshyLibrary.ProjectedPixels(Vector3.zero, 45f, 1080f, new Vector3(0f, 0f, distance), m.sizeMeters.magnitude));
-            int near = Level(house, 100f), middle = Level(house, 500f), far = Level(house, 2000f);
-            report.AppendLine($"  단계 전환(집 {size14:F1}m · 1080p · 45°) — 100m {near} · 500m {middle} · 2,000m {far} " +
+            int near = Level(house, 100f), middle = Level(house, 500f), far = Level(house, 2000f), tiny = Level(house, 5000f);
+            report.AppendLine($"  단계 전환(집 {size14:F1}m · 1080p · 45°) — 100m {near} · 500m {middle} · 2,000m {far} · 5,000m {tiny} " +
                               $"(원본 문턱 건물 {MeshyLibrary.DetailPixels}px · 차 {MeshyLibrary.VehicleDetailPixels}px · 나무 {MeshyLibrary.TreeDetailPixels}px)");
-            ok &= Expect(report, near == 0 && middle == 0 && far == 2, "건물은 가까이 · 중간 원본(0) → 멀리 상자(2) — 구겨지는 단계 1을 안 쓴다");
+            ok &= Expect(report, near == 0 && middle == 1 && far == 1 && tiny == 2 && house.impostor,
+                "건물은 가까이 원본 v2(0) → 중간 · 멀리 임포스터(1) → 아주 작으면 상자(2) — 면을 줄인 중간 모델은 없다");
             MeshyModel sedan = MeshyLibrary.Get("car_sedan"), tree = MeshyLibrary.Get("street_tree");
             ok &= Expect(report, sedan != null && Level(sedan, 500f) == 0 && tree != null && Level(tree, 500f) == 1 && Level(tree, 20f) == 0,
                 $"차는 500m에서도 원본({Level(sedan, 500f)}) · 나무는 500m 빌보드({Level(tree, 500f)}) · 20m 원본({Level(tree, 20f)})");

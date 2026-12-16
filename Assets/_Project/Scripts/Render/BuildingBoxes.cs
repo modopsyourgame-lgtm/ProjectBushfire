@@ -61,6 +61,8 @@ namespace Bushfire.Render
         // 프레임 사이에 담아 두는 건물 모델 자리(2026-12-14 측정 — 매 프레임 4,087채를 다시 계산하면 CPU 3.6~7.8ms).
         private MeshyModel[] staticModel = Array.Empty<MeshyModel>();
         private Matrix4x4[] staticLocal = Array.Empty<Matrix4x4>();
+        private bool[] staticMirror = Array.Empty<bool>();
+        private static readonly Matrix4x4 FlipX = Matrix4x4.Scale(new Vector3(-1f, 1f, 1f));
         private CityLayout staticCity;
         private float staticProbe = float.NaN;
 
@@ -74,11 +76,13 @@ namespace Bushfire.Render
             staticProbe = probe;
             staticModel = new MeshyModel[total];
             staticLocal = new Matrix4x4[total];
+            staticMirror = new bool[total];
             for (int i = 0; i < total; i++)
                 if (TryStaticModelPlacement(fires.All[i], city, config, surfaceAt, out MeshyModel m, out Matrix4x4 l, out _))
                 {
                     staticModel[i] = m;
                     staticLocal[i] = l;
+                    staticMirror[i] = IsMirrored(fires.All[i]);
                 }
         }
         private Matrix4x4[] placedMatrix = Array.Empty<Matrix4x4>();
@@ -136,16 +140,11 @@ namespace Bushfire.Render
         public static float HeightMeters(Building building, SimConfig config) =>
             building.State == BuildingState.Collapsed ? config.BuildingRubbleHeightMeters : config.BuildingBoxHeightMeters(building.Height);
 
-        /// <summary>건물 종류 → Meshy 모델(도시 다시 짓기 B1 · 2026-12-14). 옛 도시(Box)는 없다 — 상자로 그린다.</summary>
-        public static string ModelIdFor(BuildingType type) => type switch
-        {
-            BuildingType.House => "house_1storey", BuildingType.WoodenHouse => "wooden_house", BuildingType.House2 => "house_2storey",
-            BuildingType.Townhouse => "townhouse_row", BuildingType.Villa => "villa_4f", BuildingType.ShopLow => "shop_lowrise",
-            BuildingType.ShopMid => "shop_midrise", BuildingType.Office => "office_10f", BuildingType.Midrise => "midrise_15f",
-            BuildingType.Apartment => "apartment_slab_20f", BuildingType.SkyscraperGlass => "skyscraper_glass",
-            BuildingType.SkyscraperMixed => "skyscraper_mixed", BuildingType.Warehouse => "warehouse", BuildingType.Factory => "factory",
-            _ => null,
-        };
+        /// <summary>건물 종류 → 본래 Meshy 모델(변형 0). 표는 <see cref="BuildingTypes.ModelIds"/> 한 곳 — 같은 길가 반복을 줄이려 건물마다 변형 번호가 다를 수 있다.</summary>
+        public static string ModelIdFor(BuildingType type) => BuildingTypes.ModelId(type, 0);
+
+        /// <summary>좌우 뒤집어 그리는 건물인가(도시 다듬기 2026-12-16 — 같은 모델이 같은 방향으로 이어져 보이지 않게). 앞면은 계속 도로를 향한다.</summary>
+        public static bool IsMirrored(Building building) => Hash01(building.Id, 5) < .5f;
 
         /// <summary>건물마다 고정된 0~1 값(크기 · 색 변화 · 같은 건물은 늘 같다).</summary>
         public static float Hash01(int id, int salt) => (uint)((id + 1) * 2654435761u ^ (uint)salt * 40503u) % 10007 / 10007f;
@@ -173,7 +172,7 @@ namespace Bushfire.Render
             heightMeters = 0f;
             if (city == null || city.GeneratorVersion < 2 || building.Id >= city.Buildings.Count) return false;
             BuildingPlan plan = city.Buildings[building.Id];
-            string id = ModelIdFor(plan.Type);
+            string id = plan.ModelId;
             model = id != null ? MeshyLibrary.Get(id) : null;
             if (model == null) return false;
             float cell = config.CellSizeMeters;
@@ -181,10 +180,11 @@ namespace Bushfire.Render
             float acrossMeters = (sideways ? building.Footprint.height : building.Footprint.width) * cell;
             float deepMeters = (sideways ? building.Footprint.width : building.Footprint.height) * cell;
             float fit = Mathf.Min(1.1f, acrossMeters * .96f / Mathf.Max(.1f, model.sizeMeters.x), deepMeters * .96f / Mathf.Max(.1f, model.sizeMeters.z));
-            float scale = Mathf.Min(fit, .92f + .12f * Hash01(building.Id, 1));
+            float scale = Mathf.Min(fit, .95f + .10f * Hash01(building.Id, 1));   // 크기 ±5%
             Vector2 c = building.Footprint.center;
             float yaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg;
             local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scale);
+            if (IsMirrored(building)) local *= FlipX;
             heightMeters = model.sizeMeters.y * scale;
             return true;
         }
@@ -335,27 +335,39 @@ namespace Bushfire.Render
                 {
                     Matrix4x4 placement = placedMatrix[index];
                     float pixels = placedPixels[index];
-                    int lod = pixels < detailCutoff ? 2 : MeshyLibrary.LodFor(model, pixels);
+                    // 원본(v2 모델) → 문턱 · 예산 밖이면 임포스터(2026-12-16 · 옛 면 10% 중간 단계는 없앴다) → 아주 작으면 상자.
+                    int lod = MeshyLibrary.LodFor(model, pixels);
+                    if (lod == 0 && pixels < detailCutoff) lod = MeshyLibrary.DemotedLod(model, pixels);
                     bool fade = faded.Contains(b.Id);
                     int tint = Mathf.FloorToInt(Hash01(b.Id, 2) * 3f) % 3;
                     if (fade)
                     {
                         // 잘라 보이기 — 낮은 상자(단계 2)로. 반투명이 아니라 도로 · 장비 위에 아무것도 안 겹친다.
                         float tall = model.sizeMeters.y * placement.GetColumn(1).magnitude;
-                        Matrix4x4 low = placement * Matrix4x4.Scale(new Vector3(1f, Mathf.Min(1f, CutAwayMeters / Mathf.Max(.1f, tall)), 1f));
-                        modelBatcher.Add(model, 2, low, ModelMaterial(model, 2, DarkStepOf(b, config), false, b.Id == HighlightId, 2));
+                        Matrix4x4 plainPlacement = staticMirror[index] ? placement * FlipX : placement;
+                        Matrix4x4 low = plainPlacement * Matrix4x4.Scale(new Vector3(1f, Mathf.Min(1f, CutAwayMeters / Mathf.Max(.1f, tall)), 1f));
+                        modelBatcher.Add(model, 2, low, ModelMaterial(model, 2, DarkStepOf(b, config), false, b.Id == HighlightId, 2, false));
                         DrawnBuildings++;
                         DrawnModels++;
                         continue;
                     }
-                    Material material = ModelMaterial(model, lod, DarkStepOf(b, config), false, b.Id == HighlightId, tint);
+                    bool mirrored = staticMirror[index];
+                    // 뒤집힌 건물의 상자(단계 2)는 뒤집지 않는다(상자는 좌우 대칭 · 뒤집으면 면이 안팎으로 보인다).
+                    Matrix4x4 plain = mirrored ? placement * FlipX : placement;
+                    Material material = ModelMaterial(model, lod, DarkStepOf(b, config), false, b.Id == HighlightId, tint, mirrored && lod == 0);
                     if (lod == 0)
                     {
-                        // 원본(면 1~2만)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).
+                        // 원본(v2 모델 3~8만 면)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).
                         detailBatcher.Add(model, 0, placement, material);
-                        shadowBatcher.Add(model, 2, placement);
+                        shadowBatcher.Add(model, 2, plain);
                     }
-                    else modelBatcher.Add(model, lod, placement, material);
+                    else if (lod == 1)
+                    {
+                        // 임포스터 판 — 뒤집힌 건물은 셰이더가 행렬의 손잡이(방향)를 읽어 그림을 좌우로 뒤집는다. 판은 그림자를 안 드리우고 같은 자리 상자가 대신 드리운다.
+                        modelBatcher.Add(model, 1, placement, material);
+                        shadowBatcher.Add(model, 2, plain);
+                    }
+                    else modelBatcher.Add(model, 2, plain, material);
                     DrawnBuildings++;
                     DrawnModels++;
                     continue;
@@ -408,11 +420,11 @@ namespace Bushfire.Render
         }
 
         /// <summary>모델 재질 변형 — 원래 재질(텍스처)에 색 변화(3단) · 탄 정도로 어둡게 · 반투명 · 밝힘을 얹는다(쓰인 조합만 만든다).</summary>
-        private Material ModelMaterial(MeshyModel model, int lod, int dark, bool fade, bool lit, int tint)
+        private Material ModelMaterial(MeshyModel model, int lod, int dark, bool fade, bool lit, int tint, bool mirror)
         {
             Material source = model.Material(lod);
-            if (dark == 0 && !fade && !lit && tint == 1) return source;
-            int key = (((dark * 2 + (fade ? 1 : 0)) * 2 + (lit ? 1 : 0)) * 3 + tint);
+            if (dark == 0 && !fade && !lit && tint == 1 && !mirror) return source;
+            int key = ((((dark * 2 + (fade ? 1 : 0)) * 2 + (lit ? 1 : 0)) * 3 + tint) * 2) + (mirror ? 1 : 0);
             if (modelMaterials.TryGetValue((model, lod, key), out Material material) && material != null) return material;
             Color baseColor = source.HasProperty(BaseColorId) ? source.GetColor(BaseColorId) : Color.white;
             Color color = baseColor * (tint == 0 ? .9f : tint == 2 ? 1.07f : 1f);
@@ -426,7 +438,9 @@ namespace Bushfire.Render
                 if (map != null && material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", map);
             }
             else material = new Material(source) { enableInstancing = true };
-            material.name = $"{source.name} d{dark}{(fade ? " Fade" : "")}{(lit ? " Lit" : "")} t{tint}";
+            // 좌우 뒤집힌 모델은 행렬의 방향이 거꾸로라 앞면 · 뒷면이 바뀐다 — 컬링도 앞면으로 맞바꾼다.
+            if (mirror && material.HasProperty("_Cull")) material.SetFloat("_Cull", 1f);
+            material.name = $"{source.name} d{dark}{(fade ? " Fade" : "")}{(lit ? " Lit" : "")} t{tint}{(mirror ? " Mirror" : "")}";
             material.SetColor(BaseColorId, color);
             modelMaterials[(model, lod, key)] = material;
             return material;

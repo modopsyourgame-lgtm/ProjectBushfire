@@ -27,8 +27,8 @@ Transform:
   m_GameObject: {fileID: 1023983503241601985}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.038877368, y: 60.000412, z: -0.0038694332}
-  m_LocalScale: {x: 40.94501, y: 63.027695, z: 40.94501}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 6923188493849668841}
@@ -40,7 +40,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1023983503241601985}
-  m_Mesh: {fileID: 1050908021570271116, guid: 62b59567db4723e4799cc7e31ef46d3c, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 5e9dd787daf5e5d49a4a1f22d602520e, type: 2}
 --- !u!23 &5201258286676143837
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -66,7 +66,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 0ca3e6eb762f233459c48c477bfd089d, type: 2}
+  - {fileID: 2100000, guid: ae0fa4da0ff9c4a4f8963273a808b637, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -117,8 +117,8 @@ Transform:
   m_GameObject: {fileID: 1928773648765123272}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.038877368, y: 60.000412, z: -0.0038694332}
-  m_LocalScale: {x: 40.94501, y: 63.027695, z: 40.94501}
+  m_LocalPosition: {x: 0.038877368, y: 60.003906, z: -0.0038694332}
+  m_LocalScale: {x: 40.94501, y: 63.02382, z: 40.94501}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 6923188493849668841}
@@ -324,7 +324,7 @@ MonoBehaviour:
   sizeMeters: {x: 35, y: 120, z: 27.800474}
   lods:
   - {fileID: 1050908021570271116, guid: 1700550a64032f84e8149b0cc451a1fc, type: 3}
-  - {fileID: 1050908021570271116, guid: 62b59567db4723e4799cc7e31ef46d3c, type: 3}
+  - {fileID: 4300000, guid: 5e9dd787daf5e5d49a4a1f22d602520e, type: 2}
   - {fileID: 4300000, guid: 9f2078c45f89f884ea6da9639c00ccde, type: 2}
   meshToModel:
   - e00: 40.94501
@@ -332,25 +332,9 @@ MonoBehaviour:
     e02: 0
     e03: 0.038877368
     e10: 0
-    e11: 63.027695
+    e11: 63.02382
     e12: 0
-    e13: 60.000412
-    e20: 0
-    e21: 0
-    e22: 40.94501
-    e23: -0.0038694332
-    e30: 0
-    e31: 0
-    e32: 0
-    e33: 1
-  - e00: 40.94501
-    e01: 0
-    e02: 0
-    e03: 0.038877368
-    e10: 0
-    e11: 63.027695
-    e12: 0
-    e13: 60.000412
+    e13: 60.003906
     e20: 0
     e21: 0
     e22: 40.94501
@@ -375,11 +359,30 @@ MonoBehaviour:
     e31: 0
     e32: 0
     e33: 1
+  - e00: 1
+    e01: 0
+    e02: 0
+    e03: 0
+    e10: 0
+    e11: 1
+    e12: 0
+    e13: 0
+    e20: 0
+    e21: 0
+    e22: 1
+    e23: 0
+    e30: 0
+    e31: 0
+    e32: 0
+    e33: 1
   materials:
   - {fileID: 2100000, guid: 0ca3e6eb762f233459c48c477bfd089d, type: 2}
-  - {fileID: 2100000, guid: 0ca3e6eb762f233459c48c477bfd089d, type: 2}
+  - {fileID: 2100000, guid: ae0fa4da0ff9c4a4f8963273a808b637, type: 2}
   - {fileID: 2100000, guid: 36c7d749876d03f49a46e7f906afa4d5, type: 2}
   billboard: 0
+  impostor: 1
+  impostorRadius: 64.908356
+  impostorCenterY: 60
   averageColor: {r: 0.43308884, g: 0.45134854, b: 0.45245147, a: 1}
 --- !u!205 &42456750065663663
 LODGroup:
@@ -389,8 +392,8 @@ LODGroup:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 6196284726130219906}
   serializedVersion: 2
-  m_LocalReferencePoint: {x: 0, y: 60, z: 0}
-  m_Size: 120
+  m_LocalReferencePoint: {x: 0, y: 0, z: 0}
+  m_Size: 4000
   m_FadeMode: 0
   m_AnimateCrossFading: 0
   m_LastLODIsBillboard: 0

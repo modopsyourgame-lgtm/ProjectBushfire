@@ -27,8 +27,8 @@ Transform:
   m_GameObject: {fileID: 1678241715390451084}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.7071067, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 0.001703974, y: 2.0505369, z: 0.0055900626}
-  m_LocalScale: {x: 5.786739, y: 5.7867393, z: 5.786739}
+  m_LocalPosition: {x: 0.00025704625, y: 2.0520196, z: 0.004834503}
+  m_LocalScale: {x: 5.782796, y: 5.7827964, z: 5.782796}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 3858209758772531583}
@@ -231,40 +231,40 @@ MonoBehaviour:
   id: ladder_truck
   category: 1
   realSize: "\uAE38\uC774 11m"
-  sizeMeters: {x: 3.2883205, y: 4.1319113, z: 11}
+  sizeMeters: {x: 3.2975411, y: 4.132884, z: 11}
   lods:
   - {fileID: 1050908021570271116, guid: 056b5d4ce3dfd5344b3b93270abb94b3, type: 3}
-  - {fileID: 1050908021570271116, guid: e5bb79ba449846145a875ea01b186551, type: 3}
+  - {fileID: 4300000, guid: b5c32c36cbee8a14ebe8ee031e2def31, type: 2}
   - {fileID: 4300000, guid: b5c32c36cbee8a14ebe8ee031e2def31, type: 2}
   meshToModel:
-  - e00: 0.00000034491654
+  - e00: 0.00000034468152
     e01: -0
-    e02: -5.786739
-    e03: 0.001703974
+    e02: -5.782796
+    e03: 0.00025704625
     e10: 0
-    e11: 5.7867393
+    e11: 5.7827964
     e12: -0
-    e13: 2.0505369
-    e20: 5.786739
+    e13: 2.0520196
+    e20: 5.782796
     e21: 0
-    e22: 0.00000034491654
-    e23: 0.0055900626
+    e22: 0.00000034468152
+    e23: 0.004834503
     e30: 0
     e31: 0
     e32: 0
     e33: 1
-  - e00: 0.00000034491654
-    e01: -0
-    e02: -5.786739
-    e03: 0.001703974
+  - e00: 1
+    e01: 0
+    e02: 0
+    e03: 0
     e10: 0
-    e11: 5.7867393
-    e12: -0
-    e13: 2.0505369
-    e20: 5.786739
+    e11: 1
+    e12: 0
+    e13: 0
+    e20: 0
     e21: 0
-    e22: 0.00000034491654
-    e23: 0.0055900626
+    e22: 1
+    e23: 0
     e30: 0
     e31: 0
     e32: 0
@@ -287,9 +287,12 @@ MonoBehaviour:
     e33: 1
   materials:
   - {fileID: 2100000, guid: e19622207b3014c44bc19be38dbd971e, type: 2}
-  - {fileID: 2100000, guid: e19622207b3014c44bc19be38dbd971e, type: 2}
+  - {fileID: 2100000, guid: 84b4fa30c9e091c49bf4fc3d88cda30d, type: 2}
   - {fileID: 2100000, guid: 84b4fa30c9e091c49bf4fc3d88cda30d, type: 2}
   billboard: 0
+  impostor: 0
+  impostorRadius: 0
+  impostorCenterY: 0
   averageColor: {r: 0.58674985, g: 0.45847124, b: 0.45689338, a: 1}
 --- !u!205 &9058305891631069463
 LODGroup:
@@ -299,7 +302,7 @@ LODGroup:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7592313019144590901}
   serializedVersion: 2
-  m_LocalReferencePoint: {x: -0.00000023841858, y: 2.0659556, z: 0}
+  m_LocalReferencePoint: {x: -0.00000023841858, y: 2.066442, z: 0}
   m_Size: 11
   m_FadeMode: 0
   m_AnimateCrossFading: 0
@@ -344,9 +347,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8102828650054852855}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.7071067, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 0.001703974, y: 2.0505369, z: 0.0055900626}
-  m_LocalScale: {x: 5.786739, y: 5.7867393, z: 5.786739}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 3858209758772531583}
@@ -358,7 +361,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8102828650054852855}
-  m_Mesh: {fileID: 1050908021570271116, guid: e5bb79ba449846145a875ea01b186551, type: 3}
+  m_Mesh: {fileID: 4300000, guid: b5c32c36cbee8a14ebe8ee031e2def31, type: 2}
 --- !u!23 &8454244908605537943
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -384,7 +387,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: e19622207b3014c44bc19be38dbd971e, type: 2}
+  - {fileID: 2100000, guid: 84b4fa30c9e091c49bf4fc3d88cda30d, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
