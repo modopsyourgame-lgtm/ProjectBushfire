@@ -606,7 +606,7 @@ namespace Bushfire.EditorTools
                                   $"SSAO {g.AmbientOcclusion} · 빛 번짐 {g.Bloom} · 물 반사 {g.WaterReflections} · 화면 {g.RenderScale} · {g.Antialiasing}");
             }
             ok &= Expect(report, low.GrassDensity == 0f && normal.GrassDensity == 1f && high.GrassDensity >= 1.5f, "풀 — 낮음은 풀잎 없음(덤불만) · 보통 1 · 높음 1.5배 빽빽");
-            ok &= Expect(report, low.Grass.y < normal.Grass.y && normal.Grass.y < high.Grass.y && high.Grass.y >= 900f, "풀이 사라지는 거리 낮음 < 보통 < 높음(더 멀리)");
+            ok &= Expect(report, low.Grass.y < normal.Grass.y && normal.Grass.y < high.Grass.y && high.Grass.y >= 600f, "풀이 사라지는 거리 낮음 < 보통 < 높음(더 멀리)");
             ok &= Expect(report, low.ShadowReach < normal.ShadowReach && normal.ShadowReach < high.ShadowReach && low.ShadowResolution < normal.ShadowResolution && normal.ShadowResolution < high.ShadowResolution,
                 "그림자 — 낮음은 짧고 낮은 해상도 · 높음은 더 멀고 선명(해상도 1,024 < 2,048 < 4,096)");
             ok &= Expect(report, low.AmbientOcclusion == 0 && normal.AmbientOcclusion == 1 && high.AmbientOcclusion == 2 && !low.Bloom && normal.Bloom && high.Bloom, "SSAO 끔 · 보통 · 높음 · 빛 번짐은 낮음만 끔");

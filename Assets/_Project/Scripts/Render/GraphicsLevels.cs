@@ -41,8 +41,8 @@ namespace Bushfire.Render
         {
             // 풀잎 없음(덤불만 90 → 240m) · 나무 70m 너머 임포스터 · 그림자 짧게(0.35배) · 1,024px · SSAO · 빛 번짐 · 물 반사 없음 · 건물 원본 50채(150px 이상) · 화면 크기 0.85배
             0 => new GraphicsLevel(new Vector2(90f, 240f), 0f, 70f, false, 0, false, 0f, .35f, 2, 1024, AntialiasingMode.FastApproximateAntialiasing, 50, 150f, .85f),
-            // 풀 1.5배 빽빽 · 320 → 900m · 나무 모델 400m(2배) · 그림자 1.8배 · 4단계 · 4,096px · SSAO 높음 · 물 반사 1.7배 · 건물 원본 500채(30px 이상 = 거리 2배) · SMAA
-            2 => new GraphicsLevel(new Vector2(320f, 900f), 1.5f, 400f, true, 2, true, 1.7f, 1.8f, 4, 4096, AntialiasingMode.SubpixelMorphologicalAntiAliasing, 500, 30f, 1f),
+            // 풀 1.5배 빽빽 · 260 → 650m(첫 값 900m는 숲 가장자리가 43ms였다) · 나무 모델 400m(2배) · 그림자 1.8배 · 4단계 · 4,096px · SSAO 높음 · 물 반사 1.7배 · 건물 원본 500채(30px 이상 = 거리 2배) · SMAA
+            2 => new GraphicsLevel(new Vector2(260f, 650f), 1.5f, 400f, true, 2, true, 1.7f, 1.5f, 4, 4096, AntialiasingMode.SubpixelMorphologicalAntiAliasing, 500, 30f, 1f),
             // 보통 — B2 값 그대로(풀 180 → 500m · 나무 200m · 그림자 2단계 2,048px · 원본 건물 250채 60px)
             _ => new GraphicsLevel(new Vector2(180f, 500f), 1f, 200f, true, 1, true, 1f, 1f, 2, 2048, AntialiasingMode.FastApproximateAntialiasing, 250, MeshyLibrary.DefaultDetailPixels, 1f),
         };

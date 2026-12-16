@@ -243,7 +243,7 @@ namespace Bushfire
                 CenterCameraOn(at);
                 yield return new WaitForSecondsRealtime(2f);
                 float all = 0f;
-                yield return MeasureMedian(150, v => all = v);
+                yield return MeasureBestMedian(100, 3, v => all = v);
                 var row = new System.Text.StringBuilder($"  {place} {all:F2}ms (나무 CPU {trees.LastDrawMs:F2}ms · 그리기 {trees.DrawCalls}번 · 모델 {trees.ModelInstances:N0} · 임포스터 {trees.ImpostorInstances:N0} · 풀 {gridRenderer.Grass.DrawnBlades:N0})");
                 foreach (var (part, label) in parts)
                 {

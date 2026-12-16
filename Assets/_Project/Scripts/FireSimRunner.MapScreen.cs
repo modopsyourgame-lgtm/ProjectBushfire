@@ -24,7 +24,8 @@ namespace Bushfire
 
         private bool TrySelectUnitAtScreen(Vector2 screen, bool additive = false)
         {
-            if (TryPickUnitIcon(screen, trucksOnly: false, out Unit iconUnit))
+            // 먼 줌(몸통 대신 이름표)은 이름표가 먼저. 가까운 줌은 <b>몸통이 먼저</b>다 — 항상 떠 있는 이름표가 다른 장비 몸통을 덮어도 몸통을 누른 것이 이긴다(도시 다듬기 2026-12-16).
+            if (UnitIconsVisible && TryPickUnitIcon(screen, trucksOnly: false, out Unit iconUnit))
             {
                 if (additive) unitManager.ToggleSelection(iconUnit);
                 else unitManager.SelectOnly(iconUnit);
@@ -41,7 +42,11 @@ namespace Bushfire
                 Vector3 adjacent = viewCamera.WorldToScreenPoint(world + viewCamera.transform.right * config.CellSizeMeters);
                 return Vector2.Distance(screen, pixel) / Mathf.Max(.001f, adjacent.x - pixel.x);
             }
-            return unitManager.SelectNearest(DistanceInCells, unitPickRadiusCells, additive);
+            if (unitManager.SelectNearest(DistanceInCells, unitPickRadiusCells, additive)) return true;
+            if (UnitIconsVisible || !TryPickUnitIcon(screen, trucksOnly: false, out Unit labelUnit)) return false;
+            if (additive) unitManager.ToggleSelection(labelUnit);
+            else unitManager.SelectOnly(labelUnit);
+            return true;
         }
 
         private void SelectUnitsInScreenBox(Vector2 from, Vector2 to, bool additive)

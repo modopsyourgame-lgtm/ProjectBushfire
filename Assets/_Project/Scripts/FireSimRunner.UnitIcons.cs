@@ -107,7 +107,9 @@ namespace Bushfire
                 if (!TryUnitScreenPoint(unit, out Vector2 body) || UnitIconTexture(unit) == null) continue;
                 string text = $"{kind} {number}";
                 float width = UnitLabelPad + UnitLabelIconSize + 3f + UnitLabelWidth(text) + UnitLabelPad;
-                Rect label = new(body.x - width * .5f, Screen.height - body.y - UnitLabelRaise - UnitLabelHeight, width, UnitLabelHeight);
+                // 가까운 줌은 몸통 위로 12px 띄우고, 먼 줌(몸통 대신 이름표를 누르는 모드)은 이름표 가운데가 몸통 자리라 몸통 점을 눌러도 이름표가 눌린다.
+                float raise = UnitIconsVisible ? -UnitLabelHeight * .5f : UnitLabelRaise;
+                Rect label = new(body.x - width * .5f, Screen.height - body.y - raise - UnitLabelHeight, width, UnitLabelHeight);
                 if (label.xMin < area.xMin || label.xMax > area.xMax || label.yMin < area.yMin || label.yMax > area.yMax)
                     continue;
                 bool blocked = false;

@@ -128,7 +128,7 @@ namespace Bushfire
                     {
                         if (RectOf(truck, out Rect drawn)) return drawn;
                         CameraProbeTruckCenter(truck, out Vector2 pixel);
-                        return new Rect(pixel.x - 32f, Screen.height - pixel.y - UnitLabelRaise - UnitLabelHeight, 64f, UnitLabelHeight);
+                        return new Rect(pixel.x - 32f, Screen.height - pixel.y - (UnitIconsVisible ? -UnitLabelHeight * .5f : UnitLabelRaise) - UnitLabelHeight, 64f, UnitLabelHeight);
                     }
                     Rect firstRect = DrawnOrExpected(first);
                     Vector3 startFocus = cameraFocus;
@@ -213,7 +213,7 @@ namespace Bushfire
                     gridRenderer.Refresh();
                     bool labelReady = TryGetStationLabel(hq, out Rect label, StoredStationLabelWidth);
                     Vector2 labelPoint = ScreenAt(label.center + Vector2.right * 30f);
-                    float iconLift = UnitLabelRaise + UnitLabelHeight * .5f;   // 이름표 가운데가 몸통 화면 점에서 올라간 높이
+                    float iconLift = UnitIconsVisible ? 0f : UnitLabelRaise + UnitLabelHeight * .5f;   // 이름표 가운데가 몸통 화면 점에서 올라간 높이(먼 줌은 0 — 이름표 가운데가 몸통 점)
                     if (labelReady && TryGetGridPoint(labelPoint - Vector2.up * iconLift, out Vector2 standing))
                     {
                         first.Position = standing;
