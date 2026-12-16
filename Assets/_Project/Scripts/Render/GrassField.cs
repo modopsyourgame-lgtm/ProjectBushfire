@@ -48,6 +48,24 @@ namespace Bushfire.Render
         private RoadField roads;
         private RiverSurface river;
 
+        /// <summary>
+        /// 풀잎 밀도 배율(품질 · 2026-12-16) — 0 = 풀잎 없음(장식 덤불만) · 1 = 보통(B2 값) · 1.5 = 빽빽. 자리는 최대 밀도(1.5배)로 만들어 두고
+        /// 그리기가 순번 앞쪽 <c>배율 ÷ 1.5</c>만 쓴다(순번이 섞인 순서라 고르게 솎인다). 바뀌면 자리를 다시 만든다.
+        /// </summary>
+        public float DensityScale
+        {
+            get => densityScale;
+            set
+            {
+                if (Mathf.Approximately(value, densityScale)) return;
+                bool rebuild = (value > 0f) != (densityScale > 0f);
+                densityScale = value;
+                if (rebuild) chunks.Clear();
+            }
+        }
+        private float densityScale = 1f;
+        private const float BuildDensity = 1.5f;
+
         /// <summary>마지막 <see cref="Draw"/>가 넘긴 풀 포기 · 덤불 수.</summary>
         public int DrawnBlades { get; private set; }
         public int DrawnClumps { get; private set; }
@@ -112,10 +130,11 @@ namespace Bushfire.Render
                     float density = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(near, far, nearest));
                     if (density <= 0f) continue;
                     if (!chunks.TryGetValue(new Vector2Int(cx, cy), out Chunk chunk)) chunks[new Vector2Int(cx, cy)] = chunk = Build(cx, cy);
+                    float shown = density * Mathf.Min(1f, densityScale / BuildDensity);
                     foreach (Part part in chunk.parts)
                     {
-                        if (part.firstRank > density) break;
-                        int count = Mathf.Min(part.matrices.Length, Mathf.CeilToInt((density - part.firstRank) * chunk.count) + 1);
+                        if (part.firstRank > shown) break;
+                        int count = Mathf.Min(part.matrices.Length, Mathf.CeilToInt((shown - part.firstRank) * chunk.count) + 1);
                         parameters.matProps = part.block;
                         Graphics.RenderMeshInstanced(parameters, blade, 0, part.matrices, count);
                         DrawnBlades += count;
@@ -173,7 +192,7 @@ namespace Bushfire.Render
             if (!grid.InBounds(x, y) || grid.IsWater(x, y) || grid.IsRoad(x, y)) return false;
             if (grid.Buildings?.AtCell(x, y) != null) return false;
             CityLayout city = grid.City;
-            if (city != null && city.HasGround && city.GroundAt(x, y) is CityGround.Sidewalk or CityGround.Lot or CityGround.IndustrialYard) return false;
+            if (city != null && city.HasGround && city.GroundAt(x, y) is CityGround.Sidewalk or CityGround.Lot or CityGround.IndustrialYard or CityGround.Parking) return false;
             if (roads != null)
             {
                 roads.Sample(p, out float asphalt, out float outer);
@@ -187,8 +206,9 @@ namespace Bushfire.Render
             var chunk = new Chunk();
             var random = new System.Random(unchecked(cx * 73856093 ^ cy * 19349663));
             var placed = new List<Matrix4x4>();
-            float step = SpacingMeters / cellMeters;
+            float step = SpacingMeters / cellMeters / Mathf.Sqrt(BuildDensity);   // 1.5배 밀도로 만들어 두고 그리기가 솎는다
             float x0 = cx * ChunkCells, y0 = cy * ChunkCells;
+            if (densityScale > 0f)
             for (float v = y0; v < y0 + ChunkCells; v += step)
                 for (float u = x0; u < x0 + ChunkCells; u += step)
                 {

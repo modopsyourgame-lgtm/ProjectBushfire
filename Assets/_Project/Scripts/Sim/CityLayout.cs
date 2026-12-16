@@ -26,7 +26,7 @@ namespace Bushfire.Sim
     public enum RoadClass : byte { None = 0, Alley = 1, Collector = 2, Arterial = 3, Rural = 4 }
 
     /// <summary>땅 종류(그리기만 — 연료는 그대로). 끝에만 추가.</summary>
-    public enum CityGround : byte { Natural = 0, Sidewalk = 1, Lot = 2, Lawn = 3, Park = 4, IndustrialYard = 5 }
+    public enum CityGround : byte { Natural = 0, Sidewalk = 1, Lot = 2, Lawn = 3, Park = 4, IndustrialYard = 5, Parking = 6 }
 
     /// <summary>건물 종류의 높이 등급 · 바닥 칸(정면 폭 × 깊이). 생성기가 이 표대로 짓는다.</summary>
     public static class BuildingTypes
@@ -46,6 +46,36 @@ namespace Bushfire.Sim
             BuildingType.Warehouse => new Vector2Int(2, 3),
             _ => new Vector2Int(1, 1),
         };
+
+        /// <summary>
+        /// 이 종류를 그릴 수 있는 Meshy 모델(같은 높이 등급 · 비슷한 바닥 칸 — 도시 다듬기 2026-12-16). 첫째가 본래 모델, 나머지는 같은 길가에서 같은 모델이
+        /// 셋 이상 이어질 때 바꿔 끼우는 모델이다. <b>그리기 전용</b> — 바닥 칸 · 높이 등급은 종류가 정하고 모델만 바뀌므로 시뮬은 그대로다.
+        /// </summary>
+        public static string[] ModelIds(BuildingType type) => type switch
+        {
+            BuildingType.House => new[] { "house_1storey", "wooden_house", "house_2storey", "townhouse_row", "villa_4f" },
+            BuildingType.WoodenHouse => new[] { "wooden_house", "house_1storey", "house_2storey", "villa_4f", "townhouse_row" },
+            BuildingType.House2 => new[] { "house_2storey", "townhouse_row", "villa_4f", "house_1storey", "wooden_house" },
+            BuildingType.Townhouse => new[] { "townhouse_row", "house_2storey", "villa_4f", "house_1storey", "wooden_house" },
+            BuildingType.Villa => new[] { "villa_4f", "house_2storey", "townhouse_row", "house_1storey", "wooden_house" },
+            BuildingType.ShopLow => new[] { "shop_lowrise", "townhouse_row", "house_2storey", "villa_4f" },
+            BuildingType.ShopMid => new[] { "shop_midrise", "villa_4f", "shop_lowrise" },
+            BuildingType.Office => new[] { "office_10f", "apartment_slab_20f", "midrise_15f" },
+            BuildingType.Midrise => new[] { "midrise_15f", "office_10f", "apartment_slab_20f" },
+            BuildingType.Apartment => new[] { "apartment_slab_20f", "office_10f", "midrise_15f" },
+            BuildingType.SkyscraperGlass => new[] { "skyscraper_glass", "skyscraper_mixed" },
+            BuildingType.SkyscraperMixed => new[] { "skyscraper_mixed", "skyscraper_glass" },
+            BuildingType.Warehouse => new[] { "warehouse", "factory" },
+            BuildingType.Factory => new[] { "factory", "warehouse" },
+            _ => null,
+        };
+
+        /// <summary>이 건물이 쓸 모델 id(종류 + 변형 번호).</summary>
+        public static string ModelId(BuildingType type, int variant)
+        {
+            string[] ids = ModelIds(type);
+            return ids == null ? null : ids[Mathf.Abs(variant) % ids.Length];
+        }
 
         public static string Name(BuildingType type) => type switch
         {
@@ -69,15 +99,24 @@ namespace Bushfire.Sim
         /// <summary>정면이 보는 방향(격자 단위 · 도로 쪽). v1은 (0, −1).</summary>
         public readonly Vector2Int Facing;
 
+        /// <summary>그릴 모델 변형 번호(<see cref="BuildingTypes.ModelIds"/>의 자리 · 그리기 전용 · 같은 길가의 반복을 줄이려 생성기가 정한다). 0 = 본래 모델.</summary>
+        public readonly byte Variant;
+
         public BuildingPlan(RectInt footprint, BuildingHeight height) : this(footprint, height, BuildingType.Box, Vector2Int.down) { }
 
-        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing)
+        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing, byte variant = 0)
         {
             Footprint = footprint;
             Height = height;
             Type = type;
             Facing = facing;
+            Variant = variant;
         }
+
+        public BuildingPlan WithVariant(byte variant) => new(Footprint, Height, Type, Facing, variant);
+
+        /// <summary>실제로 그리는 Meshy 모델 id(없으면 null — 옛 도시 상자).</summary>
+        public string ModelId => BuildingTypes.ModelId(Type, Variant);
     }
 
     /// <summary>도로 한 줄(생성기 v2) — 4방향으로 이어진 칸 차례 · 등급. 입체 도로 메시와 교통이 이 줄을 따라간다.</summary>

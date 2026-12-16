@@ -12,12 +12,13 @@ using UnityEngine;
 namespace Bushfire.EditorTools
 {
     /// <summary>
-    /// Meshy 모델 30개 가져오기(도시 다시 짓기 B1 · 2026-12-14).
+    /// Meshy 모델 30개 가져오기(도시 다시 짓기 B1 · 2026-12-14 · 도시 다듬기에서 v2 판으로 교체 2026-12-16).
     ///
-    ///   원본 glb → <c>Assets/Art/Meshy/Source</c>(원본 폴더 D:\Unity\MeshyAssets의 복사본 · glTFast가 가져온다)
-    ///   중간 단계 → <c>Assets/Art/Meshy/LOD1</c>(tools/meshy_lod.py가 미리 만든 면 약 10% glb)
-    ///   단계 0 · 1은 가져온 glb 메시를 그대로 쓰고(저장소에 두 번 두지 않게) 실제 크기 · 바닥 y=0 · 가로 가운데 원점 · 앞 +Z는
-    ///   <see cref="MeshyModel.meshToModel"/> 행렬(프리팹 자식 변환과 같다)로 건다. 단계 2 상자 · 빌보드 판만 <c>Assets/Art/Meshy/Baked</c>에 만든다.
+    ///   원본 glb → <c>Assets/Art/Meshy/Source</c>(<c>D:\Unity\MeshyAssets\v2</c>의 복사본 · glTFast가 가져온다 · <b>더 깎지 않는다</b> —
+    ///   나무 둘만 v2가 없어 첫 판 그대로). 면을 줄인 중간 모델(옛 LOD1)은 없앴다.
+    ///   단계 0은 가져온 glb 메시를 그대로 쓰고(저장소에 두 번 두지 않게) 실제 크기 · 바닥 y=0 · 가로 가운데 원점 · 앞 +Z는
+    ///   <see cref="MeshyModel.meshToModel"/> 행렬(프리팹 자식 변환과 같다)로 건다. 단계 1 = 건물은 v2 모델로 구운 임포스터(<see cref="MeshyImpostorBake"/>) ·
+    ///   나무는 빌보드 · 차와 장비는 상자와 같다. 단계 2 상자 · 빌보드 · 임포스터 그림만 <c>Assets/Art/Meshy/Baked</c>에 만든다.
     ///   재질 → <c>Assets/Art/Meshy/Materials</c>(URP Lit · 기본색 텍스처만 — 노멀 · 금속/거칠기 텍스처는 B2)
     ///   프리팹 → <c>Assets/_Project/Resources/Meshy/&lt;id&gt;.prefab</c>(MeshyModel + LODGroup + 자식 단계 셋)
     ///
@@ -29,7 +30,6 @@ namespace Bushfire.EditorTools
     public static class MeshyModelImport
     {
         public const string SourceFolder = "Assets/Art/Meshy/Source";
-        public const string Lod1Folder = "Assets/Art/Meshy/LOD1";
         public const string BakedFolder = "Assets/Art/Meshy/Baked";
         public const string MaterialFolder = "Assets/Art/Meshy/Materials";
         public const string PreviewFolder = "Assets/Art/Meshy/Previews";
@@ -166,19 +166,34 @@ namespace Bushfire.EditorTools
             Mesh lod1, lod2;
             Material material = SaveMaterial(LitMaterial($"{id}", baseMap), $"{MaterialFolder}/{id}.mat");
             Color average = AverageColor(baseMap);
-            Material farMaterial;
+            Material farMaterial, lod1Material;
+            bool impostor = category == MeshyCategory.Building;
+            float impostorRadius = 0f, impostorCenterY = 0f;
             if (billboard)
             {
                 Texture2D picture = LoadBillboardPicture(id, out Rect uv);
                 float aspect = uv.height > 0f && picture != null ? uv.width * picture.width / (uv.height * picture.height) : .7f;
                 lod1 = lod2 = SaveMesh(BillboardQuad(baked.size.y * aspect, baked.size.y, uv, $"{id}_billboard"), $"{BakedFolder}/{id}_billboard.asset");
-                farMaterial = SaveMaterial(BillboardMaterial($"{id}_billboard", picture), $"{MaterialFolder}/{id}_billboard.mat");
+                farMaterial = lod1Material = SaveMaterial(BillboardMaterial($"{id}_billboard", picture), $"{MaterialFolder}/{id}_billboard.mat");
             }
             else
             {
-                lod1 = LoadMesh($"{Lod1Folder}/{id}_lod1.glb") ?? source;
                 lod2 = SaveMesh(Box(baked, $"{id}_lod2"), $"{BakedFolder}/{id}_lod2.asset");
                 farMaterial = SaveMaterial(ColorMaterial($"{id}_box", average), $"{MaterialFolder}/{id}_box.mat");
+                if (impostor)
+                {
+                    // 건물 — v2 모델을 8방향 × 3높이각에서 구운 임포스터 판(아틀라스).
+                    Texture2D atlas = MeshyImpostorBake.Bake(id, source, meshToModel, baseMap, baked, out impostorRadius, out impostorCenterY);
+                    Texture2D atlasSaved = MeshyImpostorBake.SaveAtlas(id, atlas, BakedFolder);
+                    lod1 = MeshyImpostorBake.Card();
+                    lod1Material = SaveMaterial(ImpostorMaterial($"{id}_impostor", atlasSaved, impostorRadius, impostorCenterY), $"{MaterialFolder}/{id}_impostor.mat");
+                }
+                else
+                {
+                    // 차 · 장비 · 소품 — 면을 줄인 중간 모델은 없다(구겨짐). 단계 1은 상자와 같다.
+                    lod1 = lod2;
+                    lod1Material = farMaterial;
+                }
             }
 
             string prefabPath = $"{PrefabFolder}/{id}.prefab";
@@ -188,11 +203,14 @@ namespace Bushfire.EditorTools
             model.category = category;
             model.realSize = realSize;
             model.sizeMeters = baked.size;
-            model.meshToModel = new[] { meshToModel, billboard ? Matrix4x4.identity : meshToModel, Matrix4x4.identity };
+            model.meshToModel = new[] { meshToModel, Matrix4x4.identity, Matrix4x4.identity };
             model.billboard = billboard;
+            model.impostor = impostor;
+            model.impostorRadius = impostorRadius;
+            model.impostorCenterY = impostorCenterY;
             model.averageColor = average;
             model.lods = new[] { lod0, lod1, lod2 };
-            model.materials = new[] { material, billboard ? farMaterial : material, farMaterial };
+            model.materials = new[] { material, lod1Material, farMaterial };
             var renderers = new Renderer[3];
             for (int level = 0; level < 3; level++)
             {
@@ -334,6 +352,17 @@ namespace Bushfire.EditorTools
             if (baseMap != null) { material.SetTexture("_BaseMap", baseMap); material.SetTexture("_MainTex", baseMap); }
             material.SetFloat("_Smoothness", .2f);
             material.SetFloat("_Metallic", 0f);
+            return material;
+        }
+
+        private static Material ImpostorMaterial(string name, Texture2D atlas, float radius, float centerY)
+        {
+            var material = new Material(Shader.Find("Bushfire/BuildingImpostor")) { name = name, enableInstancing = true };
+            material.SetColor("_BaseColor", Color.white);
+            material.SetTexture("_BaseMap", atlas);
+            material.SetFloat("_Radius", radius);
+            material.SetFloat("_CenterY", centerY);
+            material.SetFloat("_Cutoff", .45f);
             return material;
         }
 

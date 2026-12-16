@@ -51,40 +51,40 @@ MonoBehaviour:
   id: scooper_plane
   category: 2
   realSize: "\uB0A0\uAC1C \uD3ED 28m"
-  sizeMeters: {x: 28, y: 9.577041, z: 25.256315}
+  sizeMeters: {x: 28, y: 9.563991, z: 25.250069}
   lods:
   - {fileID: 1050908021570271116, guid: 9161dcbcea1e75844b520bea4ea338f8, type: 3}
-  - {fileID: 1050908021570271116, guid: 12a26195c1d933a4abc8eb2f65f563ab, type: 3}
+  - {fileID: 4300000, guid: e4ae66ce836d162458ed817f3f42bb10, type: 2}
   - {fileID: 4300000, guid: e4ae66ce836d162458ed817f3f42bb10, type: 2}
   meshToModel:
-  - e00: 0.00000087689403
+  - e00: 0.0000008771733
     e01: -0
-    e02: -14.71184
-    e03: 0.00049281446
+    e02: -14.716525
+    e03: 0.0025091541
     e10: 0
-    e11: 14.711841
+    e11: 14.716526
     e12: -0
-    e13: 4.8103156
-    e20: 14.71184
+    e13: 4.798338
+    e20: 14.716525
     e21: 0
-    e22: 0.00000087689403
-    e23: -0.0065324223
+    e22: 0.0000008771733
+    e23: -0.012590068
     e30: 0
     e31: 0
     e32: 0
     e33: 1
-  - e00: 0.00000087689403
-    e01: -0
-    e02: -14.71184
-    e03: 0.00049281446
+  - e00: 1
+    e01: 0
+    e02: 0
+    e03: 0
     e10: 0
-    e11: 14.711841
-    e12: -0
-    e13: 4.8103156
-    e20: 14.71184
+    e11: 1
+    e12: 0
+    e13: 0
+    e20: 0
     e21: 0
-    e22: 0.00000087689403
-    e23: -0.0065324223
+    e22: 1
+    e23: 0
     e30: 0
     e31: 0
     e32: 0
@@ -107,9 +107,12 @@ MonoBehaviour:
     e33: 1
   materials:
   - {fileID: 2100000, guid: 7425f2a272287f54483170353801f8b4, type: 2}
-  - {fileID: 2100000, guid: 7425f2a272287f54483170353801f8b4, type: 2}
+  - {fileID: 2100000, guid: 80b2534c5bd585945846fa3cfbd6c72d, type: 2}
   - {fileID: 2100000, guid: 80b2534c5bd585945846fa3cfbd6c72d, type: 2}
   billboard: 0
+  impostor: 0
+  impostorRadius: 0
+  impostorCenterY: 0
   averageColor: {r: 0.767679, g: 0.49384156, b: 0.057935126, a: 1}
 --- !u!205 &6736236421195401462
 LODGroup:
@@ -119,8 +122,8 @@ LODGroup:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2265192460409602080}
   serializedVersion: 2
-  m_LocalReferencePoint: {x: 0, y: 4.7885203, z: -0.00000047683716}
-  m_Size: 28
+  m_LocalReferencePoint: {x: 0, y: 4.7819953, z: 0}
+  m_Size: 28.000011
   m_FadeMode: 0
   m_AnimateCrossFading: 0
   m_LastLODIsBillboard: 0
@@ -254,9 +257,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8357031635720700210}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.7071067, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 0.00049281446, y: 4.8103156, z: -0.0065324223}
-  m_LocalScale: {x: 14.71184, y: 14.711841, z: 14.71184}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 542986419896305892}
@@ -268,7 +271,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8357031635720700210}
-  m_Mesh: {fileID: 1050908021570271116, guid: 12a26195c1d933a4abc8eb2f65f563ab, type: 3}
+  m_Mesh: {fileID: 4300000, guid: e4ae66ce836d162458ed817f3f42bb10, type: 2}
 --- !u!23 &8676412547959839474
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -294,7 +297,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 7425f2a272287f54483170353801f8b4, type: 2}
+  - {fileID: 2100000, guid: 80b2534c5bd585945846fa3cfbd6c72d, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -344,9 +347,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 9090975906795169912}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.7071067, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 0.00049281446, y: 4.8103156, z: -0.0065324223}
-  m_LocalScale: {x: 14.71184, y: 14.711841, z: 14.71184}
+  m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
+  m_LocalPosition: {x: 0.0025091541, y: 4.798338, z: -0.012590068}
+  m_LocalScale: {x: 14.716525, y: 14.716526, z: 14.716525}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 542986419896305892}

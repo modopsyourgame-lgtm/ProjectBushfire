@@ -861,13 +861,14 @@ namespace Bushfire.Render
         private byte[] groundTypes;
         private Color32[] groundUpload;
 
-        /// <summary>땅 종류: 0 자연 풀 · 1 그 밖(탄 땅 · 길) · 2 보도 · 3 대지/마당 · 4 잔디밭 · 5 공원 · 6 공업 포장 · 7 강바닥 · 8 농지 · 9 숲 바닥.</summary>
+        /// <summary>땅 종류: 0 자연 풀 · 1 그 밖(탄 땅 · 길) · 2 보도 · 3 상가 포장 · 4 잔디밭(주택 마당) · 5 공원 · 6 공업 포장 · 7 강바닥 · 8 농지 · 9 숲 바닥 · 10 주차장.</summary>
         private byte GroundTypeCode(in Cell cell, bool river, bool burnt, int x, int y, bool cityGround)
         {
             if (river) return 7;
             // 칸마다 부른다 — Unity 객체의 == null은 네이티브 호출이라 4만 칸이면 몇 ms다(연료는 파괴되지 않는 애셋).
             if (burnt || (cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f)) return 1;
-            if (cityGround && grid.City.GroundAt(x, y) is var ground && ground != CityGround.Natural) return (byte)((int)ground + 1);
+            if (cityGround && grid.City.GroundAt(x, y) is var ground && ground != CityGround.Natural)
+                return ground == CityGround.Parking ? (byte)10 : (byte)((int)ground + 1);   // 주차장은 코드 10(7은 강바닥)
             if (cell.fuel is null || !cell.fuel.Flammable) return 1;
             if (cell.fuel == simConfig.ForestFuel) return 9;
             return IsFarmland(cell.fuel) ? (byte)8 : (byte)0;
@@ -909,7 +910,11 @@ namespace Bushfire.Render
         }
 
         private int quality = GraphicsLevel.Default;
-        private bool waterReflections = true;
+        private float waterReflection = 1f;
+        /// <summary>지금 물 반사 세기(0 끔 · 1 보통 · 1.7 강하게 — 품질 단계. 검사용).</summary>
+        internal float WaterReflection => waterReflection;
+        /// <summary>마지막 프레임에 경로 선을 그린 소방차 수(고른 소방차만 — 검사용).</summary>
+        internal int DrawnOrderPaths { get; private set; }
 
         /// <summary>그래픽 품질(설정) — 값은 <see cref="GraphicsLevel"/>. 같은 값이면 아무것도 안 한다.</summary>
         public int Quality
@@ -925,11 +930,16 @@ namespace Bushfire.Render
                 trees.CastShadows = level.TreeShadows;
                 cityStreets.TreeShadows = level.TreeShadows;
                 buildingBoxes.DetailBudget = level.Buildings;
-                waterReflections = level.WaterReflections;
+                waterReflection = level.WaterReflections;
+                grass.DensityScale = level.GrassDensity;
+                MeshyLibrary.DetailPixels = level.ModelPixels;
                 dayLook.Bloom = level.Bloom;
-                dayLook.AmbientOcclusion = level.AmbientOcclusion;
+                dayLook.AmbientOcclusion = level.AmbientOcclusionOn;
+                dayLook.AmbientOcclusionQuality = level.AmbientOcclusion;
                 dayLook.ShadowReach = level.ShadowReach;
                 dayLook.ShadowCascades = level.ShadowCascades;
+                dayLook.ShadowResolution = level.ShadowResolution;
+                dayLook.RenderScale = level.RenderScale;
                 dayLook.Antialiasing = level.Antialiasing;
             }
         }
@@ -947,7 +957,7 @@ namespace Bushfire.Render
             if (grid == null || simConfig == null || AnalysisMode || (hiddenParts & LookPart.Water) != 0) return;
             river.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid,
                          grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null);
-            river.Draw(ViewCamera, gameObject.layer, transform, AnimationTime, WinterBlend, waterReflections);
+            river.Draw(ViewCamera, gameObject.layer, transform, AnimationTime, WinterBlend, waterReflection);
         }
         internal CityTraffic CityTrafficVisuals { get; } = new();
         internal CityStreets CityStreetVisuals => cityStreets;
@@ -1528,17 +1538,22 @@ namespace Bushfire.Render
             // 0부터 그리면 이미 지나온 구간까지 그려지고, 특히 첫 조각이
             // "현재 위치 → 출발 셀"이라 도로를 무시하는 직선이 하나 생긴다.
             overlayLines.Layer(OverlayLines.LayerPath);
+            DrawnOrderPaths = 0;
 
+            // 도시 다듬기(2026-12-16) — 경로 선은 <b>고른 장비</b>의 것만 보인다(고르지 않은 장비의 선은 숨긴다). 이동은 파랑, 불 끄러 가는 출동은 주황.
             foreach (FireTruck truck in units.Trucks)
             {
+                if (truck.Lost || truck.IsStored || !units.IsSelected(truck)) continue;
+                Color32 pathColor = OrderPathColor(truck);
+                DrawnOrderPaths++;
                 var exit = truck.PendingGarageExit;
                 Vector2 head = unitModels.InterpolatedPosition(truck);   // 그려진 차에서 시작(틱 사이 보간 · 2026-12-14)
                 if (exit != null)
                 {
-                    overlayLines.AddCellPath(palette.MovePathColor, exit, truck.GarageExitIndex, head: head);
+                    overlayLines.AddCellPath(pathColor, exit, truck.GarageExitIndex, head: head);
                     head = (Vector2)exit[exit.Count - 1] + Vector2.one * 0.5f;
                 }
-                overlayLines.AddCellPath(palette.MovePathColor, truck.Path, truck.PathIndex,
+                overlayLines.AddCellPath(pathColor, truck.Path, truck.PathIndex,
                                          head: head, lane: true);
             }
 
@@ -1573,6 +1588,7 @@ namespace Bushfire.Render
                                         new Vector2(wet.x + 0.5f, wet.y + 0.5f));
             }
 
+            // (2026-12-16 도시 다듬기: 장비 밑 검은 고리는 없앴다 — 장비는 이름표 · 선택 표시로 찾는다. 아래 설명은 옛 고리의 이력이다.)
             // 소방차 밑그림자. <b>선택과 무관하게 전부에게</b> 깔린다 —
             // 「어디 있는지 못 찾겠다」를 푸는 것이 목적이라, 이미 고른 차에만
             // 붙이면 아무것도 안 푼다.
@@ -1600,14 +1616,6 @@ namespace Bushfire.Render
             // 안 맞춘다 — 밑그림자의 뜻이 「지면 어디」이고 바닥은 정확히 이 자리다.
             // 밀림 양도 화면 자리마다 달라(7~24px) 한 값으로 맞출 수 없다.
             overlayLines.Layer(OverlayLines.LayerUnitShadow);
-
-            foreach (FireTruck truck in units.Trucks)
-            {
-                if (truck.Lost || truck.IsStored) continue;
-
-                overlayLines.AddRing(palette.UnitShadowColor, unitModels.GroundMarkerCell(truck),
-                                     TruckShadowRadiusCells);
-            }
 
             // 선택된 소방차에서 목표 셀까지 선을 긋는다. 어디를 무는지 한눈에 보인다.
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
@@ -1639,10 +1647,17 @@ namespace Bushfire.Render
             foreach (Unit unit in units.Units)
             {
                 if (unit is FireTruck { IsStored: true }) continue;
-                if (unit.HasOrderTarget)
+                if (unit.HasOrderTarget && !unit.Lost && units.IsSelected(unit))
                 {
+                    // 고른 장비만 목적지 표시 · 경로 선(트럭이 아니면 직선)을 보인다 — 이동 파랑 · 출동 주황.
+                    Color32 orderColor = OrderPathColor(unit);
                     overlayLines.Layer(OverlayLines.LayerOrder);
-                    overlayLines.AddSquareOutline(palette.OrderMarkerColor, unit.OrderTarget, 3);
+                    overlayLines.AddSquareOutline(orderColor, unit.OrderTarget, 3);
+                    if (unit is not FireTruck)
+                    {
+                        overlayLines.Layer(OverlayLines.LayerPath);
+                        overlayLines.AddSegment(orderColor, unit.Position, new Vector2(unit.OrderTarget.x + .5f, unit.OrderTarget.y + .5f));
+                    }
                 }
 
                 // 선택된 유닛 주위의 원. 지금은 "선택됨"만 뜻하는 작은 원이다.
@@ -1666,8 +1681,11 @@ namespace Bushfire.Render
                         ? UnitModels.AirDeckRange(craft.HomeStation, SurfaceHeightAtGrid).high
                         : float.NegativeInfinity;
                     // 모델 가까이 볼 때는 장비 크기에 맞춘 원(2026-12-15), 먼 줌 아이콘 화면은 전처럼 SelectionRingRadiusCells.
+                    // 바닥의 파란 원은 가늘게(2026-12-16 · B2보다 얇게) — 선택은 이름표가 알리고 원은 자리만 보인다.
+                    overlayLines.Width(simConfig.OverlayLineWidthPixels * SelectionRingWidthFraction);
                     overlayLines.AddRing(palette.RangeRingColor, unitModels.GroundMarkerCell(unit),
                                          ShowOverviewUnitIcons ? simConfig.SelectionRingRadiusCells : FittedRingCells(unit), deckHeight);
+                    overlayLines.WidthDefault();
                     DrawnSelectionRings++;
 
                     // 살수 사거리 원. <b>고른 소방차에만</b> 뜬다.
@@ -1861,6 +1879,24 @@ namespace Bushfire.Render
 
         /// <summary>살수 사거리 원의 굵기 — 기본 오버레이 굵기의 몇 배인가.</summary>
         private const float RangeRingWidthFraction = 0.5f;
+
+        /// <summary>선택 원 굵기 = 선 굵기의 이 비율(임시 · 2026-12-16 · 전에는 1).</summary>
+        internal const float SelectionRingWidthFraction = 0.55f;
+
+        /// <summary>이 장비의 명령 목적지가 타는 곳(불 · 타는 건물)이면 주황(출동), 아니면 파랑(이동).</summary>
+        internal Color32 OrderPathColor(Unit unit)
+        {
+            Vector2Int target = unit.OrderTarget;
+            bool toFire = false;
+            if (grid != null && grid.InBounds(target.x, target.y))
+            {
+                CellState state = grid.GetCell(target.x, target.y).state;
+                toFire = state is CellState.Burning or CellState.Igniting or CellState.Smouldering;
+                if (!toFire && grid.Buildings?.AtCell(target.x, target.y) is { IsBurning: true }) toFire = true;
+            }
+            if (!toFire && unit is FireTruck { FocusBuilding: { IsBurning: true } }) toFire = true;
+            return toFire ? palette.DispatchPathColor : palette.MovePathColor;
+        }
 
         /// <summary>분석 모드면 색을 배경 쪽으로 눌러 데이터 레이어가 우선 읽히게 한다.</summary>
         private Color32 Tint(Color32 color) => AnalysisMode ? palette.Fade(color) : color;

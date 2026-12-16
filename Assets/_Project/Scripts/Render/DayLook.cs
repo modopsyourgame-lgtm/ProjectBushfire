@@ -19,6 +19,12 @@ namespace Bushfire.Render
         public bool Bloom { get; set; } = true;
         public bool AmbientOcclusion { get; set; } = true;
         public int ShadowCascades { get; set; } = 2;
+        /// <summary>그림자 지도 한 변(px) · 화면 크기 배율 · SSAO 품질(0 끔 · 1 보통 · 2 높음) — 품질 단계가 바꾼다(도시 다듬기 2026-12-16).</summary>
+        public int ShadowResolution { get; set; } = 2048;
+        public float RenderScale { get; set; } = 1f;
+        public int AmbientOcclusionQuality { get; set; } = 1;
+        /// <summary>SSAO 높음을 실제로 걸었나(검사용) — 렌더러 기능의 표본 수 · 블러 · 해상도를 리플렉션으로 바꾼다.</summary>
+        public string AmbientOcclusionApplied { get; private set; } = "";
         /// <summary>그림자 거리 배율(0 = 그림자 끔).</summary>
         public float ShadowReach { get; set; } = 1f;
         public AntialiasingMode Antialiasing { get; set; } = AntialiasingMode.FastApproximateAntialiasing;
@@ -31,6 +37,9 @@ namespace Bushfire.Render
         private float savedSplit2;
         private ScriptableRendererFeature occlusion;
         private bool savedOcclusion;
+        private int savedShadowResolution;
+        private float savedRenderScale;
+        private object savedOcclusionSettings;
 
         /// <summary>지금 켜진 상태 — 검사용.</summary>
         public float ShadowDistance { get; private set; }
@@ -72,10 +81,55 @@ namespace Bushfire.Render
                 pipeline.shadowCascadeCount = ShadowCascades;
                 pipeline.cascade4Split = new Vector3(.4f, .52f, .68f);
                 pipeline.cascade2Split = .5f;
+                if (pipeline.mainLightShadowmapResolution != ShadowResolution) pipeline.mainLightShadowmapResolution = ShadowResolution;
             }
             else ShadowDistance = 0f;
 
-            if (occlusion != null) occlusion.SetActive(!analysis && AmbientOcclusion && !PostHidden);
+            if (pipeline != null && !Mathf.Approximately(pipeline.renderScale, RenderScale)) pipeline.renderScale = RenderScale;
+            if (occlusion != null)
+            {
+                occlusion.SetActive(!analysis && AmbientOcclusion && !PostHidden);
+                ApplyOcclusionQuality();
+            }
+        }
+
+        // SSAO 설정은 렌더러 기능 안(내부 필드)에 있어 리플렉션으로 바꾼다 — 높음: 표본 많게 · 절반 해상도 아님 · 블러 높게, 보통: 에셋 값(저장해 둔 것).
+        private int appliedOcclusionQuality = -1;
+        private void ApplyOcclusionQuality()
+        {
+            int quality = Mathf.Clamp(AmbientOcclusionQuality, 1, 2);
+            if (quality == appliedOcclusionQuality) return;
+            try
+            {
+                var field = occlusion.GetType().GetField("m_Settings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (field == null) { AmbientOcclusionApplied = "m_Settings 없음"; appliedOcclusionQuality = quality; return; }
+                object settings = savedOcclusionSettings != null ? CloneOcclusion(savedOcclusionSettings) : field.GetValue(occlusion);
+                if (quality == 2)
+                {
+                    Type type = settings.GetType();
+                    object Enum(string name, string value) => System.Enum.Parse(type.GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).FieldType, value);
+                    void Set(string name, object value) => type.GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).SetValue(settings, value);
+                    Set("Samples", Enum("Samples", "High"));
+                    Set("BlurQuality", Enum("BlurQuality", "High"));
+                    Set("Downsample", false);
+                    AmbientOcclusionApplied = "높음 — 표본 12 · 블러 높음 · 전체 해상도";
+                }
+                else AmbientOcclusionApplied = "보통 — 에셋 값";
+                field.SetValue(occlusion, settings);
+                occlusion.Create();
+                appliedOcclusionQuality = quality;
+            }
+            catch (Exception e)
+            {
+                AmbientOcclusionApplied = "실패 — " + e.GetType().Name;
+                appliedOcclusionQuality = quality;
+            }
+        }
+
+        private static object CloneOcclusion(object settings)
+        {
+            var method = typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            return method.Invoke(settings, null);
         }
 
         private void Ensure(Transform owner)
@@ -96,6 +150,8 @@ namespace Bushfire.Render
             savedCascades = pipeline.shadowCascadeCount;
             savedSplit = pipeline.cascade4Split;
             savedSplit2 = pipeline.cascade2Split;
+            savedShadowResolution = pipeline.mainLightShadowmapResolution;
+            savedRenderScale = pipeline.renderScale;
             foreach (ScriptableRendererData renderer in pipeline.rendererDataList)
             {
                 if (renderer == null) continue;
@@ -104,6 +160,8 @@ namespace Bushfire.Render
                     {
                         occlusion = feature;
                         savedOcclusion = feature.isActive;
+                        var settingsField = feature.GetType().GetField("m_Settings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                        if (settingsField != null) savedOcclusionSettings = CloneOcclusion(settingsField.GetValue(feature));
                     }
             }
         }
@@ -122,7 +180,16 @@ namespace Bushfire.Render
                 pipeline.shadowCascadeCount = savedCascades;
                 pipeline.cascade4Split = savedSplit;
                 pipeline.cascade2Split = savedSplit2;
-                if (occlusion != null) occlusion.SetActive(savedOcclusion);
+                pipeline.mainLightShadowmapResolution = savedShadowResolution;
+                pipeline.renderScale = savedRenderScale;
+                if (occlusion != null)
+                {
+                    occlusion.SetActive(savedOcclusion);
+                    var settingsField = occlusion.GetType().GetField("m_Settings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    if (settingsField != null && savedOcclusionSettings != null) { settingsField.SetValue(occlusion, savedOcclusionSettings); occlusion.Create(); }
+                }
+                appliedOcclusionQuality = -1;
+                savedOcclusionSettings = null;
                 pipeline = null;
                 occlusion = null;
             }

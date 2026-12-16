@@ -63,13 +63,13 @@ namespace Bushfire.Render
             PlaceRocks(cell, surface, roads, w, h);
         }
 
-        public void Draw(Camera camera, int layer, Transform terrain, float time, float winter, bool reflections)
+        public void Draw(Camera camera, int layer, Transform terrain, float time, float winter, float reflection)
         {
             if (water == null || camera == null) return;
             Matrix4x4 toWorld = terrain != null ? terrain.localToWorldMatrix : Matrix4x4.identity;
             FlowTime = time;
             waterMaterial.SetFloat("_FlowTime", time);
-            waterMaterial.SetFloat("_Reflection", reflections ? 1f : 0f);
+            waterMaterial.SetFloat("_Reflection", reflection);   // 0 끔 · 1 보통 · 1.7 강하게(품질 높음)
             bankMaterial.SetFloat("_SnowAmount", winter);
             var parameters = new RenderParams(waterMaterial) { camera = camera, layer = layer, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e6f) };
             Graphics.RenderMesh(parameters, water, 0, toWorld);

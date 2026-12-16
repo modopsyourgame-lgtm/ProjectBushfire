@@ -9,11 +9,11 @@
 **2026-12-11부터 코드 작업 실행은 Claude Code, Codex는 쓰지 않음**(사용자 결정). 그 전에는 한도에 따라 두 AI가 번갈아 맡았고, 아래 절들의 「Codex」·「코덱스」 기록은 그때의 것이다.
 `AGENTS.md`의 공통 규칙(추론 강도 · 보고 형식)은 Claude Code에도 그대로 걸린다. M3 정리와 그 뒤 상태는 [인계 문서](docs/HANDOFF.md) 1절과 [M3 정리](docs/M3_CLEANUP.md)를 본다.
 
-## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1)
+## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1 · 2026-12-16 v2로 교체)
 
-- **원본** `D:\Unity\MeshyAssets`(glb 30 · 미리보기 PNG · `manifest.json` · `README.md`) — **원본 보관용이다. 고치지 말고 복사해서 쓴다.**
+- **원본** `D:\Unity\MeshyAssets\v2`(2026-12-16부터 — 다시 줄인 건물 · 장비 28개 8천~8만 면 · `manifest.json`의 `tris_game` · `README.md`). 나무 둘(`street_tree` · `eucalyptus_tree`)은 v2 대상이 아니라 `D:\Unity\MeshyAssets` 첫 판 그대로. **원본 보관용이다. 고치지 말고 복사해서 쓴다. Meshy v2 모델은 더 깎지 않고, 먼 거리는 임포스터(구운 판)로 그린다.**
 - **프로젝트 사본** `Assets/Art/Meshy/Source/<id>.glb`(glTFast 6.21.0이 가져온다) · `manifest.json` 사본 `Assets/Art/Meshy/manifest.json`(real_size가 크기 기준) ·
-  면 10% 단계 `Assets/Art/Meshy/LOD1/<id>_lod1.glb`(`tools/meshy_lod.py` — numpy 꼭짓점 묶기, 건물 · 차는 구겨져 보여 **나무 빌보드에만** 쓴다) · 상자 · 빌보드 `Assets/Art/Meshy/Baked`.
+  (옛 면 10% 단계 `LOD1`과 `tools/meshy_lod.py`는 지웠다) · 건물 임포스터 · 상자 · 나무 빌보드 `Assets/Art/Meshy/Baked`(건물 임포스터는 `Editor/MeshyImpostorBake.cs`가 8방향 × 3높이각으로 굽는다).
 - **가져오기** — `Tools > ProjectBushfire > City Rebuild > Import Meshy Models`(배치 `Bushfire.EditorTools.MeshyModelImport.RunBatch`)가 모델마다
   프리팹 `Assets/_Project/Resources/Meshy/<id>.prefab`(컴포넌트 `MeshyModel` — 실제 크기 · 바닥 y=0 · 앞 +Z · 단계 셋 · URP Lit 재질)을 만든다. 새 모델은 원본을 `Source`로 복사하고
   `manifest.json` 사본에 줄을 더한 뒤 다시 가져온다. 검사 `CityFireProbes.RunMeshyModels`(크기 ±10% · 바닥 · 단계 · 인스턴싱).

@@ -56,7 +56,8 @@ namespace Bushfire.Render
             {
                 List<Matrix4x4> list = lists[key];
                 Mesh mesh = key.model.Lod(key.lod);
-                bool billboard = key.model.billboard && key.lod > 0;
+                // 판(나무 빌보드 · 건물 임포스터)은 그림자를 안 드리운다 — 건물 임포스터의 그림자는 같은 자리 상자가 따로 드리운다.
+                bool billboard = (key.model.billboard && key.lod > 0) || (key.model.impostor && key.lod == 1);
                 var parameters = new RenderParams(key.material)
                 {
                     layer = layer,

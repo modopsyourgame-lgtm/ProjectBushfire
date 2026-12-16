@@ -223,7 +223,7 @@ namespace Bushfire
                 var day = gridRenderer.Day;
                 bool ok = saved && gridRenderer.Quality == level && gridRenderer.GrassDistances == want.Grass &&
                           Mathf.Approximately(TreeModels.ImpostorDistance, want.TreeImpostor) && trees.CastShadows == want.TreeShadows &&
-                          day.AmbientOcclusion == want.AmbientOcclusion && day.Bloom == want.Bloom && day.ShadowCascades == want.ShadowCascades;
+                          day.AmbientOcclusion == want.AmbientOcclusionOn && day.Bloom == want.Bloom && day.ShadowCascades == want.ShadowCascades;
                 check(ok, $"⑨ 품질 「{GraphicsLevel.Names[level]}」 저장 · 적용 — 풀 {gridRenderer.GrassDistances.y:F0}m · 임포스터 {TreeModels.ImpostorDistance:F0}m · " +
                           $"그림자 {day.ShadowDistance:F0}m · SSAO {(day.AmbientOcclusion ? "켬" : "끔")} · 풀 포기 {gridRenderer.Grass.DrawnBlades:N0}");
                 applied.Add($"{level}:{gridRenderer.Grass.DrawnBlades}");
@@ -243,7 +243,7 @@ namespace Bushfire
                 CenterCameraOn(at);
                 yield return new WaitForSecondsRealtime(2f);
                 float all = 0f;
-                yield return MeasureMedian(150, v => all = v);
+                yield return MeasureBestMedian(100, 3, v => all = v);
                 var row = new System.Text.StringBuilder($"  {place} {all:F2}ms (나무 CPU {trees.LastDrawMs:F2}ms · 그리기 {trees.DrawCalls}번 · 모델 {trees.ModelInstances:N0} · 임포스터 {trees.ImpostorInstances:N0} · 풀 {gridRenderer.Grass.DrawnBlades:N0})");
                 foreach (var (part, label) in parts)
                 {
