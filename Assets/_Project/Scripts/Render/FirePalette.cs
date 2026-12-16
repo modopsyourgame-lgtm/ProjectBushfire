@@ -345,14 +345,16 @@ namespace Bushfire.Render
         [Header("도시 v2 땅 · 도로 3D · 신호등 (임시 · 2026-12-14)")]
         [Tooltip("도시 v2 땅 — 도로 칸 바닥(보도 · 아스팔트 메시 밖으로 보이는 부분).")]
         [SerializeField] private Color cityGroundSidewalk = new Color(0.74f, 0.73f, 0.70f);
-        [Tooltip("도시 v2 땅 — 건물 대지 · 도심 · 상가 마당(따뜻한 포장색 · 회색 도심을 피한다).")]
-        [SerializeField] private Color cityGroundLot = new Color(0.71f, 0.67f, 0.58f);
+        [Tooltip("도시 v2 땅 — 상가 · 주상복합 · 오피스 · 고층의 대지와 도심 빈 칸(보도와 같은 계열 포장 · 모래색이 아니다. 2026-12-16 모래색 (0.71, 0.67, 0.58)에서 바꿈).")]
+        [SerializeField] private Color cityGroundLot = new Color(0.70f, 0.70f, 0.68f);
         [Tooltip("도시 v2 땅 — 주택 마당 · 뒷마당 잔디.")]
         [SerializeField] private Color cityGroundLawn = new Color(0.47f, 0.60f, 0.31f);
         [Tooltip("도시 v2 땅 — 공원 · 운동장.")]
         [SerializeField] private Color cityGroundPark = new Color(0.33f, 0.55f, 0.25f);
         [Tooltip("도시 v2 땅 — 공업 지대 포장 마당.")]
         [SerializeField] private Color cityGroundIndustrial = new Color(0.58f, 0.57f, 0.54f);
+        [Tooltip("도시 v2 땅 — 아파트 단지 주차장(아스팔트 · 셰이더가 주차선을 긋는다).")]
+        [SerializeField] private Color cityGroundParking = new Color(0.31f, 0.31f, 0.32f);
         [Tooltip("도로 3D — 아스팔트.")]
         [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
@@ -405,7 +407,9 @@ namespace Bushfire.Render
         public float DangerZoneOpacity => dangerZoneOpacity;
 
         [Tooltip("소방차의 남은 이동 경로.")]
-        [SerializeField] private Color movePath = new Color(0.45f, 0.80f, 0.55f);
+        [SerializeField] private Color movePath = new Color(0.30f, 0.60f, 1.00f);
+        [Tooltip("불 끄러 가는 출동 경로 선 · 목적지 표시(주황 · 도시 다듬기 2026-12-16). 이동은 movePath(파랑).")]
+        [SerializeField] private Color dispatchPath = new Color(1.00f, 0.58f, 0.15f);
 
         [Tooltip("항공기 표식. 지상 유닛과 확실히 구분되는 색이어야 한다.")]
         [SerializeField] private Color aircraft = new Color(0.85f, 0.55f, 1.00f);
@@ -486,6 +490,7 @@ namespace Bushfire.Render
         public Color CityGroundLawnColor => cityGroundLawn;
         public Color CityGroundParkColor => cityGroundPark;
         public Color CityGroundIndustrialColor => cityGroundIndustrial;
+        public Color CityGroundParkingColor => cityGroundParking;
         public Color CityAsphaltColor => cityAsphalt;
         public Color CityMarkingWhiteColor => cityMarkingWhite;
         public Color CityMarkingYellowColor => cityMarkingYellow;
@@ -541,6 +546,7 @@ namespace Bushfire.Render
             Bushfire.Sim.CityGround.Lawn => cityGroundLawn,
             Bushfire.Sim.CityGround.Park => cityGroundPark,
             Bushfire.Sim.CityGround.IndustrialYard => cityGroundIndustrial,
+            Bushfire.Sim.CityGround.Parking => cityGroundParking,
             _ => cityGroundLawn,
         };
 
@@ -566,6 +572,7 @@ namespace Bushfire.Render
         public Color32 RangeRingColor => rangeRing;
         public Color32 UnitShadowColor => unitShadow;
         public Color32 MovePathColor => movePath;
+        public Color32 DispatchPathColor => dispatchPath;
         public Color32 AircraftColor => aircraft;
 
         /// <summary>멈춰 있는 로터 날개 색.</summary>

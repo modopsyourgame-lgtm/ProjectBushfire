@@ -79,7 +79,7 @@ Shader "Bushfire/Ground"
                 float4 cellType = SAMPLE_TEXTURE2D(_BaseMap, sampler_PointClamp, (floor(texel) + 0.5) / size);
                 int type = (int)(cellType.a * 255.0 / 25.0 + 0.5);
                 // 자연 땅(풀 · 공원 · 농지)은 칸 경계를 흐트러뜨려 각진 모서리를 없앤다. 도시 땅은 곧게.
-                float jitter = (type == 0 || type == 5 || type == 8 || type == 9) ? 0.55 * _DetailStrength : 0.0;
+                float jitter = (type == 0 || type == 5 || type == 8 || type == 9) ? 0.55 * _DetailStrength : 0.0;   // (4 잔디 마당은 칸 경계가 곧아야 건물 대지가 또렷하다)
                 float2 wobble = (Noise(xz, 47).rg - 0.5) * 2 * jitter;
                 float2 p = texel + wobble;
                 // 흔든 자리가 도시 땅(보도 · 대지)이면 흔들지 않는다 — 공원 가장자리에 회색 얼룩이 안 생기게.
@@ -119,8 +119,13 @@ Shader "Bushfire/Ground"
                     }
                     else if (type == 2)   // 보도 — 1.5m 판
                         albedo *= (1 - Joint(xz, 1.5, 0.05) * 0.18) * (1 + (fine.b - 0.5) * 0.22 + (mid.g - 0.5) * 0.1);
-                    else if (type == 3)   // 대지 · 마당 — 다져진 흙과 자갈
-                        albedo *= 1 + (fine.r - 0.5) * 0.45 + (mid.b - 0.5) * 0.3;
+                    else if (type == 3)   // 상가 포장 — 보도와 같은 계열 · 3m 판 줄눈
+                        albedo *= (1 - Joint(xz, 3.0, 0.06) * 0.15) * (1 + (fine.b - 0.5) * 0.22 + (mid.g - 0.5) * 0.12);
+                    else if (type == 10)   // 주차장 — 아스팔트에 2.6m 간격 주차선(세로 줄)과 칸 가운데 통로
+                    {
+                        float stripe = saturate(1.0 - abs(frac(xz.x / 2.6) - 0.5) * 2.6 / 0.09) * step(0.0, frac(xz.y / 11.0) - 0.28) * saturate(1.2 - fwidth(xz.x) * 8);
+                        albedo = lerp(albedo * (1 + (fine.r - 0.5) * 0.3), float3(0.78, 0.78, 0.74), stripe * 0.75);
+                    }
                     else if (type == 4)   // 잔디밭
                         albedo *= 1 + (fine.r - 0.5) * 0.4 + (mid.g - 0.5) * 0.2;
                     else if (type == 6)   // 공업 포장 — 6m 콘크리트 슬래브와 얼룩

@@ -106,6 +106,7 @@ namespace Bushfire.Sim
                 AssignZones();
                 ChooseGarages();
                 PlaceBuildings();
+                AssignVariants();
                 List<Vector2Int> hydrants = PlaceHydrants(out int regular);
                 MarkRuralRoads();
                 PaintGround();
@@ -960,8 +961,17 @@ namespace Bushfire.Sim
                 }
             }
 
+            /// <summary>
+            /// 땅 종류(그리기만 — 연료는 그대로). 2026-12-16 도시 다듬기: 건물 대지는 종류를 따른다 — 주택 · 연립 · 빌라는 <b>잔디 마당</b>(+ 그리는 쪽이 짧은 진입로),
+            /// 상가 · 주상복합 · 오피스 · 고층은 보도와 같은 <b>포장</b>(<see cref="CityGround.Lot"/>), 아파트 단지는 잔디 + <b>주차장</b>(<see cref="CityGround.Parking"/>),
+            /// 공업은 콘크리트 마당. 모래색 땅은 없다(강가 둑에만 모래 · 강바닥 색).
+            /// </summary>
             private void PaintGround()
             {
+                var typeAt = new BuildingType[n];
+                foreach (BuildingPlan plan in buildings)
+                    foreach (Vector2Int c in plan.Footprint.allPositionsWithin)
+                        typeAt[c.y * w + c.x] = plan.Type;
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
                     {
@@ -969,7 +979,18 @@ namespace Bushfire.Sim
                         if (Dist(x, y) > radius) { ground[i] = (byte)CityGround.Natural; continue; }
                         if (Water(i)) { ground[i] = (byte)CityGround.Natural; continue; }
                         if (IsCityRoad(i)) { ground[i] = (byte)CityGround.Sidewalk; continue; }
-                        if (occupied[i] || reserved[i]) { ground[i] = (byte)(zone[i] == (byte)CityZone.Industrial ? CityGround.IndustrialYard : CityGround.Lot); continue; }
+                        if (occupied[i])
+                        {
+                            ground[i] = typeAt[i] switch
+                            {
+                                BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa => (byte)CityGround.Lawn,
+                                BuildingType.Apartment => (byte)CityGround.Lawn,
+                                BuildingType.Warehouse or BuildingType.Factory => (byte)CityGround.IndustrialYard,
+                                _ => (byte)CityGround.Lot,
+                            };
+                            continue;
+                        }
+                        if (reserved[i]) { ground[i] = (byte)(zone[i] == (byte)CityZone.Industrial ? CityGround.IndustrialYard : CityGround.Lot); continue; }
                         ground[i] = (CityZone)zone[i] switch
                         {
                             CityZone.Downtown or CityZone.Commercial => (byte)CityGround.Lot,
@@ -977,7 +998,57 @@ namespace Bushfire.Sim
                             CityZone.Park => (byte)CityGround.Park,
                             _ => (byte)CityGround.Lawn,
                         };
+                        // 아파트 단지 — 아파트 · 빌라 옆 빈 칸은 3칸 중 2칸이 주차장(나머지는 잔디).
+                        if (blockId[i] >= 0 && kinds[blockId[i]] == BlockKind.Apartments && ((x * 73856093) ^ (y * 19349663)) % 3 != 0)
+                            foreach (Vector2Int d in Four)
+                            {
+                                int nx = x + d.x, ny = y + d.y;
+                                if (!g.InBounds(nx, ny) || !occupied[ny * w + nx]) continue;
+                                if (typeAt[ny * w + nx] is BuildingType.Apartment or BuildingType.Villa) { ground[i] = (byte)CityGround.Parking; break; }
+                            }
                     }
+            }
+
+            /// <summary>
+            /// 같은 길가에서 같은 Meshy 모델이 셋 이상 이어지지 않게 모델 변형을 정한다(그리기 전용 · 난수를 안 쓴다 · 바닥 칸 · 높이 등급은 안 바뀐다).
+            /// 길가 = 같은 블록 · 같은 정면 방향 · 도로 쪽 가장자리 줄이 같은 건물을 길을 따라 늘어놓은 것. 칸이 2칸 넘게 비면 줄이 끊긴다.
+            /// </summary>
+            private void AssignVariants()
+            {
+                var rows = new Dictionary<(int block, int dx, int dy, int front), List<int>>();
+                for (int k = 0; k < buildings.Count; k++)
+                {
+                    BuildingPlan plan = buildings[k];
+                    RectInt f = plan.Footprint;
+                    int front = plan.Facing.y > 0 ? f.yMax : plan.Facing.y < 0 ? f.yMin : plan.Facing.x > 0 ? f.xMax : f.xMin;
+                    var key = (blockId[f.y * w + f.x], plan.Facing.x, plan.Facing.y, front);
+                    if (!rows.TryGetValue(key, out List<int> list)) rows.Add(key, list = new List<int>());
+                    list.Add(k);
+                }
+                foreach (var entry in rows)
+                {
+                    List<int> list = entry.Value;
+                    bool vertical = entry.Key.dy != 0;   // 정면이 위 · 아래면 길을 따라 x로 늘어선다
+                    list.Sort((a, b) => vertical ? buildings[a].Footprint.x.CompareTo(buildings[b].Footprint.x) : buildings[a].Footprint.y.CompareTo(buildings[b].Footprint.y));
+                    string previous = null, beforePrevious = null;
+                    int lastEnd = int.MinValue;
+                    foreach (int k in list)
+                    {
+                        BuildingPlan plan = buildings[k];
+                        RectInt f = plan.Footprint;
+                        int start = vertical ? f.xMin : f.yMin, end = vertical ? f.xMax : f.yMax;
+                        if (start - lastEnd > 2) { previous = beforePrevious = null; }   // 줄이 끊겼다
+                        string[] ids = BuildingTypes.ModelIds(plan.Type);
+                        int chosen = 0;
+                        if (ids != null && previous != null && beforePrevious != null && ids[0] == previous && ids[0] == beforePrevious)
+                            for (int v = 1; v < ids.Length; v++)
+                                if (ids[v] != previous) { chosen = v; break; }
+                        if (chosen != 0) buildings[k] = plan.WithVariant((byte)chosen);
+                        beforePrevious = previous;
+                        previous = ids != null ? ids[chosen] : null;
+                        lastEnd = end;
+                    }
+                }
             }
 
             /// <summary>도시 도로 줄 둘 이상이 지나는 칸(바로 붙은 교차 칸은 하나로). 신호 — 간선끼리 · 간선과 보조도로.</summary>
@@ -1016,8 +1087,44 @@ namespace Bushfire.Sim
                             int nx = x + Four[k].x, ny = y + Four[k].y;
                             if (g.InBounds(nx, ny) && IsCityRoad(ny * w + nx)) arms |= 1 << k;
                         }
-                        bool signal = arterials[i] >= 2 || (arterials[i] >= 1 && collectors[i] >= 1);
+                        // 신호 · 횡단보도 · 정지선은 십자 · T자 교차로 모두(2026-12-16 — 막다른 길 끝 · 꺾이는 길은 교차로가 아니다). 이전에는 간선이 낀 교차로만이었다.
+                        bool signal = (arms & 1) + (arms >> 1 & 1) + (arms >> 2 & 1) + (arms >> 3 & 1) >= 3;
                         result.Add(new Intersection(new Vector2Int(x, y), signal && !bridge[i], arms));
+                    }
+                // 둘째 훑기(도시 다듬기 2026-12-16) — 길 줄이 칸을 같이 쓰지 않고 옆 칸에서 붙는 T자 · 십자(보조도로가 간선 곁에서 끝나는 모양)도 교차로다.
+                // 나란한 두 길(두 칸 폭)이 만드는 셋 이웃 칸은 아니다: T자는 곧은 두 길 + 가로로 이웃이 없는 짧은 줄기여야 한다.
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = y * w + x;
+                        if (!IsCityRoad(i) || bridge[i]) continue;
+                        int mergedAt = -1;
+                        for (int m = 0; m < result.Count; m++)
+                            if (Mathf.Abs(result[m].Cell.x - x) <= 1 && Mathf.Abs(result[m].Cell.y - y) <= 1) { mergedAt = m; break; }
+                        if (mergedAt >= 0 && result[mergedAt].Signal) continue;   // 이미 신호 교차로가 하나로 묶여 있다
+                        int arms = 0, armCount = 0;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int nx = x + Four[k].x, ny = y + Four[k].y;
+                            if (g.InBounds(nx, ny) && IsCityRoad(ny * w + nx)) { arms |= 1 << k; armCount++; }
+                        }
+                        if (armCount < 3) continue;
+                        bool real = armCount == 4;
+                        if (armCount == 3)
+                        {
+                            // 짝이 없는 줄기 방향 s(가운데 칸의 반대쪽 이웃이 길이 아닌 쪽) — 줄기 칸의 좌우 이웃이 길이 아니어야 T자다.
+                            for (int k = 0; k < 4 && !real; k++)
+                            {
+                                if ((arms >> k & 1) == 0 || (arms >> ((k + 2) % 4) & 1) != 0) continue;
+                                Vector2Int stem = new Vector2Int(x, y) + Four[k], side = Four[(k + 1) % 4];
+                                bool Road(Vector2Int c) => g.InBounds(c.x, c.y) && IsCityRoad(c.y * w + c.x);
+                                real = !Road(stem + side) && !Road(stem - side);
+                            }
+                        }
+                        if (!real) continue;
+                        var found = new Intersection(new Vector2Int(x, y), true, arms);
+                        if (mergedAt >= 0) result[mergedAt] = found;   // 줄만 겹친 꺾이는 칸(신호 없음)이 먼저 자리를 잡았으면 진짜 T자 칸으로 바꾼다
+                        else result.Add(found);
                     }
                 return result;
             }

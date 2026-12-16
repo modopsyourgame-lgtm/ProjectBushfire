@@ -277,6 +277,7 @@ namespace Bushfire.Render
             }
             foreach (Intersection i in city.Intersections)
                 BuildCrossing(i, lines, paths, city, Height, cell, parts);
+            BuildDriveways(city, surface, cell, parts);
             BuildProps(grid, city, surface, cell, junction);
 
             string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole" };
@@ -315,6 +316,29 @@ namespace Bushfire.Render
         /// 가로수(street_tree · 간선 · 보조도로 칸 넷 중 하나 꼴 · 보도 한쪽) · 공원 나무(공원 칸 둘 중 하나 꼴 · 가로수와 유칼립투스 반반) ·
         /// 뒷마당 나무(잔디 칸 셋 중 하나 꼴).
         /// </summary>
+        /// <summary>집 앞 짧은 진입로 수(도시 다듬기 2026-12-16 · 검사가 읽는다).</summary>
+        public int Driveways { get; private set; }
+
+        /// <summary>
+        /// 잔디 마당 집(주택 · 목조 · 2층 · 연립 · 빌라)마다 도로에서 집 앞까지 짧은 진입로(폭 3.5m · 길이 5m — 칸 가장자리에서 집 쪽으로)를 보도와 같은 포장으로 깐다.
+        /// 집이 칸 안에서 보도에서 더 떨어져 있으면 진입로가 집 밑으로 들어가는 만큼은 집이 덮는다.
+        /// </summary>
+        private void BuildDriveways(CityLayout city, System.Func<float, float, float> surface, float cell, Builder[] parts)
+        {
+            Driveways = 0;
+            float half = 1.75f / cell, depth = 5f / cell;
+            foreach (BuildingPlan plan in city.Buildings)
+            {
+                if (plan.Type is not (BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa)) continue;
+                if (city.GroundAt(plan.Footprint.x, plan.Footprint.y) != CityGround.Lawn) continue;
+                Vector2 centre = plan.Footprint.center, forward = new(plan.Facing.x, plan.Facing.y), across = new(-forward.y, forward.x);
+                Vector2 edge = centre + forward * .5f;
+                Vector3 W(Vector2 p) => new(p.x * cell, surface(p.x, p.y) + .07f, p.y * cell);
+                parts[(int)Part.Sidewalk].Quad(W(edge + across * half), W(edge - across * half), W(edge - across * half - forward * depth), W(edge + across * half - forward * depth), Vector3.up);
+                Driveways++;
+            }
+        }
+
         private void BuildProps(FireGrid grid, CityLayout city, System.Func<float, float, float> surface, float cell, HashSet<Vector2Int> junction)
         {
             props.Clear();
