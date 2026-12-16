@@ -223,7 +223,7 @@ namespace Bushfire
                 var day = gridRenderer.Day;
                 bool ok = saved && gridRenderer.Quality == level && gridRenderer.GrassDistances == want.Grass &&
                           Mathf.Approximately(TreeModels.ImpostorDistance, want.TreeImpostor) && trees.CastShadows == want.TreeShadows &&
-                          day.AmbientOcclusion == want.AmbientOcclusion && day.Bloom == want.Bloom && day.ShadowCascades == want.ShadowCascades;
+                          day.AmbientOcclusion == want.AmbientOcclusionOn && day.Bloom == want.Bloom && day.ShadowCascades == want.ShadowCascades;
                 check(ok, $"⑨ 품질 「{GraphicsLevel.Names[level]}」 저장 · 적용 — 풀 {gridRenderer.GrassDistances.y:F0}m · 임포스터 {TreeModels.ImpostorDistance:F0}m · " +
                           $"그림자 {day.ShadowDistance:F0}m · SSAO {(day.AmbientOcclusion ? "켬" : "끔")} · 풀 포기 {gridRenderer.Grass.DrawnBlades:N0}");
                 applied.Add($"{level}:{gridRenderer.Grass.DrawnBlades}");

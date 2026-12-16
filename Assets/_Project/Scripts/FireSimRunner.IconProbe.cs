@@ -81,7 +81,7 @@ namespace Bushfire
                         (60f, false), (71f, false), (72f, true), (65f, true), (64f, false), (68f, false), (96f, true) })
                     {
                         SetCameraProbeView(focus, zoom, 90f);
-                        transitions &= RectOf(first, out _) == shown;
+                        transitions &= UnitIconsVisible == shown && RectOf(first, out _);   // 이름표는 어느 줌에서나 있다 — 바뀌는 것은 먼 줌 모드(몸통 대신 이름표로 고른다)
                     }
                     check(transitions, $"{width}×{height} 72셀 진입·64셀 해제와 양방향 히스테리시스");
                     bool dimensions = true, colors = true;
@@ -91,7 +91,7 @@ namespace Bushfire
                     int helis = 0, planes = 0;
                     foreach (Unit unit in subjects)
                     {
-                        dimensions &= RectOf(unit, out Rect r) && r.width == 24f && r.height == 24f;
+                        dimensions &= RectOf(unit, out Rect r) && r.height == UnitLabelHeight && r.width >= 40f;   // 이름표(도시 다듬기 2026-12-16 · 먼 줌 아이콘을 대신한다)
                         Texture2D shape = Icon(unit);
                         if (shape != null) shapes.Add(shape); else grouped = false;
                         if (unit is Aircraft aircraft)
@@ -114,7 +114,7 @@ namespace Bushfire
                         colors &= colorMethod?.Invoke(this, new object[] { unit }) is Color32 actual && actual.Equals(expected);
                     }
                     check(dimensions && shapes.Count == 5 && grouped && helis == 2 && planes == 3 && colors,
-                        $"{width}×{height} 모든 아이콘 24×24px={dimensions}, 고유 그림 {shapes.Count}/5, " +
+                        $"{width}×{height} 모든 이름표 높이 {UnitLabelHeight}px · 폭 40px 이상={dimensions}, 고유 그림 {shapes.Count}/5, " +
                         $"같은 그림을 쓰는 헬기 {helis}·고정익 {planes}기종={grouped}, 실제 유닛 팔레트={colors}");
                     check(stored.IsStored && !RectOf(stored, out _), "차고 안에서 대기하는 차의 아이콘 없음");
 
@@ -122,13 +122,13 @@ namespace Bushfire
                     // 구판이 그림 API 부재뿐 아니라 실제 입력에서 실패하는지 확인한다.
                     SetCameraProbeView(focus, config.ZoomMaxCellsVisible, 90f);
                     gridRenderer.Refresh();
-                    check(RectOf(first, out Rect far) && far.size == new Vector2(24f, 24f),
-                        $"{width}×{height} 지도 전체에서도 24px");
+                    check(RectOf(first, out Rect far) && far.height == UnitLabelHeight,
+                        $"{width}×{height} 지도 전체에서도 이름표 높이 {UnitLabelHeight}px");
                     Rect DrawnOrExpected(FireTruck truck)
                     {
                         if (RectOf(truck, out Rect drawn)) return drawn;
                         CameraProbeTruckCenter(truck, out Vector2 pixel);
-                        return new Rect(pixel.x - 12f, Screen.height - pixel.y - 24f, 24f, 24f);
+                        return new Rect(pixel.x - 32f, Screen.height - pixel.y - UnitLabelRaise - UnitLabelHeight, 64f, UnitLabelHeight);
                     }
                     Rect firstRect = DrawnOrExpected(first);
                     Vector3 startFocus = cameraFocus;
@@ -169,7 +169,7 @@ namespace Bushfire
                                 Mathf.Abs(before[i].b - after[i].b) > 40) { changed++; break; }
                         }
                     check(changed >= columns / 2,
-                        $"{width}×{height} 선택 직후 아이콘 둘레 선택 원(얇은 파란 원 · 2026-12-14) 맨 위에서 색이 바뀐 세로줄 {changed}/{columns}");
+                        $"{width}×{height} 선택 직후 이름표 윗변(밝게 뒤집힘 · 파란 테두리 · 2026-12-16)에서 색이 바뀐 세로줄 {changed}/{columns}");
 
                     // 같은 높이에 실제 메시를 놓고 아이콘 중앙만 가로지르는 가는 박스를 긋는다.
                     SetCameraProbeView(focus, 96f, 0f);
@@ -213,13 +213,14 @@ namespace Bushfire
                     gridRenderer.Refresh();
                     bool labelReady = TryGetStationLabel(hq, out Rect label, StoredStationLabelWidth);
                     Vector2 labelPoint = ScreenAt(label.center + Vector2.right * 30f);
-                    if (labelReady && TryGetGridPoint(labelPoint - Vector2.up * 12f, out Vector2 standing))
+                    float iconLift = UnitLabelRaise + UnitLabelHeight * .5f;   // 이름표 가운데가 몸통 화면 점에서 올라간 높이
+                    if (labelReady && TryGetGridPoint(labelPoint - Vector2.up * iconLift, out Vector2 standing))
                     {
                         first.Position = standing;
                         gridRenderer.Refresh();
                         yield return null;
                         bool projected = CameraProbeTruckCenter(first, out Vector2 model);
-                        Vector2 iconCenter = model + Vector2.up * 12f;
+                        Vector2 iconCenter = model + Vector2.up * iconLift;
                         bool overlap = label.Contains(ScreenAt(iconCenter)) && Vector2.Distance(iconCenter, labelPoint) < 12f;
                         unitManager.SelectOnly(null);
                         bool arranged = TryGetStationLabel(hq, out Rect current, StoredStationLabelWidth) &&
