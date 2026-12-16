@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Bushfire.Game;
+using Bushfire.Render;
 using Bushfire.Sim;
 using UnityEditor;
 using UnityEngine;
@@ -354,6 +355,116 @@ namespace Bushfire.EditorTools
                 ok &= Expect(report, r3.Snapshot.world.cityGenerator == 3 && target.Grid.CityGenerator == 3 && CityFingerprint(target.Grid.City) == CityFingerprint(source.Grid.City),
                     $"v3 도시 저장 → 이어 하기: 생성기 {r3.Snapshot.world.cityGenerator} · 같은 도시 지문 {CityFingerprint(target.Grid.City)}");
             }
+            return ok;
+        }
+        // ═══ ⑤ 임포스터 각도 수 · 비틀림 · 전환 거리 ═══════════════════════════════════
+
+        [MenuItem("Tools/ProjectBushfire/City Blocks/Probe Impostor Angles (5)")]
+        public static void RunImpostorAngles() => Run("임포스터 각도", CheckImpostorAngles);
+
+        private static float Iou(bool[] a, bool[] b)
+        {
+            int both = 0, either = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] || b[i]) either++;
+                if (a[i] && b[i]) both++;
+            }
+            return either == 0 ? 1f : both / (float)either;
+        }
+
+        private static bool CheckImpostorAngles(StringBuilder report)
+        {
+            bool ok = true;
+            // 아틀라스 짜임 — 16방향 × 4높이각(옛 8 × 3) · 재질 값 · 그림 크기가 모든 건물에서 같다.
+            int buildings = 0, badLayout = 0;
+            foreach ((string id, _) in MeshyModelImport.ReadManifest())
+            {
+                MeshyModel model = MeshyLibrary.Get(id);
+                if (model == null || !model.impostor) continue;
+                buildings++;
+                Material material = model.Material(1);
+                Texture2D atlas = material.GetTexture("_BaseMap") as Texture2D;
+                bool good = atlas != null && atlas.width == BuildingImpostorAtlas.TilePixels * BuildingImpostorAtlas.Views &&
+                            atlas.height == BuildingImpostorAtlas.TilePixels * BuildingImpostorAtlas.Rows &&
+                            Mathf.Approximately(material.GetFloat("_Views"), BuildingImpostorAtlas.Views) && Mathf.Approximately(material.GetFloat("_Rows"), BuildingImpostorAtlas.Rows) &&
+                            Mathf.Approximately(material.GetFloat("_ElevMin"), BuildingImpostorAtlas.ElevationMinRadians) && Mathf.Approximately(material.GetFloat("_ElevStep"), BuildingImpostorAtlas.ElevationStepRadians);
+                if (!good) { badLayout++; report.AppendLine($"    ✘ {id}: 그림 {(atlas != null ? atlas.width + "×" + atlas.height : "없음")} · 재질 _Views {material.GetFloat("_Views")} _Rows {material.GetFloat("_Rows")}"); }
+            }
+            ok &= Expect(report, buildings == 18 && badLayout == 0 && BuildingImpostorAtlas.Views >= 16 && BuildingImpostorAtlas.Rows >= 4,
+                $"건물 임포스터 {buildings}개 모두 {BuildingImpostorAtlas.Views}방향 × {BuildingImpostorAtlas.Rows}높이각({string.Join("·", BuildingImpostorAtlas.ElevationDegrees)}°) · 타일 {BuildingImpostorAtlas.TilePixels}px(옛 8방향 × 3높이각 35·57·78° · 타일 192px) — 짜임이 다른 것 {badLayout}");
+
+            // 각도 오차 — 카메라가 타일 사이에 있을 때 입히는 그림이 실제 모델 실루엣과 얼마나 겹치나(IoU). 모델을 그 각도로 그린 것이 기준 · 타일은 굽는 각도로 그린 것과 같다.
+            string layout = $"{BuildingImpostorAtlas.Views}×{BuildingImpostorAtlas.Rows}";
+            using var renderer = new MaskRenderer();
+            float[] cameraElevations = { 42f, 50f, 58f, 66f, 74f, 80f };   // 게임 카메라 기울기(최대 확대 40° ~ 지도 전체 80°)
+            float[] oldElevations = { 35f, 57f, 78f };
+            report.AppendLine("  모델 | 방식 | 실루엣 겹침(IoU) 평균 / 가장 나쁜 값 (방위 5° 간격 × 높이각 6개)");
+            double[] sumOld = new double[1], sumNearest = new double[1], sumBlend = new double[1];
+            float worstOld = 1f, worstNearest = 1f, worstBlend = 1f;
+            int samples = 0;
+            foreach (string id in new[] { "office_10f", "house_2storey", "apartment_slab_20f", "shop_midrise" })
+            {
+                MeshyModel model = MeshyLibrary.Get(id);
+                Mesh mesh = model.Lod(0);
+                Matrix4x4 m0 = model.MeshToModel(0);
+                var centre = new Vector3(0f, model.impostorCenterY, 0f);
+                float radius = model.impostorRadius;
+                var cache = new Dictionary<(int az, int el), bool[]>();
+                bool[] Render(float az, float el)
+                {
+                    var key = (Mathf.RoundToInt(az * 100f), Mathf.RoundToInt(el * 100f));
+                    if (!cache.TryGetValue(key, out bool[] mask)) cache[key] = mask = renderer.Render(mesh, m0, centre, radius, az, el);
+                    return mask;
+                }
+                double mOld = 0, mNearest = 0, mBlend = 0;
+                float wOld = 1f, wNearest = 1f, wBlend = 1f;
+                int n = 0;
+                foreach (float el in cameraElevations)
+                    for (float az = 0f; az < 360f; az += 5f)
+                    {
+                        bool[] truth = Render(az, el);
+                        // 옛 — 8방향 · 3높이각에서 가장 가까운 한 장.
+                        float oldAz = Mathf.Round(az / 45f) * 45f % 360f;
+                        float oldEl = oldElevations.OrderBy(e => Mathf.Abs(e - el)).First();
+                        float iouOld = Iou(truth, Render(oldAz, oldEl));
+                        // 새 · 가장 가까운 한 장만(섞지 않음).
+                        BuildingImpostorAtlas.Blend(az * Mathf.Deg2Rad, el * Mathf.Deg2Rad, out int c0, out int c1, out float fa, out int r0, out int r1, out float fe);
+                        int nc = fa < .5f ? c0 : c1, nr = fe < .5f ? r0 : r1;
+                        float iouNearest = Iou(truth, Render(nc * 360f / BuildingImpostorAtlas.Views, BuildingImpostorAtlas.ElevationDegrees[nr]));
+                        // 새 · 이웃 네 장을 섞는다(셰이더와 같은 가중치 · 알파 0.45에서 자름).
+                        bool[] a00 = Render(c0 * 360f / BuildingImpostorAtlas.Views, BuildingImpostorAtlas.ElevationDegrees[r0]);
+                        bool[] a10 = Render(c1 * 360f / BuildingImpostorAtlas.Views, BuildingImpostorAtlas.ElevationDegrees[r0]);
+                        bool[] a01 = Render(c0 * 360f / BuildingImpostorAtlas.Views, BuildingImpostorAtlas.ElevationDegrees[r1]);
+                        bool[] a11 = Render(c1 * 360f / BuildingImpostorAtlas.Views, BuildingImpostorAtlas.ElevationDegrees[r1]);
+                        var blended = new bool[truth.Length];
+                        for (int i = 0; i < blended.Length; i++)
+                        {
+                            float low = Mathf.Lerp(a00[i] ? 1f : 0f, a10[i] ? 1f : 0f, fa), high = Mathf.Lerp(a01[i] ? 1f : 0f, a11[i] ? 1f : 0f, fa);
+                            blended[i] = Mathf.Lerp(low, high, fe) >= .45f;
+                        }
+                        float iouBlend = Iou(truth, blended);
+                        mOld += iouOld; mNearest += iouNearest; mBlend += iouBlend;
+                        wOld = Mathf.Min(wOld, iouOld); wNearest = Mathf.Min(wNearest, iouNearest); wBlend = Mathf.Min(wBlend, iouBlend);
+                        n++;
+                    }
+                report.AppendLine($"    {id,-20} 옛 8×3 한 장 {mOld / n:F3} / {wOld:F3} · 새 {layout} 한 장 {mNearest / n:F3} / {wNearest:F3} · 새 {layout} 섞기 {mBlend / n:F3} / {wBlend:F3}");
+                sumOld[0] += mOld / n; sumNearest[0] += mNearest / n; sumBlend[0] += mBlend / n;
+                worstOld = Mathf.Min(worstOld, wOld); worstNearest = Mathf.Min(worstNearest, wNearest); worstBlend = Mathf.Min(worstBlend, wBlend);
+                samples++;
+            }
+            ok &= Expect(report, sumBlend[0] / samples >= .94 && worstBlend >= .80f,
+                $"새 임포스터({layout} · 섞기)는 실제 실루엣과 평균 {sumBlend[0] / samples:F3} · 가장 나쁜 값 {worstBlend:F3} 겹친다(기준 평균 ≥ 0.94 · 최악 ≥ 0.80)");
+            ok &= Expect(report, sumBlend[0] > sumOld[0] && worstBlend > worstOld,
+                $"옛 방식(8방향 × 3높이각 · 가장 가까운 한 장)은 평균 {sumOld[0] / samples:F3} · 최악 {worstOld:F3} — 같은 판정에서 새 방식이 더 맞다(검사가 옛 값을 ✘로 가를 수 있다 · 한 장만 골라도 평균 {sumNearest[0] / samples:F3} · 최악 {worstNearest:F3})");
+
+            // 전환 거리 — 원본 모델에서 임포스터로 바뀌는 화면 크기(px). 1080p · 세로 시야 45° · 거리 = 높이 × 1080 ÷ (2 × px × tan 22.5°).
+            const float oldNormalPixels = 60f;   // 도시 다듬기(PR #27)의 「보통」 전환 크기
+            float normalPixels = GraphicsLevel.For(1).ModelPixels;
+            float tan = Mathf.Tan(22.5f * Mathf.Deg2Rad);
+            string DistanceOf(float heightMeters, float px) => $"{heightMeters * 1080f / (2f * px * tan):F0}m";
+            report.AppendLine($"  전환 거리(1080p · 높이 8m 주택 / 14m 상가 / 40m 오피스): 옛 보통 {oldNormalPixels:F0}px → {DistanceOf(8f, oldNormalPixels)} / {DistanceOf(14f, oldNormalPixels)} / {DistanceOf(40f, oldNormalPixels)} · 지금 보통 {normalPixels:F0}px → {DistanceOf(8f, normalPixels)} / {DistanceOf(14f, normalPixels)} / {DistanceOf(40f, normalPixels)}");
+            ok &= Expect(report, normalPixels < oldNormalPixels, $"「보통」에서 원본 → 임포스터로 바뀌는 크기가 {oldNormalPixels:F0}px → {normalPixels:F0}px — 더 멀리서 바뀐다");
             return ok;
         }    }
 }

@@ -29,7 +29,7 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/City Polish/Probe Model Holes (1)")]
         public static void RunModelHoles() => Run("모델 구멍 · 찢어짐", CheckModelHoles);
 
-        private const int MaskSize = 192;
+        private const int MaskSize = 128;   // 건물 임포스터 타일(128px)과 같은 해상도로 비교한다(192에서 다시 늘려 비교하면 가장자리 한 픽셀이 「넘침」으로 잡혔다 · 2026-12-17)
         private static readonly float[] MaskElevations = { 35f, 78f };   // 옆 · 위(임포스터 구운 높이각과 같은 둘)
         private static readonly int[] MaskRows = { 0, 2 };               // 임포스터 아틀라스 행
         private const int MaskViews = 8;
@@ -132,7 +132,7 @@ namespace Bushfire.EditorTools
         {
             bool ok = true;
             using var renderer = new MaskRenderer();
-            report.AppendLine("  모델 · 단계 · 쓰임 | 가까이(0) 안쪽 구멍 % | 단계 1(임포스터 · 상자) 빠짐 % / 넘침 % | 단계 2(상자) 빠짐 %  — 8방향 × (옆 35° · 위 78°) 중 가장 나쁜 값");
+            report.AppendLine("  모델 · 단계 · 쓰임 | 가까이(0) 안쪽 구멍 % | 단계 1(임포스터 · 상자) 빠짐 % / 넘침 % | 단계 2(상자) 빠짐 %  — 건물은 16방향 × (옆 38° · 위 86°), 그 밖은 8방향 × (옆 35° · 위 78°) 중 가장 나쁜 값");
             int bad = 0, rows = 0;
             foreach ((string id, _) in MeshyModelImport.ReadManifest())
             {
@@ -145,20 +145,24 @@ namespace Bushfire.EditorTools
                 float radius = building ? model.impostorRadius : box.bounds.extents.magnitude * 1.05f;
                 byte[] atlas = building ? File.ReadAllBytes($"{MeshyModelImport.BakedFolder}/{id}_impostor.png") : null;
                 float worstHole = 0f, worstMissing1 = 0f, worstExtra1 = 0f, worstMissing2 = 0f;
-                for (int e = 0; e < MaskElevations.Length; e++)
-                    for (int v = 0; v < MaskViews; v++)
+                // 건물은 임포스터 아틀라스(16방향 × 4높이각 — 맨 아래 · 맨 위 줄)와 같은 각도로, 그 밖은 8방향 × (옆 35° · 위 78°)로 잰다.
+                float[] elevations = building ? new[] { BuildingImpostorAtlas.ElevationDegrees[0], BuildingImpostorAtlas.ElevationDegrees[BuildingImpostorAtlas.Rows - 1] } : MaskElevations;
+                int[] atlasRows = building ? new[] { 0, BuildingImpostorAtlas.Rows - 1 } : MaskRows;
+                int views = building ? BuildingImpostorAtlas.Views : MaskViews;
+                for (int e = 0; e < elevations.Length; e++)
+                    for (int v = 0; v < views; v++)
                     {
-                        float az = v * 360f / MaskViews;
-                        bool[] m0mask = renderer.Render(lod0, m0, centre, radius, az, MaskElevations[e]);
+                        float az = v * 360f / views;
+                        bool[] m0mask = renderer.Render(lod0, m0, centre, radius, az, elevations[e]);
                         int area = m0mask.Count(b => b);
                         if (area == 0) { worstHole = 1f; continue; }
                         worstHole = Mathf.Max(worstHole, InteriorHoles(m0mask) / (float)area);
-                        bool[] m2 = renderer.Render(box, Matrix4x4.identity, centre, radius, az, MaskElevations[e]);
+                        bool[] m2 = renderer.Render(box, Matrix4x4.identity, centre, radius, az, elevations[e]);
                         (float missing2, _) = Compare(m0mask, m2);
                         worstMissing2 = Mathf.Max(worstMissing2, missing2);
                         if (building)
                         {
-                            bool[] m1 = AtlasMask(atlas, MeshyImpostorBake.Tile, v, MaskRows[e]);
+                            bool[] m1 = AtlasMask(atlas, MeshyImpostorBake.Tile, v, atlasRows[e]);
                             (float missing1, float extra1) = Compare(m0mask, m1);
                             worstMissing1 = Mathf.Max(worstMissing1, missing1);
                             worstExtra1 = Mathf.Max(worstExtra1, extra1);

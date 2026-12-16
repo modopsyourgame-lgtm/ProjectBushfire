@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using Bushfire.Render;
 using UnityEditor;
 using UnityEngine;
@@ -7,14 +7,14 @@ using UnityEngine.Rendering;
 namespace Bushfire.EditorTools
 {
     /// <summary>
-    /// 건물 임포스터 굽기(도시 다듬기 · 2026-12-16) — Meshy v2 모델을 8방향 × 3높이각(35 · 57 · 78도)에서 그려 그림 한 장(아틀라스)에 담는다.
+    /// 건물 임포스터 굽기(도시 다듬기 · 2026-12-16 → 블록 채우기 2026-12-17에 16방향 × 4높이각으로) — Meshy v2 모델을 <see cref="BuildingImpostorAtlas"/>의 방향 · 높이각에서 그려 그림 한 장(아틀라스)에 담는다.
     /// 나무 임포스터(<see cref="TreeBake"/>)와 같은 방식이다. 판의 크기는 모델 좌표(실제 m) 기준 — 모델 가운데(바닥에서 높이의 절반)를 중심으로
     /// 가장 먼 꼭짓점까지의 거리(반지름)를 반 변으로 쓴다. 그래픽 장치가 있어야 한다.
     /// </summary>
     public static class MeshyImpostorBake
     {
-        public const int Tile = 192, Supersample = 2;
-        private static readonly float[] Elevations = { 35f, 57f, 78f };
+        public const int Tile = BuildingImpostorAtlas.TilePixels, Supersample = 3;   // 홀수 — 2×2는 가장자리 절반 덮임이 늘 「켜짐」으로 읽혀 실루엣이 한 픽셀 두꺼웠다
+        private static readonly float[] Elevations = BuildingImpostorAtlas.ElevationDegrees;
         public const string CardPath = "Assets/Art/Meshy/Baked/building_card.asset";
 
         /// <summary>굽는다 → 아틀라스 그림 · 판 반 변 · 판 가운데 높이. meshToModel = 메시 좌표 → 모델 좌표(실제 크기 · 바닥 가운데 원점 · 앞 +Z).</summary>
@@ -33,12 +33,12 @@ namespace Bushfire.EditorTools
             int size = Tile * Supersample;
             var target = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var read = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            var atlas = new Texture2D(Tile * TreeModels.Views, Tile * TreeModels.Elevations, TextureFormat.RGBA32, false);
+            var atlas = new Texture2D(Tile * BuildingImpostorAtlas.Views, Tile * BuildingImpostorAtlas.Rows, TextureFormat.RGBA32, false);
             Matrix4x4 projection = Matrix4x4.Ortho(-radius, radius, -radius, radius, .01f, radius * 6f);
-            for (int row = 0; row < TreeModels.Elevations; row++)
-                for (int column = 0; column < TreeModels.Views; column++)
+            for (int row = 0; row < BuildingImpostorAtlas.Rows; row++)
+                for (int column = 0; column < BuildingImpostorAtlas.Views; column++)
                 {
-                    float az = column * 360f / TreeModels.Views * Mathf.Deg2Rad, el = Elevations[row] * Mathf.Deg2Rad;
+                    float az = column * 360f / BuildingImpostorAtlas.Views * Mathf.Deg2Rad, el = Elevations[row] * Mathf.Deg2Rad;
                     Vector3 eye = centre + new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el)) * radius * 3f;
                     Matrix4x4 view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) *
                                      Matrix4x4.TRS(eye, Quaternion.LookRotation(centre - eye, Vector3.up), Vector3.one).inverse;
@@ -89,7 +89,8 @@ namespace Bushfire.EditorTools
             importer.mipmapEnabled = true;
             importer.wrapMode = TextureWrapMode.Clamp;
             importer.anisoLevel = 4;
-            importer.maxTextureSize = 2048;
+            importer.maxTextureSize = 4096;
+            importer.npotScale = TextureImporterNPOTScale.None;   // 3072 × 640 그대로(가까운 2의 거듭제곱으로 늘리면 타일이 어긋나 다시 표집된다)
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
             importer.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(png);
