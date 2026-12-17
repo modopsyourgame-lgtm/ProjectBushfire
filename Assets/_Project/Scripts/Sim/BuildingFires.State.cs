@@ -29,6 +29,12 @@ namespace Bushfire.Sim
         public int wildfireIncident = -1;
         public float pendingFirstFireMinutes = -1f;
 
+        /// <summary>다음 무작위 건물 불이 붙을 달력과 무관한 게임분(−1 = 아직 안 정함 · 옛 저장). 불 빈도(2026-12-17).</summary>
+        public float nextRandomDueMinutes = -1f;
+
+        /// <summary>직전 무작위 발화들의 블록 번호(오래된 것부터). 옛 저장은 비어 있다.</summary>
+        public int[] recentBlocks = Array.Empty<int>();
+
         public int totalIgnited;
         public int totalExtinguished;
         public int totalCollapsed;
@@ -87,6 +93,8 @@ namespace Bushfire.Sim
                 nextIncidentId = nextIncidentId,
                 wildfireIncident = wildfireIncident,
                 pendingFirstFireMinutes = pendingFirstFireMinutes,
+                nextRandomDueMinutes = nextRandomDueMinutes,
+                recentBlocks = recentBlocks.ToArray(),
                 totalIgnited = TotalIgnited,
                 totalExtinguished = TotalExtinguished,
                 totalCollapsed = TotalCollapsed,
@@ -200,6 +208,9 @@ namespace Bushfire.Sim
             nextIncidentId = state.nextIncidentId;
             wildfireIncident = state.wildfireIncident;
             pendingFirstFireMinutes = state.pendingFirstFireMinutes;
+            nextRandomDueMinutes = state.nextRandomDueMinutes;
+            recentBlocks.Clear();
+            if (state.recentBlocks != null) recentBlocks.AddRange(state.recentBlocks);
             TotalIgnited = state.totalIgnited;
             TotalExtinguished = state.totalExtinguished;
             TotalCollapsed = state.totalCollapsed;

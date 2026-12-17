@@ -335,10 +335,16 @@ MonoBehaviour:
   buildingSpreadRangeCells: 3
   buildingSpreadChancePerGameMinute: 0.004
   buildingSpreadWindBoost: 1.5
-  buildingFireMeanIntervalGameMinutes: 30
-  buildingFireMaxActiveFirstYear: 3
-  buildingFireMaxActivePerYear: 1
-  buildingFireMaxActiveCap: 6
+  buildingFireSummerIntervalSeconds: 20
+  buildingFireWinterIntervalSeconds: 40
+  buildingFireIntervalJitter: 0.5
+  buildingFireMaxBurning: 12
+  buildingFireAvoidRecentBlocks: 3
+  cityTruckApproachFireCells: 0.75
+  cityTruckLengthMeters: 9
+  cityTruckParkGapMeters: 2
+  cityCurbInsetCells: 0.1
+  cityTruckFollowBrakeCells: 2
   firstBuildingFireGameMinutes: 2
   firstBuildingFireMinCells: 12
   firstBuildingFireMaxCells: 30
@@ -359,7 +365,7 @@ MonoBehaviour:
   buildingBoxHeightSuperTallMeters: 120
   buildingRubbleHeightMeters: 2
   visualAnimationMaxRate: 4
-  citySprayRangeCells: 2
+  citySprayRangeCells: 1.25
   cityIndirectRangeCells: 3
   buildingStandSpacingCells: 1
   cityV2DowntownRadiusCells: 22

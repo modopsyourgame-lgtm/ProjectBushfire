@@ -102,7 +102,7 @@ namespace Bushfire.Game
         private void TickBuildingFires(float step)
         {
             if (Buildings == null) return;
-            Buildings.Tick(step, Mission.Season.Year, Config.WindDirection);
+            Buildings.Tick(step, Mission.Season.Year, Config.WindDirection, Mission.Season.IsFireSeason);
         }
 
         /// <summary>
