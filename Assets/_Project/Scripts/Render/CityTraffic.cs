@@ -26,6 +26,8 @@ namespace Bushfire.Render
         public const float StuckLimitSeconds = 45f;
         /// <summary>안전판이 치운 차 수(검사용).</summary>
         public int StuckRemovals { get; private set; }
+        /// <summary>검사용 — 안전판이 치운 차의 자리 기록(처음 40건).</summary>
+        public readonly List<string> StuckLog = new();
         public const float SidewalkOffsetCells = .46f, CarGapMeters = 2.5f;   // .42 → .46 — 간선이 16m로 넓어져 보도 걷는 선이 연석(8.3m) 바깥으로(2026-12-17)
         private const float SpawnInterval = .35f, Accel = 1.6f;
         private static readonly Vector2Int[] Four = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
@@ -61,6 +63,7 @@ namespace Bushfire.Render
         private float cellMeters = 20f;
         private System.Random random;
         private readonly Dictionary<Vector2Int, float> signalOffset = new();
+        private readonly HashSet<Vector2Int> intersections = new();
         private float spawnIn;
         private RectInt spawnView;
         private readonly List<Vector2Int> visibleRoads = new();
@@ -82,17 +85,22 @@ namespace Bushfire.Render
             cellMeters = config != null ? config.CellSizeMeters : 20f;
             random = new System.Random(unchecked(seed * 7919 ^ 0x5ca1ab1e));
             signalOffset.Clear();
+            intersections.Clear();
+            StuckRemovals = 0;
+            StuckLog.Clear();
             Array.Clear(cars, 0, cars.Length);
             Array.Clear(walkers, 0, walkers.Length);
             Clock = 0f;
             spawnIn = 0f;
             spawnView = default;
             if (city == null) return;
+            foreach (Intersection i in city.Intersections) intersections.Add(i.Cell);
             foreach (Intersection i in city.Intersections)
                 if (i.Signal) signalOffset[i.Cell] = (uint)(i.Cell.x * 73856093 ^ i.Cell.y * 19349663) % 1000 / 1000f * Cycle;
         }
 
         public bool IsSignal(Vector2Int cell) => signalOffset.ContainsKey(cell);
+        public bool IsIntersection(Vector2Int cell) => intersections.Contains(cell);
 
         /// <summary>교차로 칸 · 진행 방향(교차로로 들어가는 쪽)의 신호. 신호 교차로가 아니면 초록.</summary>
         public SignalLight LightFor(Vector2Int intersection, Vector2 travel) => LightAt(intersection, travel, Clock);
@@ -218,12 +226,37 @@ namespace Bushfire.Render
                 at = car.To;
                 return toTo - stop - car.HalfLength;
             }
+            // 교차로 건너편에 들어갈 자리가 없으면(막힌 줄이 교차로까지 닿았다) 정지선 앞에서 기다린다 — 교차로 안에서 서로 막히지 않게(2026-12-17).
+            if (WaitForExitRoom && IsIntersection(car.To) && car.HasNext && toTo - stop - car.HalfLength > -.02f && ExitBlocked(car))
+            {
+                at = car.To;
+                return toTo - stop - car.HalfLength;
+            }
             if (car.HasNext && IsSignal(car.Next) && Holds(car.Next, car.Next - car.To, toTo + 1f - stop - car.HalfLength))
             {
                 at = car.Next;
                 return toTo + 1f - stop - car.HalfLength;
             }
             return float.PositiveInfinity;
+        }
+
+        /// <summary>끄면 옛 규칙(교차로 건너편이 막혀도 들어간다) — 검사의 대조군.</summary>
+        public bool WaitForExitRoom { get; set; } = true;
+
+        /// <summary>
+        /// 이 차가 들어갈 교차로(car.To)에서 나갈 길(car.Next)에 자리가 없나 — 교차로에서 나가는 쪽 칸에 서 있거나 거의 못 움직이는 차가 있으면 참.
+        /// 움직이는 차는 곧 비켜 주므로 세지 않는다(속도 .25칸/초 아래만).
+        /// </summary>
+        private bool ExitBlocked(in Car car)
+        {
+            Vector2Int x = car.To, exit = car.Next;
+            foreach (Car c in cars)
+            {
+                if (!c.Active || c.Speed > .25f) continue;
+                if (c.From == x && c.To == exit && c.Progress < .8f) return true;          // 교차로를 막 나온 차가 서 있다
+                if (c.From == exit && c.Progress < .45f && c.To != x) return true;          // 건너편 칸 머리에 줄이 닿았다
+            }
+            return false;
         }
 
         /// <summary>신호 때문에 서야 하나 — 빨강이면 정지선 앞(아직 안 넘었으면), 노랑이면 넉넉히 설 수 있을 때만.</summary>
@@ -234,12 +267,24 @@ namespace Bushfire.Render
             return light == SignalLight.Red || light == SignalLight.Yellow && distance > .15f;
         }
 
+        private void LogStuck(in Car car, int index)
+        {
+            if (StuckLog.Count >= 40) return;
+            string near = "";
+            for (int j = 0; j < cars.Length; j++)
+            {
+                if (j == index || !cars[j].Active || Vector2.Distance(cars[j].Position, car.Position) > 1.6f) continue;
+                near += $" #{j}[{cars[j].From}→{cars[j].To}→{(cars[j].HasNext ? cars[j].Next.ToString() : "끝")} p{cars[j].Progress:F2} v{cars[j].Speed:F2}]";
+            }
+            StuckLog.Add($"#{index} {car.From}→{car.To}→{(car.HasNext ? car.Next.ToString() : "끝")} p{car.Progress:F2} 교차로 {IsIntersection(car.To)}/{IsIntersection(car.From)} 신호 {IsSignal(car.To)} 주변:{near}");
+        }
+
         private void StepCar(ref Car car, int index, float dt, RectInt keep)
         {
             if (!car.Active) return;
             if (!keep.Contains(car.From) || !Safe(car.From) || !Safe(car.To)) { car.Active = false; return; }
 
-            if (car.StuckSeconds > StuckLimitSeconds) { car.Active = false; car.StuckSeconds = 0f; StuckRemovals++; return; }
+            if (car.StuckSeconds > StuckLimitSeconds) { LogStuck(in car, index); car.Active = false; car.StuckSeconds = 0f; StuckRemovals++; return; }
             float allowed = float.PositiveInfinity;
             float stop = DistanceToRedStop(car, out Vector2Int? holdAt);
             if (stop < allowed) allowed = stop;
@@ -272,11 +317,16 @@ namespace Bushfire.Render
         /// <summary>같은 차로 앞차까지 가도 되는 거리(칸) — 두 차의 반 길이 + 간격을 뺀 값.</summary>
         private float GapAhead(in Car car, int index)
         {
-            Vector2 dir = car.Direction.sqrMagnitude > 0f ? car.Direction.normalized : Vector2.up;
+            // 지금 달리는 구간의 방향 — 옛 코드는 태어날 때의 방향(Direction)을 계속 써서 모퉁이를 돈 차끼리 서로 앞차로 보고 마주 서던 게 교착의 원인이었다(2026-12-17).
+            Vector2 dir = car.To != car.From ? ((Vector2)(car.To - car.From)).normalized : Vector2.up;
             float best = float.PositiveInfinity;
             for (int j = 0; j < cars.Length; j++)
             {
                 if (j == index || !cars[j].Active) continue;
+                if ((cars[j].To - cars[j].From) == -(car.To - car.From)) continue;
+                // 가로지르는 차(구간이 직각)는 내 앞차가 아니다 — 내가 갈 다음 구간으로 먼저 들어선 차만 앞차로 센다.
+                Vector2Int mine = car.To - car.From, theirs = cars[j].To - cars[j].From;
+                if (mine.x * theirs.x + mine.y * theirs.y == 0 && !(car.HasNext && cars[j].From == car.To && cars[j].To == car.Next)) continue;         // 마주 오는 차는 반대 차로 — 앞차가 아니다(모퉁이에서 가까워 보여 서로 서던 것)
                 Vector2 rel = cars[j].Position - car.Position;
                 float along = Vector2.Dot(rel, dir);
                 if (along <= 0f || along > 2f) continue;
