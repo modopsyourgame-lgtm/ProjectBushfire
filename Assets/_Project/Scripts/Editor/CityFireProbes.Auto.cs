@@ -84,7 +84,7 @@ namespace Bushfire.EditorTools
                         burnSum += fires.BurningCount;
                         max = Mathf.Max(max, fires.BurningCount);
                         if (fires.RandomIgnitions > times.Count) times.Add(RealSecondsOf(config, fires.ElapsedGameMinutes));
-                        if (fires.NextRandomDueMinutes >= 0f && fires.ElapsedGameMinutes >= fires.NextRandomDueMinutes && fires.BurningCount >= config.BuildingFireMaxBurning) held++;
+                        if (fires.NextRandomDueMinutes >= 0f && fires.ElapsedGameMinutes >= fires.NextRandomDueMinutes && fires.RandomBurningCount >= config.BuildingFireMaxBurning) held++;
                     }
                     int now = fires.RandomIgnitions - lastRandom;
                     maxPerMinute = Mathf.Max(maxPerMinute, now);

@@ -33,6 +33,13 @@ namespace Bushfire.Sim
         public int[] EdgeCells { get; internal set; } = Array.Empty<int>();
         internal float LastLineDropSimTime = float.NegativeInfinity;
 
+        /// <summary>
+        /// 지금 타는 불이 무작위(첫 불 · 검사 · 실행기가 미리 넣은 불 포함)로 새 사건을 연 불인가 — 번져서 · 산불에서 붙은 불은 거짓.
+        /// 동시 상한(<see cref="SimConfig.BuildingFireMaxBurning"/>)은 이것만 센다(2026-12-18 · 아무도 안 끄면 번짐이 상한을 채워 새 불이 멈추던 것).
+        /// 저장하지 않는다 — 불러올 때 「사건의 첫 건물이고 산불 사건이 아님」으로 다시 구한다.
+        /// </summary>
+        public bool RandomOrigin { get; internal set; }
+
         public Vector2 Center => Footprint.center;
         public bool IsBurning => State == BuildingState.Burning;
 
@@ -107,6 +114,17 @@ namespace Bushfire.Sim
 
         public IReadOnlyList<Building> All => buildings;
         public int BurningCount => burning.Count;
+
+        /// <summary>무작위로 새로 나서 아직 타는 건물 수(동시 상한이 세는 것 · 번진 불 제외).</summary>
+        public int RandomBurningCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (int id in burning) if (buildings[id].RandomOrigin) count++;
+                return count;
+            }
+        }
         public int ActiveIncidentCount => active.Count;
         public IEnumerable<BuildingIncident> ActiveIncidents => active.Values;
 
@@ -379,7 +397,7 @@ namespace Bushfire.Sim
             if (!b.CanIgnite) return true;
             if (wildfireIncident < 0 || !active.ContainsKey(wildfireIncident))
                 wildfireIncident = OpenIncident(b, fromWildfire: true).Id;
-            Ignite(b, active[wildfireIncident]);
+            Ignite(b, active[wildfireIncident], randomOrigin: false);
             WildfireIgnitions++;
             return true;
         }
@@ -388,7 +406,7 @@ namespace Bushfire.Sim
         public bool IgniteForTest(Building building)
         {
             if (building == null || !building.CanIgnite) return false;
-            Ignite(building, OpenIncident(building, fromWildfire: false));
+            Ignite(building, OpenIncident(building, fromWildfire: false), randomOrigin: true);
             return true;
         }
 
@@ -423,8 +441,9 @@ namespace Bushfire.Sim
             return CityLayout.ZoneName(city.ZoneAt(Mathf.FloorToInt(c.x), Mathf.FloorToInt(c.y)));
         }
 
-        private void Ignite(Building building, BuildingIncident incident)
+        private void Ignite(Building building, BuildingIncident incident, bool randomOrigin)
         {
+            building.RandomOrigin = randomOrigin;
             building.State = BuildingState.Burning;
             building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
             building.MinutesAtFull = 0f;
@@ -506,7 +525,7 @@ namespace Bushfire.Sim
                 Building first = PickFirstFire();
                 if (first != null)
                 {
-                    Ignite(first, OpenIncident(first, fromWildfire: false));
+                    Ignite(first, OpenIncident(first, fromWildfire: false), randomOrigin: true);
                     RandomIgnitions++;
                     NoteRandomIgnitionBlock(first);
                     NoteRandomIgnitionTime();
@@ -514,18 +533,18 @@ namespace Bushfire.Sim
             }
 
             // 무작위 발화(2026-12-17 · 「쉴 새 없이」) — 평균 간격(여름 20초 · 겨울 40초, 1배속 실제 초)에 맞춘 다음 시각까지 기다렸다가 낸다.
-            // 동시에 타는 건물이 상한이면 시각이 지나도 보류했다가 자리가 나면 바로 낸다. 시각은 지난 발화에서 새로 뽑는다(보류한 시간은 안 갚는다).
+            // 무작위로 새로 나서 아직 타는 건물이 상한이면(번진 불은 안 센다 — 2026-12-18) 시각이 지나도 보류했다가 자리가 나면 바로 낸다. 시각은 지난 발화에서 새로 뽑는다(보류한 시간은 안 갚는다).
             if (RandomFiresEnabled)
             {
                 if (nextRandomDueMinutes < 0f) nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                 // 예정 시각이 지났고 · 동시 상한에 안 걸렸고 · 직전 발화와 최소 간격 · 분당 상한을 지킬 때만 낸다. 어느 하나에 막혀 보류됐다가 풀려도
                 // 한 번에 한 건이고 이 간격이 그대로 적용된다(2026-12-17 · 몰림 방지).
-                if (ElapsedGameMinutes >= nextRandomDueMinutes && burning.Count < config.BuildingFireMaxBurning && RandomIgnitionAllowedNow())
+                if (ElapsedGameMinutes >= nextRandomDueMinutes && RandomBurningCount < config.BuildingFireMaxBurning && RandomIgnitionAllowedNow())
                 {
                     Building pick = PickRandomBuilding();
                     if (pick != null)
                     {
-                        Ignite(pick, OpenIncident(pick, fromWildfire: false));
+                        Ignite(pick, OpenIncident(pick, fromWildfire: false), randomOrigin: true);
                         RandomIgnitions++;
                         NoteRandomIgnitionBlock(pick);
                         NoteRandomIgnitionTime();
@@ -568,7 +587,7 @@ namespace Bushfire.Sim
                     if (rng.NextDouble() >= chance) continue;
                     if (active.TryGetValue(b.Incident, out BuildingIncident incident))
                     {
-                        Ignite(other, incident);
+                        Ignite(other, incident, randomOrigin: false);
                         SpreadIgnitions++;
                     }
                 }

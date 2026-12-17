@@ -58,7 +58,7 @@ namespace Bushfire.Sim
         [SerializeField] private float buildingFireWinterIntervalSeconds = 40f;
         [Tooltip("간격은 평균 × (1 ± 이 값) 안에서 고르게 뽑는다(0이면 늘 평균 · 1이면 거의 0초부터 평균의 두 배까지). 임시 2026-12-17.")]
         [Range(0f, 1f)] [SerializeField] private float buildingFireIntervalJitter = .25f;
-        [Tooltip("동시에 타는 건물 상한. 이만큼 타고 있으면 새 무작위 발화를 보류했다가 자리가 나면 낸다(번짐은 이 상한과 무관). 임시 2026-12-17(12 → 8).")]
+        [Tooltip("동시 상한 — 무작위로 새로 나서(첫 불 포함) 아직 타는 건물만 센다. 이만큼이면 새 무작위 발화를 보류했다가 자리가 나면 낸다. 번져서 붙은 불은 세지도 막지도 않는다(2026-12-18). 임시 2026-12-17(12 → 8).")]
         [SerializeField] private int buildingFireMaxBurning = 8;
         [Tooltip("두 무작위 발화(첫 불 포함) 사이 최소 간격(1배속 실제 초). 보류됐던 발화가 풀릴 때도 이 간격을 지킨다. 임시 2026-12-17.")]
         [SerializeField] private float buildingFireMinGapSeconds = 8f;

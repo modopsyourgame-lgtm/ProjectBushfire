@@ -203,6 +203,7 @@ namespace Bushfire.Sim
                 b.MinutesAtFull = 0f;
                 b.Incident = -1;
                 b.LastLineDropSimTime = float.NegativeInfinity;
+                b.RandomOrigin = false;
             }
             burning.Clear();
             active.Clear();
@@ -248,6 +249,7 @@ namespace Bushfire.Sim
                 b.Intensity = record.intensity;
                 b.MinutesAtFull = record.minutesAtFull;
                 b.Incident = record.incident;
+                b.RandomOrigin = b.IsBurning && active.TryGetValue(b.Incident, out BuildingIncident owner) && !owner.FromWildfire && owner.Origin == b.Id;
                 if (b.IsBurning) InsertSorted(burning, b.Id);
             }
         }
