@@ -1,0 +1,134 @@
+using System.Collections.Generic;
+using Bushfire.Sim;
+using UnityEngine;
+
+namespace Bushfire.Units
+{
+    /// <summary>정차 자리 하나 — 도로 칸 · 그 칸 안의 점(연석 쪽) · 목표에 물이 닿는가(2026-12-17 · 소방차가 불에 더 가까이 · 겹치지 않게).</summary>
+    public readonly struct ParkSpot
+    {
+        public readonly Vector2Int Cell;
+        public readonly Vector2 Point;
+        public readonly bool InRange;
+
+        public ParkSpot(Vector2Int cell, Vector2 point, bool inRange)
+        {
+            Cell = cell;
+            Point = point;
+            InRange = inRange;
+        }
+    }
+
+    /// <summary>
+    /// 소방차 정차 자리 계획(도시 지도 · 2026-12-17). 목표는 건물이면 그 바닥 사각형, 아니면 한 점(불 · 땅 · 찍은 점).
+    ///   · 후보 = 도로 칸마다 연석 쪽 점들(가장자리에서 cityCurbInsetCells 안쪽 3×3 + 목표에 가장 가까운 점). 길 가운데 줄 · 교차로는 뺀다.
+    ///   · 이미 서 있거나 가는 다른 소방차와 정차 간격(차 길이 9m + 여유 2m = 11m) 이상 떨어진 점만 쓴다 — 그 면이 다 차면 다음으로 가까운 점
+    ///     (그 건물에 붙은 다른 도로 · 도로 건너편 연석).
+    ///   · 사거리(reach) 안이고 다른 건물이 안 가로막는 점이 먼저, 없으면 목표에 가장 가까운 자리(InRange 거짓).
+    /// 한꺼번에 여러 대를 보낼 때(<see cref="UnitManager.AllocateParkSpots"/>)와 스스로 불을 쫓는 차(FireTruck.DriveToStand)가 같은 규칙을 쓴다.
+    /// </summary>
+    public static class ParkSpotPlanner
+    {
+        public struct Candidate
+        {
+            public Vector2Int Cell;
+            public Vector2 Point;
+            public float Distance;     // 목표까지(칸) — 정렬 기준
+            public int Tier;           // 0 = 접근 거리(15m) 안 · 1 = 사거리 안 · 2 = 사거리 밖
+            public bool InRange;
+        }
+
+        /// <summary>목표 둘레의 정차 후보 점들. building이 있으면 건물이 목표, 아니면 aimPoint 한 점. reach가 무한대면 닿음을 안 따진다(그냥 이동).</summary>
+        public static List<Candidate> Candidates(FireGrid grid, SimConfig config, Building building, Vector2 aimPoint, float approach, float reach)
+        {
+            float inset = config.CityCurbInsetCells;
+            bool finiteReach = !float.IsInfinity(reach);
+            RectInt rect = building != null ? building.Footprint : new RectInt(Mathf.FloorToInt(aimPoint.x), Mathf.FloorToInt(aimPoint.y), 1, 1);
+            var list = new List<Candidate>();
+            int box = (finiteReach ? Mathf.CeilToInt(reach) : 3) + 2;
+            for (int pass = 0; pass < 2 && list.Count == 0; pass++, box = 40)
+                for (int y = rect.yMin - box; y < rect.yMax + box; y++)
+                    for (int x = rect.xMin - box; x < rect.xMax + box; x++)
+                    {
+                        if (!grid.VehicleCanStandAt(x, y)) continue;
+                        var cell = new Vector2Int(x, y);
+                        Add(cell, grid.StandPointIn(cell, rect, building == null, inset, aimPoint));
+                        for (int v = 0; v < 3; v++)
+                            for (int u = 0; u < 3; u++)
+                                Add(cell, new Vector2(x + (u == 0 ? inset : u == 1 ? .5f : 1f - inset), y + (v == 0 ? inset : v == 1 ? .5f : 1f - inset)));
+                    }
+            return list;
+
+            void Add(Vector2Int cell, Vector2 p)
+            {
+                if (!CurbSide(grid, cell, p)) return;   // 달리는 차선(길 가운데)이나 교차로는 정차 자리가 아니다 — 지나가는 차를 안 막게
+                float d = building != null ? BuildingFires.DistanceTo(building, p) : Vector2.Distance(p, aimPoint);
+                bool inRange = !finiteReach || (d <= reach + 1e-4f &&
+                    grid.SightClear(p, building != null ? FireGrid.NearestPointOn(rect, p) : aimPoint,
+                        building ?? grid.Buildings?.AtCell(Mathf.FloorToInt(aimPoint.x), Mathf.FloorToInt(aimPoint.y))));
+                int tier = !finiteReach ? 0 : approach > 0f && d <= approach + 1e-4f && inRange ? 0 : inRange ? 1 : 2;
+                list.Add(new Candidate { Cell = cell, Point = p, Distance = d, Tier = tier, InRange = inRange });
+            }
+        }
+
+        /// <summary>taken의 어느 점과도 정차 간격 이상 떨어졌나.</summary>
+        public static bool IsFree(Vector2 p, IList<Vector2> taken, float spacing)
+        {
+            foreach (Vector2 t in taken)
+                if (Vector2.Distance(t, p) < spacing - 1e-3f) return false;
+            return true;
+        }
+
+        /// <summary>후보 중 가장 좋은 빈 자리 — 접근/사거리 구간 → 목표까지 거리 구간(buildingTarget이면 2.5m · 아니면 1m) → from에 가까움 순서. 없으면 거짓.</summary>
+        public static bool TryPick(IList<Candidate> candidates, IList<Vector2> taken, Vector2 from, float spacing, bool buildingTarget, out Candidate best)
+        {
+            float bucketSize = buildingTarget ? .125f : .05f;
+            best = default;
+            bool found = false;
+            float bestTravel = float.MaxValue;
+            foreach (Candidate c in candidates)
+            {
+                if (!IsFree(c.Point, taken, spacing)) continue;
+                float travel = (c.Point - from).sqrMagnitude;
+                if (found)
+                {
+                    if (c.Tier != best.Tier) { if (c.Tier > best.Tier) continue; }
+                    else
+                    {
+                        int bc = Mathf.FloorToInt(c.Distance / bucketSize), bb = Mathf.FloorToInt(best.Distance / bucketSize);
+                        if (bc > bb || (bc == bb && travel >= bestTravel)) continue;
+                    }
+                }
+                best = c;
+                bestTravel = travel;
+                found = true;
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// 도로 칸 안의 점 p가 길가(연석 쪽)인가 — 길의 가운데 줄에서 0.3칸 이상 떨어진 점만 정차 자리로 쓴다. 가운데 줄 = 길 방향을 따라 이어진 도로 띠의 가운데
+        /// (폭 1칸이면 칸 중심선, 폭 2칸이면 두 칸의 경계). 두 방향 다 3칸 넘게 이어진 칸(교차로)은 안 쓴다.
+        /// </summary>
+        public static bool CurbSide(FireGrid grid, Vector2Int cell, Vector2 p)
+        {
+            int Span(int dx, int dy, out int lo)
+            {
+                int forward = 0, back = 0;
+                while (forward < 12 && grid.VehicleCanStandAt(cell.x + dx * (forward + 1), cell.y + dy * (forward + 1))) forward++;
+                while (back < 12 && grid.VehicleCanStandAt(cell.x - dx * (back + 1), cell.y - dy * (back + 1))) back++;
+                lo = back;
+                return forward + back + 1;
+            }
+            int horizontalSpan = Span(1, 0, out int leftOf), verticalSpan = Span(0, 1, out int below);
+            if (horizontalSpan >= 3 && verticalSpan >= 3) return false;   // 교차로 · 모퉁이
+            if (horizontalSpan >= verticalSpan)   // 가로로 뻗은 길 — 띠는 세로로 verticalSpan칸
+            {
+                float centre = cell.y - below + verticalSpan * .5f;
+                return Mathf.Abs(p.y - centre) >= .3f;
+            }
+            float centreX = cell.x - leftOf + horizontalSpan * .5f;
+            return Mathf.Abs(p.x - centreX) >= .3f;
+        }
+    }
+}

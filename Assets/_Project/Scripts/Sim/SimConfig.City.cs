@@ -121,7 +121,7 @@ namespace Bushfire.Sim
         [SerializeField] private float cityLaneOffsetCells = .25f;
         [Tooltip("도시 지도에서 소화전 급수로 읽는 클릭 반경(칸) — 표시(작은 파란 점)를 찍어야 급수. 그 밖은 정확한 지점 이동.")]
         [SerializeField] private float cityHydrantClickRadiusCells = .75f;
-        [Tooltip("건물을 찍어 여러 대를 보내면 그 건물 둘레 도로 지점끼리 이만큼(칸) 떨어져 선다 — 1이면 서로 다른 칸.")]
+        [Tooltip("(2026-12-17부터 안 쓴다 — 정차 간격은 cityTruckLengthMeters + cityTruckParkGapMeters. 애셋 직렬화가 흔들리지 않게 필드만 남겼다.)")]
         [SerializeField] private float buildingStandSpacingCells = 1f;
 
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
@@ -219,6 +219,9 @@ namespace Bushfire.Sim
         public float CityTruckApproachFireCells => Mathf.Max(.1f, cityTruckApproachFireCells);
         /// <summary>정차한 소방차 중심 사이 최소 거리(칸) = (길이 + 여유) ÷ 칸 20m.</summary>
         public float CityTruckParkSpacingCells => Mathf.Max(.1f, (cityTruckLengthMeters + cityTruckParkGapMeters) / 20f);
+        /// <summary>소방차 몸 길이(칸) · 폭(칸 · 2.5m). 정차 · 이동 중 겹침 판정의 경계 상자.</summary>
+        public float CityTruckLengthCells => Mathf.Max(.05f, cityTruckLengthMeters / 20f);
+        public const float CityTruckWidthCells = 2.5f / 20f;
         public float CityCurbInsetCells => Mathf.Clamp(cityCurbInsetCells, 0f, .4f);
         public float CityTruckFollowBrakeCells => Mathf.Max(.2f, cityTruckFollowBrakeCells);
         public float FirstBuildingFireGameMinutes => Mathf.Max(0f, firstBuildingFireGameMinutes);

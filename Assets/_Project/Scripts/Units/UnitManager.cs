@@ -8,7 +8,7 @@ namespace Bushfire.Units
     /// 유닛과 급수 지점의 소유자. 선택 상태와 명령 해석을 담당한다.
     /// 렌더링·입력 장치를 모른다 — 격자 좌표만 다룬다.
     /// </summary>
-    public class UnitManager
+    public partial class UnitManager
     {
         private readonly SimConfig config;
         private readonly Game.PlayerProfile profile;
@@ -779,8 +779,21 @@ namespace Bushfire.Units
                 point != null ? null : SpreadTargets(grid, cell);
 
             // 도시 지도에서 건물을 찍었다(2026-12-14) — 소방차는 그 건물을 대상으로: 그 건물에 물이 닿는 도로 지점에 한 대씩 나눠 선다.
-            Dictionary<FireTruck, (Vector2Int stand, bool inRange)> buildingStands =
-                clickedBuilding != null ? AssignBuildingStands(grid, clickedBuilding) : null;
+            // 2026-12-17 — 그 건물에 가장 가까운 도로 가장자리(연석) 점에 차 간격(차 길이 + 여유)을 두고 나란히 선다. 도착한 뒤에만 뿌린다.
+            Dictionary<FireTruck, ParkSpot> buildingSpots = clickedBuilding != null
+                ? AllocateParkSpots(grid, SelectedTrucks(), clickedBuilding, default, 0f, grid.SprayRangeCells(config), null) : null;
+
+            // 도시 지도에서 땅(건물 아닌 곳)을 찍었다(2026-12-17) — 찍은 점(불이면 15m 안)까지 가서 겹치지 않게 선다. 여러 대면 각자 다른 자리.
+            bool groundFire = grid.CityControls && IsOnFire(grid, cell);
+            Dictionary<FireTruck, ParkSpot> groundSpots = null;
+            if (grid.CityControls && useRoads && point == null && clickedBuilding == null && !ClickedOtherGarage(cell))
+            {
+                Vector2 aimPoint = groundFire ? new Vector2(cell.x + .5f, cell.y + .5f) : exact ?? new Vector2(cell.x + .5f, cell.y + .5f);
+                groundSpots = AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint,
+                    groundFire ? config.CityTruckApproachFireCells : 0f,
+                    groundFire ? grid.SprayRangeCells(config) : float.PositiveInfinity,
+                    groundFire ? null : aimPoint);
+            }
 
             var messages = new List<string>();
 
@@ -798,8 +811,13 @@ namespace Bushfire.Units
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 
-                    case FireTruck truck when buildingStands != null && buildingStands.TryGetValue(truck, out var stand):
-                        messages.Add(OrderTruckToBuilding(grid, truck, clickedBuilding, stand.stand, stand.inRange));
+                    case FireTruck truck when buildingSpots != null && buildingSpots.TryGetValue(truck, out ParkSpot buildingSpot):
+                        messages.Add(OrderTruckToBuilding(grid, truck, clickedBuilding, buildingSpot));
+                        dispatchedTruck = true;
+                        break;
+
+                    case FireTruck truck when groundSpots != null && groundSpots.TryGetValue(truck, out ParkSpot groundSpot):
+                        messages.Add(OrderTruckToSpot(grid, truck, cell, groundSpot, groundFire));
                         dispatchedTruck = true;
                         break;
 
@@ -924,93 +942,41 @@ namespace Bushfire.Units
         }
 
         /// <summary>
-        /// 건물을 찍은 소방차들의 설 자리(2026-12-14) — 그 건물에 사거리 · 시야가 닿는 도로 지점 중, 건물에 가까운 차부터 자기에게 가장 가까운 곳을
-        /// 고른다. 이미 고른 자리와 <see cref="SimConfig.BuildingStandSpacingCells"/>칸 이상 떨어져야 한다(겹치지 않게). 닿는 자리가 모자라면
-        /// 그 차는 건물에 가장 가까운 (안 겹치는) 도로 칸에 서고 inRange가 거짓이다(「도로에서 물이 닿지 않아요」).
+        /// 건물을 찍은 소방차들의 설 자리(2026-12-14 → 2026-12-17) — 새 배분(<see cref="AllocateParkSpots"/>)의 칸만 돌려주는 옛 모양. 검사 · 실행기용.
         /// </summary>
         public Dictionary<FireTruck, (Vector2Int stand, bool inRange)> AssignBuildingStands(FireGrid grid, Building building)
         {
-            var movers = new List<FireTruck>();
-            foreach (Unit unit in selected)
-                if (unit is FireTruck { Lost: false } truck) movers.Add(truck);
             var result = new Dictionary<FireTruck, (Vector2Int, bool)>();
-            if (movers.Count == 0) return result;
-
-            float range = grid.SprayRangeCells(config);
-            float spacing = config.BuildingStandSpacingCells;
-            RectInt f = building.Footprint;
-            var reach = new List<Vector2Int>();
-            var near = new List<(Vector2Int cell, float distance)>();
-            int box = Mathf.CeilToInt(range) + 1;
-            for (int y = f.yMin - box; y < f.yMax + box; y++)
-                for (int x = f.xMin - box; x < f.xMax + box; x++)
-                {
-                    if (!grid.VehicleCanStandAt(x, y)) continue;
-                    if (grid.ReachesBuilding(new Vector2(x + .5f, y + .5f), building, range)) reach.Add(new Vector2Int(x, y));
-                }
-            movers.Sort((a, b) => BuildingFires.DistanceTo(building, a.Position).CompareTo(BuildingFires.DistanceTo(building, b.Position)));
-            var taken = new List<Vector2Int>();
-            bool Free(Vector2Int c)
-            {
-                foreach (Vector2Int t in taken)
-                    if (t == c || Vector2.Distance(t, c) < spacing - 1e-4f) return false;
-                return true;
-            }
-            foreach (FireTruck truck in movers)
-            {
-                Vector2Int best = default;
-                float bestD = float.MaxValue;
-                bool found = false;
-                foreach (Vector2Int c in reach)
-                {
-                    if (!Free(c)) continue;
-                    float d = (new Vector2(c.x + .5f, c.y + .5f) - truck.Position).sqrMagnitude;
-                    if (d >= bestD) continue;
-                    bestD = d;
-                    best = c;
-                    found = true;
-                }
-                if (found)
-                {
-                    taken.Add(best);
-                    result[truck] = (best, true);
-                    continue;
-                }
-                // 닿는 자리가 없다(또는 다 찼다) — 건물에 가장 가까운 안 겹치는 도로 칸.
-                if (near.Count == 0)
-                {
-                    for (int ring = box; ring <= 40 && near.Count < 8; ring += 2)
-                    {
-                        near.Clear();
-                        for (int y = f.yMin - ring; y < f.yMax + ring; y++)
-                            for (int x = f.xMin - ring; x < f.xMax + ring; x++)
-                                if (grid.VehicleCanStandAt(x, y))
-                                    near.Add((new Vector2Int(x, y), BuildingFires.DistanceTo(building, new Vector2(x + .5f, y + .5f))));
-                    }
-                    near.Sort((a, b) => a.distance.CompareTo(b.distance));
-                }
-                foreach (var (c, _) in near)
-                {
-                    if (!Free(c)) continue;
-                    best = c;
-                    found = true;
-                    break;
-                }
-                if (!found) best = Vector2Int.FloorToInt(truck.Position);
-                taken.Add(best);
-                result[truck] = (best, false);
-            }
+            foreach (var pair in AssignBuildingSpots(grid, building)) result[pair.Key] = (pair.Value.Cell, pair.Value.InRange);
             return result;
         }
 
-        private string OrderTruckToBuilding(FireGrid grid, FireTruck truck, Building building, Vector2Int stand, bool inRange)
+        private bool ClickedOtherGarage(Vector2Int cell)
         {
-            truck.OrderToBuilding(building, stand, Route(grid, truck.RouteStart, stand, true), !inRange);
+            for (int i = 1; i < stations.Count; i++)
+                if (stations[i] is { HasGarageAccess: true } garage && garage.GarageFootprint.Contains(cell)) return true;
+            return false;
+        }
+
+        private string OrderTruckToBuilding(FireGrid grid, FireTruck truck, Building building, ParkSpot spot)
+        {
+            truck.OrderToBuildingPoint(building, spot.Cell, spot.Point, Route(grid, truck.RouteStart, spot.Cell, true), !spot.InRange);
             Vector2Int at = building.Footprint.position;
-            if (!inRange) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로 칸({stand.x},{stand.y})에서 멈춥니다";
+            if (!spot.InRange) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로({spot.Point.x:F1},{spot.Point.y:F1})에서 멈춥니다";
             return building.IsBurning
-                ? $"{truck.Name}: 불난 건물({at.x},{at.y}) 앞 도로({stand.x},{stand.y})로 — 도착하면 자동 살수 [세기 {building.Intensity:F0}]"
-                : $"{truck.Name}: 건물({at.x},{at.y}) 앞 도로({stand.x},{stand.y})로 이동";
+                ? $"{truck.Name}: 불난 건물({at.x},{at.y}) 앞 연석({spot.Point.x:F1},{spot.Point.y:F1})으로 — 도착하면 자동 살수 [세기 {building.Intensity:F0}]"
+                : $"{truck.Name}: 건물({at.x},{at.y}) 앞 연석({spot.Point.x:F1},{spot.Point.y:F1})으로 이동";
+        }
+
+        /// <summary>도시 지도에서 땅을 찍은 이동(2026-12-17) — 정해진 점에 정확히 선다. 불이면 15m 안까지 다가가 도착한 뒤 자동 살수.</summary>
+        private string OrderTruckToSpot(FireGrid grid, FireTruck truck, Vector2Int cell, ParkSpot spot, bool onFire)
+        {
+            truck.OrderMovePoint(spot.Cell, spot.Point, Route(grid, truck.RouteStart, spot.Cell, true), .05f);
+            if (!onFire) return $"{truck.Name}: ({spot.Point.x:F1},{spot.Point.y:F1})로 이동";
+            if (!spot.InRange) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로({spot.Point.x:F1},{spot.Point.y:F1})에서 멈춥니다";
+            FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
+            return $"{truck.Name}: ({cell.x},{cell.y}) 15m 안까지 — 도착 후 자동 살수 " +
+                   $"[{FireIntensityNames.Of(grade)}, 한 단계 {config.SuppressionWaterFor(grade):N0}L · 끄는 데 {grid.RemainingWaterLitresAt(cell.x, cell.y):N0}L]";
         }
 
         /// <summary>
@@ -1505,6 +1471,8 @@ namespace Bushfire.Units
                                           station != 0 && home.HasGarageAccess ? home : null,
                                           stationStorage ? home : null);
                 trucks.Add(truck);
+                truck.Peers = trucks;
+                truck.PeerIndex = trucks.Count - 1;
                 units.Add(truck);
             }
 
