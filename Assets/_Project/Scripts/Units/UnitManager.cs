@@ -1470,6 +1470,7 @@ namespace Bushfire.Units
                 var truck = new FireTruck(position, config, rng, waterPoints, pathfinder, profile,
                                           station != 0 && home.HasGarageAccess ? home : null,
                                           stationStorage ? home : null);
+                truck.MakeNameUnique(trucks);   // 호출부호는 무작위로 뽑으므로 겹칠 수 있다 — 겹치면 다음 빈 번호로(2026-12-17)
                 trucks.Add(truck);
                 truck.Peers = trucks;
                 truck.PeerIndex = trucks.Count - 1;

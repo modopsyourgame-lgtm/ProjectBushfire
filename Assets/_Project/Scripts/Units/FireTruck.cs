@@ -331,6 +331,21 @@ namespace Bushfire.Units
             garageParking = startPosition;
         }
 
+        /// <summary>
+        /// 다른 소방차와 호출부호(「Tanker 번호」)가 겹치면 아직 안 쓰는 가장 작은 번호로 바꾼다. 이름은 저장하지 않고 시드로 다시 뽑으므로
+        /// 새 게임 · 구매 · 불러오기 모두 이 길을 지나 겹침이 안 생긴다(2026-12-17).
+        /// </summary>
+        internal void MakeNameUnique(IReadOnlyList<FireTruck> others)
+        {
+            bool Taken(string name) { foreach (FireTruck other in others) if (other != this && other.Name == name) return true; return false; }
+            if (!Taken(Name)) return;
+            for (int number = 1; ; number++)
+            {
+                string candidate = $"Tanker {number}";
+                if (!Taken(candidate)) { Name = candidate; return; }
+            }
+        }
+
         /// <summary>벤치 전용. 생존 시간을 통제된 조건에서 재기 위해 위치를 강제한다.</summary>
         public void TeleportForTest(Vector2 position) => Position = position;
 
@@ -363,6 +378,13 @@ namespace Bushfire.Units
 
         /// <summary>벤치 전용. 탱크를 가득 채운다.</summary>
         public void RefillForTest() => Water = WaterCapacity;
+
+        /// <summary>검사 전용 — 물 양과 활동 표시를 강제한다(카드 글자 검사).</summary>
+        public void SetStateForTest(float water, TruckActivity activity)
+        {
+            Water = Mathf.Clamp(water, 0f, WaterCapacity);
+            Activity = activity;
+        }
 
         /// <summary>벤치 전용. 물이 없을 때의 생존 시간을 재기 위해 탱크를 비운다.</summary>
         public void DrainForTest() => Water = 0f;
