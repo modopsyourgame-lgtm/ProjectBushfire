@@ -16,7 +16,7 @@ namespace Bushfire
         // 2026-12-12 플레이 확인 「하단 인터페이스가 너무 작다」 — 카드 120×104 → 156×132 · 탭 30 → 40 · 명령 칸 320 → 400 · 명령 버튼 최대 52 → 64.
         private const float UiBarPad = 8f, UiCardWidth = 156f, UiCardHeight = 132f, UiCardGap = 8f, UiTabHeight = 40f;
         private const float UiCommandWidth = 400f, UiAcquireWidth = 128f, UiManageWidth = 112f;
-        private const int UiCardNameFont = 18, UiCardStateFont = 15, UiTabFont = 16, UiCommandNameFont = 17, UiCommandKeyFont = 13, UiCommandTitleFont = 15;
+        private const int UiCardWarningFont = 12, UiCardNameFont = 18, UiCardStateFont = 15, UiTabFont = 16, UiCommandNameFont = 17, UiCommandKeyFont = 13, UiCommandTitleFont = 15;
         private const float UiCardGauge = 10f, UiCommandButtonMax = 64f;
 
         private float uiCardScroll, uiTabScroll;
@@ -117,15 +117,7 @@ namespace Bushfire
             switch (unit)
             {
                 case FireTruck truck:
-                    if (LowWater(truck)) return ("물 부족", UiYellow);
-                    return truck.Activity switch
-                    {
-                        TruckActivity.Suppressing or TruckActivity.Slowing => ("작업 중", UiBlue),
-                        TruckActivity.Moving => ("이동 중", UiBlue),
-                        TruckActivity.Refilling => ("급수 중", UiBlue),
-                        TruckActivity.Evacuating => ("이탈 중", UiYellow),
-                        _ => ("대기", UiMuted),
-                    };
+                    return TruckStatus(truck);
                 case Aircraft aircraft:
                     if (aircraft.AtBase && aircraft.Activity == AircraftActivity.Idle) return ("대기", UiMuted);
                     return aircraft.Activity switch
@@ -143,6 +135,32 @@ namespace Bushfire
                     return unit.HasOrderTarget ? ("이동 중", UiBlue) : ("대기", UiMuted);
             }
         }
+
+        /// <summary>
+        /// 소방차 카드의 물 상태(2026-12-17) — 물이 20% 이하면 막대가 주황 + 「물 부족」, 0이면 빨강 + 「물 없음」. 할 일(상태 줄)과 따로다.
+        /// 소실한 차는 물 표시가 없다. 반환: 막대 색 · 막대 옆 글자(없으면 null).
+        /// </summary>
+        public static (Color bar, string warning, Color warningColor) TruckWaterDisplay(FireTruck truck)
+        {
+            if (truck == null || truck.Lost || truck.WaterCapacity <= 0f) return (UiBlue, null, UiMuted);
+            if (truck.Water <= .5f) return (UiRed, "물 없음", UiRed);
+            if (truck.Water <= truck.WaterCapacity * UiLowWaterFraction) return (UiOrange, "물 부족", UiOrange);
+            return (UiBlue, null, UiMuted);
+        }
+
+        /// <summary>소방차 카드 상태 줄 — 할 일만(출동 중 · 작업 중 · 복귀 중 · 충전 중 · 대기). 물 상태는 <see cref="TruckWaterDisplay"/>가 따로 맡는다(2026-12-17).</summary>
+        public static (string text, Color color) TruckStatus(FireTruck truck) => truck.Activity switch
+        {
+            TruckActivity.Suppressing or TruckActivity.Slowing => ("작업 중", UiBlue),
+            TruckActivity.Moving => ("출동 중", UiBlue),
+            TruckActivity.Returning => ("복귀 중", UiBlue),
+            TruckActivity.Refilling => ("충전 중", UiBlue),
+            TruckActivity.Evacuating => ("이탈 중", UiYellow),
+            _ => ("대기", UiMuted),
+        };
+
+        /// <summary>카드가 보여 주는 글자(검사용) — 상태 줄 글자와 물 막대 옆 글자(없으면 null).</summary>
+        public static (string status, string waterWarning) TruckCardTexts(FireTruck truck) => (TruckStatus(truck).text, TruckWaterDisplay(truck).warning);
 
         private void DrawUiBottom()
         {
@@ -342,7 +360,10 @@ namespace Bushfire
             {
                 float amount = unit is FireTruck t ? t.Water : ((Aircraft)unit).Load;
                 float capacity = unit is FireTruck t2 ? t2.WaterCapacity : ((Aircraft)unit).Capacity;
-                UiBar(new Rect(card.x + 8f, card.y + 52f, card.width - 16f, UiCardGauge), capacity > 0f ? amount / capacity : 0f, UiBlue);
+                (Color barColor, string warning, Color warningColor) water = unit is FireTruck waterTruck ? TruckWaterDisplay(waterTruck) : (UiBlue, null, UiMuted);
+                float barWidth = card.width - 16f - (water.warning != null ? 50f : 0f);   // 경고 글자가 있으면 막대를 줄여 그 옆에 둔다
+                UiBar(new Rect(card.x + 8f, card.y + 52f, barWidth, UiCardGauge), capacity > 0f ? amount / capacity : 0f, water.barColor);
+                if (water.warning != null) UiLabel(new Rect(card.x + 8f + barWidth + 2f, card.y + 47f, 46f, 20f), water.warning, water.warningColor, UiCardWarningFont);
                 UiLabel(new Rect(card.x + 6f, card.y + 65f, card.width - 12f, 24f), $"물 {amount:N0}/{capacity:N0}L", UiMuted, UiCardStateFont);
             }
             else if (live)

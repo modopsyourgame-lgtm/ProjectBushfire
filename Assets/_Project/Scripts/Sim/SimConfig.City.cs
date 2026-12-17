@@ -57,9 +57,13 @@ namespace Bushfire.Sim
         [Tooltip("겨울에는 평균 이만큼(1배속 실제 초)마다(겨울에도 도시 불은 남는다). 임시 2026-12-17.")]
         [SerializeField] private float buildingFireWinterIntervalSeconds = 40f;
         [Tooltip("간격은 평균 × (1 ± 이 값) 안에서 고르게 뽑는다(0이면 늘 평균 · 1이면 거의 0초부터 평균의 두 배까지). 임시 2026-12-17.")]
-        [Range(0f, 1f)] [SerializeField] private float buildingFireIntervalJitter = .5f;
-        [Tooltip("동시에 타는 건물 상한. 이만큼 타고 있으면 새 무작위 발화를 보류했다가 자리가 나면 바로 낸다(번짐은 이 상한과 무관). 임시 2026-12-17.")]
-        [SerializeField] private int buildingFireMaxBurning = 12;
+        [Range(0f, 1f)] [SerializeField] private float buildingFireIntervalJitter = .25f;
+        [Tooltip("동시에 타는 건물 상한. 이만큼 타고 있으면 새 무작위 발화를 보류했다가 자리가 나면 낸다(번짐은 이 상한과 무관). 임시 2026-12-17(12 → 8).")]
+        [SerializeField] private int buildingFireMaxBurning = 8;
+        [Tooltip("두 무작위 발화(첫 불 포함) 사이 최소 간격(1배속 실제 초). 보류됐던 발화가 풀릴 때도 이 간격을 지킨다. 임시 2026-12-17.")]
+        [SerializeField] private float buildingFireMinGapSeconds = 8f;
+        [Tooltip("어느 1분(1배속 실제 60초) 안에도 무작위 발화는 이 건수까지만. 임시 2026-12-17.")]
+        [SerializeField] private int buildingFireMaxPerMinute = 3;
         [Tooltip("새 무작위 발화는 직전 이만큼(건)의 발화와 다른 블록(도로로 둘러싸인 구역)에서 고른다. 임시 2026-12-17.")]
         [SerializeField] private int buildingFireAvoidRecentBlocks = 3;
         [Tooltip("소방차가 땅(건물 아닌 곳)의 불에서 물을 뿌리기 시작하는 불까지의 거리(칸) — 15m = 0.75칸. 임시 2026-12-17.")]
@@ -71,6 +75,8 @@ namespace Bushfire.Sim
         [SerializeField] private float cityCurbInsetCells = .1f;
         [Tooltip("움직이는 소방차가 앞차(중심 사이 정차 간격)와 이만큼(칸) 안으로 다가오면 서서히 속도를 줄인다. 임시 2026-12-17.")]
         [SerializeField] private float cityTruckFollowBrakeCells = 2f;
+        [Tooltip("맡은 불이 꺼진 소방차가 다음 불을 찾는 반경(미터 · 자기 위치 기준). 안에 타는 건물이 있으면 가장 가까운 불로 자동 이동하고, 없으면 기지로 복귀한다. 임시 2026-12-17 (150m).")]
+        [SerializeField] private float cityTruckNextFireRadiusMeters = 150f;
         [Tooltip("새 게임의 첫 건물 불이 붙는 게임 분(튜토리얼이 이 불로 시작한다).")]
         [SerializeField] private float firstBuildingFireGameMinutes = 2f;
         [Tooltip("새 게임의 첫 건물 불을 고르는 거리(본부에서 셀) — 가깝고 낮은 건물.")]
@@ -91,7 +97,7 @@ namespace Bushfire.Sim
         [Tooltip("소화전 급수 속도 배율(급수 지점 대비).")]
         [SerializeField] private float hydrantRefillMultiplier = 1.5f;
         [Tooltip("끈 건물 한 채의 점수.")]
-        [SerializeField] private float buildingExtinguishPoints = 300f;
+        [SerializeField] private float buildingExtinguishPoints = 255f;
         [Tooltip("무너진 건물 한 채의 감점.")]
         [SerializeField] private float buildingCollapsePenalty = 500f;
 
@@ -215,6 +221,8 @@ namespace Bushfire.Sim
         public float BuildingFireWinterIntervalSeconds => buildingFireWinterIntervalSeconds;
         public float BuildingFireIntervalJitter => Mathf.Clamp01(buildingFireIntervalJitter);
         public int BuildingFireMaxBurning => Mathf.Max(1, buildingFireMaxBurning);
+        public float BuildingFireMinGapSeconds => Mathf.Max(0f, buildingFireMinGapSeconds);
+        public int BuildingFireMaxPerMinute => Mathf.Max(1, buildingFireMaxPerMinute);
         public int BuildingFireAvoidRecentBlocks => Mathf.Clamp(buildingFireAvoidRecentBlocks, 0, 8);
         public float CityTruckApproachFireCells => Mathf.Max(.1f, cityTruckApproachFireCells);
         /// <summary>정차한 소방차 중심 사이 최소 거리(칸) = (길이 + 여유) ÷ 칸 20m.</summary>
@@ -223,6 +231,8 @@ namespace Bushfire.Sim
         public float CityTruckLengthCells => Mathf.Max(.05f, cityTruckLengthMeters / 20f);
         public const float CityTruckWidthCells = 2.5f / 20f;
         public float CityCurbInsetCells => Mathf.Clamp(cityCurbInsetCells, 0f, .4f);
+        public float CityTruckNextFireRadiusMeters => Mathf.Max(0f, cityTruckNextFireRadiusMeters);
+        public float CityTruckNextFireRadiusCells => CityTruckNextFireRadiusMeters / Mathf.Max(1f, CellSizeMeters);
         public float CityTruckFollowBrakeCells => Mathf.Max(.2f, cityTruckFollowBrakeCells);
         public float FirstBuildingFireGameMinutes => Mathf.Max(0f, firstBuildingFireGameMinutes);
         public float FirstBuildingFireMinCells => Mathf.Max(0f, firstBuildingFireMinCells);

@@ -2323,8 +2323,9 @@ namespace Bushfire
         {
             TruckActivity.Suppressing => "진화 중",
             TruckActivity.Slowing => "확산 억제 중",
-            TruckActivity.Moving => "이동 중",
-            TruckActivity.Refilling => "급수 중",
+            TruckActivity.Moving => "출동 중",
+            TruckActivity.Refilling => "충전 중",
+            TruckActivity.Returning => "복귀 중",
             _ => "대기",
         };
 

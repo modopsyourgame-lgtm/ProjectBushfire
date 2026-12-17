@@ -37,7 +37,7 @@ namespace Bushfire.EditorTools
         {
             bool ok = true;
             ok &= Expect(report, Mathf.Approximately(baseConfig.BuildingFireSummerIntervalSeconds, 20f) &&
-                Mathf.Approximately(baseConfig.BuildingFireWinterIntervalSeconds, 40f) && baseConfig.BuildingFireMaxBurning == 12 &&
+                Mathf.Approximately(baseConfig.BuildingFireWinterIntervalSeconds, 40f) && baseConfig.BuildingFireMaxBurning == 8 &&
                 baseConfig.BuildingFireAvoidRecentBlocks == 3,
                 $"값: 평균 여름 {baseConfig.BuildingFireSummerIntervalSeconds:G}초 · 겨울 {baseConfig.BuildingFireWinterIntervalSeconds:G}초에 1건(1배속 실제 시간 = " +
                 $"{baseConfig.BuildingFireMeanIntervalGameMinutes(true):F2} · {baseConfig.BuildingFireMeanIntervalGameMinutes(false):F2}게임분) · 동시 상한 {baseConfig.BuildingFireMaxBurning}채 · 직전 {baseConfig.BuildingFireAvoidRecentBlocks}건과 다른 블록");

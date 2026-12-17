@@ -102,6 +102,7 @@ namespace Bushfire.Sim
         // 불 빈도(2026-12-17) — 다음 무작위 발화 시각(달력과 무관한 게임분 · −1 = 아직 안 정함) · 직전 발화들의 블록 번호 · 건물별 블록 번호.
         private float nextRandomDueMinutes = -1f;
         private readonly List<int> recentBlocks = new();
+        private readonly List<float> recentIgnitionMinutes = new();   // 직전 무작위 발화 시각(게임분 · 분당 상한 건수까지)
         private int[] blockOfBuilding = Array.Empty<int>();
 
         public IReadOnlyList<Building> All => buildings;
@@ -121,6 +122,9 @@ namespace Bushfire.Sim
         public int TotalCollapsed { get; private set; }
         public int RandomIgnitions { get; private set; }
         public int SpreadIgnitions { get; private set; }
+
+        /// <summary>다음 무작위 발화 예정 시각(게임분 · 검사용).</summary>
+        public float NextRandomDueMinutes => nextRandomDueMinutes;
         public int WildfireIgnitions { get; private set; }
         public int VegetationIgnitions { get; private set; }
 
@@ -505,6 +509,7 @@ namespace Bushfire.Sim
                     Ignite(first, OpenIncident(first, fromWildfire: false));
                     RandomIgnitions++;
                     NoteRandomIgnitionBlock(first);
+                    NoteRandomIgnitionTime();
                 }
             }
 
@@ -513,7 +518,9 @@ namespace Bushfire.Sim
             if (RandomFiresEnabled)
             {
                 if (nextRandomDueMinutes < 0f) nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
-                if (ElapsedGameMinutes >= nextRandomDueMinutes && burning.Count < config.BuildingFireMaxBurning)
+                // 예정 시각이 지났고 · 동시 상한에 안 걸렸고 · 직전 발화와 최소 간격 · 분당 상한을 지킬 때만 낸다. 어느 하나에 막혀 보류됐다가 풀려도
+                // 한 번에 한 건이고 이 간격이 그대로 적용된다(2026-12-17 · 몰림 방지).
+                if (ElapsedGameMinutes >= nextRandomDueMinutes && burning.Count < config.BuildingFireMaxBurning && RandomIgnitionAllowedNow())
                 {
                     Building pick = PickRandomBuilding();
                     if (pick != null)
@@ -521,6 +528,7 @@ namespace Bushfire.Sim
                         Ignite(pick, OpenIncident(pick, fromWildfire: false));
                         RandomIgnitions++;
                         NoteRandomIgnitionBlock(pick);
+                        NoteRandomIgnitionTime();
                     }
                     nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                 }
@@ -581,12 +589,30 @@ namespace Bushfire.Sim
             }
         }
 
+        private float RealSecondsToGameMinutes(float seconds) => seconds * config.FireTimeScale * config.PlaybackRate / 60f;
+
+        /// <summary>최소 간격(8초)과 분당 상한(3건 · 60초)을 지키는 때인가.</summary>
+        private bool RandomIgnitionAllowedNow()
+        {
+            if (recentIgnitionMinutes.Count == 0) return true;
+            if (ElapsedGameMinutes < recentIgnitionMinutes[^1] + RealSecondsToGameMinutes(config.BuildingFireMinGapSeconds)) return false;
+            int cap = config.BuildingFireMaxPerMinute;
+            return recentIgnitionMinutes.Count < cap || ElapsedGameMinutes >= recentIgnitionMinutes[recentIgnitionMinutes.Count - cap] + RealSecondsToGameMinutes(60f);
+        }
+
+        private void NoteRandomIgnitionTime()
+        {
+            recentIgnitionMinutes.Add(ElapsedGameMinutes);
+            while (recentIgnitionMinutes.Count > Mathf.Max(1, config.BuildingFireMaxPerMinute)) recentIgnitionMinutes.RemoveAt(0);
+        }
+
         /// <summary>다음 무작위 발화까지의 게임분 — 평균 × (1 ± 흔들림) 안에서 고르게. 평균은 계절마다(1배속 실제 초 → 게임 분).</summary>
         private float DrawRandomInterval(bool summer)
         {
             float mean = config.BuildingFireMeanIntervalGameMinutes(summer);
             float jitter = config.BuildingFireIntervalJitter;
-            return mean * (1f + jitter * (2f * (float)rng.NextDouble() - 1f));
+            float drawn = mean * (1f + jitter * (2f * (float)rng.NextDouble() - 1f));
+            return Mathf.Max(drawn, RealSecondsToGameMinutes(config.BuildingFireMinGapSeconds));
         }
 
         /// <summary>

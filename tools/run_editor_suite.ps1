@@ -78,6 +78,10 @@ $checks = [ordered]@{
   # 불 빈도 · 소방차 거리 · 겹침(2026-12-17)
   pace_fires        = 'Bushfire.EditorTools.CityFireProbes.RunBuildingPace'
   pace_park         = 'Bushfire.EditorTools.CityFireProbes.RunTruckPark'
+  auto_clump        = 'Bushfire.EditorTools.CityFireProbes.RunFireClumpingDiagnosis'
+  auto_next         = 'Bushfire.EditorTools.CityFireProbes.RunAutoNextFire'
+  auto_return       = 'Bushfire.EditorTools.CityFireProbes.RunAutoReturnRecharge'
+  auto_cards        = 'Bushfire.EditorTools.CityFireProbes.RunCardTextsAndNames'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

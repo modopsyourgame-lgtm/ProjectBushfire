@@ -123,7 +123,7 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, tallRefused && tallBurned == 0 && year.RandomIgnitions > 0,
                 $"초고층 0채 발화 (3년 · 무작위 {year.RandomIgnitions} · 번짐 {year.SpreadIgnitions} · 무너짐 {year.TotalCollapsed})");
 
-            // 무작위 발화 상한 — 아무도 안 꺼도(번짐을 끈 사본) 동시에 타는 건물이 12채를 넘지 않고 상한 가까이 찬다.
+            // 무작위 발화 상한 — 아무도 안 꺼도(번짐을 끈 사본) 동시에 타는 건물이 상한(8채)를 넘지 않고 상한 가까이 찬다.
             SimConfig noSpread = UnityEngine.Object.Instantiate(config);
             int maxBurning = 0, capRandom = 0;
             try

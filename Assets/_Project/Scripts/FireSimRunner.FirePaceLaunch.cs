@@ -11,10 +11,13 @@ namespace Bushfire
     public partial class FireSimRunner
     {
         /// <summary>
-        /// ⑨ 불 빈도 · 소방차 거리 · 겹침 확인용(2026-12-17) — 4년 차 여름 도시 · 소방차 6대 · 점수 넉넉 · 건물 불이 이미 여섯 곳 타고 있고
+        /// ⑨ 불 빈도 · 소방차 거리 · 겹침 확인용(2026-12-17) — 4년 차 여름 도시 · 소방차 6대 · 점수 넉넉 · 건물 불이 이미 두 곳 타고 있고(2026-12-17 몰림 수정으로 6곳 → 2곳)
         /// (무작위 발화는 켜 둔 채라 평균 20초마다 새 불이 이어진다 · 동시 12채까지) · 소방차 4대는 이미 가장 가까운 불타는 건물의 연석으로 가는 중.
         /// 나머지 둘은 기지에 있어 직접 건물이나 땅 한 점에 여러 대를 보내 보면 된다.
         /// </summary>
+        /// <summary>실행기가 미리 넣는 건물 불 수 — 최대 2곳(불 몰림 방지 · 2026-12-17).</summary>
+        private const int CityFireProbesPreFires = 2;
+
         private void PrepareFirePaceAll()
         {
             BuildingFires fires = session.Buildings ?? throw new InvalidOperationException("도시 화재 규칙이 아닙니다.");
@@ -36,9 +39,9 @@ namespace Bushfire
             {
                 if (picked.Any(p => Vector2.Distance(p.Center, b.Center) < 16f || fires.BlockOf(p.Id) == fires.BlockOf(b.Id))) continue;
                 picked.Add(b);
-                if (picked.Count == 6) break;
+                if (picked.Count == CityFireProbesPreFires) break;
             }
-            if (picked.Count < 5) throw new InvalidOperationException("불을 놓을 건물을 다섯 곳 이상 찾지 못했습니다.");
+            if (picked.Count < CityFireProbesPreFires) throw new InvalidOperationException($"불을 놓을 건물을 {CityFireProbesPreFires}곳 찾지 못했습니다.");
             float[] stages = { 40f, 25f, 55f, 18f, 35f, 8f };
             for (int i = 0; i < picked.Count; i++)
             {

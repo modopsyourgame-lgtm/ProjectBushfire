@@ -82,6 +82,31 @@ namespace Bushfire.EditorTools
             return run;
         }
 
+        /// <summary>발화 사이 최소 간격(초 · 1배속 실제).</summary>
+        private static float MinGap(PaceRun run)
+        {
+            float min = float.MaxValue;
+            for (int i = 1; i < run.IgnitionSeconds.Count; i++) min = Mathf.Min(min, run.IgnitionSeconds[i] - run.IgnitionSeconds[i - 1]);
+            return min == float.MaxValue ? float.NaN : min;
+        }
+
+        /// <summary>어느 60초 창 안에든 든 발화의 최대 건수(창은 발화 시각에서 시작).</summary>
+        private static int MaxPerSlidingMinute(PaceRun run)
+        {
+            int best = 0;
+            for (int i = 0; i < run.IgnitionSeconds.Count; i++)
+            {
+                int count = 0;
+                for (int j = i; j < run.IgnitionSeconds.Count && run.IgnitionSeconds[j] < run.IgnitionSeconds[i] + 60f - 1e-3f; j++) count++;
+                best = Mathf.Max(best, count);
+            }
+            return best;
+        }
+
+        /// <summary>1분(60초) 칸마다 발화 건수 — 표용.</summary>
+        private static string PerMinute(PaceRun run, int minutes) =>
+            string.Join(" ", Enumerable.Range(0, minutes).Select(m => run.IgnitionSeconds.Count(t => t >= m * 60f && t < (m + 1) * 60f)));
+
         private static string Intervals(PaceRun run)
         {
             if (run.IgnitionSeconds.Count < 2) return "-";
@@ -103,7 +128,7 @@ namespace Bushfire.EditorTools
             int[] seeds = { 11, 22, 33 };
             float tenMinutes = 600f * config.PlaybackRate * config.FireTimeScale / 60f;   // 1배속 실제 10분 = 게임 80분
             report.AppendLine($"  조건: 시드 {string.Join("·", seeds)} × 1배속 실제 10분(게임 {tenMinutes:F0}분) · 플레이어 대신 「타는 사건이 20게임분 되면 끈다」");
-            report.AppendLine("  시드 | 계절 | 발화 건수 | 첫 발화(초) | 평균 간격(초) | 최대 동시 타는 건물");
+            report.AppendLine("  시드 | 계절 | 발화 건수 | 첫 발화(초) | 평균 간격(초) | 최소 간격(초) | 어느 60초든 최대 건수 | 최대 동시 타는 건물 | 분당 건수(1~10분)");
 
             var summer = new List<PaceRun>();
             var winter = new List<PaceRun>();
@@ -113,8 +138,8 @@ namespace Bushfire.EditorTools
                 PaceRun w = MeasurePace(config, catalog, seed, true, tenMinutes, 20f);
                 summer.Add(s);
                 winter.Add(w);
-                report.AppendLine($"  {seed,4} | 여름 | {s.IgnitionSeconds.Count,3} | {s.FirstSeconds,6:F1} | {Intervals(s),6} | {s.MaxBurning}");
-                report.AppendLine($"  {seed,4} | 겨울 | {w.IgnitionSeconds.Count,3} | {w.FirstSeconds,6:F1} | {Intervals(w),6} | {w.MaxBurning}");
+                report.AppendLine($"  {seed,4} | 여름 | {s.IgnitionSeconds.Count,3} | {s.FirstSeconds,6:F1} | {Intervals(s),6} | {MinGap(s),5:F1} | {MaxPerSlidingMinute(s)} | {s.MaxBurning} | {PerMinute(s, 10)}");
+                report.AppendLine($"  {seed,4} | 겨울 | {w.IgnitionSeconds.Count,3} | {w.FirstSeconds,6:F1} | {Intervals(w),6} | {MinGap(w),5:F1} | {MaxPerSlidingMinute(w)} | {w.MaxBurning} | {PerMinute(w, 10)}");
             }
             float summerMean = summer.Where(r => !float.IsNaN(MeanInterval(r))).Select(MeanInterval).DefaultIfEmpty(float.NaN).Average();
             float winterMean = winter.Where(r => !float.IsNaN(MeanInterval(r))).Select(MeanInterval).DefaultIfEmpty(float.NaN).Average();
@@ -129,15 +154,19 @@ namespace Bushfire.EditorTools
                 tweak.ApplyModifiedPropertiesWithoutUndo();
                 var idle = seeds.Select(seed => MeasurePace(quiet, catalog, seed, false, tenMinutes * 2f, 0f)).ToList();
                 report.AppendLine($"  아무도 안 끈다(번짐 끔 · 실제 20분): 최대 동시 타는 건물 {string.Join(" · ", idle.Select(r => r.MaxBurning))}");
-                ok &= Expect(report, idle.All(r => r.MaxBurning <= 12), "아무도 안 끄면 동시에 타는 건물이 12채를 넘지 않는다");
-                ok &= Expect(report, idle.All(r => r.MaxBurning >= 8), "상한 가까이 몰아친다(최소 8채까지 찬다)");
+                int cap = config.BuildingFireMaxBurning;
+                ok &= Expect(report, idle.All(r => r.MaxBurning <= cap), $"아무도 안 끄면 동시에 타는 건물이 {cap}채를 넘지 않는다");
+                ok &= Expect(report, idle.All(r => r.MaxBurning >= cap), $"상한까지 찬다({cap}채)");
+                ok &= Expect(report, idle.All(r => MinGap(r) >= config.BuildingFireMinGapSeconds - .2f), $"보류가 풀려도 발화 사이 최소 {config.BuildingFireMinGapSeconds:F0}초 (실측 {string.Join(" · ", idle.Select(r => MinGap(r).ToString("F1")))})");
             }
             finally { UnityEngine.Object.DestroyImmediate(quiet); }
 
             ok &= Expect(report, summer.All(r => r.FirstSeconds >= 0f && r.FirstSeconds <= 60f), "새 게임 첫 건물 불이 60초 안에 난다");
             ok &= Expect(report, Mathf.Abs(summerMean - 20f) <= 20f * PaceTargetTolerance, $"여름 평균 발화 간격 {summerMean:F1}초 (20초 ±25%)");
             ok &= Expect(report, Mathf.Abs(winterMean - 40f) <= 40f * PaceTargetTolerance, $"겨울 평균 발화 간격 {winterMean:F1}초 (40초 ±25%)");
-            ok &= Expect(report, summer.Concat(winter).All(r => r.MaxBurning <= 12), "끄는 플레이어 앞에서도 최대 동시 12채 이하");
+            ok &= Expect(report, summer.Concat(winter).All(r => r.MaxBurning <= config.BuildingFireMaxBurning + 2), $"끄는 플레이어 앞에서도 최대 동시 {config.BuildingFireMaxBurning}채(번짐으로 최대 2채 더) 이하 — 실측 {string.Join(" · ", summer.Concat(winter).Select(r => r.MaxBurning))}");
+            ok &= Expect(report, summer.Concat(winter).All(r => MinGap(r) >= config.BuildingFireMinGapSeconds - .2f), $"발화 사이 최소 간격 {config.BuildingFireMinGapSeconds:F0}초 이상");
+            ok &= Expect(report, summer.Concat(winter).All(r => MaxPerSlidingMinute(r) <= config.BuildingFireMaxPerMinute), $"어느 60초에도 {config.BuildingFireMaxPerMinute}건 이하(4건 이상 없음)");
 
             // 1년 동안 들어오는 돈 — 같은 시드 · 경제 수치 그대로(바뀐 것은 발화 빈도뿐).
             float yearMinutes = config.SummerGameMinutes + config.WinterGameMinutes;

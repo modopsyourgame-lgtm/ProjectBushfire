@@ -24,6 +24,7 @@ namespace Bushfire
         internal static readonly Color UiBlue = new(.38f, .70f, 1f, 1f);
         internal static readonly Color UiGreen = new(.40f, .90f, .55f, 1f);
         internal static readonly Color UiYellow = new(1f, .81f, .28f, 1f);
+        internal static readonly Color UiOrange = new(1f, .55f, .16f, 1f);
 
         internal const int UiFont = HudMinimumFont;   // 14 — 글자는 이보다 작게 쓰지 않는다
         internal const int UiFontMid = 17;
