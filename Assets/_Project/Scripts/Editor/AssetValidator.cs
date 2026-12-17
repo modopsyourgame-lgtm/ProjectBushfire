@@ -233,7 +233,7 @@ namespace Bushfire.EditorTools
             "cityParkBlockFraction", "cityHydrantSpacingCells",
             "buildingFireStartIntensity", "buildingFireGrowthPerGameMinute", "buildingCollapseGameMinutes", "buildingSpreadRangeCells",
             "buildingSpreadChancePerGameMinute", "buildingSpreadWindBoost", "buildingFireSummerIntervalSeconds", "buildingFireWinterIntervalSeconds", "buildingFireIntervalJitter",
-            "buildingFireMaxBurning", "buildingFireMinGapSeconds", "buildingFireMaxPerMinute", "buildingFireAvoidRecentBlocks", "cityTruckApproachFireCells", "cityTruckLengthMeters", "cityTruckParkGapMeters", "cityCurbInsetCells", "cityTruckFollowBrakeCells",
+            "cityTruckNextFireRadiusMeters", "buildingFireMaxBurning", "buildingFireMinGapSeconds", "buildingFireMaxPerMinute", "buildingFireAvoidRecentBlocks", "cityTruckApproachFireCells", "cityTruckLengthMeters", "cityTruckParkGapMeters", "cityCurbInsetCells", "cityTruckFollowBrakeCells",
             "firstBuildingFireGameMinutes", "firstBuildingFireMinCells", "firstBuildingFireMaxCells",
             "buildingVegetationIgniteIntensity", "buildingVegetationIgniteChancePerGameMinute",
             "truckBuildingSuppressionPerGameMinute", "highRiseSuppressionFactor", "aerialBuildingDropReduction",

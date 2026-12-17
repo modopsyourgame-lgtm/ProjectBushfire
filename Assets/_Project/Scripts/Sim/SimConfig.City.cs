@@ -75,6 +75,8 @@ namespace Bushfire.Sim
         [SerializeField] private float cityCurbInsetCells = .1f;
         [Tooltip("움직이는 소방차가 앞차(중심 사이 정차 간격)와 이만큼(칸) 안으로 다가오면 서서히 속도를 줄인다. 임시 2026-12-17.")]
         [SerializeField] private float cityTruckFollowBrakeCells = 2f;
+        [Tooltip("맡은 불이 꺼진 소방차가 다음 불을 찾는 반경(미터 · 자기 위치 기준). 안에 타는 건물이 있으면 가장 가까운 불로 자동 이동하고, 없으면 기지로 복귀한다. 임시 2026-12-17 (150m).")]
+        [SerializeField] private float cityTruckNextFireRadiusMeters = 150f;
         [Tooltip("새 게임의 첫 건물 불이 붙는 게임 분(튜토리얼이 이 불로 시작한다).")]
         [SerializeField] private float firstBuildingFireGameMinutes = 2f;
         [Tooltip("새 게임의 첫 건물 불을 고르는 거리(본부에서 셀) — 가깝고 낮은 건물.")]
@@ -229,6 +231,8 @@ namespace Bushfire.Sim
         public float CityTruckLengthCells => Mathf.Max(.05f, cityTruckLengthMeters / 20f);
         public const float CityTruckWidthCells = 2.5f / 20f;
         public float CityCurbInsetCells => Mathf.Clamp(cityCurbInsetCells, 0f, .4f);
+        public float CityTruckNextFireRadiusMeters => Mathf.Max(0f, cityTruckNextFireRadiusMeters);
+        public float CityTruckNextFireRadiusCells => CityTruckNextFireRadiusMeters / Mathf.Max(1f, CellSizeMeters);
         public float CityTruckFollowBrakeCells => Mathf.Max(.2f, cityTruckFollowBrakeCells);
         public float FirstBuildingFireGameMinutes => Mathf.Max(0f, firstBuildingFireGameMinutes);
         public float FirstBuildingFireMinCells => Mathf.Max(0f, firstBuildingFireMinCells);

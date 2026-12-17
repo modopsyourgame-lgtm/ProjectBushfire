@@ -5,7 +5,7 @@ using Bushfire.Sim;
 namespace Bushfire.Units
 {
     /// <summary>HUD에 그대로 찍히는 소방차 활동 상태.</summary>
-    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Evacuating }
+    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Evacuating, Returning }
 
     /// <summary>
     /// 소방차 1대. 대원의 이동 수단이자 진화 전력.
@@ -31,8 +31,15 @@ namespace Bushfire.Units
 
         public Game.FireStation StorageStation { get; }
         public bool IsStored => StorageStation != null && !Lost && mode == Mode.Auto &&
-                                !returningFromRefill && Activity == TruckActivity.Idle &&
+                                !returningFromRefill && (Activity == TruckActivity.Idle || chargingAtBase) &&
                                 CurrentCell == StorageStation.EntranceCell;
+
+        // 도시 지도 자동 행동(2026-12-17 · 브랜치 claude/unit-auto) — 불을 맡아 일한 적이 있고(아직 기지로 안 돌아갔다) · 기지에서 충전 중이다.
+        private bool workedFire;
+        private bool chargingAtBase;
+
+        /// <summary>도시 지도에서 기지(소방서)로 돌아가 물을 채우는 흐름을 쓰는 소방차인가.</summary>
+        private bool UsesBaseFlow(FireGrid grid) => grid.CityControls && StorageStation != null;
 
         internal Vector2Int RouteStart => homeGarage != null && garageExitIndex < homeGarage.AccessPath.Count
             ? homeGarage.AccessPath[homeGarage.AccessPath.Count - 1] : CurrentCell;
@@ -82,6 +89,7 @@ namespace Bushfire.Units
         public string ModeName => mode.ToString();
 
         private const float FollowLaneCells = .18f;
+        private const float FollowLaneParkedCells = .12f;
 
         /// <summary>at에 몸 방향 heading으로 섰을 때 다른 소방차의 몸(경계 상자)과 겹치나. stationaryPeer는 겹친 상대가 서 있는 차인지.</summary>
         private bool OverlapsPeer(Vector2 at, Vector2 heading, SimConfig config, out bool stationaryPeer)
@@ -134,7 +142,9 @@ namespace Bushfire.Units
                 if ((qp - Position).sqrMagnitude > (look + 1f) * (look + 1f)) continue;
                 float along = Vector2.Dot(qp - Position, forward);
                 if (along < -.02f || (along <= .02f && q.PeerIndex > PeerIndex)) continue;   // 뒤에 있다(같은 자리면 번호 큰 차가 뒤)
-                float bestSqr = FollowLaneCells * FollowLaneCells, hit = -1f;
+                // 서 있는 차는 연석에 붙어 있어 달리는 차선(길 가운데에서 0.25칸)과 몸이 안 겹친다 — 옆으로 비켜 지나갈 수 있으니 좁게 본다.
+                float lane = q.Velocity.sqrMagnitude > 1e-6f ? FollowLaneCells : FollowLaneParkedCells;
+                float bestSqr = lane * lane, hit = -1f;
                 for (float s = s0; s <= s0 + look; s += .1f)
                 {
                     float d = (smooth.PointAt(s) - qp).sqrMagnitude;
@@ -409,6 +419,7 @@ namespace Bushfire.Units
             // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
             commandAnchor = CellCenter(cell);
             returningFromRefill = false;
+            workedFire = false;    // 플레이어가 세운 자리 — 일한 적이 있어야 기지로 자동 복귀한다(2026-12-17)
             focusBuilding = null;
             ClearStand();
             targetCell = cell;
@@ -482,7 +493,7 @@ namespace Bushfire.Units
 
         private void TickReturnToGarage(float dt, FireGrid grid, SimConfig config)
         {
-            Activity = TruckActivity.Moving;
+            Activity = TruckActivity.Returning;
             while (pathIndex < path.Count)
             {
                 Vector2Int next = path[pathIndex];
@@ -682,8 +693,28 @@ namespace Bushfire.Units
             IndirectMode = false;
             MoppingUp = false;
             WaterOutOfReachFromRoad = false;   // 이번 틱에 도로 칸에서 못 닿으면 DriveToStand가 다시 세운다
+            chargingAtBase = false;
 
-            if (Water <= 0f)
+            if (UsesBaseFlow(grid))
+            {
+                // 기지에 선 채 물이 덜 찼으면 가득 찰 때까지 충전한다(기존 급수 속도 그대로 · 사람 명령이 오면 모드가 바뀌어 이 줄을 안 타고 그때까지 찬 물로 출발).
+                if (CurrentCell == StorageStation.EntranceCell && Water < WaterCapacity && !returningFromRefill)
+                {
+                    Water = Mathf.Min(WaterCapacity, Water + config.WaterPointRefillPerSecond * dt);
+                    chargingAtBase = true;
+                    Activity = TruckActivity.Refilling;
+                    IdleReason = "기지에서 충전 중";
+                    path.Clear();
+                    return;
+                }
+                // 물이 떨어졌다 — 가까운 급수 지점이 아니라 자기 기지로 돌아가 채운다(2026-12-17).
+                if (Water <= 0f && !(CurrentCell == StorageStation.EntranceCell))
+                {
+                    BeginReturnToBase(grid, config);
+                    return;
+                }
+            }
+            else if (Water <= 0f)
             {
                 BeginAutoRefill(grid, config);
                 return;
@@ -719,11 +750,19 @@ namespace Bushfire.Units
                 aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), f.xMin, f.xMax - 1),
                                      Mathf.Clamp(Mathf.FloorToInt(Position.y), f.yMin, f.yMax - 1));
             }
-            if (building != null || (grid.Buildings != null &&
-                grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim)))
+            // 불을 맡아 일한 적이 있는 소방차(도시)는 자기 위치에서 150m 안의 불로만 옮겨 간다 — 없으면 아래에서 기지로 돌아간다(2026-12-17).
+            // 아직 일한 적이 없는 소방차(기지 · 플레이어가 세운 자리)는 담당 구역(추격 반경 · 세운 자리 기준)을 그대로 쓴다.
+            bool nextFireMode = UsesBaseFlow(grid) && workedFire;
+            if (building != null || (grid.Buildings != null && (nextFireMode
+                    ? grid.Buildings.TryFindForTruck(Position, Position, config.CityTruckNextFireRadiusCells, out building, out aim)
+                    : grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim))))
             {
+                if (UsesBaseFlow(grid)) workedFire = true;
                 targetCell = aim;
-                if (grid.ReachesBuilding(Position, building, sprayRange))
+                // 도시: 정해 둔 연석 자리로 가는 중이면 사거리에 먼저 들어와도 마저 가서 선 뒤에 뿌린다 — 길 한가운데에 서서 뒤차를 막지 않게(2026-12-17).
+                bool drivingToStand = grid.CityControls && hasStand && standTarget.Equals(building.Footprint) && !standPoint && standInRange &&
+                                      Vector2.Distance(Position, standPos) > .06f && !WaterOutOfReachFromRoad;
+                if (!drivingToStand && grid.ReachesBuilding(Position, building, sprayRange))
                 {
                     Activity = TruckActivity.Suppressing;
                     path.Clear();
@@ -761,11 +800,18 @@ namespace Bushfire.Units
 
             if (!foundFire)
             {
+                // 맡은 불이 다 꺼졌고 150m 안에 다른 불이 없다 — 기지로 돌아간다(일한 적 있는 소방차만 · 플레이어가 세워 둔 차는 그대로 둔다).
+                if (UsesBaseFlow(grid) && workedFire && !(CurrentCell == StorageStation.EntranceCell))
+                {
+                    BeginReturnToBase(grid, config);
+                    return;
+                }
                 TickSlowSpread(dt, grid, config);
                 return;
             }
 
             targetCell = fire;
+            if (UsesBaseFlow(grid)) workedFire = true;
 
             // 사거리 안이면 선 자리가 어디든 뿌린다. 위험하면 후퇴 판정이 따로 뺀다.
             if (grid.ReachesCell(Position, fire, sprayRange))
@@ -845,6 +891,14 @@ namespace Bushfire.Units
             IndirectMode = true;
             path.Clear();
             SprayAt(ahead, dt, grid, config, true);
+        }
+
+        /// <summary>도시 자동 복귀 — 하던 일을 접고 자기 기지로 간다. 도착하면 Auto 모드에서 자동 충전이 이어진다.</summary>
+        private void BeginReturnToBase(FireGrid grid, SimConfig config)
+        {
+            workedFire = false;
+            OrderReturnToStation(grid, config);
+            Activity = TruckActivity.Returning;
         }
 
         private void BeginAutoRefill(FireGrid grid, SimConfig config)
@@ -1232,7 +1286,7 @@ namespace Bushfire.Units
                     foreach (FireTruck q in Peers)
                         if (q != this && !q.Lost && !q.IsStored && !q.IsTraining) taken.Add(q.ParkTarget);
                 float spacing = config.CityTruckParkSpacingCells;
-                if (!ParkSpotPlanner.IsFree(chosen, taken, spacing))
+                // 명령으로 보낸 차와 같은 규칙(ParkSpotPlanner)으로 연석 쪽 자리를 고른다 — 길 가운데에 서서 뒤차를 막지 않고, 여러 대가 같은 불로 가도 서로 다른 자리(2026-12-17).
                 {
                     var cands = ParkSpotPlanner.Candidates(grid, config, building, target.center, 0f, range);
                     if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt))

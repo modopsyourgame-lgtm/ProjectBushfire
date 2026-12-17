@@ -347,6 +347,7 @@ MonoBehaviour:
   cityTruckParkGapMeters: 2
   cityCurbInsetCells: 0.1
   cityTruckFollowBrakeCells: 2
+  cityTruckNextFireRadiusMeters: 150
   firstBuildingFireGameMinutes: 2
   firstBuildingFireMinCells: 12
   firstBuildingFireMaxCells: 30

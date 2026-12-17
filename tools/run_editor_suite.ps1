@@ -79,6 +79,8 @@ $checks = [ordered]@{
   pace_fires        = 'Bushfire.EditorTools.CityFireProbes.RunBuildingPace'
   pace_park         = 'Bushfire.EditorTools.CityFireProbes.RunTruckPark'
   auto_clump        = 'Bushfire.EditorTools.CityFireProbes.RunFireClumpingDiagnosis'
+  auto_next         = 'Bushfire.EditorTools.CityFireProbes.RunAutoNextFire'
+  auto_return       = 'Bushfire.EditorTools.CityFireProbes.RunAutoReturnRecharge'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
