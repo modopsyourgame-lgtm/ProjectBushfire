@@ -59,7 +59,9 @@
 
 ## 4. 성능 · 회귀
 
-(4절은 최종 보고에 맞춰 채움 — 아래 7절.)
+- 새 자체 검사 `city-firepace-perf`(1920×1080 · 그래픽 보통 · 건물 불 12채 유지 + 소방차 8대가 건물마다 붙어 분사 · 8대는 시험에서만 `truckCount`를 메모리로 5로 올려 만든다): **1배속 중앙 20.6 · 20.7 · 20.6ms**(세 번 · 목표 20ms를 0.6~0.7ms 넘는다) · P95 22.4~23.4ms · **8배속 P95 23.3~23.5ms**(목표 50ms 통과). 같은 컴퓨터에서 불 없는 기준선이 14.7ms이고 백그라운드 프로그램이 돌고 있어 절대값이 흔들린다 — 분리 못 했다.
+- 기존 검사: 에디터 묶음 65개 전부 통과(새 `pace_fires` · `pace_park` 포함 · 교차로 정체 `firelook_jam`) · 셀 SHA 네 개 main과 같음 · Windows `city-firelook` 36/0 · `city-firelook-perf` 21/0 · `city-firelook-rules` 22/0.
+- 런처 `09-FirePace-All.cmd`: `tools/launcher_exit_check.ps1` 3회 모두 종료 코드 0 · 오류 0. 시나리오는 4년 차 여름 · 소방차 6대 · 건물 불 6곳 · 4대가 같은 건물로 이동 중이고 `-m3launchcheck`가 PASS.
 
 ## 5. 가정(명세에 없어 가장 단순한 쪽으로 고른 것)
 
