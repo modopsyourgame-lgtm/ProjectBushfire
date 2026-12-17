@@ -157,6 +157,14 @@ namespace Bushfire.Units
         /// <summary>이번 틱에 불에 물을 뿌렸는지. 방어 살수와 물을 공유하는지 가른다.</summary>
         private bool sprayedThisTick;
 
+        /// <summary>
+        /// 렌더 전용(B3 물줄기 · 2026-12-17) — 이번 틱에 물을 뿌렸나(예방 살수 · 건물 살수 포함) · 뿌린 곳(격자 좌표 · 연속) · 건물이면 id(아니면 −1).
+        /// 시뮬은 이 값을 읽지 않는다 — 쓰기만 한다(셀 동일성에 닿지 않는다).
+        /// </summary>
+        public bool WaterFlowThisTick { get; private set; }
+        public Vector2 LastSprayPoint { get; private set; }
+        public int LastSprayBuildingId { get; private set; } = -1;
+
         /// <summary>이번 틱에 물을 뿌렸고, 물을 맞기 전 목표의 강도 등급이 극한이었다.</summary>
         public bool SprayingExtremeTarget => SprayedThisTick && LastSprayGrade == FireIntensityGrade.Extreme;
 
@@ -527,6 +535,7 @@ namespace Bushfire.Units
             }
 
             sprayedThisTick = false;
+            WaterFlowThisTick = false;
             UpdateDanger(dt, grid, config, shelter);
 
             // 자동 후퇴는 없다. 소방차는 명령받은 자리에서 계속 일한다.
@@ -873,6 +882,12 @@ namespace Bushfire.Units
 
             float fraction = used / Mathf.Max(0.01f, config.SprayWaterPerCell);
 
+            if (used > 0f)
+            {
+                WaterFlowThisTick = true;
+                LastSprayPoint = new Vector2(cell.x + .5f, cell.y + .5f);
+                LastSprayBuildingId = -1;
+            }
             if (preventive)
             {
                 grid.ApplyWater(cell.x, cell.y, config.IndirectMoistureGain * fraction, 0f);
@@ -914,6 +929,12 @@ namespace Bushfire.Units
             grid.Buildings.ApplyTruckSpray(building, reduction);
             BuildingSprayTicks++;
             sprayedThisTick = true;
+            if (used > 0f)
+            {
+                WaterFlowThisTick = true;
+                LastSprayPoint = building.Center;
+                LastSprayBuildingId = building.Id;
+            }
         }
 
         /// <summary>건물에 뿌린 틱 수(검사용 계기).</summary>

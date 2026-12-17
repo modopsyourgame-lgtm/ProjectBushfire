@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Bushfire.Diagnostics;
 using Bushfire.Sim;
+using Bushfire.Units;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -57,6 +58,7 @@ namespace Bushfire.Render
             if (flameTransitions != null) Array.Clear(flameTransitions, 0, flameTransitions.Length);
             if (lastFlameAt != null) Array.Clear(lastFlameAt, 0, lastFlameAt.Length);
             if (renderedWetScale != null) Array.Clear(renderedWetScale, 0, renderedWetScale.Length);
+            fireLook.Reset();
             fireEffects.ClearFrame();
         }
 
@@ -128,6 +130,8 @@ namespace Bushfire.Render
             fireEffects.BeginFrame(ViewCamera, ViewZoomCells, simConfig.CellSizeMeters, simConfig.WindDirection,
                 grid.EffectiveWindSpeed, time, palette, grid, new Vector2(cameraLocal.x, cameraLocal.z),
                 Mathf.Max(1f, simConfig.GradeThresholdHigh));
+            fireEffects.UsesFireLook = fireLook.Enabled;
+            fireLook.Wild.Begin();
             for (int i = 0; i < groundFireLight.Length; i++)
             {
                 float phase = i * (2f * Mathf.PI / FireLightPhases);
@@ -135,6 +139,29 @@ namespace Bushfire.Render
                 groundFireLight[i] = Mathf.RoundToInt(GroundFireLightAt(time, phase) * 256f);
             }
             return true;
+        }
+
+        /// <summary>B3 불 · 연기 · 물 효과를 모아 그린다 — 장비 위치를 알려 연기가 장비를 덜 가리게 한다.</summary>
+        private void OpenFireLookFrame()
+        {
+            if (AnalysisMode || !FireAppearanceEnabled || grid == null || simConfig == null || ViewCamera == null) { fireLook.Close(); return; }
+            fireLook.BeginFrame(ViewCamera, AnimationTime, AnimationDelta, simConfig.WindDirection, grid.EffectiveWindSpeed, simConfig.CellSizeMeters,
+                ViewZoomCells, FireEffects.LayerOf(ViewZoomCells), fireCellSurface ??= FireCellSurface);
+        }
+
+        private void DrawFireLook()
+        {
+            if (!fireLook.FrameOpen) return;
+            fireLook.Frame.Equipment.Clear();
+            if (units != null)
+            {
+                foreach (FireTruck truck in units.Trucks) if (!truck.Lost && !truck.IsStored) fireLook.Frame.Equipment.Add(FireCellSurface(truck.Position) + Vector3.up * 2.5f);
+                foreach (CrewSquad crew in units.Crews) fireLook.Frame.Equipment.Add(FireCellSurface(crew.Position) + Vector3.up * 1.5f);
+                foreach (Bulldozer dozer in units.Dozers) fireLook.Frame.Equipment.Add(FireCellSurface(dozer.Position) + Vector3.up * 2f);
+                foreach (Aircraft craft in units.Aircraft) fireLook.Frame.Equipment.Add(FireCellSurface(craft.Position) + Vector3.up * 40f);
+            }
+            fireLook.Update(grid.Buildings, grid.City, buildingBoxes, transform, SurfaceHeightAtGrid, simConfig, units, grid, null);
+            fireLook.Draw(gameObject.layer);
         }
 
         private Vector3 FireCellSurface(Vector2 point)

@@ -18,6 +18,8 @@ namespace Bushfire
         private IEnumerator VerifyFireAppearance(Action<bool, string> check)
         {
             StartNewGame();
+            // B3(2026-12-17): 새 불 연출(FireLook)이 옛 불꽃 껍질 · 연기 줄기를 대신한다 — 이 검사는 옛 불 그림(FireEffects)을 재므로 새 연출을 끄고 돈다. 새 연출은 city-firelook · city-firelook-rules가 잰다.
+            gridRenderer.FireLook.Enabled = false;
             HoldMission();
             paused = true;
             var focus = FireAppearanceFixture.Center;
