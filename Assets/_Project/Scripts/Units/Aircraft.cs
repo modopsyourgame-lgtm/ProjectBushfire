@@ -337,6 +337,23 @@ namespace Bushfire.Units
                 Activity = AircraftActivity.Dropping;
         }
 
+        /// <summary>
+        /// 렌더 전용(B3 물 투하 · 2026-12-17) — 투하가 일어날 때마다 오르는 번호 · 마지막 투하 자리(격자 좌표 · 연속) · 반지름(칸) · 지연제인가.
+        /// 시뮬은 이 값을 읽지 않는다 — 쓰기만 한다.
+        /// </summary>
+        public int DropSerial { get; private set; }
+        public Vector2 LastDropPoint { get; private set; }
+        public float LastDropRadiusCells { get; private set; }
+        public bool LastDropWasRetardant { get; private set; }
+
+        private void NoteDrop(Vector2 point, float radiusCells, bool retardant)
+        {
+            DropSerial++;
+            LastDropPoint = point;
+            LastDropRadiusCells = radiusCells;
+            LastDropWasRetardant = retardant;
+        }
+
         private void TickDrop(float dt, FireGrid grid, SimConfig config)
         {
             if (UsesLine) { TickLineSpray(dt, grid, config); return; }
@@ -344,6 +361,7 @@ namespace Bushfire.Units
             // 도착했는데 불이 옮겨갔으면 근처를 다시 겨눈다. 예전에는 그대로 부어
             // 탱크만 비우고 돌아왔다 — 나갔다가 그냥 오는 것처럼 보인 원인이다.
             int wetted = grid.DropWater(Position, config.AerialDropRadiusCells, Load);
+            if (wetted > 0) NoteDrop(Position, config.AerialDropRadiusCells, false);
 
             if (wetted == 0)
             {
@@ -458,6 +476,7 @@ namespace Bushfire.Units
         /// <summary>선의 한 칸에 뿌린다 — 지연제는 <c>ApplyRetardant</c>, 물은 <c>DropWaterLineCell</c>.</summary>
         private void SprayLineCell(Vector2Int cell, FireGrid grid, SimConfig config)
         {
+            NoteDrop(new Vector2(cell.x + .5f, cell.y + .5f), Mathf.Max(1f, config.LatLineWidth * .5f), CarriesRetardant);
             if (CarriesRetardant)
             {
                 Vector2 along = PlanDirection();

@@ -115,6 +115,42 @@ namespace Bushfire.Render
         /// <summary>밝혀 그릴 건물(마우스를 올린 건물 · 2026-12-14). 없으면 −1.</summary>
         public int HighlightId { get; set; } = -1;
 
+        /// <summary>
+        /// 불 효과가 넣는 건물별 그을림(0~1 · B3 2026-12-17) — 있으면 타는 동안만이 아니라 꺼진 뒤에도 이 값으로 벽을 어둡게 한다(세기 · 머문 시간 식을 대신한다).
+        /// 값이 없는 건물(−1을 돌려주면)은 옛 규칙(<see cref="Scorch"/>)을 따른다.
+        /// </summary>
+        public Func<int, float> SootOverride { get; set; }
+
+        /// <summary>무너지는 중이면 0~1(내려앉은 정도), 아니면 −1 — 불 효과가 넣는다(모델이 내려앉는 1.5초).</summary>
+        public Func<int, float> CollapseOverride { get; set; }
+
+        private int DarkOf(Building b)
+        {
+            if (SootOverride != null)
+            {
+                float soot = SootOverride(b.Id);
+                if (soot >= 0f) return Mathf.Clamp(Mathf.RoundToInt(soot * DarkSteps), 0, DarkSteps);
+            }
+            return DarkStepOf(b, config);
+        }
+
+        /// <summary>
+        /// 불 효과가 건물의 모델 자리(월드)와 불 자리(모델 좌표)를 얻는 길 — 앞집 · 뒷집. 모델이 없으면 거짓(경계 상자 자리를 쓴다).
+        /// </summary>
+        public bool TryFirePlacements(Building building, BuildingFires fires, CityLayout city, Func<float, float, float> surfaceAt, Matrix4x4 toWorld,
+                                      List<(MeshyModel Model, FireAnchorModel Anchors, Matrix4x4 World)> output)
+        {
+            if (!ModelsEnabled || city == null || city.GeneratorVersion < 2 || fires == null || building.Id >= fires.All.Count) return false;
+            EnsureStaticPlacements(fires, city, surfaceAt);
+            if (building.Id >= staticModel.Length) return false;
+            MeshyModel front = staticModel[building.Id];
+            if (front == null) return false;
+            output.Add((front, FireLookAnchors.For(front.id, front.sizeMeters), toWorld * staticLocal[building.Id]));
+            MeshyModel back = staticModel2[building.Id];
+            if (back != null) output.Add((back, FireLookAnchors.For(back.id, back.sizeMeters), toWorld * staticLocal2[building.Id]));
+            return true;
+        }
+
         public void Bind(FirePalette firePalette, SimConfig simConfig)
         {
             Release();
@@ -371,7 +407,8 @@ namespace Bushfire.Render
                 {
                     placedModel[i] = null;
                     MeshyModel m = staticModel[i];
-                    if (m == null || fires.All[i].State == BuildingState.Collapsed) continue;
+                    if (m == null) continue;
+                    if (fires.All[i].State == BuildingState.Collapsed && !(CollapseOverride != null && CollapseOverride(fires.All[i].Id) >= 0f)) continue;
                     Matrix4x4 p = toWorld * staticLocal[i];
                     float px = MeshyLibrary.ProjectedPixels(cameraAt, camera.fieldOfView, camera.pixelHeight, p.MultiplyPoint3x4(Vector3.up * m.sizeMeters.y * .5f), m.sizeMeters.magnitude);
                     placedModel[i] = m;
@@ -396,6 +433,13 @@ namespace Bushfire.Render
                 {
                     Matrix4x4 placement = placedMatrix[index];
                     float pixels = placedPixels[index];
+                    float collapse = b.State == BuildingState.Collapsed && CollapseOverride != null ? CollapseOverride(b.Id) : -1f;
+                    if (collapse >= 0f)
+                    {
+                        // 무너지는 중 — 모델이 아래로 내려앉으며 납작해진다(Y 1 → 0.12 · 앞쪽이 먼저). 불 효과가 먼지를 일으킨다.
+                        float e = collapse * collapse * (3f - 2f * collapse);
+                        placement *= Matrix4x4.Scale(new Vector3(1f + .06f * e, Mathf.Lerp(1f, .12f, e), 1f + .06f * e));
+                    }
                     // 원본(v2 모델) → 문턱 · 예산 밖이면 임포스터(2026-12-16 · 옛 면 10% 중간 단계는 없앴다) → 아주 작으면 상자.
                     int lod = MeshyLibrary.LodFor(model, pixels);
                     if (lod == 0 && pixels < detailCutoff) lod = MeshyLibrary.DemotedLod(model, pixels);
@@ -407,7 +451,7 @@ namespace Bushfire.Render
                         float tall = model.sizeMeters.y * placement.GetColumn(1).magnitude;
                         Matrix4x4 plainPlacement = staticMirror[index] ? placement * FlipX : placement;
                         Matrix4x4 low = plainPlacement * Matrix4x4.Scale(new Vector3(1f, Mathf.Min(1f, CutAwayMeters / Mathf.Max(.1f, tall)), 1f));
-                        modelBatcher.Add(model, 2, low, ModelMaterial(model, 2, DarkStepOf(b, config), false, b.Id == HighlightId, 2, false));
+                        modelBatcher.Add(model, 2, low, ModelMaterial(model, 2, DarkOf(b), false, b.Id == HighlightId, 2, false));
                         DrawnBuildings++;
                         DrawnModels++;
                         continue;
@@ -415,7 +459,7 @@ namespace Bushfire.Render
                     bool mirrored = staticMirror[index];
                     // 뒤집힌 건물의 상자(단계 2)는 뒤집지 않는다(상자는 좌우 대칭 · 뒤집으면 면이 안팎으로 보인다).
                     Matrix4x4 plain = mirrored ? placement * FlipX : placement;
-                    Material material = ModelMaterial(model, lod, DarkStepOf(b, config), false, b.Id == HighlightId, tint, mirrored && lod == 0);
+                    Material material = ModelMaterial(model, lod, DarkOf(b), false, b.Id == HighlightId, tint, mirrored && lod == 0);
                     if (lod == 0)
                     {
                         // 원본(v2 모델 3~8만 면)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).
@@ -434,7 +478,7 @@ namespace Bushfire.Render
                         // 뒷집 — 같은 단계로 그린다(건물 하나의 일부 · 같이 타고 같이 어두워진다).
                         Matrix4x4 backPlacement = toWorld * staticLocal2[index];
                         Matrix4x4 backPlain = mirrored ? backPlacement * FlipX : backPlacement;
-                        Material backMaterial = ModelMaterial(back, lod, DarkStepOf(b, config), false, b.Id == HighlightId, tint, mirrored && lod == 0);
+                        Material backMaterial = ModelMaterial(back, lod, DarkOf(b), false, b.Id == HighlightId, tint, mirrored && lod == 0);
                         // 그림자는 앞집 상자가 드리운 것으로 갈음한다(뒷집 그림자 상자를 더 그리지 않는다 — 그림자 패스 비용).
                         if (lod == 0) detailBatcher.Add(back, 0, backPlacement, backMaterial);
                         else if (lod == 1) modelBatcher.Add(back, 1, backPlacement, backMaterial);
@@ -448,7 +492,7 @@ namespace Bushfire.Render
                 Mesh mesh = meshes[meshIndex] ?? meshes[0];
                 float boxHeight = faded.Contains(b.Id) ? Mathf.Min(CutAwayMeters, HeightMeters(b, config)) : HeightMeters(b, config);
                 Matrix4x4 m = toWorld * LocalMatrix(b.Footprint, surfaceAt(b.Center.x, b.Center.y), boxHeight, cell, mesh.bounds);
-                int key = ((((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkStepOf(b, config)) * 2) * 2 +
+                int key = ((((meshIndex * 4 + (int)LookOf(b, city)) * (DarkSteps + 1)) + DarkOf(b)) * 2) * 2 +
                           (b.Id == HighlightId ? 1 : 0);
                 if (!batches.TryGetValue(key, out List<Matrix4x4> list)) batches.Add(key, list = new List<Matrix4x4>());
                 if (list.Count == 0) batchKeys.Add(key);

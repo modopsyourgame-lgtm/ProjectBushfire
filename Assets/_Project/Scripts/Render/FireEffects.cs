@@ -226,6 +226,9 @@ namespace Bushfire.Render
         private float smokeRefreshAt;
         private float smokeThreshold;
 
+        /// <summary>B3 불 효과가 켜져 있으면 옛 뾰족한 불꽃 몸통 · 키 큰 연기 줄기를 안 그린다(새 효과가 맡는다) — 바닥 불길 막(Region) · 불 오기 전 표시는 그대로.</summary>
+        internal bool UsesFireLook { get; set; }
+
         internal Detail Tier { get; private set; }
         internal bool CollectSmokeSources { get; private set; }
         internal int FlameCount { get; private set; }
@@ -490,7 +493,7 @@ namespace Bushfire.Render
             // The very first normal frame may have no fire. Submit a tiny transparent quad with
             // the same layout, pass and blend state to give the graphics driver an early draw.
             Region.Draw(camera, layer, flameLight, flameEdge, seconds, surfaceAt);
-            DrawSmokeStrands(surfaceAt);
+            if (!UsesFireLook) DrawSmokeStrands(surfaceAt);
             DrawPreheat(surfaceAt);
             if (candidates.Count == 0 && vapors.Count == 0 && billboards.Count == 0)
             {
@@ -614,7 +617,7 @@ namespace Bushfire.Render
 
             // Isolated ignitions have a solid tongue. Connected cells use the region curtains.
             // These samples also retain a conservative raised-fire bound for unit outlines.
-            if (!Region.HasCoverage(cell.Cell) || !Region.HasNeighbor(cell.Cell))
+            if (!UsesFireLook && (!Region.HasCoverage(cell.Cell) || !Region.HasNeighbor(cell.Cell)))
                 volumes.Add(source, width, height);
             var volume = new Billboard(cell.Grade, false, source, center, cameraRight, Vector3.up,
                 cell.Cell, width, height, 1f, flameLight, seed, phase, Vector3.zero,

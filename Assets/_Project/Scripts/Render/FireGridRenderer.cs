@@ -457,6 +457,8 @@ namespace Bushfire.Render
             // 첫 프레임이나 정지 뒤의 큰 간격이 증기를 한 번에 지우지 않게 상한을 둔다.
             steamDt = Mathf.Min(AnimationDelta, 0.1f);
 
+            // B3 불 효과의 프레임 — 칸 색 캐시를 쓰는 프레임에도 입자는 매 프레임 그려야 하므로 기반 그리기 밖에서 열고 닫는다.
+            OpenFireLookFrame();
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
                 if (AnalysisMode)
@@ -473,6 +475,8 @@ namespace Bushfire.Render
                     KeepBase();
                 }
             }
+
+            DrawFireLook();
 
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
                 DrawWindStreamlines();
@@ -572,6 +576,9 @@ namespace Bushfire.Render
         }
 
         private readonly BuildingBoxes buildingBoxes = new();
+        private readonly FireLookSystem fireLook = new();
+        /// <summary>B3 불 · 연기 · 물 효과(2026-12-17). 끄면 옛 효과 그대로(대조 · 비교 캡처).</summary>
+        internal FireLookSystem FireLook => fireLook;
 
         /// <summary>이번 프레임에 그린 선택 원 수(검사용).</summary>
         internal int DrawnSelectionRings { get; private set; }
@@ -656,6 +663,8 @@ namespace Bushfire.Render
             // Validate Assets가 씬 파일의 참조를 따로 본다.
             unitModels.Bind(palette, fireTruckMesh, scooperMesh, garageStationMesh);
             buildingBoxes.Bind(palette, simConfig);
+            buildingBoxes.SootOverride = id => fireLook.Enabled && fireLook.Buildings.States.TryGetValue(id, out var soot) ? soot.Soot : -1f;
+            buildingBoxes.CollapseOverride = id => fireLook.Enabled ? fireLook.Buildings.CollapseProgress(id, AnimationTime) : -1f;
             fireEffects.RoofLift = RoofLiftAt;
             overlayLines.Bind(palette, simConfig, grid, transform, SurfaceHeightAtGrid);
         }
@@ -678,6 +687,7 @@ namespace Bushfire.Render
             float snowCover = WinterBlend * palette.WinterGroundCover;
             Color32 snow = palette.WinterGroundColor;
             BuildingFires buildings = grid.Buildings;
+            float wetBase = simConfig.DefaultMoisture;
             bool cityGround = grid.City != null && grid.City.HasGround;
             for (int y = 0; y < grid.Height; y++)
             {
@@ -712,7 +722,7 @@ namespace Bushfire.Render
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
                     float visibility = hasFlame || flameTransitions[index].Active || flameTransitions[index].VisibilityAtChange > 0f
                         ? FlameVisibility(index, hasFlame, now) : 0f;
-                    if (collectSmoke && hasFlame && peak >= smokeThreshold && (inFireView || !showParticles) &&
+                    if (collectSmoke && !fireLook.Enabled && hasFlame && peak >= smokeThreshold && (inFireView || !showParticles) &&
                         fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
                     {
                         float smokeIntensity = inFireView ? intensity : burning ? (buildingFire > 0f ? buildingFire : grid.CurrentIntensity(cell)) : cell.peakIntensity;
@@ -750,9 +760,16 @@ namespace Bushfire.Render
                         flameTransitions[index].LastGrade = simConfig.GradeOf(intensity);
                         lastFlameAt[index] = now;
                     }
-                    if (inFireView && visibility > .005f && (hasFlame || residual))
+                    bool lookOwnsBuilding = fireLook.Enabled && buildingFire > 0f;   // 건물 불은 B3 효과가 모델 표면 위에 그린다
+                    if (inFireView && visibility > .005f && (hasFlame || residual) && !lookOwnsBuilding)
                         fireEffects.AddCell(x, y, flameTransitions[index].LastGrade, cell.fuel,
                             renderedFlameStrength[index], renderedWetScale[index], visibility, treeLibrary);
+                    if (inFireView && fireLook.FrameOpen && hasFlame && buildingFire <= 0f && burning && visibility > .02f)
+                    {
+                        TreeKind vegetation = treeLibrary?.KindFor(cell.fuel);
+                        float canopy = vegetation != null && vegetation.treesPerCell > 0 ? vegetation.heightMeters * .8f : 0f;
+                        fireLook.Wild.Add(grid, x, y, renderedFlameStrength[index], canopy, visibility, renderedWetScale[index]);
+                    }
                     if (inFireView && steam > 0f)
                         fireEffects.AddVapor(x, y, steam, true);
                     if (residual)
@@ -765,6 +782,12 @@ namespace Bushfire.Render
                             !grid.IsFirebreak(x, y))
                             color = Color32.Lerp(color, snow, snowCover);
                         color = ShadeTerrain(color, terrainLight[index]);
+                        if (fireLook.Enabled && cell.moisture > wetBase + 1f && !liveFire)
+                        {
+                            // 젖은 땅은 잠시 어둡게(물을 맞아 수분이 오른 만큼 — 마르면 돌아온다 · 시뮬 수분을 읽기만 한다)
+                            float wetGround = Mathf.Clamp01((cell.moisture - wetBase) / 40f);
+                            color = Color32.Lerp(color, new Color32((byte)(color.r * .6f), (byte)(color.g * .62f), (byte)(color.b * .66f), color.a), wetGround * .85f);
+                        }
                         if (contours && contourMask[index]) color = palette.BlendNormalContour(color);
                     }
 
@@ -930,6 +953,7 @@ namespace Bushfire.Render
                 trees.CastShadows = level.TreeShadows;
                 cityStreets.TreeShadows = level.TreeShadows;
                 buildingBoxes.DetailBudget = level.Buildings;
+                fireLook.SetQuality(value);
                 waterReflection = level.WaterReflections;
                 grass.DensityScale = level.GrassDensity;
                 MeshyLibrary.DetailPixels = level.ModelPixels;
@@ -2199,6 +2223,7 @@ namespace Bushfire.Render
         private void OnDestroy()
         {
             fireEffects.Dispose();
+            fireLook.Dispose();
             trees.Dispose();
             unitModels.Dispose();
             buildingBoxes.Release();
