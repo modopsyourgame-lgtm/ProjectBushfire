@@ -172,7 +172,7 @@ namespace Bushfire.Sim
     public sealed class CityLayout
     {
         /// <summary>새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다.</summary>
-        public const int LatestGenerator = 3;
+        public const int LatestGenerator = 4;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }
@@ -208,11 +208,15 @@ namespace Bushfire.Sim
         /// <summary>소화전 중 「간격 규칙으로 둔 것」의 수(나머지는 거리 조건을 채우려 더한 것).</summary>
         public int RegularHydrantCount { get; }
 
+        /// <summary>도시 영역 사각형(생성기 v4 · OSM 조각 이어붙이기). v3 이하는 null — 도시는 <see cref="Center"/>에서 <see cref="Radius"/> 안의 원이다.</summary>
+        public RectInt? Bounds { get; }
+
         internal CityLayout(int generator, Vector2 center, float downtownRadius, float radius, List<BuildingPlan> buildings,
             List<Vector2Int> hydrants, List<Vector2> garageTargets, List<Vector2> helipadAnchors, int width, int height,
             byte[] roadClass, bool[] bridge, byte[] ground, byte[] zone, List<RoadLine> roads, List<Intersection> intersections,
-            Vector2Int? headquarters, RectInt headquartersLot, List<Vector2Int> garageEntrances, int regularHydrants, bool[] originalWater = null, byte[] fill = null)
+            Vector2Int? headquarters, RectInt headquartersLot, List<Vector2Int> garageEntrances, int regularHydrants, bool[] originalWater = null, byte[] fill = null, RectInt? bounds = null)
         {
+            Bounds = bounds;
             this.originalWater = originalWater;
             this.fill = fill;
             GeneratorVersion = generator;
@@ -239,7 +243,15 @@ namespace Bushfire.Sim
 
         public float DistanceFromCenter(int x, int y) => Vector2.Distance(new Vector2(x + .5f, y + .5f), Center);
 
-        public bool InCity(int x, int y) => DistanceFromCenter(x, y) <= Radius;
+        public bool InCity(int x, int y) => Bounds is RectInt r ? x >= r.xMin && y >= r.yMin && x < r.xMax && y < r.yMax : DistanceFromCenter(x, y) <= Radius;
+
+        /// <summary>도시 영역에서 margin칸 안인가(활주로 자리를 도시 밖으로 — v3 이하는 옛 식 그대로 「중심 거리 ≤ 반지름 + margin」).</summary>
+        public bool NearCity(int x, int y, float margin)
+        {
+            if (Bounds is not RectInt r) return DistanceFromCenter(x, y) <= Radius + margin;
+            float dx = Mathf.Max(r.xMin - (x + .5f), 0f, x + .5f - r.xMax), dy = Mathf.Max(r.yMin - (y + .5f), 0f, y + .5f - r.yMax);
+            return dx * dx + dy * dy <= margin * margin;
+        }
 
         private bool Has(byte[] array, int x, int y) => array != null && x >= 0 && y >= 0 && x < Width && y < Height;
 
@@ -247,6 +259,7 @@ namespace Bushfire.Sim
         {
             if (Has(zone, x, y)) return (CityZone)zone[y * Width + x];
             float distance = DistanceFromCenter(x, y);
+            if (Bounds != null && !InCity(x, y)) return CityZone.Forest;
             return distance <= DowntownRadius ? CityZone.Downtown : distance <= Radius ? CityZone.Residential : CityZone.Forest;
         }
 

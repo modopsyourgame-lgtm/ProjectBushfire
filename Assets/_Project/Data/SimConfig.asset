@@ -392,6 +392,16 @@ MonoBehaviour:
   cityV3MaxBlockDepthCells: 5
   cityV3PocketParkMinCells: 6
   cityV3ParkingMinCells: 3
+  osmRiverSeamWaterCells: 5
+  osmSeamLinkMaxCells: 8
+  osmRiverCrossingMaxGapCells: 30
+  osmConnectMaxPathCells: 15
+  osmRiverJoinCells: 12
+  osmDefaultHeightMeters: {x: 6, y: 8, z: 9, w: 6}
+  osmHeightThresholdsMeters: {x: 6.9, y: 10.6, z: 24, w: 45}
+  osmSuperTallMinMeters: 77.5
+  osmIndustrialMinAreaSquareMeters: 1500
+  osmTownhouseMinAreaSquareMeters: 250
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

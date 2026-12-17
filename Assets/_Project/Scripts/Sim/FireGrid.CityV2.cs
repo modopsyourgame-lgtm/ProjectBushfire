@@ -35,7 +35,7 @@ namespace Bushfire.Sim
         }
 
         /// <summary>생성기 v2 한 번의 작업 공간(격자의 private 상태를 쓴다).</summary>
-        private sealed class CityV2Builder
+        private sealed partial class CityV2Builder
         {
             private readonly FireGrid g;
             private readonly SimConfig config;
@@ -410,7 +410,7 @@ namespace Bushfire.Sim
             private bool BlockCell(int x, int y)
             {
                 int i = y * w + x;
-                return Dist(x, y) <= ring - .5f && cls[i] == 0 && !Water(i) && !reserved[i];
+                return (version >= 4 ? area.Contains(new Vector2Int(x, y)) : Dist(x, y) <= ring - .5f) && cls[i] == 0 && !Water(i) && !reserved[i];
             }
 
             private RectInt Bounds(List<int> members)
@@ -770,8 +770,15 @@ namespace Bushfire.Sim
                         int i = y * w + x;
                         if (!IsCityRoad(i) || bridge[i] || cls[i] == (byte)RoadClass.Alley) continue;
                         if (!IsCityRoad(i - 1) || !IsCityRoad(i + 1) || IsCityRoad(i + w) || IsCityRoad(i - w)) continue;
-                        float d = Dist(x, y);
-                        if (d < ring * .3f || d > ring * .92f) continue;
+                        if (version >= 4)
+                        {
+                            if (!GarageLotOkV4(x, y)) continue;
+                        }
+                        else
+                        {
+                            float d = Dist(x, y);
+                            if (d < ring * .3f || d > ring * .92f) continue;
+                        }
                         if (!LotFree(new RectInt(x - 1, y + 1, 3, 2))) continue;
                         candidates.Add(new Vector2Int(x, y));
                     }
@@ -807,13 +814,15 @@ namespace Bushfire.Sim
                     chosen.Add(candidates[best]);
                 }
                 int current = MaxCover(chosen, fronts);
-                for (int round = 0; round < 2; round++)
+                // v4(OSM 사각 도시 · 2026-12-18)는 강 · 막다른 길로 도로가 돌아가므로 더 넓게(±30칸) · 더 여러 번(4바퀴) 옮겨 본다(지도 전체로 넓혀도 57칸 그대로 · 생성 5.7초라 안 씀). v2 · v3는 그대로(±12칸 · 두 바퀴).
+                int rounds = version >= 4 ? 4 : 2, window = version >= 4 ? 30 : 12;
+                for (int round = 0; round < rounds; round++)
                     for (int j = 0; j < chosen.Count; j++)
                     {
                         Vector2Int original = chosen[j];
                         foreach (Vector2Int c in candidates)
                         {
-                            if (Mathf.Abs(c.x - original.x) > 12 || Mathf.Abs(c.y - original.y) > 12 || Overlaps(c, chosen, j)) continue;
+                            if (Mathf.Abs(c.x - original.x) > window || Mathf.Abs(c.y - original.y) > window || Overlaps(c, chosen, j)) continue;
                             Vector2Int keep = chosen[j];
                             chosen[j] = c;
                             int m = MaxCover(chosen, fronts);
@@ -1090,6 +1099,7 @@ namespace Bushfire.Sim
             /// <summary>건물 정면 가운데 앞의 도로 칸.</summary>
             private Vector2Int FrontRoad(BuildingPlan plan)
             {
+                if (version >= 4) return FrontRoadV4(plan);
                 RectInt f = plan.Footprint;
                 Vector2Int facing = plan.Facing;
                 int x = facing.x > 0 ? f.xMax : facing.x < 0 ? f.xMin - 1 : f.xMin;
@@ -1149,7 +1159,7 @@ namespace Bushfire.Sim
                     for (int x = 0; x < w; x++)
                     {
                         int i = y * w + x;
-                        if (Dist(x, y) > radius) { ground[i] = (byte)CityGround.Natural; continue; }
+                        if (version >= 4 ? !area.Contains(new Vector2Int(x, y)) : Dist(x, y) > radius) { ground[i] = (byte)CityGround.Natural; continue; }
                         if (Water(i)) { ground[i] = (byte)CityGround.Natural; continue; }
                         if (IsCityRoad(i)) { ground[i] = (byte)CityGround.Sidewalk; continue; }
                         if (occupied[i])

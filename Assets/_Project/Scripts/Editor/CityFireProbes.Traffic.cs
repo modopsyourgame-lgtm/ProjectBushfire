@@ -203,7 +203,7 @@ namespace Bushfire.EditorTools
         {
             var (config, _) = Assets();
             bool ok = true;
-            var grid = new FireGrid(config, MapKind.City);
+            var grid = new FireGrid(config, MapKind.City, 3);
             CityLayout city = grid.City;
             float tick = config.TickInterval;
             BuildingType[] lowTypes = { BuildingType.House, BuildingType.WoodenHouse, BuildingType.House2, BuildingType.Townhouse, BuildingType.Villa, BuildingType.ShopLow };

@@ -22,7 +22,8 @@ namespace Bushfire.Game
     public sealed class GameSnapshot
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
-        public const int CurrentVersion = 8;
+        /// 형식 9(2026-12-18 · 도시 생성기 v4 · OSM 조각) — 필드는 그대로, 새 도시(생성기 4)를 옛 빌드가 「더 새로운 저장」으로 막게 올렸다.
+        public const int CurrentVersion = 9;
 
         public int version = CurrentVersion;
 

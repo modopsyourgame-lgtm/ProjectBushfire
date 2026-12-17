@@ -175,6 +175,40 @@ namespace Bushfire.Sim
         public int CityV3PocketParkMinCells => Mathf.Max(2, cityV3PocketParkMinCells);
         public int CityV3ParkingMinCells => Mathf.Clamp(cityV3ParkingMinCells, 1, CityV3PocketParkMinCells);
 
+        // ── 도시 생성기 v4 — 실제 미국 도시(스포캔 · OpenStreetMap) 조각 넷 이어붙이기(2026-12-18 · 전부 임시 · M5에서 다시) ──
+        [Header("도시 생성기 v4 — OSM 조각 이어붙이기(임시 2026-12-18)")]
+        [Tooltip("두 열 사이 세로 이음매의 강 폭(칸). 이음매 = 왼쪽 둑길 1칸 + 강 + 오른쪽 둑길 1칸. ① 동쪽으로 나온 강이 이 띠를 따라 남쪽 게임 강으로 간다.")]
+        [SerializeField] private int osmRiverSeamWaterCells = 5;
+        [Tooltip("가로 이음매에서 끊긴 길을 반대쪽 길 끝과 이을 최대 어긋남(칸). 넘으면 이음매를 따라 가장 가까운 길 끝과 잇는다.")]
+        [SerializeField] private int osmSeamLinkMaxCells = 8;
+        [Tooltip("세로 이음매(강)를 건너는 길 사이 최대 간격(칸) — 더 벌어지면 그 사이 왼쪽 길 끝에서 다리를 하나 더 놓는다.")]
+        [SerializeField] private int osmRiverCrossingMaxGapCells = 30;
+        [Tooltip("떨어진 도로 섬을 본 도로망에 잇는 새 길의 최대 길이(칸). 넘으면 그 섬을 지운다.")]
+        [SerializeField] private int osmConnectMaxPathCells = 15;
+        [Tooltip("도시 위 · 아래에서 강(① 북쪽 출구 · 이음매 강 남쪽 끝)이 게임 강 줄기로 돌아가 이어지는 구간 길이(칸).")]
+        [SerializeField] private int osmRiverJoinCells = 12;
+        [Tooltip("OSM에 높이 · 층수가 없을 때 토지 이용별 기본 높이(m) — 주거 · 상업 · 공업 · 그 밖.")]
+        [SerializeField] private Vector4 osmDefaultHeightMeters = new(6f, 8f, 9f, 6f);
+        [Tooltip("건물 종류를 높이로 고르는 문턱(m) — 단층 주택 · 2층 주택/저층 상가 · 빌라/4층 상가 · 오피스(상업) 위 경계. 모델 높이(5 · 8 · 14 · 40 · 50 · 60m)의 로그 가운데.")]
+        [SerializeField] private Vector4 osmHeightThresholdsMeters = new(6.9f, 10.6f, 24f, 45f);
+        [Tooltip("이 높이(m) 이상이면 초고층(유리 · 주상복합 타워 — 지금 규칙 그대로 불이 안 난다). 50m 모델과 120m 모델의 로그 가운데.")]
+        [SerializeField] private float osmSuperTallMinMeters = 77.5f;
+        [Tooltip("공업 건물을 창고 · 공장 모델로 그리는 최소 면적(m²). 작으면 저층 상가.")]
+        [SerializeField] private float osmIndustrialMinAreaSquareMeters = 1500f;
+        [Tooltip("2층 높이 주거 중 이 면적(m²) 이상이면 연립.")]
+        [SerializeField] private float osmTownhouseMinAreaSquareMeters = 250f;
+
+        public int OsmRiverSeamWaterCells => Mathf.Clamp(osmRiverSeamWaterCells, 3, 9);
+        public int OsmSeamLinkMaxCells => Mathf.Max(1, osmSeamLinkMaxCells);
+        public int OsmRiverCrossingMaxGapCells => Mathf.Max(8, osmRiverCrossingMaxGapCells);
+        public int OsmConnectMaxPathCells => Mathf.Max(2, osmConnectMaxPathCells);
+        public int OsmRiverJoinCells => Mathf.Clamp(osmRiverJoinCells, 4, 30);
+        public Vector4 OsmDefaultHeightMeters => osmDefaultHeightMeters;
+        public Vector4 OsmHeightThresholdsMeters => osmHeightThresholdsMeters;
+        public float OsmSuperTallMinMeters => Mathf.Max(osmHeightThresholdsMeters.w, osmSuperTallMinMeters);
+        public float OsmIndustrialMinAreaSquareMeters => Mathf.Max(0f, osmIndustrialMinAreaSquareMeters);
+        public float OsmTownhouseMinAreaSquareMeters => Mathf.Max(0f, osmTownhouseMinAreaSquareMeters);
+
         public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);
         public int CityV2CollectorSpacingMin => Mathf.Max(4, cityV2CollectorSpacingMin);
         public int CityV2CollectorSpacingMax => Mathf.Max(CityV2CollectorSpacingMin, cityV2CollectorSpacingMax);

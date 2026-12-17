@@ -84,6 +84,7 @@ $checks = [ordered]@{
   auto_cards        = 'Bushfire.EditorTools.CityFireProbes.RunCardTextsAndNames'
   # OSM 도시(2026-12-18)
   osm_cap           = 'Bushfire.EditorTools.CityFireProbes.RunFireCapExcludesSpread'
+  osm_city          = 'Bushfire.EditorTools.CityFireProbes.RunOsmCity'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

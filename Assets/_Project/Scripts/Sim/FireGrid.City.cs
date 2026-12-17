@@ -39,6 +39,7 @@ namespace Bushfire.Sim
 
         private void GenerateCity(System.Random rng)
         {
+            if (CityGenerator >= 4) { GenerateCityV4(rng); return; }
             if (CityGenerator >= 2) { GenerateCityV2(rng); return; }
             if (!GenerateBaseFuel(rng)) return;
             GenerateElevation(rng);

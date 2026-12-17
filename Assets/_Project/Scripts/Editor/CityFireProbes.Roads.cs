@@ -57,6 +57,13 @@ namespace Bushfire.EditorTools
             return cells.Count(c => session.Grid.VehicleBlockedAt(c.x, c.y) && !allowed.Contains(c));
         }
 
+        /// <summary>밟은 금지 칸 목록(실패 때 원인을 보려고) — 없으면 빈 글자.</summary>
+        private static string BlockedWhere(GameSession session, IEnumerable<Vector2Int> cells)
+        {
+            var hit = cells.Where(c => session.Grid.VehicleBlockedAt(c.x, c.y)).Distinct().Take(6).ToList();
+            return hit.Count == 0 ? "" : " — " + string.Join(" ", hit.Select(c => $"{c}{(session.Grid.Buildings?.AtCell(c.x, c.y) != null ? "건물" : session.Grid.IsWater(c.x, c.y) ? "물" : "")}"));
+        }
+
         private static bool CheckCityRoads(StringBuilder report, SimConfig config, ShopCatalog catalog, SimConfig baseConfig)
         {
             bool ok = true;
@@ -81,7 +88,7 @@ namespace Bushfire.EditorTools
                 ok &= Expect(report, truck.BuildingSprayTicks > 0 && pathOnRoads && BlockedVisits(session, visited) == 0 &&
                     grid.IsRoad(stand.x, stand.y) && BuildingFires.DistanceTo(target, truck.Position) <= grid.SprayRangeCells(config) &&
                     !truck.WaterOutOfReachFromRoad,
-                    $"소방차 → 건물 불: 도로 칸만 밟고({visited.Count}칸 · 금지 칸 {BlockedVisits(session, visited)}) 도로 {stand}에서 뿌린다(거리 {BuildingFires.DistanceTo(target, truck.Position):F1} ≤ 사거리 {grid.SprayRangeCells(config):G}) · {message}");
+                    $"소방차 → 건물 불: 도로 칸만 밟고({visited.Count}칸 · 금지 칸 {BlockedVisits(session, visited)}{BlockedWhere(session, visited)}) 도로 {stand}에서 뿌린다(거리 {BuildingFires.DistanceTo(target, truck.Position):F1} ≤ 사거리 {grid.SprayRangeCells(config):G}) · {message}");
 
                 // 도시 안 빈 땅(도로 아닌 칸) — 그 점에 가장 가까운 도로 칸으로 간다.
                 FireTruck second = session.Units.Trucks[Math.Min(1, session.Units.Trucks.Count - 1)];
