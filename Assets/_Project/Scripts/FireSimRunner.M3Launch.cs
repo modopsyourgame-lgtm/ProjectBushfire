@@ -305,7 +305,7 @@ namespace Bushfire
                 "city-winter1" => InWinter && cityFires is { BurningCount: 1 } && winterTutorialStep == WinterTutorialStep.Welcome,
                 "city-mixed3" => summer && !paused && cityFires is { ActiveIncidentCount: 3, BurningCount: >= 3 } && tutorialStep == TutorialStep.None &&
                     cityFires.All.Count(b => b.IsBurning && b.Height != BuildingHeight.Low) >= 1,
-                "fire-pace-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 3 } &&
+                "fire-pace-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 2 } &&
                     unitManager.Trucks.Count(t => t.FocusBuilding != null) >= 4,
                 "city-river" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
                     session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,

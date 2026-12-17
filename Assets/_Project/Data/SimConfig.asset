@@ -337,8 +337,10 @@ MonoBehaviour:
   buildingSpreadWindBoost: 1.5
   buildingFireSummerIntervalSeconds: 20
   buildingFireWinterIntervalSeconds: 40
-  buildingFireIntervalJitter: 0.5
-  buildingFireMaxBurning: 12
+  buildingFireIntervalJitter: 0.25
+  buildingFireMaxBurning: 8
+  buildingFireMinGapSeconds: 8
+  buildingFireMaxPerMinute: 3
   buildingFireAvoidRecentBlocks: 3
   cityTruckApproachFireCells: 0.75
   cityTruckLengthMeters: 9
