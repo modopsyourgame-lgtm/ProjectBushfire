@@ -1311,7 +1311,8 @@ namespace Bushfire.Units
                 // 명령으로 보낸 차와 같은 규칙(ParkSpotPlanner)으로 연석 쪽 자리를 고른다 — 길 가운데에 서서 뒤차를 막지 않고, 여러 대가 같은 불로 가도 서로 다른 자리(2026-12-17).
                 {
                     var cands = ParkSpotPlanner.Candidates(grid, config, building, target.center, 0f, range);
-                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt))
+                    // 연석 쪽 후보에 물이 닿는 자리가 없는데 옛 방식(칸 중심에 가까운 점)은 닿으면 옛 자리를 그대로 쓴다 — 닿는 자리를 잃지 않게.
+                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt) && (alt.InRange || !inRange))
                     {
                         cell = alt.Cell;
                         inRange = alt.InRange;
