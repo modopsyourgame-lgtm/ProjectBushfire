@@ -26,7 +26,7 @@ namespace Bushfire.Render
         public const float StuckLimitSeconds = 45f;
         /// <summary>안전판이 치운 차 수(검사용).</summary>
         public int StuckRemovals { get; private set; }
-        public const float SidewalkOffsetCells = .42f, CarGapMeters = 2.5f;
+        public const float SidewalkOffsetCells = .46f, CarGapMeters = 2.5f;   // .42 → .46 — 간선이 16m로 넓어져 보도 걷는 선이 연석(8.3m) 바깥으로(2026-12-17)
         private const float SpawnInterval = .35f, Accel = 1.6f;
         private static readonly Vector2Int[] Four = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
 
@@ -181,7 +181,7 @@ namespace Bushfire.Render
             cars[slot].Position = PositionOf(cars[slot]);
         }
 
-        public static float LaneFor(RoadClass c, bool outer) => c == RoadClass.Arterial && !outer ? 1.75f : CityStreets.RightLaneMeters(c);
+        public static float LaneFor(RoadClass c, bool outer) => c == RoadClass.Arterial && !outer ? 2f : CityStreets.RightLaneMeters(c);
 
         private bool Occupied(Vector2Int from, Vector2Int to)
         {

@@ -380,6 +380,9 @@ MonoBehaviour:
   cityV2GarageMaxRoadCells: 50
   cityV2HydrantSpacingCells: 16
   cityV2HydrantCoverCells: 10
+  cityV3MaxBlockDepthCells: 5
+  cityV3PocketParkMinCells: 6
+  cityV3ParkingMinCells: 3
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

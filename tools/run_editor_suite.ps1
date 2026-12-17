@@ -65,6 +65,13 @@ $checks = [ordered]@{
   polish_repeat     = 'Bushfire.EditorTools.CityFireProbes.RunBuildingRepetition'
   polish_signals    = 'Bushfire.EditorTools.CityFireProbes.RunAllSignals'
   polish_quality    = 'Bushfire.EditorTools.CityFireProbes.RunQualityLevels'
+  # 도시 블록 채우기(2026-12-17)
+  blocks_oldgen     = 'Bushfire.EditorTools.CityFireProbes.RunOldGeneratorsUnchanged'
+  blocks_depth      = 'Bushfire.EditorTools.CityFireProbes.RunBlockDepth'
+  blocks_fill       = 'Bushfire.EditorTools.CityFireProbes.RunBlockFill'
+  blocks_v2save     = 'Bushfire.EditorTools.CityFireProbes.RunV2SaveRoundtrip'
+  blocks_angles     = 'Bushfire.EditorTools.CityFireProbes.RunImpostorAngles'
+  blocks_equipment  = 'Bushfire.EditorTools.CityFireProbes.RunEquipmentSize'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

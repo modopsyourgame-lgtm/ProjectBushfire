@@ -33,7 +33,7 @@ namespace Bushfire.EditorTools
             var old = new FireGrid(config, MapKind.City, 1);
             report.AppendLine($"    지도 생성 시간 — v2 {v2Ms:F0}ms(첫 번째 · JIT 포함) · v1 {clock.Elapsed.TotalMilliseconds:F0}ms");
             CityLayout layout = a.City;
-            ok &= Expect(report, layout != null && layout.GeneratorVersion == 2 && a.CityGenerator == 2 && old.City.GeneratorVersion == 1,
+            ok &= Expect(report, layout != null && layout.GeneratorVersion == CityLayout.LatestGenerator && a.CityGenerator == CityLayout.LatestGenerator && old.City.GeneratorVersion == 1,
                 "새 도시는 생성기 v2 · 옛 도시는 v1을 따로 만든다");
             if (layout == null) return false;
             ok &= Expect(report, SameCity(a, b), "같은 시드는 같은 도시(지도 서명 · 건물 종류 · 정면 · 도로 줄 · 교차로 · 소화전 · 땅 · 차고 후보)");
@@ -236,7 +236,7 @@ namespace Bushfire.EditorTools
             using (var session = new GameSession(config, catalog, 12345, cityFires: true))
             {
                 int missing = Unreachable(session, out int total);
-                ok &= Expect(report, session.Grid.CityGenerator == 2 && missing == 0,
+                ok &= Expect(report, session.Grid.CityGenerator == CityLayout.LatestGenerator && missing == 0,
                     $"v2 — 도로에서 사거리 {session.Grid.SprayRangeCells(config):G}칸 · 시야 안에 설 칸이 없는 건물 {missing}/{total}채(목표 0)");
             }
             // 대조군 — 옛 생성기 도시(같은 게임 함수). PR #24 때 1,685채 중 430채가 못 닿았다.

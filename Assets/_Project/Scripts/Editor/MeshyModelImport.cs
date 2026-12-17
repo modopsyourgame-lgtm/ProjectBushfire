@@ -363,6 +363,10 @@ namespace Bushfire.EditorTools
             material.SetFloat("_Radius", radius);
             material.SetFloat("_CenterY", centerY);
             material.SetFloat("_Cutoff", .45f);
+            material.SetFloat("_Views", BuildingImpostorAtlas.Views);
+            material.SetFloat("_Rows", BuildingImpostorAtlas.Rows);
+            material.SetFloat("_ElevMin", BuildingImpostorAtlas.ElevationMinRadians);
+            material.SetFloat("_ElevStep", BuildingImpostorAtlas.ElevationStepRadians);
             return material;
         }
 

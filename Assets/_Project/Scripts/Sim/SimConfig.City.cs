@@ -143,6 +143,18 @@ namespace Bushfire.Sim
         [Tooltip("어느 건물에서든 이만큼(셀) 안에 소화전이 하나는 있게 모자란 곳에 더한다.")]
         [SerializeField] private float cityV2HydrantCoverCells = 10f;
 
+        [Header("도시 생성기 v3 — 블록 채우기 (임시값 · 2026-12-17)")]
+        [Tooltip("블록 깊이(길과 길 사이)의 최대 칸 수 — 길가 양쪽에서 각각 2칸(앞 · 뒤 건물) + 가운데 1칸(뒷마당). 동서 보조도로 간격은 이 값 + 1을 넘지 않고, 길에서 3칸보다 먼 칸이 생기는 블록은 골목으로 가른다.")]
+        [SerializeField] private int cityV3MaxBlockDepthCells = 5;
+        [Tooltip("남는 빈 땅(어느 건물에서도 한 칸 넘게 떨어진 칸)이 이만큼(칸) 이상 이어지면 소공원으로 채운다.")]
+        [SerializeField] private int cityV3PocketParkMinCells = 6;
+        [Tooltip("남는 빈 땅이 이만큼(칸) 이상 이어지면 주차장(도심 · 상가 · 아파트 · 공업), 그보다 작으면 광장(포장 + 가로수).")]
+        [SerializeField] private int cityV3ParkingMinCells = 3;
+
+        public int CityV3MaxBlockDepthCells => Mathf.Clamp(cityV3MaxBlockDepthCells, 3, 8);
+        public int CityV3PocketParkMinCells => Mathf.Max(2, cityV3PocketParkMinCells);
+        public int CityV3ParkingMinCells => Mathf.Clamp(cityV3ParkingMinCells, 1, CityV3PocketParkMinCells);
+
         public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);
         public int CityV2CollectorSpacingMin => Mathf.Max(4, cityV2CollectorSpacingMin);
         public int CityV2CollectorSpacingMax => Mathf.Max(CityV2CollectorSpacingMin, cityV2CollectorSpacingMax);

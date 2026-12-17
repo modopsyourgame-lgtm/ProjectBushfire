@@ -35,8 +35,8 @@ namespace Bushfire.EditorTools
                 using var target = new GameSession(config, catalog, 1, stationStorage: true, airBases: true, cityFires: true);
                 target.Grid.Quiet = true;
                 target.Apply(read.Snapshot, 1);
-                ok &= Expect(report, read.Ok && read.Snapshot.version == 8 && GameSnapshot.CurrentVersion == 8 && read.Snapshot.world.cityGenerator == 2 &&
-                    target.Grid.CityGenerator == 2 && target.Grid.MapSignature() == source.Grid.MapSignature(),
+                ok &= Expect(report, read.Ok && read.Snapshot.version == 8 && GameSnapshot.CurrentVersion == 8 && read.Snapshot.world.cityGenerator == CityLayout.LatestGenerator &&
+                    target.Grid.CityGenerator == CityLayout.LatestGenerator && target.Grid.MapSignature() == source.Grid.MapSignature(),
                     $"새 도시 저장 — 형식 {read.Snapshot.version} · 생성기 {read.Snapshot.world.cityGenerator} → 이어 하기도 생성기 {target.Grid.CityGenerator} · 같은 지도");
             }
 
@@ -90,7 +90,7 @@ namespace Bushfire.EditorTools
                     $"옛 도시 저장 이어 하기 — 옛 생성기로 같은 지도 · 차고 {target.Profile.Garages.Count} · 항공 기지 {airIds[0]} 보유{(refused != null ? " · 거부: " + refused : "")}");
                 // 이어 하던 옛 도시에서 새 게임 → 새 도시(v2).
                 target.NewGame(77);
-                ok &= Expect(report, target.Grid.CityGenerator == 2, $"옛 도시를 이어 하다 새 게임 — 생성기 {target.Grid.CityGenerator}");
+                ok &= Expect(report, target.Grid.CityGenerator == CityLayout.LatestGenerator, $"옛 도시를 이어 하다 새 게임 — 생성기 {target.Grid.CityGenerator}");
             }
 
             // 3) 대조 — 판을 2로 바꿔 읽으면 지도가 안 맞아 거부하고 지금 게임을 지킨다(판을 안 적으면 옛 도시를 못 읽는다).

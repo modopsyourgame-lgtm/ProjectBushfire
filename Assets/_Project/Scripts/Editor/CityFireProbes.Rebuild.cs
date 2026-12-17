@@ -68,8 +68,8 @@ namespace Bushfire.EditorTools
             if (house == null) return false;
             float size14 = house.sizeMeters.magnitude;
             int Level(MeshyModel m, float distance) => MeshyLibrary.LodFor(m, MeshyLibrary.ProjectedPixels(Vector3.zero, 45f, 1080f, new Vector3(0f, 0f, distance), m.sizeMeters.magnitude));
-            int near = Level(house, 100f), middle = Level(house, 500f), far = Level(house, 2000f), tiny = Level(house, 5000f);
-            report.AppendLine($"  단계 전환(집 {size14:F1}m · 1080p · 45°) — 100m {near} · 500m {middle} · 2,000m {far} · 5,000m {tiny} " +
+            int near = Level(house, 100f), middle = Level(house, 800f), far = Level(house, 2000f), tiny = Level(house, 5000f);   // 중간 거리 500 → 800m(보통의 전환 크기가 60 → 40px가 되며 500m 집은 50px라 원본이다 · 2026-12-17)
+            report.AppendLine($"  단계 전환(집 {size14:F1}m · 1080p · 45°) — 100m {near} · 800m {middle} · 2,000m {far} · 5,000m {tiny} " +
                               $"(원본 문턱 건물 {MeshyLibrary.DetailPixels}px · 차 {MeshyLibrary.VehicleDetailPixels}px · 나무 {MeshyLibrary.TreeDetailPixels}px)");
             ok &= Expect(report, near == 0 && middle == 1 && far == 1 && tiny == 2 && house.impostor,
                 "건물은 가까이 원본 v2(0) → 중간 · 멀리 임포스터(1) → 아주 작으면 상자(2) — 면을 줄인 중간 모델은 없다");

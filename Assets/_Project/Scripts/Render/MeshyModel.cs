@@ -109,6 +109,6 @@ namespace Bushfire.Render
 
         /// <summary>건물 · 소품의 원본 문턱(px) — 상수가 아니라 값인 것은 자체 검사가 문턱별 프레임을 한 번에 재기 위해서다(게임은 바꾸지 않는다).</summary>
         public static float DetailPixels = DefaultDetailPixels;
-        public const float DefaultDetailPixels = 60f;
+        public const float DefaultDetailPixels = 40f;   // 60 → 40(도시 블록 채우기 2026-12-17 · 임포스터가 맞아져 더 멀리서 바꿔도 비틀리지 않는다)
     }
 }
