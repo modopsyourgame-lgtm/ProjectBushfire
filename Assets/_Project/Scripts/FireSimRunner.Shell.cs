@@ -55,7 +55,7 @@ namespace Bushfire
         private bool toastError;
 
         private float shellScale = 1f;
-        private GUIStyle shTitle, shHeading, shButton, shLabel, shSmall, shCenter;
+        private GUIStyle shTitle, shHeading, shButton, shLabel, shSmall, shCenter, shTiny;
 
         /// <summary>에디터 · 개발 빌드의 개발 키와 진단 기능. 개발용 시작 설정은 타이틀에 표시하지 않는다.</summary>
         private static bool DevToolsAvailable => Application.isEditor || Debug.isDebugBuild;
@@ -389,6 +389,17 @@ namespace Bushfire
             }
 
             GUILayout.EndArea();
+            DrawMapAttribution(view);
+        }
+
+        /// <summary>타이틀 화면 아래 가운데 — OpenStreetMap 출처(ODbL 표기 의무 · 2026-12-18 OSM 도시). 늘 보인다.</summary>
+        private void DrawMapAttribution(Vector2 view)
+        {
+            shTiny ??= new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter, wordWrap = false };
+            Color previous = GUI.contentColor;
+            GUI.contentColor = new Color(1f, 1f, 1f, .85f);
+            GUI.Label(new Rect(0f, view.y - 30f, view.x, 24f), Bushfire.Sim.OsmTiles.Attribution, shTiny);
+            GUI.contentColor = previous;
         }
 
         /// <summary>이어하기 버튼 아래 한 줄 — 어떤 저장인지, 못 읽는다면 왜인지.</summary>
@@ -515,6 +526,8 @@ namespace Bushfire
                 SetSituationTipsDisabled(!settings.disableTips);
             GUILayout.EndHorizontal();
             GUILayout.FlexibleSpace();
+            shTiny ??= new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter, wordWrap = false };
+            GUILayout.Label(Bushfire.Sim.OsmTiles.Attribution + "  ·  " + Bushfire.Sim.OsmTiles.CopyrightUrl, shTiny);
             if (GUILayout.Button("닫기", shButton, GUILayout.Height(48f))) CloseSettings();
 
             GUILayout.EndArea();

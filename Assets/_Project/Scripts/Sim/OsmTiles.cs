@@ -42,6 +42,10 @@ namespace Bushfire.Sim
 
     public static class OsmTiles
     {
+        /// <summary>ODbL 출처 표기(타이틀 화면 아래 · 설정 화면 — docs/OSM_LICENSE.md). 글자는 여기 한 곳에만 둔다.</summary>
+        public const string Attribution = "지도 데이터 © OpenStreetMap 기여자 (ODbL)";
+        public const string CopyrightUrl = "https://www.openstreetmap.org/copyright";
+
         [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; }
         [Serializable] private sealed class RoadJson { public int c; public int[] cells; }
         [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; }
