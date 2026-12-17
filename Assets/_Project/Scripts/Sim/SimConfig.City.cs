@@ -51,12 +51,26 @@ namespace Bushfire.Sim
         [Range(0f, 1f)] [SerializeField] private float buildingSpreadChancePerGameMinute = .004f;
         [Tooltip("바람이 향하는 쪽 이웃에 곱하는 최대 배율의 증가분(바람 정면 1 + 이 값, 맞바람 쪽은 줄어든다).")]
         [SerializeField] private float buildingSpreadWindBoost = 1.5f;
-        [Tooltip("무작위 건물 불이 평균 이만큼(게임 분)마다 한 건 난다(1년 내내). 임시 — 처음 90에서 30으로(2026-12-14 · 「너무 안 나옴」).")]
-        [SerializeField] private float buildingFireMeanIntervalGameMinutes = 30f;
-        [Tooltip("동시에 타는 건물 불(사건)의 1년 차 상한. 연차마다 아래 값만큼 늘고 최대 상한에서 멈춘다. 번짐은 이 상한과 무관하다. 임시 — 2 → 3, 최대 5 → 6(2026-12-14).")]
-        [SerializeField] private int buildingFireMaxActiveFirstYear = 3;
-        [SerializeField] private int buildingFireMaxActivePerYear = 1;
-        [SerializeField] private int buildingFireMaxActiveCap = 6;
+        [Header("불 빈도 · 소방차 거리 · 간격 (임시값 · 2026-12-17 · M5에서 재조정)")]
+        [Tooltip("무작위 건물 불이 여름에 평균 이만큼(1배속 실제 초)마다 한 건 난다. 임시 — 평균 30게임분(= 1배속 225초)에서 20초로(2026-12-17 · 「쉴 새 없이 몰아치게」).")]
+        [SerializeField] private float buildingFireSummerIntervalSeconds = 20f;
+        [Tooltip("겨울에는 평균 이만큼(1배속 실제 초)마다(겨울에도 도시 불은 남는다). 임시 2026-12-17.")]
+        [SerializeField] private float buildingFireWinterIntervalSeconds = 40f;
+        [Tooltip("간격은 평균 × (1 ± 이 값) 안에서 고르게 뽑는다(0이면 늘 평균 · 1이면 거의 0초부터 평균의 두 배까지). 임시 2026-12-17.")]
+        [Range(0f, 1f)] [SerializeField] private float buildingFireIntervalJitter = .5f;
+        [Tooltip("동시에 타는 건물 상한. 이만큼 타고 있으면 새 무작위 발화를 보류했다가 자리가 나면 바로 낸다(번짐은 이 상한과 무관). 임시 2026-12-17.")]
+        [SerializeField] private int buildingFireMaxBurning = 12;
+        [Tooltip("새 무작위 발화는 직전 이만큼(건)의 발화와 다른 블록(도로로 둘러싸인 구역)에서 고른다. 임시 2026-12-17.")]
+        [SerializeField] private int buildingFireAvoidRecentBlocks = 3;
+        [Tooltip("소방차가 땅(건물 아닌 곳)의 불에서 물을 뿌리기 시작하는 불까지의 거리(칸) — 15m = 0.75칸. 임시 2026-12-17.")]
+        [SerializeField] private float cityTruckApproachFireCells = .75f;
+        [Tooltip("소방차 길이(m) + 정차 여유(m) — 정차한 차끼리 이 거리(중심 사이)를 둔다. 임시 2026-12-17.")]
+        [SerializeField] private float cityTruckLengthMeters = 9f;
+        [SerializeField] private float cityTruckParkGapMeters = 2f;
+        [Tooltip("연석에 선 소방차 중심이 도로 칸 가장자리에서 안쪽으로 들어가는 거리(칸). 임시 2026-12-17.")]
+        [SerializeField] private float cityCurbInsetCells = .1f;
+        [Tooltip("움직이는 소방차가 앞차(중심 사이 정차 간격)와 이만큼(칸) 안으로 다가오면 서서히 속도를 줄인다. 임시 2026-12-17.")]
+        [SerializeField] private float cityTruckFollowBrakeCells = 2f;
         [Tooltip("새 게임의 첫 건물 불이 붙는 게임 분(튜토리얼이 이 불로 시작한다).")]
         [SerializeField] private float firstBuildingFireGameMinutes = 2f;
         [Tooltip("새 게임의 첫 건물 불을 고르는 거리(본부에서 셀) — 가깝고 낮은 건물.")]
@@ -93,8 +107,8 @@ namespace Bushfire.Sim
         [Header("도시 조작 (임시값 · 2026-12-14)")]
         [Tooltip("표시 애니메이션(불꽃 · 연기 · 마을 차와 사람 · 눈 …)이 배속을 따라 빨라지는 상한 배율. 일시정지면 0(다 멈춘다).")]
         [SerializeField] private float visualAnimationMaxRate = 4f;
-        [Tooltip("도시 지도(게임) 소방차 물줄기 사거리(칸) — 실제 비율(칸 20m · 호스 20~30m · 차량 방수포 50m 안팎). 숲 지도(벤치)는 sprayRangeCells 그대로.")]
-        [SerializeField] private float citySprayRangeCells = 2f;
+        [Tooltip("도시 지도(게임) 소방차 물줄기 사거리(칸) — 1.25칸 = 25m(임시 · 2026-12-17에 2칸 = 40m에서 줄였다). 숲 지도(벤치)는 sprayRangeCells 그대로.")]
+        [SerializeField] private float citySprayRangeCells = 1.25f;
         [Tooltip("도시 지도 확산 억제 · 예방 살수 사거리(칸) — indirectRangeCells(15)를 같은 비율(×0.2)로.")]
         [SerializeField] private float cityIndirectRangeCells = 3f;
         [Tooltip("도시 지도의 지상 장비가 서 있다가 최고 속도까지 오르는 데 걸리는 시뮬 초(가속). 감속은 그 두 배로 빠르다.")]
@@ -107,7 +121,7 @@ namespace Bushfire.Sim
         [SerializeField] private float cityLaneOffsetCells = .25f;
         [Tooltip("도시 지도에서 소화전 급수로 읽는 클릭 반경(칸) — 표시(작은 파란 점)를 찍어야 급수. 그 밖은 정확한 지점 이동.")]
         [SerializeField] private float cityHydrantClickRadiusCells = .75f;
-        [Tooltip("건물을 찍어 여러 대를 보내면 그 건물 둘레 도로 지점끼리 이만큼(칸) 떨어져 선다 — 1이면 서로 다른 칸.")]
+        [Tooltip("(2026-12-17부터 안 쓴다 — 정차 간격은 cityTruckLengthMeters + cityTruckParkGapMeters. 애셋 직렬화가 흔들리지 않게 필드만 남겼다.)")]
         [SerializeField] private float buildingStandSpacingCells = 1f;
 
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
@@ -194,7 +208,22 @@ namespace Bushfire.Sim
         public int BuildingSpreadRangeCells => Mathf.Max(0, buildingSpreadRangeCells);
         public float BuildingSpreadChancePerGameMinute => Mathf.Clamp01(buildingSpreadChancePerGameMinute);
         public float BuildingSpreadWindBoost => Mathf.Max(0f, buildingSpreadWindBoost);
-        public float BuildingFireMeanIntervalGameMinutes => Mathf.Max(1f, buildingFireMeanIntervalGameMinutes);
+        /// <summary>무작위 건물 불의 평균 간격(게임 분) — 1배속 실제 초를 게임 분으로 옮긴 값. 계절마다 다르다.</summary>
+        public float BuildingFireMeanIntervalGameMinutes(bool summer) =>
+            Mathf.Max(.05f, summer ? buildingFireSummerIntervalSeconds : buildingFireWinterIntervalSeconds) * PlaybackRate * FireTimeScale / 60f;
+        public float BuildingFireSummerIntervalSeconds => buildingFireSummerIntervalSeconds;
+        public float BuildingFireWinterIntervalSeconds => buildingFireWinterIntervalSeconds;
+        public float BuildingFireIntervalJitter => Mathf.Clamp01(buildingFireIntervalJitter);
+        public int BuildingFireMaxBurning => Mathf.Max(1, buildingFireMaxBurning);
+        public int BuildingFireAvoidRecentBlocks => Mathf.Clamp(buildingFireAvoidRecentBlocks, 0, 8);
+        public float CityTruckApproachFireCells => Mathf.Max(.1f, cityTruckApproachFireCells);
+        /// <summary>정차한 소방차 중심 사이 최소 거리(칸) = (길이 + 여유) ÷ 칸 20m.</summary>
+        public float CityTruckParkSpacingCells => Mathf.Max(.1f, (cityTruckLengthMeters + cityTruckParkGapMeters) / 20f);
+        /// <summary>소방차 몸 길이(칸) · 폭(칸 · 2.5m). 정차 · 이동 중 겹침 판정의 경계 상자.</summary>
+        public float CityTruckLengthCells => Mathf.Max(.05f, cityTruckLengthMeters / 20f);
+        public const float CityTruckWidthCells = 2.5f / 20f;
+        public float CityCurbInsetCells => Mathf.Clamp(cityCurbInsetCells, 0f, .4f);
+        public float CityTruckFollowBrakeCells => Mathf.Max(.2f, cityTruckFollowBrakeCells);
         public float FirstBuildingFireGameMinutes => Mathf.Max(0f, firstBuildingFireGameMinutes);
         public float FirstBuildingFireMinCells => Mathf.Max(0f, firstBuildingFireMinCells);
         public float FirstBuildingFireMaxCells => Mathf.Max(FirstBuildingFireMinCells + 1f, firstBuildingFireMaxCells);
@@ -225,11 +254,6 @@ namespace Bushfire.Sim
             BuildingHeight.SuperTall => buildingBoxHeightSuperTallMeters,
             _ => buildingBoxHeightLowMeters,
         });
-
-        /// <summary>연차의 동시 건물 불 상한 — 1년 차 3곳, 연차마다 +1, 최대 6곳(임시 · 2026-12-14).</summary>
-        public int BuildingFireMaxActiveAtYear(int year) =>
-            Mathf.Clamp(buildingFireMaxActiveFirstYear + buildingFireMaxActivePerYear * (Mathf.Max(1, year) - 1),
-                0, Mathf.Max(buildingFireMaxActiveFirstYear, buildingFireMaxActiveCap));
 
         /// <summary>건물 불이 옮겨 붙을 수 있는 연료인가(초지 · 관목).</summary>
         public bool BuildingIgnites(FuelType fuel)

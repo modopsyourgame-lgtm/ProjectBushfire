@@ -99,6 +99,11 @@ namespace Bushfire.Sim
         private int wildfireIncident = -1;
         private float pendingFirstFireMinutes = -1f;
 
+        // 불 빈도(2026-12-17) — 다음 무작위 발화 시각(달력과 무관한 게임분 · −1 = 아직 안 정함) · 직전 발화들의 블록 번호 · 건물별 블록 번호.
+        private float nextRandomDueMinutes = -1f;
+        private readonly List<int> recentBlocks = new();
+        private int[] blockOfBuilding = Array.Empty<int>();
+
         public IReadOnlyList<Building> All => buildings;
         public int BurningCount => burning.Count;
         public int ActiveIncidentCount => active.Count;
@@ -157,7 +162,62 @@ namespace Bushfire.Sim
                             fires.Add(new RectInt(x, y, 1, 1), BuildingHeight.Low);
             }
             fires.LinkNeighbours();
+            fires.LabelBlocks();
             return fires;
+        }
+
+        /// <summary>
+        /// 건물마다 「블록」 번호를 붙인다 — 도로로 둘러싸인 구역(도로가 아닌 칸의 4방향 연결 덩어리). 무작위 발화가 같은 블록에
+        /// 연달아 몰리지 않게 고르는 데만 쓴다(시뮬 상태가 아니라 지도에서 다시 구하는 값). 숲 지도(옛 저장)는 도로가 드물어 거의 한 덩어리 —
+        /// 그러면 「다른 블록」 규칙이 걸리지 않고 옛 뽑기와 같다.
+        /// </summary>
+        private void LabelBlocks()
+        {
+            blockOfBuilding = new int[buildings.Count];
+            if (buildings.Count == 0) return;
+            int width = grid.Width, height = grid.Height;
+            var label = new int[width * height];
+            var stack = new Stack<int>();
+            int next = 1;
+            for (int start = 0; start < label.Length; start++)
+            {
+                if (label[start] != 0 || grid.IsRoad(start % width, start / width)) continue;
+                label[start] = next;
+                stack.Push(start);
+                while (stack.Count > 0)
+                {
+                    int at = stack.Pop();
+                    int x = at % width, y = at / width;
+                    TryLabel(x + 1, y); TryLabel(x - 1, y); TryLabel(x, y + 1); TryLabel(x, y - 1);
+                }
+                next++;
+            }
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                RectInt f = buildings[i].Footprint;
+                blockOfBuilding[i] = label[f.yMin * width + f.xMin];
+            }
+
+            void TryLabel(int x, int y)
+            {
+                if (x < 0 || y < 0 || x >= width || y >= height) return;
+                int index = y * width + x;
+                if (label[index] != 0 || grid.IsRoad(x, y)) return;
+                label[index] = next;
+                stack.Push(index);
+            }
+        }
+
+        /// <summary>이 건물이 속한 블록 번호(검사용 · 0 = 도로 위 같은 이상한 자리).</summary>
+        public int BlockOf(int buildingId) => buildingId >= 0 && buildingId < blockOfBuilding.Length ? blockOfBuilding[buildingId] : 0;
+
+        /// <summary>직전 무작위 발화들의 블록 번호(오래된 것부터 · 검사용).</summary>
+        public IReadOnlyList<int> RecentBlocks => recentBlocks;
+
+        private void NoteRandomIgnitionBlock(Building building)
+        {
+            recentBlocks.Add(blockOfBuilding[building.Id]);
+            while (recentBlocks.Count > Mathf.Max(config.BuildingFireAvoidRecentBlocks, 0)) recentBlocks.RemoveAt(0);
         }
 
         private void Add(RectInt footprint, BuildingHeight height)
@@ -430,7 +490,7 @@ namespace Bushfire.Sim
         /// 시뮬 한 틱. year는 동시 사건 상한을 정한다. 무작위 발화는 사계절이다. 순서: 첫 불 → 무작위 발화 → 타는 건물(세기 · 번짐 ·
         /// 옆 초지 착화 · 무너짐). 건물 id 순서로 돌아 같은 시드면 같은 결과다.
         /// </summary>
-        public void Tick(float dt, int year, Vector2 windDirection)
+        public void Tick(float dt, int year, Vector2 windDirection, bool summer = true)
         {
             float minutes = dt * config.FireTimeScale / 60f;
             if (minutes <= 0f) return;
@@ -444,18 +504,25 @@ namespace Bushfire.Sim
                 {
                     Ignite(first, OpenIncident(first, fromWildfire: false));
                     RandomIgnitions++;
+                    NoteRandomIgnitionBlock(first);
                 }
             }
 
-            int cap = config.BuildingFireMaxActiveAtYear(year);
-            float mean = Mathf.Max(1f, config.BuildingFireMeanIntervalGameMinutes);
-            if (RandomFiresEnabled && rng.NextDouble() < 1.0 - Math.Exp(-minutes / mean) && CountRandomIncidents() < cap)
+            // 무작위 발화(2026-12-17 · 「쉴 새 없이」) — 평균 간격(여름 20초 · 겨울 40초, 1배속 실제 초)에 맞춘 다음 시각까지 기다렸다가 낸다.
+            // 동시에 타는 건물이 상한이면 시각이 지나도 보류했다가 자리가 나면 바로 낸다. 시각은 지난 발화에서 새로 뽑는다(보류한 시간은 안 갚는다).
+            if (RandomFiresEnabled)
             {
-                Building pick = PickRandomBuilding();
-                if (pick != null)
+                if (nextRandomDueMinutes < 0f) nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
+                if (ElapsedGameMinutes >= nextRandomDueMinutes && burning.Count < config.BuildingFireMaxBurning)
                 {
-                    Ignite(pick, OpenIncident(pick, fromWildfire: false));
-                    RandomIgnitions++;
+                    Building pick = PickRandomBuilding();
+                    if (pick != null)
+                    {
+                        Ignite(pick, OpenIncident(pick, fromWildfire: false));
+                        RandomIgnitions++;
+                        NoteRandomIgnitionBlock(pick);
+                    }
+                    nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                 }
             }
 
@@ -514,22 +581,27 @@ namespace Bushfire.Sim
             }
         }
 
-        private int CountRandomIncidents()
+        /// <summary>다음 무작위 발화까지의 게임분 — 평균 × (1 ± 흔들림) 안에서 고르게. 평균은 계절마다(1배속 실제 초 → 게임 분).</summary>
+        private float DrawRandomInterval(bool summer)
         {
-            int count = 0;
-            foreach (BuildingIncident incident in active.Values)
-                if (!incident.FromWildfire) count++;
-            return count;
+            float mean = config.BuildingFireMeanIntervalGameMinutes(summer);
+            float jitter = config.BuildingFireIntervalJitter;
+            return mean * (1f + jitter * (2f * (float)rng.NextDouble() - 1f));
         }
 
-        /// <summary>붙을 수 있는 건물 하나를 고르게 뽑는다(최대 40번 다시 뽑기 — 거의 다 타거나 무너진 도시에서 멈추지 않게).</summary>
+        /// <summary>
+        /// 붙을 수 있는 건물 하나를 고르게 뽑는다 — 직전 몇 건과 같은 블록은 먼저 피한다(60번까지 다시 뽑고, 그래도 없으면 블록 규칙 없이
+        /// 40번 더 · 거의 다 타거나 무너진 도시에서 멈추지 않게).
+        /// </summary>
         private Building PickRandomBuilding()
         {
             if (buildings.Count == 0) return null;
-            for (int attempt = 0; attempt < 40; attempt++)
+            for (int attempt = 0; attempt < 100; attempt++)
             {
                 Building b = buildings[rng.Next(buildings.Count)];
-                if (b.CanIgnite) return b;
+                if (!b.CanIgnite) continue;
+                if (attempt < 60 && recentBlocks.Contains(blockOfBuilding[b.Id])) continue;
+                return b;
             }
             return null;
         }

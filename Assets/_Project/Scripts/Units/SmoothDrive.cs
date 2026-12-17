@@ -33,6 +33,22 @@ namespace Bushfire.Units
         public bool HasLine => points.Count >= 2;
         public bool Arrived => HasLine && travelled >= Length - stopDistance - 1e-4f;
         public float Length => distances.Count > 0 ? distances[distances.Count - 1] : 0f;
+        /// <summary>선 위에서 지금까지 온 거리(칸).</summary>
+        public float Travelled => travelled;
+
+        /// <summary>
+        /// 이 거리(선 위)를 넘어 못 간다 — 앞차와 간격을 지키려고 부른 쪽이 매 틱 정한다(2026-12-17). 무한대면 제한 없음.
+        /// 상한이 가까우면 거기서 딱 서게 미리 감속한다(도착이 아니다 — <see cref="Arrived"/>는 안 변한다).
+        /// </summary>
+        public float TravelCap = float.PositiveInfinity;
+
+        /// <summary>선 위 거리 s로 되돌린다(다른 차 몸과 겹치게 되는 걸음을 물릴 때). 속도는 0.</summary>
+        public void Rewind(float s)
+        {
+            travelled = Mathf.Clamp(s, 0f, Length);
+            Speed = 0f;
+        }
+
         public float Remaining => Mathf.Max(0f, Length - stopDistance - travelled);
         public IReadOnlyList<Vector2> Points => points;
 
@@ -196,11 +212,13 @@ namespace Bushfire.Units
             {
                 float left = end - travelled;
                 if (left <= 1e-4f) { Finish(ref position); return true; }
+                float capLeft = TravelCap < end ? Mathf.Max(0f, TravelCap - travelled) : float.PositiveInfinity;
                 Vector2 here = PointAt(travelled);
                 float top = Mathf.Max(.01f, maxSpeedAt(here));
                 float target = top;
                 // 멈출 자리까지 감속.
                 target = Mathf.Min(target, Mathf.Sqrt(2f * accel * left));
+                if (capLeft < float.PositiveInfinity) target = Mathf.Min(target, Mathf.Sqrt(2f * accel * capLeft));
                 // 앞 모퉁이 — 제동 거리 안의 점만 본다.
                 float brake = Speed * Speed / (2f * accel) + top * h;
                 for (int i = Segment(travelled) + 1; i < points.Count && distances[i] - travelled <= brake; i++)
@@ -212,6 +230,7 @@ namespace Bushfire.Units
                 }
                 Speed = Speed < target ? Mathf.Min(target, Speed + accel * h) : Mathf.Max(target, Speed - 2f * accel * h);
                 float move = Mathf.Max(Speed, accel * h) * h;   // 아주 느려도 기어서 끝에 닿는다
+                if (move >= capLeft) { travelled += capLeft; Speed = 0f; continue; }   // 앞차 때문에 막힌 자리에서 선다
                 if (move >= left) { Finish(ref position); return true; }
                 travelled += move;
             }

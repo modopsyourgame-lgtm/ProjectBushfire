@@ -123,16 +123,25 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, tallRefused && tallBurned == 0 && year.RandomIgnitions > 0,
                 $"초고층 0채 발화 (3년 · 무작위 {year.RandomIgnitions} · 번짐 {year.SpreadIgnitions} · 무너짐 {year.TotalCollapsed})");
 
-            // 무작위 발화 상한 — 1년 차는 동시에 2건을 넘지 않는다.
-            BuildingFires capped = BuildingFires.Create(grid, config, hq, 5);
-            int maxActive = 0;
-            for (int i = 0, n = TicksForMinutes(config, 1500f); i < n; i++)
+            // 무작위 발화 상한 — 아무도 안 꺼도(번짐을 끈 사본) 동시에 타는 건물이 12채를 넘지 않고 상한 가까이 찬다.
+            SimConfig noSpread = UnityEngine.Object.Instantiate(config);
+            int maxBurning = 0, capRandom = 0;
+            try
             {
-                capped.Tick(tick, 1, Vector2.zero);
-                maxActive = Mathf.Max(maxActive, capped.ActiveIncidents.Count(incident => !incident.FromWildfire));
+                var spreadOff = new SerializedObject(noSpread);
+                spreadOff.FindProperty("buildingSpreadChancePerGameMinute").floatValue = 0f;
+                spreadOff.ApplyModifiedPropertiesWithoutUndo();
+                BuildingFires capped = BuildingFires.Create(grid, noSpread, hq, 5);
+                for (int i = 0, n = TicksForMinutes(noSpread, 1500f); i < n; i++)
+                {
+                    capped.Tick(tick, 1, Vector2.zero);
+                    maxBurning = Mathf.Max(maxBurning, capped.BurningCount);
+                }
+                capRandom = capped.RandomIgnitions;
             }
-            ok &= Expect(report, maxActive <= config.BuildingFireMaxActiveAtYear(1) && capped.RandomIgnitions > 0,
-                $"1년 차 동시 사건 최대 {maxActive}(상한 {config.BuildingFireMaxActiveAtYear(1)}) · 1,500게임분 무작위 발화 {capped.RandomIgnitions}건");
+            finally { UnityEngine.Object.DestroyImmediate(noSpread); }
+            ok &= Expect(report, maxBurning <= config.BuildingFireMaxBurning && maxBurning >= config.BuildingFireMaxBurning - 2 && capRandom > 0,
+                $"동시에 타는 건물 최대 {maxBurning}(상한 {config.BuildingFireMaxBurning}) · 1,500게임분 무작위 발화 {capRandom}건");
             return ok;
         }
 
@@ -144,7 +153,8 @@ namespace Bushfire.EditorTools
             SimConfig clone = UnityEngine.Object.Instantiate(source);
             var tweak = new SerializedObject(clone);
             tweak.FindProperty("buildingSpreadChancePerGameMinute").floatValue = 0f;
-            tweak.FindProperty("buildingFireMeanIntervalGameMinutes").floatValue = 1e9f;
+            tweak.FindProperty("buildingFireSummerIntervalSeconds").floatValue = 1e9f;
+            tweak.FindProperty("buildingFireWinterIntervalSeconds").floatValue = 1e9f;
             tweak.FindProperty("buildingVegetationIgniteChancePerGameMinute").floatValue = 0f;
             tweak.ApplyModifiedPropertiesWithoutUndo();
             return clone;

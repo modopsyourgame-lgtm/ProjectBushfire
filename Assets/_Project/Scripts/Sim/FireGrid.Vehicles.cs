@@ -43,7 +43,7 @@ namespace Bushfire.Sim
         /// 아니면 바닥 사각형 가장자리까지(건물) 잰다 — 소방차가 뿌릴지 정하는 판정과 같은 거리다.
         /// </summary>
         public bool TryVehicleStandCell(RectInt target, bool pointTarget, float range, Vector2 from,
-                                        out Vector2Int cell, out bool inRange, Building sightTarget = null)
+                                        out Vector2Int cell, out bool inRange, Building sightTarget = null, float curbInset = .5f)
         {
             cell = default;
             inRange = false;
@@ -53,7 +53,7 @@ namespace Bushfire.Sim
                 for (int x = target.xMin - reach; x < target.xMax + reach; x++)
                 {
                     if (!VehicleCanStandAt(x, y)) continue;
-                    Vector2 c = new(x + .5f, y + .5f);
+                    Vector2 c = StandPointIn(new Vector2Int(x, y), target, pointTarget, curbInset);
                     if (TargetDistance(target, pointTarget, c) > range) continue;
                     if (!StandSees(target, pointTarget, c, sightTarget)) continue;
                     float d = (c - from).sqrMagnitude;
@@ -74,7 +74,7 @@ namespace Bushfire.Sim
                     for (int x = target.xMin - ring; x < target.xMax + ring; x++)
                     {
                         if (!VehicleCanStandAt(x, y)) continue;
-                        Vector2 c = new(x + .5f, y + .5f);
+                        Vector2 c = StandPointIn(new Vector2Int(x, y), target, pointTarget, curbInset);
                         float t = TargetDistance(target, pointTarget, c);
                         float d = (c - from).sqrMagnitude;
                         if (t > bestTarget + 1e-4f || (Mathf.Abs(t - bestTarget) <= 1e-4f && d >= best)) continue;
@@ -98,7 +98,19 @@ namespace Bushfire.Sim
             return SightClear(stand, NearestPointOn(target, stand), sightTarget);
         }
 
-        private static float TargetDistance(RectInt target, bool pointTarget, Vector2 point)
+        /// <summary>
+        /// 도로 칸 안에서 목표에 가장 가까운 점(연석 쪽) — 칸 가장자리에서 inset칸 안쪽으로 들어간다. inset 0.5면 칸 중심(옛 규칙).
+        /// 소방차는 칸 중심이 아니라 이 점에 서서 뿌린다(2026-12-17 · 「불에 더 가까이」). aimPoint가 있으면 점 목표는 그 점(찍은 정확한 점).
+        /// </summary>
+        public Vector2 StandPointIn(Vector2Int cell, RectInt target, bool pointTarget, float inset, Vector2? aimPoint = null)
+        {
+            inset = Mathf.Clamp(inset, 0f, .5f);
+            Vector2 center = new(cell.x + .5f, cell.y + .5f);
+            Vector2 aim = pointTarget ? aimPoint ?? target.center : NearestPointOn(target, center);
+            return new Vector2(Mathf.Clamp(aim.x, cell.x + inset, cell.x + 1f - inset), Mathf.Clamp(aim.y, cell.y + inset, cell.y + 1f - inset));
+        }
+
+        public static float TargetDistance(RectInt target, bool pointTarget, Vector2 point)
         {
             if (pointTarget) return Vector2.Distance(point, target.center);
             float dx = Mathf.Max(target.xMin - point.x, 0f, point.x - target.xMax);

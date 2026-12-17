@@ -36,7 +36,7 @@ namespace Bushfire.EditorTools
             BuildingFires fires = session.Buildings;
             fires.ScheduleFirstFire(-1f);
             float range = grid.SprayRangeCells(config);
-            ok &= Expect(report, Mathf.Approximately(range, 2f) && Mathf.Approximately(grid.IndirectRangeCells(config), 3f),
+            ok &= Expect(report, Mathf.Approximately(range, 1.25f) && Mathf.Approximately(grid.IndirectRangeCells(config), 3f),
                 $"도시 지도(게임): 소방차 사거리 {range:G}칸({range * config.CellSizeMeters:N0}m) · 확산 억제 · 예방 살수 {grid.IndirectRangeCells(config):G}칸");
 
             // 시야 — 사거리 안인데 다른 건물이 가로막는 도로 칸(건물 A) · 트인 도로 칸 · 사거리 밖 트인 도로 칸(건물 B)을 찾는다.
@@ -190,13 +190,13 @@ namespace Bushfire.EditorTools
             units.CommandAt(grid, second.Footprint.position, useRoads: true);
             for (int i = 0; i < 3000 && (i < 20 || trucks.Any(t => t.Activity != TruckActivity.Suppressing)); i++) session.Advance(dt);
             var cells = trucks.Select(t => Vector2Int.FloorToInt(t.Position)).ToList();
-            float minGap = float.MaxValue;
-            for (int a = 0; a < cells.Count; a++)
-                for (int b = a + 1; b < cells.Count; b++) minGap = Mathf.Min(minGap, Vector2.Distance(cells[a], cells[b]));
+            float minGap = float.MaxValue;   // 2026-12-17부터 칸이 아니라 실제 자리(연석 점) 사이 — 정차 간격(차 길이 9m + 여유 2m)
+            for (int a = 0; a < trucks.Count; a++)
+                for (int b = a + 1; b < trucks.Count; b++) minGap = Mathf.Min(minGap, Vector2.Distance(trucks[a].Position, trucks[b].Position));
             bool allReach = trucks.All(t => grid.ReachesBuilding(t.Position, second, range));
-            ok &= Expect(report, stands.Count == 3 && stands.Values.All(v => v.inRange) && cells.Distinct().Count() == 3 &&
-                                 minGap >= config.BuildingStandSpacingCells - 1e-3f && allReach && trucks.All(t => t.FocusBuilding == second && t.Activity == TruckActivity.Suppressing),
-                $"3대 → 건물 ({second.Footprint.x},{second.Footprint.y}) 둘레 서로 다른 도로 {string.Join(" ", cells)} · 최소 간격 {minGap:F2}칸 · 모두 물이 닿음 {allReach} · 모두 그 건물에 살수 {trucks.All(t => t.Activity == TruckActivity.Suppressing)}");
+            ok &= Expect(report, stands.Count == 3 && stands.Values.All(v => v.inRange) &&
+                                 minGap >= config.CityTruckParkSpacingCells - .02f && allReach && trucks.All(t => t.FocusBuilding == second && t.Activity == TruckActivity.Suppressing),
+                $"3대 → 건물 ({second.Footprint.x},{second.Footprint.y}) 둘레 연석 {string.Join(" ", cells)} · 최소 간격 {minGap * 20f:F1}m(정차 간격 {config.CityTruckParkSpacingCells * 20f:F0}m) · 모두 물이 닿음 {allReach} · 모두 그 건물에 살수 {trucks.All(t => t.Activity == TruckActivity.Suppressing)}");
 
             // 3) 닿는 도로가 없는 건물 — 가장 가까운 도로에 서고 노란 알림.
             Building hidden = fires.All.FirstOrDefault(b => b.CanIgnite && CountStands(grid, b, range) == 0 && Vector2.Distance(b.Center, hq) < 60f);

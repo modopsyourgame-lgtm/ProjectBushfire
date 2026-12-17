@@ -21,7 +21,8 @@ namespace Bushfire.EditorTools
             // 겨울 한 철(실제 길이) 동안 무작위 건물 불을 센다 — 확률이 아니라 규칙을 보려고 평균 간격만 짧게(20게임분) 둔 사본.
             SimConfig config = Object.Instantiate(baseConfig);
             var tweak = new SerializedObject(config);
-            tweak.FindProperty("buildingFireMeanIntervalGameMinutes").floatValue = 20f;
+            tweak.FindProperty("buildingFireSummerIntervalSeconds").floatValue = 20f;
+            tweak.FindProperty("buildingFireWinterIntervalSeconds").floatValue = 20f;
             tweak.ApplyModifiedPropertiesWithoutUndo();
             try
             {

@@ -55,6 +55,107 @@ namespace Bushfire.Units
         public float DriveSpeed => smoothDrivenTick == tickCounter ? smooth.Speed : 0f;
         private float driveTopSpeed;
 
+        // ── 정차 자리 · 앞차 간격(2026-12-17 · 도시 지도) ───────────────────────
+        /// <summary>같은 지휘 아래 다른 소방차들(앞차 간격 · 정차 자리 계산용). 관리자가 정한다.</summary>
+        internal IReadOnlyList<FireTruck> Peers;
+        internal int PeerIndex;
+
+        /// <summary>마지막으로 움직인 방향(단위 벡터) — 서 있는 차의 몸 방향. 검사의 경계 상자가 쓴다.</summary>
+        public Vector2 Heading { get; private set; } = Vector2.up;
+
+        /// <summary>직전 틱에 움직인 양(칸).</summary>
+        public Vector2 Velocity { get; private set; }
+
+        /// <summary>이 차가 서 있거나 서려고 가는 점 — 다른 차의 정차 자리를 비켜 가려고 읽는다.</summary>
+        public Vector2 ParkTarget => mode == Mode.PlayerMove ? movePoint : mode == Mode.Auto && hasStand ? standPos : Position;
+
+        private Vector2 standPos;
+        private float followStuckSeconds, followIgnoreSeconds;
+
+        /// <summary>서 있는 차에 막혀 4초를 기다린 끝에 앞차 간격 규칙을 3초 접고 지나간 횟수(교착 안전판 · 검사가 센다).</summary>
+        public int FollowValveUses { get; private set; }
+
+        /// <summary>마지막으로 앞차에 막힌 이유(검사 진단용 · 시뮬은 안 읽는다).</summary>
+        public string FollowDebug { get; private set; } = "";
+
+        /// <summary>검사 진단용 — 지금 모드 이름.</summary>
+        public string ModeName => mode.ToString();
+
+        private const float FollowLaneCells = .18f;
+
+        /// <summary>at에 몸 방향 heading으로 섰을 때 다른 소방차의 몸(경계 상자)과 겹치나. stationaryPeer는 겹친 상대가 서 있는 차인지.</summary>
+        private bool OverlapsPeer(Vector2 at, Vector2 heading, SimConfig config, out bool stationaryPeer)
+        {
+            stationaryPeer = false;
+            if (Peers == null) return false;
+            float length = config.CityTruckLengthCells, width = SimConfig.CityTruckWidthCells;
+            foreach (FireTruck q in Peers)
+            {
+                if (q == this || q.Lost || q.IsTraining || q.IsStored) continue;
+                if ((q.Position - at).sqrMagnitude > length * length * 4f) continue;
+                if (!BoxesOverlap(at, heading, q.Position, q.Heading, length, width)) continue;
+                stationaryPeer = q.Velocity.sqrMagnitude <= 1e-6f;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool BoxesOverlap(Vector2 a, Vector2 headingA, Vector2 b, Vector2 headingB, float length, float width)
+        {
+            Vector2 sideA = new(-headingA.y, headingA.x), sideB = new(-headingB.y, headingB.x);
+            Vector2 d = b - a;
+            foreach (Vector2 axis in new[] { headingA, sideA, headingB, sideB })
+            {
+                float ra = Mathf.Abs(Vector2.Dot(headingA, axis)) * length * .5f + Mathf.Abs(Vector2.Dot(sideA, axis)) * width * .5f;
+                float rb = Mathf.Abs(Vector2.Dot(headingB, axis)) * length * .5f + Mathf.Abs(Vector2.Dot(sideB, axis)) * width * .5f;
+                if (Mathf.Abs(Vector2.Dot(d, axis)) > ra + rb) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 앞차 간격 — 내 선(둥근 경로) 앞쪽에 다른 소방차가 정차 간격 안으로 있으면 거기서 딱 서도록 선 위 상한 거리를 준다(무한대 = 막힘 없음).
+        /// 마주 오는 차 · 옆에 선 차(연석 정차 = 선에서 0.4칸 떨어짐)는 안 막는다. 선 한가운데 서 있는 차에 막혀 4초를 못 가면 3초 접는다.
+        /// </summary>
+        private float FollowCap(FireGrid grid, SimConfig config, float dt)
+        {
+            if (Peers == null || !grid.CityControls || !smooth.HasLine) return float.PositiveInfinity;
+            if (followIgnoreSeconds > 0f) { followIgnoreSeconds -= dt; return float.PositiveInfinity; }
+            float spacing = config.CityTruckParkSpacingCells;
+            float look = spacing + config.CityTruckFollowBrakeCells;
+            float s0 = smooth.Travelled;
+            Vector2 forward = smooth.DirectionAt(s0);
+            float cap = float.PositiveInfinity;
+            bool parkedBlock = false;
+            foreach (FireTruck q in Peers)
+            {
+                if (q == this || q.Lost || q.IsTraining || q.IsStored) continue;
+                Vector2 qp = q.Position;
+                if ((qp - Position).sqrMagnitude > (look + 1f) * (look + 1f)) continue;
+                float along = Vector2.Dot(qp - Position, forward);
+                if (along < -.02f || (along <= .02f && q.PeerIndex > PeerIndex)) continue;   // 뒤에 있다(같은 자리면 번호 큰 차가 뒤)
+                float bestSqr = FollowLaneCells * FollowLaneCells, hit = -1f;
+                for (float s = s0; s <= s0 + look; s += .1f)
+                {
+                    float d = (smooth.PointAt(s) - qp).sqrMagnitude;
+                    if (d < bestSqr) { bestSqr = d; hit = s; }
+                }
+                if (hit < 0f) continue;
+                Vector2 qv = q.Velocity;
+                bool moving = qv.sqrMagnitude > 1e-6f;
+                if (moving && Vector2.Dot(qv.normalized, smooth.DirectionAt(hit)) < -.2f) continue;   // 마주 오는 차
+                float limit = hit - Mathf.Sqrt(Mathf.Max(0f, spacing * spacing - bestSqr));   // 중심 사이 직선거리가 정차 간격 이상이 되게
+                if (limit < cap) { cap = limit; parkedBlock = !moving; FollowDebug = $"cap {q.Name}@({qp.x:F2},{qp.y:F2}) 선 위 {hit:F2}/내 {s0:F2} 직선 {Mathf.Sqrt(bestSqr):F2} 서 있다 {!moving}"; }
+            }
+            if (parkedBlock && cap - s0 < .02f)
+            {
+                followStuckSeconds += dt;
+                if (followStuckSeconds > 4f) { followStuckSeconds = 0f; followIgnoreSeconds = 3f; FollowValveUses++; return float.PositiveInfinity; }
+            }
+            else followStuckSeconds = 0f;
+            return cap;
+        }
+
         /// <summary>이번 틱에 둥근 선 위를 달렸나(도시 지도의 매끈한 이동).</summary>
         public bool SmoothDriving => smoothDrivenTick == tickCounter;
 
@@ -341,6 +442,17 @@ namespace Bushfire.Units
             WaterOutOfReachFromRoad = outOfReach;
         }
 
+        /// <summary>
+        /// 건물을 찍은 이동 — 그 건물 앞 도로의 정해진 점(연석 쪽)에 정확히 서서, 도착한 뒤에만 뿌린다(2026-12-17).
+        /// 가는 도중에는 이동 모드라 물을 안 뿌린다.
+        /// </summary>
+        public void OrderToBuildingPoint(Building building, Vector2Int stand, Vector2 point, IReadOnlyList<Vector2Int> route, bool outOfReach)
+        {
+            OrderMovePoint(stand, point, route, .05f);
+            focusBuilding = building;
+            WaterOutOfReachFromRoad = outOfReach;
+        }
+
         internal void OrderReturnToStation(FireGrid grid, SimConfig config)
         {
             focusBuilding = null;
@@ -556,6 +668,9 @@ namespace Bushfire.Units
                 case Mode.PreventiveSpray: TickPreventive(dt, grid, config); break;
                 default: TickAuto(dt, grid, config); break;
             }
+
+            Velocity = Position - PreviousPosition;
+            if (Velocity.sqrMagnitude > 1e-6f) Heading = Velocity.normalized;
         }
 
         /// <summary>
@@ -1042,8 +1157,30 @@ namespace Bushfire.Units
             float SpeedAt(Vector2 p) => baseSpeed * Mathf.Max(1f, pathfinder.VehicleSpeedMultiplierAt(grid, config, Vector2Int.FloorToInt(p)));
             driveTopSpeed = SpeedAt(Position);
             float accel = driveTopSpeed / config.VehicleAccelSeconds;
+            smooth.TravelCap = FollowCap(grid, config, dt);
             Vector2 position = Position;
+            Vector2 before = Position;
+            float travelledBefore = smooth.Travelled;
             bool arrived = smooth.Advance(ref position, SpeedAt, accel, dt);
+
+            // 걸음이 다른 소방차 몸과 겹치게 되면 그 걸음을 물린다(합류 · 교차에서 먼저 들어간 차가 이긴다). 이미 겹쳐 있으면 빠져나가게 둔다.
+            // 서 있는 차에 4초 막히면 안전판이 3초 접는다.
+            if (Peers != null && followIgnoreSeconds <= 0f && (position - before).sqrMagnitude > 1e-8f)
+            {
+                Vector2 heading = (position - before).normalized;
+                if (OverlapsPeer(position, heading, config, out bool stationary) && !OverlapsPeer(before, Heading, config, out _))
+                {
+                    smooth.Rewind(travelledBefore);
+                    FollowDebug = $"몸 겹침으로 걸음을 물림 (정지 {stationary})";
+                    position = before;
+                    arrived = false;
+                    if (stationary)
+                    {
+                        followStuckSeconds += dt;
+                        if (followStuckSeconds > 4f) { followStuckSeconds = 0f; followIgnoreSeconds = 3f; FollowValveUses++; }
+                    }
+                }
+            }
             Position = position;
 
             // 지나온 경로 칸은 넘긴다(RouteStart · 남은 경로 표시가 쓴다). 한 틱에 2칸 넘게 달리므로 바로 다음 칸만 보면
@@ -1079,18 +1216,36 @@ namespace Bushfire.Units
                                   Building building = null)
         {
             bool sameTarget = hasStand && standTarget.Equals(target) && standPoint == pointTarget && Mathf.Approximately(standRange, range);
-            bool stillReaches = hasStand && standInRange && StandReaches(grid, target, pointTarget, range, standCell, building);
+            bool stillReaches = hasStand && standInRange && StandReaches(grid, target, pointTarget, range, standCell, building, config.CityCurbInsetCells);
             if (!sameTarget && !stillReaches)
             {
-                if (!grid.TryVehicleStandCell(target, pointTarget, range, Position, out Vector2Int cell, out bool inRange, building))
+                if (!grid.TryVehicleStandCell(target, pointTarget, range, Position, out Vector2Int cell, out bool inRange, building, config.CityCurbInsetCells))
                 {
                     hasStand = false;
                     WaterOutOfReachFromRoad = true;
                     return false;
                 }
+                Vector2 chosen = grid.StandPointIn(cell, target, pointTarget, config.CityCurbInsetCells);   // 칸 중심이 아니라 목표 쪽 연석 점(2026-12-17)
+                // 다른 소방차가 이미 서 있거나 그 점으로 가는 중이면 겹치지 않게 정차 간격 이상 떨어진 다음 자리로(같은 규칙: ParkSpotPlanner).
+                var taken = new System.Collections.Generic.List<Vector2>();
+                if (Peers != null)
+                    foreach (FireTruck q in Peers)
+                        if (q != this && !q.Lost && !q.IsStored && !q.IsTraining) taken.Add(q.ParkTarget);
+                float spacing = config.CityTruckParkSpacingCells;
+                if (!ParkSpotPlanner.IsFree(chosen, taken, spacing))
+                {
+                    var cands = ParkSpotPlanner.Candidates(grid, config, building, target.center, 0f, range);
+                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt))
+                    {
+                        cell = alt.Cell;
+                        inRange = alt.InRange;
+                        chosen = alt.Point;
+                    }
+                }
                 bool newCell = !hasStand || cell != standCell;
                 standCell = cell;
                 standInRange = inRange;
+                standPos = chosen;
                 if (newCell) SetPath(pathfinder.FindPath(grid, config, RouteStart, cell));
                 hasStand = true;
             }
@@ -1098,7 +1253,7 @@ namespace Bushfire.Units
             standPoint = pointTarget;
             standRange = range;
             WaterOutOfReachFromRoad = !standInRange;
-            Vector2 goal = CellCenter(standCell);
+            Vector2 goal = standPos;
             if (Vector2.Distance(Position, goal) <= .05f) { path.Clear(); return false; }
             // 경로가 비었는데(살수하느라 지웠다 · 다른 일이 경로를 바꿨다) 칸에 아직 없다 — 다시 찾는다.
             if (pathIndex >= path.Count || path[path.Count - 1] != standCell)
@@ -1110,9 +1265,9 @@ namespace Bushfire.Units
             return true;
         }
 
-        private static bool StandReaches(FireGrid grid, RectInt target, bool pointTarget, float range, Vector2Int cell, Building building)
+        private static bool StandReaches(FireGrid grid, RectInt target, bool pointTarget, float range, Vector2Int cell, Building building, float curbInset)
         {
-            Vector2 c = new(cell.x + .5f, cell.y + .5f);
+            Vector2 c = grid.StandPointIn(cell, target, pointTarget, curbInset);
             bool near;
             if (pointTarget) near = Vector2.Distance(c, target.center) <= range;
             else
