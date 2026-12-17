@@ -360,7 +360,7 @@ MonoBehaviour:
   highRiseSuppressionFactor: 0.5
   aerialBuildingDropReduction: 25
   hydrantRefillMultiplier: 1.5
-  buildingExtinguishPoints: 300
+  buildingExtinguishPoints: 255
   buildingCollapsePenalty: 500
   waterSourceShowRadiusCells: 30
   buildingBoxHeightLowMeters: 8

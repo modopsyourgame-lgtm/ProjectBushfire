@@ -97,7 +97,7 @@ namespace Bushfire.Sim
         [Tooltip("소화전 급수 속도 배율(급수 지점 대비).")]
         [SerializeField] private float hydrantRefillMultiplier = 1.5f;
         [Tooltip("끈 건물 한 채의 점수.")]
-        [SerializeField] private float buildingExtinguishPoints = 300f;
+        [SerializeField] private float buildingExtinguishPoints = 255f;
         [Tooltip("무너진 건물 한 채의 감점.")]
         [SerializeField] private float buildingCollapsePenalty = 500f;
 
