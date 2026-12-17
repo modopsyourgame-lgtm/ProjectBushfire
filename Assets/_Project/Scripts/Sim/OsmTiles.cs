@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using UnityEngine;
+
+namespace Bushfire.Sim
+{
+    /// <summary>
+    /// 실제 미국 도시(워싱턴주 스포캔 · OpenStreetMap) 조각 넷 — 도시 생성기 v4(2026-12-18)의 재료. 가공은 tools/osm/process.py가 했다
+    /// (위경도 → 칸 20m · 도로 등급 둘 · 물 · 철도 · 토지 이용 · 건물). 여기서는 <see cref="OsmTileData"/>의 상수를 한 번 풀어 둔다 — 불변이라 어느 스레드에서 읽어도 된다.
+    /// 지도 데이터 © OpenStreetMap 기여자 (ODbL 1.0).
+    /// </summary>
+    public sealed class OsmTile
+    {
+        public string Id;
+        public int Size;
+        /// <summary>도로 줄(조각 좌표 · 4방향으로 이어진 칸 차례) · 등급(3 간선 · 2 보조).</summary>
+        public List<(RoadClass cls, Vector2Int[] cells)> Roads = new();
+        public bool[] Water, Rail;
+        /// <summary>칸 가운데의 토지 이용(r 주거 · c 상업 · i 공업 · g 녹지 · . 그 밖).</summary>
+        public char[] Landuse;
+        public List<OsmBuilding> Buildings = new();
+
+        public int Index(int x, int y) => y * Size + x;
+        public bool Inside(int x, int y) => x >= 0 && y >= 0 && x < Size && y < Size;
+        public char LanduseAt(int x, int y) => Inside(x, y) ? Landuse[Index(x, y)] : '.';
+    }
+
+    public sealed class OsmBuilding
+    {
+        public Vector2Int[] Cells;
+        /// <summary>높이(m · height 또는 building:levels × 3m). 모르면 음수.</summary>
+        public float Height;
+        public int AreaSquareMeters;
+        /// <summary>OSM building 값(yes · house · apartments · commercial · industrial …).</summary>
+        public string Kind;
+        /// <summary>조각 경계에 잘렸나(생성기가 지운다 — 이음매를 가로지르는 건물).</summary>
+        public bool Cut;
+    }
+
+    public static class OsmTiles
+    {
+        [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; }
+        [Serializable] private sealed class RoadJson { public int c; public int[] cells; }
+        [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; }
+
+        private static readonly object gate = new();
+        private static OsmTile[] tiles;
+
+        /// <summary>조각 넷(차례 = <see cref="OsmTileData.Ids"/>). 처음 부를 때 한 번 푼다.</summary>
+        public static IReadOnlyList<OsmTile> All
+        {
+            get
+            {
+                lock (gate)
+                {
+                    if (tiles != null) return tiles;
+                    var loaded = new OsmTile[OsmTileData.Ids.Length];
+                    for (int t = 0; t < loaded.Length; t++) loaded[t] = Parse(Decompress(OsmTileData.GzipBase64[t]));
+                    tiles = loaded;
+                    return tiles;
+                }
+            }
+        }
+
+        /// <summary>가공본 JSON 문자열(검사가 SHA를 다시 잰다).</summary>
+        public static string Decompress(string gzipBase64)
+        {
+            byte[] packed = Convert.FromBase64String(gzipBase64);
+            using var input = new MemoryStream(packed);
+            using var gz = new GZipStream(input, CompressionMode.Decompress);
+            using var output = new MemoryStream();
+            gz.CopyTo(output);
+            return Encoding.UTF8.GetString(output.ToArray());
+        }
+
+        private static OsmTile Parse(string json)
+        {
+            TileJson j = JsonUtility.FromJson<TileJson>(json);
+            int n = j.size;
+            var tile = new OsmTile { Id = j.id, Size = n, Water = new bool[n * n], Rail = new bool[n * n], Landuse = j.landuse.ToCharArray() };
+            foreach (RoadJson r in j.roads)
+            {
+                var cells = new Vector2Int[r.cells.Length / 2];
+                for (int i = 0; i < cells.Length; i++) cells[i] = new Vector2Int(r.cells[2 * i], r.cells[2 * i + 1]);
+                tile.Roads.Add((r.c >= 3 ? RoadClass.Arterial : RoadClass.Collector, cells));
+            }
+            for (int i = 0; i + 1 < j.water.Length; i += 2) tile.Water[j.water[i + 1] * n + j.water[i]] = true;
+            for (int i = 0; i + 1 < j.rail.Length; i += 2) tile.Rail[j.rail[i + 1] * n + j.rail[i]] = true;
+            foreach (BuildingJson b in j.buildings)
+            {
+                var cells = new Vector2Int[b.cells.Length / 2];
+                for (int i = 0; i < cells.Length; i++) cells[i] = new Vector2Int(b.cells[2 * i], b.cells[2 * i + 1]);
+                tile.Buildings.Add(new OsmBuilding { Cells = cells, Height = b.h, AreaSquareMeters = b.a, Kind = b.k ?? "yes", Cut = b.cut != 0 });
+            }
+            return tile;
+        }
+    }
+}
