@@ -414,15 +414,15 @@ namespace Bushfire.Render
                 if (age < DustSeconds)
                 {
                     float t = age / DustSeconds;
-                    float spread = Mathf.Max(st.Width * .7f, 9f);
-                    int count = Mathf.Max(6, Mathf.RoundToInt(16 * d));
+                    float spread = Mathf.Max(st.Width * 1.1f, 16f);
+                    int count = Mathf.Max(8, Mathf.RoundToInt(24 * d));
                     for (int n = 0; n < count; n++)
                     {
                         float ang = n * 6.2831853f / count + seedB * 6f;
                         float grow = Mathf.Pow(Mathf.Clamp01(t * 1.6f), .6f);
                         Vector3 pos = st.Base + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * (spread * (.3f + grow * 1.1f)) + up * (2f + grow * Mathf.Min(40f, st.Height * .4f + 8f) * (.4f + .6f * Unit(Hash((uint)n + idSeed))));
-                        float radius = Mathf.Lerp(spread * .25f, spread * .9f, grow);
-                        float alpha = Bell(t, .08f, .8f) * .72f;
+                        float radius = Mathf.Lerp(spread * .3f, spread * 1.1f, grow);
+                        float alpha = Bell(t, .08f, .8f) * .85f;
                         alpha *= f.EquipmentFade(pos, radius);
                         P.AddRound(FireParticleKind.Dust, pos, radius, cam, ToC(new Color(.62f, .57f, .5f), alpha), seedB + n * .09f, t, 0f, 0f, 0f, n * 1.1f);
                     }

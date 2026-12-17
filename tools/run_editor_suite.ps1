@@ -72,6 +72,9 @@ $checks = [ordered]@{
   blocks_v2save     = 'Bushfire.EditorTools.CityFireProbes.RunV2SaveRoundtrip'
   blocks_angles     = 'Bushfire.EditorTools.CityFireProbes.RunImpostorAngles'
   blocks_equipment  = 'Bushfire.EditorTools.CityFireProbes.RunEquipmentSize'
+  # 불 · 연기 · 물 새 연출 B3(2026-12-17)
+  firelook_anchors  = 'Bushfire.EditorTools.CityFireProbes.RunFireAnchors'
+  firelook_jam      = 'Bushfire.EditorTools.CityFireProbes.RunIntersectionJam'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

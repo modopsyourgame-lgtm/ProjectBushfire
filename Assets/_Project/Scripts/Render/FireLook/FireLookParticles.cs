@@ -69,6 +69,10 @@ namespace Bushfire.Render
         internal int Capacity => capacity;
         internal bool Ready => material != null;
         internal int Dropped { get; private set; }
+        /// <summary>겹쳐 그리기 예산(화면 면적의 몇 배까지 큰 연기 판을 그리나) — 품질 단계가 정한다.</summary>
+        internal float OverdrawBudget { get; set; } = 3f;
+        /// <summary>예산 때문에 건너뛴 큰 연기 판 수(마지막 그리기).</summary>
+        internal int Skipped { get; private set; }
         internal int CountOf(FireParticleKind kind)
         {
             int n = 0;
@@ -198,12 +202,41 @@ namespace Bushfire.Render
         {
             if (count == 0 || !EnsureResources()) return;
             Vector3 forward = view.transform.forward, origin = view.transform.position;
+            // 겹쳐 그리기 예산 — 큰 연기 판(화면의 큰 몫)이 쌓이면 화소가 몇 번씩 그려진다. 합이 예산(화면 면적의 몇 배)을 넘으면
+            // 큰 판 중 일부를 씨앗 순서대로 건너뛴다(같은 판이 계속 빠지므로 깜빡이지 않는다).
+            float pixelsPerMeterAtOne = view.pixelHeight * .5f / Mathf.Tan(view.fieldOfView * .5f * Mathf.Deg2Rad);
+            float screenArea = view.pixelWidth * (float)view.pixelHeight;
+            float coverage = 0f;
             for (int i = 0; i < count; i++)
             {
-                keys[i] = -Vector3.Dot(items[i].Center - origin, forward);
-                order[i] = i;
+                ref Item item = ref items[i];
+                if (item.Kind != FireParticleKind.Smoke && item.Kind != FireParticleKind.Steam && item.Kind != FireParticleKind.Dust) continue;
+                float depth = Mathf.Max(1f, Vector3.Dot(item.Center - origin, forward));
+                float radiusPixels = item.Right.magnitude * pixelsPerMeterAtOne / depth;
+                coverage += Mathf.Min(1f, 4f * radiusPixels * radiusPixels / screenArea);
             }
-            Array.Sort(keys, order, 0, count);
+            float keepFraction = coverage > OverdrawBudget ? OverdrawBudget / coverage : 1f;
+            Skipped = 0;
+            int drawn = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ref Item item = ref items[i];
+                if (FireLookSystem.DebugCostMode == 4 && (item.Kind == FireParticleKind.Smoke || item.Kind == FireParticleKind.Steam || item.Kind == FireParticleKind.Dust)) { Skipped++; continue; }
+                if (FireLookSystem.DebugCostMode == 5 && (item.Kind == FireParticleKind.Flame || item.Kind == FireParticleKind.Spark)) { Skipped++; continue; }
+                if (keepFraction < 1f && (item.Kind == FireParticleKind.Smoke || item.Kind == FireParticleKind.Steam || item.Kind == FireParticleKind.Dust))
+                {
+                    float depth = Mathf.Max(1f, Vector3.Dot(item.Center - origin, forward));
+                    float radiusPixels = item.Right.magnitude * pixelsPerMeterAtOne / depth;
+                    if (4f * radiusPixels * radiusPixels / screenArea > .01f && Mathf.Repeat(Mathf.Sin(item.Seed * 127.1f) * 43758.5453f, 1f) > keepFraction) { Skipped++; continue; }
+                }
+                keys[drawn] = -Vector3.Dot(item.Center - origin, forward);
+                order[drawn] = i;
+                drawn++;
+            }
+            if (drawn == 0) return;
+            Array.Sort(keys, order, 0, drawn);
+            int totalCount = count;
+            count = drawn;
             min = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             max = -min;
             for (int n = 0; n < count; n++)
@@ -244,6 +277,7 @@ namespace Bushfire.Render
                 motionVectorMode = MotionVectorGenerationMode.ForceNoMotion,
             };
             Graphics.RenderMesh(parameters, mesh, 0, Matrix4x4.identity);
+            count = totalCount;
         }
 
         public void Dispose()

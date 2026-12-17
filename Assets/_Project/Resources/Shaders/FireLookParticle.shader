@@ -91,6 +91,11 @@ Shader "Bushfire/Fire Look Particle"
                 return v;
             }
 
+            float Fbm2(float2 p)
+            {
+                return ValueNoise(p) * .6 + ValueNoise(p * 2.03 + 11.7) * .4;
+            }
+
             // 가까운 판이 장면 깊이 속으로 파고들면 가장자리를 부드럽게 지운다(부드러운 입자).
             float SoftFade(float4 positionCS, float distance)
             {
@@ -136,7 +141,8 @@ Shader "Bushfire/Fire Look Particle"
                 if (kind == 1 || kind == 7 || kind == 3)
                 {
                     float r = length(p);
-                    float n = Fbm(p * 1.9 + seed * 41.0 + float2(t * .07, -t * .11 * (kind == 3 ? 2.0 : 1.0)));
+                    if (r > 1.14) discard;   // 모서리(판의 21%)는 어차피 비어 있다 — 잡음을 계산하기 전에 버린다
+                    float n = Fbm2(p * 1.9 + seed * 41.0 + float2(t * .07, -t * .11 * (kind == 3 ? 2.0 : 1.0)));
                     float edge = .86 + (n - .5) * .55;
                     float d = 1.0 - smoothstep(edge * .25, edge, r);
                     if (d <= 0.001) discard;

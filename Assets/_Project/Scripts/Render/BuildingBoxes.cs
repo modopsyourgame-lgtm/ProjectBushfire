@@ -98,6 +98,8 @@ namespace Bushfire.Render
         private Matrix4x4[] placedMatrix = Array.Empty<Matrix4x4>();
         private float[] placedPixels = Array.Empty<float>();
         public int DrawnModels { get; private set; }
+        /// <summary>검사용 — 이번 프레임에 그을음(어두운 단계)이 붙은 채 그린 건물 수(원본 · 임포스터 · 상자 단계별).</summary>
+        public readonly int[] SootedDrawn = new int[3];
         public MeshyBatcher ModelBatcher => modelBatcher;
         /// <summary>원본(단계 0)으로 그린 건물 묶음 · 그 그림자 상자 묶음(검사 · 프레임 기록용).</summary>
         public MeshyBatcher DetailBatcher => detailBatcher;
@@ -392,6 +394,7 @@ namespace Bushfire.Render
             shadowBatcher.Clear();
             fadedBatcher.Clear();
             DrawnModels = 0;
+            Array.Clear(SootedDrawn, 0, SootedDrawn.Length);
             bool models = ModelsEnabled && city != null && city.GeneratorVersion >= 2;
             Vector3 cameraAt = camera.transform.position;
             // 원본 예산(2026-12-14 측정) — 원본 한 채 ≈ 12µs. 가까운 줌은 지평선까지 보여 문턱(28px)만으로는 2,276채(45.8ms)가 원본이 됐다.
@@ -460,6 +463,7 @@ namespace Bushfire.Render
                     // 뒤집힌 건물의 상자(단계 2)는 뒤집지 않는다(상자는 좌우 대칭 · 뒤집으면 면이 안팎으로 보인다).
                     Matrix4x4 plain = mirrored ? placement * FlipX : placement;
                     Material material = ModelMaterial(model, lod, DarkOf(b), false, b.Id == HighlightId, tint, mirrored && lod == 0);
+                    if (DarkOf(b) > 0) SootedDrawn[Mathf.Clamp(lod, 0, 2)]++;
                     if (lod == 0)
                     {
                         // 원본(v2 모델 3~8만 면)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).

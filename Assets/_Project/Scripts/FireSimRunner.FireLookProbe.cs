@@ -206,5 +206,118 @@ namespace Bushfire
             }
             check(true, $"[불 효과] 입자 {look.ParticleCount}/{look.Tier.Particles} · 광원 {look.LightsOn}");
         }
+
+        /// <summary>frames 프레임의 프레임 시간(ms) — 중앙값 · 95번째 백분위 · 최대.</summary>
+        private IEnumerator MeasureFrameStats(int frames, Action<(float mean, float p95, float max)> result)
+        {
+            int vsync = QualitySettings.vSyncCount, target = Application.targetFrameRate;
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            yield return null;
+            var samples = new List<float>(frames);
+            for (int i = 0; i < frames; i++)
+            {
+                yield return null;
+                samples.Add(Time.unscaledDeltaTime * 1000f);
+            }
+            samples.Sort();
+            result((samples[samples.Count / 2], samples[Mathf.Min(samples.Count - 1, Mathf.CeilToInt(samples.Count * .95f) - 1)], samples[samples.Count - 1]));
+            QualitySettings.vSyncCount = vsync;
+            Application.targetFrameRate = target;
+        }
+
+        /// <summary>
+        /// B3 성능(2026-12-17) — 1920×1080 · 그래픽 품질 낮음/보통/높음 · 건물 불 다섯 + 큰 산불 하나. 1배속과 8배속 프레임 시간(평균 · P95 · 최대)을 잰다.
+        /// 목표(보통): 1배속 ≤ 20ms · 8배속 ≤ 50ms.
+        /// </summary>
+        private IEnumerator VerifyFireLookPerf(Action<bool, string> check)
+        {
+            ignoreCursorOcclusion = true;
+            StartNewGame();
+            SetSituationTipsDisabled(true);
+            BuildingFires fires = session.Buildings;
+            CityLayout city = session.City;
+            FireLookSystem look = gridRenderer.FireLook;
+            // 기준선 — 불이 하나도 없는 같은 화면(도시 · 나무 · 길만의 비용)
+            fires.ScheduleFirstFire(-1f);
+            fires.RandomFiresEnabled = false;
+            paused = false;
+            timeScaleIndex = 0;
+            zoomVisibleCells = 30f;
+            CenterCameraOn(Vector2Int.FloorToInt(city.Center));
+            yield return new WaitForSecondsRealtime(1f);
+            (float mean, float p95, float max) baseline = default;
+            yield return MeasureFrameStats(240, r => baseline = r);
+            check(true, $"[성능] 기준선 — 불 없음 · 도시 30칸: 중앙 {baseline.mean:F1}ms · P95 {baseline.p95:F1}ms · 최대 {baseline.max:F1}ms");
+            try { PrepareFireLookAll(); }
+            catch (Exception e) { check(false, "장면 준비 실패: " + e.Message); yield break; }
+            Vector2 hq = (Vector2)unitManager.Station.Cell + Vector2.one * .5f;
+            Building tower = fires.All.Where(b => b.IsBurning && b.Height == BuildingHeight.High).First();
+            foreach (Building extra in fires.All.Where(b => b.CanIgnite && !b.IsBurning && b.Height == BuildingHeight.Low &&
+                         Vector2.Distance(b.Center, tower.Center) is > 6f and < 22f).Take(2))
+                fires.IgniteForTest(extra);
+            foreach (Building b in fires.All.Where(b => b.IsBurning)) fires.SetIntensityForTest(b, 85f);
+            var keep = fires.All.Where(b => b.IsBurning).ToList();
+            bool keepBurning = true;
+            IEnumerator KeepAlive() { while (keepBurning) { foreach (Building b in keep) { if (!b.IsBurning && b.CanIgnite) fires.IgniteForTest(b); fires.SetIntensityForTest(b, 85f); } yield return new WaitForSecondsRealtime(.2f); } }
+            StartCoroutine(KeepAlive());
+            // 대조 — 새 불 효과를 끈 옛 그림(같은 불 · 같은 화면)
+            look.Enabled = false;
+            timeScaleIndex = 0;
+            zoomVisibleCells = 30f;
+            CenterCameraOn(Vector2Int.FloorToInt(tower.Center));
+            yield return new WaitForSecondsRealtime(1f);
+            (float mean, float p95, float max) oldLook = default;
+            yield return MeasureFrameStats(240, r => oldLook = r);
+            check(true, $"[성능] 대조 — 옛 불 그림(새 효과 끔) · 건물 불 5 + 산불 · 30칸: 중앙 {oldLook.mean:F1}ms · P95 {oldLook.p95:F1}ms · 최대 {oldLook.max:F1}ms");
+            look.Enabled = true;
+            // 비용 분해 — 보통 품질 같은 화면에서 입자 쌓기 · 그리기 · 광원을 하나씩 끈다
+            UserSettings.Current.graphicsQuality = 1;
+            foreach (var (mode, label) in new[] { (2, "쌓기·그리기 둘 다 끔"), (1, "그리기만 끔(쌓기 켬)"), (3, "광원만 끔"), (4, "연기 · 수증기 · 먼지만 끔"), (5, "불꽃 · 불씨만 끔"), (0, "전부 켬") })
+            {
+                FireLookSystem.DebugCostMode = mode;
+                yield return new WaitForSecondsRealtime(.6f);
+                (float mean, float p95, float max) c = default;
+                yield return MeasureFrameStats(240, r => c = r);
+                check(true, $"[성능] 비용 분해 — {label}: 중앙 {c.mean:F1}ms · P95 {c.p95:F1}ms");
+            }
+            FireLookSystem.DebugCostMode = 0;
+            check(fires.All.Count(b => b.IsBurning) >= 5, $"건물 불 {fires.All.Count(b => b.IsBurning)}곳 + 산불(타는 칸 {grid.BurningCount})");
+            paused = false;
+            string[] names = { "낮음", "보통", "높음" };
+            int[] counts = new int[3], lightsOn = new int[3];
+            float normal1 = 0f, normal8 = 0f;
+            foreach (int q in new[] { 1, 0, 2 })
+            {
+                UserSettings.Current.graphicsQuality = q;
+                yield return new WaitForSecondsRealtime(.8f);
+                foreach (float scale in new[] { 1f, 8f })
+                {
+                    timeScaleIndex = scale > 1f ? 3 : 0;
+                    zoomVisibleCells = 30f;
+                    CenterCameraOn(Vector2Int.FloorToInt(tower.Center));
+                    yield return new WaitForSecondsRealtime(.5f);
+                    (float mean, float p95, float max) stat = default;
+                    yield return MeasureFrameStats(240, r => stat = r);
+                    check(true, $"[성능] 품질 {names[q]} · {(int)scale}배속 · 건물 불 5 + 산불 · 도시 30칸: 중앙 {stat.mean:F1}ms · P95 {stat.p95:F1}ms · 최대 {stat.max:F1}ms · 입자 {look.ParticleCount} · 광원 {look.LightsOn}");
+                    if (scale == 1f) { counts[q] = look.ParticleCount; lightsOn[q] = look.LightsOn; }
+                    if (q == 1 && scale == 1f) normal1 = stat.mean;
+                    if (q == 1 && scale > 1f) normal8 = stat.p95;
+                }
+                // 산불 · 먼 화면
+                zoomVisibleCells = 90f;
+                CenterCameraOn(Vector2Int.FloorToInt(city.Center));
+                yield return new WaitForSecondsRealtime(.5f);
+                (float mean, float p95, float max) far = default;
+                timeScaleIndex = 0;
+                yield return MeasureFrameStats(200, r => far = r);
+                check(true, $"[성능] 품질 {names[q]} · 1배속 · 도시 전체 90칸: 중앙 {far.mean:F1}ms · P95 {far.p95:F1}ms · 최대 {far.max:F1}ms · 입자 {look.ParticleCount}");
+            }
+            keepBurning = false;
+            UserSettings.Current.graphicsQuality = 1;
+            check(normal1 > 0f && normal1 <= 20f, $"⑥ 보통 · 1배속 · 건물 불 5 + 큰 산불 중앙 {normal1:F1}ms ≤ 20ms");
+            check(normal8 > 0f && normal8 <= 50f, $"⑥ 보통 · 8배속 P95 {normal8:F1}ms ≤ 50ms");
+            check(counts[0] < counts[1] && counts[1] <= counts[2], $"입자 상한 낮음 {counts[0]} · 보통 {counts[1]} · 높음 {counts[2]} / 광원 {lightsOn[0]} · {lightsOn[1]} · {lightsOn[2]}");
+        }
     }
 }

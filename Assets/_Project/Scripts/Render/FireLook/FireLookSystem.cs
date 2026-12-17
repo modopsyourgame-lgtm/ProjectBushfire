@@ -17,6 +17,8 @@ namespace Bushfire.Render
         internal const float FlameBoost = 1.8f;
 
         internal bool Enabled { get; set; } = true;
+        /// <summary>검사용 비용 분해 — 1 = 그리기 건너뜀(입자 쌓기만), 2 = 쌓기도 건너뜀, 3 = 광원만 끔.</summary>
+        internal static int DebugCostMode;
         internal FireLookParticles Particles { get; private set; }
         internal BuildingFireLook Buildings { get; } = new();
         internal WildfireLook Wild { get; } = new();
@@ -43,7 +45,7 @@ namespace Bushfire.Render
             QualityLevel = level;
             Tier = FireLookTier.For(level);
             Particles?.Dispose();
-            Particles = new FireLookParticles(Tier.Particles);
+            Particles = new FireLookParticles(Tier.Particles) { OverdrawBudget = level == 0 ? 1.4f : level == 2 ? 5f : 2.6f };
         }
 
         internal void Reset()
@@ -101,7 +103,7 @@ namespace Bushfire.Render
         internal void Update(BuildingFires fires, CityLayout city, BuildingBoxes boxes, Transform terrain, Func<float, float, float> surfaceAt,
                              SimConfig config, UnitManager units, FireGrid grid, Func<int, bool> hiddenBuilding)
         {
-            if (!frameOpen) return;
+            if (!frameOpen || DebugCostMode == 2) return;
             float now = frame.Time;
             Func<int, float> wetOf = id => Water.WetOfBuilding(id, now);
             Water.Update(frame, units, fires, grid, frustum,
@@ -115,6 +117,7 @@ namespace Bushfire.Render
         internal void Draw(int layer)
         {
             if (!frameOpen || Particles == null) return;
+            if (DebugCostMode == 1 || DebugCostMode == 2) { frameOpen = false; return; }
             Light sunLight = SunLight();
             Color sunColor = sunLight != null ? sunLight.color * Mathf.Min(1.4f, sunLight.intensity) : Color.white;
             Color ambient = RenderSettings.ambientEquatorColor;
@@ -130,7 +133,7 @@ namespace Bushfire.Render
         // ── 동적 광원(품질별 상한) — 가까운 센 불부터 ──
         private void UpdateLights(float now)
         {
-            int allowed = Tier.Lights;
+            int allowed = DebugCostMode == 3 ? 0 : Tier.Lights;
             while (lights.Count < allowed) lights.Add(NewLight(lights.Count));
             ranked.Clear();
             ranked.AddRange(Buildings.LightCandidates);

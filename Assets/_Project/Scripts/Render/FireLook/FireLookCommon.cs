@@ -24,8 +24,8 @@ namespace Bushfire.Render
         public static FireLookTier For(int quality) => quality switch
         {
             0 => new FireLookTier(1400, .45f, 0, .25f, .6f, 60),
-            2 => new FireLookTier(9000, 1.6f, 6, 1.6f, 1.5f, 260),
-            _ => new FireLookTier(4200, 1f, 3, 1f, 1f, 140),
+            2 => new FireLookTier(9000, 1.6f, 3, 1.6f, 1.4f, 260),
+            _ => new FireLookTier(4200, .9f, 1, 1f, .8f, 140),
         };
     }
 

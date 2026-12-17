@@ -116,13 +116,25 @@ namespace Bushfire.EditorTools
                 }
             }
             var roofs = new List<FireAnchor>();
+            var candidates = new List<FireAnchor>();
             foreach (var (u, v) in new[] { (.5f, .5f), (.25f, .25f), (.75f, .75f), (.25f, .75f), (.75f, .25f), (.5f, .25f), (.5f, .75f), (.25f, .5f), (.75f, .5f) })
             {
                 Vector3 origin = new(Mathf.Lerp(min.x, max.x, u), top + margin, Mathf.Lerp(min.z, max.z, v));
                 if (!Cast(tri, origin, Vector3.down, out float d, out Vector3 n) || n.y < .5f) continue;
                 Vector3 p = origin + Vector3.down * d;
-                if (p.y < top * .8f) continue;
-                roofs.Add(new FireAnchor { p = p + n * .05f, n = n, f = -1 });
+                var anchor = new FireAnchor { p = p + n * .05f, n = n, f = -1 };
+                // 법선 방향으로 다시 쏴도 같은 면에 닿는 점만(경사 지붕 가장자리 · 모서리 점 제외)
+                if (!Cast(tri, anchor.p + n * .4f, -n, out float back, out _) || Mathf.Abs(back - .45f) > .08f) continue;
+                candidates.Add(anchor);
+            }
+            if (candidates.Count > 0)
+            {
+                // 굴뚝 · 탑처럼 한 점만 높은 모델이 있어 「가장 높은 점 근처」가 아니라 가장 흔한 지붕 높이(중앙값) 근처를 지붕으로 쓴다.
+                var ys = new List<float>();
+                foreach (FireAnchor c in candidates) ys.Add(c.p.y);
+                ys.Sort();
+                float median = ys[ys.Count / 2];
+                foreach (FireAnchor c in candidates) if (Mathf.Abs(c.p.y - median) <= Mathf.Max(1.5f, top * .08f)) roofs.Add(c);
             }
             int wallCap = Mathf.Min(FireLookAnchors.MaxWalls, FireLookAnchors.HeightClassWalls(height));
             int roofCap = Mathf.Min(FireLookAnchors.MaxRoofs, FireLookAnchors.HeightClassRoofs(height));
