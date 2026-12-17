@@ -188,6 +188,11 @@ namespace Bushfire.EditorTools
                             if (outTick < 0) { ok &= Expect(report, false, $"소방차 {n}대 시드 {seed}: A 불이 안 꺼졌다"); continue; }
                             Vector2[] stop = trucks.Select(t => t.Position).ToArray();
                             float distB = trucks.Average(t => BuildingFires.DistanceTo(bB, t.Position)) * 20f;
+                            string waterAtOut = string.Join("/", trucks.Select(t => t.Water.ToString("F0")));
+                            // 정보: 차마다 A가 꺼진 순간 B까지 거리(판정은 옛 기준 그대로 — 반경 안 장면은 모든 차가 B에 분사). 2026-12-18 v4 시드 33 · 4대에서 104 · 127m에 있던 두 대가
+                            // 도로를 달리던 중이라 다음 틱(도로 2.5칸/틱) 154m가 되어 「150m 안 불 없음」으로 기지로 갔다 — 사람 결정 대기(HANDOFF 9절).
+                            float[] dB = trucks.Select(t => BuildingFires.DistanceTo(bB, t.Position)).ToArray();
+                            bool[] inRadius = dB.Select(d => d <= config.CityTruckNextFireRadiusCells).ToArray();
                             int[] startTick = Enumerable.Repeat(-1, n).ToArray(), sprayTick = Enumerable.Repeat(-1, n).ToArray(), returnTick = Enumerable.Repeat(-1, n).ToArray();
                             for (int i = 0; i < 1800; i++)
                             {
@@ -205,7 +210,7 @@ namespace Bushfire.EditorTools
                             // 반경 안: B에서 분사한 차(분사 시작이 있다) — 반경 밖: 전원 B로 안 가고 복귀.
                             bool success = near ? sprayTick.All(x => x >= 0) : returnTick.All(x => x >= 0) && sprayTick.All(x => x < 0 || returnTick[Array.IndexOf(sprayTick, x)] >= 0);
                             string states = string.Join(" ", trucks.Select(t => $"[{t.Name} {t.Activity}/{t.ModeName} 물{t.Water:F0}]"));
-                            report.AppendLine($"    소방차 {n}대 {(near ? "안" : "밖")} 시드 {seed}: B까지 평균 {distB:F0}m · 이동 시작 {string.Join("/", startTick.Select(Sec))}초 · 분사 시작 {string.Join("/", sprayTick.Select(Sec))}초 · 복귀 시작 {string.Join("/", returnTick.Select(Sec))}초 · {(success ? "성공" : "실패 " + states)}");
+                            report.AppendLine($"    소방차 {n}대 {(near ? "안" : "밖")} 시드 {seed}: B까지 평균 {distB:F0}m(차마다 {string.Join("/", dB.Select(d => (d * 20f).ToString("F0")))}m · 반경 안 {inRadius.Count(x => x)}/{n}대 · A가 꺼질 때 물 {waterAtOut}L) · 이동 시작 {string.Join("/", startTick.Select(Sec))}초 · 분사 시작 {string.Join("/", sprayTick.Select(Sec))}초 · 복귀 시작 {string.Join("/", returnTick.Select(Sec))}초 · {(success ? "성공" : "실패 " + states)}");
                             if (near) { inside++; if (success) insideOk++; starts.AddRange(startTick.Where(x => x >= 0).Select(x => x * config.TickInterval)); sprays.AddRange(sprayTick.Where(x => x >= 0).Select(x => x * config.TickInterval)); }
                             else { outside++; if (success) outsideOk++; returns.AddRange(returnTick.Where(x => x >= 0).Select(x => x * config.TickInterval)); }
                         }

@@ -62,6 +62,13 @@ namespace Bushfire
 
             Application.runInBackground = true;   // 창에 포커스가 없어도 시간이 흐르게
 
+            // -citygen N — 새 게임의 도시 생성기 판을 고정한다(2026-12-18). v3 배치를 전제로 장면을 고르는 검사(city-boxes · city-control · city-blocks)는
+            // 새 게임이 v4(OSM)가 된 뒤에도 tools/run_windows_selftests.ps1이 -citygen 3으로 돌린다.
+            string[] genArgs = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < genArgs.Length; i++)
+                if (genArgs[i] == "-citygen" && int.TryParse(genArgs[i + 1], out int forcedGenerator) && forcedGenerator >= 1 && forcedGenerator <= Bushfire.Sim.CityLayout.LatestGenerator)
+                    GameSession.CityGeneratorForNewGames = forcedGenerator;
+
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);

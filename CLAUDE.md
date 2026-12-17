@@ -9,6 +9,10 @@
 **2026-12-11부터 코드 작업 실행은 Claude Code, Codex는 쓰지 않음**(사용자 결정). 그 전에는 한도에 따라 두 AI가 번갈아 맡았고, 아래 절들의 「Codex」·「코덱스」 기록은 그때의 것이다.
 `AGENTS.md`의 공통 규칙(추론 강도 · 보고 형식)은 Claude Code에도 그대로 걸린다. M3 정리와 그 뒤 상태는 [인계 문서](docs/HANDOFF.md) 1절과 [M3 정리](docs/M3_CLEANUP.md)를 본다.
 
+## OSM 도시 — 도시 생성기 v4 (2026-12-18)
+
+새 게임의 도시는 **실제 미국 도시(워싱턴주 스포캔 · OpenStreetMap · ODbL 1.0) 조각 넷을 이어 붙인 생성기 v4**다(`Sim/FireGrid.CityV4.cs` · 저장 형식 9 · v1~v3 저장은 옛 생성기 그대로). 데이터는 `Data/OSM`(원본 · 가공본 · README) → 코드 안 상수 `Sim/OsmTileData.Generated.cs`(`tools/osm/gen_cs.py`) — 다시 받으면 지도가 바뀐다. **출처 표기는 지우지 말 것**(타이틀 아래 · 설정 — `OsmTiles.Attribution`). v3 전용 설계 검사는 생성기 3을 명시해 돈다. 상세 · 가정 · 임시값은 [OSM 도시](docs/OSM_CITY.md) · [출처](docs/OSM_LICENSE.md).
+
 ## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1 · 2026-12-16 v2로 교체)
 
 - **원본** `D:\Unity\MeshyAssets\v2`(2026-12-16부터 — 다시 줄인 건물 · 장비 28개 8천~8만 면 · `manifest.json`의 `tris_game` · `README.md`). 나무 둘(`street_tree` · `eucalyptus_tree`)은 v2 대상이 아니라 `D:\Unity\MeshyAssets` 첫 판 그대로. **원본 보관용이다. 고치지 말고 복사해서 쓴다. Meshy v2 모델은 더 깎지 않고, 먼 거리는 임포스터(구운 판)로 그린다.**
