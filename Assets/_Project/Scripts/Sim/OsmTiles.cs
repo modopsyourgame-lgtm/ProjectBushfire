@@ -23,11 +23,19 @@ namespace Bushfire.Sim
         public bool[] Parking, Green;
         /// <summary>칸 가운데의 토지 이용(r 주거 · c 상업 · i 공업 · g 녹지 · . 그 밖).</summary>
         public char[] Landuse;
+        /// <summary>
+        /// 열린 땅(빈 블록 채우기 2차 · 생성기 v6 · 2026-12-18) — p 공원 · 정원 · 놀이터 / t 운동장 · 경기장 · 체육 시설 / s 학교 · 대학 · 유치원 부지 / m 묘지 / . 그 밖.
+        /// 옛 가공본이면 전부 '.'.
+        /// </summary>
+        public char[] Open;
+        /// <summary>지상 주차장 외곽선(조각 칸 좌표 · 바깥 고리 · 닫는 점 없음 · 생성기 v6).</summary>
+        public List<Vector2[]> Lots = new();
         public List<OsmBuilding> Buildings = new();
 
         public int Index(int x, int y) => y * Size + x;
         public bool Inside(int x, int y) => x >= 0 && y >= 0 && x < Size && y < Size;
         public char LanduseAt(int x, int y) => Inside(x, y) ? Landuse[Index(x, y)] : '.';
+        public char OpenAt(int x, int y) => Inside(x, y) ? Open[Index(x, y)] : '.';
     }
 
     public sealed class OsmBuilding
@@ -40,6 +48,8 @@ namespace Bushfire.Sim
         public string Kind;
         /// <summary>조각 경계에 잘렸나(생성기가 지운다 — 이음매를 가로지르는 건물).</summary>
         public bool Cut;
+        /// <summary>외곽선(조각 칸 좌표 · 바깥 고리 · 닫는 점 없음) — 2칸 이상 건물만(돌출 건물 · 생성기 v5 이상의 그리기). 없으면 null.</summary>
+        public Vector2[] Outline;
     }
 
     public static class OsmTiles
@@ -48,9 +58,10 @@ namespace Bushfire.Sim
         public const string Attribution = "지도 데이터 © OpenStreetMap 기여자 (ODbL)";
         public const string CopyrightUrl = "https://www.openstreetmap.org/copyright";
 
-        [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; public int[] parking; public int[] green; }
+        [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; public int[] parking; public int[] green; public LotJson[] lots; public string open; }
+        [Serializable] private sealed class LotJson { public float[] p; }
         [Serializable] private sealed class RoadJson { public int c; public int[] cells; }
-        [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; }
+        [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; public float[] p; }
 
         private static readonly object gate = new();
         private static OsmTile[] tiles;
@@ -86,7 +97,9 @@ namespace Bushfire.Sim
         {
             TileJson j = JsonUtility.FromJson<TileJson>(json);
             int n = j.size;
-            var tile = new OsmTile { Id = j.id, Size = n, Water = new bool[n * n], Rail = new bool[n * n], Parking = new bool[n * n], Green = new bool[n * n], Landuse = j.landuse.ToCharArray() };
+            var tile = new OsmTile { Id = j.id, Size = n, Water = new bool[n * n], Rail = new bool[n * n], Parking = new bool[n * n], Green = new bool[n * n], Landuse = j.landuse.ToCharArray(),
+                                     Open = !string.IsNullOrEmpty(j.open) && j.open.Length == n * n ? j.open.ToCharArray() : new string('.', n * n).ToCharArray() };
+            if (j.lots != null) foreach (LotJson lot in j.lots) { Vector2[] ring = Ring(lot.p); if (ring != null) tile.Lots.Add(ring); }
             foreach (RoadJson r in j.roads)
             {
                 var cells = new Vector2Int[r.cells.Length / 2];
@@ -101,9 +114,18 @@ namespace Bushfire.Sim
             {
                 var cells = new Vector2Int[b.cells.Length / 2];
                 for (int i = 0; i < cells.Length; i++) cells[i] = new Vector2Int(b.cells[2 * i], b.cells[2 * i + 1]);
-                tile.Buildings.Add(new OsmBuilding { Cells = cells, Height = b.h, AreaSquareMeters = b.a, Kind = b.k ?? "yes", Cut = b.cut != 0 });
+                tile.Buildings.Add(new OsmBuilding { Cells = cells, Height = b.h, AreaSquareMeters = b.a, Kind = b.k ?? "yes", Cut = b.cut != 0, Outline = Ring(b.p) });
             }
             return tile;
+        }
+
+        /// <summary>평평한 [x0, y0, x1, y1, …] → 점 목록(3점 미만이면 null).</summary>
+        private static Vector2[] Ring(float[] flat)
+        {
+            if (flat == null || flat.Length < 6) return null;
+            var ring = new Vector2[flat.Length / 2];
+            for (int i = 0; i < ring.Length; i++) ring[i] = new Vector2(flat[2 * i], flat[2 * i + 1]);
+            return ring;
         }
     }
 }

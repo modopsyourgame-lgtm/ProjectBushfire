@@ -13,9 +13,10 @@ namespace Bushfire.EditorTools
     /// <summary>
     /// 큰 건물 · 한 칸 두 채(생성기 v5 · 2026-12-18) 검사.
     ///   ① 집 모델 바닥 크기 표(<see cref="BuildingTypes.HouseModelFootprintMeters"/> — 시뮬이 「두 채가 칸에 들어가나」를 재는 값) = 실제 모델 크기.
-    ///   ② 여러 칸 건물마다 모델 덮는 넓이 ≥ 외곽선의 70% · 모델 배율 ≤ 1.3배(세 축 같음) · 모델이 외곽선 안.
+    ///   ② 여러 칸 건물(2026-12-18 2차) — 모델 하나(1.3배까지)로 외곽선 70% 이상이면 그 모델 하나 · 아니면 OSM 외곽선을 세운 돌출 건물.
+    ///      같은 모델 3개 이상이 한 건물을 이루는 것 0 · 모델 배율 ≤ 1.3배(세 축 같음) · 모델이 외곽선 안 · 돌출 건물 모양(벽 · 지붕 · 높이 규칙).
     ///   ③ 한 칸 두 채 — 두 모델이 칸 안 · 서로 안 겹친다.
-    ///   ④ 큰 건물 불 — 여러 칸 건물 10채에 불을 내고 소방차를 보내 정차 · 분사 · 진화(성공률 · 분사 시작 거리) — 3시드.
+    ///   ④ 큰 건물 불 — 여러 칸 건물 10채 × 3시드 · ⑤ 돌출 건물 불 — 돌출 건물 10채 × 3시드: 소방차를 보내 정차 · 분사 · 진화(성공률 · 분사 시작 거리).
     /// </summary>
     public static partial class CityFireProbes
     {
@@ -46,44 +47,95 @@ namespace Bushfire.EditorTools
                 if (city == null) return false;
                 float Surface(float x, float y) => 0f;
 
-                // ── ② 큰 건물 덮기 ──
-                var tiles = new List<(MeshyModel Model, Matrix4x4 Local)>();
-                int big = 0, multiPart = 0, lowCover = 0, overScale = 0, outside = 0, totalTiles = 0;
-                float minCover = float.MaxValue, sumCover = 0f, maxScale = 0f, minScale = float.MaxValue;
-                var coverHist = new int[4];   // <70 · 70~80 · 80~90 · ≥90
-                string worst = "";
+                // ── ② 여러 칸 건물 — 모델 하나 또는 돌출 건물 ──
+                int big = 0, single = 0, extruded = 0, multiPart = 0, overScale = 0, outside = 0, lowCoverSingle = 0, sameModelTriples = 0;
+                int badShape = 0, knownHeight = 0;
+                float minCover = float.MaxValue, maxScale = 0f, minScale = float.MaxValue, extrudeArea = 0f, extrudeCells = 0f;
+                float minH = float.MaxValue, maxH = 0f;
+                var styles = new int[4];
+                string worstShape = "";
                 foreach (Building b in fires.All)
                 {
-                    if (!BuildingBoxes.UsesTiles(b, city)) continue;
+                    BuildingPlan plan = city.Buildings[b.Id];
+                    // 한 건물을 이루는 모델 — 여러 칸이면 모델 하나 또는 0(돌출), 아니면 앞집 + 뒷집(서로 다른 모델)까지
+                    var counts = new Dictionary<string, int>();
+                    if (!BuildingBoxes.IsBig(b, city))
+                    {
+                        if (BuildingBoxes.TryModelPlacement(b, city, config, Surface, out MeshyModel m0, out _, out _)) counts[m0.id] = 1;
+                        if (BuildingBoxes.TryBackModelPlacement(b, city, config, Surface, out MeshyModel m1, out _)) counts[m1.id] = counts.TryGetValue(m1.id, out int c1) ? c1 + 1 : 1;
+                        if (counts.Values.Any(c => c >= 3)) sameModelTriples++;
+                        continue;
+                    }
                     big++;
                     if (b.IsMultiPart) multiPart++;
-                    BuildingBoxes.TilePlacements(b, city, config, Surface, tiles, out float covered);
-                    totalTiles += tiles.Count;
-                    sumCover += covered;
-                    if (covered < minCover) { minCover = covered; worst = $"건물 {b.Id} {BuildingTypes.Name(city.Buildings[b.Id].Type)} 사각형 {b.Parts.Length}개 · 칸 {b.Parts.Sum(r => r.width * r.height)} · 모델 {tiles.Count}"; }
-                    coverHist[covered < .7f ? 0 : covered < .8f ? 1 : covered < .9f ? 2 : 3]++;
-                    if (covered < .7f - 1e-4f) lowCover++;
-                    foreach (var (model, local) in tiles)
+                    BuildingBoxes.BigLook look = BuildingBoxes.BigDecision(b, city, config, Surface, out MeshyModel model, out Matrix4x4 local, out float cover, out float scale);
+                    if (look == BuildingBoxes.BigLook.SingleModel)
                     {
+                        single++;
+                        if (model == null) continue;
+                        minCover = Mathf.Min(minCover, cover);
+                        if (cover < config.OsmTileCoverTarget - 1e-4f) lowCoverSingle++;
                         Vector3 sx = local.GetColumn(0), sy = local.GetColumn(1), sz = local.GetColumn(2);
                         float s = sy.magnitude;
                         maxScale = Mathf.Max(maxScale, s);
                         minScale = Mathf.Min(minScale, s);
                         if (s > config.OsmTileMaxScale + 1e-3f || Mathf.Abs(sx.magnitude - s) > 1e-3f || Mathf.Abs(sz.magnitude - s) > 1e-3f) overScale++;
-                        // 모델 바닥 네 모서리가 외곽선 안(칸 단위)
                         Vector3 h = model.sizeMeters * .5f;
                         foreach (var corner in new[] { new Vector3(-h.x, 0, -h.z), new Vector3(h.x, 0, -h.z), new Vector3(-h.x, 0, h.z), new Vector3(h.x, 0, h.z) })
                         {
                             Vector3 p = local.MultiplyPoint3x4(corner * .999f) / cell;
                             if (!b.Covers(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.z))) { outside++; break; }
                         }
+                        continue;
                     }
+                    extruded++;
+                    styles[(int)plan.Style]++;
+                    float hm = ExtrudedBuildings.HeightMetersOf(plan, b, config);
+                    minH = Mathf.Min(minH, hm);
+                    maxH = Mathf.Max(maxH, hm);
+                    if (plan.HeightMeters > 0f) knownHeight++;
+                    var pieces = ExtrudeGeometry.Pieces(plan, b, out Vector2[] ring);
+                    var walls = ExtrudeGeometry.Walls(pieces, ring, b);
+                    float area = ExtrudeGeometry.Area(pieces), cellsArea = b.Parts.Sum(r => r.width * r.height);
+                    extrudeArea += area;
+                    extrudeCells += cellsArea;
+                    // 지붕 삼각분할 넓이 = 조각 넓이 · 벽 셋 이상 · 조각이 건물 칸 안
+                    float triArea = 0f;
+                    bool inCells = true;
+                    foreach (var (piece, rect) in pieces)
+                    {
+                        List<int> tris = ExtrudeGeometry.Triangulate(piece);
+                        for (int t = 0; t + 2 < tris.Count; t += 3)
+                        {
+                            Vector2 a = piece[tris[t]], c = piece[tris[t + 1]], d = piece[tris[t + 2]];
+                            triArea += Mathf.Abs((c.x - a.x) * (d.y - a.y) - (c.y - a.y) * (d.x - a.x)) * .5f;
+                        }
+                        foreach (Vector2 v in piece)
+                            if (v.x < rect.xMin - 1e-3f || v.x > rect.xMax + 1e-3f || v.y < rect.yMin - 1e-3f || v.y > rect.yMax + 1e-3f) inCells = false;
+                    }
+                    bool shapeOk = walls.Count >= 3 && inCells && Mathf.Abs(triArea - area) <= .02f * area + 1e-3f && area > 0f;
+                    if (!shapeOk) { badShape++; if (worstShape.Length == 0) worstShape = $"건물 {b.Id}(벽 {walls.Count} · 넓이 {area:F2} · 지붕 {triArea:F2} · 칸 안 {inCells})"; }
                 }
-                report.AppendLine($"    여러 칸 건물 {big}채(사각형 여럿 {multiPart}) · 모델 {totalTiles}개 · 덮는 넓이 평균 {(big > 0 ? sumCover / big : 0f):P0} · 최소 {minCover:P0}({worst}) · " +
-                                  $"분포 <70% {coverHist[0]} · 70~80% {coverHist[1]} · 80~90% {coverHist[2]} · ≥90% {coverHist[3]} · 배율 {minScale:F2}~{maxScale:F2}");
-                ok &= Expect(report, big > 0 && lowCover == 0, $"모든 여러 칸 건물이 외곽선 넓이의 70% 이상을 모델로 덮는다 — 못 덮는 건물 {lowCover}/{big}");
-                ok &= Expect(report, overScale == 0, $"모델을 1.3배 넘게 늘리거나 찌그러뜨린 것 {overScale}/{totalTiles}(최대 {maxScale:F2}배)");
-                ok &= Expect(report, outside == 0, $"모델 바닥이 외곽선 밖으로 나간 것 {outside}/{totalTiles}");
+                report.AppendLine($"    여러 칸 건물 {big}채(사각형 여럿 {multiPart}) — 모델 하나 {single}채 · 돌출 건물 {extruded}채" +
+                                  $"(상업 {styles[0]} · 아파트 {styles[1]} · 공업 {styles[2]} · 초고층 {styles[3]} · 높이 {minH:F0}~{maxH:F0}m · OSM 높이 있음 {knownHeight} · 외곽선 넓이/칸 넓이 {(extrudeCells > 0 ? extrudeArea / extrudeCells : 0f):P0})");
+                report.AppendLine($"    모델 하나 — 덮는 넓이 최소 {(single > 0 ? minCover : 0f):P0} · 배율 {(single > 0 ? minScale : 0f):F2}~{maxScale:F2}");
+                ok &= Expect(report, sameModelTriples == 0, $"같은 모델 3개 이상이 한 건물을 이루는 것 {sameModelTriples}채(바둑판 타일 없음 — 여러 칸 건물은 모델 하나 또는 돌출 건물)");
+                ok &= Expect(report, big > 0 && extruded > 0 && lowCoverSingle == 0, $"모델 하나로 그린 여러 칸 건물이 모두 외곽선 70% 이상을 덮는다 — 미달 {lowCoverSingle}/{single}(외곽선 다각형이 없어 돌출을 못 한 것)");
+                ok &= Expect(report, overScale == 0, $"모델을 1.3배 넘게 늘리거나 찌그러뜨린 것 {overScale}/{single}(최대 {maxScale:F2}배)");
+                ok &= Expect(report, outside == 0, $"모델 바닥이 외곽선 밖으로 나간 것 {outside}/{single}");
+                // 돌출 메시 — 실제로 묶음 메시를 만들어 꼭짓점이 유한하고 건물 크기가 칸 범위 안인지
+                var palette = AssetDatabase.LoadAssetAtPath<FirePalette>("Assets/_Project/Data/FirePalette.asset");
+                var meshes = new ExtrudedBuildings();
+                var extrudedIds = fires.All.Where(b => BuildingBoxes.BigDecision(b, city, config, Surface, out _, out _, out _, out _) == BuildingBoxes.BigLook.Extrude).Select(b => b.Id).ToList();
+                meshes.Build(fires, city, config, palette, Surface, extrudedIds);
+                Building largest = meshes.LargestId >= 0 ? fires.All[meshes.LargestId] : null;
+                float largestCells = largest != null ? Mathf.Max(largest.Bounds.width, largest.Bounds.height) * cell : 0f;
+                report.AppendLine($"    돌출 메시 — 건물 {meshes.Count} · 묶음 {meshes.ChunkCount} · 삼각형 {meshes.Triangles} · 꼭짓점 높이 {meshes.LowestY:F1}~{meshes.HighestY:F1}m · " +
+                                  $"가장 큰 건물 {meshes.LargestId}({meshes.LargestMeters:F0}m · 칸 범위 {largestCells:F0}m)");
+                ok &= Expect(report, meshes.Count == extrudedIds.Count && meshes.NonFiniteVertices == 0 && meshes.LargestMeters <= Mathf.Max(largestCells, 130f) + 1f,
+                    $"돌출 메시 꼭짓점 유한 {meshes.NonFiniteVertices == 0} · 가장 큰 건물이 칸 범위(또는 높이 130m) 안");
+                meshes.Release();
+                ok &= Expect(report, badShape == 0, $"돌출 건물 모양 — 벽 셋 이상 · 지붕 삼각분할 = 외곽선 넓이 · 외곽선이 건물 칸 안: 잘못 {badShape}/{extruded} {worstShape}");
 
                 // ── ③ 한 칸 두 채 ──
                 int pairs = 0, pairBad = 0;
@@ -104,7 +156,21 @@ namespace Bushfire.EditorTools
                 ok &= Expect(report, pairBad == 0, $"한 칸 두 채 — 두 모델이 칸 안에 있고 안 겹친다(잘못된 쌍 {pairBad}/{pairs})");
             }
 
-            // ── ④ 큰 건물 불 ──
+            // ── ④ 큰 건물 불 · ⑤ 돌출 건물 불 ──
+            ok &= BigFireRun(report, config, catalog, "큰 건물", (b, city) => BuildingBoxes.IsBig(b, city));
+            ok &= BigFireRun(report, config, catalog, "돌출 건물", (b, city) =>
+                BuildingBoxes.BigDecision(b, city, config, (x, y) => 0f, out _, out _, out _, out _) == BuildingBoxes.BigLook.Extrude);
+            return ok;
+        }
+
+        /// <summary>
+        /// 큰 건물 불 — which가 고른 건물 10채(본부에서 6~70칸 · 서로 10칸 이상) × 3시드에 불(세기 30)을 내고 소방차 한 대를 보내
+        /// 정차 · 분사 · 진화와 분사 시작 거리(건물 외곽선까지)를 잰다.
+        /// </summary>
+        private static bool BigFireRun(StringBuilder report, SimConfig config, ShopCatalog catalog, string label, System.Func<Building, CityLayout, bool> which)
+        {
+            bool ok = true;
+            float cell = config.CellSizeMeters;
             float dt = config.TickInterval;
             int allPicked = 0, allStopped = 0, allSprayed = 0, allOut = 0;
             float allMax = 0f, allSum = 0f;
@@ -116,7 +182,7 @@ namespace Bushfire.EditorTools
                 UnitManager units = session.Units;
                 Vector2Int hq = units.Station.Cell;
                 var picked = new List<Building>();
-                foreach (Building b in fires.All.Where(b => b.CanIgnite && BuildingBoxes.UsesTiles(b, grid.City) && Vector2.Distance(b.Center, hq) is > 6f and < 70f)
+                foreach (Building b in fires.All.Where(b => b.CanIgnite && which(b, grid.City) && Vector2.Distance(b.Center, hq) is > 6f and < 70f)
                                                 .OrderByDescending(b => b.IsMultiPart).ThenBy(b => ((uint)b.Id * 2654435761u ^ (uint)seed * 40503u) % 9973))
                 {
                     if (picked.Any(p => Vector2.Distance(p.Center, b.Center) < 10f)) continue;
@@ -155,15 +221,15 @@ namespace Bushfire.EditorTools
                     lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}");
                     if (b.IsBurning) fires.SetIntensityForTest(b, 0f);
                 }
-                report.AppendLine($"    시드 {seed}: 큰 건물 {picked.Count}채 — 정차 {stopped} · 분사 {sprayed} · 진화 {extinguished} · 분사 시작 거리 평균 {(sprayed > 0 ? sum / sprayed : 0f):F1}m · 최대 {max:F1}m");
+                report.AppendLine($"    시드 {seed}: {label} {picked.Count}채 — 정차 {stopped} · 분사 {sprayed} · 진화 {extinguished} · 분사 시작 거리 평균 {(sprayed > 0 ? sum / sprayed : 0f):F1}m · 최대 {max:F1}m");
                 report.AppendLine($"      {string.Join(" · ", lines)}");
                 allPicked += picked.Count; allStopped += stopped; allSprayed += sprayed; allOut += extinguished; allSum += sum; allMax = Mathf.Max(allMax, max);
             }
             float range = config.CitySprayRangeCells * cell;
             ok &= Expect(report, allPicked == 30 && allOut == allPicked && allSprayed == allPicked,
-                $"큰 건물 불 3시드 × 10채 — 진화 성공 {allOut}/{allPicked} · 분사 {allSprayed}/{allPicked} · 정차 {allStopped}/{allPicked}");
+                $"{label} 불 3시드 × 10채 — 진화 성공 {allOut}/{allPicked} · 분사 {allSprayed}/{allPicked} · 정차 {allStopped}/{allPicked}");
             ok &= Expect(report, allSprayed > 0 && allMax <= range + .5f,
-                $"분사 시작 거리 평균 {(allSprayed > 0 ? allSum / allSprayed : 0f):F1}m · 최대 {allMax:F1}m(사거리 {range:F0}m 안)");
+                $"{label} 분사 시작 거리 평균 {(allSprayed > 0 ? allSum / allSprayed : 0f):F1}m · 최대 {allMax:F1}m(사거리 {range:F0}m 안)");
             return ok;
         }
 

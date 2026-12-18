@@ -64,11 +64,17 @@ namespace Bushfire.Render
         private bool[] staticMirror = Array.Empty<bool>();
         // 한 건물의 나머지 모델(그리기 전용 · 같은 건물이 같이 탄다):
         //   뒷집(생성기 v3 · 2026-12-17) — 깊이 2칸 · 폭 1칸 주택 · 상가는 대지 앞 칸에 본래 모델, 뒤 칸에 같은 대지의 다른 모델 한 채.
-        //   큰 건물(생성기 v5 · 2026-12-18) — 여러 칸 외곽선 안에 같은 종류 모델 여럿을 나란히(맨 앞 모델은 staticModel).
+        //   (큰 건물을 같은 모델 여럿으로 바둑판처럼 덮던 것은 2026-12-18 2차에서 없앴다 — 모델 하나로 덮이지 않으면 돌출 건물.)
         private MeshyModel[][] staticExtraModel = Array.Empty<MeshyModel[]>();
         private Matrix4x4[][] staticExtraLocal = Array.Empty<Matrix4x4[]>();
         private bool[] staticTiled = Array.Empty<bool>();
-        private static readonly List<(MeshyModel Model, Matrix4x4 Local)> tileBuffer = new();
+        private readonly ExtrudedBuildings extrude = new();
+        private readonly List<int> extrudeIds = new();
+
+        /// <summary>돌출 건물(OSM 외곽선을 세운 메시 · 2026-12-18) — 검사 · 프레임 기록이 읽는다.</summary>
+        public ExtrudedBuildings Extruded => extrude;
+        /// <summary>이번 프레임에 그린 돌출 건물 수.</summary>
+        public int DrawnExtruded { get; private set; }
         private static readonly Matrix4x4 FlipX = Matrix4x4.Scale(new Vector3(-1f, 1f, 1f));
         private CityLayout staticCity;
         private float staticProbe = float.NaN;
@@ -87,23 +93,20 @@ namespace Bushfire.Render
             staticTiled = new bool[total];
             staticExtraModel = new MeshyModel[total][];
             staticExtraLocal = new Matrix4x4[total][];
+            extrudeIds.Clear();
             for (int i = 0; i < total; i++)
             {
                 Building b = fires.All[i];
-                if (UsesTiles(b, city))
+                if (IsBig(b, city))
                 {
-                    TilePlacements(b, city, config, surfaceAt, tileBuffer, out _);
-                    if (tileBuffer.Count == 0) continue;
-                    staticModel[i] = tileBuffer[0].Model;
-                    staticLocal[i] = tileBuffer[0].Local;
+                    // 여러 칸 건물(생성기 v5 이상) — 모델 하나(1.3배까지)로 외곽선 70% 이상이면 그 모델, 아니면 외곽선을 세운 돌출 건물.
+                    BigLook look = BigDecision(b, city, config, surfaceAt, out MeshyModel single, out Matrix4x4 singleLocal, out _, out _);
+                    if (look == BigLook.Extrude) { extrudeIds.Add(i); continue; }
+                    if (single == null) continue;
+                    staticModel[i] = single;
+                    staticLocal[i] = singleLocal;
                     staticMirror[i] = IsMirrored(b);
                     staticTiled[i] = true;
-                    if (tileBuffer.Count > 1)
-                    {
-                        staticExtraModel[i] = new MeshyModel[tileBuffer.Count - 1];
-                        staticExtraLocal[i] = new Matrix4x4[tileBuffer.Count - 1];
-                        for (int t = 1; t < tileBuffer.Count; t++) { staticExtraModel[i][t - 1] = tileBuffer[t].Model; staticExtraLocal[i][t - 1] = tileBuffer[t].Local; }
-                    }
                     continue;
                 }
                 if (TryStaticModelPlacement(b, city, config, surfaceAt, out MeshyModel m, out Matrix4x4 l, out _))
@@ -118,6 +121,7 @@ namespace Bushfire.Render
                     }
                 }
             }
+            if (palette != null) extrude.Build(fires, city, config, palette, surfaceAt, extrudeIds);
         }
 
         /// <summary>
@@ -126,6 +130,7 @@ namespace Bushfire.Render
         public int ModelCountOf(Building building, BuildingFires fires, CityLayout city, Func<float, float, float> surfaceAt)
         {
             EnsureStaticPlacements(fires, city, surfaceAt);
+            if (extrude.IsExtruded(building.Id)) return 1;   // 돌출 건물 — 메시 하나
             if (building.Id >= staticModel.Length || staticModel[building.Id] == null) return 0;
             return 1 + (staticExtraModel[building.Id]?.Length ?? 0);
         }
@@ -179,6 +184,14 @@ namespace Bushfire.Render
             if (!ModelsEnabled || city == null || city.GeneratorVersion < 2 || fires == null || building.Id >= fires.All.Count) return false;
             EnsureStaticPlacements(fires, city, surfaceAt);
             if (building.Id >= staticModel.Length) return false;
+            if (extrude.IsExtruded(building.Id))
+            {
+                // 돌출 건물 — 외곽선 바깥 벽 · 지붕에서 만든 자리 하나(모델 없음 · 원점 = 바닥 가운데)
+                FireAnchorModel anchors = extrude.AnchorsOf(building, city, config, surfaceAt);
+                if (anchors == null) return false;
+                output.Add((null, anchors, toWorld * Matrix4x4.Translate(extrude.OriginOf(building.Id))));
+                return true;
+            }
             MeshyModel front = staticModel[building.Id];
             if (front == null) return false;
             output.Add((front, FireLookAnchors.For(front.id, front.sizeMeters), toWorld * staticLocal[building.Id]));
@@ -213,6 +226,8 @@ namespace Bushfire.Render
             foreach (Material material in modelMaterials.Values)
                 if (material != null) UnityEngine.Object.Destroy(material);
             modelMaterials.Clear();
+            extrude.Release();
+            staticCity = null;
             batches.Clear();
             batchKeys.Clear();
             faded.Clear();
@@ -255,13 +270,10 @@ namespace Bushfire.Render
             local = default;
             heightMeters = 0f;
             if (city == null || city.GeneratorVersion < 2 || building.Id >= city.Buildings.Count) return false;
-            if (UsesTiles(building, city))
+            if (IsBig(building, city))
             {
-                TilePlacements(building, city, config, surfaceAt, tileBuffer, out _);
-                if (tileBuffer.Count == 0) return false;
-                model = tileBuffer[0].Model;
-                local = tileBuffer[0].Local;
-                foreach (var tile in tileBuffer) heightMeters = Mathf.Max(heightMeters, tile.Model.sizeMeters.y * tile.Local.GetColumn(1).magnitude);
+                if (BigDecision(building, city, config, surfaceAt, out model, out local, out _, out _) != BigLook.SingleModel || model == null) return false;
+                heightMeters = model.sizeMeters.y * local.GetColumn(1).magnitude;
                 return true;
             }
             BuildingPlan plan = city.Buildings[building.Id];
@@ -296,104 +308,76 @@ namespace Bushfire.Render
 
 
         /// <summary>
-        /// 모델 여럿을 나란히 놓아 그리는 건물인가 — 생성기 v5의 여러 칸 건물(외곽선 2칸 이상 · 한 칸 두 채가 아닌 것). 한 칸 건물 · v4 이하는 옛 규칙(모델 하나).
+        /// 여러 칸 건물인가 — 생성기 v5 이상에서 OSM 외곽선 자체가 2칸 이상인 건물(<see cref="BuildingPlan.Outline"/>이 있다 · 한 칸 두 채가 아닌 것).
+        /// 1칸 OSM 건물에 앞마당 한 칸을 붙인 것 · 생성기가 채운 건물(v6) · v4 이하는 옛 규칙(바닥 안에 모델 하나 · 1.1배까지).
         /// </summary>
-        public static bool UsesTiles(Building building, CityLayout city)
+        public static bool IsBig(Building building, CityLayout city)
         {
             if (city == null || city.GeneratorVersion < 5 || building.Id >= city.Buildings.Count || building.Slot != 0) return false;
+            BuildingPlan plan = city.Buildings[building.Id];
+            if (plan.Origin == BuildingOrigin.Filled || plan.Outline == null) return false;
             if (building.IsMultiPart) return true;
             return building.Footprint.width * building.Footprint.height > 1;
         }
 
+        public enum BigLook { NotBig = 0, SingleModel = 1, Extrude = 2 }
+
         /// <summary>
-        /// 큰 건물(생성기 v5)의 모델 자리들 — 외곽선의 사각형마다 그 건물 종류의 모델(<see cref="BuildingTypes.ModelIds"/> 중) 하나를 골라 바둑판으로 나란히 놓는다.
-        /// 모델은 세 축 같은 배율로만(찌그러뜨리지 않는다) <c>osmTileMaxScale</c>배까지 늘인다. 사각형마다 (모델 · 방향 · 칸 수) 중
-        /// ① 덮는 넓이가 <c>osmTileCoverTarget</c> 이상인 것 중 줄임이 가장 적은 것(같으면 더 덮는 것 · 본래 모델) ② 그런 것이 없으면 가장 많이 덮는 것.
-        /// 바둑판의 이웃 칸은 둘째로 잘 맞는 모델을 번갈아 쓴다(같은 칸에 0.85배 이상으로 들어가고 그 사각형이 여전히 70% 이상 덮일 때만) — 같은 모델이 줄줄이 반복되지 않게.
-        /// 정면 방향은 건물 정면(도로 쪽) 또는 그와 직각. covered = 모델 바닥 넓이 합 ÷ 외곽선 넓이.
+        /// 여러 칸 건물을 어떻게 그리나(2026-12-18 2차 · 사람 지시 — 같은 모델을 바둑판처럼 깔지 않는다):
+        /// 그 종류의 기존 모델 하나를 세 축 같은 배율 <c>osmTileMaxScale</c>(1.3)배까지 늘여 외곽선 사각형 하나 안에 놓았을 때 외곽선 넓이의
+        /// <c>osmTileCoverTarget</c>(70%) 이상을 덮으면 그 모델 하나(<see cref="BigLook.SingleModel"/>), 아니면 OSM 외곽선을 세운 돌출 건물(<see cref="BigLook.Extrude"/>).
+        /// 외곽선 넓이 = OSM 다각형을 건물 칸 안으로 자른 넓이(다각형이 없으면 칸 넓이). 다각형이 없어 돌출 건물을 못 만들면 가장 많이 덮는 모델 하나(덮임 미달이어도).
+        /// 모델은 <c>osmTileMinScale</c>보다 작게는 안 줄인다. 정면은 건물 정면(도로 쪽) 또는 그와 직각.
         /// </summary>
-        public static void TilePlacements(Building building, CityLayout city, SimConfig config, Func<float, float, float> surfaceAt,
-                                          List<(MeshyModel Model, Matrix4x4 Local)> output, out float covered)
+        public static BigLook BigDecision(Building building, CityLayout city, SimConfig config, Func<float, float, float> surfaceAt,
+                                          out MeshyModel model, out Matrix4x4 local, out float cover, out float scale)
         {
-            output.Clear();
-            covered = 0f;
+            model = null;
+            local = default;
+            cover = 0f;
+            scale = 0f;
+            if (!IsBig(building, city)) return BigLook.NotBig;
             BuildingPlan plan = city.Buildings[building.Id];
-            string[] ids = BuildingTypes.ModelIds(plan.Type);
-            if (ids == null) return;
             float cell = config.CellSizeMeters;
+            var pieces = ExtrudeGeometry.Pieces(plan, building, out _);
+            float outlineArea = pieces != null && pieces.Count > 0 ? ExtrudeGeometry.Area(pieces) * cell * cell : 0f;
+            if (outlineArea <= 0f) foreach (RectInt r in building.Parts) outlineArea += r.width * r.height * cell * cell;
+            string[] ids = BuildingTypes.ModelIds(plan.Type);
             float facingYaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg;
-            float outlineArea = 0f, modelArea = 0f;
-            float TileMaxScale = config.OsmTileMaxScale, TileMinScale = config.OsmTileMinScale, TileCoverTarget = config.OsmTileCoverTarget;   // SimConfig.asset 임시값
-            foreach (RectInt part in building.Parts)
-            {
-                float a = part.width * cell, d = part.height * cell;
-                outlineArea += a * d;
-                MeshyModel best = null, second = null;
-                float bestScore = float.MinValue, secondScore = float.MinValue, bestYaw = facingYaw;
-                int bestNx = 1, bestNz = 1;
+            float bestScore = float.MinValue;
+            RectInt bestRect = building.Footprint;
+            float bestYaw = facingYaw;
+            if (ids != null)
                 for (int v = 0; v < ids.Length; v++)
                 {
                     MeshyModel m = MeshyLibrary.Get(ids[v]);
                     if (m == null) continue;
-                    float modelBest = float.MinValue;
                     for (int turn = 0; turn < 2; turn++)
                     {
                         float yaw = facingYaw + 90f * turn;
                         bool swap = Mathf.Abs(Mathf.Round(yaw / 90f)) % 2 == 1;
                         float wx = swap ? m.sizeMeters.z : m.sizeMeters.x, wz = swap ? m.sizeMeters.x : m.sizeMeters.z;
-                        int maxX = Mathf.Clamp(Mathf.CeilToInt(a / (wx * TileMinScale)), 1, 12), maxZ = Mathf.Clamp(Mathf.CeilToInt(d / (wz * TileMinScale)), 1, 12);
-                        for (int nx = 1; nx <= maxX; nx++)
-                            for (int nz = 1; nz <= maxZ; nz++)
-                            {
-                                float s = Mathf.Min(TileMaxScale, a * .96f / (nx * wx), d * .96f / (nz * wz));
-                                if (s < TileMinScale) continue;
-                                float cover = nx * nz * wx * wz * s * s / (a * d);
-                                float score = (cover >= TileCoverTarget ? 10f + 2f * Mathf.Min(s, 1f) + cover : 5f * cover + Mathf.Min(s, 1f))
-                                              - .03f * v - .01f * turn - .001f * nx * nz;
-                                if (score > modelBest) modelBest = score;
-                                if (score <= bestScore) continue;
-                                bestScore = score; best = m; bestYaw = yaw; bestNx = nx; bestNz = nz;
-                            }
-                    }
-                    if (modelBest > secondScore && m != best) { secondScore = modelBest; second = m; }
-                }
-                if (best == null) continue;
-                if (second == best) second = null;
-                int before = output.Count;
-                float area = PlaceGrid(part, best, second, bestYaw, bestNx, bestNz);
-                if (second != null && area < TileCoverTarget * a * d)
-                {
-                    output.RemoveRange(before, output.Count - before);
-                    area = PlaceGrid(part, best, null, bestYaw, bestNx, bestNz);
-                }
-                modelArea += area;
-            }
-            covered = outlineArea > 0f ? modelArea / outlineArea : 0f;
-
-            float PlaceGrid(RectInt part, MeshyModel best, MeshyModel alternate, float yaw, int nx, int nz)
-            {
-                bool swap = Mathf.Abs(Mathf.Round(yaw / 90f)) % 2 == 1;
-                float cw = part.width * cell / nx, cd = part.height * cell / nz;   // 바둑판 칸 크기(m)
-                float area = 0f;
-                for (int iz = 0; iz < nz; iz++)
-                    for (int ix = 0; ix < nx; ix++)
-                    {
-                        MeshyModel m = best;
-                        if (alternate != null && (ix + iz) % 2 == 1)
+                        foreach (RectInt part in building.Parts)
                         {
-                            float sw = swap ? alternate.sizeMeters.z : alternate.sizeMeters.x, sd = swap ? alternate.sizeMeters.x : alternate.sizeMeters.z;
-                            if (Mathf.Min(TileMaxScale, cw * .96f / sw, cd * .96f / sd) >= .85f) m = alternate;
+                            float s = Mathf.Min(config.OsmTileMaxScale, part.width * cell * .96f / wx, part.height * cell * .96f / wz);
+                            if (s < config.OsmTileMinScale) continue;
+                            float c = wx * wz * s * s / outlineArea;
+                            float score = c - .03f * v - .01f * turn;
+                            if (score <= bestScore) continue;
+                            bestScore = score; model = m; bestRect = part; bestYaw = yaw; cover = c; scale = s;
                         }
-                        float mw = swap ? m.sizeMeters.z : m.sizeMeters.x, md = swap ? m.sizeMeters.x : m.sizeMeters.z;
-                        float scale = Mathf.Min(TileMaxScale, cw * .96f / mw, cd * .96f / md);
-                        float gx = part.xMin + (ix + .5f) * part.width / (float)nx, gz = part.yMin + (iz + .5f) * part.height / (float)nz;
-                        Matrix4x4 local = Matrix4x4.TRS(new Vector3(gx * cell, surfaceAt(gx, gz), gz * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scale);
-                        if (IsMirrored(building)) local *= FlipX;   // 뒤집기는 건물 하나 단위(그리기 · 그림자 · 면 방향이 건물 값 하나를 본다)
-                        output.Add((m, local));
-                        area += mw * md * scale * scale;
                     }
-                return area;
+                }
+            bool extrudable = pieces != null && pieces.Count > 0;
+            if (model != null && (cover >= config.OsmTileCoverTarget || !extrudable))
+            {
+                Vector2 c = bestRect.center;
+                local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, bestYaw, 0f), Vector3.one * scale);
+                if (IsMirrored(building)) local *= FlipX;
+                return BigLook.SingleModel;
             }
+            model = null;
+            return extrudable ? BigLook.Extrude : BigLook.SingleModel;
         }
 
         /// <summary>깊이 2칸 · 폭 1칸 주택 · 저층 · 중층 상가(생성기 v3)는 앞집 + 뒷집 둘을 그린다.</summary>
@@ -440,6 +424,7 @@ namespace Bushfire.Render
         /// <summary>불꽃 · 연기를 얹을 높이(m) — 모델이면 그 높이의 0.9(지붕 · 윗층), 아니면 상자 높이.</summary>
         public float FlameHeightMeters(Building building, CityLayout city, Func<float, float, float> surfaceAt)
         {
+            if (ModelsEnabled && extrude.IsExtruded(building.Id) && building.State != BuildingState.Collapsed) return extrude.HeightOf(building.Id) * .9f;
             if (ModelsEnabled && TryModelPlacement(building, city, config, surfaceAt, out _, out _, out float h)) return h * .9f;
             return HeightMeters(building, config);
         }
@@ -517,6 +502,11 @@ namespace Bushfire.Render
 
             (bool ok, Rect rect, float near, float far) Project(Building b)
             {
+                if (ModelsEnabled && extrude.IsExtruded(b.Id))
+                {
+                    bool inView = TreeScatter.TryProjectBounds(camera, extrude.BoundsOf(b.Id), toWorld, out Rect er, out float en, out float ef);
+                    return (inView, er, en, ef);
+                }
                 if (ModelsEnabled && city != null && city.GeneratorVersion >= 2 &&
                     TryModelPlacement(b, city, config, surfaceAt, out MeshyModel model, out Matrix4x4 local, out _))
                 {
@@ -547,6 +537,7 @@ namespace Bushfire.Render
             shadowBatcher.Clear();
             fadedBatcher.Clear();
             DrawnModels = 0;
+            DrawnExtruded = 0;
             Array.Clear(SootedDrawn, 0, SootedDrawn.Length);
             bool models = ModelsEnabled && city != null && city.GeneratorVersion >= 2;
             Vector3 cameraAt = camera.transform.position;
@@ -586,6 +577,17 @@ namespace Bushfire.Render
             for (int index = 0; index < total; index++)
             {
                 Building b = fires.All[index];
+                if (models && extrude.IsExtruded(index))
+                {
+                    // 돌출 건물 — 값만 넘기고 묶음 메시가 한꺼번에 그린다. 무너지면 12% 높이로 눌린 채 남는다(잔해 상자 대신).
+                    float collapseNow = b.State != BuildingState.Collapsed ? 0f : CollapseOverride != null && CollapseOverride(b.Id) is float co && co >= 0f ? co : 1f;
+                    float soot = SootOverride != null && SootOverride(b.Id) is float so && so >= 0f ? Mathf.Clamp01(so) : DarkStepOf(b, config) / (float)DarkSteps;
+                    extrude.SetState(b.Id, soot, collapseNow, b.Id == HighlightId, faded.Contains(b.Id) ? CutAwayMeters : 0f);
+                    if (soot > 0f) SootedDrawn[0]++;
+                    DrawnBuildings++;
+                    DrawnExtruded++;
+                    continue;
+                }
                 if (models && placedModel[index] is MeshyModel model)
                 {
                     Matrix4x4 placement = placedMatrix[index];
@@ -677,6 +679,7 @@ namespace Bushfire.Render
                 DrawnBuildings++;
             }
 
+            if (DrawnExtruded > 0) DrawCalls += extrude.Draw(layer, toWorld, camera);
             if (DrawnModels > 0)
             {
                 DrawCalls += modelBatcher.Flush(layer);

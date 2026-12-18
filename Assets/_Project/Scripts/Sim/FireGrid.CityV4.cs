@@ -924,9 +924,21 @@ namespace Bushfire.Sim
             /// 건물 종류 — OSM 건물 값(주거 · 상업 · 공업, 모르면 구역)과 높이(height → 층수 × 3m → 구역 기본값)로 기존 Meshy 모델 중 높이가 가까운 것을 고른다.
             /// 초고층(<c>osmSuperTallMinMeters</c> 이상)은 지금 규칙 그대로(불이 안 난다).
             /// </summary>
-            private BuildingType ClassifyV4(OsmBuilding source, RectInt rect, Vector4 defaults, out bool knownHeight)
+            private BuildingType ClassifyV4(OsmBuilding source, RectInt rect, Vector4 defaults, out bool knownHeight) =>
+                ClassifyV4(source, rect, defaults, out knownHeight, out _, out _);
+
+            /// <summary><see cref="ClassifyV4(OsmBuilding, RectInt, Vector4, out bool)"/> + 실제 높이(m) · 돌출 건물 색 묶음(그리기 전용 · 2026-12-18).</summary>
+            private BuildingType ClassifyV4(OsmBuilding source, RectInt rect, Vector4 defaults, out bool knownHeight, out float heightMeters, out ExtrudeStyle style)
             {
-                int family = source.Kind switch
+                BuildingType type = ClassifyV4Type(source, rect, defaults, out knownHeight, out heightMeters, out int family);
+                style = type is BuildingType.SkyscraperGlass or BuildingType.SkyscraperMixed ? ExtrudeStyle.SuperTall
+                    : family == 2 ? ExtrudeStyle.Industrial : family == 0 ? ExtrudeStyle.Apartment : ExtrudeStyle.Commercial;
+                return type;
+            }
+
+            private BuildingType ClassifyV4Type(OsmBuilding source, RectInt rect, Vector4 defaults, out bool knownHeight, out float height, out int family)
+            {
+                family = source.Kind switch
                 {
                     "house" or "detached" or "residential" or "apartments" or "terrace" or "semidetached_house" or "bungalow" or "dormitory" or "cabin" or "duplex" => 0,
                     "commercial" or "retail" or "office" or "hotel" or "supermarket" or "civic" or "public" or "government" or "school" or "university" or "college" or
@@ -942,7 +954,7 @@ namespace Bushfire.Sim
                     },
                 };
                 knownHeight = source.Height >= 0f;
-                float height = knownHeight ? source.Height : family switch { 0 => defaults.x, 1 => defaults.y, 2 => defaults.z, _ => defaults.w };
+                height = knownHeight ? source.Height : family switch { 0 => defaults.x, 1 => defaults.y, 2 => defaults.z, _ => defaults.w };
                 Vector4 t = config.OsmHeightThresholdsMeters;
                 float superTall = config.OsmSuperTallMinMeters;
                 if (family == 1)

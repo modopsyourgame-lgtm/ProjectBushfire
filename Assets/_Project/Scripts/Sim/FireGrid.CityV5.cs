@@ -110,7 +110,7 @@ namespace Bushfire.Sim
                     }
                     RectInt front = parts[main];
                     parts.RemoveAt(main);
-                    BuildingType type = ClassifyV4(source, front, heights, out bool knownHeight);
+                    BuildingType type = ClassifyV4(source, front, heights, out bool knownHeight, out float heightMeters, out ExtrudeStyle style);
                     if (knownHeight) stats.WithHeight++;
                     int inside = 0;
                     foreach (int j in outline)
@@ -120,7 +120,14 @@ namespace Bushfire.Sim
                         g.cells[j].fuelAmount = building.FuelAmount;
                         if (free.Contains(j)) inside++;
                     }
-                    buildings.Add(new BuildingPlan(front, BuildingTypes.HeightOf(type), type, facing, 0, parts.Count > 0 ? parts.ToArray() : null));
+                    // 외곽선(그리기 전용 · 2칸 이상) — 조각 칸 좌표 → 격자 좌표.
+                    Vector2[] ring = null;
+                    if (outline.Count > 1 && source.Outline != null)
+                    {
+                        ring = new Vector2[source.Outline.Length];
+                        for (int r = 0; r < ring.Length; r++) ring[r] = source.Outline[r] + (Vector2)o;
+                    }
+                    buildings.Add(new BuildingPlan(front, BuildingTypes.HeightOf(type), type, facing, 0, parts.Count > 0 ? parts.ToArray() : null, 0, heightMeters, style, ring));
                     stats.Tile[k].Placed++;
                     stats.Tile[k].PlacedCells += inside;
                     if (outline.Count > 1) stats.Tile[k].MultiModel++;
@@ -145,8 +152,9 @@ namespace Bushfire.Sim
                     if (!BuildingTypes.IsSmallHouse(type)) continue;
                     if (!PairVariants(first.Type, type, room, out byte vFirst, out byte vSecond)) continue;
                     if (knownHeight) { }   // 높이는 종류를 정하는 데만 쓴다(통계는 지은 집 기준이라 안 센다)
-                    buildings[firstIndex] = new BuildingPlan(first.Footprint, first.Height, first.Type, first.Facing, vFirst, null, 1);
-                    buildings.Add(new BuildingPlan(first.Footprint, BuildingTypes.HeightOf(type), type, first.Facing, vSecond, null, 2));
+                    buildings[firstIndex] = new BuildingPlan(first.Footprint, first.Height, first.Type, first.Facing, vFirst, null, 1, first.HeightMeters, first.Style);
+                    ClassifyV4(source, first.Footprint, heights, out _, out float secondMeters, out ExtrudeStyle secondStyle);
+                    buildings.Add(new BuildingPlan(first.Footprint, BuildingTypes.HeightOf(type), type, first.Facing, vSecond, null, 2, secondMeters, secondStyle));
                     single.Remove(i);
                     tileStats.Placed++;
                     tileStats.SharedCell++;

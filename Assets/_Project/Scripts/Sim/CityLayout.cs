@@ -126,6 +126,15 @@ namespace Bushfire.Sim
         };
     }
 
+    /// <summary>
+    /// 돌출 건물(OSM 외곽선을 위로 세운 메시 · 2026-12-18)의 색 묶음 — 상업 · 사무 = 회색 콘크리트 + 유리 창 띠 · 아파트 = 벽돌색 또는 베이지 ·
+    /// 공업 · 창고 = 밝은 회색 판벽(창 적게) · 초고층 = 청회색 유리. 끝에만 추가.
+    /// </summary>
+    public enum ExtrudeStyle : byte { Commercial = 0, Apartment = 1, Industrial = 2, SuperTall = 3 }
+
+    /// <summary>건물이 어디서 왔나(생성기 v6 · 끝에만 추가).</summary>
+    public enum BuildingOrigin : byte { Osm = 0, Moved = 1, Filled = 2 }
+
     /// <summary>건물 한 채의 자리와 높이 등급 — 지도가 정한다(시드마다 같다). 불 상태는 건물 화재 시스템(<c>BuildingFires</c>)이 따로 든다.</summary>
     public readonly struct BuildingPlan
     {
@@ -150,9 +159,27 @@ namespace Bushfire.Sim
         /// <summary>한 칸에 작은 집 두 채(생성기 v5) — 0 = 칸 전체, 1 = 칸의 도로 쪽 절반, 2 = 칸의 뒤쪽 절반. 두 채는 같은 칸을 함께 쓴다.</summary>
         public readonly byte Slot;
 
+        /// <summary>
+        /// OSM 건물의 실제 높이(m · height → building:levels × 3m → 구역 기본값 · 생성기 v5 이상). 0 = 모름(옛 생성기 · 채운 건물) — 그리기 전용(돌출 건물 높이).
+        /// </summary>
+        public readonly float HeightMeters;
+
+        /// <summary>돌출 건물(2026-12-18 · 그리기 전용)의 색 묶음 — OSM 건물 값 · 높이로 정한다.</summary>
+        public readonly ExtrudeStyle Style;
+
+        /// <summary>
+        /// OSM 외곽선(격자 좌표 · 바깥 고리 · 닫는 점 없음 · 생성기 v5 이상 · 2칸 이상 건물). 돌출 건물은 이 다각형을 건물 칸(<see cref="AllParts"/>) 안으로 잘라 세운다.
+        /// null이면 칸 모양 그대로. 그리기 전용 — 불 · 정차 · 보상은 칸(<see cref="Parts"/>)만 본다.
+        /// </summary>
+        public readonly Vector2[] Outline;
+
+        /// <summary>어디서 왔나(검사 · 보고용 · 그리기 규칙) — OSM 건물 그대로 · 도로 위로 떨어져 옮긴 OSM 건물 · 빈 블록을 생성기 규칙으로 채운 건물(생성기 v6).</summary>
+        public readonly BuildingOrigin Origin;
+
         public BuildingPlan(RectInt footprint, BuildingHeight height) : this(footprint, height, BuildingType.Box, Vector2Int.down) { }
 
-        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing, byte variant = 0, RectInt[] parts = null, byte slot = 0)
+        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing, byte variant = 0, RectInt[] parts = null, byte slot = 0,
+                            float heightMeters = 0f, ExtrudeStyle style = ExtrudeStyle.Commercial, Vector2[] outline = null, BuildingOrigin origin = BuildingOrigin.Osm)
         {
             Footprint = footprint;
             Height = height;
@@ -161,9 +188,13 @@ namespace Bushfire.Sim
             Variant = variant;
             Parts = parts != null && parts.Length > 0 ? parts : null;
             Slot = slot;
+            HeightMeters = heightMeters;
+            Style = style;
+            Outline = outline;
+            Origin = origin;
         }
 
-        public BuildingPlan WithVariant(byte variant) => new(Footprint, Height, Type, Facing, variant, Parts, Slot);
+        public BuildingPlan WithVariant(byte variant) => new(Footprint, Height, Type, Facing, variant, Parts, Slot, HeightMeters, Style, Outline, Origin);
 
         /// <summary>바닥 사각형 전부(<see cref="Footprint"/>가 맨 앞).</summary>
         public IEnumerable<RectInt> AllParts()

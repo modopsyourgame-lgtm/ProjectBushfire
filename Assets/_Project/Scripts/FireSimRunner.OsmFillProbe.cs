@@ -132,6 +132,9 @@ namespace Bushfire
             int spraying = trucks.Count(x => x.Activity == TruckActivity.Suppressing);
             check(spraying >= 1, $"큰 건물에 소방차 {spraying}/3대가 붙어 뿌리는 중 · 세기 {big.Intensity:F0}");
             yield return new WaitForSecondsRealtime(3f);
+            ExtrudedBuildings extruded = gridRenderer.BuildingBoxRenderer.Extruded;
+            check(true, $"큰 건물 #{big.Id} — 돌출 {extruded.IsExtruded(big.Id)} · 높이 {extruded.HeightOf(big.Id):F0}m · 사각형 중심 {big.Bounds.center} · 타는 중 {big.IsBurning} · " +
+                        $"세기 {big.Intensity:F0} · 소방차 {string.Join(" / ", trucks.Select(x => $"{x.Position} {x.Activity}"))}");
             yield return Shot("fill-20-big-building-fire", big.Bounds.center, 14f, 1.2f);
             yield return Shot("fill-21-big-building-fire-wide", big.Bounds.center, 26f, 1.2f);
             keep = false;

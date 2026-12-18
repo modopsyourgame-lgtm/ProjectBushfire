@@ -207,6 +207,16 @@ namespace Bushfire.Sim
         [SerializeField] private int osmOutlineFireWalls = 32;
         [Tooltip("큰 건물 지붕 불 자리 최대 수(임시)")]
         [SerializeField] private int osmOutlineFireRoofs = 8;
+        [Tooltip("돌출 건물(2026-12-18 · 그리기) — 한 층 높이(m) · 창 띠 간격(사람 지시 3m)")]
+        [SerializeField] private float extrudeFloorMeters = 3f;
+        [Tooltip("돌출 건물 — 평지붕 가장자리 난간 높이(m · 사람 지시 0.5)")]
+        [SerializeField] private float extrudeParapetMeters = .5f;
+        [Tooltip("돌출 건물 — 난간 두께(m · 임시)")]
+        [SerializeField] private float extrudeParapetThicknessMeters = .3f;
+        [Tooltip("돌출 건물 — 같은 색 묶음 안에서 건물마다 명도를 흔드는 폭(±비율 · 임시)")]
+        [SerializeField] private float extrudeBrightnessJitter = .08f;
+        [Tooltip("돌출 건물 — 벽 불 자리 후보 간격(벽을 따라 m · 임시)")]
+        [SerializeField] private float extrudeFireSpacingMeters = 6f;
 
         public int OsmRiverSeamWaterCells => Mathf.Clamp(osmRiverSeamWaterCells, 3, 9);
         public int OsmSeamLinkMaxCells => Mathf.Max(1, osmSeamLinkMaxCells);
@@ -223,6 +233,11 @@ namespace Bushfire.Sim
         public float OsmTileCoverTarget => Mathf.Clamp01(osmTileCoverTarget);
         public int OsmOutlineFireWalls => Mathf.Clamp(osmOutlineFireWalls, 1, 64);
         public int OsmOutlineFireRoofs => Mathf.Clamp(osmOutlineFireRoofs, 0, 16);
+        public float ExtrudeFloorMeters => Mathf.Clamp(extrudeFloorMeters, 2f, 6f);
+        public float ExtrudeParapetMeters => Mathf.Clamp(extrudeParapetMeters, 0f, 3f);
+        public float ExtrudeParapetThicknessMeters => Mathf.Clamp(extrudeParapetThicknessMeters, .05f, 2f);
+        public float ExtrudeBrightnessJitter => Mathf.Clamp(extrudeBrightnessJitter, 0f, .5f);
+        public float ExtrudeFireSpacingMeters => Mathf.Clamp(extrudeFireSpacingMeters, 1f, 40f);
 
         public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);
         public int CityV2CollectorSpacingMin => Mathf.Max(4, cityV2CollectorSpacingMin);

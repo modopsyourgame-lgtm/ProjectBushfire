@@ -407,6 +407,11 @@ MonoBehaviour:
   osmTileCoverTarget: 0.7
   osmOutlineFireWalls: 32
   osmOutlineFireRoofs: 8
+  extrudeFloorMeters: 3
+  extrudeParapetMeters: 0.5
+  extrudeParapetThicknessMeters: 0.3
+  extrudeBrightnessJitter: 0.08
+  extrudeFireSpacingMeters: 6
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

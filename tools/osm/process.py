@@ -13,6 +13,11 @@
   · 주차장 · 녹지(2026-12-18 · 빈 땅 채우기): 같은 폴더의 <원본>.extra.json(fetch_extra.py 출력)이 있으면
     amenity=parking · landuse=parking 다각형(지하 · 길가 · 차로 주차 제외)의 칸 → "parking",
     leisure=park · garden · playground · pitch 다각형의 칸 → "green"(칸 가운데가 안에 든 칸).
+  · 빈 블록 채우기 2차(2026-12-18 · 생성기 v6 — 위 칸들은 그대로 두고 새 칸만 더한다 · v4 · v5는 새 칸을 안 읽는다):
+    건물 2칸 이상이면 외곽선(바깥 고리 하나 · 조각 칸 좌표 · "p"), 지상 주차장(amenity=parking · landuse=parking ·
+    지하 · 길가 · 차로 · 다층 주차장 제외) 외곽선 목록 → "lots", 칸마다 열린 땅 글자 → "open"
+    (p 공원 · 정원 · 놀이터 / t 운동장 · 경기장 · 체육 시설 · recreation_ground / s 학교 · 대학 · 유치원 부지 / m 묘지 / . 그 밖 —
+    <원본>.extra2.json(fetch_extra2.py 출력)이 있으면 학교 · 묘지 · 체육 시설을 거기서 읽는다).
 이름 · 상호 태그는 fetch.py가 이미 버렸다.
 """
 import json, math, sys
@@ -24,6 +29,9 @@ SERVICE_SKIP = {"driveway", "parking_aisle", "drive-through", "emergency_access"
 RAIL = {"rail", "light_rail", "siding", "spur", "yard"}
 PARKING_SKIP = {"underground", "street_side", "lane", "on_kerb", "half_on_kerb", "shoulder"}
 GREEN_LEISURE = {"park", "garden", "playground", "pitch"}
+OPEN_LEISURE = {"park": "p", "garden": "p", "playground": "p", "pitch": "t", "track": "t", "stadium": "t", "sports_centre": "t", "recreation_ground": "t"}
+OPEN_AMENITY = {"school": "s", "college": "s", "university": "s", "kindergarten": "s", "grave_yard": "m"}
+OPEN_LANDUSE = {"recreation_ground": "t", "education": "s", "cemetery": "m"}
 BUILDING_SKIP = {"garage", "garages", "shed", "carport", "roof", "hut"}
 LANDUSE = {"residential": "r", "commercial": "c", "retail": "c", "industrial": "i", "railway": "i", "port": "i",
            "grass": "g", "meadow": "g", "forest": "g", "cemetery": "g", "recreation_ground": "g", "village_green": "g"}
@@ -143,6 +151,20 @@ def main():
             y += step
         return count * 4.0
 
+    def outer_ring(rings):
+        """바깥 고리 하나 — 닫힌 고리 중 넓이가 가장 큰 것(관계는 조각 난 고리를 잇지 않는다 · 닫힌 것만)."""
+        best, best_a = None, 0.0
+        for r in rings:
+            if len(r) < 4 or abs(r[0][0] - r[-1][0]) > 1e-6 or abs(r[0][1] - r[-1][1]) > 1e-6: continue
+            a = 0.0
+            for i in range(len(r) - 1):
+                a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]
+            if abs(a) > best_a: best, best_a = r, abs(a)
+        return best
+
+    def flat(ring):
+        return [round(v, 3) for q in ring[:-1] for v in q]
+
     def parse_m(v):
         if v is None: return None
         v = v.strip().lower()
@@ -213,8 +235,11 @@ def main():
                 lv = parse_m(t.get("building:levels"))
                 if lv is not None: h = lv * 3.0
             cut = any(not (0 <= p[0] <= size and 0 <= p[1] <= size) for p in pts)   # 조각 경계에 잘린 건물(생성기가 지운다)
-            buildings.append({"cells": [v for c in cells for v in c], "h": round(h, 1) if h is not None else -1,
-                              "a": round(area), "k": t["building"], "cut": 1 if cut else 0})
+            b = {"cells": [v for c in cells for v in c], "h": round(h, 1) if h is not None else -1,
+                 "a": round(area), "k": t["building"], "cut": 1 if cut else 0}
+            ring = outer_ring(rings) if len(cells) >= 2 else None
+            if ring: b["p"] = flat(ring)
+            buildings.append(b)
 
     # 주차장 · 녹지 — 보충 추출(원본과 따로 받았다 · 없으면 빈 목록)
     parking, green = set(), set()
@@ -223,15 +248,36 @@ def main():
         extra = json.load(open(extra_path, encoding="utf-8"))
     except FileNotFoundError:
         extra = {"elements": []}
+    lots, opens = [], []
     for el in extra["elements"]:
         t = el.get("tags", {})
         if t.get("amenity") == "parking" or t.get("landuse") == "parking":
             if t.get("parking") in PARKING_SKIP: continue
             cells, _ = poly_cells(rings_of(el))
             parking.update(cells)
+            ring = outer_ring(rings_of(el))
+            if ring and t.get("parking") != "multi-storey" and "building" not in t: lots.append({"p": flat(ring)})
         elif t.get("leisure") in GREEN_LEISURE:
             cells, _ = poly_cells(rings_of(el))
             green.update(cells)
+        code = OPEN_LEISURE.get(t.get("leisure"))
+        if code:
+            cells, _ = poly_cells(rings_of(el))
+            opens.append((len(cells), code, cells))
+    extra2_path = src[:-5] + ".extra2.json" if src.endswith(".json") else src + ".extra2.json"
+    try:
+        extra2 = json.load(open(extra2_path, encoding="utf-8"))
+    except FileNotFoundError:
+        extra2 = {"elements": []}
+    for el in list(extra2["elements"]) + [e for e in els if OPEN_LANDUSE.get(e.get("tags", {}).get("landuse"))]:
+        t = el.get("tags", {})
+        code = OPEN_AMENITY.get(t.get("amenity")) or OPEN_LANDUSE.get(t.get("landuse")) or OPEN_LEISURE.get(t.get("leisure"))
+        if not code: continue
+        cells, _ = poly_cells(rings_of(el))
+        opens.append((len(cells), code, cells))
+    open_map = [["."] * size for _ in range(size)]
+    for _, code, cells in sorted(opens, key=lambda q: -q[0]):   # 큰 다각형부터 · 작은 것이 덮는다(토지 이용과 같은 규칙)
+        for (x, y) in cells: open_map[y][x] = code
 
     out = {"id": tile_id, "bbox": raw["bbox"], "size": size, "cellMeters": CELL_M,
            "roads": roads, "rail": sorted([v for c in sorted(rail) for v in c]),
@@ -239,12 +285,14 @@ def main():
            "landuse": "".join("".join(row) for row in landuse),
            "buildings": buildings,
            "parking": [v for c in sorted(parking) for v in c],
-           "green": [v for c in sorted(green) for v in c]}
+           "green": [v for c in sorted(green) for v in c],
+           "lots": lots,
+           "open": "".join("".join(row) for row in open_map)}
     # rail 칸 목록은 (x, y) 쌍 순서를 지킨다.
     out["rail"] = [v for c in sorted(rail) for v in c]
     with open(dst, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{tile_id}: 도로 {len(roads)}줄 · 철도 {len(rail)}칸 · 물 {len(water)}칸 · 건물 {len(buildings)} · 주차장 {len(parking)}칸 · 녹지 {len(green)}칸")
+    print(f"{tile_id}: 도로 {len(roads)}줄 · 철도 {len(rail)}칸 · 물 {len(water)}칸 · 건물 {len(buildings)} · 주차장 {len(parking)}칸 · 녹지 {len(green)}칸 · 외곽선 건물 {sum(1 for b in buildings if "p" in b)} · 주차장 외곽선 {len(lots)} · 열린 땅 {sum(1 for row in open_map for ch in row if ch != ".")}칸")
 
 
 if __name__ == "__main__":
