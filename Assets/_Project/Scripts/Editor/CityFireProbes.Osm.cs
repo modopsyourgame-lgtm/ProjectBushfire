@@ -118,7 +118,7 @@ namespace Bushfire.EditorTools
                         {
                             miss++;
                             if (miss <= 3)
-                                report.AppendLine($"      · {name} {from} → 앞 도로 {front} — 도달(칸 넓히기) {bfs[front.y * grid.Width + front.x]} · 길 {path.Count}칸 · 끝 {(path.Count > 0 ? path[^1] : front)} · 막힘 {grid.VehicleBlockedAt(front.x, front.y)} · 물 {grid.IsWater(front.x, front.y)}");
+                                report.AppendLine($"      · {name} {from} → 앞 도로 {front} — 도달(칸 넓히기) {bfs[front.y * grid.Width + front.x]} · 길 {path.Count}칸 · 끝 {(path.Count > 0 ? path[^1] : front)} · 막힘 {grid.VehicleBlockedAt(front.x, front.y)} · 물 {grid.IsWater(front.x, front.y)} · 처음 어긋난 걸음 {BadStep(grid, from, path)}");
                         }
                     }
                     worst = Math.Max(worst, miss);
@@ -129,7 +129,7 @@ namespace Bushfire.EditorTools
             }
 
             // ── 옛 도시 저장(v1 · v2 · v3 · 형식 9의 v4)은 옛 생성기로 열린다 ──
-            foreach (int generator in new[] { 1, 2, 3, 4 })
+            foreach (int generator in new[] { 1, 2, 3, 4, 5 })
             {
                 GameSession.CityGeneratorForNewGames = generator;
                 try
@@ -212,6 +212,19 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>길찾기 결과가 실제로 달릴 수 있는 길인가 — 첫 칸이 출발 칸과 이웃(8방향)이고 모든 걸음이 이웃 칸 · 모든 칸에 설 수 있다(경로는 출발 칸을 안 담는다).</summary>
+        /// <summary>ValidDrive가 처음 어긋난 걸음(진단용) — 칸 · 이유.</summary>
+        private static string BadStep(FireGrid grid, Vector2Int from, List<Vector2Int> path)
+        {
+            Vector2Int at = from;
+            foreach (Vector2Int c in path)
+            {
+                if (Mathf.Abs(c.x - at.x) > 1 || Mathf.Abs(c.y - at.y) > 1 || c == at) return $"{at}→{c} 이웃 아님";
+                if (!grid.VehicleCanStandAt(c.x, c.y)) return $"{at}→{c} 설 수 없는 칸(도로 {grid.IsRoad(c.x, c.y)} · 막힘 {grid.VehicleBlockedAt(c.x, c.y)})";
+                at = c;
+            }
+            return "없음";
+        }
+
         private static bool ValidDrive(FireGrid grid, Vector2Int from, List<Vector2Int> path)
         {
             Vector2Int at = from;

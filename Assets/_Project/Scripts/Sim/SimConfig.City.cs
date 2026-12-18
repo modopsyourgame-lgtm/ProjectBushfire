@@ -207,6 +207,18 @@ namespace Bushfire.Sim
         [SerializeField] private int osmOutlineFireWalls = 32;
         [Tooltip("큰 건물 지붕 불 자리 최대 수(임시)")]
         [SerializeField] private int osmOutlineFireRoofs = 8;
+        [Tooltip("생성기 v6 주차장 — 주차칸 중 세운 차가 있는 비율(사람 지시 약 60%)")]
+        [SerializeField] private float osmParkedCarFraction = .6f;
+        [Tooltip("생성기 v6 — 도로 위로 떨어진 OSM 건물을 이 칸 안의 도로에 맞닿은 빈 칸으로 옮긴다(임시)")]
+        [SerializeField] private int osmMoveMaxCells = 2;
+        [Tooltip("생성기 v6 빈 블록 채우기 — 주택지(②④ 정보 없음 포함) 건물이 덮어야 하는 칸 비율(사람 지시 15%)")]
+        [SerializeField] private float osmFillCoverResidential = .15f;
+        [Tooltip("생성기 v6 — 상업지(① 정보 없음 포함) 기준(사람 지시 35%)")]
+        [SerializeField] private float osmFillCoverCommercial = .35f;
+        [Tooltip("생성기 v6 — 공업지(③ 정보 없음 포함) 기준(사람 지시 25%)")]
+        [SerializeField] private float osmFillCoverIndustrial = .25f;
+        [Tooltip("생성기 v6 — 공원 · 운동장 · 학교 · 주차장 · 묘지 · 녹지 칸이 블록의 이 비율 이상이면 채우지 않는다(임시)")]
+        [SerializeField] private float osmFillExcludeFraction = .5f;
         [Tooltip("돌출 건물(2026-12-18 · 그리기) — 한 층 높이(m) · 창 띠 간격(사람 지시 3m)")]
         [SerializeField] private float extrudeFloorMeters = 3f;
         [Tooltip("돌출 건물 — 평지붕 가장자리 난간 높이(m · 사람 지시 0.5)")]
@@ -234,6 +246,12 @@ namespace Bushfire.Sim
         public int OsmOutlineFireWalls => Mathf.Clamp(osmOutlineFireWalls, 1, 64);
         public int OsmOutlineFireRoofs => Mathf.Clamp(osmOutlineFireRoofs, 0, 16);
         public float ExtrudeFloorMeters => Mathf.Clamp(extrudeFloorMeters, 2f, 6f);
+        public int OsmMoveMaxCells => Mathf.Clamp(osmMoveMaxCells, 0, 6);
+        public float OsmParkedCarFraction => Mathf.Clamp01(osmParkedCarFraction);
+        public float OsmFillCoverResidential => Mathf.Clamp01(osmFillCoverResidential);
+        public float OsmFillCoverCommercial => Mathf.Clamp01(osmFillCoverCommercial);
+        public float OsmFillCoverIndustrial => Mathf.Clamp01(osmFillCoverIndustrial);
+        public float OsmFillExcludeFraction => Mathf.Clamp01(osmFillExcludeFraction);
         public float ExtrudeParapetMeters => Mathf.Clamp(extrudeParapetMeters, 0f, 3f);
         public float ExtrudeParapetThicknessMeters => Mathf.Clamp(extrudeParapetThicknessMeters, .05f, 2f);
         public float ExtrudeBrightnessJitter => Mathf.Clamp(extrudeBrightnessJitter, 0f, .5f);

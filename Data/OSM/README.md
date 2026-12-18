@@ -32,6 +32,11 @@ Overpass 질의(`tools/osm/fetch.py`)는 `highway` · `building` · `landuse` ·
   등급 2 보조 = tertiary · residential · unclassified · living_street · 차가 다니는 service · road. 보도 · 자전거길 · 오솔길 · 진입로 · 주차장 통로 · 사유 도로 · 터널은 뺌),
   철도 칸, 물 칸(natural=water · riverbank 다각형 + 강 · 운하 중심선), 칸 가운데의 토지 이용(r 주거 · c 상업 · i 공업 · g 녹지 · . 그 밖),
   건물(칸 목록 · 높이 m = height → building:levels × 3m · 모르면 -1 · 면적 m² · building 값 · 조각 경계에 잘렸나). 차고 · 헛간 · 카포트 · 지붕 · 오두막 · 40m² 미만은 뺐다.
+- `raw/<조각>.extra.json` · `raw/<조각>.extra2.json` — 보충 추출(2026-12-18 · `tools/osm/fetch_extra.py` · `fetch_extra2.py` · 원본 raw는 그대로).
+  extra = 주차장(`amenity=parking` · `landuse=parking`) · 녹지 외곽선 / extra2 = 학교 · 대학 · 유치원(`amenity`) · 운동장 · 경기장 · 트랙 · 체육 시설(`leisure`) · 묘지(`amenity=grave_yard` · `landuse=cemetery` · `landuse=education`).
+  둘 다 위와 같은 태그 걸러내기(이름 없음). ① 도심은 extra2 요소가 0개였다(다른 Overpass 서버로도 확인).
+- 가공본에 생성기 v5 · v6이 쓰는 칸을 더했다 — `parking` · `green` 칸(v5) · 건물 외곽선 `p`(여러 칸 건물 · 격자 좌표) · 주차장 외곽선 `lots`(지상 주차장만) ·
+  열린 땅 `open`(p 공원 · t 운동장 · s 학교 · m 묘지 · 칸마다 한 글자). 옛 칸은 한 바이트도 안 바뀐다(가공본 SHA 2026-12-18 2차 358C6EB67E1F · 5FEBD16422E2 · 4200D0C243C9 · CA5381AE9FF6).
 - 게임은 `processed`를 gzip + base64로 코드에 담은 `Assets/_Project/Scripts/Sim/OsmTileData.Generated.cs`(`tools/osm/gen_cs.py`)를 읽는다 —
   빌드에 파일을 따로 싣지 않는다. 검사 `Probe OSM City (v4)`가 코드 안 상수와 이 폴더 파일의 SHA-256이 같은지 매번 본다.
 

@@ -282,7 +282,7 @@ namespace Bushfire.Render
             }
             foreach (Intersection i in city.Intersections)
                 BuildCrossing(i, lines, paths, city, Height, cell, parts);
-            BuildDriveways(city, surface, cell, parts);
+            BuildDriveways(city, surface, cell, parts, junction);
             BuildProps(grid, city, surface, cell, junction);
 
             string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole" };
@@ -328,7 +328,7 @@ namespace Bushfire.Render
         /// 잔디 마당 집(주택 · 목조 · 2층 · 연립 · 빌라)마다 도로에서 집 앞까지 짧은 진입로(폭 3.5m · 길이 5m — 칸 가장자리에서 집 쪽으로)를 보도와 같은 포장으로 깐다.
         /// 집이 칸 안에서 보도에서 더 떨어져 있으면 진입로가 집 밑으로 들어가는 만큼은 집이 덮는다.
         /// </summary>
-        private void BuildDriveways(CityLayout city, System.Func<float, float, float> surface, float cell, Builder[] parts)
+        private void BuildDriveways(CityLayout city, System.Func<float, float, float> surface, float cell, Builder[] parts, HashSet<Vector2Int> junction)
         {
             Driveways = 0;
             float half = 1.75f / cell;
@@ -342,6 +342,12 @@ namespace Bushfire.Render
                 float lotDepth = plan.Facing.x != 0 ? plan.Footprint.width : plan.Footprint.height;
                 float depth = Mathf.Max(5f, lotDepth * cell * .5f - 5f) / cell;
                 Vector2 edge = centre + forward * (lotDepth * .5f);
+                // 생성기 v6이 채우거나 옮긴 집이 교차로 칸(또는 그 옆) 앞이면 진입로를 안 그린다 — 교차로 모퉁이의 둥근 아스팔트가 칸 경계를 넘어와 진입로와 겹친다(2026-12-18 · 검사 v2look_roads).
+                if (plan.Origin != BuildingOrigin.Osm)
+                {
+                    Vector2Int road = Vector2Int.FloorToInt(edge + forward * .5f), side = new(Mathf.RoundToInt(across.x), Mathf.RoundToInt(across.y));
+                    if (junction.Contains(road) || junction.Contains(road + side) || junction.Contains(road - side)) continue;
+                }
                 Vector3 W(Vector2 p) => new(p.x * cell, surface(p.x, p.y) + .07f, p.y * cell);
                 parts[(int)Part.Sidewalk].Quad(W(edge + across * half), W(edge - across * half), W(edge - across * half - forward * depth), W(edge + across * half - forward * depth), Vector3.up);
                 Driveways++;

@@ -74,6 +74,7 @@ namespace Bushfire.Sim
                         if (overlap && TryShareCell(source, o, heights, single, stats.Tile[k])) continue;
                         stats.DroppedNoLand++;
                         stats.Tile[k].Drop(overlap ? OsmDrop.OnePerCell : OsmDrop.Other);
+                        if (!overlap) RememberDroppedOther(source, k);
                         continue;
                     }
                     HashSet<int> outline = LargestComponent(free, block);

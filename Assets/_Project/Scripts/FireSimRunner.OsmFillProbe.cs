@@ -44,6 +44,74 @@ namespace Bushfire
         }
 
         /// <summary>
+        /// 빈 블록 채우기 2차 · 돌출 건물 · 주차장 캡처(2026-12-18 · 1920×1080 · captures3) — 「-citygen 5」로 띄우면 전(v5), 아니면 후(v6) — 같은 자리 · 같은 확대.
+        ///   fill2-10 ② · fill2-11 ③ · fill2-12 ① 빈 블록이던 자리(조각마다 생성기 v6이 가장 많이 채운 블록) · fill2-20 ① 돌출 건물이 가장 많이 모인 곳 ·
+        ///   fill2-30 주차칸이 가장 많은 주차장 가까이 · fill2-40 도시 전체. 자리는 생성기 v6 수치로 정한다(전 · 후 같은 자리).
+        /// 첫 장 전에 카메라를 그 자리에 두고 3초 기다린다(2026-12-18 1차 캡처의 첫 장이 지도 구석이던 것 — 새 게임 직후 카메라가 아직 안 옮겨졌다).
+        /// </summary>
+        private IEnumerator VerifyOsmFill2Shots(Action<bool, string> check)
+        {
+            ignoreCursorOcclusion = true;
+            float wait = Time.realtimeSinceStartup + 30f;
+            while (!HudGlyphsWarm && Time.realtimeSinceStartup < wait) yield return null;
+            StartNewGame();
+            SetSituationTipsDisabled(true);
+            UserSettings.Current.graphicsQuality = 1;
+            CityLayout city = session.City;
+            BuildingFires fires = session.Buildings;
+            check(city?.Bounds != null && city.GeneratorVersion >= 5 && fires != null, $"새 게임 = 도시 생성기 v{city?.GeneratorVersion} · 도시 사각 {city?.Bounds}");
+            if (city?.Bounds == null || fires == null) yield break;
+            string tag = city.GeneratorVersion >= 6 ? "after" : "before";
+            fires.ScheduleFirstFire(-1f);
+            fires.RandomFiresEnabled = false;
+            paused = true;
+            // 자리 — 생성기 v6 수치(같은 시드)
+            var v6 = new FireGrid(config, MapKind.City, 6) { Quiet = true };
+            OsmBuildStats stats = OsmBuildStats.Last;
+            Vector2 Filled(int tile)
+            {
+                BlockFillInfo best = stats.Blocks.Where(b => b.Tile == tile && b.Target && b.BuildingsBefore == 0).OrderByDescending(b => b.Added).ThenBy(b => b.Block).FirstOrDefault()
+                                   ?? stats.Blocks.Where(b => b.Tile == tile && b.Target).OrderByDescending(b => b.Added).ThenBy(b => b.Block).FirstOrDefault();
+                return best?.Center ?? OsmTileCenters(city.Bounds.Value)[tile];
+            }
+            Vector2 tile2 = Filled(1), tile3 = Filled(2), tile1 = Filled(0);
+            ParkingLot lot = v6.City.ParkingLots.OrderByDescending(l => l.Stalls.Count).FirstOrDefault();
+            Vector2 parking = lot != null && lot.Stalls.Count > 0 ? lot.Stalls.Aggregate(Vector2.zero, (s, x) => s + x.Center) / lot.Stalls.Count : tile1;
+            check(lot != null, $"주차칸이 가장 많은 주차장 {lot?.Stalls.Count}칸 · 자리 {parking}");
+            // ① 돌출 건물(v6 지도에서 정한 자리 — 돌출 판정은 그리기 쪽이라 지금 게임 지도로 센다)
+            var extrudedIds = new HashSet<int>(fires.All.Where(b => BuildingBoxes.BigDecision(b, city, config, (x, y) => 0f, out _, out _, out _, out _) == BuildingBoxes.BigLook.Extrude).Select(b => b.Id));
+            Vector2 middle = OsmTileCenters(city.Bounds.Value)[0];
+            Vector2 cluster = middle;
+            int bestCount = -1;
+            int half = OsmTiles.All[0].Size / 2;
+            for (int y = -half + 6; y <= half - 6; y++)
+                for (int x = -half + 6; x <= half - 6; x++)
+                {
+                    Vector2 p = middle + new Vector2(x, y);
+                    int count = fires.All.Count(b => extrudedIds.Contains(b.Id) && Vector2.Distance(b.Center, p) <= 7f);
+                    if (count > bestCount) { bestCount = count; cluster = p; }
+                }
+            check(true, $"자리 — ② {tile2} · ③ {tile3} · ① {tile1} · 돌출 건물 모인 곳 {cluster}({bestCount}채 · 반경 7칸)");
+
+            IEnumerator Shot(string name, Vector2 at, float zoom, float settle = 2f)
+            {
+                zoomVisibleCells = zoom;
+                CenterCameraOn(Vector2Int.FloorToInt(at));
+                yield return new WaitForSecondsRealtime(settle);
+                yield return CaptureM3Frame($"{name}-{tag}", check);
+            }
+            zoomVisibleCells = 20f;
+            CenterCameraOn(Vector2Int.FloorToInt(tile2));
+            yield return new WaitForSecondsRealtime(3f);
+            yield return Shot("fill2-10-filled-tile2", tile2, 20f);
+            yield return Shot("fill2-11-filled-tile3", tile3, 20f);
+            yield return Shot("fill2-12-filled-tile1", tile1, 20f);
+            yield return Shot("fill2-20-extruded-downtown", cluster, 22f);
+            yield return Shot("fill2-30-parking", parking, 7f);
+            yield return Shot("fill2-40-aerial", city.Bounds.Value.center, 130f, 3f);
+        }
+
+        /// <summary>
         /// OSM 빈 땅 채우기 캡처(2026-12-18 · 1920×1080) — 「-citygen 4」로 띄우면 전(v4), 아니면 후(v5) — 같은 자리 · 같은 확대.
         ///   fill-10 ① 도심 빈 땅이 있던 자리(넓게 · 가깝게) · fill-20 큰 건물 불(소방차 3대 분사 중 · 후만) · fill-30 주차장 한 곳.
         /// 판정이 아니라 사람이 볼 그림이다(모델 · 땅 · 불이 화면에 있는지만 센다).

@@ -707,7 +707,7 @@ namespace Bushfire.Render
                     if (cityGround && cell.state == CellState.Unburnt && !cell.isWater && cell.retardant <= 0f &&
                         !(cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
                         grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
-                        color = palette.CityGroundColor(ground);
+                        color = palette.CityGroundColor(ground == CityGround.Parking && grid.City.GeneratorVersion >= 6 ? CityGround.Lawn : ground);
                     // 물 칸 · 다리 밑은 강바닥 색 — 물 면은 RiverSurface가 위에 따로 그린다(파랑이 옆 땅으로 안 번지게).
                     bool riverCell = cell.isWater || (grid.City != null && grid.City.IsBridge(x, y));
                     if (riverCell) color = palette.RiverBedColor;
@@ -835,6 +835,8 @@ namespace Bushfire.Render
 
         // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
         private readonly CityStreets cityStreets = new();
+        private readonly ParkingLots parkingLots = new();
+        internal ParkingLots ParkingLotVisuals => parkingLots;
         private readonly RiverSurface river = new();
         private readonly GrassField grass = new();
         internal GrassField Grass => grass;
@@ -891,7 +893,11 @@ namespace Bushfire.Render
             // 칸마다 부른다 — Unity 객체의 == null은 네이티브 호출이라 4만 칸이면 몇 ms다(연료는 파괴되지 않는 애셋).
             if (burnt || (cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f)) return 1;
             if (cityGround && grid.City.GroundAt(x, y) is var ground && ground != CityGround.Natural)
+            {
+                // 생성기 v6 — 주차장 칸 바닥은 잔디(주차장은 외곽선대로 깐 판 · ParkingLots가 그린다 · 칸 모양 흰 줄을 안 그린다). 풀 줄기는 GrassField가 계속 뺀다.
+                if (ground == CityGround.Parking && grid.City.GeneratorVersion >= 6) return (byte)((int)CityGround.Lawn + 1);
                 return ground == CityGround.Parking ? (byte)10 : (byte)((int)ground + 1);   // 주차장은 코드 10(7은 강바닥)
+            }
             if (cell.fuel is null || !cell.fuel.Flammable) return 1;
             if (cell.fuel == simConfig.ForestFuel) return 9;
             return IsFarmland(cell.fuel) ? (byte)8 : (byte)0;
@@ -995,12 +1001,15 @@ namespace Bushfire.Render
             if (grid?.City == null || grid.City.GeneratorVersion < 2 || simConfig == null)
             {
                 if (cityStreets.Built) cityStreets.Release();
+                if (parkingLots.Built) parkingLots.Release();
                 return;
             }
             if (AnalysisMode) return;
             cityStreets.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid);
             long streetStart = System.Diagnostics.Stopwatch.GetTimestamp();
             cityStreets.Draw(ViewCamera, gameObject.layer, transform, CityTrafficVisuals);
+            parkingLots.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid);
+            parkingLots.Draw(ViewCamera, gameObject.layer, transform, !ShowOverviewUnitIcons);
             if (!ReferenceEquals(trafficBoundGrid, grid))
             {
                 trafficBoundGrid = grid;
@@ -2239,6 +2248,7 @@ namespace Bushfire.Render
             unitModels.Dispose();
             buildingBoxes.Release();
             cityStreets.Release();
+            parkingLots.Release();
             river.Release();
             grass.Release();
             dayLook.Dispose();

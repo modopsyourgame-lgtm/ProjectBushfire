@@ -244,15 +244,32 @@ namespace Bushfire.Sim
     {
         /// <summary>
         /// 새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다. 5(2026-12-18) = v4 OSM 조각 + 큰 건물을 외곽선 하나로 · 한 칸 두 채 ·
-        /// 주차장 · 녹지 · 풀 바닥(v4 저장은 v4로 그대로 다시 만든다).
+        /// 주차장 · 녹지 · 풀 바닥(v4 저장은 v4로 그대로 다시 만든다). 6(2026-12-18 2차) = v5 + 도로 위로 떨어진 OSM 건물 옮기기 · 빈 블록을 생성기 v3 대지 규칙으로 채우기 ·
+        /// OSM 주차장 외곽선(주차칸 · 세운 차) — v5 저장은 v5로 그대로.
         /// </summary>
-        public const int LatestGenerator = 5;
+        public const int LatestGenerator = 6;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }
         public float DowntownRadius { get; }
         public float Radius { get; }
         public IReadOnlyList<BuildingPlan> Buildings { get; }
+
+        /// <summary>OSM 주차장 판 · 주차칸(생성기 v6 · 그리기 전용 — 저장 안 함, 같은 시드면 같은 배치). 그 밖의 판은 비어 있다.</summary>
+        public IReadOnlyList<ParkingLot> ParkingLots { get; internal set; } = System.Array.Empty<ParkingLot>();
+
+        /// <summary>격자 좌표의 점이 주차장 판(풀 가장자리 포함) 위인가 — 풀 줄기가 아스팔트를 뚫고 나오지 않게.</summary>
+        public bool InParkingLot(Vector2 p)
+        {
+            foreach (ParkingLot lot in ParkingLots)
+            {
+                Vector2 s = (p - lot.Origin) / lot.StepGrid;
+                int i = Mathf.FloorToInt(s.x), j = Mathf.FloorToInt(s.y);
+                if (i < 0 || j < 0 || i >= lot.Width || j >= lot.Height) continue;
+                if (lot.Distance[j * lot.Width + i] > -ParkingLot.SampleMeters) return true;
+            }
+            return false;
+        }
         public IReadOnlyList<Vector2Int> Hydrants { get; }
 
         /// <summary>차고형 소방서 후보를 찾을 네 목표점(v1 · 주택가 · 사분면마다 하나).</summary>

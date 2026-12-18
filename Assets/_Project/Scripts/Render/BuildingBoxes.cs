@@ -383,7 +383,8 @@ namespace Bushfire.Render
         /// <summary>깊이 2칸 · 폭 1칸 주택 · 저층 · 중층 상가(생성기 v3)는 앞집 + 뒷집 둘을 그린다.</summary>
         public static bool HasBackHouse(BuildingPlan plan, CityLayout city)
         {
-            if (city == null || city.GeneratorVersion != 3) return false;   // v4(OSM 조각)는 바닥이 실제 건물 모양이라 뒷집을 안 그린다
+            // v4(OSM 조각)는 바닥이 실제 건물 모양이라 뒷집을 안 그린다 — 생성기 v6이 빈 블록에 v3 대지 규칙으로 채운 건물만 v3처럼 앞집 + 뒷집.
+            if (city == null || (city.GeneratorVersion != 3 && !(city.GeneratorVersion >= 6 && plan.Origin == BuildingOrigin.Filled))) return false;
             if (plan.Type is not (BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa or BuildingType.ShopLow or BuildingType.ShopMid)) return false;
             bool sideways = plan.Facing.x != 0;
             return (sideways ? plan.Footprint.height : plan.Footprint.width) == 1 && (sideways ? plan.Footprint.width : plan.Footprint.height) == 2;

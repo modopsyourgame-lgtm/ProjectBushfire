@@ -407,6 +407,12 @@ MonoBehaviour:
   osmTileCoverTarget: 0.7
   osmOutlineFireWalls: 32
   osmOutlineFireRoofs: 8
+  osmParkedCarFraction: 0.6
+  osmMoveMaxCells: 2
+  osmFillCoverResidential: 0.15
+  osmFillCoverCommercial: 0.35
+  osmFillCoverIndustrial: 0.25
+  osmFillExcludeFraction: 0.5
   extrudeFloorMeters: 3
   extrudeParapetMeters: 0.5
   extrudeParapetThicknessMeters: 0.3

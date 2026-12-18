@@ -111,6 +111,8 @@ namespace Bushfire.Sim
                 AssignZonesV4(tiles);
                 ChooseGaragesV4(stats);
                 if (version >= 5) PlaceOsmBuildingsV5(tiles, stats); else PlaceOsmBuildingsV4(tiles, stats);
+                if (version >= 6) MoveDroppedV6(tiles, stats);
+                if (version >= 5) FillBlocksV6(tiles, stats, fill: version >= 6);   // v5는 블록 수치만 센다(검사의 「전」 표 · 지도는 그대로)
                 AssignVariants();
                 List<Vector2Int> hydrants = PlaceHydrants(out int regular);
                 MarkRuralRoads();
@@ -120,8 +122,10 @@ namespace Bushfire.Sim
                     if (rail[i] && !IsCityRoad(i)) ground[i] = (byte)CityGround.IndustrialYard;   // 철도 — 통과 불가(도로 아님)만. 자갈 마당 색으로 그린다
                 List<Intersection> intersections = FindIntersections();
                 OsmBuildStats.Last = stats;
-                return new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
+                var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
+                if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
+                return layout;
             }
 
             private bool InArea(int x, int y) => x >= area.xMin && y >= area.yMin && x < area.xMax && y < area.yMax;
@@ -991,6 +995,10 @@ namespace Bushfire.Sim
     {
         public Vector2Int Origin;
         public int Size, Osm, Placed, OsmCells, PlacedCells, MultiModel, SharedCell;
+        /// <summary>생성기 v6 — 도로 위로 떨어진 건물을 옮겨 살린 수 · 빈 블록에 생성기 규칙으로 채운 건물 수.</summary>
+        public int Moved, Filled;
+        /// <summary>생성기 v6 주차장 — OSM 주차장 외곽선 수 · 판을 깐 수 · 주차칸이 하나도 안 들어가 뺀 수 · 주차칸 · 세운 차.</summary>
+        public int ParkingOsm, ParkingLots, ParkingDropped, ParkingStalls, ParkedCars, ParkingPlateOnly, ParkingNoLand, ParkingTooThin;
         public readonly int[] Dropped = new int[5];
         public void Drop(OsmDrop why) => Dropped[(int)why]++;
     }
@@ -1000,6 +1008,8 @@ namespace Bushfire.Sim
     {
         /// <summary>조각별(차례 = <see cref="OsmTileData.Ids"/>).</summary>
         public OsmTileStats[] Tile = System.Array.Empty<OsmTileStats>();
+        /// <summary>생성기 v6 — 블록마다 채움 수치(차례 = 블록 번호).</summary>
+        public readonly System.Collections.Generic.List<BlockFillInfo> Blocks = new();
         public int OsmBuildings, DroppedCut, DroppedNoLand, DroppedNoRoad, FrontYards, Placed, WithHeight;
         public int Bridges, SeamLinks, RuralLinks, IslandsLinked, IslandsRemoved, IslandCellsRemoved;
         public bool GaragesOnOsmLand;

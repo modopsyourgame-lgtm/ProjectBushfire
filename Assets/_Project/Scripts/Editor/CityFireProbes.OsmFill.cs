@@ -128,6 +128,52 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"    {"",-8} 블록 {blocks}개 중 OSM 건물이 원래 없는 블록 {noBuilding}개({noBuildingCells}칸) — 주차장 {parkingBlocks} · 녹지 {greenBlocks} · 정보 없음 {otherBlocks}");
             }
             WriteEmptyMap(grid, city, built, station, tiles, stats);
+            ok &= CheckBlockFill(report, config, stats, city);
+            return ok;
+        }
+
+        /// <summary>블록 종류 글자 — 채우지 않는 열린 땅(p 공원 · t 운동장 · s 학교 · m 묘지 · P 주차장 · g 녹지) 또는 토지 이용(r · c · i) · . 정보 없음.</summary>
+        private static char BlockKindOf(BlockFillInfo b) => b.Excluded ? b.Open : b.UseFromLanduse ? b.Use : '.';
+
+        /// <summary>
+        /// 빈 블록 채우기 2차(생성기 v6) — 조각마다 「건물 0채인 블록」 수와 그 블록이 OSM에서 무엇인지(전 = v5 · 후 = v6), 채운 블록 · 기준 미달.
+        /// 기준: 채우는 대상인 블록(열린 땅 · 주차장이 아니고 건물 칸 비율이 기준보다 적던 블록) 중 채운 뒤에도 기준 미달 0개.
+        /// </summary>
+        private static bool CheckBlockFill(StringBuilder report, SimConfig config, OsmBuildStats after, CityLayout city)
+        {
+            bool ok = true;
+            new FireGrid(config, MapKind.City, 5);
+            OsmBuildStats before = OsmBuildStats.Last;
+            string Kinds(IEnumerable<BlockFillInfo> list)
+            {
+                var names = new (char k, string n)[] { ('r', "주택지"), ('c', "상업지"), ('i', "공업지"), ('.', "정보 없음"), ('p', "공원"), ('t', "운동장"), ('s', "학교"), ('m', "묘지"), ('P', "주차장"), ('g', "녹지") };
+                var counts = list.GroupBy(BlockKindOf).ToDictionary(g => g.Key, g => g.Count());
+                return string.Join(" · ", names.Select(x => $"{x.n} {(counts.TryGetValue(x.k, out int c) ? c : 0)}"));
+            }
+            report.AppendLine("    ── 빈 블록 채우기 2차: 건물 0채인 블록(OSM에서 무엇인가 — 물은 블록이 아니다) · 전 v5 / 후 v6 ──");
+            int targetsLeft = 0, targets = 0, added = 0;
+            for (int k = 0; k < after.Tile.Length; k++)
+            {
+                var b5 = before.Blocks.Where(b => b.Tile == k).ToList();
+                var b6 = after.Blocks.Where(b => b.Tile == k).ToList();
+                var empty5 = b5.Where(b => b.BuildingsAfter == 0).ToList();
+                var empty6 = b6.Where(b => b.BuildingsAfter == 0).ToList();
+                var t6 = b6.Where(b => b.Target).ToList();
+                int under = t6.Count(b => b.CoverAfter < b.Threshold - 1e-4f);
+                targets += t6.Count;
+                targetsLeft += under;
+                added += t6.Sum(b => b.Added);
+                int noRoad = b6.Count(b => b.Under && !b.Target);
+                report.AppendLine($"    {OsmTileNames[k],-8} 블록 {b6.Count} · 건물 0채 블록 전 {empty5.Count} → 후 {empty6.Count} · 채운 블록 {t6.Count}(지은 건물 {t6.Sum(b => b.Added)} · 깊이로 늘린 대지 {t6.Sum(b => b.Deepened)}) · 채운 뒤 기준 미달 {under}" +
+                                  $" · 도로에 맞닿은 빈 칸이 없어 못 채우는 미달 블록 {noRoad}({b6.Where(b => b.Under && !b.Target).Sum(b => b.Cells)}칸) · 옮겨 살린 건물 {after.Tile[k].Moved}");
+                report.AppendLine($"    {"",-8}   전 0채 블록: {Kinds(empty5)}");
+                report.AppendLine($"    {"",-8}   후 0채 블록: {Kinds(empty6)}");
+                foreach (BlockFillInfo b in t6.Where(b => b.CoverAfter < b.Threshold - 1e-4f).Take(5))
+                    report.AppendLine($"    {"",-8}   미달 블록 {b.Block}: 칸 {b.Cells} · 채울 수 있는 칸 {b.Fillable} · 건물 칸 {b.BuildingCellsBefore} → {b.BuildingCellsAfter}({b.CoverAfter:P0} < {b.Threshold:P0}) · 성격 {b.Use} · 남은 빈 칸 {b.EmptyLeft}(길가 {b.EmptyRoadSideLeft})");
+            }
+            int filledPlans = city.Buildings.Count(p => p.Origin == BuildingOrigin.Filled);
+            ok &= Expect(report, added == filledPlans, $"채운 건물 수 = 생성기가 「채움」으로 표시한 건물 {filledPlans}");
+            ok &= Expect(report, targets > 0 && targetsLeft == 0, $"채우는 대상인 블록 {targets}개 중 채운 뒤에도 기준 미달 {targetsLeft}개(주택 {config.OsmFillCoverResidential:P0} · 상업 {config.OsmFillCoverCommercial:P0} · 공업 {config.OsmFillCoverIndustrial:P0})");
             return ok;
         }
 
