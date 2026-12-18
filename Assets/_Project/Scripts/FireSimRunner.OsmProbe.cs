@@ -93,7 +93,8 @@ namespace Bushfire
             SyncRenderAfterUnitRebuild();
             check(unitManager.Trucks.Count >= 6, $"소방차 {unitManager.Trucks.Count}대(목표 6대)");
 
-            Vector2 downtown = OsmTileCenters(area)[0];
+            Vector2 downtown = OsmBusiestDowntownSpot(out int busyModels);   // ① 도심 가장 붐비는 곳(2026-12-18 · 생성기 v5 — 큰 건물이 모델 여럿)
+            check(busyModels > 0, $"① 도심 가장 붐비는 곳 {downtown} — 반경 12칸 건물 모델 {busyModels}개");
             zoomVisibleCells = 60f;
             CenterCameraOn(Vector2Int.FloorToInt(downtown));
             paused = false;
@@ -101,7 +102,26 @@ namespace Bushfire
             yield return new WaitForSecondsRealtime(2f);
             (float mean, float p95, float max) baseline = default;
             yield return MeasureFrameStats(300, r => baseline = r);
-            check(true, $"[성능] 기준선 — 불 없음 · ① 도심 가운데 · 60칸 · 1배속: 중앙 {baseline.mean:F1}ms · P95 {baseline.p95:F1}ms · 최대 {baseline.max:F1}ms · 건물 {fires.All.Count}채");
+            check(true, $"[성능] 기준선 — 불 없음 · ① 도심 가장 붐비는 곳 · 60칸 · 1배속: 중앙 {baseline.mean:F1}ms · P95 {baseline.p95:F1}ms · 최대 {baseline.max:F1}ms · 건물 {fires.All.Count}채");
+            // 나눠 보기(판정 아님 · 2026-12-18) — 무엇을 빼면 얼마나 빨라지나. 그린 모델 · 풀 수도 같이 적는다.
+            BuildingBoxes boxes = gridRenderer.BuildingBoxRenderer;
+            check(true, $"[성능 나눔] 기준선의 그린 건물 모델 {boxes.DrawnModels} · 풀잎 {gridRenderer.Grass.DrawnBlades} · 덤불 {gridRenderer.Grass.DrawnClumps}");
+            foreach ((string name, FireGridRenderer.LookPart part) in new[] { ("풀 끔", FireGridRenderer.LookPart.Grass), ("그림자 끔", FireGridRenderer.LookPart.Shadows), ("나무 끔", FireGridRenderer.LookPart.Trees) })
+            {
+                gridRenderer.HiddenParts = part;
+                yield return new WaitForSecondsRealtime(.5f);
+                (float mean, float p95, float max) cut = default;
+                yield return MeasureFrameStats(200, r => cut = r);
+                gridRenderer.HiddenParts = FireGridRenderer.LookPart.None;
+                check(true, $"[성능 나눔] {name}: 중앙 {cut.mean:F1}ms(기준선과 차이 {cut.mean - baseline.mean:+0.0;-0.0}ms)");
+            }
+            boxes.ModelsEnabled = false;
+            yield return new WaitForSecondsRealtime(.5f);
+            (float mean, float p95, float max) boxesOnly = default;
+            yield return MeasureFrameStats(200, r => boxesOnly = r);
+            boxes.ModelsEnabled = true;
+            check(true, $"[성능 나눔] 건물 모델 끔(상자만): 중앙 {boxesOnly.mean:F1}ms(차이 {boxesOnly.mean - baseline.mean:+0.0;-0.0}ms)");
+            yield return new WaitForSecondsRealtime(.5f);
 
             var picked = new List<Building>();
             foreach (Building b in fires.All.Where(b => b.CanIgnite && Vector2.Distance(b.Center, downtown) <= 26f).OrderBy(b => Vector2.Distance(b.Center, downtown)))

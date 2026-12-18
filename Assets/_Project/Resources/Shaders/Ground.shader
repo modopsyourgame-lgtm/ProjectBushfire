@@ -121,9 +121,13 @@ Shader "Bushfire/Ground"
                         albedo *= (1 - Joint(xz, 1.5, 0.05) * 0.18) * (1 + (fine.b - 0.5) * 0.22 + (mid.g - 0.5) * 0.1);
                     else if (type == 3)   // 상가 포장 — 보도와 같은 계열 · 3m 판 줄눈
                         albedo *= (1 - Joint(xz, 3.0, 0.06) * 0.15) * (1 + (fine.b - 0.5) * 0.22 + (mid.g - 0.5) * 0.12);
-                    else if (type == 10)   // 주차장 — 아스팔트에 2.6m 간격 주차선(세로 줄)과 칸 가운데 통로
+                    else if (type == 10)   // 주차장 — 아스팔트에 2.6m 간격 흰 주차선(폭 0.3m · 세로 줄)과 칸 가운데 통로
                     {
-                        float stripe = saturate(1.0 - abs(frac(xz.x / 2.6) - 0.5) * 2.6 / 0.09) * step(0.0, frac(xz.y / 11.0) - 0.28) * saturate(1.2 - fwidth(xz.x) * 8);
+                        // 선 덮임을 화소 폭으로 거르고(선이 화소보다 가늘어지면 사라지는 대신 선 몫만큼 옅게 남는다 · 2026-12-18 — 전에는 보통 확대에서 선이 아예 안 보였다)
+                        float pixel = max(fwidth(xz.x), 1e-4);
+                        float fromLine = abs(frac(xz.x / 2.6) - 0.5) * 2.6;
+                        float cover = saturate((0.15 - fromLine) / pixel + 0.5);
+                        float stripe = lerp(cover, 0.3 / 2.6, saturate(pixel / 1.3 - 0.5)) * step(0.0, frac(xz.y / 11.0) - 0.28);
                         albedo = lerp(albedo * (1 + (fine.r - 0.5) * 0.3), float3(0.78, 0.78, 0.74), stripe * 0.75);
                     }
                     else if (type == 4)   // 잔디밭

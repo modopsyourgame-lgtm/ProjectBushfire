@@ -72,7 +72,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "city-boxes" or "city-control" or "city-rebuild" or "city-look" or "city-polish" or "city-blocks" or "city-firelook" or "city-firelook-perf" or "city-firepace-perf" or "city-osm-perf" or "city-osm-shots" or "city-firelook-rules" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "city-boxes" or "city-control" or "city-rebuild" or "city-look" or "city-polish" or "city-blocks" or "city-firelook" or "city-firelook-perf" or "city-firepace-perf" or "city-osm-perf" or "city-osm-shots" or "city-osm-fill-shots" or "city-firelook-rules" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -278,6 +278,12 @@ namespace Bushfire
             if (selfTestMode == "city-osm-perf")
             {
                 yield return VerifyOsmPerf(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-fill-shots")
+            {
+                yield return VerifyOsmFillShots(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }
