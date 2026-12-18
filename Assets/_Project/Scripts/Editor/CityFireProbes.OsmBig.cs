@@ -52,7 +52,7 @@ namespace Bushfire.EditorTools
                 int badShape = 0, knownHeight = 0;
                 float minCover = float.MaxValue, maxScale = 0f, minScale = float.MaxValue, extrudeArea = 0f, extrudeCells = 0f;
                 float minH = float.MaxValue, maxH = 0f;
-                var styles = new int[4];
+                var styles = new int[5];
                 string worstShape = "";
                 foreach (Building b in fires.All)
                 {

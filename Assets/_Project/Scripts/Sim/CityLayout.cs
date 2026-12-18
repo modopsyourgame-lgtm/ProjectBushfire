@@ -20,6 +20,8 @@ namespace Bushfire.Sim
     {
         Box = 0, House = 1, WoodenHouse = 2, House2 = 3, Townhouse = 4, Villa = 5, ShopLow = 6, ShopMid = 7,
         Office = 8, Midrise = 9, Apartment = 10, SkyscraperGlass = 11, SkyscraperMixed = 12, Warehouse = 13, Factory = 14,
+        /// <summary>주차 타워(생성기 v7 · 2026-12-19) — OSM 다층 주차장 · ① 도심 큰 평지 주차장. 외곽선 그대로 4층 · 불이 안 난다(<see cref="Building.NoFire"/>).</summary>
+        ParkingTower = 15,
     }
 
     /// <summary>도로 등급(그리기 · 신호 · 교통). 시뮬의 도로는 그대로 도로 연료 칸이다. 끝에만 추가.</summary>
@@ -105,6 +107,45 @@ namespace Bushfire.Sim
             _ => Vector2.zero,
         };
 
+        /// <summary>
+        /// 건물 모델의 바닥 크기(m · x = 정면 폭 · y = 깊이 · 2026-12-19) — 생성기 v7이 「모델 정면(현관)이 대지 앞 변에서 얼마나 들어가 있나」를 모델 크기와 무관하게
+        /// 가장 나쁜 경우로 재는 값. 프리팹(MeshyModel.sizeMeters)을 적어 둔 것이고 검사(Probe OSM Walkways)가 실제 모델과 대 본다. 없는 모델은 (0, 0).
+        /// </summary>
+        public static Vector2 ModelFootprintMeters(string modelId) => modelId switch
+        {
+            "shop_lowrise" => new Vector2(16f, 16.02f),
+            "shop_midrise" => new Vector2(20f, 12.18f),
+            "office_10f" => new Vector2(25f, 19.6f),
+            "apartment_slab_20f" => new Vector2(40f, 18f),
+            "midrise_15f" => new Vector2(22f, 22f),
+            "warehouse" => new Vector2(40f, 51f),
+            "factory" => new Vector2(40f, 41.93f),
+            "skyscraper_glass" => new Vector2(30f, 29.97f),
+            "skyscraper_mixed" => new Vector2(35f, 27.8f),
+            _ => HouseModelFootprintMeters(modelId),
+        };
+
+        /// <summary>
+        /// 이 종류 · 바닥(정면 폭 × 깊이 칸)으로 그릴 때 모델 정면이 바닥 앞 변에서 들어갈 수 있는 가장 큰 거리(m) — 그 종류의 모든 후보 모델 ×
+        /// 가장 작은 배율(맞춤 배율과 0.95 중 작은 것 · 그리기 <c>BuildingBoxes.TryStaticModelPlacement</c>와 같은 식). 모델이 없으면 바닥 깊이의 절반.
+        /// </summary>
+        public static float MaxDoorSetbackMeters(BuildingType type, int acrossCells, int deepCells, float cell)
+        {
+            string[] ids = ModelIds(type);
+            float half = deepCells * cell * .5f;
+            if (ids == null) return half;
+            float worst = 0f;
+            foreach (string id in ids)
+            {
+                Vector2 size = ModelFootprintMeters(id);
+                if (size.x <= 0f || size.y <= 0f) return half;
+                float fit = Mathf.Min(1.1f, acrossCells * cell * .96f / size.x, deepCells * cell * .96f / size.y);
+                float scale = Mathf.Min(fit, .95f);
+                worst = Mathf.Max(worst, half - size.y * scale * .5f);
+            }
+            return Mathf.Max(0f, worst);
+        }
+
         /// <summary>한 칸 두 채가 되는 집 종류인가(낮은 주거).</summary>
         public static bool IsSmallHouse(BuildingType type) =>
             type is BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa;
@@ -122,7 +163,7 @@ namespace Bushfire.Sim
             BuildingType.Townhouse => "연립", BuildingType.Villa => "빌라", BuildingType.ShopLow => "저층 상가",
             BuildingType.ShopMid => "주상복합(4층)", BuildingType.Office => "오피스(10층)", BuildingType.Midrise => "15층 건물",
             BuildingType.Apartment => "아파트(20층)", BuildingType.SkyscraperGlass => "유리 타워", BuildingType.SkyscraperMixed => "주상복합 타워",
-            BuildingType.Warehouse => "창고", BuildingType.Factory => "공장", _ => "상자",
+            BuildingType.Warehouse => "창고", BuildingType.Factory => "공장", BuildingType.ParkingTower => "주차 타워", _ => "상자",
         };
     }
 
@@ -130,7 +171,7 @@ namespace Bushfire.Sim
     /// 돌출 건물(OSM 외곽선을 위로 세운 메시 · 2026-12-18)의 색 묶음 — 상업 · 사무 = 회색 콘크리트 + 유리 창 띠 · 아파트 = 벽돌색 또는 베이지 ·
     /// 공업 · 창고 = 밝은 회색 판벽(창 적게) · 초고층 = 청회색 유리. 끝에만 추가.
     /// </summary>
-    public enum ExtrudeStyle : byte { Commercial = 0, Apartment = 1, Industrial = 2, SuperTall = 3 }
+    public enum ExtrudeStyle : byte { Commercial = 0, Apartment = 1, Industrial = 2, SuperTall = 3, ParkingTower = 4 }
 
     /// <summary>건물이 어디서 왔나(생성기 v6 · 끝에만 추가).</summary>
     public enum BuildingOrigin : byte { Osm = 0, Moved = 1, Filled = 2 }
@@ -245,9 +286,10 @@ namespace Bushfire.Sim
         /// <summary>
         /// 새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다. 5(2026-12-18) = v4 OSM 조각 + 큰 건물을 외곽선 하나로 · 한 칸 두 채 ·
         /// 주차장 · 녹지 · 풀 바닥(v4 저장은 v4로 그대로 다시 만든다). 6(2026-12-18 2차) = v5 + 도로 위로 떨어진 OSM 건물 옮기기 · 빈 블록을 생성기 v3 대지 규칙으로 채우기 ·
-        /// OSM 주차장 외곽선(주차칸 · 세운 차) — v5 저장은 v5로 그대로.
+        /// OSM 주차장 외곽선(주차칸 · 세운 차) — v5 저장은 v5로 그대로. 7(2026-12-19) = v6 + 「길 있음」 새 정의(현관 → 보도 곧은 보행로 20m · 못 내는 OSM 건물 지움) ·
+        /// 채우기는 도로에 면한 대지 한 겹 · 주차 타워 — v6 저장은 v6로 그대로.
         /// </summary>
-        public const int LatestGenerator = 6;
+        public const int LatestGenerator = 7;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }
@@ -256,15 +298,30 @@ namespace Bushfire.Sim
         public IReadOnlyList<BuildingPlan> Buildings { get; }
 
         /// <summary>OSM 주차장 판 · 주차칸(생성기 v6 · 그리기 전용 — 저장 안 함, 같은 시드면 같은 배치). 그 밖의 판은 비어 있다.</summary>
-        public IReadOnlyList<ParkingLot> ParkingLots { get; internal set; } = System.Array.Empty<ParkingLot>();
+        public IReadOnlyList<ParkingLot> ParkingLots
+        {
+            get => parkingLots;
+            internal set { parkingLots = value; generatedLots ??= value; }
+        }
+        private IReadOnlyList<ParkingLot> parkingLots = System.Array.Empty<ParkingLot>(), generatedLots;
+
+        /// <summary>
+        /// 생성기가 만든 주차장 판 그대로(그리기가 진입로를 못 낸 판을 풀밭으로 바꾸기 전 — 2026-12-19). 보행로 · 입구 판정은 이것으로 막는다 — 그리기 차례(진입로를 먼저 정했나)와 무관하게 늘 같게.
+        /// </summary>
+        public bool InGeneratedLot(Vector2 p) => InLots(generatedLots ?? parkingLots, p);
+
+        /// <summary>주차 타워 차 입구 · 진입로(생성기 v7 · 건물 번호 → 진입로 · 그리기 전용 — 생성기가 정했다).</summary>
+        public IReadOnlyDictionary<int, TowerRamp> TowerRamps { get; internal set; } = new Dictionary<int, TowerRamp>();
 
         /// <summary>주차장 출입구 진입로를 정했나(2026-12-19 · 렌더가 한 번만 · 그리기 전용).</summary>
         public bool RampsPlaced { get; set; }
 
         /// <summary>격자 좌표의 점이 주차장 판(풀 가장자리 포함) 위인가 — 풀 줄기가 아스팔트를 뚫고 나오지 않게.</summary>
-        public bool InParkingLot(Vector2 p)
+        public bool InParkingLot(Vector2 p) => InLots(parkingLots, p);
+
+        private static bool InLots(IReadOnlyList<ParkingLot> lots, Vector2 p)
         {
-            foreach (ParkingLot lot in ParkingLots)
+            foreach (ParkingLot lot in lots)
             {
                 Vector2 s = (p - lot.Origin) / lot.StepGrid;
                 int i = Mathf.FloorToInt(s.x), j = Mathf.FloorToInt(s.y);

@@ -33,22 +33,7 @@ namespace Bushfire.Render
         }
 
         /// <summary>교차로 · 갈림길 칸 가운데(m) — 길 이웃 셋 이상 또는 교차로 목록.</summary>
-        public static List<Vector2> JunctionCentersMeters(CityLayout city, float cell)
-        {
-            var list = new List<Vector2>();
-            var seen = new HashSet<Vector2Int>();
-            foreach (Intersection i in city.Intersections) if (seen.Add(i.Cell)) list.Add((new Vector2(i.Cell.x, i.Cell.y) + Vector2.one * .5f) * cell);
-            var four = new[] { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
-            for (int y = 0; y < city.Height; y++)
-                for (int x = 0; x < city.Width; x++)
-                {
-                    if (city.RoadClassAt(x, y) == RoadClass.None || seen.Contains(new Vector2Int(x, y))) continue;
-                    int arms = 0;
-                    foreach (Vector2Int d in four) if (city.RoadClassAt(x + d.x, y + d.y) != RoadClass.None) arms++;
-                    if (arms >= 3) { seen.Add(new Vector2Int(x, y)); list.Add((new Vector2(x, y) + Vector2.one * .5f) * cell); }
-                }
-            return list;
-        }
+        public static List<Vector2> JunctionCentersMeters(CityLayout city, float cell) => RoadGeometry.JunctionCentersMeters(city, cell);
 
         /// <summary>두 길이 이만큼(m) 안에서 섞이는 곳은 교차로 둥근 모퉁이 — 진입로가 닿지 못한다(둥글림 4m + 0.5m).</summary>
         public const float CornerMeters = RoadField.FilletMeters + .5f;

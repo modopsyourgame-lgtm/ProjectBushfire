@@ -50,6 +50,8 @@ namespace Bushfire.Sim
         public bool Cut;
         /// <summary>외곽선(조각 칸 좌표 · 바깥 고리 · 닫는 점 없음) — 2칸 이상 건물만(돌출 건물 · 생성기 v5 이상의 그리기). 없으면 null.</summary>
         public Vector2[] Outline;
+        /// <summary>다층 주차장(OSM parking=multi-storey · 2026-12-19) — 생성기 v7은 주차 타워로 세운다(옛 생성기는 안 본다).</summary>
+        public bool MultiStoreyParking;
     }
 
     public static class OsmTiles
@@ -61,7 +63,7 @@ namespace Bushfire.Sim
         [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; public int[] parking; public int[] green; public LotJson[] lots; public string open; }
         [Serializable] private sealed class LotJson { public float[] p; }
         [Serializable] private sealed class RoadJson { public int c; public int[] cells; }
-        [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; public float[] p; }
+        [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; public float[] p; public int pk; }
 
         private static readonly object gate = new();
         private static OsmTile[] tiles;
@@ -114,7 +116,7 @@ namespace Bushfire.Sim
             {
                 var cells = new Vector2Int[b.cells.Length / 2];
                 for (int i = 0; i < cells.Length; i++) cells[i] = new Vector2Int(b.cells[2 * i], b.cells[2 * i + 1]);
-                tile.Buildings.Add(new OsmBuilding { Cells = cells, Height = b.h, AreaSquareMeters = b.a, Kind = b.k ?? "yes", Cut = b.cut != 0, Outline = Ring(b.p) });
+                tile.Buildings.Add(new OsmBuilding { Cells = cells, Height = b.h, AreaSquareMeters = b.a, Kind = b.k ?? "yes", Cut = b.cut != 0, Outline = Ring(b.p), MultiStoreyParking = b.pk != 0 });
             }
             return tile;
         }

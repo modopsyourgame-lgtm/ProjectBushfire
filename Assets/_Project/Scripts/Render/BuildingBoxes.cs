@@ -263,7 +263,7 @@ namespace Bushfire.Render
         }
 
         /// <summary><see cref="TryModelPlacement"/>에서 무너짐만 안 본 것 — 도시 · 지형이 같으면 늘 같아 프레임 사이에 담아 둔다.</summary>
-        private static bool TryStaticModelPlacement(Building building, CityLayout city, SimConfig config, Func<float, float, float> surfaceAt,
+        public static bool TryStaticModelPlacement(Building building, CityLayout city, SimConfig config, Func<float, float, float> surfaceAt,
                                                     out MeshyModel model, out Matrix4x4 local, out float heightMeters)
         {
             model = null;
@@ -372,6 +372,8 @@ namespace Bushfire.Render
             if (model != null && (cover >= config.OsmTileCoverTarget || !extrudable))
             {
                 Vector2 c = bestRect.center;
+                // 생성기 v7(2026-12-19) — 모델 정면(현관)에서 보도까지 곧은 보행로가 없으면 모델 하나 대신 돌출 건물(입구를 보행로가 되는 벽에 단다).
+                if (extrudable && city.GeneratorVersion >= 7 && !SingleModelAccess(building, city, config, model, c, bestYaw, scale)) { model = null; return BigLook.Extrude; }
                 local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, bestYaw, 0f), Vector3.one * scale);
                 if (IsMirrored(building)) local *= FlipX;
                 return BigLook.SingleModel;
@@ -380,11 +382,38 @@ namespace Bushfire.Render
             return extrudable ? BigLook.Extrude : BigLook.SingleModel;
         }
 
+        /// <summary>큰 건물을 모델 하나로 그릴 때 그 정면(현관)에서 보도까지 곧은 보행로가 있나(생성기 v7 · <see cref="BuildingAccess.TraceWalkway"/>).</summary>
+        private static bool SingleModelAccess(Building building, CityLayout city, SimConfig config, MeshyModel model, Vector2 center, float yaw, float scale)
+        {
+            Dictionary<int, bool> known;
+            lock (SingleAccessCache)
+            {
+                if (!SingleAccessCache.TryGetValue(city, out known)) SingleAccessCache.Add(city, known = new Dictionary<int, bool>());
+                if (known.TryGetValue(building.Id, out bool cached)) return cached;
+            }
+            bool ok = SingleModelAccessUncached(building, city, config, model, center, yaw, scale);
+            lock (SingleAccessCache) known[building.Id] = ok;
+            return ok;
+        }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, Dictionary<int, bool>> SingleAccessCache = new();
+
+        private static bool SingleModelAccessUncached(Building building, CityLayout city, SimConfig config, MeshyModel model, Vector2 center, float yaw, float scale)
+        {
+            float cell = config.CellSizeMeters;
+            Vector2 forward = new(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));
+            Vector2 door = BuildingAccess.ModelDoor(center, forward, model.sizeMeters.z * scale * .5f, cell);
+            int[] occ = CityEntrances.OccupancyOf(city);
+            RoadField field = RoadGeometry.FieldOf(city, cell);
+            return BuildingAccess.TraceWalkway(field, door + forward * (.05f / cell), forward, config.CityWalkwayWidthMeters * .5f, cell, cell,
+                p => CityEntrances.AccessBlocked(city, occ, building.Id, p), out _);
+        }
+
         /// <summary>깊이 2칸 · 폭 1칸 주택 · 저층 · 중층 상가(생성기 v3)는 앞집 + 뒷집 둘을 그린다.</summary>
         public static bool HasBackHouse(BuildingPlan plan, CityLayout city)
         {
             // v4(OSM 조각)는 바닥이 실제 건물 모양이라 뒷집을 안 그린다 — 생성기 v6이 빈 블록에 v3 대지 규칙으로 채운 건물만 v3처럼 앞집 + 뒷집.
-            if (city == null || (city.GeneratorVersion != 3 && !(city.GeneratorVersion >= 6 && plan.Origin == BuildingOrigin.Filled))) return false;
+            // v7(2026-12-19)은 뒷집을 안 그린다 — 앞집에 막혀 보도로 가는 곧은 길이 없다(「길 있음」 새 정의). 채운 대지는 한 칸 · 한 겹.
+            if (city == null || (city.GeneratorVersion != 3 && !(city.GeneratorVersion == 6 && plan.Origin == BuildingOrigin.Filled))) return false;
             if (plan.Type is not (BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa or BuildingType.ShopLow or BuildingType.ShopMid)) return false;
             bool sideways = plan.Facing.x != 0;
             return (sideways ? plan.Footprint.height : plan.Footprint.width) == 1 && (sideways ? plan.Footprint.width : plan.Footprint.height) == 2;

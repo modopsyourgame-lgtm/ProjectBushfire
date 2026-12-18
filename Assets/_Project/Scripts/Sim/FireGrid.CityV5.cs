@@ -71,6 +71,13 @@ namespace Bushfire.Sim
                     foreach (var e in perBlock) if (e.Value > most || (e.Value == most && e.Key < block)) { block = e.Key; most = e.Value; }
                     if (block < 0)
                     {
+                        if (overlap && version >= 7 && TryShareCell(source, o, heights, single, stats.Tile[k], dryRun: true))
+                        {
+                            // v7 — 한 칸 두 채의 뒷집은 앞집에 막혀 보도로 가는 곧은 길이 없다(2026-12-19 「길 있음」 새 정의). 안 짓는다.
+                            stats.Tile[k].Drop(OsmDrop.Walkway);
+                            access.Tile[k].SharedSkipped++;
+                            continue;
+                        }
                         if (overlap && TryShareCell(source, o, heights, single, stats.Tile[k])) continue;
                         stats.DroppedNoLand++;
                         stats.Tile[k].Drop(overlap ? OsmDrop.OnePerCell : OsmDrop.Other);
@@ -113,6 +120,13 @@ namespace Bushfire.Sim
                     parts.RemoveAt(main);
                     BuildingType type = ClassifyV4(source, front, heights, out bool knownHeight, out float heightMeters, out ExtrudeStyle style);
                     if (knownHeight) stats.WithHeight++;
+                    if (version >= 7 && source.MultiStoreyParking)
+                    {
+                        // OSM 다층 주차장 — 주차 타워(외곽선 그대로 · 층 수 × 층 높이 · 불 안 남). 차 입구를 못 내면 CheckOsmAccessV7이 보통 건물로 되돌린다.
+                        type = BuildingType.ParkingTower;
+                        style = ExtrudeStyle.ParkingTower;
+                        heightMeters = config.ParkingTowerFloors * config.ParkingTowerFloorMeters;
+                    }
                     int inside = 0;
                     foreach (int j in outline)
                     {
@@ -141,7 +155,7 @@ namespace Bushfire.Sim
             /// 한 칸 두 채 — 이 OSM 건물의 칸 중 이미 1칸짜리 낮은 주거가 선 칸이 있고, 두 집 다 낮은 주거이고, 두 모델을 칸 안에 앞뒤로 겹치지 않게 놓을 수 있으면
             /// 앞 집 = 칸의 도로 쪽 절반 · 이 집 = 뒤쪽 절반. 모델은 늘리거나 줄이지 않은 크기로 잰다(깊이 합 · 폭이 칸의 96% 안).
             /// </summary>
-            private bool TryShareCell(OsmBuilding source, Vector2Int o, Vector4 heights, Dictionary<int, int> single, OsmTileStats tileStats)
+            private bool TryShareCell(OsmBuilding source, Vector2Int o, Vector4 heights, Dictionary<int, int> single, OsmTileStats tileStats, bool dryRun = false)
             {
                 float room = config.CellSizeMeters * .96f;
                 foreach (Vector2Int c in source.Cells)
@@ -152,6 +166,7 @@ namespace Bushfire.Sim
                     BuildingType type = ClassifyV4(source, first.Footprint, heights, out bool knownHeight);
                     if (!BuildingTypes.IsSmallHouse(type)) continue;
                     if (!PairVariants(first.Type, type, room, out byte vFirst, out byte vSecond)) continue;
+                    if (dryRun) return true;
                     if (knownHeight) { }   // 높이는 종류를 정하는 데만 쓴다(통계는 지은 집 기준이라 안 센다)
                     buildings[firstIndex] = new BuildingPlan(first.Footprint, first.Height, first.Type, first.Facing, vFirst, null, 1, first.HeightMeters, first.Style);
                     ClassifyV4(source, first.Footprint, heights, out _, out float secondMeters, out ExtrudeStyle secondStyle);

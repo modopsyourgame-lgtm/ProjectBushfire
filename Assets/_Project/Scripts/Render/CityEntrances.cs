@@ -16,10 +16,12 @@ namespace Bushfire.Render
         /// <summary>진입판 길이(m · 차도 가장자리 − 연석 · 앞이 막히면 거기까지) — 셔터문만.</summary>
         public readonly float ApronMeters;
         public readonly float WallMeters;
+        /// <summary>문 앞에서 보도까지 곧은 보행로(m · 생성기 v7 · 그 밖은 0).</summary>
+        public readonly float WalkwayMeters;
 
-        public BuildingDoor(Vector2 center, Vector2 normal, Vector2 tangent, bool shutter, float roadMeters, float apronMeters, float wallMeters)
+        public BuildingDoor(Vector2 center, Vector2 normal, Vector2 tangent, bool shutter, float roadMeters, float apronMeters, float wallMeters, float walkwayMeters = 0f)
         {
-            Center = center; Normal = normal; Tangent = tangent; Shutter = shutter; RoadMeters = roadMeters; ApronMeters = apronMeters; WallMeters = wallMeters;
+            Center = center; Normal = normal; Tangent = tangent; Shutter = shutter; RoadMeters = roadMeters; ApronMeters = apronMeters; WallMeters = wallMeters; WalkwayMeters = walkwayMeters;
         }
     }
 
@@ -67,6 +69,23 @@ namespace Bushfire.Render
             return city.InParkingLot(p);
         }
 
+        /// <summary>생성기 v7 보행로 · 입구가 못 지나는 점(격자) — 지도 밖 · 다른 건물 칸 · 생성기가 만든 주차장 판 · 물. 그리기 차례와 무관하게 같다.</summary>
+        public static bool AccessBlocked(CityLayout city, int[] occ, int self, Vector2 p)
+        {
+            int ix = Mathf.FloorToInt(p.x), iy = Mathf.FloorToInt(p.y);
+            if (ix < 0 || iy < 0 || ix >= city.Width || iy >= city.Height) return true;
+            int o = occ[iy * city.Width + ix];
+            if (o >= 0 && o != self) return true;
+            return city.InGeneratedLot(p) || WaterAt(city, p);
+        }
+
+        /// <summary>점(격자)이 물 칸인가(보행로가 못 지난다).</summary>
+        public static bool WaterAt(CityLayout city, Vector2 p)
+        {
+            int ix = Mathf.FloorToInt(p.x), iy = Mathf.FloorToInt(p.y);
+            return city.WasWater(ix, iy) && city.RoadClassAt(ix, iy) == RoadClass.None;
+        }
+
         /// <summary>문 앞 3m(폭 = 문 폭)가 비었나 — 세로 0.3 · 1 · 2 · 3m × 가로 −반폭 · 0 · +반폭.</summary>
         public static bool FrontClear(CityLayout city, int[] occ, int self, IReadOnlyList<Vector2[]> ownPieces, Vector2 center, Vector2 normal, Vector2 tangent, float halfWidthMeters, float cell)
         {
@@ -107,6 +126,17 @@ namespace Bushfire.Render
         {
             float cell = config.CellSizeMeters;
             bool shutter = plan.Style == ExtrudeStyle.Industrial;
+            if (city.GeneratorVersion >= 7)
+            {
+                // 생성기 v7(2026-12-19) — 「길 있음」 새 정의: 입구마다 보도까지 곧은 보행로(20m · 다른 대지 · 건물 · 주차장 안 지남 · 도로를 보는 면). 생성기와 같은 규칙.
+                var own = new List<(Vector2[] Piece, RectInt Rect)>();
+                foreach (Vector2[] piece in pieces) own.Add((piece, default));
+                var result = new List<BuildingDoor>();
+                foreach (AccessDoor d in BuildingAccess.PlaceDoors(plan, own, walls, field, config, p => AccessBlocked(city, occ, b.Id, p)))
+                    result.Add(new BuildingDoor(d.Center, d.Normal, d.Tangent, d.Shutter, d.RoadMeters,
+                        d.Shutter ? ApronLength(city, occ, b.Id, pieces, d.Center, d.Normal, d.RoadMeters, cell) : 0f, d.WallMeters, d.WalkwayMeters));
+                return result;
+            }
             float doorW = shutter ? config.ExtrudeShutterWidthMeters : config.ExtrudeDoorWidthMeters;
             var candidates = new List<(float Road, Vector2 A, Vector2 B, Vector2 N, Vector2 T, float Len)>();
             foreach (var (a, c) in MergeWalls(new List<(Vector2, Vector2)>(walls)))

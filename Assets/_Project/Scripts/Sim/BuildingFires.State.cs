@@ -177,7 +177,7 @@ namespace Bushfire.Sim
                 var s = (BuildingState)record.state;
                 if (s == BuildingState.Burning)
                 {
-                    if (!incidentIds.Contains(record.incident) || buildings[record.id].Height == BuildingHeight.SuperTall)
+                    if (!incidentIds.Contains(record.incident) || buildings[record.id].Height == BuildingHeight.SuperTall || buildings[record.id].NoFire)
                         return "타는 건물의 사건이 저장에 없다.";
                     burningIncidents.Add(record.incident);
                 }

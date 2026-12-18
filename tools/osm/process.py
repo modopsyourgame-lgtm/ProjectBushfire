@@ -181,6 +181,12 @@ def main():
         return f * .3048 if ft else f
 
     els = raw["elements"]
+    # 다층 주차장(parking=multi-storey · 2026-12-19 주차 타워) — 보충 추출에만 그 태그가 있다. 같은 OSM id의 건물에 "pk": 1을 단다(옛 생성기는 이 칸을 안 읽는다).
+    try:
+        _extra_ms = json.load(open((src[:-5] if src.endswith(".json") else src) + ".extra.json", encoding="utf-8"))
+        multi_storey = {e["id"] for e in _extra_ms["elements"] if e.get("tags", {}).get("parking") == "multi-storey"}
+    except FileNotFoundError:
+        multi_storey = set()
     roads, rail, water = [], set(), set()
     landuse = [["."] * size for _ in range(size)]
     buildings = []
@@ -239,6 +245,7 @@ def main():
                  "a": round(area), "k": t["building"], "cut": 1 if cut else 0}
             ring = outer_ring(rings) if len(cells) >= 2 else None
             if ring: b["p"] = flat(ring)
+            if el.get("id") in multi_storey: b["pk"] = 1
             buildings.append(b)
 
     # 주차장 · 녹지 — 보충 추출(원본과 따로 받았다 · 없으면 빈 목록)

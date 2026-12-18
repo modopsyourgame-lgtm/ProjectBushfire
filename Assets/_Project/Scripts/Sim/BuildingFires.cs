@@ -83,11 +83,15 @@ namespace Bushfire.Sim
         }
 
         /// <summary>새로 불이 붙을 수 있나 — 멀쩡하고 초고층이 아니다(초고층은 1단계에서 불이 안 난다).</summary>
-        public bool CanIgnite => State == BuildingState.Intact && Height != BuildingHeight.SuperTall;
+        public bool CanIgnite => State == BuildingState.Intact && Height != BuildingHeight.SuperTall && !NoFire;
 
-        internal Building(int id, RectInt footprint, BuildingHeight height, RectInt[] extraParts = null, byte slot = 0)
+        /// <summary>불이 안 나는 건물(주차 타워 · 생성기 v7 · 2026-12-19 사람 지시 「초고층과 같은 취급」) — 길찾기 · 정차 · 시야에서는 다른 건물처럼 장애물. 저장하지 않는다(지도에서 다시 구한다).</summary>
+        public bool NoFire { get; }
+
+        internal Building(int id, RectInt footprint, BuildingHeight height, RectInt[] extraParts = null, byte slot = 0, bool noFire = false)
         {
             Id = id;
+            NoFire = noFire;
             Footprint = footprint;
             Height = height;
             Slot = slot;
@@ -230,7 +234,7 @@ namespace Bushfire.Sim
             var fires = new BuildingFires(grid, config, headquarters, seed);
             if (grid.City != null)
             {
-                foreach (BuildingPlan plan in grid.City.Buildings) fires.Add(plan.Footprint, plan.Height, plan.Parts, plan.Slot);
+                foreach (BuildingPlan plan in grid.City.Buildings) fires.Add(plan.Footprint, plan.Height, plan.Parts, plan.Slot, plan.Type == BuildingType.ParkingTower);
             }
             else if (config.BuildingFuel != null)
             {
@@ -298,9 +302,9 @@ namespace Bushfire.Sim
             while (recentBlocks.Count > Mathf.Max(config.BuildingFireAvoidRecentBlocks, 0)) recentBlocks.RemoveAt(0);
         }
 
-        private void Add(RectInt footprint, BuildingHeight height, RectInt[] extraParts = null, byte slot = 0)
+        private void Add(RectInt footprint, BuildingHeight height, RectInt[] extraParts = null, byte slot = 0, bool noFire = false)
         {
-            var building = new Building(buildings.Count, footprint, height, extraParts, slot);
+            var building = new Building(buildings.Count, footprint, height, extraParts, slot, noFire);
             foreach (RectInt part in building.Parts)
                 foreach (Vector2Int cell in part.allPositionsWithin)
                 {

@@ -349,15 +349,17 @@ namespace Bushfire.Sim
                 {
                     if (!InArea(x, y)) return false;
                     int i = y * w + x;
-                    return blockId[i] >= 0 && !occupied[i] && !reserved[i] && !rail[i] && !Water(i) && !IsCityRoad(i);
+                    return blockId[i] >= 0 && !occupied[i] && !reserved[i] && !rail[i] && !Water(i) && !IsCityRoad(i) && (version < 7 || ParkingAllowedV7(i));
                 }
                 float Road(int x, int y) => g.InBounds(x, y) ? roadDistance[y * w + x] : float.MaxValue;
                 var lots = new List<ParkingLot>();
                 int seed = config.Seed ^ FillSeedSalt ^ 0x2A11;
                 for (int k = 0; k < tiles.Count; k++)
-                    foreach (Vector2[] ring in tiles[k].Lots)
+                    for (int lotIndex = 0; lotIndex < tiles[k].Lots.Count; lotIndex++)
                     {
+                        Vector2[] ring = tiles[k].Lots[lotIndex];
                         stats.Tile[k].ParkingOsm++;
+                        if (version >= 7 && towerLots.Contains((k, lotIndex))) { stats.Tile[k].ParkingTowers++; continue; }   // 주차 타워가 됐다
                         var outline = new Vector2[ring.Length];
                         for (int p = 0; p < ring.Length; p++) outline[p] = ring[p] + tileOrigin[k];
                         ParkingLot lot = ParkingLayout.Build(lots.Count, outline, config.CellSizeMeters, Allowed, Road, config.OsmParkedCarFraction, seed, out int reason);
@@ -390,6 +392,9 @@ namespace Bushfire.Sim
         public int Block, Tile, Cells, OpenCells, Fillable, BuildingsBefore, BuildingCellsBefore, BuildingCellsAfter, BuildingsAfter, Added;
         /// <summary>기준을 채우려 도로 반대쪽으로 한 줄씩 늘린 대지 수(같은 대지를 여러 번 늘리면 그만큼).</summary>
         public int Deepened;
+        /// <summary>생성기 v7 — 길가 대지 한 겹 밖(도로까지 칸 수 ≥ 1)의 빈 칸 = 뒷마당 · 채운 뒤에도 기준 미달이면 그 이유.</summary>
+        public int BackyardCells;
+        public string UnderReason;
         /// <summary>채운 뒤 남은 빈 칸(채워도 되는 칸) · 그중 도로에 맞닿은 칸 — 0이면 길가 대지를 더 낼 자리가 없다.</summary>
         public int EmptyLeft, EmptyRoadSideLeft;
         /// <summary>소방서 대지(예약) 칸 · 채우기 전 도로에 맞닿은 빈 칸.</summary>

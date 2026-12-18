@@ -49,8 +49,8 @@ namespace Bushfire.EditorTools
             int[] occ2 = CityEntrances.OccupancyOf(city);
             int shutters = 0, glass = 0, longWall = 0, noRoad = 0, blocked = 0, apronBlocked = 0, apronCount = 0, tooLowDoors = 0;
             float roadMax = 0f;
-            var styleDoors = new int[4];
-            var styleBuildings = new int[4];
+            var styleDoors = new int[5];
+            var styleBuildings = new int[5];
             var noDoor = new List<string>();
             foreach (int id in ids)
             {

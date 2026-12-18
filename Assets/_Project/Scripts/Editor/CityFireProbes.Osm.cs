@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Bushfire.Game;
+using Bushfire.Render;
 using Bushfire.Sim;
 using Bushfire.Units;
 using UnityEditor;
@@ -79,20 +80,29 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, city.GarageEntrances.Count == config.CityV2GarageCount, $"차고형 소방서 후보 {city.GarageEntrances.Count}곳(목표 {config.CityV2GarageCount})");
             ok &= Expect(report, city.Hydrants.Count > 0 && city.Intersections.Count > 0 && signals > 0, "소화전 · 교차로 · 신호가 있다");
 
-            // ── 길 없는 건물 0(정면 변 바로 밖에 도시 길) · 사거리 안 설 칸(게임 함수) ──
+            // ── 길 없는 건물 0 · 사거리 안 설 칸(게임 함수) ──
+            // 2026-12-19: 「길 있음」을 새로 정했다 — 그려지는 모델 · 입구마다 보도까지 곧은 보행로(Probe OSM Walkways와 같은 CityWalkways). 옛 정의(정면 사각형 바로 앞 칸이
+            // 도로)는 바닥 사각형만 봐서 대지 1×2의 뒷집 · 한 칸 두 채 뒷집을 못 봤다(v6에서 497채가 옛 검사를 통과하고 보행로가 없었다).
             using (var session = new GameSession(config, catalog, 12345, cityFires: true))
             {
                 session.Grid.Quiet = true;
                 FireGrid grid = session.Grid;
                 ok &= Expect(report, grid.CityGenerator == latest && grid.MapSignature() == a.MapSignature(), $"새 게임 도시 = v{latest} 같은 지도");
-                int noRoad = 0;
                 var fronts = new Vector2Int[city.Buildings.Count];
+                int noFront = 0;
                 for (int k = 0; k < city.Buildings.Count; k++)
                 {
-                    fronts[k] = FrontRoadOf(grid, city.Buildings[k]);
-                    if (fronts[k].x < 0) noRoad++;
+                    fronts[k] = FrontRoadOf(grid, city.Buildings[k]);   // 길찾기 목표(정면 앞 도로 칸) — 소방차가 서는 길
+                    if (fronts[k].x < 0) noFront++;
                 }
-                ok &= Expect(report, noRoad == 0, $"정면 바로 앞이 도시 길이 아닌 건물 {noRoad}/{city.Buildings.Count}채(목표 0)");
+                List<WalkwayInfo> walkways = CityWalkways.Compute(grid, config, (x, y) => 0f);
+                var noWalk = new HashSet<int>(walkways.Where(w => !w.Ok).Select(w => w.Building));
+                var withDoor = new HashSet<int>(walkways.Select(w => w.Building));
+                int towers = city.Buildings.Count(p => p.Type == BuildingType.ParkingTower);
+                int noDoor = city.Buildings.Count - towers - withDoor.Count;
+                ok &= Expect(report, noWalk.Count == 0 && noDoor == 0,
+                             $"길 없는 건물 {noWalk.Count + noDoor}/{city.Buildings.Count}채(목표 0) — 현관 · 입구에서 보도까지 곧은 보행로(≤ 1칸 · 다른 대지 · 건물 · 주차장 안 지남) 없는 입구 {walkways.Count(w => !w.Ok)}/{walkways.Count} · 입구 없는 건물 {noDoor}(타워 {towers}채는 차 입구)");
+                ok &= Expect(report, noFront == 0, $"정면 앞 도로 칸(소방차 길찾기 목표)이 없는 건물 {noFront}/{city.Buildings.Count}채(목표 0)");
                 float range = grid.SprayRangeCells(config);
                 int outOfRange = session.Buildings.All.Count(bd => !grid.TryVehicleStandCell(bd.Footprint, false, range, bd.Center, out _, out bool inRange, bd) || !inRange);
                 ok &= Expect(report, outOfRange == 0, $"도로에서 사거리 {range:G}칸 · 시야 안에 설 칸이 없는 건물 {outOfRange}/{session.Buildings.All.Count}채(목표 0)");
@@ -128,8 +138,8 @@ namespace Bushfire.EditorTools
                     $"소방서 후보 {stations.Count}곳 × 건물 앞 도로 — 길찾기 {reached}/{pairs}쌍 성공({clock.Elapsed.TotalSeconds:F0}초 · 전수)");
             }
 
-            // ── 옛 도시 저장(v1 · v2 · v3 · 형식 9의 v4)은 옛 생성기로 열린다 ──
-            foreach (int generator in new[] { 1, 2, 3, 4, 5 })
+            // ── 옛 도시 저장(v1 · v2 · v3 · 형식 9의 v4 · v5 · v6)은 옛 생성기로 열린다 ──
+            foreach (int generator in new[] { 1, 2, 3, 4, 5, 6 })
             {
                 GameSession.CityGeneratorForNewGames = generator;
                 try

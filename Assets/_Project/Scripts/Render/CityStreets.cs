@@ -16,10 +16,7 @@ namespace Bushfire.Render
     public sealed class CityStreets
     {
         // 폭(m · 임시) — 칸 20m 안에 차로 + 보도. 간선 4차로 · 보조 2차로 · 골목 2차로 · 산지 2차로(보도 없음). 2026-12-17: 소방차(Meshy 모델 폭 3.68m · 길이 9m)가 실제 크기(1.0배)로 차로 안에 들게 차로 폭을 4 ~ 4.5m로 넓혔다(간선 14 → 16 · 보조 8 → 9 · 골목 5.5 → 8 · 산지 7 → 8m).
-        public static float AsphaltMeters(RoadClass c) => c switch
-        {
-            RoadClass.Arterial => 16f, RoadClass.Collector => 9f, RoadClass.Alley => 8f, RoadClass.Rural => 8f, _ => 0f,
-        };
+        public static float AsphaltMeters(RoadClass c) => RoadGeometry.AsphaltMeters(c);   // 값의 주인은 시뮬(2026-12-19 · 생성기 v7 보행로가 같은 보도를 잰다)
         /// <summary>차로 하나의 폭(m) — 아스팔트 폭 ÷ 차로 수(간선 4 · 보조 2 · 골목 2 · 산지 2). 지상 장비가 차선 안에 드는지 보는 기준(2026-12-17).</summary>
         public static float LaneWidthMeters(RoadClass c) => c switch
         {
@@ -244,42 +241,11 @@ namespace Bushfire.Render
         /// </summary>
         public static List<RoadField.Path> BuildPaths(CityLayout city, List<RoadLine> lines) => BuildPaths(city, lines, out _);
 
-        public static List<RoadField.Path> BuildPaths(CityLayout city, List<RoadLine> lines, out HashSet<Vector2Int> junction)
-        {
-            junction = new HashSet<Vector2Int>();
-            for (int y = 0; y < city.Height; y++)
-                for (int x = 0; x < city.Width; x++)
-                {
-                    if (city.RoadClassAt(x, y) == RoadClass.None) continue;
-                    int arms = 0;
-                    foreach (Vector2Int d in Four)
-                        if (city.RoadClassAt(x + d.x, y + d.y) != RoadClass.None) arms++;
-                    if (arms >= 3) junction.Add(new Vector2Int(x, y));
-                }
-            foreach (Intersection i in city.Intersections) junction.Add(i.Cell);
-            var paths = new List<RoadField.Path>();
-            foreach (RoadLine line in city.Roads)
-            {
-                if (line.Cells.Count < 2) continue;
-                lines.Add(line);
-                paths.Add(new RoadField.Path(Smooth(line.Cells, line.Loop, junction), line.Class, line.Loop));
-            }
-            return paths;
-        }
+        public static List<RoadField.Path> BuildPaths(CityLayout city, List<RoadLine> lines, out HashSet<Vector2Int> junction) =>
+            RoadGeometry.BuildPaths(city, lines, out junction);
 
-        /// <summary>도시의 도로 거리장(그리기 · 입구 · 출입구 배치가 같이 쓴다 · 도시마다 한 번).</summary>
-        public static RoadField SharedField(CityLayout city, float cell)
-        {
-            lock (FieldCache)
-            {
-                if (FieldCache.TryGetValue(city, out RoadField f) && f.CellMeters == cell) return f;
-                f = new RoadField(BuildPaths(city, new List<RoadLine>()), cell, city.Width, city.Height);
-                FieldCache.Remove(city);
-                FieldCache.Add(city, f);
-                return f;
-            }
-        }
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, RoadField> FieldCache = new();
+        /// <summary>도시의 도로 거리장(그리기 · 입구 · 출입구 · 보행로가 같이 쓴다 · 도시마다 한 번) — 주인은 <see cref="RoadGeometry.FieldOf"/>.</summary>
+        public static RoadField SharedField(CityLayout city, float cell) => RoadGeometry.FieldOf(city, cell);
 
         private void Build(FireGrid grid, SimConfig config, CityLayout city, System.Func<float, float, float> surface)
         {
@@ -309,7 +275,8 @@ namespace Bushfire.Render
             }
             foreach (Intersection i in city.Intersections)
                 BuildCrossing(i, lines, paths, city, Height, cell, parts);
-            BuildDriveways(city, surface, cell, parts, junction);
+            if (city.GeneratorVersion >= 7) BuildWalkways(grid, config, city, surface, cell, parts);
+            else BuildDriveways(city, surface, cell, parts, junction);
             BuildProps(grid, city, surface, cell, junction);
 
             string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole" };
@@ -377,6 +344,25 @@ namespace Bushfire.Render
                 }
                 Vector3 W(Vector2 p) => new(p.x * cell, surface(p.x, p.y) + .07f, p.y * cell);
                 parts[(int)Part.Sidewalk].Quad(W(edge + across * half), W(edge - across * half), W(edge - across * half - forward * depth), W(edge + across * half - forward * depth), Vector3.up);
+                Driveways++;
+            }
+        }
+
+        /// <summary>
+        /// 생성기 v7(2026-12-19 · 「길 있음」 새 정의) — 그려지는 건물마다 현관(모델 정면 가운데 · 돌출 건물 유리문)에서 보도까지 곧은 보행로를 보도와 같은 포장으로 깐다
+        /// (<see cref="CityWalkways"/> · 옛 집 앞 짧은 보행로와 같은 높이 · 폭은 <c>cityWalkwayWidthMeters</c>). 끝 변은 보도 밑으로 조금 들어간다(보도가 덮는다).
+        /// 셔터문은 돌출 건물의 콘크리트 진입판이 보행로다.
+        /// </summary>
+        private void BuildWalkways(FireGrid grid, SimConfig config, CityLayout city, System.Func<float, float, float> surface, float cell, Builder[] parts)
+        {
+            Driveways = 0;
+            foreach (WalkwayInfo w in CityWalkways.Drawn(grid, config, (x, y) => surface(x, y)))
+            {
+                Vector2 forward = w.Normal, across = new(-forward.y, forward.x);
+                float half = w.HalfWidthMeters / cell, len = (w.LengthMeters + .3f) / cell;
+                Vector2 a = w.Door;
+                Vector3 W(Vector2 p) => new(p.x * cell, surface(p.x, p.y) + .07f, p.y * cell);
+                parts[(int)Part.Sidewalk].Quad(W(a + across * half), W(a + across * half + forward * len), W(a - across * half + forward * len), W(a - across * half), Vector3.up);
                 Driveways++;
             }
         }
@@ -454,6 +440,8 @@ namespace Bushfire.Render
                         Vector2 jitter = new((hash % 11) / 11f - .5f, (hash / 11 % 11) / 11f - .5f);
                         float scale = .7f + .3f * (hash % 83) / 83f;
                         if (field.Asphalt(new Vector2(x + .5f, y + .5f) + jitter * .4f) < 2f) continue;
+                        // v7(2026-12-19) — 집 칸 · 보행로 위에는 안 심는다(뒷마당 = 대지 한 겹 안쪽의 빈 풀밭).
+                        if (city.GeneratorVersion >= 7 && (grid.Buildings?.AtCell(x, y) != null || CityWalkways.OnAny(city, new Vector2(x + .5f, y + .5f) + jitter * .4f, cell, 2.5f))) continue;
                         Plant(street, new Vector2(x + .5f, y + .5f) + jitter * .4f, hash % 360, StreetTreeMeters * scale);
                     }
                 }
@@ -523,45 +511,8 @@ namespace Bushfire.Render
             return m;
         }
 
-        /// <summary>
-        /// 칸 중심 목록 → 그릴 곡선(2026-12-14 캡처 뒤 고침). ① 꺾이는 칸 중심(앞 방향과 뒤 방향이 다른 칸)을 뺀다 — 한 칸 비켜 가는 계단 ·
-        /// ㄱ자 모서리가 대각선이 되어 굽음이 완만해진다(교차로 칸 <paramref name="keep"/>는 남긴다). 그대로 두면 다듬은 굽음의 반지름이 도로 반폭보다
-        /// 작아져 안쪽에서 아스팔트 조각이 부채처럼 튀어나왔다. ② 세 번 다듬는다(Chaikin — 자르는 길이는 0.45칸까지라 곡선이 도로 칸을 안 벗어난다).
-        /// 닫힌 줄이면 고리로. 끝점은 그대로.
-        /// </summary>
-        public static List<Vector2> Smooth(IReadOnlyList<Vector2Int> cells, bool loop, ICollection<Vector2Int> keep = null)
-        {
-            int count = cells.Count;
-            var points = new List<Vector2>(count);
-            for (int i = 0; i < count; i++)
-            {
-                bool end = !loop && (i == 0 || i == count - 1);
-                if (!end && count >= 3)
-                {
-                    Vector2Int before = cells[(i - 1 + count) % count], here = cells[i], after = cells[(i + 1) % count];
-                    bool corner = here - before != after - here;
-                    if (corner && (keep == null || !keep.Contains(here))) continue;
-                }
-                points.Add(new Vector2(cells[i].x + .5f, cells[i].y + .5f));
-            }
-            if (points.Count < 2) { points.Clear(); foreach (Vector2Int c in cells) points.Add(new Vector2(c.x + .5f, c.y + .5f)); }
-            for (int pass = 0; pass < 3 && points.Count >= 3; pass++)
-            {
-                var next = new List<Vector2>(points.Count * 2);
-                int n = points.Count;
-                if (!loop) next.Add(points[0]);
-                for (int i = 0; i < (loop ? n : n - 1); i++)
-                {
-                    Vector2 a = points[i], b = points[(i + 1) % n];
-                    float t = Mathf.Min(.25f, .45f / Mathf.Max(1e-4f, Vector2.Distance(a, b)));
-                    next.Add(Vector2.Lerp(a, b, t));
-                    next.Add(Vector2.Lerp(a, b, 1f - t));
-                }
-                if (!loop) next.Add(points[n - 1]);
-                points = next;
-            }
-            return points;
-        }
+        /// <summary>칸 중심 목록 → 그릴 곡선 — 주인은 <see cref="RoadGeometry.Smooth"/>(2026-12-19 시뮬로 옮김).</summary>
+        public static List<Vector2> Smooth(IReadOnlyList<Vector2Int> cells, bool loop, ICollection<Vector2Int> keep = null) => RoadGeometry.Smooth(cells, loop, keep);
 
         // ── 도로 면(거리장 등고선) ─────────────────────────────────
 

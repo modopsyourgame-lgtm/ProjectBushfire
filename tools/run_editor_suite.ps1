@@ -91,6 +91,8 @@ $checks = [ordered]@{
   osm_parking       = 'Bushfire.EditorTools.CityFireProbes.RunOsmParking'
   # OSM 입구 · 출입구(2026-12-19)
   osm_entrances     = 'Bushfire.EditorTools.CityFireProbes.RunOsmEntrances'
+  # 길 · 주차장 진입로 · 타워 · 입구(2026-12-19 2차)
+  osm_walkways      = 'Bushfire.EditorTools.CityFireProbes.RunOsmWalkways'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

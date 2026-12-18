@@ -110,9 +110,19 @@ namespace Bushfire.Sim
                 FindBlocks();
                 AssignZonesV4(tiles);
                 ChooseGaragesV4(stats);
+                if (version >= 7) PrepareAccessV7(tiles);
                 if (version >= 5) PlaceOsmBuildingsV5(tiles, stats); else PlaceOsmBuildingsV4(tiles, stats);
                 if (version >= 6) MoveDroppedV6(tiles, stats);
-                if (version >= 5) FillBlocksV6(tiles, stats, fill: version >= 6);   // v5는 블록 수치만 센다(검사의 「전」 표 · 지도는 그대로)
+                if (version >= 7)
+                {
+                    // v7 — 보행로 못 내는 OSM 건물 지우기 · 주차 타워 · 대지 한 겹 채우기(2026-12-19).
+                    RebuildPlanAt();
+                    CheckOsmAccessV7(tiles, stats);
+                    TowersFromLotsV7(tiles, stats);
+                    FillBlocksV7(tiles, stats);
+                    OsmAccessStats.Last = access;
+                }
+                else if (version >= 5) FillBlocksV6(tiles, stats, fill: version >= 6);   // v5는 블록 수치만 센다(검사의 「전」 표 · 지도는 그대로)
                 AssignVariants();
                 List<Vector2Int> hydrants = PlaceHydrants(out int regular);
                 MarkRuralRoads();
@@ -125,6 +135,7 @@ namespace Bushfire.Sim
                 var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
                 if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
+                if (version >= 7) layout.TowerRamps = FinalTowerRamps();
                 return layout;
             }
 
@@ -988,7 +999,7 @@ namespace Bushfire.Sim
     }
 
     /// <summary>OSM 건물을 못 지은 이유(검사 · 보고용 · 2026-12-18 빈 땅 원인 표).</summary>
-    public enum OsmDrop { RoadAccess = 0, OnePerCell = 1, Seam = 2, NoModel = 3, Other = 4 }
+    public enum OsmDrop { RoadAccess = 0, OnePerCell = 1, Seam = 2, NoModel = 3, Other = 4, Walkway = 5 }
 
     /// <summary>조각 하나의 건물 수치 — OSM 외곽선 수 · 지은 수 · 못 지은 이유별 · 칸 수.</summary>
     public sealed class OsmTileStats
@@ -999,7 +1010,9 @@ namespace Bushfire.Sim
         public int Moved, Filled;
         /// <summary>생성기 v6 주차장 — OSM 주차장 외곽선 수 · 판을 깐 수 · 주차칸이 하나도 안 들어가 뺀 수 · 주차칸 · 세운 차.</summary>
         public int ParkingOsm, ParkingLots, ParkingDropped, ParkingStalls, ParkedCars, ParkingPlateOnly, ParkingNoLand, ParkingTooThin;
-        public readonly int[] Dropped = new int[5];
+        /// <summary>생성기 v7 — 주차 타워가 된 평지 주차장 수(판을 안 깐다).</summary>
+        public int ParkingTowers;
+        public readonly int[] Dropped = new int[6];
         public void Drop(OsmDrop why) => Dropped[(int)why]++;
     }
 

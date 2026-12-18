@@ -193,7 +193,8 @@ namespace Bushfire.Render
             if (grid.Buildings?.AtCell(x, y) != null) return false;
             CityLayout city = grid.City;
             if (city != null && city.HasGround && city.GroundAt(x, y) is CityGround.Sidewalk or CityGround.Lot or CityGround.IndustrialYard or CityGround.Parking) return false;
-            if (city != null && city.ParkingLots.Count > 0 && (city.InParkingLot(p) || CityEntrances.OnAnyRamp(city, p, cellMeters, 1f))) return false;   // 생성기 v6 주차장 판(외곽선대로 · 잔디 칸에도 걸친다)
+            if (city != null && city.ParkingLots.Count > 0 && (city.InParkingLot(p) || CityEntrances.OnAnyRamp(city, p, cellMeters, 1f))) return false;
+            if (city != null && CityWalkways.OnAny(city, p, cellMeters, .3f)) return false;   // 생성기 v7 보행로(현관 → 보도)   // 생성기 v6 주차장 판(외곽선대로 · 잔디 칸에도 걸친다)
             if (roads != null)
             {
                 roads.Sample(p, out float asphalt, out float outer);
