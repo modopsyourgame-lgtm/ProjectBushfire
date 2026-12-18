@@ -189,8 +189,8 @@ namespace Bushfire.EditorTools
                             Vector2[] stop = trucks.Select(t => t.Position).ToArray();
                             float distB = trucks.Average(t => BuildingFires.DistanceTo(bB, t.Position)) * 20f;
                             string waterAtOut = string.Join("/", trucks.Select(t => t.Water.ToString("F0")));
-                            // 정보: 차마다 A가 꺼진 순간 B까지 거리(판정은 옛 기준 그대로 — 반경 안 장면은 모든 차가 B에 분사). 2026-12-18 v4 시드 33 · 4대에서 104 · 127m에 있던 두 대가
-                            // 도로를 달리던 중이라 다음 틱(도로 2.5칸/틱) 154m가 되어 「150m 안 불 없음」으로 기지로 갔다 — 사람 결정 대기(HANDOFF 9절).
+                            // 정보: 차마다 A가 꺼진 순간 B까지 거리. 판정 기준점은 소방차 위치가 아니라 꺼진 불(A)이다(2026-12-18 결정 — 예전엔 v4 시드 33 · 4대에서 104 · 127m에 있던 두 대가
+                            // 도로를 달리던 중이라 다음 틱 154m가 되어 기지로 갔다).
                             float[] dB = trucks.Select(t => BuildingFires.DistanceTo(bB, t.Position)).ToArray();
                             bool[] inRadius = dB.Select(d => d <= config.CityTruckNextFireRadiusCells).ToArray();
                             int[] startTick = Enumerable.Repeat(-1, n).ToArray(), sprayTick = Enumerable.Repeat(-1, n).ToArray(), returnTick = Enumerable.Repeat(-1, n).ToArray();

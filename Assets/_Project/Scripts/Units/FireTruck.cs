@@ -36,6 +36,8 @@ namespace Bushfire.Units
 
         // 도시 지도 자동 행동(2026-12-17 · 브랜치 claude/unit-auto) — 불을 맡아 일한 적이 있고(아직 기지로 안 돌아갔다) · 기지에서 충전 중이다.
         private bool workedFire;
+        // 도시 자동 이동: 지금 맡은 건물. 이 건물이 꺼지는 그 순간 한 번만 다음 불(꺼진 불 기준 150m)을 정한다 — 이동 중에 다시 안 정한다(2026-12-18).
+        private Building workedBuilding;
         private bool chargingAtBase;
 
         /// <summary>도시 지도에서 기지(소방서)로 돌아가 물을 채우는 흐름을 쓰는 소방차인가.</summary>
@@ -441,6 +443,7 @@ namespace Bushfire.Units
             // 플레이어가 세운 자리가 곧 담당 구역의 중심이 된다.
             commandAnchor = CellCenter(cell);
             returningFromRefill = false;
+            workedBuilding = null;
             workedFire = false;    // 플레이어가 세운 자리 — 일한 적이 있어야 기지로 자동 복귀한다(2026-12-17)
             focusBuilding = null;
             ClearStand();
@@ -775,11 +778,25 @@ namespace Bushfire.Units
             // 불을 맡아 일한 적이 있는 소방차(도시)는 자기 위치에서 150m 안의 불로만 옮겨 간다 — 없으면 아래에서 기지로 돌아간다(2026-12-17).
             // 아직 일한 적이 없는 소방차(기지 · 플레이어가 세운 자리)는 담당 구역(추격 반경 · 세운 자리 기준)을 그대로 쓴다.
             bool nextFireMode = UsesBaseFlow(grid) && workedFire;
+            if (building == null && nextFireMode && grid.Buildings != null && workedBuilding != null)
+            {
+                if (workedBuilding.IsBurning) { building = workedBuilding; RectInt wf = building.Footprint; aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
+                else
+                {
+                    // 맡은 불이 방금 꺼졌다 — 꺼진 불의 위치에서 150m 안 불을 한 번만 정한다. 없으면 기지로.
+                    Building gone = workedBuilding;
+                    workedBuilding = null;
+                    Vector2 origin = new Vector2(gone.Footprint.center.x, gone.Footprint.center.y);
+                    if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim))
+                    { building = next; aim = nextAim; workedBuilding = next; }
+                    else if (!(CurrentCell == StorageStation.EntranceCell)) { BeginReturnToBase(grid, config); return; }
+                }
+            }
             if (building != null || (grid.Buildings != null && (nextFireMode
                     ? grid.Buildings.TryFindForTruck(Position, Position, config.CityTruckNextFireRadiusCells, out building, out aim)
                     : grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim))))
             {
-                if (UsesBaseFlow(grid)) workedFire = true;
+                if (UsesBaseFlow(grid)) { workedFire = true; workedBuilding = building; }
                 targetCell = aim;
                 // 도시: 정해 둔 연석 자리로 가는 중이면 사거리에 먼저 들어와도 마저 가서 선 뒤에 뿌린다 — 길 한가운데에 서서 뒤차를 막지 않게(2026-12-17).
                 bool drivingToStand = grid.CityControls && hasStand && standTarget.Equals(building.Footprint) && !standPoint && standInRange &&
@@ -918,6 +935,7 @@ namespace Bushfire.Units
         /// <summary>도시 자동 복귀 — 하던 일을 접고 자기 기지로 간다. 도착하면 Auto 모드에서 자동 충전이 이어진다.</summary>
         private void BeginReturnToBase(FireGrid grid, SimConfig config)
         {
+            workedBuilding = null;
             workedFire = false;
             OrderReturnToStation(grid, config);
             Activity = TruckActivity.Returning;
