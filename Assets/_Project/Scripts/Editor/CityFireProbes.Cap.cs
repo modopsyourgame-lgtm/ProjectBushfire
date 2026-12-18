@@ -157,7 +157,7 @@ namespace Bushfire.EditorTools
             report.AppendLine($"  상한 {cap}채 = 무작위로 새로 나서 아직 타는 건물만(번진 불 제외) · 최소 간격 {config.BuildingFireMinGapSeconds:F0}초 · 어느 60초 {config.BuildingFireMaxPerMinute}건.");
             report.AppendLine("  표: 분마다 「새 무작위 불 / 번짐 / 최대 무작위 타는 수 / 최대 전체 타는 수」");
             int totalAtCapIgnitions = 0;
-            int specMisses = 0;
+            var noPolicyZeroRuns = new List<int>();
             foreach (int scenario in new[] { 9, 10 })
                 foreach (bool policy in new[] { false, true })
                     foreach (int seed in new[] { 11, 22, 33 })
@@ -169,13 +169,13 @@ namespace Bushfire.EditorTools
                         report.AppendLine($"  {scenario:00} · {label} · 시드 {seed} | {string.Join(" | ", cells)} | 새 불 합 {run.NewPerMinute.Sum()} · 0건 최장 연속 {run.LongestZeroRun()}분 · 꺼진 건물 {run.Extinguished} · 전체가 상한 이상일 때 난 새 불 {run.IgnitionsWhileTotalAtCap}");
                         ok &= Expect(report, !run.RandomOverCap, $"{scenario:00} {label} 시드 {seed}: 무작위 불이 상한 {cap}채를 넘지 않는다");
                         if (!policy) ok &= Expect(report, run.Extinguished == 0, $"{scenario:00} {label} 시드 {seed}: 정말 아무도 안 껐다(꺼진 건물 {run.Extinguished})");
-                        // 명세(2026-12-18)의 합격 기준. 「아무도 안 끈다」에서는 무작위로 난 불 8채 자체가 무너질 때까지(시작 세기 5 → 100 · 100에서 30게임분 = 1배속 약 9.7분)
-                        // 상한을 채워 이 기준을 못 맞춘다 — 번짐과 무관하다. 규칙을 새로 만들지 않고 사람 결정으로 남기므로 종료 코드에는 안 넣고 따로 센다.
-                        if (run.LongestZeroRun() < 2) report.AppendLine($"  ✔ {scenario:00} {label} 시드 {seed}: 새 불 0건인 분이 연속 2분 이상 없다(최장 {run.LongestZeroRun()}분)");
-                        else { specMisses++; report.AppendLine($"  ✘(명세 기준 미달 · 사람 결정 대기) {scenario:00} {label} 시드 {seed}: 새 불 0건인 분이 {run.LongestZeroRun()}분 이어졌다"); }
+                        // 결정(2026-12-18 사람): 「새 불 0건 2분 연속 없음」은 끄는 정책에만 건다. 아무도 안 끄면 무작위 불 8채가 무너질 때까지(시작 세기 5 → 100 ·
+                        // 100에서 30게임분 = 1배속 약 9.7분) 상한을 채워 새 불이 끊기는 것이 의도된 동작이다(상한 8 유지) — 그 조건은 정보로만 찍는다.
+                        if (policy) ok &= Expect(report, run.LongestZeroRun() < 2, $"{scenario:00} {label} 시드 {seed}: 새 불 0건인 분이 연속 2분 이상 없다(최장 {run.LongestZeroRun()}분)");
+                        else { noPolicyZeroRuns.Add(run.LongestZeroRun()); report.AppendLine($"  · {scenario:00} {label} 시드 {seed}: 새 불 0건 최장 {run.LongestZeroRun()}분(정보 — 의도된 동작 · 기준 없음)"); }
                     }
             ok &= Expect(report, totalAtCapIgnitions > 0, $"번진 불까지 합하면 상한 이상인 때도 새 무작위 불이 났다(합 {totalAtCapIgnitions}건 — 옛 규칙이면 0)");
-            report.AppendLine($"  명세 기준(0건 연속 2분 미만) 미달 {specMisses}/12 — 종료 코드에는 안 넣었다(사람 결정 대기).");
+            report.AppendLine($"  아무도 안 끄는 조건의 0건 최장 연속 {string.Join(" · ", noPolicyZeroRuns)}분 — 기준 없음(2026-12-18 결정 · 상한 8 유지).");
             return ok;
         }
     }
