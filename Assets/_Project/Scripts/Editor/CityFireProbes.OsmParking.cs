@@ -142,7 +142,7 @@ namespace Bushfire.EditorTools
                 if (!float.IsFinite(bounds.size.x) || !float.IsFinite(bounds.size.z)) finite = false;
             }
             report.AppendLine($"    판 메시 — 풀 {layerVerts[0]:N0} · 연석 {layerVerts[1]:N0} · 아스팔트 {layerVerts[2]:N0} · 선 {layerVerts[3]:N0} 꼭짓점 · 선 {visuals.Lines} · 세운 차 {visuals.ParkedCars}");
-            ok &= Expect(report, finite && visuals.Lots == lots.Count && visuals.ParkedCars == cars && layerVerts.All(v => v > 0), "판 메시 층 넷 · 꼭짓점 유한 · 세운 차 수 = 배치");
+            ok &= Expect(report, finite && visuals.Lots == city.ParkingLots.Count && visuals.ParkedCars == city.ParkingLots.Sum(l => l.Stalls.Count(st => st.Car)) && layerVerts.All(v => v > 0), "판 메시 층 넷 · 꼭짓점 유한 · 세운 차 수 = 배치");
             visuals.Release();
             return ok;
         }

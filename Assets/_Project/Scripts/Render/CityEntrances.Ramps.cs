@@ -108,9 +108,16 @@ namespace Bushfire.Render
                 lot.Ramp = PlanRamp(ctx, lot, config);
                 if (lot.Ramp != null) OpenBand(lot, lot.Ramp, ctx);
             }
-            int made = 0;
-            foreach (ParkingLot lot in city.ParkingLots) if (lot.Ramp != null) made++;
-            Debug.Log($"[주차장 진입로] {made}/{city.ParkingLots.Count}곳 · 못 정한 곳 {RampFailures.Count} · {clock.ElapsedMilliseconds}ms (걷기 {MarchClock.ElapsedMilliseconds} · 닿는 자리 {ContactClock.ElapsedMilliseconds})");
+            // 사람 결정(2026-12-19): 폭 7m로 진입로를 못 낸 주차장은 없애고 풀밭으로 — 판 · 주차칸 · 선 · 세운 차가 같이 빠진다(그릴 때만 · 시뮬 칸은 그대로).
+            var kept = new List<ParkingLot>();
+            RemovedLots.Clear();
+            foreach (ParkingLot lot in city.ParkingLots)
+            {
+                if (lot.Ramp != null) kept.Add(lot);
+                else RemovedLots.Add(lot.Index);
+            }
+            city.ParkingLots = kept;
+            Debug.Log($"[주차장 진입로] {kept.Count}곳 · 진입로 못 내 없앤 주차장 {RemovedLots.Count}곳({string.Join(",", RemovedLots)}) · {clock.ElapsedMilliseconds}ms");
         }
 
         // ── 막힘 ─────────────────────────────────────────────────
@@ -288,6 +295,8 @@ namespace Bushfire.Render
 
         /// <summary>진입로를 못 정한 주차장의 이유(검사 · 보고용 · 주차장 번호: 통로 끝마다 곧은 길이 어디서 막혔나).</summary>
         public static readonly List<string> RampFailures = new();
+        /// <summary>진입로를 못 내 풀밭으로 바꾼 주차장 번호(그 게임 도시 하나 기준 · 검사 · 보고용).</summary>
+        public static readonly List<int> RemovedLots = new();
 
         private static string BlockCause(RampContext c, ParkingLot lot, Vector2 pm)
         {

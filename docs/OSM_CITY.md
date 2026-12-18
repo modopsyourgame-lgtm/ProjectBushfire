@@ -290,3 +290,6 @@ city-roads 검사의 「빈 땅 우클릭」이 처음에 ✘였다 — v5에서
 2. 진입로는 주차칸 있는 주차장은 통로 끝에서, 칸 없는 작은 판은 판 안 가장 깊은 점에서 시작(통로가 없다).
 3. 연석 끊기 · 보도 색 경사 모양(연석 바깥 0.3m → 차도 안 0.4m)은 지시의 「보도 색 그대로 · 연석 없음」을 이렇게 읽은 것.
 4. **임시값(`SimConfig.asset`)** — `extrudeDoorWidthMeters` **2.4** · `extrudeDoorHeightMeters` **2.7** · `extrudeCanopyDepthMeters` **1** · `extrudeShutterWidthMeters` **4** · `extrudeShutterHeightMeters` **4.5** · `extrudeApronWidthMeters` **4** · `extrudeLongWallMeters` **40** · `extrudeDoorSpacingMeters` **30** · `parkingRampWidthMeters` **7**(전부 지시 값) · 팔레트 `extrudeDoorGlass · extrudeDoorFrame · extrudeShutter · extrudeShutterLine · extrudeApron` · 코드 상수: 진입로 높이 0.17 / 0.125m · 경사 폭 0.3 + 0.4m · 꺾임 벌점 10m · 모퉁이 4.5m · 횡단보도 띄움 0.6m · 입구 막힘 표본 3m.
+
+### 11-5. 못 낸 주차장 6곳 → 풀밭 (2026-12-19 · 사람 결정)
+폭 7m 진입로를 못 낸 주차장 6곳(3 · 28 · 76 · 47 · 66 · 69)은 없애 풀밭으로 바꾼다 — 판 · 주차칸 · 선 · 세운 차가 같이 빠진다(그릴 때 `CityEntrances.EnsureRamps`가 목록에서 뺀다 · 시뮬 칸 · SHA 그대로). 폭 줄이는 예외 없음. 남은 주차장 **81곳**(칸 있는 65 · 작은 판 16) 전부 진입로 보유 — `osm_entrances` 기준을 「전부 있어야 통과」로 되돌렸다(△ 줄 삭제). 에디터 75개 exit 0 · 셀 SHA 4개 main과 같음. 새 빌드는 안 만들었다(WindowsOsmCity5는 못 낸 곳 포함 옛 판).
