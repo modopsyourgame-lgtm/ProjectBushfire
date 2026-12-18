@@ -37,6 +37,18 @@ namespace Bushfire.Sim
         public float[] CurbOuter, RoadEdge, SlopeEnd;
         /// <summary>연석을 끊는 구간(마지막 길 방향 m · LegStart 기준).</summary>
         public float CutFrom, CutTo;
+        /// <summary>
+        /// (2026-12-19 2차) 가로선마다 보도가 시작하는 거리(m · 보도 바깥 가장자리 · 도로 땅) — 그 앞까지 아스팔트, 거기서 차도까지 보도 색 낮춘 경사.
+        /// 보도 · 연석 · 흰 가장자리선은 [보도 시작 최소, CutTo] × 진입로 폭에서 끊는다.
+        /// </summary>
+        public float[] SidewalkFrom;
+        /// <summary>차단봉 — 마지막 길 방향 거리(m · 기둥 가운데) · 기둥이 선 쪽(가로 +1 · −1). 표지판 — 길 방향 · 가로 거리(m · LegStart 기준) · 못 둔 곳이면 SignOk 거짓.</summary>
+        public float BarrierS;
+        public int BarrierSide = 1;
+        public float SignAlong, SignLateral;
+        public bool SignOk;
+        /// <summary>주차 타워 차 입구 진입로면 그 건물 번호(평지 주차장은 −1).</summary>
+        public int TowerId = -1;
     }
 
     /// <summary>

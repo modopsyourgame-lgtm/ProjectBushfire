@@ -14,8 +14,9 @@ namespace Bushfire.Render
     /// </summary>
     public sealed class ParkingLots
     {
-        /// <summary>층 수 — 풀 · 연석 · 아스팔트 · 선 · 진입로 아스팔트 · 진입로 경사(보도 색).</summary>
-        public const int LayerCount = 6;
+        /// <summary>층 수 — 풀 · 연석 · 아스팔트 · 선 · 진입로 아스팔트 · 진입로 경사(보도 색) · 기둥(회색) · 차단봉 빨강 · 차단봉 흰색 · 표지판 파랑 · 표지판 흰 P.</summary>
+        public const int LayerCount = 11;
+        private const int FirstSolidLayer = 6;
         /// <summary>진입로 높이(m · 땅 위) — 보도(0.16)보다 위 · 경사는 차도 아스팔트(0.12)에서 이 높이까지 오른다.</summary>
         public const float RampLift = .17f, RampRoadLift = .125f;
         /// <summary>층 높이(m · 땅 위) — 풀 · 연석 · 아스팔트 · 선(임시 · 땅과 겹쳐 깜빡이지 않을 만큼).</summary>
@@ -42,6 +43,12 @@ namespace Bushfire.Render
         public int Ramps { get; private set; }
         public int Vertices { get; private set; }
         public int DrawnCars { get; private set; }
+        /// <summary>그린 주차 타워 진입로 수 · 차단봉 수 · 표지판 수 · 옥상 주차장(타워 건물 번호 → 옥상 판) · 옥상에 세운 차.</summary>
+        public int TowerRamps { get; private set; }
+        public int Barriers { get; private set; }
+        public int Signs { get; private set; }
+        public readonly Dictionary<int, ParkingLot> RoofLots = new();
+        public int RoofCars { get; private set; }
         /// <summary>검사용 — 층별 메시(풀 · 연석 · 아스팔트 · 선).</summary>
         public Mesh MeshOf(int layer) => meshes[layer];
 
@@ -50,13 +57,16 @@ namespace Bushfire.Render
             CityLayout layout = grid?.City;
             if (ReferenceEquals(layout, city) && Mathf.Approximately(exaggeration, boundExaggeration)) return;
             Release();
-            if (layout == null || layout.ParkingLots.Count == 0 || palette == null) return;
+            if (layout == null || palette == null) return;
+            bool anyTower = false;
+            foreach (BuildingPlan plan in layout.Buildings) anyTower |= plan.Type == BuildingType.ParkingTower;
+            if (layout.ParkingLots.Count == 0 && !anyTower) return;
             city = layout;
             boundExaggeration = exaggeration;
             float cell = config.CellSizeMeters;
             CityEntrances.EnsureRamps(grid, config);
             var builders = new Builder[LayerCount];
-            for (int i = 0; i < LayerCount; i++) builders[i] = new Builder();
+            for (int i = 0; i < LayerCount; i++) builders[i] = new Builder(i >= FirstSolidLayer);
             RoadField roadField = CityStreets.SharedField(layout, cell);
             Stalls = 0;
             Lines = 0;
@@ -64,7 +74,7 @@ namespace Bushfire.Render
             {
                 for (int layer = 0; layer < 3; layer++) March(lot, layer, builders[layer], cell, surfaceAt);
                 AddLines(lot, builders[3], cell, surfaceAt);
-                if (lot.Ramp != null) { AddRamp(lot.Ramp, builders[4], builders[5], roadField, cell, surfaceAt); Ramps++; }
+                if (lot.Ramp != null) { AddRamp(lot.Ramp, builders[4], builders[5], roadField, cell, surfaceAt); AddBarrier(lot.Ramp, builders, cell, config, surfaceAt); Ramps++; }
                 foreach (ParkingStall stall in lot.Stalls)
                 {
                     Stalls++;
@@ -75,9 +85,40 @@ namespace Bushfire.Render
                     cars.Add((new Vector3(stall.Center.x * cell, surfaceAt(stall.Center.x, stall.Center.y) + Lift[2], stall.Center.y * cell), yaw));
                 }
             }
+            // 주차 타워(2026-12-19 2차) — 차 입구 진입로 · 차단봉 · 옥상 주차칸 선 · 세운 차(평지 주차장 규칙)
+            foreach (ParkingRamp ramp in CityEntrances.TowerRampsOf(layout))
+            {
+                AddRamp(ramp, builders[4], builders[5], roadField, cell, surfaceAt);
+                AddBarrier(ramp, builders, cell, config, surfaceAt);
+                TowerRamps++;
+            }
+            RoofCars = 0;
+            for (int id = 0; id < layout.Buildings.Count; id++)
+            {
+                BuildingPlan plan = layout.Buildings[id];
+                if (plan.Type != BuildingType.ParkingTower) continue;
+                var pieces = ParkingTowers.PiecesOf(plan, out Vector2[] ring);
+                if (pieces == null || pieces.Count == 0) continue;
+                float roofY = ParkingTowers.RoofY(pieces, config, surfaceAt);
+                Vector2 opening = layout.TowerRamps.TryGetValue(id, out TowerRamp tr) ? tr.Opening : ring[0];
+                ParkingLot roof = ParkingTowers.RoofLot(id, plan, ring, ParkingTowers.CoreRect(pieces, opening, config), config);
+                if (roof == null) continue;
+                RoofLots[id] = roof;
+                AddLines(roof, builders[3], cell, (x, y) => roofY - Lift[3] + .03f);
+                foreach (ParkingStall stall in roof.Stalls)
+                {
+                    Stalls++;
+                    if (!stall.Car) continue;
+                    Vector2 nose = -stall.Front;
+                    cars.Add((new Vector3(stall.Center.x * cell, roofY + .02f, stall.Center.y * cell), Mathf.Atan2(nose.x, nose.y) * Mathf.Rad2Deg));
+                    RoofCars++;
+                }
+            }
             Lots = layout.ParkingLots.Count;
-            string[] names = { "Parking Grass", "Parking Curb", "Parking Asphalt", "Parking Lines", "Parking Ramp", "Parking Ramp Slope" };
-            Color[] colors = { palette.CityGroundLawnColor, palette.CityCurbColor, palette.CityGroundParkingColor, palette.CityMarkingWhiteColor, palette.CityGroundParkingColor, palette.CitySidewalkColor };
+            string[] names = { "Parking Grass", "Parking Curb", "Parking Asphalt", "Parking Lines", "Parking Ramp", "Parking Ramp Slope",
+                               "Parking Barrier Post", "Parking Barrier Red", "Parking Barrier White", "Parking Sign Blue", "Parking Sign White" };
+            Color[] colors = { palette.CityGroundLawnColor, palette.CityCurbColor, palette.CityGroundParkingColor, palette.CityMarkingWhiteColor, palette.CityGroundParkingColor, palette.CitySidewalkColor,
+                               palette.ParkingBarrierPost, palette.ParkingBarrierRed, palette.ParkingBarrierWhite, palette.ParkingSignBlue, palette.ParkingSignWhite };
             Vertices = 0;
             for (int i = 0; i < LayerCount; i++)
             {
@@ -99,8 +140,9 @@ namespace Bushfire.Render
                 materials[i] = null;
             }
             cars.Clear();
+            RoofLots.Clear();
             city = null;
-            Lots = Stalls = Lines = Vertices = DrawnCars = Ramps = 0;
+            Lots = Stalls = Lines = Vertices = DrawnCars = Ramps = TowerRamps = Barriers = Signs = RoofCars = 0;
         }
 
         /// <summary>판 넷(그림자는 안 드리우고 받는다) · 세운 차(화면 안 · 충분히 큰 것만 · showCars 거짓이면 안 그린다).</summary>
@@ -212,27 +254,87 @@ namespace Bushfire.Render
                 Vector2 a = ramp.Path[0] * cell, b = ramp.Path[1] * cell, d = (b - a).normalized, l = new(-d.y, d.x);
                 asphalt.Quad(V(a - l * hw, RampLift), V(b - l * hw, RampLift), V(b + l * hw, RampLift), V(a + l * hw, RampLift));
             }
-            // 마지막 길 — 가로선마다 연석 바깥까지 아스팔트 · 연석 바깥 → 경사 끝까지 보도 색 경사
+            // 마지막 길 — 가로선마다 보도가 시작하는 곳까지 아스팔트(2026-12-19 2차) · 보도 시작 → 경사 끝(차도 안 0.4m)까지 보도 색 낮춘 경사(0.17 → 0.125m).
+            // 보도 · 연석 · 흰 가장자리선은 같은 구간에서 CityStreets가 끊는다.
             int n = ramp.CurbOuter.Length;
             Vector2 start = ramp.LegStart * cell;
             float from = ramp.Path.Length == 3 ? -hw : 0f;
+            float[] walk = ramp.SidewalkFrom ?? ramp.CurbOuter;
             Vector2 P(int k, float s) => start + ramp.Lateral * (-hw + k * ramp.WidthMeters / (n - 1)) + ramp.Direction * s;
             for (int k = 0; k + 1 < n; k++)
-                asphalt.Quad(V(P(k, from), RampLift), V(P(k, ramp.CurbOuter[k]), RampLift), V(P(k + 1, ramp.CurbOuter[k + 1]), RampLift), V(P(k + 1, from), RampLift));
-            const int steps = 4;
+                asphalt.Quad(V(P(k, from), RampLift), V(P(k, walk[k]), RampLift), V(P(k + 1, walk[k + 1]), RampLift), V(P(k + 1, from), RampLift));
+            const int steps = 8;
             for (int k = 0; k + 1 < n; k++)
                 for (int t = 0; t < steps; t++)
                 {
                     Vector3 Q(int line, int step)
                     {
-                        float s = Mathf.Lerp(ramp.CurbOuter[line], ramp.SlopeEnd[line], step / (float)steps);
-                        Vector2 m = P(line, s);
-                        float d = field.Asphalt(m / cell);
-                        float h = d >= RampCurbOuter ? RampLift : Mathf.Lerp(RampRoadLift, RampLift, Mathf.Clamp01((d - RampSlopeEnd) / (RampCurbOuter - RampSlopeEnd)));
-                        return V(m, h);
+                        float f = step / (float)steps;
+                        Vector2 m = P(line, Mathf.Lerp(walk[line], ramp.SlopeEnd[line], f));
+                        return V(m, Mathf.Lerp(RampLift, RampRoadLift, f));
                     }
                     slope.Quad(Q(k, t), Q(k, t + 1), Q(k + 1, t + 1), Q(k + 1, t));
                 }
+        }
+
+        /// <summary>
+        /// 차단봉 · 표지판(2026-12-19 2차 · 사람 지시) — 진입로마다 하나. 기둥 회색 높이 1m · 폭 0.4m(진입로 한쪽 가장자리 안) · 막대 길이 진입로 폭 − 0.5m ·
+        /// 두께 0.1m · 높이 1m(기둥 위 끝과 같다) · 0.5m마다 빨강 · 흰색 · 내린 채 멈춤. 표지판은 기둥 옆 진입로 밖 — 파란 정사각 판 0.6m(흰 P) · 기둥 2.2m.
+        /// 자리는 <see cref="CityEntrances"/>가 정했다(BarrierS · BarrierSide · SignAlong · SignLateral).
+        /// </summary>
+        private void AddBarrier(ParkingRamp ramp, Builder[] b, float cell, SimConfig config, Func<float, float, float> surfaceAt)
+        {
+            Vector2 o = ramp.LegStart * cell, d = ramp.Direction, l = ramp.Lateral;
+            float hw = ramp.WidthMeters * .5f, side = ramp.BarrierSide, postH = config.ParkingBarrierPostHeightMeters, postW = config.ParkingBarrierPostWidthMeters * .5f;
+            float thick = config.ParkingBarrierBoomThicknessMeters, stripe = config.ParkingBarrierStripeMeters;
+            Vector2 postAt = o + d * ramp.BarrierS + l * (side * (hw - postW));
+            float ground = surfaceAt(postAt.x / cell, postAt.y / cell) + RampLift;
+            Box(b[6], postAt, d, postW, postW, ground, ground + postH);
+            // 막대 — 기둥 안쪽 면에서 진입로 쪽으로
+            float length = ramp.WidthMeters - .5f, startL = side * (hw - 2f * postW);
+            int pieces = Mathf.CeilToInt(length / stripe - 1e-3f);
+            for (int k = 0; k < pieces; k++)
+            {
+                float a = k * stripe, e = Mathf.Min(length, a + stripe);
+                Vector2 c = o + d * ramp.BarrierS + l * (startL - side * (a + e) * .5f);
+                Box(b[k % 2 == 0 ? 7 : 8], c, l, (e - a) * .5f, thick * .5f, ground + postH - thick, ground + postH);
+            }
+            Barriers++;
+            if (!ramp.SignOk) return;
+            // 표지판 — 기둥(회색 · 0.08m) + 파란 판(차도 쪽 면에 흰 P)
+            float size = config.ParkingSignSizeMeters, poleH = config.ParkingSignPoleMeters;
+            Vector2 signAt = o + d * ramp.SignAlong + l * ramp.SignLateral;
+            float g0 = surfaceAt(signAt.x / cell, signAt.y / cell) + .02f;
+            Box(b[6], signAt, d, .04f, .04f, g0, g0 + poleH - .02f);
+            Vector2 plate = signAt + d * .06f;
+            Box(b[9], plate, l, size * .5f, .02f, g0 + poleH - size, g0 + poleH);
+            // 흰 P — 판 앞면(차도 쪽 · +d) 위 · 판 기준 가로(+l = 차도에서 볼 때 오른쪽) · 세로
+            Vector2 face = plate + d * .025f;
+            float cy = g0 + poleH - size * .5f, k1 = size / .6f;
+            void Bar(float x0, float x1, float y0, float y1)
+            {
+                Vector2 p0 = face + l * (x0 * k1), p1 = face + l * (x1 * k1);
+                b[10].Face(new Vector3(p0.x, cy + y0 * k1, p0.y), new Vector3(p1.x, cy + y0 * k1, p1.y), new Vector3(p1.x, cy + y1 * k1, p1.y), new Vector3(p0.x, cy + y1 * k1, p0.y), new Vector3(d.x, 0f, d.y));
+            }
+            Bar(-.15f, -.07f, -.22f, .22f);   // 세로 줄
+            Bar(-.07f, .12f, .14f, .22f);     // 위 가로
+            Bar(-.07f, .12f, -.02f, .06f);    // 가운데 가로
+            Bar(.12f, .20f, -.02f, .22f);     // 오른쪽 세로(고리)
+            Signs++;
+        }
+
+        /// <summary>직육면체(바닥 없음) — 가운데(m) · 한 축(단위 · 격자 평면) · 그 축 반길이 · 다른 축 반길이 · 높이 y0~y1(지형 m).</summary>
+        private static void Box(Builder b, Vector2 centerM, Vector2 axis, float half, float halfOther, float y0, float y1)
+        {
+            Vector2 other = new(-axis.y, axis.x);
+            Vector2 c00 = centerM - axis * half - other * halfOther, c10 = centerM + axis * half - other * halfOther, c11 = centerM + axis * half + other * halfOther, c01 = centerM - axis * half + other * halfOther;
+            Vector3 V(Vector2 p, float y) => new(p.x, y, p.y);
+            Vector3 N(Vector2 n) => new(n.x, 0f, n.y);
+            b.Face(V(c00, y0), V(c10, y0), V(c10, y1), V(c00, y1), N(-other));
+            b.Face(V(c10, y0), V(c11, y0), V(c11, y1), V(c10, y1), N(axis));
+            b.Face(V(c11, y0), V(c01, y0), V(c01, y1), V(c11, y1), N(other));
+            b.Face(V(c01, y0), V(c00, y0), V(c00, y1), V(c01, y1), N(-axis));
+            b.Face(V(c00, y1), V(c10, y1), V(c11, y1), V(c01, y1), Vector3.up);
         }
 
         private const float RampCurbOuter = CityEntrances.RampCurbOuter, RampSlopeEnd = CityEntrances.RampSlopeEnd;
@@ -241,6 +343,21 @@ namespace Bushfire.Render
         {
             private readonly List<Vector3> vertices = new();
             private readonly List<int> triangles = new();
+            private readonly bool solid;
+            /// <summary>solid = 옆면이 있는 층(차단봉 · 표지판) — 법선을 면마다 다시 계산한다(평평한 판 층은 위 법선 하나).</summary>
+            public Builder(bool solid = false) { this.solid = solid; }
+
+            /// <summary>네모 하나 — 바깥(outward) 쪽이 앞면이 되게 감는다.</summary>
+            public void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward)
+            {
+                if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) < 0f) { (b, d) = (d, b); }
+                int i = vertices.Count;
+                vertices.Add(a); vertices.Add(b); vertices.Add(c);
+                triangles.Add(i); triangles.Add(i + 1); triangles.Add(i + 2);
+                i = vertices.Count;
+                vertices.Add(a); vertices.Add(c); vertices.Add(d);
+                triangles.Add(i); triangles.Add(i + 1); triangles.Add(i + 2);
+            }
 
             public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
             {
@@ -264,10 +381,14 @@ namespace Bushfire.Render
             {
                 var mesh = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
                 mesh.SetVertices(vertices);
-                var normals = new Vector3[vertices.Count];
-                for (int i = 0; i < normals.Length; i++) normals[i] = Vector3.up;
-                mesh.SetNormals(normals);
                 mesh.SetTriangles(triangles, 0);
+                if (solid) mesh.RecalculateNormals();
+                else
+                {
+                    var normals = new Vector3[vertices.Count];
+                    for (int i = 0; i < normals.Length; i++) normals[i] = Vector3.up;
+                    mesh.SetNormals(normals);
+                }
                 mesh.RecalculateBounds();
                 mesh.UploadMeshData(true);
                 return mesh;

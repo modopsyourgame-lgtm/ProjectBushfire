@@ -56,6 +56,7 @@ namespace Bushfire.EditorTools
             {
                 Building b = fires.All[id];
                 BuildingPlan plan = city.Buildings[id];
+                if (plan.Style == ExtrudeStyle.ParkingTower) continue;   // 타워는 차 입구 · 진입로(Probe OSM Parking Ramps가 본다)
                 styleBuildings[(int)plan.Style]++;
                 IReadOnlyList<BuildingDoor> doors = meshes.DoorsOf(id);
                 if (doors.Count == 0) { if (noDoor.Count < 8) noDoor.Add($"#{id}({plan.Style})"); continue; }
@@ -160,7 +161,7 @@ namespace Bushfire.EditorTools
                             }
                         }
                 }
-                if (stallHit) onStall++;
+                if (stallHit) { onStall++; detail.Add($"주차칸 위 진입로 — 주차장 {lot.Index} · 길 {r.Path.Length - 1}개 · 시작 ({r.Path[0].x:F2},{r.Path[0].y:F2}) · 차도점 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1}) · 방향 ({r.Direction.x:F2},{r.Direction.y:F2}) · 축 ({lot.Axis.x:F2},{lot.Axis.y:F2})"); }
                 if (carHit) onCar++;
                 if (otherHit) onOther++;
                 // 교차로 · 횡단보도 — 차도에 닿는 점이 교차로 가운데에서 떨어진 거리 · 진입로 아래(연석~경사) 구간이 횡단보도 면적과 겹치나

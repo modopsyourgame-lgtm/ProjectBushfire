@@ -62,15 +62,37 @@ namespace Bushfire.Render
             public Dictionary<int, List<Vector2[]>> Crosswalks;
             public int GridWidth;
             public List<ParkingLot>[] LotsInCell;
+            public SimConfig Config;
+            /// <summary>건물 보행로 위인가(생성기 v7 · 점 · margin m).</summary>
+            public Func<Vector2, float, bool> OnWalkway;
+            /// <summary>외곽선 건물의 바닥 조각(건물 번호 → 조각들) — 표지판 자리는 칸이 아니라 실제 외곽선으로 본다.</summary>
+            public readonly Dictionary<int, List<Vector2[]>> Pieces = new();
+            /// <summary>이 주차장에서 차도에 닿았지만 버린 자리의 이유(직각 · 휘어짐 · 교차로 · 횡단보도) — 못 낸 주차장 보고용.</summary>
+            public readonly Dictionary<string, int> Reasons = new();
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, List<ParkingRamp>> TowerRampTable = new();
+
+        /// <summary>주차 타워 차 입구 진입로(그리기용 · <see cref="EnsureRamps"/>가 만든다).</summary>
+        public static List<ParkingRamp> TowerRampsOf(CityLayout city) => city != null && TowerRampTable.TryGetValue(city, out List<ParkingRamp> list) ? list : new List<ParkingRamp>();
+
+        /// <summary>도시의 모든 진입로 — 평지 주차장 + 주차 타워(연석 · 보도 · 흰 선 끊기 · 나무 비키기 · 차단봉이 같이 쓴다).</summary>
+        public static IEnumerable<ParkingRamp> AllRamps(CityLayout city)
+        {
+            if (city == null) yield break;
+            foreach (ParkingLot lot in city.ParkingLots) if (lot.Ramp != null) yield return lot.Ramp;
+            foreach (ParkingRamp r in TowerRampsOf(city)) yield return r;
         }
 
         /// <summary>도시의 주차장마다 진입로를 정하고 판의 풀 띠 · 연석을 연다. 한 번만(<see cref="CityLayout.RampsPlaced"/>) · 그리기 전용이라 시뮬은 안 건드린다.</summary>
         public static void EnsureRamps(FireGrid grid, SimConfig config)
         {
             CityLayout city = grid?.City;
-            if (city == null || city.RampsPlaced || city.ParkingLots.Count == 0) return;
+            if (city != null && city.GeneratorVersion >= 7) CityWalkways.Drawn(grid, config, (x, y) => 0f);   // 보행로 캐시 먼저(풀 · 나무 · 진입로가 보행로를 비키게 · 그리기 차례와 무관하게)
+            if (city == null || city.RampsPlaced || city.ParkingLots.Count == 0 && (city.TowerRamps == null || city.TowerRamps.Count == 0)) return;
             city.RampsPlaced = true;
             RampFailures.Clear();
+            ContactClock.Reset(); MarchClock.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             float cell = config.CellSizeMeters;
             var ctx = new RampContext
@@ -79,6 +101,8 @@ namespace Bushfire.Render
                 Field = CityStreets.SharedField(city, cell), Occ = OccupancyOf(city), Junctions = JunctionCentersMeters(city, cell),
                 JunctionClear = JunctionClearMeters(config), Crosswalks = IndexQuads(CityStreets.CrosswalkAreasOf(city, cell), city.Width, cell), GridWidth = city.Width,
                 LotsInCell = new List<ParkingLot>[city.Width * city.Height],
+                Config = config,
+                OnWalkway = CityWalkways.OnAnyTester(city, cell),
             };
             foreach (ParkingLot lot in city.ParkingLots)
             {
@@ -91,8 +115,29 @@ namespace Bushfire.Render
             {
                 lot.Ramp = null;
                 lot.Ramp = PlanRamp(ctx, lot, config);
-                if (lot.Ramp != null) OpenBand(lot, lot.Ramp, ctx);
+                if (lot.Ramp != null) { OpenBand(lot, lot.Ramp, ctx); PlaceBarrier(ctx, lot.Ramp, lot); }
             }
+            // 주차 타워 차 입구 진입로(생성기 v7이 자리를 정했다 — 벽 법선 · 곧은 길 · 직각 · 교차로 15m)
+            var towerRamps = new List<ParkingRamp>();
+            if (city.TowerRamps != null)
+            {
+                var ids = new List<int>(city.TowerRamps.Keys);
+                ids.Sort();
+                foreach (int id in ids)
+                {
+                    TowerRamp tr = city.TowerRamps[id];
+                    Vector2 start = tr.Opening + tr.Normal * (.05f / cell);
+                    var ramp = new ParkingRamp
+                    {
+                        WidthMeters = config.ParkingRampWidthMeters, Direction = tr.Normal, Lateral = new Vector2(-tr.Normal.y, tr.Normal.x),
+                        Path = new[] { start, tr.RoadPoint }, LegStart = start, RoadPoint = tr.RoadPoint, AisleEnd = tr.Opening, LengthMeters = tr.LengthMeters, TowerId = id,
+                    };
+                    FillLines(ctx, ramp);
+                    PlaceBarrier(ctx, ramp, null);
+                    towerRamps.Add(ramp);
+                }
+            }
+            TowerRampTable.AddOrUpdate(city, towerRamps);
             // 사람 결정(2026-12-19): 폭 7m로 진입로를 못 낸 주차장은 없애고 풀밭으로 — 판 · 주차칸 · 선 · 세운 차가 같이 빠진다(그릴 때만 · 시뮬 칸은 그대로).
             var kept = new List<ParkingLot>();
             RemovedLots.Clear();
@@ -102,7 +147,7 @@ namespace Bushfire.Render
                 else RemovedLots.Add(lot.Index);
             }
             city.ParkingLots = kept;
-            Debug.Log($"[주차장 진입로] {kept.Count}곳 · 진입로 못 내 없앤 주차장 {RemovedLots.Count}곳({string.Join(",", RemovedLots)}) · {clock.ElapsedMilliseconds}ms");
+            Debug.Log($"[주차장 진입로] {kept.Count}곳 · 진입로 못 내 없앤 주차장 {RemovedLots.Count}곳({string.Join(",", RemovedLots)}) · 주차 타워 진입로 {towerRamps.Count} · {clock.ElapsedMilliseconds}ms(닿는 자리 판정 {ContactClock.ElapsedMilliseconds} · 걷기 {MarchClock.ElapsedMilliseconds}ms)");
         }
 
         // ── 막힘 ─────────────────────────────────────────────────
@@ -124,6 +169,33 @@ namespace Bushfire.Render
         }
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ParkingLot, float[]> StallBounds = new();
+        /// <summary>
+        /// 진입로 줄 한 토막(가운데 m · 가로 단위 · 길 방향 반길이 · 반폭)이 이 주차장의 주차칸(0.1m 줄인 사각형)과 겹치나 — 두 사각형 분리축(2026-12-19 2차 ·
+        /// 표본 점으로는 비스듬한 진입로가 칸 모서리를 스칠 때 빠졌다).
+        /// </summary>
+        private static bool StripHitsStall(ParkingLot lot, Vector2 centerM, Vector2 lat, float halfAlong, float halfWidth, float cell)
+        {
+            if (lot == null || lot.Stalls.Count == 0) return false;
+            if (!StallBounds.TryGetValue(lot, out _)) InOwnStall(lot, centerM, cell, 0f);   // 경계 상자 만들기
+            StallBounds.TryGetValue(lot, out float[] box);
+            float reach = halfAlong + halfWidth;
+            if (centerM.x + reach < box[0] || centerM.y + reach < box[1] || centerM.x - reach > box[2] || centerM.y - reach > box[3]) return false;
+            Vector2 dir = new(lat.y, -lat.x);
+            float sd = ParkingLot.StallDepth * .5f - .1f, sw = ParkingLot.StallWidth * .5f - .1f;
+            foreach (ParkingStall s in lot.Stalls)
+            {
+                Vector2 c = s.Center * cell, f = s.Front, side = new(-f.y, f.x), d = c - centerM;
+                if ((d.sqrMagnitude) > (reach + sd + sw) * (reach + sd + sw)) continue;
+                bool Separated(Vector2 axis)
+                {
+                    float ra = halfAlong * Mathf.Abs(Vector2.Dot(dir, axis)) + halfWidth * Mathf.Abs(Vector2.Dot(lat, axis));
+                    float rb = sd * Mathf.Abs(Vector2.Dot(f, axis)) + sw * Mathf.Abs(Vector2.Dot(side, axis));
+                    return Mathf.Abs(Vector2.Dot(d, axis)) > ra + rb;
+                }
+                if (!Separated(dir) && !Separated(lat) && !Separated(f) && !Separated(side)) return true;
+            }
+            return false;
+        }
 
         private static bool InOwnStall(ParkingLot lot, Vector2 pm, float cell, float shrink)
         {
@@ -154,16 +226,17 @@ namespace Bushfire.Render
             int ix = Mathf.FloorToInt(g.x), iy = Mathf.FloorToInt(g.y);
             if (ix < 0 || iy < 0 || ix >= c.City.Width || iy >= c.City.Height) return true;
             if (c.Occ[iy * c.City.Width + ix] >= 0 || c.Grid.IsWater(ix, iy)) return true;
-            return OtherLotAt(c, lot, g) || InOwnStall(lot, pm, c.Cell, StallShrinkMeters);
+            if (OtherLotAt(c, lot, g) || InOwnStall(lot, pm, c.Cell, StallShrinkMeters)) return true;
+            return c.OnWalkway(g, .2f);   // 건물 보행로(2026-12-19 2차)
         }
 
-        /// <summary>꺾는 각(도 · 통로 방향에서 · 먼저 직각, 그다음 비스듬히).</summary>
-        private static readonly float[] TurnAngles = { 90f, -90f, 60f, -60f, 45f, -45f, 30f, -30f };
         private static readonly float[] LateralSamples = { -1f, -.5f, 0f, .5f, 1f };
 
         private static bool StripBlocked(RampContext c, ParkingLot lot, Vector2 centerM, Vector2 lat)
         {
             foreach (float k in LateralSamples) if (RampBlocked(c, lot, centerM + lat * (k * c.HalfWidth))) return true;
+            // 주차칸은 걸음(0.5m) 토막 사각형으로(2026-12-19 2차 — 1.75m 간격 표본 사이로 칸 모서리가 빠져나갔다)
+            if (StripHitsStall(lot, centerM, lat, .26f, c.HalfWidth, c.Cell)) return true;
             return false;
         }
 
@@ -229,7 +302,7 @@ namespace Bushfire.Render
         }
 
         private static readonly System.Diagnostics.Stopwatch ContactClock = new(), MarchClock = new(), FillClock = new(), BandClock = new();
-        private static bool JunctionOk(RampContext c, Vector2 pm, Vector2 dir, Vector2 lat) { ContactClock.Start(); bool r = JunctionOk2(c, pm, dir, lat); ContactClock.Stop(); return r; }
+        private static bool JunctionOk(RampContext c, Vector2 pm, Vector2 dir, Vector2 lat) => JunctionOk2(c, pm, dir, lat);
         private static bool JunctionOk2(RampContext c, Vector2 pm, Vector2 dir, Vector2 lat) => ContactOk(c.Field, c.Crosswalks, c.GridWidth, pm, dir, lat, c.HalfWidth, c.Cell);
 
         /// <summary>start에서 dir로 걸어 차도 아스팔트 가장자리에 닿는 거리(m) — 도중에 막히거나 100m 안에 못 닿거나 닿는 점이 교차로 가까이면 −1.</summary>
@@ -245,19 +318,57 @@ namespace Bushfire.Render
             return false;
         }
 
+        /// <summary>가로 표본 중 하나라도 도로 땅(보도 · 연석 · 차도) 위인가 — 앞 길 · 모퉁이는 보도를 따라 달리면 안 된다.</summary>
+        private static bool LateralOnRoadLand(RampContext c, Vector2 p, Vector2 lat)
+        {
+            foreach (float k in LateralSamples) if (RoadGeometry.OnRoadLand(c.Field, (p + lat * (k * c.HalfWidth)) / c.Cell)) return true;
+            return false;
+        }
+
         private static float MarchInner(RampContext c, ParkingLot lot, Vector2 start, Vector2 dir, Vector2 lat, float from, float maxS)
         {
             for (float s = from; s <= maxS; s += .5f)
             {
                 Vector2 p = start + dir * s;
                 if (StripBlocked(c, lot, p, lat)) return -1f;
-                if (s < 0f && LateralOnRoad(c, p, lat)) return -1f;   // 모퉁이 정사각형이 차도에 걸치면 안 된다
+                if (s < 0f && LateralOnRoadLand(c, p, lat)) return -1f;   // 모퉁이 정사각형이 보도 · 차도에 걸치면 안 된다(2026-12-19 2차 — 보도 위 꺾임 금지)
                 float centerD = c.Field.Asphalt(p / c.Cell);
                 // 가운데보다 한참 먼저 가장자리가 다른 차도에 들어가면(비스듬한 길을 가로지름) 못 쓴다 — 닿는 자리 둘레(반폭 × 2.2)만 허용
                 if (centerD > c.HalfWidth * 2.2f && LateralOnRoad(c, p, lat)) return -1f;
-                if (centerD <= 0f) return JunctionOk(c, p, dir, lat) ? s : -1f;
+                if (centerD <= 0f) return ContactAllOk(c, p, dir, lat) ? s : -1f;
             }
             return -1f;
+        }
+
+        /// <summary>
+        /// 차도에 닿는 자리(2026-12-19 2차 · 사람 지시) — 도로 곧은 구간에 직각(90 ± 5°) · 휘어진 구간 · 교차로에서 15m 밖(<see cref="RampRules.Check"/>) ·
+        /// 횡단보도 · 정지선과 안 겹침(<see cref="ContactOk"/>). 버린 이유는 <see cref="RampContext.Reasons"/>에 센다.
+        /// </summary>
+        private static bool ContactAllOk(RampContext c, Vector2 pm, Vector2 dir, Vector2 lat)
+        {
+            ContactClock.Start();
+            RampRules.Contact contact = RampRules.Check(c.Field, pm / c.Cell, dir, c.HalfWidth, c.Config);
+            ContactClock.Stop();
+            string reason = !contact.Ok ? (contact.AngleOffDegrees > c.Config.ParkingRampAngleDegrees ? "직각 아님" : contact.CurveDegrees > c.Config.ParkingRampAngleDegrees ? "휘어진 구간" : "교차로 15m 안")
+                          : !JunctionOk(c, pm, dir, lat) ? "횡단보도 · 모퉁이" : null;
+            if (reason == null) return true;
+            c.Reasons[reason] = c.Reasons.TryGetValue(reason, out int n) ? n + 1 : 1;
+            return false;
+        }
+
+        /// <summary>한 번 꺾인 길의 마지막 방향 후보 — 통로에 직각인 두 방향 + 모퉁이에서 가장 가까운 차도의 법선(차도 쪽).</summary>
+        private static List<Vector2> TurnDirections(RampContext c, Vector2 cornerM, Vector2 dir)
+        {
+            var list = new List<Vector2> { new(-dir.y, dir.x), new(dir.y, -dir.x) };
+            if (c.Field.Nearest(cornerM / c.Cell, out _, out _, out _, out Vector2 roadDir, out _))
+            {
+                Vector2 n = new(-roadDir.y, roadDir.x);
+                if (c.Field.Asphalt((cornerM + n) / c.Cell) > c.Field.Asphalt(cornerM / c.Cell)) n = -n;   // 차도 쪽
+                bool same = false;
+                foreach (Vector2 d in list) same |= Vector2.Dot(n, d) > .999f;
+                if (!same && Vector2.Dot(n, dir) < .999f) list.Add(n);
+            }
+            return list;
         }
 
         // ── 통로 · 후보 ──────────────────────────────────────────
@@ -327,6 +438,7 @@ namespace Bushfire.Render
             float cell = c.Cell, hw = c.HalfWidth;
             Vector2 u = lot.Axis, v = new(-u.y, u.x);
             var aisles = AislesOrCenter(lot, cell);
+            c.Reasons.Clear();
             float bestScore = float.MaxValue;
             Vector2 bestStart = default, bestDir = default, bestCorner = default, bestEnd = default;
             bool bestL = false;
@@ -342,26 +454,26 @@ namespace Bushfire.Render
                     bestScore = s; bestStart = start; bestDir = dir; bestL = false; bestEnd = start + dir * s;
                     bestAisleEnd = u * (sign > 0 ? u1 : u0) + v * vv;
                 }
-            // 한 번 꺾인 길 — 곧은 길이 없을 때(또는 곧은 길보다 확실히 짧을 때만 뒤집는다 · 꺾임 벌점 10m)
+            // 한 번 꺾인 길 — 곧은 길이 없을 때(또는 곧은 길보다 확실히 짧을 때만 뒤집는다 · 꺾임 벌점 10m). 마지막 길은 차도와 직각(2026-12-19 2차 · 사람 지시).
             foreach (var (vv, u0, u1) in aisles)
                 foreach (int sign in new[] { 1, -1 })
                 {
                     Vector2 dir = u * sign, lat = new(-dir.y, dir.x);
                     Vector2 start = u * (sign > 0 ? u1 - 1f : u0 + 1f) + v * vv;
                     if (StripBlocked(c, lot, start, lat)) continue;
-                    for (float s1 = 2f; s1 <= 40f && s1 + 10f < bestScore; s1 += 2f)
+                    for (float s1 = 0f; s1 <= 40f && s1 + 10f < bestScore; s1 += 1f)
                     {
-                        if (StripBlocked(c, lot, start + dir * s1, lat)) break;
+                        if (s1 > 0f && (StripBlocked(c, lot, start + dir * s1, lat) || LateralOnRoadLand(c, start + dir * s1, lat))) break;
                         Vector2 corner = start + dir * s1;
-                        foreach (float angle in TurnAngles)
+                        foreach (Vector2 dir2 in TurnDirections(c, corner, dir))
                         {
-                            float rad = angle * Mathf.Deg2Rad;
-                            Vector2 dir2 = new(dir.x * Mathf.Cos(rad) - dir.y * Mathf.Sin(rad), dir.x * Mathf.Sin(rad) + dir.y * Mathf.Cos(rad)), lat2 = new(-dir2.y, dir2.x);
+                            Vector2 lat2 = new(-dir2.y, dir2.x);
                             float s2 = MarchToRoad(c, lot, corner, dir2, lat2, -hw, Mathf.Min(70f, bestScore - s1 - 10f));
                             if (s2 < 0f) continue;
-                            float score = s1 + s2 + 10f;
+                            float score = s1 + s2 + (s1 > 0f ? 10f : 0f);
                             if (score >= bestScore) continue;
-                            bestScore = score; bestStart = start; bestDir = dir2; bestCorner = corner; bestL = true; bestEnd = corner + dir2 * s2;
+                            // 통로 끝에서 바로 옆으로 나가는 길(s1 = 0)은 곧은 길 하나 — 길이 0인 앞 길을 안 만든다
+                            bestScore = score; bestStart = s1 > 0f ? start : corner; bestDir = dir2; bestCorner = corner; bestL = s1 > 0f; bestEnd = corner + dir2 * s2;
                             bestAisleEnd = u * (sign > 0 ? u1 : u0) + v * vv;
                         }
                     }
@@ -375,7 +487,8 @@ namespace Bushfire.Render
                         Vector2 dir = u * sign, lat = new(-dir.y, dir.x);
                         why.Add(WhyNot(c, lot, u * (sign > 0 ? u1 - 1f : u0 + 1f) + v * vv, dir, lat));
                     }
-                RampFailures.Add($"주차장 {lot.Index} · 주차칸 {lot.Stalls.Count} · 통로 끝 곧은 길: {string.Join(" / ", why)}");
+                RampFailures.Add($"주차장 {lot.Index} · 주차칸 {lot.Stalls.Count} · 통로 끝 곧은 길: {string.Join(" / ", why)}" +
+                                 (c.Reasons.Count > 0 ? " · 차도에 닿았지만 버린 자리: " + string.Join(" · ", System.Linq.Enumerable.Select(c.Reasons, e => $"{e.Key} {e.Value}")) : ""));
                 return null;
             }
             var ramp = new ParkingRamp
@@ -406,13 +519,15 @@ namespace Bushfire.Render
             float centerEdge = (ramp.RoadPoint * c.Cell - start).magnitude;
             ramp.CutFrom = float.MaxValue;
             ramp.CutTo = float.MinValue;
+            ramp.SidewalkFrom = new float[n];
             for (int k = 0; k < n; k++)
             {
                 Vector2 origin = start + ramp.Lateral * (-c.HalfWidth + k * ramp.WidthMeters / (n - 1));
-                float a = float.NaN, b = float.NaN, e = float.NaN;
+                float a = float.NaN, b = float.NaN, e = float.NaN, w = float.NaN;
                 for (float s = from; s <= 120f; s += .05f)
                 {
-                    float d = c.Field.Asphalt((origin + ramp.Direction * s) / c.Cell);
+                    c.Field.Sample((origin + ramp.Direction * s) / c.Cell, out float d, out float outer);
+                    if (float.IsNaN(w) && (outer <= 0f || d <= RampCurbOuter)) w = s;
                     if (float.IsNaN(a) && d <= RampCurbOuter) a = s;
                     if (float.IsNaN(b) && d <= 0f) b = s;
                     if (d <= RampSlopeEnd) { e = s; break; }
@@ -420,12 +535,104 @@ namespace Bushfire.Render
                 if (float.IsNaN(a)) a = centerEdge - RampCurbOuter;
                 if (float.IsNaN(b)) b = centerEdge;
                 if (float.IsNaN(e)) e = centerEdge + .4f;
-                ramp.CurbOuter[k] = a; ramp.RoadEdge[k] = b; ramp.SlopeEnd[k] = e;
-                ramp.CutFrom = Mathf.Min(ramp.CutFrom, a);
+                if (float.IsNaN(w)) w = a;
+                ramp.CurbOuter[k] = a; ramp.RoadEdge[k] = b; ramp.SlopeEnd[k] = e; ramp.SidewalkFrom[k] = w;
+                ramp.CutFrom = Mathf.Min(ramp.CutFrom, w);
                 ramp.CutTo = Mathf.Max(ramp.CutTo, b);
             }
-            ramp.CutFrom -= .3f;
+            ramp.CutFrom -= .05f;   // 보도 시작부터(2026-12-19 2차 — 전에는 연석 0.3m 앞부터라 보도가 진입로 위에 남았다)
             ramp.CutTo += .3f;
+        }
+
+        // ── 차단봉 · 표지판(2026-12-19 2차 · 사람 지시) ───────────────
+
+        private static bool InsideLot(ParkingLot lot, Vector2 g)
+        {
+            Vector2 s = (g - lot.Origin) / lot.StepGrid;
+            int i = Mathf.FloorToInt(s.x), j = Mathf.FloorToInt(s.y);
+            return i >= 0 && j >= 0 && i < lot.Width && j < lot.Height && lot.Distance[j * lot.Width + i] > 0f;
+        }
+
+        /// <summary>점(격자)이 건물 위인가 — 외곽선 건물(돌출 · 타워)은 바닥 조각으로, 모델 건물은 칸으로.</summary>
+        private static bool BuildingAt(RampContext c, Vector2 g)
+        {
+            int ix = Mathf.FloorToInt(g.x), iy = Mathf.FloorToInt(g.y);
+            int id = c.Occ[iy * c.City.Width + ix];
+            if (id < 0) return false;
+            BuildingPlan plan = c.City.Buildings[id];
+            if (plan.Outline == null) return true;
+            if (!c.Pieces.TryGetValue(id, out List<Vector2[]> pieces))
+            {
+                pieces = new List<Vector2[]>();
+                var list = ExtrudeGeometry.Pieces(plan, plan.AllParts(), out _);
+                if (list != null) foreach (var (piece, _) in list) pieces.Add(piece);
+                c.Pieces[id] = pieces;
+            }
+            if (pieces.Count == 0) return true;
+            foreach (Vector2[] piece in pieces) if (ExtrudeGeometry.Inside(piece, g)) return true;
+            return false;
+        }
+
+        /// <summary>표지판 자리(m)가 비었나 — 보도 · 차도(도로 땅 · 0.4m 여유) · 건물 · 물 · 주차칸 · 다른 주차장 · 다른 진입로 · 보행로가 아니다.</summary>
+        private static bool SignFree(RampContext c, ParkingLot lot, ParkingRamp self, Vector2 pm)
+        {
+            foreach (Vector2 o in new[] { Vector2.zero, new Vector2(.4f, 0f), new Vector2(-.4f, 0f), new Vector2(0f, .4f), new Vector2(0f, -.4f) })
+            {
+                Vector2 g = (pm + o) / c.Cell;
+                int ix = Mathf.FloorToInt(g.x), iy = Mathf.FloorToInt(g.y);
+                if (ix < 0 || iy < 0 || ix >= c.City.Width || iy >= c.City.Height) return false;
+                if (RoadGeometry.OnRoadLand(c.Field, g)) return false;
+                if (BuildingAt(c, g) || c.Grid.IsWater(ix, iy)) return false;
+                if (OtherLotAt(c, lot, g)) return false;
+                if (lot != null && InOwnStall(lot, pm + o, c.Cell, -.3f)) return false;
+                if (c.OnWalkway(g, .1f)) return false;
+                foreach (ParkingLot other in c.City.ParkingLots)
+                    if (other.Ramp != null && !ReferenceEquals(other.Ramp, self) && RampContains(other.Ramp, g, c.Cell, .2f)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 진입로마다 차단봉 하나 — 주차장 경계(마지막 길 가운데 선이 주차장 판을 나가는 자리 · 타워는 입구 밖 1m)에서 0.6m 안쪽, 보도 시작에서 0.6m 넘게 떨어진 자리.
+        /// 기둥은 진입로 한쪽 가장자리 · 표지판은 기둥 옆 진입로 밖(보도 쪽부터 · 안 되면 반대편)에.
+        /// </summary>
+        private static void PlaceBarrier(RampContext c, ParkingRamp ramp, ParkingLot lot)
+        {
+            float cell = c.Cell, hw = ramp.WidthMeters * .5f, inset = c.Config.ParkingBarrierInsetMeters, gap = c.Config.ParkingSignGapMeters;
+            Vector2 o = ramp.LegStart * cell;
+            float sidewalk = float.MaxValue;
+            foreach (float w in ramp.SidewalkFrom) sidewalk = Mathf.Min(sidewalk, w);
+            // 차단봉이 설 수 있는 가장 안쪽 — 꺾인 길은 모퉁이 정사각형 안까지, 곧은 주차장 길은 통로 안 3m까지, 타워는 입구 밖 0.3m
+            float from = ramp.Path.Length == 3 ? -hw + .3f : lot != null ? -3f : .3f;
+            float s;
+            if (lot != null)
+            {
+                s = Mathf.Max(from, 0f);
+                for (float q = s; q <= sidewalk; q += .25f)
+                {
+                    s = q;
+                    if (!InsideLot(lot, (o + ramp.Direction * q) / cell)) break;
+                }
+                s -= inset;
+            }
+            else s = 1f;
+            s = Mathf.Max(from, Mathf.Min(s, sidewalk - inset - .2f));
+            ramp.BarrierS = s;
+            ramp.SignOk = false;
+            foreach (float lateralGap in new[] { gap, 2f * gap })
+            foreach (int side in new[] { 1, -1 })
+                foreach (float along in new[] { s + inset, s, s - inset, s - 2f * inset, s - 3f * inset })
+                {
+                    if (along > sidewalk - gap || along < from) continue;
+                    float lateral = side * (hw + lateralGap);
+                    if (!SignFree(c, lot, ramp, o + ramp.Direction * along + ramp.Lateral * lateral)) continue;
+                    ramp.BarrierSide = side;
+                    ramp.SignAlong = along;
+                    ramp.SignLateral = lateral;
+                    ramp.SignOk = true;
+                    return;
+                }
+            ramp.BarrierSide = 1;
         }
 
         /// <summary>진입로 점(격자)이 진입로 안인가 — 길마다 길 방향 구간 · 가로 ±(반폭 + margin). 마지막 길은 경사 끝까지(꺾인 길이면 모퉁이 정사각형까지 되짚는다).</summary>
@@ -451,10 +658,8 @@ namespace Bushfire.Render
         /// <summary>점(격자)이 어느 진입로 안인가 — 길가 나무 · 소품이 진입로를 피하게.</summary>
         public static bool OnAnyRamp(CityLayout city, Vector2 gridPoint, float cell, float margin)
         {
-            foreach (ParkingLot lot in city.ParkingLots)
+            foreach (ParkingRamp r in AllRamps(city))
             {
-                ParkingRamp r = lot.Ramp;
-                if (r == null) continue;
                 if ((gridPoint - r.RoadPoint).sqrMagnitude > 90f * 90f / (cell * cell) && (gridPoint - r.Path[0]).sqrMagnitude > 90f * 90f / (cell * cell)) continue;
                 if (RampContains(r, gridPoint, cell, margin)) return true;
             }

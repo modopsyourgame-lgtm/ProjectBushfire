@@ -386,6 +386,24 @@ namespace Bushfire.Render
         [SerializeField] private Color extrudeShutterLine = new Color(0.22f, 0.24f, 0.26f);
         [Tooltip("돌출 건물 입구 — 셔터 앞 콘크리트 진입판")]
         [SerializeField] private Color extrudeApron = new Color(0.62f, 0.62f, 0.6f);
+        [Tooltip("차단봉 기둥 · 표지판 기둥(회색) — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingBarrierPost = new Color(0.55f, 0.56f, 0.58f);
+        [Tooltip("차단봉 막대 빨간 줄 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingBarrierRed = new Color(0.78f, 0.1f, 0.08f);
+        [Tooltip("차단봉 막대 흰 줄 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingBarrierWhite = new Color(0.95f, 0.95f, 0.93f);
+        [Tooltip("주차 표지판 파란 판 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingSignBlue = new Color(0.1f, 0.3f, 0.75f);
+        [Tooltip("주차 표지판 흰 P — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingSignWhite = new Color(0.97f, 0.97f, 0.97f);
+        [Tooltip("주차 타워 바닥판 · 난간(콘크리트) — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerConcrete = new Color(0.66f, 0.65f, 0.62f);
+        [Tooltip("주차 타워 트인 틈 안 · 차 입구(어둡게) — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerGap = new Color(0.06f, 0.065f, 0.07f);
+        [Tooltip("주차 타워 옥상 바닥 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerDeck = new Color(0.33f, 0.33f, 0.34f);
+        [Tooltip("주차 타워 계단 · 승강기 코어 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerCore = new Color(0.52f, 0.51f, 0.49f);
         [Tooltip("도로 3D — 아스팔트.")]
         [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
@@ -538,6 +556,15 @@ namespace Bushfire.Render
         public Color ExtrudeShutter => extrudeShutter;
         public Color ExtrudeShutterLine => extrudeShutterLine;
         public Color ExtrudeApron => extrudeApron;
+        public Color ParkingBarrierPost => parkingBarrierPost;
+        public Color ParkingBarrierRed => parkingBarrierRed;
+        public Color ParkingBarrierWhite => parkingBarrierWhite;
+        public Color ParkingSignBlue => parkingSignBlue;
+        public Color ParkingSignWhite => parkingSignWhite;
+        public Color ParkingTowerConcrete => parkingTowerConcrete;
+        public Color ParkingTowerGap => parkingTowerGap;
+        public Color ParkingTowerDeck => parkingTowerDeck;
+        public Color ParkingTowerCore => parkingTowerCore;
         public Color CityMarkingWhiteColor => cityMarkingWhite;
         public Color CityMarkingYellowColor => cityMarkingYellow;
         public Color CitySidewalkColor => citySidewalk;

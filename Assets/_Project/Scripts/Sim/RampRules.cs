@@ -35,7 +35,7 @@ namespace Bushfire.Sim
         {
             var c = new Contact { JunctionMeters = RoadField.Far, Line = -1, Reason = "" };
             float cell = config.CellSizeMeters, tol = config.ParkingRampAngleDegrees, clear = config.ParkingRampClearMeters;
-            if (!field.Nearest(roadPoint + direction * (.5f / cell), out int line, out int index, out float t, out Vector2 roadDir, out _))
+            if (!field.Nearest(roadPoint + direction * (.5f / cell), out int line, out int index, out float t, out Vector2 roadDir, out float centreMeters))
             {
                 c.Reason = "길 없음";
                 return c;
@@ -43,24 +43,36 @@ namespace Bushfire.Sim
             c.Line = line;
             c.RoadDirection = roadDir;
             c.AngleOffDegrees = Mathf.Abs(90f - Vector2.Angle(direction, roadDir));
+            if (c.AngleOffDegrees > tol) { c.Reason = $"직각 아님({90f - c.AngleOffDegrees:F0}°)"; return c; }   // 값싼 것부터(나머지는 안 잰다)
             c.CurveDegrees = field.HeadingDeviation(line, index, t, clear + halfWidthMeters);
-            // 교차로 — 우리 길 가장자리 선을 따라 입 가장자리 밖 clear m까지(1m마다) 가로지르는 길의 아스팔트 · 둥근 모퉁이(둥글림 반지름)가 닿나.
-            Vector2 edge = roadPoint;
-            for (float s = 0f; s <= halfWidthMeters + clear + 1e-3f; s += 1f)
-                for (int sign = -1; sign <= 1; sign += 2)
-                {
-                    Vector2 q = edge + roadDir * (sign * s / cell);
-                    float cross = field.CrossingAsphalt(q, line, roadDir);
-                    if (cross > RoadField.FilletMeters) continue;
-                    float fromMouth = Mathf.Max(0f, s - halfWidthMeters);
-                    if (fromMouth < c.JunctionMeters) c.JunctionMeters = fromMouth;
-                }
+            if (c.CurveDegrees > tol) { c.Reason = $"휘어진 구간({c.CurveDegrees:F0}°)"; return c; }
+            // 교차로 — 우리 길 가장자리 선과 맞은편 가장자리 선(맞은편에서 붙는 T자 길도 교차로다)을 따라 입 가장자리 밖 clear m까지(1m마다)
+            // 가로지르는 길의 아스팔트 · 둥근 모퉁이(둥글림 반지름)가 닿나.
+            Vector2 farEdge = roadPoint + direction * (2f * Mathf.Max(0f, centreMeters - .5f) / cell);
+            foreach (Vector2 edge in new[] { roadPoint, farEdge })
+                for (float s = 0f; s <= halfWidthMeters + clear + 1e-3f; s += 1f)
+                    for (int sign = -1; sign <= 1; sign += 2)
+                    {
+                        Vector2 q = edge + roadDir * (sign * s / cell);
+                        float cross = field.CrossingAsphalt(q, line, roadDir);
+                        if (cross > RoadField.FilletMeters) continue;
+                        float fromMouth = Mathf.Max(0f, s - halfWidthMeters);
+                        if (fromMouth < c.JunctionMeters) c.JunctionMeters = fromMouth;
+                    }
             bool angleOk = c.AngleOffDegrees <= tol, curveOk = c.CurveDegrees <= tol, junctionOk = c.JunctionMeters >= clear;
             c.Ok = angleOk && curveOk && junctionOk;
             if (!angleOk) c.Reason = $"직각 아님({90f - c.AngleOffDegrees:F0}°)";
             else if (!curveOk) c.Reason = $"휘어진 구간({c.CurveDegrees:F0}°)";
             else if (!junctionOk) c.Reason = $"교차로 {c.JunctionMeters:F0}m";
             return c;
+        }
+
+        /// <summary>시작점(격자)에서 방향으로 도로 땅(보도 · 연석 · 차도)이 시작하는 거리(m · 0.1m 걸음 · 없으면 큰 값).</summary>
+        public static float SidewalkDistance(RoadField field, Vector2 start, Vector2 direction, float cell, float maxMeters = 40f)
+        {
+            for (float s = 0f; s <= maxMeters; s += .1f)
+                if (RoadGeometry.OnRoadLand(field, start + direction * (s / cell))) return s;
+            return RoadField.Far;
         }
 
         /// <summary>
@@ -124,6 +136,7 @@ namespace Bushfire.Sim
                         Vector2 opening = Vector2.Lerp(a, b, f);
                         if (!TraceStraight(field, opening + n * (.05f / cell), n, hw, cell, cell, Blocked, out Vector2 roadPoint, out float length)) continue;
                         if (length >= best) continue;
+                        if (SidewalkDistance(field, opening, n, cell) < config.ParkingBarrierRoomMeters) continue;   // 차단봉 · 표지판 자리(입구와 보도 사이)
                         Contact contact = Check(field, roadPoint, n, hw, config);
                         if (!contact.Ok) continue;
                         best = length;

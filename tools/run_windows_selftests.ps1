@@ -59,6 +59,8 @@ $entries = @(
   'city-osm-fill2-shots,1920x1080,city-osm-fill2-before,-citygen 5',
   'city-osm-fill2-shots,1920x1080,city-osm-fill2-after,',
   'city-osm-entrance-shots,1920x1080,city-osm-entrance-shots,',
+  'city-osm-access-shots,1920x1080,city-osm-access-before,-citygen 6',
+  'city-osm-access-shots,1920x1080,city-osm-access-after,',
   'city-firelook-rules,1920x1080,city-firelook-rules,',
   'm3-shots,1440x900,m3-shots,-m3winter',
   'garage-camera,1440x900,garage-camera,',

@@ -186,21 +186,27 @@ namespace Bushfire.Render
             if (clumpMaterial == null) clumpMesh = null;
         }
 
-        private bool Plantable(Vector2 p)
+        /// <summary>가장 짧은 풀 포기 높이(m · 잎 0.45m × 크기 0.75) — 이보다 낮은 문 바닥은 풀에 묻힌다(입구 감사).</summary>
+        public const float ShortestBladeMeters = .45f * .75f;
+
+        private bool Plantable(Vector2 p) => GrowsAt(grid, roads, p, cellMeters) && (river == null || river.Coverage(p) < .12f);
+
+        /// <summary>점(격자)에 풀이 나나 — 강 덮개만 빼고 <see cref="Plantable"/>과 같다(입구 감사가 부른다).</summary>
+        public static bool GrowsAt(FireGrid grid, RoadField roads, Vector2 p, float cellMeters)
         {
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
             if (!grid.InBounds(x, y) || grid.IsWater(x, y) || grid.IsRoad(x, y)) return false;
             if (grid.Buildings?.AtCell(x, y) != null) return false;
             CityLayout city = grid.City;
             if (city != null && city.HasGround && city.GroundAt(x, y) is CityGround.Sidewalk or CityGround.Lot or CityGround.IndustrialYard or CityGround.Parking) return false;
-            if (city != null && city.ParkingLots.Count > 0 && (city.InParkingLot(p) || CityEntrances.OnAnyRamp(city, p, cellMeters, 1f))) return false;
-            if (city != null && CityWalkways.OnAny(city, p, cellMeters, .3f)) return false;   // 생성기 v7 보행로(현관 → 보도)   // 생성기 v6 주차장 판(외곽선대로 · 잔디 칸에도 걸친다)
+            if (city != null && (city.ParkingLots.Count > 0 || city.TowerRamps.Count > 0) && (city.InParkingLot(p) || CityEntrances.OnAnyRamp(city, p, cellMeters, 1f))) return false;   // 생성기 v6 주차장 판(외곽선대로 · 잔디 칸에도 걸친다)
+            if (city != null && CityWalkways.OnAny(city, p, cellMeters, .3f)) return false;   // 생성기 v7 보행로(현관 → 보도)
             if (roads != null)
             {
                 roads.Sample(p, out float asphalt, out float outer);
                 if (asphalt < 1f || outer < .3f) return false;
             }
-            return river == null || river.Coverage(p) < .12f;
+            return true;
         }
 
         private Chunk Build(int cx, int cy)

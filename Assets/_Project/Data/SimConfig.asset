@@ -444,6 +444,10 @@ MonoBehaviour:
   parkingBarrierStripeMeters: 0.5
   parkingSignSizeMeters: 0.6
   parkingSignPoleMeters: 2.2
+  parkingBarrierInsetMeters: 0.6
+  parkingSignGapMeters: 0.45
+  parkingBarrierRoomMeters: 1.6
+  parkingTowerGapInsetMeters: 0.35
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

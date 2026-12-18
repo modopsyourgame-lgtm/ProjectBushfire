@@ -54,6 +54,8 @@ namespace Bushfire.Render
         {
             public List<WalkwayInfo> Walkways;
             public List<WalkwayInfo>[] ByCell;
+            /// <summary>입구(셔터문 포함 · 통과한 것)마다 문 칸.</summary>
+            public List<WalkwayInfo>[] DoorsByCell;
             public float Cell;
         }
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, Cache> Caches = new();
@@ -244,6 +246,13 @@ namespace Bushfire.Render
                         for (int x = Mathf.FloorToInt(mid.x - reach); x <= Mathf.FloorToInt(mid.x + reach); x++)
                             if (x >= 0 && y >= 0 && x < city.Width && y < city.Height) (cache.ByCell[y * city.Width + x] ??= new List<WalkwayInfo>()).Add(w);
                 }
+                cache.DoorsByCell = new List<WalkwayInfo>[city.Width * city.Height];
+                foreach (WalkwayInfo w in all)
+                {
+                    if (!w.Ok) continue;
+                    int dx = Mathf.FloorToInt(w.Door.x), dy = Mathf.FloorToInt(w.Door.y);
+                    if (dx >= 0 && dy >= 0 && dx < city.Width && dy < city.Height) (cache.DoorsByCell[dy * city.Width + dx] ??= new List<WalkwayInfo>()).Add(w);
+                }
                 Caches.Remove(city);
                 Caches.Add(city, cache);
                 return ok;
@@ -251,6 +260,53 @@ namespace Bushfire.Render
         }
 
         /// <summary>점(격자)이 그려진 보행로 위인가(margin m 넓혀서) — 풀 줄기 · 뒷마당 나무가 보행로를 뚫지 않게. 담아 둔 보행로가 없으면 거짓.</summary>
+        /// <summary>점(격자)이 어느 입구의 앞(문 폭 + 2.5m 띠 · 앞으로 meters 안)인가 — 나무가 입구를 안 가리게(생성기 v7 · 셔터문 포함).</summary>
+        public static bool NearDoorFront(CityLayout city, Vector2 p, float cell, float meters)
+        {
+            if (city == null || city.GeneratorVersion < 7) return false;
+            Cache c;
+            lock (Caches) { if (!Caches.TryGetValue(city, out c)) return false; }
+            int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int cx = x + dx, cy = y + dy;
+                    if (cx < 0 || cy < 0 || cx >= city.Width || cy >= city.Height) continue;
+                    List<WalkwayInfo> list = c.DoorsByCell[cy * city.Width + cx];
+                    if (list == null) continue;
+                    foreach (WalkwayInfo w in list)
+                    {
+                        Vector2 d = (p - w.Door) * cell;
+                        float along = Vector2.Dot(d, w.Normal), across = Vector2.Dot(d, new Vector2(-w.Normal.y, w.Normal.x));
+                        if (along >= -.5f && along <= meters && Mathf.Abs(across) <= w.HalfWidthMeters + 2.5f) return true;
+                    }
+                }
+            return false;
+        }
+
+        /// <summary><see cref="OnAny"/>를 많이 부르는 쪽(주차장 진입로 찾기)용 — 담아 둔 보행로를 한 번만 찾아 묶은 판정(점 · margin).</summary>
+        public static Func<Vector2, float, bool> OnAnyTester(CityLayout city, float cell)
+        {
+            if (city == null || city.GeneratorVersion < 7) return (p, m) => false;
+            Cache c;
+            lock (Caches) { if (!Caches.TryGetValue(city, out c)) return (p, m) => false; }
+            int width = city.Width, height = city.Height;
+            return (p, margin) =>
+            {
+                int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+                if (x < 0 || y < 0 || x >= width || y >= height) return false;
+                List<WalkwayInfo> list = c.ByCell[y * width + x];
+                if (list == null) return false;
+                foreach (WalkwayInfo w in list)
+                {
+                    Vector2 d = (p - w.Door) * cell;
+                    float along = Vector2.Dot(d, w.Normal), across = Vector2.Dot(d, new Vector2(-w.Normal.y, w.Normal.x));
+                    if (along >= -margin && along <= w.LengthMeters + margin && Mathf.Abs(across) <= w.HalfWidthMeters + margin) return true;
+                }
+                return false;
+            };
+        }
+
         public static bool OnAny(CityLayout city, Vector2 p, float cell, float margin)
         {
             if (city == null || city.GeneratorVersion < 7) return false;

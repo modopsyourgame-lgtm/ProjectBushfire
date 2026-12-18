@@ -316,6 +316,7 @@ namespace Bushfire.Render
             if (city == null || city.GeneratorVersion < 5 || building.Id >= city.Buildings.Count || building.Slot != 0) return false;
             BuildingPlan plan = city.Buildings[building.Id];
             if (plan.Origin == BuildingOrigin.Filled || plan.Outline == null) return false;
+            if (plan.Type == BuildingType.ParkingTower) return true;   // 주차 타워는 한 칸이어도 외곽선 돌출(층 · 옥상 주차)
             if (building.IsMultiPart) return true;
             return building.Footprint.width * building.Footprint.height > 1;
         }
@@ -340,6 +341,7 @@ namespace Bushfire.Render
             BuildingPlan plan = city.Buildings[building.Id];
             float cell = config.CellSizeMeters;
             var pieces = ExtrudeGeometry.Pieces(plan, building, out _);
+            if (plan.Type == BuildingType.ParkingTower && pieces != null && pieces.Count > 0) return BigLook.Extrude;   // 2026-12-19 2차
             float outlineArea = pieces != null && pieces.Count > 0 ? ExtrudeGeometry.Area(pieces) * cell * cell : 0f;
             if (outlineArea <= 0f) foreach (RectInt r in building.Parts) outlineArea += r.width * r.height * cell * cell;
             string[] ids = BuildingTypes.ModelIds(plan.Type);
