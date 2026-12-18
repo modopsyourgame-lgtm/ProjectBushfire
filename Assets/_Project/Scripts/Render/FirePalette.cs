@@ -381,13 +381,11 @@ namespace Bushfire.Render
         [Tooltip("돌출 건물 입구 — 밝은 문틀 · 차양")]
         [SerializeField] private Color extrudeDoorFrame = new Color(0.82f, 0.82f, 0.78f);
         [Tooltip("돌출 건물 입구 — 공업 · 창고 회색 셔터")]
-        [SerializeField] private Color extrudeShutter = new Color(0.55f, 0.57f, 0.58f);
+        [SerializeField] private Color extrudeShutter = new Color(0.36f, 0.38f, 0.40f);
         [Tooltip("돌출 건물 입구 — 셔터 가로줄")]
-        [SerializeField] private Color extrudeShutterLine = new Color(0.36f, 0.38f, 0.4f);
+        [SerializeField] private Color extrudeShutterLine = new Color(0.22f, 0.24f, 0.26f);
         [Tooltip("돌출 건물 입구 — 셔터 앞 콘크리트 진입판")]
         [SerializeField] private Color extrudeApron = new Color(0.62f, 0.62f, 0.6f);
-        [Tooltip("주차장 출입구 진입로 — 아스팔트(도로와 같은 색)")]
-        [SerializeField] private Color parkingRamp = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 아스팔트.")]
         [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
@@ -540,7 +538,6 @@ namespace Bushfire.Render
         public Color ExtrudeShutter => extrudeShutter;
         public Color ExtrudeShutterLine => extrudeShutterLine;
         public Color ExtrudeApron => extrudeApron;
-        public Color ParkingRamp => parkingRamp;
         public Color CityMarkingWhiteColor => cityMarkingWhite;
         public Color CityMarkingYellowColor => cityMarkingYellow;
         public Color CitySidewalkColor => citySidewalk;

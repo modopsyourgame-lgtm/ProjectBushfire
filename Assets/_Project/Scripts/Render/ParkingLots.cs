@@ -77,7 +77,7 @@ namespace Bushfire.Render
             }
             Lots = layout.ParkingLots.Count;
             string[] names = { "Parking Grass", "Parking Curb", "Parking Asphalt", "Parking Lines", "Parking Ramp", "Parking Ramp Slope" };
-            Color[] colors = { palette.CityGroundLawnColor, palette.CityCurbColor, palette.CityGroundParkingColor, palette.CityMarkingWhiteColor, palette.ParkingRamp, palette.CitySidewalkColor };
+            Color[] colors = { palette.CityGroundLawnColor, palette.CityCurbColor, palette.CityGroundParkingColor, palette.CityMarkingWhiteColor, palette.CityGroundParkingColor, palette.CitySidewalkColor };
             Vertices = 0;
             for (int i = 0; i < LayerCount; i++)
             {

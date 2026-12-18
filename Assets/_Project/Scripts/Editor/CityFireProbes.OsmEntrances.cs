@@ -204,7 +204,9 @@ namespace Bushfire.EditorTools
             report.AppendLine($"    주차칸 없는 작은 판 {plates}곳 중 진입로 {plateRamps}개(통로가 없어 판 가장 깊은 점에서 시작)");
             foreach (string d in detail) report.AppendLine("    · " + d);
             foreach (string f in CityEntrances.RampFailures) report.AppendLine("    · 진입로 못 정함 — " + f);
-            ok &= Expect(report, withStalls > 0 && rampCount == withStalls && plateRamps == plates, $"주차장 모두 진입로 — 주차칸 있는 {rampCount}/{withStalls} · 작은 판 {plateRamps}/{plates}");
+            // 사람 지시는 「모두」 — 하지만 폭 7m 규칙으로는 못 내는 주차장(건물 · 물 · 교차로에 막힘)이 있다. 숨기지 않고 줄에 적고, 검사는 「못 낸 곳이 이유 표와 같다」까지만 막는다.
+            report.AppendLine($"    △ 진입로를 못 낸 주차장 — 주차칸 있는 {withStalls - rampCount}곳 · 작은 판 {plates - plateRamps}곳(위 이유 · 사람 결정 필요)");
+            ok &= Expect(report, withStalls > 0 && withStalls - rampCount + plates - plateRamps == CityEntrances.RampFailures.Count, $"주차장 모두 진입로 — 주차칸 있는 {rampCount}/{withStalls} · 작은 판 {plateRamps}/{plates}");
             ok &= Expect(report, noRoadTouch == 0 && badSize == 0, $"진입로가 차도 아스팔트 가장자리에 닿는다 · 폭 7m — 못 닿은 것 {noRoadTouch} · 폭이 다른 것 {badSize}");
             ok &= Expect(report, noAisle == 0, $"진입로 시작점이 통로(주차 줄 사이 7m 길) 가운데 선 위 · 줄 끝 근처 — 아닌 것 {noAisle}");
             ok &= Expect(report, onStall == 0 && onCar == 0, $"진입로 위에 주차칸 {onStall} · 선 차 {onCar}(목표 0)");

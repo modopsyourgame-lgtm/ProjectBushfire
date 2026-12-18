@@ -846,6 +846,7 @@ namespace Bushfire.Render
         private void DrawGrass()
         {
             if (grid == null || simConfig == null || AnalysisMode || (hiddenParts & LookPart.Grass) != 0) return;
+            CityEntrances.EnsureRamps(grid, simConfig);   // 풀이 진입로 위에 안 나게(2026-12-19 · 한 번만)
             grass.Ensure(grid, simConfig.CellSizeMeters, bakedExaggeration, SurfaceHeightAtGrid,
                          grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null, river);
             grass.Draw(ViewCamera, gameObject.layer, texture, simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime,

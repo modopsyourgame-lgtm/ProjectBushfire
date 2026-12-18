@@ -16,6 +16,8 @@
 **2026-12-18(2차)부터 새 게임은 생성기 v6**(`Sim/FireGrid.CityV6.cs` — v5 + 빈 블록을 v3 대지 규칙으로 채우기(주택 15 · 상업 35 · 공업 25% 미만) · 도로 위로 떨어진 OSM 건물 옮기기 · OSM 주차장 외곽선 판 · 주차칸 · 세운 차).
 큰 건물은 모델 하나(1.3배 · 70%) 아니면 외곽선 돌출 건물(`Render/ExtrudedBuildings.cs` · 창은 셰이더 코드). v5 저장은 v5 그대로. 가공본에 외곽선 · 주차장 · 열린 땅(`tools/osm/fetch_extra2.py`). 상세 [OSM 도시 10절](docs/OSM_CITY.md).
 
+**2026-12-19 — 돌출 건물 입구 · 주차장 출입구**(`Render/CityEntrances*.cs` · 그리기 전용 · 상세 [OSM 도시 11절](docs/OSM_CITY.md)): 돌출 건물마다 차도 쪽 벽에 입구, 주차장마다 통로 끝에서 차도까지 폭 7m 진입로(폭 7m로는 못 낸 주차장 6곳은 사람 결정 대기).
+
 ## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1 · 2026-12-16 v2로 교체)
 
 - **원본** `D:\Unity\MeshyAssets\v2`(2026-12-16부터 — 다시 줄인 건물 · 장비 28개 8천~8만 면 · `manifest.json`의 `tris_game` · `README.md`). 나무 둘(`street_tree` · `eucalyptus_tree`)은 v2 대상이 아니라 `D:\Unity\MeshyAssets` 첫 판 그대로. **원본 보관용이다. 고치지 말고 복사해서 쓴다. Meshy v2 모델은 더 깎지 않고, 먼 거리는 임포스터(구운 판)로 그린다.**
