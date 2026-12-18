@@ -72,7 +72,7 @@ namespace Bushfire.Sim
         private sealed partial class CityV2Builder
         {
             private RectInt area;
-            private bool[] osmBuilt, rail;
+            private bool[] osmBuilt, rail, osmParking, osmGreen;
             private Vector2Int[] tileOrigin;
             private int tileSize, seamLeft, seamRight, seamRow;
             private bool garageAvoidOsm;
@@ -90,12 +90,15 @@ namespace Bushfire.Sim
                 tileOrigin = new[] { new Vector2Int(x0, y0 + t + 1), new Vector2Int(x0, y0), new Vector2Int(seamRight + 1, y0 + t + 1), new Vector2Int(seamRight + 1, y0) };
                 osmBuilt = new bool[n];
                 rail = new bool[n];
+                osmParking = new bool[n];
+                osmGreen = new bool[n];
                 var stats = new OsmBuildStats();
 
                 ClearAreaV4(out float[] riverCenter, out float[] riverHalf);
                 StampWaterV4(tiles[0], riverCenter, riverHalf);
                 StampRailV4(tiles);
                 MarkOsmBuildingsV4(tiles);
+                MarkOsmLandV5(tiles);
                 StampOsmRoadsV4(tiles);
                 stats.Bridges = CrossRiverSeamV4();
                 stats.SeamLinks = LinkRowSeamV4(area.xMin, seamLeft - 1, seamLeft) + LinkRowSeamV4(seamRight + 1, area.xMax - 1, seamRight);
@@ -107,11 +110,12 @@ namespace Bushfire.Sim
                 FindBlocks();
                 AssignZonesV4(tiles);
                 ChooseGaragesV4(stats);
-                PlaceOsmBuildingsV4(tiles, stats);
+                if (version >= 5) PlaceOsmBuildingsV5(tiles, stats); else PlaceOsmBuildingsV4(tiles, stats);
                 AssignVariants();
                 List<Vector2Int> hydrants = PlaceHydrants(out int regular);
                 MarkRuralRoads();
                 PaintGround();
+                if (version >= 5) PaintGroundV5();
                 for (int i = 0; i < n; i++)
                     if (rail[i] && !IsCityRoad(i)) ground[i] = (byte)CityGround.IndustrialYard;   // 철도 — 통과 불가(도로 아님)만. 자갈 마당 색으로 그린다
                 List<Intersection> intersections = FindIntersections();

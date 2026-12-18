@@ -43,12 +43,13 @@ namespace Bushfire.EditorTools
 
             // ── 같은 시드 같은 도시 · 생성 시간 ──
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var a = new FireGrid(config, MapKind.City, 4);
+            int latest = CityLayout.LatestGenerator;   // 2026-12-18부터 v5(v4 + 큰 건물 · 빈 땅) — 길 · 소방서 검사는 새 게임 판으로
+            var a = new FireGrid(config, MapKind.City, latest);
             double ms = clock.Elapsed.TotalMilliseconds;
             OsmBuildStats stats = OsmBuildStats.Last;
-            var b = new FireGrid(config, MapKind.City, 4);
-            ok &= Expect(report, a.City != null && a.City.GeneratorVersion == 4 && CityLayout.LatestGenerator == 4 && a.City.Bounds != null,
-                $"생성기 v4 = 새 게임 판(최신 {CityLayout.LatestGenerator}) · 도시 사각 {a.City?.Bounds}");
+            var b = new FireGrid(config, MapKind.City, latest);
+            ok &= Expect(report, a.City != null && a.City.GeneratorVersion == latest && latest >= 4 && a.City.Bounds != null,
+                $"생성기 v{latest}(OSM 조각) = 새 게임 판 · 도시 사각 {a.City?.Bounds}");
             if (a.City == null) return false;
             ok &= Expect(report, a.MapSignature() == b.MapSignature() && CityFingerprint(a.City) == CityFingerprint(b.City), $"같은 시드는 같은 도시 · 생성 {ms:F0}ms(첫 번째 · 데이터 풀기 포함)");
             report.AppendLine($"    {stats}");
@@ -83,7 +84,7 @@ namespace Bushfire.EditorTools
             {
                 session.Grid.Quiet = true;
                 FireGrid grid = session.Grid;
-                ok &= Expect(report, grid.CityGenerator == 4 && grid.MapSignature() == a.MapSignature(), "새 게임 도시 = v4 같은 지도");
+                ok &= Expect(report, grid.CityGenerator == latest && grid.MapSignature() == a.MapSignature(), $"새 게임 도시 = v{latest} 같은 지도");
                 int noRoad = 0;
                 var fronts = new Vector2Int[city.Buildings.Count];
                 for (int k = 0; k < city.Buildings.Count; k++)
@@ -127,8 +128,8 @@ namespace Bushfire.EditorTools
                     $"소방서 후보 {stations.Count}곳 × 건물 앞 도로 — 길찾기 {reached}/{pairs}쌍 성공({clock.Elapsed.TotalSeconds:F0}초 · 전수)");
             }
 
-            // ── 옛 도시 저장(v1 · v2 · v3)은 옛 생성기로 열린다 ──
-            foreach (int generator in new[] { 1, 2, 3 })
+            // ── 옛 도시 저장(v1 · v2 · v3 · 형식 9의 v4)은 옛 생성기로 열린다 ──
+            foreach (int generator in new[] { 1, 2, 3, 4 })
             {
                 GameSession.CityGeneratorForNewGames = generator;
                 try
@@ -136,7 +137,7 @@ namespace Bushfire.EditorTools
                     using var source = new GameSession(config, catalog, 600 + generator, cityFires: true);
                     source.Grid.Quiet = true;
                     GameSnapshot snap = source.Capture();
-                    snap.version = 8;   // 형식 8 저장(이 브랜치 전 빌드가 쓴 것)
+                    snap.version = generator >= 4 ? 9 : 8;   // 형식 8 저장(이 브랜치 전 빌드가 쓴 것) · v4는 형식 9(2026-12-18 빈 땅 채우기 전 빌드)
                     LoadResult read = SaveService.Parse(JsonUtility.ToJson(snap));
                     GameSession.CityGeneratorForNewGames = CityLayout.LatestGenerator;
                     using var target = new GameSession(config, catalog, 9, cityFires: true);
@@ -145,8 +146,8 @@ namespace Bushfire.EditorTools
                     try { target.Apply(read.Snapshot, 9); }
                     catch (InvalidOperationException e) { refused = e.Message; }
                     ok &= Expect(report, read.Ok && refused == null && target.Grid.CityGenerator == generator && target.Grid.MapSignature() == source.Grid.MapSignature() &&
-                        target.Grid.City.Bounds == null,
-                        $"형식 8 · 생성기 v{generator} 도시 저장 → 이어 하기 생성기 v{target.Grid.CityGenerator} · 같은 지도{(refused != null ? " · 거부: " + refused : "")}");
+                        (target.Grid.City.Bounds != null) == (generator >= 4),
+                        $"형식 {snap.version} · 생성기 v{generator} 도시 저장 → 이어 하기 생성기 v{target.Grid.CityGenerator} · 같은 지도{(refused != null ? " · 거부: " + refused : "")}");
                 }
                 finally { GameSession.CityGeneratorForNewGames = CityLayout.LatestGenerator; }
             }

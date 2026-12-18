@@ -72,7 +72,7 @@ namespace Bushfire
                 }
 
                 // 화면의 건물 폭 — 지붕 네 모서리를 투영한 가로 폭.
-                RectInt f = building.Footprint;
+                RectInt f = building.Bounds;   // 큰 건물(v5)은 외곽선 전체
                 float left = float.PositiveInfinity, right = float.NegativeInfinity;
                 for (int k = 0; k < 4; k++)
                 {

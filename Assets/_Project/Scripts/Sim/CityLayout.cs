@@ -90,6 +90,25 @@ namespace Bushfire.Sim
             _ => null,
         };
 
+        /// <summary>
+        /// 집 모델의 바닥 크기(m · x = 정면 폭 · y = 깊이) — 한 칸 두 채(생성기 v5)가 「칸 안에 실제로 들어가나」를 재는 값. 시뮬 레이어는 렌더 모델을 모르므로
+        /// 프리팹(Resources/Meshy/&lt;id&gt;.prefab · MeshyModel.sizeMeters)의 값을 적어 두고, 검사(Probe OSM Big Buildings)가 실제 모델 크기와 대 본다.
+        /// 없는 모델은 (0, 0) — 한 칸 두 채를 안 한다.
+        /// </summary>
+        public static Vector2 HouseModelFootprintMeters(string modelId) => modelId switch
+        {
+            "house_1storey" => new Vector2(14f, 14.09f),
+            "wooden_house" => new Vector2(12f, 12.84f),
+            "house_2storey" => new Vector2(13f, 8.14f),
+            "townhouse_row" => new Vector2(20f, 10.89f),
+            "villa_4f" => new Vector2(12f, 11.71f),
+            _ => Vector2.zero,
+        };
+
+        /// <summary>한 칸 두 채가 되는 집 종류인가(낮은 주거).</summary>
+        public static bool IsSmallHouse(BuildingType type) =>
+            type is BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa;
+
         /// <summary>이 건물이 쓸 모델 id(종류 + 변형 번호).</summary>
         public static string ModelId(BuildingType type, int variant)
         {
@@ -192,8 +211,11 @@ namespace Bushfire.Sim
     /// </summary>
     public sealed class CityLayout
     {
-        /// <summary>새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다.</summary>
-        public const int LatestGenerator = 4;
+        /// <summary>
+        /// 새 게임이 쓰는 도시 생성기 판. 옛 도시 저장(형식 7)은 1로 다시 만든다. 5(2026-12-18) = v4 OSM 조각 + 큰 건물을 외곽선 하나로 · 한 칸 두 채 ·
+        /// 주차장 · 녹지 · 풀 바닥(v4 저장은 v4로 그대로 다시 만든다).
+        /// </summary>
+        public const int LatestGenerator = 5;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }

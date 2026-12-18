@@ -1194,8 +1194,9 @@ namespace Bushfire.Sim
             {
                 var typeAt = new BuildingType[n];
                 foreach (BuildingPlan plan in buildings)
-                    foreach (Vector2Int c in plan.Footprint.allPositionsWithin)
-                        typeAt[c.y * w + c.x] = plan.Type;
+                    foreach (RectInt part in plan.AllParts())
+                        foreach (Vector2Int c in part.allPositionsWithin)
+                            typeAt[c.y * w + c.x] = plan.Type;
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
                     {
@@ -1272,6 +1273,7 @@ namespace Bushfire.Sim
                     foreach (int k in list)
                     {
                         BuildingPlan plan = buildings[k];
+                        if (plan.Slot != 0) continue;   // 한 칸 두 채(v5) — 칸 안에 들어가는 모델로 이미 정했다
                         RectInt f = plan.Footprint;
                         int start = vertical ? f.xMin : f.yMin, end = vertical ? f.xMax : f.yMax;
                         if (start - lastEnd > 2) { previous = beforePrevious = null; }   // 줄이 끊겼다

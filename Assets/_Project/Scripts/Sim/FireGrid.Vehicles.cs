@@ -47,15 +47,20 @@ namespace Bushfire.Sim
         {
             cell = default;
             inRange = false;
+            // 큰 건물(여러 사각형 · 생성기 v5) — 외곽선 하나로 잰다: 훑는 범위는 감싸는 사각형, 칸마다 가장 가까운 사각형을 목표로 본다.
+            Building whole = !pointTarget && sightTarget != null && sightTarget.IsMultiPart && sightTarget.Footprint.Equals(target) ? sightTarget : null;
+            RectInt scan = whole != null ? whole.Bounds : target;
+            RectInt PartFor(int x, int y) => whole != null ? whole.NearestPart(new Vector2(x + .5f, y + .5f)) : target;
             int reach = Mathf.CeilToInt(Mathf.Max(0f, range)) + 1;
             float best = float.MaxValue;
-            for (int y = target.yMin - reach; y < target.yMax + reach; y++)
-                for (int x = target.xMin - reach; x < target.xMax + reach; x++)
+            for (int y = scan.yMin - reach; y < scan.yMax + reach; y++)
+                for (int x = scan.xMin - reach; x < scan.xMax + reach; x++)
                 {
                     if (!VehicleCanStandAt(x, y)) continue;
-                    Vector2 c = StandPointIn(new Vector2Int(x, y), target, pointTarget, curbInset);
-                    if (TargetDistance(target, pointTarget, c) > range) continue;
-                    if (!StandSees(target, pointTarget, c, sightTarget)) continue;
+                    RectInt part = PartFor(x, y);
+                    Vector2 c = StandPointIn(new Vector2Int(x, y), part, pointTarget, curbInset);
+                    if (TargetDistance(part, pointTarget, c) > range) continue;
+                    if (!StandSees(part, pointTarget, c, sightTarget)) continue;
                     float d = (c - from).sqrMagnitude;
                     if (d >= best) continue;
                     best = d;
@@ -70,12 +75,13 @@ namespace Bushfire.Sim
             best = float.MaxValue;
             bool found = false;
             for (int ring = reach; ring <= MaxSearch && !found; ring += 4)
-                for (int y = target.yMin - ring; y < target.yMax + ring; y++)
-                    for (int x = target.xMin - ring; x < target.xMax + ring; x++)
+                for (int y = scan.yMin - ring; y < scan.yMax + ring; y++)
+                    for (int x = scan.xMin - ring; x < scan.xMax + ring; x++)
                     {
                         if (!VehicleCanStandAt(x, y)) continue;
-                        Vector2 c = StandPointIn(new Vector2Int(x, y), target, pointTarget, curbInset);
-                        float t = TargetDistance(target, pointTarget, c);
+                        RectInt part = PartFor(x, y);
+                        Vector2 c = StandPointIn(new Vector2Int(x, y), part, pointTarget, curbInset);
+                        float t = TargetDistance(part, pointTarget, c);
                         float d = (c - from).sqrMagnitude;
                         if (t > bestTarget + 1e-4f || (Mathf.Abs(t - bestTarget) <= 1e-4f && d >= best)) continue;
                         bestTarget = t;

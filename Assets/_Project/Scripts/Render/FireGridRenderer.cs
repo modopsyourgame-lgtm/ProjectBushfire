@@ -1450,7 +1450,18 @@ namespace Bushfire.Render
                 RectInt f = hover.Footprint;
                 overlayLines.Layer(OverlayLines.LayerOrder);
                 overlayLines.Width(simConfig.OverlayLineWidthPixels * 1.5f);
-                overlayLines.AddRectOutline(palette.BuildingHoverOutlineColor, new Rect(f.xMin - .15f, f.yMin - .15f, f.width + .3f, f.height + .3f));
+                if (!hover.IsMultiPart)
+                    overlayLines.AddRectOutline(palette.BuildingHoverOutlineColor, new Rect(f.xMin - .15f, f.yMin - .15f, f.width + .3f, f.height + .3f));
+                else
+                    // 큰 건물(v5) — 외곽선 하나: 칸의 변 중 바깥이 이 건물이 아닌 변만 잇는다(사각형 사이 안쪽 선은 안 그린다).
+                    foreach (RectInt part in hover.Parts)
+                        foreach (Vector2Int c in part.allPositionsWithin)
+                        {
+                            if (!hover.Covers(c.x, c.y - 1)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x, c.y), new Vector2(c.x + 1, c.y));
+                            if (!hover.Covers(c.x, c.y + 1)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x, c.y + 1), new Vector2(c.x + 1, c.y + 1));
+                            if (!hover.Covers(c.x - 1, c.y)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x, c.y), new Vector2(c.x, c.y + 1));
+                            if (!hover.Covers(c.x + 1, c.y)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x + 1, c.y), new Vector2(c.x + 1, c.y + 1));
+                        }
                 overlayLines.WidthDefault();
             }
             Color32 waterColor = Tint(palette.WaterPointColor);

@@ -402,6 +402,11 @@ MonoBehaviour:
   osmSuperTallMinMeters: 77.5
   osmIndustrialMinAreaSquareMeters: 1500
   osmTownhouseMinAreaSquareMeters: 250
+  osmTileMaxScale: 1.3
+  osmTileMinScale: 0.35
+  osmTileCoverTarget: 0.7
+  osmOutlineFireWalls: 32
+  osmOutlineFireRoofs: 8
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

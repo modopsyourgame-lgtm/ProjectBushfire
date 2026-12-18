@@ -771,7 +771,7 @@ namespace Bushfire.Units
             if (focusBuilding is { IsBurning: true })
             {
                 building = focusBuilding;
-                RectInt f = building.Footprint;
+                RectInt f = building.NearestPart(Position);
                 aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), f.xMin, f.xMax - 1),
                                      Mathf.Clamp(Mathf.FloorToInt(Position.y), f.yMin, f.yMax - 1));
             }
@@ -780,7 +780,7 @@ namespace Bushfire.Units
             bool nextFireMode = UsesBaseFlow(grid) && workedFire;
             if (building == null && nextFireMode && grid.Buildings != null && workedBuilding != null)
             {
-                if (workedBuilding.IsBurning) { building = workedBuilding; RectInt wf = building.Footprint; aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
+                if (workedBuilding.IsBurning) { building = workedBuilding; RectInt wf = building.NearestPart(Position); aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
                 else
                 {
                     // 맡은 불이 방금 꺼졌다 — 꺼진 불의 위치에서 150m 안 불을 한 번만 정한다. 없으면 기지로.
@@ -1319,7 +1319,8 @@ namespace Bushfire.Units
                     WaterOutOfReachFromRoad = true;
                     return false;
                 }
-                Vector2 chosen = grid.StandPointIn(cell, target, pointTarget, config.CityCurbInsetCells);   // 칸 중심이 아니라 목표 쪽 연석 점(2026-12-17)
+                RectInt part = !pointTarget && building != null && building.IsMultiPart ? building.NearestPart(new Vector2(cell.x + .5f, cell.y + .5f)) : target;
+                Vector2 chosen = grid.StandPointIn(cell, part, pointTarget, config.CityCurbInsetCells);   // 칸 중심이 아니라 목표 쪽 연석 점(2026-12-17)
                 // 다른 소방차가 이미 서 있거나 그 점으로 가는 중이면 겹치지 않게 정차 간격 이상 떨어진 다음 자리로(같은 규칙: ParkSpotPlanner).
                 var taken = new System.Collections.Generic.List<Vector2>();
                 if (Peers != null)
@@ -1362,6 +1363,7 @@ namespace Bushfire.Units
 
         private static bool StandReaches(FireGrid grid, RectInt target, bool pointTarget, float range, Vector2Int cell, Building building, float curbInset)
         {
+            if (!pointTarget && building != null && building.IsMultiPart) target = building.NearestPart(new Vector2(cell.x + .5f, cell.y + .5f));   // 큰 건물 — 가장 가까운 사각형
             Vector2 c = grid.StandPointIn(cell, target, pointTarget, curbInset);
             bool near;
             if (pointTarget) near = Vector2.Distance(c, target.center) <= range;

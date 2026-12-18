@@ -197,6 +197,16 @@ namespace Bushfire.Sim
         [SerializeField] private float osmIndustrialMinAreaSquareMeters = 1500f;
         [Tooltip("2층 높이 주거 중 이 면적(m²) 이상이면 연립.")]
         [SerializeField] private float osmTownhouseMinAreaSquareMeters = 250f;
+        [Tooltip("큰 건물(생성기 v5 · 2026-12-18) — 외곽선 안에 나란히 놓는 모델의 최대 늘림(세 축 같게 · 사람 지시 1.3)")]
+        [SerializeField] private float osmTileMaxScale = 1.3f;
+        [Tooltip("큰 건물 모델 최소 배율(임시) — 좁은 외곽선에 그 종류의 큰 모델만 있을 때(창고 · 공장) 이만큼까지 줄여 70%를 덮는다")]
+        [SerializeField] private float osmTileMinScale = .35f;
+        [Tooltip("큰 건물 — 외곽선 사각형마다 모델이 덮어야 하는 넓이 비율(사람 지시 70%)")]
+        [SerializeField] private float osmTileCoverTarget = .7f;
+        [Tooltip("큰 건물 불 자리(외곽선 바깥 벽) 최대 수(임시) — 도로 쪽 먼저 고루")]
+        [SerializeField] private int osmOutlineFireWalls = 32;
+        [Tooltip("큰 건물 지붕 불 자리 최대 수(임시)")]
+        [SerializeField] private int osmOutlineFireRoofs = 8;
 
         public int OsmRiverSeamWaterCells => Mathf.Clamp(osmRiverSeamWaterCells, 3, 9);
         public int OsmSeamLinkMaxCells => Mathf.Max(1, osmSeamLinkMaxCells);
@@ -208,6 +218,11 @@ namespace Bushfire.Sim
         public float OsmSuperTallMinMeters => Mathf.Max(osmHeightThresholdsMeters.w, osmSuperTallMinMeters);
         public float OsmIndustrialMinAreaSquareMeters => Mathf.Max(0f, osmIndustrialMinAreaSquareMeters);
         public float OsmTownhouseMinAreaSquareMeters => Mathf.Max(0f, osmTownhouseMinAreaSquareMeters);
+        public float OsmTileMaxScale => Mathf.Max(1f, osmTileMaxScale);
+        public float OsmTileMinScale => Mathf.Clamp(osmTileMinScale, .05f, 1f);
+        public float OsmTileCoverTarget => Mathf.Clamp01(osmTileCoverTarget);
+        public int OsmOutlineFireWalls => Mathf.Clamp(osmOutlineFireWalls, 1, 64);
+        public int OsmOutlineFireRoofs => Mathf.Clamp(osmOutlineFireRoofs, 0, 16);
 
         public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);
         public int CityV2CollectorSpacingMin => Mathf.Max(4, cityV2CollectorSpacingMin);

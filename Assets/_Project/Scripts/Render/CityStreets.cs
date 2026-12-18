@@ -336,6 +336,7 @@ namespace Bushfire.Render
             {
                 if (plan.Type is not (BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse or BuildingType.Villa)) continue;
                 if (city.GroundAt(plan.Footprint.x, plan.Footprint.y) != CityGround.Lawn) continue;
+                if (plan.Slot == 2 || plan.IsMultiPart) continue;   // 한 칸 두 채의 뒷집 · 큰 건물은 진입로를 안 그린다(앞집 하나 · 외곽선이 길에 맞닿는다)
                 Vector2 centre = plan.Footprint.center, forward = new(plan.Facing.x, plan.Facing.y), across = new(-forward.y, forward.x);
                 // 대지 깊이(칸) — 생성기 v3의 주택은 1×2칸이라 집이 대지 가운데에 서고, 진입로는 길가 가장자리에서 집 앞까지 이어진다(깊이 1칸이면 옛 5m 그대로).
                 float lotDepth = plan.Facing.x != 0 ? plan.Footprint.width : plan.Footprint.height;

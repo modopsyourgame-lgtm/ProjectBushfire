@@ -43,7 +43,9 @@ namespace Bushfire.Units
         {
             float inset = config.CityCurbInsetCells;
             bool finiteReach = !float.IsInfinity(reach);
-            RectInt rect = building != null ? building.Footprint : new RectInt(Mathf.FloorToInt(aimPoint.x), Mathf.FloorToInt(aimPoint.y), 1, 1);
+            // 큰 건물(여러 사각형)은 외곽선 하나 — 훑는 범위는 감싸는 사각형, 점마다 가장 가까운 사각형을 목표로 본다.
+            RectInt rect = building != null ? building.Bounds : new RectInt(Mathf.FloorToInt(aimPoint.x), Mathf.FloorToInt(aimPoint.y), 1, 1);
+            RectInt PartFor(Vector2 p) => building != null ? building.NearestPart(p) : rect;
             var list = new List<Candidate>();
             int box = (finiteReach ? Mathf.CeilToInt(reach) : 3) + 2;
             for (int pass = 0; pass < 2 && list.Count == 0; pass++, box = 40)
@@ -52,7 +54,7 @@ namespace Bushfire.Units
                     {
                         if (!grid.VehicleCanStandAt(x, y)) continue;
                         var cell = new Vector2Int(x, y);
-                        Add(cell, grid.StandPointIn(cell, rect, building == null, inset, aimPoint));
+                        Add(cell, grid.StandPointIn(cell, PartFor(new Vector2(x + .5f, y + .5f)), building == null, inset, aimPoint));
                         for (int v = 0; v < 3; v++)
                             for (int u = 0; u < 3; u++)
                                 Add(cell, new Vector2(x + (u == 0 ? inset : u == 1 ? .5f : 1f - inset), y + (v == 0 ? inset : v == 1 ? .5f : 1f - inset)));
@@ -64,7 +66,7 @@ namespace Bushfire.Units
                 if (!CurbSide(grid, cell, p)) return;   // 달리는 차선(길 가운데)이나 교차로는 정차 자리가 아니다 — 지나가는 차를 안 막게
                 float d = building != null ? BuildingFires.DistanceTo(building, p) : Vector2.Distance(p, aimPoint);
                 bool inRange = !finiteReach || (d <= reach + 1e-4f &&
-                    grid.SightClear(p, building != null ? FireGrid.NearestPointOn(rect, p) : aimPoint,
+                    grid.SightClear(p, building != null ? building.NearestPoint(p) : aimPoint,
                         building ?? grid.Buildings?.AtCell(Mathf.FloorToInt(aimPoint.x), Mathf.FloorToInt(aimPoint.y))));
                 int tier = !finiteReach ? 0 : approach > 0f && d <= approach + 1e-4f && inRange ? 0 : inRange ? 1 : 2;
                 list.Add(new Candidate { Cell = cell, Point = p, Distance = d, Tier = tier, InRange = inRange });

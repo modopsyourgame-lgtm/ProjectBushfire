@@ -205,6 +205,11 @@ namespace Bushfire.Render
             st.Width = widest;
             st.Base = baseWorld;
             st.Top = baseWorld + Vector3.up * top;
+            if (BuildingBoxes.UsesTiles(b, city) && parts.Count > 0)
+            {
+                OutlineSites(b, city, toWorld, config.CellSizeMeters, config.OsmOutlineFireWalls, config.OsmOutlineFireRoofs);
+                return true;
+            }
             // 앞집 · 뒷집을 번갈아 — 앞에서부터 n개를 쓰면 두 채에 고르게 퍼진다
             int maxWalls = 0, maxRoofs = 0;
             foreach (var part in parts) { maxWalls = Mathf.Max(maxWalls, part.Anchors.walls.Length); maxRoofs = Mathf.Max(maxRoofs, part.Anchors.roofs.Length); }
@@ -223,6 +228,84 @@ namespace Bushfire.Render
                         roofs.Add(new Site { P = part.World.MultiplyPoint3x4(a.p), N = Vector3.up, Floor = -1, Seed = (uint)(b.Id * 733 + roofs.Count * 197) });
                     }
             return true;
+        }
+
+        private static readonly List<FireAnchor> roadSide = new(), otherSide = new(), roofCandidates = new();
+        private static readonly List<(Vector2 Center, Vector2 Half)> tileRects = new();
+
+        /// <summary>
+        /// 큰 건물(생성기 v5 · 여러 모델)의 불 자리 — 외곽선 바깥면 위에만(모델끼리 맞붙은 안쪽 벽은 안 쓴다), 도로 쪽 면을 먼저, 고루 퍼뜨린다(<see cref="FireLookAnchors.SpreadOrder"/>).
+        /// 바깥면 = 벽 점에서 법선 쪽으로 나아가 다른 모델 바닥을 안 지나고 외곽선 밖으로 나가는 면. 도로 쪽 = 외곽선을 나간 뒤 2칸 안에 도시 길이 있는 면.
+        /// </summary>
+        private void OutlineSites(Building b, CityLayout city, Matrix4x4 toWorld, float cell, int MaxOutlineWalls, int MaxOutlineRoofs)
+        {
+            walls.Clear();
+            roofs.Clear();
+            roadSide.Clear();
+            otherSide.Clear();
+            roofCandidates.Clear();
+            tileRects.Clear();
+            Matrix4x4 toGrid = toWorld.inverse;
+            foreach (var part in parts)
+            {
+                Matrix4x4 local = toGrid * part.World;
+                Vector3 c = local.MultiplyPoint3x4(Vector3.zero);
+                Vector3 ex = local.MultiplyVector(new Vector3(part.Anchors.size.x * .5f, 0f, 0f)), ez = local.MultiplyVector(new Vector3(0f, 0f, part.Anchors.size.z * .5f));
+                tileRects.Add((new Vector2(c.x, c.z) / cell, new Vector2(Mathf.Abs(ex.x) + Mathf.Abs(ez.x), Mathf.Abs(ex.z) + Mathf.Abs(ez.z)) / cell));
+            }
+            for (int p = 0; p < parts.Count; p++)
+            {
+                var part = parts[p];
+                foreach (FireAnchor a in part.Anchors.walls)
+                {
+                    Vector3 world = part.World.MultiplyPoint3x4(a.p), normal = part.World.MultiplyVector(a.n).normalized;
+                    Vector3 g = toGrid.MultiplyPoint3x4(world) / cell, gn = toGrid.MultiplyVector(normal);
+                    var dir = new Vector2(gn.x, gn.z);
+                    if (dir.sqrMagnitude < 1e-6f) continue;
+                    dir.Normalize();
+                    int facing = Exterior(b, city, new Vector2(g.x, g.z), dir, p);
+                    if (facing < 0) continue;
+                    var anchor = new FireAnchor { p = world, n = normal, f = a.f };
+                    (facing == 1 ? roadSide : otherSide).Add(anchor);
+                }
+                foreach (FireAnchor a in part.Anchors.roofs)
+                    roofCandidates.Add(new FireAnchor { p = part.World.MultiplyPoint3x4(a.p), n = Vector3.up, f = -1 });
+            }
+            FireAnchor[] first = FireLookAnchors.SpreadOrder(roadSide, MaxOutlineWalls);
+            FireAnchor[] rest = FireLookAnchors.SpreadOrder(otherSide, MaxOutlineWalls - first.Length);
+            foreach (FireAnchor a in first) walls.Add(new Site { P = a.p, N = a.n, Floor = a.f, Seed = (uint)(b.Id * 977 + walls.Count * 131) });
+            foreach (FireAnchor a in rest) walls.Add(new Site { P = a.p, N = a.n, Floor = a.f, Seed = (uint)(b.Id * 977 + walls.Count * 131) });
+            foreach (FireAnchor a in FireLookAnchors.SpreadOrder(roofCandidates, MaxOutlineRoofs))
+                roofs.Add(new Site { P = a.p, N = Vector3.up, Floor = -1, Seed = (uint)(b.Id * 733 + roofs.Count * 197) });
+            OutlineRoadWalls = first.Length;
+        }
+
+        /// <summary>검사용 — 마지막으로 푼 큰 건물의 도로 쪽 불 자리 수.</summary>
+        internal int OutlineRoadWalls { get; private set; }
+        internal IReadOnlyList<Vector3> WallSitePositions { get { var list = new List<Vector3>(); foreach (Site s in walls) list.Add(s.P); return list; } }
+        internal IReadOnlyList<Vector3> WallSiteNormals { get { var list = new List<Vector3>(); foreach (Site s in walls) list.Add(s.N); return list; } }
+
+        /// <summary>격자 좌표의 벽 점 p에서 dir로 나아가 — 다른 모델 바닥에 먼저 닿으면 안쪽(−1), 외곽선을 나가면 바깥(0 · 그 뒤 2칸 안에 도시 길이면 1).</summary>
+        private static int Exterior(Building b, CityLayout city, Vector2 p, Vector2 dir, int own)
+        {
+            for (float t = .05f; t < 40f; t += .1f)
+            {
+                Vector2 q = p + dir * t;
+                for (int k = 0; k < tileRects.Count; k++)
+                {
+                    if (k == own) continue;
+                    Vector2 d = q - tileRects[k].Center;
+                    if (Mathf.Abs(d.x) < tileRects[k].Half.x && Mathf.Abs(d.y) < tileRects[k].Half.y) return -1;
+                }
+                if (b.Covers(Mathf.FloorToInt(q.x), Mathf.FloorToInt(q.y))) continue;
+                for (float u = 0f; u <= 2f; u += .5f)
+                {
+                    Vector2 r = q + dir * u;
+                    if (city.RoadClassAt(Mathf.FloorToInt(r.x), Mathf.FloorToInt(r.y)) != RoadClass.None) return 1;
+                }
+                return 0;
+            }
+            return -1;
         }
 
         // ── 방출 ──────────────────────────────────────────────────────

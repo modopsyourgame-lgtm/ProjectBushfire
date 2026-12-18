@@ -312,7 +312,7 @@ namespace Bushfire
                 "unit-auto-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 2 } &&
                     unitManager.Trucks.Any(t => t.WaterCapacity > 0f && t.Water <= t.WaterCapacity * .2f),
                 "osm-city-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 2 } &&
-                    session.City?.GeneratorVersion == 4 && session.City.Bounds != null,
+                    session.City?.GeneratorVersion >= 4 && session.City.Bounds != null,
                 "city-river" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
                     session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,
                 "city-tour" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&

@@ -85,6 +85,9 @@ $checks = [ordered]@{
   # OSM 도시(2026-12-18)
   osm_cap           = 'Bushfire.EditorTools.CityFireProbes.RunFireCapExcludesSpread'
   osm_city          = 'Bushfire.EditorTools.CityFireProbes.RunOsmCity'
+  # OSM 빈 땅 · 큰 건물(2026-12-18 · 생성기 v5)
+  osm_empty         = 'Bushfire.EditorTools.CityFireProbes.RunOsmEmptyLand'
+  osm_big           = 'Bushfire.EditorTools.CityFireProbes.RunOsmBigBuildings'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

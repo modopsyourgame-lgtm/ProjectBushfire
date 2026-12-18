@@ -44,7 +44,7 @@ namespace Bushfire
             SetSituationTipsDisabled(true);
             CityLayout city = session.City;
             BuildingFires fires = session.Buildings;
-            check(city?.Bounds != null && city.GeneratorVersion == 4 && fires != null, $"새 게임 = 도시 생성기 v{city?.GeneratorVersion} · 도시 사각 {city?.Bounds}");
+            check(city?.Bounds != null && city.GeneratorVersion >= 4 && fires != null, $"새 게임 = 도시 생성기 v{city?.GeneratorVersion} · 도시 사각 {city?.Bounds}");
             if (city?.Bounds == null || fires == null) yield break;
             fires.ScheduleFirstFire(-1f);
             fires.RandomFiresEnabled = false;

@@ -74,6 +74,10 @@ namespace Bushfire.EditorTools
                 session.Grid.Quiet = true;
                 FireGrid grid = session.Grid;
                 BuildingFires fires = session.Buildings;
+                // 무작위 건물 불은 끈다 — 이 검사는 길(도로 칸만 밟나)을 본다. 켜 두면 빈 땅 이동 뒤 근처에 난 무작위 불로 소방차가 스스로 가 버린다
+                // (생성기 v5에서 건물이 늘어 첫 무작위 불이 빈 땅 바로 옆 건물에 났다 · 2026-12-18).
+                fires.RandomFiresEnabled = false;
+                fires.ScheduleFirstFire(-1f);
                 Vector2Int hq = session.Units.Station.Cell;
                 Building target = FarBuilding(fires, hq, 35f, b => b.Height == BuildingHeight.Low && grid.InCityCell(b.Footprint.x, b.Footprint.y));
                 fires.IgniteForTest(target);
@@ -103,7 +107,7 @@ namespace Bushfire.EditorTools
                 Vector2Int end = Vector2Int.FloorToInt(second.Position);
                 // 빈 땅 이동의 멈춤 거리(0.6칸)만큼 못 미쳐 설 수 있다 — 어느 쪽에서 오느냐에 따라 이웃 칸 가장자리에 서므로 칸 같음이 아니라 가장 가까운 도로 칸 가운데에서 0.75칸 안으로 본다(생성기 v3 · 2026-12-17).
                 ok &= Expect(report, BlockedVisits(session, yardVisits) == 0 && Vector2.Distance(second.Position, (Vector2)expectRoad + Vector2.one * .5f) <= .75f && grid.IsRoad(end.x, end.y),
-                    $"도시 안 빈 땅 {yard} 우클릭(직선 명령) → 가장 가까운 도로 칸 {expectRoad}에 섰다({end} · 가운데에서 {Vector2.Distance(second.Position, (Vector2)expectRoad + Vector2.one * .5f):F2}칸 · 금지 칸 {BlockedVisits(session, yardVisits)})");
+                    $"도시 안 빈 땅 {yard} 우클릭(직선 명령) → 가장 가까운 도로 칸 {expectRoad}에 섰다({end} · 가운데에서 {Vector2.Distance(second.Position, (Vector2)expectRoad + Vector2.one * .5f):F2}칸 · 금지 칸 {BlockedVisits(session, yardVisits)} · 지난 칸 {yardVisits.Count} · {second.Activity} · {second.StatusText} · 멈춘 이유 {second.IdleReason})");
 
                 // 소화전 급수 — 도로 칸에서 한다.
                 second.DrainForTest();
