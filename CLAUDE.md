@@ -17,6 +17,7 @@
 큰 건물은 모델 하나(1.3배 · 70%) 아니면 외곽선 돌출 건물(`Render/ExtrudedBuildings.cs` · 창은 셰이더 코드). v5 저장은 v5 그대로. 가공본에 외곽선 · 주차장 · 열린 땅(`tools/osm/fetch_extra2.py`). 상세 [OSM 도시 10절](docs/OSM_CITY.md).
 
 **2026-12-19 — 돌출 건물 입구 · 주차장 출입구**(`Render/CityEntrances*.cs` · 그리기 전용 · 상세 [OSM 도시 11절](docs/OSM_CITY.md)): 돌출 건물마다 차도 쪽 벽에 입구, 주차장마다 통로 끝에서 차도까지 폭 7m 진입로(폭 7m로 못 낸 주차장 6곳은 풀밭으로 바꿈).
+**2026-12-19(2차)부터 새 게임은 생성기 v7**(`Sim/FireGrid.CityV7.cs` · 상세 [OSM 도시 12절](docs/OSM_CITY.md)): 「길 있음」 = 그리는 건물마다 문에서 보도까지 곧은 보행로(`Sim/BuildingAccess.cs` · 검사 `Probe OSM Walkways` — 옛 「정면 앞 칸이 도로」 검사는 뒷집을 못 봐서 거짓 통과했다) · 채움은 길가 대지 한 겹 · 진입로는 곧은 구간 직각 · 교차로 15m 밖 · 보도 · 흰 선 끊기 · 차단봉 + P 표지판(`Sim/RampRules.cs` · `Probe OSM Parking Ramps` · 못 내면 풀밭) · 주차 타워(`Render/ParkingTowers.cs` · 안 탄다) · 돌출 건물 문 바닥 = 문 앞 바닥 높이(`Probe OSM Door Audit`). v6 저장은 v6 그대로.
 
 ## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1 · 2026-12-16 v2로 교체)
 
