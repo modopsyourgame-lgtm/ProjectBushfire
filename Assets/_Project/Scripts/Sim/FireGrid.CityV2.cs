@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Bushfire.Sim
@@ -830,11 +831,51 @@ namespace Bushfire.Sim
                             else chosen[j] = keep;
                         }
                     }
+                // v4 교환(2026-12-18 결정): 그래도 가장 먼 건물이 기준(CityV2GarageMaxRoadCells · 50칸)을 넘으면, 가장 먼 건물 앞 도로에서 가까운 후보 자리와
+                // 지금 후보 하나를 맞바꿔 가장 먼 거리가 줄면 바꾼다(④ 교외 막다른 길 동네). 후보 수는 그대로라 도시 전체에 고루 퍼진 채다.
+                if (version >= 4)
+                    for (int swap = 0; swap < 24 && current > config.CityV2GarageMaxRoadCells; swap++)
+                    {
+                        int[] covered = CoverDistances(chosen);
+                        int worst = -1, worstDistance = -1;
+                        foreach (int f in fronts)
+                            if (covered[f] != int.MaxValue && covered[f] > worstDistance) { worst = f; worstDistance = covered[f]; }
+                        if (worst < 0) break;
+                        int[] fromWorst = RoadDistances(new List<int> { worst });
+                        var near = candidates.Where(c => fromWorst[c.y * w + c.x] != int.MaxValue).OrderBy(c => fromWorst[c.y * w + c.x]).ThenBy(c => c.y).ThenBy(c => c.x).Take(100).ToList();
+                        MaxCover(chosen, fronts);
+                        long bestExcess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                        int bestMax = current, bestJ = -1;
+                        Vector2Int bestC = default;
+                        foreach (Vector2Int c in near)
+                            for (int j = 0; j < chosen.Count; j++)
+                            {
+                                if (Overlaps(c, chosen, j)) continue;
+                                Vector2Int keep = chosen[j];
+                                chosen[j] = c;
+                                int m = MaxCover(chosen, fronts);
+                                long excess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                                chosen[j] = keep;
+                                if (excess < bestExcess || (excess == bestExcess && m < bestMax)) { bestExcess = excess; bestMax = m; bestJ = j; bestC = c; }
+                            }
+                        if (bestJ < 0) break;
+                        chosen[bestJ] = bestC;
+                        current = bestMax;
+                    }
                 foreach (Vector2Int entrance in chosen)
                 {
                     garageEntrances.Add(entrance);
                     foreach (Vector2Int c in new RectInt(entrance.x - 1, entrance.y + 1, 3, 2).allPositionsWithin) reserved[c.y * w + c.x] = true;
                 }
+            }
+
+            /// <summary>방금 MaxCover가 채운 거리에서 기준을 넘는 건물 앞 칸의 초과량 합(0이면 모두 기준 안).</summary>
+            private long ExcessCover(List<int> fronts, int limit)
+            {
+                long sum = 0;
+                foreach (int f in fronts)
+                    if (coverBuffer[f] != int.MaxValue && coverBuffer[f] > limit) sum += coverBuffer[f] - limit;
+                return sum;
             }
 
             /// <summary>두 차고 자리(입구 북쪽 3×2)가 겹치나 — skip번째는 빼고 본다.</summary>
