@@ -20,7 +20,7 @@ namespace Bushfire
         {
             // 그래픽 품질은 설정에서 바꾼 바로 다음 프레임에 걸린다(전에는 카메라를 움직여 ApplyCamera가 불려야 걸렸다 — 도시 다듬기 2026-12-16).
             if (gridRenderer != null && Bushfire.Game.UserSettings.Current != null) gridRenderer.Quality = Bushfire.Game.UserSettings.Current.graphicsQuality;
-            if (selfTestMode != null && selfTestMode != "city-control" && selfTestMode != "city-look" && selfTestMode != "city-polish" && selfTestMode != "city-blocks" && selfTestMode != "city-firelook" && selfTestMode != "city-firelook-perf" && selfTestMode != "city-firepace-perf" && selfTestMode != "city-osm-perf" && selfTestMode != "city-osm-shots" && selfTestMode != "city-osm-fill-shots" && selfTestMode != "city-osm-fill2-shots" && selfTestMode != "city-firelook-rules") return;
+            if (selfTestMode != null && selfTestMode != "city-control" && selfTestMode != "city-look" && selfTestMode != "city-polish" && selfTestMode != "city-blocks" && selfTestMode != "city-firelook" && selfTestMode != "city-firelook-perf" && selfTestMode != "city-firepace-perf" && selfTestMode != "city-osm-perf" && selfTestMode != "city-osm-shots" && selfTestMode != "city-osm-fill-shots" && selfTestMode != "city-osm-fill2-shots" && selfTestMode != "city-osm-entrance-shots" && selfTestMode != "city-firelook-rules") return;
             float rate = ShellBlocksGame || paused ? 0f : Mathf.Min(CurrentTimeScale, config.VisualAnimationMaxRate);
             gridRenderer.AdvanceAnimationClock(Time.unscaledDeltaTime * rate);
             // 지상 장비는 틱(0.1시뮬초) 사이를 메워 그린다 — 도시 지도에서만(2026-12-14). 밀린 시뮬 시간 ÷ 틱 = 이번 틱 안에서 간 비율.

@@ -112,6 +112,74 @@ namespace Bushfire
         }
 
         /// <summary>
+        /// 돌출 건물 입구 · 주차장 출입구 캡처(2026-12-19 · 1920×1080 · captures4) — 사무(상업) 입구 1 · 창고(공업) 입구 1 · 주차장 출입구 2(곧은 길 · 한 번 꺾인 길 · 없으면 둘째로 큰 것).
+        /// 카메라는 입구 앞 도로 쪽에서 입구를 마주 보게 돌리고(방위 = 바깥 법선의 반대) 최대 확대(세로 6칸)로 맞춘다.
+        /// </summary>
+        private IEnumerator VerifyOsmEntranceShots(Action<bool, string> check)
+        {
+            ignoreCursorOcclusion = true;
+            float wait = Time.realtimeSinceStartup + 30f;
+            while (!HudGlyphsWarm && Time.realtimeSinceStartup < wait) yield return null;
+            StartNewGame();
+            SetSituationTipsDisabled(true);
+            UserSettings.Current.graphicsQuality = 1;
+            CityLayout city = session.City;
+            BuildingFires fires = session.Buildings;
+            check(city?.Bounds != null && city.GeneratorVersion >= 6 && fires != null, $"새 게임 = 도시 생성기 v{city?.GeneratorVersion}");
+            if (city?.Bounds == null || fires == null) yield break;
+            fires.ScheduleFirstFire(-1f);
+            fires.RandomFiresEnabled = false;
+            paused = true;
+            yield return new WaitForSecondsRealtime(4f);   // 돌출 건물 · 주차장 · 도로 메시가 만들어질 때까지
+            ExtrudedBuildings extruded = gridRenderer.BuildingBoxRenderer.Extruded;
+            Vector2 middle = OsmTileCenters(city.Bounds.Value)[0];
+            // 입구가 있는 돌출 건물 — 사무(상업) · 창고(공업): 도심 가운데에 가장 가까운 것
+            int office = -1, warehouse = -1;
+            float officeD = float.MaxValue, warehouseD = float.MaxValue;
+            for (int id = 0; id < fires.All.Count; id++)
+            {
+                if (!extruded.IsExtruded(id) || extruded.DoorsOf(id).Count == 0) continue;
+                float d = Vector2.Distance(fires.All[id].Center, middle);
+                ExtrudeStyle style = city.Buildings[id].Style;
+                if (style == ExtrudeStyle.Commercial && d < officeD) { officeD = d; office = id; }
+                if (style == ExtrudeStyle.Industrial && d < warehouseD) { warehouseD = d; warehouse = id; }
+            }
+            check(office >= 0 && warehouse >= 0, $"입구 있는 돌출 건물 — 사무 {office} · 창고 {warehouse}");
+            ParkingLot straight = city.ParkingLots.Where(l => l.Ramp != null && l.Ramp.Path.Length == 2 && l.Stalls.Count > 0).OrderByDescending(l => l.Stalls.Count).FirstOrDefault();
+            ParkingLot bent = city.ParkingLots.Where(l => l.Ramp != null && l.Ramp.Path.Length == 3 && l.Stalls.Count > 0).OrderByDescending(l => l.Stalls.Count).FirstOrDefault();
+            check(straight != null || bent != null, $"진입로 있는 주차장 — 곧은 길 {straight?.Index} · 꺾인 길 {bent?.Index}");
+
+            IEnumerator Shot(string name, Vector2 at, Vector2 facing)
+            {
+                zoomVisibleCells = 6f;
+                cameraYaw = Mathf.Atan2(-facing.x, -facing.y) * Mathf.Rad2Deg;
+                CenterCameraOn(Vector2Int.FloorToInt(at));
+                MoveCamera(gridRenderer.transform.TransformPoint(new Vector3(at.x * config.CellSizeMeters, 0f, at.y * config.CellSizeMeters)) - cameraFocus);
+                yield return new WaitForSecondsRealtime(2f);
+                yield return CaptureM3Frame(name, check);
+            }
+            if (office >= 0)
+            {
+                BuildingDoor door = extruded.DoorsOf(office)[0];
+                yield return Shot("entrance-1-office", door.Center + door.Normal * (6f / config.CellSizeMeters), door.Normal);
+            }
+            if (warehouse >= 0)
+            {
+                BuildingDoor door = extruded.DoorsOf(warehouse)[0];
+                yield return Shot("entrance-2-warehouse", door.Center + door.Normal * (8f / config.CellSizeMeters), door.Normal);
+            }
+            foreach (var (name, lot) in new[] { ("entrance-3-parking-a", straight), ("entrance-4-parking-b", bent ?? city.ParkingLots.Where(l => l.Ramp != null && l != straight).OrderByDescending(l => l.Stalls.Count).FirstOrDefault()) })
+            {
+                if (lot?.Ramp == null) continue;
+                ParkingRamp r = lot.Ramp;
+                // 진입로 가운데 · 차도 쪽에서 안쪽을 본다(방위 = 진입로 방향의 반대 보기가 아니라 진입로 방향 보기 — 차도에서 주차장을 향해)
+                Vector2 at = (r.RoadPoint + r.Path[0]) * .5f;
+                yield return Shot(name, at, -r.Direction);
+            }
+            cameraYaw = 0f;
+        }
+
+        /// <summary>
         /// OSM 빈 땅 채우기 캡처(2026-12-18 · 1920×1080) — 「-citygen 4」로 띄우면 전(v4), 아니면 후(v5) — 같은 자리 · 같은 확대.
         ///   fill-10 ① 도심 빈 땅이 있던 자리(넓게 · 가깝게) · fill-20 큰 건물 불(소방차 3대 분사 중 · 후만) · fill-30 주차장 한 곳.
         /// 판정이 아니라 사람이 볼 그림이다(모델 · 땅 · 불이 화면에 있는지만 센다).
