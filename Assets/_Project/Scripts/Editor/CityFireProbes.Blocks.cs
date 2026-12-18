@@ -226,7 +226,7 @@ namespace Bushfire.EditorTools
                 if (seedKey != config.Seed) { use = UnityEngine.Object.Instantiate(config); use.RestoreWorldIdentity(seedKey, config.GridWidth, config.GridHeight); }
                 try
                 {
-                    var grid = new FireGrid(use, MapKind.City);
+                    var grid = new FireGrid(use, MapKind.City, 3);
                     BlockMap blockMap = MapBlocks(grid, use);
                     var stats = DepthStats(blockMap, limit);
                     ListDeepBlocks(report, grid, blockMap, limit);
@@ -255,7 +255,7 @@ namespace Bushfire.EditorTools
                 if (seedKey != config.Seed) { use = UnityEngine.Object.Instantiate(config); use.RestoreWorldIdentity(seedKey, config.GridWidth, config.GridHeight); }
                 try
                 {
-                    var grid = new FireGrid(use, MapKind.City);
+                    var grid = new FireGrid(use, MapKind.City, 3);
                     var by = FillByZone(grid, MapBlocks(grid, use), BuildingMask(grid));
                     report.AppendLine($"  시드 {seedKey} v3");
                     foreach (var pair in by.OrderBy(p => (int)p.Key)) report.AppendLine(StatsLine(pair.Key, pair.Value));
@@ -333,7 +333,7 @@ namespace Bushfire.EditorTools
             using (var target = new GameSession(config, catalog, 1, stationStorage: true, airBases: true, cityFires: true))
             {
                 target.Grid.Quiet = true;
-                ok &= Expect(report, target.Grid.CityGenerator == CityLayout.LatestGenerator, $"새 게임은 최신 생성기 v{target.Grid.CityGenerator}(v3)");
+                ok &= Expect(report, target.Grid.CityGenerator == CityLayout.LatestGenerator, $"새 게임은 최신 생성기 v{target.Grid.CityGenerator}(v{CityLayout.LatestGenerator})");
                 string refused = null;
                 try { target.Apply(read.Snapshot, 1); }
                 catch (InvalidOperationException e) { refused = e.Message; }
@@ -341,10 +341,14 @@ namespace Bushfire.EditorTools
                     target.Grid.MapSignature() == signature && CityFingerprint(target.Grid.City) == fingerprint,
                     $"v2 도시 저장 → 이어 하기: 저장의 생성기 {read.Snapshot.world.cityGenerator} · 불러온 도시 v{target.Grid.CityGenerator} · 같은 지도 서명 · 같은 도시 지문({fingerprint}){(refused != null ? " · 거부: " + refused : "")}");
                 target.NewGame(77);
-                ok &= Expect(report, target.Grid.CityGenerator == CityLayout.LatestGenerator, $"v2 도시를 이어 하다 새 게임 → v{target.Grid.CityGenerator}(v3)");
+                ok &= Expect(report, target.Grid.CityGenerator == CityLayout.LatestGenerator, $"v2 도시를 이어 하다 새 게임 → v{target.Grid.CityGenerator}(v{CityLayout.LatestGenerator})");
             }
-            // v3 저장 → 이어 하기(같은 도시 · 같은 지문).
-            using (var source = new GameSession(config, catalog, 3131, stationStorage: true, airBases: true, cityFires: true))
+            // v3 저장 → 이어 하기(같은 도시 · 같은 지문). 2026-12-18부터 새 게임은 v4(OSM)라 v3 도시를 명시해 만든다.
+            GameSession.CityGeneratorForNewGames = 3;
+            GameSession source3;
+            try { source3 = new GameSession(config, catalog, 3131, stationStorage: true, airBases: true, cityFires: true); }
+            finally { GameSession.CityGeneratorForNewGames = CityLayout.LatestGenerator; }
+            using (var source = source3)
             {
                 source.Grid.Quiet = true;
                 string v3 = JsonUtility.ToJson(source.Capture());

@@ -353,7 +353,7 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, kinds.All(k => !Sandy(palette.CityGroundColor(k))), "대지 · 땅 종류 여섯 색 어느 것도 모래 · 강바닥 · 옛 대지색(0.71, 0.67, 0.58)과 비슷하지 않다");
             ok &= Expect(report, Sandy(new Color(.71f, .67f, .58f)), "대조군 — 옛 대지색(모래색)은 같은 판정에서 모래로 잡힌다");
 
-            var grid = new FireGrid(config, MapKind.City);
+            var grid = new FireGrid(config, MapKind.City, 3);
             CityLayout city = grid.City;
             int houses = 0, housesLawn = 0, shops = 0, shopsLot = 0, apartments = 0, apartmentsLawn = 0, industrial = 0, industrialYard = 0, sandCells = 0, cityCells = 0, parking = 0;
             foreach (BuildingPlan plan in city.Buildings)
@@ -453,7 +453,7 @@ namespace Bushfire.EditorTools
                 try
                 {
                     other.RestoreWorldIdentity(seed, config.GridWidth, config.GridHeight);
-                    var grid = new FireGrid(other, MapKind.City);
+                    var grid = new FireGrid(other, MapKind.City, 3);
                     CityLayout city = grid.City;
                     var after = RepetitionOf(city, true);
                     var before = RepetitionOf(city, false);

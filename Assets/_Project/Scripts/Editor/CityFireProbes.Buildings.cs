@@ -87,8 +87,11 @@ namespace Bushfire.EditorTools
             // 바람 — 같은 건물에서 시작한 불이 바람 아래쪽 이웃에 더 자주 번진다(시행 60번).
             Vector2 wind = config.WindDirection.sqrMagnitude > 0f ? config.WindDirection.normalized : Vector2.up;
             int down = 0, up = 0, downTrials = 0, upTrials = 0;
+            // 바람 아래쪽 · 위쪽 이웃이 둘 다 있는 건물이어야 비교가 된다(생성기 v6 — 첫 후보가 아래쪽 이웃 없는 건물이라 0/0이던 것 · 2026-12-18).
+            bool Sided(Building b, float sign) => b.Neighbours.Any(nb => fires.All[nb].Height != BuildingHeight.SuperTall &&
+                Vector2.Dot((fires.All[nb].Center - b.Center).normalized, wind) * sign > .4f);
             Building origin = FarBuilding(fires, hq, 0f, b => b.Height != BuildingHeight.SuperTall && b.Footprint.width == 2 &&
-                b.Neighbours.Length >= 4) ?? a;
+                b.Neighbours.Length >= 4 && Sided(b, 1f) && Sided(b, -1f)) ?? a;
             for (int trial = 0; trial < 60; trial++)
             {
                 BuildingFires t = BuildingFires.Create(grid, config, hq, 1000 + trial);

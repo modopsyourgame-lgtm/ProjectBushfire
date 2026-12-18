@@ -124,9 +124,15 @@ namespace Bushfire
             for (float waited = 0f; waited < 40f && three.Any(t => t.Activity is TruckActivity.Moving or TruckActivity.Idle); waited += Time.unscaledDeltaTime)
                 yield return null;
             paused = true;
+            // 2026-12-18: 같은 20m 칸 안에 11m 간격으로 둘이 설 수 있다(정차 간격 = 차 길이 + 여유) — 「서로 다른 칸」이 아니라 「서로 다른 자리(정차 간격 이상)」를 본다.
             var stands = three.Select(t => t.CurrentCell).ToList();
-            check(stands.Distinct().Count() == three.Count && three.All(t => t.FocusBuilding == burning),
-                $"건물 둘레 서로 다른 도로 칸에 섰다 — {string.Join(" ", stands)}");
+            float minGapMeters = float.MaxValue;
+            for (int i = 0; i < three.Count; i++)
+                for (int j = i + 1; j < three.Count; j++)
+                    minGapMeters = Mathf.Min(minGapMeters, Vector2.Distance(three[i].Position, three[j].Position) * config.CellSizeMeters);
+            float needMeters = config.CityTruckParkSpacingCells * config.CellSizeMeters - 1f;
+            check(minGapMeters >= needMeters && three.All(t => t.FocusBuilding == burning),
+                $"건물 둘레 서로 다른 자리에 섰다(차 사이 최소 {minGapMeters:F1}m ≥ {needMeters:F1}m) — {string.Join(" ", stands)}");
             zoomVisibleCells = 16f;
             CenterCameraOn(Vector2Int.FloorToInt(burning.Center));
             yield return CaptureM3Frame("city-control-trucks-around-building", check);

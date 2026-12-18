@@ -125,15 +125,20 @@ namespace Bushfire.EditorTools
                     var others = string.Join(" ", garages.Select(s => s.GarageFootprint.ToString()));
                     report.AppendLine($"    급수 지점 {wp} · 차고 자리들 {others} · 입구 칸 {session.Grid.GetCell(e.x, e.y).fuel?.name} 물 {session.Grid.IsWater(e.x, e.y)}");
                 }
-                ok &= Expect(report, hq <= layout.DowntownRadius, "본부는 도시(도심) 안");
+                // 생성기 v4(OSM · 사각 도시 · 2026-12-18) — 본부는 도시 사각 안(가운데 가까이), 헬기장은 사각 가장자리 15칸 안, 활주로는 사각 밖.
+                bool square = layout.Bounds != null;
+                Vector2Int hqCell = session.Units.Station.Cell;
+                ok &= Expect(report, square ? layout.InCity(hqCell.x, hqCell.y) : hq <= layout.DowntownRadius, square ? "본부는 도시(사각) 안" : "본부는 도시(도심) 안");
+                // v4(OSM)는 ① 도심 조각이 도시의 4분의 1이라 차고를 도심에도 둔다(생성기 주석).
                 ok &= Expect(report, garages.Count >= 6 && garages.Count <= FireStation.MaxGarages && garages.All(s => s.HasGarageAccess &&
-                        layout.ZoneAt(s.Cell.x, s.Cell.y) != CityZone.Downtown), $"차고 후보 {garages.Count}곳(6~8) 모두 도심 밖 · 출입로 있음");
+                        (square || layout.ZoneAt(s.Cell.x, s.Cell.y) != CityZone.Downtown)), square ? $"차고 후보 {garages.Count}곳(6~8) · 출입로 있음" : $"차고 후보 {garages.Count}곳(6~8) 모두 도심 밖 · 출입로 있음");
                 var pads = air.Where(s => s.Kind == StationKind.Helipad).ToList();
                 var runways = air.Where(s => s.Kind == StationKind.Runway).ToList();
-                ok &= Expect(report, pads.Count == FireStation.HelipadSiteCount && pads.All(s =>
-                        Mathf.Abs(layout.DistanceFromCenter(s.Cell.x, s.Cell.y) - layout.Radius) <= 15f), "헬기장 후보 셋 모두 도시 가장자리(±15칸)");
-                ok &= Expect(report, runways.Count == FireStation.RunwaySiteCount && runways.All(s =>
-                        layout.DistanceFromCenter(s.Cell.x, s.Cell.y) > layout.Radius), "활주로 후보 둘 모두 도시 밖");
+                ok &= Expect(report, pads.Count == FireStation.HelipadSiteCount && pads.All(s => square
+                        ? layout.NearCity(s.Cell.x, s.Cell.y, 15f) && !layout.InCity(s.Cell.x, s.Cell.y)
+                        : Mathf.Abs(layout.DistanceFromCenter(s.Cell.x, s.Cell.y) - layout.Radius) <= 15f), "헬기장 후보 셋 모두 도시 가장자리(±15칸)");
+                ok &= Expect(report, runways.Count == FireStation.RunwaySiteCount && runways.All(s => square
+                        ? !layout.InCity(s.Cell.x, s.Cell.y) : layout.DistanceFromCenter(s.Cell.x, s.Cell.y) > layout.Radius), "활주로 후보 둘 모두 도시 밖");
                 ok &= Expect(report, session.Grid.Kind == MapKind.City, "도시 화재 규칙 세션은 도시 지도로 시작한다");
             }
 

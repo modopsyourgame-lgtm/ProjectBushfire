@@ -355,6 +355,55 @@ namespace Bushfire.Render
         [SerializeField] private Color cityGroundIndustrial = new Color(0.58f, 0.57f, 0.54f);
         [Tooltip("도시 v2 땅 — 아파트 단지 주차장(아스팔트 · 셰이더가 주차선을 긋는다).")]
         [SerializeField] private Color cityGroundParking = new Color(0.31f, 0.31f, 0.32f);
+        [Header("돌출 건물 (OSM 외곽선을 세운 큰 건물 · 임시 · 2026-12-18)")]
+        [Tooltip("상업 · 사무 — 회색 콘크리트 벽.")]
+        [SerializeField] private Color extrudeCommercialWall = new Color(0.50f, 0.50f, 0.49f);
+        [Tooltip("상업 · 사무 — 유리 창 띠.")]
+        [SerializeField] private Color extrudeCommercialGlass = new Color(0.09f, 0.13f, 0.18f);
+        [Tooltip("아파트 — 벽돌색 벽(건물마다 벽돌 · 베이지 둘 중 하나).")]
+        [SerializeField] private Color extrudeApartmentBrick = new Color(0.48f, 0.27f, 0.20f);
+        [Tooltip("아파트 — 베이지 벽.")]
+        [SerializeField] private Color extrudeApartmentBeige = new Color(0.68f, 0.61f, 0.49f);
+        [Tooltip("아파트 — 창.")]
+        [SerializeField] private Color extrudeApartmentWindow = new Color(0.12f, 0.13f, 0.15f);
+        [Tooltip("공업 · 창고 — 밝은 회색 판벽.")]
+        [SerializeField] private Color extrudeIndustrialWall = new Color(0.64f, 0.65f, 0.64f);
+        [Tooltip("공업 · 창고 — 창.")]
+        [SerializeField] private Color extrudeIndustrialWindow = new Color(0.22f, 0.27f, 0.30f);
+        [Tooltip("초고층 — 청회색 유리(벽 · 스팬드럴).")]
+        [SerializeField] private Color extrudeSuperTallFrame = new Color(0.27f, 0.32f, 0.37f);
+        [Tooltip("초고층 — 유리.")]
+        [SerializeField] private Color extrudeSuperTallGlass = new Color(0.20f, 0.29f, 0.37f);
+        [Tooltip("평지붕 — 벽보다 어두운 회색.")]
+        [SerializeField] private Color extrudeRoof = new Color(0.15f, 0.15f, 0.15f);
+        [Tooltip("돌출 건물 입구 — 어두운 유리문")]
+        [SerializeField] private Color extrudeDoorGlass = new Color(0.05f, 0.07f, 0.09f);
+        [Tooltip("돌출 건물 입구 — 밝은 문틀 · 차양")]
+        [SerializeField] private Color extrudeDoorFrame = new Color(0.82f, 0.82f, 0.78f);
+        [Tooltip("돌출 건물 입구 — 공업 · 창고 회색 셔터")]
+        [SerializeField] private Color extrudeShutter = new Color(0.36f, 0.38f, 0.40f);
+        [Tooltip("돌출 건물 입구 — 셔터 가로줄")]
+        [SerializeField] private Color extrudeShutterLine = new Color(0.22f, 0.24f, 0.26f);
+        [Tooltip("돌출 건물 입구 — 셔터 앞 콘크리트 진입판")]
+        [SerializeField] private Color extrudeApron = new Color(0.62f, 0.62f, 0.6f);
+        [Tooltip("차단봉 기둥 · 표지판 기둥(회색) — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingBarrierPost = new Color(0.55f, 0.56f, 0.58f);
+        [Tooltip("차단봉 막대 빨간 줄 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingBarrierRed = new Color(0.78f, 0.1f, 0.08f);
+        [Tooltip("차단봉 막대 흰 줄 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingBarrierWhite = new Color(0.95f, 0.95f, 0.93f);
+        [Tooltip("주차 표지판 파란 판 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingSignBlue = new Color(0.1f, 0.3f, 0.75f);
+        [Tooltip("주차 표지판 흰 P — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingSignWhite = new Color(0.97f, 0.97f, 0.97f);
+        [Tooltip("주차 타워 바닥판 · 난간(콘크리트) — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerConcrete = new Color(0.66f, 0.65f, 0.62f);
+        [Tooltip("주차 타워 트인 틈 안 · 차 입구(어둡게) — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerGap = new Color(0.06f, 0.065f, 0.07f);
+        [Tooltip("주차 타워 옥상 바닥 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerDeck = new Color(0.33f, 0.33f, 0.34f);
+        [Tooltip("주차 타워 계단 · 승강기 코어 — 2026-12-19 2차 · 임시")]
+        [SerializeField] private Color parkingTowerCore = new Color(0.52f, 0.51f, 0.49f);
         [Tooltip("도로 3D — 아스팔트.")]
         [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
@@ -492,6 +541,30 @@ namespace Bushfire.Render
         public Color CityGroundIndustrialColor => cityGroundIndustrial;
         public Color CityGroundParkingColor => cityGroundParking;
         public Color CityAsphaltColor => cityAsphalt;
+        public Color ExtrudeCommercialWall => extrudeCommercialWall;
+        public Color ExtrudeCommercialGlass => extrudeCommercialGlass;
+        public Color ExtrudeApartmentBrick => extrudeApartmentBrick;
+        public Color ExtrudeApartmentBeige => extrudeApartmentBeige;
+        public Color ExtrudeApartmentWindow => extrudeApartmentWindow;
+        public Color ExtrudeIndustrialWall => extrudeIndustrialWall;
+        public Color ExtrudeIndustrialWindow => extrudeIndustrialWindow;
+        public Color ExtrudeSuperTallFrame => extrudeSuperTallFrame;
+        public Color ExtrudeSuperTallGlass => extrudeSuperTallGlass;
+        public Color ExtrudeRoof => extrudeRoof;
+        public Color ExtrudeDoorGlass => extrudeDoorGlass;
+        public Color ExtrudeDoorFrame => extrudeDoorFrame;
+        public Color ExtrudeShutter => extrudeShutter;
+        public Color ExtrudeShutterLine => extrudeShutterLine;
+        public Color ExtrudeApron => extrudeApron;
+        public Color ParkingBarrierPost => parkingBarrierPost;
+        public Color ParkingBarrierRed => parkingBarrierRed;
+        public Color ParkingBarrierWhite => parkingBarrierWhite;
+        public Color ParkingSignBlue => parkingSignBlue;
+        public Color ParkingSignWhite => parkingSignWhite;
+        public Color ParkingTowerConcrete => parkingTowerConcrete;
+        public Color ParkingTowerGap => parkingTowerGap;
+        public Color ParkingTowerDeck => parkingTowerDeck;
+        public Color ParkingTowerCore => parkingTowerCore;
         public Color CityMarkingWhiteColor => cityMarkingWhite;
         public Color CityMarkingYellowColor => cityMarkingYellow;
         public Color CitySidewalkColor => citySidewalk;

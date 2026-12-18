@@ -127,6 +127,16 @@ namespace Bushfire.EditorTools
                 int walkOnRoad = Covered(walk, asphalt, false, Mathf.Max(1, walk.Count / 40000), out int walkTested);
                 ok &= Expect(report, curbOnRoad == 0, $"② 아스팔트 위에 올라간 연석 삼각형 {curbOnRoad}/{curbTested}");
                 ok &= Expect(report, walkOnRoad == 0, $"② 아스팔트 위에 올라간 보도 삼각형 {walkOnRoad}/{walkTested}");
+                if (walkOnRoad > 0)
+                {
+                    int stepW = Mathf.Max(1, walk.Count / 40000), shown = 0;
+                    for (int i = 0; i < walk.Count && shown < 4; i += stepW)
+                    {
+                        Vector2 p = (walk[i].A + walk[i].B + walk[i].C) / 3f;
+                        foreach (Tri2 r in asphalt)
+                            if (r.Contains(p, .02f)) { Vector2Int c = Vector2Int.FloorToInt(p / config.CellSizeMeters); var b = grid.Buildings?.AtCell(c.x, c.y); report.AppendLine($"      · 보도 삼각형 가운데 {p}m(칸 {c}) · 도로 칸 {grid.IsRoad(c.x, c.y)} · 건물 {b?.Id}"); shown++; break; }
+                    }
+                }
                 return ok;
             }
             finally

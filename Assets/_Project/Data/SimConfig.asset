@@ -392,6 +392,62 @@ MonoBehaviour:
   cityV3MaxBlockDepthCells: 5
   cityV3PocketParkMinCells: 6
   cityV3ParkingMinCells: 3
+  osmRiverSeamWaterCells: 5
+  osmSeamLinkMaxCells: 8
+  osmRiverCrossingMaxGapCells: 30
+  osmConnectMaxPathCells: 15
+  osmRiverJoinCells: 12
+  osmDefaultHeightMeters: {x: 6, y: 8, z: 9, w: 6}
+  osmHeightThresholdsMeters: {x: 6.9, y: 10.6, z: 24, w: 45}
+  osmSuperTallMinMeters: 77.5
+  osmIndustrialMinAreaSquareMeters: 1500
+  osmTownhouseMinAreaSquareMeters: 250
+  osmTileMaxScale: 1.3
+  osmTileMinScale: 0.35
+  osmTileCoverTarget: 0.7
+  osmOutlineFireWalls: 32
+  osmOutlineFireRoofs: 8
+  osmParkedCarFraction: 0.6
+  osmMoveMaxCells: 2
+  osmFillCoverResidential: 0.15
+  osmFillCoverCommercial: 0.35
+  osmFillCoverIndustrial: 0.25
+  osmFillExcludeFraction: 0.5
+  extrudeFloorMeters: 3
+  extrudeParapetMeters: 0.5
+  extrudeParapetThicknessMeters: 0.3
+  extrudeBrightnessJitter: 0.08
+  extrudeFireSpacingMeters: 6
+  extrudeDoorWidthMeters: 2.4
+  extrudeDoorHeightMeters: 2.7
+  extrudeCanopyDepthMeters: 1
+  extrudeShutterWidthMeters: 4
+  extrudeShutterHeightMeters: 4.5
+  extrudeApronWidthMeters: 4
+  extrudeLongWallMeters: 40
+  extrudeDoorSpacingMeters: 30
+  parkingRampWidthMeters: 7
+  cityWalkwayWidthMeters: 3.5
+  parkingRampClearMeters: 15
+  parkingRampAngleDegrees: 5
+  parkingTowerMinAreaSquareMeters: 3000
+  parkingTowerFloors: 4
+  parkingTowerFloorMeters: 3
+  parkingTowerParapetMeters: 0.9
+  parkingTowerGapMeters: 1.8
+  parkingTowerCoreMeters: 4
+  parkingTowerCoreRiseMeters: 3
+  parkingTowerOpeningHeightMeters: 2.4
+  parkingBarrierPostHeightMeters: 1
+  parkingBarrierPostWidthMeters: 0.4
+  parkingBarrierBoomThicknessMeters: 0.1
+  parkingBarrierStripeMeters: 0.5
+  parkingSignSizeMeters: 0.6
+  parkingSignPoleMeters: 2.2
+  parkingBarrierInsetMeters: 0.6
+  parkingSignGapMeters: 0.45
+  parkingBarrierRoomMeters: 1.6
+  parkingTowerGapInsetMeters: 0.35
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

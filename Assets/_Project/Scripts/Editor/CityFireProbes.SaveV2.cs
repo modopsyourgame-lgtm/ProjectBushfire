@@ -35,7 +35,7 @@ namespace Bushfire.EditorTools
                 using var target = new GameSession(config, catalog, 1, stationStorage: true, airBases: true, cityFires: true);
                 target.Grid.Quiet = true;
                 target.Apply(read.Snapshot, 1);
-                ok &= Expect(report, read.Ok && read.Snapshot.version == 8 && GameSnapshot.CurrentVersion == 8 && read.Snapshot.world.cityGenerator == CityLayout.LatestGenerator &&
+                ok &= Expect(report, read.Ok && read.Snapshot.version == GameSnapshot.CurrentVersion && GameSnapshot.CurrentVersion == 9 && read.Snapshot.world.cityGenerator == CityLayout.LatestGenerator &&
                     target.Grid.CityGenerator == CityLayout.LatestGenerator && target.Grid.MapSignature() == source.Grid.MapSignature(),
                     $"새 도시 저장 — 형식 {read.Snapshot.version} · 생성기 {read.Snapshot.world.cityGenerator} → 이어 하기도 생성기 {target.Grid.CityGenerator} · 같은 지도");
             }
@@ -75,7 +75,7 @@ namespace Bushfire.EditorTools
             finally { GameSession.CityGeneratorForNewGames = CityLayout.LatestGenerator; }
 
             LoadResult migrated = SaveService.Parse(oldJson);
-            ok &= Expect(report, migrated.Ok && migrated.Snapshot.version == 8 && migrated.Snapshot.world.cityGenerator == 1 &&
+            ok &= Expect(report, migrated.Ok && migrated.Snapshot.version == GameSnapshot.CurrentVersion && migrated.Snapshot.world.cityGenerator == 1 &&
                 !oldJson.Contains("cityGenerator") &&
                 migrated.Snapshot.profile.airStations.Select(r => r.id).SequenceEqual(airIds),
                 $"형식 7 도시 저장 읽기 — 생성기 판 없음 → 1 · 항공 기지 번호 {string.Join(",", migrated.Snapshot.profile.airStations.Select(r => r.id))}(원래 {string.Join(",", airIds)})");

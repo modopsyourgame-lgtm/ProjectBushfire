@@ -33,17 +33,82 @@ namespace Bushfire.Sim
         public int[] EdgeCells { get; internal set; } = Array.Empty<int>();
         internal float LastLineDropSimTime = float.NegativeInfinity;
 
+        /// <summary>
+        /// 지금 타는 불이 무작위(첫 불 · 검사 · 실행기가 미리 넣은 불 포함)로 새 사건을 연 불인가 — 번져서 · 산불에서 붙은 불은 거짓.
+        /// 동시 상한(<see cref="SimConfig.BuildingFireMaxBurning"/>)은 이것만 센다(2026-12-18 · 아무도 안 끄면 번짐이 상한을 채워 새 불이 멈추던 것).
+        /// 저장하지 않는다 — 불러올 때 「사건의 첫 건물이고 산불 사건이 아님」으로 다시 구한다.
+        /// </summary>
+        public bool RandomOrigin { get; internal set; }
+
         public Vector2 Center => Footprint.center;
         public bool IsBurning => State == BuildingState.Burning;
 
-        /// <summary>새로 불이 붙을 수 있나 — 멀쩡하고 초고층이 아니다(초고층은 1단계에서 불이 안 난다).</summary>
-        public bool CanIgnite => State == BuildingState.Intact && Height != BuildingHeight.SuperTall;
+        /// <summary>
+        /// 바닥 사각형 전부(맨 앞이 <see cref="Footprint"/>) — 큰 건물(생성기 v5 · 2026-12-18)은 OSM 외곽선을 사각형 몇 개로 나눈 것이고, 나머지 건물은 하나뿐이다.
+        /// 거리 · 정차 자리 · 시야 · 번짐 이웃 · 둘레 칸은 전부 이 사각형들(외곽선 하나)로 잰다.
+        /// </summary>
+        public RectInt[] Parts { get; }
 
-        internal Building(int id, RectInt footprint, BuildingHeight height)
+        /// <summary>모든 사각형을 감싸는 사각형.</summary>
+        public RectInt Bounds { get; }
+
+        /// <summary>여러 사각형으로 된 큰 건물인가.</summary>
+        public bool IsMultiPart => Parts.Length > 1;
+
+        /// <summary>한 칸에 두 채(생성기 v5) — 0 = 칸 전체 · 1 = 도로 쪽 절반 · 2 = 뒤쪽 절반(그리기 자리 · 같은 칸을 함께 쓴다).</summary>
+        public byte Slot { get; }
+
+        /// <summary>point에 가장 가까운 바닥 사각형.</summary>
+        public RectInt NearestPart(Vector2 point)
+        {
+            if (Parts.Length == 1) return Footprint;
+            RectInt best = Footprint;
+            float bestD = float.MaxValue;
+            foreach (RectInt r in Parts)
+            {
+                float d = FireGrid.TargetDistance(r, false, point);
+                if (d < bestD) { bestD = d; best = r; }
+            }
+            return best;
+        }
+
+        /// <summary>바닥(외곽선)에서 point에 가장 가까운 점.</summary>
+        public Vector2 NearestPoint(Vector2 point) => FireGrid.NearestPointOn(NearestPart(point), point);
+
+        /// <summary>이 건물의 칸인가.</summary>
+        public bool Covers(int x, int y)
+        {
+            foreach (RectInt r in Parts) if (x >= r.xMin && y >= r.yMin && x < r.xMax && y < r.yMax) return true;
+            return false;
+        }
+
+        /// <summary>새로 불이 붙을 수 있나 — 멀쩡하고 초고층이 아니다(초고층은 1단계에서 불이 안 난다).</summary>
+        public bool CanIgnite => State == BuildingState.Intact && Height != BuildingHeight.SuperTall && !NoFire;
+
+        /// <summary>불이 안 나는 건물(주차 타워 · 생성기 v7 · 2026-12-19 사람 지시 「초고층과 같은 취급」) — 길찾기 · 정차 · 시야에서는 다른 건물처럼 장애물. 저장하지 않는다(지도에서 다시 구한다).</summary>
+        public bool NoFire { get; }
+
+        internal Building(int id, RectInt footprint, BuildingHeight height, RectInt[] extraParts = null, byte slot = 0, bool noFire = false)
         {
             Id = id;
+            NoFire = noFire;
             Footprint = footprint;
             Height = height;
+            Slot = slot;
+            if (extraParts == null || extraParts.Length == 0)
+            {
+                Parts = new[] { footprint };
+                Bounds = footprint;
+            }
+            else
+            {
+                Parts = new RectInt[extraParts.Length + 1];
+                Parts[0] = footprint;
+                System.Array.Copy(extraParts, 0, Parts, 1, extraParts.Length);
+                int x0 = footprint.xMin, y0 = footprint.yMin, x1 = footprint.xMax, y1 = footprint.yMax;
+                foreach (RectInt r in extraParts) { x0 = Mathf.Min(x0, r.xMin); y0 = Mathf.Min(y0, r.yMin); x1 = Mathf.Max(x1, r.xMax); y1 = Mathf.Max(y1, r.yMax); }
+                Bounds = new RectInt(x0, y0, x1 - x0, y1 - y0);
+            }
         }
     }
 
@@ -90,6 +155,8 @@ namespace Bushfire.Sim
         private readonly SimConfig config;
         private readonly List<Building> buildings = new();
         private readonly int[] buildingAt;
+        // 한 칸 두 채(생성기 v5)의 둘째(뒤쪽 절반) 건물 — 없으면 null(옛 도시 · 숲 지도는 안 만든다).
+        private int[] secondAt;
         private readonly List<int> burning = new();
         private readonly Dictionary<int, BuildingIncident> active = new();
         private readonly Vector2Int headquarters;
@@ -107,6 +174,17 @@ namespace Bushfire.Sim
 
         public IReadOnlyList<Building> All => buildings;
         public int BurningCount => burning.Count;
+
+        /// <summary>무작위로 새로 나서 아직 타는 건물 수(동시 상한이 세는 것 · 번진 불 제외).</summary>
+        public int RandomBurningCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (int id in burning) if (buildings[id].RandomOrigin) count++;
+                return count;
+            }
+        }
         public int ActiveIncidentCount => active.Count;
         public IEnumerable<BuildingIncident> ActiveIncidents => active.Values;
 
@@ -156,7 +234,7 @@ namespace Bushfire.Sim
             var fires = new BuildingFires(grid, config, headquarters, seed);
             if (grid.City != null)
             {
-                foreach (BuildingPlan plan in grid.City.Buildings) fires.Add(plan.Footprint, plan.Height);
+                foreach (BuildingPlan plan in grid.City.Buildings) fires.Add(plan.Footprint, plan.Height, plan.Parts, plan.Slot, plan.Type == BuildingType.ParkingTower);
             }
             else if (config.BuildingFuel != null)
             {
@@ -224,12 +302,42 @@ namespace Bushfire.Sim
             while (recentBlocks.Count > Mathf.Max(config.BuildingFireAvoidRecentBlocks, 0)) recentBlocks.RemoveAt(0);
         }
 
-        private void Add(RectInt footprint, BuildingHeight height)
+        private void Add(RectInt footprint, BuildingHeight height, RectInt[] extraParts = null, byte slot = 0, bool noFire = false)
         {
-            var building = new Building(buildings.Count, footprint, height);
-            foreach (Vector2Int cell in footprint.allPositionsWithin)
-                if (grid.InBounds(cell.x, cell.y)) buildingAt[cell.y * grid.Width + cell.x] = building.Id;
+            var building = new Building(buildings.Count, footprint, height, extraParts, slot, noFire);
+            foreach (RectInt part in building.Parts)
+                foreach (Vector2Int cell in part.allPositionsWithin)
+                {
+                    if (!grid.InBounds(cell.x, cell.y)) continue;
+                    int i = cell.y * grid.Width + cell.x;
+                    if (buildingAt[i] < 0) buildingAt[i] = building.Id;
+                    else
+                    {
+                        // 한 칸 두 채 — 먼저 놓인 건물(도로 쪽 절반)이 그 칸의 주인, 둘째는 따로 든다.
+                        secondAt ??= Fill(new int[buildingAt.Length]);
+                        secondAt[i] = building.Id;
+                    }
+                }
             buildings.Add(building);
+
+            static int[] Fill(int[] a) { Array.Fill(a, -1); return a; }
+        }
+
+        /// <summary>이 칸의 둘째 건물(한 칸 두 채의 뒤쪽 절반 · 없으면 null).</summary>
+        public Building SecondAtCell(int x, int y) =>
+            secondAt != null && grid.InBounds(x, y) && secondAt[y * grid.Width + x] is int id and >= 0 ? buildings[id] : null;
+
+        /// <summary>칸의 건물 중 point에 가까운 쪽(한 칸 두 채면 그리기 절반 기준 · 아니면 그 칸의 건물).</summary>
+        public Building AtPoint(Vector2 point)
+        {
+            int x = Mathf.FloorToInt(point.x), y = Mathf.FloorToInt(point.y);
+            Building first = AtCell(x, y);
+            Building second = SecondAtCell(x, y);
+            if (first == null || second == null) return first;
+            Vector2 facing = Vector2.zero;
+            if (city != null && first.Id < city.Buildings.Count) facing = city.Buildings[first.Id].Facing;
+            float along = Vector2.Dot(point - new Vector2(x + .5f, y + .5f), facing);
+            return along >= 0f ? first : second;   // 도로 쪽(정면 방향) 절반 = 첫째
         }
 
         /// <summary>번짐 이웃(가장자리 틈 range칸 안)과 둘레 칸(초지 · 관목 착화 후보)을 한 번 구해 둔다.</summary>
@@ -239,30 +347,40 @@ namespace Bushfire.Sim
             var found = new List<int>();
             var seen = new HashSet<int>();
             var edge = new List<int>();
+            var edgeSeen = new HashSet<int>();
             foreach (Building building in buildings)
             {
                 found.Clear();
                 seen.Clear();
-                RectInt f = building.Footprint;
-                for (int y = f.yMin - range; y < f.yMax + range; y++)
-                    for (int x = f.xMin - range; x < f.xMax + range; x++)
-                    {
-                        if (!grid.InBounds(x, y)) continue;
-                        int other = buildingAt[y * grid.Width + x];
-                        if (other < 0 || other == building.Id || !seen.Add(other)) continue;
-                        found.Add(other);
-                    }
+                foreach (RectInt f in building.Parts)
+                    for (int y = f.yMin - range; y < f.yMax + range; y++)
+                        for (int x = f.xMin - range; x < f.xMax + range; x++)
+                        {
+                            if (!grid.InBounds(x, y)) continue;
+                            int index = y * grid.Width + x;
+                            Consider(buildingAt[index]);
+                            if (secondAt != null) Consider(secondAt[index]);
+                        }
                 found.Sort();
                 building.Neighbours = found.ToArray();
 
                 edge.Clear();
-                for (int y = f.yMin - 1; y <= f.yMax; y++)
-                    for (int x = f.xMin - 1; x <= f.xMax; x++)
-                    {
-                        if (f.Contains(new Vector2Int(x, y)) || !grid.InBounds(x, y)) continue;
-                        edge.Add(y * grid.Width + x);
-                    }
+                edgeSeen.Clear();
+                foreach (RectInt f in building.Parts)
+                    for (int y = f.yMin - 1; y <= f.yMax; y++)
+                        for (int x = f.xMin - 1; x <= f.xMax; x++)
+                        {
+                            if (!grid.InBounds(x, y) || building.Covers(x, y)) continue;
+                            int index = y * grid.Width + x;
+                            if (edgeSeen.Add(index)) edge.Add(index);
+                        }
                 building.EdgeCells = edge.ToArray();
+
+                void Consider(int other)
+                {
+                    if (other < 0 || other == building.Id || !seen.Add(other)) return;
+                    found.Add(other);
+                }
             }
         }
 
@@ -273,13 +391,15 @@ namespace Bushfire.Sim
         public Building AtCell(int x, int y) =>
             grid.InBounds(x, y) && buildingAt[y * grid.Width + x] is int id and >= 0 ? buildings[id] : null;
 
-        public bool IsBurningCell(int index) => OwnsCell(index) && buildings[buildingAt[index]].IsBurning;
+        public bool IsBurningCell(int index) => OwnsCell(index) && (buildings[buildingAt[index]].IsBurning || Second(index) is { IsBurning: true });
+
+        private Building Second(int index) => secondAt != null && secondAt[index] >= 0 ? buildings[secondAt[index]] : null;
 
         public bool IsCollapsedCell(int index) => OwnsCell(index) && buildings[buildingAt[index]].State == BuildingState.Collapsed;
 
         /// <summary>칸이 속한 건물의 세기(탈 때만 · 아니면 0).</summary>
         public float IntensityAtCell(int index) =>
-            OwnsCell(index) && buildings[buildingAt[index]] is { IsBurning: true } b ? b.Intensity : 0f;
+            !OwnsCell(index) ? 0f : Mathf.Max(buildings[buildingAt[index]] is { IsBurning: true } b ? b.Intensity : 0f, Second(index) is { IsBurning: true } s ? s.Intensity : 0f);
 
         /// <summary>
         /// 화면용 — 건물 세기(0~100)를 산불 화선 강도(kW/m) 눈금으로 옮긴다. 불꽃 · 연기 크기를 산불과 같은 그리기로 키운다(렌더 전용).
@@ -294,6 +414,7 @@ namespace Bushfire.Sim
         /// <summary>점에서 건물 바닥 사각형까지의 거리(칸).</summary>
         public static float DistanceTo(Building building, Vector2 point)
         {
+            if (building.IsMultiPart) return FireGrid.TargetDistance(building.NearestPart(point), false, point);
             RectInt f = building.Footprint;
             float dx = Mathf.Max(f.xMin - point.x, 0f, point.x - f.xMax);
             float dy = Mathf.Max(f.yMin - point.y, 0f, point.y - f.yMax);
@@ -319,7 +440,7 @@ namespace Bushfire.Sim
                 target = b;
             }
             if (target == null) return false;
-            RectInt f = target.Footprint;
+            RectInt f = target.NearestPart(position);
             aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(position.x), f.xMin, f.xMax - 1),
                                  Mathf.Clamp(Mathf.FloorToInt(position.y), f.yMin, f.yMax - 1));
             return true;
@@ -353,7 +474,13 @@ namespace Bushfire.Sim
         public bool ApplyLineDropCell(int index, float simTime)
         {
             if (!OwnsCell(index)) return false;
-            Building b = buildings[buildingAt[index]];
+            bool hit = LineDrop(buildings[buildingAt[index]], simTime);
+            if (Second(index) is Building second) hit |= LineDrop(second, simTime);
+            return hit;
+        }
+
+        private bool LineDrop(Building b, float simTime)
+        {
             if (!b.IsBurning || simTime - b.LastLineDropSimTime < 1.5f) return false;
             b.LastLineDropSimTime = simTime;
             Reduce(b, config.AerialBuildingDropReduction);
@@ -375,20 +502,25 @@ namespace Bushfire.Sim
         public bool IgniteFromWildfire(int index)
         {
             if (!OwnsCell(index)) return false;
-            Building b = buildings[buildingAt[index]];
-            if (!b.CanIgnite) return true;
+            WildfireIgnite(buildings[buildingAt[index]]);
+            if (Second(index) is Building second) WildfireIgnite(second);
+            return true;
+        }
+
+        private void WildfireIgnite(Building b)
+        {
+            if (!b.CanIgnite) return;
             if (wildfireIncident < 0 || !active.ContainsKey(wildfireIncident))
                 wildfireIncident = OpenIncident(b, fromWildfire: true).Id;
-            Ignite(b, active[wildfireIncident]);
+            Ignite(b, active[wildfireIncident], randomOrigin: false);
             WildfireIgnitions++;
-            return true;
         }
 
         /// <summary>검사 · 실행기용 — 이 건물에 새 사건으로 불을 붙인다. 붙였으면 참.</summary>
         public bool IgniteForTest(Building building)
         {
             if (building == null || !building.CanIgnite) return false;
-            Ignite(building, OpenIncident(building, fromWildfire: false));
+            Ignite(building, OpenIncident(building, fromWildfire: false), randomOrigin: true);
             return true;
         }
 
@@ -423,8 +555,9 @@ namespace Bushfire.Sim
             return CityLayout.ZoneName(city.ZoneAt(Mathf.FloorToInt(c.x), Mathf.FloorToInt(c.y)));
         }
 
-        private void Ignite(Building building, BuildingIncident incident)
+        private void Ignite(Building building, BuildingIncident incident, bool randomOrigin)
         {
+            building.RandomOrigin = randomOrigin;
             building.State = BuildingState.Burning;
             building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
             building.MinutesAtFull = 0f;
@@ -506,7 +639,7 @@ namespace Bushfire.Sim
                 Building first = PickFirstFire();
                 if (first != null)
                 {
-                    Ignite(first, OpenIncident(first, fromWildfire: false));
+                    Ignite(first, OpenIncident(first, fromWildfire: false), randomOrigin: true);
                     RandomIgnitions++;
                     NoteRandomIgnitionBlock(first);
                     NoteRandomIgnitionTime();
@@ -514,18 +647,18 @@ namespace Bushfire.Sim
             }
 
             // 무작위 발화(2026-12-17 · 「쉴 새 없이」) — 평균 간격(여름 20초 · 겨울 40초, 1배속 실제 초)에 맞춘 다음 시각까지 기다렸다가 낸다.
-            // 동시에 타는 건물이 상한이면 시각이 지나도 보류했다가 자리가 나면 바로 낸다. 시각은 지난 발화에서 새로 뽑는다(보류한 시간은 안 갚는다).
+            // 무작위로 새로 나서 아직 타는 건물이 상한이면(번진 불은 안 센다 — 2026-12-18) 시각이 지나도 보류했다가 자리가 나면 바로 낸다. 시각은 지난 발화에서 새로 뽑는다(보류한 시간은 안 갚는다).
             if (RandomFiresEnabled)
             {
                 if (nextRandomDueMinutes < 0f) nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                 // 예정 시각이 지났고 · 동시 상한에 안 걸렸고 · 직전 발화와 최소 간격 · 분당 상한을 지킬 때만 낸다. 어느 하나에 막혀 보류됐다가 풀려도
                 // 한 번에 한 건이고 이 간격이 그대로 적용된다(2026-12-17 · 몰림 방지).
-                if (ElapsedGameMinutes >= nextRandomDueMinutes && burning.Count < config.BuildingFireMaxBurning && RandomIgnitionAllowedNow())
+                if (ElapsedGameMinutes >= nextRandomDueMinutes && RandomBurningCount < config.BuildingFireMaxBurning && RandomIgnitionAllowedNow())
                 {
                     Building pick = PickRandomBuilding();
                     if (pick != null)
                     {
-                        Ignite(pick, OpenIncident(pick, fromWildfire: false));
+                        Ignite(pick, OpenIncident(pick, fromWildfire: false), randomOrigin: true);
                         RandomIgnitions++;
                         NoteRandomIgnitionBlock(pick);
                         NoteRandomIgnitionTime();
@@ -568,7 +701,7 @@ namespace Bushfire.Sim
                     if (rng.NextDouble() >= chance) continue;
                     if (active.TryGetValue(b.Incident, out BuildingIncident incident))
                     {
-                        Ignite(other, incident);
+                        Ignite(other, incident, randomOrigin: false);
                         SpreadIgnitions++;
                     }
                 }

@@ -62,10 +62,17 @@ namespace Bushfire
 
             Application.runInBackground = true;   // 창에 포커스가 없어도 시간이 흐르게
 
+            // -citygen N — 새 게임의 도시 생성기 판을 고정한다(2026-12-18). v3 배치를 전제로 장면을 고르는 검사(city-boxes · city-control · city-blocks)는
+            // 새 게임이 v4(OSM)가 된 뒤에도 tools/run_windows_selftests.ps1이 -citygen 3으로 돌린다.
+            string[] genArgs = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < genArgs.Length; i++)
+                if (genArgs[i] == "-citygen" && int.TryParse(genArgs[i + 1], out int forcedGenerator) && forcedGenerator >= 1 && forcedGenerator <= Bushfire.Sim.CityLayout.LatestGenerator)
+                    GameSession.CityGeneratorForNewGames = forcedGenerator;
+
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "city-boxes" or "city-control" or "city-rebuild" or "city-look" or "city-polish" or "city-blocks" or "city-firelook" or "city-firelook-perf" or "city-firepace-perf" or "city-firelook-rules" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "city-boxes" or "city-control" or "city-rebuild" or "city-look" or "city-polish" or "city-blocks" or "city-firelook" or "city-firelook-perf" or "city-firepace-perf" or "city-osm-perf" or "city-osm-shots" or "city-osm-fill-shots" or "city-osm-fill2-shots" or "city-osm-entrance-shots" or "city-osm-access-shots" or "city-firelook-rules" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -265,6 +272,42 @@ namespace Bushfire
                 yield return VerifyFireLookCollapse(Check);
                 yield return VerifyFireLookRules(Check);
                 yield return VerifyFireLookSimIdentity(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-perf")
+            {
+                yield return VerifyOsmPerf(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-access-shots")
+            {
+                yield return VerifyOsmAccessShots(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-entrance-shots")
+            {
+                yield return VerifyOsmEntranceShots(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-fill2-shots")
+            {
+                yield return VerifyOsmFill2Shots(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-fill-shots")
+            {
+                yield return VerifyOsmFillShots(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-shots")
+            {
+                yield return VerifyOsmShots(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }

@@ -89,7 +89,7 @@ namespace Bushfire.Game
                     var cell = new Vector2Int(x, y);
                     float distance = ((Vector2)cell - target).sqrMagnitude;
                     if (kind == StationKind.Runway && (x < grid.Width / 2) != (anchorX < .5f)) continue;
-                    if (city != null && kind == StationKind.Runway && city.DistanceFromCenter(x, y) <= city.Radius + 4f) continue;
+                    if (city != null && kind == StationKind.Runway && city.NearCity(x, y, 4f)) continue;
                     if (distance >= nearest) continue;
                     var horizontal = AirBounds(cell, true, kind == StationKind.Runway);
                     var vertical = AirBounds(cell, false, kind == StationKind.Runway);

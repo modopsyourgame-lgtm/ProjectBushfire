@@ -82,6 +82,19 @@ $checks = [ordered]@{
   auto_next         = 'Bushfire.EditorTools.CityFireProbes.RunAutoNextFire'
   auto_return       = 'Bushfire.EditorTools.CityFireProbes.RunAutoReturnRecharge'
   auto_cards        = 'Bushfire.EditorTools.CityFireProbes.RunCardTextsAndNames'
+  # OSM 도시(2026-12-18)
+  osm_cap           = 'Bushfire.EditorTools.CityFireProbes.RunFireCapExcludesSpread'
+  osm_city          = 'Bushfire.EditorTools.CityFireProbes.RunOsmCity'
+  # OSM 빈 땅 · 큰 건물(2026-12-18 · 생성기 v5)
+  osm_empty         = 'Bushfire.EditorTools.CityFireProbes.RunOsmEmptyLand'
+  osm_big           = 'Bushfire.EditorTools.CityFireProbes.RunOsmBigBuildings'
+  osm_parking       = 'Bushfire.EditorTools.CityFireProbes.RunOsmParking'
+  # OSM 입구 · 출입구(2026-12-19)
+  osm_entrances     = 'Bushfire.EditorTools.CityFireProbes.RunOsmEntrances'
+  # 길 · 주차장 진입로 · 타워 · 입구(2026-12-19 2차)
+  osm_walkways      = 'Bushfire.EditorTools.CityFireProbes.RunOsmWalkways'
+  osm_ramps         = 'Bushfire.EditorTools.CityFireProbes.RunOsmParkingRamps'
+  osm_doors         = 'Bushfire.EditorTools.CityFireProbes.RunOsmDoorAudit'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

@@ -31,7 +31,9 @@ namespace Bushfire.Sim
             for (int i = 1; i < steps; i++)
             {
                 Vector2 p = from + delta * (i / (float)steps);
-                Building b = Buildings.AtCell(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y));
+                int px = Mathf.FloorToInt(p.x), py = Mathf.FloorToInt(p.y);
+                if (target != null && target.Covers(px, py)) continue;   // 목표 건물 자신의 칸(한 칸 두 채면 그 칸의 다른 집도 그 자리)
+                Building b = Buildings.AtCell(px, py);
                 if (b != null && b != target && b.State != BuildingState.Collapsed) return false;
             }
             return true;
@@ -43,7 +45,7 @@ namespace Bushfire.Sim
 
         /// <summary>이 자리에서 이 건물에 물이 닿나 — 사거리 안이고 다른 건물이 안 가로막는다.</summary>
         public bool ReachesBuilding(Vector2 from, Building building, float range) =>
-            BuildingFires.DistanceTo(building, from) <= range && SightClear(from, NearestPointOn(building.Footprint, from), building);
+            BuildingFires.DistanceTo(building, from) <= range && SightClear(from, building.NearestPoint(from), building);
 
         /// <summary>이 자리에서 이 칸(산불 칸 · 빈 땅)에 물이 닿나.</summary>
         public bool ReachesCell(Vector2 from, Vector2Int cell, float range)
