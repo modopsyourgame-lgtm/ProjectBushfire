@@ -239,17 +239,16 @@ namespace Bushfire.Render
             }
         }
 
-        private void Build(FireGrid grid, SimConfig config, CityLayout city, System.Func<float, float, float> surface)
-        {
-            float cell = config.CellSizeMeters;
-            var parts = new Builder[(int)Part.Count];
-            for (int i = 0; i < parts.Length; i++) parts[i] = new Builder();
-            CrosswalkCount = StopLineCount = BridgeDeckCount = 0;
+        /// <summary>
+        /// 도로 줄 → 부드럽게 편 길(2026-12-19 · 입구 · 출입구가 같은 도로 거리장을 쓰려고 꺼냈다). lines에는 길이 2 이상인 줄만 같은 차례로 담는다.
+        /// </summary>
+        public static List<RoadField.Path> BuildPaths(CityLayout city, List<RoadLine> lines) => BuildPaths(city, lines, out _);
 
-            // 교차로 · 갈림길 칸(도로 이웃 셋 이상 · 줄이 겹치는 칸) — 곡선 다듬기가 모퉁이를 안 빼고, 여기서 만나는 길은 둥글게 잇는다.
-            var junction = new HashSet<Vector2Int>();
-            for (int y = 0; y < grid.Height; y++)
-                for (int x = 0; x < grid.Width; x++)
+        public static List<RoadField.Path> BuildPaths(CityLayout city, List<RoadLine> lines, out HashSet<Vector2Int> junction)
+        {
+            junction = new HashSet<Vector2Int>();
+            for (int y = 0; y < city.Height; y++)
+                for (int x = 0; x < city.Width; x++)
                 {
                     if (city.RoadClassAt(x, y) == RoadClass.None) continue;
                     int arms = 0;
@@ -258,8 +257,6 @@ namespace Bushfire.Render
                     if (arms >= 3) junction.Add(new Vector2Int(x, y));
                 }
             foreach (Intersection i in city.Intersections) junction.Add(i.Cell);
-
-            var lines = new List<RoadLine>();
             var paths = new List<RoadField.Path>();
             foreach (RoadLine line in city.Roads)
             {
@@ -267,6 +264,32 @@ namespace Bushfire.Render
                 lines.Add(line);
                 paths.Add(new RoadField.Path(Smooth(line.Cells, line.Loop, junction), line.Class, line.Loop));
             }
+            return paths;
+        }
+
+        /// <summary>도시의 도로 거리장(그리기 · 입구 · 출입구 배치가 같이 쓴다 · 도시마다 한 번).</summary>
+        public static RoadField SharedField(CityLayout city, float cell)
+        {
+            lock (FieldCache)
+            {
+                if (FieldCache.TryGetValue(city, out RoadField f) && f.CellMeters == cell) return f;
+                f = new RoadField(BuildPaths(city, new List<RoadLine>()), cell, city.Width, city.Height);
+                FieldCache.Remove(city);
+                FieldCache.Add(city, f);
+                return f;
+            }
+        }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, RoadField> FieldCache = new();
+
+        private void Build(FireGrid grid, SimConfig config, CityLayout city, System.Func<float, float, float> surface)
+        {
+            float cell = config.CellSizeMeters;
+            var parts = new Builder[(int)Part.Count];
+            for (int i = 0; i < parts.Length; i++) parts[i] = new Builder();
+            CrosswalkCount = StopLineCount = BridgeDeckCount = 0;
+
+            var lines = new List<RoadLine>();
+            var paths = BuildPaths(city, lines, out HashSet<Vector2Int> junction);
             field = new RoadField(paths, cell, grid.Width, grid.Height);
             signalCells.Clear();
             foreach (Intersection i in city.Intersections)

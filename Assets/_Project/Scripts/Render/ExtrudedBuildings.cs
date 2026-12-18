@@ -264,6 +264,14 @@ namespace Bushfire.Render
         private List<(Vector2 A, Vector2 B)>[] wallsOf = Array.Empty<List<(Vector2, Vector2)>>();
         private List<Vector2[]>[] roofsOf = Array.Empty<List<Vector2[]>>();
         private FireAnchorModel[] anchorsOf = Array.Empty<FireAnchorModel>();
+        private List<BuildingDoor>[] doorsOf = Array.Empty<List<BuildingDoor>>();
+
+        /// <summary>입구(2026-12-19) — 입구를 단 건물 수 · 입구 총수 · 입구를 못 단 건물 번호(검사용).</summary>
+        public int DoorBuildings { get; private set; }
+        public int DoorCount { get; private set; }
+        public readonly List<int> NoDoorIds = new();
+        /// <summary>건물의 입구(없으면 빈 목록).</summary>
+        public IReadOnlyList<BuildingDoor> DoorsOf(int id) => id >= 0 && id < doorsOf.Length && doorsOf[id] != null ? doorsOf[id] : (IReadOnlyList<BuildingDoor>)Array.Empty<BuildingDoor>();
 
         public int Count { get; private set; }
         /// <summary>메시를 만든 횟수(지형 높이가 바뀌면 다시 만든다 — 검사용).</summary>
@@ -316,6 +324,11 @@ namespace Bushfire.Render
             wallsOf = new List<(Vector2, Vector2)>[total];
             roofsOf = new List<Vector2[]>[total];
             anchorsOf = new FireAnchorModel[total];
+            doorsOf = new List<BuildingDoor>[total];
+            DoorBuildings = DoorCount = 0;
+            NoDoorIds.Clear();
+            int[] occupancy = CityEntrances.Occupancy(city, fires);
+            RoadField roadField = CityStreets.SharedField(city, config.CellSizeMeters);
             Count = 0;
             Triangles = 0;
             NonFiniteVertices = 0;
@@ -366,10 +379,13 @@ namespace Bushfire.Render
                 var roofs = new List<Vector2[]>();
                 foreach (var (piece, _) in pieces) roofs.Add(piece);
                 roofsOf[id] = roofs;
+                List<BuildingDoor> doors = CityEntrances.PlaceDoors(b, plan, walls, roofs, city, occupancy, roadField, config);
+                doorsOf[id] = doors;
+                if (doors.Count > 0) { DoorBuildings++; DoorCount += doors.Count; } else NoDoorIds.Add(id);
                 Count++;
                 int key = Mathf.FloorToInt(c.x / ChunkCells) * 1000 + Mathf.FloorToInt(c.y / ChunkCells);
                 if (!byChunk.TryGetValue(key, out MeshParts parts)) byChunk[key] = parts = new MeshParts();
-                AppendBuilding(parts, id, plan, b, walls, roofs, baseY, roofY, new Vector2(c.x * cell, c.y * cell), cell, config, palette, surfaceAt);
+                AppendBuilding(parts, id, plan, b, walls, roofs, doors, baseY, roofY, new Vector2(c.x * cell, c.y * cell), cell, config, palette, surfaceAt);
             }
             var keys = new List<int>(byChunk.Keys);
             keys.Sort();
@@ -483,7 +499,7 @@ namespace Bushfire.Render
             public readonly List<int> Indices = new();
         }
 
-        private static void AppendBuilding(MeshParts m, int id, BuildingPlan plan, Building b, List<(Vector2 A, Vector2 B)> walls, List<Vector2[]> roofs,
+        private static void AppendBuilding(MeshParts m, int id, BuildingPlan plan, Building b, List<(Vector2 A, Vector2 B)> walls, List<Vector2[]> roofs, List<BuildingDoor> doors,
                                            float baseY, float roofY, Vector2 centerMeters, float cell, SimConfig config, FirePalette palette, Func<float, float, float> surfaceAt)
         {
             float parapet = config.ExtrudeParapetMeters, thick = config.ExtrudeParapetThicknessMeters;
@@ -529,6 +545,7 @@ namespace Bushfire.Render
                 }
                 run += len;
             }
+            AppendDoors(m, doors, plan, baseY, roofY, style, uv1, cell, config, palette, surfaceAt);
             foreach (Vector2[] piece in roofs)
             {
                 List<int> tris = ExtrudeGeometry.Triangulate(piece);
@@ -543,6 +560,58 @@ namespace Bushfire.Render
                 }
                 // 격자 (x, y) → 지형 (x, z): 반시계(위에서 본) 삼각형은 지형 좌표에서 시계 — 순서를 바꿔 위를 앞면으로
                 for (int t = 0; t + 2 < tris.Count; t += 3) { m.Indices.Add(start + tris[t]); m.Indices.Add(start + tris[t + 2]); m.Indices.Add(start + tris[t + 1]); }
+            }
+        }
+
+        /// <summary>
+        /// 입구(2026-12-19 · 사람 지시) — 벽에서 바깥으로 5 · 9cm 띄운 납작한 면들(벽 창 무늬 위를 덮는다 · 창 무늬 셰이더는 색 알파 0.75 이하를 안 그린다).
+        /// 상업 · 사무 · 아파트 · 초고층 = 어두운 유리문 + 밝은 문틀 + 깊이 1m 평평한 차양. 공업 · 창고 = 회색 셔터(가로줄) + 앞 바닥에 콘크리트 진입판.
+        /// 문 높이는 벽 − 0.2m를 못 넘긴다(낮은 창고 · 가게).
+        /// </summary>
+        private static void AppendDoors(MeshParts m, List<BuildingDoor> doors, BuildingPlan plan, float baseY, float roofY, float style, Vector4 uv1, float cell,
+                                        SimConfig config, FirePalette palette, Func<float, float, float> surfaceAt)
+        {
+            if (doors == null) return;
+            Color glass = palette.ExtrudeDoorGlass, frame = palette.ExtrudeDoorFrame, shutter = palette.ExtrudeShutter, line = palette.ExtrudeShutterLine, apron = palette.ExtrudeApron;
+            glass.a = frame.a = shutter.a = line.a = apron.a = .5f;   // 알파 0.5 = 창 무늬 없음(난간과 같은 부위 값)
+            foreach (BuildingDoor door in doors)
+            {
+                Vector3 n = new(door.Normal.x, 0f, door.Normal.y), t = new(door.Tangent.x, 0f, door.Tangent.y);
+                Vector3 origin = new(door.Center.x * cell, 0f, door.Center.y * cell);
+                float ground = surfaceAt(door.Center.x, door.Center.y), y0 = ground + .02f;
+                float wallH = roofY - y0 - .2f;
+                // 격자 (x, y) → 지형 (x, z)에서 법선 · 접선은 그대로 지형 좌표 방향이다.
+                Vector3 P(float u, float h, float off) => origin + t * u + n * off + Vector3.up * (y0 + h);
+                Vector4 UV(float h) => new(0f, y0 + h - baseY, style, 0f);
+                void Face(float u0, float u1, float h0, float h1, float off, Color color, Vector3 normal) =>
+                    Quad(m, P(u0, h0, off), P(u1, h0, off), P(u1, h1, off), P(u0, h1, off), normal, color, UV(h0), UV(h0), UV(h1), UV(h1), uv1);
+                if (door.Shutter)
+                {
+                    float w = config.ExtrudeShutterWidthMeters * .5f, h = Mathf.Min(config.ExtrudeShutterHeightMeters, wallH);
+                    Face(-w, w, 0f, h, .05f, shutter, n);
+                    for (float y = .35f; y + .06f < h; y += .3f) Face(-w, w, y, y + .06f, .065f, line, n);
+                    float half = config.ExtrudeApronWidthMeters * .5f;
+                    for (float s = 0f; s < door.ApronMeters - 1e-3f; s += 4f)
+                    {
+                        float s1 = Mathf.Min(s + 4f, door.ApronMeters);
+                        Vector3 a = origin + n * s - t * half, b = origin + n * s + t * half, c = origin + n * s1 + t * half, d = origin + n * s1 - t * half;
+                        Vector3 L(Vector3 v) { v.y = surfaceAt(v.x / cell, v.z / cell) + .19f; return v; }
+                        Quad(m, L(a), L(b), L(c), L(d), Vector3.up, apron, UV(0f), UV(0f), UV(0f), UV(0f), uv1);
+                    }
+                }
+                else
+                {
+                    float w = config.ExtrudeDoorWidthMeters * .5f, h = Mathf.Min(config.ExtrudeDoorHeightMeters, wallH);
+                    Face(-w - .15f, w + .15f, 0f, h + .1f, .05f, frame, n);
+                    Face(-w, w, 0f, h, .09f, glass, n);
+                    // 차양 — 문 위 평평한 판(깊이 · 두께 .15m · 폭 문 + 0.8m)
+                    float depth = config.ExtrudeCanopyDepthMeters, cw = w + .4f, y1 = Mathf.Min(h + .15f, wallH - .15f), y2 = y1 + .15f;
+                    Quad(m, P(-cw, y2, 0f), P(cw, y2, 0f), P(cw, y2, depth), P(-cw, y2, depth), Vector3.up, frame, UV(y2), UV(y2), UV(y2), UV(y2), uv1);
+                    Quad(m, P(-cw, y1, 0f), P(cw, y1, 0f), P(cw, y1, depth), P(-cw, y1, depth), Vector3.down, frame, UV(y1), UV(y1), UV(y1), UV(y1), uv1);
+                    Quad(m, P(-cw, y1, depth), P(cw, y1, depth), P(cw, y2, depth), P(-cw, y2, depth), n, frame, UV(y1), UV(y1), UV(y2), UV(y2), uv1);
+                    Quad(m, P(-cw, y1, 0f), P(-cw, y1, depth), P(-cw, y2, depth), P(-cw, y2, 0f), -t, frame, UV(y1), UV(y1), UV(y2), UV(y2), uv1);
+                    Quad(m, P(cw, y1, 0f), P(cw, y1, depth), P(cw, y2, depth), P(cw, y2, 0f), t, frame, UV(y1), UV(y1), UV(y2), UV(y2), uv1);
+                }
             }
         }
 

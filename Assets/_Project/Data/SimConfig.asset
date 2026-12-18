@@ -418,6 +418,15 @@ MonoBehaviour:
   extrudeParapetThicknessMeters: 0.3
   extrudeBrightnessJitter: 0.08
   extrudeFireSpacingMeters: 6
+  extrudeDoorWidthMeters: 2.4
+  extrudeDoorHeightMeters: 2.7
+  extrudeCanopyDepthMeters: 1
+  extrudeShutterWidthMeters: 4
+  extrudeShutterHeightMeters: 4.5
+  extrudeApronWidthMeters: 4
+  extrudeLongWallMeters: 40
+  extrudeDoorSpacingMeters: 30
+  parkingRampWidthMeters: 7
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45

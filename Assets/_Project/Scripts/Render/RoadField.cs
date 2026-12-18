@@ -48,6 +48,7 @@ namespace Bushfire.Render
         private readonly Vector2[] lineDirection;
         private readonly List<int> touched = new();
         private int stamp;
+        public float CellMeters => cell;
         public int Lines { get; }
         public int Segments => segments.Count;
 

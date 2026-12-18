@@ -229,6 +229,24 @@ namespace Bushfire.Sim
         [SerializeField] private float extrudeBrightnessJitter = .08f;
         [Tooltip("돌출 건물 — 벽 불 자리 후보 간격(벽을 따라 m · 임시)")]
         [SerializeField] private float extrudeFireSpacingMeters = 6f;
+        [Tooltip("돌출 건물 입구(2026-12-19) — 상업 · 사무 · 아파트 · 초고층 유리문 폭(m · 사람 지시 2.4)")]
+        [SerializeField] private float extrudeDoorWidthMeters = 2.4f;
+        [Tooltip("돌출 건물 — 유리문 높이(m · 사람 지시 2.7 · 벽이 낮으면 벽 − 0.2m로 줄인다)")]
+        [SerializeField] private float extrudeDoorHeightMeters = 2.7f;
+        [Tooltip("돌출 건물 — 문 위 차양 깊이(m · 사람 지시 1)")]
+        [SerializeField] private float extrudeCanopyDepthMeters = 1.0f;
+        [Tooltip("돌출 건물 — 공업 · 창고 셔터문 폭(m · 사람 지시 4)")]
+        [SerializeField] private float extrudeShutterWidthMeters = 4.0f;
+        [Tooltip("돌출 건물 — 셔터문 높이(m · 사람 지시 4.5 · 벽이 낮으면 벽 − 0.2m로 줄인다)")]
+        [SerializeField] private float extrudeShutterHeightMeters = 4.5f;
+        [Tooltip("돌출 건물 — 셔터문 앞 콘크리트 진입판 폭(m · 사람 지시 4)")]
+        [SerializeField] private float extrudeApronWidthMeters = 4.0f;
+        [Tooltip("돌출 건물 — 입구를 단 벽이 이보다 길면 입구를 더 단다(m · 사람 지시 40)")]
+        [SerializeField] private float extrudeLongWallMeters = 40.0f;
+        [Tooltip("돌출 건물 — 긴 벽에서 입구 간격(m · 사람 지시 30 · 입구 수 = 올림(벽 길이 ÷ 간격))")]
+        [SerializeField] private float extrudeDoorSpacingMeters = 30.0f;
+        [Tooltip("주차장 출입구 진입로 폭(m · 사람 지시 7)")]
+        [SerializeField] private float parkingRampWidthMeters = 7.0f;
 
         public int OsmRiverSeamWaterCells => Mathf.Clamp(osmRiverSeamWaterCells, 3, 9);
         public int OsmSeamLinkMaxCells => Mathf.Max(1, osmSeamLinkMaxCells);
@@ -256,6 +274,15 @@ namespace Bushfire.Sim
         public float ExtrudeParapetThicknessMeters => Mathf.Clamp(extrudeParapetThicknessMeters, .05f, 2f);
         public float ExtrudeBrightnessJitter => Mathf.Clamp(extrudeBrightnessJitter, 0f, .5f);
         public float ExtrudeFireSpacingMeters => Mathf.Clamp(extrudeFireSpacingMeters, 1f, 40f);
+        public float ExtrudeDoorWidthMeters => Mathf.Clamp(extrudeDoorWidthMeters, 0.5f, 8f);
+        public float ExtrudeDoorHeightMeters => Mathf.Clamp(extrudeDoorHeightMeters, 2f, 8f);
+        public float ExtrudeCanopyDepthMeters => Mathf.Clamp(extrudeCanopyDepthMeters, 0.5f, 8f);
+        public float ExtrudeShutterWidthMeters => Mathf.Clamp(extrudeShutterWidthMeters, 0.5f, 8f);
+        public float ExtrudeShutterHeightMeters => Mathf.Clamp(extrudeShutterHeightMeters, 2f, 8f);
+        public float ExtrudeApronWidthMeters => Mathf.Clamp(extrudeApronWidthMeters, 0.5f, 8f);
+        public float ExtrudeLongWallMeters => Mathf.Clamp(extrudeLongWallMeters, 10f, 200f);
+        public float ExtrudeDoorSpacingMeters => Mathf.Clamp(extrudeDoorSpacingMeters, 10f, 200f);
+        public float ParkingRampWidthMeters => Mathf.Clamp(parkingRampWidthMeters, 0.5f, 8f);
 
         public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);
         public int CityV2CollectorSpacingMin => Mathf.Max(4, cityV2CollectorSpacingMin);
