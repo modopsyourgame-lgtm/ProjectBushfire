@@ -95,6 +95,16 @@ namespace Bushfire
 
             Vector2 downtown = OsmBusiestDowntownSpot(out int busyModels);   // ① 도심 가장 붐비는 곳(2026-12-18 · 생성기 v5 — 큰 건물이 모델 여럿)
             check(busyModels > 0, $"① 도심 가장 붐비는 곳 {downtown} — 반경 12칸 건물 모델 {busyModels}개");
+            // 「-perfspot x:y」 — 자리를 고정한다(전 판과 같은 자리에서 대 보기 · 2026-12-18 v6: 돌출 건물은 모델 하나로 세어 가장 붐비는 곳이 옮겨 갔다).
+            string[] perfArgs = Environment.GetCommandLineArgs();
+            int spotAt = Array.IndexOf(perfArgs, "-perfspot");
+            if (spotAt >= 0 && spotAt + 1 < perfArgs.Length && perfArgs[spotAt + 1].Split(':', ',') is { Length: 2 } xy &&
+                float.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sx) &&
+                float.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sy))
+            {
+                downtown = new Vector2(sx, sy);
+                check(true, $"자리 고정 -perfspot {downtown}");
+            }
             zoomVisibleCells = 60f;
             CenterCameraOn(Vector2Int.FloorToInt(downtown));
             paused = false;
