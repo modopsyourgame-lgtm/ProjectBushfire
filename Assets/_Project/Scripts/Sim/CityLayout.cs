@@ -122,18 +122,39 @@ namespace Bushfire.Sim
         /// <summary>그릴 모델 변형 번호(<see cref="BuildingTypes.ModelIds"/>의 자리 · 그리기 전용 · 같은 길가의 반복을 줄이려 생성기가 정한다). 0 = 본래 모델.</summary>
         public readonly byte Variant;
 
+        /// <summary>
+        /// 큰 건물(생성기 v5 · 2026-12-18)의 나머지 바닥 사각형들 — OSM 외곽선을 사각형 몇 개로 나눈 것 중 <see cref="Footprint"/>(가장 큰 것)를 뺀 나머지.
+        /// 비어 있으면(null) 바닥은 <see cref="Footprint"/> 하나. 불 · 그을음 · 무너짐 · 보상 · 정차는 전부 합친 외곽선 하나 단위다.
+        /// </summary>
+        public readonly RectInt[] Parts;
+
+        /// <summary>한 칸에 작은 집 두 채(생성기 v5) — 0 = 칸 전체, 1 = 칸의 도로 쪽 절반, 2 = 칸의 뒤쪽 절반. 두 채는 같은 칸을 함께 쓴다.</summary>
+        public readonly byte Slot;
+
         public BuildingPlan(RectInt footprint, BuildingHeight height) : this(footprint, height, BuildingType.Box, Vector2Int.down) { }
 
-        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing, byte variant = 0)
+        public BuildingPlan(RectInt footprint, BuildingHeight height, BuildingType type, Vector2Int facing, byte variant = 0, RectInt[] parts = null, byte slot = 0)
         {
             Footprint = footprint;
             Height = height;
             Type = type;
             Facing = facing;
             Variant = variant;
+            Parts = parts != null && parts.Length > 0 ? parts : null;
+            Slot = slot;
         }
 
-        public BuildingPlan WithVariant(byte variant) => new(Footprint, Height, Type, Facing, variant);
+        public BuildingPlan WithVariant(byte variant) => new(Footprint, Height, Type, Facing, variant, Parts, Slot);
+
+        /// <summary>바닥 사각형 전부(<see cref="Footprint"/>가 맨 앞).</summary>
+        public IEnumerable<RectInt> AllParts()
+        {
+            yield return Footprint;
+            if (Parts != null) foreach (RectInt r in Parts) yield return r;
+        }
+
+        /// <summary>여러 사각형으로 된 큰 건물인가.</summary>
+        public bool IsMultiPart => Parts != null;
 
         /// <summary>실제로 그리는 Meshy 모델 id(없으면 null — 옛 도시 상자).</summary>
         public string ModelId => BuildingTypes.ModelId(Type, Variant);

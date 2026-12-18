@@ -752,13 +752,18 @@ namespace Bushfire.Sim
             private void PlaceOsmBuildingsV4(IReadOnlyList<OsmTile> tiles, OsmBuildStats stats)
             {
                 var order = new List<(int tile, int index)>();
+                stats.Tile = new OsmTileStats[tiles.Count];
                 for (int k = 0; k < tiles.Count; k++)
+                {
+                    stats.Tile[k] = new OsmTileStats { Origin = tileOrigin[k], Size = tileSize };
                     for (int b = 0; b < tiles[k].Buildings.Count; b++)
                     {
                         stats.OsmBuildings++;
-                        if (tiles[k].Buildings[b].Cut) { stats.DroppedCut++; continue; }
+                        stats.Tile[k].Osm++;
+                        if (tiles[k].Buildings[b].Cut) { stats.DroppedCut++; stats.Tile[k].Drop(OsmDrop.Seam); continue; }
                         order.Add((k, b));
                     }
+                }
                 order.Sort((p, q) =>
                 {
                     int a = tiles[q.tile].Buildings[q.index].AreaSquareMeters.CompareTo(tiles[p.tile].Buildings[p.index].AreaSquareMeters);
@@ -771,23 +776,30 @@ namespace Bushfire.Sim
                     Vector2Int o = tileOrigin[k];
                     var mine = new HashSet<int>();
                     var perBlock = new Dictionary<int, int>();
+                    bool overlap = false;
                     foreach (Vector2Int c in source.Cells)
                     {
                         int x = o.x + c.x, y = o.y + c.y, i = y * w + x;
+                        if (InArea(x, y) && occupied[i]) overlap = true;
                         if (!InArea(x, y) || blockId[i] < 0 || occupied[i] || reserved[i]) continue;
                         mine.Add(i);
                         perBlock[blockId[i]] = perBlock.TryGetValue(blockId[i], out int v) ? v + 1 : 1;
                     }
+                    stats.Tile[k].OsmCells += source.Cells.Length;
                     int block = -1, most = 0;
                     foreach (var e in perBlock) if (e.Value > most || (e.Value == most && e.Key < block)) { block = e.Key; most = e.Value; }
-                    if (block < 0) { stats.DroppedNoLand++; continue; }
+                    if (block < 0) { stats.DroppedNoLand++; stats.Tile[k].Drop(overlap ? OsmDrop.OnePerCell : OsmDrop.Other); continue; }
                     RectInt rect = LargestRect(mine, block);
-                    if (rect.width <= 0) { stats.DroppedNoLand++; continue; }
+                    if (rect.width <= 0) { stats.DroppedNoLand++; stats.Tile[k].Drop(overlap ? OsmDrop.OnePerCell : OsmDrop.Other); continue; }
                     if (!FacingV4(rect, out Vector2Int facing))
                     {
-                        if (!ExtendToRoadV4(ref rect, block, out facing)) { stats.DroppedNoRoad++; continue; }
+                        if (!ExtendToRoadV4(ref rect, block, out facing)) { stats.DroppedNoRoad++; stats.Tile[k].Drop(OsmDrop.RoadAccess); continue; }
                         stats.FrontYards++;
                     }
+                    stats.Tile[k].Placed++;
+                    int inside = 0;
+                    foreach (Vector2Int c in rect.allPositionsWithin) if (mine.Contains(c.y * w + c.x)) inside++;
+                    stats.Tile[k].PlacedCells += inside;
                     BuildingType type = ClassifyV4(source, rect, heights, out bool knownHeight);
                     if (knownHeight) stats.WithHeight++;
                     foreach (Vector2Int c in rect.allPositionsWithin)
@@ -955,9 +967,23 @@ namespace Bushfire.Sim
         }
     }
 
+    /// <summary>OSM 건물을 못 지은 이유(검사 · 보고용 · 2026-12-18 빈 땅 원인 표).</summary>
+    public enum OsmDrop { RoadAccess = 0, OnePerCell = 1, Seam = 2, NoModel = 3, Other = 4 }
+
+    /// <summary>조각 하나의 건물 수치 — OSM 외곽선 수 · 지은 수 · 못 지은 이유별 · 칸 수.</summary>
+    public sealed class OsmTileStats
+    {
+        public Vector2Int Origin;
+        public int Size, Osm, Placed, OsmCells, PlacedCells, MultiModel, SharedCell;
+        public readonly int[] Dropped = new int[5];
+        public void Drop(OsmDrop why) => Dropped[(int)why]++;
+    }
+
     /// <summary>생성기 v4 한 번의 수치(검사 · 보고용).</summary>
     public sealed class OsmBuildStats
     {
+        /// <summary>조각별(차례 = <see cref="OsmTileData.Ids"/>).</summary>
+        public OsmTileStats[] Tile = System.Array.Empty<OsmTileStats>();
         public int OsmBuildings, DroppedCut, DroppedNoLand, DroppedNoRoad, FrontYards, Placed, WithHeight;
         public int Bridges, SeamLinks, RuralLinks, IslandsLinked, IslandsRemoved, IslandCellsRemoved;
         public bool GaragesOnOsmLand;

@@ -10,6 +10,9 @@
   · 토지 이용: 칸 가운데의 landuse를 글자 하나로(r 주거 · c 상업 · i 공업 · g 녹지 · . 그 밖).
   · 건물: 다각형마다 칸 가운데가 안에 든 칸(없으면 중심 칸) · 높이(height → building:levels × 3m → 없음) · 면적(m²) · building 값.
     창고형 부속(garage · garages · shed · carport · roof · hut)과 40m² 미만은 버린다.
+  · 주차장 · 녹지(2026-12-18 · 빈 땅 채우기): 같은 폴더의 <원본>.extra.json(fetch_extra.py 출력)이 있으면
+    amenity=parking · landuse=parking 다각형(지하 · 길가 · 차로 주차 제외)의 칸 → "parking",
+    leisure=park · garden · playground · pitch 다각형의 칸 → "green"(칸 가운데가 안에 든 칸).
 이름 · 상호 태그는 fetch.py가 이미 버렸다.
 """
 import json, math, sys
@@ -19,6 +22,8 @@ ARTERIAL = {"motorway", "trunk", "primary", "secondary", "motorway_link", "trunk
 COLLECTOR = {"tertiary", "tertiary_link", "residential", "unclassified", "living_street", "service", "road"}
 SERVICE_SKIP = {"driveway", "parking_aisle", "drive-through", "emergency_access"}
 RAIL = {"rail", "light_rail", "siding", "spur", "yard"}
+PARKING_SKIP = {"underground", "street_side", "lane", "on_kerb", "half_on_kerb", "shoulder"}
+GREEN_LEISURE = {"park", "garden", "playground", "pitch"}
 BUILDING_SKIP = {"garage", "garages", "shed", "carport", "roof", "hut"}
 LANDUSE = {"residential": "r", "commercial": "c", "retail": "c", "industrial": "i", "railway": "i", "port": "i",
            "grass": "g", "meadow": "g", "forest": "g", "cemetery": "g", "recreation_ground": "g", "village_green": "g"}
@@ -211,16 +216,35 @@ def main():
             buildings.append({"cells": [v for c in cells for v in c], "h": round(h, 1) if h is not None else -1,
                               "a": round(area), "k": t["building"], "cut": 1 if cut else 0})
 
+    # 주차장 · 녹지 — 보충 추출(원본과 따로 받았다 · 없으면 빈 목록)
+    parking, green = set(), set()
+    extra_path = src[:-5] + ".extra.json" if src.endswith(".json") else src + ".extra.json"
+    try:
+        extra = json.load(open(extra_path, encoding="utf-8"))
+    except FileNotFoundError:
+        extra = {"elements": []}
+    for el in extra["elements"]:
+        t = el.get("tags", {})
+        if t.get("amenity") == "parking" or t.get("landuse") == "parking":
+            if t.get("parking") in PARKING_SKIP: continue
+            cells, _ = poly_cells(rings_of(el))
+            parking.update(cells)
+        elif t.get("leisure") in GREEN_LEISURE:
+            cells, _ = poly_cells(rings_of(el))
+            green.update(cells)
+
     out = {"id": tile_id, "bbox": raw["bbox"], "size": size, "cellMeters": CELL_M,
            "roads": roads, "rail": sorted([v for c in sorted(rail) for v in c]),
            "water": [v for c in sorted(water) for v in c],
            "landuse": "".join("".join(row) for row in landuse),
-           "buildings": buildings}
+           "buildings": buildings,
+           "parking": [v for c in sorted(parking) for v in c],
+           "green": [v for c in sorted(green) for v in c]}
     # rail 칸 목록은 (x, y) 쌍 순서를 지킨다.
     out["rail"] = [v for c in sorted(rail) for v in c]
     with open(dst, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{tile_id}: 도로 {len(roads)}줄 · 철도 {len(rail)}칸 · 물 {len(water)}칸 · 건물 {len(buildings)}")
+    print(f"{tile_id}: 도로 {len(roads)}줄 · 철도 {len(rail)}칸 · 물 {len(water)}칸 · 건물 {len(buildings)} · 주차장 {len(parking)}칸 · 녹지 {len(green)}칸")
 
 
 if __name__ == "__main__":

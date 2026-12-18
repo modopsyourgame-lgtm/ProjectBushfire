@@ -19,6 +19,8 @@ namespace Bushfire.Sim
         /// <summary>도로 줄(조각 좌표 · 4방향으로 이어진 칸 차례) · 등급(3 간선 · 2 보조).</summary>
         public List<(RoadClass cls, Vector2Int[] cells)> Roads = new();
         public bool[] Water, Rail;
+        /// <summary>주차장(amenity=parking · landuse=parking · 지하 · 길가 제외) · 녹지(leisure=park · garden · playground · pitch) 칸 — 보충 추출(2026-12-18).</summary>
+        public bool[] Parking, Green;
         /// <summary>칸 가운데의 토지 이용(r 주거 · c 상업 · i 공업 · g 녹지 · . 그 밖).</summary>
         public char[] Landuse;
         public List<OsmBuilding> Buildings = new();
@@ -46,7 +48,7 @@ namespace Bushfire.Sim
         public const string Attribution = "지도 데이터 © OpenStreetMap 기여자 (ODbL)";
         public const string CopyrightUrl = "https://www.openstreetmap.org/copyright";
 
-        [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; }
+        [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; public int[] parking; public int[] green; }
         [Serializable] private sealed class RoadJson { public int c; public int[] cells; }
         [Serializable] private sealed class BuildingJson { public int[] cells; public float h; public int a; public string k; public int cut; }
 
@@ -84,7 +86,7 @@ namespace Bushfire.Sim
         {
             TileJson j = JsonUtility.FromJson<TileJson>(json);
             int n = j.size;
-            var tile = new OsmTile { Id = j.id, Size = n, Water = new bool[n * n], Rail = new bool[n * n], Landuse = j.landuse.ToCharArray() };
+            var tile = new OsmTile { Id = j.id, Size = n, Water = new bool[n * n], Rail = new bool[n * n], Parking = new bool[n * n], Green = new bool[n * n], Landuse = j.landuse.ToCharArray() };
             foreach (RoadJson r in j.roads)
             {
                 var cells = new Vector2Int[r.cells.Length / 2];
@@ -93,6 +95,8 @@ namespace Bushfire.Sim
             }
             for (int i = 0; i + 1 < j.water.Length; i += 2) tile.Water[j.water[i + 1] * n + j.water[i]] = true;
             for (int i = 0; i + 1 < j.rail.Length; i += 2) tile.Rail[j.rail[i + 1] * n + j.rail[i]] = true;
+            if (j.parking != null) for (int i = 0; i + 1 < j.parking.Length; i += 2) tile.Parking[j.parking[i + 1] * n + j.parking[i]] = true;
+            if (j.green != null) for (int i = 0; i + 1 < j.green.Length; i += 2) tile.Green[j.green[i + 1] * n + j.green[i]] = true;
             foreach (BuildingJson b in j.buildings)
             {
                 var cells = new Vector2Int[b.cells.Length / 2];
