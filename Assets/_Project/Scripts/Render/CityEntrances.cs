@@ -26,7 +26,7 @@ namespace Bushfire.Render
     /// <summary>
     /// 입구 자리 규칙(돌출 건물 입구 · 주차장 출입구 · 검사가 같이 쓴다 · 2026-12-19). 차도까지의 거리는 도로 거리장(<see cref="RoadField"/> · 아스팔트까지 m)으로 잰다.
     /// </summary>
-    public static class CityEntrances
+    public static partial class CityEntrances
     {
         public const float NoRoad = 1000f;
         /// <summary>벽 앞 막힘 검사 — 문 앞 이 거리까지(m · 사람 지시 3) · 표본 간격 · 연석(m · 도로 그리기와 같은 값).</summary>

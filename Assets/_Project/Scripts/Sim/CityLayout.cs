@@ -258,6 +258,9 @@ namespace Bushfire.Sim
         /// <summary>OSM 주차장 판 · 주차칸(생성기 v6 · 그리기 전용 — 저장 안 함, 같은 시드면 같은 배치). 그 밖의 판은 비어 있다.</summary>
         public IReadOnlyList<ParkingLot> ParkingLots { get; internal set; } = System.Array.Empty<ParkingLot>();
 
+        /// <summary>주차장 출입구 진입로를 정했나(2026-12-19 · 렌더가 한 번만 · 그리기 전용).</summary>
+        public bool RampsPlaced { get; set; }
+
         /// <summary>격자 좌표의 점이 주차장 판(풀 가장자리 포함) 위인가 — 풀 줄기가 아스팔트를 뚫고 나오지 않게.</summary>
         public bool InParkingLot(Vector2 p)
         {

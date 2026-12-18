@@ -142,6 +142,34 @@ namespace Bushfire.Render
             }
         }
 
+        /// <summary>
+        /// 두 번째로 가까운 길(다른 줄)의 아스팔트까지 거리(m) — 하나뿐이면 <see cref="Far"/>. 이 값이 작은 곳이 교차로 둥근 모퉁이(두 길이 4m 안에서 섞이는 곳)다.
+        /// </summary>
+        public float SecondLineAsphalt(Vector2 gridPos)
+        {
+            int cx = Mathf.Clamp(Mathf.FloorToInt(gridPos.x), 0, width - 1), cy = Mathf.Clamp(Mathf.FloorToInt(gridPos.y), 0, height - 1);
+            List<int> bin = bins[cy * width + cx];
+            if (bin == null) return Far;
+            Vector2 p = gridPos * cell;
+            stamp++;
+            touched.Clear();
+            foreach (int index in bin)
+            {
+                Segment s = segments[index];
+                float d = Distance(p, s) - s.Half;
+                if (lineSeen[s.Line] != stamp) { lineSeen[s.Line] = stamp; lineDistance[s.Line] = d; touched.Add(s.Line); }
+                else if (d < lineDistance[s.Line]) lineDistance[s.Line] = d;
+            }
+            float first = Far, second = Far;
+            foreach (int line in touched)
+            {
+                float d = lineDistance[line];
+                if (d < first) { second = first; first = d; }
+                else if (d < second) second = d;
+            }
+            return second;
+        }
+
         public float Asphalt(Vector2 gridPos)
         {
             Sample(gridPos, out float asphalt, out _);

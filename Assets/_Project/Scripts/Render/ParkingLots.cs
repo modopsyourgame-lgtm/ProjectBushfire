@@ -14,6 +14,10 @@ namespace Bushfire.Render
     /// </summary>
     public sealed class ParkingLots
     {
+        /// <summary>층 수 — 풀 · 연석 · 아스팔트 · 선 · 진입로 아스팔트 · 진입로 경사(보도 색).</summary>
+        public const int LayerCount = 6;
+        /// <summary>진입로 높이(m · 땅 위) — 보도(0.16)보다 위 · 경사는 차도 아스팔트(0.12)에서 이 높이까지 오른다.</summary>
+        public const float RampLift = .17f, RampRoadLift = .125f;
         /// <summary>층 높이(m · 땅 위) — 풀 · 연석 · 아스팔트 · 선(임시 · 땅과 겹쳐 깜빡이지 않을 만큼).</summary>
         private static readonly float[] Lift = { .03f, .06f, .08f, .10f };
         /// <summary>주차칸 선 폭(m · 임시).</summary>
@@ -23,8 +27,8 @@ namespace Bushfire.Render
 
         private CityLayout city;
         private float boundExaggeration;
-        private readonly Mesh[] meshes = new Mesh[4];
-        private readonly Material[] materials = new Material[4];
+        private readonly Mesh[] meshes = new Mesh[LayerCount];
+        private readonly Material[] materials = new Material[LayerCount];
         private readonly MeshyBatcher batcher = new();
         private readonly List<(Vector3 Local, float Yaw)> cars = new();
         private readonly Plane[] planes = new Plane[6];
@@ -34,6 +38,8 @@ namespace Bushfire.Render
         public int Stalls { get; private set; }
         public int ParkedCars => cars.Count;
         public int Lines { get; private set; }
+        /// <summary>진입로를 그린 주차장 수.</summary>
+        public int Ramps { get; private set; }
         public int Vertices { get; private set; }
         public int DrawnCars { get; private set; }
         /// <summary>검사용 — 층별 메시(풀 · 연석 · 아스팔트 · 선).</summary>
@@ -48,14 +54,17 @@ namespace Bushfire.Render
             city = layout;
             boundExaggeration = exaggeration;
             float cell = config.CellSizeMeters;
-            var builders = new Builder[4];
-            for (int i = 0; i < 4; i++) builders[i] = new Builder();
+            CityEntrances.EnsureRamps(grid, config);
+            var builders = new Builder[LayerCount];
+            for (int i = 0; i < LayerCount; i++) builders[i] = new Builder();
+            RoadField roadField = CityStreets.SharedField(layout, cell);
             Stalls = 0;
             Lines = 0;
             foreach (ParkingLot lot in layout.ParkingLots)
             {
                 for (int layer = 0; layer < 3; layer++) March(lot, layer, builders[layer], cell, surfaceAt);
                 AddLines(lot, builders[3], cell, surfaceAt);
+                if (lot.Ramp != null) { AddRamp(lot.Ramp, builders[4], builders[5], roadField, cell, surfaceAt); Ramps++; }
                 foreach (ParkingStall stall in lot.Stalls)
                 {
                     Stalls++;
@@ -67,10 +76,10 @@ namespace Bushfire.Render
                 }
             }
             Lots = layout.ParkingLots.Count;
-            string[] names = { "Parking Grass", "Parking Curb", "Parking Asphalt", "Parking Lines" };
-            Color[] colors = { palette.CityGroundLawnColor, palette.CityCurbColor, palette.CityGroundParkingColor, palette.CityMarkingWhiteColor };
+            string[] names = { "Parking Grass", "Parking Curb", "Parking Asphalt", "Parking Lines", "Parking Ramp", "Parking Ramp Slope" };
+            Color[] colors = { palette.CityGroundLawnColor, palette.CityCurbColor, palette.CityGroundParkingColor, palette.CityMarkingWhiteColor, palette.ParkingRamp, palette.CitySidewalkColor };
             Vertices = 0;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < LayerCount; i++)
             {
                 meshes[i] = builders[i].ToMesh(names[i]);
                 Vertices += meshes[i].vertexCount;
@@ -82,7 +91,7 @@ namespace Bushfire.Render
 
         public void Release()
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < LayerCount; i++)
             {
                 if (meshes[i] != null) UnityEngine.Object.Destroy(meshes[i]);
                 if (materials[i] != null) UnityEngine.Object.Destroy(materials[i]);
@@ -91,7 +100,7 @@ namespace Bushfire.Render
             }
             cars.Clear();
             city = null;
-            Lots = Stalls = Lines = Vertices = DrawnCars = 0;
+            Lots = Stalls = Lines = Vertices = DrawnCars = Ramps = 0;
         }
 
         /// <summary>판 넷(그림자는 안 드리우고 받는다) · 세운 차(화면 안 · 충분히 큰 것만 · showCars 거짓이면 안 그린다).</summary>
@@ -100,7 +109,7 @@ namespace Bushfire.Render
             DrawnCars = 0;
             if (city == null || camera == null) return;
             Matrix4x4 toWorld = terrain != null ? terrain.localToWorldMatrix : Matrix4x4.identity;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < LayerCount; i++)
             {
                 if (meshes[i] == null || meshes[i].vertexCount == 0) continue;
                 var parameters = new RenderParams(materials[i]) { layer = layer, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
@@ -188,6 +197,45 @@ namespace Bushfire.Render
                 }
             }
         }
+
+        /// <summary>
+        /// 진입로(2026-12-19) — 아스팔트 판(층 4 · 지형 + 0.17m · 보도 · 연석 구간은 가로선 1m마다 연석 바깥까지)과 보도 색 경사(층 5 · 연석 바깥 0.3m에서 차도 안 0.4m까지 0.17 → 0.125m).
+        /// 연석은 같은 구간에서 <c>CityStreets</c>가 끊는다. 꺾인 길이면 앞 길은 모퉁이까지 · 마지막 길은 모퉁이 정사각형부터.
+        /// </summary>
+        private static void AddRamp(ParkingRamp ramp, Builder asphalt, Builder slope, RoadField field, float cell, Func<float, float, float> surfaceAt)
+        {
+            Vector3 V(Vector2 m, float lift) => new(m.x, surfaceAt(m.x / cell, m.y / cell) + lift, m.y);
+            float hw = ramp.WidthMeters * .5f;
+            // 앞 길(꺾인 길만) — 시작 → 모퉁이
+            if (ramp.Path.Length == 3)
+            {
+                Vector2 a = ramp.Path[0] * cell, b = ramp.Path[1] * cell, d = (b - a).normalized, l = new(-d.y, d.x);
+                asphalt.Quad(V(a - l * hw, RampLift), V(b - l * hw, RampLift), V(b + l * hw, RampLift), V(a + l * hw, RampLift));
+            }
+            // 마지막 길 — 가로선마다 연석 바깥까지 아스팔트 · 연석 바깥 → 경사 끝까지 보도 색 경사
+            int n = ramp.CurbOuter.Length;
+            Vector2 start = ramp.LegStart * cell;
+            float from = ramp.Path.Length == 3 ? -hw : 0f;
+            Vector2 P(int k, float s) => start + ramp.Lateral * (-hw + k * ramp.WidthMeters / (n - 1)) + ramp.Direction * s;
+            for (int k = 0; k + 1 < n; k++)
+                asphalt.Quad(V(P(k, from), RampLift), V(P(k, ramp.CurbOuter[k]), RampLift), V(P(k + 1, ramp.CurbOuter[k + 1]), RampLift), V(P(k + 1, from), RampLift));
+            const int steps = 4;
+            for (int k = 0; k + 1 < n; k++)
+                for (int t = 0; t < steps; t++)
+                {
+                    Vector3 Q(int line, int step)
+                    {
+                        float s = Mathf.Lerp(ramp.CurbOuter[line], ramp.SlopeEnd[line], step / (float)steps);
+                        Vector2 m = P(line, s);
+                        float d = field.Asphalt(m / cell);
+                        float h = d >= RampCurbOuter ? RampLift : Mathf.Lerp(RampRoadLift, RampLift, Mathf.Clamp01((d - RampSlopeEnd) / (RampCurbOuter - RampSlopeEnd)));
+                        return V(m, h);
+                    }
+                    slope.Quad(Q(k, t), Q(k, t + 1), Q(k + 1, t + 1), Q(k + 1, t));
+                }
+        }
+
+        private const float RampCurbOuter = CityEntrances.RampCurbOuter, RampSlopeEnd = CityEntrances.RampSlopeEnd;
 
         private sealed class Builder
         {

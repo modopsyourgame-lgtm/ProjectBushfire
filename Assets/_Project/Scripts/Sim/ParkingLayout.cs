@@ -20,6 +20,26 @@ namespace Bushfire.Sim
     }
 
     /// <summary>
+    /// 주차장 출입구 진입로(2026-12-19 · 그리기 전용 · 렌더가 <c>CityEntrances.EnsureRamps</c>로 정한다) — 통로 끝에서 가장 가까운 차도까지 폭 7m 아스팔트.
+    /// 좌표는 격자(칸). 꺾임점 Path = 시작(통로 안) · (모퉁이) · 차도에 닿는 점. 마지막 길(Direction)이 차도로 간다.
+    /// </summary>
+    public sealed class ParkingRamp
+    {
+        public Vector2[] Path;
+        /// <summary>마지막 길의 방향(단위) · 가로 방향(단위) · 마지막 길 시작점(격자).</summary>
+        public Vector2 Direction, Lateral, LegStart;
+        /// <summary>가운데 선이 차도 아스팔트 가장자리(거리 0)와 만나는 점(격자).</summary>
+        public Vector2 RoadPoint;
+        public float WidthMeters, LengthMeters;
+        /// <summary>통로 끝(통로 가운데 선 · 격자)과 그 통로의 줄 방향 쪽(+1 · −1).</summary>
+        public Vector2 AisleEnd;
+        /// <summary>가로선(폭 1m 간격 · 왼쪽부터)마다 마지막 길 시작점에서 잰 거리(m) — 연석 바깥(차도 거리 0.3m) · 차도 가장자리(0) · 경사 끝(−0.4m).</summary>
+        public float[] CurbOuter, RoadEdge, SlopeEnd;
+        /// <summary>연석을 끊는 구간(마지막 길 방향 m · LegStart 기준).</summary>
+        public float CutFrom, CutTo;
+    }
+
+    /// <summary>
     /// OSM 주차장 하나(생성기 v6 · 2026-12-18 · 사람 지시 「주차장 다시 만들기」) — 외곽선을 블록 보도 안쪽(도로 아닌 블록 칸 · 건물 · 소방서 대지 · 철도 · 물 제외)으로
     /// 자른 땅을 <see cref="SampleMeters"/> 간격으로 찍은 부호 거리(가장자리까지 m · 안쪽 +)와 그 위의 주차칸 · 입구. 그리기 전용이다 — 시뮬 칸은 안 건드린다.
     /// </summary>
@@ -45,6 +65,8 @@ namespace Bushfire.Sim
         public Vector2 Axis;
         public Vector2 EntranceCenter, EntranceDirection;
         public readonly List<ParkingStall> Stalls = new();
+        /// <summary>출입구 진입로(렌더가 정한다 · 못 찾으면 null).</summary>
+        public ParkingRamp Ramp;
         /// <summary>안쪽 표본 수 · 아스팔트 표본 수(넓이 = 수 × 0.25m²).</summary>
         public int InsideSamples, AsphaltSamples;
 

@@ -290,6 +290,10 @@ namespace Bushfire.Render
 
             var lines = new List<RoadLine>();
             var paths = BuildPaths(city, lines, out HashSet<Vector2Int> junction);
+            CityEntrances.EnsureRamps(grid, config);
+            curbCuts.Clear();
+            CrosswalkAreas.Clear();
+            foreach (ParkingLot lot in city.ParkingLots) if (lot.Ramp != null) curbCuts.Add(new CurbCut(lot.Ramp, cell));
             field = new RoadField(paths, cell, grid.Width, grid.Height);
             signalCells.Clear();
             foreach (Intersection i in city.Intersections)
@@ -407,6 +411,7 @@ namespace Bushfire.Render
             int street = treeModels.IndexOf("street_tree"), gum = treeModels.IndexOf("eucalyptus_tree");
             void Plant(int species, Vector2 at, float yaw, float height)
             {
+                if (CityEntrances.OnAnyRamp(city, at, cell, 1.5f)) return;   // 주차장 진입로 위에는 안 심는다(2026-12-19)
                 if (!treeSpots.TryGetValue(species, out List<Matrix4x4> list)) treeSpots[species] = list = new List<Matrix4x4>();
                 list.Add(Matrix4x4.TRS(new Vector3(at.x * cell, surface(at.x, at.y), at.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * height));
                 Trees++;
@@ -566,6 +571,27 @@ namespace Bushfire.Render
         private struct Corner { public Vector2 G; public float D, O; }
 
         private readonly Corner[] polyIn = new Corner[12], polyOut = new Corner[12];
+
+        /// <summary>주차장 진입로가 지나는 연석 구간(2026-12-19) — 연석을 끊고 보도 색 경사(주차장 그리기가 깐다)를 낸다. 마지막 길 시작점(격자) · 방향 · 가로 · 길 방향 구간(m) · 반폭(m).</summary>
+        private readonly struct CurbCut
+        {
+            public readonly Vector2 Origin, Direction, Lateral;
+            public readonly float From, To, HalfWidth;
+            public readonly Vector2 Min, Max;   // 격자 경계 상자(빠른 거름)
+            public CurbCut(ParkingRamp r, float cell)
+            {
+                Origin = r.LegStart; Direction = r.Direction; Lateral = r.Lateral; From = r.CutFrom; To = r.CutTo; HalfWidth = r.WidthMeters * .5f;
+                Vector2 a = Origin + Direction * (From / cell), b = Origin + Direction * (To / cell), l = Lateral * (HalfWidth / cell);
+                Min = Vector2.Min(Vector2.Min(a - l, a + l), Vector2.Min(b - l, b + l));
+                Max = Vector2.Max(Vector2.Max(a - l, a + l), Vector2.Max(b - l, b + l));
+            }
+            public float U(Vector2 g, float cell) => Vector2.Dot(g - Origin, Direction) * cell;
+            public float L(Vector2 g, float cell) => Vector2.Dot(g - Origin, Lateral) * cell;
+        }
+        private readonly List<CurbCut> curbCuts = new();
+        /// <summary>연석을 끊은 진입로 수 · 검사용 — 횡단보도(줄무늬 + 정지선) 면적 사각형(격자 좌표 네 모서리).</summary>
+        public int CurbCuts => curbCuts.Count;
+        public readonly List<Vector2[]> CrosswalkAreas = new();
         private readonly HashSet<Vector2Int> signalCells = new();
         private readonly List<Vector2> offsetPoints = new(), offsetNormals = new();
 
@@ -676,13 +702,65 @@ namespace Bushfire.Render
             count = Keep(polyIn, 3, polyOut, v => -v.D);                  // d ≥ 0
             count = Keep(polyOut, count, polyIn, v => v.D - CurbMeters);  // d ≤ 0.3
             count = Keep(polyIn, count, polyOut, v => v.O);               // 보도 안
-            Emit(parts[(int)Part.Curb], polyOut, count, CurbHeight, cell, height);
-            CurbFace(parts[(int)Part.Curb], polyOut, count, cell, height);
+            if (curbCuts.Count == 0 || !TouchesCut(polyOut, count))
+            {
+                Emit(parts[(int)Part.Curb], polyOut, count, CurbHeight, cell, height);
+                CurbFace(parts[(int)Part.Curb], polyOut, count, cell, height);
+            }
+            else EmitCurbMinusCuts(parts[(int)Part.Curb], polyOut, count, cell, height);
 
             polyIn[0] = a; polyIn[1] = b; polyIn[2] = c;
             count = Keep(polyIn, 3, polyOut, v => CurbMeters - v.D);      // d ≥ 0.3
             count = Keep(polyOut, count, polyIn, v => v.O);
             Emit(parts[(int)Part.Sidewalk], polyIn, count, CurbHeight - .02f, cell, height);
+        }
+
+        private bool TouchesCut(Corner[] polygon, int count)
+        {
+            Vector2 lo = polygon[0].G, hi = polygon[0].G;
+            for (int i = 1; i < count; i++) { lo = Vector2.Min(lo, polygon[i].G); hi = Vector2.Max(hi, polygon[i].G); }
+            foreach (CurbCut cut in curbCuts)
+                if (lo.x <= cut.Max.x && hi.x >= cut.Min.x && lo.y <= cut.Max.y && hi.y >= cut.Min.y) return true;
+            return false;
+        }
+
+        /// <summary>연석 다각형에서 진입로 구간을 뺀 조각들만 그린다(구간 = 길 방향 [From, To] × 가로 ±반폭 · 네 조각으로 나눠 겹침 없이).</summary>
+        private void EmitCurbMinusCuts(Builder builder, Corner[] polygon, int count, float cell, System.Func<Vector2, float> height)
+        {
+            var pieces = new List<Corner[]>();
+            var first = new Corner[count];
+            System.Array.Copy(polygon, first, count);
+            pieces.Add(first);
+            foreach (CurbCut cut in curbCuts)
+            {
+                var next = new List<Corner[]>();
+                foreach (Corner[] piece in pieces)
+                {
+                    float U(Corner v) => cut.U(v.G, cell);
+                    float L(Corner v) => cut.L(v.G, cell);
+                    Corner[] a = Clip(piece, v => U(v) - cut.From);                    // 구간 앞
+                    Corner[] b = Clip(piece, v => cut.To - U(v));                      // 구간 뒤
+                    Corner[] mid = Clip(Clip(piece, v => cut.From - U(v)), v => U(v) - cut.To);
+                    Corner[] c = Clip(mid, v => L(v) + cut.HalfWidth);                 // 왼쪽 옆
+                    Corner[] d = Clip(mid, v => cut.HalfWidth - L(v));                 // 오른쪽 옆
+                    foreach (Corner[] part in new[] { a, b, c, d }) if (part.Length >= 3) next.Add(part);
+                }
+                pieces = next;
+            }
+            foreach (Corner[] piece in pieces)
+            {
+                Emit(builder, piece, piece.Length, CurbHeight, cell, height);
+                CurbFace(builder, piece, piece.Length, cell, height);
+            }
+        }
+
+        private static Corner[] Clip(Corner[] input, System.Func<Corner, float> f)
+        {
+            var output = new Corner[input.Length * 2 + 2];
+            int n = Keep(input, input.Length, output, f);
+            var result = new Corner[n];
+            System.Array.Copy(output, result, n);
+            return result;
         }
 
         /// <summary>f(v) ≤ 0인 쪽만 남긴다(Sutherland–Hodgman).</summary>
@@ -1004,10 +1082,24 @@ namespace Bushfire.Render
             }
         }
 
-        private void BuildCrossing(Intersection intersection, List<RoadLine> lines, List<RoadField.Path> paths, CityLayout city,
-                                   System.Func<Vector2, float> height, float cell, Builder[] parts)
+        /// <summary>신호 교차로 진입로(팔) 하나의 횡단보도 · 정지선 자리(격자 좌표) — 그리기와 진입로 배치(주차장)가 같은 값을 쓴다.</summary>
+        private readonly struct CrossingArm
         {
-            if (!intersection.Signal) return;
+            public readonly Arm Arm;
+            public readonly float RoadHalf, S1, LineHalf;
+            public readonly Vector2 Near, NearAcross, Far, FarAcross, Stop, StopOut, StopEnd;
+            public CrossingArm(Arm arm, float roadHalf, float s1, Vector2 near, Vector2 nearAcross, Vector2 far, Vector2 farAcross, Vector2 stop, Vector2 stopOut, Vector2 stopEnd, float lineHalf)
+            {
+                Arm = arm; RoadHalf = roadHalf; S1 = s1; Near = near; NearAcross = nearAcross; Far = far; FarAcross = farAcross; Stop = stop; StopOut = stopOut; StopEnd = stopEnd; LineHalf = lineHalf;
+            }
+            public Vector2[] CrosswalkQuad => new[] { Near - NearAcross * RoadHalf, Near + NearAcross * RoadHalf, Far + FarAcross * RoadHalf, Far - FarAcross * RoadHalf };
+            public Vector2[] StopQuad => new[] { Stop - StopOut * LineHalf, StopEnd - StopOut * LineHalf, StopEnd + StopOut * LineHalf, Stop + StopOut * LineHalf };
+        }
+
+        private static bool TryCrossingArm(Intersection intersection, int k, List<RoadLine> lines, List<RoadField.Path> paths, CityLayout city, RoadField roadField, float cell, out CrossingArm result)
+        {
+            result = default;
+            if (!intersection.Signal || (intersection.Arms & (1 << k)) == 0) return false;
             Vector2Int c = intersection.Cell;
             Vector2 centre = new(c.x + .5f, c.y + .5f);
             float widest = 0f;
@@ -1015,32 +1107,60 @@ namespace Bushfire.Render
                 if (city.RoadClassAt(c.x + d.x, c.y + d.y) is var around and not RoadClass.None)
                     widest = Mathf.Max(widest, AsphaltMeters(around) * .5f / cell);
             float nearest = Mathf.Clamp(widest + .01f, CrosswalkStartCells, .36f);
+            Vector2Int next = c + Four[k];
+            RoadClass approachClass = city.RoadClassAt(next.x, next.y);
+            if (approachClass == RoadClass.None) return false;
+            int found = LineThrough(lines, c, next);
+            if (found < 0) return false;
+            var arm = new Arm(paths[found].Points, paths[found].Loop, centre, new Vector2(next.x + .5f, next.y + .5f));
+            float roadHalf = AsphaltMeters(approachClass) * .5f / cell;
+            // 비스듬히 만나는 길 — 건널목 양끝이 다른 길 위면 교차로에서 더 떨어뜨린다(.40칸까지).
+            float s0 = nearest;
+            for (float s = nearest; s <= .40f + 1e-4f; s += .02f)   // 보행자가 걷는 자리(.42칸)가 건널목 안에 남게
+            {
+                arm.At(s, out Vector2 probe, out Vector2 probeOut);
+                Vector2 side = new Vector2(-probeOut.y, probeOut.x) * roadHalf;
+                if (roadField.OtherAsphalt(probe + side, found) > .3f && roadField.OtherAsphalt(probe - side, found) > .3f) { s0 = s; break; }
+            }
+            float s1 = s0 + CrosswalkDepthCells;
+            arm.At(s0, out Vector2 near, out Vector2 nearOut);
+            arm.At(s1, out Vector2 farAt, out Vector2 farOut);
+            arm.At(StopLineCells, out Vector2 stop, out Vector2 stopOut);
+            Vector2 inbound = -stopOut;
+            Vector2 right = new(inbound.y, -inbound.x);
+            result = new CrossingArm(arm, roadHalf, s1, near, new Vector2(-nearOut.y, nearOut.x), farAt, new Vector2(-farOut.y, farOut.x), stop, stopOut, stop + right * roadHalf, .2f / cell);
+            return true;
+        }
 
+        /// <summary>도시의 횡단보도 · 정지선 면적(격자 좌표 네 모서리 · 그릴 때와 같은 값) — 주차장 진입로가 피한다.</summary>
+        public static List<Vector2[]> CrosswalkAreasOf(CityLayout city, float cell)
+        {
+            var lines = new List<RoadLine>();
+            var paths = BuildPaths(city, lines);
+            RoadField roadField = SharedField(city, cell);
+            var areas = new List<Vector2[]>();
+            foreach (Intersection i in city.Intersections)
+                for (int k = 0; k < 4; k++)
+                    if (TryCrossingArm(i, k, lines, paths, city, roadField, cell, out CrossingArm arm)) { areas.Add(arm.CrosswalkQuad); areas.Add(arm.StopQuad); }
+            return areas;
+        }
+
+        private void BuildCrossing(Intersection intersection, List<RoadLine> lines, List<RoadField.Path> paths, CityLayout city,
+                                   System.Func<Vector2, float> height, float cell, Builder[] parts)
+        {
+            if (!intersection.Signal) return;
+            Vector2Int c = intersection.Cell;
             for (int k = 0; k < 4; k++)
             {
-                if ((intersection.Arms & (1 << k)) == 0) continue;
-                Vector2Int d = Four[k], next = c + d;
-                RoadClass approachClass = city.RoadClassAt(next.x, next.y);
-                if (approachClass == RoadClass.None) continue;
-                int found = LineThrough(lines, c, next);
-                if (found < 0) continue;
-                var arm = new Arm(paths[found].Points, paths[found].Loop, centre, new Vector2(next.x + .5f, next.y + .5f));
-                float roadHalf = AsphaltMeters(approachClass) * .5f / cell;
+                if (!TryCrossingArm(intersection, k, lines, paths, city, field, cell, out CrossingArm crossing)) continue;
+                Vector2Int d = Four[k];
+                Arm arm = crossing.Arm;
+                float roadHalf = crossing.RoadHalf, s1 = crossing.S1, lineHalf = crossing.LineHalf;
+                Vector2 near = crossing.Near, nearAcross = crossing.NearAcross, farAt = crossing.Far, farAcross = crossing.FarAcross, stop = crossing.Stop, stopOut = crossing.StopOut, q1 = crossing.StopEnd;
                 Vector3 W(Vector2 p, float rise) => new(p.x * cell, height(p) + rise, p.y * cell);
-                // 비스듬히 만나는 길 — 건널목 양끝이 다른 길 위면 교차로에서 더 떨어뜨린다(.40칸까지).
-                float s0 = nearest;
-                for (float s = nearest; s <= .40f + 1e-4f; s += .02f)   // 보행자가 걷는 자리(.42칸)가 건널목 안에 남게
-                {
-                    arm.At(s, out Vector2 probe, out Vector2 probeOut);
-                    Vector2 side = new Vector2(-probeOut.y, probeOut.x) * roadHalf;
-                    if (field.OtherAsphalt(probe + side, found) > .3f && field.OtherAsphalt(probe - side, found) > .3f) { s0 = s; break; }
-                }
-                float s1 = s0 + CrosswalkDepthCells;
+                int found = LineThrough(lines, c, c + d);
 
                 // 횡단보도 — 진입로 방향을 따라 줄무늬(폭 0.5m · 사이 0.5m).
-                arm.At(s0, out Vector2 near, out Vector2 nearOut);
-                arm.At(s1, out Vector2 farAt, out Vector2 farOut);
-                Vector2 nearAcross = new(-nearOut.y, nearOut.x), farAcross = new(-farOut.y, farOut.x);
                 float stripe = .5f / cell;
                 for (float t = -roadHalf + stripe * .5f; t + stripe <= roadHalf; t += stripe * 2f)
                 {
@@ -1050,16 +1170,13 @@ namespace Bushfire.Render
                         W(farAt + farAcross * (t + stripe), MarkLift), W(near + nearAcross * (t + stripe), MarkLift), Vector3.up);
                 }
                 CrosswalkCount++;
+                CrosswalkAreas.Add(crossing.CrosswalkQuad);
 
                 // 정지선 — 들어오는 쪽 차로(우측통행: 교차로로 오는 차의 오른쪽) 반쪽만.
-                arm.At(StopLineCells, out Vector2 stop, out Vector2 stopOut);
-                Vector2 inbound = -stopOut;
-                Vector2 right = new(inbound.y, -inbound.x);
-                float lineHalf = .2f / cell;
-                Vector2 q1 = stop + right * roadHalf;
                 parts[(int)Part.White].Quad(W(stop - stopOut * lineHalf, MarkLift), W(q1 - stopOut * lineHalf, MarkLift),
                     W(q1 + stopOut * lineHalf, MarkLift), W(stop + stopOut * lineHalf, MarkLift), Vector3.up);
                 StopLineCount++;
+                CrosswalkAreas.Add(crossing.StopQuad);
 
                 // 신호등 — 진입로 오른쪽 모퉁이 보도에 기둥, 차로 위로 팔, 팔 끝에 머리.
                 arm.At(s1 + .04f, out Vector2 poleAt, out Vector2 poleOut);
