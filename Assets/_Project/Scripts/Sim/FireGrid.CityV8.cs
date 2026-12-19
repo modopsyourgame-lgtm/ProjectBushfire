@@ -19,6 +19,8 @@ namespace Bushfire.Sim
             private float SidewalkMetersV8 => version >= 8 ? config.CitySidewalkWidthMeters : 0f;
 
             private List<Vector2[]> plazaRings = new();
+            /// <summary>도로로 안 만든 주차장 service 길(조각별 · v8만 센다).</summary>
+            private readonly int[] lotRoadLines = new int[4], lotRoadCells = new int[4];
             /// <summary>칸 가운데가 광장 안인 칸 — 채움 건물을 안 세운다(v8만 · 그 밖은 null).</summary>
             private bool[] plazaCell;
 

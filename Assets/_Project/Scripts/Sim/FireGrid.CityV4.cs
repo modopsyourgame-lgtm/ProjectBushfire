@@ -133,6 +133,8 @@ namespace Bushfire.Sim
                     if (rail[i] && !IsCityRoad(i)) ground[i] = (byte)CityGround.IndustrialYard;   // 철도 — 통과 불가(도로 아님)만. 자갈 마당 색으로 그린다
                 if (version >= 8) PaintGroundV8();
                 List<Intersection> intersections = FindIntersections();
+                stats.LotRoadLines = lotRoadLines;
+                stats.LotRoadCells = lotRoadCells;
                 OsmBuildStats.Last = stats;
                 var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
@@ -322,8 +324,17 @@ namespace Bushfire.Sim
             private void StampOsmRoadsV4(IReadOnlyList<OsmTile> tiles)
             {
                 for (int k = 0; k < tiles.Count; k++)
-                    foreach ((RoadClass roadClass, Vector2Int[] path) in tiles[k].Roads)
+                    for (int r = 0; r < tiles[k].Roads.Count; r++)
                     {
+                        (RoadClass roadClass, Vector2Int[] path) = tiles[k].Roads[r];
+                        // v8(2026-12-19 3차) — 주차장에 딸린 service 길(주차장 다각형 안을 지나거나 주차장에서 끝나는 길)은 도로가 아니다.
+                        // 도로로 찍으면 주차장 안 통로가 차선 · 횡단보도 · 둥근 막다른 끝을 가진 일반 도로로 그려졌다(사람 확인). 그 길이 공용 도로와 만나던 점은 진입로 자리 힌트(OsmTile.LotAccess)로 쓴다.
+                        if (version >= 8 && tiles[k].RoadServesParking(r))
+                        {
+                            lotRoadLines[k]++;
+                            lotRoadCells[k] += path.Length;
+                            continue;
+                        }
                         var line = new RoadLine { Class = roadClass };
                         foreach (Vector2Int c in path) Stamp(line, tileOrigin[k].x + c.x, tileOrigin[k].y + c.y);
                         if (line.Cells.Count > 0) lines.Add(line);
@@ -1029,6 +1040,8 @@ namespace Bushfire.Sim
         public readonly System.Collections.Generic.List<BlockFillInfo> Blocks = new();
         public int OsmBuildings, DroppedCut, DroppedNoLand, DroppedNoRoad, FrontYards, Placed, WithHeight;
         public int Bridges, SeamLinks, RuralLinks, IslandsLinked, IslandsRemoved, IslandCellsRemoved;
+        /// <summary>생성기 v8 — 도로로 안 만든 주차장 service 길(조각별 줄 수 · 그 줄들의 칸 수 — 다른 길과 겹치는 칸 포함).</summary>
+        public int[] LotRoadLines = System.Array.Empty<int>(), LotRoadCells = System.Array.Empty<int>();
         public bool GaragesOnOsmLand;
         public int GarageCoverCells;
 
@@ -1038,6 +1051,8 @@ namespace Bushfire.Sim
         public override string ToString() =>
             $"OSM 건물 {OsmBuildings} → 지음 {Placed}(높이 정보 {WithHeight}) · 뺌: 조각 경계 {DroppedCut} · 자리 없음 {DroppedNoLand} · 길 없음 {DroppedNoRoad} · " +
             $"앞마당 붙임 {FrontYards} | 이음매 다리 {Bridges} · 가로 이음매 연결 {SeamLinks} · 산지 도로 연결 {RuralLinks} · 도로 섬 이음 {IslandsLinked} · 섬 지움 {IslandsRemoved}({IslandCellsRemoved}칸)" +
-            $" | 차고 후보 최대 도로 거리 {GarageCoverCells}칸" + (GaragesOnOsmLand ? "(OSM 건물 자리도 쓴 쪽)" : "(OSM 건물 없는 자리만)");
+            $" | 차고 후보 최대 도로 거리 {GarageCoverCells}칸" + (GaragesOnOsmLand ? "(OSM 건물 자리도 쓴 쪽)" : "(OSM 건물 없는 자리만)") +
+            (LotRoadLines.Length > 0 && LotRoadLines[0] + LotRoadLines[1] + LotRoadLines[2] + LotRoadLines[3] > 0
+                ? $" | 도로로 안 만든 주차장 service 길 {LotRoadLines[0] + LotRoadLines[1] + LotRoadLines[2] + LotRoadLines[3]}줄(① {LotRoadLines[0]} · ② {LotRoadLines[1]} · ③ {LotRoadLines[2]} · ④ {LotRoadLines[3]} · 칸 {LotRoadCells[0] + LotRoadCells[1] + LotRoadCells[2] + LotRoadCells[3]})" : "");
     }
 }

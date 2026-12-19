@@ -82,6 +82,28 @@ namespace Bushfire.EditorTools
             stage1.Add(Line("s1-suburb-wide", new Vector2(midX + tile * .5f, area.yMin + tile * .5f), 24f, 0f));
             stage1.Add(Line("s1-grid-wide", new Vector2(area.xMin + tile * .5f, area.yMin + tile * .5f), 24f, 0f));
             File.WriteAllLines(Path.Combine(dir, "stage1.txt"), stage1, new UTF8Encoding(false));
+
+            // ── 2단계: 도로로 안 만든 주차장 service 길이 있던 자리(조각마다 긴 것 셋) + 1단계에서 길이 얽혀 있던 상가 자리 ──
+            var stage2 = new List<string>();
+            OsmBuildStats build = OsmBuildStats.Last;
+            for (int k = 0; k < OsmTiles.All.Count; k++)
+            {
+                OsmTile osm = OsmTiles.All[k];
+                Vector2Int origin = build.Tile[k].Origin;
+                int taken = 0;
+                foreach (int r in Enumerable.Range(0, osm.Roads.Count).Where(osm.RoadServesParking).OrderByDescending(r => osm.Roads[r].cells.Length).ThenBy(r => r))
+                {
+                    Vector2Int[] cells = osm.Roads[r].cells;
+                    Vector2Int mid = cells[cells.Length / 2] + origin;
+                    stage2.Add(Line($"s2-lotroad-t{k + 1}-{++taken}", new Vector2(mid.x + .5f, mid.y + .5f), 9f, 0f));
+                    if (taken == 3) break;
+                }
+            }
+            stage2.Add(Line("s2-mall-t2", new Vector2(48.5f, 50.5f), 9f, 0f));
+            stage2.Add(Line("s2-suburb-wide", new Vector2(midX + tile * .5f, area.yMin + tile * .5f), 24f, 0f));
+            stage2.Add(Line("s2-downtown-wide", new Vector2(area.xMin + tile * .5f, midY + tile * .5f), 24f, 0f));
+            File.WriteAllLines(Path.Combine(dir, "stage2.txt"), stage2, new UTF8Encoding(false));
+            report.AppendLine($"  ✔ stage2.txt {stage2.Count}곳 · {build}");
             report.AppendLine($"  ✔ stage1.txt {stage1.Count}곳(막다른 길 {deadEnds.Count} · 굽은 칸 {bends.Count} · 교차로 {city.Intersections.Count} · 광장 {city.Plazas.Count})");
             return true;
         }
