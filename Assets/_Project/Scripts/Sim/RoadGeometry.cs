@@ -16,6 +16,21 @@ namespace Bushfire.Sim
             RoadClass.Arterial => 16f, RoadClass.Collector => 9f, RoadClass.Alley => 8f, RoadClass.Rural => 8f, _ => 0f,
         };
 
+        /// <summary>
+        /// 그 등급 길의 보도 띠 폭(m · 생성기 v8 — <paramref name="sidewalkMeters"/> = <see cref="CityLayout.SidewalkMeters"/>). 띠는 길 가운데에서 10m(칸 가장자리)를 안 넘는다 —
+        /// 간선(차도 16m)은 1.7m. 산지 길은 보도가 없다(0). 0을 넘기면 옛 규칙(v7 이하)의 폭(10m까지 전부).
+        /// </summary>
+        public static float SidewalkBandMeters(RoadClass c, float sidewalkMeters)
+        {
+            if (c is RoadClass.None or RoadClass.Rural) return 0f;
+            float room = RoadField.OuterMeters - AsphaltMeters(c) * .5f - CurbMeters;
+            return sidewalkMeters > 0f ? Mathf.Min(sidewalkMeters, room) : room;
+        }
+
+        /// <summary>보도 띠 가운데선이 길 가운데에서 떨어진 거리(m) — 보행자가 걷는 선 · 건널목 가운데.</summary>
+        public static float SidewalkLineMeters(RoadClass c, float sidewalkMeters) =>
+            AsphaltMeters(c) * .5f + CurbMeters + SidewalkBandMeters(c, sidewalkMeters) * .5f;
+
         private static readonly Vector2Int[] Four = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
 
         /// <summary>
@@ -94,7 +109,7 @@ namespace Bushfire.Sim
             lock (FieldCache)
             {
                 if (FieldCache.TryGetValue(city, out RoadField f) && f.CellMeters == cell) return f;
-                f = new RoadField(BuildPaths(city, null, out _), cell, city.Width, city.Height);
+                f = new RoadField(BuildPaths(city, null, out _), cell, city.Width, city.Height, city.SidewalkMeters);
                 FieldCache.Remove(city);
                 FieldCache.Add(city, f);
                 return f;

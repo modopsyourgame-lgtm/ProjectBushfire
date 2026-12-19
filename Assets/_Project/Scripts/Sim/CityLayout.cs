@@ -288,8 +288,10 @@ namespace Bushfire.Sim
         /// 주차장 · 녹지 · 풀 바닥(v4 저장은 v4로 그대로 다시 만든다). 6(2026-12-18 2차) = v5 + 도로 위로 떨어진 OSM 건물 옮기기 · 빈 블록을 생성기 v3 대지 규칙으로 채우기 ·
         /// OSM 주차장 외곽선(주차칸 · 세운 차) — v5 저장은 v5로 그대로. 7(2026-12-19) = v6 + 「길 있음」 새 정의(현관 → 보도 곧은 보행로 20m · 못 내는 OSM 건물 지움) ·
         /// 채우기는 도로에 면한 대지 한 겹 · 주차 타워 — v6 저장은 v6로 그대로.
+        /// 8(2026-12-19 3차) = v7 + 보도는 차도 옆 3m 띠만(도로 칸 · 건물 칸 포장은 풀) · 광장(OSM 보행 구역)만 포장 · 주차장에 딸린 service 길은 도로가 아니다 ·
+        /// 주차장 외곽선 곧게 + 진입로를 생성기가 정함 · 단독 · 목조주택 보행로 40m · 진입로 못 낸 평지 주차장은 채움 건물 — v7 저장은 v7로 그대로.
         /// </summary>
-        public const int LatestGenerator = 7;
+        public const int LatestGenerator = 8;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }
@@ -309,6 +311,66 @@ namespace Bushfire.Sim
         /// 생성기가 만든 주차장 판 그대로(그리기가 진입로를 못 낸 판을 풀밭으로 바꾸기 전 — 2026-12-19). 보행로 · 입구 판정은 이것으로 막는다 — 그리기 차례(진입로를 먼저 정했나)와 무관하게 늘 같게.
         /// </summary>
         public bool InGeneratedLot(Vector2 p) => InLots(generatedLots ?? parkingLots, p);
+
+        /// <summary>
+        /// 보도 띠 폭(m · 생성기 v8 — 연석 바깥에서). 0이면 옛 규칙(길 가운데에서 10m까지 전부 보도 · v7 이하). 도로 거리장(<see cref="RoadField"/>)을 만드는 곳이 전부 이 값을 넘긴다 —
+        /// 생성기(보행로 판정)와 그리기가 같은 보도 모양을 보게.
+        /// </summary>
+        public float SidewalkMeters { get; internal set; }
+
+        /// <summary>
+        /// 광장(생성기 v8 · OSM <c>highway=pedestrian</c> 닫힌 구역 · 격자 좌표 꼭짓점) — 보도 색으로 포장한다(그리기 · 풀이 안 난다). 그 밖의 판은 비어 있다.
+        /// 칸 단위 땅 종류로 두지 않는 까닭: 칸(20m)으로 칠하면 사람 확인 「네모난 회색 포장」이 그대로 다시 생긴다 — 외곽선대로 깐다.
+        /// </summary>
+        public IReadOnlyList<Vector2[]> Plazas
+        {
+            get => plazas;
+            internal set
+            {
+                plazas = value ?? System.Array.Empty<Vector2[]>();
+                plazaBounds = new Rect[plazas.Count];
+                for (int k = 0; k < plazas.Count; k++)
+                {
+                    Vector2 lo = plazas[k][0], hi = lo;
+                    foreach (Vector2 v in plazas[k]) { lo = Vector2.Min(lo, v); hi = Vector2.Max(hi, v); }
+                    plazaBounds[k] = Rect.MinMaxRect(lo.x - 1f, lo.y - 1f, hi.x + 1f, hi.y + 1f);   // 한 칸 여유 — 그 밖은 「멀다」
+                }
+            }
+        }
+        private IReadOnlyList<Vector2[]> plazas = System.Array.Empty<Vector2[]>();
+        private Rect[] plazaBounds = System.Array.Empty<Rect>();
+
+        /// <summary>칸이 어느 광장 근처(외곽선 경계 상자 + 한 칸)인가 — 도로 면 메시가 그 칸도 훑는다.</summary>
+        public bool NearPlaza(int x, int y)
+        {
+            for (int k = 0; k < plazaBounds.Length; k++)
+                if (x + 1 >= plazaBounds[k].xMin && x <= plazaBounds[k].xMax && y + 1 >= plazaBounds[k].yMin && y <= plazaBounds[k].yMax) return true;
+            return false;
+        }
+
+        /// <summary>점(격자)에서 가장 가까운 광장 외곽선까지의 부호 거리(m · 안이 음수 · 광장이 없거나 멀면 큰 양수).</summary>
+        public float PlazaDistance(Vector2 p, float cellMeters)
+        {
+            float best = float.MaxValue;
+            for (int k = 0; k < plazas.Count; k++)
+            {
+                if (!plazaBounds[k].Contains(p)) continue;
+                Vector2[] ring = plazas[k];
+                float d = float.MaxValue;
+                bool inside = false;
+                for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+                {
+                    Vector2 a = ring[i], b = ring[j], ab = b - a;
+                    float t = ab.sqrMagnitude > 1e-9f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+                    d = Mathf.Min(d, (p - (a + ab * t)).sqrMagnitude);
+                    if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+                }
+                best = Mathf.Min(best, (inside ? -1f : 1f) * Mathf.Sqrt(d) * cellMeters);
+            }
+            return best;
+        }
+
+        public bool InPlaza(Vector2 p) => plazas.Count > 0 && PlazaDistance(p, 1f) <= 0f;
 
         /// <summary>주차 타워 차 입구 · 진입로(생성기 v7 · 건물 번호 → 진입로 · 그리기 전용 — 생성기가 정했다).</summary>
         public IReadOnlyDictionary<int, TowerRamp> TowerRamps { get; internal set; } = new Dictionary<int, TowerRamp>();

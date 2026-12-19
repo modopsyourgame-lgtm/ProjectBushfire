@@ -110,6 +110,7 @@ namespace Bushfire.Sim
                 FindBlocks();
                 AssignZonesV4(tiles);
                 ChooseGaragesV4(stats);
+                if (version >= 8) MarkPlazasV8(tiles);
                 if (version >= 7) PrepareAccessV7(tiles);
                 if (version >= 5) PlaceOsmBuildingsV5(tiles, stats); else PlaceOsmBuildingsV4(tiles, stats);
                 if (version >= 6) MoveDroppedV6(tiles, stats);
@@ -130,10 +131,13 @@ namespace Bushfire.Sim
                 if (version >= 5) PaintGroundV5();
                 for (int i = 0; i < n; i++)
                     if (rail[i] && !IsCityRoad(i)) ground[i] = (byte)CityGround.IndustrialYard;   // 철도 — 통과 불가(도로 아님)만. 자갈 마당 색으로 그린다
+                if (version >= 8) PaintGroundV8();
                 List<Intersection> intersections = FindIntersections();
                 OsmBuildStats.Last = stats;
                 var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
+                layout.SidewalkMeters = SidewalkMetersV8;   // 거리장을 만드는 곳이 전부 이 값을 읽는다 — 주차장 · 타워 진입로보다 먼저
+                if (version >= 8) layout.Plazas = plazaRings;
                 if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
                 if (version >= 7) layout.TowerRamps = FinalTowerRamps();
                 return layout;

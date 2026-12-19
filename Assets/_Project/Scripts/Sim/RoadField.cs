@@ -40,6 +40,9 @@ namespace Bushfire.Sim
         }
 
         private readonly float cell;
+        /// <summary>보도 띠 폭(m · 연석 바깥에서) — 0이면 옛 규칙(길 가운데에서 <see cref="OuterMeters"/>까지 전부 보도 · 생성기 v7 이하).</summary>
+        private readonly float sidewalk;
+        private readonly bool[] lineUrban;
         private readonly int width, height;
         private readonly List<Segment> segments = new();
         private readonly List<int>[] bins;
@@ -55,9 +58,16 @@ namespace Bushfire.Sim
         /// <summary>다듬은 도로 줄(격자 좌표 · 줄 번호 = 거리장의 줄 번호).</summary>
         public IReadOnlyList<Path> Paths { get; }
 
-        public RoadField(IReadOnlyList<Path> paths, float cellMeters, int gridWidth, int gridHeight)
+        /// <param name="sidewalkMeters">
+        /// 보도 띠 폭(m). 0(기본)이면 옛 규칙 — 보도가 길 가운데에서 10m(칸 가장자리)까지라 보조도로(아스팔트 9m)는 보도가 5.2m였다(사람 확인 「도로 옆 네모난 회색 포장」의 한 겹).
+        /// 양수(생성기 v8 · 2026-12-19 3차)면 보도 = <b>둥글린 아스팔트 가장자리에서 연석 + 이 폭</b>까지 — 교차로 모서리를 따라 같이 둥글어진다.
+        /// 다만 길 가운데에서 10m를 넘지는 않는다(간선은 아스팔트 반폭 8m라 보도가 1.7m로 남는다 — 넘기면 옆 건물 칸으로 들어간다).
+        /// </param>
+        public RoadField(IReadOnlyList<Path> paths, float cellMeters, int gridWidth, int gridHeight, float sidewalkMeters = 0f)
         {
             cell = cellMeters;
+            sidewalk = Mathf.Max(0f, sidewalkMeters);
+            lineUrban = new bool[paths.Count];
             width = gridWidth;
             height = gridHeight;
             bins = new List<int>[width * height];
@@ -72,6 +82,7 @@ namespace Bushfire.Sim
                 float half = RoadGeometry.AsphaltMeters(path.Class) * .5f;
                 if (half <= 0f) continue;
                 bool urban = path.Class != RoadClass.Rural;
+                lineUrban[line] = urban;
                 int n = path.Points.Count;
                 int count = path.Loop ? n : n - 1;
                 for (int i = 0; i < count; i++)
@@ -144,6 +155,21 @@ namespace Bushfire.Sim
                 if (d < asphalt) direction = lineDirection[line];
                 asphalt = Mathf.Min(asphalt, d) - blend * blend * FilletMeters * .25f;
             }
+            if (sidewalk <= 0f || outer >= Far) return;
+            // 보도 띠(v8) — 도시 길만의 둥글린 아스팔트 거리에서 연석 + 띠 폭. 산지 길(보도 없음)이 섞이면 그 길가에도 보도가 생기므로 도시 길만 다시 섞는다.
+            float urban = Far;
+            direction = default;
+            foreach (int line in touched)
+            {
+                if (!lineUrban[line]) continue;
+                float d = lineDistance[line];
+                if (direction == default) { urban = d; direction = lineDirection[line]; continue; }
+                bool crossing = Mathf.Abs(Vector2.Dot(direction, lineDirection[line])) < .93f;
+                float blend = crossing ? Mathf.Max(FilletMeters - Mathf.Abs(urban - d), 0f) / FilletMeters : 0f;
+                if (d < urban) direction = lineDirection[line];
+                urban = Mathf.Min(urban, d) - blend * blend * FilletMeters * .25f;
+            }
+            outer = Mathf.Max(outer, urban - (RoadGeometry.CurbMeters + sidewalk));
         }
 
         /// <summary>

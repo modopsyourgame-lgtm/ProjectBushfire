@@ -426,7 +426,18 @@ namespace Bushfire.Render
             Vector2 a = new(w.From.x + .5f, w.From.y + .5f), b = new(w.To.x + .5f, w.To.y + .5f);
             Vector2 travel = b - a;
             Vector2 side = Mathf.Abs(travel.x) >= Mathf.Abs(travel.y) ? new Vector2(0f, w.Side) : new Vector2(w.Side, 0f);
-            return Vector2.Lerp(a, b, w.Progress) + side * SidewalkOffsetCells;
+            float offset = SidewalkOffsetCells;
+            // 생성기 v8 — 보도는 차도 옆 3m 띠라 걷는 선이 길 등급마다 다르다(보조 6.3m · 간선 9.15m). 신호 교차로 칸은 큰 길 등급이라 건너는 동안은 걷던 길의 선을 지킨다(건널목이 그 선 위에 있다).
+            if (city != null && city.SidewalkMeters > 0f)
+                offset = Mathf.Lerp(WalkLineCells(w.From, w.To), WalkLineCells(w.To, w.From), w.Progress);
+            return Vector2.Lerp(a, b, w.Progress) + side * offset;
+        }
+
+        private float WalkLineCells(Vector2Int cell, Vector2Int other)
+        {
+            RoadClass c = ClassAt(IsSignal(cell) && !IsSignal(other) ? other : cell);
+            if (c is RoadClass.None or RoadClass.Rural) c = RoadClass.Collector;
+            return RoadGeometry.SidewalkLineMeters(c, city.SidewalkMeters) / cellMeters;
         }
 
         private bool Safe(Vector2Int cell)

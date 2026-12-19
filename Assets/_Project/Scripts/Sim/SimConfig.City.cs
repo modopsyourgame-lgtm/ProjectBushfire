@@ -249,6 +249,8 @@ namespace Bushfire.Sim
         [SerializeField] private float parkingRampWidthMeters = 7.0f;
         [Tooltip("보행로 폭(m · 생성기 v7 · 현관 → 보도 곧은 길 · 임시 — 옛 집 앞 짧은 보행로와 같은 폭) — 셔터문은 진입판 폭")]
         [SerializeField] private float cityWalkwayWidthMeters = 3.5f;
+        [Tooltip("보도 띠 폭(m · 생성기 v8 · 연석 바깥에서 · 사람 지시 3 — 「차도 양옆에는 정해진 폭의 보도만」). 길 가운데에서 10m(칸 가장자리)를 넘지는 않는다 — 간선(차도 16m)은 1.7m로 남는다")]
+        [SerializeField] private float citySidewalkWidthMeters = 3f;
         [Tooltip("주차장 진입로 — 휘어진 구간 · 교차로에서 이 거리(m) 안에는 안 둔다(사람 지시 15)")]
         [SerializeField] private float parkingRampClearMeters = 15f;
         [Tooltip("주차장 진입로 — 도로와 이루는 각 90 ± 이 값(도 · 사람 지시 5). 곧은 구간 판정(가운데선 방향이 이만큼 안에서만 돈다)도 같은 값")]
@@ -326,6 +328,7 @@ namespace Bushfire.Sim
         public float ExtrudeDoorSpacingMeters => Mathf.Clamp(extrudeDoorSpacingMeters, 10f, 200f);
         public float ParkingRampWidthMeters => Mathf.Clamp(parkingRampWidthMeters, 0.5f, 8f);
         public float CityWalkwayWidthMeters => Mathf.Clamp(cityWalkwayWidthMeters, 1f, 8f);
+        public float CitySidewalkWidthMeters => Mathf.Clamp(citySidewalkWidthMeters, 1f, 6f);
         public float ParkingRampClearMeters => Mathf.Clamp(parkingRampClearMeters, 0f, 60f);
         public float ParkingRampAngleDegrees => Mathf.Clamp(parkingRampAngleDegrees, .5f, 30f);
         public float ParkingTowerMinAreaSquareMeters => Mathf.Max(0f, parkingTowerMinAreaSquareMeters);

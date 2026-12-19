@@ -707,7 +707,7 @@ namespace Bushfire.Render
                     if (cityGround && cell.state == CellState.Unburnt && !cell.isWater && cell.retardant <= 0f &&
                         !(cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
                         grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
-                        color = palette.CityGroundColor(ground == CityGround.Parking && grid.City.GeneratorVersion >= 6 ? CityGround.Lawn : ground);
+                        color = palette.CityGroundColor(ground == CityGround.Parking && grid.City.GeneratorVersion >= 6 || ground == CityGround.Sidewalk && grid.City.SidewalkMeters > 0f ? CityGround.Lawn : ground);
                     // 물 칸 · 다리 밑은 강바닥 색 — 물 면은 RiverSurface가 위에 따로 그린다(파랑이 옆 땅으로 안 번지게).
                     bool riverCell = cell.isWater || (grid.City != null && grid.City.IsBridge(x, y));
                     if (riverCell) color = palette.RiverBedColor;
@@ -897,6 +897,8 @@ namespace Bushfire.Render
             {
                 // 생성기 v6 — 주차장 칸 바닥은 잔디(주차장은 외곽선대로 깐 판 · ParkingLots가 그린다 · 칸 모양 흰 줄을 안 그린다). 풀 줄기는 GrassField가 계속 뺀다.
                 if (ground == CityGround.Parking && grid.City.GeneratorVersion >= 6) return (byte)((int)CityGround.Lawn + 1);
+                // 생성기 v8 — 도로 칸 바닥도 잔디(보도는 차도 옆 3m 띠 메시뿐 · 칸 모양 회색 네모를 안 남긴다 — 사람 확인 2026-12-19). 다리 칸은 위에서 강바닥으로 갔다.
+                if (ground == CityGround.Sidewalk && grid.City.SidewalkMeters > 0f) return (byte)((int)CityGround.Lawn + 1);
                 return ground == CityGround.Parking ? (byte)10 : (byte)((int)ground + 1);   // 주차장은 코드 10(7은 강바닥)
             }
             if (cell.fuel is null || !cell.fuel.Flammable) return 1;

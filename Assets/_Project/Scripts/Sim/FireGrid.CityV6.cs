@@ -86,7 +86,7 @@ namespace Bushfire.Sim
 
             /// <summary>채워도 되는 칸 — 블록 안 · 빈 칸(건물 · 예약 · 옆 마당 아님 — useGaps면 옆 마당도) · 열린 땅 · 주차장 아님.</summary>
             private bool FillableCell(int i, IReadOnlyList<OsmTile> tiles, bool useGaps = false) =>
-                blockId[i] >= 0 && !occupied[i] && !reserved[i] && (useGaps || !gap[i]) && OpenKind(i, tiles) == '.';
+                blockId[i] >= 0 && !occupied[i] && !reserved[i] && (useGaps || !gap[i]) && OpenKind(i, tiles) == '.' && (plazaCell == null || !plazaCell[i]);
 
             /// <summary>블록 성격(채움 기준) — 토지 이용 r · c · i 중 가장 많은 것, 없으면 조각 성격(① 상업 · ③ 공업 · ② ④ 주거).</summary>
             private char BlockUse(List<int> cells, IReadOnlyList<OsmTile> tiles, out bool fromLanduse)

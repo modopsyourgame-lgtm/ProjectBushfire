@@ -195,10 +195,19 @@ namespace Bushfire.Render
         public static bool GrowsAt(FireGrid grid, RoadField roads, Vector2 p, float cellMeters)
         {
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
-            if (!grid.InBounds(x, y) || grid.IsWater(x, y) || grid.IsRoad(x, y)) return false;
-            if (grid.Buildings?.AtCell(x, y) != null) return false;
+            if (!grid.InBounds(x, y) || grid.IsWater(x, y)) return false;
             CityLayout city = grid.City;
-            if (city != null && city.HasGround && city.GroundAt(x, y) is CityGround.Sidewalk or CityGround.Lot or CityGround.IndustrialYard or CityGround.Parking) return false;
+            // 생성기 v8 — 도시 도로 칸도 보도 띠 밖은 풀밭이다(띠 · 아스팔트는 아래 거리장 판정이 뺀다). 다리 · 산지 길 칸은 전처럼 안 난다.
+            bool band = city != null && city.SidewalkMeters > 0f && roads != null;
+            if (grid.IsRoad(x, y) && !(band && city.RoadClassAt(x, y) is not (RoadClass.None or RoadClass.Rural) && !city.IsBridge(x, y) && !city.WasWater(x, y))) return false;
+            if (grid.Buildings?.AtCell(x, y) != null) return false;
+            if (city != null && city.HasGround)
+            {
+                CityGround ground = city.GroundAt(x, y);
+                // v8은 주차장 칸도 판 밖은 풀이 난다(판 · 진입로는 아래에서 뺀다) — 칸 모양으로 풀이 비는 네모를 안 남긴다.
+                if (ground is CityGround.Lot or CityGround.IndustrialYard || (!band && ground is CityGround.Sidewalk or CityGround.Parking)) return false;
+            }
+            if (band && city.Plazas.Count > 0 && city.PlazaDistance(p, cellMeters) < .3f) return false;   // 광장 포장
             if (city != null && (city.ParkingLots.Count > 0 || city.TowerRamps.Count > 0) && (city.InParkingLot(p) || CityEntrances.OnAnyRamp(city, p, cellMeters, 1f))) return false;   // 생성기 v6 주차장 판(외곽선대로 · 잔디 칸에도 걸친다)
             if (city != null && CityWalkways.OnAny(city, p, cellMeters, .3f)) return false;   // 생성기 v7 보행로(현관 → 보도)
             if (roads != null)

@@ -119,7 +119,7 @@ namespace Bushfire.Sim
             private void PrepareAccessV7(IReadOnlyList<OsmTile> tiles)
             {
                 List<Intersection> crossings = FindIntersections();
-                accessField = new RoadField(RoadGeometry.BuildPaths(w, h, ClassAt, lines, crossings, null, out _), config.CellSizeMeters, w, h);
+                accessField = new RoadField(RoadGeometry.BuildPaths(w, h, ClassAt, lines, crossings, null, out _), config.CellSizeMeters, w, h, SidewalkMetersV8);
                 walkReserved = new bool[n];
                 access = new OsmAccessStats(tiles.Count);
                 for (int k = 0; k < tiles.Count; k++)

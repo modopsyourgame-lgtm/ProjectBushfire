@@ -428,6 +428,7 @@ MonoBehaviour:
   extrudeDoorSpacingMeters: 30
   parkingRampWidthMeters: 7
   cityWalkwayWidthMeters: 3.5
+  citySidewalkWidthMeters: 3
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5
   parkingTowerMinAreaSquareMeters: 3000
