@@ -122,6 +122,7 @@ namespace Bushfire.Sim
                     TowersFromLotsV7(tiles, stats);
                     if (version >= 8) PlanLotsV8(tiles, stats);   // 주차장 판 · 진입로를 채움보다 먼저(채움이 진입로를 못 덮게 · 못 낸 주차장 땅을 알게)
                     FillBlocksV7(tiles, stats);
+                    if (version >= 8) CountReleasedLotsV8(stats);
                     OsmAccessStats.Last = access;
                 }
                 else if (version >= 5) FillBlocksV6(tiles, stats, fill: version >= 6);   // v5는 블록 수치만 센다(검사의 「전」 표 · 지도는 그대로)
@@ -1031,6 +1032,8 @@ namespace Bushfire.Sim
         public int ParkingTowers;
         /// <summary>생성기 v8 — 곧은 변 판을 못 짠 수(외곽선 안에 주차칸 두 줄 + 가로 통로가 안 들어감) · 판은 짰지만 진입로를 못 낸 수.</summary>
         public int ParkingNoPlate, ParkingNoRamp;
+        /// <summary>생성기 v8 6단계 — 다시 시도해 살린 주차장 · 못 내 채움 건물이 들어선 곳 · 풀밭으로 남은 곳.</summary>
+        public int ParkingRevived, ParkingFilled, ParkingGrass, ParkingSliver;
         public readonly int[] Dropped = new int[6];
         public void Drop(OsmDrop why) => Dropped[(int)why]++;
     }

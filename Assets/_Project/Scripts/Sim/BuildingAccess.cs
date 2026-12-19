@@ -193,5 +193,24 @@ namespace Bushfire.Sim
         /// halfDepthMeters = 모델 깊이의 절반(m · 배율 반영).
         /// </summary>
         public static Vector2 ModelDoor(Vector2 center, Vector2 facing, float halfDepthMeters, float cell) => center + facing * (halfDepthMeters / cell);
+
+        /// <summary>단독주택 · 목조주택인가(1층 · 목조 · 2층 단독) — 생성기 v8에서 현관 보행로가 길어도 된다(연립 · 빌라 · 상가는 아니다).</summary>
+        public static bool IsDetachedHouse(BuildingType type) => type is BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2;
+
+        /// <summary>
+        /// 모델 건물의 현관 보행로 최대 길이(m) — 1칸(20m). 생성기 v8부터 단독주택 · 목조주택은 <c>cityHouseWalkwayMaxMeters</c>(40m · 2026-12-20 6단계 —
+        /// 보도가 3m 띠로 좁아지며 길가에서 한 칸 들어간 교외 집의 보행로가 20m를 넘었다). 생성기 · 그리기 · 검사가 같이 읽는다.
+        /// </summary>
+        public static float MaxWalkwayMeters(BuildingType type, SimConfig config, int generator) =>
+            generator >= 8 && IsDetachedHouse(type) ? Mathf.Max(config.CellSizeMeters, config.CityHouseWalkwayMaxMeters) : config.CellSizeMeters;
+
+        /// <summary>문 자리가 모델 가운데에서 옆으로 벗어날 수 있는 가장 큰 거리(m) — 그 종류의 후보 모델 문 자리(<see cref="ModelDoors"/>) × 가장 큰 배율 1.1.</summary>
+        public static float MaxDoorOffsetMeters(BuildingType type)
+        {
+            string[] ids = BuildingTypes.ModelIds(type);
+            float worst = 0f;
+            if (ids != null) foreach (string id in ids) worst = Mathf.Max(worst, Mathf.Abs(ModelDoors.Of(id).OffsetMeters) * 1.1f);
+            return worst;
+        }
     }
 }

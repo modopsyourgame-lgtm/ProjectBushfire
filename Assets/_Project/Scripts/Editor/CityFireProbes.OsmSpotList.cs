@@ -135,7 +135,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"    못 낸 이유 — {OsmBuildStats.LotFailureNames[why]}: {list.Count}곳(외곽선 넓이 400㎡ 미만 {list.Count(f => f.AreaSquareMeters < 400f)} · 1,000㎡ 이상 {list.Count(f => f.AreaSquareMeters >= 1000f)})");
             }
             for (int k = 0; k < build.Tile.Length; k++)
-                report.AppendLine($"    조각 {k + 1}: OSM 주차장 {build.Tile[k].ParkingOsm} → 타워 {build.Tile[k].ParkingTowers} · 평지 {build.Tile[k].ParkingLots}(주차칸 {build.Tile[k].ParkingStalls} · 세운 차 {build.Tile[k].ParkedCars}) · 못 냄 {build.Tile[k].ParkingDropped}(판 못 짬 {build.Tile[k].ParkingNoPlate} · 진입로 못 냄 {build.Tile[k].ParkingNoRamp})");
+                report.AppendLine($"    조각 {k + 1}: OSM 주차장 {build.Tile[k].ParkingOsm} → 타워 {build.Tile[k].ParkingTowers} · 평지 {build.Tile[k].ParkingLots}(주차칸 {build.Tile[k].ParkingStalls} · 세운 차 {build.Tile[k].ParkedCars}) (그중 다시 시도로 살림 {build.Tile[k].ParkingRevived}) · 못 냄 {build.Tile[k].ParkingDropped}(판 못 짬 {build.Tile[k].ParkingNoPlate} · 진입로 못 냄 {build.Tile[k].ParkingNoRamp} → 채움 건물이 들어섬 {build.Tile[k].ParkingFilled} · 풀밭으로 남음 {build.Tile[k].ParkingGrass} · 빈 칸이 없는 자투리 {build.Tile[k].ParkingSliver})");
 
             // ── 4단계: 주차 타워 2곳(차 입구 쪽 · 그 반대쪽 · 옆) ──
             var stage4 = new List<string>();
@@ -157,8 +157,8 @@ namespace Bushfire.EditorTools
             // ── 5단계: 무작위 건물 20채(집 10 · 아파트 · 상가 10) — 정면(계획서의 도로 쪽)에서 가까이 ──
             var stage5 = new List<string>();
             bool Home(BuildingType t) => t is BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse;
-            bool Big(BuildingType t) => t is BuildingType.Apartment or BuildingType.Villa or BuildingType.ShopLow or BuildingType.ShopMid or BuildingType.Office or BuildingType.Midrise or BuildingType.Warehouse or BuildingType.Factory;
-            void Pick(string tag, Func<BuildingType, bool> match, int count)
+            bool Big(BuildingType t) => t is BuildingType.Apartment or BuildingType.Villa or BuildingType.ShopLow or BuildingType.ShopMid or BuildingType.Office or BuildingType.Midrise;
+            void Pick(string tag, Func<BuildingType, bool> match, int count, int perType)
             {
                 int k = 0;
                 var seenTypes = new Dictionary<BuildingType, int>();
@@ -166,16 +166,56 @@ namespace Bushfire.EditorTools
                 {
                     BuildingPlan plan = city.Buildings[id];
                     seenTypes.TryGetValue(plan.Type, out int had);
-                    if (had >= 3) continue;   // 종류를 고르게
+                    if (had >= perType) continue;   // 종류를 고르게
                     seenTypes[plan.Type] = had + 1;
                     Vector2 f = plan.Facing;
                     stage5.Add(Line($"s5-{tag}{++k:00}-{plan.Type}-{id}", plan.Footprint.center + f * .4f, 6f, Facing(f)));
                     if (k == count) break;
                 }
             }
-            Pick("home", Home, 10);
-            Pick("big", Big, 10);
+            Pick("home", Home, 10, 4);
+            Pick("big", Big, 10, 2);
             File.WriteAllLines(Path.Combine(dir, "stage5.txt"), stage5, new UTF8Encoding(false));
+
+            // ── 6단계: 길가에서 한 칸 들어간 단독주택(긴 보행로) 4채 · 다시 시도로 살린 주차장 4곳 · 뒤에서 본 집 줄 2곳 ──
+            var stage6 = new List<string>();
+            int far = 0;
+            foreach (int id in Enumerable.Range(0, city.Buildings.Count).OrderBy(i => Mix(i, 61)))
+            {
+                BuildingPlan plan = city.Buildings[id];
+                if (!BuildingAccess.IsDetachedHouse(plan.Type) || plan.Origin == BuildingOrigin.Filled) continue;
+                Vector2 f = plan.Facing;
+                int depth = plan.Facing.x != 0 ? plan.Footprint.width : plan.Footprint.height;
+                Vector2Int front = Vector2Int.FloorToInt(plan.Footprint.center + f * (depth * .5f + .5f));
+                if (City(front.x, front.y) || depth < 2) continue;   // 바닥이 2칸 깊이(앞마당 붙임)인 집 — 모델이 뒤 칸에 서고 보행로가 길다
+                stage6.Add(Line($"s6-farhouse{++far}-{plan.Type}-{id}", plan.Footprint.center + f * .8f, 6f, Facing(f)));
+                if (far == 4) break;
+            }
+            if (far < 4)
+                foreach (int id in Enumerable.Range(0, city.Buildings.Count).OrderBy(i => Mix(i, 61)))
+                {
+                    BuildingPlan plan = city.Buildings[id];
+                    int depth = plan.Facing.x != 0 ? plan.Footprint.width : plan.Footprint.height;
+                    if (!BuildingAccess.IsDetachedHouse(plan.Type) || plan.Origin == BuildingOrigin.Filled || depth < 2) continue;
+                    Vector2 f = plan.Facing;
+                    stage6.Add(Line($"s6-deephouse{++far}-{plan.Type}-{id}", plan.Footprint.center + f * .8f, 6f, Facing(f)));
+                    if (far == 4) break;
+                }
+            int revivedShot = 0;
+            foreach (ParkingLot l in city.ParkingLots.Where(l => l.Revived && l.Planned != null).OrderBy(l => Mix(l.Index, 67)).Take(4))
+            {
+                TowerRamp ramp = l.Planned.Value;
+                stage6.Add(Line($"s6-revived{++revivedShot}-t{TileOf(ramp.Opening)}", ramp.Opening + ramp.Normal * (ramp.LengthMeters * .5f / config.CellSizeMeters), 6f, Facing(ramp.Normal)));
+            }
+            // 뒤에서 본 집(밋밋한 면에 단 창) — 5단계 집 자리 둘을 반대쪽에서
+            foreach (string line in stage5.Take(2))
+            {
+                string[] parts = line.Split(' ');
+                float yaw = float.Parse(parts[4], CultureInfo.InvariantCulture);
+                stage6.Add($"s6-back-{parts[0]} {parts[1]} {parts[2]} {parts[3]} {Mathf.Repeat(yaw + 180f, 360f).ToString("0.#", CultureInfo.InvariantCulture)}");
+            }
+            File.WriteAllLines(Path.Combine(dir, "stage6.txt"), stage6, new UTF8Encoding(false));
+            report.AppendLine($"  ✔ stage6.txt {stage6.Count}장(깊은 대지 집 {far} · 살린 주차장 {revivedShot} / {city.ParkingLots.Count(l => l.Revived)})");
             report.AppendLine($"  ✔ stage5.txt {stage5.Count}장");
             report.AppendLine($"  ✔ stage1.txt {stage1.Count}곳(막다른 길 {deadEnds.Count} · 굽은 칸 {bends.Count} · 교차로 {city.Intersections.Count} · 광장 {city.Plazas.Count})");
             return true;

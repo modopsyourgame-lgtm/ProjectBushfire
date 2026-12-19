@@ -138,8 +138,8 @@ namespace Bushfire.EditorTools
                     $"소방서 후보 {stations.Count}곳 × 건물 앞 도로 — 길찾기 {reached}/{pairs}쌍 성공({clock.Elapsed.TotalSeconds:F0}초 · 전수)");
             }
 
-            // ── 옛 도시 저장(v1 · v2 · v3 · 형식 9의 v4 · v5 · v6)은 옛 생성기로 열린다 ──
-            foreach (int generator in new[] { 1, 2, 3, 4, 5, 6 })
+            // ── 옛 도시 저장(v1 · v2 · v3 · 형식 9의 v4 · v5 · v6 · v7)은 옛 생성기로 열린다 ──
+            foreach (int generator in new[] { 1, 2, 3, 4, 5, 6, 7 })
             {
                 GameSession.CityGeneratorForNewGames = generator;
                 try

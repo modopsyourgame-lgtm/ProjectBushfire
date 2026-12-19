@@ -49,6 +49,9 @@ namespace Bushfire.Render
         private SimConfig config;
         private readonly MeshyBatcher modelBatcher = new(), fadedBatcher = new(), detailBatcher = new(), shadowBatcher = new();
         private readonly Dictionary<(MeshyModel, int, int), Material> modelMaterials = new();
+        // 모델 덧붙임(2026-12-20 · 문이 안 그려진 모델의 문 · 밋밋한 면의 창 · 평지붕 난간) — 원본 단계로 그리는 모델에만 같은 행렬로 얹는다.
+        private readonly ModelDecals decals = new();
+        public ModelDecals Decals => decals;
 
         /// <summary>도시 v2 건물을 Meshy 모델로 그리나(끄면 옛 상자 — 성능 비교 · 「모델 켬/끔」 캡처용).</summary>
         public bool ModelsEnabled { get; set; } = true;
@@ -105,7 +108,7 @@ namespace Bushfire.Render
                     if (single == null) continue;
                     staticModel[i] = single;
                     staticLocal[i] = singleLocal;
-                    staticMirror[i] = IsMirrored(b);
+                    staticMirror[i] = staticLocal[i].determinant < 0f;   // 행렬에 실제로 들어간 뒤집기(v8은 문 보행로 때문에 바뀔 수 있다)
                     staticTiled[i] = true;
                     continue;
                 }
@@ -113,7 +116,7 @@ namespace Bushfire.Render
                 {
                     staticModel[i] = m;
                     staticLocal[i] = l;
-                    staticMirror[i] = IsMirrored(b);
+                    staticMirror[i] = staticLocal[i].determinant < 0f;   // 행렬에 실제로 들어간 뒤집기(v8은 문 보행로 때문에 바뀔 수 있다)
                     if (TryBackModelPlacement(b, city, config, surfaceAt, out MeshyModel back, out Matrix4x4 backLocal))
                     {
                         staticExtraModel[i] = new[] { back };
@@ -207,6 +210,7 @@ namespace Bushfire.Render
             Release();
             palette = firePalette;
             config = simConfig;
+            decals.Bind(firePalette);
             for (int i = 0; i < PrefabNames.Length; i++)
             {
                 GameObject prefab = Resources.Load<GameObject>("Buildings/" + PrefabNames[i]);
@@ -227,6 +231,7 @@ namespace Bushfire.Render
                 if (material != null) UnityEngine.Object.Destroy(material);
             modelMaterials.Clear();
             extrude.Release();
+            decals.Release();
             staticCity = null;
             batches.Clear();
             batchKeys.Clear();
@@ -244,6 +249,52 @@ namespace Bushfire.Render
 
         /// <summary>좌우 뒤집어 그리는 건물인가(도시 다듬기 2026-12-16 — 같은 모델이 같은 방향으로 이어져 보이지 않게). 앞면은 계속 도로를 향한다.</summary>
         public static bool IsMirrored(Building building) => Hash01(building.Id, 5) < .5f;
+
+        /// <summary>
+        /// 모델의 문 면이 도로(대지 정면)를 보게 더 돌릴 각도(도 · 2026-12-20 3차 · 생성기 v8부터) — 문이 뒤(−Z)에 그려진 모델(<see cref="ModelDoors"/> · 공장)은 반 바퀴.
+        /// 옆에 문이 있는 모델은 지금 없다(바닥 폭 · 깊이가 바뀌어 따로 다뤄야 한다). 옛 생성기 도시는 그대로(0).
+        /// </summary>
+        public static float DoorYaw(MeshyModel model, CityLayout city) =>
+            model != null && UsesDoorTable(city) && ModelDoors.Of(model.id).Side == ModelSide.Back ? 180f : 0f;
+
+        /// <summary>
+        /// 이 건물 모델을 좌우로 뒤집어 그리나 — 기본은 <see cref="IsMirrored"/>(건물 번호 해시). 생성기 v8부터 문이 가운데가 아닌 모델은, 그 뒤집기로는 문에서 보도까지
+        /// 곧은 보행로가 안 나고(굽은 길 · 막다른 끝 앞) 반대로 뒤집으면 나는 경우 반대로 뒤집는다(2026-12-20). unmirrored = 뒤집기 전 행렬.
+        /// 둘 다 안 되면 기본대로 — 보행로 계산(<see cref="CityWalkways"/>)이 정면 가운데로 물러난다.
+        /// </summary>
+        private static bool MirrorFor(Building building, CityLayout city, SimConfig config, MeshyModel model, Matrix4x4 unmirrored)
+        {
+            bool mirrored = IsMirrored(building);
+            if (!UsesDoorTable(city) || model == null || Mathf.Approximately(ModelDoors.Of(model.id).OffsetMeters, 0f)) return mirrored;
+            Dictionary<int, bool> known;
+            lock (MirrorCache)
+            {
+                if (!MirrorCache.TryGetValue(city, out known)) MirrorCache.Add(city, known = new Dictionary<int, bool>());
+                if (known.TryGetValue(building.Id, out bool cached)) return cached;
+            }
+            bool Ok(bool m) => SingleModelAccessUncached(building, city, config, model, m ? unmirrored * FlipX : unmirrored);
+            bool result = Ok(mirrored) || !Ok(!mirrored) ? mirrored : !mirrored;
+            lock (MirrorCache) known[building.Id] = result;
+            return result;
+        }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, Dictionary<int, bool>> MirrorCache = new();
+
+        /// <summary>모델 문 기록표를 쓰는 도시인가(생성기 v8 이상).</summary>
+        public static bool UsesDoorTable(CityLayout city) => city != null && city.GeneratorVersion >= 8;
+
+        /// <summary>
+        /// 모델 문(현관) 자리와 바깥 방향(격자) — 기록표의 면 · 모델 X를 그 건물의 행렬(배율 · 회전 · 좌우 뒤집기 포함)로 옮긴 것. 문 없음 모델은 정면 가운데(코드로 문을 단다).
+        /// 표를 안 쓰는 도시는 옛 규칙(정면 가운데).
+        /// </summary>
+        public static Vector2 ModelDoorPoint(MeshyModel model, Matrix4x4 local, float cell, bool doorTable, out Vector2 normal)
+        {
+            ModelDoorInfo info = doorTable ? ModelDoors.Of(model.id) : default;
+            float sign = info.Side == ModelSide.Back ? -1f : 1f;
+            Vector3 n = local.MultiplyVector(new Vector3(0f, 0f, sign));
+            normal = new Vector2(n.x, n.z).normalized;
+            Vector3 d = local.MultiplyPoint3x4(new Vector3(doorTable ? info.OffsetMeters : 0f, 0f, sign * model.sizeMeters.z * .5f));
+            return new Vector2(d.x, d.z) / cell;
+        }
 
         /// <summary>건물마다 고정된 0~1 값(크기 · 색 변화 · 같은 건물은 늘 같다).</summary>
         public static float Hash01(int id, int salt) => (uint)((id + 1) * 2654435761u ^ (uint)salt * 40503u) % 10007 / 10007f;
@@ -299,9 +350,9 @@ namespace Bushfire.Render
             }
             float fit = Mathf.Min(1.1f, acrossMeters * .96f / Mathf.Max(.1f, model.sizeMeters.x), deepMeters * .96f / Mathf.Max(.1f, model.sizeMeters.z));
             float scale = Mathf.Min(fit, .95f + .10f * Hash01(building.Id, 1));   // 크기 ±5%
-            float yaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg;
+            float yaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg + DoorYaw(model, city);
             local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scale);
-            if (IsMirrored(building)) local *= FlipX;
+            if (MirrorFor(building, city, config, model, local)) local *= FlipX;
             heightMeters = model.sizeMeters.y * scale;
             return true;
         }
@@ -375,9 +426,9 @@ namespace Bushfire.Render
             {
                 Vector2 c = bestRect.center;
                 // 생성기 v7(2026-12-19) — 모델 정면(현관)에서 보도까지 곧은 보행로가 없으면 모델 하나 대신 돌출 건물(입구를 보행로가 되는 벽에 단다).
-                if (extrudable && city.GeneratorVersion >= 7 && !SingleModelAccess(building, city, config, model, c, bestYaw, scale)) { model = null; return BigLook.Extrude; }
-                local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, bestYaw, 0f), Vector3.one * scale);
-                if (IsMirrored(building)) local *= FlipX;
+                local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, bestYaw + DoorYaw(model, city), 0f), Vector3.one * scale);
+                if (MirrorFor(building, city, config, model, local)) local *= FlipX;
+                if (extrudable && city.GeneratorVersion >= 7 && !SingleModelAccess(building, city, config, model, local)) { model = null; local = default; return BigLook.Extrude; }
                 return BigLook.SingleModel;
             }
             model = null;
@@ -385,7 +436,7 @@ namespace Bushfire.Render
         }
 
         /// <summary>큰 건물을 모델 하나로 그릴 때 그 정면(현관)에서 보도까지 곧은 보행로가 있나(생성기 v7 · <see cref="BuildingAccess.TraceWalkway"/>).</summary>
-        private static bool SingleModelAccess(Building building, CityLayout city, SimConfig config, MeshyModel model, Vector2 center, float yaw, float scale)
+        private static bool SingleModelAccess(Building building, CityLayout city, SimConfig config, MeshyModel model, Matrix4x4 local)
         {
             Dictionary<int, bool> known;
             lock (SingleAccessCache)
@@ -393,20 +444,20 @@ namespace Bushfire.Render
                 if (!SingleAccessCache.TryGetValue(city, out known)) SingleAccessCache.Add(city, known = new Dictionary<int, bool>());
                 if (known.TryGetValue(building.Id, out bool cached)) return cached;
             }
-            bool ok = SingleModelAccessUncached(building, city, config, model, center, yaw, scale);
+            bool ok = SingleModelAccessUncached(building, city, config, model, local);
             lock (SingleAccessCache) known[building.Id] = ok;
             return ok;
         }
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, Dictionary<int, bool>> SingleAccessCache = new();
 
-        private static bool SingleModelAccessUncached(Building building, CityLayout city, SimConfig config, MeshyModel model, Vector2 center, float yaw, float scale)
+        private static bool SingleModelAccessUncached(Building building, CityLayout city, SimConfig config, MeshyModel model, Matrix4x4 local)
         {
             float cell = config.CellSizeMeters;
-            Vector2 forward = new(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));
-            Vector2 door = BuildingAccess.ModelDoor(center, forward, model.sizeMeters.z * scale * .5f, cell);
+            Vector2 door = ModelDoorPoint(model, local, cell, UsesDoorTable(city), out Vector2 forward);
             int[] occ = CityEntrances.OccupancyOf(city);
             RoadField field = RoadGeometry.FieldOf(city, cell);
-            return BuildingAccess.TraceWalkway(field, door + forward * (.05f / cell), forward, config.CityWalkwayWidthMeters * .5f, cell, cell,
+            return BuildingAccess.TraceWalkway(field, door + forward * (.05f / cell), forward, config.CityWalkwayWidthMeters * .5f, cell,
+                BuildingAccess.MaxWalkwayMeters(city.Buildings[building.Id].Type, config, city.GeneratorVersion),
                 p => CityEntrances.AccessBlocked(city, occ, building.Id, p), out _);
         }
 
@@ -447,7 +498,7 @@ namespace Bushfire.Render
             float fit = Mathf.Min(1.1f, acrossMeters * .96f / Mathf.Max(.1f, model.sizeMeters.x), cell * .96f / Mathf.Max(.1f, model.sizeMeters.z));
             float scale = Mathf.Min(fit, .90f + .10f * Hash01(building.Id, 7));
             Vector2 c = building.Footprint.center - new Vector2(plan.Facing.x, plan.Facing.y) * .5f;
-            float yaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg;
+            float yaw = Mathf.Atan2(plan.Facing.x, plan.Facing.y) * Mathf.Rad2Deg + DoorYaw(model, city);
             local = Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scale);
             if (IsMirrored(building)) local *= FlipX;
             return true;
@@ -568,6 +619,7 @@ namespace Bushfire.Render
             detailBatcher.Clear();
             shadowBatcher.Clear();
             fadedBatcher.Clear();
+            decals.Clear();
             DrawnModels = 0;
             DrawnExtruded = 0;
             Array.Clear(SootedDrawn, 0, SootedDrawn.Length);
@@ -666,6 +718,7 @@ namespace Bushfire.Render
                         // 원본(v2 모델 3~8만 면)은 그림자를 안 드리우고 같은 자리 상자(단계 2)가 그림자만 드리운다 — 그림자 패스의 면을 상자 12개로(2026-12-14).
                         detailBatcher.Add(model, 0, placement, material);
                         shadowBatcher.Add(model, 2, plain);
+                        if (collapse < 0f) decals.Add(model.id, placement, DarkOf(b));   // 무너지는 중에는 뺀다
                     }
                     else if (lod == 1)
                     {
@@ -693,6 +746,7 @@ namespace Bushfire.Render
                             if (lod == 0) { detailBatcher.Add(back, 0, backPlacement, backMaterial); if (big) shadowBatcher.Add(back, 2, backPlain); }
                             else if (lod == 1) { modelBatcher.Add(back, 1, backPlacement, backMaterial); if (big) shadowBatcher.Add(back, 2, backPlain); }
                             else modelBatcher.Add(back, 2, backPlain, backMaterial);
+                            if (lod == 0 && collapse < 0f) decals.Add(back.id, backPlacement, DarkOf(b));   // 덧붙임(위 if 사슬 밖)
                         }
                     }
                     DrawnBuildings++;
@@ -718,6 +772,7 @@ namespace Bushfire.Render
                 DrawCalls += detailBatcher.Flush(layer, ShadowCastingMode.Off);
                 DrawCalls += shadowBatcher.Flush(layer, ShadowCastingMode.ShadowsOnly);
                 DrawCalls += fadedBatcher.Flush(layer, ShadowCastingMode.Off);
+                DrawCalls += decals.Flush(layer);
             }
             foreach (int key in batchKeys)
             {

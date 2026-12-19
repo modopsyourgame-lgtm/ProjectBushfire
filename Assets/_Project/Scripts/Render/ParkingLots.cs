@@ -121,7 +121,7 @@ namespace Bushfire.Render
                 var pieces = ParkingTowers.PiecesOf(plan, out Vector2[] ring);
                 if (pieces == null || pieces.Count == 0) continue;
                 float roofY = ParkingTowers.RoofY(pieces, config, surfaceAt);
-                Vector2 opening = layout.TowerRamps.TryGetValue(id, out TowerRamp tr) ? tr.Opening : ring[0];
+                Vector2 opening = layout.TowerRamps.TryGetValue(id, out TowerRamp tr) ? tr.Opening : ParkingTowers.FallbackOpening(pieces, ring);
                 ParkingLot roof = ParkingTowers.RoofLot(id, plan, ring, ParkingTowers.CoreRect(pieces, opening, config), config);
                 if (roof == null) continue;
                 RoofLots[id] = roof;

@@ -87,6 +87,16 @@ namespace Bushfire.EditorTools
                 var lengths = all.Where(w => w.Ok).Select(w => w.LengthMeters).OrderBy(v => v).ToList();
                 if (lengths.Count > 0)
                     report.AppendLine($"    통과한 보행로 길이 — 중앙 {lengths[lengths.Count / 2]:F1}m · 90% {lengths[(int)(lengths.Count * .9f)]:F1}m · 가장 긴 {lengths[lengths.Count - 1]:F1}m");
+                // (v8) 문 자리 — 기록된 문에서 난 보행로 · 가운데로 물러난 것 · 실패한 것의 자리
+                int offDoor = all.Count(w => w.Ok && w.OffDoor);
+                if (BuildingBoxes.UsesDoorTable(city))
+                {
+                    report.AppendLine($"    모델 문 자리(기록표) — 문에서 난 보행로 {all.Count(w => w.Ok && !w.OffDoor && w.Kind != WalkKind.ExtrudedDoor)} · 문 자리에서 못 내 정면 가운데로 물러난 것 {offDoor}");
+                    foreach (WalkwayInfo w in all.Where(w => w.Ok && w.OffDoor).Take(12))
+                        report.AppendLine($"      가운데로 물러남: 건물 {w.Building} {city.Buildings[w.Building].Type} {city.Buildings[w.Building].ModelId} 현관 ({w.Door.x:F1},{w.Door.y:F1})");
+                    foreach (WalkwayInfo w in all.Where(w => !w.Ok).Take(12))
+                        report.AppendLine($"      실패: 건물 {w.Building} {city.Buildings[w.Building].Type} {city.Buildings[w.Building].ModelId} {WalkKindNames[(int)w.Kind]} 현관 ({w.Door.x:F1},{w.Door.y:F1}) → {WalkFailNames[(int)w.Fail]}(막힘 없으면 보도까지 {w.FreeMeters:F0}m)");
+                }
                 // 예시(캡처 자리) — 뒷집 · 한 칸 두 채 뒷집 실패 중 앞 다섯
                 foreach (WalkwayInfo w in all.Where(w => !w.Ok && (w.Kind == WalkKind.BackHouse || w.Kind == WalkKind.SlotBack)).Take(5))
                     report.AppendLine($"      예: 건물 {w.Building} {WalkKindNames[(int)w.Kind]} 현관 ({w.Door.x:F1},{w.Door.y:F1}) → {WalkFailNames[(int)w.Fail]}(막힘 없으면 보도까지 {w.FreeMeters:F0}m)");

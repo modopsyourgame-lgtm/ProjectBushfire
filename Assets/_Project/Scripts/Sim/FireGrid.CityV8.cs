@@ -130,15 +130,82 @@ namespace Bushfire.Sim
             /// </summary>
             private void PlanLotsV8(IReadOnlyList<OsmTile> tiles, OsmBuildStats stats)
             {
-                float cell = config.CellSizeMeters, hw = config.ParkingRampWidthMeters * .5f;
-                int seed = config.Seed ^ FillSeedSalt ^ 0x2A11;
-                var fronts = new List<Vector2>();
-                foreach (var ring in lotRings)
+                float cell = config.CellSizeMeters;
+                var failed = new List<(int Ring, int Why, bool Plate)>();
+                for (int r = 0; r < lotRings.Count; r++)
                 {
+                    var ring = lotRings[r];
                     var key = (ring.Tile, ring.Index);
                     OsmTileStats tile = stats.Tile[ring.Tile];
                     tile.ParkingOsm++;
                     if (towerLots.Contains(key)) { tile.ParkingTowers++; continue; }
+                    if (PlanLotV8(r, tiles, stats, allSides: false, config.ParkingRampClearMeters, out int why, out bool plate)) continue;
+                    failed.Add((r, why, plate));
+                }
+                // 6단계(2026-12-20) — 못 낸 주차장을 다시: 진입로는 블록의 어느 도로 쪽 면이든 · 교차로 거리 기준을 낮춰(parkingRampRetryClearMeters).
+                // 첫 차례(엄격한 규칙)가 다 끝난 뒤에 돈다 — 먼저 된 주차장의 판 · 진입로 띠를 비켜 짠다.
+                foreach (var (r, firstWhy, firstPlate) in failed)
+                {
+                    var ring = lotRings[r];
+                    OsmTileStats tile = stats.Tile[ring.Tile];
+                    if (PlanLotV8(r, tiles, stats, allSides: true, config.ParkingRampRetryClearMeters, out int why, out bool plate)) { tile.ParkingRevived++; continue; }
+                    plate |= firstPlate;
+                    why = Mathf.Max(why, firstWhy);
+                    failedLots.Add((ring.Tile, ring.Index));
+                    tile.ParkingDropped++;
+                    if (plate) tile.ParkingNoRamp++; else tile.ParkingNoPlate++;
+                    Vector2 centre = Vector2.zero;
+                    foreach (Vector2 v in ring.Ring) centre += v;
+                    centre /= ring.Ring.Length;
+                    float area = Mathf.Abs(ExtrudeGeometry.Area(new List<(Vector2[], RectInt)> { (ring.Ring, default) })) * cell * cell;
+                    stats.LotFailures.Add((ring.Tile, ring.Index, plate ? why : 0, area, centre));
+                    // 못 낸 주차장 땅은 채움에 내준다 — 그 블록 성격의 건물이 길가에 들어선다(길 있음 규칙은 채움이 지킨다). 안 채워진 칸은 풀밭.
+                    ReleaseLotCellsV8(r);
+                }
+            }
+
+            /// <summary>못 낸 주차장의 OSM 주차장 칸 표시를 지운다(칸 가운데가 외곽선 안 · 다른 주차장 판이 걸친 칸은 그대로) — 채움이 쓸 수 있게.</summary>
+            private void ReleaseLotCellsV8(int ringIndex)
+            {
+                var ring = lotRings[ringIndex];
+                var cells = new List<int>();
+                for (int y = Mathf.FloorToInt(ring.Box.yMin); y <= Mathf.CeilToInt(ring.Box.yMax); y++)
+                    for (int x = Mathf.FloorToInt(ring.Box.xMin); x <= Mathf.CeilToInt(ring.Box.xMax); x++)
+                    {
+                        if (!InArea(x, y)) continue;
+                        int i = y * w + x;
+                        if (!osmParking[i] || lotCell[i] || !ExtrudeGeometry.Inside(ring.Ring, new Vector2(x + .5f, y + .5f))) continue;
+                        osmParking[i] = false;
+                        cells.Add(i);
+                    }
+                releasedLots.Add((ring.Tile, ring.Index, cells));
+            }
+            /// <summary>못 낸 주차장마다 채움에 내준 칸 — 채움 뒤에 「건물이 들어섰나 / 풀밭으로 남았나」를 센다.</summary>
+            private readonly List<(int Tile, int Index, List<int> Cells)> releasedLots = new();
+
+            /// <summary>채움이 끝난 뒤 — 못 낸 주차장 중 건물이 들어선 곳 · 풀밭으로 남은 곳을 센다.</summary>
+            private void CountReleasedLotsV8(OsmBuildStats stats)
+            {
+                foreach (var (tileIndex, _, cells) in releasedLots)
+                {
+                    bool built = false;
+                    foreach (int i in cells) if (occupied[i]) { built = true; break; }
+                    if (built) stats.Tile[tileIndex].ParkingFilled++;
+                    else if (cells.Count == 0) stats.Tile[tileIndex].ParkingSliver++;   // 내줄 빈 칸이 없다 — 건물 · 도로 칸에 낀 자투리(풀밭으로도 안 보인다)
+                    else stats.Tile[tileIndex].ParkingGrass++;
+                }
+            }
+
+            /// <summary>주차장 하나의 판 · 진입로를 정한다. allSides = 앞을 네 방향 다 본다(6단계 다시 시도). 되면 판 · 띠 · 칸 표시까지 남긴다.</summary>
+            private bool PlanLotV8(int ringIndex, IReadOnlyList<OsmTile> tiles, OsmBuildStats stats, bool allSides, float clearMeters, out int why, out bool plate)
+            {
+                float cell = config.CellSizeMeters, hw = config.ParkingRampWidthMeters * .5f;
+                int seed = config.Seed ^ FillSeedSalt ^ 0x2A11;
+                var fronts = planFronts;
+                var ring = lotRings[ringIndex];
+                var key = (ring.Tile, ring.Index);
+                OsmTileStats tile = stats.Tile[ring.Tile];
+                {
                     Vector2 centre = Vector2.zero;
                     foreach (Vector2 v in ring.Ring) centre += v;
                     centre /= ring.Ring.Length;
@@ -151,10 +218,9 @@ namespace Bushfire.Sim
                         if (hint == null || (at - centre).sqrMagnitude < (hint.Value - centre).sqrMagnitude) hint = at;
                     }
                     ParkingLot best = null;
-                    float bestScore = float.MinValue;
-                    bool plate = false;
-                    int why = 0;   // 못 낸 이유(가장 멀리 간 것) — 0 판 못 짬 · 1 차도 없음 · 2 막힘 · 3 직각 아님 · 4 휘어진 구간 · 5 교차로
-                    foreach (Vector2Int inward in FrontOrderV8(centre, hint))
+                    plate = false;
+                    why = 0;   // 못 낸 이유(가장 멀리 간 것) — 0 판 못 짬 · 1 차도 없음 · 2 막힘 · 3 직각 아님 · 4 휘어진 구간 · 5 교차로
+                    foreach (Vector2Int inward in FrontOrderV8(centre, hint, allSides))
                     {
                         ParkingLot lot = ParkingLayout.BuildV8(lotsV8.Count, ring.Ring, cell, LotFreeV8, inward, config.OsmParkedCarFraction, seed, fronts);
                         if (lot == null) continue;
@@ -171,7 +237,7 @@ namespace Bushfire.Sim
                                 why = Mathf.Max(why, road ? 2 : 1);
                                 continue;
                             }
-                            RampRules.Contact contact = RampRules.Check(accessField, roadPoint, dir, hw, config);
+                            RampRules.Contact contact = RampRules.Check(accessField, roadPoint, dir, hw, config, clearMeters);
                             if (!contact.Ok)
                             {
                                 why = Mathf.Max(why, contact.Reason.StartsWith("직각") ? 3 : contact.Reason.StartsWith("휘어진") ? 4 : 5);
@@ -179,28 +245,18 @@ namespace Bushfire.Sim
                             }
                             if (!RampRules.CornerClear(accessField, roadPoint, dir, hw, cell)) { why = Mathf.Max(why, 5); continue; }
                             // 힌트가 있으면 그 점에 가까운 통로, 없으면 짧은 진입로.
-                            float score = hint != null ? (roadPoint - hint.Value).magnitude * cell : length;
+                            float score = hint != null && !allSides ? (roadPoint - hint.Value).magnitude * cell : length;
                             if (score >= rampScore) continue;
                             rampScore = score;
                             ramp = new TowerRamp(front, dir, new Vector2(-dir.y, dir.x), roadPoint, length);
                         }
                         if (ramp == null) continue;
-                        float lotScore = lot.Stalls.Count - ramp.Value.LengthMeters * .25f;
-                        if (lotScore <= bestScore) continue;
-                        bestScore = lotScore;
                         lot.Planned = ramp;
+                        lot.Revived = allSides;
                         best = lot;
                         break;   // 앞 쪽 차례가 우선순위다 — 첫 번째로 되는 쪽을 쓴다
                     }
-                    if (best == null)
-                    {
-                        failedLots.Add(key);
-                        tile.ParkingDropped++;
-                        if (plate) tile.ParkingNoRamp++; else tile.ParkingNoPlate++;
-                        float area = Mathf.Abs(ExtrudeGeometry.Area(new List<(Vector2[], RectInt)> { (ring.Ring, default) })) * cell * cell;
-                        stats.LotFailures.Add((ring.Tile, ring.Index, plate ? why : 0, area, centre));
-                        continue;
-                    }
+                    if (best == null) return false;
                     lotsV8.Add(best);
                     TowerRamp r = best.Planned.Value;
                     best.EntranceCenter = r.Opening;
@@ -218,17 +274,19 @@ namespace Bushfire.Sim
                     tile.ParkingLots++;
                     tile.ParkingStalls += best.Stalls.Count;
                     foreach (ParkingStall s in best.Stalls) if (s.Car) tile.ParkedCars++;
+                    return true;
                 }
             }
+            private readonly List<Vector2> planFronts = new();
 
             /// <summary>
             /// 판의 앞(차도 쪽)으로 볼 방향 차례 — 안쪽 방향(차도 → 주차장). 3단계 규칙: OSM 힌트가 있으면 그 점에서 주차장 가운데를 보는 축 방향 하나, 없으면 가운데에서 가장 가까운 차도의 반대 방향 하나.
             /// </summary>
-            private List<Vector2Int> FrontOrderV8(Vector2 centre, Vector2? hint)
+            private List<Vector2Int> FrontOrderV8(Vector2 centre, Vector2? hint, bool allSides = false)
             {
                 var order = new List<Vector2Int>();
                 float cell = config.CellSizeMeters;
-                if (hint is Vector2 h)
+                if (hint is Vector2 h && !allSides)
                 {
                     Vector2 d = centre - h;
                     order.Add(Mathf.Abs(d.x) >= Mathf.Abs(d.y) ? new Vector2Int(d.x >= 0f ? 1 : -1, 0) : new Vector2Int(0, d.y >= 0f ? 1 : -1));
@@ -246,7 +304,8 @@ namespace Bushfire.Sim
                     reach.Add((found, -toRoad));
                 }
                 reach.Sort((a, b) => a.Meters != b.Meters ? a.Meters.CompareTo(b.Meters) : (a.Inward.x * 3 + a.Inward.y).CompareTo(b.Inward.x * 3 + b.Inward.y));
-                if (order.Count == 0 && reach[0].Meters < float.MaxValue) order.Add(reach[0].Inward);
+                if (allSides) { foreach (var (meters, inward) in reach) if (meters < float.MaxValue) order.Add(inward); }
+                else if (order.Count == 0 && reach[0].Meters < float.MaxValue) order.Add(reach[0].Inward);
                 return order;
             }
 

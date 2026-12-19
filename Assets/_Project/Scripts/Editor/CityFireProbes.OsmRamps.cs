@@ -17,6 +17,8 @@ namespace Bushfire.EditorTools
     ///   · (2026-12-19 3차 — 차단봉 · 표지판을 키웠다) 치수가 사람 지시 값 · 진입로마다 정지선 하나(진입로 폭 그대로 · 차단봉보다 도로 쪽 · 보도 경사 앞 · 두께 0.3~0.4m)
     ///     · 표지판마다 P 면 둘(차도 쪽 · 주차장 쪽 · 둘 다 세로 줄이 보는 사람 왼쪽 = 좌우 반전 없음) · 키운 판(반폭 0.6m)의 네 모서리가 보도 · 차도 · 주차칸 · 외곽선 건물 벽 안이 아님
     ///   · 타워가 다른 건물 · 도로와 겹친 것 0 · 타워는 안 탄다
+    ///   · (2026-12-19 3차 — 타워 모양을 다시 만들었다) 타워마다 층 안 차 1대 이상 · 세운 비율 0.45~0.75 · 차가 외곽선 안 · 틈 높이 안 · 서로 · 코어와 안 겹침 ·
+    ///     경사로 판 층수 − 1 이상 · P 간판 둘(차 입구 벽 · 코어) · 옥상 가로등 2개 이상(외곽선 안 · 옥상 주차칸 밖) · 더한 삼각형 상한 · 새 설정 · 팔레트 줄이 애셋 파일에 있음
     /// 수(타워 · 평지 주차장 · 풀밭으로 바꾼 주차장 · 세운 차 전 v6 / 후 v7)를 적는다.
     /// </summary>
     public static partial class CityFireProbes
@@ -26,7 +28,7 @@ namespace Bushfire.EditorTools
 
         private sealed class RampCheck
         {
-            public int Total, Lot, Tower, AngleBad, CurveBad, JunctionBad, Sidewalk, Curb, White, NoApron, Cars, BarrierOnRoad, BarrierOnStall, SignOnRoad, SignOnStall, NoSign;
+            public int Total, Lot, Tower, AngleBad, CurveBad, JunctionBad, JunctionRetry, Sidewalk, Curb, White, NoApron, Cars, BarrierOnRoad, BarrierOnStall, SignOnRoad, SignOnStall, NoSign;
             /// <summary>(3차) 정지선 — 하나가 아님 · 진입로 폭과 다름 · 차단봉보다 주차장 쪽 · 보도 경사 · 도로 땅 위 · 두께가 0.3~0.4m 밖. 표지판 — P 면이 둘이 아니거나 한 쌍이 아님 · 좌우 반전 · 판 모서리가 외곽선 건물 안.</summary>
             public int StopCount, StopWidth, StopBehind, StopOnWalk, StopThick, SignFaces, SignMirrored, SignInWall;
             public float StopNearest = float.MaxValue, StopRoomLeast = float.MaxValue;
@@ -118,7 +120,10 @@ namespace Bushfire.EditorTools
                 string where = r.TowerId >= 0 ? $"타워 #{r.TowerId}" : "주차장";
                 if (contact.AngleOffDegrees > config.ParkingRampAngleDegrees) { check.AngleBad++; check.Detail.Add($"{where} 직각에서 {contact.AngleOffDegrees:F1}° 벗어남 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
                 if (contact.CurveDegrees > config.ParkingRampAngleDegrees) { check.CurveBad++; check.Detail.Add($"{where} 휘어진 구간 {contact.CurveDegrees:F1}° ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
-                if (contact.JunctionMeters < config.ParkingRampClearMeters) { check.JunctionBad++; check.Detail.Add($"{where} 교차로 {contact.JunctionMeters:F1}m ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                // v8 평지 주차장 — 첫 규칙(15m)으로 못 낸 곳은 낮춘 기준(parkingRampRetryClearMeters)으로 다시 냈다(6단계). 타워 · 옛 생성기는 15m 그대로.
+                float clearLimit = r.TowerId < 0 && city.SidewalkMeters > 0f ? config.ParkingRampRetryClearMeters : config.ParkingRampClearMeters;
+                if (contact.JunctionMeters < clearLimit) { check.JunctionBad++; check.Detail.Add($"{where} 교차로 {contact.JunctionMeters:F1}m ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                else if (contact.JunctionMeters < config.ParkingRampClearMeters) check.JunctionRetry++;
                 // 메시 — 진입로 자리(보도 시작 + 0.1 ~ 차도 가장자리 − 0.1 × 폭 − 0.1)에 보도 · 연석 삼각형 가운데가 없다 · 입(차도 가장자리 ~ +0.9m)에 흰 선이 없다
                 float walkMax = r.SidewalkFrom.Max(), edgeMin = r.RoadEdge.Min(), edgeMax = r.RoadEdge.Max();
                 int Count(string part, float u0, float u1)
@@ -223,7 +228,7 @@ namespace Bushfire.EditorTools
             report.AppendLine($"    진입로 {check.Total}개(평지 주차장 {check.Lot} · 주차 타워 {check.Tower}) — 직각에서 가장 많이 벗어난 {check.AngleWorst:F1}° · 가장 많이 휜 {check.CurveWorst:F1}° · 교차로까지 가장 가까운 {check.JunctionNearest:F1}m");
             foreach (string d in check.Detail.Take(30)) report.AppendLine("    · " + d);
             ok &= Expect(report, check.Total > 0 && check.AngleBad == 0, $"진입로가 도로와 90 ± {config.ParkingRampAngleDegrees:F0}° — 벗어난 것 {check.AngleBad}");
-            ok &= Expect(report, check.CurveBad == 0 && check.JunctionBad == 0, $"휘어진 구간 · 교차로에서 {config.ParkingRampClearMeters:F0}m 안에 닿은 진입로 — 휘어진 곳 {check.CurveBad} · 교차로 {check.JunctionBad}(목표 0)");
+            ok &= Expect(report, check.CurveBad == 0 && check.JunctionBad == 0, $"휘어진 구간 · 교차로에서 {config.ParkingRampClearMeters:F0}m(v8 다시 시도한 평지 주차장은 {config.ParkingRampRetryClearMeters:F0}m) 안에 닿은 진입로 — 휘어진 곳 {check.CurveBad} · 교차로 {check.JunctionBad}(목표 0) · 낮춘 기준으로 낸 것(교차로 {config.ParkingRampRetryClearMeters:F0}~{config.ParkingRampClearMeters:F0}m) {check.JunctionRetry}");
             ok &= Expect(report, check.Sidewalk == 0 && check.Curb == 0 && check.NoApron == 0, $"진입로 위에 남은 보도 조각 {check.Sidewalk} · 연석 조각 {check.Curb} · 보도 색 낮춘 경사가 없는 진입로 {check.NoApron}(진입로 수 · 목표 0 — 보도는 낮춘 경사로 바뀐다)");
             ok &= Expect(report, check.White == 0, $"진입로 입에 남은 흰 가장자리선 {check.White}(목표 0)");
             ok &= Expect(report, check.Cars == 0, $"진입로 위 세운 차 {check.Cars}(목표 0)");
@@ -290,6 +295,133 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, towers > 0 && towerOnBuilding == 0 && towerOnRoad == 0, $"주차 타워 {towers}채 — 다른 건물과 겹친 칸 {towerOnBuilding} · 도로 · 보도와 겹친 것 {towerOnRoad}(목표 0)");
             ok &= Expect(report, towerBurns == 0 && towerNoRamp == 0 && meshes.Towers == towers, $"타워가 탈 수 있음 {towerBurns} · 차 입구 진입로 없음 {towerNoRamp} · 메시 {meshes.Towers}/{towers}");
             ok &= Expect(report, towerRoofs == towers && parking.RoofCars > 0, $"옥상 주차칸 · 세운 차 — 옥상 판 {towerRoofs}/{towers} · 차 {parking.RoofCars}");
+
+            // ── 주차 타워 모양(2026-12-19 3차 — 사람 확인 「무엇인지 알아볼 수 없다」 뒤 다시 만든 것) ──
+            // 돌출 건물 메시는 올린 뒤 못 읽으므로(UploadMeshData(true)) 메시를 만들 때 남긴 기록(ExtrudedBuildings.TowerStatsOf)을 외곽선 · 옥상 주차칸에 댄다.
+            int shapeTowers = 0, noStats = 0, noDeckCars = 0, ratioBad = 0, carOutside = 0, carHeight = 0, carOverlap = 0, carOnCore = 0, rampBad = 0, rampSteep = 0, signBad = 0;
+            int lampFew = 0, lampOutside = 0, lampOnStall = 0, trianglesOver = 0, openingMissing = 0, deckStalls = 0, deckCars = 0, extraTotal = 0, extraWorst = 0, towerTriangles = 0, lampTotal = 0;
+            // 2026-12-20 검토 반영 — 바닥판이 외곽선 밖 · 차가 어두운 안벽 · 끝 막이에 걸침 · 경사로 벽 바깥이 막힘(안 막힌 벽이 있는데 / 사방이 막혀서)
+            int deckOutside = 0, carOnDark = 0, rampHiddenWrong = 0, rampHiddenAll = 0;
+            float ratioLow = float.MaxValue, ratioHigh = 0f;
+            var shapeDetail = new List<string>();
+            float carHalfLength = ParkingTowers.CarLengthMeters * .5f, carHalfWidth = ParkingTowers.CarWidthMeters * .5f;
+            float gapFrom = config.ParkingTowerParapetMeters, gapTo = config.ParkingTowerParapetMeters + config.ParkingTowerGapMeters;
+            for (int id = 0; id < city.Buildings.Count; id++)
+            {
+                BuildingPlan plan = city.Buildings[id];
+                if (plan.Type != BuildingType.ParkingTower) continue;
+                shapeTowers++;
+                ParkingTowers.TowerStats shape = meshes.TowerStatsOf(id);
+                if (shape == null) { noStats++; shapeDetail.Add($"타워 #{id} 모양 기록 없음"); continue; }
+                var pieces = ParkingTowers.PiecesOf(plan, out Vector2[] ring);
+                bool InTower(Vector2 g)
+                {
+                    foreach (var (piece, _) in pieces) if (ExtrudeGeometry.Inside(piece, g)) return true;
+                    return false;
+                }
+                deckStalls += shape.DeckStalls;
+                deckCars += shape.DeckCars;
+                extraTotal += shape.ExtraTriangles;
+                towerTriangles += shape.Triangles;
+                extraWorst = Mathf.Max(extraWorst, shape.ExtraTriangles);
+                lampTotal += shape.Lamps;
+                if (shape.DeckCars < 1 || shape.Cars.Count != shape.DeckCars) { noDeckCars++; shapeDetail.Add($"타워 #{id} 층 안 차 {shape.DeckCars}대(칸 {shape.DeckStalls})"); }
+                if (shape.DeckStalls > 0)
+                {
+                    float ratio = shape.DeckCars / (float)shape.DeckStalls;
+                    // 칸이 적은 타워는 한두 대로 비율이 크게 흔들린다 — 20칸부터 타워마다 본다(전체 비율은 아래에서 따로)
+                    if (shape.DeckStalls >= 20)
+                    {
+                        ratioLow = Mathf.Min(ratioLow, ratio);
+                        ratioHigh = Mathf.Max(ratioHigh, ratio);
+                        if (ratio < .45f || ratio > .75f) { ratioBad++; shapeDetail.Add($"타워 #{id} 층 안 차 비율 {ratio:F2}({shape.DeckCars}/{shape.DeckStalls})"); }
+                    }
+                }
+                var core = ParkingTowers.CoreRect(pieces, city.TowerRamps.TryGetValue(id, out TowerRamp towerRamp) ? towerRamp.Opening : ParkingTowers.FallbackOpening(pieces, ring), config);
+                Vector2 coreCenter = (core.Min + core.Max) * .5f * cell, coreHalf = (core.Max - core.Min) * .5f * cell;
+                float towerRoofY = ParkingTowers.RoofY(pieces, config, Surface), towerLevel0 = towerRoofY - config.ParkingTowerFloors * config.ParkingTowerFloorMeters;
+                for (int k = 0; k < shape.Cars.Count; k++)
+                {
+                    ParkingTowers.DeckCar car = shape.Cars[k];
+                    Vector2 side = new(-car.Nose.y, car.Nose.x);
+                    bool outside = false;
+                    foreach (float dl in new[] { -carHalfLength, carHalfLength })
+                        foreach (float dw in new[] { -carHalfWidth, carHalfWidth })
+                            if (!InTower(car.Center + (car.Nose * dl + side * dw) / cell)) outside = true;
+                    if (outside) { carOutside++; if (carOutside <= 5) shapeDetail.Add($"타워 #{id} 차가 외곽선 밖 ({car.Center.x:F2},{car.Center.y:F2}) {car.Floor + 1}층"); }
+                    // 틈 = 그 층 바닥에서 난간 위 ~ 위층 바닥판 밑 — 차 위 끝이 그 안에 있어야 바깥에서 보인다(난간보다 낮으면 가려지고 천장보다 높으면 바닥판을 뚫는다)
+                    // 1층 차는 띄운 바닥판(ParkingTowers.GroundDeckLiftMeters — 지형과 같은 평면이면 깜빡인다) 위에 선다. 틈 높이는 그 층 바닥에서 잰다.
+                    float floorY = towerLevel0 + car.Floor * config.ParkingTowerFloorMeters, deck = floorY + ParkingTowers.DeckLift(car.Floor);
+                    if (car.Floor < 0 || car.Floor >= config.ParkingTowerFloors || Mathf.Abs(car.DeckY - deck) > .01f || car.TopY <= floorY + gapFrom || car.TopY >= floorY + gapTo) carHeight++;
+                    foreach (var (faceA, faceB) in shape.DarkFaces)
+                    {
+                        Vector2 a = faceA * cell, b = faceB * cell;
+                        float half = (b - a).magnitude * .5f;
+                        if (half < 1e-3f || !ParkingTowers.RectsOverlap(car.Center * cell, car.Nose, carHalfLength, carHalfWidth, (a + b) * .5f, (b - a) / (half * 2f), half, .001f)) continue;
+                        carOnDark++;
+                        if (carOnDark <= 5) shapeDetail.Add($"타워 #{id} 차가 어두운 안벽 · 끝 막이에 걸침 ({car.Center.x:F2},{car.Center.y:F2}) {car.Floor + 1}층");
+                        break;
+                    }
+                    if (coreHalf.x > 0f && ParkingTowers.RectsOverlap(car.Center * cell, car.Nose, carHalfLength, carHalfWidth, coreCenter, Vector2.right, coreHalf.x, coreHalf.y)) carOnCore++;
+                    for (int j = k + 1; j < shape.Cars.Count; j++)
+                        if (shape.Cars[j].Floor == car.Floor && (shape.Cars[j].Center - car.Center).sqrMagnitude * cell * cell < 36f &&
+                            ParkingTowers.RectsOverlap(car.Center * cell, car.Nose, carHalfLength, carHalfWidth, shape.Cars[j].Center * cell, shape.Cars[j].Nose, carHalfLength, carHalfWidth)) carOverlap++;
+                }
+                if (shape.RampPanels < shape.Floors - 1 || shape.RampPanels < 1) { rampBad++; shapeDetail.Add($"타워 #{id} 경사로 판 {shape.RampPanels}개(층 {shape.Floors})"); }
+                if (shape.DeckOutside > 0) { deckOutside += shape.DeckOutside; shapeDetail.Add($"타워 #{id} 층 안 바닥판 꼭짓점 {shape.DeckOutside}개가 외곽선 밖(0.3m 넘게)"); }
+                if (shape.RampPanels > 0 && shape.RampOutsideBlocked >= ParkingTowers.RampBlockedShare)
+                {
+                    if (shape.RampClearWalls > 0) rampHiddenWrong++; else rampHiddenAll++;
+                    shapeDetail.Add($"타워 #{id} 경사로 벽 바깥이 막힘 — 막힌 몫 {shape.RampOutsideBlocked:F2} · 안 막힌 다른 벽 {shape.RampClearWalls}");
+                }
+                if (shape.RampSteep) { rampSteep++; shapeDetail.Add($"타워 #{id} 경사로가 1:{ParkingTowers.RampMinRunPerRise:F0}보다 가파름 — 벽 {shape.RampWallMeters:F1}m · 판 가로 {shape.RampRunMeters:F1}m(가장 긴 벽도 짧다)"); }
+                if (shape.WallSigns != 1 || shape.CoreSigns != 1) { signBad++; shapeDetail.Add($"타워 #{id} P 간판 — 차 입구 벽 {shape.WallSigns} · 코어 {shape.CoreSigns}"); }
+                if (!shape.OpeningDrawn) { openingMissing++; shapeDetail.Add($"타워 #{id} 1층 차 입구를 벽에 못 뚫음(생성기가 정한 자리가 그리는 벽 위에 없다)"); }
+                if (shape.Lamps < 2 || shape.LampAt.Count != shape.Lamps) { lampFew++; shapeDetail.Add($"타워 #{id} 옥상 가로등 {shape.Lamps}개"); }
+                parking.RoofLots.TryGetValue(id, out ParkingLot roofLot);
+                foreach (Vector2 lamp in shape.LampAt)
+                {
+                    if (!InTower(lamp)) lampOutside++;
+                    if (roofLot == null) continue;
+                    foreach (ParkingStall stall in roofLot.Stalls)
+                    {
+                        Vector2 rel = (lamp - stall.Center) * cell, stallSide = new(-stall.Front.y, stall.Front.x);
+                        if (Mathf.Abs(Vector2.Dot(rel, stall.Front)) < ParkingLot.StallDepth * .5f && Mathf.Abs(Vector2.Dot(rel, stallSide)) < ParkingLot.StallWidth * .5f) { lampOnStall++; break; }
+                    }
+                }
+                if (shape.ExtraTriangles > ParkingTowers.ExtraTriangleLimit) { trianglesOver++; shapeDetail.Add($"타워 #{id} 더한 삼각형 {shape.ExtraTriangles}"); }
+            }
+            float deckRatio = deckStalls > 0 ? deckCars / (float)deckStalls : 0f;
+            report.AppendLine($"    주차 타워 모양(3차) — 층 안 주차칸 {deckStalls} · 세운 차 {deckCars}(비율 {deckRatio:F2} · 20칸 넘는 타워 중 가장 낮은 {(ratioLow == float.MaxValue ? 0f : ratioLow):F2} · 높은 {ratioHigh:F2}) · 옥상 가로등 {lampTotal} · " +
+                              $"타워 삼각형 {towerTriangles}(그중 3차에 더한 안쪽 바닥 · 차 · 경사로 · 간판 · 가로등 {extraTotal} · 타워 하나 최대 {extraWorst} · 상한 {ParkingTowers.ExtraTriangleLimit})");
+            foreach (string d in shapeDetail.Take(30)) report.AppendLine("    · " + d);
+            ok &= Expect(report, shapeTowers == towers && noStats == 0 && noDeckCars == 0, $"타워마다 층 안 차 1대 이상 — 모양 기록 없는 타워 {noStats} · 차가 없는 타워 {noDeckCars}(목표 0)");
+            ok &= Expect(report, deckRatio >= .45f && deckRatio <= .75f && ratioBad == 0,
+                         $"층 안 차 비율 {deckRatio:F2}(설정 {config.ParkingTowerCarFraction:F2} · 0.45~0.75) — 벗어난 타워 {ratioBad}(20칸 넘는 타워만 · 목표 0)");
+            ok &= Expect(report, carOutside == 0 && carHeight == 0 && carOverlap == 0 && carOnCore == 0,
+                         $"층 안 차가 외곽선 밖 {carOutside} · 틈 높이(난간 위 {gapFrom:F1}m ~ 천장 {gapTo:F1}m) 밖 {carHeight} · 서로 겹친 쌍 {carOverlap} · 코어와 겹친 것 {carOnCore}(목표 0)");
+            ok &= Expect(report, deckOutside == 0 && carOnDark == 0, $"층 안 바닥판이 외곽선 밖으로 나간 꼭짓점 {deckOutside} · 어두운 안벽 · 끝 막이에 걸친 차 {carOnDark}(목표 0 — 좁은 날개 · 오목 모퉁이 · 1m 미만 토막)");
+            ok &= Expect(report, ParkingTowers.GroundDeckLiftMeters >= ParkingLots.RampLift && ParkingTowers.GroundDeckLiftMeters > CityStreets.CurbHeight,
+                         $"1층 바닥판을 땅 위로 {ParkingTowers.GroundDeckLiftMeters:F2}m 띄움 — 진입로 판 {ParkingLots.RampLift:F2} · 연석 {CityStreets.CurbHeight:F2}보다 위(지형 · 보도 포장과 같은 평면이면 깜빡인다)");
+            ok &= Expect(report, rampHiddenWrong == 0 && rampHiddenAll == 0,
+                         $"경사로 벽 바깥(판 구간 · 벽 밖 {ParkingTowers.RampClearNearMeters:F0} · {ParkingTowers.RampClearFarMeters:F0}m)이 다른 건물에 막힌 타워 — 안 막힌 벽이 있는데 {rampHiddenWrong} · 사방이 막혀서 {rampHiddenAll}(목표 0 — 막히면 경사로가 바깥에서 안 보인다)");
+            ok &= Expect(report, rampBad == 0, $"경사로 판이 층수 − 1({config.ParkingTowerFloors - 1})개보다 적은 타워 {rampBad}(목표 0) · 1:{ParkingTowers.RampMinRunPerRise:F0}보다 가파른 타워 {rampSteep}(벽이 짧아서 — 수만 적는다)");
+            ok &= Expect(report, signBad == 0 && openingMissing == 0, $"P 간판이 둘(차 입구 벽 1 · 코어 1)이 아닌 타워 {signBad} · 1층 차 입구를 못 뚫은 타워 {openingMissing}(목표 0)");
+            ok &= Expect(report, lampFew == 0 && lampOutside == 0 && lampOnStall == 0, $"옥상 가로등이 2개보다 적은 타워 {lampFew} · 외곽선 밖 {lampOutside} · 옥상 주차칸 위 {lampOnStall}(목표 0)");
+            ok &= Expect(report, trianglesOver == 0, $"3차에 더한 삼각형이 상한 {ParkingTowers.ExtraTriangleLimit}을 넘은 타워 {trianglesOver}(목표 0 — 타워 하나 최대 {extraWorst})");
+            // 색 · 값 — 밝기 차례(바닥판 띠 > 콘크리트 > 안쪽 바닥 > 틈)와 애셋 파일의 줄(없으면 코드 기본값이 조용히 적용값이 된다 — 애셋을 고쳐도 안 듣는 것처럼 보인다)
+            ok &= Expect(report, palette.ParkingTowerSlabEdge.grayscale > palette.ParkingTowerConcrete.grayscale && palette.ParkingTowerConcrete.grayscale > palette.ParkingTowerDeck.grayscale
+                                 && palette.ParkingTowerDeck.grayscale > palette.ParkingTowerInnerDeck.grayscale && palette.ParkingTowerInnerDeck.grayscale > palette.ParkingTowerGap.grayscale
+                                 && palette.ParkingTowerCarColors.Length > 0,
+                         $"타워 색 밝기 — 바닥판 띠 {palette.ParkingTowerSlabEdge.grayscale:F2} > 콘크리트 {palette.ParkingTowerConcrete.grayscale:F2} > 옥상 바닥 {palette.ParkingTowerDeck.grayscale:F2} > " +
+                         $"층 안 바닥 {palette.ParkingTowerInnerDeck.grayscale:F2} > 틈 안벽 {palette.ParkingTowerGap.grayscale:F2} · 차 색 {palette.ParkingTowerCarColors.Length}가지");
+            string towerConfigText = System.IO.File.ReadAllText("Assets/_Project/Data/SimConfig.asset"), towerPaletteText = System.IO.File.ReadAllText("Assets/_Project/Data/FirePalette.asset");
+            var missingLines = new List<string>();
+            foreach (string key in new[] { "parkingTowerDeckDepthMeters", "parkingTowerParapetThicknessMeters", "parkingTowerCarFraction", "parkingTowerSignMeters", "parkingTowerLampCount", "parkingTowerLampHeightMeters", "parkingTowerRampRunPerRise", "parkingTowerRampOutsetMeters" })
+                if (!towerConfigText.Contains("  " + key + ":")) missingLines.Add("SimConfig." + key);
+            foreach (string key in new[] { "parkingTowerSlabEdge", "parkingTowerInnerDeck", "parkingTowerCarColors" })
+                if (!towerPaletteText.Contains("  " + key + ":")) missingLines.Add("FirePalette." + key);
+            ok &= Expect(report, missingLines.Count == 0, $"3차 새 값 · 색 줄이 애셋 파일에 있음 — 없는 줄 {missingLines.Count}{(missingLines.Count > 0 ? ": " + string.Join(" · ", missingLines) : "")}");
             meshes.Release();
             streets.Release();
             parking.Release();

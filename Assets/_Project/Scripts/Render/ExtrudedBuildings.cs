@@ -83,6 +83,12 @@ namespace Bushfire.Render
 
         /// <summary>그린 주차 타워 수(2026-12-19 2차).</summary>
         public int Towers { get; private set; }
+        /// <summary>주차 타워마다 메시가 담은 것(층 안 차 · 경사로 판 · P 간판 · 가로등 · 삼각형 — 검사 · 로그용 · 2026-12-19 3차). 타워가 아니면 null.</summary>
+        public ParkingTowers.TowerStats TowerStatsOf(int id) => towerStats.TryGetValue(id, out ParkingTowers.TowerStats s) ? s : null;
+        private readonly Dictionary<int, ParkingTowers.TowerStats> towerStats = new();
+        // 타워 옥상 주차칸(가로등이 비킨다) — 지형 높이와 무관하다. 과장을 바꿀 때마다 메시를 다시 만들므로 도시가 같으면 다시 안 구한다.
+        private CityLayout roofStallCity;
+        private readonly Dictionary<int, List<ParkingStall>> roofStalls = new();
         public bool IsExtruded(int id) => id >= 0 && id < extruded.Length && extruded[id];
         public float HeightOf(int id) => IsExtruded(id) ? heightOf[id] : 0f;
         /// <summary>지형 좌표계 경계 상자.</summary>
@@ -103,6 +109,9 @@ namespace Bushfire.Render
             paramTexture = null;
             Count = 0;
             Triangles = 0;
+            towerStats.Clear();
+            roofStalls.Clear();
+            roofStallCity = null;
         }
 
         /// <summary>돌출 건물 목록(ids)으로 메시를 새로 만든다.</summary>
@@ -127,6 +136,8 @@ namespace Bushfire.Render
             RoadField roadField = CityStreets.SharedField(city, config.CellSizeMeters);
             Count = 0;
             Towers = 0;
+            towerStats.Clear();
+            if (!ReferenceEquals(roofStallCity, city)) { roofStalls.Clear(); roofStallCity = city; }
             Triangles = 0;
             NonFiniteVertices = 0;
             LargestMeters = 0f;
@@ -135,6 +146,21 @@ namespace Bushfire.Render
             HighestY = float.MinValue;
             float cell = config.CellSizeMeters;
             var byChunk = new Dictionary<int, MeshParts>();
+            // 주차 타워 경사로 벽 고르기(2026-12-20 검토 2) — 점(격자)이 「이 건물 말고 다른 건물」 안인가. 외곽선이 있는 건물은 그 외곽선 조각으로(칸을 차지해도 외곽선 밖이면 빈 땅),
+            // 외곽선이 없는 건물(모델 · 상자)은 차지한 칸 전체로 본다(순위를 가르는 데만 쓰므로 넉넉하게).
+            var otherPieces = new Dictionary<int, List<(Vector2[] Piece, RectInt Rect)>>();
+            bool InOtherBuilding(int self, Vector2 p)
+            {
+                int ix = Mathf.FloorToInt(p.x), iy = Mathf.FloorToInt(p.y);
+                if (ix < 0 || iy < 0 || ix >= city.Width || iy >= city.Height) return false;
+                int other = occupancy[iy * city.Width + ix];
+                if (other < 0 || other == self) return false;
+                if (!otherPieces.TryGetValue(other, out List<(Vector2[] Piece, RectInt Rect)> shape))
+                    otherPieces[other] = shape = ExtrudeGeometry.Pieces(city.Buildings[other], fires.All[other], out _);
+                if (shape == null || shape.Count == 0) return true;
+                foreach (var (piece, _) in shape) if (ExtrudeGeometry.Inside(piece, p)) return true;
+                return false;
+            }
             foreach (int id in ids)
             {
                 Building b = fires.All[id];
@@ -186,8 +212,12 @@ namespace Bushfire.Render
                 if (tower)
                 {
                     TowerRamp? ramp = city.TowerRamps.TryGetValue(id, out TowerRamp tr) ? tr : null;
-                    var core = ParkingTowers.CoreRect(pieces, ramp?.Opening ?? ring[0], config);
-                    AppendParkingTower(parts, id, walls, roofs, baseY, roofY, new Vector4(id, baseY, c.x * cell, c.y * cell), cell, config, palette, surfaceAt, ramp, core);
+                    var core = ParkingTowers.CoreRect(pieces, ramp?.Opening ?? ParkingTowers.FallbackOpening(pieces, ring), config);
+                    if (!roofStalls.TryGetValue(id, out List<ParkingStall> stalls))
+                        roofStalls[id] = stalls = ParkingTowers.RoofLot(id, plan, ring, core, config)?.Stalls;
+                    int self = id;
+                    towerStats[id] = AppendParkingTower(parts, id, walls, pieces, roofs, baseY, roofY, new Vector4(id, baseY, c.x * cell, c.y * cell), cell, config, palette, surfaceAt,
+                                                        ramp, plan.Facing, core, stalls, p => InOtherBuilding(self, p));
                     Towers++;
                 }
                 else AppendBuilding(parts, id, plan, b, walls, roofs, doors, baseY, roofY, new Vector2(c.x * cell, c.y * cell), cell, config, palette, surfaceAt, door => DoorBaseLift(city, roadField, door, cell));
@@ -231,7 +261,12 @@ namespace Bushfire.Render
             if (material != null) material.SetTexture(ParamsId, paramTexture);
             Builds++;
             if (Builds <= 3 || Builds % 50 == 0)
-                Debug.Log($"[돌출 건물] 메시 {Builds}번째 — 건물 {Count} · 묶음 {chunks.Count} · 삼각형 {Triangles}");
+            {
+                int towerTriangles = 0, towerExtra = 0, deckCars = 0;
+                foreach (ParkingTowers.TowerStats s in towerStats.Values) { towerTriangles += s.Triangles; towerExtra += s.ExtraTriangles; deckCars += s.DeckCars; }
+                Debug.Log($"[돌출 건물] 메시 {Builds}번째 — 건물 {Count} · 묶음 {chunks.Count} · 삼각형 {Triangles}" +
+                          (Towers > 0 ? $" · 주차 타워 {Towers}채(삼각형 {towerTriangles} — 그중 안쪽 바닥 · 차 · 경사로 · 간판 · 가로등 {towerExtra} · 층 안 차 {deckCars}대)" : ""));
+            }
         }
 
         private void EnsureMaterial(SimConfig config, FirePalette palette)
@@ -423,80 +458,26 @@ namespace Bushfire.Render
         }
 
         /// <summary>
-        /// 주차 타워 메시(2026-12-19 · 사람 지시 · <see cref="ParkingTowers"/>) — 벽마다 층마다 콘크리트 바닥판 + 난간(바깥 면 · 알파 0.5 = 창 무늬 없음)과
-        /// 트인 틈(안쪽으로 0.35m 들어간 어두운 면 + 아래 턱 · 위 천장), 1층 차 입구(진입로 폭 × 2.4m 어둡게 · 그 위 콘크리트 인방), 옥상 판 + 난간, 코어 상자.
+        /// 주차 타워 메시(2026-12-19 · 사람 지시 · 3차에 다시 만듦 — 모양은 <see cref="ParkingTowers.BuildShell"/>이 정한다): 층마다 난간 + 트인 틈 + 밝은 바닥판 띠,
+        /// 틈 안쪽 바닥판 위에 세운 차, 한 면의 비스듬한 경사로 판, 파란 P 간판 둘, 1층 차 입구, 옥상 난간 · 코어 상자 · 가로등 + 옥상 판(여기서).
+        /// 꼭짓점 색 알파는 전부 0.5 = 창 무늬 없음(셰이더는 알파 0.75 넘는 면에만 창 띠를 그린다 — 타워 묶음 값 4는 초고층 무늬 분기에 떨어진다).
         /// </summary>
-        private static void AppendParkingTower(MeshParts m, int id, List<(Vector2 A, Vector2 B)> walls, List<Vector2[]> roofs, float baseY, float roofY, Vector4 uv1, float cell,
-                                               SimConfig config, FirePalette palette, Func<float, float, float> surfaceAt, TowerRamp? ramp, (Vector2 Min, Vector2 Max) core)
+        private static ParkingTowers.TowerStats AppendParkingTower(MeshParts m, int id, List<(Vector2 A, Vector2 B)> walls, List<(Vector2[] Piece, RectInt Rect)> pieces, List<Vector2[]> roofs,
+                                                                   float baseY, float roofY, Vector4 uv1, float cell, SimConfig config, FirePalette palette, Func<float, float, float> surfaceAt,
+                                                                   TowerRamp? ramp, Vector2 facing, (Vector2 Min, Vector2 Max) core, IReadOnlyList<ParkingStall> roofStalls,
+                                                                   Func<Vector2, bool> blockedOutside)
         {
-            float Inset = config.ParkingTowerGapInsetMeters;
-            float floorM = config.ParkingTowerFloorMeters, gap = config.ParkingTowerGapMeters, parapet = config.ParkingTowerParapetMeters;
-            int floors = config.ParkingTowerFloors;
-            float solid = floorM - gap;                      // 바닥판 + 난간(틈 아래)
             float style = (float)ExtrudeStyle.ParkingTower;
-            Color concrete = palette.ParkingTowerConcrete, dark = palette.ParkingTowerGap, deck = palette.ParkingTowerDeck, coreColor = palette.ParkingTowerCore;
-            concrete.a = dark.a = deck.a = coreColor.a = .5f;
-            float openingHalf = config.ParkingRampWidthMeters * .5f, openingH = config.ParkingTowerOpeningHeightMeters;
             Vector4 UV(float y) => new(0f, y - baseY, style, 0f);
-            void Face(Vector3 a, Vector3 b, float y0, float y1, Vector3 n, Color c) =>
-                Quad(m, a + Vector3.up * y0, b + Vector3.up * y0, b + Vector3.up * y1, a + Vector3.up * y1, n, c, UV(y0), UV(y0), UV(y1), UV(y1), uv1);
-            void Flat(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float y, Vector3 n, Color col) =>
-                Quad(m, a + Vector3.up * y, b + Vector3.up * y, c + Vector3.up * y, d + Vector3.up * y, n, col, UV(y), UV(y), UV(y), UV(y), uv1);
-            float level0 = roofY - floors * floorM;
-            foreach (var (ga, gb) in walls)
-            {
-                Vector3 a = new(ga.x * cell, 0f, ga.y * cell), b = new(gb.x * cell, 0f, gb.y * cell);
-                Vector3 dir = b - a;
-                float len = dir.magnitude;
-                if (len < 1e-3f) continue;
-                Vector3 t = dir / len, n = new Vector3(dir.z, 0f, -dir.x) / len;
-                float foot = Mathf.Min(surfaceAt(ga.x, ga.y), surfaceAt(gb.x, gb.y)) - .3f;
-                // 차 입구가 이 벽에 있나 — 벽 위 u 구간 [o0, o1]
-                float o0 = -1f, o1 = -1f, openGround = 0f;
-                if (ramp is TowerRamp r)
+            ParkingTowers.TowerStats stats = ParkingTowers.BuildShell(id, pieces, walls, roofY, surfaceAt, ramp, facing, core, roofStalls, ParkingTowers.LookOf(config, palette),
+                (a, b, c, d, n, color) =>
                 {
-                    Vector3 op = new(r.Opening.x * cell, 0f, r.Opening.y * cell);
-                    float u = Vector3.Dot(op - a, t), off = Mathf.Abs(Vector3.Dot(op - a, n));
-                    if (off < .05f && u > openingHalf - .01f && u < len - openingHalf + .01f) { o0 = u - openingHalf; o1 = u + openingHalf; openGround = surfaceAt(r.Opening.x, r.Opening.y); }
-                }
-                var spans = new List<(float U0, float U1, bool Open)>();
-                if (o0 < 0f) spans.Add((0f, len, false));
-                else
-                {
-                    if (o0 > 1e-3f) spans.Add((0f, o0, false));
-                    spans.Add((o0, o1, true));
-                    if (o1 < len - 1e-3f) spans.Add((o1, len, false));
-                }
-                foreach (var (u0, u1, open) in spans)
-                {
-                    Vector3 p0 = a + t * u0, p1 = a + t * u1, q0 = p0 - n * Inset, q1 = p1 - n * Inset;
-                    for (int f = 0; f < floors; f++)
-                    {
-                        float bottom = level0 + f * floorM, gapFrom = bottom + solid, top = bottom + floorM;
-                        if (f == 0 && open)
-                        {
-                            // 1층 차 입구 — 땅에서 2.4m까지 어둡게(안쪽) · 그 위 콘크리트 인방(바깥 면)
-                            float openTop = Mathf.Min(openGround + openingH, top - .2f);
-                            Face(q0, q1, foot, openTop, n, dark);
-                            Flat(p0, p1, q1, q0, openTop, Vector3.down, dark);
-                            Face(p0, p1, openTop, top, n, concrete);
-                            Face(p0, q0, foot, openTop, t, concrete);       // 입구 옆 벽 두께
-                            Face(q1, p1, foot, openTop, -t, concrete);
-                            continue;
-                        }
-                        Face(p0, p1, f == 0 ? foot : bottom, gapFrom, n, concrete);   // 바닥판 + 난간
-                        Flat(p0, p1, q1, q0, gapFrom, Vector3.up, concrete);           // 난간 위 턱
-                        Face(q0, q1, gapFrom, top, n, dark);                           // 트인 틈 — 안쪽 어두운 면
-                        Flat(p0, p1, q1, q0, top, Vector3.down, dark);                 // 위층 바닥판 밑면
-                    }
-                    // 옥상 난간
-                    Face(p0, p1, roofY, roofY + parapet, n, concrete);
-                    Vector3 i0 = p0 - n * config.ExtrudeParapetThicknessMeters, i1 = p1 - n * config.ExtrudeParapetThicknessMeters;
-                    Flat(p0, p1, i1, i0, roofY + parapet, Vector3.up, concrete);
-                    Face(i1, i0, roofY, roofY + parapet, -n, concrete);
-                }
-            }
+                    color.a = .5f;
+                    Quad(m, a, b, c, d, n, color, UV(a.y), UV(b.y), UV(c.y), UV(d.y), uv1);
+                }, blockedOutside);
             // 옥상 판
+            Color deck = palette.ParkingTowerDeck;
+            deck.a = .5f;
             foreach (Vector2[] piece in roofs)
             {
                 List<int> tris = ExtrudeGeometry.Triangulate(piece);
@@ -510,21 +491,9 @@ namespace Bushfire.Render
                     m.Uv1.Add(uv1);
                 }
                 for (int k = 0; k + 2 < tris.Count; k += 3) { m.Indices.Add(start + tris[k]); m.Indices.Add(start + tris[k + 2]); m.Indices.Add(start + tris[k + 1]); }
+                stats.Triangles += tris.Count / 3;
             }
-            // 코어 상자(옥상에서 위로)
-            if (core.Max.x > core.Min.x)
-            {
-                float y0 = roofY, y1 = roofY + config.ParkingTowerCoreRiseMeters;
-                Vector3 c00 = new(core.Min.x * cell, 0f, core.Min.y * cell), c10 = new(core.Max.x * cell, 0f, core.Min.y * cell), c11 = new(core.Max.x * cell, 0f, core.Max.y * cell), c01 = new(core.Min.x * cell, 0f, core.Max.y * cell);
-                Face(c00, c10, y0, y1, Vector3.back, coreColor);
-                Face(c10, c11, y0, y1, Vector3.right, coreColor);
-                Face(c11, c01, y0, y1, Vector3.forward, coreColor);
-                Face(c01, c00, y0, y1, Vector3.left, coreColor);
-                Flat(c00, c10, c11, c01, y1, Vector3.up, coreColor);
-                // 코어 문(옥상 쪽 · 어둡게) — 차 입구에서 먼 모서리라 안쪽(옥상 가운데) 면에
-                Vector3 mid = (c00 + c11) * .5f;
-                Face(mid + new Vector3(-.5f, 0f, 0f) + Vector3.back * ((core.Max.y - core.Min.y) * cell * .5f + .03f), mid + new Vector3(.5f, 0f, 0f) + Vector3.back * ((core.Max.y - core.Min.y) * cell * .5f + .03f), y0, y0 + 2.1f, Vector3.back, dark);
-            }
+            return stats;
         }
 
         private static Color Scale(Color c, float k) => new(Mathf.Clamp01(c.r * k), Mathf.Clamp01(c.g * k), Mathf.Clamp01(c.b * k), c.a);

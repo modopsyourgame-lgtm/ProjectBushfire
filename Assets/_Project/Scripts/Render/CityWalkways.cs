@@ -26,6 +26,8 @@ namespace Bushfire.Render
         public bool Shutter;
         /// <summary>이 건물이 옛 검사(정면 사각형 바로 앞 칸이 도로)를 통과하나.</summary>
         public bool OldCheckPass;
+        /// <summary>(v8) 보행로가 기록된 문 자리가 아니라 모델 정면 가운데에서 난다 — 문 자리에서는 좌우를 뒤집어도 보도에 곧게 못 닿았다.</summary>
+        public bool OffDoor;
         public bool Ok => Fail == WalkFail.None;
     }
 
@@ -74,6 +76,7 @@ namespace Bushfire.Render
             int[] occ = CityEntrances.Occupancy(city, fires);
             var models = new List<ModelRect>();
             var doors = new List<(int Building, WalkKind Kind, Vector2 Door, Vector2 Normal, int Model, bool Shutter)>();
+            bool doorTable = BuildingBoxes.UsesDoorTable(city);
             for (int id = 0; id < fires.All.Count && id < city.Buildings.Count; id++)
             {
                 Building b = fires.All[id];
@@ -84,7 +87,7 @@ namespace Bushfire.Render
                     BuildingBoxes.BigLook look = BuildingBoxes.BigDecision(b, city, config, surfaceAt, out MeshyModel single, out Matrix4x4 local, out _, out float scale);
                     if (look == BuildingBoxes.BigLook.SingleModel && single != null)
                     {
-                        AddModel(id, WalkKind.BigModel, single, local, cell, models, doors);
+                        AddModel(id, WalkKind.BigModel, single, local, cell, models, doors, doorTable);
                         continue;
                     }
                     var pieces = ExtrudeGeometry.Pieces(plan, b, out Vector2[] ring);
@@ -100,9 +103,9 @@ namespace Bushfire.Render
                 if (BuildingBoxes.TryStaticModelPlacement(b, city, config, surfaceAt, out MeshyModel m, out Matrix4x4 l, out _))
                 {
                     WalkKind kind = plan.Slot == 1 ? WalkKind.SlotFront : plan.Slot == 2 ? WalkKind.SlotBack : WalkKind.Model;
-                    AddModel(id, kind, m, l, cell, models, doors);
+                    AddModel(id, kind, m, l, cell, models, doors, doorTable);
                     if (BuildingBoxes.TryBackModelPlacement(b, city, config, surfaceAt, out MeshyModel back, out Matrix4x4 backLocal))
-                        AddModel(id, WalkKind.BackHouse, back, backLocal, cell, models, doors);
+                        AddModel(id, WalkKind.BackHouse, back, backLocal, cell, models, doors, doorTable);
                 }
             }
             // 모델 바닥 색인(칸마다)
@@ -130,27 +133,44 @@ namespace Bushfire.Render
                 };
                 if (d.Kind == WalkKind.NoDoor) { info.Fail = WalkFail.NoDoor; info.FreeMeters = BuildingAccess.NoRoad; result.Add(info); continue; }
                 info.FreeMeters = FreeToSidewalk(field, d.Door, d.Normal, cell);
-                Trace(grid, city, field, occ, models, modelsInCell, d.Building, d.Model, d.Door + d.Normal * (.05f / cell), d.Normal, info.HalfWidthMeters, cell, info);
+                // 가장 긴 길이 — 1칸(20m). v8 단독주택 모델은 cityHouseWalkwayMaxMeters(생성기와 같은 규칙 한 곳 — BuildingAccess.MaxWalkwayMeters).
+                float maxMeters = d.Kind == WalkKind.ExtrudedDoor ? cell : BuildingAccess.MaxWalkwayMeters(plan.Type, config, city.GeneratorVersion);
+                Trace(grid, city, field, occ, models, modelsInCell, d.Building, d.Model, d.Door + d.Normal * (.05f / cell), d.Normal, info.HalfWidthMeters, cell, info, maxMeters);
+                if (info.Fail != WalkFail.None && doorTable && d.Model >= 0)
+                {
+                    // 문이 가운데가 아닌 모델 — 문 자리에서는 보도에 곧게 못 닿는다(굽은 길 · 막다른 끝). 좌우를 뒤집어도 안 된 것만 여기 온다(BuildingBoxes.MirrorFor).
+                    // 정면 가운데에서 다시 본다 — 되면 보행로는 거기서 나고 「문과 어긋남」으로 센다.
+                    ModelRect r = models[d.Model];
+                    Vector2 centre = r.Center + r.Forward * (r.HalfDeep / cell);
+                    if ((centre - d.Door).sqrMagnitude > 1e-6f)
+                    {
+                        var retry = new WalkwayInfo { Building = info.Building, Kind = info.Kind, Door = centre, Normal = info.Normal, Shutter = info.Shutter, HalfWidthMeters = info.HalfWidthMeters, OldCheckPass = info.OldCheckPass, OffDoor = true };
+                        retry.FreeMeters = FreeToSidewalk(field, centre, d.Normal, cell);
+                        Trace(grid, city, field, occ, models, modelsInCell, d.Building, d.Model, centre + d.Normal * (.05f / cell), d.Normal, info.HalfWidthMeters, cell, retry, maxMeters);
+                        if (retry.Fail == WalkFail.None) info = retry;
+                    }
+                }
                 result.Add(info);
             }
             return result;
         }
 
         private static void AddModel(int id, WalkKind kind, MeshyModel model, Matrix4x4 local, float cell, List<ModelRect> models,
-                                     List<(int, WalkKind, Vector2, Vector2, int, bool)> doors)
+                                     List<(int, WalkKind, Vector2, Vector2, int, bool)> doors, bool doorTable)
         {
             Vector3 pos = local.GetColumn(3);
             Vector3 fwd3 = local.MultiplyVector(Vector3.forward);
             Vector3 right3 = local.MultiplyVector(Vector3.right);
             float scaleZ = fwd3.magnitude, scaleX = right3.magnitude;
-            Vector2 forward = new Vector2(fwd3.x, fwd3.z).normalized;
+            // 문 = 기록표의 면 · 자리(v8 · 좌우 뒤집기 · 배율은 행렬이 옮긴다). 바닥 사각형의 「앞」도 문 면 쪽이다(앞 · 뒤 면만 — 폭 · 깊이가 그대로다).
+            Vector2 door = BuildingBoxes.ModelDoorPoint(model, local, cell, doorTable, out Vector2 forward);
             var rect = new ModelRect
             {
                 Building = id, Index = models.Count, Center = new Vector2(pos.x, pos.z) / cell, Forward = forward,
                 HalfAcross = model.sizeMeters.x * scaleX * .5f, HalfDeep = model.sizeMeters.z * scaleZ * .5f,
             };
             models.Add(rect);
-            doors.Add((id, kind, BuildingAccess.ModelDoor(rect.Center, forward, rect.HalfDeep, cell), forward, rect.Index, false));
+            doors.Add((id, kind, door, forward, rect.Index, false));
         }
 
         /// <summary>옛 검사(2026-12-18까지) — 정면 사각형 바로 앞 줄에 도시 길 칸이 있나.</summary>
@@ -175,11 +195,11 @@ namespace Bushfire.Render
         /// 보행로 판정(<see cref="BuildingAccess.TraceWalkway"/>와 같은 규칙에 이유를 단다) — 가로 세 줄이 저마다 도로 땅에 닿을 때까지, 가운데 줄은 보도에 먼저 닿아야 한다.
         /// </summary>
         private static void Trace(FireGrid grid, CityLayout city, RoadField field, int[] occ, List<ModelRect> models, Dictionary<int, List<int>> modelsInCell,
-                                  int self, int selfModel, Vector2 door, Vector2 normal, float halfWidthMeters, float cell, WalkwayInfo info)
+                                  int self, int selfModel, Vector2 door, Vector2 normal, float halfWidthMeters, float cell, WalkwayInfo info, float maxMeters)
         {
             Vector2 tangent = new(-normal.y, normal.x);
             float longest = 0f;
-            float max = cell;
+            float max = maxMeters;
             for (int k = -1; k <= 1; k++)
             {
                 Vector2 start = door + tangent * (k * halfWidthMeters / cell);

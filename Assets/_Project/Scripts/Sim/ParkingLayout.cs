@@ -84,6 +84,8 @@ namespace Bushfire.Sim
         /// 옛 판(v6 · v7)은 null — 그리기가 통로 끝에서 찾는다.
         /// </summary>
         public TowerRamp? Planned;
+        /// <summary>생성기 v8 — 첫 규칙으로 못 내 다시 시도(어느 도로 쪽 면이든 · 교차로 기준 낮춤)로 살린 주차장인가(보고 · 캡처 자리용).</summary>
+        public bool Revived;
         /// <summary>안쪽 표본 수 · 아스팔트 표본 수(넓이 = 수 × 0.25m²).</summary>
         public int InsideSamples, AsphaltSamples;
 

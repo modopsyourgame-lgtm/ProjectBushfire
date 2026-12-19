@@ -28,7 +28,11 @@ namespace Bushfire.EditorTools
     /// 굽기 셰이더의 빛은 세계 좌표에 고정(위 · +X · +Z 쪽)이라, 카메라를 돌리는 대신 <b>모델과 카메라를 함께 돌려</b> 찍는 면이 늘 세계 +Z를 보게 한다 —
     /// 그러면 빛이 언제나 카메라 쪽 왼쪽 위에서 온다(네 면의 밝기가 같다).
     /// 그래픽 장치가 있어야 한다(-nographics 불가).
-    ///   배치: -executeMethod Bushfire.EditorTools.MeshyDoorShots.Run [-doorshotsout 폴더] [-doorshotsonly id,id]
+    ///   배치: -executeMethod Bushfire.EditorTools.MeshyDoorShots.Run [-doorshotsout 폴더] [-doorshotsonly id,id] [-doorshotsdecals]
+    ///
+    /// 덧붙임 그림(2026-12-20 · <c>-doorshotsdecals</c>) — 덧붙임(<see cref="ModelDecals"/> · <c>Resources/Meshy/decals.json</c>)이 있는 모델은 같은 카메라 · 같은 배치로
+    /// 모델 위에 덧붙임 메시(문 · 창 · 난간 — <see cref="ModelDecals.BuildMesh"/>가 만든 것 그대로 · 모델 좌표라 단위 행렬 · 팔레트 색)를 같이 그린
+    /// <c>&lt;id&gt;_decal_front|…png</c> · <c>&lt;id&gt;_decal_sheet.png</c>(높은 모델은 <c>&lt;id&gt;_decal_base_sheet.png</c>도)를 덧붙인다 — 원래 그림과 나란히 놓고 본다.
     /// </summary>
     public static class MeshyDoorShots
     {
@@ -41,6 +45,7 @@ namespace Bushfire.EditorTools
         /// <summary>전체 틀이 가로 틀의 이 배수를 넘으면(높은 건물) 바닥 확대 그림을 덧붙인다.</summary>
         public const float BaseSetRatio = 1.25f;
         private const string BakeShaderPath = "Assets/_Project/Scripts/Editor/BuildingImpostorBake.shader";
+        private const string PalettePath = "Assets/_Project/Data/FirePalette.asset";
 
         // 캡처 그림의 색 — 게임 화면 색(팔레트)이 아니라 이 도구가 내는 그림의 종이 · 눈금 색이라 여기 둔다.
         private static readonly Color32 Background = new(217, 217, 217, 255);   // 밝은 회색 0.85
@@ -84,7 +89,8 @@ namespace Bushfire.EditorTools
             bool ok;
             try
             {
-                ok = Capture(CommandLineValue("-doorshotsout") ?? DefaultOutput, CommandLineValue("-doorshotsonly"), out string report);
+                ok = Capture(CommandLineValue("-doorshotsout") ?? DefaultOutput, CommandLineValue("-doorshotsonly"), out string report,
+                             Array.IndexOf(Environment.GetCommandLineArgs(), "-doorshotsdecals") >= 0);
                 if (ok) Debug.Log(report); else Debug.LogError(report);
             }
             catch (Exception e)
@@ -103,8 +109,18 @@ namespace Bushfire.EditorTools
             return null;
         }
 
-        /// <summary>manifest.json의 모든 id(프리팹이 있는 것)를 찍는다. <paramref name="only"/> = 쉼표로 이은 id만(없으면 전부).</summary>
-        public static bool Capture(string outDir, string only, out string report)
+        [MenuItem("Tools/ProjectBushfire/City Rebuild/Capture Meshy Door Shots (with model decals)")]
+        public static void RunWithDecals()
+        {
+            bool ok = Capture(CommandLineValue("-doorshotsout") ?? DefaultOutput, CommandLineValue("-doorshotsonly"), out string report, true);
+            if (ok) Debug.Log(report); else Debug.LogError(report);
+        }
+
+        /// <summary>
+        /// manifest.json의 모든 id(프리팹이 있는 것)를 찍는다. <paramref name="only"/> = 쉼표로 이은 id만(없으면 전부).
+        /// <paramref name="decals"/> = 덧붙임이 있는 모델은 덧붙임을 같이 그린 그림(<c>_decal_</c>)도 낸다.
+        /// </summary>
+        public static bool Capture(string outDir, string only, out string report, bool decals = false)
         {
             var log = new StringBuilder($"[문 캡처] Meshy 모델 네 면(직교 · 수평보다 {ElevationDegrees:0}° 위 · {ViewPixels}px) → {outDir}\n");
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
@@ -130,6 +146,11 @@ namespace Bushfire.EditorTools
             {
                 using var stage = new Stage();
                 log.AppendLine(stage.Calibrate());
+                if (decals)
+                {
+                    ModelDecals.Reload();   // 방금 구운 파일을 읽게
+                    stage.SetOverlayColors(AssetDatabase.LoadAssetAtPath<FirePalette>(PalettePath));
+                }
                 foreach (var (id, _) in MeshyModelImport.ReadManifest())
                 {
                     if (filter != null && !filter.Contains(id)) continue;
@@ -145,7 +166,7 @@ namespace Bushfire.EditorTools
                     }
                     try
                     {
-                        string line = CaptureModel(stage, id, model, outDir);
+                        string line = CaptureModel(stage, id, model, outDir, decals);
                         done++;
                         Debug.Log($"[문 캡처] {id} ✔ {line}");
                         log.AppendLine($"  ✔ {id,-24} {line}");
@@ -171,7 +192,7 @@ namespace Bushfire.EditorTools
 
         // ═══ 모델 하나 ═══════════════════════════════════════════════════════════
 
-        private static string CaptureModel(Stage stage, string id, MeshyModel model, string outDir)
+        private static string CaptureModel(Stage stage, string id, MeshyModel model, string outDir, bool decals)
         {
             Mesh mesh = model.Lod(0);
             if (mesh == null) throw new InvalidOperationException("단계 0 메시가 없다");
@@ -208,10 +229,29 @@ namespace Bushfire.EditorTools
                 RenderSet(stage, mesh, toModel, texture, bounds, baseCentre, baseHalf, outDir, id, "base_");
             }
 
+            // 덧붙임 그림 — 같은 가운데 · 같은 반 변(틀을 안 바꾼다 — 원래 그림과 겹쳐 볼 수 있게). 차양 · 난간이 틀 여백 밖으로 조금 나갈 수 있다.
+            int decalPieces = 0;
+            if (decals && stage.HasOverlayColors && ModelDecals.For(id) is ModelDecalModel decalModel && ModelDecals.BuildMesh(decalModel) is Mesh decalMesh)
+            {
+                try
+                {
+                    stage.Overlay = decalMesh;
+                    RenderSet(stage, mesh, toModel, texture, bounds, centre, half, outDir, id, "decal_");
+                    if (tall) RenderSet(stage, mesh, toModel, texture, bounds, baseCentre, baseHalf, outDir, id, "decal_base_");
+                    decalPieces = decalModel.pieces.Length;
+                }
+                finally
+                {
+                    stage.Overlay = null;
+                    UnityEngine.Object.DestroyImmediate(decalMesh);
+                }
+            }
+
             File.WriteAllText(Path.Combine(outDir, id + ".json"), Json(id, model, bounds, centre, half, tall, baseCentre, baseHalf), new UTF8Encoding(false));
             Vector3 s = model.sizeMeters;
             return $"{N(s.x, "0.0")} × {N(s.y, "0.0")} × {N(s.z, "0.0")}m · 반 변 {N(half, "0.00")}m · {N(ViewPixels / (2f * half), "0.0")}px/m" +
-                   (tall ? $" · 바닥 확대 {N(ViewPixels / (2f * baseHalf), "0.0")}px/m" : "") + (texture == null ? " · ⚠ 기본색 그림 없음" : "");
+                   (tall ? $" · 바닥 확대 {N(ViewPixels / (2f * baseHalf), "0.0")}px/m" : "") + (texture == null ? " · ⚠ 기본색 그림 없음" : "") +
+                   (decalPieces > 0 ? $" · 덧붙임 {decalPieces}조각 그림(_decal_sheet)" : "");
         }
 
         /// <summary>네 면 + 시트 한 벌(<paramref name="prefix"/> = "" 전체 · "base_" 바닥 확대).</summary>
@@ -275,6 +315,11 @@ namespace Bushfire.EditorTools
             private readonly Texture2D read;
             // 읽어 온 그림이 카메라 기준으로 뒤집혀 있나 · 앞뒤 면 판정이 뒤집혀 있나 — 장치 · 투영 관례에 달려 있어 추측하지 않고 Calibrate가 잰다.
             private bool flipX, flipY, invertCulling;
+            // 덧붙임(모델 좌표 메시 · 색 칸별 서브메시) — 있으면 모델 뒤에 같은 카메라로 그린다. 색 칸마다 팔레트 색 1×1 그림을 문 재질.
+            public Mesh Overlay;
+            private Material[] overlayMaterials;
+            private Texture2D[] overlayTextures;
+            public bool HasOverlayColors => overlayMaterials != null;
             private const int Size = ViewPixels * Supersample;
             private const float CalibrationContrast = 4f;   // 앞면 판 · 뒷면 판의 밝기 차(0~255)가 이보다 작으면 못 가른 것
 
@@ -285,6 +330,24 @@ namespace Bushfire.EditorTools
                 material = new Material(shader);
                 target = new RenderTexture(Size, Size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                 read = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
+            }
+
+            /// <summary>덧붙임 색 칸의 재질을 만든다(팔레트가 없으면 덧붙임 그림을 안 낸다).</summary>
+            public void SetOverlayColors(FirePalette palette)
+            {
+                if (palette == null || overlayMaterials != null) return;
+                overlayMaterials = new Material[ModelDecals.SlotCount];
+                overlayTextures = new Texture2D[ModelDecals.SlotCount];
+                for (int slot = 0; slot < ModelDecals.SlotCount; slot++)
+                {
+                    Color color = ModelDecals.SlotColor(palette, slot);
+                    color.a = 1f;
+                    overlayTextures[slot] = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                    overlayTextures[slot].SetPixel(0, 0, color);
+                    overlayTextures[slot].Apply(false);
+                    overlayMaterials[slot] = new Material(material);
+                    overlayMaterials[slot].SetTexture("_BaseMap", overlayTextures[slot]);
+                }
             }
 
             /// <summary>한 면을 찍어 768² 그림(아래 줄부터 · 배경 위에 얹음)으로 돌려준다.</summary>
@@ -309,6 +372,9 @@ namespace Bushfire.EditorTools
                 commands.SetViewProjectionMatrices(view, projection);
                 if (invertCulling) commands.SetInvertCulling(true);
                 for (int sub = 0; sub < mesh.subMeshCount; sub++) commands.DrawMesh(mesh, matrix, material, sub, 0);
+                if (Overlay != null && overlayMaterials != null)
+                    for (int slot = 0; slot < Mathf.Min(Overlay.subMeshCount, overlayMaterials.Length); slot++)
+                        if (Overlay.GetIndexCount(slot) > 0) commands.DrawMesh(Overlay, Matrix4x4.Rotate(turn), overlayMaterials[slot], slot, 0);
                 if (invertCulling) commands.SetInvertCulling(false);
                 Graphics.ExecuteCommandBuffer(commands);
                 commands.Release();
@@ -439,6 +505,12 @@ namespace Bushfire.EditorTools
 
             public void Dispose()
             {
+                if (overlayMaterials != null)
+                    for (int slot = 0; slot < overlayMaterials.Length; slot++)
+                    {
+                        UnityEngine.Object.DestroyImmediate(overlayMaterials[slot]);
+                        UnityEngine.Object.DestroyImmediate(overlayTextures[slot]);
+                    }
                 UnityEngine.Object.DestroyImmediate(material);
                 target.Release();
                 UnityEngine.Object.DestroyImmediate(target);

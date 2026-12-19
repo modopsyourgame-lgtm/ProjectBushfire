@@ -386,6 +386,10 @@ namespace Bushfire.Render
         [SerializeField] private Color extrudeShutterLine = new Color(0.22f, 0.24f, 0.26f);
         [Tooltip("돌출 건물 입구 — 셔터 앞 콘크리트 진입판")]
         [SerializeField] private Color extrudeApron = new Color(0.62f, 0.62f, 0.6f);
+        [Tooltip("Meshy 모델 덧붙임(2026-12-20 · ModelDecals) — 밋밋한 면에 다는 창의 틀. 어두운 회색(흰 벽 · 벽돌 벽 어디서나 읽히게 · 임시). 유리는 extrudeDoorGlass를 같이 쓴다")]
+        [SerializeField] private Color modelWindowFrame = new Color(0.30f, 0.31f, 0.33f);
+        [Tooltip("Meshy 모델 덧붙임 — 평지붕 가장자리 난간(밝은 콘크리트 · 임시)")]
+        [SerializeField] private Color modelParapet = new Color(0.74f, 0.73f, 0.70f);
         [Tooltip("차단봉 기둥 · 표지판 기둥(회색) — 2026-12-19 2차 · 임시")]
         [SerializeField] private Color parkingBarrierPost = new Color(0.55f, 0.56f, 0.58f);
         [Tooltip("차단봉 막대 빨간 줄 — 2026-12-19 3차 · 임시. 채도를 올렸다(처음 0.78, 0.1, 0.08 — 「작아서 눈에 잘 안 띈다」 · 흰 줄과 더 또렷이 갈리게)")]
@@ -396,14 +400,24 @@ namespace Bushfire.Render
         [SerializeField] private Color parkingSignBlue = new Color(0.1f, 0.3f, 0.75f);
         [Tooltip("주차 표지판 흰 P — 2026-12-19 2차 · 임시")]
         [SerializeField] private Color parkingSignWhite = new Color(0.97f, 0.97f, 0.97f);
-        [Tooltip("주차 타워 바닥판 · 난간(콘크리트) — 2026-12-19 2차 · 임시")]
-        [SerializeField] private Color parkingTowerConcrete = new Color(0.66f, 0.65f, 0.62f);
-        [Tooltip("주차 타워 트인 틈 안 · 차 입구(어둡게) — 2026-12-19 2차 · 임시")]
+        [Tooltip("주차 타워 난간 · 인방 · 경사로 난간(콘크리트 · 밝은 회색) — 2026-12-19 2차 · 3차에 밝게(0.66 → 0.78 · 사람 확인 「회색 판 더미로 보인다」) · 임시")]
+        [SerializeField] private Color parkingTowerConcrete = new Color(0.78f, 0.78f, 0.76f);
+        [Tooltip("주차 타워 층 바닥판 가장자리 띠 · 경사로 판 가장자리(콘크리트보다 조금 더 밝게) — 2026-12-19 3차 · 임시")]
+        [SerializeField] private Color parkingTowerSlabEdge = new Color(0.9f, 0.9f, 0.88f);
+        [Tooltip("주차 타워 트인 틈 안쪽 벽 · 천장 · 코어 문(어둡게) — 2026-12-19 2차 · 임시")]
         [SerializeField] private Color parkingTowerGap = new Color(0.06f, 0.065f, 0.07f);
-        [Tooltip("주차 타워 옥상 바닥 — 2026-12-19 2차 · 임시")]
-        [SerializeField] private Color parkingTowerDeck = new Color(0.33f, 0.33f, 0.34f);
-        [Tooltip("주차 타워 계단 · 승강기 코어 — 2026-12-19 2차 · 임시")]
-        [SerializeField] private Color parkingTowerCore = new Color(0.52f, 0.51f, 0.49f);
+        [Tooltip("주차 타워 옥상 바닥 — 2026-12-19 2차 · 3차에 조금 밝게(0.33 → 0.4) · 임시")]
+        [SerializeField] private Color parkingTowerDeck = new Color(0.4f, 0.4f, 0.41f);
+        [Tooltip("주차 타워 층 안 바닥판(그늘진 안쪽 — 옥상 바닥보다 어둡게. 내려다보는 화면에서 층 사이 틈으로 보이는 것은 이 바닥이라, 밝으면 틈이 어두운 띠로 안 읽힌다) — 2026-12-19 3차 · 임시")]
+        [SerializeField] private Color parkingTowerInnerDeck = new Color(0.17f, 0.17f, 0.18f);
+        [Tooltip("주차 타워 계단 · 승강기 코어 — 2026-12-19 2차 · 3차에 밝게(0.52 → 0.7) · 임시")]
+        [SerializeField] private Color parkingTowerCore = new Color(0.7f, 0.7f, 0.68f);
+        [Tooltip("주차 타워 층 안에 세운 차 몸통 색들(건물 번호 · 칸 번호 해시로 고른다 · 유리는 extrudeDoorGlass) — 2026-12-19 3차 · 임시")]
+        [SerializeField] private Color[] parkingTowerCarColors =
+        {
+            new Color(0.92f, 0.92f, 0.9f), new Color(0.7f, 0.72f, 0.74f), new Color(0.16f, 0.17f, 0.19f),
+            new Color(0.45f, 0.47f, 0.5f), new Color(0.66f, 0.13f, 0.11f), new Color(0.16f, 0.3f, 0.58f),
+        };
         [Tooltip("도로 3D — 아스팔트.")]
         [SerializeField] private Color cityAsphalt = new Color(0.25f, 0.25f, 0.26f);
         [Tooltip("도로 3D — 흰 차선 · 횡단보도 · 정지선.")]
@@ -556,14 +570,20 @@ namespace Bushfire.Render
         public Color ExtrudeShutter => extrudeShutter;
         public Color ExtrudeShutterLine => extrudeShutterLine;
         public Color ExtrudeApron => extrudeApron;
+        public Color ModelWindowFrame => modelWindowFrame;
+        public Color ModelParapet => modelParapet;
         public Color ParkingBarrierPost => parkingBarrierPost;
         public Color ParkingBarrierRed => parkingBarrierRed;
         public Color ParkingBarrierWhite => parkingBarrierWhite;
         public Color ParkingSignBlue => parkingSignBlue;
         public Color ParkingSignWhite => parkingSignWhite;
         public Color ParkingTowerConcrete => parkingTowerConcrete;
+        public Color ParkingTowerSlabEdge => parkingTowerSlabEdge;
+        /// <summary>층 안 차 몸통 색들 — 비어 있을 수 있다(쓰는 쪽이 본다).</summary>
+        public Color[] ParkingTowerCarColors => parkingTowerCarColors ?? System.Array.Empty<Color>();
         public Color ParkingTowerGap => parkingTowerGap;
         public Color ParkingTowerDeck => parkingTowerDeck;
+        public Color ParkingTowerInnerDeck => parkingTowerInnerDeck;
         public Color ParkingTowerCore => parkingTowerCore;
         public Color CityMarkingWhiteColor => cityMarkingWhite;
         public Color CityMarkingYellowColor => cityMarkingYellow;

@@ -86,17 +86,21 @@ namespace Bushfire.Sim
             /// 모델 하나로 그리는 건물(작은 OSM 건물 · 옮긴 건물 · 채운 건물)의 보행로 — 모델 정면 가운데는 바닥 앞 변에서 많아야 (깊이 ÷ 2)만큼 들어가 있으므로,
             /// 앞 변 가운데에서 보도까지 곧게 (1칸 − 깊이 ÷ 2) 안에 닿으면 모델 크기와 무관하게 20m 안이다. 앞 변 너머가 막히면 실패.
             /// </summary>
-            private bool ModelAccessOk(RectInt footprint, Vector2Int facing, BuildingType type, int self, out float edgeMeters)
+            private bool ModelAccessOk(RectInt footprint, Vector2Int facing, BuildingType type, int self, out float edgeMeters, bool osm = false)
             {
                 float cell = config.CellSizeMeters;
                 Vector2 f = facing;
                 bool sideways = facing.x != 0;
                 int depth = sideways ? footprint.width : footprint.height, across = sideways ? footprint.height : footprint.width;
                 Vector2 edgeMid = footprint.center + f * (depth * .5f);
-                float max = Mathf.Max(.5f, cell - BuildingTypes.MaxDoorSetbackMeters(type, across, depth, cell));
+                float max = Mathf.Max(.5f, ModelWalkMax(type, osm) - BuildingTypes.MaxDoorSetbackMeters(type, across, depth, cell));
                 return BuildingAccess.TraceWalkway(accessField, edgeMid + f * (.01f / cell), f, config.CityWalkwayWidthMeters * .5f, cell, max,
                                                    p => AccessBlocked(p, self), out edgeMeters);
             }
+
+            /// <summary>모델 건물 보행로 최대 길이(m) — OSM 건물(osm)만 v8 단독주택 40m 규칙을 받는다. 채운 건물은 길가 한 겹이라 1칸 그대로.</summary>
+            private float ModelWalkMax(BuildingType type, bool osm) =>
+                osm ? BuildingAccess.MaxWalkwayMeters(type, config, version) : config.CellSizeMeters;
 
             /// <summary>모델 건물 보행로가 왜 안 되나(보고용) — 0 보도가 (1칸 − 깊이 ÷ 2)보다 멀다 · 1 막힘 · 2 보도 없이 차도 · 3 60m 안에 도로 없음.</summary>
             private int WhyModelFails(RectInt footprint, Vector2Int facing, BuildingType type)
@@ -107,7 +111,7 @@ namespace Bushfire.Sim
                 Vector2 start = footprint.center + f * (depth * .5f) + f * (.01f / cell);
                 float half = config.CityWalkwayWidthMeters * .5f;
                 if (BuildingAccess.TraceWalkway(accessField, start, f, half, cell, 60f, null, out float free))
-                    return free > Mathf.Max(.5f, cell - BuildingTypes.MaxDoorSetbackMeters(type, across, depth, cell)) ? 0 : 1;
+                    return free > Mathf.Max(.5f, ModelWalkMax(type, true) - BuildingTypes.MaxDoorSetbackMeters(type, across, depth, cell)) ? 0 : 1;
                 for (float s = .1f; s <= 60f; s += .25f)
                 {
                     accessField.Sample(start + f * (s / cell), out float asphalt, out float outer);
@@ -228,7 +232,7 @@ namespace Bushfire.Sim
                         int self = p;
                         ok = BuildingAccess.PlaceDoors(plan, pieces, walls, accessField, config, q => AccessBlocked(q, self)).Count > 0;
                     }
-                    else ok = ModelAccessOk(plan.Footprint, plan.Facing, plan.Type, p, out _);
+                    else ok = ModelAccessOk(plan.Footprint, plan.Facing, plan.Type, p, out _, osm: true);
                     if (!ok)
                     {
                         remove.Add(p);
@@ -267,7 +271,17 @@ namespace Bushfire.Sim
                         ReserveStrip(ramp.Opening, ramp.Normal, config.ParkingRampWidthMeters * .5f + .5f, ramp.LengthMeters, self);
                         continue;
                     }
-                    if (!IsBigPlan(plan)) continue;
+                    if (!IsBigPlan(plan))
+                    {
+                        // v8 — 단독주택의 긴 보행로(40m까지)는 자기 칸 밖을 지난다. 그 띠를 채움 · 주차장 판 · 진입로가 못 쓰게 비워 둔다(문 자리가 옆으로 벗어나는 만큼 넓게).
+                        if (version >= 8 && BuildingAccess.IsDetachedHouse(plan.Type) && ModelAccessOk(plan.Footprint, plan.Facing, plan.Type, self, out float edge, osm: true))
+                        {
+                            Vector2 f = plan.Facing;
+                            int depth = plan.Facing.x != 0 ? plan.Footprint.width : plan.Footprint.height;
+                            ReserveStrip(plan.Footprint.center + f * (depth * .5f), f, config.CityWalkwayWidthMeters * .5f + .5f + BuildingAccess.MaxDoorOffsetMeters(plan.Type), edge, self);
+                        }
+                        continue;
+                    }
                     var (pieces, walls) = ShapeOf(plan);
                     foreach (AccessDoor door in BuildingAccess.PlaceDoors(plan, pieces, walls, accessField, config, q => AccessBlocked(q, self)))
                         ReserveStrip(door.Center, door.Normal, BuildingAccess.WalkwayWidthMeters(door.Shutter, config) * .5f + .5f, door.WalkwayMeters, self);

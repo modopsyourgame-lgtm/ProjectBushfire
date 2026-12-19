@@ -426,10 +426,19 @@ MonoBehaviour:
   extrudeApronWidthMeters: 4
   extrudeLongWallMeters: 40
   extrudeDoorSpacingMeters: 30
+  modelDecalWindowWidthMeters: 1.2
+  modelDecalWindowHeightMeters: 1.3
+  modelDecalWindowSillMeters: 1
+  modelDecalWindowSpacingMeters: 3
+  modelDecalWindowEdgeMeters: 0.8
+  modelDecalParapetMeters: 0.4
+  modelDecalParapetThicknessMeters: 0.2
   parkingRampWidthMeters: 7
   cityWalkwayWidthMeters: 3.5
   citySidewalkWidthMeters: 3
   parkingRampMaxMeters: 60
+  parkingRampRetryClearMeters: 10
+  cityHouseWalkwayMaxMeters: 40
   parkingRampFilletMeters: 3
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5
@@ -452,6 +461,14 @@ MonoBehaviour:
   parkingBarrierRoomMeters: 1.6
   parkingStopLineMeters: 0.35
   parkingTowerGapInsetMeters: 0.35
+  parkingTowerDeckDepthMeters: 6
+  parkingTowerParapetThicknessMeters: 0.2
+  parkingTowerCarFraction: 0.6
+  parkingTowerSignMeters: 3
+  parkingTowerLampCount: 4
+  parkingTowerLampHeightMeters: 5
+  parkingTowerRampRunPerRise: 5
+  parkingTowerRampOutsetMeters: 0.25
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3
   vehicleCornerRadiusCells: 0.45
