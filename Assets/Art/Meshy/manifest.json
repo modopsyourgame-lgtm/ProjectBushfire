@@ -2,6 +2,8 @@
  {
   "id": "house_1storey",
   "real_size": "폭 14m, 높이 5m",
+  "doorSide": "front",
+  "doorOffset": 0.0,
   "tris_game": 55600,
   "tris_original": 3706720,
   "meshy_preview_task": "01a27393-1379-7370-a689-aafc2a09a760",
@@ -11,6 +13,8 @@
  {
   "id": "wooden_house",
   "real_size": "폭 12m, 높이 6m",
+  "doorSide": "front",
+  "doorOffset": 0.06,
   "tris_game": 72722,
   "tris_original": 4848264,
   "meshy_preview_task": "01a27393-1175-7393-b9e8-a8609ae2242f",
@@ -20,6 +24,8 @@
  {
   "id": "house_2storey",
   "real_size": "폭 13m, 높이 8m",
+  "doorSide": "front",
+  "doorOffset": 0.49,
   "tris_game": 28122,
   "tris_original": 1874872,
   "meshy_preview_task": "01a2738f-b521-7165-975a-20ce0a942318",
@@ -29,6 +35,8 @@
  {
   "id": "townhouse_row",
   "real_size": "폭 20m, 높이 8m",
+  "doorSide": "front",
+  "doorOffset": 1.6,
   "tris_game": 28122,
   "tris_original": 1874902,
   "meshy_preview_task": "01a27393-12be-777e-9e59-c26e9a524a1c",
@@ -38,6 +46,9 @@
  {
   "id": "villa_4f",
   "real_size": "폭 12m, 높이 14m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "문 없음(필로티)",
   "tris_game": 37192,
   "tris_original": 2479558,
   "meshy_preview_task": "01a27393-11f2-7670-8c1f-dd108a924823",
@@ -47,6 +58,8 @@
  {
   "id": "shop_lowrise",
   "real_size": "폭 16m, 높이 8m",
+  "doorSide": "front",
+  "doorOffset": 6.2,
   "tris_game": 36254,
   "tris_original": 2416988,
   "meshy_preview_task": "01a27393-132a-7028-9d7e-7597a31a06be",
@@ -56,6 +69,8 @@
  {
   "id": "shop_midrise",
   "real_size": "폭 20m, 높이 14m",
+  "doorSide": "front",
+  "doorOffset": 0.0,
   "tris_game": 49988,
   "tris_original": 3332550,
   "meshy_preview_task": "01a27394-d017-71a9-b765-2989a4d36545",
@@ -65,6 +80,9 @@
  {
   "id": "office_10f",
   "real_size": "폭 25m, 높이 40m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "문 없음",
   "tris_game": 35416,
   "tris_original": 2361108,
   "meshy_preview_task": "01a27394-d07b-7422-9070-bc58ed359dda",
@@ -74,6 +92,9 @@
  {
   "id": "apartment_slab_20f",
   "real_size": "폭 40m, 높이 60m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "문 없음",
   "tris_game": 31472,
   "tris_original": 2098190,
   "meshy_preview_task": "01a27395-1f2b-7731-9b35-5833f8c9215c",
@@ -83,6 +104,9 @@
  {
   "id": "midrise_15f",
   "real_size": "폭 22m, 높이 50m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "문 없음",
   "tris_game": 24878,
   "tris_original": 1658626,
   "meshy_preview_task": "01a27395-2099-71dd-8844-940d01c15bff",
@@ -92,6 +116,9 @@
  {
   "id": "skyscraper_glass",
   "real_size": "폭 30m, 높이 160m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "문 없음",
   "tris_game": 23978,
   "tris_original": 1598570,
   "meshy_preview_task": "01a27395-6fff-719f-9dbf-76146660c24d",
@@ -101,6 +128,8 @@
  {
   "id": "skyscraper_mixed",
   "real_size": "폭 35m, 높이 120m",
+  "doorSide": "front",
+  "doorOffset": 3.4,
   "tris_game": 34916,
   "tris_original": 2328090,
   "meshy_preview_task": "01a27396-8080-75d6-bfa2-39d30ac6e214",
@@ -110,6 +139,8 @@
  {
   "id": "warehouse",
   "real_size": "폭 40m, 높이 9m",
+  "doorSide": "front",
+  "doorOffset": 15.8,
   "tris_game": 30536,
   "tris_original": 2035768,
   "meshy_preview_task": "01a27396-d7bd-76f0-8e41-d0cec1b30192",
@@ -119,6 +150,8 @@
  {
   "id": "factory",
   "real_size": "폭 40m, 높이 12m(굴뚝 30m)",
+  "doorSide": "back",
+  "doorOffset": 2.6,
   "tris_game": 79958,
   "tris_original": 5330764,
   "meshy_preview_task": "01a27396-db02-756b-a254-95eeabff57c5",
@@ -128,6 +161,8 @@
  {
   "id": "station_hq",
   "real_size": "폭 35m, 높이 10m(훈련탑 18m)",
+  "doorSide": "front",
+  "doorOffset": -13.2,
   "tris_game": 27360,
   "tris_original": 1824080,
   "meshy_preview_task": "01a27396-dc2d-77db-8274-6ee00e8c0a51",
@@ -137,6 +172,8 @@
  {
   "id": "station_garage",
   "real_size": "폭 18m, 높이 7m",
+  "doorSide": "front",
+  "doorOffset": 2.7,
   "tris_game": 36540,
   "tris_original": 2436032,
   "meshy_preview_task": "01a27396-dbb1-73da-8773-335b120ae540",
@@ -146,6 +183,8 @@
  {
   "id": "helibase",
   "real_size": "폭 30m(헬기장 포함), 높이 6m",
+  "doorSide": "front",
+  "doorOffset": 7.3,
   "tris_game": 16768,
   "tris_original": 1117928,
   "meshy_preview_task": "01a27398-2f24-701b-9ae0-e08288131358",
@@ -155,6 +194,8 @@
  {
   "id": "hangar",
   "real_size": "폭 40m, 높이 14m",
+  "doorSide": "front",
+  "doorOffset": -14.35,
   "tris_game": 79446,
   "tris_original": 5296420,
   "meshy_preview_task": "01a27398-8e59-76ed-924a-09a669510211",
@@ -164,6 +205,9 @@
  {
   "id": "fire_engine",
   "real_size": "길이 9m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 33496,
   "tris_original": 2233254,
   "meshy_preview_task": "01a27398-9756-7227-af4e-4f529727383b",
@@ -173,6 +217,9 @@
  {
   "id": "ladder_truck",
   "real_size": "길이 11m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 58818,
   "tris_original": 3921270,
   "meshy_preview_task": "01a27398-9796-75f3-98b5-8b50371a796c",
@@ -182,6 +229,9 @@
  {
   "id": "bulldozer",
   "real_size": "길이 6m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 77628,
   "tris_original": 5175668,
   "meshy_preview_task": "01a27399-7e29-774a-8ecf-d0a070bc3be2",
@@ -191,6 +241,9 @@
  {
   "id": "firefighting_helicopter",
   "real_size": "길이 17m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 8446,
   "tris_original": 563108,
   "meshy_preview_task": "01a27399-dbe1-75ee-a3ec-846ddefcfa37",
@@ -200,6 +253,9 @@
  {
   "id": "seat_plane",
   "real_size": "날개 폭 18m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 11354,
   "tris_original": 757022,
   "meshy_preview_task": "01a2739a-47eb-7646-9c61-d1220a45ae7b",
@@ -209,6 +265,9 @@
  {
   "id": "large_air_tanker",
   "real_size": "날개 폭 60m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 8858,
   "tris_original": 591322,
   "meshy_preview_task": "01a2739a-e9e4-716f-bee9-9ada89ac26a3",
@@ -218,6 +277,9 @@
  {
   "id": "scooper_plane",
   "real_size": "날개 폭 28m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 9364,
   "tris_original": 624322,
   "meshy_preview_task": "01a2739b-3090-723c-97a7-deba55f66ba1",
@@ -227,6 +289,9 @@
  {
   "id": "car_sedan",
   "real_size": "길이 4.7m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 23152,
   "tris_original": 1543472,
   "meshy_preview_task": "01a2739b-3ac7-760f-84db-73de341cd4dd",
@@ -236,6 +301,9 @@
  {
   "id": "city_bus",
   "real_size": "길이 12m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 16606,
   "tris_original": 1107094,
   "meshy_preview_task": "01a2739b-a85d-727c-8fef-8920d421fdd6",
@@ -245,6 +313,9 @@
  {
   "id": "fire_hydrant",
   "real_size": "높이 0.8m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 20498,
   "tris_original": 1366594,
   "meshy_preview_task": "01a2739c-2160-77be-b4a1-c37741cd5b33",
@@ -254,6 +325,9 @@
  {
   "id": "street_tree",
   "real_size": "높이 8m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 264708,
   "tris_original": 7975812,
   "meshy_preview_task": "01a2739c-47a2-74b7-a0d7-03852e7607e0",
@@ -263,6 +337,9 @@
  {
   "id": "eucalyptus_tree",
   "real_size": "높이 20m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
   "tris_game": 72714,
   "tris_original": 5618656,
   "meshy_preview_task": "01a2739c-9012-7759-875c-ace2aadb0925",
