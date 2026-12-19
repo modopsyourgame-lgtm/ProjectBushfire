@@ -251,6 +251,10 @@ namespace Bushfire.Sim
         [SerializeField] private float cityWalkwayWidthMeters = 3.5f;
         [Tooltip("보도 띠 폭(m · 생성기 v8 · 연석 바깥에서 · 사람 지시 3 — 「차도 양옆에는 정해진 폭의 보도만」). 길 가운데에서 10m(칸 가장자리)를 넘지는 않는다 — 간선(차도 16m)은 1.7m로 남는다")]
         [SerializeField] private float citySidewalkWidthMeters = 3f;
+        [Tooltip("주차장 진입로 가장 긴 길이(m · 생성기 v8 · 통로 끝 → 차도 곧게 · 임시 60 — 블록 안쪽 주차장은 옛 service 길 자리로 길게 나온다)")]
+        [SerializeField] private float parkingRampMaxMeters = 60f;
+        [Tooltip("주차장 진입로 양옆 모서리 둥글림 반지름(m · 생성기 v8 · 사람 지시 3 — 도로 → 진입로가 부드럽게)")]
+        [SerializeField] private float parkingRampFilletMeters = 3f;
         [Tooltip("주차장 진입로 — 휘어진 구간 · 교차로에서 이 거리(m) 안에는 안 둔다(사람 지시 15)")]
         [SerializeField] private float parkingRampClearMeters = 15f;
         [Tooltip("주차장 진입로 — 도로와 이루는 각 90 ± 이 값(도 · 사람 지시 5). 곧은 구간 판정(가운데선 방향이 이만큼 안에서만 돈다)도 같은 값")]
@@ -271,24 +275,26 @@ namespace Bushfire.Sim
         [SerializeField] private float parkingTowerCoreRiseMeters = 3f;
         [Tooltip("주차 타워 1층 차 입구 높이(m · 사람 지시 2.4 · 폭은 진입로 폭)")]
         [SerializeField] private float parkingTowerOpeningHeightMeters = 2.4f;
-        [Tooltip("차단봉 기둥 높이(m · 사람 지시 1)")]
-        [SerializeField] private float parkingBarrierPostHeightMeters = 1f;
+        [Tooltip("차단봉 기둥 높이(m · 사람 지시 1.2 — 2026-12-19 3차 · 처음 1m는 「보이긴 하지만 작아서 눈에 잘 안 띈다」)")]
+        [SerializeField] private float parkingBarrierPostHeightMeters = 1.2f;
         [Tooltip("차단봉 기둥 폭(m · 사람 지시 0.4)")]
         [SerializeField] private float parkingBarrierPostWidthMeters = 0.4f;
-        [Tooltip("차단봉 봉 두께(m · 사람 지시 0.1 · 길이 = 진입로 폭 − 0.5m · 높이 = 기둥 높이)")]
-        [SerializeField] private float parkingBarrierBoomThicknessMeters = 0.1f;
+        [Tooltip("차단봉 봉 두께(m · 사람 지시 0.15 — 2026-12-19 3차 · 처음 0.1 · 길이 = 진입로 폭 − 0.5m · 높이 = 기둥 높이)")]
+        [SerializeField] private float parkingBarrierBoomThicknessMeters = 0.15f;
         [Tooltip("차단봉 빨강 · 흰색 줄무늬 간격(m · 사람 지시 0.5)")]
         [SerializeField] private float parkingBarrierStripeMeters = 0.5f;
-        [Tooltip("주차장 표지판(파란 사각 · 흰 P) 한 변(m · 사람 지시 0.6)")]
-        [SerializeField] private float parkingSignSizeMeters = 0.6f;
-        [Tooltip("주차장 표지판 기둥 높이(m · 사람 지시 2.2 · 판 위 끝)")]
-        [SerializeField] private float parkingSignPoleMeters = 2.2f;
+        [Tooltip("주차장 표지판(파란 사각 · 앞뒤 양면 흰 P) 한 변(m · 사람 지시 1.2 — 2026-12-19 3차 · 처음 0.6)")]
+        [SerializeField] private float parkingSignSizeMeters = 1.2f;
+        [Tooltip("주차장 표지판 기둥 높이(m · 사람 지시 3 — 2026-12-19 3차 · 처음 2.2 · 판 위 끝)")]
+        [SerializeField] private float parkingSignPoleMeters = 3f;
         [Tooltip("차단봉 기둥을 주차장 경계(진입로 가운데 선이 판을 나가는 자리)에서 안쪽으로 들이는 거리 · 보도 시작에서 떼는 최소 거리(m · 임시 2026-12-19)")]
         [SerializeField] private float parkingBarrierInsetMeters = 0.6f;
         [Tooltip("표지판 기둥을 진입로 가장자리에서 바깥으로 떼는 거리(m · 임시 2026-12-19)")]
         [SerializeField] private float parkingSignGapMeters = 0.45f;
         [Tooltip("주차 타워 차 입구에서 보도까지 이만큼(m) 넘게 떨어진 벽에만 입구를 낸다 — 사이에 차단봉 · 표지판(임시 2026-12-19)")]
         [SerializeField] private float parkingBarrierRoomMeters = 1.6f;
+        [Tooltip("차단봉 앞(도로 쪽) 진입로 바닥의 흰 정지선 두께(m · 사람 지시 0.3~0.4 — 2026-12-19 3차 · 가운데 값 · 진입로 폭 전체를 가로지른다)")]
+        [SerializeField] private float parkingStopLineMeters = 0.35f;
         [Tooltip("주차 타워 층 사이 트인 틈의 어두운 면을 바깥 벽에서 안으로 들이는 깊이(m · 임시 2026-12-19)")]
         [SerializeField] private float parkingTowerGapInsetMeters = 0.35f;
 
@@ -329,6 +335,8 @@ namespace Bushfire.Sim
         public float ParkingRampWidthMeters => Mathf.Clamp(parkingRampWidthMeters, 0.5f, 8f);
         public float CityWalkwayWidthMeters => Mathf.Clamp(cityWalkwayWidthMeters, 1f, 8f);
         public float CitySidewalkWidthMeters => Mathf.Clamp(citySidewalkWidthMeters, 1f, 6f);
+        public float ParkingRampMaxMeters => Mathf.Clamp(parkingRampMaxMeters, 10f, 120f);
+        public float ParkingRampFilletMeters => Mathf.Clamp(parkingRampFilletMeters, 0f, 6f);
         public float ParkingRampClearMeters => Mathf.Clamp(parkingRampClearMeters, 0f, 60f);
         public float ParkingRampAngleDegrees => Mathf.Clamp(parkingRampAngleDegrees, .5f, 30f);
         public float ParkingTowerMinAreaSquareMeters => Mathf.Max(0f, parkingTowerMinAreaSquareMeters);
@@ -348,6 +356,7 @@ namespace Bushfire.Sim
         public float ParkingBarrierInsetMeters => Mathf.Clamp(parkingBarrierInsetMeters, .2f, 3f);
         public float ParkingSignGapMeters => Mathf.Clamp(parkingSignGapMeters, .1f, 2f);
         public float ParkingBarrierRoomMeters => Mathf.Clamp(parkingBarrierRoomMeters, .5f, 5f);
+        public float ParkingStopLineMeters => Mathf.Clamp(parkingStopLineMeters, .1f, 1f);
         public float ParkingTowerGapInsetMeters => Mathf.Clamp(parkingTowerGapInsetMeters, .05f, 2f);
 
         public float CityV2DowntownRadiusCells => Mathf.Max(6f, cityV2DowntownRadiusCells);

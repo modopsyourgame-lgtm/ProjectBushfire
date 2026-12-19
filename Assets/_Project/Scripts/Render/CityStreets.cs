@@ -30,6 +30,8 @@ namespace Bushfire.Render
         public const float CurbMeters = RoadGeometry.CurbMeters, CurbHeight = .18f, AsphaltLift = .12f, MarkLift = .16f;
         /// <summary>생성기 v7 보행로 높이(m · 땅 위 · 보도 0.16 바로 아래 — 보도 끝에서 보도가 덮는다) = 돌출 건물 문 바닥 높이(2026-12-19 2차).</summary>
         public const float WalkwayLift = .14f;
+        /// <summary>진입로가 보도 띠를 건너는 자리(보도 색 낮춘 경사)를 차도 아스팔트 위로 띄우는 높이(m · 겹침 방지).</summary>
+        public const float ApronLift = .01f;
         /// <summary>도시 나무(가로수 · 공원 · 뒷마당 · 지형 좌표 m) — 입구 감사가 「문 앞 3m 가림」을 잰다.</summary>
         public IEnumerable<Vector3> TreePositions
         {
@@ -47,7 +49,7 @@ namespace Bushfire.Render
         private const float DashOn = 3f, DashOff = 5f, LineWidth = .15f;
         private const float DeckThickness = 1.2f, RailHeight = 1.1f, PierEveryCells = 1.5f;
 
-        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Count }
+        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Count }
 
         private readonly Mesh[] meshes = new Mesh[(int)Part.Count];
         private readonly Material[] materials = new Material[(int)Part.Count];
@@ -270,7 +272,23 @@ namespace Bushfire.Render
             CityEntrances.EnsureRamps(grid, config);
             curbCuts.Clear();
             CrosswalkAreas.Clear();
-            foreach (ParkingRamp r in CityEntrances.AllRamps(city)) curbCuts.Add(new CurbCut(r, cell));
+            streetRamps = city.SidewalkMeters > 0f;
+            rampFillet = streetRamps ? config.ParkingRampFilletMeters : 0f;
+            rampBoxes.Clear();
+            rampBoxesInCell.Clear();
+            foreach (ParkingRamp r in CityEntrances.AllRamps(city))
+            {
+                curbCuts.Add(new CurbCut(r, cell, rampFillet));   // v8은 둥근 모서리만큼 넓은 입에서 흰 가장자리선을 끊는다
+                if (!streetRamps) continue;
+                var box = new RampBox(r, cell, rampFillet);
+                for (int y = Mathf.Max(0, Mathf.FloorToInt(box.Min.y)); y <= Mathf.Min(grid.Height - 1, Mathf.FloorToInt(box.Max.y)); y++)
+                    for (int x = Mathf.Max(0, Mathf.FloorToInt(box.Min.x)); x <= Mathf.Min(grid.Width - 1, Mathf.FloorToInt(box.Max.x)); x++)
+                    {
+                        if (!rampBoxesInCell.TryGetValue(y * grid.Width + x, out List<int> list)) rampBoxesInCell[y * grid.Width + x] = list = new List<int>();
+                        list.Add(rampBoxes.Count);
+                    }
+                rampBoxes.Add(box);
+            }
             field = new RoadField(paths, cell, grid.Width, grid.Height, city.SidewalkMeters);
             signalCells.Clear();
             foreach (Intersection i in city.Intersections)
@@ -290,7 +308,7 @@ namespace Bushfire.Render
             else BuildDriveways(city, surface, cell, parts, junction);
             BuildProps(grid, city, surface, cell, junction);
 
-            string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole" };
+            string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole", "Driveway", "Apron" };
             Vertices = 0;
             for (int i = 0; i < parts.Length; i++)
             {
@@ -305,6 +323,9 @@ namespace Bushfire.Render
             materials[(int)Part.Concrete] = Lit("Bridge", palette.CityBridgeColor);
             materials[(int)Part.Railing] = Lit("Railing", palette.CityRailingColor);
             materials[(int)Part.Pole] = Lit("Signal Pole", palette.CitySignalPoleColor);
+            // 주차장 진입로(v8) — 몸통은 주차장 판과 같은 색(판과 이음매가 안 보이게), 보도 띠를 건너는 자리는 보도 색 낮춘 경사.
+            materials[(int)Part.Driveway] = Lit("Driveway", palette.CityGroundParkingColor);
+            materials[(int)Part.Apron] = Lit("Driveway Apron", palette.CitySidewalkColor);
             lampOff = Lit("Lamp Off", palette.CitySignalOffColor);
             lampRed = Lit("Lamp Red", palette.CitySignalRedColor, true);
             lampYellow = Lit("Lamp Yellow", palette.CitySignalYellowColor, true);
@@ -535,7 +556,50 @@ namespace Bushfire.Render
         private const int SquaresPerCell = 10;          // 칸 20m → 2m 격자
         private const float FlatEpsilon = .02f;          // m — 거리가 이만큼 같으면 한 조각으로 잇는다
 
-        private struct Corner { public Vector2 G; public float D, O; }
+        /// <summary>G 격자 좌표 · D 아스팔트까지 거리(차도 ∪ 진입로 · 둥근 합집합) · O 보도 바깥 끝까지 거리 · A 차도만의 아스팔트 거리(진입로가 없는 칸은 D와 같다).</summary>
+        private struct Corner { public Vector2 G; public float D, O, A; }
+
+        /// <summary>
+        /// 진입로 한 줄의 상자(생성기 v8 · 2026-12-19 3차) — 통로 끝(또는 타워 입구)에서 차도 아스팔트 안 1m까지 · 폭 7m. 도로 면이 이 상자를 차도 거리장에 <b>둥근 합집합</b>
+        /// (<see cref="RoundUnion"/> · 반지름 = <c>parkingRampFilletMeters</c> 3m)으로 더해 아스팔트 · 연석 · 보도를 한 번에 자른다 — 그래서
+        ///   · 도로 → 진입로 모서리가 반지름 3m로 둥글고 연석이 그 둥근 선을 따라 돌며
+        ///   · 보도 띠는 진입로가 지나는 자리에서 직각으로 끊기고(그 자리 = 보도 색 낮춘 경사)
+        ///   · 진입로 밑에 보도 · 연석 조각이 남거나 아스팔트가 보도 밑으로 삐져나올 수가 없다(한 점은 한 종류로만 분류된다).
+        /// 옛 판(v7 이하)은 주차장 그리기가 따로 판을 깔고 여기서 사각형으로 보도 · 연석을 뺐다(<see cref="CurbCut"/>) — 사람 확인에서 조각이 남았다.
+        /// </summary>
+        private readonly struct RampBox
+        {
+            public readonly Vector2 Start, Direction, Lateral;   // m
+            public readonly float Length, Half;
+            public readonly Vector2 Min, Max;                    // 격자 경계 상자(둥글림 여유 포함)
+            public RampBox(ParkingRamp r, float cell, float fillet)
+            {
+                Start = r.LegStart * cell; Direction = r.Direction; Lateral = r.Lateral;
+                Length = Vector2.Dot(r.RoadPoint * cell - Start, Direction) + 1f;
+                Half = r.WidthMeters * .5f;
+                Vector2 a = Start, b = Start + Direction * Length, l = Lateral * Half, pad = Vector2.one * (fillet + CurbMeters + 1f);
+                Min = (Vector2.Min(Vector2.Min(a - l, a + l), Vector2.Min(b - l, b + l)) - pad) / cell;
+                Max = (Vector2.Max(Vector2.Max(a - l, a + l), Vector2.Max(b - l, b + l)) + pad) / cell;
+            }
+            /// <summary>점(m)에서 상자까지 부호 거리(안이 음수).</summary>
+            public float Distance(Vector2 p)
+            {
+                Vector2 rel = p - Start;
+                float u = Vector2.Dot(rel, Direction), dx = Mathf.Max(-u, u - Length), dy = Mathf.Abs(Vector2.Dot(rel, Lateral)) - Half;
+                if (dx <= 0f && dy <= 0f) return Mathf.Max(dx, dy);
+                return new Vector2(Mathf.Max(dx, 0f), Mathf.Max(dy, 0f)).magnitude;
+            }
+        }
+
+        /// <summary>둥근 합집합 — 두 모양이 만나는 오목한 모서리를 반지름 r의 원호로 메운다(다른 곳의 거리는 그대로). r = 0이면 그냥 합집합.</summary>
+        private static float RoundUnion(float a, float b, float r) =>
+            Mathf.Max(r, Mathf.Min(a, b)) - new Vector2(Mathf.Max(r - a, 0f), Mathf.Max(r - b, 0f)).magnitude;
+
+        private readonly List<RampBox> rampBoxes = new();
+        private readonly Dictionary<int, List<int>> rampBoxesInCell = new();
+        /// <summary>진입로 바닥을 도로 면이 까나(생성기 v8) — 참이면 사각형 빼기(<see cref="CurbCut"/>)는 흰 가장자리선 끊기에만 쓴다.</summary>
+        private bool streetRamps;
+        private float rampFillet;
 
         private readonly Corner[] polyIn = new Corner[12], polyOut = new Corner[12];
 
@@ -547,9 +611,9 @@ namespace Bushfire.Render
             public readonly Vector2 Min, Max;   // 격자 경계 상자(빠른 거름 · 흰 가장자리선 구간까지)
             /// <summary>흰 가장자리선을 끊는 길 방향 끝(m) — 차도 가장자리 + 1m(가장자리선은 아스팔트 가장자리 0.45m 안쪽).</summary>
             public readonly float MouthTo;
-            public CurbCut(ParkingRamp r, float cell)
+            public CurbCut(ParkingRamp r, float cell, float widen = 0f)
             {
-                Origin = r.LegStart; Direction = r.Direction; Lateral = r.Lateral; From = r.CutFrom; To = r.CutTo; HalfWidth = r.WidthMeters * .5f;
+                Origin = r.LegStart; Direction = r.Direction; Lateral = r.Lateral; From = r.CutFrom; To = r.CutTo; HalfWidth = r.WidthMeters * .5f + widen;
                 MouthTo = To + 1f;
                 Vector2 a = Origin + Direction * (From / cell), b = Origin + Direction * (MouthTo / cell), l = Lateral * (HalfWidth / cell);
                 Min = Vector2.Min(Vector2.Min(a - l, a + l), Vector2.Min(b - l, b + l));
@@ -595,6 +659,7 @@ namespace Bushfire.Render
             CityLayout city = grid.City;
             var d = new float[(n + 1) * (n + 1)];
             var o = new float[(n + 1) * (n + 1)];
+            var r = new float[(n + 1) * (n + 1)];   // 차도만의 아스팔트 거리(진입로 없는 칸은 d와 같다)
             var full = new byte[n * n];   // 1 = 온통 아스팔트 · 2 = 온통 보도
             var used = new bool[n * n];
             float curb = CurbMeters;
@@ -603,7 +668,8 @@ namespace Bushfire.Render
                 {
                     // 광장(v8) — 외곽선 안을 보도 면에 더한다(보도 바깥 끝 거리 o와 광장 부호 거리의 작은 쪽 · 같은 2m 격자로 잘려 보도와 이음매 없이 붙는다).
                     bool plaza = city.Plazas.Count > 0 && city.NearPlaza(cx, cy);
-                    if (!field.NearCell(cx, cy) && !plaza) continue;
+                    rampBoxesInCell.TryGetValue(cy * grid.Width + cx, out List<int> boxes);
+                    if (!field.NearCell(cx, cy) && !plaza && boxes == null) continue;
                     bool any = false;
                     for (int j = 0; j <= n; j++)
                         for (int i = 0; i <= n; i++)
@@ -612,6 +678,12 @@ namespace Bushfire.Render
                             field.Sample(new Vector2(cx + Mathf.Min(i / (float)n, .9999f), cy + Mathf.Min(j / (float)n, .9999f)),
                                 out float a, out float b);
                             if (plaza) b = Mathf.Min(b, city.PlazaDistance(new Vector2(cx + i / (float)n, cy + j / (float)n), cell));
+                            r[j * (n + 1) + i] = a;
+                            if (boxes != null)
+                            {
+                                Vector2 pm = new Vector2(cx + i / (float)n, cy + j / (float)n) * cell;
+                                foreach (int k in boxes) a = RoundUnion(a, rampBoxes[k].Distance(pm), rampFillet);
+                            }
                             d[j * (n + 1) + i] = a;
                             o[j * (n + 1) + i] = b;
                             any |= a <= curb || b <= 0f;
@@ -622,10 +694,13 @@ namespace Bushfire.Render
                         for (int i = 0; i < n; i++)
                         {
                             int a = j * (n + 1) + i, b = a + 1, c = a + n + 1, e = c + 1;
-                            bool asphalt = d[a] <= 0f && d[b] <= 0f && d[c] <= 0f && d[e] <= 0f;
+                            // 온통 아스팔트 = 차도 안, 또는 진입로 몸통이 보도 띠 밖을 지나는 칸(보도 띠 안의 진입로는 보도 색 경사라 아래 Cut이 가른다).
+                            bool asphalt = r[a] <= 0f && r[b] <= 0f && r[c] <= 0f && r[e] <= 0f;
+                            bool drive = !asphalt && boxes != null && d[a] <= 0f && d[b] <= 0f && d[c] <= 0f && d[e] <= 0f && o[a] > 0f && o[b] > 0f && o[c] > 0f && o[e] > 0f &&
+                                         r[a] > 0f && r[b] > 0f && r[c] > 0f && r[e] > 0f;
                             bool walk = d[a] > curb && d[b] > curb && d[c] > curb && d[e] > curb && o[a] <= 0f && o[b] <= 0f && o[c] <= 0f && o[e] <= 0f;
-                            if (walk && curbCuts.Count > 0 && TouchesAnyCut(new Vector2(cx + i / (float)n, cy + j / (float)n), new Vector2(cx + (i + 1) / (float)n, cy + (j + 1) / (float)n))) walk = false;   // 진입로 자리 보도는 잘라 낸다
-                            full[j * n + i] = asphalt ? (byte)1 : walk ? (byte)2 : (byte)0;
+                            if (walk && !streetRamps && curbCuts.Count > 0 && TouchesAnyCut(new Vector2(cx + i / (float)n, cy + j / (float)n), new Vector2(cx + (i + 1) / (float)n, cy + (j + 1) / (float)n))) walk = false;   // 진입로 자리 보도는 잘라 낸다
+                            full[j * n + i] = asphalt ? (byte)1 : drive ? (byte)3 : walk ? (byte)2 : (byte)0;
                             used[j * n + i] = false;
                         }
                     Vector2 G(int i, int j) => new(cx + i / (float)n, cy + j / (float)n);
@@ -647,8 +722,8 @@ namespace Bushfire.Render
                             }
                             for (int y = j; y < j1; y++)
                                 for (int x = i; x < i1; x++) used[y * n + x] = true;
-                            Flat(parts[(int)(kind == 1 ? Part.Asphalt : Part.Sidewalk)], G(i, j), G(i1, j1),
-                                kind == 1 ? AsphaltLift : CurbHeight - .02f, cell, height);
+                            Flat(parts[(int)(kind == 1 ? Part.Asphalt : kind == 3 ? Part.Driveway : Part.Sidewalk)], G(i, j), G(i1, j1),
+                                kind == 2 ? CurbHeight - .02f : AsphaltLift, cell, height);
                         }
                     // 경계 칸 — 거리가 한 방향으로 같으면(곧은 길) 길게 묶어 한 번에 자른다.
                     for (int j = 0; j < n; j++)
@@ -659,20 +734,20 @@ namespace Bushfire.Render
                             if (!(d[a] <= curb || d[b] <= curb || d[c] <= curb || d[e] <= curb ||
                                   o[a] <= 0f || o[b] <= 0f || o[c] <= 0f || o[e] <= 0f)) continue;
                             int i1 = i + 1, j1 = j + 1;
-                            if (Same(d, o, a, b) && Same(d, o, c, e))
+                            if (boxes == null && Same(d, o, a, b) && Same(d, o, c, e))
                                 while (i1 < n && OneTriangle(i, j, i1 + 1, j1) && full[j * n + i1] == 0 && !used[j * n + i1] &&
                                        Same(d, o, a, j * (n + 1) + i1 + 1) && Same(d, o, c, (j + 1) * (n + 1) + i1 + 1)) i1++;
-                            if (i1 == i + 1 && Same(d, o, a, c) && Same(d, o, b, e))
+                            if (boxes == null && i1 == i + 1 && Same(d, o, a, c) && Same(d, o, b, e))
                                 while (j1 < n && OneTriangle(i, j, i1, j1 + 1) && full[j1 * n + i] == 0 && !used[j1 * n + i] &&
                                        Same(d, o, a, (j1 + 1) * (n + 1) + i) && Same(d, o, b, (j1 + 1) * (n + 1) + i + 1)) j1++;
                             for (int y = j; y < j1; y++)
                                 for (int x = i; x < i1; x++) used[y * n + x] = true;
-                            var c00 = new Corner { G = G(i, j), D = d[a], O = o[a] };
-                            var c10 = new Corner { G = G(i1, j), D = d[j * (n + 1) + i1], O = o[j * (n + 1) + i1] };
-                            var c01 = new Corner { G = G(i, j1), D = d[j1 * (n + 1) + i], O = o[j1 * (n + 1) + i] };
-                            var c11 = new Corner { G = G(i1, j1), D = d[j1 * (n + 1) + i1], O = o[j1 * (n + 1) + i1] };
-                            Cut(c00, c01, c11, cell, parts, height);
-                            Cut(c00, c11, c10, cell, parts, height);
+                            var c00 = new Corner { G = G(i, j), D = d[a], O = o[a], A = r[a] };
+                            var c10 = new Corner { G = G(i1, j), D = d[j * (n + 1) + i1], O = o[j * (n + 1) + i1], A = r[j * (n + 1) + i1] };
+                            var c01 = new Corner { G = G(i, j1), D = d[j1 * (n + 1) + i], O = o[j1 * (n + 1) + i], A = r[j1 * (n + 1) + i] };
+                            var c11 = new Corner { G = G(i1, j1), D = d[j1 * (n + 1) + i1], O = o[j1 * (n + 1) + i1], A = r[j1 * (n + 1) + i1] };
+                            Cut(c00, c01, c11, cell, parts, height, boxes != null);
+                            Cut(c00, c11, c10, cell, parts, height, boxes != null);
                         }
                 }
         }
@@ -687,17 +762,32 @@ namespace Bushfire.Render
         }
 
         /// <summary>삼각형 하나를 아스팔트 · 연석 · 보도로 자른다(값은 삼각형 안에서 1차라 경계가 정확하다).</summary>
-        private void Cut(in Corner a, in Corner b, in Corner c, float cell, Builder[] parts, System.Func<Vector2, float> height)
+        private void Cut(in Corner a, in Corner b, in Corner c, float cell, Builder[] parts, System.Func<Vector2, float> height, bool ramp = false)
         {
             polyIn[0] = a; polyIn[1] = b; polyIn[2] = c;
-            int count = Keep(polyIn, 3, polyOut, v => v.D);
+            int count = Keep(polyIn, 3, polyOut, v => v.A);               // 차도
             Emit(parts[(int)Part.Asphalt], polyOut, count, AsphaltLift, cell, height);
+            if (ramp)
+            {
+                // 진입로 몸통 — 보도 띠 밖(주차장 쪽)은 아스팔트.
+                polyIn[0] = a; polyIn[1] = b; polyIn[2] = c;
+                count = Keep(polyIn, 3, polyOut, v => v.D);
+                count = Keep(polyOut, count, polyIn, v => -v.O);
+                count = Keep(polyIn, count, polyOut, v => -v.A);
+                Emit(parts[(int)Part.Driveway], polyOut, count, AsphaltLift, cell, height);
+                // 보도 띠를 건너는 자리(둥근 모서리 포함) — 보도 색 낮춘 경사(연석 없이 차도 높이로 내려온 보도).
+                polyIn[0] = a; polyIn[1] = b; polyIn[2] = c;
+                count = Keep(polyIn, 3, polyOut, v => v.D);
+                count = Keep(polyOut, count, polyIn, v => -v.A);
+                count = Keep(polyIn, count, polyOut, v => v.O);
+                Emit(parts[(int)Part.Apron], polyOut, count, AsphaltLift + ApronLift, cell, height);
+            }
 
             polyIn[0] = a; polyIn[1] = b; polyIn[2] = c;
             count = Keep(polyIn, 3, polyOut, v => -v.D);                  // d ≥ 0
             count = Keep(polyOut, count, polyIn, v => v.D - CurbMeters);  // d ≤ 0.3
             count = Keep(polyIn, count, polyOut, v => v.O);               // 보도 안
-            if (curbCuts.Count == 0 || !TouchesCut(polyOut, count))
+            if (curbCuts.Count == 0 || streetRamps || !TouchesCut(polyOut, count))
             {
                 Emit(parts[(int)Part.Curb], polyOut, count, CurbHeight, cell, height);
                 CurbFace(parts[(int)Part.Curb], polyOut, count, cell, height);
@@ -708,7 +798,7 @@ namespace Bushfire.Render
             count = Keep(polyIn, 3, polyOut, v => CurbMeters - v.D);      // d ≥ 0.3
             count = Keep(polyOut, count, polyIn, v => v.O);
             // 진입로 자리(보도 시작 ~ 차도 · 폭 7m)는 보도를 뺀다 — 주차장 그리기가 보도 색 낮춘 경사로 채운다(2026-12-19 2차).
-            if (curbCuts.Count == 0 || !TouchesCut(polyIn, count)) Emit(parts[(int)Part.Sidewalk], polyIn, count, CurbHeight - .02f, cell, height);
+            if (curbCuts.Count == 0 || streetRamps || !TouchesCut(polyIn, count)) Emit(parts[(int)Part.Sidewalk], polyIn, count, CurbHeight - .02f, cell, height);
             else EmitMinusCuts(parts[(int)Part.Sidewalk], polyIn, count, cell, height, CurbHeight - .02f, false);
         }
 
@@ -775,7 +865,7 @@ namespace Bushfire.Render
                 if (fp < 0f && fq > 0f || fp > 0f && fq < 0f)
                 {
                     float t = fp / (fp - fq);
-                    output[result++] = new Corner { G = Vector2.Lerp(p.G, q.G, t), D = Mathf.Lerp(p.D, q.D, t), O = Mathf.Lerp(p.O, q.O, t) };
+                    output[result++] = new Corner { G = Vector2.Lerp(p.G, q.G, t), D = Mathf.Lerp(p.D, q.D, t), O = Mathf.Lerp(p.O, q.O, t), A = Mathf.Lerp(p.A, q.A, t) };
                 }
             }
             return result;

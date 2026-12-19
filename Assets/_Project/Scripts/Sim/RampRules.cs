@@ -31,10 +31,11 @@ namespace Bushfire.Sim
         /// <summary>
         /// 진입로 입 가운데(차도 아스팔트 가장자리 · 격자) · 진입로 방향(차도 쪽 · 단위) · 반폭(m)으로 판정한다.
         /// </summary>
-        public static Contact Check(RoadField field, Vector2 roadPoint, Vector2 direction, float halfWidthMeters, SimConfig config)
+        /// <param name="clearMeters">교차로 · 휘어진 구간에서 띄울 거리(m). 음수(기본)면 <c>parkingRampClearMeters</c>(15) — 생성기 v8의 둘째 시도만 다른 값(10)을 넘긴다.</param>
+        public static Contact Check(RoadField field, Vector2 roadPoint, Vector2 direction, float halfWidthMeters, SimConfig config, float clearMeters = -1f)
         {
             var c = new Contact { JunctionMeters = RoadField.Far, Line = -1, Reason = "" };
-            float cell = config.CellSizeMeters, tol = config.ParkingRampAngleDegrees, clear = config.ParkingRampClearMeters;
+            float cell = config.CellSizeMeters, tol = config.ParkingRampAngleDegrees, clear = clearMeters >= 0f ? clearMeters : config.ParkingRampClearMeters;
             if (!field.Nearest(roadPoint + direction * (.5f / cell), out int line, out int index, out float t, out Vector2 roadDir, out float centreMeters))
             {
                 c.Reason = "길 없음";
@@ -65,6 +66,25 @@ namespace Bushfire.Sim
             else if (!curveOk) c.Reason = $"휘어진 구간({c.CurveDegrees:F0}°)";
             else if (!junctionOk) c.Reason = $"교차로 {c.JunctionMeters:F0}m";
             return c;
+        }
+
+        /// <summary>둥근 모퉁이 · 길 이음매로 보는 거리(m) — 둘째 길의 아스팔트가 이 안이면 두 길이 섞이는 자리다(둥글림 반지름 + 0.5).</summary>
+        public const float CornerMeters = RoadField.FilletMeters + .5f;
+
+        /// <summary>
+        /// 진입로 입(차도에 닿는 점 · 폭 전체 · 길 방향 −1.5 ~ +0.6m)이 두 길이 섞이는 자리(교차로 둥근 모퉁이 · 폭이 다른 두 길의 이음매)를 피했나.
+        /// <see cref="Check"/>의 교차로 거리는 「가로지르는」 길만 본다 — 나란히 이어진 두 길의 이음매(보도가 꺾이는 곳)는 이 검사가 잡는다(2026-12-20 · 캡처에서 봄).
+        /// </summary>
+        public static bool CornerClear(RoadField field, Vector2 roadPoint, Vector2 direction, float halfWidthMeters, float cell)
+        {
+            Vector2 tangent = new(-direction.y, direction.x);
+            for (int a = -7; a <= 7; a++)
+                foreach (float along in new[] { -1.5f, 0f, .6f })
+                {
+                    Vector2 g = roadPoint + (tangent * (a * halfWidthMeters / 7f) + direction * along) / cell;
+                    if (field.SecondLineAsphalt(g) < CornerMeters) return false;
+                }
+            return true;
         }
 
         /// <summary>시작점(격자)에서 방향으로 도로 땅(보도 · 연석 · 차도)이 시작하는 거리(m · 0.1m 걸음 · 없으면 큰 값).</summary>

@@ -429,6 +429,8 @@ MonoBehaviour:
   parkingRampWidthMeters: 7
   cityWalkwayWidthMeters: 3.5
   citySidewalkWidthMeters: 3
+  parkingRampMaxMeters: 60
+  parkingRampFilletMeters: 3
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5
   parkingTowerMinAreaSquareMeters: 3000
@@ -439,15 +441,16 @@ MonoBehaviour:
   parkingTowerCoreMeters: 4
   parkingTowerCoreRiseMeters: 3
   parkingTowerOpeningHeightMeters: 2.4
-  parkingBarrierPostHeightMeters: 1
+  parkingBarrierPostHeightMeters: 1.2
   parkingBarrierPostWidthMeters: 0.4
-  parkingBarrierBoomThicknessMeters: 0.1
+  parkingBarrierBoomThicknessMeters: 0.15
   parkingBarrierStripeMeters: 0.5
-  parkingSignSizeMeters: 0.6
-  parkingSignPoleMeters: 2.2
+  parkingSignSizeMeters: 1.2
+  parkingSignPoleMeters: 3
   parkingBarrierInsetMeters: 0.6
   parkingSignGapMeters: 0.45
   parkingBarrierRoomMeters: 1.6
+  parkingStopLineMeters: 0.35
   parkingTowerGapInsetMeters: 0.35
   cityHydrantClickRadiusCells: 0.75
   vehicleAccelSeconds: 0.3

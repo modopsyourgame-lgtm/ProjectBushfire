@@ -79,6 +79,11 @@ namespace Bushfire.Sim
         public readonly List<ParkingStall> Stalls = new();
         /// <summary>출입구 진입로(렌더가 정한다 · 못 찾으면 null).</summary>
         public ParkingRamp Ramp;
+        /// <summary>
+        /// 생성기 v8이 정한 진입로(2026-12-19 3차) — 판 앞 가장자리의 통로 가운데(Opening) → 차도(Normal · 곧게 · 도로와 직각). 있으면 그리기는 자리를 다시 찾지 않고 이것으로 진입로를 만든다.
+        /// 옛 판(v6 · v7)은 null — 그리기가 통로 끝에서 찾는다.
+        /// </summary>
+        public TowerRamp? Planned;
         /// <summary>안쪽 표본 수 · 아스팔트 표본 수(넓이 = 수 × 0.25m²).</summary>
         public int InsideSamples, AsphaltSamples;
 
@@ -292,6 +297,146 @@ namespace Bushfire.Sim
                 hash ^= hash >> 13; hash *= 0x5bd1e995; hash ^= hash >> 15;
                 lot.Stalls.Add(new ParkingStall(best[s].center, best[s].front, (hash & 0xFFFF) / 65536f < carFraction));
             }
+        }
+
+        /// <summary>
+        /// 생성기 v8 주차장(2026-12-19 3차 · 사람 확인 「주차장 테두리가 울퉁불퉁하다 · 진입로가 통로와 안 맞는다」) — OSM 외곽선을 그대로 쓰지 않고 <b>곧은 변</b>의 판으로 다시 짠다.
+        ///   · 틀 = <paramref name="inward"/>(차도에서 주차장 안쪽으로 · 격자 축 방향 — 이 도시의 블록 · 길은 격자 축을 따른다). 판의 변은 전부 이 축에 나란하거나 직각이다.
+        ///   · 차도 쪽 앞 줄 = 가로 통로 7m(통로들을 잇는다). 그 뒤로 묶음(주차칸 5 · 통로 7 · 주차칸 5 = 17m, 끝에 12m가 남으면 주차칸 · 통로 한 줄)을 가로로 늘어놓고,
+        ///     묶음마다 깔 수 있는 깊이만큼(주차칸 2.5m 단위) 뒤로 뻗는다 — 판의 뒤 가장자리는 17m 계단(곧은 변)이다.
+        ///   · 통로는 차도 쪽을 보고 곧게 뻗으므로 진입로가 통로 끝과 일직선으로 이어진다(<paramref name="aisleFronts"/> = 통로마다 판 앞 가장자리의 가운데 · 격자).
+        /// free(p) = 그 점(격자)에 판을 깔아도 되나(블록 안 · 건물 · 도로 · 물 · 보행로 아님). 외곽선 안 · free인 표본에서 가장자리 1.5m(풀 띠 + 연석)를 뺀 곳에만 아스팔트가 온다.
+        /// 주차칸 둘째 줄까지 못 넣으면(깊이 12m · 폭 12m 미만) null.
+        /// </summary>
+        public static ParkingLot BuildV8(int index, Vector2[] outline, float cellMeters, Func<Vector2, bool> free, Vector2Int inward, float carFraction, int seed, List<Vector2> aisleFronts)
+        {
+            aisleFronts?.Clear();
+            if (outline == null || outline.Length < 3 || inward.sqrMagnitude != 1) return null;
+            Vector2 min = outline[0], max = outline[0];
+            foreach (Vector2 p in outline) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
+            float step = ParkingLot.SampleMeters / cellMeters;
+            const int pad = 3;
+            var lot = new ParkingLot
+            {
+                Index = index,
+                Outline = outline,
+                CellMeters = cellMeters,
+                Origin = min - Vector2.one * (pad * step),
+                Width = Mathf.CeilToInt((max.x - min.x) / step) + pad * 2,
+                Height = Mathf.CeilToInt((max.y - min.y) / step) + pad * 2,
+            };
+            int w = lot.Width, h = lot.Height, n = w * h;
+            if (n <= 0 || n > 4_000_000) return null;
+            // 가장자리(풀 띠 1.2 + 연석 0.3 = 1.5m = 표본 3개)를 뺀 「아스팔트를 깔 수 있는 표본」 — 둘레 7×7 표본이 전부 외곽선 안 · free. 적분 그림으로 센다.
+            const int edge = 3;
+            var sum = new int[(w + 1) * (h + 1)];
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                {
+                    Vector2 p = lot.SampleAt(i, j);
+                    int raw = InPolygon(outline, p) && free(p) ? 1 : 0;
+                    sum[(j + 1) * (w + 1) + i + 1] = raw + sum[j * (w + 1) + i + 1] + sum[(j + 1) * (w + 1) + i] - sum[j * (w + 1) + i];
+                }
+            bool Core(int i, int j)
+            {
+                int i0 = i - edge, j0 = j - edge, i1 = i + edge + 1, j1 = j + edge + 1;
+                if (i0 < 0 || j0 < 0 || i1 > w || j1 > h) return false;
+                return sum[j1 * (w + 1) + i1] - sum[j0 * (w + 1) + i1] - sum[j1 * (w + 1) + i0] + sum[j0 * (w + 1) + i0] == (2 * edge + 1) * (2 * edge + 1);
+            }
+            // 틀 좌표: a = 차도에서 안쪽으로(0이 차도 쪽), b = 가로.
+            bool alongX = inward.x != 0, flip = (alongX ? inward.x : inward.y) < 0;
+            int na = alongX ? w : h, nb = alongX ? h : w;
+            int Index(int a, int b) { int aa = flip ? na - 1 - a : a; return alongX ? b * w + aa : aa * w + b; }
+            // run[a, b] = (a, b)에서 안쪽으로 이어지는 깔 수 있는 표본 수.
+            var run = new int[na * nb];
+            for (int b = 0; b < nb; b++)
+                for (int a = na - 1; a >= 0; a--)
+                {
+                    int k = Index(a, b);
+                    run[a * nb + b] = Core(k % w, k / w) ? (a + 1 < na ? run[(a + 1) * nb + b] : 0) + 1 : 0;
+                }
+            // 치수(표본) — 가로 통로 7m = 14 · 주차칸 폭 2.5m = 5 · 묶음 17m = 34 · 한쪽 묶음 12m = 24 · 가장 얕은 판 = 가로 통로 + 주차칸 두 줄 = 24.
+            const int cross = 14, row = 5, both = 34, single = 24, least = cross + 2 * row, deepest = 240;
+            int bestStalls = 0, bestA = -1;
+            var bestModules = new List<(int b, int width, int rows)>();
+            var modules = new List<(int b, int width, int rows)>();
+            for (int a0 = 0; a0 + least <= na; a0 += 2)
+            {
+                int b = 0;
+                while (b < nb)
+                {
+                    if (run[a0 * nb + b] < least) { b++; continue; }
+                    int b0 = b;
+                    while (b < nb && run[a0 * nb + b] >= least) b++;
+                    int length = b - b0;
+                    if (length < single) continue;
+                    int full = length / both, rest = length - full * both;
+                    bool extra = rest >= single;
+                    int used = full * both + (extra ? single : 0), offset = (length - used) / 2;
+                    modules.Clear();
+                    int stalls = 0;
+                    for (int m = 0; m < full + (extra ? 1 : 0); m++)
+                    {
+                        int mb = b0 + offset + m * both, width = m < full ? both : single, depth = deepest;
+                        for (int q = mb; q < mb + width; q++) depth = Mathf.Min(depth, run[a0 * nb + q]);
+                        int rows = (depth - cross) / row;
+                        modules.Add((mb, width, rows));
+                        stalls += rows * (width == both ? 2 : 1);
+                    }
+                    if (stalls <= bestStalls) continue;
+                    bestStalls = stalls;
+                    bestA = a0;
+                    bestModules.Clear();
+                    bestModules.AddRange(modules);
+                }
+            }
+            if (bestA < 0) return null;
+
+            var inside = new bool[n];
+            foreach ((int mb, int width, int rows) in bestModules)
+                for (int a = bestA - edge; a < bestA + cross + rows * row + edge; a++)
+                    for (int b = mb - edge; b < mb + width + edge; b++)
+                    {
+                        if (a < 0 || b < 0 || a >= na || b >= nb) continue;
+                        int k = Index(a, b);
+                        if (!inside[k]) { inside[k] = true; lot.InsideSamples++; }
+                    }
+            float[] toOutside = Edt(inside, w, h, wantInside: false);
+            float[] toInside = Edt(inside, w, h, wantInside: true);
+            lot.Distance = new float[n];
+            for (int k = 0; k < n; k++)
+                lot.Distance[k] = inside[k] ? Mathf.Sqrt(toOutside[k]) * ParkingLot.SampleMeters - ParkingLot.SampleMeters * .5f
+                                            : -(Mathf.Sqrt(toInside[k]) * ParkingLot.SampleMeters - ParkingLot.SampleMeters * .5f);
+            lot.Entrance = new bool[n];
+            lot.Axis = inward;
+            for (int k = 0; k < n; k++) if (lot.Level(k % w, k / w, 2) >= 0f) lot.AsphaltSamples++;
+
+            // 틀 좌표(표본 단위 · 연속) → 격자 좌표.
+            Vector2 Grid(float a, float b)
+            {
+                float aa = flip ? na - a : a;
+                return lot.Origin + (alongX ? new Vector2(aa, b) : new Vector2(b, aa)) * step;
+            }
+            Vector2 across = alongX ? Vector2.up : Vector2.right;
+            int s = 0;
+            void Stall(Vector2 center, Vector2 front)
+            {
+                if (!lot.StallFits(center, front)) return;
+                uint hash = (uint)(seed * 73856093) ^ (uint)(lot.Index * 19349663) ^ (uint)(s++ * 83492791);
+                hash ^= hash >> 13; hash *= 0x5bd1e995; hash ^= hash >> 15;
+                lot.Stalls.Add(new ParkingStall(center, front, (hash & 0xFFFF) / 65536f < carFraction));
+            }
+            foreach ((int mb, int width, int rows) in bestModules)
+            {
+                for (int r = 0; r < rows; r++)
+                {
+                    float a = bestA + cross + r * row + row * .5f;
+                    Stall(Grid(a, mb + 5f), across);
+                    if (width == both) Stall(Grid(a, mb + both - 5f), -across);
+                }
+                aisleFronts?.Add(Grid(bestA, mb + 17f));
+            }
+            return lot;
         }
 
         public static bool InPolygon(Vector2[] poly, Vector2 p)

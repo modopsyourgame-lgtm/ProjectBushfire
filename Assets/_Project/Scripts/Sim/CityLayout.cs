@@ -380,15 +380,17 @@ namespace Bushfire.Sim
 
         /// <summary>격자 좌표의 점이 주차장 판(풀 가장자리 포함) 위인가 — 풀 줄기가 아스팔트를 뚫고 나오지 않게.</summary>
         public bool InParkingLot(Vector2 p) => InLots(parkingLots, p);
+        /// <summary>격자 좌표의 점이 주차장의 연석 · 아스팔트 위인가(판 둘레 풀 가장자리 1.2m는 뺀다) — v8에서 풀이 연석까지 자란다.</summary>
+        public bool OnParkingPaving(Vector2 p) => InLots(parkingLots, p, ParkingLot.EdgeMeters - ParkingLot.CurbMeters - ParkingLot.SampleMeters);
 
-        private static bool InLots(IReadOnlyList<ParkingLot> lots, Vector2 p)
+        private static bool InLots(IReadOnlyList<ParkingLot> lots, Vector2 p, float inset = -ParkingLot.SampleMeters)
         {
             foreach (ParkingLot lot in lots)
             {
                 Vector2 s = (p - lot.Origin) / lot.StepGrid;
                 int i = Mathf.FloorToInt(s.x), j = Mathf.FloorToInt(s.y);
                 if (i < 0 || j < 0 || i >= lot.Width || j >= lot.Height) continue;
-                if (lot.Distance[j * lot.Width + i] > -ParkingLot.SampleMeters) return true;
+                if (lot.Distance[j * lot.Width + i] > inset) return true;
             }
             return false;
         }

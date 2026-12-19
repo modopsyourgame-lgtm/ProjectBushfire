@@ -52,6 +52,7 @@ namespace Bushfire.Sim
                 foreach (var lot in lotRings)
                 {
                     if (towerLots.Contains((lot.Tile, lot.Index))) continue;   // 타워가 된 주차장은 건물 칸으로 막는다
+                    if (failedLots.Contains((lot.Tile, lot.Index))) continue;   // v8 — 진입로를 못 내 주차장이 안 된 땅(풀밭 · 채움 건물 자리)
                     if (lot.Box.Contains(p) && ExtrudeGeometry.Inside(lot.Ring, p)) return true;
                 }
                 return false;
@@ -62,6 +63,8 @@ namespace Bushfire.Sim
             {
                 float cell = config.CellSizeMeters;
                 Vector2 tangent = new(-normal.y, normal.x);
+                int strip = -1;
+                if (version >= 8) { strip = strips.Count; strips.Add((start, normal, halfWidthMeters, lengthMeters)); }
                 for (float s = 0f; s <= lengthMeters + .5f; s += .5f)
                     for (float lat = -halfWidthMeters; lat <= halfWidthMeters + 1e-3f; lat += .5f)
                     {
@@ -69,6 +72,11 @@ namespace Bushfire.Sim
                         int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
                         if (!g.InBounds(x, y)) continue;
                         int i = y * w + x;
+                        if (strip >= 0)
+                        {
+                            List<int> bin = stripsInCell[i] ??= new List<int>();
+                            if (bin.Count == 0 || bin[bin.Count - 1] != strip) bin.Add(strip);
+                        }
                         if (IsCityRoad(i) || planAt[i] == self) continue;
                         walkReserved[i] = true;
                     }

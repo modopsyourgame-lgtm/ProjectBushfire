@@ -388,8 +388,8 @@ namespace Bushfire.Render
         [SerializeField] private Color extrudeApron = new Color(0.62f, 0.62f, 0.6f);
         [Tooltip("차단봉 기둥 · 표지판 기둥(회색) — 2026-12-19 2차 · 임시")]
         [SerializeField] private Color parkingBarrierPost = new Color(0.55f, 0.56f, 0.58f);
-        [Tooltip("차단봉 막대 빨간 줄 — 2026-12-19 2차 · 임시")]
-        [SerializeField] private Color parkingBarrierRed = new Color(0.78f, 0.1f, 0.08f);
+        [Tooltip("차단봉 막대 빨간 줄 — 2026-12-19 3차 · 임시. 채도를 올렸다(처음 0.78, 0.1, 0.08 — 「작아서 눈에 잘 안 띈다」 · 흰 줄과 더 또렷이 갈리게)")]
+        [SerializeField] private Color parkingBarrierRed = new Color(0.92f, 0.04f, 0.03f);
         [Tooltip("차단봉 막대 흰 줄 — 2026-12-19 2차 · 임시")]
         [SerializeField] private Color parkingBarrierWhite = new Color(0.95f, 0.95f, 0.93f);
         [Tooltip("주차 표지판 파란 판 — 2026-12-19 2차 · 임시")]

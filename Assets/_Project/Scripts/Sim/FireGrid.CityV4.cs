@@ -120,6 +120,7 @@ namespace Bushfire.Sim
                     RebuildPlanAt();
                     CheckOsmAccessV7(tiles, stats);
                     TowersFromLotsV7(tiles, stats);
+                    if (version >= 8) PlanLotsV8(tiles, stats);   // 주차장 판 · 진입로를 채움보다 먼저(채움이 진입로를 못 덮게 · 못 낸 주차장 땅을 알게)
                     FillBlocksV7(tiles, stats);
                     OsmAccessStats.Last = access;
                 }
@@ -140,7 +141,8 @@ namespace Bushfire.Sim
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
                 layout.SidewalkMeters = SidewalkMetersV8;   // 거리장을 만드는 곳이 전부 이 값을 읽는다 — 주차장 · 타워 진입로보다 먼저
                 if (version >= 8) layout.Plazas = plazaRings;
-                if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
+                if (version >= 8) layout.ParkingLots = lotsV8;
+                else if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
                 if (version >= 7) layout.TowerRamps = FinalTowerRamps();
                 return layout;
             }
@@ -1027,6 +1029,8 @@ namespace Bushfire.Sim
         public int ParkingOsm, ParkingLots, ParkingDropped, ParkingStalls, ParkedCars, ParkingPlateOnly, ParkingNoLand, ParkingTooThin;
         /// <summary>생성기 v7 — 주차 타워가 된 평지 주차장 수(판을 안 깐다).</summary>
         public int ParkingTowers;
+        /// <summary>생성기 v8 — 곧은 변 판을 못 짠 수(외곽선 안에 주차칸 두 줄 + 가로 통로가 안 들어감) · 판은 짰지만 진입로를 못 낸 수.</summary>
+        public int ParkingNoPlate, ParkingNoRamp;
         public readonly int[] Dropped = new int[6];
         public void Drop(OsmDrop why) => Dropped[(int)why]++;
     }
@@ -1042,6 +1046,9 @@ namespace Bushfire.Sim
         public int Bridges, SeamLinks, RuralLinks, IslandsLinked, IslandsRemoved, IslandCellsRemoved;
         /// <summary>생성기 v8 — 도로로 안 만든 주차장 service 길(조각별 줄 수 · 그 줄들의 칸 수 — 다른 길과 겹치는 칸 포함).</summary>
         public int[] LotRoadLines = System.Array.Empty<int>(), LotRoadCells = System.Array.Empty<int>();
+        /// <summary>생성기 v8 — 주차장이 못 된 OSM 주차장(조각 · 번호 · 이유 0 판 못 짬 · 1 차도 없음 · 2 막힘 · 3 직각 아님 · 4 휘어진 구간 · 5 교차로 · 외곽선 넓이 ㎡ · 가운데).</summary>
+        public readonly System.Collections.Generic.List<(int Tile, int Index, int Why, float AreaSquareMeters, UnityEngine.Vector2 Centre)> LotFailures = new();
+        public static readonly string[] LotFailureNames = { "판 못 짬(주차칸 두 줄 + 가로 통로가 안 들어감)", "닿을 차도 없음", "막힘(건물 · 보행로 · 다른 주차장 · 물)", "직각 아님", "휘어진 구간", "교차로 가까움" };
         public bool GaragesOnOsmLand;
         public int GarageCoverCells;
 

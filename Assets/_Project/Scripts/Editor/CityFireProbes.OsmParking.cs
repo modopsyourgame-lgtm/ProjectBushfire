@@ -89,7 +89,7 @@ namespace Bushfire.EditorTools
                                     nearest = Mathf.Min(nearest, RoadAt(lot.SampleAt(ni, nj)));
                             }
                         }
-                    if (at > nearest) notNearest++;
+                    if (at > nearest && grid.City.SidewalkMeters <= 0f) notNearest++;   // v8 — 입구는 곧은 진입로가 차도에 닿는 쪽(가장 가까운 가장자리가 아닐 수 있다 · 진입로 검사가 본다)
                 }
                 var rects = new List<Vector2[]>();
                 var carRects = new List<Vector2[]>();
@@ -108,7 +108,7 @@ namespace Bushfire.EditorTools
                             if (grid.IsRoad(x, y) || grid.IsWater(x, y)) road = true;
                             if (!lot.StallGroundAt(p)) asphalt = false;
                         }
-                    if (building) onBuilding++;
+                    if (building) { onBuilding++; if (onBuilding <= 12) report.AppendLine($"    · 건물 칸 위 주차칸 — 주차장 {lot.Index} · 칸 ({s.Center.x:F1},{s.Center.y:F1})"); }
                     if (road) onRoad++;
                     if (!asphalt) notAsphalt++;
                     foreach (Vector2[] other in rects) if (Overlap(r, other, .02f / cell)) stallOverlap++;
@@ -142,7 +142,7 @@ namespace Bushfire.EditorTools
                 if (!float.IsFinite(bounds.size.x) || !float.IsFinite(bounds.size.z)) finite = false;
             }
             report.AppendLine($"    판 메시 — 풀 {layerVerts[0]:N0} · 연석 {layerVerts[1]:N0} · 아스팔트 {layerVerts[2]:N0} · 선 {layerVerts[3]:N0} 꼭짓점 · 선 {visuals.Lines} · 세운 차 {visuals.ParkedCars}");
-            ok &= Expect(report, finite && visuals.Lots == city.ParkingLots.Count && visuals.ParkedCars - visuals.RoofCars == city.ParkingLots.Sum(l => l.Stalls.Count(st => st.Car)) && layerVerts.All(v => v > 0), $"판 메시 층 넷 · 꼭짓점 유한 · 세운 차 수 = 배치(주차 타워 옥상 {visuals.RoofCars}대는 따로)");
+            ok &= Expect(report, finite && visuals.Lots == city.ParkingLots.Count && visuals.ParkedCars - visuals.RoofCars == city.ParkingLots.Sum(l => l.Stalls.Count(st => st.Car)) && layerVerts.Skip(city.SidewalkMeters > 0f ? 1 : 0).All(v => v > 0), $"(v8은 풀 띠 층 없음 — 땅이 풀이다) 판 메시 층 넷 · 꼭짓점 유한 · 세운 차 수 = 배치(주차 타워 옥상 {visuals.RoofCars}대는 따로)");
             visuals.Release();
             return ok;
         }

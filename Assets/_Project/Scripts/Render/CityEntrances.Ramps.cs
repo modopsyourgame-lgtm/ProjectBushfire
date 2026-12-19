@@ -36,7 +36,7 @@ namespace Bushfire.Render
         public static List<Vector2> JunctionCentersMeters(CityLayout city, float cell) => RoadGeometry.JunctionCentersMeters(city, cell);
 
         /// <summary>두 길이 이만큼(m) 안에서 섞이는 곳은 교차로 둥근 모퉁이 — 진입로가 닿지 못한다(둥글림 4m + 0.5m).</summary>
-        public const float CornerMeters = RoadField.FilletMeters + .5f;
+        public const float CornerMeters = RampRules.CornerMeters;
         /// <summary>횡단보도 · 정지선에서 진입로 닿는 자리까지 띄울 거리(m · 임시).</summary>
         public const float CrosswalkGapMeters = .6f;
 
@@ -114,7 +114,18 @@ namespace Bushfire.Render
             foreach (ParkingLot lot in city.ParkingLots)
             {
                 lot.Ramp = null;
-                lot.Ramp = PlanRamp(ctx, lot, config);
+                if (lot.Planned is TowerRamp planned)
+                {
+                    // 생성기 v8이 정한 진입로(통로 끝 → 차도 · 곧게 · 직각 · 교차로 거리) — 자리를 다시 찾지 않는다. 통로 안 1m에서 시작해 판과 겹친다.
+                    Vector2 start = planned.Opening - planned.Normal * (1f / cell);
+                    lot.Ramp = new ParkingRamp
+                    {
+                        WidthMeters = config.ParkingRampWidthMeters, Direction = planned.Normal, Lateral = new Vector2(-planned.Normal.y, planned.Normal.x),
+                        Path = new[] { start, planned.RoadPoint }, LegStart = start, RoadPoint = planned.RoadPoint, AisleEnd = planned.Opening, LengthMeters = planned.LengthMeters + 1f,
+                    };
+                    FillLines(ctx, lot.Ramp);
+                }
+                else lot.Ramp = PlanRamp(ctx, lot, config);
                 if (lot.Ramp != null) { OpenBand(lot, lot.Ramp, ctx); PlaceBarrier(ctx, lot.Ramp, lot); }
             }
             // 주차 타워 차 입구 진입로(생성기 v7이 자리를 정했다 — 벽 법선 · 곧은 길 · 직각 · 교차로 15m)

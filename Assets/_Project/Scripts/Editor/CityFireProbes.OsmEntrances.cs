@@ -124,7 +124,9 @@ namespace Bushfire.EditorTools
                 foreach (ParkingStall st in lot.Stalls)
                 {
                     Vector2 ac = st.Center * cell + st.Front * (ParkingLot.StallDepth * .5f + ParkingLot.AisleMeters * .5f);
-                    if (Mathf.Abs(Vector2.Dot(s0 - ac, st.Front)) <= .3f && Mathf.Abs(Vector2.Dot(s0 - ac, lot.Axis)) <= ParkingLot.StallWidth + 1.1f) { aisle = true; break; }
+                    // v8 — 판 앞에 가로 통로(7m)가 있어 진입로는 줄 끝에서 그만큼 떨어져 시작한다(통로 가운데 선 위인 것은 같다).
+                    float endLimit = ParkingLot.StallWidth + 1.1f + (lot.Planned != null ? ParkingLot.AisleMeters + .5f : 0f);
+                    if (Mathf.Abs(Vector2.Dot(s0 - ac, st.Front)) <= .3f && Mathf.Abs(Vector2.Dot(s0 - ac, lot.Axis)) <= endLimit) { aisle = true; break; }
                 }
                 if (!aisle && lot.Stalls.Count > 0) noAisle++;
                 // 길 위 표본(0.5m × 0.5m) — 주차칸 · 선 차 · 건물 · 물 · 다른 주차장
@@ -144,13 +146,21 @@ namespace Bushfire.EditorTools
                             Vector2 g = pm / cell;
                             int ix = Mathf.FloorToInt(g.x), iy = Mathf.FloorToInt(g.y);
                             if (ix < 0 || iy < 0 || ix >= city.Width || iy >= city.Height) { otherHit = true; continue; }
-                            if (occ2[iy * city.Width + ix] >= 0 || session.Grid.IsWater(ix, iy)) otherHit = true;
+                            if (occ2[iy * city.Width + ix] >= 0 || session.Grid.IsWater(ix, iy))
+                            {
+                                if (!otherHit) detail.Add($"진입로가 건물 칸 · 물 위 — 주차장 {lot.Index} · 점 ({g.x:F2},{g.y:F2}) · 건물 {occ2[iy * city.Width + ix]}{(occ2[iy * city.Width + ix] >= 0 ? " " + city.Buildings[occ2[iy * city.Width + ix]].Type : "")} · 차도점 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})");
+                                otherHit = true;
+                            }
                             foreach (ParkingLot other in city.ParkingLots)
                             {
                                 if (ReferenceEquals(other, lot)) continue;
                                 Vector2 sp = (g - other.Origin) / other.StepGrid;
                                 int i = Mathf.FloorToInt(sp.x), j = Mathf.FloorToInt(sp.y);
-                                if (i >= 0 && j >= 0 && i < other.Width && j < other.Height && other.Distance[j * other.Width + i] > -ParkingLot.SampleMeters) otherHit = true;
+                                if (i >= 0 && j >= 0 && i < other.Width && j < other.Height && other.Distance[j * other.Width + i] > -ParkingLot.SampleMeters)
+                                {
+                                    if (!otherHit) detail.Add($"진입로가 다른 주차장 위 — 주차장 {lot.Index} → {other.Index} · 점 ({g.x:F2},{g.y:F2}) · 차도점 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})");
+                                    otherHit = true;
+                                }
                             }
                             foreach (ParkingStall st in lot.Stalls)
                             {
@@ -214,6 +224,10 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, onOther == 0, $"진입로가 건물 · 물 · 다른 주차장 · 지도 밖을 지난 것 {onOther}(목표 0)");
             ok &= Expect(report, nearJunction == 0 && onCrosswalk == 0, $"교차로 둥근 모퉁이(두 길이 {CityEntrances.CornerMeters:F1}m 안에서 섞이는 곳)에 닿은 것 {nearJunction} · 횡단보도 · 정지선 면적과 겹침 {onCrosswalk}(목표 0)");
             ok &= Expect(report, curbInside == 0 && noCut == 0, $"진입로 구간의 연석이 끊겼다(구간 안 연석 조각 {curbInside}) · 구간 둘레에는 연석이 남아 있다(없는 곳 {noCut})");
+            if (city.SidewalkMeters > 0f)
+                ok &= Expect(report, visuals.Ramps == rampCount + plateRamps && streets.PartMesh("Driveway").vertexCount > 0 && streets.PartMesh("Apron").vertexCount > 0,
+                    $"진입로 바닥(v8 — 도로 면이 깐다) — 몸통 {streets.PartMesh("Driveway").vertexCount} · 보도 색 경사 {streets.PartMesh("Apron").vertexCount} 꼭짓점");
+            else
             ok &= Expect(report, visuals.Ramps == rampCount + plateRamps && visuals.MeshOf(4).vertexCount > 0 && visuals.MeshOf(5).vertexCount > 0, $"진입로 판 메시 — 아스팔트 {visuals.MeshOf(4).vertexCount} · 경사 {visuals.MeshOf(5).vertexCount} 꼭짓점");
             streets.Release();
             visuals.Release();

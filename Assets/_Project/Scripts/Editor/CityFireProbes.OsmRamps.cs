@@ -14,6 +14,8 @@ namespace Bushfire.EditorTools
     ///   · 도로와 직각(90 ± 5°) · 휘어진 구간 · 교차로에서 15m 안에 닿은 것 0(<see cref="RampRules.Check"/> — 생성 쪽과 같은 함수를 다시 부른다)
     ///   · 진입로 위 보도 조각 0 · 연석 조각 0 · 흰 가장자리선 0 — 그려진 메시(CityStreets 보도 · 연석 · 흰 선 삼각형)의 가운데로 잰다
     ///   · 진입로 위 세운 차 0 · 차단봉 · 표지판이 보도 · 차도 · 주차칸 · 세운 차와 겹친 것 0
+    ///   · (2026-12-19 3차 — 차단봉 · 표지판을 키웠다) 치수가 사람 지시 값 · 진입로마다 정지선 하나(진입로 폭 그대로 · 차단봉보다 도로 쪽 · 보도 경사 앞 · 두께 0.3~0.4m)
+    ///     · 표지판마다 P 면 둘(차도 쪽 · 주차장 쪽 · 둘 다 세로 줄이 보는 사람 왼쪽 = 좌우 반전 없음) · 키운 판(반폭 0.6m)의 네 모서리가 보도 · 차도 · 주차칸 · 외곽선 건물 벽 안이 아님
     ///   · 타워가 다른 건물 · 도로와 겹친 것 0 · 타워는 안 탄다
     /// 수(타워 · 평지 주차장 · 풀밭으로 바꾼 주차장 · 세운 차 전 v6 / 후 v7)를 적는다.
     /// </summary>
@@ -24,7 +26,10 @@ namespace Bushfire.EditorTools
 
         private sealed class RampCheck
         {
-            public int Total, Lot, Tower, AngleBad, CurveBad, JunctionBad, Sidewalk, Curb, White, Cars, BarrierOnRoad, BarrierOnStall, SignOnRoad, SignOnStall, NoSign;
+            public int Total, Lot, Tower, AngleBad, CurveBad, JunctionBad, Sidewalk, Curb, White, NoApron, Cars, BarrierOnRoad, BarrierOnStall, SignOnRoad, SignOnStall, NoSign;
+            /// <summary>(3차) 정지선 — 하나가 아님 · 진입로 폭과 다름 · 차단봉보다 주차장 쪽 · 보도 경사 · 도로 땅 위 · 두께가 0.3~0.4m 밖. 표지판 — P 면이 둘이 아니거나 한 쌍이 아님 · 좌우 반전 · 판 모서리가 외곽선 건물 안.</summary>
+            public int StopCount, StopWidth, StopBehind, StopOnWalk, StopThick, SignFaces, SignMirrored, SignInWall;
+            public float StopNearest = float.MaxValue, StopRoomLeast = float.MaxValue;
             public float AngleWorst, CurveWorst, JunctionNearest = float.MaxValue;
             public readonly List<string> Detail = new();
         }
@@ -63,8 +68,26 @@ namespace Bushfire.EditorTools
 
             var check = new RampCheck();
             var ramps = CityEntrances.AllRamps(city).ToList();
+            int[] occ = CityEntrances.OccupancyOf(city);
+            // 점(격자)이 외곽선 건물(돌출 · 주차 타워)의 바닥 조각 안인가 — 키운 표지판 판이 벽을 뚫는지 본다. 모델 건물은 칸만 알아(모델은 칸보다 작다) 여기서는 안 센다.
+            var outlinePieces = new Dictionary<int, List<Vector2[]>>();
+            bool InOutlineBuilding(Vector2 g)
+            {
+                int ix = Mathf.FloorToInt(g.x), iy = Mathf.FloorToInt(g.y);
+                if (ix < 0 || iy < 0 || ix >= city.Width || iy >= city.Height) return false;
+                int id = occ[iy * city.Width + ix];
+                if (id < 0 || city.Buildings[id].Outline == null) return false;
+                if (!outlinePieces.TryGetValue(id, out List<Vector2[]> pieces))
+                {
+                    pieces = new List<Vector2[]>();
+                    var list = ExtrudeGeometry.Pieces(city.Buildings[id], city.Buildings[id].AllParts(), out _);
+                    if (list != null) foreach (var (piece, _) in list) pieces.Add(piece);
+                    outlinePieces[id] = pieces;
+                }
+                return pieces.Any(piece => ExtrudeGeometry.Inside(piece, g));
+            }
             var tris = new Dictionary<string, (Vector3[] V, int[] T)>();
-            foreach (string part in new[] { "Sidewalk", "Curb", "White" })
+            foreach (string part in new[] { "Sidewalk", "Curb", "White", "Apron", "Driveway" })
             {
                 Mesh m = streets.PartMesh(part);
                 tris[part] = (m.vertices, m.triangles);
@@ -114,6 +137,8 @@ namespace Bushfire.EditorTools
                 }
                 int sw = Count("Sidewalk", walkMax + .1f, edgeMin - .1f), cb = Count("Curb", walkMax + .1f, edgeMin - .05f), wh = Count("White", edgeMin - .1f, edgeMax + .9f);
                 if (sw > 0) { check.Sidewalk++; check.Detail.Add($"{where} 진입로 위 보도 조각 {sw} ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                // v8 — 보도 띠를 건너는 자리에 보도 색 낮춘 경사가 깔렸다(도로 면의 Apron 조각)
+                if (city.SidewalkMeters > 0f && Count("Apron", walkMax + .1f, edgeMin - .1f) == 0) { check.NoApron++; check.Detail.Add($"{where} 경사 없음 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
                 if (cb > 0) { check.Curb++; check.Detail.Add($"{where} 진입로 위 연석 조각 {cb}"); }
                 if (wh > 0) { check.White++; check.Detail.Add($"{where} 진입로 입 흰 선 조각 {wh} ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
                 // 진입로 위 세운 차(0.5m 표본)
@@ -144,15 +169,47 @@ namespace Bushfire.EditorTools
                         string.Join(" ", barrierPoints.Where(p => RoadGeometry.OnRoadLand(field, p / cell)).Take(3).Select(p => $"(s {Vector2.Dot(p - o, r.Direction):F2} · l {Vector2.Dot(p - o, r.Lateral):F2})")));
                 }
                 if (barrierPoints.Any(p => OnStall(p / cell, false))) { check.BarrierOnStall++; check.Detail.Add($"{where} 차단봉이 주차칸 위"); }
+                // 정지선(3차) — 그린 기록(ParkingLots.StopLines)을 진입로 자료(차단봉 자리 · 보도 시작 · 폭)와 도로 거리장에 댄다
+                var stops = parking.StopLines.Where(x => ReferenceEquals(x.Ramp, r)).ToList();
+                if (stops.Count != 1) { check.StopCount++; check.Detail.Add($"{where} 정지선 {stops.Count}개(1개여야 한다) ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                foreach (var (_, from, to, half) in stops)
+                {
+                    float boomFace = r.BarrierS + config.ParkingBarrierBoomThicknessMeters * .5f, walkMin = r.SidewalkFrom.Min();
+                    check.StopNearest = Mathf.Min(check.StopNearest, from - boomFace);
+                    check.StopRoomLeast = Mathf.Min(check.StopRoomLeast, walkMin - to);
+                    if (Mathf.Abs(half - hw) > .01f) { check.StopWidth++; check.Detail.Add($"{where} 정지선 반폭 {half:F2}m ≠ 진입로 반폭 {hw:F2}m"); }
+                    if (from <= boomFace) { check.StopBehind++; check.Detail.Add($"{where} 정지선이 차단봉보다 주차장 쪽 — 선 {from:F2}~{to:F2}m · 봉 도로 쪽 면 {boomFace:F2}m"); }
+                    var corners = new[] { o + r.Direction * from - r.Lateral * half, o + r.Direction * from + r.Lateral * half, o + r.Direction * to - r.Lateral * half, o + r.Direction * to + r.Lateral * half };
+                    if (to > walkMin || corners.Any(p => RoadGeometry.OnRoadLand(field, p / cell)))
+                    {
+                        check.StopOnWalk++;
+                        check.Detail.Add($"{where} 정지선이 보도 경사 · 도로 땅 위 — 선 {from:F2}~{to:F2}m · 보도 시작 {walkMin:F2}m · 차단봉 s {r.BarrierS:F2}m ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})");
+                    }
+                    if (to - from < .3f - 1e-3f || to - from > .4f + 1e-3f) { check.StopThick++; check.Detail.Add($"{where} 정지선 두께 {to - from:F2}m(0.3~0.4m 밖)"); }
+                }
                 if (!r.SignOk) { check.NoSign++; check.Detail.Add($"{where} 표지판 자리 없음"); }
                 else
                 {
+                    // 판은 기둥 가운데 · 가로(진입로 가로 방향) 반폭 = 한 변의 반 · 길 방향 반두께 — 기둥 + 판 네 모서리를 본다(3차에 판이 0.6 → 1.2m로 커졌다)
                     Vector2 sign = o + r.Direction * r.SignAlong + r.Lateral * r.SignLateral;
                     var signPoints = new List<Vector2> { sign };
-                    float half = config.ParkingSignSizeMeters * .5f;
-                    foreach (float t in new[] { -half, half }) signPoints.Add(sign + r.Lateral * t + r.Direction * .06f);
-                    if (signPoints.Any(p => RoadGeometry.OnRoadLand(field, p / cell))) { check.SignOnRoad++; check.Detail.Add($"{where} 표지판이 보도 · 차도 위"); }
-                    if (signPoints.Any(p => OnStall(p / cell, false))) { check.SignOnStall++; check.Detail.Add($"{where} 표지판이 주차칸 위"); }
+                    float half = config.ParkingSignSizeMeters * .5f, plate = ParkingLots.SignPlateHalfThicknessMeters;
+                    foreach (float t in new[] { -half, half }) foreach (float u in new[] { -plate, plate }) signPoints.Add(sign + r.Lateral * t + r.Direction * u);
+                    if (signPoints.Any(p => RoadGeometry.OnRoadLand(field, p / cell))) { check.SignOnRoad++; check.Detail.Add($"{where} 표지판이 보도 · 차도 위 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                    if (signPoints.Any(p => OnStall(p / cell, false))) { check.SignOnStall++; check.Detail.Add($"{where} 표지판이 주차칸 위 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                    if (signPoints.Any(p => InOutlineBuilding(p / cell))) { check.SignInWall++; check.Detail.Add($"{where} 표지판 판이 외곽선 건물 벽 안 ({r.RoadPoint.x:F1},{r.RoadPoint.y:F1})"); }
+                    // 양면(3차) — P 면 둘: 하나는 차도 쪽(+길 방향) · 하나는 주차장 쪽(−길 방향) · 둘 다 판 밖(자기 법선 쪽)
+                    var faces = parking.SignFaces.Where(x => ReferenceEquals(x.Ramp, r)).ToList();
+                    bool pair = faces.Count == 2 && faces.Count(x => Vector2.Dot(x.Normal, r.Direction) > .99f) == 1 && faces.Count(x => Vector2.Dot(x.Normal, r.Direction) < -.99f) == 1
+                                && faces.All(x => Vector2.Dot(x.Stem - sign, x.Normal) > plate && Vector2.Dot(x.Bowl - sign, x.Normal) > plate);
+                    if (!pair) { check.SignFaces++; check.Detail.Add($"{where} 표지판 P 면 {faces.Count}개 — 차도 쪽 하나 · 주차장 쪽 하나가 아니다"); }
+                    // 좌우 반전 없음 — 그 면을 마주 보는 사람(보는 방향 = −법선)의 오른쪽(위 × 보는 방향)에 P의 고리가, 왼쪽에 세로 줄이 있어야 「P」로 읽힌다
+                    foreach (var (_, normal, stem, bowl) in faces)
+                    {
+                        Vector3 viewerRight = Vector3.Cross(Vector3.up, -new Vector3(normal.x, 0f, normal.y));
+                        Vector2 toBowl = bowl - stem;
+                        if (Vector3.Dot(new Vector3(toBowl.x, 0f, toBowl.y), viewerRight) <= 0f) { check.SignMirrored++; check.Detail.Add($"{where} 표지판 P가 좌우 반전 — {(Vector2.Dot(normal, r.Direction) > 0f ? "차도 쪽" : "주차장 쪽")} 면"); }
+                    }
                 }
             }
             // 다른 눈(옛 입구 검사의 「교차로 가운데까지 거리」) — 차도에 닿는 점에서 교차로 · 갈림길 칸 가운데까지
@@ -167,16 +224,31 @@ namespace Bushfire.EditorTools
             foreach (string d in check.Detail.Take(30)) report.AppendLine("    · " + d);
             ok &= Expect(report, check.Total > 0 && check.AngleBad == 0, $"진입로가 도로와 90 ± {config.ParkingRampAngleDegrees:F0}° — 벗어난 것 {check.AngleBad}");
             ok &= Expect(report, check.CurveBad == 0 && check.JunctionBad == 0, $"휘어진 구간 · 교차로에서 {config.ParkingRampClearMeters:F0}m 안에 닿은 진입로 — 휘어진 곳 {check.CurveBad} · 교차로 {check.JunctionBad}(목표 0)");
-            ok &= Expect(report, check.Sidewalk == 0 && check.Curb == 0, $"진입로 위에 남은 보도 조각 {check.Sidewalk} · 연석 조각 {check.Curb}(진입로 수 · 목표 0 — 보도는 낮춘 경사로 바뀐다)");
+            ok &= Expect(report, check.Sidewalk == 0 && check.Curb == 0 && check.NoApron == 0, $"진입로 위에 남은 보도 조각 {check.Sidewalk} · 연석 조각 {check.Curb} · 보도 색 낮춘 경사가 없는 진입로 {check.NoApron}(진입로 수 · 목표 0 — 보도는 낮춘 경사로 바뀐다)");
             ok &= Expect(report, check.White == 0, $"진입로 입에 남은 흰 가장자리선 {check.White}(목표 0)");
             ok &= Expect(report, check.Cars == 0, $"진입로 위 세운 차 {check.Cars}(목표 0)");
             ok &= Expect(report, check.BarrierOnRoad == 0 && check.BarrierOnStall == 0 && check.SignOnRoad == 0 && check.SignOnStall == 0,
                          $"차단봉이 보도 · 차도 {check.BarrierOnRoad} · 주차칸 · 차 {check.BarrierOnStall} / 표지판이 보도 · 차도 {check.SignOnRoad} · 주차칸 · 차 {check.SignOnStall}(목표 0)");
             ok &= Expect(report, check.NoSign == 0 && parking.Barriers == check.Total && parking.Signs == check.Total,
                          $"차단봉 {parking.Barriers} · 표지판 {parking.Signs} = 진입로 {check.Total} · 표지판 자리 없음 {check.NoSign}");
+            // ── 3차(2026-12-19) — 키운 차단봉 · 표지판 · 정지선 · 양면 P ──
+            // 치수는 사람 지시 값이다 — 애셋이 코드 기본값을 덮으므로 적용값(config)으로 본다. 새 필드(정지선 두께)는 애셋 파일에 줄이 있어야 한다(없으면 코드 기본값이 조용히 적용값이 된다).
+            bool Near(float a, float b) => Mathf.Abs(a - b) < 1e-3f;
+            string assetText = System.IO.File.ReadAllText("Assets/_Project/Data/SimConfig.asset");
+            ok &= Expect(report, Near(config.ParkingBarrierPostHeightMeters, 1.2f) && Near(config.ParkingBarrierBoomThicknessMeters, .15f) && Near(config.ParkingSignSizeMeters, 1.2f) && Near(config.ParkingSignPoleMeters, 3f),
+                         $"치수(적용값) — 차단봉 기둥 {config.ParkingBarrierPostHeightMeters:F2}m(지시 1.2) · 봉 두께 {config.ParkingBarrierBoomThicknessMeters:F2}m(0.15) · 표지판 한 변 {config.ParkingSignSizeMeters:F2}m(1.2) · 표지판 기둥 {config.ParkingSignPoleMeters:F2}m(3)");
+            ok &= Expect(report, config.ParkingStopLineMeters >= .3f - 1e-3f && config.ParkingStopLineMeters <= .4f + 1e-3f && assetText.Contains("parkingStopLineMeters:"),
+                         $"정지선 두께(적용값) {config.ParkingStopLineMeters:F2}m(지시 0.3~0.4) · SimConfig.asset에 parkingStopLineMeters 줄 {(assetText.Contains("parkingStopLineMeters:") ? "있음" : "없음")}");
+            report.AppendLine($"    정지선 — 차단봉 봉의 도로 쪽 면에서 가장 가까운 선 {check.StopNearest:F2}m · 선 끝에서 보도 시작까지 가장 좁은 여유 {check.StopRoomLeast:F2}m");
+            ok &= Expect(report, parking.StopLines.Count == check.Total && check.StopCount == 0 && check.StopWidth == 0,
+                         $"정지선 {parking.StopLines.Count} = 진입로 {check.Total} — 하나가 아닌 진입로 {check.StopCount} · 진입로 폭과 다른 것 {check.StopWidth}(목표 0)");
+            ok &= Expect(report, check.StopBehind == 0 && check.StopOnWalk == 0 && check.StopThick == 0,
+                         $"정지선이 차단봉보다 주차장 쪽 {check.StopBehind} · 보도 경사 · 도로 땅 위 {check.StopOnWalk} · 두께 0.3~0.4m 밖 {check.StopThick}(목표 0)");
+            ok &= Expect(report, parking.SignFaces.Count == 2 * parking.Signs && check.SignFaces == 0 && check.SignMirrored == 0,
+                         $"표지판 P 면 {parking.SignFaces.Count} = 표지판 {parking.Signs} × 2(차도 쪽 · 주차장 쪽) — 한 쌍이 아닌 표지판 {check.SignFaces} · 좌우 반전된 면 {check.SignMirrored}(목표 0)");
+            ok &= Expect(report, check.SignInWall == 0, $"키운 표지판 판(반폭 {config.ParkingSignSizeMeters * .5f:F2}m)이 외곽선 건물 벽 안 {check.SignInWall}(목표 0 — 자리 판정 SignFree는 기둥 둘레 0.4m만 본다)");
 
             // ── 주차 타워 ──
-            int[] occ = CityEntrances.OccupancyOf(city);
             int towers = 0, towerOnBuilding = 0, towerOnRoad = 0, towerBurns = 0, towerNoRamp = 0, towerRoofs = 0;
             var towerText = new List<string>();
             for (int id = 0; id < city.Buildings.Count; id++)

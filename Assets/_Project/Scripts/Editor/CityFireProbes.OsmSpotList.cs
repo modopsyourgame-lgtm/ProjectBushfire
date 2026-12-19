@@ -104,6 +104,79 @@ namespace Bushfire.EditorTools
             stage2.Add(Line("s2-downtown-wide", new Vector2(area.xMin + tile * .5f, midY + tile * .5f), 24f, 0f));
             File.WriteAllLines(Path.Combine(dir, "stage2.txt"), stage2, new UTF8Encoding(false));
             report.AppendLine($"  ✔ stage2.txt {stage2.Count}곳 · {build}");
+
+            // 마주 보는 방위(자체 검사 관례) — 바깥을 보는 법선 f를 정면으로 보려면 Atan2(−f.x, −f.y).
+            float Facing(Vector2 f) => Mathf.Repeat(Mathf.Atan2(-f.x, -f.y) * Mathf.Rad2Deg, 360f);
+
+            // ── 3단계: 평지 주차장 6곳(조각마다 · 가까이 진입로 쪽에서 + 위에서) ──
+            var stage3 = new List<string>();
+            var lotPicks = new List<ParkingLot>();
+            foreach ((int t, int take) in new[] { (4, 2), (2, 2), (1, 1), (3, 1) })
+                lotPicks.AddRange(city.ParkingLots.Where(l => l.Planned != null && TileOf(l.Planned.Value.Opening) == t).OrderBy(l => Mix(l.Index, 7)).Take(take));
+            foreach (ParkingLot l in city.ParkingLots.OrderBy(l => Mix(l.Index, 13)))
+            {
+                if (lotPicks.Count >= 6) break;
+                if (l.Planned != null && !lotPicks.Contains(l)) lotPicks.Add(l);
+            }
+            int lotShot = 0;
+            foreach (ParkingLot l in lotPicks)
+            {
+                TowerRamp ramp = l.Planned.Value;
+                lotShot++;
+                Vector2 mouth = Vector2.Lerp(ramp.Opening, ramp.RoadPoint, .6f);
+                stage3.Add(Line($"s3-lot{lotShot}-t{TileOf(ramp.Opening)}-near", mouth, 6f, Facing(ramp.Normal)));
+                stage3.Add(Line($"s3-lot{lotShot}-t{TileOf(ramp.Opening)}-top", ramp.Opening - ramp.Normal * 1.2f, 9f, 0f));
+            }
+            File.WriteAllLines(Path.Combine(dir, "stage3.txt"), stage3, new UTF8Encoding(false));
+            report.AppendLine($"  ✔ stage3.txt {stage3.Count}장(주차장 {lotPicks.Count}곳 / 전체 {city.ParkingLots.Count})");
+            for (int why = 0; why < OsmBuildStats.LotFailureNames.Length; why++)
+            {
+                var list = build.LotFailures.Where(f => f.Why == why).ToList();
+                report.AppendLine($"    못 낸 이유 — {OsmBuildStats.LotFailureNames[why]}: {list.Count}곳(외곽선 넓이 400㎡ 미만 {list.Count(f => f.AreaSquareMeters < 400f)} · 1,000㎡ 이상 {list.Count(f => f.AreaSquareMeters >= 1000f)})");
+            }
+            for (int k = 0; k < build.Tile.Length; k++)
+                report.AppendLine($"    조각 {k + 1}: OSM 주차장 {build.Tile[k].ParkingOsm} → 타워 {build.Tile[k].ParkingTowers} · 평지 {build.Tile[k].ParkingLots}(주차칸 {build.Tile[k].ParkingStalls} · 세운 차 {build.Tile[k].ParkedCars}) · 못 냄 {build.Tile[k].ParkingDropped}(판 못 짬 {build.Tile[k].ParkingNoPlate} · 진입로 못 냄 {build.Tile[k].ParkingNoRamp})");
+
+            // ── 4단계: 주차 타워 2곳(차 입구 쪽 · 그 반대쪽 · 옆) ──
+            var stage4 = new List<string>();
+            int towerShot = 0;
+            for (int id = 0; id < city.Buildings.Count && towerShot < 2; id++)
+            {
+                BuildingPlan plan = city.Buildings[id];
+                if (plan.Type != BuildingType.ParkingTower || !city.TowerRamps.TryGetValue(id, out TowerRamp ramp)) continue;
+                towerShot++;
+                Vector2 c = plan.Footprint.center;
+                stage4.Add(Line($"s4-tower{towerShot}-front", c, 6f, Facing(ramp.Normal)));
+                stage4.Add(Line($"s4-tower{towerShot}-back", c, 6f, Facing(-ramp.Normal)));
+                stage4.Add(Line($"s4-tower{towerShot}-side", c, 6f, Facing(ramp.Tangent)));
+                stage4.Add(Line($"s4-tower{towerShot}-wide", c, 10f, Facing(ramp.Normal) + 35f));
+            }
+            File.WriteAllLines(Path.Combine(dir, "stage4.txt"), stage4, new UTF8Encoding(false));
+            report.AppendLine($"  ✔ stage4.txt {stage4.Count}장(타워 {towerShot}곳 / 전체 {city.TowerRamps.Count})");
+
+            // ── 5단계: 무작위 건물 20채(집 10 · 아파트 · 상가 10) — 정면(계획서의 도로 쪽)에서 가까이 ──
+            var stage5 = new List<string>();
+            bool Home(BuildingType t) => t is BuildingType.House or BuildingType.WoodenHouse or BuildingType.House2 or BuildingType.Townhouse;
+            bool Big(BuildingType t) => t is BuildingType.Apartment or BuildingType.Villa or BuildingType.ShopLow or BuildingType.ShopMid or BuildingType.Office or BuildingType.Midrise or BuildingType.Warehouse or BuildingType.Factory;
+            void Pick(string tag, Func<BuildingType, bool> match, int count)
+            {
+                int k = 0;
+                var seenTypes = new Dictionary<BuildingType, int>();
+                foreach (int id in Enumerable.Range(0, city.Buildings.Count).Where(i => match(city.Buildings[i].Type)).OrderBy(i => Mix(i, 29)))
+                {
+                    BuildingPlan plan = city.Buildings[id];
+                    seenTypes.TryGetValue(plan.Type, out int had);
+                    if (had >= 3) continue;   // 종류를 고르게
+                    seenTypes[plan.Type] = had + 1;
+                    Vector2 f = plan.Facing;
+                    stage5.Add(Line($"s5-{tag}{++k:00}-{plan.Type}-{id}", plan.Footprint.center + f * .4f, 6f, Facing(f)));
+                    if (k == count) break;
+                }
+            }
+            Pick("home", Home, 10);
+            Pick("big", Big, 10);
+            File.WriteAllLines(Path.Combine(dir, "stage5.txt"), stage5, new UTF8Encoding(false));
+            report.AppendLine($"  ✔ stage5.txt {stage5.Count}장");
             report.AppendLine($"  ✔ stage1.txt {stage1.Count}곳(막다른 길 {deadEnds.Count} · 굽은 칸 {bends.Count} · 교차로 {city.Intersections.Count} · 광장 {city.Plazas.Count})");
             return true;
         }
