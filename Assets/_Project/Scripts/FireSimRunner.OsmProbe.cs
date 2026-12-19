@@ -131,6 +131,14 @@ namespace Bushfire
             yield return MeasureFrameStats(200, r => boxesOnly = r);
             boxes.ModelsEnabled = true;
             check(true, $"[성능 나눔] 건물 모델 끔(상자만): 중앙 {boxesOnly.mean:F1}ms(차이 {boxesOnly.mean - baseline.mean:+0.0;-0.0}ms)");
+            // 모델 덧붙임(문 없는 모델의 유리문 · 창 없는 면의 창 · 난간 · 2026-12-20) — 가까운 원본 모델에만 얹는다. 얼마나 드는지 같은 실행 안에서 잰다.
+            int decalInstances = boxes.Decals.Instances, decalCalls = boxes.Decals.DrawCalls;
+            boxes.Decals.Enabled = false;
+            yield return new WaitForSecondsRealtime(.5f);
+            (float mean, float p95, float max) noDecals = default;
+            yield return MeasureFrameStats(200, r => noDecals = r);
+            boxes.Decals.Enabled = true;
+            check(true, $"[성능 나눔] 모델 덧붙임 끔(문 · 창 · 난간 — 얹은 모델 {decalInstances} · 그리기 호출 {decalCalls}): 중앙 {noDecals.mean:F1}ms(차이 {noDecals.mean - baseline.mean:+0.0;-0.0}ms)");
             yield return new WaitForSecondsRealtime(.5f);
 
             var picked = new List<Building>();
