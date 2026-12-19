@@ -48,26 +48,40 @@ namespace Bushfire.Units
             RectInt PartFor(Vector2 p) => building != null ? building.NearestPart(p) : rect;
             var list = new List<Candidate>();
             int box = (finiteReach ? Mathf.CeilToInt(reach) : 3) + 2;
-            for (int pass = 0; pass < 2 && list.Count == 0; pass++, box = 40)
-                for (int y = rect.yMin - box; y < rect.yMax + box; y++)
-                    for (int x = rect.xMin - box; x < rect.xMax + box; x++)
+            int firstBox = box;
+            bool anyInRange = false;
+            for (int pass = 0; pass < 2 && list.Count == 0; pass++, box = 40) Scan(box, true);
+            // 연석 쪽 점에서는 물이 안 닿는 건물(2026-12-20 · 도로에서 두 칸 들어간 집 · 교차로 모퉁이에서만 보이는 집 — 전수로 v7 37채 · v8 34채 · Probe OSM Water Reach).
+            // 전에는 이런 건물에 여러 대를 보내면 모두 「옛 방식 한 점」(FireTruck.DriveToStand의 안전판 · 정차 간격을 안 본다)에 겹쳐 섰다.
+            // 이때만 길 가운데 줄 · 교차로의 닿는 점도 후보로 받는다 — 같은 간격 규칙으로 흩어지고, 닿는 자리가 모자란 차는 닿지 않는 가장 가까운 연석 자리에 선다.
+            // 땅 목표(불 · 빈 땅)는 그대로다(연석 쪽 점만).
+            if (building != null && finiteReach && !anyInRange) Scan(firstBox, false);
+            return list;
+
+            void Scan(int range, bool curbOnly)
+            {
+                for (int y = rect.yMin - range; y < rect.yMax + range; y++)
+                    for (int x = rect.xMin - range; x < rect.xMax + range; x++)
                     {
                         if (!grid.VehicleCanStandAt(x, y)) continue;
                         var cell = new Vector2Int(x, y);
-                        Add(cell, grid.StandPointIn(cell, PartFor(new Vector2(x + .5f, y + .5f)), building == null, inset, aimPoint));
+                        Add(cell, grid.StandPointIn(cell, PartFor(new Vector2(x + .5f, y + .5f)), building == null, inset, aimPoint), curbOnly);
                         for (int v = 0; v < 3; v++)
                             for (int u = 0; u < 3; u++)
-                                Add(cell, new Vector2(x + (u == 0 ? inset : u == 1 ? .5f : 1f - inset), y + (v == 0 ? inset : v == 1 ? .5f : 1f - inset)));
+                                Add(cell, new Vector2(x + (u == 0 ? inset : u == 1 ? .5f : 1f - inset), y + (v == 0 ? inset : v == 1 ? .5f : 1f - inset)), curbOnly);
                     }
-            return list;
+            }
 
-            void Add(Vector2Int cell, Vector2 p)
+            void Add(Vector2Int cell, Vector2 p, bool curbOnly)
             {
-                if (!CurbSide(grid, cell, p)) return;   // 달리는 차선(길 가운데)이나 교차로는 정차 자리가 아니다 — 지나가는 차를 안 막게
+                // 달리는 차선(길 가운데)이나 교차로는 정차 자리가 아니다 — 지나가는 차를 안 막게. 둘째 훑기(curbOnly 거짓)는 그 점들 가운데 물이 닿는 것만 더한다.
+                if (CurbSide(grid, cell, p) != curbOnly) return;
                 float d = building != null ? BuildingFires.DistanceTo(building, p) : Vector2.Distance(p, aimPoint);
                 bool inRange = !finiteReach || (d <= reach + 1e-4f &&
                     grid.SightClear(p, building != null ? building.NearestPoint(p) : aimPoint,
                         building ?? grid.Buildings?.AtCell(Mathf.FloorToInt(aimPoint.x), Mathf.FloorToInt(aimPoint.y))));
+                if (!curbOnly && !inRange) return;
+                anyInRange |= inRange;
                 int tier = !finiteReach ? 0 : approach > 0f && d <= approach + 1e-4f && inRange ? 0 : inRange ? 1 : 2;
                 list.Add(new Candidate { Cell = cell, Point = p, Distance = d, Tier = tier, InRange = inRange });
             }

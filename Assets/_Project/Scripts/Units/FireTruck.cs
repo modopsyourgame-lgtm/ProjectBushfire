@@ -1331,7 +1331,9 @@ namespace Bushfire.Units
                 {
                     var cands = ParkSpotPlanner.Candidates(grid, config, building, target.center, 0f, range);
                     // 연석 쪽 후보에 물이 닿는 자리가 없는데 옛 방식(칸 중심에 가까운 점)은 닿으면 옛 자리를 그대로 쓴다 — 닿는 자리를 잃지 않게.
-                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt) && (alt.InRange || !inRange))
+                    // 그 옛 자리에 다른 차가 이미 서 있거나 가는 중이면(정차 간격 안) 겹쳐 서지 않고 고른 자리(닿지 않더라도)로 간다(2026-12-20 — 전에는 여러 대가 옛 자리 한 점에 겹쳤다).
+                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt) &&
+                        (alt.InRange || !inRange || !ParkSpotPlanner.IsFree(chosen, taken, spacing)))
                     {
                         cell = alt.Cell;
                         inRange = alt.InRange;
