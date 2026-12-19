@@ -72,7 +72,7 @@ namespace Bushfire
             SetPrivate(config, "intensitySampleLogCount", 0);
             SetPrivate(config, "macroSpreadLogInterval", 0f);
             SetPrivate(config, "spotFireEnabled", false);
-            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "city-boxes" or "city-control" or "city-rebuild" or "city-look" or "city-polish" or "city-blocks" or "city-firelook" or "city-firelook-perf" or "city-firepace-perf" or "city-osm-perf" or "city-osm-shots" or "city-osm-fill-shots" or "city-osm-fill2-shots" or "city-osm-entrance-shots" or "city-osm-access-shots" or "city-firelook-rules" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
+            if (selfTestMode is "settle-freeze" or "winter-speed" or "winter-look" or "winter-guide" or "city-tutorial" or "city-shots" or "city-boxes" or "city-control" or "city-rebuild" or "city-look" or "city-polish" or "city-blocks" or "city-firelook" or "city-firelook-perf" or "city-firepace-perf" or "city-osm-perf" or "city-osm-shots" or "city-osm-fill-shots" or "city-osm-fill2-shots" or "city-osm-entrance-shots" or "city-osm-access-shots" or "city-osm-spots" or "city-firelook-rules" or "m3-shots" or "ui-shots" or "ui-layout" or "receipt-ui" or "village-traffic" or "village-traffic-identity") return;
             SetPrivate(config, "revenueTimeScaleFraction", 0f);   // 방치 그림자 끔 — 안 끄면 판마다 수 초~십수 초 대기
             SetPrivate(config, "spotFireEnabled", false);
             SetPrivate(config, "summerGameMinutes", 60f);
@@ -186,7 +186,8 @@ namespace Bushfire
         /// </summary>
         private IEnumerator SelfTestWatchdog()
         {
-            float timeout = selfTestMode == "wargame-survey" ? 1800f : selfTestMode == "settle-freeze" ? 900f : 330f;
+            float timeout = selfTestMode == "wargame-survey" ? 1800f : selfTestMode == "settle-freeze" ? 900f :
+                            selfTestMode == "city-osm-spots" ? OsmSpotShotsTimeoutSeconds() : 330f;   // 자리 목록 캡처는 자리 수만큼 늘린다(80곳까지)
             float limit = Time.realtimeSinceStartup + timeout;
             while (Time.realtimeSinceStartup < limit) yield return null;
             SelfTestFinish(new StringBuilder($"[자체 검사] ✘ 시간 제한({timeout:0}초) 안에 끝나지 않았다 — 코루틴이 예외로 죽었거나 막혔다. Player.log를 볼 것.\n"), false);
@@ -284,6 +285,12 @@ namespace Bushfire
             if (selfTestMode == "city-osm-access-shots")
             {
                 yield return VerifyOsmAccessShots(Check);
+                SelfTestFinish(log, ok);
+                yield break;
+            }
+            if (selfTestMode == "city-osm-spots")
+            {
+                yield return VerifyOsmSpotShots(Check);
                 SelfTestFinish(log, ok);
                 yield break;
             }

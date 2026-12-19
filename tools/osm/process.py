@@ -18,6 +18,13 @@
     지하 · 길가 · 차로 · 다층 주차장 제외) 외곽선 목록 → "lots", 칸마다 열린 땅 글자 → "open"
     (p 공원 · 정원 · 놀이터 / t 운동장 · 경기장 · 체육 시설 · recreation_ground / s 학교 · 대학 · 유치원 부지 / m 묘지 / . 그 밖 —
     <원본>.extra2.json(fetch_extra2.py 출력)이 있으면 학교 · 묘지 · 체육 시설을 거기서 읽는다).
+  · 주차장에 딸린 길 · 진입 지점 · 보행 광장(2026-12-19 · 생성기 v8 재료 — 역시 새 칸만 더한다 · 옛 칸 · 도로 줄 차례는 한 바이트도 안 바뀐다):
+    "rk" = 도로 줄마다 비트(roads와 같은 길이 · 차례 — 1 원본 길이 highway=service / 2 조각 안 길이의 50% 이상이 주차장 다각형 하나 안 /
+    4 길의 끝점이 주차장 다각형 안(외곽선 ±1m 포함). 2 · 4는 service 길에만 · 아니면 0), "rl" = 그 줄이 딸린 주차장 번호("lots" 차례 · 없으면 -1),
+    "access" = 주차장마다 통로 · 진입로가 공용 도로(도로 줄 중 비트 2 · 4가 없는 것)와 만나는 점
+    {"l" 주차장 번호, "x" · "y" 만나는 점(조각 칸 좌표), "dx" · "dy" 그 점에서 주차장 쪽으로 길을 따라가는 방향(단위 벡터), "k" aisle · driveway · service},
+    "plaza" = 보행 광장(highway=pedestrian · area=yes · 닫힌 길) 외곽선 목록({"p": 바깥 고리 — lots와 같은 규칙}).
+    주차장 다각형 = "lots" 전부 + 다층 · 건물 주차장(번호 -1 · rl과 access에는 안 나온다). 원본과 보충 추출을 따로 받았으므로 점 번호가 아니라 모양(점이 다각형 안인가)으로 댄다.
 이름 · 상호 태그는 fetch.py가 이미 버렸다.
 """
 import json, math, sys
@@ -35,6 +42,14 @@ OPEN_LANDUSE = {"recreation_ground": "t", "education": "s", "cemetery": "m"}
 BUILDING_SKIP = {"garage", "garages", "shed", "carport", "roof", "hut"}
 LANDUSE = {"residential": "r", "commercial": "c", "retail": "c", "industrial": "i", "railway": "i", "port": "i",
            "grass": "g", "meadow": "g", "forest": "g", "cemetery": "g", "recreation_ground": "g", "village_green": "g"}
+# 주차장에 딸린 길(2026-12-19) — 전부 조각 칸 단위(1 = 20m)
+RK_SERVICE, RK_INSIDE, RK_ENDS = 1, 2, 4
+INSIDE_SHARE = 0.5      # 조각 안 길이의 이만큼이 주차장 하나 안이면 「주차장 안 길」
+LOT_EDGE_TOL = 0.05     # 끝점이 외곽선에서 이 안(1m)이면 안으로 친다 — 진입로는 흔히 외곽선 위의 점에서 끝난다(점 안 판정은 선 위에서 어느 쪽이든 나온다)
+LOT_MIN_INSIDE = 0.05   # 통로 묶음이 주차장 안에 이만큼(1m)은 들어야 「그 주차장에 딸렸다」 — 모서리를 스친 것을 거른다
+ACCESS_MERGE = 0.15     # 같은 주차장의 진입 지점이 이 안(3m)이면 하나로
+ACCESS_REACH = 0.5      # 진입 방향을 재는 길이(10m) — 첫 꺾임점이 너무 가까우면 방향이 튄다
+ACCESS_KIND = {"parking_aisle": "aisle", "driveway": "driveway"}
 
 
 def main():
@@ -188,6 +203,7 @@ def main():
     except FileNotFoundError:
         multi_storey = set()
     roads, rail, water = [], set(), set()
+    road_src, road_ways = [], set()   # 도로 줄마다 원본 길 id(roads와 같은 차례) · 도로 거르기를 지난 길 id — 새 칸 rk · rl · access용
     landuse = [["."] * size for _ in range(size)]
     buildings = []
 
@@ -213,8 +229,10 @@ def main():
                 if t.get("area") == "yes": continue
                 cls = 2
             else: continue
+            road_ways.add(el["id"])
             for run in line_runs(el.get("geometry") or []):
                 roads.append({"c": cls, "cells": [v for c in run for v in c]})
+                road_src.append(el["id"])
         if el["type"] == "way" and t.get("railway") in RAIL and t.get("tunnel") != "yes" and t.get("usage") not in ("tourism",):
             for run in line_runs(el.get("geometry") or []):
                 rail.update(run)
@@ -256,6 +274,7 @@ def main():
     except FileNotFoundError:
         extra = {"elements": []}
     lots, opens = [], []
+    park_polys = []   # (주차장 번호 — lots 차례 · 다층 · 건물 · 고리가 안 닫힌 것은 -1, 변 목록)
     for el in extra["elements"]:
         t = el.get("tags", {})
         if t.get("amenity") == "parking" or t.get("landuse") == "parking":
@@ -263,7 +282,11 @@ def main():
             cells, _ = poly_cells(rings_of(el))
             parking.update(cells)
             ring = outer_ring(rings_of(el))
-            if ring and t.get("parking") != "multi-storey" and "building" not in t: lots.append({"p": flat(ring)})
+            if ring and t.get("parking") != "multi-storey" and "building" not in t:
+                lots.append({"p": flat(ring)})
+                park_polys.append((len(lots) - 1, segs_of([ring])))
+            elif segs_of(rings_of(el)):
+                park_polys.append((-1, segs_of(rings_of(el))))
         elif t.get("leisure") in GREEN_LEISURE:
             cells, _ = poly_cells(rings_of(el))
             green.update(cells)
@@ -286,6 +309,220 @@ def main():
     for _, code, cells in sorted(opens, key=lambda q: -q[0]):   # 큰 다각형부터 · 작은 것이 덮는다(토지 이용과 같은 규칙)
         for (x, y) in cells: open_map[y][x] = code
 
+
+    # ── 주차장에 딸린 길 · 진입 지점 · 보행 광장(2026-12-19 · 생성기 v8 재료) — 위에서 만든 것은 읽기만 한다(옛 칸이 안 바뀌게) ──
+    def box_of(pts):
+        return (min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
+
+    def boxes_touch(a, b, pad=0.0):
+        return a[0] <= b[2] + pad and b[0] <= a[2] + pad and a[1] <= b[3] + pad and b[1] <= a[3] + pad
+
+    def in_tile(q):
+        return 0 <= q[0] <= size and 0 <= q[1] <= size
+
+    def cuts(a, b, segs):
+        """선분 a → b가 다각형 변과 만나는 자리(0~1)."""
+        out = []
+        rx, ry = b[0] - a[0], b[1] - a[1]
+        for (c, d) in segs:
+            sx, sy = d[0] - c[0], d[1] - c[1]
+            den = rx * sy - ry * sx
+            if den == 0: continue
+            qx, qy = c[0] - a[0], c[1] - a[1]
+            t = (qx * sy - qy * sx) / den
+            u = (qx * ry - qy * rx) / den
+            if 0 <= t <= 1 and 0 <= u <= 1: out.append(t)
+        return out
+
+    def tile_cuts(a, b):
+        out = []
+        for axis in (0, 1):
+            d = b[axis] - a[axis]
+            if d == 0: continue
+            for edge in (0.0, float(size)):
+                t = (edge - a[axis]) / d
+                if 0 < t < 1: out.append(t)
+        return out
+
+    def length_in(pts, segs=None):
+        """꺾은선 중 조각 안에 든 길이(칸). segs를 주면 그 다각형 안에 든 부분만 — 변과 만나는 자리에서 잘라 토막 가운데로 판정한다(표본 간격 없음)."""
+        total = 0.0
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            seg_len = math.hypot(b[0] - a[0], b[1] - a[1])
+            if seg_len == 0: continue
+            ts = sorted([0.0, 1.0] + tile_cuts(a, b) + (cuts(a, b, segs) if segs else []))
+            for t0, t1 in zip(ts, ts[1:]):
+                if t1 - t0 < 1e-12: continue
+                tm = (t0 + t1) * .5
+                x, y = a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm
+                if in_tile((x, y)) and (segs is None or point_in(segs, x, y)): total += seg_len * (t1 - t0)
+        return total
+
+    def near_edge(segs, x, y, tol):
+        for (ax, ay), (bx, by) in segs:
+            dx, dy = bx - ax, by - ay
+            dd = dx * dx + dy * dy
+            t = 0.0 if dd == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / dd))
+            if math.hypot(x - (ax + dx * t), y - (ay + dy * t)) <= tol: return True
+        return False
+
+    polys = [(lot, segs, box_of([q for sg in segs for q in sg])) for lot, segs in park_polys]
+
+    def at_poly(k, q):
+        """점이 주차장 다각형 k 안(외곽선 ±LOT_EDGE_TOL 포함)인가 — 0 아님 / 1 안 / 2 외곽선 위(안은 아님)."""
+        lot, segs, pbox = polys[k]
+        if not boxes_touch((q[0], q[1], q[0], q[1]), pbox, LOT_EDGE_TOL): return 0
+        if point_in(segs, q[0], q[1]): return 1
+        return 2 if near_edge(segs, q[0], q[1], LOT_EDGE_TOL) else 0
+
+    ways = {}   # 원본의 highway 길(점 번호 · 조각 칸 좌표) — 만나는 점은 원본 한 파일 안의 점 번호로 가른다
+    for el in els:
+        t = el.get("tags", {})
+        if el["type"] != "way" or "highway" not in t: continue
+        g, nd = el.get("geometry") or [], el.get("nodes") or []
+        if len(g) < 2 or len(g) != len(nd) or any(q is None for q in g): continue
+        ways[el["id"]] = {"id": el["id"], "tags": t, "nodes": nd, "pts": [to_cell(q) for q in g], "lines": [], "kind": 0, "lot": -1}
+    for i, wid in enumerate(road_src):
+        if wid in ways: ways[wid]["lines"].append(i)
+
+    note = {"edge_only": 0, "union_only": 0, "end_outside": 0}   # 가장자리 사례(요약 줄에 찍는다)
+    for way in ways.values():
+        if not way["lines"] or way["tags"]["highway"] != "service": continue
+        way["kind"] = RK_SERVICE
+        pts = way["pts"]
+        wbox, length = box_of(pts), length_in(pts)
+        near = [k for k in range(len(polys)) if boxes_touch(wbox, polys[k][2], LOT_EDGE_TOL)]
+        best, best_len = None, 0.0
+        for k in near:
+            inside_len = length_in(pts, polys[k][1])
+            if inside_len > best_len: best, best_len = k, inside_len
+        if best is not None and length > 0 and best_len >= INSIDE_SHARE * length: way["kind"] |= RK_INSIDE
+        elif len(near) > 1 and length > 0:
+            union = [sg for k in near for sg in polys[k][1]]
+            both = 0.0
+            for i in range(len(pts) - 1):   # 다각형 여럿을 합쳐 재면 넘는가(기록만 — 비트는 「다각형 하나」 기준 그대로)
+                a, b = pts[i], pts[i + 1]
+                ts = sorted([0.0, 1.0] + tile_cuts(a, b) + cuts(a, b, union))
+                for t0, t1 in zip(ts, ts[1:]):
+                    tm = (t0 + t1) * .5
+                    q = (a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm)
+                    if in_tile(q) and any(point_in(polys[k][1], q[0], q[1]) for k in near): both += math.hypot(b[0] - a[0], b[1] - a[1]) * (t1 - t0)
+            if both >= INSIDE_SHARE * length: note["union_only"] += 1
+        end_poly, end_strict = None, False
+        for q in (pts[0], pts[-1]):
+            hits = [(at_poly(k, q), k) for k in near]
+            hits = [(h, k) for h, k in hits if h]
+            if not hits: continue
+            if not in_tile(q):
+                note["end_outside"] += 1
+                continue
+            hits.sort(key=lambda hk: (hk[0], polys[hk[1]][0] < 0, hk[1]))   # 안 > 외곽선 위 · 지상 주차장 먼저
+            if hits[0][0] == 1: end_strict = True
+            if end_poly is None or (hits[0][0] == 1 and polys[end_poly][0] < 0 <= polys[hits[0][1]][0]): end_poly = hits[0][1]
+        if end_poly is not None:
+            way["kind"] |= RK_ENDS
+            if not end_strict: note["edge_only"] += 1
+        owner = best if way["kind"] & RK_INSIDE else end_poly if way["kind"] & RK_ENDS else None
+        if owner is not None: way["lot"] = polys[owner][0]
+    road_kind = [ways[wid]["kind"] if wid in ways else 0 for wid in road_src]
+    road_lot = [ways[wid]["lot"] if wid in ways else -1 for wid in road_src]
+
+    # 진입 지점 — 주차장에 딸린 길(통로 · 진입로 · 위에서 비트 2 · 4가 선 길)이 공용 도로(도로 줄이 있고 비트 2 · 4가 없는 길)와 점을 나누는 자리.
+    # 공용 도로의 점에서 길을 끊어 토막으로 보고, 공용이 아닌 점을 나누는 토막끼리 묶는다(길 건너편 주차장의 통로가 같은 교차점에 닿아도 한 묶음이 되지 않게).
+    public_nodes = set()
+    for way in ways.values():
+        if way["lines"] and not (way["kind"] & (RK_INSIDE | RK_ENDS)): public_nodes.update(way["nodes"])
+
+    def serves(way):
+        t = way["tags"]
+        if t["highway"] != "service" or t.get("tunnel") in ("yes", "building_passage") or t.get("area") == "yes": return False
+        if way["id"] in road_ways: return bool(way["kind"] & (RK_INSIDE | RK_ENDS))
+        return t.get("service") != "emergency_access" and t.get("access") != "no"   # 도로에서 뺀 통로 · 진입로 · 드라이브스루 · 사유 길(막힌 길 · 비상 통로는 뺀다)
+
+    pieces = []   # (길, 첫 점 차례, 끝 점 차례) — 안쪽 점은 전부 공용이 아니다
+    for way in ways.values():
+        if not serves(way): continue
+        nd, start = way["nodes"], 0
+        for i in range(1, len(nd)):
+            if nd[i] in public_nodes or i == len(nd) - 1:
+                pieces.append((way, start, i))
+                start = i
+    group = list(range(len(pieces)))
+
+    def find(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+
+    seen_node = {}
+    for i, (way, a, b) in enumerate(pieces):
+        for nid in way["nodes"][a:b + 1]:
+            if nid in public_nodes: continue
+            if nid in seen_node: group[find(i)] = find(seen_node[nid])
+            else: seen_node[nid] = i
+    bundles = {}
+    for i in range(len(pieces)): bundles.setdefault(find(i), []).append(i)
+
+    def heading(pts):
+        """첫 점에서 길을 따라 ACCESS_REACH만큼 간 자리로 향하는 단위 벡터(길이 0이면 None)."""
+        left, at = ACCESS_REACH, pts[0]
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            d = math.hypot(b[0] - a[0], b[1] - a[1])
+            if d >= left and d > 0:
+                at = (a[0] + (b[0] - a[0]) * left / d, a[1] + (b[1] - a[1]) * left / d)
+                break
+            left -= d
+            at = b
+        dx, dy = at[0] - pts[0][0], at[1] - pts[0][1]
+        d = math.hypot(dx, dy)
+        return (dx / d, dy / d) if d > 1e-9 else None
+
+    access, access_note = [], {"bundles": 0, "from_private": 0, "outside": 0}
+    for root in sorted(bundles):
+        members = [pieces[i] for i in bundles[root]]
+        gates = []   # (x, y, dx, dy, 종류, 사유 · 드라이브스루 길인가)
+        for (way, a, b) in members:
+            pts, nd = way["pts"][a:b + 1], way["nodes"]
+            kind = ACCESS_KIND.get(way["tags"].get("service"), "service")
+            odd = way["id"] not in road_ways and kind == "service"
+            for node, run in ((nd[a], pts), (nd[b], pts[::-1])):
+                if node not in public_nodes: continue
+                if not (0 <= run[0][0] < size and 0 <= run[0][1] < size):
+                    access_note["outside"] += 1
+                    continue
+                h = heading(run)
+                if h: gates.append((run[0][0], run[0][1], h[0], h[1], kind, odd))
+        if not gates: continue
+        bbox = box_of([q for (way, a, b) in members for q in way["pts"][a:b + 1]])
+        served = []
+        for k, (lot, segs, pbox) in enumerate(polys):
+            if lot < 0 or not boxes_touch(bbox, pbox, LOT_EDGE_TOL): continue
+            inside_len = sum(length_in(way["pts"][a:b + 1], segs) for (way, a, b) in members)
+            ends = [way["pts"][i] for (way, a, b) in members for i in (a, b) if i in (0, len(way["nodes"]) - 1) and way["nodes"][i] not in public_nodes]
+            if inside_len > LOT_MIN_INSIDE or any(in_tile(q) and at_poly(k, q) for q in ends): served.append(lot)
+        if served: access_note["bundles"] += 1
+        for lot in served:
+            for (x, y, dx, dy, kind, odd) in gates:
+                if any(e["l"] == lot and math.hypot(e["x"] - x, e["y"] - y) < ACCESS_MERGE for e in access): continue
+                access.append({"l": lot, "x": round(x, 3), "y": round(y, 3), "dx": round(dx, 3), "dy": round(dy, 3), "k": kind})
+                if odd: access_note["from_private"] += 1
+    access.sort(key=lambda e: e["l"])   # 주차장 번호 차례(같은 번호 안에서는 찾은 차례 — 안정 정렬)
+
+    # 보행 광장 — 넓이로 그린 보행자 길(highway=pedestrian · area=yes · 닫힌 길). place=square · leisure=plaza는 받은 태그에 없다.
+    plazas, plaza_area = [], 0.0
+    for el in els:
+        t = el.get("tags", {})
+        if el["type"] != "way" or t.get("highway") != "pedestrian" or t.get("area") != "yes": continue
+        ring = outer_ring(rings_of(el))
+        if not ring: continue
+        cells, _ = poly_cells([ring])
+        if not cells and not any(0 <= q[0] <= size and 0 <= q[1] <= size for q in ring): continue
+        plazas.append({"p": flat(ring)})
+        plaza_area += abs(sum(ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1] for i in range(len(ring) - 1))) * .5
+
     out = {"id": tile_id, "bbox": raw["bbox"], "size": size, "cellMeters": CELL_M,
            "roads": roads, "rail": sorted([v for c in sorted(rail) for v in c]),
            "water": [v for c in sorted(water) for v in c],
@@ -297,9 +534,18 @@ def main():
            "open": "".join("".join(row) for row in open_map)}
     # rail 칸 목록은 (x, y) 쌍 순서를 지킨다.
     out["rail"] = [v for c in sorted(rail) for v in c]
+    # 새 칸은 맨 뒤에만 붙인다 — 옛 가공본의 바이트가 새 가공본의 앞부분 그대로다(닫는 중괄호만 뺀 것).
+    out["rk"], out["rl"], out["access"], out["plaza"] = road_kind, road_lot, access, plazas
     with open(dst, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{tile_id}: 도로 {len(roads)}줄 · 철도 {len(rail)}칸 · 물 {len(water)}칸 · 건물 {len(buildings)} · 주차장 {len(parking)}칸 · 녹지 {len(green)}칸 · 외곽선 건물 {sum(1 for b in buildings if "p" in b)} · 주차장 외곽선 {len(lots)} · 열린 땅 {sum(1 for row in open_map for ch in row if ch != ".")}칸")
+    flagged = [i for i, k in enumerate(road_kind) if k & (RK_INSIDE | RK_ENDS)]
+    by_kind = {k: sum(1 for e in access if e["k"] == k) for k in ("aisle", "driveway", "service")}
+    print(f"  주차장 길: service 줄 {sum(1 for k in road_kind if k & RK_SERVICE)} · 안(2) {sum(1 for k in road_kind if k & RK_INSIDE)} · 끝(4) {sum(1 for k in road_kind if k & RK_ENDS)} · 둘 중 하나 {len(flagged)}"
+          f" · 주차장 다각형 {len(polys)}(지상 {len(lots)}) · 진입 지점 {len(access)}(통로 {by_kind['aisle']} · 진입로 {by_kind['driveway']} · 그 밖 {by_kind['service']})"
+          f" · 진입 지점 있는 주차장 {len({e['l'] for e in access})}/{len(lots)} · 광장 {len(plazas)}곳 {plaza_area:.1f}칸²"
+          f" · 가장자리: 끝점이 외곽선 위뿐 {note['edge_only']}길 · 여럿 합쳐야 50% {note['union_only']}길 · 조각 밖 끝점 {note['end_outside']}"
+          f" · 사유 · 드라이브스루 길에서 온 진입 지점 {access_note['from_private']} · 조각 밖 만나는 점 {access_note['outside']}")
 
 
 if __name__ == "__main__":
