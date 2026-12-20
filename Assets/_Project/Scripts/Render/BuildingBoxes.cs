@@ -769,7 +769,7 @@ namespace Bushfire.Render
             if (DrawnModels > 0)
             {
                 DrawCalls += modelBatcher.Flush(layer);
-                DrawCalls += detailBatcher.Flush(layer, ShadowCastingMode.Off);
+                DrawCalls += detailBatcher.Flush(layer, ShadowCastingMode.Off, camera);   // 원본은 그림자 없음 — 시야 밖은 안 넘긴다(2026-12-20)
                 DrawCalls += shadowBatcher.Flush(layer, ShadowCastingMode.ShadowsOnly);
                 DrawCalls += fadedBatcher.Flush(layer, ShadowCastingMode.Off);
                 DrawCalls += decals.Flush(layer);
