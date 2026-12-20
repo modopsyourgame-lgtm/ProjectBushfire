@@ -2326,6 +2326,8 @@ namespace Bushfire
             TruckActivity.Moving => "출동 중",
             TruckActivity.Refilling => "충전 중",
             TruckActivity.Returning => "복귀 중",
+            TruckActivity.Deploying => "사다리 펴는 중",
+            TruckActivity.Stowing => "사다리 접는 중",
             _ => "대기",
         };
 

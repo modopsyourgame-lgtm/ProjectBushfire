@@ -38,8 +38,11 @@ namespace Bushfire.Render
             if (!wetUntil.TryGetValue(id, out float old) || old < until) wetUntil[id] = until;
         }
 
+        /// <summary>사다리차 끝(세계) — 그리기(UnitModels)가 이번 프레임에 정한 점. 없으면 몸통 위 노즐(2026-12-20).</summary>
+        internal Func<FireTruck, (bool ok, Vector3 tip)> LadderTip;
+
         internal void Update(FireLookFrame f, UnitManager units, BuildingFires fires, FireGrid grid, Plane[] frustum,
-                             Func<int, float> buildingHeight, Func<int, bool> burningBuilding)
+                             Func<int, float> buildingHeight, Func<int, bool> burningBuilding, Func<int, float> fireHeight = null)
         {
             ActiveStreams = 0;
             SplashParticles = 0;
@@ -50,12 +53,19 @@ namespace Bushfire.Render
             if (units == null || grid == null) return;
 
             // ── 소방차 물줄기 ──
-            foreach (FireTruck truck in units.Trucks)
+            foreach (FireTruck truck in units.AllGroundTrucks)
             {
                 if (truck.Lost || truck.IsStored || !truck.WaterFlowThisTick) continue;
                 Vector3 target = f.GridToWorld(truck.LastSprayPoint);
                 bool toBuilding = truck.LastSprayBuildingId >= 0;
-                if (toBuilding)
+                float fireFloorHeight = toBuilding && fireHeight != null ? fireHeight(truck.LastSprayBuildingId) : 0f;
+                if (toBuilding && truck is LadderTruck && fires != null && truck.LastSprayBuildingId < fires.All.Count)
+                {
+                    // 사다리차 — 불 난 층(벽에서 차에 가장 가까운 점 · 그 층 높이)을 겨눈다(2026-12-20).
+                    target = f.GridToWorld(fires.All[truck.LastSprayBuildingId].NearestPoint(truck.Position)) + Vector3.up * fireFloorHeight;
+                    MarkBuildingWet(truck.LastSprayBuildingId, now + WetHoldSeconds);
+                }
+                else if (toBuilding)
                 {
                     float h = buildingHeight != null ? buildingHeight(truck.LastSprayBuildingId) : 8f;
                     target += Vector3.up * Mathf.Max(2f, h * .5f);
@@ -66,7 +76,8 @@ namespace Bushfire.Render
                 if (!f.Visible((position + target) * .5f, Vector3.Distance(position, target) * .6f + 8f, frustum)) continue;
                 bool hot = toBuilding ? burningBuilding != null && burningBuilding(truck.LastSprayBuildingId)
                                       : grid.GetCell(Mathf.FloorToInt(truck.LastSprayPoint.x), Mathf.FloorToInt(truck.LastSprayPoint.y)).state is CellState.Burning or CellState.Igniting;
-                EmitStream(f, position, target, hot, (uint)truck.GetHashCode());
+                (bool ok, Vector3 tip) ladder = truck is LadderTruck && LadderTip != null ? LadderTip(truck) : (false, default);
+                EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
                 ActiveStreams++;
             }
 
@@ -103,7 +114,7 @@ namespace Bushfire.Render
                 }
         }
 
-        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase)
+        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase, Vector3? nozzleAt = null)
         {
             FireLookParticles P = f.Particles;
             Camera cam = f.Camera;
@@ -111,7 +122,8 @@ namespace Bushfire.Render
             flat.y = 0f;
             float distance = Mathf.Max(3f, flat.magnitude);
             Vector3 along = flat / distance;
-            Vector3 nozzle = truckPosition + Vector3.up * 3.1f + along * 2.6f;
+            Vector3 nozzle = nozzleAt ?? truckPosition + Vector3.up * 3.1f + along * 2.6f;
+            if (nozzleAt.HasValue) { flat = target - nozzle; flat.y = 0f; distance = Mathf.Max(3f, flat.magnitude); }
             float peak = Mathf.Clamp(distance * .16f + 1.2f, 1.4f, 9f);
             float seed = Unit(Hash(seedBase));
             Vector3 PointAt(float s) => Vector3.Lerp(nozzle, target, s) + Vector3.up * (peak * 4f * s * (1f - s));

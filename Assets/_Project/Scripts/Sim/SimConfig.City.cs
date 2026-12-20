@@ -136,6 +136,31 @@ namespace Bushfire.Sim
         [Tooltip("배경에서 끝난 풀 묶음을 그릴 묶음으로 붙이는 데 한 프레임에 쓰는 시간 상한(ms). 남은 것은 다음 프레임(지금 그려야 하는 묶음은 상한과 상관없이 바로).")]
         [SerializeField] private float grassAttachBudgetMs = 1.5f;
 
+        [Header("사다리차 · 초고층 화재 (임시값 · 2026-12-20 · M5에서 재조정)")]
+        [Tooltip("일반 소방차 물이 닿는 불 자리 높이 상한(m) — 이보다 높은 불 자리에는 쏘지 않고 자동 목표로도 안 고른다. 12m ≈ 4층. 임시.")]
+        [SerializeField] private float truckWaterReachHeightMeters = 12f;
+        [Tooltip("사다리차 물이 닿는 불 자리 높이 상한(m) — 30m ≈ 10층. 수평 사거리는 일반 소방차와 같다(citySprayRangeCells). 임시.")]
+        [SerializeField] private float ladderWaterReachHeightMeters = 30f;
+        [Tooltip("사다리차 물탱크(L) — 물탱크 증설 강화는 일반 소방차처럼 더한다. 분사량은 일반 소방차와 같다. 임시.")]
+        [SerializeField] private float ladderWaterCapacity = 2000f;
+        [Tooltip("멈춘 뒤 받침다리를 내리고 사다리를 펴는 시간(1배속 실제 초). 그동안 못 움직이고 못 쏜다. 임시.")]
+        [SerializeField] private float ladderDeploySeconds = 10f;
+        [Tooltip("사다리를 접고 받침다리를 올리는 시간(1배속 실제 초) — 다 편 상태에서. 펴는 도중이면 편 만큼만. 임시.")]
+        [SerializeField] private float ladderStowSeconds = 6f;
+        [Tooltip("사다리차 몸 길이(m) — 겹침 · 정차 간격(정차 여유 cityTruckParkGapMeters는 같다). 모델 길이 11m. 임시.")]
+        [SerializeField] private float ladderTruckLengthMeters = 11f;
+        [Tooltip("사다리차는 건물 벽에서 수평 이 거리(m) 안의 정차 자리를 먼저 고른다. 임시.")]
+        [SerializeField] private float ladderPreferWallMeters = 10f;
+        [Tooltip("사다리차를 1대 이상 보유하면 새 무작위 건물 불 가운데 이 비율이 초고층에서 난다(지도에 초고층이 있을 때만). 임시.")]
+        [Range(0f, 1f)] [SerializeField] private float superTallFireChance = .1f;
+        [Tooltip("초고층 불이 나는 층(포함 · 무작위). 임시.")]
+        [SerializeField] private int superTallFireMinFloor = 5;
+        [SerializeField] private int superTallFireMaxFloor = 10;
+        [Tooltip("불 자리 높이를 정하는 층 높이(m) — 불 자리 높이 = (층 − 1) × 이 값 + 이 값의 반. 일반 건물 불은 1층(1.5m)이라 지금과 같다. 임시.")]
+        [SerializeField] private float buildingFireFloorMeters = 3f;
+        [Tooltip("초고층 불을 끈 건물 한 채의 점수 배율(일반 건물 불 점수 × 이 값). 임시.")]
+        [SerializeField] private float superTallExtinguishMultiplier = 2f;
+
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
         [Tooltip("v2 도심 반지름(셀) — 초고층 · 오피스 · 주상복합. 도시 반지름은 cityRadiusCells − 2(순환도로)까지.")]
         [SerializeField] private float cityV2DowntownRadiusCells = 22f;
@@ -499,6 +524,25 @@ namespace Bushfire.Sim
         public float BuildingStandSpacingCells => Mathf.Max(0f, buildingStandSpacingCells);
         public float GrassPrefetchMeters => Mathf.Max(0f, grassPrefetchMeters);
         public float GrassAttachBudgetMs => Mathf.Max(.25f, grassAttachBudgetMs);
+        public float TruckWaterReachHeightMeters => Mathf.Max(0f, truckWaterReachHeightMeters);
+        public float LadderWaterReachHeightMeters => Mathf.Max(TruckWaterReachHeightMeters, ladderWaterReachHeightMeters);
+        public float LadderWaterCapacity => Mathf.Max(1f, ladderWaterCapacity);
+        /// <summary>사다리 펴기 · 접기 시간(시뮬 초) — 1배속 실제 초 × 재생 배율.</summary>
+        public float LadderDeploySimSeconds => Mathf.Max(.1f, ladderDeploySeconds) * PlaybackRate;
+        public float LadderStowSimSeconds => Mathf.Max(.1f, ladderStowSeconds) * PlaybackRate;
+        public float LadderDeploySeconds => Mathf.Max(.1f, ladderDeploySeconds);
+        public float LadderStowSeconds => Mathf.Max(.1f, ladderStowSeconds);
+        public float LadderTruckLengthCells => Mathf.Max(.05f, ladderTruckLengthMeters / 20f);
+        /// <summary>사다리차가 낀 정차 간격(칸) = (사다리차 길이 + 여유) ÷ 20m.</summary>
+        public float LadderTruckParkSpacingCells => Mathf.Max(CityTruckParkSpacingCells, (ladderTruckLengthMeters + cityTruckParkGapMeters) / 20f);
+        public float LadderPreferWallCells => Mathf.Max(0f, ladderPreferWallMeters) / Mathf.Max(1f, CellSizeMeters);
+        public float SuperTallFireChance => Mathf.Clamp01(superTallFireChance);
+        public int SuperTallFireMinFloor => Mathf.Max(1, superTallFireMinFloor);
+        public int SuperTallFireMaxFloor => Mathf.Max(SuperTallFireMinFloor, superTallFireMaxFloor);
+        public float BuildingFireFloorMeters => Mathf.Max(.5f, buildingFireFloorMeters);
+        /// <summary>층(1부터) → 불 자리 높이(m).</summary>
+        public float FireHeightOfFloor(int floor) => (Mathf.Max(1, floor) - 1) * BuildingFireFloorMeters + BuildingFireFloorMeters * .5f;
+        public float SuperTallExtinguishMultiplier => Mathf.Max(0f, superTallExtinguishMultiplier);
 
         /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>
         public float BuildingBoxHeightMeters(BuildingHeight height) => Mathf.Max(.5f, height switch

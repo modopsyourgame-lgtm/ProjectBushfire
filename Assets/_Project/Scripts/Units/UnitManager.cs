@@ -25,8 +25,18 @@ namespace Bushfire.Units
         private readonly List<FireTruck> trucks = new();
         private readonly List<Game.FireStation> truckHomes = new();
 
-        /// <summary>출동한 소방차 전부.</summary>
+        /// <summary>출동한 소방차 전부(일반 소방차만 — 사다리차는 <see cref="LadderTrucks"/>). 상점 소방차 번호 = 이 목록 번호.</summary>
         public IReadOnlyList<FireTruck> Trucks => trucks;
+
+        // 사다리차(2026-12-20) — 일반 소방차 목록(상점 번호 · 기지 배정 · 서명이 번호로 짝 짓는다)과 따로 둔다. 겹침 · 정차 · 물줄기는 둘을 합친 목록을 본다.
+        private readonly List<LadderTruck> ladders = new();
+        private readonly List<FireTruck> groundTrucks = new();
+
+        /// <summary>사다리차 전부(본부 소속).</summary>
+        public IReadOnlyList<LadderTruck> LadderTrucks => ladders;
+
+        /// <summary>일반 소방차 + 사다리차(겹침 · 앞차 간격 · 정차 자리 · 물줄기 · 알림). 일반 소방차가 앞, 사다리차가 뒤.</summary>
+        public IReadOnlyList<FireTruck> AllGroundTrucks => groundTrucks;
 
         /// <summary>소방차가 대기하는 고정 지점.</summary>
         public Game.FireStation Station { get; private set; }
@@ -561,7 +571,7 @@ namespace Bushfire.Units
 
         public IEnumerable<FireTruck> StoredTrucksAt(Game.FireStation station)
         {
-            foreach (FireTruck truck in trucks)
+            foreach (FireTruck truck in groundTrucks)
                 if (truck.IsStored && !truck.IsTraining && truck.StorageStation == station) yield return truck;
         }
 
@@ -1411,6 +1421,9 @@ namespace Bushfire.Units
             for (int i = 0; i < previous.dozers.Count && i < dozers.Count; i++)
                 Restore(previous.dozers[i], dozers[i]);
 
+            for (int i = 0; i < previous.ladders.Count && i < ladders.Count; i++)
+                Restore(previous.ladders[i], ladders[i]);
+
             if (aircraft.Exists(craft => craft.HomeStation != null))
             {
                 foreach (Aircraft craft in aircraft)
@@ -1472,8 +1485,9 @@ namespace Bushfire.Units
                                           stationStorage ? home : null);
                 truck.MakeNameUnique(trucks);   // 호출부호는 무작위로 뽑으므로 겹칠 수 있다 — 겹치면 다음 빈 번호로(2026-12-17)
                 trucks.Add(truck);
-                truck.Peers = trucks;
-                truck.PeerIndex = trucks.Count - 1;
+                groundTrucks.Add(truck);
+                truck.Peers = groundTrucks;     // 사다리차가 없으면 trucks와 같은 차들 · 같은 순서(2026-12-20)
+                truck.PeerIndex = groundTrucks.Count - 1;
                 units.Add(truck);
             }
 
@@ -1520,6 +1534,22 @@ namespace Bushfire.Units
                 var dozer = new Bulldozer(spot, rng, profile, label) { Pathfinder = pathfinder };
                 dozers.Add(dozer);
                 units.Add(dozer);
+            }
+
+            // 사다리차(2026-12-20) — 사야만 생긴다. 본부 소속(본부 차고에서 대기 · 충전). 이름 · 자리는 따로 뽑는다 —
+            // 소방차 · 대원 · 불도저가 쓰는 난수 흐름(rng)을 건드리지 않게(사다리차가 없을 때 모든 것이 전과 같다).
+            int ladderCount = profile != null ? profile.LadderTruckCount : 0;
+            for (int i = 0; i < ladderCount; i++)
+            {
+                int slot = parked[0]++;
+                Vector2 position = stationStorage ? start : start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f);
+                var ladder = new LadderTruck(position, config, new System.Random(config.Seed ^ (0x1ADD + i)), waterPoints, pathfinder, i + 1,
+                                             profile, null, stationStorage ? Station : null);
+                ladders.Add(ladder);
+                groundTrucks.Add(ladder);
+                ladder.Peers = groundTrucks;
+                ladder.PeerIndex = groundTrucks.Count - 1;
+                units.Add(ladder);
             }
 
             if (airBases) SpawnStationAircraft(grid);

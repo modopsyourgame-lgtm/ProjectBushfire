@@ -108,7 +108,8 @@ namespace Bushfire.Render
             Func<int, float> wetOf = id => Water.WetOfBuilding(id, now);
             Water.Update(frame, units, fires, grid, frustum,
                 id => Buildings.States.TryGetValue(id, out var st) ? Mathf.Max(3f, st.Height) : fires != null && id < fires.All.Count ? BuildingBoxes.HeightMeters(fires.All[id], config) : 8f,
-                id => fires != null && id < fires.All.Count && fires.All[id].IsBurning);
+                id => fires != null && id < fires.All.Count && fires.All[id].IsBurning,
+                id => fires != null && id < fires.All.Count ? fires.All[id].FireHeightMeters(config) : 0f);
             Buildings.Update(frame, fires, city, boxes, terrain, surfaceAt, config, frustum, wetOf, hiddenBuilding);
             Wild.Emit(frame, grid, frustum, null);
             UpdateLights(now);

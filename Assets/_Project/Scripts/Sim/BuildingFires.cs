@@ -44,6 +44,15 @@ namespace Bushfire.Sim
         public bool IsBurning => State == BuildingState.Burning;
 
         /// <summary>
+        /// 지금 타는 불 자리의 층(1부터 · 2026-12-20 사다리차). 일반 건물 불은 1층(불 자리 높이 1.5m — 지금과 같다),
+        /// 초고층 불은 5~10층(<see cref="SimConfig.SuperTallFireMinFloor"/>). 불이 붙을 때 정한다.
+        /// </summary>
+        public int FireFloor { get; internal set; } = 1;
+
+        /// <summary>불 자리 높이(m) — 소방차 물이 닿는 높이(일반 12m · 사다리차 30m)와 댄다.</summary>
+        public float FireHeightMeters(SimConfig config) => config.FireHeightOfFloor(FireFloor);
+
+        /// <summary>
         /// 바닥 사각형 전부(맨 앞이 <see cref="Footprint"/>) — 큰 건물(생성기 v5 · 2026-12-18)은 OSM 외곽선을 사각형 몇 개로 나눈 것이고, 나머지 건물은 하나뿐이다.
         /// 거리 · 정차 자리 · 시야 · 번짐 이웃 · 둘레 칸은 전부 이 사각형들(외곽선 하나)로 잰다.
         /// </summary>
@@ -425,7 +434,9 @@ namespace Bushfire.Sim
         /// 소방차가 맡을 건물 — 담당 구역(배치 지점에서 zoneRadius칸) 안에서 지금 타는 건물 중 소방차에 가장 가까운 것.
         /// aim은 그 건물 칸 중 소방차에 가장 가까운 칸이다.
         /// </summary>
-        public bool TryFindForTruck(Vector2 position, Vector2 anchor, float zoneRadius, out Building target, out Vector2Int aim)
+        /// <param name="maxFireHeight">물이 닿는 불 자리 높이 상한(m · 2026-12-20) — 더 높은 불 자리의 건물은 고르지 않는다(일반 소방차 12m · 사다리차 30m).</param>
+        public bool TryFindForTruck(Vector2 position, Vector2 anchor, float zoneRadius, out Building target, out Vector2Int aim,
+                                    float maxFireHeight = float.PositiveInfinity)
         {
             target = null;
             aim = default;
@@ -434,6 +445,7 @@ namespace Bushfire.Sim
             {
                 Building b = buildings[id];
                 if (DistanceTo(b, anchor) > zoneRadius) continue;
+                if (b.FireHeightMeters(config) > maxFireHeight + 1e-3f) continue;
                 float d = DistanceTo(b, position);
                 if (d >= best) continue;
                 best = d;
@@ -524,6 +536,17 @@ namespace Bushfire.Sim
             return true;
         }
 
+        /// <summary>
+        /// 검사 · 실행기용 — 이 건물의 <paramref name="floor"/>층에 새 사건으로 불을 붙인다. 초고층도 붙는다(사다리차 검사 ·
+        /// 실행기 — 게임에서 초고층 불은 <see cref="Tick"/>의 무작위 발화만 낸다). 못 타는 건물(주차 타워 · 무너진 · 타는 중)은 거짓.
+        /// </summary>
+        public bool IgniteForTest(Building building, int floor)
+        {
+            if (building == null || building.State != BuildingState.Intact || building.NoFire) return false;
+            Ignite(building, OpenIncident(building, fromWildfire: false), randomOrigin: true, floor);
+            return true;
+        }
+
         /// <summary>검사 · 실행기용 — 타는 건물의 세기를 정한다(0 이하면 끈다).</summary>
         public void SetIntensityForTest(Building building, float intensity)
         {
@@ -555,9 +578,10 @@ namespace Bushfire.Sim
             return CityLayout.ZoneName(city.ZoneAt(Mathf.FloorToInt(c.x), Mathf.FloorToInt(c.y)));
         }
 
-        private void Ignite(Building building, BuildingIncident incident, bool randomOrigin)
+        private void Ignite(Building building, BuildingIncident incident, bool randomOrigin, int floor = 1)
         {
             building.RandomOrigin = randomOrigin;
+            building.FireFloor = Mathf.Max(1, floor);
             building.State = BuildingState.Burning;
             building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
             building.MinutesAtFull = 0f;

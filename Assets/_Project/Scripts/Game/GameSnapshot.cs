@@ -23,7 +23,9 @@ namespace Bushfire.Game
     {
         /// <summary>지금 코드가 쓰는 형식 번호. 이보다 큰 파일은 읽지 않는다(더 새로운 판이 쓴 것).</summary>
         /// 형식 9(2026-12-18 · 도시 생성기 v4 · OSM 조각) — 필드는 그대로, 새 도시(생성기 4)를 옛 빌드가 「더 새로운 저장」으로 막게 올렸다.
-        public const int CurrentVersion = 9;
+        /// 형식 10(2026-12-20 · 사다리차 · 초고층 불) — 상점 품목 사다리차(kind 15)와 타는 건물의 불 난 층(<c>BuildingRecord.fireFloor</c>).
+        /// 옛 저장은 사다리차 0대 · 모든 불이 1층으로 읽힌다(필드 기본값). 사다리차를 산 저장을 옛 빌드가 「더 새로운 저장」으로 막는다.
+        public const int CurrentVersion = 10;
 
         public int version = CurrentVersion;
 

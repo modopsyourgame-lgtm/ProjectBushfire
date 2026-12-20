@@ -96,19 +96,23 @@ namespace Bushfire.Units
         }
 
         /// <summary>후보 중 가장 좋은 빈 자리 — 접근/사거리 구간 → 목표까지 거리 구간(buildingTarget이면 2.5m · 아니면 1m) → from에 가까움 순서. 없으면 거짓.</summary>
-        public static bool TryPick(IList<Candidate> candidates, IList<Vector2> taken, Vector2 from, float spacing, bool buildingTarget, out Candidate best)
+        /// <param name="preferWithin">0보다 크면(사다리차 · 2026-12-20) 목표 벽에서 이 거리(칸) 안이고 물이 닿는 점을 구간보다 먼저 쓴다.</param>
+        public static bool TryPick(IList<Candidate> candidates, IList<Vector2> taken, Vector2 from, float spacing, bool buildingTarget, out Candidate best,
+                                   float preferWithin = 0f)
         {
             float bucketSize = buildingTarget ? .125f : .05f;
             best = default;
             bool found = false;
             float bestTravel = float.MaxValue;
+            int Key(Candidate c) => preferWithin > 0f && c.InRange && c.Distance <= preferWithin + 1e-4f ? -1 : c.Tier;
             foreach (Candidate c in candidates)
             {
                 if (!IsFree(c.Point, taken, spacing)) continue;
                 float travel = (c.Point - from).sqrMagnitude;
                 if (found)
                 {
-                    if (c.Tier != best.Tier) { if (c.Tier > best.Tier) continue; }
+                    int kc = Key(c), kb = Key(best);
+                    if (kc != kb) { if (kc > kb) continue; }
                     else
                     {
                         int bc = Mathf.FloorToInt(c.Distance / bucketSize), bb = Mathf.FloorToInt(best.Distance / bucketSize);

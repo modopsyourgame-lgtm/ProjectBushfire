@@ -19,18 +19,18 @@ namespace Bushfire.Units
             var result = new Dictionary<FireTruck, ParkSpot>();
             if (movers.Count == 0) return result;
 
-            float spacing = config.CityTruckParkSpacingCells;
             float DistanceOf(Vector2 p) => building != null ? BuildingFires.DistanceTo(building, p) : Vector2.Distance(p, aimPoint);
             List<ParkSpotPlanner.Candidate> candidates = ParkSpotPlanner.Candidates(grid, config, building, aimPoint, approach, reach);
 
             // 이미 서 있거나 가는 중인 다른 소방차의 자리 — 겹치지 않게 피한다.
             var taken = new List<Vector2>();
-            foreach (FireTruck other in trucks)
+            foreach (FireTruck other in AllGroundTrucks)
                 if (!other.Lost && !other.IsStored && !movers.Contains(other)) taken.Add(other.ParkTarget);
 
             movers.Sort((a, b) => DistanceOf(a.Position).CompareTo(DistanceOf(b.Position)));
             foreach (FireTruck truck in movers)
             {
+                float spacing = truck.ParkSpacingCells(config);   // 사다리차가 끼면 그 차 길이로(2026-12-20) — 일반 소방차끼리는 옛 값
                 ParkSpotPlanner.Candidate best = default;
                 bool found = false;
                 if (movers.Count == 1 && preferred is Vector2 exact && grid.VehicleCanStandAt(Mathf.FloorToInt(exact.x), Mathf.FloorToInt(exact.y)) &&
@@ -39,7 +39,7 @@ namespace Bushfire.Units
                     best = new ParkSpotPlanner.Candidate { Cell = Vector2Int.FloorToInt(exact), Point = exact, Distance = 0f, Tier = 0, InRange = true };
                     found = true;
                 }
-                if (!found) found = ParkSpotPlanner.TryPick(candidates, taken, truck.Position, spacing, building != null, out best);
+                if (!found) found = ParkSpotPlanner.TryPick(candidates, taken, truck.Position, spacing, building != null, out best, building != null ? truck.PreferWallCells(config) : 0f);
                 if (!found)
                     best = new ParkSpotPlanner.Candidate { Cell = Vector2Int.FloorToInt(truck.Position), Point = truck.Position, Distance = DistanceOf(truck.Position), Tier = 2, InRange = false };
                 taken.Add(best.Point);

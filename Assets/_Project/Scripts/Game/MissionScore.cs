@@ -297,7 +297,7 @@ namespace Bushfire.Game
 
             float waterUsed = 0f;
             int trucksLost = 0;
-            foreach (FireTruck truck in units.Trucks)
+            foreach (FireTruck truck in units.AllGroundTrucks)
             {
                 waterUsed += truck.TotalWaterUsed;
                 if (truck.Lost) trucksLost++;

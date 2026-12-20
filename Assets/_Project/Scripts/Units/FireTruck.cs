@@ -5,7 +5,7 @@ using Bushfire.Sim;
 namespace Bushfire.Units
 {
     /// <summary>HUD에 그대로 찍히는 소방차 활동 상태.</summary>
-    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Evacuating, Returning }
+    public enum TruckActivity { Idle, Suppressing, Slowing, Moving, Refilling, Evacuating, Returning, Deploying, Stowing }   // 끝 둘 = 사다리차(2026-12-20 · 끝에만 덧붙인다)
 
     /// <summary>
     /// 소방차 1대. 대원의 이동 수단이자 진화 전력.
@@ -90,6 +90,26 @@ namespace Bushfire.Units
         /// <summary>검사 진단용 — 지금 모드 이름.</summary>
         public string ModeName => mode.ToString();
 
+        // ── 사다리차가 덮어쓰는 자리(2026-12-20) — 일반 소방차는 옛 값 그대로 ─────────────
+        /// <summary>물이 닿는 불 자리 높이 상한(m). 일반 소방차 12m(≈ 4층) · 사다리차 30m.</summary>
+        public virtual float WaterReachHeightMeters(SimConfig config) => config.TruckWaterReachHeightMeters;
+        /// <summary>몸 길이(칸) — 겹침 · 앞차 간격.</summary>
+        public virtual float BodyLengthCells(SimConfig config) => config.CityTruckLengthCells;
+        /// <summary>정차 간격(칸) — 이 차가 자리를 고를 때 다른 차 자리와 둘 거리.</summary>
+        public virtual float ParkSpacingCells(SimConfig config) => config.CityTruckParkSpacingCells;
+        /// <summary>정차 자리를 고를 때 건물 벽에서 이 거리(칸) 안을 먼저(0 = 안 따진다 · 사다리차만 10m).</summary>
+        public virtual float PreferWallCells(SimConfig config) => 0f;
+        /// <summary>건물에 물을 뿌리기 직전 — 거짓이면 이번 틱은 안 뿌린다(사다리차: 다 펴기 전). 활동 표시는 덮어쓴 쪽이 정한다.</summary>
+        protected virtual bool ReadyToSprayBuilding(Building building, float dt, FireGrid grid, SimConfig config) => true;
+        /// <summary>모드별 행동 전 — 참이면 이번 틱은 그 자리에 선다(사다리차: 접는 중 · 편 채 떠나려 할 때).</summary>
+        protected virtual bool HoldInPlace(float dt, FireGrid grid, SimConfig config) => false;
+        /// <summary>자동 태세(사람 명령 · 급수 복귀 없음)인가.</summary>
+        protected bool InAutoStance => mode == Mode.Auto && !returningFromRefill;
+        /// <summary>그 건물 불 자리가 이 차 물이 닿는 높이인가.</summary>
+        public bool ReachesFireHeight(Building building, SimConfig config) => building == null || building.FireHeightMeters(config) <= WaterReachHeightMeters(config) + 1e-3f;
+        /// <summary>찍은 건물이 타는데 불 자리가 높아 물이 닿지 않는다(알림 「사다리차 필요」).</summary>
+        public bool WaterTooHigh { get; private set; }
+
         private const float FollowLaneCells = .18f;
         private const float FollowLaneParkedCells = .12f;
 
@@ -98,26 +118,32 @@ namespace Bushfire.Units
         {
             stationaryPeer = false;
             if (Peers == null) return false;
-            float length = config.CityTruckLengthCells, width = SimConfig.CityTruckWidthCells;
+            float length = BodyLengthCells(config), width = SimConfig.CityTruckWidthCells;
             foreach (FireTruck q in Peers)
             {
                 if (q == this || q.Lost || q.IsTraining || q.IsStored) continue;
-                if ((q.Position - at).sqrMagnitude > length * length * 4f) continue;
-                if (!BoxesOverlap(at, heading, q.Position, q.Heading, length, width)) continue;
+                float qLength = q.BodyLengthCells(config);
+                float reachLength = Mathf.Max(length, qLength);
+                if ((q.Position - at).sqrMagnitude > reachLength * reachLength * 4f) continue;
+                if (!BoxesOverlap(at, heading, q.Position, q.Heading, length, qLength, width)) continue;
                 stationaryPeer = q.Velocity.sqrMagnitude <= 1e-6f;
                 return true;
             }
             return false;
         }
 
-        private static bool BoxesOverlap(Vector2 a, Vector2 headingA, Vector2 b, Vector2 headingB, float length, float width)
+        private static bool BoxesOverlap(Vector2 a, Vector2 headingA, Vector2 b, Vector2 headingB, float length, float width) =>
+            BoxesOverlap(a, headingA, b, headingB, length, length, width);
+
+        /// <summary>몸 길이가 다른 두 차(사다리차 11m · 소방차 9m · 2026-12-20)의 경계 상자 겹침. 길이가 같으면 옛 판정과 같다.</summary>
+        private static bool BoxesOverlap(Vector2 a, Vector2 headingA, Vector2 b, Vector2 headingB, float lengthA, float lengthB, float width)
         {
             Vector2 sideA = new(-headingA.y, headingA.x), sideB = new(-headingB.y, headingB.x);
             Vector2 d = b - a;
             foreach (Vector2 axis in new[] { headingA, sideA, headingB, sideB })
             {
-                float ra = Mathf.Abs(Vector2.Dot(headingA, axis)) * length * .5f + Mathf.Abs(Vector2.Dot(sideA, axis)) * width * .5f;
-                float rb = Mathf.Abs(Vector2.Dot(headingB, axis)) * length * .5f + Mathf.Abs(Vector2.Dot(sideB, axis)) * width * .5f;
+                float ra = Mathf.Abs(Vector2.Dot(headingA, axis)) * lengthA * .5f + Mathf.Abs(Vector2.Dot(sideA, axis)) * width * .5f;
+                float rb = Mathf.Abs(Vector2.Dot(headingB, axis)) * lengthB * .5f + Mathf.Abs(Vector2.Dot(sideB, axis)) * width * .5f;
                 if (Mathf.Abs(Vector2.Dot(d, axis)) > ra + rb) return false;
             }
             return true;
@@ -131,7 +157,7 @@ namespace Bushfire.Units
         {
             if (Peers == null || !grid.CityControls || !smooth.HasLine) return float.PositiveInfinity;
             if (followIgnoreSeconds > 0f) { followIgnoreSeconds -= dt; return float.PositiveInfinity; }
-            float spacing = config.CityTruckParkSpacingCells;
+            float spacing = ParkSpacingCells(config);
             float look = spacing + config.CityTruckFollowBrakeCells;
             float s0 = smooth.Travelled;
             Vector2 forward = smooth.DirectionAt(s0);
@@ -232,14 +258,14 @@ namespace Bushfire.Units
         private readonly float speedMultiplier;
         private readonly float sprayRateMultiplier;
 
-        public float Water { get; private set; }
-        public float WaterCapacity { get; private set; }
+        public float Water { get; protected set; }
+        public float WaterCapacity { get; protected set; }
 
         /// <summary>이번 판에 실제로 뿌린 물(L). 정산에서 비용으로 차감된다.</summary>
         public float TotalWaterUsed { get; private set; }
 
         /// <summary>HUD 표시용 현재 활동.</summary>
-        public TruckActivity Activity { get; private set; } = TruckActivity.Idle;
+        public TruckActivity Activity { get; protected set; } = TruckActivity.Idle;
 
         /// <summary>대기 중이라면 그 이유. 아니면 빈 문자열.</summary>
         public string IdleReason { get; private set; } = "불 없음";
@@ -694,6 +720,12 @@ namespace Bushfire.Units
             // 결과가 가르친다 — 위험도가 100에 닿으면 소방차는 그대로 소실된다.
             // 경고(HUD 깜빡임, 탈출 여유 N초)는 그대로 뜨므로 위험은 계속 보인다.
 
+            if (HoldInPlace(dt, grid, config))
+            {
+                Velocity = Vector2.zero;
+                return;
+            }
+
             switch (mode)
             {
                 case Mode.Evacuating: TickEvacuate(dt, grid, config); break;
@@ -718,6 +750,7 @@ namespace Bushfire.Units
             IndirectMode = false;
             MoppingUp = false;
             WaterOutOfReachFromRoad = false;   // 이번 틱에 도로 칸에서 못 닿으면 DriveToStand가 다시 세운다
+            WaterTooHigh = false;
             chargingAtBase = false;
 
             if (UsesBaseFlow(grid))
@@ -768,6 +801,15 @@ namespace Bushfire.Units
             // 플레이어가 찍은 건물이 타고 있으면 그것부터(2026-12-14).
             Building building = null;
             Vector2Int aim = default;
+            if (focusBuilding is { IsBurning: true } && !ReachesFireHeight(focusBuilding, config))
+            {
+                // 찍은 건물의 불 자리가 이 차 물이 닿는 높이보다 높다(초고층 · 2026-12-20) — 쏘지 않고 그 자리에서 기다린다(사다리차 필요 알림).
+                WaterTooHigh = true;
+                Activity = TruckActivity.Idle;
+                IdleReason = "불이 높아 물이 닿지 않음";
+                path.Clear();
+                return;
+            }
             if (focusBuilding is { IsBurning: true })
             {
                 building = focusBuilding;
@@ -780,21 +822,21 @@ namespace Bushfire.Units
             bool nextFireMode = UsesBaseFlow(grid) && workedFire;
             if (building == null && nextFireMode && grid.Buildings != null && workedBuilding != null)
             {
-                if (workedBuilding.IsBurning) { building = workedBuilding; RectInt wf = building.NearestPart(Position); aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
+                if (workedBuilding.IsBurning && ReachesFireHeight(workedBuilding, config)) { building = workedBuilding; RectInt wf = building.NearestPart(Position); aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
                 else
                 {
                     // 맡은 불이 방금 꺼졌다 — 꺼진 불의 위치에서 150m 안 불을 한 번만 정한다. 없으면 기지로.
                     Building gone = workedBuilding;
                     workedBuilding = null;
                     Vector2 origin = new Vector2(gone.Footprint.center.x, gone.Footprint.center.y);
-                    if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim))
+                    if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim, WaterReachHeightMeters(config)))
                     { building = next; aim = nextAim; workedBuilding = next; }
                     else if (!(CurrentCell == StorageStation.EntranceCell)) { BeginReturnToBase(grid, config); return; }
                 }
             }
             if (building != null || (grid.Buildings != null && (nextFireMode
-                    ? grid.Buildings.TryFindForTruck(Position, Position, config.CityTruckNextFireRadiusCells, out building, out aim)
-                    : grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim))))
+                    ? grid.Buildings.TryFindForTruck(Position, Position, config.CityTruckNextFireRadiusCells, out building, out aim, WaterReachHeightMeters(config))
+                    : grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim, WaterReachHeightMeters(config)))))
             {
                 if (UsesBaseFlow(grid)) { workedFire = true; workedBuilding = building; }
                 targetCell = aim;
@@ -803,8 +845,9 @@ namespace Bushfire.Units
                                       Vector2.Distance(Position, standPos) > .06f && !WaterOutOfReachFromRoad;
                 if (!drivingToStand && grid.ReachesBuilding(Position, building, sprayRange))
                 {
-                    Activity = TruckActivity.Suppressing;
                     path.Clear();
+                    if (!ReadyToSprayBuilding(building, dt, grid, config)) return;   // 사다리차 — 받침다리 · 사다리를 펴는 중
+                    Activity = TruckActivity.Suppressing;
                     SprayBuilding(building, dt, grid, config);
                     return;
                 }
@@ -1326,13 +1369,13 @@ namespace Bushfire.Units
                 if (Peers != null)
                     foreach (FireTruck q in Peers)
                         if (q != this && !q.Lost && !q.IsStored && !q.IsTraining) taken.Add(q.ParkTarget);
-                float spacing = config.CityTruckParkSpacingCells;
+                float spacing = ParkSpacingCells(config);
                 // 명령으로 보낸 차와 같은 규칙(ParkSpotPlanner)으로 연석 쪽 자리를 고른다 — 길 가운데에 서서 뒤차를 막지 않고, 여러 대가 같은 불로 가도 서로 다른 자리(2026-12-17).
                 {
                     var cands = ParkSpotPlanner.Candidates(grid, config, building, target.center, 0f, range);
                     // 연석 쪽 후보에 물이 닿는 자리가 없는데 옛 방식(칸 중심에 가까운 점)은 닿으면 옛 자리를 그대로 쓴다 — 닿는 자리를 잃지 않게.
                     // 그 옛 자리에 다른 차가 이미 서 있거나 가는 중이면(정차 간격 안) 겹쳐 서지 않고 고른 자리(닿지 않더라도)로 간다(2026-12-20 — 전에는 여러 대가 옛 자리 한 점에 겹쳤다).
-                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt) &&
+                    if (ParkSpotPlanner.TryPick(cands, taken, Position, spacing, building != null, out ParkSpotPlanner.Candidate alt, PreferWallCells(config)) &&
                         (alt.InRange || !inRange || !ParkSpotPlanner.IsFree(chosen, taken, spacing)))
                     {
                         cell = alt.Cell;

@@ -1697,7 +1697,7 @@ namespace Bushfire.Render
             DrawnOrderPaths = 0;
 
             // 도시 다듬기(2026-12-16) — 경로 선은 <b>고른 장비</b>의 것만 보인다(고르지 않은 장비의 선은 숨긴다). 이동은 파랑, 불 끄러 가는 출동은 주황.
-            foreach (FireTruck truck in units.Trucks)
+            foreach (FireTruck truck in units.AllGroundTrucks)
             {
                 if (truck.Lost || truck.IsStored || !units.IsSelected(truck)) continue;
                 Color32 pathColor = OrderPathColor(truck);
@@ -1735,7 +1735,7 @@ namespace Bushfire.Render
             // <c>BeginAutoRefill</c>이 걸린다 — 화면에 안 보인다.
             overlayLines.Layer(OverlayLines.LayerSpray);
 
-            foreach (FireTruck truck in units.Trucks)
+            foreach (FireTruck truck in units.AllGroundTrucks)
             {
                 if (truck.Lost || truck.Activity != TruckActivity.Suppressing) continue;
 
@@ -1775,7 +1775,7 @@ namespace Bushfire.Render
 
             // 선택된 소방차에서 목표 셀까지 선을 긋는다. 어디를 무는지 한눈에 보인다.
             // 후보 전체를 칠하는 것은 화선을 통째로 덮어 지저분하므로 기본은 끈다.
-            foreach (FireTruck truck in units.Trucks)
+            foreach (FireTruck truck in units.AllGroundTrucks)
             {
                 if (truck.Lost || truck.IsStored || !units.IsSelected(truck) || simConfig == null || grid == null)
                     continue;

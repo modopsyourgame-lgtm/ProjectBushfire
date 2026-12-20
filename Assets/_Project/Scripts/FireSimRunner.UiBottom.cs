@@ -148,7 +148,7 @@ namespace Bushfire
             return (UiBlue, null, UiMuted);
         }
 
-        /// <summary>소방차 카드 상태 줄 — 할 일만(출동 중 · 작업 중 · 복귀 중 · 충전 중 · 대기). 물 상태는 <see cref="TruckWaterDisplay"/>가 따로 맡는다(2026-12-17).</summary>
+        /// <summary>소방차 카드 상태 줄 — 할 일만(출동 중 · 사다리 펴는 중 · 작업 중 · 사다리 접는 중 · 복귀 중 · 충전 중 · 대기). 물 상태는 <see cref="TruckWaterDisplay"/>가 따로 맡는다(2026-12-17).</summary>
         public static (string text, Color color) TruckStatus(FireTruck truck) => truck.Activity switch
         {
             TruckActivity.Suppressing or TruckActivity.Slowing => ("작업 중", UiBlue),
@@ -156,6 +156,8 @@ namespace Bushfire
             TruckActivity.Returning => ("복귀 중", UiBlue),
             TruckActivity.Refilling => ("충전 중", UiBlue),
             TruckActivity.Evacuating => ("이탈 중", UiYellow),
+            TruckActivity.Deploying => ("사다리 펴는 중", UiBlue),   // 사다리차(2026-12-20)
+            TruckActivity.Stowing => ("사다리 접는 중", UiBlue),
             _ => ("대기", UiMuted),
         };
 

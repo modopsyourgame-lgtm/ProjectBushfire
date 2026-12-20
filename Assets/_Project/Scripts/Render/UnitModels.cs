@@ -400,6 +400,19 @@ namespace Bushfire.Render
                 case UpgradeKind.ExtraTruck: AddGround(truckModel); break;
                 case UpgradeKind.ExtraDozer: AddGround(dozerModel); break;
                 case UpgradeKind.ExtraCrew: AddGround(crewModel); break;
+                case UpgradeKind.LadderTruck:
+                {
+                    // 사다리차(2026-12-20) — 자른 Meshy 차체 + 접힌 사다리를 모델 평균색 하나로 그린다(그림 셰이더가 텍스처를 안 읽는다 · 소방차는 코드 메시의 칸 색).
+                    LadderTruckParts ladderParts = LadderTruckParts.Get();
+                    MeshyModel ladderModel = MeshyLibrary.Get("ladder_truck");
+                    if (ladderParts != null && ladderModel != null)
+                    {
+                        Material average = ladderModel.Material(2);
+                        parts.Add((ladderParts.body, new[] { average }, Vector3.zero));
+                        parts.Add((ladderParts.ladder, new[] { average }, ladderParts.pivot));
+                    }
+                    break;
+                }
                 case UpgradeKind.Scooper: AddGround(scooperModel); break;
                 case UpgradeKind.GarageStation:
                     if (stationMeshAsset != null) parts.Add((stationMeshAsset, stationMaterials, Vector3.zero));
@@ -1262,6 +1275,19 @@ namespace Bushfire.Render
                 visual.lastDrawnCell = drawn;
                 visual.bodyWorldCenter = matrix.MultiplyPoint3x4(model.mesh.bounds.center);
 
+                // 사다리차(2026-12-20) — 자른 차체 + 사다리 마디 + 받침다리를 펴기 진행도대로.
+                if (unit is LadderTruck ladderTruck)
+                {
+                    Vector3 ladderGround = terrain != null ? terrain.TransformPoint(new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize))
+                        : new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize);
+                    var ladderPlacement = Matrix4x4.TRS(ladderGround, Quaternion.Euler(0f, visual.heading, 0f), Vector3.one * model.scale);
+                    if (TryDrawLadderTruck(ladderTruck, ladderPlacement, camera, isSelected, terrain, config, grid, surfaceHeight, out Vector3 ladderCenter))
+                    {
+                        visual.bodyWorldCenter = ladderCenter;
+                        continue;
+                    }
+                }
+
                 // Meshy 모델(도시 다시 짓기 B1 · 2026-12-14) — 소방차 · 불도저. 모델 바닥이 0이라 띄우지 않는다.
                 string meshyId = unit is FireTruck ? "fire_engine" : unit is Bulldozer ? "bulldozer" : null;
                 if (meshyId != null)
@@ -2079,6 +2105,86 @@ namespace Bushfire.Render
             if (station != null) StationDrawAudit?.Add((station, mesh, material, matrix, 0));
             Draw(mesh, material, matrix, camera);
             bodyCenter = center;
+            return true;
+        }
+
+        // ── 사다리차(2026-12-20) ─────────────────────────────────────────
+        private readonly Dictionary<LadderTruck, (float yaw, float elevation, float extra)> ladderAims = new();
+        private readonly Dictionary<FireTruck, Vector3> ladderTips = new();
+
+        /// <summary>이번 프레임에 그린 사다리 끝(세계 · 물줄기가 나가는 점). 사다리를 다 펴지 않았거나 그리지 않았으면 거짓.</summary>
+        public bool TryLadderTip(FireTruck truck, out Vector3 tip) => ladderTips.TryGetValue(truck, out tip);
+
+        /// <summary>사다리가 겨누는 불 자리(세계) — 그 건물에서 차에 가장 가까운 벽 점 · 불 난 층 높이.</summary>
+        public static Vector3 LadderAimPoint(LadderTruck truck, Building building, Transform terrain, SimConfig config,
+                                             System.Func<float, float, float> surfaceHeight)
+        {
+            Vector2 p = building.NearestPoint(truck.Position);
+            float cell = config.CellSizeMeters;
+            float y = surfaceHeight(p.x, p.y) + building.FireHeightMeters(config);
+            var local = new Vector3(p.x * cell, y, p.y * cell);
+            return terrain != null ? terrain.TransformPoint(local) : local;
+        }
+
+        /// <summary>사다리 끝이 불 자리 앞 이만큼(m)에서 멈춘다 — 나머지는 물줄기가 메운다.</summary>
+        public const float LadderTipStandoffMeters = 3f;
+
+        private bool TryDrawLadderTruck(LadderTruck truck, Matrix4x4 placement, Camera camera, System.Func<Unit, bool> isSelected,
+                                        Transform terrain, SimConfig config, FireGrid grid, System.Func<float, float, float> surfaceHeight,
+                                        out Vector3 bodyCenter)
+        {
+            bodyCenter = default;
+            ladderTips.Remove(truck);
+            MeshyModel model = UseMeshyModels ? MeshyLibrary.Get("ladder_truck") : null;
+            LadderTruckParts parts = LadderTruckParts.Get();
+            if (model == null || parts == null || parts.body == null || parts.ladder == null || camera == null) return false;
+            float scale = placement.lossyScale.x;
+            Vector3 center = placement.MultiplyPoint3x4(Vector3.up * model.sizeMeters.y * .5f);
+            int lod = MeshyLibrary.LodFor(model, MeshyLibrary.ProjectedPixels(camera.transform.position, camera.fieldOfView, camera.pixelHeight,
+                center, model.sizeMeters.magnitude * scale));
+            bodyCenter = center;
+            if (lod > 0)
+            {
+                // 멀다(화면 6px 아래) — 다른 장비처럼 상자 하나.
+                Mesh far = model.Lod(lod);
+                Material farMaterial = Lit(model.Material(lod), isSelected, truck);
+                Matrix4x4 farMatrix = placement * model.MeshToModel(lod);
+                groundDraws.Add(new DrawRecord(truck, "몸통", far, farMaterial, farMatrix));
+                Draw(far, farMaterial, farMatrix, camera);
+                return true;
+            }
+
+            // 펴기 진행도는 틱 사이를 잇는다(일시정지면 시뮬이 멈춰 진행도도 멈춘다).
+            float alpha = InterpolationAlpha >= 0f ? Mathf.Clamp01(InterpolationAlpha) : 1f;
+            float progress = Mathf.Lerp(truck.PreviousDeployProgress, truck.DeployProgress, alpha);
+            if (truck.DeployedOn != null && grid != null)
+            {
+                Vector3 target = LadderAimPoint(truck, truck.DeployedOn, terrain, config, surfaceHeight);
+                LadderRig.Aim(parts, placement, target, LadderTipStandoffMeters, out float yaw, out float elevation, out float extra);
+                ladderAims[truck] = (yaw, elevation, extra);
+            }
+            ladderAims.TryGetValue(truck, out var aim);
+            LadderRig.Pose pose = LadderRig.PoseAt(progress, aim.yaw, aim.elevation, aim.extra);
+
+            Material bodyMaterial = Lit(parts.material, isSelected, truck);
+            groundDraws.Add(new DrawRecord(truck, "몸통", parts.body, bodyMaterial, placement));
+            Draw(parts.body, bodyMaterial, placement, camera);
+            for (int k = 0; k < LadderRig.Sections; k++)
+            {
+                if (!LadderRig.SectionVisible(pose, k)) continue;
+                Matrix4x4 m = placement * LadderRig.SectionMatrix(parts, pose, k);
+                groundDraws.Add(new DrawRecord(truck, "사다리", parts.ladder, bodyMaterial, m));
+                Draw(parts.ladder, bodyMaterial, m, camera);
+            }
+            Material legMaterial = Lit(model.Material(2), isSelected, truck);
+            for (int i = 0; i < 4; i++)
+            {
+                LadderRig.Outrigger(pose, i, out Matrix4x4 beam, out Matrix4x4 leg, out Matrix4x4 pad);
+                Draw(LadderRig.Cube, legMaterial, placement * beam, camera);
+                Draw(LadderRig.Cube, legMaterial, placement * leg, camera);
+                Draw(LadderRig.Cube, legMaterial, placement * pad, camera);
+            }
+            if (truck.Ladder == LadderState.Deployed) ladderTips[truck] = placement.MultiplyPoint3x4(LadderRig.TipModel(parts, pose));
             return true;
         }
 
