@@ -3409,6 +3409,7 @@ namespace Bushfire
         /// </summary>
         private void HandleZoom(Mouse mouse)
         {
+            if (gridRenderer != null) gridRenderer.GrassCursorScreen = mouse.position.ReadValue();   // 풀 미리 만들기 — 휠로 확대할 자리
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) < 0.01f || viewCamera == null) return;
             Vector2 screen = mouse.position.ReadValue();

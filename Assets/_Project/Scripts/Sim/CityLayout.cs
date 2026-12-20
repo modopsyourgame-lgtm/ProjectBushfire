@@ -383,6 +383,13 @@ namespace Bushfire.Sim
         /// <summary>격자 좌표의 점이 주차장의 연석 · 아스팔트 위인가(판 둘레 풀 가장자리 1.2m는 뺀다) — v8에서 풀이 연석까지 자란다.</summary>
         public bool OnParkingPaving(Vector2 p) => InLots(parkingLots, p, ParkingLot.EdgeMeters - ParkingLot.CurbMeters - ParkingLot.SampleMeters);
 
+        /// <summary>
+        /// <see cref="InParkingLot"/>(paving 거짓) · <see cref="OnParkingPaving"/>(참)과 같은 판정을 주차장 일부 목록에서만 — 점 근처 주차장만 미리 추린 쪽(풀 묶음 · 2026-12-20 성능)이
+        /// 부른다. 목록이 그 점을 덮을 수 있는 주차장을 다 담고 있으면 결과가 같다(판정이 「어느 하나라도」라서).
+        /// </summary>
+        public static bool InAnyLot(IReadOnlyList<ParkingLot> lots, Vector2 p, bool paving) =>
+            paving ? InLots(lots, p, ParkingLot.EdgeMeters - ParkingLot.CurbMeters - ParkingLot.SampleMeters) : InLots(lots, p);
+
         private static bool InLots(IReadOnlyList<ParkingLot> lots, Vector2 p, float inset = -ParkingLot.SampleMeters)
         {
             foreach (ParkingLot lot in lots)

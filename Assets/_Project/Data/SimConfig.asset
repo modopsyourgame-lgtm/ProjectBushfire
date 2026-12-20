@@ -474,3 +474,5 @@ MonoBehaviour:
   vehicleCornerRadiusCells: 0.45
   vehicleCornerSpeedFraction: 0.55
   cityLaneOffsetCells: 0.25
+  grassPrefetchMeters: 600
+  grassAttachBudgetMs: 1.5

@@ -670,12 +670,28 @@ namespace Bushfire.Render
         public static bool OnAnyRamp(CityLayout city, Vector2 gridPoint, float cell, float margin)
         {
             foreach (ParkingRamp r in AllRamps(city))
-            {
-                if ((gridPoint - r.RoadPoint).sqrMagnitude > 90f * 90f / (cell * cell) && (gridPoint - r.Path[0]).sqrMagnitude > 90f * 90f / (cell * cell)) continue;
-                if (RampContains(r, gridPoint, cell, margin)) return true;
-            }
+                if (OnRamp(r, gridPoint, cell, margin)) return true;
             return false;
         }
+
+        /// <summary><see cref="OnAnyRamp"/>과 같은 판정을 진입로 일부 목록에서만(풀 묶음이 근처 진입로만 미리 추려 부른다 · 2026-12-20 성능).</summary>
+        public static bool OnAnyRampIn(IReadOnlyList<ParkingRamp> ramps, Vector2 gridPoint, float cell, float margin)
+        {
+            for (int i = 0; i < ramps.Count; i++)
+                if (OnRamp(ramps[i], gridPoint, cell, margin)) return true;
+            return false;
+        }
+
+        /// <summary>진입로 하나 — 길가 점 · 첫 점에서 <see cref="RampSearchMeters"/> 밖이면 바로 거짓, 아니면 <see cref="RampContains"/>.</summary>
+        private static bool OnRamp(ParkingRamp r, Vector2 gridPoint, float cell, float margin)
+        {
+            if ((gridPoint - r.RoadPoint).sqrMagnitude > RampSearchMeters * RampSearchMeters / (cell * cell) &&
+                (gridPoint - r.Path[0]).sqrMagnitude > RampSearchMeters * RampSearchMeters / (cell * cell)) return false;
+            return RampContains(r, gridPoint, cell, margin);
+        }
+
+        /// <summary><see cref="OnAnyRamp"/>의 거리 거르기(m) — 진입로 길가 점 · 첫 점에서 이보다 먼 점은 그 진입로 안일 수 없다고 보고 건너뛴다.</summary>
+        public const float RampSearchMeters = 90f;
 
         /// <summary>진입로가 지나는 판 표본의 풀 띠 · 연석을 연다(아스팔트로) — 이 주차장의 옛 입구도 진입로로 바뀐다.</summary>
         private static void OpenBand(ParkingLot lot, ParkingRamp ramp, RampContext c)

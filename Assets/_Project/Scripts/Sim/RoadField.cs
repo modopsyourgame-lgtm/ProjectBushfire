@@ -46,11 +46,29 @@ namespace Bushfire.Sim
         private readonly int width, height;
         private readonly List<Segment> segments = new();
         private readonly List<int>[] bins;
-        private readonly int[] lineSeen;
-        private readonly float[] lineDistance;
-        private readonly Vector2[] lineDirection;
-        private readonly List<int> touched = new();
-        private int stamp;
+
+        /// <summary>
+        /// <see cref="Sample"/> · <see cref="SecondLineAsphalt"/>의 임시 버퍼 — 스레드마다 따로(2026-12-20 성능 작업: 풀 청크를 여러 코어에서 동시에 만든다).
+        /// 버퍼는 결과를 안 바꾼다(줄마다 가장 가까운 거리를 모으는 자리일 뿐 · 순회 차례는 칸의 선분 목록 그대로).
+        /// </summary>
+        private sealed class Scratch
+        {
+            public RoadField Owner;
+            public int[] LineSeen;
+            public float[] LineDistance;
+            public Vector2[] LineDirection;
+            public readonly List<int> Touched = new();
+            public int Stamp;
+        }
+        [System.ThreadStatic] private static Scratch threadScratch;
+
+        private Scratch ScratchForThisThread()
+        {
+            Scratch s = threadScratch;
+            if (s != null && ReferenceEquals(s.Owner, this)) return s;
+            s = threadScratch = new Scratch { Owner = this, LineSeen = new int[Lines], LineDistance = new float[Lines], LineDirection = new Vector2[Lines] };
+            return s;
+        }
         public float CellMeters => cell;
         public int Lines { get; }
         public int Segments => segments.Count;
@@ -73,9 +91,6 @@ namespace Bushfire.Sim
             bins = new List<int>[width * height];
             Paths = paths;
             Lines = paths.Count;
-            lineSeen = new int[paths.Count];
-            lineDistance = new float[paths.Count];
-            lineDirection = new Vector2[paths.Count];
             for (int line = 0; line < paths.Count; line++)
             {
                 Path path = paths[line];
@@ -103,6 +118,64 @@ namespace Bushfire.Sim
             }
         }
 
+        /// <summary>
+        /// 칸 (x, y) 안의 어느 점에서도 <see cref="Sample"/>이 asphalt ≥ asphaltAtLeast 이고 outer ≥ outerAtLeast 임을 하한으로 보일 수 있나(2026-12-20 풀 성능 작업).
+        /// 하한: 선분 중심선까지 거리 ≥ 칸 사각형까지 거리 · 둥근 합집합은 줄 하나마다 최대 FilletMeters/4만 깎는다 · 보도 띠는 outer를 줄이지 않는다(max).
+        /// 참이면 그 칸의 점은 재 볼 필요 없이 기준을 넘는다 — 거짓은 「모른다」(재 본다).
+        /// </summary>
+        public bool CellSurelyClear(int x, int y, float asphaltAtLeast, float outerAtLeast)
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height) return false;
+            List<int> bin = bins[y * width + x];
+            if (bin == null) return true;
+            Vector2 lo = new Vector2(x, y) * cell, hi = lo + new Vector2(cell, cell);
+            float minAsphalt = float.MaxValue, minUrbanCentre = float.MaxValue;
+            Scratch scratch = ScratchForThisThread();
+            int stamp = ++scratch.Stamp, lines = 0;
+            foreach (int index in bin)
+            {
+                Segment s = segments[index];
+                float centre = SegmentRectDistance(s.A, s.B, lo, hi);
+                minAsphalt = Mathf.Min(minAsphalt, centre - s.Half);
+                if (s.Urban) minUrbanCentre = Mathf.Min(minUrbanCentre, centre);
+                if (scratch.LineSeen[s.Line] != stamp) { scratch.LineSeen[s.Line] = stamp; lines++; }
+            }
+            const float slack = .01f;
+            if (minAsphalt - (lines - 1) * FilletMeters * .25f < asphaltAtLeast + slack) return false;
+            if (minUrbanCentre < float.MaxValue && minUrbanCentre - OuterMeters < outerAtLeast + slack) return false;
+            return true;
+        }
+
+        /// <summary>선분과 축 정렬 사각형 사이의 가장 짧은 거리(겹치면 0).</summary>
+        private static float SegmentRectDistance(Vector2 a, Vector2 b, Vector2 lo, Vector2 hi)
+        {
+            // 선분이 사각형을 지나는가(Liang–Barsky 자르기).
+            Vector2 d = b - a;
+            float t0 = 0f, t1 = 1f;
+            bool Clip(float p, float q)
+            {
+                if (Mathf.Abs(p) < 1e-12f) return q >= 0f;
+                float r = q / p;
+                if (p < 0f) { if (r > t1) return false; if (r > t0) t0 = r; }
+                else { if (r < t0) return false; if (r < t1) t1 = r; }
+                return true;
+            }
+            if (Clip(-d.x, a.x - lo.x) && Clip(d.x, hi.x - a.x) && Clip(-d.y, a.y - lo.y) && Clip(d.y, hi.y - a.y)) return 0f;
+            float best = Mathf.Min(PointRectDistance(a, lo, hi), PointRectDistance(b, lo, hi));
+            var segment = new Segment { A = a, B = b };
+            best = Mathf.Min(best, Distance(lo, segment));
+            best = Mathf.Min(best, Distance(hi, segment));
+            best = Mathf.Min(best, Distance(new Vector2(lo.x, hi.y), segment));
+            best = Mathf.Min(best, Distance(new Vector2(hi.x, lo.y), segment));
+            return best;
+        }
+
+        private static float PointRectDistance(Vector2 p, Vector2 lo, Vector2 hi)
+        {
+            float dx = Mathf.Max(0f, Mathf.Max(lo.x - p.x, p.x - hi.x)), dy = Mathf.Max(0f, Mathf.Max(lo.y - p.y, p.y - hi.y));
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
         /// <summary>길에서 가까운 칸인가(그 칸에 걸치는 선분이 있는가).</summary>
         public bool NearCell(int x, int y) => x >= 0 && y >= 0 && x < width && y < height && bins[y * width + x] != null;
 
@@ -124,7 +197,12 @@ namespace Bushfire.Sim
             List<int> bin = bins[cy * width + cx];
             if (bin == null) return;
             Vector2 p = gridPos * cell;
-            stamp++;
+            Scratch scratch = ScratchForThisThread();
+            int[] lineSeen = scratch.LineSeen;
+            float[] lineDistance = scratch.LineDistance;
+            Vector2[] lineDirection = scratch.LineDirection;
+            List<int> touched = scratch.Touched;
+            int stamp = ++scratch.Stamp;
             touched.Clear();
             foreach (int index in bin)
             {
@@ -181,7 +259,12 @@ namespace Bushfire.Sim
             List<int> bin = bins[cy * width + cx];
             if (bin == null) return Far;
             Vector2 p = gridPos * cell;
-            stamp++;
+            Scratch scratch = ScratchForThisThread();
+            int[] lineSeen = scratch.LineSeen;
+            float[] lineDistance = scratch.LineDistance;
+            Vector2[] lineDirection = scratch.LineDirection;
+            List<int> touched = scratch.Touched;
+            int stamp = ++scratch.Stamp;
             touched.Clear();
             foreach (int index in bin)
             {
