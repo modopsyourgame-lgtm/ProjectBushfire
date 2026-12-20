@@ -22,7 +22,9 @@ namespace Bushfire.Diagnostics
         FireEffects, GridRender, Shadow, IgnitionPick, IgnitionDifficulty, ShadowWait, SaveJson,
         SaveIO, FrontPrediction, Trees, Hud, GridTick, UnitTick,
         HudTop, HudScore, HudStations, HudBottom, HudAlerts, HudIgnition, HudIgnitionButton,
-        HudMessages, HudLabelsLayout, HudIcons, HudTextFit, Buildings
+        HudMessages, HudLabelsLayout, HudIcons, HudTextFit, Buildings,
+        // 렌더러 Refresh 안쪽 단계(2026-12-20 성능 작업 — 확대 끊김 · 평상시 프레임을 어디서 쓰는지 가른다)
+        GridBase, GridFireLook, GridUnits, GridStreets, GridRiver, GridGrass, GridDayLook, GridReadability, GridUpload
     }
 
     /// <summary>Section totals are inclusive. Read them or copy the line during FrameCompleted.</summary>
@@ -191,7 +193,10 @@ namespace Bushfire.Diagnostics
             int count = gcTimer.Count;
             if (count == 0) return 0;
             long nanoseconds = 0;
-            for (int i = 0; i < count; i++) nanoseconds += gcTimer.GetSample(i).Value;
+            // Count는 용량을 넘을 수 있다(한 프레임에 GC.Collect 표본이 64개 넘게 — 새 게임 생성 같은 긴 프레임). 용량 밖 표본을 읽으면
+            // GetSample이 예외를 던지고, Reset 전에 죽어 그 뒤 모든 프레임이 같은 예외로 기록을 멈췄다(2026-12-20 성능 작업에서 발견).
+            int readable = Math.Min(count, gcTimer.Capacity);
+            for (int i = 0; i < readable; i++) nanoseconds += gcTimer.GetSample(i).Value;
             bool possiblyTruncated = count >= gcTimer.Capacity;
             gcTimer.Reset();
             gcTimer.Start();
