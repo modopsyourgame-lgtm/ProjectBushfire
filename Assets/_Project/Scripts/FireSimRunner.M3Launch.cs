@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3, city-tour, city-river, fire-look-all, fire-pace-all, unit-auto-all, osm-city-all 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3, city-tour, city-river, fire-look-all, fire-pace-all, unit-auto-all, osm-city-all, perf-pass-all 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,7 +39,7 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all";
+                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
@@ -60,11 +60,14 @@ namespace Bushfire
                 else if (scenario == "fire-pace-all") PrepareFirePaceAll();
                 else if (scenario == "unit-auto-all") PrepareUnitAutoAll();
                 else if (scenario == "osm-city-all") PrepareOsmCityAll();
+                else if (scenario == "perf-pass-all") PreparePerfPassAll();
                 paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
                 autoSaver.Enabled = true;
-                if (!autoSaver.SaveNow()) throw new IOException("플레이 확인 시작 상태를 저장하지 못했습니다.");
+                // 산불이 붙어 판이 진행 중이면(fire-look-all · perf-pass-all) 저장은 설계상 다음 체크포인트까지 미뤄진다 — 그때는 시작 저장을 건너뛴다(2026-12-20).
+                bool startSave = session.CanCapture;
+                if (startSave && !autoSaver.SaveNow()) throw new IOException("플레이 확인 시작 상태를 저장하지 못했습니다.");
                 toastUntil = 0f;
                 StartCoroutine(FinishM3Launch(scenario, checkPath));
             }
@@ -291,9 +294,9 @@ namespace Bushfire
                 unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
             float autosaveAfter = -1f; int ignitions = 0;
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
-            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" => 4, _ => 1 };
+            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" => 4, _ => 1 };
             BuildingFires cityFires = session.Buildings;
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river" or "fire-pace-all" or "unit-auto-all" or "osm-city-all") && (scenario switch
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -313,6 +316,8 @@ namespace Bushfire
                     unitManager.Trucks.Any(t => t.WaterCapacity > 0f && t.Water <= t.WaterCapacity * .2f),
                 "osm-city-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 2 } &&
                     session.City?.GeneratorVersion >= 4 && session.City.Bounds != null,
+                "perf-pass-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 4 } &&
+                    grid.BurningCount > 0 && session.City?.GeneratorVersion >= 4 && zoomVisibleCells >= config.ZoomMaxCellsVisible * .95f,
                 "city-river" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
                     session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,
                 "city-tour" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
@@ -323,7 +328,8 @@ namespace Bushfire
             bool saveReady = saved.Ok && saved.Snapshot.version == GameSnapshot.CurrentVersion &&
                 saved.Snapshot.calendar.year == mission.Season.Year && saved.Snapshot.calendar.phase == (int)mission.Phase &&
                 saved.Snapshot.profile.points == profile.Points;
-            string details = $"year={mission.Season.Year} phase={mission.Phase} paused={paused} speed={CurrentTimeScale} " +
+            if (scenario is "fire-look-all" or "perf-pass-all" && mission.Phase == MissionPhase.Active) saveReady = true;   // 판 도중 — 시작 저장을 안 했다(위)
+            string details = $"year={mission.Season.Year} phase={mission.Phase} paused={paused} speed={CurrentTimeScale} zoom={zoomVisibleCells:F0} " +
                 $"simultaneous={SimConfig.DebugForceSimultaneous?.ToString() ?? "table"} points={profile.Points:F0} " +
                 $"crews={unitManager.Crews.Count} dozers={unitManager.Dozers.Count} trucks={unitManager.Trucks.Count} " +
                 $"guide={guide} tutorial={tutorialStep} winterGuide={winterTutorialStep} " +
