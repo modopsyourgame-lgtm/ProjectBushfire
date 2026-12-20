@@ -77,6 +77,8 @@ namespace Bushfire.Render
         /// <summary>지금까지 만든 묶음 수(측정용).</summary>
         public int BuiltChunksTotal { get; private set; }
         /// <summary>마지막 <see cref="Draw"/>에서 묶음 자리 계산(여러 코어 · 벽시계) · 그릴 묶음 만들기에 쓴 ms(측정용).</summary>
+        /// <summary>배경에서 만드는 묶음이 남아 있나(검사가 할당이 가라앉길 기다릴 때).</summary>
+        public bool BackgroundBusy => pending.Count > 0;
         public float ComputeMsLastFrame { get; private set; }
         public float MaterializeMsLastFrame { get; private set; }
         /// <summary>측정용 — 묶음 계산의 단계별 누적 틱(여러 스레드 합) · 켜야 잰다.</summary>
@@ -449,8 +451,8 @@ namespace Bushfire.Render
 
         private static bool SameChunk(ChunkData a, ChunkData b)
         {
-            if (a.Placed.Count != b.Placed.Count || a.Clumps.Count != b.Clumps.Count) return false;
-            for (int i = 0; i < a.Placed.Count; i++) if (a.Placed[i] != b.Placed[i]) return false;
+            if (a.Placed.Length != b.Placed.Length || a.Clumps.Count != b.Clumps.Count) return false;
+            for (int i = 0; i < a.Placed.Length; i++) if (a.Placed[i] != b.Placed[i]) return false;
             for (int i = 0; i < a.Clumps.Count; i++) if (a.Clumps[i].matrix != b.Clumps[i].matrix || a.Clumps[i].cell != b.Clumps[i].cell) return false;
             return true;
         }
@@ -460,7 +462,7 @@ namespace Bushfire.Render
         {
             var data = new ChunkData { Generation = generation };
             var random = new System.Random(unchecked(cx * 73856093 ^ cy * 19349663));
-            List<Matrix4x4> placed = data.Placed;
+            var placed = new List<Matrix4x4>();
             float step = SpacingMeters / cellMeters / Mathf.Sqrt(BuildDensity);
             float x0 = cx * ChunkCells, y0 = cy * ChunkCells;
             if (densityScale > 0f)
@@ -478,6 +480,7 @@ namespace Bushfire.Render
                 int j = random.Next(i + 1);
                 (placed[i], placed[j]) = (placed[j], placed[i]);
             }
+            data.Placed = placed.ToArray();
             for (int y = (int)y0; y < y0 + ChunkCells && y < grid.Height; y++)
                 for (int x = (int)x0; x < x0 + ChunkCells && x < grid.Width; x++)
                 {
@@ -520,7 +523,8 @@ namespace Bushfire.Render
         private sealed class ChunkData
         {
             public int Generation;
-            public readonly List<Matrix4x4> Placed = new();
+            /// <summary>정확한 크기의 배열(2026-12-20 GC 줄이기 — 커지는 목록의 버리는 사본이 없다).</summary>
+            public Matrix4x4[] Placed = Array.Empty<Matrix4x4>();
             public readonly List<(Matrix4x4 matrix, Vector2Int cell)> Clumps = new();
         }
 
@@ -653,6 +657,9 @@ namespace Bushfire.Render
             }
         }
 
+        [ThreadStatic] private static List<(Vector2 p, float yaw, float size)> candidateBuffer;
+        [ThreadStatic] private static bool[] okBuffer;
+
         /// <param name="spreadInside">점 판정을 여러 코어로 나눈다 — 난수는 판정 전에 같은 차례로 다 뽑아 두므로 자리는 나누지 않을 때와 같다.</param>
         private static ChunkData ComputeChunk(int cx, int cy, BuildInputs input, bool spreadInside = false)
         {
@@ -665,13 +672,15 @@ namespace Bushfire.Render
             long tb = ProfilePhases ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             long plant = 0;
             var random = new System.Random(unchecked(cx * 73856093 ^ cy * 19349663));
-            List<Matrix4x4> placed = data.Placed;
+            Matrix4x4[] placed = data.Placed;
             float step = SpacingMeters / cellMeters / Mathf.Sqrt(BuildDensity);   // 1.5배 밀도로 만들어 두고 그리기가 솎는다
             float x0 = cx * ChunkCells, y0 = cy * ChunkCells;
             if (input.DensityScale > 0f)
             {
                 // 후보 자리 · 방향 · 크기를 먼저 같은 차례로 다 뽑는다(판정 결과와 상관없이 후보마다 난수 넷 — 전과 같은 수열).
-                var candidates = new List<(Vector2 p, float yaw, float size)>();
+                // 후보 · 판정 목록은 스레드마다 하나를 되쓴다(2026-12-20 — 묶음마다 수백 KB씩 버리던 것이 GC를 자주 불렀다).
+                List<(Vector2 p, float yaw, float size)> candidates = candidateBuffer ??= new List<(Vector2 p, float yaw, float size)>(16384);
+                candidates.Clear();
                 for (float v = y0; v < y0 + ChunkCells; v += step)
                     for (float u = x0; u < x0 + ChunkCells; u += step)
                     {
@@ -679,7 +688,8 @@ namespace Bushfire.Render
                         float yaw = (float)random.NextDouble() * 360f, size = Mathf.Lerp(.75f, 1.3f, (float)random.NextDouble());
                         candidates.Add((p, yaw, size));
                     }
-                var ok = new bool[candidates.Count];
+                if (okBuffer == null || okBuffer.Length < candidates.Count) okBuffer = new bool[Math.Max(candidates.Count, 16384)];
+                bool[] ok = okBuffer;
                 if (spreadInside && candidates.Count > 512)
                 {
                     int slices = Math.Max(2, Environment.ProcessorCount);
@@ -697,16 +707,20 @@ namespace Bushfire.Render
                     for (int i = 0; i < candidates.Count; i++) ok[i] = FastPlantable(candidates[i].p, ctx);
                     if (ProfilePhases) plant += System.Diagnostics.Stopwatch.GetTimestamp() - tp;
                 }
+                int kept = 0;
+                for (int i = 0; i < candidates.Count; i++) if (ok[i]) kept++;
+                placed = data.Placed = new Matrix4x4[kept];
+                kept = 0;
                 for (int i = 0; i < candidates.Count; i++)
                 {
                     if (!ok[i]) continue;
                     var (p, yaw, size) = candidates[i];
                     var position = new Vector3(p.x * cellMeters, surface(p.x, p.y), p.y * cellMeters);
-                    placed.Add(Matrix4x4.TRS(position, Quaternion.Euler(0f, yaw, 0f), Vector3.one * size));
+                    placed[kept++] = Matrix4x4.TRS(position, Quaternion.Euler(0f, yaw, 0f), Vector3.one * size);
                 }
             }
             // 순번 = 섞은 순서 — 앞에서부터 그리면 고르게 솎인다.
-            for (int i = placed.Count - 1; i > 0; i--)
+            for (int i = placed.Length - 1; i > 0; i--)
             {
                 int j = random.Next(i + 1);
                 (placed[i], placed[j]) = (placed[j], placed[i]);
@@ -740,14 +754,16 @@ namespace Bushfire.Render
         private static Chunk Materialize(ChunkData data)
         {
             var chunk = new Chunk();
-            List<Matrix4x4> placed = data.Placed;
-            chunk.count = placed.Count;
-            for (int offset = 0; offset < placed.Count; offset += Batch)
+            Matrix4x4[] placed = data.Placed;
+            chunk.count = placed.Length;
+            for (int offset = 0; offset < placed.Length; offset += Batch)
             {
-                int count = Mathf.Min(Batch, placed.Count - offset);
-                var part = new Part { matrices = placed.GetRange(offset, count).ToArray(), block = new MaterialPropertyBlock(), firstRank = offset / (float)placed.Count };
+                int count = Mathf.Min(Batch, placed.Length - offset);
+                var matrices = new Matrix4x4[count];
+                Array.Copy(placed, offset, matrices, 0, count);   // 전에는 GetRange(목록 사본) → ToArray — 같은 값, 사본 하나 덜
+                var part = new Part { matrices = matrices, block = new MaterialPropertyBlock(), firstRank = offset / (float)placed.Length };
                 var ranks = new float[count];
-                for (int i = 0; i < count; i++) ranks[i] = (offset + i) / (float)placed.Count;
+                for (int i = 0; i < count; i++) ranks[i] = (offset + i) / (float)placed.Length;
                 part.block.SetFloatArray(RankId, ranks);
                 chunk.parts.Add(part);
             }

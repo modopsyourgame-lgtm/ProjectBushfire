@@ -28,7 +28,7 @@ public static class ShotDiff
             Marshal.Copy(da.Scan0, pa, 0, n); Marshal.Copy(db.Scan0, pb, 0, n);
             ia.UnlockBits(da); ib.UnlockBits(db);
             long same = 0, over8 = 0, sum = 0; int max = 0;
-            int[] diff = diffPath != null ? new int[n] : null;
+            int[] diff = !string.IsNullOrEmpty(diffPath) ? new int[n] : null;   // PowerShell은 $null을 ""로 넘긴다
             for (int i = 0; i < n; i++)
             {
                 int x = pa[i], y = pb[i];
