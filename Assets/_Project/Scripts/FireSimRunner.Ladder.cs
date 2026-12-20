@@ -65,12 +65,18 @@ namespace Bushfire
             zoomVisibleCells = 40f;
             cameraYaw = 0f;
             CenterCameraOn(Vector2Int.FloorToInt(tower.Center));
+            // 실행기 준비는 Start의 InitShell 안에서 돌고, 그 뒤 Start가 FitCameraToGrid로 지도 전체를 다시 맞춘다 —
+            // 첫 프레임 뒤(FinishM3Launch)에 이 자리를 한 번 더 맞춘다(2026-12-20 · 실행기 확인에서 zoom=224로 찍혀 찾음).
+            m3LaunchCamera = () => { zoomVisibleCells = 40f; cameraYaw = 0f; CenterCameraOn(Vector2Int.FloorToInt(tower.Center)); };
         }
+
+        /// <summary>실행기 카메라 자리 — Start가 카메라를 지도 전체로 되돌린 뒤 FinishM3Launch가 한 번 부른다(없으면 null).</summary>
+        private Action m3LaunchCamera;
 
         private bool LadderAllReady(BuildingFires cityFires) =>
             mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count == 4 && unitManager.LadderTrucks.Count == 1 &&
             cityFires is { BurningCount: >= 2 } && cityFires.All.Any(b => b.IsBurning && b.Height == BuildingHeight.SuperTall && b.FireFloor == 7) &&
-            session.City?.GeneratorVersion >= 4;
+            session.City?.GeneratorVersion >= 4 && zoomVisibleCells <= 60f;
 
         // ── 자체 검사 city-ladder-shots ────────────────────────────────────
 

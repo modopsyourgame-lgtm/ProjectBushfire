@@ -286,6 +286,8 @@ namespace Bushfire
         private IEnumerator FinishM3Launch(string scenario, string checkPath)
         {
             yield return null;
+            m3LaunchCamera?.Invoke();
+            m3LaunchCamera = null;
             if (scenario == "winter") FocusOnGarage(unitManager.Station);
             yield return null;
 
