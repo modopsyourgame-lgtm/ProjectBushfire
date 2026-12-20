@@ -182,6 +182,9 @@ namespace Bushfire.EditorTools
                 traceLog = null;
                 bool overlap = AnyOverlap(four, out int pairs);
                 report.AppendLine("      4대 자리: " + Describe(four) + " · 정해진 점과 차이(m) " + Miss(four, spots4));
+                report.AppendLine("      4대 정해진 자리: " + string.Join(" · ", four.Select(t => spots4.TryGetValue(t, out ParkSpot sp)
+                    ? $"칸 {sp.Cell} 점 ({sp.Point.x:F2},{sp.Point.y:F2}) 닿음 {sp.InRange} 도로 {grid.IsRoad(sp.Cell.x, sp.Cell.y)} 도시 안 {grid.InCityCell(sp.Cell.x, sp.Cell.y)}" : "-")) +
+                    $" · 건물 #{target.Id} 바닥 {target.Footprint} · 출발 {hq}");
                 float minDistance = MinPairDistance(four, spots4);
                 restOverlaps += pairs;
                 if (minDistance < config.CityTruckParkSpacingCells - .02f) spacingViolations++;

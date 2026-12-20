@@ -205,6 +205,7 @@ namespace Bushfire.Render
             st.Width = widest;
             st.Base = baseWorld;
             st.Top = baseWorld + Vector3.up * top;
+            // 돌출 건물(2026-12-18 2차)은 자리 하나(모델 없음)가 바깥 벽 · 도로 쪽 먼저 순서로 이미 골라 두었다 — 아래 규칙 그대로 앞에서부터 쓴다.
             // 앞집 · 뒷집을 번갈아 — 앞에서부터 n개를 쓰면 두 채에 고르게 퍼진다
             int maxWalls = 0, maxRoofs = 0;
             foreach (var part in parts) { maxWalls = Mathf.Max(maxWalls, part.Anchors.walls.Length); maxRoofs = Mathf.Max(maxRoofs, part.Anchors.roofs.Length); }

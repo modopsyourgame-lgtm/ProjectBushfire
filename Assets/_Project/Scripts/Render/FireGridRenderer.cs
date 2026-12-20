@@ -707,7 +707,7 @@ namespace Bushfire.Render
                     if (cityGround && cell.state == CellState.Unburnt && !cell.isWater && cell.retardant <= 0f &&
                         !(cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f && !grid.IsRoad(x, y)) &&
                         grid.City.GroundAt(x, y) is var ground and not CityGround.Natural)
-                        color = palette.CityGroundColor(ground);
+                        color = palette.CityGroundColor(ground == CityGround.Parking && grid.City.GeneratorVersion >= 6 || ground == CityGround.Sidewalk && grid.City.SidewalkMeters > 0f ? CityGround.Lawn : ground);
                     // 물 칸 · 다리 밑은 강바닥 색 — 물 면은 RiverSurface가 위에 따로 그린다(파랑이 옆 땅으로 안 번지게).
                     bool riverCell = cell.isWater || (grid.City != null && grid.City.IsBridge(x, y));
                     if (riverCell) color = palette.RiverBedColor;
@@ -835,6 +835,8 @@ namespace Bushfire.Render
 
         // ── 도시 v2 도로 3D · 교통(도시 다시 짓기 B1 · 2026-12-14) ─────────────────────
         private readonly CityStreets cityStreets = new();
+        private readonly ParkingLots parkingLots = new();
+        internal ParkingLots ParkingLotVisuals => parkingLots;
         private readonly RiverSurface river = new();
         private readonly GrassField grass = new();
         internal GrassField Grass => grass;
@@ -844,6 +846,7 @@ namespace Bushfire.Render
         private void DrawGrass()
         {
             if (grid == null || simConfig == null || AnalysisMode || (hiddenParts & LookPart.Grass) != 0) return;
+            CityEntrances.EnsureRamps(grid, simConfig);   // 풀이 진입로 위에 안 나게(2026-12-19 · 한 번만)
             grass.Ensure(grid, simConfig.CellSizeMeters, bakedExaggeration, SurfaceHeightAtGrid,
                          grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null, river);
             grass.Draw(ViewCamera, gameObject.layer, texture, simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime,
@@ -891,7 +894,13 @@ namespace Bushfire.Render
             // 칸마다 부른다 — Unity 객체의 == null은 네이티브 호출이라 4만 칸이면 몇 ms다(연료는 파괴되지 않는 애셋).
             if (burnt || (cell.fuel is not null && cell.fuel.Flammable && cell.fuelAmount <= 0f)) return 1;
             if (cityGround && grid.City.GroundAt(x, y) is var ground && ground != CityGround.Natural)
+            {
+                // 생성기 v6 — 주차장 칸 바닥은 잔디(주차장은 외곽선대로 깐 판 · ParkingLots가 그린다 · 칸 모양 흰 줄을 안 그린다). 풀 줄기는 GrassField가 계속 뺀다.
+                if (ground == CityGround.Parking && grid.City.GeneratorVersion >= 6) return (byte)((int)CityGround.Lawn + 1);
+                // 생성기 v8 — 도로 칸 바닥도 잔디(보도는 차도 옆 3m 띠 메시뿐 · 칸 모양 회색 네모를 안 남긴다 — 사람 확인 2026-12-19). 다리 칸은 위에서 강바닥으로 갔다.
+                if (ground == CityGround.Sidewalk && grid.City.SidewalkMeters > 0f) return (byte)((int)CityGround.Lawn + 1);
                 return ground == CityGround.Parking ? (byte)10 : (byte)((int)ground + 1);   // 주차장은 코드 10(7은 강바닥)
+            }
             if (cell.fuel is null || !cell.fuel.Flammable) return 1;
             if (cell.fuel == simConfig.ForestFuel) return 9;
             return IsFarmland(cell.fuel) ? (byte)8 : (byte)0;
@@ -995,12 +1004,15 @@ namespace Bushfire.Render
             if (grid?.City == null || grid.City.GeneratorVersion < 2 || simConfig == null)
             {
                 if (cityStreets.Built) cityStreets.Release();
+                if (parkingLots.Built) parkingLots.Release();
                 return;
             }
             if (AnalysisMode) return;
             cityStreets.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid);
             long streetStart = System.Diagnostics.Stopwatch.GetTimestamp();
             cityStreets.Draw(ViewCamera, gameObject.layer, transform, CityTrafficVisuals);
+            parkingLots.Ensure(grid, simConfig, palette, bakedExaggeration, SurfaceHeightAtGrid);
+            parkingLots.Draw(ViewCamera, gameObject.layer, transform, !ShowOverviewUnitIcons);
             if (!ReferenceEquals(trafficBoundGrid, grid))
             {
                 trafficBoundGrid = grid;
@@ -1450,7 +1462,18 @@ namespace Bushfire.Render
                 RectInt f = hover.Footprint;
                 overlayLines.Layer(OverlayLines.LayerOrder);
                 overlayLines.Width(simConfig.OverlayLineWidthPixels * 1.5f);
-                overlayLines.AddRectOutline(palette.BuildingHoverOutlineColor, new Rect(f.xMin - .15f, f.yMin - .15f, f.width + .3f, f.height + .3f));
+                if (!hover.IsMultiPart)
+                    overlayLines.AddRectOutline(palette.BuildingHoverOutlineColor, new Rect(f.xMin - .15f, f.yMin - .15f, f.width + .3f, f.height + .3f));
+                else
+                    // 큰 건물(v5) — 외곽선 하나: 칸의 변 중 바깥이 이 건물이 아닌 변만 잇는다(사각형 사이 안쪽 선은 안 그린다).
+                    foreach (RectInt part in hover.Parts)
+                        foreach (Vector2Int c in part.allPositionsWithin)
+                        {
+                            if (!hover.Covers(c.x, c.y - 1)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x, c.y), new Vector2(c.x + 1, c.y));
+                            if (!hover.Covers(c.x, c.y + 1)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x, c.y + 1), new Vector2(c.x + 1, c.y + 1));
+                            if (!hover.Covers(c.x - 1, c.y)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x, c.y), new Vector2(c.x, c.y + 1));
+                            if (!hover.Covers(c.x + 1, c.y)) overlayLines.AddSegment(palette.BuildingHoverOutlineColor, new Vector2(c.x + 1, c.y), new Vector2(c.x + 1, c.y + 1));
+                        }
                 overlayLines.WidthDefault();
             }
             Color32 waterColor = Tint(palette.WaterPointColor);
@@ -2228,6 +2251,7 @@ namespace Bushfire.Render
             unitModels.Dispose();
             buildingBoxes.Release();
             cityStreets.Release();
+            parkingLots.Release();
             river.Release();
             grass.Release();
             dayLook.Dispose();

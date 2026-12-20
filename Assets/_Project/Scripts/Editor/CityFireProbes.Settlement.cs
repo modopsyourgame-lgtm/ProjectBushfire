@@ -75,12 +75,12 @@ namespace Bushfire.EditorTools
             Building e = fires.All[d.Neighbours[0]], f = fires.All[d.Neighbours[1]];
             // 같은 사건으로 번진 것처럼 — 검사용 진입점이 없어 이웃 착화를 산불 경로로 대신하지 않고 세기만 맞춘다.
             typeof(BuildingFires).GetMethod("Ignite", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                .Invoke(fires, new object[] { e, incident });
+                .Invoke(fires, new object[] { e, incident, false });
             typeof(BuildingFires).GetMethod("Ignite", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                .Invoke(fires, new object[] { f, incident });
+                .Invoke(fires, new object[] { f, incident, false });
             fires.SetIntensityForTest(e, 0f);
             typeof(BuildingFires).GetMethod("Ignite", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                .Invoke(fires, new object[] { e, incident });   // 다시 붙었다
+                .Invoke(fires, new object[] { e, incident, false });   // 다시 붙었다
             fires.SetIntensityForTest(e, 0f);                    // 또 껐다 — 한 채
             fires.SetIntensityForTest(f, 0f);
             fires.SetIntensityForTest(d, 100f);

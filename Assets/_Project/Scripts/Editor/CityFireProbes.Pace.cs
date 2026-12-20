@@ -26,6 +26,7 @@ namespace Bushfire.EditorTools
         {
             public readonly List<float> IgnitionSeconds = new();   // 1배속 실제 시간(초)
             public int MaxBurning;
+            public int MaxRandomBurning;   // 무작위로 난 불만(동시 상한이 세는 것 · 2026-12-18)
             public int Ignitions, SummerIgnitions, WinterIgnitions;
             public float Points;
             public float FirstSeconds = -1f;
@@ -72,6 +73,7 @@ namespace Bushfire.EditorTools
                     else run.WinterIgnitions += now - run.SummerIgnitions - run.WinterIgnitions;
                 }
                 run.MaxBurning = Mathf.Max(run.MaxBurning, fires.BurningCount);
+                run.MaxRandomBurning = Mathf.Max(run.MaxRandomBurning, fires.RandomBurningCount);
                 if (extinguishAfterGameMinutes > 0f && ticks % 10 == 0)
                     foreach (BuildingIncident incident in fires.ActiveIncidents.ToArray())
                         if (fires.ElapsedGameMinutes - incident.StartedGameMinute >= extinguishAfterGameMinutes)
@@ -164,7 +166,7 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, summer.All(r => r.FirstSeconds >= 0f && r.FirstSeconds <= 60f), "새 게임 첫 건물 불이 60초 안에 난다");
             ok &= Expect(report, Mathf.Abs(summerMean - 20f) <= 20f * PaceTargetTolerance, $"여름 평균 발화 간격 {summerMean:F1}초 (20초 ±25%)");
             ok &= Expect(report, Mathf.Abs(winterMean - 40f) <= 40f * PaceTargetTolerance, $"겨울 평균 발화 간격 {winterMean:F1}초 (40초 ±25%)");
-            ok &= Expect(report, summer.Concat(winter).All(r => r.MaxBurning <= config.BuildingFireMaxBurning + 2), $"끄는 플레이어 앞에서도 최대 동시 {config.BuildingFireMaxBurning}채(번짐으로 최대 2채 더) 이하 — 실측 {string.Join(" · ", summer.Concat(winter).Select(r => r.MaxBurning))}");
+            ok &= Expect(report, summer.Concat(winter).All(r => r.MaxRandomBurning <= config.BuildingFireMaxBurning), $"끄는 플레이어 앞에서도 무작위로 난 불은 동시 {config.BuildingFireMaxBurning}채 이하(번진 불은 상한 밖 · 2026-12-18) — 실측 무작위 {string.Join(" · ", summer.Concat(winter).Select(r => r.MaxRandomBurning))} · 전체 {string.Join(" · ", summer.Concat(winter).Select(r => r.MaxBurning))}");
             ok &= Expect(report, summer.Concat(winter).All(r => MinGap(r) >= config.BuildingFireMinGapSeconds - .2f), $"발화 사이 최소 간격 {config.BuildingFireMinGapSeconds:F0}초 이상");
             ok &= Expect(report, summer.Concat(winter).All(r => MaxPerSlidingMinute(r) <= config.BuildingFireMaxPerMinute), $"어느 60초에도 {config.BuildingFireMaxPerMinute}건 이하(4건 이상 없음)");
 

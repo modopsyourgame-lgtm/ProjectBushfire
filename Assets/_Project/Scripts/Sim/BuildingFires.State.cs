@@ -177,7 +177,7 @@ namespace Bushfire.Sim
                 var s = (BuildingState)record.state;
                 if (s == BuildingState.Burning)
                 {
-                    if (!incidentIds.Contains(record.incident) || buildings[record.id].Height == BuildingHeight.SuperTall)
+                    if (!incidentIds.Contains(record.incident) || buildings[record.id].Height == BuildingHeight.SuperTall || buildings[record.id].NoFire)
                         return "타는 건물의 사건이 저장에 없다.";
                     burningIncidents.Add(record.incident);
                 }
@@ -203,6 +203,7 @@ namespace Bushfire.Sim
                 b.MinutesAtFull = 0f;
                 b.Incident = -1;
                 b.LastLineDropSimTime = float.NegativeInfinity;
+                b.RandomOrigin = false;
             }
             burning.Clear();
             active.Clear();
@@ -248,6 +249,7 @@ namespace Bushfire.Sim
                 b.Intensity = record.intensity;
                 b.MinutesAtFull = record.minutesAtFull;
                 b.Incident = record.incident;
+                b.RandomOrigin = b.IsBurning && active.TryGetValue(b.Incident, out BuildingIncident owner) && !owner.FromWildfire && owner.Origin == b.Id;
                 if (b.IsBurning) InsertSorted(burning, b.Id);
             }
         }

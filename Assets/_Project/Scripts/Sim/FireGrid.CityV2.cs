@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Bushfire.Sim
@@ -35,7 +36,7 @@ namespace Bushfire.Sim
         }
 
         /// <summary>생성기 v2 한 번의 작업 공간(격자의 private 상태를 쓴다).</summary>
-        private sealed class CityV2Builder
+        private sealed partial class CityV2Builder
         {
             private readonly FireGrid g;
             private readonly SimConfig config;
@@ -410,7 +411,7 @@ namespace Bushfire.Sim
             private bool BlockCell(int x, int y)
             {
                 int i = y * w + x;
-                return Dist(x, y) <= ring - .5f && cls[i] == 0 && !Water(i) && !reserved[i];
+                return (version >= 4 ? area.Contains(new Vector2Int(x, y)) : Dist(x, y) <= ring - .5f) && cls[i] == 0 && !Water(i) && !reserved[i];
             }
 
             private RectInt Bounds(List<int> members)
@@ -770,8 +771,15 @@ namespace Bushfire.Sim
                         int i = y * w + x;
                         if (!IsCityRoad(i) || bridge[i] || cls[i] == (byte)RoadClass.Alley) continue;
                         if (!IsCityRoad(i - 1) || !IsCityRoad(i + 1) || IsCityRoad(i + w) || IsCityRoad(i - w)) continue;
-                        float d = Dist(x, y);
-                        if (d < ring * .3f || d > ring * .92f) continue;
+                        if (version >= 4)
+                        {
+                            if (!GarageLotOkV4(x, y)) continue;
+                        }
+                        else
+                        {
+                            float d = Dist(x, y);
+                            if (d < ring * .3f || d > ring * .92f) continue;
+                        }
                         if (!LotFree(new RectInt(x - 1, y + 1, 3, 2))) continue;
                         candidates.Add(new Vector2Int(x, y));
                     }
@@ -807,13 +815,15 @@ namespace Bushfire.Sim
                     chosen.Add(candidates[best]);
                 }
                 int current = MaxCover(chosen, fronts);
-                for (int round = 0; round < 2; round++)
+                // v4(OSM 사각 도시 · 2026-12-18)는 강 · 막다른 길로 도로가 돌아가므로 더 넓게(±30칸) · 더 여러 번(4바퀴) 옮겨 본다(지도 전체로 넓혀도 57칸 그대로 · 생성 5.7초라 안 씀). v2 · v3는 그대로(±12칸 · 두 바퀴).
+                int rounds = version >= 4 ? 4 : 2, window = version >= 4 ? 30 : 12;
+                for (int round = 0; round < rounds; round++)
                     for (int j = 0; j < chosen.Count; j++)
                     {
                         Vector2Int original = chosen[j];
                         foreach (Vector2Int c in candidates)
                         {
-                            if (Mathf.Abs(c.x - original.x) > 12 || Mathf.Abs(c.y - original.y) > 12 || Overlaps(c, chosen, j)) continue;
+                            if (Mathf.Abs(c.x - original.x) > window || Mathf.Abs(c.y - original.y) > window || Overlaps(c, chosen, j)) continue;
                             Vector2Int keep = chosen[j];
                             chosen[j] = c;
                             int m = MaxCover(chosen, fronts);
@@ -821,11 +831,51 @@ namespace Bushfire.Sim
                             else chosen[j] = keep;
                         }
                     }
+                // v4 교환(2026-12-18 결정): 그래도 가장 먼 건물이 기준(CityV2GarageMaxRoadCells · 50칸)을 넘으면, 가장 먼 건물 앞 도로에서 가까운 후보 자리와
+                // 지금 후보 하나를 맞바꿔 가장 먼 거리가 줄면 바꾼다(④ 교외 막다른 길 동네). 후보 수는 그대로라 도시 전체에 고루 퍼진 채다.
+                if (version >= 4)
+                    for (int swap = 0; swap < 24 && current > config.CityV2GarageMaxRoadCells; swap++)
+                    {
+                        int[] covered = CoverDistances(chosen);
+                        int worst = -1, worstDistance = -1;
+                        foreach (int f in fronts)
+                            if (covered[f] != int.MaxValue && covered[f] > worstDistance) { worst = f; worstDistance = covered[f]; }
+                        if (worst < 0) break;
+                        int[] fromWorst = RoadDistances(new List<int> { worst });
+                        var near = candidates.Where(c => fromWorst[c.y * w + c.x] != int.MaxValue).OrderBy(c => fromWorst[c.y * w + c.x]).ThenBy(c => c.y).ThenBy(c => c.x).Take(100).ToList();
+                        MaxCover(chosen, fronts);
+                        long bestExcess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                        int bestMax = current, bestJ = -1;
+                        Vector2Int bestC = default;
+                        foreach (Vector2Int c in near)
+                            for (int j = 0; j < chosen.Count; j++)
+                            {
+                                if (Overlaps(c, chosen, j)) continue;
+                                Vector2Int keep = chosen[j];
+                                chosen[j] = c;
+                                int m = MaxCover(chosen, fronts);
+                                long excess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                                chosen[j] = keep;
+                                if (excess < bestExcess || (excess == bestExcess && m < bestMax)) { bestExcess = excess; bestMax = m; bestJ = j; bestC = c; }
+                            }
+                        if (bestJ < 0) break;
+                        chosen[bestJ] = bestC;
+                        current = bestMax;
+                    }
                 foreach (Vector2Int entrance in chosen)
                 {
                     garageEntrances.Add(entrance);
                     foreach (Vector2Int c in new RectInt(entrance.x - 1, entrance.y + 1, 3, 2).allPositionsWithin) reserved[c.y * w + c.x] = true;
                 }
+            }
+
+            /// <summary>방금 MaxCover가 채운 거리에서 기준을 넘는 건물 앞 칸의 초과량 합(0이면 모두 기준 안).</summary>
+            private long ExcessCover(List<int> fronts, int limit)
+            {
+                long sum = 0;
+                foreach (int f in fronts)
+                    if (coverBuffer[f] != int.MaxValue && coverBuffer[f] > limit) sum += coverBuffer[f] - limit;
+                return sum;
             }
 
             /// <summary>두 차고 자리(입구 북쪽 3×2)가 겹치나 — skip번째는 빼고 본다.</summary>
@@ -1090,6 +1140,7 @@ namespace Bushfire.Sim
             /// <summary>건물 정면 가운데 앞의 도로 칸.</summary>
             private Vector2Int FrontRoad(BuildingPlan plan)
             {
+                if (version >= 4) return FrontRoadV4(plan);
                 RectInt f = plan.Footprint;
                 Vector2Int facing = plan.Facing;
                 int x = facing.x > 0 ? f.xMax : facing.x < 0 ? f.xMin - 1 : f.xMin;
@@ -1143,13 +1194,14 @@ namespace Bushfire.Sim
             {
                 var typeAt = new BuildingType[n];
                 foreach (BuildingPlan plan in buildings)
-                    foreach (Vector2Int c in plan.Footprint.allPositionsWithin)
-                        typeAt[c.y * w + c.x] = plan.Type;
+                    foreach (RectInt part in plan.AllParts())
+                        foreach (Vector2Int c in part.allPositionsWithin)
+                            typeAt[c.y * w + c.x] = plan.Type;
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
                     {
                         int i = y * w + x;
-                        if (Dist(x, y) > radius) { ground[i] = (byte)CityGround.Natural; continue; }
+                        if (version >= 4 ? !area.Contains(new Vector2Int(x, y)) : Dist(x, y) > radius) { ground[i] = (byte)CityGround.Natural; continue; }
                         if (Water(i)) { ground[i] = (byte)CityGround.Natural; continue; }
                         if (IsCityRoad(i)) { ground[i] = (byte)CityGround.Sidewalk; continue; }
                         if (occupied[i])
@@ -1221,6 +1273,7 @@ namespace Bushfire.Sim
                     foreach (int k in list)
                     {
                         BuildingPlan plan = buildings[k];
+                        if (plan.Slot != 0) continue;   // 한 칸 두 채(v5) — 칸 안에 들어가는 모델로 이미 정했다
                         RectInt f = plan.Footprint;
                         int start = vertical ? f.xMin : f.yMin, end = vertical ? f.xMax : f.yMax;
                         if (start - lastEnd > 2) { previous = beforePrevious = null; }   // 줄이 끊겼다

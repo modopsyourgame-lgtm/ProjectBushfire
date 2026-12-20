@@ -148,9 +148,12 @@ namespace Bushfire.Units
         /// <summary>도시 안 도로 밖 칸에 들어가는 추가 비용 — 지도 전체를 도로로 도는 비용(약 200 × 0.4)보다 훨씬 크다.</summary>
         private const float OffRoadPenalty = 10000f;
 
-        /// <summary>바퀴 달린 지상 장비가 못 들어가는 칸 — 도시 안 도로 밖(기지 연결로는 허락).</summary>
+        /// <summary>
+        /// 바퀴 달린 지상 장비가 못 들어가는 칸 — 도시 안 도로 밖(기지 연결로는 허락) · 도시 지도의 물(도시 사각 밖 강 포함 — 2026-12-18: 사각 바로 밖 강물 칸으로
+        /// 지르는 길이 나왔다. 차는 물에 못 선다 <see cref="FireGrid.VehicleCanStandAt"/>). 도시 지도에서만 부른다 — 산불 지도 길찾기는 그대로.
+        /// </summary>
         private bool Blocked(FireGrid grid, int x, int y) =>
-            grid.VehicleBlockedAt(x, y) && !(garageRoads.Count > 0 && garageRoads.Contains(new Vector2Int(x, y)));
+            (grid.VehicleBlockedAt(x, y) || grid.IsWater(x, y)) && !(garageRoads.Count > 0 && garageRoads.Contains(new Vector2Int(x, y)));
 
         /// <summary>
         /// 최적 비용의 하한. 전부 도로라고 가정한 값이라 실제 비용을 넘지 않는다.

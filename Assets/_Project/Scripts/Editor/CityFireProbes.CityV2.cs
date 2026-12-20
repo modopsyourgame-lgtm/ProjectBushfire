@@ -325,8 +325,10 @@ namespace Bushfire.EditorTools
             CityLayout city = grid.City;
             List<FireStation> sites = session.GarageSites.ToList();
             Vector2Int hq = session.Units.Station.Cell;
-            ok &= Expect(report, city.Headquarters == hq && Vector2.Distance(hq, city.Center) <= 8f,
-                $"본부 {hq} — 도심 가까이(지도 중심에서 {Vector2.Distance(hq, city.Center):F1}칸)");
+            // v4(OSM 사각 도시 · 2026-12-18)는 한가운데가 세로 이음매 강이라 8칸 안에 본부 대지가 없을 수 있다 — 도시 짧은 변의 1/8(15칸) 안.
+            float hqLimit = city.Bounds is RectInt square ? Mathf.Min(square.width, square.height) / 8f : 8f;
+            ok &= Expect(report, city.Headquarters == hq && Vector2.Distance(hq, city.Center) <= hqLimit,
+                $"본부 {hq} — 도심 가까이(지도 중심에서 {Vector2.Distance(hq, city.Center):F1}칸 ≤ {hqLimit:F1}칸)");
             ok &= Expect(report, sites.Count >= 6 && sites.Count <= 8 && sites.All(s => s.HasGarageFootprint && s.HasGarageAccess),
                 $"차고 후보 {sites.Count}곳(6~8) · 모두 차고 자리 · 출입로가 있다");
             ok &= Expect(report, session.Profile.Garages.Count == 0 && sites.Count <= FireStation.MaxGarages,
