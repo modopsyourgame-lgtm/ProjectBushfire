@@ -130,6 +130,12 @@ namespace Bushfire.Sim
         [Tooltip("(2026-12-17부터 안 쓴다 — 정차 간격은 cityTruckLengthMeters + cityTruckParkGapMeters. 애셋 직렬화가 흔들리지 않게 필드만 남겼다.)")]
         [SerializeField] private float buildingStandSpacingCells = 1f;
 
+        [Header("풀 미리 만들기 (임시값 · 2026-12-20 성능 작업)")]
+        [Tooltip("화면 가운데 · 커서 아래 지표에서 이 반경(m) 안의 풀 묶음을 그리기 전에 배경에서 만들어 둔다 — 한 번에 확 확대해도 그 프레임에 계산이 안 몰린다. 그림은 같다(같은 함수 · 같은 자리). 0이면 끔.")]
+        [SerializeField] private float grassPrefetchMeters = 600f;
+        [Tooltip("배경에서 끝난 풀 묶음을 그릴 묶음으로 붙이는 데 한 프레임에 쓰는 시간 상한(ms). 남은 것은 다음 프레임(지금 그려야 하는 묶음은 상한과 상관없이 바로).")]
+        [SerializeField] private float grassAttachBudgetMs = 1.5f;
+
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
         [Tooltip("v2 도심 반지름(셀) — 초고층 · 오피스 · 주상복합. 도시 반지름은 cityRadiusCells − 2(순환도로)까지.")]
         [SerializeField] private float cityV2DowntownRadiusCells = 22f;
@@ -491,6 +497,8 @@ namespace Bushfire.Sim
         public float CityLaneOffsetCells => Mathf.Clamp(cityLaneOffsetCells, 0f, .45f);
         public float CityHydrantClickRadiusCells => Mathf.Max(.25f, cityHydrantClickRadiusCells);
         public float BuildingStandSpacingCells => Mathf.Max(0f, buildingStandSpacingCells);
+        public float GrassPrefetchMeters => Mathf.Max(0f, grassPrefetchMeters);
+        public float GrassAttachBudgetMs => Mathf.Max(.25f, grassAttachBudgetMs);
 
         /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>
         public float BuildingBoxHeightMeters(BuildingHeight height) => Mathf.Max(.5f, height switch

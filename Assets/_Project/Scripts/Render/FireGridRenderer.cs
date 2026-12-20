@@ -458,7 +458,8 @@ namespace Bushfire.Render
             steamDt = Mathf.Min(AnimationDelta, 0.1f);
 
             // B3 불 효과의 프레임 — 칸 색 캐시를 쓰는 프레임에도 입자는 매 프레임 그려야 하므로 기반 그리기 밖에서 열고 닫는다.
-            OpenFireLookFrame();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridFireLook)) OpenFireLookFrame();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridBase))
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
                 if (AnalysisMode)
@@ -476,7 +477,7 @@ namespace Bushfire.Render
                 }
             }
 
-            DrawFireLook();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridFireLook)) DrawFireLook();
 
             if (AnalysisMode && Layer == AnalysisLayer.Wind && simConfig != null)
                 DrawWindStreamlines();
@@ -485,6 +486,7 @@ namespace Bushfire.Render
             // 이번 프레임에 실제로 그려진 자리」(UnitModels.GroundMarkerCell)를
             // 읽으므로 몸통이 먼저 그려져 있어야 한 프레임 지연이 없다. RenderMesh는
             // 제출 순서와 무관하게 깊이로 가려지므로 화면은 순서를 안 탄다.
+            using (LongFrameRecorder.Measure(LongFrameSection.GridUnits))
             using (Bushfire.Diagnostics.FrameProfile.Meshes.Auto())
             if (units != null)
             {
@@ -504,13 +506,16 @@ namespace Bushfire.Render
                                            site.AirFootprint.yMin <= ry1 + 1 && site.AirFootprint.yMax >= ry0 - 1))
                             unitModels.DrawAirStation(site, ViewCamera, transform, simConfig, SurfaceHeightAtGrid);
             }
-            DrawVillageFacilities();
-            DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
-            DrawRiver();
-            DrawGrass();
-            ApplyDayLook();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridStreets))
+            {
+                DrawVillageFacilities();
+                DrawCityStreets(hasRect, rx0, ry0, rx1, ry1);
+            }
+            using (LongFrameRecorder.Measure(LongFrameSection.GridRiver)) DrawRiver();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridGrass)) DrawGrass();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridDayLook)) ApplyDayLook();
 
-            DrawUnitReadability();
+            using (LongFrameRecorder.Measure(LongFrameSection.GridReadability)) DrawUnitReadability();
             if (trafficHeadquarters != null && hasRect && !ShowOverviewUnitIcons && !AnalysisMode && !(grid.City?.GeneratorVersion >= 2))
                 TrafficVisuals.Draw(grid, simConfig, transform, ViewCamera, SurfaceHeightAtGrid, trafficHeadquarters,
                     trafficSites, new RectInt(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1), treeReadabilityTargets,
@@ -524,6 +529,7 @@ namespace Bushfire.Render
                 DrawUnitOverlay();
             }
 
+            using (LongFrameRecorder.Measure(LongFrameSection.GridUpload))
             using (Bushfire.Diagnostics.FrameProfile.Cells.Auto())
             {
                 // 알파 = 땅 종류 코드(× 25) — 지형 셰이더가 결을 고른다. 색 버퍼 자체는 그대로.
@@ -689,9 +695,10 @@ namespace Bushfire.Render
             BuildingFires buildings = grid.Buildings;
             float wetBase = simConfig.DefaultMoisture;
             bool cityGround = grid.City != null && grid.City.HasGround;
-            for (int y = 0; y < grid.Height; y++)
+            // 칸 하나 칠하기(2026-12-20 성능 작업으로 몸통을 함수로 뺐다 — 내용은 그대로). 아래 PaintBaseCells가 조용한 칸은 여러 코어로,
+            // 나머지는 원래 차례대로 부른다.
+            void PaintCell(int x, int y)
             {
-                for (int x = 0; x < grid.Width; x++)
                 {
                     int index = y * grid.Width + x;
                     Cell cell = grid.GetCell(x, y);
@@ -721,8 +728,8 @@ namespace Bushfire.Render
                         : 0f;
                     float strength = intensity > 0f ? intensity / (intensity + strengthScale) : 0f;
                     float visibility = hasFlame || flameTransitions[index].Active || flameTransitions[index].VisibilityAtChange > 0f
-                        ? FlameVisibility(index, hasFlame, now) : 0f;
-                    if (collectSmoke && !fireLook.Enabled && hasFlame && peak >= smokeThreshold && (inFireView || !showParticles) &&
+                        ? NoteQuietViolation() ? FlameVisibility(index, hasFlame, now) : 0f : 0f;
+                    if (collectSmoke && !fireLook.Enabled && hasFlame && peak >= smokeThreshold && (inFireView || !showParticles) && NoteQuietViolation() &&
                         fireEffects.CanPrioritizeSmokeSource(x, y, out float smokeDistance))
                     {
                         float smokeIntensity = inFireView ? intensity : burning ? (buildingFire > 0f ? buildingFire : grid.CurrentIntensity(cell)) : cell.peakIntensity;
@@ -736,6 +743,7 @@ namespace Bushfire.Render
                     float emberLife = residual ? 1f - timeSinceFlame / ResidualEmberSeconds : 0f;
                     if (showFire && fireGroundPixels != null && (liveFire || charred || residual))
                     {
+                        NoteQuietViolation();
                         drawGroundFire = true;
                         byte embers = hasFlame ? GroundFireCoverage(index) :
                             (byte)Mathf.RoundToInt(GroundFireCoverage(index) * emberLife * .58f);
@@ -744,6 +752,7 @@ namespace Bushfire.Render
                     }
                     if (inFireView && hasFlame)
                     {
+                        NoteQuietViolation();
                         float wetScale = 1f;
                         float displayedStrength = strength;
                         if (steam > 0f || renderedWetScale[index] is > 0f and < .995f)
@@ -761,18 +770,18 @@ namespace Bushfire.Render
                         lastFlameAt[index] = now;
                     }
                     bool lookOwnsBuilding = fireLook.Enabled && buildingFire > 0f;   // 건물 불은 B3 효과가 모델 표면 위에 그린다
-                    if (inFireView && visibility > .005f && (hasFlame || residual) && !lookOwnsBuilding)
+                    if (inFireView && visibility > .005f && (hasFlame || residual) && !lookOwnsBuilding && NoteQuietViolation())
                         fireEffects.AddCell(x, y, flameTransitions[index].LastGrade, cell.fuel,
                             renderedFlameStrength[index], renderedWetScale[index], visibility, treeLibrary);
-                    if (inFireView && fireLook.FrameOpen && hasFlame && buildingFire <= 0f && burning && visibility > .02f)
+                    if (inFireView && fireLook.FrameOpen && hasFlame && buildingFire <= 0f && burning && visibility > .02f && NoteQuietViolation())
                     {
                         TreeKind vegetation = treeLibrary?.KindFor(cell.fuel);
                         float canopy = vegetation != null && vegetation.treesPerCell > 0 ? vegetation.heightMeters * .8f : 0f;
                         fireLook.Wild.Add(grid, x, y, renderedFlameStrength[index], canopy, visibility, renderedWetScale[index]);
                     }
-                    if (inFireView && steam > 0f)
+                    if (inFireView && steam > 0f && NoteQuietViolation())
                         fireEffects.AddVapor(x, y, steam, true);
-                    if (residual)
+                    if (residual && NoteQuietViolation())
                         fireEffects.AddVapor(x, y, emberLife, false);
 
                     if ((cell.state == CellState.Unburnt || liveFire || charred) && !riverCell)
@@ -793,6 +802,7 @@ namespace Bushfire.Render
 
                     if (showPreheat && cell.heat > 0f && (!bounded || (x >= firstX && x <= lastX && y >= firstY && y <= lastY)))
                     {
+                        NoteQuietViolation();
                         float readiness = PreIgnitionAppearance(cell, x, y);
                         if (readiness > 0f)
                         {
@@ -803,6 +813,7 @@ namespace Bushfire.Render
                     buffer[index] = steam > 0f ? palette.BlendSteam(color, steam) : color;
                 }
             }
+            PaintBaseCells(PaintCell, showPreheat);
             DrawPrescribedBurns(showParticles);
             if (showFire) fireEffects.Draw(gameObject.layer, fireCellSurface ??= FireCellSurface, treeLibrary, trees);
             if (drawGroundFire && fireSurface != null)
@@ -812,6 +823,91 @@ namespace Bushfire.Render
             }
             trees.SetFireAppearance(drawGroundFire && showParticles ? fireGroundMask : null, palette.CharColor, palette.FireEdgeColor);
         }
+
+        /// <summary>
+        /// 바닥 칸 칠하기를 나눠 돈다(2026-12-20 성능 작업 · 불이 있으면 4만 칸을 매 프레임 칠해 도심 불 화면에서 7.8ms였다).
+        /// 「조용한 칸」 — 불 · 탄 자리 · 증기 · 불꽃 전이 · 예열 · 처음 보는 연료가 없는 칸 — 은 칠할 때 그 칸의 색 · 땅 종류만 쓰고 다른 데를 안 건드린다.
+        /// 그래서 여러 코어로 칠해도 결과가 같다. 나머지 칸(불 효과 목록에 넣는 칸)은 원래 차례대로 칠해 목록 차례도 그대로다.
+        /// 팔레트가 처음이면(연료 색 사전을 채우는 중) 한 번은 전부 차례대로 칠한다.
+        /// </summary>
+        private void PaintBaseCells(System.Action<int, int> paint, bool showPreheat)
+        {
+            int width = grid.Width, height = grid.Height, count = width * height;
+            if (!ParallelBase || parallelBasePalette != palette)
+            {
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++) paint(x, y);
+                parallelBasePalette = palette;
+                return;
+            }
+            if (quietCells == null || quietCells.Length != count) quietCells = new bool[count];
+            BuildingFires buildings = grid.Buildings;
+            System.Threading.Tasks.Parallel.For(0, height, y =>
+            {
+                paintingQuiet = true;
+                for (int x = 0; x < width; x++)
+                {
+                    int index = y * width + x;
+                    bool quiet = quietCells[index] = QuietCell(index, grid.GetCell(x, y), buildings, showPreheat);
+                    if (quiet) paint(x, y);
+                }
+                paintingQuiet = false;
+            });
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    if (quietCells[y * width + x]) continue;
+                    paint(x, y);
+                    // 연료 이름 사전(IsFarmland)에 없는 연료면 여기(주 스레드)서 채워 다음 프레임부터 조용한 칸이 되게 한다 — 사전은 그림에 안 닿는 캐시다.
+                    FuelType fuel = grid.GetCell(x, y).fuel;
+                    if (fuel is not null && !farmland.ContainsKey(fuel)) IsFarmland(fuel);
+                }
+            if (VerifyParallelBase)
+            {
+                // 검사 — 조용한 칸을 한 줄로 다시 칠해 여러 코어로 칠한 값과 대 본다(조용한 칸 칠하기는 같은 값을 다시 쓸 뿐이다).
+                var parallelColors = (Color32[])buffer.Clone();
+                var parallelTypes = (byte[])groundTypes.Clone();
+                paintingQuiet = true;
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        if (quietCells[y * width + x]) paint(x, y);
+                paintingQuiet = false;
+                for (int i = 0; i < count; i++)
+                {
+                    if (quietCells[i]) ParallelBaseQuietCells++;
+                    if (!buffer[i].Equals(parallelColors[i]) || buffer[i].a != parallelColors[i].a || groundTypes[i] != parallelTypes[i]) ParallelBaseMismatches++;
+                }
+            }
+        }
+
+        /// <summary>칠해도 이 칸의 색 · 땅 종류 말고는 아무것도 안 바뀌는 칸인가 — <see cref="PaintBaseCells"/>. 아니라고 잘못 답해도 결과는 같다(차례대로 칠할 뿐).</summary>
+        private bool QuietCell(int index, in Cell cell, BuildingFires buildings, bool showPreheat)
+        {
+            if (cell.state is CellState.Burning or CellState.Igniting or CellState.Smouldering or CellState.Burnt) return false;
+            if (cell.state == CellState.Suppressed && lastFlameAt[index] > 0f) return false;   // 꺼진 뒤 잔불 빛
+            if (buildings != null && buildings.FireEquivalentAt(index) > 0f) return false;
+            if (cell.suppression > steamSeenWater[index] || steamLeft[index] > 0f) return false;   // 증기
+            if (flameTransitions[index].Active || flameTransitions[index].VisibilityAtChange > 0f) return false;
+            if (showPreheat && cell.heat > 0f) return false;
+            if (cell.fuel is not null && !farmland.ContainsKey(cell.fuel)) return false;   // 연료 이름 사전을 채우는 칸
+            return true;
+        }
+
+        /// <summary>조용한 칸이 부수효과 갈래에 들어가면 센다(있으면 안 된다 — 검사가 0인지 본다). 늘 참을 돌려 조건식 안에 끼운다.</summary>
+        private bool NoteQuietViolation()
+        {
+            if (paintingQuiet) System.Threading.Interlocked.Increment(ref ParallelBaseViolations);
+            return true;
+        }
+
+        [System.ThreadStatic] private static bool paintingQuiet;
+        private bool[] quietCells;
+        private FirePalette parallelBasePalette;
+        /// <summary>바닥 칸을 나눠 칠하나(기본 켬 · 끄면 원래대로 한 줄로).</summary>
+        internal static bool ParallelBase = true;
+        /// <summary>검사용 — 켜면 프레임마다 조용한 칸을 한 줄로 다시 칠해 대 본다.</summary>
+        internal static bool VerifyParallelBase;
+        internal static long ParallelBaseMismatches, ParallelBaseViolations, ParallelBaseQuietCells;
 
         private void DrawPrescribedBurns(bool drawSmoke)
         {
@@ -842,6 +938,8 @@ namespace Bushfire.Render
         internal GrassField Grass => grass;
         /// <summary>풀이 다 보이는 거리 · 사라지는 거리(m, 카메라에서). 품질 설정이 바꾼다. 0이면 풀 끔.</summary>
         internal Vector2 GrassDistances { get; set; } = new(180f, 500f);
+        /// <summary>커서 화면 좌표(입력을 아는 러너가 프레임마다 넣는다 · 없으면 화면 가운데만) — 풀 미리 만들기 지점.</summary>
+        internal Vector2? GrassCursorScreen { get; set; }
 
         private void DrawGrass()
         {
@@ -849,6 +947,17 @@ namespace Bushfire.Render
             CityEntrances.EnsureRamps(grid, simConfig);   // 풀이 진입로 위에 안 나게(2026-12-19 · 한 번만)
             grass.Ensure(grid, simConfig.CellSizeMeters, bakedExaggeration, SurfaceHeightAtGrid,
                          grid.City?.GeneratorVersion >= 2 ? cityStreets.Field : null, river);
+            // 확대할 자리를 미리(2026-12-20 성능 작업) — 화면 가운데 · 커서 아래 지표 둘레의 풀 묶음을 배경에서 만들어 둔다.
+            grass.PrefetchPoints.Clear();
+            Camera view = ViewCamera;
+            if (view != null)
+            {
+                if (TryRayToGridPoint(view.ViewportPointToRay(new Vector3(.5f, .5f, 0f)), out Vector2 centre)) grass.PrefetchPoints.Add(centre);
+                if (GrassCursorScreen is Vector2 cursor && cursor.x >= 0f && cursor.y >= 0f && cursor.x <= view.pixelWidth && cursor.y <= view.pixelHeight &&
+                    TryRayToGridPoint(view.ScreenPointToRay(cursor), out Vector2 under)) grass.PrefetchPoints.Add(under);
+            }
+            grass.PrefetchMeters = simConfig.GrassPrefetchMeters;
+            grass.AttachBudgetMs = simConfig.GrassAttachBudgetMs;
             grass.Draw(ViewCamera, gameObject.layer, texture, simConfig.WindDirection, grid.EffectiveWindSpeed / 100f, AnimationTime,
                        WinterBlend, GrassDistances.x, GrassDistances.y, GrassDistances.y > 0f);
         }

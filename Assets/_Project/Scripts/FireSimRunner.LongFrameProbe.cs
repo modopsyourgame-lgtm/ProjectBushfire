@@ -35,6 +35,9 @@ namespace Bushfire
                 // allocations before the three adjacent control/collection/control frames.
                 var roots = new object[256][];
                 for (int i = 0; i < roots.Length; i++) roots[i] = new object[4096];
+                // 배경 풀 미리 만들기(2026-12-20 성능 작업)가 끝날 때까지 — 그 할당이 앞뒤 제어 프레임에 GC를 부르면 귀속 검사가 아니라 배경 일을 재게 된다.
+                float settleUntil = Time.realtimeSinceStartup + 30f;
+                while (gridRenderer != null && gridRenderer.Grass.BackgroundBusy && Time.realtimeSinceStartup < settleUntil) yield return null;
                 GC.Collect();
                 yield return null;
                 yield return null;

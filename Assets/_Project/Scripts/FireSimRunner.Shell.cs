@@ -690,7 +690,7 @@ namespace Bushfire
             startScreenOpen = false;
             titleMessage = "";
 
-            session.NewGame(NewRandomIgnitionSeed());
+            session.NewGame(CommandLineIgnitionSeed ?? NewRandomIgnitionSeed());
             SyncRenderAfterRebuild();
             ApplyDefaultSpeed();
 

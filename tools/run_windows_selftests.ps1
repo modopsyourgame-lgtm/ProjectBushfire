@@ -53,6 +53,8 @@ $entries = @(
   'city-firepace-perf,1920x1080,city-firepace-perf,',
   'city-osm-perf,1920x1080,city-osm-perf,',
   'city-osm-perf,1920x1080,city-osm-perf-oldspot,-perfspot 70:124',
+  'city-perf-zoom,1920x1080,city-perf-zoom,',
+  'city-perf-steady,1920x1080,city-perf-steady,',
   'city-osm-shots,1920x1080,city-osm-shots,',
   'city-osm-fill-shots,1920x1080,city-osm-fill-before,-citygen 4',
   'city-osm-fill-shots,1920x1080,city-osm-fill-after,',

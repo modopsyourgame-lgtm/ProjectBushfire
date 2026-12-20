@@ -24,6 +24,10 @@ namespace Bushfire.Render
 
         public int Instances { get; private set; }
         public readonly int[] InstancesByLod = new int[3];
+        /// <summary>직전 Flush에서 화면 밖이라 안 넘긴 개수(측정용 · 아래 cull).</summary>
+        public int CulledInstances { get; private set; }
+        private readonly Plane[] planes = new Plane[6];
+        private readonly List<Matrix4x4> visible = new();
 
         public void Clear()
         {
@@ -48,10 +52,16 @@ namespace Bushfire.Render
             InstancesByLod[lod]++;
         }
 
-        public int Flush(int layer, ShadowCastingMode shadows = ShadowCastingMode.On)
+        /// <param name="cull">
+        /// 주면(2026-12-20 성능 작업) 그림자를 안 드리우는 묶음에서 이 카메라 시야 밖에 있는 것은 넘기지 않는다 — 카메라 패스에만 그려지는 것이라
+        /// 시야 밖이면 화면에 한 점도 안 남는다(그림은 같다). 판(빌보드 · 임포스터)은 셰이더가 카메라 쪽으로 돌리므로 메시 경계로 못 재 빼지 않는다.
+        /// </param>
+        public int Flush(int layer, ShadowCastingMode shadows = ShadowCastingMode.On, Camera cull = null)
         {
             DrawCalls = 0;
+            CulledInstances = 0;
             Groups = order.Count;
+            if (cull != null) GeometryUtility.CalculateFrustumPlanes(cull, planes);
             foreach (var key in order)
             {
                 List<Matrix4x4> list = lists[key];
@@ -65,6 +75,15 @@ namespace Bushfire.Render
                     receiveShadows = true,
                     worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e6f),
                 };
+                if (cull != null && parameters.shadowCastingMode == ShadowCastingMode.Off && !billboard)
+                {
+                    visible.Clear();
+                    Bounds local = mesh.bounds;
+                    foreach (Matrix4x4 m in list)
+                        if (GeometryUtility.TestPlanesAABB(planes, WorldBounds(local, m))) visible.Add(m);
+                    CulledInstances += list.Count - visible.Count;
+                    list = visible;
+                }
                 for (int offset = 0; offset < list.Count; offset += BatchSize)
                 {
                     int count = Mathf.Min(BatchSize, list.Count - offset);
@@ -77,6 +96,17 @@ namespace Bushfire.Render
                 }
             }
             return DrawCalls;
+        }
+
+        /// <summary>메시 경계 상자를 행렬로 옮긴 월드 경계(축 정렬 · 넉넉한 쪽).</summary>
+        public static Bounds WorldBounds(Bounds local, in Matrix4x4 m)
+        {
+            Vector3 c = m.MultiplyPoint3x4(local.center), e = local.extents;
+            var extents = new Vector3(
+                Mathf.Abs(m.m00) * e.x + Mathf.Abs(m.m01) * e.y + Mathf.Abs(m.m02) * e.z,
+                Mathf.Abs(m.m10) * e.x + Mathf.Abs(m.m11) * e.y + Mathf.Abs(m.m12) * e.z,
+                Mathf.Abs(m.m20) * e.x + Mathf.Abs(m.m21) * e.y + Mathf.Abs(m.m22) * e.z);
+            return new Bounds(c, extents * 2f);
         }
 
         /// <summary>
