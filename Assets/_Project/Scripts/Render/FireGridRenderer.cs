@@ -1738,6 +1738,7 @@ namespace Bushfire.Render
             foreach (FireTruck truck in units.AllGroundTrucks)
             {
                 if (truck.Lost || truck.Activity != TruckActivity.Suppressing) continue;
+                if (truck is LadderTruck) continue;   // 사다리차 물줄기는 사다리 끝에서 나간다(WaterLook) — 차체에서 땅으로 긋는 이 선은 안 맞는다
 
                 Vector2Int wet = truck.OrderTarget;
                 overlayLines.AddSegment(palette.WaterPointColor, truck.Position,

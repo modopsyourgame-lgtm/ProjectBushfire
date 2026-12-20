@@ -402,14 +402,13 @@ namespace Bushfire.Render
                 case UpgradeKind.ExtraCrew: AddGround(crewModel); break;
                 case UpgradeKind.LadderTruck:
                 {
-                    // 사다리차(2026-12-20) — 자른 Meshy 차체 + 접힌 사다리를 모델 평균색 하나로 그린다(그림 셰이더가 텍스처를 안 읽는다 · 소방차는 코드 메시의 칸 색).
+                    // 사다리차(2026-12-20) — 자른 Meshy 차체 + 접힌 사다리. 그림 셰이더가 텍스처를 안 읽으므로 옆 칸 소방차와 같은 팔레트 칸 색으로 —
+                    // 차체 = 소방차 몸통(빨강) · 사다리 = 소방차 금속(은색). 모델 평균색은 갈색으로 칙칙해 다른 칸과 어긋났다(캡처 확인).
                     LadderTruckParts ladderParts = LadderTruckParts.Get();
-                    MeshyModel ladderModel = MeshyLibrary.Get("ladder_truck");
-                    if (ladderParts != null && ladderModel != null)
+                    if (ladderParts != null && truckModel?.materials is { Length: >= 2 } slots)
                     {
-                        Material average = ladderModel.Material(2);
-                        parts.Add((ladderParts.body, new[] { average }, Vector3.zero));
-                        parts.Add((ladderParts.ladder, new[] { average }, ladderParts.pivot));
+                        parts.Add((ladderParts.body, new[] { slots[0] }, Vector3.zero));
+                        parts.Add((ladderParts.ladder, new[] { slots[1] }, ladderParts.pivot));
                     }
                     break;
                 }

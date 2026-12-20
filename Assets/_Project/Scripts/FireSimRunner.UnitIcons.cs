@@ -61,6 +61,7 @@ namespace Bushfire
         /// <summary>이름표에 적는 종류 이름(짧게).</summary>
         internal static string UnitKindName(Unit unit) => unit switch
         {
+            LadderTruck => "사다리차",
             FireTruck => "소방차",
             Bulldozer => "불도저",
             CrewSquad => "대원",
