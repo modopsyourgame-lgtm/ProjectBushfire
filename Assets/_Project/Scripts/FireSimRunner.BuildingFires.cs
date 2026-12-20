@@ -90,9 +90,10 @@ namespace Bushfire
                 DrawFlat(back, HudBuildingFireBarBack);
                 float fill = Mathf.Clamp01(building.Intensity / 100f) * width;
                 if (fill >= .5f) DrawFlat(new Rect(back.x + 1f, back.y + 1f, Mathf.Max(1f, fill), height), HudBuildingFireBarFill);
-                var label = new Rect(back.xMax + 4f, back.center.y - 10f, 84f, 20f);
+                bool highFloor = building.FireFloor > 1;   // 높은 층 불(초고층) — 몇 층인지 같이(2026-12-20)
+                var label = new Rect(back.xMax + 4f, back.center.y - 10f, highFloor ? 124f : 84f, 20f);
                 HudBackground(label);
-                HudLabel(HudInset(label, 1f), $"불 세기 {building.Intensity:F0}");
+                HudLabel(HudInset(label, 1f), highFloor ? $"{building.FireFloor}층 · 불 세기 {building.Intensity:F0}" : $"불 세기 {building.Intensity:F0}");
                 DrawnBuildingFireBars++;
                 narrowest = Mathf.Min(narrowest, width);
             }
@@ -189,11 +190,14 @@ namespace Bushfire
                 float strongest = 0f;
                 foreach (int id in incident.Buildings)
                     if (fires.All[id].IsBurning) strongest = Mathf.Max(strongest, fires.All[id].Intensity);
+                Building origin = fires.All[incident.Origin];
+                bool superTall = origin.Height == BuildingHeight.SuperTall;   // 초고층 불(사다리차를 산 뒤부터 · 2026-12-20)
                 alerts.Add(new UiAlert
                 {
                     Kind = UiAlertKind.BuildingFire, Strip = UiRed, Cell = incident.OriginCell, BuildingIncident = incident.Id,
-                    Title = $"건물 화재 · {incident.AreaName}",
-                    Description = $"세기 {strongest:F0} · 누르면 그 자리로 이동",
+                    Title = superTall ? "초고층 화재 · 사다리차 필요" : $"건물 화재 · {incident.AreaName}",
+                    Description = superTall ? $"{incident.AreaName} · {origin.FireFloor}층 · 세기 {strongest:F0} · 누르면 그 자리로 이동"
+                                            : $"세기 {strongest:F0} · 누르면 그 자리로 이동",
                 });
             }
         }

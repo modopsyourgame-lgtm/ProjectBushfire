@@ -35,6 +35,7 @@ namespace Bushfire.Render
             public int Stage;   // 0 초기 · 1 중기 · 2 최성기 (마지막 프레임)
             public Vector3 Top, Base;
             public float Height, Width;
+            public float FireHeight = -1f;   // 높은 층 불이면 바닥에서 불 난 층 가운데까지(m) · 1층 불은 −1(옛 연출 그대로)
         }
 
         internal readonly struct LightCandidate
@@ -153,7 +154,7 @@ namespace Bushfire.Render
                 float cameraDistance = Vector3.Distance(f.CameraPosition, st.Base);
                 if (burning && f.Detail == FireEffects.Detail.Overview)
                 {
-                    far.Add((st.Base, st.Heat, st.Height, st.Width));
+                    far.Add((st.Base, st.Heat, st.FireHeight > 0f ? st.FireHeight : st.Height, st.Width));
                     continue;
                 }
                 if (burning) BurningDrawn++;
@@ -162,7 +163,8 @@ namespace Bushfire.Render
                 if (burning && st.Heat > .25f)
                 {
                     float flicker = .85f + .1f * Mathf.Sin(now * 11f + b.Id) + .05f * Mathf.Sin(now * 23f + b.Id * 3f);
-                    lights.Add(new LightCandidate(Vector3.Lerp(st.Base + Vector3.up * st.Height * .5f, st.Top, .5f),
+                    lights.Add(new LightCandidate(st.FireHeight > 0f ? st.Base + Vector3.up * st.FireHeight
+                                                                     : Vector3.Lerp(st.Base + Vector3.up * st.Height * .5f, st.Top, .5f),
                         st.Heat * (1f - .4f * st.Wet) * flicker, 22f + st.Height * .55f));
                 }
             }
@@ -223,8 +225,37 @@ namespace Bushfire.Render
                         FireAnchor a = part.Anchors.roofs[k];
                         roofs.Add(new Site { P = part.World.MultiplyPoint3x4(a.p), N = Vector3.up, Floor = -1, Seed = (uint)(b.Id * 733 + roofs.Count * 197) });
                     }
+            st.FireHeight = -1f;
+            if (b.IsBurning && b.FireFloor > 1) KeepFireFloor(b, config, st);
             return true;
         }
+
+        /// <summary>
+        /// 높은 층 불(초고층 · 2026-12-20) — 벽 자리를 불 난 층 높이 띠(층 높이 3m)로 옮기고 같은 자리에 겹친 것은 하나만 남긴다. 지붕 불은 없다.
+        /// 큰 연기 기둥은 그 층에서 오른다(<see cref="EmitBuilding"/>가 지붕 자리가 없으면 벽 자리에서 시작).
+        /// </summary>
+        private void KeepFireFloor(Building b, SimConfig config, State st)
+        {
+            float floorH = config.BuildingFireFloorMeters;
+            float center = Mathf.Min(config.FireHeightOfFloor(b.FireFloor), Mathf.Max(floorH * .5f, st.Height - floorH * .5f));
+            st.FireHeight = center;
+            float y = st.Base.y + center;
+            fireFloorSeen.Clear();
+            int kept = 0;
+            for (int k = 0; k < walls.Count; k++)
+            {
+                Site s = walls[k];
+                int key = Mathf.RoundToInt(s.P.x / 2.5f) * 73856093 ^ Mathf.RoundToInt(s.P.z / 2.5f) * 19349663;
+                if (!fireFloorSeen.Add(key)) continue;
+                s.P.y = y + (Unit(Hash(s.Seed)) - .5f) * floorH * .5f - floorH * .25f;
+                walls[kept++] = s;
+            }
+            walls.RemoveRange(kept, walls.Count - kept);
+            roofs.Clear();
+        }
+
+        private readonly HashSet<int> fireFloorSeen = new();
+
 
         // ── 방출 ──────────────────────────────────────────────────────
 
@@ -373,7 +404,7 @@ namespace Bushfire.Render
                     int count = Mathf.Max(3, Mathf.RoundToInt(Mathf.Lerp(14f, 52f, stageSmoke) * d * f.Tier.SmokeScale *
                                   (f.Detail == FireEffects.Detail.Distant ? .6f : 1f)));
                     float columnHeight = Mathf.Lerp(60f, 260f, stageSmoke) + st.Height * 1.3f;
-                    Vector3 root = roofs.Count > 0 ? roofs[0].P : st.Top;
+                    Vector3 root = roofs.Count > 0 ? roofs[0].P : st.FireHeight > 0f && walls.Count > 0 ? walls[0].P + walls[0].N * 2f + up * 2f : st.Top;
                     float r0 = Mathf.Max(3f, st.Width * .22f), r1 = r0 + columnHeight * Mathf.Lerp(.12f, .24f, stageSmoke);
                     for (int n = 0; n < count; n++)
                     {

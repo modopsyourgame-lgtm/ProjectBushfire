@@ -42,6 +42,8 @@ namespace Bushfire.Game
                 WildfireUnlocked = true;
                 WildfireStarted?.Invoke();
             }
+            // 초고층 불 — 사다리차를 1대 이상 가졌을 때만(2026-12-20). 저장하지 않는 파생값이다(레벨에서 다시 선다).
+            if (Buildings != null) Buildings.SuperTallFiresEnabled = Profile.LadderTruckCount > 0;
             bool allowed = WildfireAllowed;
             Mission.NaturalIgnitionAllowed = allowed;
             if (Grid.SpotFiresAllowed != allowed) Grid.SpotFiresAllowed = allowed;
@@ -87,8 +89,12 @@ namespace Bushfire.Game
         /// </summary>
         private void SettleBuildingIncident(BuildingIncident incident)
         {
+            int superTall = 0;
+            if (Buildings != null)
+                foreach (int id in incident.ExtinguishedBuildingIds)
+                    if (Buildings.All[id].Height == BuildingHeight.SuperTall) superTall++;
             var settlement = new BuildingSettlement(incident, Config, Mission.Season.Year, Mission.Season.Name,
-                Buildings?.ElapsedGameMinutes ?? 0f);
+                Buildings?.ElapsedGameMinutes ?? 0f, superTall);
             Profile.Earn(settlement.Credited);
             Mission.Ledger.RecordBuildingIncident(settlement.Credited);
             settlement.LifetimePointsAfter = Profile.LifetimePoints;
