@@ -94,16 +94,16 @@ namespace Bushfire.EditorTools
                         $"그동안 사다리차 자기 물 줄어든 틱 {ownDropWhileSupplied} · 대주는 차 거리 최대 {maxDist:F1}m · 상태 「{FireSimRunner.TruckStatus(a).text}」 · 사다리차 「{FireSimRunner.TruckStatus(ladder).text}」");
 
                     // 2) a를 자기가 닿는 낮은 불(사다리차 근처)에 쏘게 한다 → 쏘는 동안 안 대준다.
-                    Building low = s.Buildings.All.Where(x => x.CanIgnite && x.Height == BuildingHeight.Low && x != tower &&
-                            BuildingFires.DistanceTo(x, a.Position) * 20f <= 22f)
+                    // 사다리차 30m 안에서 쏠 수 있는 낮은 불(1층 · 1.5m) — 사다리차에서 35m 안 건물 중 일반 소방차에 가장 가까운 것.
+                    Building low = s.Buildings.All.Where(x => x.CanIgnite && x != tower && BuildingFires.DistanceTo(x, ladder.Position) * 20f <= 35f)
                         .OrderBy(x => BuildingFires.DistanceTo(x, a.Position)).FirstOrDefault();
                     if (low != null)
                     {
                         s.Buildings.IgniteForTest(low);
                         s.Units.SelectOnly(a);
                         s.Units.CommandAt(s.Grid, low.Footprint.position, useRoads: true);
-                        int ownSprayTicks = 0, suppliedWhileOwn = 0;
-                        for (int i = 0; i < 1500 && ownSprayTicks < 100; i++)
+                        int ownSprayTicks = 0, suppliedWhileOwn = 0, ownNear = 0;
+                        for (int i = 0; i < 3000 && ownNear < 100; i++)
                         {
                             s.Buildings.SetIntensityForTest(tower, 30f);
                             if (ladder.Supplier == null) ladder.RefillForTest();
@@ -112,14 +112,15 @@ namespace Bushfire.EditorTools
                             if (a.Activity == TruckActivity.Suppressing && a.LastSprayBuildingId == low.Id)
                             {
                                 ownSprayTicks++;
+                                if (Vector2.Distance(a.Position, ladder.Position) <= range) ownNear++;   // 30m 안에서 쏜 틱 — 거리로는 대줄 수 있는 자리
                                 if (ladder.Supplier == a) suppliedWhileOwn++;
                             }
                         }
-                        ok &= Expect(report, ownSprayTicks >= 100 && suppliedWhileOwn == 0,
-                            $"시드 {seed} ⑩-2 자기 불(낮은 건물 #{low.Id})에 쏘는 중 {ownSprayTicks}틱 — 그동안 대준 틱 {suppliedWhileOwn} · 사다리차와 {Vector2.Distance(a.Position, ladder.Position) * 20f:F1}m");
+                        ok &= Expect(report, ownNear >= 100 && suppliedWhileOwn == 0,
+                            $"시드 {seed} ⑩-2 자기 불(건물 #{low.Id} · 1층)에 쏘는 중 {ownSprayTicks}틱(그중 사다리차 30m 안 {ownNear}틱) — 그동안 대준 틱 {suppliedWhileOwn} · 사다리차와 {Vector2.Distance(a.Position, ladder.Position) * 20f:F1}m");
                         s.Buildings.SetIntensityForTest(low, 0f);
                     }
-                    else report.AppendLine($"    시드 {seed} ⑩-2 사다리차 옆 22m 안에 낮은 건물이 없어 건너뜀");
+                    else ok &= Expect(report, false, $"시드 {seed} ⑩-2 사다리차 35m 안에 불을 놓을 건물이 없다");
 
                     // 3) b를 사다리차에서 30m 넘는 도로 칸으로 옮겨 세운다(땅 찍기 · 이동) → 안 대준다.
                     s.Units.SelectOnly(a);

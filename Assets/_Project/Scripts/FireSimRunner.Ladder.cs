@@ -6,6 +6,7 @@ using System.Linq;
 using Bushfire.Game;
 using Bushfire.Sim;
 using Bushfire.Units;
+using Bushfire.Render;
 using UnityEngine;
 
 namespace Bushfire
@@ -62,21 +63,34 @@ namespace Bushfire
                 ?? throw new InvalidOperationException("초고층 근처에 일반 건물 불을 놓을 곳이 없습니다.");
             if (!fires.IgniteForTest(tower, 7) || !fires.IgniteForTest(house)) throw new InvalidOperationException("불을 놓지 못했습니다.");
             fires.SetIntensityForTest(tower, 30f);
-            zoomVisibleCells = 40f;
+            // 사다리차 + 일반 소방차 1대를 초고층으로 보내 사다리를 다 펴고 대주기가 걸릴 때까지 돌린다(2026-12-21 · 실행기 2판).
+            LadderTruck ladder = unitManager.LadderTrucks[0];
+            FireTruck supplier = unitManager.Trucks[0];
+            unitManager.SelectInBox(u => u == ladder || u == supplier);
+            unitManager.CommandAt(grid, tower.Footprint.position, useRoads: true);
+            unitManager.SelectOnly(null);
+            int supplied = 0;
+            for (int i = 0; i < 6000 && supplied < 10; i++)
+            {
+                if (tower.IsBurning) fires.SetIntensityForTest(tower, 30f);
+                TickOnce(config.TickInterval);
+                if (ladder.Supplier == supplier) supplied++;
+            }
+            if (supplied < 10) throw new InvalidOperationException($"일반 소방차가 사다리차에 물을 대주지 못했습니다(사다리차 {ladder.StatusText} · 일반 {supplier.StatusText}).");
+            ladder.RefillForTest();
+            supplier.RefillForTest();
+            fires.SetIntensityForTest(tower, 30f);
+            zoomVisibleCells = 14f;
             cameraYaw = 0f;
-            CenterCameraOn(Vector2Int.FloorToInt(tower.Center));
-            // 실행기 준비는 Start의 InitShell 안에서 돌고, 그 뒤 Start가 FitCameraToGrid로 지도 전체를 다시 맞춘다 —
-            // 첫 프레임 뒤(FinishM3Launch)에 이 자리를 한 번 더 맞춘다(2026-12-20 · 실행기 확인에서 zoom=224로 찍혀 찾음).
-            m3LaunchCamera = () => { zoomVisibleCells = 40f; cameraYaw = 0f; CenterCameraOn(Vector2Int.FloorToInt(tower.Center)); };
+            CenterCameraOn(Vector2Int.FloorToInt((ladder.Position + supplier.Position) * .5f));
+            // 실행기 카메라는 OpenM3Launch가 공통으로 다시 맞춘다(Start의 FitCameraToGrid 뒤 · 2026-12-21).
         }
-
-        /// <summary>실행기 카메라 자리 — Start가 카메라를 지도 전체로 되돌린 뒤 FinishM3Launch가 한 번 부른다(없으면 null).</summary>
-        private Action m3LaunchCamera;
 
         private bool LadderAllReady(BuildingFires cityFires) =>
             mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count == 4 && unitManager.LadderTrucks.Count == 1 &&
             cityFires is { BurningCount: >= 2 } && cityFires.All.Any(b => b.IsBurning && b.Height == BuildingHeight.SuperTall && b.FireFloor == 7) &&
-            session.City?.GeneratorVersion >= 4 && zoomVisibleCells <= 60f;
+            session.City?.GeneratorVersion >= 4 && zoomVisibleCells <= 60f &&
+            unitManager.LadderTrucks[0].Ladder == LadderState.Deployed && unitManager.Trucks.Any(t => t.IsSupplyingWater);
 
         // ── 자체 검사 city-ladder-shots ────────────────────────────────────
 
@@ -164,6 +178,88 @@ namespace Bushfire
             yield return CaptureM3Frame("ladder-3-spraying", check);
             yield return Aim(16f);
             yield return CaptureM3Frame("ladder-3b-spraying-wide", check);
+
+            // ⑦ 물 대주기(2026-12-21) — 일반 소방차 1대를 초고층으로 보내 사다리차 옆에서 대주게 하고 호스를 본다.
+            FireTruck supplier = unitManager.Trucks[0];
+            ladder.RefillForTest();
+            unitManager.SelectOnly(supplier);
+            unitManager.CommandAt(grid, tower.Footprint.position, useRoads: true);
+            unitManager.SelectOnly(null);
+            timeScaleIndex = 3;
+            deadline = Time.realtimeSinceStartup + 120f;
+            while (Time.realtimeSinceStartup < deadline && !(supplier.IsSupplyingWater && ladder.Supplier == supplier)) { ladder.RefillForTest(); yield return null; }
+            timeScaleIndex = 0;
+            supplier.RefillForTest();
+            yield return new WaitForSecondsRealtime(1.2f);
+            UnitModels models = gridRenderer.UnitModels;
+            var hose = models.LastHoses.FirstOrDefault(h => h.from == supplier && h.to == ladder);
+            check(supplier.IsSupplyingWater && hose.cells != null,
+                $"⑦ 대주는 중 — 일반 「{TruckStatus(supplier).text}」 · 사다리차 「{TruckStatus(ladder).text}」 · 두 차 {Vector2.Distance(supplier.Position, ladder.Position) * 20f:F1}m · 호스 {(hose.cells != null ? "그림" : "없음")}");
+            if (hose.cells != null)
+            {
+                float length = 0f, lowest = float.MaxValue, highest = 0f, nearestWall = float.MaxValue;
+                int inBuilding = 0, inTruck = 0;
+
+                for (int i = 0; i < hose.cells.Length; i++)
+                {
+                    Vector3 c = hose.cells[i];
+                    if (i > 0) length += Vector2.Distance(new Vector2(c.x, c.z), new Vector2(hose.cells[i - 1].x, hose.cells[i - 1].z)) * config.CellSizeMeters;
+                    lowest = Mathf.Min(lowest, c.y);
+                    highest = Mathf.Max(highest, c.y);
+                    // 건물 안 — 둘레 건물의 그려진 모양(모델 바닥 상자 · 돌출 건물 다각형)에 점이 들어가나. 칸(20m) 단위로 보면 건물 대지(풀밭 · 보도)까지 건물로 센다.
+                    bool inside = false;
+                    for (int oy = -2; oy <= 2 && !inside; oy++)
+                        for (int ox = -2; ox <= 2 && !inside; ox++)
+                            if (fires.AtCell(Mathf.FloorToInt(c.x) + ox, Mathf.FloorToInt(c.z) + oy) is Building near && InsideDrawnBuilding(near, new Vector2(c.x, c.z))) inside = true;
+                    if (inside) inBuilding++;
+                    for (int oy = -2; oy <= 2; oy++)
+                        for (int ox = -2; ox <= 2; ox++)
+                            if (fires.AtCell(Mathf.FloorToInt(c.x) + ox, Mathf.FloorToInt(c.z) + oy) is Building b)
+                                nearestWall = Mathf.Min(nearestWall, BuildingFires.DistanceTo(b, new Vector2(c.x, c.z)) * config.CellSizeMeters);
+                    foreach (FireTruck other in unitManager.AllGroundTrucks)
+                    {
+                        if (other == supplier || other == ladder || other.Lost || other.IsStored) continue;
+                        Vector2 d = new Vector2(c.x, c.z) - other.Position;
+                        Vector2 fwd = other.Heading.sqrMagnitude > 1e-6f ? other.Heading.normalized : Vector2.up;
+                        if (Mathf.Abs(Vector2.Dot(d, fwd)) <= other.BodyLengthCells(config) * .5f &&
+                            Mathf.Abs(Vector2.Dot(d, new Vector2(-fwd.y, fwd.x))) <= 1.25f / config.CellSizeMeters) inTruck++;
+                    }
+                }
+                check(inBuilding == 0 && inTruck == 0 && lowest <= UnitModels.HoseDiameterMeters * .5f + .01f,
+                    $"⑦ 호스 — 길이 {length:F1}m · 점 {hose.cells.Length}개 중 건물 안 {inBuilding} · 다른 차 안 {inTruck} · 건물 칸 경계까지 최소 {nearestWall:F1}m · 높이 {lowest:F2}~{highest:F2}m(가운데 땅 · 끝 {UnitModels.HoseOutletMeters:F1}m) · 지름 {UnitModels.HoseDiameterMeters:F2}m");
+                paused = true;
+                Vector3 frozen = hose.cells[hose.cells.Length / 2];
+                yield return new WaitForSecondsRealtime(1f);
+                var again = models.LastHoses.FirstOrDefault(h => h.from == supplier && h.to == ladder);
+                check(again.cells != null && (again.cells[again.cells.Length / 2] - frozen).sqrMagnitude < 1e-8f, "⑦ 일시정지 1초 — 호스 그대로");
+                paused = false;
+            }
+            IEnumerator AimHose(float zoom, float turn)
+            {
+                zoomVisibleCells = zoom;
+                // 길 쪽(건물 반대쪽)에서 건물을 보며 두 차와 호스를 담는다 — 차 뒤에 초고층이 있어 반대로 보면 건물에 가린다.
+                Vector2 mid = (supplier.Position + ladder.Position) * .5f;
+                RectInt part = tower.NearestPart(mid);
+                Vector2 wall = new(Mathf.Clamp(mid.x, part.xMin, part.xMax), Mathf.Clamp(mid.y, part.yMin, part.yMax));
+                Vector2 toTower = wall - mid;
+                if (toTower.sqrMagnitude < 1e-4f) toTower = tower.Center - mid;
+                cameraYaw = Mathf.Atan2(toTower.x, toTower.y) * Mathf.Rad2Deg + turn;
+                MoveCamera(gridRenderer.transform.TransformPoint(new Vector3(mid.x * config.CellSizeMeters, 0f, mid.y * config.CellSizeMeters)) - cameraFocus);
+                yield return new WaitForSecondsRealtime(1.2f);
+            }
+            yield return AimHose(6f, 0f);
+            paused = true;
+            yield return CaptureM3Frame("ladder-7-supply-1", check);
+            paused = false;
+            yield return AimHose(9f, 35f);
+            paused = true;
+            yield return CaptureM3Frame("ladder-7-supply-2", check);
+            // 확인용 — 호스를 0.6m로 굵게 그려 경로(두 차를 잇는지 · 건물 · 다른 차를 지나는지)를 눈으로 본다. 게임 값(0.1m)은 그대로.
+            UnitModels.HoseDiameterOverride = .6f;
+            yield return AimHose(6f, 0f);
+            yield return CaptureM3Frame("ladder-7-supply-3-thick-check", check);
+            UnitModels.HoseDiameterOverride = 0f;
+            paused = false;
             keep = false;
 
             // ⑤ 상점 사다리차 칸.
@@ -173,6 +269,40 @@ namespace Bushfire
             yield return new WaitForSecondsRealtime(.5f);
             yield return CaptureM3Frame("ladder-5-shop", check);
             CloseShop();
+        }
+
+        /// <summary>점(격자 좌표)이 그려진 건물 모양 안인가 — 큰 건물은 모델 하나(바닥 상자) 또는 돌출 다각형, 작은 건물은 모델 바닥 상자(뒷집 포함).</summary>
+        private bool InsideDrawnBuilding(Building b, Vector2 p)
+        {
+            CityLayout city = session.City;
+            if (city == null || b.Id < 0 || b.Id >= city.Buildings.Count) return BuildingFires.DistanceTo(b, p) <= 1e-4f;
+            Func<float, float, float> surface = gridRenderer.SurfaceHeightAtGrid;
+            bool InModel(Render.MeshyModel model, Matrix4x4 local)
+            {
+                Vector3 q = local.inverse.MultiplyPoint3x4(new Vector3(p.x * config.CellSizeMeters, 0f, p.y * config.CellSizeMeters));
+                Vector3 c = model.sizeMeters;
+                return Mathf.Abs(q.x) <= c.x * .5f && Mathf.Abs(q.z) <= c.z * .5f;
+            }
+            if (BuildingBoxes.IsBig(b, city))
+            {
+                if (BuildingBoxes.BigDecision(b, city, config, surface, out Render.MeshyModel single, out Matrix4x4 local, out _, out _) == BuildingBoxes.BigLook.SingleModel && single != null)
+                    return InModel(single, local);
+                var pieces = ExtrudeGeometry.Pieces(city.Buildings[b.Id], b, out _);
+                if (pieces != null)
+                    foreach (var (piece, _) in pieces)
+                        if (InPolygon(piece, p)) return true;
+                return false;
+            }
+            if (BuildingBoxes.TryStaticModelPlacement(b, city, config, surface, out Render.MeshyModel m, out Matrix4x4 l, out _) && InModel(m, l)) return true;
+            return BuildingBoxes.TryBackModelPlacement(b, city, config, surface, out Render.MeshyModel back, out Matrix4x4 bl) && InModel(back, bl);
+
+            static bool InPolygon(Vector2[] poly, Vector2 q)
+            {
+                bool inside = false;
+                for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                    if ((poly[i].y > q.y) != (poly[j].y > q.y) && q.x < (poly[j].x - poly[i].x) * (q.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
+                return inside;
+            }
         }
 
         // ── 자체 검사 city-ladder-perf ─────────────────────────────────────

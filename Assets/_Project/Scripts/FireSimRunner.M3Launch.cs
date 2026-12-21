@@ -46,6 +46,10 @@ namespace Bushfire
                 settings.defaultTimeScaleIndex = 0;
 
                 StartNewGame(saveOnStart: false);
+                // 실행기 카메라(2026-12-21) — 준비 단계가 카메라를 맞추면 그 자리를 기억한다. 준비는 Start의 InitShell 안에서 돌고, 그 뒤 Start가
+                // FitCameraToGrid로 지도 전체를 다시 맞추므로 FinishM3Launch 첫 프레임 뒤에 이 자리로 되돌린다(13에서 찾은 원인이 06~12에도 있었다).
+                Vector3 focusBefore = cameraFocus;
+                float zoomBefore = zoomVisibleCells, yawBefore = cameraYaw;
                 if (scenario == "winter") PrepareM3Winter();
                 else if (scenario == "summer2") PrepareM3SecondSummer();
                 else if (scenario == "summer6") PrepareM3SixthSummer();
@@ -62,6 +66,14 @@ namespace Bushfire
                 else if (scenario == "osm-city-all") PrepareOsmCityAll();
                 else if (scenario == "perf-pass-all") PreparePerfPassAll();
                 else if (scenario == "ladder-all") PrepareLadderAll();
+                bool cameraSet = (cameraFocus - focusBefore).sqrMagnitude > 1e-4f || !Mathf.Approximately(zoomVisibleCells, zoomBefore) || !Mathf.Approximately(cameraYaw, yawBefore);
+                m3LaunchCameraIntent = cameraSet ? (CameraCenterCell(), zoomVisibleCells, cameraYaw) : null;
+                if (cameraSet)
+                {
+                    Vector3 focus = cameraFocus;
+                    float zoom = zoomVisibleCells, yaw = cameraYaw;
+                    m3LaunchCamera = () => { cameraFocus = focus; zoomVisibleCells = zoom; cameraYaw = yaw; ApplyCamera(); };
+                }
                 paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -288,7 +300,8 @@ namespace Bushfire
             yield return null;
             m3LaunchCamera?.Invoke();
             m3LaunchCamera = null;
-            if (scenario == "winter") FocusOnGarage(unitManager.Station);
+            if (scenario == "winter") { FocusOnGarage(unitManager.Station); m3LaunchCameraIntent = (CameraCenterCell(), zoomVisibleCells, cameraYaw); }
+            StartCoroutine(LogM3LaunchCamera(scenario));
             yield return null;
 
             bool guide = GuidanceVisible && !guidanceCollapsed && GuidancePanelRect().height > GuidanceHeaderHeight;
@@ -341,6 +354,32 @@ namespace Bushfire
                 $"saved={saveReady} savePath={SaveService.SavePath}" +
                 (scenario == "summer6" ? $" firstIgnitions={ignitions} autosaveAfterDouse={autosaveAfter:F2}s saves={autoSaver.SaveCount}" : "");
             ReportM3Launch(scenario, checkPath, ready && saveReady, details);
+        }
+
+        /// <summary>실행기가 의도한 카메라(준비 단계가 맞춘 중심 칸 · 확대 칸 · 방위). 준비가 카메라를 안 건드렸으면 null(지도 전체).</summary>
+        private (Vector2 center, float zoom, float yaw)? m3LaunchCameraIntent;
+
+        /// <summary>실행기 카메라 자리 — Start가 카메라를 지도 전체로 되돌린 뒤 FinishM3Launch가 한 번 부른다(없으면 null).</summary>
+        private Action m3LaunchCamera;
+
+        /// <summary>카메라 초점이 가리키는 격자 칸(x · y).</summary>
+        private Vector2 CameraCenterCell()
+        {
+            Vector3 local = gridRenderer.transform.InverseTransformPoint(cameraFocus);
+            return new Vector2(local.x, local.z) / config.CellSizeMeters;
+        }
+
+        /// <summary>실행기 시작 5초 뒤 카메라 자리를 로그로 남긴다(의도와 맞는지 — 실행기 종료 검사가 이 줄을 모은다).</summary>
+        private IEnumerator LogM3LaunchCamera(string scenario)
+        {
+            yield return new WaitForSecondsRealtime(5f);
+            Vector2 center = CameraCenterCell();
+            var full = (center: new Vector2(config.GridWidth, config.GridHeight) * .5f, zoom: config.ZoomMaxCellsVisible * cameraMargin, yaw: 0f);
+            var want = m3LaunchCameraIntent ?? full;
+            bool match = Vector2.Distance(center, want.center) <= 1.5f && Mathf.Abs(zoomVisibleCells - want.zoom) <= Mathf.Max(1f, want.zoom * .02f) &&
+                         Mathf.Abs(Mathf.DeltaAngle(cameraYaw, want.yaw)) <= 1f;
+            Debug.Log($"[M3 실행기 카메라] {scenario} 5초 뒤 중심 ({center.x:F1},{center.y:F1})칸 · 확대 {zoomVisibleCells:F0}칸 · 방위 {cameraYaw:F0}° · " +
+                      $"의도 {(m3LaunchCameraIntent == null ? "지도 전체" : "준비 단계")} ({want.center.x:F1},{want.center.y:F1})칸 · 확대 {want.zoom:F0}칸 · 방위 {want.yaw:F0}° · {(match ? "MATCH" : "DIFF")}");
         }
 
         private void ReportM3Launch(string scenario, string checkPath, bool passed, string details)
