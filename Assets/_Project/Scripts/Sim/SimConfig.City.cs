@@ -161,6 +161,9 @@ namespace Bushfire.Sim
         [Tooltip("초고층 불을 끈 건물 한 채의 점수 배율(일반 건물 불 점수 × 이 값). 임시.")]
         [SerializeField] private float superTallExtinguishMultiplier = 2f;
 
+        [Tooltip("물 대주기(2026-12-21 · 사람 결정 · 임시) — 사다리를 편 채 쏘는 사다리차에 이 거리(m) 안에 정차한 일반 소방차가 물을 대준다(사다리차 분사량만큼). 일반 소방차를 초고층 불로 보내면 사다리차 이 거리 안 정차 자리로 간다.")]
+        [SerializeField] private float ladderSupplyRangeMeters = 30f;
+
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
         [Tooltip("v2 도심 반지름(셀) — 초고층 · 오피스 · 주상복합. 도시 반지름은 cityRadiusCells − 2(순환도로)까지.")]
         [SerializeField] private float cityV2DowntownRadiusCells = 22f;
@@ -543,6 +546,9 @@ namespace Bushfire.Sim
         /// <summary>층(1부터) → 불 자리 높이(m).</summary>
         public float FireHeightOfFloor(int floor) => (Mathf.Max(1, floor) - 1) * BuildingFireFloorMeters + BuildingFireFloorMeters * .5f;
         public float SuperTallExtinguishMultiplier => Mathf.Max(0f, superTallExtinguishMultiplier);
+
+        /// <summary>물 대주기 거리(칸) — 사다리차와 대주는 일반 소방차 사이(차 중심끼리 · 30m 임시).</summary>
+        public float LadderSupplyRangeCells => Mathf.Max(0f, ladderSupplyRangeMeters) / Mathf.Max(1f, CellSizeMeters);
 
         /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>
         public float BuildingBoxHeightMeters(BuildingHeight height) => Mathf.Max(.5f, height switch

@@ -488,3 +488,4 @@ MonoBehaviour:
   superTallFireMaxFloor: 10
   buildingFireFloorMeters: 3
   superTallExtinguishMultiplier: 2
+  ladderSupplyRangeMeters: 30

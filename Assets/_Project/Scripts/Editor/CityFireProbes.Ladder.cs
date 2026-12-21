@@ -23,9 +23,10 @@ namespace Bushfire.EditorTools
         [MenuItem("Tools/ProjectBushfire/City Fire/Probe Ladder Truck Rules")]
         public static void RunLadderRules() => Run("사다리차 규칙", CheckLadderRules);
 
-        private static GameSession NewLadderSession(SimConfig config, ShopCatalog catalog, int seed, int trucks, int ladders)
+        /// <param name="stationStorage">참이면 게임처럼 기지 보관(빈 탱크는 기지로 돌아가 충전 · 불을 끄면 150m 안 다음 불 아니면 기지로). 거짓이면 옛 검사 그대로(급수 지점).</param>
+        private static GameSession NewLadderSession(SimConfig config, ShopCatalog catalog, int seed, int trucks, int ladders, bool stationStorage = false)
         {
-            var session = new GameSession(config, catalog, seed, cityFires: true);
+            var session = new GameSession(config, catalog, seed, stationStorage: stationStorage, cityFires: true);
             session.Grid.Quiet = true;
             session.Buildings.ScheduleFirstFire(-1f);
             session.Buildings.RandomFiresEnabled = false;

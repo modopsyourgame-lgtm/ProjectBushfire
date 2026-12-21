@@ -78,6 +78,158 @@ namespace Bushfire.Units
         /// <summary>이 차가 서 있거나 서려고 가는 점 — 다른 차의 정차 자리를 비켜 가려고 읽는다.</summary>
         public Vector2 ParkTarget => mode == Mode.PlayerMove ? movePoint : mode == Mode.Auto && hasStand ? standPos : Position;
 
+        // ── 물 대주기(2026-12-21 · 사람 결정) ─────────────────────────────
+        // 일반 소방차를 초고층 불(자기 물이 안 닿는 높이)로 보내면 — 그 건물에 사다리차가 있으면 사다리차 30m 안 정차 자리로 가서 선다.
+        // 사다리차는 쏘는 틱마다 조건(정차 · 자기 불에 안 쏨 · 물 있음 · 30m 안)에 맞는 차 중 물이 가장 많은 차의 물을 쓴다(LadderTruck).
+        // 대주기 관계는 저장하지 않는다 — 불러온 뒤 다음 틱에 다시 고른다.
+
+        /// <summary>지금 이 차의 물을 쓰는 사다리차(그 사다리차가 쏘는 틱마다 정한다). 없으면 null.</summary>
+        public LadderTruck SupplyingTo { get; internal set; }
+
+        /// <summary>물을 대주는 중인가 — 카드 상태 줄 「물 대주는 중」.</summary>
+        public bool IsSupplyingWater => SupplyingTo != null && SupplyingTo.Supplier == this;
+
+        /// <summary>대주러 간 초고층 불 건물(사람 명령 또는 자동 다음 불). 없으면 null.</summary>
+        public Building SupportBuilding => supportBuilding;
+        private Building supportBuilding;
+        private bool hasSupplyStand;
+        private Vector2 supplyAnchor;   // 자리를 고를 때의 사다리차 정차 자리(검사 · 디버그용)
+        private float supplyStuckSeconds;
+
+        /// <summary>지금 맡은 타는 건물(찍은 건물 우선) — 없으면 null. 대주기가 「그 건물에 사다리차가 있나」를 볼 때 쓴다.</summary>
+        public Building BuildingJob => focusBuilding is { IsBurning: true } ? focusBuilding : workedBuilding is { IsBurning: true } ? workedBuilding : null;
+
+        /// <summary>사다리차에 물을 내준다 — 가진 만큼까지. 내준 양.</summary>
+        internal float GiveWater(float amount)
+        {
+            float given = Mathf.Min(Water, Mathf.Max(0f, amount));
+            Water -= given;
+            return given;
+        }
+
+        /// <summary>건물에 뿌릴 물을 탱크에서 꺼낸다 — 사다리차는 대주는 차가 있으면 그 차 물부터(LadderTruck).</summary>
+        protected virtual float DrawSprayWater(float wanted)
+        {
+            float used = Mathf.Min(Water, wanted);
+            Water -= used;
+            return used;
+        }
+
+        /// <summary>이 건물에서 일하는(편 · 펴는 중 · 가는 중) 사다리차 — 없으면 null.</summary>
+        private LadderTruck LadderWorking(Building building)
+        {
+            if (Peers == null || building == null) return null;
+            foreach (FireTruck q in Peers)
+                if (q is LadderTruck l && !l.Lost && !l.IsTraining && (l.DeployedOn == building || l.BuildingJob == building)) return l;
+            return null;
+        }
+
+        /// <summary>
+        /// 자동 다음 불 — 자기가 닿는 불이 없을 때, origin에서 다음 불 반경(150m) 안에서 사다리차가 일하는 초고층 불이 있으면 그 불로 대주러 간다.
+        /// </summary>
+        private bool TryJoinLadder(Vector2 origin, SimConfig config)
+        {
+            if (this is LadderTruck || Peers == null) return false;
+            Building best = null;
+            float bestDistance = float.MaxValue;
+            foreach (FireTruck q in Peers)
+            {
+                if (q is not LadderTruck l || l.Lost || l.IsTraining) continue;
+                Building b = l.DeployedOn ?? l.BuildingJob;
+                if (b is not { IsBurning: true } || ReachesFireHeight(b, config)) continue;
+                float d = BuildingFires.DistanceTo(b, origin);
+                if (d > config.CityTruckNextFireRadiusCells || d >= bestDistance) continue;
+                best = b;
+                bestDistance = d;
+            }
+            if (best == null) return false;
+            supportBuilding = best;
+            workedBuilding = best;
+            workedFire = true;
+            hasSupplyStand = false;
+            return true;
+        }
+
+        /// <summary>
+        /// 대주러 간다 — 사다리차가 설(또는 선) 자리에서 대주기 거리 안의 정차 자리(ParkSpotPlanner · 다른 차와 겹침 0)로 가서 선다.
+        /// 사다리차가 옮겨 서면 자리를 다시 고른다.
+        /// </summary>
+        private void TickSupply(LadderTruck ladder, float dt, FireGrid grid, SimConfig config)
+        {
+            Vector2 anchor = ladder.ParkTarget;
+            float range = config.LadderSupplyRangeCells;   // 차 중심끼리 30m
+            float reach = range * .9f;                     // 새 자리는 조금 안쪽(0.9배)에서 고른다(사다리차 자리가 칸 안에서 조금 움직여도 안 넘게)
+            bool standOk = hasSupplyStand && Vector2.Distance(standPos, anchor) <= range + 1e-3f;
+            // 자리로 가다가 앞차에 막혀 2초(시뮬) 넘게 서 있는데 이미 30m 안이면 그 자리에서 대준다(교착 방지 · 2026-12-21 검사에서 찾음).
+            if (standOk && Vector2.Distance(Position, standPos) > .05f && Velocity.sqrMagnitude < 1e-8f) supplyStuckSeconds += dt; else supplyStuckSeconds = 0f;
+            if (standOk && supplyStuckSeconds > 2f && Vector2.Distance(Position, anchor) <= range)
+            {
+                standOk = false;
+                hasSupplyStand = false;
+            }
+            if (!standOk)
+            {
+                var taken = new System.Collections.Generic.List<Vector2>();
+                if (Peers != null)
+                    foreach (FireTruck q in Peers)
+                        if (q != this && !q.Lost && !q.IsStored && !q.IsTraining) taken.Add(q.ParkTarget);
+                float spacing = ParkSpacingCells(config);
+                bool newCell;
+                if (Velocity.sqrMagnitude < 1e-8f && Vector2.Distance(Position, anchor) <= range && (supplyStuckSeconds > 2f || ParkSpotPlanner.IsFree(Position, taken, spacing)))
+                {
+                    // 이미 사다리차 30m 안에 서 있다(명령으로 받은 정차 자리 · 겹침 0) — 그 자리에서 대준다(다른 차 사이로 다시 끼어들지 않는다).
+                    newCell = false;
+                    standCell = CurrentCell;
+                    standPos = Position;
+                    supplyStuckSeconds = 0f;
+                    path.Clear();
+                }
+                else
+                {
+                    // 30m 안 자리 중 이 차에서 가장 가까운 곳 — 사다리차에 가장 가까운 자리를 고르면 사다리차 몸을 지나가야 해서 막힌다(2026-12-21 검사에서 찾음).
+                    var cands = ParkSpotPlanner.Candidates(grid, config, null, anchor, 0f, reach);
+                    for (int c = cands.Count - 1; c >= 0; c--)
+                    {
+                        if (!cands[c].InRange) { cands.RemoveAt(c); continue; }
+                        ParkSpotPlanner.Candidate near = cands[c];
+                        near.Distance = Vector2.Distance(near.Point, Position);
+                        near.Tier = 1;
+                        cands[c] = near;
+                    }
+                    if (!ParkSpotPlanner.TryPick(cands, taken, Position, spacing, false, out ParkSpotPlanner.Candidate spot))
+                    {
+                        hasSupplyStand = false;
+                        path.Clear();
+                        Activity = TruckActivity.Idle;
+                        IdleReason = "물 대줄 자리가 없음";
+                        return;
+                    }
+                    newCell = !hasStand || spot.Cell != standCell;
+                    standCell = spot.Cell;
+                    standPos = spot.Point;
+                }
+                hasSupplyStand = true;
+                supplyAnchor = anchor;
+                hasStand = true;
+                standInRange = true;
+                standPoint = true;
+                standRange = -1f;   // 대주기 자리 표시 — DriveToStand가 다른 목표면 다시 고른다
+                standTarget = new RectInt(-1, -1, 0, 0);
+                if (newCell) SetPath(pathfinder.FindPath(grid, config, RouteStart, standCell));
+            }
+            if (Vector2.Distance(Position, standPos) <= .05f)
+            {
+                path.Clear();
+                Activity = TruckActivity.Idle;
+                IdleReason = "사다리차에 물 대주기";
+                return;
+            }
+            Activity = TruckActivity.Moving;
+            if (TraverseGarageExit(dt, grid, config)) return;
+            if (pathIndex >= path.Count || path[path.Count - 1] != standCell) SetPath(pathfinder.FindPath(grid, config, RouteStart, standCell));
+            if (FollowRoute(standPos, .05f, dt, grid, config)) path.Clear();
+        }
+
         private Vector2 standPos;
         private float followStuckSeconds, followIgnoreSeconds;
 
@@ -801,6 +953,21 @@ namespace Bushfire.Units
             // 플레이어가 찍은 건물이 타고 있으면 그것부터(2026-12-14).
             Building building = null;
             Vector2Int aim = default;
+            // 물 대주기(2026-12-21) — 찍은 초고층 불 · 대주러 간 불에 사다리차가 있으면 그 사다리차 옆으로 가서 선다.
+            if (this is not LadderTruck && grid.CityControls)
+            {
+                Building support = focusBuilding is { IsBurning: true } && !ReachesFireHeight(focusBuilding, config) ? focusBuilding
+                                 : supportBuilding is { IsBurning: true } ? supportBuilding : null;
+                LadderTruck ladder = support != null ? LadderWorking(support) : null;
+                if (ladder != null)
+                {
+                    supportBuilding = support;
+                    if (UsesBaseFlow(grid)) { workedFire = true; workedBuilding = support; }
+                    TickSupply(ladder, dt, grid, config);
+                    return;
+                }
+                if (supportBuilding != null) { supportBuilding = null; hasSupplyStand = false; }
+            }
             if (focusBuilding is { IsBurning: true } && !ReachesFireHeight(focusBuilding, config))
             {
                 // 찍은 건물의 불 자리가 이 차 물이 닿는 높이보다 높다(초고층 · 2026-12-20) — 쏘지 않고 그 자리에서 기다린다(사다리차 필요 알림).
@@ -831,6 +998,7 @@ namespace Bushfire.Units
                     Vector2 origin = new Vector2(gone.Footprint.center.x, gone.Footprint.center.y);
                     if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim, WaterReachHeightMeters(config)))
                     { building = next; aim = nextAim; workedBuilding = next; }
+                    else if (TryJoinLadder(origin, config)) return;   // 다음 틱에 대주러 간다(2026-12-21)
                     else if (!(CurrentCell == StorageStation.EntranceCell)) { BeginReturnToBase(grid, config); return; }
                 }
             }
@@ -885,6 +1053,7 @@ namespace Bushfire.Units
                 // 맡은 불이 다 꺼졌고 150m 안에 다른 불이 없다 — 기지로 돌아간다(일한 적 있는 소방차만 · 플레이어가 세워 둔 차는 그대로 둔다).
                 if (UsesBaseFlow(grid) && workedFire && !(CurrentCell == StorageStation.EntranceCell))
                 {
+                    if (TryJoinLadder(Position, config)) return;   // 사다리차가 일하는 초고층 불이 150m 안이면 대주러(2026-12-21)
                     BeginReturnToBase(grid, config);
                     return;
                 }
@@ -978,6 +1147,8 @@ namespace Bushfire.Units
         /// <summary>도시 자동 복귀 — 하던 일을 접고 자기 기지로 간다. 도착하면 Auto 모드에서 자동 충전이 이어진다.</summary>
         private void BeginReturnToBase(FireGrid grid, SimConfig config)
         {
+            supportBuilding = null;
+            hasSupplyStand = false;
             workedBuilding = null;
             workedFire = false;
             OrderReturnToStation(grid, config);
@@ -1171,8 +1342,7 @@ namespace Bushfire.Units
             if (InDangerZone) perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
             perSecond *= TrainingWorkMultiplier;
             float wanted = perSecond * dt;
-            float used = Mathf.Min(Water, wanted);
-            Water -= used;
+            float used = DrawSprayWater(wanted);   // 사다리차 — 대주는 차가 있으면 그 차 물(2026-12-21)
             TotalWaterUsed += used;
             float share = wanted > 0f ? used / wanted : 0f;
             float gameMinutes = dt * config.FireTimeScale / 60f;
@@ -1341,6 +1511,8 @@ namespace Bushfire.Units
 
         private void ClearStand()
         {
+            supportBuilding = null;   // 사람 명령 — 대주기도 그만(찍은 건물이 초고층이면 TickAuto가 다시 잡는다)
+            hasSupplyStand = false;
             hasStand = false;
             WaterOutOfReachFromRoad = false;
         }

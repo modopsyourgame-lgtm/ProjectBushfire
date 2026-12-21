@@ -80,6 +80,7 @@ $checks = [ordered]@{
   pace_park         = 'Bushfire.EditorTools.CityFireProbes.RunTruckPark'
   ladder_rules      = 'Bushfire.EditorTools.CityFireProbes.RunLadderRules'
   ladder_supertall  = 'Bushfire.EditorTools.CityFireProbes.RunSuperTallFires'
+  ladder_supply     = 'Bushfire.EditorTools.CityFireProbes.RunLadderSupply'
   auto_clump        = 'Bushfire.EditorTools.CityFireProbes.RunFireClumpingDiagnosis'
   auto_next         = 'Bushfire.EditorTools.CityFireProbes.RunAutoNextFire'
   auto_return       = 'Bushfire.EditorTools.CityFireProbes.RunAutoReturnRecharge'
