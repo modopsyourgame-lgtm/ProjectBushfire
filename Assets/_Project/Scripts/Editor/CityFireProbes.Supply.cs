@@ -100,6 +100,7 @@ namespace Bushfire.EditorTools
                     if (low != null)
                     {
                         s.Buildings.IgniteForTest(low);
+                        a.RefillForTest();   // 대주느라 줄어든 물 — 자기 불에 쏠 물을 채워 둔다(조건 검사만)
                         s.Units.SelectOnly(a);
                         s.Units.CommandAt(s.Grid, low.Footprint.position, useRoads: true);
                         int ownSprayTicks = 0, suppliedWhileOwn = 0, ownNear = 0;
