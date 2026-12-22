@@ -11,6 +11,13 @@ namespace Bushfire
     {
         private const float SupplyCursorHeight = 24f;
 
+        /// <summary>마우스가 올라간 소화전 점의 글씨 · 화면 자리(픽셀 · 왼쪽 위 원점) — 점을 그릴 때 정한다.</summary>
+        private string hoveredHydrantText;
+        private Vector2 hoveredHydrantAt;
+
+        /// <summary>검사용 — 지금 소화전 글씨.</summary>
+        internal string HoveredHydrantText => hoveredHydrantText;
+
         private bool SelectionHasSupplier()
         {
             foreach (Unit unit in unitManager.Selected)
@@ -62,14 +69,19 @@ namespace Bushfire
 
         private void DrawSupplyCursor()
         {
-            if (Event.current.type != EventType.Repaint || !hasHoveredCell || sprayAimMode ||
-                hudOrder is not (HudOrder.None or HudOrder.Point)) return;
+            if (Event.current.type != EventType.Repaint) return;
+            using var scale = new UiScaleScope(true);
+            if (hoveredHydrantText != null) DrawPointerNote(hoveredHydrantText, UiFromScreen(hoveredHydrantAt), above: true);
+            if (!hasHoveredCell || sprayAimMode || hudOrder is not (HudOrder.None or HudOrder.Point)) return;
             string text = SupplyCursorText(hoveredScreenPosition);
             if (text == null) return;
-            using var scale = new UiScaleScope(true);
-            Vector2 at = UiFromScreen(new Vector2(hoveredScreenPosition.x, Screen.height - hoveredScreenPosition.y));
+            DrawPointerNote(text, UiFromScreen(new Vector2(hoveredScreenPosition.x, Screen.height - hoveredScreenPosition.y)), above: false);
+        }
+
+        private void DrawPointerNote(string text, Vector2 at, bool above)
+        {
             float width = Mathf.Ceil(UiStyle(UiFont).CalcSize(new GUIContent(text)).x) + 16f;
-            var box = new Rect(at.x + 18f, at.y + 10f, width, SupplyCursorHeight);
+            var box = new Rect(at.x + 14f, above ? at.y - SupplyCursorHeight - 8f : at.y + 10f, width, SupplyCursorHeight);
             if (box.xMax > UiW) box.x = at.x - 8f - width;
             DrawFlat(box, new Color(.05f, .08f, .12f, .92f));
             UiLabel(box, text, Color.white, UiFont, TextAnchor.MiddleCenter);

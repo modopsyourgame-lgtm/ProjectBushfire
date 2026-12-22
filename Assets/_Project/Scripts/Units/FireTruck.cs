@@ -306,8 +306,27 @@ namespace Bushfire.Units
                         if (q != this && !q.Lost && !q.IsStored && !q.IsTraining) taken.Add(q.ParkTarget);
                 float spacing = ParkSpacingCells(config);
                 bool newCell;
+                // 30m 안 자리 중 소화전에도 닿는 자리를 먼저, 그다음 이 차에서 가장 가까운 곳 — 사다리차에 가장 가까운 자리를 고르면
+                // 사다리차 몸을 지나가야 해서 막힌다(2026-12-21 검사에서 찾음).
+                var reachable = HydrantsNear(grid, anchor, range + config.HydrantConnectCells);
+                var cands = ParkSpotPlanner.Candidates(grid, config, null, anchor, 0f, reach);
+                bool anyHydrant = false;
+                for (int c = cands.Count - 1; c >= 0; c--)
+                {
+                    Vector2 axis = ParkSpotPlanner.RoadAxis(grid, cands[c].Cell);
+                    if (!cands[c].InRange || !HoseClear(cands[c].Point, axis, anchor, ladder, grid, config) || StandsOnHose(cands[c].Point, axis, config))
+                    {
+                        cands.RemoveAt(c);
+                        continue;
+                    }
+                    ParkSpotPlanner.Candidate near = cands[c];
+                    near.Distance = Vector2.Distance(near.Point, Position);
+                    near.Tier = ReachesHydrant(near.Point, reachable, grid, config) ? 0 : 1;
+                    anyHydrant |= near.Tier == 0 && ParkSpotPlanner.IsFree(near.Point, taken, spacing);
+                    cands[c] = near;
+                }
                 if (Velocity.sqrMagnitude < 1e-8f && Vector2.Distance(Position, anchor) <= range && (supplyStuckSeconds > 2f || ParkSpotPlanner.IsFree(Position, taken, spacing)) &&
-                    HoseClear(Position, Heading, anchor, ladder, grid, config))
+                    HoseClear(Position, Heading, anchor, ladder, grid, config) && (supplyStuckSeconds > 2f || !anyHydrant || ReachesHydrant(Position, reachable, grid, config)))
                 {
                     // 이미 사다리차 30m 안에 서 있다(명령으로 받은 정차 자리 · 겹침 0) — 그 자리에서 대준다(다른 차 사이로 다시 끼어들지 않는다).
                     newCell = false;
@@ -318,16 +337,6 @@ namespace Bushfire.Units
                 }
                 else
                 {
-                    // 30m 안 자리 중 이 차에서 가장 가까운 곳 — 사다리차에 가장 가까운 자리를 고르면 사다리차 몸을 지나가야 해서 막힌다(2026-12-21 검사에서 찾음).
-                    var cands = ParkSpotPlanner.Candidates(grid, config, null, anchor, 0f, reach);
-                    for (int c = cands.Count - 1; c >= 0; c--)
-                    {
-                        if (!cands[c].InRange || !HoseClear(cands[c].Point, ParkSpotPlanner.RoadAxis(grid, cands[c].Cell), anchor, ladder, grid, config)) { cands.RemoveAt(c); continue; }
-                        ParkSpotPlanner.Candidate near = cands[c];
-                        near.Distance = Vector2.Distance(near.Point, Position);
-                        near.Tier = 1;
-                        cands[c] = near;
-                    }
                     if (!ParkSpotPlanner.TryPick(cands, taken, Position, spacing, false, out ParkSpotPlanner.Candidate spot))
                     {
                         hasSupplyStand = false;
@@ -376,8 +385,12 @@ namespace Bushfire.Units
         public string ModeName => mode.ToString();
 
         // ── 사다리차가 덮어쓰는 자리(2026-12-20) — 일반 소방차는 옛 값 그대로 ─────────────
-        /// <summary>고층 불에 보태는 소방력 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.HighRiseLadderPower"/>(3).</summary>
+        /// <summary>고층 불에 보태는 소방력 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.HighRiseLadderPower"/>(5).</summary>
         public virtual float HighRisePower(SimConfig config) => 1f;
+        /// <summary>건물에 뿌리는 물의 배수 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.LadderSprayMultiplier"/>(5).</summary>
+        public virtual float SprayMultiplier(SimConfig config) => 1f;
+        /// <summary>물이 모자라 일부만 뿌리면 소방력도 그 비율만(사다리차 · 2026-12-23).</summary>
+        protected virtual bool PowerFollowsWater => false;
         /// <summary>몸 길이(칸) — 겹침 · 앞차 간격.</summary>
         public virtual float BodyLengthCells(SimConfig config) => config.CityTruckLengthCells;
         /// <summary>정차 간격(칸) — 이 차가 자리를 고를 때 다른 차 자리와 둘 거리.</summary>
@@ -632,6 +645,7 @@ namespace Bushfire.Units
                             (profile != null ? profile.WaterCapacityBonus : 0f);
             Water = WaterCapacity;
 
+            hydrantLimit = config.HydrantTruckLimit;
             this.waterPoints = waterPoints;
             this.pathfinder = pathfinder;
             this.homeGarage = homeGarage;
@@ -1000,7 +1014,7 @@ namespace Bushfire.Units
                 DefensiveSpraySeconds += dt;
 
                 float burn = sprayedThisTick
-                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier
+                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier * SprayMultiplier(config)
                     : drainPerSecond;
                 DefensiveSecondsLeft = Water / Mathf.Max(1f, burn);
             }
@@ -1510,7 +1524,7 @@ namespace Bushfire.Units
         {
             float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier;
             if (InDangerZone) perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
-            perSecond *= TrainingWorkMultiplier;
+            perSecond *= TrainingWorkMultiplier * SprayMultiplier(config);
             float wanted = perSecond * dt;
             float used = DrawSprayWater(wanted);   // 사다리차 — 대주는 차가 있으면 그 차 물(2026-12-21)
             TotalWaterUsed += used;
@@ -1518,13 +1532,13 @@ namespace Bushfire.Units
             if (building.HighRise)
             {
                 // 고층(2026-12-23) — 물을 실제로 뿌린 차만 소방력을 보탠다(물이 떨어진 차 · 가는 차 · 대주기만 하는 차는 여기 안 온다).
-                if (used > 0f) grid.Buildings.AddFirePower(building, HighRisePower(config));
+                if (used > 0f) grid.Buildings.AddFirePower(building, HighRisePower(config) * (PowerFollowsWater ? share : 1f));
             }
             else
             {
                 float gameMinutes = dt * config.FireTimeScale / 60f;
                 grid.Buildings.ApplyTruckSpray(building, config.TruckBuildingSuppressionPerGameMinute * gameMinutes *
-                                                          TrainingWorkMultiplier * sprayRateMultiplier * share);
+                                                          TrainingWorkMultiplier * sprayRateMultiplier * SprayMultiplier(config) * share);
             }
             BuildingSprayTicks++;
             sprayedThisTick = true;
@@ -1707,15 +1721,19 @@ namespace Bushfire.Units
             return true;
         }
 
-        /// <summary>p(몸 방향 heading)에 서면 다른 차의 대주기 호스를 밟나.</summary>
+        /// <summary>p(몸 방향 heading)에 서면 다른 차의 대주기 · 소화전 호스를 밟나.</summary>
         private bool StandsOnHose(Vector2 p, Vector2 heading, SimConfig config)
         {
             if (Peers == null) return false;
             float margin = SimConfig.CityTruckWidthCells * .5f + config.LadderHoseClearCells;
             float half = Mathf.Max(0f, BodyLengthCells(config) - SimConfig.CityTruckWidthCells) * .5f;
             foreach (FireTruck q in Peers)
-                if (q != this && q.SupplyLadder != null && q.hasSupplyStand &&
+            {
+                if (q == this || q.Lost) continue;
+                if (q.SupplyLadder != null && q.hasSupplyStand &&
                     SegmentDistance(q.standPos, q.supplyAnchor, p - heading * half, p + heading * half) < margin) return true;
+                if (q.TryHydrantHose(out Vector2 from, out Vector2 to) && SegmentDistance(from, to, p - heading * half, p + heading * half) < margin) return true;
+            }
             return false;
         }
 

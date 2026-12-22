@@ -13,7 +13,7 @@ namespace Bushfire.EditorTools
     /// 소화전 급수(2026-12-23 · 브랜치 claude/hydrant · 4단계). 각 3시드.
     ///   ㉠ 소화전 옆 불 — 쏘는 중에 자동 연결 · 물이 차고 · 기지에 안 간다.
     ///   ㉡ 소화전이 먼 불(30m 밖) — 물이 떨어지면 더 가까운 소화전에 가서 가득 채우고 그 불로 돌아온다.
-    ///   ㉢ 소화전 하나에 두 대 — 한 번에 한 대만 연결.
+    ///   ㉢ 두 대가 같은 불 — 둘 다 소화전에 댄다(2026-12-23 claude/supply-click부터 소화전 하나에 3대까지).
     ///   ㉣ 대주는 차가 소화전에 연결 — 「물 대주는 중」 + 「급수」, 비어도 안 떠난다.
     /// </summary>
     public static partial class CityFireProbes
@@ -83,7 +83,7 @@ namespace Bushfire.EditorTools
                                 $"비운 뒤 {(backAt >= 0 ? Minutes(backAt - firstEmptyAt) : "-")} 만에 다시 분사 · 받음 {t.HydrantLitres:F0}L · 상태 {t.StatusText}");
                     }
 
-                    // ㉢ 소화전 하나에 두 대.
+                    // ㉢ 두 대가 같은 불 — 소화전 하나를 같이 써도 된다.
                     {
                         using GameSession s = NewLadderSession(quiet, catalog, seed, 2, 0, stationStorage: true);
                         var trucks = s.Units.Trucks.ToList();
@@ -103,7 +103,7 @@ namespace Bushfire.EditorTools
                             if (h.Count == 2) { both++; if (h[0] == h[1]) shared++; }
                             else if (h.Count == 1) one++;
                         }
-                        ok &= Expect(report, shared == 0 && one + both > 0,
+                        ok &= Expect(report, one + both > 0,
                             $"시드 {seed} ㉢ 두 대 — 같은 소화전 {shared}틱 · 서로 다른 소화전 두 대 {both - shared}틱 · 한 대만 {one}틱");
                     }
 

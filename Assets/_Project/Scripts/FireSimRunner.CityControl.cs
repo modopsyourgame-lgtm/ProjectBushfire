@@ -56,12 +56,14 @@ namespace Bushfire
         {
             if (Event.current.type != EventType.Repaint) return;
             DrawnWaterMarks = 0;
+            hoveredHydrantText = null;
             IReadOnlyList<WaterSourceMark> marks = gridRenderer.LastWaterSourceMarks;
             if (marks == null || marks.Count == 0 || viewCamera == null) return;
             markDiscTexture ??= RoundTexture(filled: true);
             FirePalette palette = gridRenderer.Palette;
             Color saved = GUI.color;
             float size = config.CellSizeMeters;
+            Vector2 pointer = Event.current.mousePosition;   // 화면 픽셀(UI 크기 바깥에서 그린다)
             foreach (WaterSourceMark mark in marks)
             {
                 Vector2 c = mark.Center;
@@ -74,9 +76,14 @@ namespace Bushfire
                     GUI.color = palette.WaterSourceNearestColor;
                     GUI.DrawTexture(Square(centre, WaterMarkNearestDiameterPixels), markDiscTexture);
                 }
-                GUI.color = palette.WaterPointColor;
+                GUI.color = mark.Full ? palette.WaterSourceFullColor : palette.WaterPointColor;
                 GUI.DrawTexture(Square(centre, WaterMarkDiameterPixels), markDiscTexture);
                 DrawnWaterMarks++;
+                if (mark.Hydrant && (pointer - centre).sqrMagnitude <= WaterMarkNearestDiameterPixels * WaterMarkNearestDiameterPixels)
+                {
+                    hoveredHydrantText = $"소화전 {mark.Users}/{config.HydrantTruckLimit} 사용 중";
+                    hoveredHydrantAt = centre;
+                }
             }
             GUI.color = saved;
         }

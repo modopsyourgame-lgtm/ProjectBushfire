@@ -237,7 +237,7 @@ namespace Bushfire.EditorTools
             "firstBuildingFireGameMinutes", "firstBuildingFireMinCells", "firstBuildingFireMaxCells",
             "buildingVegetationIgniteIntensity", "buildingVegetationIgniteChancePerGameMinute",
             "truckBuildingSuppressionPerGameMinute", "aerialBuildingDropReduction",
-            "hydrantConnectMeters", "hydrantRefillPerSecond", "buildingExtinguishPoints", "buildingCollapsePenalty",
+            "hydrantConnectMeters", "hydrantRefillPerSecond", "hydrantTruckLimit", "buildingExtinguishPoints", "buildingCollapsePenalty",
             "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
             "visualAnimationMaxRate", "citySprayRangeCells", "cityIndirectRangeCells", "buildingStandSpacingCells", "cityHydrantClickRadiusCells", "vehicleAccelSeconds", "vehicleCornerRadiusCells", "vehicleCornerSpeedFraction", "cityLaneOffsetCells",
             // 도시 생성기 v2(도시 다시 짓기 B1 · 2026-12-14)
@@ -246,7 +246,7 @@ namespace Bushfire.EditorTools
             "cityV2HouseGapChance", "cityV2SuperTallCount", "cityV2SuperTallRadiusCells", "cityV2IndustrialRiverCells", "cityV2GarageCount",
             "cityV2GarageMaxRoadCells", "cityV2HydrantSpacingCells", "cityV2HydrantCoverCells",
             // 사다리차 · 초고층 화재(2026-12-20)
-            "highRiseMinMeters", "highRiseLadderPower", "highRiseDecayPerGameMinute", "midRiseSuppressionFactor", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters",
+            "highRiseMinMeters", "highRiseLadderPower", "ladderSprayMultiplier", "highRiseDecayPerGameMinute", "midRiseSuppressionFactor", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters",
             "ladderPreferWallMeters", "highRiseFireChance", "highRiseFireMaxGapSeconds", "highRiseFireMinFloor", "highRiseFireMaxFloor", "buildingFireFloorMeters", "highRiseExtinguishMultiplier", "ladderSupplyRangeMeters", "ladderSupplierSlots", "ladderTipStandoffMeters", "testFireIntensity", "riverCalmStartMetersPerPixel", "riverCalmFullMetersPerPixel", "ladderHoseClearMeters",
         };
 
@@ -350,6 +350,7 @@ namespace Bushfire.EditorTools
 
             Read(palette, "steam", out _, isColor: true);
             Read(palette, "waterSourceNearest", out _, isColor: true);
+            Read(palette, "waterSourceFull", out _, isColor: true);
             foreach (string key in new[] { "buildingHouse", "buildingShop", "buildingDowntown", "buildingRubble" }) Read(palette, key, out _, isColor: true);
             foreach (string key in new[] { "buildingRoofShade", "buildingScorchShade", "buildingOccludedOpacity", "buildingHoverBrighten" }) Read(palette, key, out _);
             Read(palette, "buildingHoverOutline", out _, isColor: true);

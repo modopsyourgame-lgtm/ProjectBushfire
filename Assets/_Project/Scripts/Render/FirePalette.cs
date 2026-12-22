@@ -328,6 +328,8 @@ namespace Bushfire.Render
         [SerializeField] private Color waterPoint = new Color(0.20f, 0.70f, 0.95f);
         [Tooltip("물을 싣는 장비를 골랐을 때 가장 가까운 물 공급원의 진한 테두리(2026-12-14). 물 색(파랑) 계열을 더 어둡게.")]
         [SerializeField] private Color waterSourceNearest = new Color(0.02f, 0.18f, 0.48f);
+        [Tooltip("소방차 3대가 다 댄 소화전의 점(2026-12-23 claude/supply-click) — 파랑 대신 회색.")]
+        [SerializeField] private Color waterSourceFull = new Color(0.55f, 0.57f, 0.60f);
 
         [Header("상자 건물 (임시 · 2026-12-14 — 파랑 계열은 안 쓴다. 파랑은 물 · 내 장비)")]
         [SerializeField] private Color buildingHouse = new Color(0.90f, 0.82f, 0.66f);
@@ -546,6 +548,7 @@ namespace Bushfire.Render
         public Color32 CrewHelmetColor => crewHelmet;
         public Color32 WaterPointColor => waterPoint;
         public Color32 WaterSourceNearestColor => waterSourceNearest;
+        public Color32 WaterSourceFullColor => waterSourceFull;
         public float BuildingRoofShade => buildingRoofShade;
         public float BuildingScorchShade => buildingScorchShade;
         public float BuildingOccludedOpacity => buildingOccludedOpacity;

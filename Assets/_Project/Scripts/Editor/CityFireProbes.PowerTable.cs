@@ -42,7 +42,7 @@ namespace Bushfire.EditorTools
                 var rows = new (string name, int pumpers, bool ladder, SimConfig cfg, float power)[]
                 {
                     ("소방차 1대", 1, false, quiet, 1f), ("소방차 2대", 2, false, quiet, 2f), ("소방차 3대", 3, false, quiet, 3f),
-                    ("사다리차 1대", 0, true, quiet, 3f), ("사다리차 1 + 직접 1", 1, true, direct, 4f),
+                    ("사다리차 1대", 0, true, quiet, 5f), ("사다리차 1 + 직접 1", 1, true, direct, 6f),   // 사다리차 소방력 5(2026-12-23)
                 };
                 var table = new Dictionary<string, List<float>>();
                 foreach (var row in rows)
@@ -112,6 +112,7 @@ namespace Bushfire.EditorTools
                         if (v.ladder) sent.Add(s.Units.LadderTrucks[0]);
                         s.Units.SelectInBox(u => sent.Contains(u as FireTruck));
                         s.Units.CommandAt(s.Grid, tower.Footprint.position, useRoads: true);
+                        if (v.ladder) ClickLadder(s, s.Units.LadderTrucks[0], s.Units.Trucks.Take(v.pumpers).ToArray());   // 대주는 차 = 사다리차를 누른다
                         float t = 0f, powerSum = 0f;
                         LadderTruck lt = v.ladder ? s.Units.LadderTrucks[0] : null;
                         int ticks = 0, afterFirst = 0, stopped = 0;

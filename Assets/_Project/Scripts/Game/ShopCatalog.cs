@@ -31,7 +31,7 @@ namespace Bushfire.Game
         GarageStation,
         HelipadStation,
         RunwayStation,
-        /// <summary>사다리차 1대(2026-12-20) — 고층 불에서 소방력 3(일반 소방차 3대 몫 · 2026-12-23). 1대 이상 있으면 고층 건물에도 불이 난다. 가격은 소방차의 2배(임시).</summary>
+        /// <summary>사다리차 1대(2026-12-20) — 고층 불에서 소방력 5(일반 소방차 5대 몫 · 2026-12-23). 1대 이상 있으면 고층 건물에도 불이 난다. 가격은 소방차의 2배(임시).</summary>
         LadderTruck,
 
         // ── 새 항목은 반드시 여기, 맨 끝에 붙일 것 ─────────────
@@ -269,7 +269,7 @@ namespace Bushfire.Game
             new ShopItem
             {
                 kind = UpgradeKind.LadderTruck, displayName = "사다리차",
-                description = "사다리를 펴서 고층 건물 불에 물을 쏜다. 고층 불에서는 일반 소방차 3대 몫의 소방력을 낸다. " +
+                description = "사다리를 펴서 고층 건물 불에 물을 쏜다. 고층 불에서는 일반 소방차 5대 몫의 소방력을 낸다. " +
                               "멈춘 뒤 사다리를 펴는 데 10초, 다른 곳으로 가려면 접는 데 6초가 걸린다. 1대 이상 있으면 고층 건물에도 불이 난다. (가격 · 수치 임시)",
                 // ★ 임시 — 소방차 추가의 2배(첫 구매 12,000 · 같은 성장률 · 같은 최대 대수). M5에서 다시 본다.
                 basePrice = 12000, priceGrowth = 8.10639286f, maxLevel = 3, effectPerLevel = 1f,

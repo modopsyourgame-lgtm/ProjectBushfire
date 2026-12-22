@@ -58,6 +58,15 @@ namespace Bushfire.Units
             }
         }
 
+        /// <summary>그 소화전에 호스를 댔거나 급수하러 가는 차 수(2026-12-23 — 3대까지).</summary>
+        public int HydrantUsers(WaterPoint point)
+        {
+            int count = 0;
+            foreach (FireTruck truck in groundTrucks)
+                if (!truck.Lost && !truck.IsTraining && truck.HydrantClaim == point) count++;
+            return count;
+        }
+
         /// <summary>한 차를 그 사다리차의 대주기로 정한다(자리 검사는 부른 쪽 · 불러오기도 이 길).</summary>
         internal bool AssignSupply(FireTruck truck, LadderTruck ladder)
         {

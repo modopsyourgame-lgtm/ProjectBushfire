@@ -209,5 +209,95 @@ namespace Bushfire.EditorTools
             finally { Object.DestroyImmediate(quiet); }
             return ok;
         }
+
+        /// <summary>
+        /// 사다리차 5배(2026-12-23) · 소화전 하나에 3대. ⑧ 사다리차 혼자 = 소방력 5 · 물 초당 1,000L · 물 60%면 소방력 3.
+        /// ⑨ 소화전 하나에 4대를 보내면 3대만 그 소화전 · 4번째는 다른 소화전 · 호스가 건물 · 차를 안 뚫음 · 지도 점이 「가득」.
+        /// </summary>
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Supply Power And Hydrant")]
+        public static void RunSupplyPower() => Run("사다리차 5배 · 소화전 3대", CheckSupplyPower);
+
+        private static bool CheckSupplyPower(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            bool ok = true;
+            float dt = config.TickInterval;
+            SimConfig quiet = QuietCityConfig(config);
+            SimConfig noHydrant = Object.Instantiate(quiet);
+            var so = new SerializedObject(noHydrant);
+            so.FindProperty("hydrantConnectMeters").floatValue = 0f;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            try
+            {
+                foreach (int seed in new[] { 101, 202, 303 })
+                {
+                    // ⑧ 사다리차 혼자.
+                    {
+                        using GameSession s = NewLadderSession(noHydrant, catalog, seed, 1, 1, stationStorage: true);
+                        Building tower = NearestTower(s);
+                        LadderTruck ladder = s.Units.LadderTrucks[0];
+                        s.Buildings.IgniteForTest(tower, 7);
+                        if (!DeployLadderOn(s, ladder, tower, dt)) { ok &= Expect(report, false, $"시드 {seed} ⑧ 사다리차를 못 폈다"); continue; }
+                        ladder.RefillForTest();
+                        float before = ladder.TotalWaterUsed;
+                        for (int i = 0; i < 10; i++) { s.Buildings.SetIntensityForTest(tower, 30f); s.Advance(dt); }
+                        float perSecond = (ladder.TotalWaterUsed - before) / (10f * dt);
+                        float full = tower.FirePower;
+                        ladder.SetStateForTest(perSecond * dt * .6f, ladder.Activity);
+                        s.Buildings.SetIntensityForTest(tower, 30f);
+                        s.Advance(dt);
+                        float part = tower.FirePower;
+                        ok &= Expect(report, Mathf.Abs(full - 5f) < .01f && Mathf.Abs(perSecond - 1000f) < 1f && Mathf.Abs(part - 3f) < .05f,
+                            $"시드 {seed} ⑧ 사다리차 혼자 — 소방력 {full:0.##} · 물 {perSecond:F0}L/초 · 물 60%만 받으면 소방력 {part:0.##}");
+                    }
+
+                    // ⑨ 소화전 하나에 4대.
+                    {
+                        using GameSession s = NewLadderSession(quiet, catalog, seed, 4, 0, stationStorage: true);
+                        FireTruck[] trucks = s.Units.Trucks.Take(4).ToArray();
+                        Vector2 station = s.Units.Station.Cell;
+                        WaterPoint hydrant = s.Units.WaterPoints.Where(p => p.IsHydrant && Vector2.Distance(p.Center, station) is > 15f and < 45f)
+                            .OrderBy(p => ((uint)(p.Cell.x * 73856093 ^ p.Cell.y * 19349663) ^ (uint)seed) % 9973).FirstOrDefault();
+                        if (hydrant == null) { ok &= Expect(report, false, $"시드 {seed} ⑨ 소화전이 없다"); continue; }
+                        s.Units.SelectInBox(u => trucks.Contains(u as FireTruck));
+                        foreach (FireTruck t in trucks) t.SetStateForTest(100f, t.Activity);
+                        s.Units.CommandAt(s.Grid, hydrant.Cell, useRoads: true);
+                        int sent = s.Units.HydrantUsers(hydrant);
+                        System.Action keepEmpty = () => { foreach (FireTruck t in trucks) t.SetStateForTest(100f, t.Activity); };
+                        bool connected = Until(s, dt, 12000, () => trucks.Count(t => t.HydrantPoint == hydrant) == 3 &&
+                                                                   trucks.All(t => t.HydrantPoint != null), keepEmpty);
+                        var three = trucks.Where(t => t.HydrantPoint == hydrant).ToList();
+                        FireTruck fourth = trucks.FirstOrDefault(t => t.HydrantPoint != hydrant);
+                        var pierced = new List<string>();
+                        foreach (FireTruck q in trucks.Where(t => t.HydrantPoint != null))
+                        {
+                            Vector2 to = q.HydrantPoint.Center;
+                            if (!s.Grid.SightClear(q.Position, to, null)) pierced.Add($"{q.Name}→건물");
+                            foreach (FireTruck o in trucks)
+                            {
+                                if (o == q) continue;
+                                for (int k = 1; k < 200; k++)
+                                {
+                                    Vector2 d = Vector2.Lerp(q.Position, to, k / 200f) - o.Position;
+                                    if (Mathf.Abs(Vector2.Dot(d, o.Heading)) < o.BodyLengthCells(config) * .5f &&
+                                        Mathf.Abs(Vector2.Dot(d, new Vector2(-o.Heading.y, o.Heading.x))) < TruckWidthCells * .5f)
+                                    { pierced.Add($"{q.Name}→{o.Name}"); break; }
+                                }
+                            }
+                        }
+                        var marks = new List<Bushfire.Render.WaterSourceMark>();
+                        s.Units.SelectInBox(u => trucks.Contains(u as FireTruck));
+                        Bushfire.Render.WaterSourceMarks.Collect(s.Units, s.Grid, config, null, marks);
+                        var mark = marks.FirstOrDefault(m => m.Cell == hydrant.Cell);
+                        ok &= Expect(report, sent == 3 && connected && three.Count == 3 && fourth != null && fourth.HydrantPoint != null && pierced.Count == 0 && mark.Full && mark.Users == 3,
+                            $"시드 {seed} ⑨ 소화전 ({hydrant.Cell.x},{hydrant.Cell.y})에 4대 → 그리로 보낸 {sent} · 댄 차 {three.Count} · 4번째는 다른 소화전 {fourth?.HydrantPoint != null} · " +
+                            $"뚫는 호스 {pierced.Count}{(pierced.Count > 0 ? "(" + string.Join(" ", pierced.Take(4)) + ")" : "")} · 지도 점 {mark.Users}/3 가득 {mark.Full}" +
+                            (connected ? "" : " · " + string.Join(" / ", trucks.Select(t => $"{t.Name} {t.ModeName} {t.StatusText} 소화전까지 {Vector2.Distance(t.Position, hydrant.Center) * 20f:F0}m"))));
+                    }
+                }
+            }
+            finally { Object.DestroyImmediate(noHydrant); Object.DestroyImmediate(quiet); }
+            return ok;
+        }
     }
 }

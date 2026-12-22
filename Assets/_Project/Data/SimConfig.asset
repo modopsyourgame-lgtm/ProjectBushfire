@@ -363,6 +363,7 @@ MonoBehaviour:
   aerialBuildingDropReduction: 25
   hydrantConnectMeters: 30
   hydrantRefillPerSecond: 600
+  hydrantTruckLimit: 3
   buildingExtinguishPoints: 255
   buildingCollapsePenalty: 500
   waterSourceShowRadiusCells: 30
@@ -496,5 +497,6 @@ MonoBehaviour:
   ladderSupplierSlots: 3
   ladderHoseClearMeters: 0.5
   highRiseMinMeters: 24
-  highRiseLadderPower: 3
+  highRiseLadderPower: 5
+  ladderSprayMultiplier: 5
   highRiseDecayPerGameMinute: 1

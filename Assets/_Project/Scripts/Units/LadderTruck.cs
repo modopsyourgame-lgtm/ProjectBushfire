@@ -9,11 +9,11 @@ namespace Bushfire.Units
 
     /// <summary>
     /// 사다리차(2026-12-20 · 사람 결정). 일반 소방차와 같은 규칙(자동 살수 · 다음 불 150m · 기지 복귀 · 충전 · 연석 정차 · 우측통행)에 셋이 더해진다.
-    ///   ① 고층 불에서 소방력 3(일반 소방차 3대 몫 · 2026-12-23). 물 쓰는 양은 일반 소방차와 같다.
+    ///   ① 고층 불에서 소방력 5 · 물 쓰는 양도 일반 소방차의 5배(초당 1,000L · 2026-12-23 claude/supply-click). 물이 모자라면 소방력도 그 비율.
     ///   ② 쏘기 전 준비 — 멈춘 뒤 받침다리를 내리고 사다리를 펴는 데 10초(1배속 실제 초), 그동안 못 움직이고 못 쏜다.
     ///   ③ 다른 곳으로 가려면(사람 명령 · 불이 꺼짐 · 물 없음 · 이탈) 접는 시간(다 편 상태에서 6초 · 펴는 도중이면 편 만큼) 뒤 출발.
     /// 시간은 시뮬 초로 센다 — 일시정지면 시뮬이 안 돌아 펴기 · 접기도 멈춘다.
-    /// 물 2,000L(+ 물탱크 강화) · 분사량 · 수평 사거리(25m)는 일반 소방차와 같다. 몸 길이 11m · 정차 때 벽 10m 안 자리 먼저.
+    /// 물 2,000L(+ 물탱크 강화) · 수평 사거리(25m)는 일반 소방차와 같다. 몸 길이 11m · 정차 때 벽 10m 안 자리 먼저.
     /// </summary>
     public sealed class LadderTruck : FireTruck
     {
@@ -75,6 +75,8 @@ namespace Bushfire.Units
         }
 
         public override float HighRisePower(SimConfig config) => config.HighRiseLadderPower;
+        public override float SprayMultiplier(SimConfig config) => config.LadderSprayMultiplier;
+        protected override bool PowerFollowsWater => true;
         public override float BodyLengthCells(SimConfig config) => config.LadderTruckLengthCells;
         public override float ParkSpacingCells(SimConfig config) => config.LadderTruckParkSpacingCells;
         public override float PreferWallCells(SimConfig config) => config.LadderPreferWallCells;
