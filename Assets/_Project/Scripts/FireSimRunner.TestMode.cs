@@ -64,7 +64,7 @@ namespace Bushfire
             EnsureHudStyles();
             var rect = new Rect(8f, Screen.height - 26f, 108f, 20f);
             HudBackground(rect, .8f);
-            HudLabel(rect, "테스트 모드");
+            UiLabel(new Rect(rect.x + 8f, rect.y, rect.width - 8f, rect.height), "테스트 모드", UiYellow);   // 회색 글자는 안 보였다
         }
     }
 }

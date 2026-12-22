@@ -76,7 +76,8 @@ namespace Bushfire
             // ── 고층 물줄기 — 일반 소방차(직접) · 사다리차(대주기 받음) ──
             FireTruck pumper = unitManager.Trucks[0];
             LadderTruck ladder = unitManager.LadderTrucks[0];
-            Building tower = fires.All.Where(b => b.HighRise && b.Floors(config) >= 10 && b.CanIgnite)
+            // 기지의 대기 차가 저절로 출동하지 않게 담당 구역 밖의 고층을 고른다 — 일반 소방차 컷에 사다리차가 끼면 대주기가 돼 물줄기가 없다.
+            Building tower = fires.All.Where(b => b.HighRise && b.Floors(config) >= 10 && b.CanIgnite && Vector2.Distance(b.Center, hq) > config.RedeployRangeCells + 3f)
                 .OrderBy(b => Vector2.Distance(b.Center, hq)).FirstOrDefault();
             check(tower != null, $"10층 이상 고층 #{tower?.Id} · 높이 {tower?.HeightMeters:F0}m");
             if (tower == null) yield break;
@@ -102,9 +103,9 @@ namespace Bushfire
                 CenterCameraOn(Vector2Int.FloorToInt((truck.Position + wall) * .5f));
                 yield return new WaitForSecondsRealtime(1.5f);
             }
-            foreach (int floor in new[] { 5, 10 })
+            foreach (bool byLadder in new[] { false, true })
             {
-                foreach (bool byLadder in new[] { false, true })
+                foreach (int floor in new[] { 5, 10 })
                 {
                     FireTruck truck = byLadder ? ladder : pumper;
                     held = null;
@@ -127,9 +128,16 @@ namespace Bushfire
                     paused = false;
                     if (byLadder && floor == 10)
                     {
-                        deadline = Time.realtimeSinceStartup + 60f;
-                        while (Time.realtimeSinceStartup < deadline && !pumper.IsSupplyingWater) yield return null;
-                        yield return Side(ladder, 14f);
+                        unitManager.SelectInBox(u => unitManager.Trucks.Contains(u) && u != ladder);   // 소방차 셋을 보내 대주기
+                        unitManager.CommandAt(grid, tower.Footprint.position, useRoads: true);
+                        unitManager.SelectOnly(null);
+                        timeScaleIndex = 2;
+                        deadline = Time.realtimeSinceStartup + 120f;
+                        while (Time.realtimeSinceStartup < deadline && ladder.Suppliers.Count < 3) yield return null;
+                        timeScaleIndex = 0;
+                        yield return new WaitForSecondsRealtime(1f);
+                        check(ladder.Suppliers.Count == 3, $"대주는 차 {ladder.Suppliers.Count}대");
+                        yield return Side(ladder, 10f);
                         yield return CaptureM3Frame("hose-supply-10f", check);
                     }
                 }

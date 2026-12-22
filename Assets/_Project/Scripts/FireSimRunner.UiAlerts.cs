@@ -153,7 +153,10 @@ namespace Bushfire
                 DrawFrame(rect, UiLine, 1f);
                 DrawFlat(new Rect(rect.x, rect.y, 6f, rect.height), alert.Strip);
                 Rect text = new(rect.x + 14f, rect.y + 6f, rect.width - 22f, rect.height - 12f);
-                UiLabel(new Rect(text.x, text.y, text.width, 24f), alert.Title, UiText, UiFontMid);
+                // 제목이 칸보다 길면 한 단계 작은 글자 — 「고층 화재 · 소방차 3대 또는 사다리차 1대」가 잘리지 않게.
+                EnsureHudStyles();
+                bool longTitle = UiStyle(UiFontMid, TextAnchor.MiddleLeft).CalcSize(new GUIContent(alert.Title)).x > text.width;
+                UiLabel(new Rect(text.x, text.y, text.width, 24f), alert.Title, UiText, longTitle ? UiFont : UiFontMid);
                 UiLabel(new Rect(text.x, text.y + 26f, text.width, 20f), alert.Description, UiMuted);
                 if (alert.Kind is UiAlertKind.Fire or UiAlertKind.BuildingFire)
                 {
