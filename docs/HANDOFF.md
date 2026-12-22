@@ -361,6 +361,7 @@
 | [#4](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/4) (머지 2026-11-23) | 대형 공중급수기(LAT 개명) + 스쿠퍼 · 급수 구간 · 연차 5 확인 저장. [SCOOPER_AIRCRAFT.md](SCOOPER_AIRCRAFT.md) |
 | [#5](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/5) (머지 2026-11-23) | 단계 진압 · 항공 투하 적심 · 등급 색 + 증기 · 이동 배율 한 값(당시 0.5). [EXTINGUISH_STAGES.md](EXTINGUISH_STAGES.md) |
 | [#6](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/6) | 전역 재생 시계 · 이동 배율 복원 · 셀 동일성 · 통제 판 수 · Windows 빌드. [PLAYBACK_RATE.md](PLAYBACK_RATE.md) |
+| [#35](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/35) (머지 대기) | 고층 화재 단순화(소방력) · 고층 불 빈도 · 대주기 3대 · 소화전 급수(600L/s 임시) · 사다리 끝 8m · 테스트 모드 · 강물 · 저장 형식 12. [LADDER_TRUCK.md](LADDER_TRUCK.md) 10절 |
 
 그 이전(확산 시뮬 · 유닛 · 점수식 · 벤치 체계)의 이력은 [CLAUDE.md](../CLAUDE.md)의 절마다 날짜와 함께 있다. 커밋 저자는 거의 전부 `SUL`이라 **누가 했는지는 로그로 안 갈린다** — 브랜치 이름(`codex/…`)과 아래 작업 로그로 본다.
 
@@ -470,7 +471,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 ## 9. 사람(사용자)이 확인 · 결정 대기 중인 것
 
-- [ ] **고층 화재 단순화 · 소화전 · 테스트 모드 · 강물 확인(2026-12-23)** · 실행기 `Builds/WindowsHydrant_6000.3.21/14-Hydrant-All.cmd`(테스트 모드 켬 · 사다리차 1 + 소방차 5 · 고층 불 1 · 소화전 옆 불 1). 머지: PR을 연 뒤 `gh pr merge <번호> --merge`.
+- [ ] **고층 화재 단순화 · 소화전 · 테스트 모드 · 강물 확인(2026-12-23)** · 실행기 `Builds/WindowsHydrant_6000.3.21/14-Hydrant-All.cmd`(테스트 모드 켬 · 사다리차 1 + 소방차 5 · 고층 불 1 · 소화전 옆 불 1). 머지: `gh pr merge 35 --merge`.
   [ ] 고층 불: 소방차 1대면 오르고 2대면 유지 · 3대면 줄어드는지 [ ] 사다리차 1대로 줄어드는지 [ ] 「소방력 2/3」이 바로 이해되는지 [ ] 소방차 3대가 호스를 연결하는지 [ ] 물 떨어진 차가 가까운 소화전에서 채우는지 · 속도가 적당한지 [ ] 기다리면 고층 불이 나는지 [ ] 물줄기 길이 [ ] 건물 더블클릭 불 [ ] 강물 [ ] 느려지는 곳.
   **결정됨(2026-12-23)** — 소화전 속도 150 → **600**L/s(임시). 1년 수입 비교는 M5.
 
@@ -563,7 +564,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-23 | Claude Code | 고층 화재 단순화(소방력) · 고층 불 10% + 4분 보장 · 대주기 3대 · 소화전 급수(150 → 600L/s 임시) · 사다리 끝 8m · 테스트 모드 · 강물 · 저장 형식 12. 에디터 전부 통과 · Windows 72/73(`city-perf-zoom` main도 실패) · 셀 SHA main과 같음 · 빌드 `WindowsHydrant_6000.3.21` | 브랜치 `claude/hydrant` | 사람 확인 · PR 머지 | 없음 |
+| 2026-12-23 | Claude Code | 고층 화재 단순화(소방력) · 고층 불 10% + 4분 보장 · 대주기 3대 · 소화전 급수(150 → 600L/s 임시) · 사다리 끝 8m · 테스트 모드 · 강물 · 저장 형식 12. 에디터 전부 통과 · Windows 72/73(`city-perf-zoom` main도 실패) · 셀 SHA main과 같음 · 빌드 `WindowsHydrant_6000.3.21` | 브랜치 `claude/hydrant` · [#35](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/35) | 사람 확인 · PR 머지 | 없음 |
 | 2026-12-22 | Claude Code | 돌아갈 불(채운 차가 맡던 불로 · 저장 형식 11) · 호스 0.4m 노란색 · 버그 둘(첫 OnGUI 전 이름표 예외 · 실행기 08 확인표) · 검사 Probe Return To Fire · Report Return Income · 저장 형식 번호 박힌 검사 수정. 에디터 전부 통과 · 셀 SHA main과 같음 · Windows 73/73 · 빌드 WindowsLadder3 | `claude/ladder-truck` · PR #34 | 수입 낮아짐 결정 · 사람 확인 · 머지 | 1년 수입 −17~−28%(가상 플레이어) · 보통 확대에서 호스 안 보임 |
 | 2026-12-21 | Claude Code | 사다리차 물 대주기(30m · 물 많은 차 하나 · 0이면 다음 차 · 사다리차 자기 물은 대주는 차 없을 때만 · 초고층 불로 보낸 일반 소방차는 사다리차 30m 안으로 · 「물 대주는 중」 · 땅 위 호스 0.1m) · 실행기 01~13 시작 카메라 공통 수정(13개 의도와 같음) · 실행기 13 대주는 중으로 시작 · 검사 Probe Ladder Water Supply. 에디터 83 · 셀 SHA main과 같음 · Windows 72/73 · 실행기 13 종료 3/3 | `claude/ladder-truck` · PR #34 | 사람 확인 · 「채운 차 돌아오기」 결정 · Roblox 끈 뒤 성능 재측정 · 머지 | 게임 규칙만으로 1 + 2 초고층 0/10 · Roblox 실행 중 |
 | 2026-12-20 | Claude Code | 사다리차 + 초고층 화재 — 1단계 모델 자르기(면 그대로 · 양면 재질) · 2단계 상점 · 물 높이 12/30m · 펴기 10초 / 접기 6초 · 정차 · 저장 형식 10 · 3단계 초고층 불(사다리차 있을 때만 10% · 5~10층 · 보상 2배 · 알림 · 층 높이 불 연출 · 항공기 물 안 닿음) · 4단계 캡처 확인 · 실행기 13 · 5단계 검사(에디터 82 + 셀 SHA main과 같음 · Windows 68/73 — 실패 5 시간 기준은 main도 같이 실패) · 실행기 카메라가 Start에서 지도 전체로 되돌려지던 것 고침(실행기 13만) | `claude/ladder-truck` | 사람 확인 · 균형 결정 · 머지 | 사다리차 1 · 2대로 초고층 불 못 끔 · 성능 26.1ms(다른 프로그램 실행 중) |
