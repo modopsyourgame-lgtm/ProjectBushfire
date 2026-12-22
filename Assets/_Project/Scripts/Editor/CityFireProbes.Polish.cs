@@ -302,7 +302,7 @@ namespace Bushfire.EditorTools
                 if (trisOk && fileOk) fromV2++;
                 report.AppendLine($"  {(trisOk && fileOk ? "✔" : "✘")} {id,-24} {tris,7:N0} | {projectTris[id],7:N0} | {(haveV2 ? (fileOk ? "같음" : "다름") : "건너뜀")}");
             }
-            ok &= Expect(report, total == 28 && fromV2 == 28, $"v2 모델 28개 모두 v2 파일에서 왔고 프로젝트 면 수가 manifest tris_game과 같다({fromV2}/{total} — 면 수 {sameTris} · 파일 {sameFile})");
+            ok &= Expect(report, total == 29 && fromV2 == 29, $"v2 모델 29개 모두 v2 파일에서 왔고 프로젝트 면 수가 manifest tris_game과 같다({fromV2}/{total} — 면 수 {sameTris} · 파일 {sameFile})");
             ok &= Expect(report, !Directory.Exists("Assets/Art/Meshy/LOD1") && !Directory.GetFiles("Assets", "*_lod1.glb", SearchOption.AllDirectories).Any(),
                 "면 10% 줄인 옛 중간 단계(LOD1 폴더 · *_lod1.glb)가 없다");
             bool cards = true;
