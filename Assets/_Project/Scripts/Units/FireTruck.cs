@@ -107,7 +107,9 @@ namespace Bushfire.Units
         /// <summary>계기 — 물이 0이 되어 기지로 돌아간 횟수(검사가 센다).</summary>
         public int EmptyReturnTrips { get; private set; }
 
-        internal void RememberReturnFire(Building building) { if (building is { IsBurning: true }) returnBuildingId = building.Id; }
+        /// <summary>검사 전용(1년 수입 전/후 비교) — 참이면 돌아갈 불을 안 기억한다. 게임은 늘 거짓.</summary>
+        public static bool DebugDisableReturnFire;
+        internal void RememberReturnFire(Building building) { if (building is { IsBurning: true } && !DebugDisableReturnFire) returnBuildingId = building.Id; }
         internal void RestoreReturnFire(int buildingId) => returnBuildingId = buildingId;
         internal void ForgetReturnFire() => returnBuildingId = -1;
 
