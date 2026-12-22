@@ -35,7 +35,13 @@ namespace Bushfire.Units
         /// <summary>사다리차 전부(본부 소속).</summary>
         public IReadOnlyList<LadderTruck> LadderTrucks => ladders;
 
-        /// <summary>일반 소방차 + 사다리차(겹침 · 앞차 간격 · 정차 자리 · 물줄기 · 알림). 일반 소방차가 앞, 사다리차가 뒤.</summary>
+        // 급수차(2026-12-23) — 사다리차처럼 따로 둔다(상점 번호가 소방차와 안 섞인다).
+        private readonly List<WaterTender> tenders = new();
+
+        /// <summary>급수차 전부(본부 소속).</summary>
+        public IReadOnlyList<WaterTender> WaterTenders => tenders;
+
+        /// <summary>일반 소방차 + 사다리차 + 급수차(겹침 · 앞차 간격 · 정차 자리 · 물줄기 · 알림). 일반 소방차가 앞, 사다리차가 뒤.</summary>
         public IReadOnlyList<FireTruck> AllGroundTrucks => groundTrucks;
 
         /// <summary>소방차가 대기하는 고정 지점.</summary>
@@ -244,6 +250,7 @@ namespace Bushfire.Units
             foreach (Unit unit in units) unit.PreviousPosition = unit.Position;
             UpdateSupplyRosters(grid);   // 사다리차에 대줄 차(최대 3대) — 유닛이 움직이기 전에 정한다
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
+            UpdateTenderHoses(grid, dt);   // 급수차 → 쏘는 소방차(물은 이번 틱에 쓴 뒤 채운다)
             if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
         }
 
@@ -728,18 +735,19 @@ namespace Bushfire.Units
             CommandAt(grid, cell, useRoads, out dispatchedTruck, null);
 
         /// <param name="exact">지도에서 찍은 정확한 점(격자 좌표). 있으면 소방차는 칸 중심이 아니라 그 점으로 간다(불 · 건물을 찍은 때는 빼고 · 2026-12-14).</param>
-        /// <param name="supplyTo">화면에서 사다리차(이름표 · 차체)를 찍었다 — 고른 일반 소방차는 그 사다리차에 대주기(2026-12-23).</param>
+        /// <param name="supplyTo">화면에서 차(이름표 · 차체)를 찍었다 — 사다리차면 고른 소방차 · 급수차가, 일반 소방차면 고른 급수차가 그 차에 대주기(2026-12-23).</param>
         public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck, Vector2? exact,
-                                LadderTruck supplyTo = null)
+                                FireTruck supplyTo = null)
         {
             dispatchedTruck = false;
             if (selected.Count == 0) return null;
 
-            // 사다리차를 찍었다 — 뒤의 건물 · 땅보다 먼저. 일반 소방차는 대주기로 갈라내고 나머지 유닛만 아래 규칙을 탄다.
+            // 사다리차 · 소방차를 찍었다 — 뒤의 건물 · 땅보다 먼저. 대주러 갈 차만 갈라내고 나머지 유닛은 아래 규칙을 탄다.
             var supplyMovers = new List<FireTruck>();
-            if (supplyTo != null && !supplyTo.Lost && grid.CityControls)
+            if (supplyTo != null && !supplyTo.Lost && supplyTo is not WaterTender && grid.CityControls)
                 foreach (Unit unit in selected)
-                    if (unit is FireTruck { Lost: false, IsTraining: false } t && t is not LadderTruck) supplyMovers.Add(t);
+                    if (unit is FireTruck { Lost: false, IsTraining: false } t && t != supplyTo && t is not LadderTruck &&
+                        (supplyTo is LadderTruck || t is WaterTender)) supplyMovers.Add(t);
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
             // 방식은 기체가 여러 대가 되는 순간 조작이 불가능해진다.
@@ -799,16 +807,18 @@ namespace Bushfire.Units
 
             // 도시 지도에서 건물을 찍었다(2026-12-14) — 소방차는 그 건물을 대상으로: 그 건물에 물이 닿는 도로 지점에 한 대씩 나눠 선다.
             // 2026-12-17 — 그 건물에 가장 가까운 도로 가장자리(연석) 점에 차 간격(차 길이 + 여유)을 두고 나란히 선다. 도착한 뒤에만 뿌린다.
-            Dictionary<FireTruck, ParkSpot> buildingSpots = clickedBuilding != null && supplyMovers.Count == 0
-                ? AllocateParkSpots(grid, SelectedTrucks(), clickedBuilding, default, 0f, grid.SprayRangeCells(config), null) : null;
+            List<FireTruck> parkMovers = SelectedTrucks();
+            parkMovers.RemoveAll(t => supplyMovers.Contains(t) || (supplyMovers.Count > 0 && t == supplyTo));
+            Dictionary<FireTruck, ParkSpot> buildingSpots = clickedBuilding != null && parkMovers.Count > 0
+                ? AllocateParkSpots(grid, parkMovers, clickedBuilding, default, 0f, grid.SprayRangeCells(config), null) : null;
 
             // 도시 지도에서 땅(건물 아닌 곳)을 찍었다(2026-12-17) — 찍은 점(불이면 15m 안)까지 가서 겹치지 않게 선다. 여러 대면 각자 다른 자리.
             bool groundFire = grid.CityControls && IsOnFire(grid, cell);
             Dictionary<FireTruck, ParkSpot> groundSpots = null;
-            if (grid.CityControls && useRoads && point == null && clickedBuilding == null && supplyMovers.Count == 0 && !ClickedOtherGarage(cell))
+            if (grid.CityControls && useRoads && point == null && clickedBuilding == null && parkMovers.Count > 0 && !ClickedOtherGarage(cell))
             {
                 Vector2 aimPoint = groundFire ? new Vector2(cell.x + .5f, cell.y + .5f) : exact ?? new Vector2(cell.x + .5f, cell.y + .5f);
-                groundSpots = AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint,
+                groundSpots = AllocateParkSpots(grid, parkMovers, null, aimPoint,
                     groundFire ? config.CityTruckApproachFireCells : 0f,
                     groundFire ? grid.SprayRangeCells(config) : float.PositiveInfinity,
                     groundFire ? null : aimPoint);
@@ -817,7 +827,13 @@ namespace Bushfire.Units
             var messages = new List<string>();
             if (supplyMovers.Count > 0)
             {
-                CommandSupply(grid, supplyTo, new List<FireTruck>(supplyMovers), messages);
+                if (supplyTo is LadderTruck ladderTarget) CommandSupply(grid, ladderTarget, new List<FireTruck>(supplyMovers), messages);
+                else
+                    foreach (FireTruck tender in supplyMovers)
+                    {
+                        foreach (LadderTruck other in ladders) other.Roster.Remove(tender);
+                        if (tender.AssignSupplyTruck(supplyTo)) messages.Add($"{tender.Name}: {supplyTo.Name}에 물 대주기");
+                    }
                 dispatchedTruck = true;
             }
 
@@ -994,6 +1010,7 @@ namespace Bushfire.Units
         {
             truck.OrderToBuildingPoint(building, spot.Cell, spot.Point, Route(grid, truck.RouteStart, spot.Cell, true), !spot.InRange);
             Vector2Int at = building.Footprint.position;
+            if (truck is WaterTender) return $"{truck.Name}: 건물({at.x},{at.y}) 앞으로 — 30m 안에서 쏘는 차에 물 대주기";
             if (!spot.InRange) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로({spot.Point.x:F1},{spot.Point.y:F1})에서 멈춥니다";
             return building.IsBurning
                 ? $"{truck.Name}: 불난 건물({at.x},{at.y}) 앞 연석({spot.Point.x:F1},{spot.Point.y:F1})으로 — 도착하면 자동 살수 [세기 {building.Intensity:F0}]"
@@ -1004,7 +1021,7 @@ namespace Bushfire.Units
         private string OrderTruckToSpot(FireGrid grid, FireTruck truck, Vector2Int cell, ParkSpot spot, bool onFire)
         {
             truck.OrderMovePoint(spot.Cell, spot.Point, Route(grid, truck.RouteStart, spot.Cell, true), .05f);
-            if (!onFire) return $"{truck.Name}: ({spot.Point.x:F1},{spot.Point.y:F1})로 이동";
+            if (!onFire || truck is WaterTender) return $"{truck.Name}: ({spot.Point.x:F1},{spot.Point.y:F1})로 이동";
             if (!spot.InRange) return $"{truck.Name}: 도로에서 물이 닿지 않아요 — 가장 가까운 도로({spot.Point.x:F1},{spot.Point.y:F1})에서 멈춥니다";
             FireIntensityGrade grade = grid.GradeAt(cell.x, cell.y);
             return $"{truck.Name}: ({cell.x},{cell.y}) 15m 안까지 — 도착 후 자동 살수 " +
@@ -1027,7 +1044,7 @@ namespace Bushfire.Units
         {
             foreach (Unit unit in selected)
             {
-                if (unit is not FireTruck truck || truck.Lost) continue;
+                if (unit is not FireTruck truck || truck.Lost || truck is WaterTender) continue;
 
                 truck.OrderPreventiveSpray(cell, Route(grid, truck.RouteStart, cell, true));
 
@@ -1451,6 +1468,8 @@ namespace Bushfire.Units
 
             for (int i = 0; i < previous.ladders.Count && i < ladders.Count; i++)
                 Restore(previous.ladders[i], ladders[i]);
+            for (int i = 0; i < previous.tenders.Count && i < tenders.Count; i++)
+                Restore(previous.tenders[i], tenders[i]);
 
             if (aircraft.Exists(craft => craft.HomeStation != null))
             {
@@ -1578,6 +1597,21 @@ namespace Bushfire.Units
                 ladder.Peers = groundTrucks;
                 ladder.PeerIndex = groundTrucks.Count - 1;
                 units.Add(ladder);
+            }
+
+            // 급수차(2026-12-23) — 사야만 생긴다. 본부 소속. 난수는 따로(다른 유닛의 흐름을 안 건드린다).
+            int tenderCount = profile != null ? profile.WaterTenderCount : 0;
+            for (int i = 0; i < tenderCount; i++)
+            {
+                int slot = parked[0]++;
+                Vector2 position = stationStorage ? start : start + new Vector2((slot % 3) * 4f - 4f, (slot / 3) * 4f);
+                var tender = new WaterTender(position, config, new System.Random(config.Seed ^ (0x7E4D + i)), waterPoints, pathfinder, i + 1,
+                                             profile, null, stationStorage ? Station : null);
+                tenders.Add(tender);
+                groundTrucks.Add(tender);
+                tender.Peers = groundTrucks;
+                tender.PeerIndex = groundTrucks.Count - 1;
+                units.Add(tender);
             }
 
             if (airBases) SpawnStationAircraft(grid);

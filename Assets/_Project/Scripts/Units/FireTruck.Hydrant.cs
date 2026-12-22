@@ -171,6 +171,7 @@ namespace Bushfire.Units
             if (best == null) return false;
             supportBuilding = null;
             SupplyLadder = null;
+            TenderSource = null;
             hasSupplyStand = false;
             workedBuilding = null;
             workedFire = false;

@@ -619,8 +619,8 @@ namespace Bushfire.Render
 
         private const int HoseSegments = 16;
 
-        /// <summary>검사용 — 이번 프레임에 그린 호스의 점(격자 칸 좌표 x · z와 높이 m) 목록. 대주는 일반 소방차 · 사다리차 짝마다 하나.</summary>
-        public readonly List<(FireTruck from, LadderTruck to, Vector3[] cells)> LastHoses = new();
+        /// <summary>검사용 — 이번 프레임에 그린 호스의 점(격자 칸 좌표 x · z와 높이 m) 목록. 대주는 차 · 받는 차 짝마다 하나.</summary>
+        public readonly List<(FireTruck from, FireTruck to, Vector3[] cells)> LastHoses = new();
 
         /// <summary>검사용 — 이번 프레임에 그린 소화전 호스(차 · 소화전 칸 · 점 목록).</summary>
         public readonly List<(FireTruck truck, Vector2Int hydrant, Vector3[] cells)> LastHydrantHoses = new();
@@ -659,6 +659,12 @@ namespace Bushfire.Render
                     Vector3 a = EdgeToward(pair.Value, to.local), b = EdgeToward(to, pair.Value.local);
                     LastHoses.Add((pair.Key, pair.Key.SupplyingTo, DrawHose(a, b, camera, terrain, cellSize, surfaceHeight)));
                 }
+                // 급수차 → 쏘는 소방차(2026-12-23).
+                if (pair.Key is WaterTender tanker)
+                    foreach (FireTruck served in tanker.ServedTrucks)
+                        if (truckFootprints.TryGetValue(served, out var mate))
+                            LastHoses.Add((pair.Key, served, DrawHose(EdgeToward(pair.Value, mate.local), EdgeToward(mate, pair.Value.local),
+                                camera, terrain, cellSize, surfaceHeight)));
                 if (pair.Key.HydrantPoint is not { } point || City == null) continue;
                 // 소화전 호스(2026-12-23) — 소화전 모델 자리에서 차체 가장자리까지.
                 Vector2 at = CityStreets.HydrantPosition(City, point.Cell, cellSize, out _);
@@ -1397,7 +1403,7 @@ namespace Bushfire.Render
                 visual.lastDrawnCell = drawn;
                 if (unit is FireTruck hoseTruck)
                 {
-                    MeshyModel hoseBody = UseMeshyModels ? MeshyLibrary.Get(hoseTruck is LadderTruck ? "ladder_truck" : "fire_engine") : null;
+                    MeshyModel hoseBody = UseMeshyModels ? MeshyLibrary.Get(TruckModelId(hoseTruck)) : null;
                     Vector2 half = hoseBody != null ? new Vector2(hoseBody.sizeMeters.x, hoseBody.sizeMeters.z) * .5f * model.scale
                         : new Vector2(1.25f, hoseTruck.BodyLengthCells(config) * cellSize * .5f) * model.scale;
                     truckFootprints[hoseTruck] = (new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize), visual.heading, half);
@@ -1418,7 +1424,7 @@ namespace Bushfire.Render
                 }
 
                 // Meshy 모델(도시 다시 짓기 B1 · 2026-12-14) — 소방차 · 불도저. 모델 바닥이 0이라 띄우지 않는다.
-                string meshyId = unit is FireTruck ? "fire_engine" : unit is Bulldozer ? "bulldozer" : null;
+                string meshyId = unit is FireTruck body ? TruckModelId(body) : unit is Bulldozer ? "bulldozer" : null;
                 if (meshyId != null)
                 {
                     Vector3 ground = terrain != null ? terrain.TransformPoint(new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize))
@@ -2238,6 +2244,10 @@ namespace Bushfire.Render
             bodyCenter = center;
             return true;
         }
+
+        /// <summary>소방차 종류별 Meshy 모델 — 급수차 모델이 없으면 소방차 모델.</summary>
+        private static string TruckModelId(FireTruck truck) => truck is LadderTruck ? "ladder_truck"
+            : truck is WaterTender && MeshyLibrary.Get("water_tender") != null ? "water_tender" : "fire_engine";
 
         // ── 사다리차(2026-12-20) ─────────────────────────────────────────
         private readonly Dictionary<LadderTruck, (float yaw, float elevation, float extra)> ladderAims = new();

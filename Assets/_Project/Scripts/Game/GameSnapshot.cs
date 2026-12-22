@@ -74,6 +74,8 @@ namespace Bushfire.Game
     {
         /// <summary>참이면 <c>UnitManager.LadderTrucks</c>, 거짓이면 <c>Trucks</c>의 순번.</summary>
         public bool ladder;
+        /// <summary>참이면 <c>UnitManager.WaterTenders</c>의 순번(2026-12-23).</summary>
+        public bool tender;
         public int index;
         public int buildingId;
     }

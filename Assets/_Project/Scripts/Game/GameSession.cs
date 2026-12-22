@@ -506,6 +506,8 @@ namespace Bushfire.Game
                 if (Units.Trucks[i].ReturnBuildingId >= 0) list.Add(new ReturnFireRecord { index = i, buildingId = Units.Trucks[i].ReturnBuildingId });
             for (int i = 0; i < Units.LadderTrucks.Count; i++)
                 if (Units.LadderTrucks[i].ReturnBuildingId >= 0) list.Add(new ReturnFireRecord { ladder = true, index = i, buildingId = Units.LadderTrucks[i].ReturnBuildingId });
+            for (int i = 0; i < Units.WaterTenders.Count; i++)
+                if (Units.WaterTenders[i].ReturnBuildingId >= 0) list.Add(new ReturnFireRecord { tender = true, index = i, buildingId = Units.WaterTenders[i].ReturnBuildingId });
             return list;
         }
 
@@ -513,12 +515,20 @@ namespace Bushfire.Game
         {
             var list = new List<SupplyOrderRecord>();
             if (Units == null) return list;
-            for (int i = 0; i < Units.Trucks.Count; i++)
+            int IndexOf<T>(IReadOnlyList<T> all, FireTruck one) where T : FireTruck
             {
-                if (Units.Trucks[i].AssignedLadder is not { } ladder) continue;
-                for (int k = 0; k < Units.LadderTrucks.Count; k++)
-                    if (Units.LadderTrucks[k] == ladder) list.Add(new SupplyOrderRecord { index = i, target = k });
+                for (int k = 0; k < all.Count; k++) if (all[k] == one) return k;
+                return -1;
             }
+            void Add(bool tender, int index, FireTruck truck)
+            {
+                if (truck.AssignedLadder is { } ladder && IndexOf(Units.LadderTrucks, ladder) is var k and >= 0)
+                    list.Add(new SupplyOrderRecord { tender = tender, index = index, target = k });
+                else if (truck.AssignedTruck is { } mate && IndexOf(Units.Trucks, mate) is var m and >= 0)
+                    list.Add(new SupplyOrderRecord { tender = tender, index = index, toTruck = true, target = m });
+            }
+            for (int i = 0; i < Units.Trucks.Count; i++) Add(false, i, Units.Trucks[i]);
+            for (int i = 0; i < Units.WaterTenders.Count; i++) Add(true, i, Units.WaterTenders[i]);
             return list;
         }
 
@@ -527,9 +537,14 @@ namespace Bushfire.Game
             if (records == null || Units == null) return;
             foreach (SupplyOrderRecord record in records)
             {
-                if (record == null || record.tender || record.toTruck) continue;
-                if (record.index < 0 || record.index >= Units.Trucks.Count || record.target < 0 || record.target >= Units.LadderTrucks.Count) continue;
-                Units.AssignSupply(Units.Trucks[record.index], Units.LadderTrucks[record.target]);
+                if (record == null || record.index < 0 || record.target < 0) continue;
+                if (record.index >= (record.tender ? Units.WaterTenders.Count : Units.Trucks.Count)) continue;
+                FireTruck truck = record.tender ? Units.WaterTenders[record.index] : Units.Trucks[record.index];
+                if (record.toTruck)
+                {
+                    if (record.target < Units.Trucks.Count) Units.AssignSupplyTruck(truck, Units.Trucks[record.target]);
+                }
+                else if (record.target < Units.LadderTrucks.Count) Units.AssignSupply(truck, Units.LadderTrucks[record.target]);
             }
         }
 
@@ -539,9 +554,9 @@ namespace Bushfire.Game
             foreach (ReturnFireRecord record in records)
             {
                 if (record == null || record.buildingId < 0 || record.buildingId >= Buildings.All.Count) continue;
-                int count = record.ladder ? Units.LadderTrucks.Count : Units.Trucks.Count;
+                int count = record.tender ? Units.WaterTenders.Count : record.ladder ? Units.LadderTrucks.Count : Units.Trucks.Count;
                 if (record.index < 0 || record.index >= count) continue;
-                FireTruck truck = record.ladder ? Units.LadderTrucks[record.index] : Units.Trucks[record.index];
+                FireTruck truck = record.tender ? Units.WaterTenders[record.index] : record.ladder ? Units.LadderTrucks[record.index] : Units.Trucks[record.index];
                 truck.RestoreReturnFire(record.buildingId);
             }
         }

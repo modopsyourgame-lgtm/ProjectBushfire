@@ -155,3 +155,11 @@ MonoBehaviour:
     maxLevel: 3
     effectPerLevel: 1
     unlockYear: 1
+  - kind: 16
+    displayName: "급수차"
+    description: "물 12,000L를 싣고 다니며 물만 대준다(불에는 안 쏜다). 멈춰 선 급수차 30m 안에서 쏘는 차 3대까지 호스를 잇는다 — 사다리차가 먼저. 도로로만 다닌다. (가격 · 수치 임시)"
+    basePrice: 9000
+    priceGrowth: 8.10639286
+    maxLevel: 3
+    effectPerLevel: 1
+    unlockYear: 1

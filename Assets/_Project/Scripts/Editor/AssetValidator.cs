@@ -246,7 +246,7 @@ namespace Bushfire.EditorTools
             "cityV2HouseGapChance", "cityV2SuperTallCount", "cityV2SuperTallRadiusCells", "cityV2IndustrialRiverCells", "cityV2GarageCount",
             "cityV2GarageMaxRoadCells", "cityV2HydrantSpacingCells", "cityV2HydrantCoverCells",
             // 사다리차 · 초고층 화재(2026-12-20)
-            "highRiseMinMeters", "highRiseLadderPower", "ladderSprayMultiplier", "highRiseDecayPerGameMinute", "midRiseSuppressionFactor", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters",
+            "highRiseMinMeters", "highRiseLadderPower", "ladderSprayMultiplier", "highRiseDecayPerGameMinute", "midRiseSuppressionFactor", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters", "waterTenderCapacity", "waterTenderLengthMeters", "tenderHoseMeters", "tenderHoseCount", "tenderLitresPerSecond",
             "ladderPreferWallMeters", "highRiseFireChance", "highRiseFireMaxGapSeconds", "highRiseFireMinFloor", "highRiseFireMaxFloor", "buildingFireFloorMeters", "highRiseExtinguishMultiplier", "ladderSupplyRangeMeters", "ladderSupplierSlots", "ladderTipStandoffMeters", "testFireIntensity", "riverCalmStartMetersPerPixel", "riverCalmFullMetersPerPixel", "ladderHoseClearMeters",
         };
 

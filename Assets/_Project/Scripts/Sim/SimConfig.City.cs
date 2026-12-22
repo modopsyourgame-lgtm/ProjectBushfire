@@ -151,6 +151,16 @@ namespace Bushfire.Sim
         [SerializeField] private float ladderStowSeconds = 6f;
         [Tooltip("사다리차 몸 길이(m) — 겹침 · 정차 간격(정차 여유 cityTruckParkGapMeters는 같다). 모델 길이 11m. 임시.")]
         [SerializeField] private float ladderTruckLengthMeters = 11f;
+
+        // 급수차(2026-12-23 · claude/supply-click) — 불에 안 쏘고 물만 대준다. 전부 임시값.
+        [SerializeField] private float waterTenderCapacity = 12000f;
+        [SerializeField] private float waterTenderLengthMeters = 10f;
+        [Tooltip("멈춘 급수차에서 이 거리(차 중심 · m) 안에서 쏘는 차에 호스를 잇는다.")]
+        [SerializeField] private float tenderHoseMeters = 30f;
+        [Tooltip("급수차 한 대가 한 번에 잇는 차 수(사다리차 포함).")]
+        [SerializeField] private int tenderHoseCount = 3;
+        [Tooltip("급수차가 일반 소방차 한 대에 대주는 최대 속도(L/시뮬초).")]
+        [SerializeField] private float tenderLitresPerSecond = 600f;
         [Tooltip("사다리 끝이 불 자리에서 이만큼(m) 떨어져 멈춘다 — 나머지는 물줄기가 포물선으로 메운다(2026-12-23 사람 결정 약 8m). 임시.")]
         [SerializeField] private float ladderTipStandoffMeters = 8f;
         [Tooltip("설정의 테스트 모드에서 건물을 왼쪽 더블클릭해 낸 불의 세기(2026-12-23 사람 결정 30).")]
@@ -576,6 +586,12 @@ namespace Bushfire.Sim
         public float LadderDeploySeconds => Mathf.Max(.1f, ladderDeploySeconds);
         public float LadderStowSeconds => Mathf.Max(.1f, ladderStowSeconds);
         public float LadderTruckLengthCells => Mathf.Max(.05f, ladderTruckLengthMeters / 20f);
+        public float WaterTenderCapacity => Mathf.Max(1f, waterTenderCapacity);
+        public float WaterTenderLengthCells => Mathf.Max(.05f, waterTenderLengthMeters / 20f);
+        public float WaterTenderParkSpacingCells => Mathf.Max(CityTruckParkSpacingCells, (waterTenderLengthMeters + cityTruckParkGapMeters) / 20f);
+        public float TenderHoseCells => Mathf.Max(0f, tenderHoseMeters) / Mathf.Max(1f, CellSizeMeters);
+        public int TenderHoseCount => Mathf.Max(0, tenderHoseCount);
+        public float TenderLitresPerSecond => Mathf.Max(0f, tenderLitresPerSecond);
         /// <summary>사다리차가 낀 정차 간격(칸) = (사다리차 길이 + 여유) ÷ 20m.</summary>
         public float LadderTruckParkSpacingCells => Mathf.Max(CityTruckParkSpacingCells, (ladderTruckLengthMeters + cityTruckParkGapMeters) / 20f);
         public float LadderPreferWallCells => Mathf.Max(0f, ladderPreferWallMeters) / Mathf.Max(1f, CellSizeMeters);

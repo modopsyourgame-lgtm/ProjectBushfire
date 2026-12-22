@@ -484,6 +484,11 @@ MonoBehaviour:
   ladderDeploySeconds: 10
   ladderStowSeconds: 6
   ladderTruckLengthMeters: 11
+  waterTenderCapacity: 12000
+  waterTenderLengthMeters: 10
+  tenderHoseMeters: 30
+  tenderHoseCount: 3
+  tenderLitresPerSecond: 600
   ladderTipStandoffMeters: 8
   testFireIntensity: 30
   ladderPreferWallMeters: 10
