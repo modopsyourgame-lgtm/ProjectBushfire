@@ -157,9 +157,27 @@ namespace Bushfire.EditorTools
             }
 
             // ── ④ 큰 건물 불 · ⑤ 돌출 건물 불 ──
-            ok &= BigFireRun(report, config, catalog, "큰 건물", (b, city) => BuildingBoxes.IsBig(b, city));
-            ok &= BigFireRun(report, config, catalog, "돌출 건물", (b, city) =>
-                BuildingBoxes.BigDecision(b, city, config, (x, y) => 0f, out _, out _, out _, out _) == BuildingBoxes.BigLook.Extrude);
+            // 이 검사의 차는 기지가 없어(시험 세션) 물이 떨어지면 가장 가까운 급수 지점 — 대개 소화전 — 에서 채운다.
+            // 2026-12-23 사람 결정으로 소화전 속도가 초당 1,350L → 150L가 됐으므로, 큰 건물 정차 · 분사 · 진화 판정은 옛 속도로 하고
+            // 지금 속도의 같은 30채는 참고로 나란히 적는다(소화전 급수 자체는 hydrant · highrise_power가 잰다).
+            var oldHydrant = UnityEngine.Object.Instantiate(config);
+            var so = new SerializedObject(oldHydrant);
+            so.FindProperty("hydrantRefillPerSecond").floatValue = config.WaterPointRefillPerSecond * 1.5f;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            var houses = new (string label, System.Func<Building, CityLayout, bool> which)[]
+            {
+                ("큰 건물", (b, city) => BuildingBoxes.IsBig(b, city)),
+                ("돌출 건물", (b, city) => BuildingBoxes.BigDecision(b, city, config, (x, y) => 0f, out _, out _, out _, out _) == BuildingBoxes.BigLook.Extrude)
+            };
+            try
+            {
+                foreach (var (label, which) in houses)
+                {
+                    ok &= BigFireRun(report, oldHydrant, catalog, label, which, judge: true);
+                    BigFireRun(report, config, catalog, $"(참고 · 지금 소화전 속도) {label}", which, judge: false);
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(oldHydrant); }
             return ok;
         }
 
@@ -167,12 +185,12 @@ namespace Bushfire.EditorTools
         /// 큰 건물 불 — which가 고른 건물 10채(본부에서 6~70칸 · 서로 10칸 이상) × 3시드에 불(세기 30)을 내고 소방차 한 대를 보내
         /// 정차 · 분사 · 진화와 분사 시작 거리(건물 외곽선까지)를 잰다.
         /// </summary>
-        private static bool BigFireRun(StringBuilder report, SimConfig config, ShopCatalog catalog, string label, System.Func<Building, CityLayout, bool> which)
+        private static bool BigFireRun(StringBuilder report, SimConfig config, ShopCatalog catalog, string label, System.Func<Building, CityLayout, bool> which, bool judge)
         {
             bool ok = true;
             float cell = config.CellSizeMeters;
             float dt = config.TickInterval;
-            int allPicked = 0, allStopped = 0, allSprayed = 0, allOut = 0;
+            int allPicked = 0, allStopped = 0, allSprayed = 0, allOut = 0, allHigh = 0, allHighOut = 0;
             float allMax = 0f, allSum = 0f;
             foreach (int seed in new[] { 101, 202, 303 })
             {
@@ -195,6 +213,7 @@ namespace Bushfire.EditorTools
                 foreach (Building b in picked)
                 {
                     fires.IgniteForTest(b);
+                    int trips = units.Trucks[0].HydrantTrips;
                     fires.SetIntensityForTest(b, 30f);
                     FireTruck truck = units.Trucks[0];
                     units.SelectOnly(truck);
@@ -218,7 +237,9 @@ namespace Bushfire.EditorTools
                     if (started) { sprayed++; sum += startMeters; max = Mathf.Max(max, startMeters); }
                     bool out_ = done && b.State != BuildingState.Collapsed;
                     if (out_) extinguished++;
-                    lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}");
+                    // 고층(2026-12-23)은 소방차 1대(소방력 1)로 못 끄는 것이 규칙 — 끄기 기준에서 빼고 따로 센다(고층 끄기는 highrise_power)
+                    if (b.HighRise) { allHigh++; if (out_) allHighOut++; }
+                    lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}{(b.HighRise ? $" 고층 {b.HeightMeters:F0}m" : "")}{(truck.HydrantTrips > trips ? $" 소화전 {truck.HydrantTrips - trips}회" : "")}");
                     if (b.IsBurning) fires.SetIntensityForTest(b, 0f);
                 }
                 report.AppendLine($"    시드 {seed}: {label} {picked.Count}채 — 정차 {stopped} · 분사 {sprayed} · 진화 {extinguished} · 분사 시작 거리 평균 {(sprayed > 0 ? sum / sprayed : 0f):F1}m · 최대 {max:F1}m");
@@ -226,8 +247,13 @@ namespace Bushfire.EditorTools
                 allPicked += picked.Count; allStopped += stopped; allSprayed += sprayed; allOut += extinguished; allSum += sum; allMax = Mathf.Max(allMax, max);
             }
             float range = config.CitySprayRangeCells * cell;
-            ok &= Expect(report, allPicked == 30 && allOut == allPicked && allSprayed == allPicked,
-                $"{label} 불 3시드 × 10채 — 진화 성공 {allOut}/{allPicked} · 분사 {allSprayed}/{allPicked} · 정차 {allStopped}/{allPicked}");
+            if (!judge)
+            {
+                report.AppendLine($"  · {label} 불 3시드 × 10채(참고) — 고층 아닌 건물 진화 성공 {allOut - allHighOut}/{allPicked - allHigh} · 분사 {allSprayed}/{allPicked}");
+                return true;
+            }
+            ok &= Expect(report, allPicked == 30 && allOut - allHighOut == allPicked - allHigh && allSprayed == allPicked,
+                $"{label} 불 3시드 × 10채 — 고층 아닌 건물 진화 성공 {allOut - allHighOut}/{allPicked - allHigh}(고층 {allHigh}채 중 꺼진 것 {allHighOut} — 1대로는 못 끄는 규칙) · 분사 {allSprayed}/{allPicked} · 정차 {allStopped}/{allPicked}");
             ok &= Expect(report, allSprayed > 0 && allMax <= range + .5f,
                 $"{label} 분사 시작 거리 평균 {(allSprayed > 0 ? allSum / allSprayed : 0f):F1}m · 최대 {allMax:F1}m(사거리 {range:F0}m 안)");
             return ok;
