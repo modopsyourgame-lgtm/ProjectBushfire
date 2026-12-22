@@ -58,10 +58,13 @@ namespace Bushfire
             fires.ScheduleFirstFire(-1f);
             PrepareLadderFleet(4, 1);
             Building tower = NearestSuperTall() ?? throw new InvalidOperationException("지도에 초고층 건물이 없습니다.");
-            Building house = fires.All.Where(b => b.CanIgnite && b.Height == BuildingHeight.Low && Vector2.Distance(b.Center, tower.Center) is > 8f and < 30f)
+            // 일반 건물 불은 기지의 대기 차 3대가 저절로 출동하지 않게 기지에서 담당 구역(300m) 밖에 놓는다(2026-12-22).
+            Vector2 hq = unitManager.Station.Cell + new Vector2(.5f, .5f);
+            Building house = fires.All.Where(b => b.CanIgnite && b.Height == BuildingHeight.Low && Vector2.Distance(b.Center, tower.Center) is > 8f and < 45f &&
+                                                  Vector2.Distance(b.Center, hq) > config.RedeployRangeCells + 3f)
                 .OrderBy(b => Vector2.Distance(b.Center, tower.Center)).FirstOrDefault()
                 ?? throw new InvalidOperationException("초고층 근처에 일반 건물 불을 놓을 곳이 없습니다.");
-            if (!fires.IgniteForTest(tower, 7) || !fires.IgniteForTest(house)) throw new InvalidOperationException("불을 놓지 못했습니다.");
+            if (!fires.IgniteForTest(tower, 7)) throw new InvalidOperationException("불을 놓지 못했습니다.");
             fires.SetIntensityForTest(tower, 30f);
             // 사다리차 + 일반 소방차 1대를 초고층으로 보내 사다리를 다 펴고 대주기가 걸릴 때까지 돌린다(2026-12-21 · 실행기 2판).
             LadderTruck ladder = unitManager.LadderTrucks[0];
@@ -78,7 +81,8 @@ namespace Bushfire
             }
             if (supplied < 10) throw new InvalidOperationException($"일반 소방차가 사다리차에 물을 대주지 못했습니다(사다리차 {ladder.StatusText} · 일반 {supplier.StatusText}).");
             ladder.RefillForTest();
-            supplier.RefillForTest();
+            supplier.SetStateForTest(1000f, supplier.Activity);   // 곧 비어 기지로 가서 채우고 돌아온다(2026-12-22)
+            if (!fires.IgniteForTest(house)) throw new InvalidOperationException("일반 건물 불을 놓지 못했습니다.");
             fires.SetIntensityForTest(tower, 30f);
             zoomVisibleCells = 14f;
             cameraYaw = 0f;
@@ -90,7 +94,8 @@ namespace Bushfire
             mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count == 4 && unitManager.LadderTrucks.Count == 1 &&
             cityFires is { BurningCount: >= 2 } && cityFires.All.Any(b => b.IsBurning && b.Height == BuildingHeight.SuperTall && b.FireFloor == 7) &&
             session.City?.GeneratorVersion >= 4 && zoomVisibleCells <= 60f &&
-            unitManager.LadderTrucks[0].Ladder == LadderState.Deployed && unitManager.Trucks.Any(t => t.IsSupplyingWater);
+            unitManager.LadderTrucks[0].Ladder == LadderState.Deployed &&
+            unitManager.Trucks.Any(t => t.IsSupplyingWater && t.Water <= 1000.5f) && unitManager.Trucks.Count(t => t.IsStored) == 3;
 
         // ── 자체 검사 city-ladder-shots ────────────────────────────────────
 
@@ -254,6 +259,27 @@ namespace Bushfire
             yield return AimHose(48f, 0f);   // 보통 플레이 확대(화면 세로 48칸)
             paused = true;
             yield return CaptureM3Frame("ladder-7-supply-2", check);
+            paused = false;
+
+            // ⑧ 돌아갈 불(2026-12-22) — 대주던 차의 물을 1,000L로 줄여 비우고, 기지에서 채워 같은 불로 돌아와 다시 대주는지.
+            int tripsBefore = supplier.EmptyReturnTrips;
+            supplier.SetStateForTest(1000f, supplier.Activity);
+            timeScaleIndex = 3;
+            bool left = false, back = false;
+            float limit = Time.realtimeSinceStartup + 150f;
+            while (Time.realtimeSinceStartup < limit && !back)
+            {
+                if (ladder.Supplier == null) ladder.RefillForTest();   // 사다리차가 비어 같이 떠나지 않게(이 검사는 대주는 차만 본다)
+                left |= supplier.EmptyReturnTrips > tripsBefore;
+                back = left && supplier.IsSupplyingWater;
+                yield return null;
+            }
+            timeScaleIndex = 0;
+            check(left && back && supplier.ReturnBuildingId < 0,
+                $"⑧ 대주던 차 — 비어서 기지로 {left} · 채우고 돌아와 다시 대줌 {back} · 상태 「{TruckStatus(supplier).text}」 · 물 {supplier.Water:F0}L · 기억 {supplier.ReturnBuildingId}");
+            yield return AimHose(6f, 0f);
+            paused = true;
+            yield return CaptureM3Frame("ladder-8-returned", check);
             paused = false;
             keep = false;
 
