@@ -443,6 +443,17 @@ namespace Bushfire.Units
         }
 
         /// <summary>소방차가 선택돼 있는지. 살수 조준 진입 조건.</summary>
+        /// <summary>불에 쏠 수 있는 차(급수차 말고)를 골랐나 — 「예방 살수」 단추.</summary>
+        public bool HasSprayTruckSelected
+        {
+            get
+            {
+                foreach (Unit unit in selected)
+                    if (unit is FireTruck { Lost: false } and not WaterTender) return true;
+                return false;
+            }
+        }
+
         public bool HasTruckSelected
         {
             get

@@ -318,7 +318,7 @@ namespace Bushfire
             if (InWinter)
                 tactics.Add(new HudTactic("계획 소각 · P", BeginPrescribedBurnOrder));
             if (HasPointCommand()) tactics.Add(new HudTactic("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point)));
-            if (unitManager.HasTruckSelected)
+            if (unitManager.HasSprayTruckSelected)   // 급수차는 안 쏜다
                 tactics.Add(new HudTactic("예방 살수 · T", ToggleSprayAim));
             if (unitManager.HasTruckSelected || HasSelectedStationAircraft())
                 tactics.Add(new HudTactic("귀소 · 기지 우클릭", ReturnHudSelection));

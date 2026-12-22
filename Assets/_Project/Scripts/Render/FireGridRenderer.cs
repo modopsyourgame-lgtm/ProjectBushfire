@@ -1879,8 +1879,9 @@ namespace Bushfire.Render
                     {
                         overlayLines.Width(
                             simConfig.OverlayLineWidthPixels * RangeRingWidthFraction);
+                        // 급수차는 안 쏘므로 호스가 닿는 거리(2026-12-23).
                         overlayLines.AddRing(palette.RangeRingColor, unit.Position,
-                                             grid.SprayRangeCells(simConfig));
+                                             unit is WaterTender ? simConfig.TenderHoseCells : grid.SprayRangeCells(simConfig));
                         overlayLines.WidthDefault();
                     }
                 }

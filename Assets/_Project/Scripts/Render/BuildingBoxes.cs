@@ -25,7 +25,7 @@ namespace Bushfire.Render
         public const int DarkSteps = 8;
 
         /// <summary>세기 막대 — 화면의 건물 폭만큼(최소 60px) · 두께 8px.</summary>
-        public const float MinBarWidthPixels = 60f, BarThicknessPixels = 8f;
+        public const float MinBarWidthPixels = 90f, BarThicknessPixels = 12f;   // 2026-12-23 — 글씨 1.5배에 맞춰 1.5배
         public static float BarWidthPixels(float projectedBuildingWidth) => Mathf.Max(MinBarWidthPixels, projectedBuildingWidth);
 
         /// <summary>커서 둘레 가림 판정 사각형의 반 변(화면 px).</summary>
@@ -610,7 +610,8 @@ namespace Bushfire.Render
                     CursorHalfPixels * 2f, CursorHalfPixels * 2f), float.PositiveInfinity));
             if (fires.BurningCount > 0)
                 foreach (Building b in fires.All)
-                    if (b.IsBurning && Project(b) is { ok: true } p) targets.Add(new TreeScatter.OcclusionTarget(p.rect, p.far));
+                    // 깊이 = 타는 건물의 가까운 쪽 — 먼 쪽을 쓰면 타는 건물 <b>뒤</b>의 높은 건물까지 잘려 회색 판처럼 보였다(2026-12-23).
+                    if (b.IsBurning && Project(b) is { ok: true } p) targets.Add(new TreeScatter.OcclusionTarget(p.rect, p.near));
             CollectFaded(fires.All, b => b.IsBurning ? default : Project(b), targets, faded);
 
             foreach (List<Matrix4x4> list in batches.Values) list.Clear();

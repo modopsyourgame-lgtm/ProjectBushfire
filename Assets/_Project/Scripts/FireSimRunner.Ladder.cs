@@ -32,7 +32,7 @@ namespace Bushfire
         }
 
         /// <summary>여름 연차 4 · 돈 · 일반 소방차 trucks대 · 사다리차 ladders대를 사고 유닛을 다시 세운다(모두 기지에서 시작).</summary>
-        private void PrepareLadderFleet(int trucks, int ladders)
+        private void PrepareLadderFleet(int trucks, int ladders, int tenders = 0)
         {
             if (session.City?.Bounds == null) throw new InvalidOperationException("도시 생성기 v4 이상(OSM) 지도가 아닙니다.");
             mission.Season.ImportState(Season.Fire, 4, 0f);
@@ -44,6 +44,12 @@ namespace Bushfire
             for (int guard = 0; guard < 8 && profile.LadderTruckCount < ladders; guard++) if (!BuyItem(ladderItem)) break;
             if (profile.TruckCountFor(config) < trucks || profile.LadderTruckCount < ladders)
                 throw new InvalidOperationException($"소방차 {trucks}대 · 사다리차 {ladders}대를 사지 못했습니다(소방차 {profile.TruckCountFor(config)} · 사다리차 {profile.LadderTruckCount}).");
+            if (tenders > 0)
+            {
+                ShopItem tenderItem = shopCatalog.Find(UpgradeKind.WaterTender) ?? throw new InvalidOperationException("급수차 상품이 없습니다.");
+                for (int guard = 0; guard < 8 && profile.WaterTenderCount < tenders; guard++) if (!BuyItem(tenderItem)) break;
+                if (profile.WaterTenderCount < tenders) throw new InvalidOperationException($"급수차 {tenders}대를 사지 못했습니다.");
+            }
             session.RebuildForNewFire();
             SyncRenderAfterUnitRebuild();
         }

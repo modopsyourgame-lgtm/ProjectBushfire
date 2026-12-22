@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Bushfire.Game;
 using Bushfire.Render;
 using Bushfire.Sim;
@@ -28,9 +29,31 @@ namespace Bushfire
         internal int DrawnBuildingFireIcons { get; private set; }
         internal float NarrowestBuildingFireBar { get; private set; }
 
+        /// <summary>세기 막대 글자 크기 · 칸 높이(UI 크기 100% 기준 · 2026-12-23 — 옛 14 · 20의 1.5배).</summary>
+        private const int BuildingFireFont = 21;
+        private const float BuildingFireLabelHeight = 30f;
+
+        private GUIStyle buildingFireStyle;
+
+        /// <summary>이번에 그릴 막대 하나 — 막대 · 글씨(가상 좌표)와 둘을 감싼 칸.</summary>
+        private struct FireBarDraw
+        {
+            public Rect Back, Label, Group;
+            public float Fill, Thickness;
+            public string Text;
+            public Color TextColor;
+            public int Id;
+        }
+
+        private readonly List<FireBarDraw> fireBarDraws = new();
+
+        /// <summary>검사용 — 지금 그린 막대 칸(가상 좌표).</summary>
+        internal IEnumerable<Rect> BuildingFireBarRects => fireBarDraws.Select(d => d.Group);
+
         /// <summary>
-        /// 타는 건물 위 세기 막대(2026-12-14) — 지붕 위에 건물 폭만큼(최소 60px) · 두께 8px · 빨강, 옆에 「불 세기 n」. 화면 픽셀로 그려
-        /// 늘 카메라를 보고 다른 물체에 안 가린다. 먼 줌(장비 아이콘이 보이는 줌)에서는 빨간 불 아이콘 하나. 화면 밖 · 카메라 뒤는 건너뛴다.
+        /// 타는 건물 위 세기 막대(2026-12-14) — 지붕 위에 건물 폭만큼(최소 90px) · 두께 12px · 빨강, 옆에 「불 세기 n」. UI 크기 설정을 따라 커지고
+        /// 늘 카메라를 보고 다른 물체에 안 가린다. 서로 겹치면 위(자리가 없으면 아래)로 비켜 놓는다(2026-12-23).
+        /// 먼 줌(장비 아이콘이 보이는 줌)에서는 빨간 불 아이콘 하나. 화면 밖 · 카메라 뒤는 건너뛴다.
         /// </summary>
         private void DrawBuildingFireBars()
         {
@@ -47,6 +70,15 @@ namespace Bushfire
             float size = config.CellSizeMeters;
             bool boxes = gridRenderer.BuildingBoxesShown;
             float narrowest = float.PositiveInfinity;
+            float scale = UiScale;
+            using var scaled = new UiScaleScope(true);
+            EnsureHudStyles();
+            if (buildingFireStyle == null)
+            {
+                buildingFireStyle = new GUIStyle(UiStyle(BuildingFireFont, TextAnchor.MiddleCenter)) { fontStyle = FontStyle.Bold };
+                buildingFireStyle.normal.textColor = Color.white;   // contentColor가 곧 글자색이 되게
+            }
+            fireBarDraws.Clear();
             foreach (Building building in fires.All)
             {
                 if (!building.IsBurning) continue;
@@ -82,27 +114,69 @@ namespace Bushfire
                     left = Mathf.Min(left, corner.x);
                     right = Mathf.Max(right, corner.x);
                 }
-                float width = Mathf.Round(BuildingBoxes.BarWidthPixels(right > left ? right - left : 0f));
+                // 여기부터 가상 좌표(화면 ÷ UI 크기) — 막대 폭은 건물 폭을 따르고 두께 · 글씨는 UI 크기를 따른다.
+                float width = Mathf.Round(BuildingBoxes.BarWidthPixels((right > left ? right - left : 0f) / scale));
                 float height = BuildingBoxes.BarThicknessPixels;
-                if (x < -width || x > Screen.width + width || y < -height || y > Screen.height + height) continue;
+                Vector2 at = UiFromScreen(new Vector2(x, y));
+                if (at.x < -width || at.x > UiW + width || at.y < -height || at.y > UiH + height) continue;
 
-                var back = new Rect(Mathf.Round(x - width * .5f) - 1f, Mathf.Round(y - height) - 1f, width + 2f, height + 2f);
-                DrawFlat(back, HudBuildingFireBarBack);
-                float fill = Mathf.Clamp01(building.Intensity / 100f) * width;
-                if (fill >= .5f) DrawFlat(new Rect(back.x + 1f, back.y + 1f, Mathf.Max(1f, fill), height), HudBuildingFireBarFill);
+                var back = new Rect(Mathf.Round(at.x - width * .5f) - 1f, Mathf.Round(at.y - height) - 1f, width + 2f, height + 2f);
                 // 고층 불(2026-12-23) — 층 · 세기 · 소방력. 글자색 = 소방력 1 이하 빨강 · 2 노랑 · 3 이상 초록.
                 string text = BuildingFireBarText(building);
-                bool highFloor = building.FireFloor > 1;
-                var label = new Rect(back.xMax + 4f, back.center.y - 10f, building.HighRise ? 222f : highFloor ? 124f : 84f, 20f);
-                HudBackground(label);
+                float labelWidth = Mathf.Ceil(buildingFireStyle.CalcSize(new GUIContent(text)).x) + 14f;
+                var label = new Rect(back.xMax + 4f, Mathf.Round(back.center.y - BuildingFireLabelHeight * .5f), labelWidth, BuildingFireLabelHeight);
+                fireBarDraws.Add(new FireBarDraw
+                {
+                    Back = back, Label = label, Text = text, Id = building.Id,
+                    Group = Rect.MinMaxRect(back.xMin, label.yMin, label.xMax, label.yMax),
+                    Fill = Mathf.Clamp01(building.Intensity / 100f) * width, Thickness = height,
+                    TextColor = building.HighRise ? FirePowerColor(building.FirePower) : Color.white,
+                });
+                narrowest = Mathf.Min(narrowest, width * scale);
+            }
+
+            SpreadFireBars(fireBarDraws, HudTopHeight);
+            foreach (FireBarDraw draw in fireBarDraws)
+            {
+                DrawFlat(draw.Back, HudBuildingFireBarBack);
+                if (draw.Fill >= .5f) DrawFlat(new Rect(draw.Back.x + 1f, draw.Back.y + 1f, Mathf.Max(1f, draw.Fill), draw.Thickness), HudBuildingFireBarFill);
+                DrawFlat(draw.Label, HudBuildingFireBarBack);
                 Color content = GUI.contentColor;
-                if (building.HighRise) GUI.contentColor = FirePowerColor(building.FirePower);
-                HudLabel(HudInset(label, 1f), text);
+                GUI.contentColor = draw.TextColor;
+                GUI.Label(draw.Label, FitHudText(draw.Label, draw.Text, buildingFireStyle), buildingFireStyle);
                 GUI.contentColor = content;
                 DrawnBuildingFireBars++;
-                narrowest = Mathf.Min(narrowest, width);
             }
             if (DrawnBuildingFireBars > 0) NarrowestBuildingFireBar = narrowest;
+        }
+
+        /// <summary>
+        /// 겹치는 막대를 위아래로 비켜 놓는다 — 화면 아래쪽 것부터 제자리에 두고, 겹치면 위로 올린다(위 바에 닿으면 아래로 내린다).
+        /// </summary>
+        private static void SpreadFireBars(List<FireBarDraw> draws, float top)
+        {
+            draws.Sort((a, b) => a.Group.yMin != b.Group.yMin ? b.Group.yMin.CompareTo(a.Group.yMin) : a.Id.CompareTo(b.Id));
+            for (int i = 0; i < draws.Count; i++)
+            {
+                FireBarDraw draw = draws[i];
+                float dy = 0f;
+                bool down = false;
+                for (int guard = 0; guard <= draws.Count * 2; guard++)
+                {
+                    Rect rect = draw.Group;
+                    rect.y += dy;
+                    int hit = -1;
+                    for (int j = 0; j < i && hit < 0; j++)
+                        if (rect.Overlaps(draws[j].Group)) hit = j;
+                    if (hit < 0) break;
+                    dy = down ? draws[hit].Group.yMax + 2f - draw.Group.y : draws[hit].Group.yMin - 2f - rect.height - draw.Group.y;
+                    if (!down && draw.Group.y + dy < top) { down = true; dy = 0f; }
+                }
+                draw.Back.y += dy;
+                draw.Label.y += dy;
+                draw.Group.y += dy;
+                draws[i] = draw;
+            }
         }
 
         /// <summary>세기 막대 글자 — 고층은 「7층 · 불 세기 60 · 소방력 2/3」(2026-12-23), 그 밖은 옛 글자.</summary>
@@ -112,7 +186,7 @@ namespace Bushfire
 
         /// <summary>고층 불 글자색 — 소방력 1 이하 빨강(커짐) · 2 노랑(그대로) · 3 이상 초록(줄어듦).</summary>
         internal static Color FirePowerColor(float power) =>
-            power < 1.5f ? UiRed : power < SimConfig.HighRiseShrinkPower - .5f ? UiYellow : UiGreen;
+            power < 1.5f ? HudFireTextRed : power < SimConfig.HighRiseShrinkPower - .5f ? HudFireTextYellow : HudFireTextGreen;
 
         /// <summary>빨간 불 아이콘(가장 단순한 모양 — 물방울을 뒤집은 불꽃). 흰색으로 만들어 그릴 때 빨강을 입힌다.</summary>
         private Texture2D BuildingFireIcon()
