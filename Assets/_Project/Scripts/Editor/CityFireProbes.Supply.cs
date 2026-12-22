@@ -179,7 +179,7 @@ namespace Bushfire.EditorTools
                         if (ladder.Supplier == null) ladder.RefillForTest();
                         s.Advance(dt);
                         joined |= a.SupportBuilding == tower;
-                        gotSupply |= ladder.Supplier == a;
+                        gotSupply |= ladder.Supplier == a || (a.LastSprayBuildingId == tower.Id && a.Activity == TruckActivity.Suppressing);
                     }
                     ok &= Expect(report, !low.IsBurning && gotSupply,
                         $"[낮은 불 분사 {a.BuildingSprayTicks}틱 · 끝 상태 {a.Activity}/{a.IdleReason} · 사다리차와 {Vector2.Distance(a.Position, ladder.Position) * 20f:F0}m · 물 {a.Water:F0}] 시드 {seed} ⑪ 낮은 불 #{low.Id}({BuildingFires.DistanceTo(low, tower.Center) * 20f:F0}m)을 끈 일반 소방차 → 초고층 불로 대주러 감 {joined} · 대줌 {gotSupply} · 낮은 불 {(low.IsBurning ? "타는 중" : "꺼짐")}");
@@ -207,7 +207,7 @@ namespace Bushfire.EditorTools
                     for (int k = 0; k < 10; k++)
                     {
                         int seed = seeds[k % 3] + 1000 * (k / 3);
-                        int floor = config.SuperTallFireMinFloor + k % (config.SuperTallFireMaxFloor - config.SuperTallFireMinFloor + 1);
+                        int floor = config.HighRiseFireMinFloor + k % (config.HighRiseFireMaxFloor - config.HighRiseFireMinFloor + 1);
                         cases++;
                         var line = new StringBuilder($"    {k + 1}) 시드 {seed} · {floor}층({config.FireHeightOfFloor(floor):F1}m)");
                         foreach (int pumpers in new[] { 1, 2 })

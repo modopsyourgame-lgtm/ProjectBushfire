@@ -113,11 +113,6 @@ namespace Bushfire
                 if (truck.WaterOutOfReachFromRoad && !truck.Lost && !uiDismissedUnits.Contains(truck))
                     uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
                         Title = "도로에서 물이 닿지 않아요", Description = $"{truck.Name} · 가장 가까운 도로 칸에서 멈췄어요 · 누르면 선택" });
-            // 찍은 건물의 불 자리가 너무 높아 일반 소방차 물이 닿지 않는다(초고층 · 2026-12-20) — 쏘지 않고 서서 기다린다.
-            foreach (FireTruck truck in unitManager.AllGroundTrucks)
-                if (truck.WaterTooHigh && !truck.Lost && !uiDismissedUnits.Contains(truck))
-                    uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
-                        Title = "불이 높아 물이 닿지 않아요", Description = $"{truck.Name} · {truck.FocusBuilding?.FireFloor ?? 0}층 · 사다리차가 필요해요 · 누르면 선택" });
 
             double now = Time.realtimeSinceStartupAsDouble;
             for (int i = incidentReceipts.Count - 1; i >= 0 && incidentReceipts[i].VisibleUntil > now; i--)
@@ -144,7 +139,7 @@ namespace Bushfire
 
         private static bool LowWater(Unit unit) => unit is FireTruck { Lost: false, IsStored: false, IsTraining: false } truck &&
             truck.WaterCapacity > 0f && truck.Water < truck.WaterCapacity * UiLowWaterFraction &&
-            truck.Activity != TruckActivity.Refilling;
+            truck.Activity != TruckActivity.Refilling && truck.HydrantPoint == null;
 
         private void DrawUiAlerts()
         {
@@ -158,7 +153,10 @@ namespace Bushfire
                 DrawFrame(rect, UiLine, 1f);
                 DrawFlat(new Rect(rect.x, rect.y, 6f, rect.height), alert.Strip);
                 Rect text = new(rect.x + 14f, rect.y + 6f, rect.width - 22f, rect.height - 12f);
-                UiLabel(new Rect(text.x, text.y, text.width, 24f), alert.Title, UiText, UiFontMid);
+                // 제목이 칸보다 길면 한 단계 작은 글자 — 「고층 화재 · 소방차 3대 또는 사다리차 1대」가 잘리지 않게.
+                EnsureHudStyles();
+                bool longTitle = UiStyle(UiFontMid, TextAnchor.MiddleLeft).CalcSize(new GUIContent(alert.Title)).x > text.width;
+                UiLabel(new Rect(text.x, text.y, text.width, 24f), alert.Title, UiText, longTitle ? UiFont : UiFontMid);
                 UiLabel(new Rect(text.x, text.y + 26f, text.width, 20f), alert.Description, UiMuted);
                 if (alert.Kind is UiAlertKind.Fire or UiAlertKind.BuildingFire)
                 {

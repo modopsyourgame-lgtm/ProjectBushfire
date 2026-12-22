@@ -242,6 +242,7 @@ namespace Bushfire.Units
 
             SampleCrewExposure();
             foreach (Unit unit in units) unit.PreviousPosition = unit.Position;
+            UpdateSupplyRosters(grid);   // 사다리차에 대줄 차(최대 3대) — 유닛이 움직이기 전에 정한다
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
             if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
         }
@@ -818,7 +819,11 @@ namespace Bushfire.Units
                         break;
 
                     case FireTruck truck when point != null:
-                        truck.OrderRefill(point, Route(grid, truck.RouteStart, point.Cell, useRoads));
+                        // 소화전 하나에 차 한 대 — 이미 잡힌 소화전을 찍으면(여러 대를 함께 보낼 때 포함) 거기서 가장 가까운 빈 소화전으로.
+                        WaterPoint goal = point;
+                        if (grid.CityControls && point.IsHydrant && !truck.HydrantFree(grid, point)) goal = truck.NearestFreeHydrant(grid, point.Center);
+                        if (goal == null) { messages.Add($"{truck.Name}: 빈 소화전이 없음"); break; }
+                        truck.OrderRefill(goal, Route(grid, truck.RouteStart, goal.Cell, useRoads));
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 
@@ -1203,7 +1208,9 @@ namespace Bushfire.Units
                 foreach (WaterPoint point in waterPoints)
                 {
                     float d = Vector2.Distance(truck.Position, point.Center);
-                    if (d < bestDistance) { bestDistance = d; best = point; }
+                    if (d >= bestDistance || (point.IsHydrant && !truck.HydrantFree(grid, point))) continue;   // 소화전 하나에 차 한 대
+                    bestDistance = d;
+                    best = point;
                 }
                 if (best == null) continue;
                 truck.OrderRefill(best, Route(grid, truck.RouteStart, best.Cell, true));
@@ -1228,7 +1235,7 @@ namespace Bushfire.Units
             grid.VehicleBlockedAt(cell.x, cell.y) &&
             grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, 0f, from, out Vector2Int road, out _) ? road : cell;
 
-        private static bool IsOnFire(FireGrid grid, Vector2Int cell)
+        internal static bool IsOnFire(FireGrid grid, Vector2Int cell)
         {
             CellState state = grid.InBounds(cell.x, cell.y)
                 ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;

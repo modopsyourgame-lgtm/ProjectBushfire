@@ -143,13 +143,21 @@ namespace Bushfire
         public static (Color bar, string warning, Color warningColor) TruckWaterDisplay(FireTruck truck)
         {
             if (truck == null || truck.Lost || truck.WaterCapacity <= 0f) return (UiBlue, null, UiMuted);
+            // 쏘거나 대주면서 소화전에서 채우는 중(2026-12-23) — 상태 줄은 그대로, 물 막대 옆에 「급수」.
+            // 채우는 속도가 분사보다 빨라 쏘는 차는 틱 끝마다 가득 찬다 — 「덜 참」이 아니라 「연결된 채 쓰거나 채우는 중」으로 본다.
+            if (truck.HydrantPoint != null && (truck.IsHydrantFilling || truck.WaterFlowThisTick || truck.IsSupplyingWater) && TruckStatus(truck).text != HydrantStatus)
+                return (UiBlue, "급수", UiBlue);
             if (truck.Water <= .5f) return (UiRed, "물 없음", UiRed);
             if (truck.Water <= truck.WaterCapacity * UiLowWaterFraction) return (UiOrange, "물 부족", UiOrange);
             return (UiBlue, null, UiMuted);
         }
 
         /// <summary>소방차 카드 상태 줄 — 할 일만(출동 중 · 사다리 펴는 중 · 작업 중 · 사다리 접는 중 · 복귀 중 · 충전 중 · 대기). 물 상태는 <see cref="TruckWaterDisplay"/>가 따로 맡는다(2026-12-17).</summary>
-        public static (string text, Color color) TruckStatus(FireTruck truck) => truck.IsSupplyingWater ? ("물 대주는 중", UiBlue) : truck.Activity switch   // 물 대주기(2026-12-21)
+        private const string HydrantStatus = "소화전 급수 중";
+
+        public static (string text, Color color) TruckStatus(FireTruck truck) => truck.IsSupplyingWater ? ("물 대주는 중", UiBlue)
+            : truck.IsHydrantFilling && truck.Activity is TruckActivity.Idle or TruckActivity.Refilling ? (HydrantStatus, UiBlue)
+            : truck.Activity switch
         {
             TruckActivity.Suppressing or TruckActivity.Slowing => ("작업 중", UiBlue),
             TruckActivity.Moving => ("출동 중", UiBlue),

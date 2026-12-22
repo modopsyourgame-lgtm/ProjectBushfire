@@ -77,7 +77,7 @@ namespace Bushfire
                 UpgradeKind.ExtraCrew => (Speed(config.CrewSpeedCellsPerSecond * profile.MoveSpeedMultiplier), $"방화선 폭 {unitManager.CrewFirebreakWidth}셀"),
                 UpgradeKind.ExtraDozer => (Speed(config.DozerSpeedCellsPerSecond), $"방화선 폭 {config.DozerFirebreakWidthCells}셀"),
                 UpgradeKind.LadderTruck => (Capacity(unit is FireTruck ladder ? ladder.WaterCapacity : config.LadderWaterCapacity + profile.WaterCapacityBonus),
-                    $"사다리 {config.LadderWaterReachHeightMeters:N0}m(약 {Mathf.RoundToInt(config.LadderWaterReachHeightMeters / config.BuildingFireFloorMeters)}층) · 사거리 {(grid != null ? grid.SprayRangeCells(config) : config.SprayRangeCells) * config.CellSizeMeters:N0}m"),
+                    $"고층 불 소방력 {config.HighRiseLadderPower:0}(소방차 {config.HighRiseLadderPower:0}대 몫) · 사거리 {(grid != null ? grid.SprayRangeCells(config) : config.SprayRangeCells) * config.CellSizeMeters:N0}m"),
                 UpgradeKind.LightHeli => Air(AircraftKind.LightHeli, config.LightHeliWater),
                 UpgradeKind.MediumHeli => Air(AircraftKind.MediumHeli, config.MediumHeliWater),
                 UpgradeKind.Seat => Air(AircraftKind.Seat, config.SeatRetardant),

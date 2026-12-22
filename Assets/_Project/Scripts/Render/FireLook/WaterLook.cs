@@ -59,9 +59,10 @@ namespace Bushfire.Render
                 Vector3 target = f.GridToWorld(truck.LastSprayPoint);
                 bool toBuilding = truck.LastSprayBuildingId >= 0;
                 float fireFloorHeight = toBuilding && fireHeight != null ? fireHeight(truck.LastSprayBuildingId) : 0f;
-                if (toBuilding && truck is LadderTruck && fires != null && truck.LastSprayBuildingId < fires.All.Count)
+                if (toBuilding && fires != null && truck.LastSprayBuildingId < fires.All.Count &&
+                    (truck is LadderTruck || fires.All[truck.LastSprayBuildingId].HighRise))
                 {
-                    // 사다리차 — 불 난 층(벽에서 차에 가장 가까운 점 · 그 층 높이)을 겨눈다(2026-12-20).
+                    // 사다리차 · 고층 불 — 불 난 층(벽에서 차에 가장 가까운 점 · 그 층 높이)을 겨눈다(2026-12-20 · 고층은 일반 소방차도 2026-12-23).
                     target = f.GridToWorld(fires.All[truck.LastSprayBuildingId].NearestPoint(truck.Position)) + Vector3.up * fireFloorHeight;
                     MarkBuildingWet(truck.LastSprayBuildingId, now + WetHoldSeconds);
                 }
@@ -128,7 +129,7 @@ namespace Bushfire.Render
             float seed = Unit(Hash(seedBase));
             Vector3 PointAt(float s) => Vector3.Lerp(nozzle, target, s) + Vector3.up * (peak * 4f * s * (1f - s));
 
-            const int Segments = 9;
+            int Segments = Mathf.Clamp(Mathf.RoundToInt(Vector3.Distance(nozzle, target) / 3.5f), 9, 18);
             Vector3 previous = PointAt(0f);
             for (int k = 1; k <= Segments; k++)
             {

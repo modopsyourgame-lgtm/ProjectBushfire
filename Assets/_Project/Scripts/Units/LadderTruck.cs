@@ -9,7 +9,7 @@ namespace Bushfire.Units
 
     /// <summary>
     /// 사다리차(2026-12-20 · 사람 결정). 일반 소방차와 같은 규칙(자동 살수 · 다음 불 150m · 기지 복귀 · 충전 · 연석 정차 · 우측통행)에 셋이 더해진다.
-    ///   ① 물이 닿는 불 자리 높이 30m(일반 12m) — 초고층 불(5~10층)은 사다리차만 끈다.
+    ///   ① 고층 불에서 소방력 3(일반 소방차 3대 몫 · 2026-12-23). 물 쓰는 양은 일반 소방차와 같다.
     ///   ② 쏘기 전 준비 — 멈춘 뒤 받침다리를 내리고 사다리를 펴는 데 10초(1배속 실제 초), 그동안 못 움직이고 못 쏜다.
     ///   ③ 다른 곳으로 가려면(사람 명령 · 불이 꺼짐 · 물 없음 · 이탈) 접는 시간(다 편 상태에서 6초 · 펴는 도중이면 편 만큼) 뒤 출발.
     /// 시간은 시뮬 초로 센다 — 일시정지면 시뮬이 안 돌아 펴기 · 접기도 멈춘다.
@@ -39,11 +39,27 @@ namespace Bushfire.Units
         private readonly float supplyRangeCells;
         private int sprayTicksAtTickStart;
 
-        /// <summary>지금 물을 대주는 일반 소방차(쏘는 틱마다 다시 고른다 · 저장 안 함). 없으면 null.</summary>
-        public FireTruck Supplier { get; private set; }
+        /// <summary>대주기를 맡은 차(가는 중 포함 · 최대 3 · <see cref="UnitManager"/>가 틱마다 정한다 · 저장 안 함).</summary>
+        internal readonly List<FireTruck> Roster = new();
 
-        /// <summary>계기 — 대주는 차가 다른 차로 바뀐 횟수 · 대주는 차에게서 받은 물(L) · 자기 탱크에서 쓴 물(L).</summary>
+        /// <summary>대주기를 맡은 차 수(가는 중 포함).</summary>
+        public int AssignedSuppliers => Roster.Count;
+
+        /// <summary>지금 호스가 이어져 물을 대는 차(직전 쏜 틱 기준 · 저장 안 함).</summary>
+        public IReadOnlyList<FireTruck> Suppliers => connected;
+        private readonly List<FireTruck> connected = new(), pool = new(), previous = new();
+
+        /// <summary>이어진 차 중 첫 차(검사 · 화면용). 없으면 null.</summary>
+        public FireTruck Supplier => connected.Count > 0 ? connected[0] : null;
+
+        /// <summary>대주기 대상 불 — 사다리를 편(펴는 중 포함) 고층 불. 없으면 null.</summary>
+        internal Building SupplyFire =>
+            !Lost && !IsTraining && Ladder is LadderState.Deploying or LadderState.Deployed && DeployedOn is { IsBurning: true, HighRise: true } ? DeployedOn : null;
+
+        /// <summary>계기 — 새로 이어진 횟수(처음 뒤) · 대주는 차에게서 받은 물(L) · 자기 탱크에서 쓴 물(L) · 편 채 물이 없어 못 뿌린 틱.</summary>
         public int SupplySwitches { get; private set; }
+        public int DryTicks { get; private set; }
+        private bool everConnected;
         public float SuppliedLitres { get; private set; }
         public float OwnLitresUsed { get; private set; }
 
@@ -58,7 +74,7 @@ namespace Bushfire.Units
             Water = WaterCapacity;
         }
 
-        public override float WaterReachHeightMeters(SimConfig config) => config.LadderWaterReachHeightMeters;
+        public override float HighRisePower(SimConfig config) => config.HighRiseLadderPower;
         public override float BodyLengthCells(SimConfig config) => config.LadderTruckLengthCells;
         public override float ParkSpacingCells(SimConfig config) => config.LadderTruckParkSpacingCells;
         public override float PreferWallCells(SimConfig config) => config.LadderPreferWallCells;
@@ -74,70 +90,89 @@ namespace Bushfire.Units
             if (!Lost && !IsTraining) simClock += dt;
             sprayTicksAtTickStart = BuildingSprayTicks;
             base.Tick(dt, grid, config);
-            if (Lost || BuildingSprayTicks == sprayTicksAtTickStart) ReleaseSupplier();   // 이번 틱에 안 쐈다 — 대주기 끝
+            if (Lost || BuildingSprayTicks == sprayTicksAtTickStart) Disconnect();   // 이번 틱에 안 쐈다 — 호스를 뗀다
+        }
+
+        /// <summary>대주는 차가 이어져 있으면 소화전을 안 잡는다(그 차가 쓸 수 있게 · 2026-12-23).</summary>
+        protected override bool WantsHydrant => connected.Count == 0;
+
+        /// <summary>대주기를 맡은 차(가는 중 포함)에 물이 있다 — 자기 물이 없어도 떠나지 않는다.</summary>
+        protected override bool HasWaterSupply
+        {
+            get
+            {
+                if (HydrantPoint != null) return true;
+                foreach (FireTruck q in Roster)
+                    if (q.SupplyLadder == this && (q.Water > 0f || q.HydrantPoint != null)) return true;
+                return false;
+            }
         }
 
         /// <summary>
-        /// 물 대주기(2026-12-21 · 사람 결정) — 사다리를 편 채 쏠 때, 대주기 거리(30m) 안에 정차했고(움직임 0) 자기 불에 안 쏘고(작업 중 아님) 물이 있는
-        /// 일반 소방차 중 물이 가장 많은 차의 물을 분사량만큼 쓴다(같으면 목록 앞 차). 그 차 물이 다하면 같은 틱에 다음 차로 · 아무도 없을 때만 자기 물.
+        /// 물 대주기 — 사다리를 편 채 쏠 때, 맡은 차 중 30m 안에 정차한 차들이 필요한 물을 똑같이 나눠 낸다(한 대가 모자라면 남은 차가 채운다).
+        /// 모자란 몫만 자기 탱크에서.
         /// </summary>
         protected override float DrawSprayWater(float wanted)
         {
             float got = 0f;
+            previous.Clear();
+            previous.AddRange(connected);
+            connected.Clear();
             if (Ladder == LadderState.Deployed)
             {
-                for (int guard = 0; guard < 16 && got < wanted - 1e-5f; guard++)
+                foreach (FireTruck q in Roster)
+                    if (CanSupply(q)) connected.Add(q);
+                pool.Clear();
+                pool.AddRange(connected);
+                while (pool.Count > 0 && got < wanted - 1e-5f)
                 {
-                    FireTruck s = PickSupplier();
-                    if (s == null) break;
-                    float given = s.GiveWater(wanted - got);
-                    if (s.Water <= 0f) s.RememberReturnFire(DeployedOn);   // 대주다 비운 차는 이 불로 돌아온다
-                    got += given;
-                    SuppliedLitres += given;
-                    if (given <= 0f) break;
+                    float share = (wanted - got) / pool.Count, before = got;
+                    for (int i = pool.Count - 1; i >= 0; i--)
+                    {
+                        FireTruck q = pool[i];
+                        float given = q.GiveWater(share);
+                        got += given;
+                        SuppliedLitres += given;
+                        if (q.Water > 0f) continue;
+                        if (q.HydrantPoint == null) q.RememberReturnFire(DeployedOn);   // 대주다 비운 차는 이 불로 돌아온다
+                        pool.RemoveAt(i);
+                    }
+                    if (got <= before + 1e-6f) break;
                 }
             }
-            else ReleaseSupplier();
+            foreach (FireTruck q in previous)
+                if (!connected.Contains(q) && q.SupplyingTo == this) q.SupplyingTo = null;
+            foreach (FireTruck q in connected)
+            {
+                q.SupplyingTo = this;
+                if (everConnected && !previous.Contains(q)) SupplySwitches++;
+            }
+            everConnected |= connected.Count > 0;
             if (got < wanted - 1e-5f)
             {
                 float own = base.DrawSprayWater(wanted - got);
                 OwnLitresUsed += own;
                 got += own;
             }
+            if (got <= 0f && wanted > 0f) DryTicks++;
             return got;
         }
 
-        private FireTruck PickSupplier()
-        {
-            // 지금 대주는 차가 아직 조건에 맞고 물이 있으면 그 차를 계속 쓴다 — 물이 0이 되거나 조건을 벗어나야 다음 차로(사람 결정 · 틱마다 물 많은 차로 갈아타지 않는다).
-            FireTruck best = Supplier != null && CanSupply(Supplier) ? Supplier : null;
-            if (best == null && Peers != null)
-                foreach (FireTruck q in Peers)
-                    if (CanSupply(q) && (best == null || q.Water > best.Water)) best = q;
-            if (best != Supplier)
-            {
-                if (Supplier != null && best != null) SupplySwitches++;
-                if (Supplier != null && Supplier.SupplyingTo == this) Supplier.SupplyingTo = null;
-                Supplier = best;
-                if (best != null) best.SupplyingTo = this;
-            }
-            return best;
-        }
-
-        /// <summary>대줄 수 있는 차 — 일반 소방차 · 정차(움직임 0 · 출동 · 복귀 · 충전 · 이탈 아님) · 자기 불에 안 쏨 · 물 있음 · 사다리차와 대주기 거리 안.</summary>
+        /// <summary>이어질 수 있는 차 — 대주기를 맡았고 · 물이 있고 · 멈춰 섰고 · 사다리차와 대주기 거리 안.</summary>
         private bool CanSupply(FireTruck q) =>
-            q != this && q is not LadderTruck && !q.Lost && !q.IsTraining && !q.IsStored && q.Water > 0f &&
-            q.Velocity.sqrMagnitude <= 1e-8f &&
-            q.Activity is not (TruckActivity.Suppressing or TruckActivity.Slowing or TruckActivity.Moving or TruckActivity.Returning or TruckActivity.Refilling or TruckActivity.Evacuating) &&
+            q.SupplyLadder == this && !q.Lost && (q.Water > 0f || q.HydrantPoint != null) && q.Velocity.sqrMagnitude <= 1e-8f &&
+            q.Activity is not (TruckActivity.Suppressing or TruckActivity.Moving or TruckActivity.Slowing) &&
             Vector2.Distance(q.Position, Position) <= supplyRangeCells + 1e-4f;
 
-        private void ReleaseSupplier()
-        {
-            if (Supplier == null) return;
-            if (Supplier.SupplyingTo == this) Supplier.SupplyingTo = null;
-            Supplier = null;
-        }
+        /// <summary>이 차가 지금 이 사다리차에 이어져 있나.</summary>
+        internal bool IsConnected(FireTruck q) => connected.Contains(q);
 
+        private void Disconnect()
+        {
+            foreach (FireTruck q in connected)
+                if (q.SupplyingTo == this) q.SupplyingTo = null;
+            connected.Clear();
+        }
 
         /// <summary>
         /// 모드별 행동 전 — 접는 중이면 끝날 때까지 선다. 펴는 중 · 편 상태인데 계속 그 건물에서 일할 수 없으면(사람 명령 · 불 꺼짐 · 물 없음 ·
@@ -147,8 +182,8 @@ namespace Bushfire.Units
         {
             if (Ladder == LadderState.Stowing) { AdvanceStow(dt, config); return true; }
             if (Ladder == LadderState.Stowed) return false;
-            bool keep = InAutoStance && DeployedOn is { IsBurning: true } && Water > 0f &&
-                        ReachesFireHeight(DeployedOn, config) && grid.ReachesBuilding(Position, DeployedOn, grid.SprayRangeCells(config)) &&
+            bool keep = InAutoStance && DeployedOn is { IsBurning: true } && (Water > 0f || HasWaterSupply) &&
+                        grid.ReachesBuilding(Position, DeployedOn, grid.SprayRangeCells(config)) &&
                         (FocusBuilding == null || FocusBuilding == DeployedOn || !FocusBuilding.IsBurning);
             if (keep) return false;
             Ladder = LadderState.Stowing;

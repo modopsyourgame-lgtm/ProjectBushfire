@@ -364,9 +364,9 @@ namespace Bushfire.Render
         /// </summary>
         public static bool IsBig(Building building, CityLayout city)
         {
-            if (city == null || city.GeneratorVersion < 5 || building.Id >= city.Buildings.Count || building.Slot != 0) return false;
+            if (city == null || building.Id >= city.Buildings.Count || building.Slot != 0) return false;
             BuildingPlan plan = city.Buildings[building.Id];
-            if (plan.Origin == BuildingOrigin.Filled || plan.Outline == null) return false;
+            if (!BuildingTypes.IsOutlineBuilding(plan, city)) return false;
             if (plan.Type == BuildingType.ParkingTower) return true;   // 주차 타워는 한 칸이어도 외곽선 돌출(층 · 옥상 주차)
             if (building.IsMultiPart) return true;
             return building.Footprint.width * building.Footprint.height > 1;

@@ -172,7 +172,7 @@ namespace Bushfire.EditorTools
             bool ok = true;
             float cell = config.CellSizeMeters;
             float dt = config.TickInterval;
-            int allPicked = 0, allStopped = 0, allSprayed = 0, allOut = 0;
+            int allPicked = 0, allStopped = 0, allSprayed = 0, allOut = 0, allHigh = 0, allHighOut = 0;
             float allMax = 0f, allSum = 0f;
             foreach (int seed in new[] { 101, 202, 303 })
             {
@@ -195,6 +195,7 @@ namespace Bushfire.EditorTools
                 foreach (Building b in picked)
                 {
                     fires.IgniteForTest(b);
+                    int trips = units.Trucks[0].HydrantTrips;
                     fires.SetIntensityForTest(b, 30f);
                     FireTruck truck = units.Trucks[0];
                     units.SelectOnly(truck);
@@ -218,7 +219,9 @@ namespace Bushfire.EditorTools
                     if (started) { sprayed++; sum += startMeters; max = Mathf.Max(max, startMeters); }
                     bool out_ = done && b.State != BuildingState.Collapsed;
                     if (out_) extinguished++;
-                    lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}");
+                    // 고층(2026-12-23)은 소방차 1대(소방력 1)로 못 끄는 것이 규칙 — 끄기 기준에서 빼고 따로 센다(고층 끄기는 highrise_power)
+                    if (b.HighRise) { allHigh++; if (out_) allHighOut++; }
+                    lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}{(b.HighRise ? $" 고층 {b.HeightMeters:F0}m" : "")}{(truck.HydrantTrips > trips ? $" 소화전 {truck.HydrantTrips - trips}회" : "")}");
                     if (b.IsBurning) fires.SetIntensityForTest(b, 0f);
                 }
                 report.AppendLine($"    시드 {seed}: {label} {picked.Count}채 — 정차 {stopped} · 분사 {sprayed} · 진화 {extinguished} · 분사 시작 거리 평균 {(sprayed > 0 ? sum / sprayed : 0f):F1}m · 최대 {max:F1}m");
@@ -226,8 +229,8 @@ namespace Bushfire.EditorTools
                 allPicked += picked.Count; allStopped += stopped; allSprayed += sprayed; allOut += extinguished; allSum += sum; allMax = Mathf.Max(allMax, max);
             }
             float range = config.CitySprayRangeCells * cell;
-            ok &= Expect(report, allPicked == 30 && allOut == allPicked && allSprayed == allPicked,
-                $"{label} 불 3시드 × 10채 — 진화 성공 {allOut}/{allPicked} · 분사 {allSprayed}/{allPicked} · 정차 {allStopped}/{allPicked}");
+            ok &= Expect(report, allPicked == 30 && allOut - allHighOut == allPicked - allHigh && allSprayed == allPicked,
+                $"{label} 불 3시드 × 10채 — 고층 아닌 건물 진화 성공 {allOut - allHighOut}/{allPicked - allHigh}(고층 {allHigh}채 중 꺼진 것 {allHighOut} — 1대로는 못 끄는 규칙) · 분사 {allSprayed}/{allPicked} · 정차 {allStopped}/{allPicked}");
             ok &= Expect(report, allSprayed > 0 && allMax <= range + .5f,
                 $"{label} 분사 시작 거리 평균 {(allSprayed > 0 ? allSum / allSprayed : 0f):F1}m · 최대 {allMax:F1}m(사거리 {range:F0}m 안)");
             return ok;

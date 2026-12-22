@@ -68,7 +68,7 @@ namespace Bushfire.EditorTools
             float dt = config.TickInterval;
             float deployReal = config.LadderDeploySimSeconds / config.PlaybackRate, stowReal = config.LadderStowSimSeconds / config.PlaybackRate;
             report.AppendLine($"  설정: 펴기 {deployReal:F1}초 · 접기 {stowReal:F1}초(1배속 실시간 · 시뮬 {config.LadderDeploySimSeconds:F2} · {config.LadderStowSimSeconds:F2}초) · " +
-                              $"물 닿는 높이 일반 {config.TruckWaterReachHeightMeters:F0}m · 사다리차 {config.LadderWaterReachHeightMeters:F0}m · 사다리차 물 {config.LadderWaterCapacity:F0}L");
+                              $"고층 {config.HighRiseMinMeters:F0}m 이상 · 사다리차 소방력 {config.HighRiseLadderPower:0} · 사다리차 물 {config.LadderWaterCapacity:F0}L");
 
             // ── ① 상점 ───────────────────────────────────────────────
             {
@@ -163,7 +163,7 @@ namespace Bushfire.EditorTools
                 fires.SetIntensityForTest(high, 0f);
             }
 
-            // ── ④ 높은 불 — 일반 소방차만 있는 장면(사다리차가 대신 끄지 않게). 그 건물에 뿌린 틱만 센다(옆으로 번진 1층 불은 끈다). ──
+            // ── ④ 고층 불 — 일반 소방차도 쏜다(2026-12-23). 1대 = 소방력 1 → 절반 속도로 커진다. 사다리차 없는 장면. ──
             foreach (int seed in new[] { 101, 202, 303 })
             {
                 using GameSession session = NewLadderSession(config, catalog, seed, 1, 0);
@@ -171,38 +171,33 @@ namespace Bushfire.EditorTools
                 BuildingFires fires = session.Buildings;
                 UnitManager units = session.Units;
                 FireTruck pumper = units.Trucks[0];
-                Building third = NearBuildings(fires, units.Station.Cell, seed, 3)[2];
-                fires.IgniteForTest(third, 8);
+                Building third = NearBuildings(fires, units.Station.Cell, seed, 3, x => x.HighRise)[2];
+                fires.IgniteForTest(third, Mathf.Min(8, third.Floors(config)));
                 fires.SetIntensityForTest(third, 30f);
                 units.SelectOnly(pumper);
                 units.CommandAt(grid, third.Footprint.position, useRoads: true);
-                int highSprays = 0, otherSprays = 0;
-                bool tooHighSeen = false;
+                int sprays = 0;
+                float change = 0f, powerSum = 0f;
+                int powerTicks = 0;
                 for (int i = 0; i < 3000; i++)
                 {
                     int before = pumper.BuildingSprayTicks;
-                    fires.SetIntensityForTest(third, 30f);   // 세기를 붙잡아 둔다 — 오래 타 무너지면 4층 검사를 못 한다
+                    float at = third.Intensity;
                     session.Advance(dt);
                     int d = pumper.BuildingSprayTicks - before;
-                    if (pumper.LastSprayBuildingId == third.Id) highSprays += d; else otherSprays += d;
-                    tooHighSeen |= pumper.WaterTooHigh;
+                    if (pumper.LastSprayBuildingId == third.Id && d > 0)
+                    {
+                        sprays += d;
+                        change += third.Intensity - at;
+                        powerSum += third.FirePower;
+                        powerTicks++;
+                    }
+                    fires.SetIntensityForTest(third, 30f);   // 세기를 붙잡아 둔다 — 오래 타 무너지지 않게
                 }
-                float afterHigh = third.Intensity;
-                fires.SetIntensityForTest(third, 0f);
-                fires.IgniteForTest(third, 4);
-                fires.SetIntensityForTest(third, 30f);
-                units.SelectOnly(pumper);
-                units.CommandAt(grid, third.Footprint.position, useRoads: true);
-                int lowSprays = 0;
-                for (int i = 0; i < 6000 && lowSprays == 0; i++)
-                {
-                    int before = pumper.BuildingSprayTicks;
-                    session.Advance(dt);
-                    if (pumper.LastSprayBuildingId == third.Id) lowSprays += pumper.BuildingSprayTicks - before;
-                }
-                ok &= Expect(report, highSprays == 0 && tooHighSeen && third.State != BuildingState.Collapsed && lowSprays > 0,
-                    $"시드 {seed} ④ 일반 소방차 — 8층 불({config.FireHeightOfFloor(8):F1}m)에 분사 {highSprays}틱 · 「물이 안 닿음」 {tooHighSeen} · 끝 세기 {afterHigh:F1}(30으로 붙잡음) · " +
-                    $"(번진 다른 건물 분사 {otherSprays}틱) | 4층 불({config.FireHeightOfFloor(4):F1}m) 분사 {(lowSprays > 0 ? "함" : "안 함")}");
+                float perMinute = powerTicks > 0 ? change / (powerTicks * dt * config.FireTimeScale / 60f) : 0f;
+                float expect = config.HighRiseIntensityChangePerGameMinute(1f);
+                ok &= Expect(report, sprays > 0 && Mathf.Abs(perMinute - expect) < .05f && Mathf.Approximately(powerSum / Mathf.Max(1, powerTicks), 1f),
+                    $"시드 {seed} ④ 일반 소방차 1대 — 고층 #{third.Id}({third.HeightMeters:F0}m · {third.FireFloor}층) 분사 {sprays}틱 · 소방력 {powerSum / Mathf.Max(1, powerTicks):0.##} · 세기 {perMinute:+0.00;-0.00}/게임분(기대 {expect:+0.00;-0.00})");
                 fires.SetIntensityForTest(third, 0f);
             }
             report.AppendLine($"  ② 평균 멈춤→첫 분사 {(firstSprayCount > 0 ? firstSpraySum / firstSprayCount : 0f):F1}초 ({firstSprayCount}/3시드)");

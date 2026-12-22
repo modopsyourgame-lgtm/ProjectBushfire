@@ -90,15 +90,29 @@ namespace Bushfire
                 DrawFlat(back, HudBuildingFireBarBack);
                 float fill = Mathf.Clamp01(building.Intensity / 100f) * width;
                 if (fill >= .5f) DrawFlat(new Rect(back.x + 1f, back.y + 1f, Mathf.Max(1f, fill), height), HudBuildingFireBarFill);
-                bool highFloor = building.FireFloor > 1;   // 높은 층 불(초고층) — 몇 층인지 같이(2026-12-20)
-                var label = new Rect(back.xMax + 4f, back.center.y - 10f, highFloor ? 124f : 84f, 20f);
+                // 고층 불(2026-12-23) — 층 · 세기 · 소방력. 글자색 = 소방력 1 이하 빨강 · 2 노랑 · 3 이상 초록.
+                string text = BuildingFireBarText(building);
+                bool highFloor = building.FireFloor > 1;
+                var label = new Rect(back.xMax + 4f, back.center.y - 10f, building.HighRise ? 222f : highFloor ? 124f : 84f, 20f);
                 HudBackground(label);
-                HudLabel(HudInset(label, 1f), highFloor ? $"{building.FireFloor}층 · 불 세기 {building.Intensity:F0}" : $"불 세기 {building.Intensity:F0}");
+                Color content = GUI.contentColor;
+                if (building.HighRise) GUI.contentColor = FirePowerColor(building.FirePower);
+                HudLabel(HudInset(label, 1f), text);
+                GUI.contentColor = content;
                 DrawnBuildingFireBars++;
                 narrowest = Mathf.Min(narrowest, width);
             }
             if (DrawnBuildingFireBars > 0) NarrowestBuildingFireBar = narrowest;
         }
+
+        /// <summary>세기 막대 글자 — 고층은 「7층 · 불 세기 60 · 소방력 2/3」(2026-12-23), 그 밖은 옛 글자.</summary>
+        internal static string BuildingFireBarText(Building building) => building.HighRise
+            ? $"{building.FireFloor}층 · 불 세기 {building.Intensity:F0} · 소방력 {building.FirePower:0.#}/{SimConfig.HighRiseShrinkPower:0}"
+            : building.FireFloor > 1 ? $"{building.FireFloor}층 · 불 세기 {building.Intensity:F0}" : $"불 세기 {building.Intensity:F0}";
+
+        /// <summary>고층 불 글자색 — 소방력 1 이하 빨강(커짐) · 2 노랑(그대로) · 3 이상 초록(줄어듦).</summary>
+        internal static Color FirePowerColor(float power) =>
+            power < 1.5f ? UiRed : power < SimConfig.HighRiseShrinkPower - .5f ? UiYellow : UiGreen;
 
         /// <summary>빨간 불 아이콘(가장 단순한 모양 — 물방울을 뒤집은 불꽃). 흰색으로 만들어 그릴 때 빨강을 입힌다.</summary>
         private Texture2D BuildingFireIcon()
@@ -191,13 +205,13 @@ namespace Bushfire
                 foreach (int id in incident.Buildings)
                     if (fires.All[id].IsBurning) strongest = Mathf.Max(strongest, fires.All[id].Intensity);
                 Building origin = fires.All[incident.Origin];
-                bool superTall = origin.Height == BuildingHeight.SuperTall;   // 초고층 불(사다리차를 산 뒤부터 · 2026-12-20)
+                bool highRise = origin.HighRise;   // 고층 불(사다리차를 산 뒤부터 · 2026-12-23)
                 alerts.Add(new UiAlert
                 {
                     Kind = UiAlertKind.BuildingFire, Strip = UiRed, Cell = incident.OriginCell, BuildingIncident = incident.Id,
-                    Title = superTall ? "초고층 화재 · 사다리차 필요" : $"건물 화재 · {incident.AreaName}",
-                    Description = superTall ? $"{incident.AreaName} · {origin.FireFloor}층 · 세기 {strongest:F0} · 누르면 그 자리로 이동"
-                                            : $"세기 {strongest:F0} · 누르면 그 자리로 이동",
+                    Title = highRise ? "고층 화재 · 소방차 3대 또는 사다리차 1대" : $"건물 화재 · {incident.AreaName}",
+                    Description = highRise ? $"{incident.AreaName} · {origin.FireFloor}층 · 세기 {strongest:F0} · 누르면 그 자리로 이동"
+                                           : $"세기 {strongest:F0} · 누르면 그 자리로 이동",
                 });
             }
         }

@@ -11,7 +11,7 @@ namespace Bushfire.EditorTools
     /// <summary>
     /// 돌아갈 불(2026-12-22 · 사람 결정 · 브랜치 claude/ladder-truck). 물이 0이 되어 기지로 간 차는 맡던 불을 기억하고, 가득 채우면 다시 간다.
     ///   ⑬-1 낮은 건물 불(사다리차 없음) — 기지(300m 넘게 먼 불)에서 채우고 돌아와 끈다.
-    ///   ⑬-2 불이 먼저 꺼짐 → 안 돌아간다. ⑬-3 사람이 다른 명령 → 안 돌아간다. ⑬-4 할 일이 없음(물이 안 닿고 사다리차 없음) → 안 돌아간다.
+    ///   ⑬-2 불이 먼저 꺼짐 → 안 돌아간다. ⑬-3 사람이 다른 명령 → 안 돌아간다. ⑬-4 사다리차가 없어도 고층 불로 돌아간다(2026-12-23).
     ///   ⑬-5 가는 도중 불이 꺼짐 → 기존 규칙(다음 불 150m, 없으면 기지).
     ///   ⑬-6 저장 · 불러오기 — 기억이 왕복하고 불러온 뒤 다시 출발한다. 형식 10(기억 없는 옛 저장)도 열린다.
     /// </summary>
@@ -47,6 +47,7 @@ namespace Bushfire.EditorTools
             bool ok = true;
             float dt = config.TickInterval;
             SimConfig quiet = QuietCityConfig(config);
+            TurnHydrantsOff(quiet);   // 이 검사는 기지 흐름을 잰다(소화전 흐름은 Probe Hydrant Water)
             try
             {
                 foreach (int seed in new[] { 101, 202, 303 })
@@ -105,7 +106,7 @@ namespace Bushfire.EditorTools
                             $"시드 {seed} {mode} — 다시 분사 {t.BuildingSprayTicks - spray}틱 · 기지에 있음 {AtBase(s, t)} · 물 {t.Water:F0}L · 기억 {t.ReturnBuildingId}" + (mode.StartsWith("⑬-5") ? $" · 출발했었음 {ok1}" : ""));
                     }
 
-                    // ⑬-4 할 일 없음 — 높은 불(7층)에 대주던 차가 비었는데 사다리차가 딴 데로 갔다
+                    // ⑬-4 사다리차 없음 — 높은 불(7층)에 대주던 차가 비었는데 사다리차가 딴 데로 갔다 → 일반 소방차도 돌아간다(2026-12-23 높이 제한 없음)
                     {
                         using GameSession s = NewLadderSession(quiet, catalog, seed, 1, 1, stationStorage: true);
                         FireTruck a = s.Units.Trucks[0];
@@ -137,8 +138,8 @@ namespace Bushfire.EditorTools
                             s.Advance(dt);
                             wentBack |= a.SupportBuilding == tower || a.BuildingJob == tower;   // 번진 다른 불을 맡는 것은 기존 규칙이라 상관없다
                         }
-                        ok &= Expect(report, remembered && a.ReturnBuildingId < 0 && !wentBack,
-                            $"시드 {seed} ⑬-4 할 일 없음(7층 · 사다리차 없음) — 비운 뒤 기억 {remembered} · 다시 그 불로 감 {wentBack} · 기억 {a.ReturnBuildingId} · 사다리차 {Vector2.Distance(ladder.Position, tower.Center) * 20f:F0}m");
+                        ok &= Expect(report, remembered && a.ReturnBuildingId < 0 && wentBack,
+                            $"시드 {seed} ⑬-4 사다리차 없음(7층) — 비운 뒤 기억 {remembered} · 다시 그 불로 감 {wentBack} · 기억 {a.ReturnBuildingId} · 사다리차 {Vector2.Distance(ladder.Position, tower.Center) * 20f:F0}m");
                     }
 
                     // ⑬-6 저장 · 불러오기

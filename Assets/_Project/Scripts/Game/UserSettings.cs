@@ -56,6 +56,8 @@ namespace Bushfire.Game
         public int graphicsQuality = GraphicsQualityDefault;
         public const int GraphicsQualityDefault = 1;
         public bool disableTips;
+        /// <summary>테스트 모드(2026-12-23) — 건물을 왼쪽 더블클릭하면 불이 난다. 새 게임은 끈다(실행기는 켠다).</summary>
+        public bool testMode;
         public int seenTipMask;
 
         /// <summary>창 모드의 크기. 전환할 때만 읽는다.</summary>

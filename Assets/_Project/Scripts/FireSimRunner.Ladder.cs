@@ -261,8 +261,9 @@ namespace Bushfire
             yield return CaptureM3Frame("ladder-7-supply-2", check);
             paused = false;
 
-            // ⑧ 돌아갈 불(2026-12-22) — 대주던 차의 물을 1,000L로 줄여 비우고, 기지에서 채워 같은 불로 돌아와 다시 대주는지.
-            int tripsBefore = supplier.EmptyReturnTrips;
+            // ⑧ 돌아갈 불(2026-12-22) — 대주던 차의 물을 1,000L로 줄여 비우고, 채워서 같은 불로 돌아와 다시 대주는지.
+            // 2026-12-23부터 빈 차는 기지보다 가까운 소화전이 있으면 그리로 간다 — 기지행 · 소화전행 둘 다 「비어서 떠남」이다.
+            int tripsBefore = supplier.EmptyReturnTrips + supplier.HydrantTrips;
             supplier.SetStateForTest(1000f, supplier.Activity);
             timeScaleIndex = 3;
             bool left = false, back = false;
@@ -270,13 +271,13 @@ namespace Bushfire
             while (Time.realtimeSinceStartup < limit && !back)
             {
                 if (ladder.Supplier == null) ladder.RefillForTest();   // 사다리차가 비어 같이 떠나지 않게(이 검사는 대주는 차만 본다)
-                left |= supplier.EmptyReturnTrips > tripsBefore;
+                left |= supplier.EmptyReturnTrips + supplier.HydrantTrips > tripsBefore;
                 back = left && supplier.IsSupplyingWater;
                 yield return null;
             }
             timeScaleIndex = 0;
             check(left && back && supplier.ReturnBuildingId < 0,
-                $"⑧ 대주던 차 — 비어서 기지로 {left} · 채우고 돌아와 다시 대줌 {back} · 상태 「{TruckStatus(supplier).text}」 · 물 {supplier.Water:F0}L · 기억 {supplier.ReturnBuildingId}");
+                $"⑧ 대주던 차 — 비어서 채우러 {left}(소화전 {supplier.HydrantTrips}회) · 채우고 돌아와 다시 대줌 {back} · 상태 「{TruckStatus(supplier).text}」 · 물 {supplier.Water:F0}L · 기억 {supplier.ReturnBuildingId}");
             yield return AimHose(6f, 0f);
             paused = true;
             yield return CaptureM3Frame("ladder-8-returned", check);

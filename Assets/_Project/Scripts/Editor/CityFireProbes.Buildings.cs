@@ -112,19 +112,19 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, downTrials > 0 && upTrials > 0 && downRate > upRate * 1.5f,
                 $"바람 아래쪽 이웃 번짐 {down}/{downTrials}({downRate:P0}) > 위쪽 {up}/{upTrials}({upRate:P0})");
 
-            // 초고층 — 무작위 · 번짐 · 산불로 안 붙는다(3년치 무작위 발화를 소방차 없이 돌린다).
+            // 고층(24m 이상) — 사다리차가 없으면(HighRiseFiresEnabled 끔) 무작위 · 번짐 · 산불로 안 붙는다(3년치 무작위 발화를 소방차 없이 돌린다).
             BuildingFires year = BuildingFires.Create(grid, config, hq, 99);
-            Building tall = year.All.First(b => b.Height == BuildingHeight.SuperTall);
+            Building tall = year.All.First(b => b.HighRise);
             int tallCell = tall.Footprint.yMin * grid.Width + tall.Footprint.xMin;
-            bool tallRefused = !year.IgniteForTest(tall) && year.IgniteFromWildfire(tallCell) && tall.State == BuildingState.Intact;
+            bool tallRefused = year.IgniteFromWildfire(tallCell) && tall.State == BuildingState.Intact;
             int tallBurned = 0;
             for (int i = 0, n = TicksForMinutes(config, 3f * 2320f); i < n; i++)
             {
                 year.Tick(tick, 1 + i / TicksForMinutes(config, 2320f), wind);
-                if (i % 50 == 0) tallBurned += year.All.Count(b => b.Height == BuildingHeight.SuperTall && b.State != BuildingState.Intact);
+                if (i % 50 == 0) tallBurned += year.All.Count(b => b.HighRise && b.State != BuildingState.Intact);
             }
             ok &= Expect(report, tallRefused && tallBurned == 0 && year.RandomIgnitions > 0,
-                $"초고층 0채 발화 (3년 · 무작위 {year.RandomIgnitions} · 번짐 {year.SpreadIgnitions} · 무너짐 {year.TotalCollapsed})");
+                $"사다리차 없음 — 고층 {year.All.Count(b => b.HighRise)}채 중 0채 발화 (3년 · 무작위 {year.RandomIgnitions} · 번짐 {year.SpreadIgnitions} · 무너짐 {year.TotalCollapsed})");
 
             // 무작위 발화 상한 — 아무도 안 꺼도(번짐을 끈 사본) 동시에 타는 건물이 상한(8채)를 넘지 않고 상한 가까이 찬다.
             SimConfig noSpread = UnityEngine.Object.Instantiate(config);
@@ -181,8 +181,8 @@ namespace Bushfire.EditorTools
                 session.Grid.Quiet = true;
                 BuildingFires fires = session.Buildings;
                 Vector2Int hq = session.Units.Station.Cell;
-                Building b = FarBuilding(fires, hq, 45f, x => x.Height == height && x.Neighbours.Length == 0) ??
-                             FarBuilding(fires, hq, 45f, x => x.Height == height);
+                Building b = FarBuilding(fires, hq, 45f, x => x.Height == height && !x.HighRise && x.Neighbours.Length == 0) ??
+                             FarBuilding(fires, hq, 45f, x => x.Height == height && !x.HighRise);
                 fires.IgniteForTest(b);
                 fires.SetIntensityForTest(b, 60f);
                 // 이웃 번짐을 막아 이 건물만 본다 — 이웃이 있으면 그 이웃도 탄다(세기에는 영향 없다).
@@ -218,9 +218,9 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, Mathf.Abs(trainedDrop - expectTrained) < 1.2f,
                 $"훈련 「불 끄는 속도」 ×1.5 — 세기 −{trainedDrop:F1} (기대 −{expectTrained:F1})");
             float highDrop = Drop(BuildingHeight.High, 1f, true, out _);
-            float expectHigh = config.TruckBuildingSuppressionPerGameMinute * 4f * config.HighRiseSuppressionFactor - growth4;
+            float expectHigh = config.TruckBuildingSuppressionPerGameMinute * 4f * config.MidRiseSuppressionFactor - growth4;
             ok &= Expect(report, Mathf.Abs(highDrop - expectHigh) < 1f,
-                $"고층 효과 절반 — 세기 −{highDrop:F1} (기대 −{expectHigh:F1})");
+                $"24m 미만 높이 등급 High(주상복합 4층) 효과 절반 — 세기 −{highDrop:F1} (기대 −{expectHigh:F1})");
             float noneDrop = Drop(BuildingHeight.Low, 1f, false, out int noneTicks);
             ok &= Expect(report, noneTicks == 0 && Mathf.Abs(noneDrop + growth4) < .6f, $"대조군 — 소방차 없이 세기 +{-noneDrop:F1}(커짐만)");
 
@@ -243,7 +243,7 @@ namespace Bushfire.EditorTools
                 session.Grid.Quiet = true;
                 BuildingFires fires = session.Buildings;
                 Vector2Int hq = session.Units.Station.Cell;
-                Building b = FarBuilding(fires, hq, 0f, x => x.Footprint.width == 2 && x.Height == BuildingHeight.High);
+                Building b = FarBuilding(fires, hq, 0f, x => x.Footprint.width == 2 && !x.HighRise);
                 fires.IgniteForTest(b);
                 fires.SetIntensityForTest(b, 80f);
                 int hits = session.Grid.DropWater(b.Center, config.AerialDropRadiusCells, 3000f);
@@ -255,6 +255,12 @@ namespace Bushfire.EditorTools
                 ok &= Expect(report, hits >= 1 && Mathf.Abs(80f - afterHeli - config.AerialBuildingDropReduction) < .01f &&
                     Mathf.Abs(afterHeli - afterLine - config.AerialBuildingDropReduction) < .01f,
                     $"헬기 투하 한 번 −{80f - afterHeli:F0}(맞은 수 {hits}) · 선 투하 {b.Footprint.width * b.Footprint.height}칸 지나 −{afterHeli - afterLine:F0}(한 번)");
+                Building tall = FarBuilding(fires, hq, 0f, x => x.HighRise);
+                fires.IgniteForTest(tall);
+                fires.SetIntensityForTest(tall, 80f);
+                int tallHits = session.Grid.DropWater(tall.Center, config.AerialDropRadiusCells, 3000f);
+                ok &= Expect(report, tall.HighRise && Mathf.Approximately(tall.Intensity, 80f),
+                    $"고층 건물 #{tall.Id}({tall.HeightMeters:F0}m) — 헬기 투하 효과 없음 (세기 {tall.Intensity:F0} · 주변 건물 맞은 수 {tallHits})");
             }
             return ok;
         }
@@ -279,6 +285,11 @@ namespace Bushfire.EditorTools
                 truck.DrainForTest();
                 session.Units.SelectOnly(truck);
                 string message = session.Units.CommandAt(session.Grid, point.Cell, useRoads: true);
+                if (point.IsHydrant)
+                {
+                    for (int i = 0; i < 300 && truck.HydrantPoint != point; i++) session.Advance(config.TickInterval, publishReceipt: () => { });
+                    truck.DrainForTest();
+                }
                 float before = truck.Water;
                 int n = 5;
                 for (int i = 0; i < n; i++) session.Advance(config.TickInterval, publishReceipt: () => { });
@@ -287,9 +298,9 @@ namespace Bushfire.EditorTools
             WaterPoint hydrant = points.First(p => p.IsHydrant);
             WaterPoint plain = points.First(p => !p.IsHydrant);
             float hydrantRate = RateAt(hydrant), plainRate = RateAt(plain);
-            ok &= Expect(report, Mathf.Abs(hydrantRate - config.WaterPointRefillPerSecond * config.HydrantRefillMultiplier) < 1f &&
+            ok &= Expect(report, Mathf.Abs(hydrantRate - config.HydrantRefillPerSecond) < 1f &&
                 Mathf.Abs(plainRate - config.WaterPointRefillPerSecond) < 1f,
-                $"소화전 {hydrantRate:F0}L/초 = 급수 지점 {plainRate:F0}L/초 × {config.HydrantRefillMultiplier:G}");
+                $"소화전 {hydrantRate:F0}L/초(설정 {config.HydrantRefillPerSecond:F0}) · 급수 지점 {plainRate:F0}L/초(그대로)");
 
             // 숲 지도(대조군)에는 소화전이 없다.
             using var forest = new GameSession(config, catalog, 55);

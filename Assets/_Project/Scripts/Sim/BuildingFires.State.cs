@@ -38,6 +38,9 @@ namespace Bushfire.Sim
         /// <summary>직전 무작위 발화 시각들(게임분 · 오래된 것부터 · 최대 분당 상한 건수). 옛 저장은 비어 있다. 2026-12-17.</summary>
         public float[] recentIgnitionMinutes = Array.Empty<float>();
 
+        /// <summary>마지막 고층 불 시각(게임분 · −1 = 사다리차 없음 · 옛 저장). 2026-12-23 · 형식 12.</summary>
+        public float lastHighRiseMinutes = -1f;
+
         public int totalIgnited;
         public int totalExtinguished;
         public int totalCollapsed;
@@ -67,6 +70,9 @@ namespace Bushfire.Sim
 
         /// <summary>불 난 층(1~). 0 = 옛 저장(형식 9 이하) — 1층으로 읽는다. 2026-12-20 사다리차.</summary>
         public int fireFloor;
+
+        /// <summary>테스트 모드로 낸 불(2026-12-23 · 형식 12).</summary>
+        public bool testFire;
     }
 
     [Serializable]
@@ -102,6 +108,7 @@ namespace Bushfire.Sim
                 nextRandomDueMinutes = nextRandomDueMinutes,
                 recentBlocks = recentBlocks.ToArray(),
                 recentIgnitionMinutes = recentIgnitionMinutes.ToArray(),
+                lastHighRiseMinutes = lastHighRiseMinutes,
                 totalIgnited = TotalIgnited,
                 totalExtinguished = TotalExtinguished,
                 totalCollapsed = TotalCollapsed,
@@ -117,6 +124,7 @@ namespace Bushfire.Sim
                 {
                     id = b.Id, state = (int)b.State, intensity = b.Intensity, minutesAtFull = b.MinutesAtFull, incident = b.Incident,
                     fireFloor = b.IsBurning ? b.FireFloor : 0,
+                    testFire = b.IsBurning && b.TestFire,
                 });
             }
             var ids = new List<int>(active.Keys);
@@ -207,8 +215,10 @@ namespace Bushfire.Sim
                 b.MinutesAtFull = 0f;
                 b.Incident = -1;
                 b.FireFloor = 1;
+                b.FirePower = b.PendingFirePower = 0f;
                 b.LastLineDropSimTime = float.NegativeInfinity;
                 b.RandomOrigin = false;
+                b.TestFire = false;
             }
             burning.Clear();
             active.Clear();
@@ -223,6 +233,7 @@ namespace Bushfire.Sim
             if (state.recentBlocks != null) recentBlocks.AddRange(state.recentBlocks);
             recentIgnitionMinutes.Clear();
             if (state.recentIgnitionMinutes != null) recentIgnitionMinutes.AddRange(state.recentIgnitionMinutes);
+            lastHighRiseMinutes = state.lastHighRiseMinutes;
             TotalIgnited = state.totalIgnited;
             TotalExtinguished = state.totalExtinguished;
             TotalCollapsed = state.totalCollapsed;
@@ -255,7 +266,8 @@ namespace Bushfire.Sim
                 b.MinutesAtFull = record.minutesAtFull;
                 b.Incident = record.incident;
                 b.FireFloor = b.IsBurning ? Mathf.Max(1, record.fireFloor) : 1;
-                b.RandomOrigin = b.IsBurning && active.TryGetValue(b.Incident, out BuildingIncident owner) && !owner.FromWildfire && owner.Origin == b.Id;
+                b.TestFire = b.IsBurning && record.testFire;
+                b.RandomOrigin = !b.TestFire && b.IsBurning && active.TryGetValue(b.Incident, out BuildingIncident owner) && !owner.FromWildfire && owner.Origin == b.Id;
                 if (b.IsBurning) InsertSorted(burning, b.Id);
             }
         }

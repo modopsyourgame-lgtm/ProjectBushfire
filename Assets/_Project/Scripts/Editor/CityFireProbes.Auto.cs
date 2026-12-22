@@ -232,6 +232,7 @@ namespace Bushfire.EditorTools
         {
             var (baseConfig, catalog) = Assets();
             SimConfig config = CloneWithTruckCount(baseConfig, 1);
+            TurnHydrantsOff(config);   // 기지 복귀 · 충전을 재는 검사
             bool ok = true;
             try
             {

@@ -1018,6 +1018,12 @@ namespace Bushfire.Sim
 
         [Tooltip("하천 생성 여부.")]
         [SerializeField] private bool generateRiver = true;
+        [Tooltip("강물 — 화면 한 픽셀이 덮는 거리(m)가 이 값을 넘으면 잔물결 · 거품 잡음 · 반짝임을 누그러뜨린다(멀리서 잔잔한 파란 물 · 2026-12-23). 임시.")]
+        [SerializeField] private float riverCalmStartMetersPerPixel = .12f;
+        [Tooltip("이 거리(m/픽셀)에서 완전히 잔잔해진다. 임시.")]
+        [SerializeField] private float riverCalmFullMetersPerPixel = .24f;
+        public float RiverCalmStartMetersPerPixel => Mathf.Max(0f, riverCalmStartMetersPerPixel);
+        public float RiverCalmFullMetersPerPixel => Mathf.Max(RiverCalmStartMetersPerPixel + .01f, riverCalmFullMetersPerPixel);
 
         [Tooltip("하천 폭(셀).")]
         [Min(1)]
