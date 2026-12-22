@@ -481,11 +481,12 @@ MonoBehaviour:
   ladderStowSeconds: 6
   ladderTruckLengthMeters: 11
   ladderPreferWallMeters: 10
-  superTallFireChance: 0.1
-  superTallFireMinFloor: 5
-  superTallFireMaxFloor: 10
+  highRiseFireChance: 0.1
+  highRiseFireMaxGapSeconds: 240
+  highRiseFireMinFloor: 5
+  highRiseFireMaxFloor: 10
   buildingFireFloorMeters: 3
-  superTallExtinguishMultiplier: 2
+  highRiseExtinguishMultiplier: 2
   ladderSupplyRangeMeters: 30
   highRiseMinMeters: 24
   highRiseLadderPower: 3

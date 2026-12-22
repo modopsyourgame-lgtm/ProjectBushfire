@@ -69,7 +69,7 @@ namespace Bushfire.Sim
 
         /// <summary>
         /// 지금 타는 불 자리의 층(1부터 · 2026-12-20 사다리차). 일반 건물 불은 1층(불 자리 높이 1.5m — 지금과 같다),
-        /// 고층 불은 5~10층(<see cref="SimConfig.SuperTallFireMinFloor"/> · 그 건물에 있는 층까지). 불이 붙을 때 정한다.
+        /// 고층 불은 5~10층(<see cref="SimConfig.HighRiseFireMinFloor"/> · 그 건물에 있는 층까지). 불이 붙을 때 정한다.
         /// </summary>
         public int FireFloor { get; internal set; } = 1;
 
@@ -115,8 +115,8 @@ namespace Bushfire.Sim
             return false;
         }
 
-        /// <summary>새로 불이 붙을 수 있나 — 멀쩡하고 초고층이 아니다(초고층은 1단계에서 불이 안 난다).</summary>
-        public bool CanIgnite => State == BuildingState.Intact && Height != BuildingHeight.SuperTall && !NoFire;
+        /// <summary>불이 붙을 수 있는 건물인가 — 멀쩡하고 주차 타워가 아니다. 고층은 사다리차를 가진 뒤에만 게임에서 붙는다(<see cref="BuildingFires.CanCatch"/>).</summary>
+        public bool CanIgnite => State == BuildingState.Intact && !NoFire;
 
         /// <summary>불이 안 나는 건물(주차 타워 · 생성기 v7 · 2026-12-19 사람 지시 「초고층과 같은 취급」) — 길찾기 · 정차 · 시야에서는 다른 건물처럼 장애물. 저장하지 않는다(지도에서 다시 구한다).</summary>
         public bool NoFire { get; }
@@ -218,7 +218,7 @@ namespace Bushfire.Sim
             get
             {
                 int count = 0;
-                foreach (int id in burning) if (buildings[id].RandomOrigin) count++;
+                foreach (int id in burning) if (buildings[id].RandomOrigin && !buildings[id].HighRise) count++;   // 고층 불은 상한과 별도 자리
                 return count;
             }
         }
@@ -564,7 +564,7 @@ namespace Bushfire.Sim
 
         private void WildfireIgnite(Building b)
         {
-            if (!b.CanIgnite) return;
+            if (!CanCatch(b)) return;
             if (wildfireIncident < 0 || !active.ContainsKey(wildfireIncident))
                 wildfireIncident = OpenIncident(b, fromWildfire: true).Id;
             Ignite(b, active[wildfireIncident], randomOrigin: false);
@@ -575,13 +575,13 @@ namespace Bushfire.Sim
         public bool IgniteForTest(Building building)
         {
             if (building == null || !building.CanIgnite) return false;
-            Ignite(building, OpenIncident(building, fromWildfire: false), randomOrigin: true);
+            Ignite(building, OpenIncident(building, fromWildfire: false), randomOrigin: true);   // 검사용은 사다리차 · 상한을 안 본다
             return true;
         }
 
         /// <summary>
-        /// 검사 · 실행기용 — 이 건물의 <paramref name="floor"/>층에 새 사건으로 불을 붙인다. 초고층도 붙는다(사다리차 검사 ·
-        /// 실행기 — 게임에서 초고층 불은 <see cref="Tick"/>의 무작위 발화만 낸다). 못 타는 건물(주차 타워 · 무너진 · 타는 중)은 거짓.
+        /// 검사 · 실행기용 — 이 건물의 <paramref name="floor"/>층에 새 사건으로 불을 붙인다(고층도 · 사다리차 없이도 — 게임의 고층 불은
+        /// <see cref="Tick"/>의 무작위 발화 · 번짐 · 산불이 사다리차를 가진 뒤에만 낸다). 못 타는 건물(주차 타워 · 무너진 · 타는 중)은 거짓.
         /// </summary>
         public bool IgniteForTest(Building building, int floor)
         {
@@ -623,7 +623,7 @@ namespace Bushfire.Sim
 
         private void Ignite(Building building, BuildingIncident incident, bool randomOrigin) => IgniteAt(building, incident, randomOrigin, 1);
 
-        /// <summary>불을 붙인다 — <paramref name="floor"/>층에(1 = 옛 규칙 · 초고층 불만 5~10층).</summary>
+        /// <summary>불을 붙인다 — <paramref name="floor"/>층에(1 = 옛 규칙 · 무작위 고층 불만 5~10층).</summary>
         private void IgniteAt(Building building, BuildingIncident incident, bool randomOrigin, int floor)
         {
             building.RandomOrigin = randomOrigin;
@@ -632,6 +632,7 @@ namespace Bushfire.Sim
             building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
             building.MinutesAtFull = 0f;
             building.Incident = incident.Id;
+            if (building.HighRise) lastHighRiseMinutes = ElapsedGameMinutes;
             incident.Buildings.Add(building.Id);
             InsertSorted(burning, building.Id);
             TotalIgnited++;
@@ -676,7 +677,7 @@ namespace Bushfire.Sim
             var involved = new HashSet<int>(incident.Buildings);
             foreach (int b in incident.Buildings)
                 foreach (int n in buildings[b].Neighbours)
-                    if (!involved.Contains(n) && buildings[n].CanIgnite) exposed.Add(n);
+                    if (!involved.Contains(n) && CanCatch(buildings[n])) exposed.Add(n);
             incident.Protected = exposed.Count;
             incident.Finished = true;
             active.Remove(id);
@@ -696,13 +697,19 @@ namespace Bushfire.Sim
         public bool RandomFiresEnabled { get; set; } = true;
 
         /// <summary>
-        /// 초고층 건물 불을 내나(2026-12-20 · 사다리차). 세션이 매 틱 「사다리차를 1대 이상 가졌나」로 맞춘다 — 저장하지 않는다(레벨에서 다시 선다).
-        /// 거짓이면 무작위 발화가 난수를 하나도 더 안 뽑는다(사다리차를 산 적 없는 게임 · 기존 검사는 전과 같은 길).
+        /// 고층 건물에 불이 나나(2026-12-23 · 사다리차를 1대 이상 가진 뒤). 세션이 매 틱 맞춘다 — 저장하지 않는다(레벨에서 다시 선다).
+        /// 거짓이면 고층 건물은 새로 안 붙고 번지지도 않으며 무작위 발화가 난수를 하나도 더 안 뽑는다.
         /// </summary>
-        public bool SuperTallFiresEnabled { get; set; }
+        public bool HighRiseFiresEnabled { get; set; }
 
-        /// <summary>무작위로 난 초고층 불 누계(검사 · 실행기용 · 저장하지 않는다).</summary>
-        public int SuperTallIgnitions { get; private set; }
+        /// <summary>이 건물에 지금 게임 규칙으로 불이 붙을 수 있나(번짐 · 산불 · 지킨 이웃 세기).</summary>
+        public bool CanCatch(Building b) => b.CanIgnite && (!b.HighRise || HighRiseFiresEnabled);
+
+        /// <summary>무작위로 난 고층 불 누계(검사 · 실행기용 · 저장하지 않는다).</summary>
+        public int HighRiseIgnitions { get; private set; }
+
+        /// <summary>마지막 고층 불이 난 시각(게임분 · −1 = 사다리차가 없음). 「4분 동안 없었으면 다음 새 불은 고층」의 자. 저장한다(형식 12).</summary>
+        private float lastHighRiseMinutes = -1f;
 
         /// <summary>
         /// 시뮬 한 틱. year는 동시 사건 상한을 정한다. 무작위 발화는 사계절이다. 순서: 첫 불 → 무작위 발화 → 타는 건물(세기 · 번짐 ·
@@ -713,6 +720,8 @@ namespace Bushfire.Sim
             float minutes = dt * config.FireTimeScale / 60f;
             if (minutes <= 0f) return;
             ElapsedGameMinutes += minutes;
+            if (!HighRiseFiresEnabled) lastHighRiseMinutes = -1f;
+            else if (lastHighRiseMinutes < 0f) lastHighRiseMinutes = ElapsedGameMinutes;   // 사다리차를 산 때부터 센다
 
             if (pendingFirstFireMinutes >= 0f && ElapsedGameMinutes >= pendingFirstFireMinutes)
             {
@@ -734,19 +743,26 @@ namespace Bushfire.Sim
                 if (nextRandomDueMinutes < 0f) nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                 // 예정 시각이 지났고 · 동시 상한에 안 걸렸고 · 직전 발화와 최소 간격 · 분당 상한을 지킬 때만 낸다. 어느 하나에 막혀 보류됐다가 풀려도
                 // 한 번에 한 건이고 이 간격이 그대로 적용된다(2026-12-17 · 몰림 방지).
-                if (ElapsedGameMinutes >= nextRandomDueMinutes && RandomBurningCount < config.BuildingFireMaxBurning && RandomIgnitionAllowedNow())
+                if (ElapsedGameMinutes >= nextRandomDueMinutes && RandomIgnitionAllowedNow())
                 {
-                    int floor = 1;
-                    Building pick = PickSuperTall(ref floor) ?? PickRandomBuilding();
-                    if (pick != null)
+                    bool room = RandomBurningCount < config.BuildingFireMaxBurning;
+                    // 사다리차를 가진 뒤 4분(1배속) 동안 고층 불이 없었으면 이번 새 불은 고층 — 고층은 동시 상한과 별도 자리라 상한이 차 있어도 낸다.
+                    bool overdue = HighRiseFiresEnabled &&
+                                   ElapsedGameMinutes - lastHighRiseMinutes >= RealSecondsToGameMinutes(config.HighRiseFireMaxGapSeconds);
+                    if (room || overdue)
                     {
-                        IgniteAt(pick, OpenIncident(pick, fromWildfire: false), randomOrigin: true, floor);
-                        if (pick.Height == BuildingHeight.SuperTall) SuperTallIgnitions++;
-                        RandomIgnitions++;
-                        NoteRandomIgnitionBlock(pick);
-                        NoteRandomIgnitionTime();
+                        int floor = 1;
+                        Building pick = PickHighRise(overdue, ref floor) ?? (room ? PickRandomBuilding() : null);
+                        if (pick != null)
+                        {
+                            IgniteAt(pick, OpenIncident(pick, fromWildfire: false), randomOrigin: true, floor);
+                            if (pick.HighRise) HighRiseIgnitions++;
+                            RandomIgnitions++;
+                            NoteRandomIgnitionBlock(pick);
+                            NoteRandomIgnitionTime();
+                        }
+                        if (room || pick != null) nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                     }
-                    nextRandomDueMinutes = ElapsedGameMinutes + DrawRandomInterval(summer);
                 }
             }
 
@@ -784,7 +800,7 @@ namespace Bushfire.Sim
                 foreach (int n in b.Neighbours)
                 {
                     Building other = buildings[n];
-                    if (!other.CanIgnite) continue;
+                    if (!CanCatch(other)) continue;
                     Vector2 toward = other.Center - b.Center;
                     float along = toward.sqrMagnitude > 1e-6f && wind != Vector2.zero ? Vector2.Dot(toward.normalized, wind) : 0f;
                     float windFactor = Mathf.Max(.25f, 1f + boost * along);
@@ -849,7 +865,7 @@ namespace Bushfire.Sim
             for (int attempt = 0; attempt < 100; attempt++)
             {
                 Building b = buildings[rng.Next(buildings.Count)];
-                if (!b.CanIgnite) continue;
+                if (!b.CanIgnite || b.HighRise) continue;   // 고층은 PickHighRise만 고른다
                 if (attempt < 60 && recentBlocks.Contains(blockOfBuilding[b.Id])) continue;
                 return b;
             }
@@ -857,24 +873,25 @@ namespace Bushfire.Sim
         }
 
         /// <summary>
-        /// 초고층 불 차례인가 — 켜져 있고 지도에 탈 수 있는 초고층이 있을 때만 확률(애셋 10%)을 뽑는다. 맞으면 그 중 하나를 고르게 · 층(5~10)을 고르게.
-        /// 꺼졌거나 초고층이 없으면 난수를 안 뽑고 null(그러면 평소 고르기).
+        /// 고층 불 차례인가 — 사다리차를 가졌고 멀쩡한 고층이 있을 때만 확률(애셋 10% · <paramref name="force"/>면 무조건)을 본다. 맞으면 그중 하나를
+        /// 고르게 · 층은 5~10층 중 그 건물에 있는 층. 꺼졌거나 고층이 없으면 난수를 안 뽑고 null(그러면 평소 고르기).
         /// </summary>
-        private Building PickSuperTall(ref int floor)
+        private Building PickHighRise(bool force, ref int floor)
         {
-            if (!SuperTallFiresEnabled) return null;
-            superTallCandidates.Clear();
+            if (!HighRiseFiresEnabled) return null;
+            highRiseCandidates.Clear();
             foreach (Building b in buildings)
-                if (b.Height == BuildingHeight.SuperTall && b.State == BuildingState.Intact && !b.NoFire) superTallCandidates.Add(b);
-            if (superTallCandidates.Count == 0) return null;
-            if (rng.NextDouble() >= config.SuperTallFireChance) return null;
-            Building pick = superTallCandidates[rng.Next(superTallCandidates.Count)];
-            int lo = config.SuperTallFireMinFloor, hi = Mathf.Max(lo, config.SuperTallFireMaxFloor);
+                if (b.HighRise && b.CanIgnite) highRiseCandidates.Add(b);
+            if (highRiseCandidates.Count == 0) return null;
+            if (!force && rng.NextDouble() >= config.HighRiseFireChance) return null;
+            Building pick = highRiseCandidates[rng.Next(highRiseCandidates.Count)];
+            int floors = pick.Floors(config);
+            int lo = Mathf.Min(config.HighRiseFireMinFloor, floors), hi = Mathf.Max(lo, Mathf.Min(config.HighRiseFireMaxFloor, floors));
             floor = lo + rng.Next(hi - lo + 1);
             return pick;
         }
 
-        private readonly List<Building> superTallCandidates = new();
+        private readonly List<Building> highRiseCandidates = new();
 
         private Building PickFirstFire()
         {
@@ -882,7 +899,7 @@ namespace Bushfire.Sim
             var candidates = new List<Building>();
             foreach (Building b in buildings)
             {
-                if (!b.CanIgnite || b.Height != BuildingHeight.Low) continue;
+                if (!b.CanIgnite || b.HighRise || b.Height != BuildingHeight.Low) continue;
                 float d = Vector2.Distance(b.Center, (Vector2)headquarters + Vector2.one * .5f);
                 if (d >= min && d <= max) candidates.Add(b);
             }

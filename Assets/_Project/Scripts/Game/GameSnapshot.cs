@@ -26,7 +26,8 @@ namespace Bushfire.Game
         /// 형식 10(2026-12-20 · 사다리차 · 초고층 불) — 상점 품목 사다리차(kind 15)와 타는 건물의 불 난 층(<c>BuildingRecord.fireFloor</c>).
         /// 옛 저장은 사다리차 0대 · 모든 불이 1층으로 읽힌다(필드 기본값). 사다리차를 산 저장을 옛 빌드가 「더 새로운 저장」으로 막는다.
         /// 형식 11(2026-12-22 · 돌아갈 불) — 물이 떨어져 기지로 간 차가 기억한 불(<see cref="returnFires"/>). 옛 저장은 빈 목록으로 읽힌다.
-        public const int CurrentVersion = 11;
+        /// 형식 12(2026-12-23 · 고층 규칙) — 마지막 고층 불 시각(<c>lastHighRiseMinutes</c>) · 테스트 불 표시. 옛 저장은 기본값으로 읽힌다.
+        public const int CurrentVersion = 12;
 
         public int version = CurrentVersion;
 

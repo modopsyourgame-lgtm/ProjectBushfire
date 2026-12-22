@@ -112,19 +112,19 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, downTrials > 0 && upTrials > 0 && downRate > upRate * 1.5f,
                 $"바람 아래쪽 이웃 번짐 {down}/{downTrials}({downRate:P0}) > 위쪽 {up}/{upTrials}({upRate:P0})");
 
-            // 초고층 — 무작위 · 번짐 · 산불로 안 붙는다(3년치 무작위 발화를 소방차 없이 돌린다).
+            // 고층(24m 이상) — 사다리차가 없으면(HighRiseFiresEnabled 끔) 무작위 · 번짐 · 산불로 안 붙는다(3년치 무작위 발화를 소방차 없이 돌린다).
             BuildingFires year = BuildingFires.Create(grid, config, hq, 99);
-            Building tall = year.All.First(b => b.Height == BuildingHeight.SuperTall);
+            Building tall = year.All.First(b => b.HighRise);
             int tallCell = tall.Footprint.yMin * grid.Width + tall.Footprint.xMin;
-            bool tallRefused = !year.IgniteForTest(tall) && year.IgniteFromWildfire(tallCell) && tall.State == BuildingState.Intact;
+            bool tallRefused = year.IgniteFromWildfire(tallCell) && tall.State == BuildingState.Intact;
             int tallBurned = 0;
             for (int i = 0, n = TicksForMinutes(config, 3f * 2320f); i < n; i++)
             {
                 year.Tick(tick, 1 + i / TicksForMinutes(config, 2320f), wind);
-                if (i % 50 == 0) tallBurned += year.All.Count(b => b.Height == BuildingHeight.SuperTall && b.State != BuildingState.Intact);
+                if (i % 50 == 0) tallBurned += year.All.Count(b => b.HighRise && b.State != BuildingState.Intact);
             }
             ok &= Expect(report, tallRefused && tallBurned == 0 && year.RandomIgnitions > 0,
-                $"초고층 0채 발화 (3년 · 무작위 {year.RandomIgnitions} · 번짐 {year.SpreadIgnitions} · 무너짐 {year.TotalCollapsed})");
+                $"사다리차 없음 — 고층 {year.All.Count(b => b.HighRise)}채 중 0채 발화 (3년 · 무작위 {year.RandomIgnitions} · 번짐 {year.SpreadIgnitions} · 무너짐 {year.TotalCollapsed})");
 
             // 무작위 발화 상한 — 아무도 안 꺼도(번짐을 끈 사본) 동시에 타는 건물이 상한(8채)를 넘지 않고 상한 가까이 찬다.
             SimConfig noSpread = UnityEngine.Object.Instantiate(config);

@@ -55,6 +55,66 @@ namespace Bushfire.EditorTools
             return ok;
         }
 
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe High Rise Spawn")]
+        public static void RunHighRiseSpawn() => Run("고층 불 발생", CheckHighRiseSpawn);
+
+        /// <summary>
+        /// 고층 불이 실제로 나는가(2026-12-23 · 2단계) — 사다리차 1대를 가진 3시드 · 1배속 10분. 「끄는 정책」(불이 나자마자 끔)과
+        /// 「아무도 안 끔」(차 물을 계속 비워 아무것도 안 뿌림) 각각의 고층 불 사건 수와 첫 고층 불 시각. 모든 경우 2건 이상이어야 한다.
+        /// </summary>
+        private static bool CheckHighRiseSpawn(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            bool ok = true;
+            float dt = config.TickInterval;
+            float realPerTick = dt / config.PlaybackRate;
+            int ticks = Mathf.RoundToInt(600f / realPerTick);
+            report.AppendLine($"  설정: 고층 확률 {config.HighRiseFireChance * 100f:F0}% · 「없었으면 고층」 {config.HighRiseFireMaxGapSeconds:F0}초(1배속) · 층 {config.HighRiseFireMinFloor}~{config.HighRiseFireMaxFloor} · 동시 상한 {config.BuildingFireMaxBurning}(고층 제외)");
+            foreach (bool putOut in new[] { true, false })
+            {
+                foreach (int seed in new[] { 101, 202, 303 })
+                {
+                    using var session = new GameSession(config, catalog, seed, cityFires: true);
+                    session.Grid.Quiet = true;
+                    session.Profile.Earn(10_000_000f);
+                    session.Profile.TryBuy(UpgradeKind.LadderTruck, out _);
+                    session.RebuildForNewFire();
+                    session.Mission.Season.ImportState(Season.Fire, 1, 0f);
+                    BuildingFires fires = session.Buildings;
+                    var incidents = new HashSet<int>();
+                    var floors = new List<int>();
+                    var at = new List<float>();
+                    int maxNormal = 0, burningAtEnd = 0, maxHigh = 0;
+                    for (int i = 1; i <= ticks; i++)
+                    {
+                        if (!putOut) foreach (var truck in session.Units.AllGroundTrucks) truck.DrainForTest();
+                        session.Advance(dt, publishReceipt: () => { });
+                        maxNormal = Mathf.Max(maxNormal, fires.RandomBurningCount);
+                        int high = 0;
+                        foreach (Building b in fires.All)
+                        {
+                            if (!b.IsBurning) continue;
+                            if (b.HighRise)
+                            {
+                                high++;
+                                if (incidents.Add(b.Incident)) { at.Add(i * realPerTick); floors.Add(b.FireFloor); }
+                            }
+                            if (putOut) fires.SetIntensityForTest(b, 0f);
+                        }
+                        maxHigh = Mathf.Max(maxHigh, high);
+                    }
+                    burningAtEnd = fires.BurningCount;
+                    string When(float t) => $"{(int)t / 60}:{(int)t % 60:00}";
+                    report.AppendLine($"    시드 {seed} · {(putOut ? "끄는 정책" : "아무도 안 끔")} — 고층 불 {incidents.Count}건(무작위 {fires.HighRiseIgnitions}) · " +
+                                      $"첫 고층 불 {(at.Count > 0 ? When(at[0]) : "-")} · 시각 {string.Join(" ", at.Select(When))} · 층 {string.Join(",", floors)} · " +
+                                      $"무작위 발화 {fires.RandomIgnitions}건 · 동시 무작위(고층 제외) 최대 {maxNormal} · 고층 동시 최대 {maxHigh} · 끝에 타는 건물 {burningAtEnd}");
+                    ok &= Expect(report, incidents.Count >= 2 && maxNormal <= config.BuildingFireMaxBurning,
+                        $"시드 {seed} · {(putOut ? "끄는 정책" : "아무도 안 끔")} — 10분에 고층 불 {incidents.Count}건(2건 이상) · 일반 상한 {config.BuildingFireMaxBurning} 지킴");
+                }
+            }
+            return ok;
+        }
+
         /// <summary>화면에 그려지는 지붕 높이(m) — 그리기 코드의 배치 결정을 그대로 부른다. 공장 모델은 굴뚝(30m)이 아니라 지붕(12m)을 센다.</summary>
         private static float DrawnHeight(Building b, BuildingPlan plan, CityLayout city, SimConfig config)
         {

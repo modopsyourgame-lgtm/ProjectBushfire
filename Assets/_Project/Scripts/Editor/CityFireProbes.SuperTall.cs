@@ -43,7 +43,7 @@ namespace Bushfire.EditorTools
                     session.RebuildForNewFire();
                     session.Mission.Season.ImportState(Season.Fire, 1, 0f);
                     BuildingFires fires = session.Buildings;
-                    int superTalls = fires.All.Count(b => b.Height == BuildingHeight.SuperTall && !b.NoFire);
+                    int superTalls = fires.All.Count(b => b.HighRise);
                     int superTallBurned = 0;
                     var seen = new HashSet<int>();
                     for (int i = 0; i < tenMinutesTicks; i++)
@@ -52,17 +52,17 @@ namespace Bushfire.EditorTools
                         foreach (Building b in fires.All)
                         {
                             if (!b.IsBurning) continue;
-                            if (b.Height == BuildingHeight.SuperTall && seen.Add(b.Incident)) superTallBurned++;
+                            if (b.HighRise && seen.Add(b.Incident)) superTallBurned++;
                             fires.SetIntensityForTest(b, 0f);
                         }
                     }
-                    report.AppendLine($"    시드 {seed} · 사다리차 {ladders}대 — 1배속 10분: 무작위 발화 {fires.RandomIgnitions}건 · 초고층 {fires.SuperTallIgnitions}건(본 것 {superTallBurned}) · 지도 초고층 {superTalls}채");
-                    if (ladders == 0) withoutTotal += fires.SuperTallIgnitions + superTallBurned;
-                    else { withTotal += fires.SuperTallIgnitions; randomWith += fires.RandomIgnitions; }
+                    report.AppendLine($"    시드 {seed} · 사다리차 {ladders}대 — 1배속 10분: 무작위 발화 {fires.RandomIgnitions}건 · 고층 {fires.HighRiseIgnitions}건(본 것 {superTallBurned}) · 지도 고층 {superTalls}채");
+                    if (ladders == 0) withoutTotal += fires.HighRiseIgnitions + superTallBurned;
+                    else { withTotal += fires.HighRiseIgnitions; randomWith += fires.RandomIgnitions; }
                 }
             }
-            ok &= Expect(report, withoutTotal == 0, $"⑦ 사다리차 없음 — 초고층 불 {withoutTotal}건(3시드 · 1배속 10분씩)");
-            ok &= Expect(report, withTotal > 0, $"⑦ 사다리차 1대 — 초고층 불 {withTotal}건 / 무작위 발화 {randomWith}건 ({(randomWith > 0 ? 100f * withTotal / randomWith : 0f):F1}% · 설정 {config.SuperTallFireChance * 100f:F0}%)");
+            ok &= Expect(report, withoutTotal == 0, $"⑦ 사다리차 없음 — 고층 불 {withoutTotal}건(3시드 · 1배속 10분씩)");
+            ok &= Expect(report, withTotal > 0, $"⑦ 사다리차 1대 — 고층 불 {withTotal}건 / 무작위 발화 {randomWith}건 ({(randomWith > 0 ? 100f * withTotal / randomWith : 0f):F1}% · 설정 {config.HighRiseFireChance * 100f:F0}%)");
 
             // ── ⑧ 진압 ───────────────────────────────────────────────
             var quietConfig = Object.Instantiate(config);
@@ -88,7 +88,7 @@ namespace Bushfire.EditorTools
                 for (int k = 0; tower != null && k < 10; k++)
                 {
                     int seed = 101 * (k + 1);
-                    int floor = config.SuperTallFireMinFloor + k % (config.SuperTallFireMaxFloor - config.SuperTallFireMinFloor + 1);
+                    int floor = config.HighRiseFireMinFloor + k % (config.HighRiseFireMaxFloor - config.HighRiseFireMinFloor + 1);
                     cases++;
 
                     // A) 일반 소방차 4대만.
@@ -181,8 +181,8 @@ namespace Bushfire.EditorTools
                 s.Buildings.SetIntensityForTest(low, 0f);
                 s.Advance(dt);
                 lowPoints = s.LastBuildingSettlement?.Earned ?? -1f;
-                ok &= Expect(report, tower != null && Mathf.Approximately(towerPoints, lowPoints * config.SuperTallExtinguishMultiplier),
-                    $"⑨ 보상 — 초고층 끈 건물 {towerPoints:F0}점 · 일반 건물 {lowPoints:F0}점 (× {config.SuperTallExtinguishMultiplier:F0})");
+                ok &= Expect(report, tower != null && Mathf.Approximately(towerPoints, lowPoints * config.HighRiseExtinguishMultiplier),
+                    $"⑨ 보상 — 초고층 끈 건물 {towerPoints:F0}점 · 일반 건물 {lowPoints:F0}점 (× {config.HighRiseExtinguishMultiplier:F0})");
             }
             return ok;
         }

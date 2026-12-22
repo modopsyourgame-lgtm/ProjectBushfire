@@ -207,7 +207,7 @@ namespace Bushfire.EditorTools
                     for (int k = 0; k < 10; k++)
                     {
                         int seed = seeds[k % 3] + 1000 * (k / 3);
-                        int floor = config.SuperTallFireMinFloor + k % (config.SuperTallFireMaxFloor - config.SuperTallFireMinFloor + 1);
+                        int floor = config.HighRiseFireMinFloor + k % (config.HighRiseFireMaxFloor - config.HighRiseFireMinFloor + 1);
                         cases++;
                         var line = new StringBuilder($"    {k + 1}) 시드 {seed} · {floor}층({config.FireHeightOfFloor(floor):F1}m)");
                         foreach (int pumpers in new[] { 1, 2 })

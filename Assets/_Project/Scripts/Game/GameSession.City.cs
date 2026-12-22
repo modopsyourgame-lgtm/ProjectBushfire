@@ -43,7 +43,7 @@ namespace Bushfire.Game
                 WildfireStarted?.Invoke();
             }
             // 초고층 불 — 사다리차를 1대 이상 가졌을 때만(2026-12-20). 저장하지 않는 파생값이다(레벨에서 다시 선다).
-            if (Buildings != null) Buildings.SuperTallFiresEnabled = Profile.LadderTruckCount > 0;
+            if (Buildings != null) Buildings.HighRiseFiresEnabled = Profile.LadderTruckCount > 0;
             bool allowed = WildfireAllowed;
             Mission.NaturalIgnitionAllowed = allowed;
             if (Grid.SpotFiresAllowed != allowed) Grid.SpotFiresAllowed = allowed;
