@@ -488,6 +488,8 @@ MonoBehaviour:
   buildingFireFloorMeters: 3
   highRiseExtinguishMultiplier: 2
   ladderSupplyRangeMeters: 30
+  ladderSupplierSlots: 3
+  ladderHoseClearMeters: 0.5
   highRiseMinMeters: 24
   highRiseLadderPower: 3
   highRiseDecayPerGameMinute: 1

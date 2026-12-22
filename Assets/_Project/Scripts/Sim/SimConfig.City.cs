@@ -576,6 +576,13 @@ namespace Bushfire.Sim
         /// <summary>물 대주기 거리(칸) — 사다리차와 대주는 일반 소방차 사이(차 중심끼리 · 30m 임시).</summary>
         public float LadderSupplyRangeCells => Mathf.Max(0f, ladderSupplyRangeMeters) / Mathf.Max(1f, CellSizeMeters);
 
+        [Tooltip("사다리차 한 대에 동시에 물을 대줄 수 있는 일반 소방차 수(2026-12-23 사람 결정 3대).")]
+        [SerializeField] private int ladderSupplierSlots = 3;
+        public int LadderSupplierSlots => Mathf.Max(0, ladderSupplierSlots);
+        [Tooltip("대주는 호스(두 차를 잇는 직선)가 다른 차 몸에서 이만큼(m) 더 떨어져야 그 자리에 선다. 임시.")]
+        [SerializeField] private float ladderHoseClearMeters = .5f;
+        public float LadderHoseClearCells => Mathf.Max(0f, ladderHoseClearMeters) / Mathf.Max(1f, CellSizeMeters);
+
         /// <summary>상자 건물 높이(m · 임시) — 낮음 8 · 고층 40 · 초고층 120.</summary>
         public float BuildingBoxHeightMeters(BuildingHeight height) => Mathf.Max(.5f, height switch
         {

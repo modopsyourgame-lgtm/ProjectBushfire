@@ -242,6 +242,7 @@ namespace Bushfire.Units
 
             SampleCrewExposure();
             foreach (Unit unit in units) unit.PreviousPosition = unit.Position;
+            UpdateSupplyRosters(grid);   // 사다리차에 대줄 차(최대 3대) — 유닛이 움직이기 전에 정한다
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
             if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
         }

@@ -87,6 +87,19 @@ namespace Bushfire.Units
             }
         }
 
+        /// <summary>그 도로 칸에서 길이 뻗은 방향(가로면 x · 세로면 y) — 거기 선 차의 몸 방향으로 쓴다.</summary>
+        public static Vector2 RoadAxis(FireGrid grid, Vector2Int cell)
+        {
+            int Span(int dx, int dy)
+            {
+                int n = 1;
+                for (int k = 1; k < 12 && grid.VehicleCanStandAt(cell.x + dx * k, cell.y + dy * k); k++) n++;
+                for (int k = 1; k < 12 && grid.VehicleCanStandAt(cell.x - dx * k, cell.y - dy * k); k++) n++;
+                return n;
+            }
+            return Span(1, 0) >= Span(0, 1) ? Vector2.right : Vector2.up;
+        }
+
         /// <summary>taken의 어느 점과도 정차 간격 이상 떨어졌나.</summary>
         public static bool IsFree(Vector2 p, IList<Vector2> taken, float spacing)
         {

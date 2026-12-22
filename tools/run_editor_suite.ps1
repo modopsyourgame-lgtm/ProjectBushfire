@@ -81,6 +81,7 @@ $checks = [ordered]@{
   ladder_rules      = 'Bushfire.EditorTools.CityFireProbes.RunLadderRules'
   ladder_supertall  = 'Bushfire.EditorTools.CityFireProbes.RunSuperTallFires'
   ladder_supply     = 'Bushfire.EditorTools.CityFireProbes.RunLadderSupply'
+  ladder_three      = 'Bushfire.EditorTools.CityFireProbes.RunThreeSuppliers'
   ladder_return     = 'Bushfire.EditorTools.CityFireProbes.RunReturnToFire'
   highrise          = 'Bushfire.EditorTools.CityFireProbes.RunHighRiseBuildings'
   highrise_spawn    = 'Bushfire.EditorTools.CityFireProbes.RunHighRiseSpawn'

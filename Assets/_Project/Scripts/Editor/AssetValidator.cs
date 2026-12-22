@@ -247,7 +247,7 @@ namespace Bushfire.EditorTools
             "cityV2GarageMaxRoadCells", "cityV2HydrantSpacingCells", "cityV2HydrantCoverCells",
             // 사다리차 · 초고층 화재(2026-12-20)
             "highRiseMinMeters", "highRiseLadderPower", "highRiseDecayPerGameMinute", "midRiseSuppressionFactor", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters",
-            "ladderPreferWallMeters", "highRiseFireChance", "highRiseFireMaxGapSeconds", "highRiseFireMinFloor", "highRiseFireMaxFloor", "buildingFireFloorMeters", "highRiseExtinguishMultiplier", "ladderSupplyRangeMeters",
+            "ladderPreferWallMeters", "highRiseFireChance", "highRiseFireMaxGapSeconds", "highRiseFireMinFloor", "highRiseFireMaxFloor", "buildingFireFloorMeters", "highRiseExtinguishMultiplier", "ladderSupplyRangeMeters", "ladderSupplierSlots", "ladderHoseClearMeters",
         };
 
         /// <summary>도시 v2 땅 · 도로 3D · 신호등 색(FirePalette.asset · 2026-12-14) — 줄이 빠지면 코드 초기값이 조용히 적용값이 된다.</summary>
