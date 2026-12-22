@@ -108,6 +108,46 @@ namespace Bushfire.Sim
         };
 
         /// <summary>
+        /// 건물 모델의 높이(m · 지붕까지 · 2026-12-23 고층 판정). <see cref="ModelFootprintMeters"/>처럼 프리팹(MeshyModel.sizeMeters)을 적어 둔 것 —
+        /// 공장만 굴뚝(30m)을 뺀 지붕 높이(12m)다. 검사(Probe High Rise)가 그려지는 높이와 대 본다. 없는 모델은 0.
+        /// </summary>
+        public static float ModelHeightMeters(string modelId) => modelId switch
+        {
+            "house_1storey" => 5f,
+            "wooden_house" => 6f,
+            "house_2storey" or "townhouse_row" => 8f,
+            "villa_4f" => 14f,
+            "shop_lowrise" => 8f,
+            "shop_midrise" => 14f,
+            "office_10f" => 40f,
+            "apartment_slab_20f" => 60f,
+            "midrise_15f" => 50f,
+            "warehouse" => 9f,
+            "factory" => 12f,
+            "skyscraper_glass" => 160f,
+            "skyscraper_mixed" => 120f,
+            _ => 0f,
+        };
+
+        /// <summary>
+        /// OSM 외곽선으로 세우는 큰 건물 후보인가(생성기 v5 이상 · 2칸 이상 외곽선 · 한 칸 두 채 · 채운 건물 아님) — 그리기(<c>BuildingBoxes.IsBig</c>)와
+        /// 고층 판정(<see cref="EstimatedHeightMeters"/>)이 같은 조건을 쓴다.
+        /// </summary>
+        public static bool IsOutlineBuilding(BuildingPlan plan, CityLayout city) =>
+            city != null && city.GeneratorVersion >= 5 && plan.Slot == 0 && plan.Origin != BuildingOrigin.Filled && plan.Outline != null;
+
+        /// <summary>
+        /// 화면에 그려지는 건물 높이의 어림(m · 시뮬 레이어 — 그리기를 모른다 · 2026-12-23 고층 판정). 옛 상자 도시는 높이 등급 상자, 그 밖은 종류의 본래 모델 높이,
+        /// 외곽선 큰 건물은 OSM 높이가 더 크면 그 높이(돌출 건물은 OSM 높이로 선다). 검사(Probe High Rise)가 그리는 높이와 24m 판정이 같은지 전부 대 본다.
+        /// </summary>
+        public static float EstimatedHeightMeters(BuildingPlan plan, CityLayout city, SimConfig config)
+        {
+            float model = plan.Type == BuildingType.Box ? 0f : ModelHeightMeters(ModelId(plan.Type, plan.Variant));
+            if (model <= 0f) model = config.BuildingBoxHeightMeters(plan.Height);
+            return IsOutlineBuilding(plan, city) && plan.HeightMeters > model ? plan.HeightMeters : model;
+        }
+
+        /// <summary>
         /// 건물 모델의 바닥 크기(m · x = 정면 폭 · y = 깊이 · 2026-12-19) — 생성기 v7이 「모델 정면(현관)이 대지 앞 변에서 얼마나 들어가 있나」를 모델 크기와 무관하게
         /// 가장 나쁜 경우로 재는 값. 프리팹(MeshyModel.sizeMeters)을 적어 둔 것이고 검사(Probe OSM Walkways)가 실제 모델과 대 본다. 없는 모델은 (0, 0).
         /// </summary>

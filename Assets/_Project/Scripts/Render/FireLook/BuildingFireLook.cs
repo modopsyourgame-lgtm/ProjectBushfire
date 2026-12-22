@@ -226,7 +226,7 @@ namespace Bushfire.Render
                         roofs.Add(new Site { P = part.World.MultiplyPoint3x4(a.p), N = Vector3.up, Floor = -1, Seed = (uint)(b.Id * 733 + roofs.Count * 197) });
                     }
             st.FireHeight = -1f;
-            if (b.IsBurning && b.FireFloor > 1) KeepFireFloor(b, config, st);
+            if (b.IsBurning && (b.FireFloor > 1 || b.HighRise)) KeepFireFloor(b, config, st);   // 고층은 1층 불도 1층 높이에 그린다
             return true;
         }
 

@@ -9,7 +9,7 @@ namespace Bushfire.Units
 
     /// <summary>
     /// 사다리차(2026-12-20 · 사람 결정). 일반 소방차와 같은 규칙(자동 살수 · 다음 불 150m · 기지 복귀 · 충전 · 연석 정차 · 우측통행)에 셋이 더해진다.
-    ///   ① 물이 닿는 불 자리 높이 30m(일반 12m) — 초고층 불(5~10층)은 사다리차만 끈다.
+    ///   ① 고층 불에서 소방력 3(일반 소방차 3대 몫 · 2026-12-23). 물 쓰는 양은 일반 소방차와 같다.
     ///   ② 쏘기 전 준비 — 멈춘 뒤 받침다리를 내리고 사다리를 펴는 데 10초(1배속 실제 초), 그동안 못 움직이고 못 쏜다.
     ///   ③ 다른 곳으로 가려면(사람 명령 · 불이 꺼짐 · 물 없음 · 이탈) 접는 시간(다 편 상태에서 6초 · 펴는 도중이면 편 만큼) 뒤 출발.
     /// 시간은 시뮬 초로 센다 — 일시정지면 시뮬이 안 돌아 펴기 · 접기도 멈춘다.
@@ -58,7 +58,7 @@ namespace Bushfire.Units
             Water = WaterCapacity;
         }
 
-        public override float WaterReachHeightMeters(SimConfig config) => config.LadderWaterReachHeightMeters;
+        public override float HighRisePower(SimConfig config) => config.HighRiseLadderPower;
         public override float BodyLengthCells(SimConfig config) => config.LadderTruckLengthCells;
         public override float ParkSpacingCells(SimConfig config) => config.LadderTruckParkSpacingCells;
         public override float PreferWallCells(SimConfig config) => config.LadderPreferWallCells;
@@ -148,7 +148,7 @@ namespace Bushfire.Units
             if (Ladder == LadderState.Stowing) { AdvanceStow(dt, config); return true; }
             if (Ladder == LadderState.Stowed) return false;
             bool keep = InAutoStance && DeployedOn is { IsBurning: true } && Water > 0f &&
-                        ReachesFireHeight(DeployedOn, config) && grid.ReachesBuilding(Position, DeployedOn, grid.SprayRangeCells(config)) &&
+                        grid.ReachesBuilding(Position, DeployedOn, grid.SprayRangeCells(config)) &&
                         (FocusBuilding == null || FocusBuilding == DeployedOn || !FocusBuilding.IsBurning);
             if (keep) return false;
             Ladder = LadderState.Stowing;

@@ -236,7 +236,7 @@ namespace Bushfire.EditorTools
             "cityTruckNextFireRadiusMeters", "buildingFireMaxBurning", "buildingFireMinGapSeconds", "buildingFireMaxPerMinute", "buildingFireAvoidRecentBlocks", "cityTruckApproachFireCells", "cityTruckLengthMeters", "cityTruckParkGapMeters", "cityCurbInsetCells", "cityTruckFollowBrakeCells",
             "firstBuildingFireGameMinutes", "firstBuildingFireMinCells", "firstBuildingFireMaxCells",
             "buildingVegetationIgniteIntensity", "buildingVegetationIgniteChancePerGameMinute",
-            "truckBuildingSuppressionPerGameMinute", "highRiseSuppressionFactor", "aerialBuildingDropReduction",
+            "truckBuildingSuppressionPerGameMinute", "aerialBuildingDropReduction",
             "hydrantRefillMultiplier", "buildingExtinguishPoints", "buildingCollapsePenalty",
             "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
             "visualAnimationMaxRate", "citySprayRangeCells", "cityIndirectRangeCells", "buildingStandSpacingCells", "cityHydrantClickRadiusCells", "vehicleAccelSeconds", "vehicleCornerRadiusCells", "vehicleCornerSpeedFraction", "cityLaneOffsetCells",
@@ -246,7 +246,7 @@ namespace Bushfire.EditorTools
             "cityV2HouseGapChance", "cityV2SuperTallCount", "cityV2SuperTallRadiusCells", "cityV2IndustrialRiverCells", "cityV2GarageCount",
             "cityV2GarageMaxRoadCells", "cityV2HydrantSpacingCells", "cityV2HydrantCoverCells",
             // 사다리차 · 초고층 화재(2026-12-20)
-            "truckWaterReachHeightMeters", "ladderWaterReachHeightMeters", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters",
+            "highRiseMinMeters", "highRiseLadderPower", "highRiseDecayPerGameMinute", "midRiseSuppressionFactor", "ladderWaterCapacity", "ladderDeploySeconds", "ladderStowSeconds", "ladderTruckLengthMeters",
             "ladderPreferWallMeters", "superTallFireChance", "superTallFireMinFloor", "superTallFireMaxFloor", "buildingFireFloorMeters", "superTallExtinguishMultiplier", "ladderSupplyRangeMeters",
         };
 

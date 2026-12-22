@@ -90,8 +90,9 @@ namespace Bushfire.Sim
         [SerializeField] private FuelType[] buildingIgnitesFuels = new FuelType[0];
         [Tooltip("소방차 한 대가 사거리 안 건물에 물을 뿌릴 때 게임 1분에 내리는 세기(기본 유량 기준 — 살수 강화 · 훈련 배율이 곱해진다).")]
         [SerializeField] private float truckBuildingSuppressionPerGameMinute = 6f;
-        [Tooltip("고층 건물에 대한 진화 효과 배율.")]
-        [Range(0f, 1f)] [SerializeField] private float highRiseSuppressionFactor = .5f;
+        [Tooltip("높이 등급이 High이지만 고층(highRiseMinMeters)보다 낮은 건물(주상복합 4층 · 14m 등)에 대한 살수 효과 배율. 고층은 이 값 대신 「소방력」 규칙을 쓴다(2026-12-23). 옛 이름 highRiseSuppressionFactor.")]
+        [UnityEngine.Serialization.FormerlySerializedAs("highRiseSuppressionFactor")]
+        [Range(0f, 1f)] [SerializeField] private float midRiseSuppressionFactor = .5f;
         [Tooltip("헬기 · 항공기 투하가 건물 세기를 한 번에 내리는 양(고층 배율이 곱해진다).")]
         [SerializeField] private float aerialBuildingDropReduction = 25f;
         [Tooltip("소화전 급수 속도 배율(급수 지점 대비).")]
@@ -137,10 +138,6 @@ namespace Bushfire.Sim
         [SerializeField] private float grassAttachBudgetMs = 1.5f;
 
         [Header("사다리차 · 초고층 화재 (임시값 · 2026-12-20 · M5에서 재조정)")]
-        [Tooltip("일반 소방차 물이 닿는 불 자리 높이 상한(m) — 이보다 높은 불 자리에는 쏘지 않고 자동 목표로도 안 고른다. 12m ≈ 4층. 임시.")]
-        [SerializeField] private float truckWaterReachHeightMeters = 12f;
-        [Tooltip("사다리차 물이 닿는 불 자리 높이 상한(m) — 30m ≈ 10층. 수평 사거리는 일반 소방차와 같다(citySprayRangeCells). 임시.")]
-        [SerializeField] private float ladderWaterReachHeightMeters = 30f;
         [Tooltip("사다리차 물탱크(L) — 물탱크 증설 강화는 일반 소방차처럼 더한다. 분사량은 일반 소방차와 같다. 임시.")]
         [SerializeField] private float ladderWaterCapacity = 2000f;
         [Tooltip("멈춘 뒤 받침다리를 내리고 사다리를 펴는 시간(1배속 실제 초). 그동안 못 움직이고 못 쏜다. 임시.")]
@@ -163,6 +160,14 @@ namespace Bushfire.Sim
 
         [Tooltip("물 대주기(2026-12-21 · 사람 결정 · 임시) — 사다리를 편 채 쏘는 사다리차에 이 거리(m) 안에 정차한 일반 소방차가 물을 대준다(사다리차 분사량만큼). 일반 소방차를 초고층 불로 보내면 사다리차 이 거리 안 정차 자리로 간다.")]
         [SerializeField] private float ladderSupplyRangeMeters = 30f;
+
+        [Header("고층 화재 — 소방력 (사람 결정 2026-12-23 · 임시 · M5에서 재조정)")]
+        [Tooltip("이 높이(m · 화면에 그려지는 건물 높이) 이상이면 고층 건물 — 불 세기가 「소방력」으로만 변한다. 주차 타워 제외. 임시.")]
+        [SerializeField] private float highRiseMinMeters = 24f;
+        [Tooltip("고층 불에 쏘는 사다리차 1대의 소방력(일반 소방차 1대 = 1). 소방력이 이 값이면 줄어들기 시작한다. 임시.")]
+        [SerializeField] private float highRiseLadderPower = 3f;
+        [Tooltip("소방력이 highRiseLadderPower일 때 고층 불 세기가 게임 1분에 줄어드는 양(옛 규칙에서 사다리차 1대가 끄던 속도 = 살수 6 × 고층 0.5 − 자람 2). 더 크면 소방력에 비례. 임시.")]
+        [SerializeField] private float highRiseDecayPerGameMinute = 1f;
 
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
         [Tooltip("v2 도심 반지름(셀) — 초고층 · 오피스 · 주상복합. 도시 반지름은 cityRadiusCells − 2(순환도로)까지.")]
@@ -509,7 +514,7 @@ namespace Bushfire.Sim
         public float BuildingVegetationIgniteIntensity => Mathf.Clamp(buildingVegetationIgniteIntensity, 0f, 100f);
         public float BuildingVegetationIgniteChancePerGameMinute => Mathf.Clamp01(buildingVegetationIgniteChancePerGameMinute);
         public float TruckBuildingSuppressionPerGameMinute => Mathf.Max(0f, truckBuildingSuppressionPerGameMinute);
-        public float HighRiseSuppressionFactor => Mathf.Clamp01(highRiseSuppressionFactor);
+        public float MidRiseSuppressionFactor => Mathf.Clamp01(midRiseSuppressionFactor);
         public float AerialBuildingDropReduction => Mathf.Max(0f, aerialBuildingDropReduction);
         public float HydrantRefillMultiplier => Mathf.Max(0.1f, hydrantRefillMultiplier);
         public float BuildingExtinguishPoints => Mathf.Max(0f, buildingExtinguishPoints);
@@ -527,8 +532,22 @@ namespace Bushfire.Sim
         public float BuildingStandSpacingCells => Mathf.Max(0f, buildingStandSpacingCells);
         public float GrassPrefetchMeters => Mathf.Max(0f, grassPrefetchMeters);
         public float GrassAttachBudgetMs => Mathf.Max(.25f, grassAttachBudgetMs);
-        public float TruckWaterReachHeightMeters => Mathf.Max(0f, truckWaterReachHeightMeters);
-        public float LadderWaterReachHeightMeters => Mathf.Max(TruckWaterReachHeightMeters, ladderWaterReachHeightMeters);
+        public float HighRiseMinMeters => Mathf.Max(1f, highRiseMinMeters);
+        public float HighRiseLadderPower => Mathf.Max(1f, highRiseLadderPower);
+        public float HighRiseDecayPerGameMinute => Mathf.Max(0f, highRiseDecayPerGameMinute);
+
+        /// <summary>고층 불이 줄어들기 시작하는 소방력(사람 결정의 표 — 1 = 절반 속도로 자람 · 2 = 그대로 · 3 = 줄어듦). 화면 「소방력 2/3」의 분모.</summary>
+        public const float HighRiseShrinkPower = 3f;
+
+        /// <summary>
+        /// 고층 불 세기가 게임 1분에 변하는 양 — 소방력 0 = 평소처럼 자람 · 1 = 절반 속도로 자람 · 2 = 그대로 ·
+        /// <see cref="HighRiseShrinkPower"/> 이상 = 줄어듦(3에서 <see cref="HighRiseDecayPerGameMinute"/> · 그보다 크면 소방력에 비례). 사람 결정 2026-12-23.
+        /// </summary>
+        public float HighRiseIntensityChangePerGameMinute(float power) =>
+            power < .5f ? BuildingFireGrowthPerGameMinute
+            : power < 1.5f ? BuildingFireGrowthPerGameMinute * .5f
+            : power < HighRiseShrinkPower - .5f ? 0f
+            : -HighRiseDecayPerGameMinute * power / HighRiseShrinkPower;
         public float LadderWaterCapacity => Mathf.Max(1f, ladderWaterCapacity);
         /// <summary>사다리 펴기 · 접기 시간(시뮬 초) — 1배속 실제 초 × 재생 배율.</summary>
         public float LadderDeploySimSeconds => Mathf.Max(.1f, ladderDeploySeconds) * PlaybackRate;

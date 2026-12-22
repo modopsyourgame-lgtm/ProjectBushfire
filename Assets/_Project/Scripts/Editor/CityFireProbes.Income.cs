@@ -49,7 +49,7 @@ namespace Bushfire.EditorTools
             void Send(Building b)
             {
                 var pumpers = s.Units.Trucks.Where(Free).OrderBy(t => Vector2.Distance(t.Position, b.Center)).Take(2).Cast<FireTruck>().ToList();
-                if (pumpers.Count == 0 || !pumpers[0].ReachesFireHeight(b, config))
+                if (pumpers.Count == 0 || b.HighRise)
                     pumpers.AddRange(s.Units.LadderTrucks.Where(l => Free(l)).Take(1));
                 if (pumpers.Count == 0) return;
                 s.Units.SelectInBox(u => pumpers.Contains(u as FireTruck));

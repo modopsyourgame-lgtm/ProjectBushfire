@@ -12,7 +12,7 @@ namespace Bushfire.EditorTools
     /// <summary>
     /// 초고층 화재(2026-12-20 · 브랜치 claude/ladder-truck · 3단계 · 5단계 자동 검사).
     ///   ⑦ 빈도 — 사다리차가 없으면 1배속 10분 동안 초고층 불 0건, 1대면 몇 건인지(3시드 · 불은 나자마자 꺼서 동시 상한에 안 막히게).
-    ///   ⑧ 진압 — 초고층 불 10건(5~10층)에 일반 소방차 4대만 보내면 그 건물에 뿌린 물 0 · 세기 안 내려감,
+    ///   ⑧ 진압 — 초고층 불 10건(5~10층)에 일반 소방차 4대만 보내면 소방력 4로 세기가 내려간다,
     ///      일반 4 + 사다리차 1이면 끈 비율 · 끄는 데 걸린 시간 · 사다리차가 멈춘 뒤 첫 분사까지.
     ///   ⑨ 보상 — 초고층 끈 건물은 정산 점수 × 2.
     /// </summary>
@@ -156,7 +156,7 @@ namespace Bushfire.EditorTools
                 }
                 string Median(List<float> v) => v.Count == 0 ? "-" : v.OrderBy(x => x).ElementAt(v.Count / 2).ToString("F1");
                 ok &= Expect(report, cases >= 10, $"⑧ 초고층 불 {cases}건(5~10층)");
-                ok &= Expect(report, pumperSprays == 0 && pumperReduced == 0, $"⑧ 일반 소방차만 — 그 건물에 뿌린 틱 {pumperSprays} · 세기를 내린 건 {pumperReduced}/{cases}");
+                ok &= Expect(report, pumperSprays > 0 && pumperReduced == cases, $"⑧ 일반 소방차 4대만(2026-12-23 — 고층에도 쏜다 · 소방력 1씩) — 뿌린 틱 {pumperSprays} · 세기를 내린 건 {pumperReduced}/{cases}");
                 ok &= Expect(report, reducedBy[1] == cases && firstSpray.All(x => Mathf.Abs(x - config.LadderDeploySimSeconds / realToSim) < .5f),
                     $"⑧ 사다리차 1대 — 세기를 내린 건 {reducedBy[1]}/{cases} · 끈 비율 {wins[1]}/{cases} · 끄는 시간 중앙 {Median(killMinutes[1])}분 · 멈춤→첫 분사 중앙 {Median(firstSpray)}초");
                 foreach (int n in new[] { 2, 3 })

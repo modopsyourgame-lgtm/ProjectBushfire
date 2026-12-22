@@ -89,12 +89,12 @@ namespace Bushfire.Game
         /// </summary>
         private void SettleBuildingIncident(BuildingIncident incident)
         {
-            int superTall = 0;
+            int highRise = 0;
             if (Buildings != null)
                 foreach (int id in incident.ExtinguishedBuildingIds)
-                    if (Buildings.All[id].Height == BuildingHeight.SuperTall) superTall++;
+                    if (Buildings.All[id].HighRise) highRise++;
             var settlement = new BuildingSettlement(incident, Config, Mission.Season.Year, Mission.Season.Name,
-                Buildings?.ElapsedGameMinutes ?? 0f, superTall);
+                Buildings?.ElapsedGameMinutes ?? 0f, highRise);
             Profile.Earn(settlement.Credited);
             Mission.Ledger.RecordBuildingIncident(settlement.Credited);
             settlement.LifetimePointsAfter = Profile.LifetimePoints;

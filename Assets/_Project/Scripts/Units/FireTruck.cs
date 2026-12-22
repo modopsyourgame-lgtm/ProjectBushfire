@@ -120,54 +120,16 @@ namespace Bushfire.Units
             return b.IsBurning ? b : null;
         }
 
-        /// <summary>그 건물에서 이미 일하거나 자리를 잡고 가는 중인 사다리차(대주러 갈 곳이 정해졌다) — 없으면 null.</summary>
-        private LadderTruck LadderHeadingTo(Building building)
-        {
-            if (Peers == null) return null;
-            foreach (FireTruck q in Peers)
-            {
-                if (q is not LadderTruck l || l.Lost || l.IsTraining) continue;
-                if (l.DeployedOn == building) return l;
-                if (q.hasStand && !q.standPoint && q.standTarget.Equals(building.Footprint) && q.BuildingJob == building) return l;
-            }
-            return null;
-        }
-
-        /// <summary>그 건물로 돌아올(기지에서 채우는 중 · 막 출발한) 사다리차가 있는가.</summary>
-        private bool LadderStillComing(Building building)
-        {
-            if (Peers == null) return false;
-            foreach (FireTruck q in Peers)
-                if (q is LadderTruck && !q.Lost && !q.IsTraining && (q.returnBuildingId == building.Id || q.BuildingJob == building)) return true;
-            return false;
-        }
-
         /// <summary>
-        /// 기지에서 물이 가득 찼고 돌아갈 불이 있다 — 할 일이 있으면 그 불을 맡는다(같은 틱에 평소 자동 태세가 그리로 보낸다).
-        /// 참이면 이번 틱은 기지에서 기다린다(사다리차가 아직 안 나섰다).
+        /// 물이 가득 찼고 돌아갈 불이 있다 — 그 불을 맡는다(같은 틱에 평소 자동 태세가 그리로 보낸다). 2026-12-23 높이 제한이 없어져 기다리지 않고 바로 간다.
         /// </summary>
-        private bool WaitsAtBaseForReturnFire(FireGrid grid, SimConfig config)
+        private void TakeUpReturnFire(FireGrid grid)
         {
             Building b = ReturnFire(grid);
-            if (b == null) { returnBuildingId = -1; return false; }
-            if (!ReachesFireHeight(b, config))
-            {
-                if (this is LadderTruck) { returnBuildingId = -1; return false; }
-                if (LadderHeadingTo(b) == null)
-                {
-                    if (!LadderStillComing(b)) { returnBuildingId = -1; return false; }   // 할 일이 없다 — 지금 규칙대로 대기
-                    Activity = TruckActivity.Idle;
-                    IdleReason = "사다리차 출발 기다림";
-                    path.Clear();
-                    return true;
-                }
-                supportBuilding = b;
-                hasSupplyStand = false;
-            }
+            if (b == null) { returnBuildingId = -1; return; }
             focusBuilding = null;
             workedFire = true;
             workedBuilding = b;
-            return false;
         }
 
         /// <summary>지금 맡은 타는 건물(찍은 건물 우선) — 없으면 null. 대주기가 「그 건물에 사다리차가 있나」를 볼 때 쓴다.</summary>
@@ -210,7 +172,7 @@ namespace Bushfire.Units
             {
                 if (q is not LadderTruck l || l.Lost || l.IsTraining) continue;
                 Building b = l.DeployedOn ?? l.BuildingJob;
-                if (b is not { IsBurning: true } || ReachesFireHeight(b, config)) continue;
+                if (b is not { IsBurning: true, HighRise: true }) continue;
                 float d = BuildingFires.DistanceTo(b, origin);
                 if (d > config.CityTruckNextFireRadiusCells || d >= bestDistance) continue;
                 best = b;
@@ -318,8 +280,8 @@ namespace Bushfire.Units
         public string ModeName => mode.ToString();
 
         // ── 사다리차가 덮어쓰는 자리(2026-12-20) — 일반 소방차는 옛 값 그대로 ─────────────
-        /// <summary>물이 닿는 불 자리 높이 상한(m). 일반 소방차 12m(≈ 4층) · 사다리차 30m.</summary>
-        public virtual float WaterReachHeightMeters(SimConfig config) => config.TruckWaterReachHeightMeters;
+        /// <summary>고층 불에 보태는 소방력 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.HighRiseLadderPower"/>(3).</summary>
+        public virtual float HighRisePower(SimConfig config) => 1f;
         /// <summary>몸 길이(칸) — 겹침 · 앞차 간격.</summary>
         public virtual float BodyLengthCells(SimConfig config) => config.CityTruckLengthCells;
         /// <summary>정차 간격(칸) — 이 차가 자리를 고를 때 다른 차 자리와 둘 거리.</summary>
@@ -332,11 +294,6 @@ namespace Bushfire.Units
         protected virtual bool HoldInPlace(float dt, FireGrid grid, SimConfig config) => false;
         /// <summary>자동 태세(사람 명령 · 급수 복귀 없음)인가.</summary>
         protected bool InAutoStance => mode == Mode.Auto && !returningFromRefill;
-        /// <summary>그 건물 불 자리가 이 차 물이 닿는 높이인가.</summary>
-        public bool ReachesFireHeight(Building building, SimConfig config) => building == null || building.FireHeightMeters(config) <= WaterReachHeightMeters(config) + 1e-3f;
-        /// <summary>찍은 건물이 타는데 불 자리가 높아 물이 닿지 않는다(알림 「사다리차 필요」).</summary>
-        public bool WaterTooHigh { get; private set; }
-
         private const float FollowLaneCells = .18f;
         private const float FollowLaneParkedCells = .12f;
 
@@ -983,7 +940,6 @@ namespace Bushfire.Units
             IndirectMode = false;
             MoppingUp = false;
             WaterOutOfReachFromRoad = false;   // 이번 틱에 도로 칸에서 못 닿으면 DriveToStand가 다시 세운다
-            WaterTooHigh = false;
             chargingAtBase = false;
 
             if (UsesBaseFlow(grid))
@@ -1007,8 +963,8 @@ namespace Bushfire.Units
                     BeginReturnToBase(grid, config);
                     return;
                 }
-                if (returnBuildingId >= 0 && CurrentCell == StorageStation.EntranceCell && Water >= WaterCapacity - .5f &&
-                    WaitsAtBaseForReturnFire(grid, config)) return;
+                if (returnBuildingId >= 0 && CurrentCell == StorageStation.EntranceCell && Water >= WaterCapacity - .5f)
+                    TakeUpReturnFire(grid);
             }
             else if (Water <= 0f)
             {
@@ -1042,7 +998,7 @@ namespace Bushfire.Units
             // 물 대주기(2026-12-21) — 찍은 초고층 불 · 대주러 간 불에 사다리차가 있으면 그 사다리차 옆으로 가서 선다.
             if (this is not LadderTruck && grid.CityControls)
             {
-                Building support = focusBuilding is { IsBurning: true } && !ReachesFireHeight(focusBuilding, config) ? focusBuilding
+                Building support = focusBuilding is { IsBurning: true, HighRise: true } ? focusBuilding
                                  : supportBuilding is { IsBurning: true } ? supportBuilding : null;
                 LadderTruck ladder = support != null ? LadderWorking(support) : null;
                 if (ladder != null)
@@ -1053,15 +1009,6 @@ namespace Bushfire.Units
                     return;
                 }
                 if (supportBuilding != null) { supportBuilding = null; hasSupplyStand = false; }
-            }
-            if (focusBuilding is { IsBurning: true } && !ReachesFireHeight(focusBuilding, config))
-            {
-                // 찍은 건물의 불 자리가 이 차 물이 닿는 높이보다 높다(초고층 · 2026-12-20) — 쏘지 않고 그 자리에서 기다린다(사다리차 필요 알림).
-                WaterTooHigh = true;
-                Activity = TruckActivity.Idle;
-                IdleReason = "불이 높아 물이 닿지 않음";
-                path.Clear();
-                return;
             }
             if (focusBuilding is { IsBurning: true })
             {
@@ -1075,22 +1022,22 @@ namespace Bushfire.Units
             bool nextFireMode = UsesBaseFlow(grid) && workedFire;
             if (building == null && nextFireMode && grid.Buildings != null && workedBuilding != null)
             {
-                if (workedBuilding.IsBurning && ReachesFireHeight(workedBuilding, config)) { building = workedBuilding; RectInt wf = building.NearestPart(Position); aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
+                if (workedBuilding.IsBurning) { building = workedBuilding; RectInt wf = building.NearestPart(Position); aim = new Vector2Int(Mathf.Clamp(Mathf.FloorToInt(Position.x), wf.xMin, wf.xMax - 1), Mathf.Clamp(Mathf.FloorToInt(Position.y), wf.yMin, wf.yMax - 1)); }
                 else
                 {
                     // 맡은 불이 방금 꺼졌다 — 꺼진 불의 위치에서 150m 안 불을 한 번만 정한다. 없으면 기지로.
                     Building gone = workedBuilding;
                     workedBuilding = null;
                     Vector2 origin = new Vector2(gone.Footprint.center.x, gone.Footprint.center.y);
-                    if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim, WaterReachHeightMeters(config)))
+                    if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim))
                     { building = next; aim = nextAim; workedBuilding = next; }
                     else if (TryJoinLadder(origin, config)) return;   // 다음 틱에 대주러 간다(2026-12-21)
                     else if (!(CurrentCell == StorageStation.EntranceCell)) { BeginReturnToBase(grid, config); return; }
                 }
             }
             if (building != null || (grid.Buildings != null && (nextFireMode
-                    ? grid.Buildings.TryFindForTruck(Position, Position, config.CityTruckNextFireRadiusCells, out building, out aim, WaterReachHeightMeters(config))
-                    : grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim, WaterReachHeightMeters(config)))))
+                    ? grid.Buildings.TryFindForTruck(Position, Position, config.CityTruckNextFireRadiusCells, out building, out aim)
+                    : grid.Buildings.TryFindForTruck(Position, commandAnchor, config.RedeployRangeCells, out building, out aim))))
             {
                 if (UsesBaseFlow(grid)) { workedFire = true; workedBuilding = building; }
                 targetCell = aim;
@@ -1421,7 +1368,8 @@ namespace Bushfire.Units
 
         /// <summary>
         /// 타는 건물에 뿌린다 — 물은 진화 살수(<see cref="SprayAt"/>)와 같은 유량으로 쓰고, 세기를 게임분당 −6 내린다
-        /// (훈련 「불 끄는 속도」 · 살수 속도 업그레이드 배수를 곱한다 · 고층 절반은 건물 화재가 곱한다). 물이 모자라면 그만큼 덜 내린다.
+        /// (훈련 「불 끄는 속도」 · 살수 속도 업그레이드 배수를 곱한다). 물이 모자라면 그만큼 덜 내린다. 고층 건물은 세기를 직접 안 내리고 소방력만 보탠다
+        /// (업그레이드 · 훈련은 물 쓰는 양만 늘린다).
         /// </summary>
         private void SprayBuilding(Building building, float dt, FireGrid grid, SimConfig config)
         {
@@ -1432,10 +1380,17 @@ namespace Bushfire.Units
             float used = DrawSprayWater(wanted);   // 사다리차 — 대주는 차가 있으면 그 차 물(2026-12-21)
             TotalWaterUsed += used;
             float share = wanted > 0f ? used / wanted : 0f;
-            float gameMinutes = dt * config.FireTimeScale / 60f;
-            float reduction = config.TruckBuildingSuppressionPerGameMinute * gameMinutes *
-                              TrainingWorkMultiplier * sprayRateMultiplier * share;
-            grid.Buildings.ApplyTruckSpray(building, reduction);
+            if (building.HighRise)
+            {
+                // 고층(2026-12-23) — 물을 실제로 뿌린 차만 소방력을 보탠다(물이 떨어진 차 · 가는 차 · 대주기만 하는 차는 여기 안 온다).
+                if (used > 0f) grid.Buildings.AddFirePower(building, HighRisePower(config));
+            }
+            else
+            {
+                float gameMinutes = dt * config.FireTimeScale / 60f;
+                grid.Buildings.ApplyTruckSpray(building, config.TruckBuildingSuppressionPerGameMinute * gameMinutes *
+                                                          TrainingWorkMultiplier * sprayRateMultiplier * share);
+            }
             BuildingSprayTicks++;
             sprayedThisTick = true;
             if (used > 0f)

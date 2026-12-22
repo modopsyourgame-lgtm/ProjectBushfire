@@ -207,6 +207,7 @@ namespace Bushfire.Sim
                 b.MinutesAtFull = 0f;
                 b.Incident = -1;
                 b.FireFloor = 1;
+                b.FirePower = b.PendingFirePower = 0f;
                 b.LastLineDropSimTime = float.NegativeInfinity;
                 b.RandomOrigin = false;
             }
