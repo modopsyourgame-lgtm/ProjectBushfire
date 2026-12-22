@@ -6,7 +6,7 @@ namespace Bushfire.Units
 {
     /// <summary>
     /// 소화전 급수(2026-12-23 · 사람 결정 · 브랜치 claude/hydrant · 일반 소방차 + 사다리차 · 도시 지도).
-    ///   · 자동 연결 — 정차한(움직임 0 · 기지 아님) 차의 30m 안에 비어 있는 소화전이 있으면 호스를 대고, 쏘거나 대주는 중에도 초당 150L씩 찬다.
+    ///   · 자동 연결 — 정차한(움직임 0 · 기지 아님) 차의 30m 안에 비어 있는 소화전이 있으면 호스를 대고, 쏘거나 대주는 중에도 초당 600L씩 찬다(설정 hydrantRefillPerSecond).
     ///     움직이면 끊긴다. 소화전 하나에 차 한 대 · 불타는 칸의 소화전은 못 쓴다.
     ///   · 물이 0이 되면 — 비어 있는 가장 가까운 소화전이 자기 기지보다 도로로 가까우면 그리로 가서 가득 채우고 맡던 불로, 아니면 지금처럼 기지로.
     ///   · 연결은 저장하지 않는다(불러온 뒤 다시 고른다).
@@ -97,7 +97,7 @@ namespace Bushfire.Units
                 Water += add;
                 HydrantLitres += add;
             }
-            // 가득 차고 쓰지도 않으면 푼다(다음 차가 쓰게) — 쏘거나 대주는 중에는 잡아 둔다(나눠 내면 150L/s보다 느려 틱마다 가득 찬다).
+            // 가득 차고 쓰지도 않으면 푼다(다음 차가 쓰게) — 쏘거나 대주는 중에는 잡아 둔다(쓰는 양이 채우는 속도보다 느려 틱마다 가득 찬다).
             if (HydrantPoint != null && stopped && Water >= WaterCapacity - .5f && !WaterFlowThisTick && !IsSupplyingWater) HydrantPoint = null;
         }
 

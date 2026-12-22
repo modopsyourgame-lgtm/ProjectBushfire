@@ -97,8 +97,8 @@ namespace Bushfire.Sim
         [SerializeField] private float aerialBuildingDropReduction = 25f;
         [Tooltip("정차한 차가 이 거리(m) 안의 비어 있는 소화전에 자동으로 호스를 댄다(2026-12-23 사람 결정).")]
         [SerializeField] private float hydrantConnectMeters = 30f;
-        [Tooltip("소화전 급수 속도(L / 시뮬 1초). 기지 · 급수 지점은 그대로(2026-12-23 사람 결정 150).")]
-        [SerializeField] private float hydrantRefillPerSecond = 150f;
+        [Tooltip("소화전 급수 속도(L / 시뮬 1초). 기지 · 급수 지점은 그대로. 임시값(2026-12-23 사람 결정 · 처음 150 → 600).")]
+        [SerializeField] private float hydrantRefillPerSecond = 600f;
         [Tooltip("끈 건물 한 채의 점수.")]
         [SerializeField] private float buildingExtinguishPoints = 255f;
         [Tooltip("무너진 건물 한 채의 감점.")]

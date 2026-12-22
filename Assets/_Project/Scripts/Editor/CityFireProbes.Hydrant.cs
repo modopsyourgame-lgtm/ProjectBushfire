@@ -154,7 +154,7 @@ namespace Bushfire.EditorTools
                             a.SetStateForTest(4000f, a.Activity);
                             for (int i = 0; i < 20; i++) { s.Buildings.SetIntensityForTest(b, 30f); s.Advance(dt); }
                             if (a.HydrantPoint == null) continue;   // 이 건물의 대주는 자리에는 소화전이 30m 밖
-                            int heldFull = 0;   // ㉦ 가득 찬 채 대주는 중에도 호스를 안 놓는다(여러 대가 나눠 내면 150L/s보다 느려 가득 찬다)
+                            int heldFull = 0;   // ㉦ 가득 찬 채 대주는 중에도 호스를 안 놓는다(쓰는 양이 채우는 속도보다 느려 가득 찬다)
                             for (int i = 0; i < 50; i++) { s.Buildings.SetIntensityForTest(b, 30f); a.RefillForTest(); s.Advance(dt); if (a.HydrantPoint != null && a.IsSupplyingWater) heldFull++; }
                             ok &= Expect(report, heldFull == 50, $"시드 {seed} ㉦ 가득 찬 채 대주는 중 — 연결 유지 {heldFull}/50틱");
                             a.SetStateForTest(100f, a.Activity);

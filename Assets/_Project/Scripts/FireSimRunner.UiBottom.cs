@@ -144,7 +144,9 @@ namespace Bushfire
         {
             if (truck == null || truck.Lost || truck.WaterCapacity <= 0f) return (UiBlue, null, UiMuted);
             // 쏘거나 대주면서 소화전에서 채우는 중(2026-12-23) — 상태 줄은 그대로, 물 막대 옆에 「급수」.
-            if (truck.IsHydrantFilling && TruckStatus(truck).text != HydrantStatus) return (UiBlue, "급수", UiBlue);
+            // 채우는 속도가 분사보다 빨라 쏘는 차는 틱 끝마다 가득 찬다 — 「덜 참」이 아니라 「연결된 채 쓰거나 채우는 중」으로 본다.
+            if (truck.HydrantPoint != null && (truck.IsHydrantFilling || truck.WaterFlowThisTick || truck.IsSupplyingWater) && TruckStatus(truck).text != HydrantStatus)
+                return (UiBlue, "급수", UiBlue);
             if (truck.Water <= .5f) return (UiRed, "물 없음", UiRed);
             if (truck.Water <= truck.WaterCapacity * UiLowWaterFraction) return (UiOrange, "물 부족", UiOrange);
             return (UiBlue, null, UiMuted);

@@ -362,7 +362,7 @@ MonoBehaviour:
   midRiseSuppressionFactor: 0.5
   aerialBuildingDropReduction: 25
   hydrantConnectMeters: 30
-  hydrantRefillPerSecond: 150
+  hydrantRefillPerSecond: 600
   buildingExtinguishPoints: 255
   buildingCollapsePenalty: 500
   waterSourceShowRadiusCells: 30
