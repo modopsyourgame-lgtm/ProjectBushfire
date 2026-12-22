@@ -161,7 +161,7 @@ namespace Bushfire.EditorTools
                         bool restored = lt.ReturnBuildingId == b.Id;
                         Building lb = loaded.Buildings.All[b.Id];
                         for (int i = 0; i < 18000 && lb.IsBurning; i++) { if (lt.BuildingSprayTicks == 0) loaded.Buildings.SetIntensityForTest(lb, 30f); loaded.Advance(dt); }
-                        ok &= Expect(report, save.version == 11 && save.returnFires.Count == 1 && restored && lt.BuildingSprayTicks > 0 && !lb.IsBurning &&
+                        ok &= Expect(report, save.version == GameSnapshot.CurrentVersion && save.returnFires.Count == 1 && restored && lt.BuildingSprayTicks > 0 && !lb.IsBurning &&
                                              old.Snapshot != null && old.Snapshot.returnFires.Count == 0,
                             $"시드 {seed} ⑬-6 저장 형식 {save.version} · 기억 {save.returnFires.Count}건 → 불러온 차에 복원 {restored} → 돌아가 분사 {lt.BuildingSprayTicks}틱 · 불 {(lb.IsBurning ? "타는 중" : "꺼짐")} · 형식 10 저장 열기 {(old.Snapshot != null ? "성공" : "실패")}");
                     }
