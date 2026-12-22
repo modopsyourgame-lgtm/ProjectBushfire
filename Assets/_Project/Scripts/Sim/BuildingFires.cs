@@ -67,6 +67,9 @@ namespace Bushfire.Sim
         /// <summary>이 건물에 있는 층 수(높이 ÷ 층 높이 · 최소 1).</summary>
         public int Floors(SimConfig config) => Mathf.Max(1, Mathf.FloorToInt(HeightMeters / config.BuildingFireFloorMeters + .01f));
 
+        /// <summary>테스트 모드 더블클릭으로 난 불인가(2026-12-23 · 동시 상한 · 고층 4분 계산에 안 넣는다 · 저장한다).</summary>
+        public bool TestFire { get; internal set; }
+
         /// <summary>
         /// 지금 타는 불 자리의 층(1부터 · 2026-12-20 사다리차). 일반 건물 불은 1층(불 자리 높이 1.5m — 지금과 같다),
         /// 고층 불은 5~10층(<see cref="SimConfig.HighRiseFireMinFloor"/> · 그 건물에 있는 층까지). 불이 붙을 때 정한다.
@@ -590,6 +593,26 @@ namespace Bushfire.Sim
             return true;
         }
 
+        /// <summary>
+        /// 테스트 모드(2026-12-23) — 건물을 왼쪽 더블클릭해 불을 낸다. 사다리차 보유 · 최소 간격 · 동시 상한을 안 본다. 세기 30 ·
+        /// 고층이면 <paramref name="floorRoll"/>(0~1)로 5~10층(있는 층까지). 타는 중 · 무너진 · 주차 타워는 거짓(아무 일 없음).
+        /// </summary>
+        public bool IgniteTestMode(Building building, float floorRoll)
+        {
+            if (building == null || !building.CanIgnite) return false;
+            int floor = 1;
+            if (building.HighRise)
+            {
+                int floors = building.Floors(config);
+                int lo = Mathf.Min(config.HighRiseFireMinFloor, floors), hi = Mathf.Max(lo, Mathf.Min(config.HighRiseFireMaxFloor, floors));
+                floor = lo + Mathf.Clamp(Mathf.FloorToInt(floorRoll * (hi - lo + 1)), 0, hi - lo);
+            }
+            building.TestFire = true;
+            IgniteAt(building, OpenIncident(building, fromWildfire: false), randomOrigin: false, floor);
+            building.Intensity = config.TestFireIntensity;
+            return true;
+        }
+
         /// <summary>검사 · 실행기용 — 타는 건물의 세기를 정한다(0 이하면 끈다).</summary>
         public void SetIntensityForTest(Building building, float intensity)
         {
@@ -632,7 +655,8 @@ namespace Bushfire.Sim
             building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
             building.MinutesAtFull = 0f;
             building.Incident = incident.Id;
-            if (building.HighRise) lastHighRiseMinutes = ElapsedGameMinutes;
+            // 테스트 불(과 그 번짐)은 「고층 불 4분」 계산에 안 넣는다.
+            if (building.HighRise && !building.TestFire && !buildings[incident.Origin].TestFire) lastHighRiseMinutes = ElapsedGameMinutes;
             incident.Buildings.Add(building.Id);
             InsertSorted(burning, building.Id);
             TotalIgnited++;
@@ -641,6 +665,7 @@ namespace Bushfire.Sim
         private void Extinguish(Building building)
         {
             building.FirePower = building.PendingFirePower = 0f;
+            building.TestFire = false;
             building.Intensity = 0f;
             building.MinutesAtFull = 0f;
             building.State = BuildingState.Intact;   // 다시 탈 수 있다(무너지지 않았다)
@@ -654,6 +679,7 @@ namespace Bushfire.Sim
         private void Collapse(Building building)
         {
             building.FirePower = building.PendingFirePower = 0f;
+            building.TestFire = false;
             building.Intensity = 0f;
             building.State = BuildingState.Collapsed;
             burning.Remove(building.Id);

@@ -86,6 +86,7 @@ $checks = [ordered]@{
   ladder_return     = 'Bushfire.EditorTools.CityFireProbes.RunReturnToFire'
   highrise          = 'Bushfire.EditorTools.CityFireProbes.RunHighRiseBuildings'
   highrise_spawn    = 'Bushfire.EditorTools.CityFireProbes.RunHighRiseSpawn'
+  testmode_fire     = 'Bushfire.EditorTools.CityFireProbes.RunTestModeFire'
   auto_clump        = 'Bushfire.EditorTools.CityFireProbes.RunFireClumpingDiagnosis'
   auto_next         = 'Bushfire.EditorTools.CityFireProbes.RunAutoNextFire'
   auto_return       = 'Bushfire.EditorTools.CityFireProbes.RunAutoReturnRecharge'

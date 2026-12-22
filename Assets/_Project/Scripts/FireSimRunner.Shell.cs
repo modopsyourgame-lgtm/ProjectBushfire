@@ -514,11 +514,18 @@ namespace Bushfire
 
             GUILayout.Space(8f);
             string recording = settings.disableLongFrameRecording ? "끔" : "켬";
+            GUILayout.BeginHorizontal();
             if (GUILayout.Button($"긴 프레임 기록 (100ms 초과)   {recording}", shButton, GUILayout.Height(40f)))
             {
                 settings.disableLongFrameRecording = !settings.disableLongFrameRecording;
                 settingsDirty = true;
             }
+            if (GUILayout.Button($"테스트 모드   {(settings.testMode ? "켬" : "끔")}", shButton, GUILayout.Height(40f), GUILayout.Width(190f)))
+            {
+                settings.testMode = !settings.testMode;
+                settingsDirty = true;
+            }
+            GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("튜토리얼 다시 보기", shButton, GUILayout.Height(40f))) RestartTutorial();
@@ -690,6 +697,8 @@ namespace Bushfire
             startScreenOpen = false;
             titleMessage = "";
 
+            UserSettings.Current.testMode = false;   // 새 게임은 테스트 모드 끔(실행기는 그 뒤에 켠다)
+            UserSettings.Save();
             session.NewGame(CommandLineIgnitionSeed ?? NewRandomIgnitionSeed());
             SyncRenderAfterRebuild();
             ApplyDefaultSpeed();

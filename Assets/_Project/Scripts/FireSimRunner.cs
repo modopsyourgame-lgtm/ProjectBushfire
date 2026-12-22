@@ -898,6 +898,7 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
+            DrawTestModeBadge();
             FilterGuidanceInput(Event.current);
             using (LongFrameRecorder.Measure(LongFrameSection.HudIcons))
                 DrawUnitIcons();
@@ -2849,6 +2850,7 @@ namespace Bushfire
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
                 {
+                    if (!leftDragAdditive) TryTestModeClick(screen);   // 테스트 모드 더블클릭 = 불 — 선택은 평소대로 이어진다
                     if (leftDragAdditive)
                     {
                         if (TrySelectUnitAtScreen(screen, additive: true))

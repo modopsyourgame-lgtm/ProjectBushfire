@@ -150,6 +150,9 @@ namespace Bushfire.Sim
         [SerializeField] private float ladderTruckLengthMeters = 11f;
         [Tooltip("사다리 끝이 불 자리에서 이만큼(m) 떨어져 멈춘다 — 나머지는 물줄기가 포물선으로 메운다(2026-12-23 사람 결정 약 8m). 임시.")]
         [SerializeField] private float ladderTipStandoffMeters = 8f;
+        [Tooltip("설정의 테스트 모드에서 건물을 왼쪽 더블클릭해 낸 불의 세기(2026-12-23 사람 결정 30).")]
+        [SerializeField] private float testFireIntensity = 30f;
+        public float TestFireIntensity => Mathf.Clamp(testFireIntensity, 1f, 100f);
         public float LadderTipStandoffMeters => Mathf.Max(0f, ladderTipStandoffMeters);
         [Tooltip("사다리차는 건물 벽에서 수평 이 거리(m) 안의 정차 자리를 먼저 고른다. 임시.")]
         [SerializeField] private float ladderPreferWallMeters = 10f;

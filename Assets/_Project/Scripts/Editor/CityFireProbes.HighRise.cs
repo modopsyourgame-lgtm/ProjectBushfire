@@ -115,6 +115,45 @@ namespace Bushfire.EditorTools
             return ok;
         }
 
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Test Mode Fire")]
+        public static void RunTestModeFire() => Run("테스트 모드 불", CheckTestModeFire);
+
+        /// <summary>
+        /// 테스트 모드 불(2026-12-23 · 6단계) — 사다리차 없이도 고층에 5~10층 · 세기 30 · 상한 · 최소 간격 무시 · 타는 중/주차 타워는 아무 일 없음 ·
+        /// 무작위 상한과 고층 4분 계산에 안 들어감 · 저장 왕복.
+        /// </summary>
+        private static bool CheckTestModeFire(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            bool ok = true;
+            using var session = new GameSession(config, catalog, 101, cityFires: true);
+            session.Grid.Quiet = true;
+            session.Buildings.ScheduleFirstFire(-1f);
+            session.Buildings.RandomFiresEnabled = false;
+            BuildingFires fires = session.Buildings;
+            var floors = new List<int>();
+            var talls = fires.All.Where(b => b.HighRise && b.CanIgnite).Take(20).ToList();
+            for (int i = 0; i < talls.Count; i++)
+            {
+                if (fires.IgniteTestMode(talls[i], (i % 10) / 10f + .05f)) floors.Add(talls[i].FireFloor);
+            }
+            bool heights = talls.All(b => b.FireFloor >= Mathf.Min(config.HighRiseFireMinFloor, b.Floors(config)) && b.FireFloor <= Mathf.Min(config.HighRiseFireMaxFloor, b.Floors(config)));
+            ok &= Expect(report, floors.Count == 20 && heights && talls.All(b => Mathf.Approximately(b.Intensity, config.TestFireIntensity)),
+                $"사다리차 없음 · 고층 {floors.Count}/20채에 바로 불(상한 {config.BuildingFireMaxBurning} 무시) · 층 {string.Join(",", floors)} · 세기 {config.TestFireIntensity:F0}");
+            ok &= Expect(report, fires.RandomBurningCount == 0, $"무작위 상한에 안 센다 — 무작위 타는 수 {fires.RandomBurningCount}");
+            Building tower = fires.All.FirstOrDefault(b => b.NoFire);
+            ok &= Expect(report, !fires.IgniteTestMode(talls[0], .5f) && (tower == null || !fires.IgniteTestMode(tower, .5f)),
+                $"이미 타는 건물 · 주차 타워({(tower != null ? "#" + tower.Id : "없음")}) — 아무 일 없음");
+            var save = session.Capture();
+            var parsed = SaveService.Parse(JsonUtility.ToJson(save));
+            using var loaded = new GameSession(config, catalog, 101, cityFires: true);
+            if (parsed.Ok) loaded.Apply(parsed.Snapshot, 7);
+            Building first = loaded.Buildings.All[talls[0].Id];
+            ok &= Expect(report, parsed.Ok && first.IsBurning && first.TestFire && loaded.Buildings.RandomBurningCount == 0,
+                $"저장 왕복 — 불러옴 {parsed.Ok} · 테스트 불 표시 {first.TestFire} · 무작위 타는 수 {loaded.Buildings.RandomBurningCount}");
+            return ok;
+        }
+
         /// <summary>화면에 그려지는 지붕 높이(m) — 그리기 코드의 배치 결정을 그대로 부른다. 공장 모델은 굴뚝(30m)이 아니라 지붕(12m)을 센다.</summary>
         private static float DrawnHeight(Building b, BuildingPlan plan, CityLayout city, SimConfig config)
         {
