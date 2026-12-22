@@ -285,6 +285,11 @@ namespace Bushfire.EditorTools
                 truck.DrainForTest();
                 session.Units.SelectOnly(truck);
                 string message = session.Units.CommandAt(session.Grid, point.Cell, useRoads: true);
+                if (point.IsHydrant)
+                {
+                    for (int i = 0; i < 300 && truck.HydrantPoint != point; i++) session.Advance(config.TickInterval, publishReceipt: () => { });
+                    truck.DrainForTest();
+                }
                 float before = truck.Water;
                 int n = 5;
                 for (int i = 0; i < n; i++) session.Advance(config.TickInterval, publishReceipt: () => { });
@@ -293,9 +298,9 @@ namespace Bushfire.EditorTools
             WaterPoint hydrant = points.First(p => p.IsHydrant);
             WaterPoint plain = points.First(p => !p.IsHydrant);
             float hydrantRate = RateAt(hydrant), plainRate = RateAt(plain);
-            ok &= Expect(report, Mathf.Abs(hydrantRate - config.WaterPointRefillPerSecond * config.HydrantRefillMultiplier) < 1f &&
+            ok &= Expect(report, Mathf.Abs(hydrantRate - config.HydrantRefillPerSecond) < 1f &&
                 Mathf.Abs(plainRate - config.WaterPointRefillPerSecond) < 1f,
-                $"소화전 {hydrantRate:F0}L/초 = 급수 지점 {plainRate:F0}L/초 × {config.HydrantRefillMultiplier:G}");
+                $"소화전 {hydrantRate:F0}L/초(설정 {config.HydrantRefillPerSecond:F0}) · 급수 지점 {plainRate:F0}L/초(그대로)");
 
             // 숲 지도(대조군)에는 소화전이 없다.
             using var forest = new GameSession(config, catalog, 55);

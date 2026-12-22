@@ -16,6 +16,19 @@ namespace Bushfire.Render
     public sealed class CityStreets
     {
         // 폭(m · 임시) — 칸 20m 안에 차로 + 보도. 간선 4차로 · 보조 2차로 · 골목 2차로 · 산지 2차로(보도 없음). 2026-12-17: 소방차(Meshy 모델 폭 3.68m · 길이 9m)가 실제 크기(1.0배)로 차로 안에 들게 차로 폭을 4 ~ 4.5m로 넓혔다(간선 14 → 16 · 보조 8 → 9 · 골목 5.5 → 8 · 산지 7 → 8m).
+        /// <summary>도로 칸 h의 소화전 모델이 서는 점(격자 칸 좌표) — 모델 배치와 급수 호스가 같이 쓴다. side = 도로가 아닌 이웃 방향.</summary>
+        public static Vector2 HydrantPosition(CityLayout city, Vector2Int h, float cell, out Vector2Int side)
+        {
+            side = Vector2Int.zero;
+            foreach (Vector2Int d in Four)
+                if (city.RoadClassAt(h.x + d.x, h.y + d.y) == RoadClass.None) { side = d; break; }
+            // v8 — 보도 띠(3m) 바깥 가장자리 안쪽 0.6m(띠 위). 옛 판은 칸 가장자리 쪽(.44칸).
+            RoadClass hydrantRoad = city.RoadClassAt(h.x, h.y);
+            float away = city.SidewalkMeters > 0f
+                ? (AsphaltMeters(hydrantRoad) * .5f + CurbMeters + Mathf.Max(RoadGeometry.SidewalkBandMeters(hydrantRoad, city.SidewalkMeters) - .6f, .5f)) / cell : .44f;
+            return new Vector2(h.x + .5f, h.y + .5f) + (Vector2)side * away;
+        }
+
         public static float AsphaltMeters(RoadClass c) => RoadGeometry.AsphaltMeters(c);   // 값의 주인은 시뮬(2026-12-19 · 생성기 v7 보행로가 같은 보도를 잰다)
         /// <summary>차로 하나의 폭(m) — 아스팔트 폭 ÷ 차로 수(간선 4 · 보조 2 · 골목 2 · 산지 2). 지상 장비가 차선 안에 드는지 보는 기준(2026-12-17).</summary>
         public static float LaneWidthMeters(RoadClass c) => c switch
@@ -416,14 +429,7 @@ namespace Bushfire.Render
             if (MeshyLibrary.Get("fire_hydrant") is MeshyModel hydrant)
                 foreach (Vector2Int h in city.Hydrants)
                 {
-                    Vector2Int side = Vector2Int.zero;
-                    foreach (Vector2Int d in Four)
-                        if (city.RoadClassAt(h.x + d.x, h.y + d.y) == RoadClass.None) { side = d; break; }
-                    // v8 — 보도 띠(3m) 바깥 가장자리 안쪽 0.6m(띠 위). 옛 판은 칸 가장자리 쪽(.44칸).
-                    RoadClass hydrantRoad = city.RoadClassAt(h.x, h.y);
-                    float away = city.SidewalkMeters > 0f
-                        ? (AsphaltMeters(hydrantRoad) * .5f + CurbMeters + Mathf.Max(RoadGeometry.SidewalkBandMeters(hydrantRoad, city.SidewalkMeters) - .6f, .5f)) / cell : .44f;
-                    Vector2 at = new Vector2(h.x + .5f, h.y + .5f) + (Vector2)side * away;
+                    Vector2 at = HydrantPosition(city, h, cell, out Vector2Int side);
                     if (field.Asphalt(at) < .3f) continue;   // 굽은 길이 칸 가장자리까지 오는 곳
                     props.Add((hydrant, Place(at, Mathf.Atan2(-side.x, -side.y) * Mathf.Rad2Deg, 1.5f), 1.5f));
                     HydrantModels++;

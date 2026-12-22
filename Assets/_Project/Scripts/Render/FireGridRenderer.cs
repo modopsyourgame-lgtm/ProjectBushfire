@@ -493,6 +493,7 @@ namespace Bushfire.Render
                 unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
                                         AnimationDelta, SurfaceHeightAtGrid,
                                         units.IsSelected);
+                unitModels.City = grid.City;
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            AnimationDelta, SurfaceHeightAtGrid,
                                            units.IsSelected);

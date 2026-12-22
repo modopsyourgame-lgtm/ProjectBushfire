@@ -1204,7 +1204,9 @@ namespace Bushfire.Units
                 foreach (WaterPoint point in waterPoints)
                 {
                     float d = Vector2.Distance(truck.Position, point.Center);
-                    if (d < bestDistance) { bestDistance = d; best = point; }
+                    if (d >= bestDistance || (point.IsHydrant && !truck.HydrantFree(grid, point))) continue;   // 소화전 하나에 차 한 대
+                    bestDistance = d;
+                    best = point;
                 }
                 if (best == null) continue;
                 truck.OrderRefill(best, Route(grid, truck.RouteStart, best.Cell, true));
@@ -1229,7 +1231,7 @@ namespace Bushfire.Units
             grid.VehicleBlockedAt(cell.x, cell.y) &&
             grid.TryVehicleStandCell(new RectInt(cell.x, cell.y, 1, 1), true, 0f, from, out Vector2Int road, out _) ? road : cell;
 
-        private static bool IsOnFire(FireGrid grid, Vector2Int cell)
+        internal static bool IsOnFire(FireGrid grid, Vector2Int cell)
         {
             CellState state = grid.InBounds(cell.x, cell.y)
                 ? grid.GetCell(cell.x, cell.y).state : CellState.Burnt;

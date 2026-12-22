@@ -139,7 +139,7 @@ namespace Bushfire
 
         private static bool LowWater(Unit unit) => unit is FireTruck { Lost: false, IsStored: false, IsTraining: false } truck &&
             truck.WaterCapacity > 0f && truck.Water < truck.WaterCapacity * UiLowWaterFraction &&
-            truck.Activity != TruckActivity.Refilling;
+            truck.Activity != TruckActivity.Refilling && truck.HydrantPoint == null;
 
         private void DrawUiAlerts()
         {

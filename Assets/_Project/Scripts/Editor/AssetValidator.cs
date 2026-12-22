@@ -237,7 +237,7 @@ namespace Bushfire.EditorTools
             "firstBuildingFireGameMinutes", "firstBuildingFireMinCells", "firstBuildingFireMaxCells",
             "buildingVegetationIgniteIntensity", "buildingVegetationIgniteChancePerGameMinute",
             "truckBuildingSuppressionPerGameMinute", "aerialBuildingDropReduction",
-            "hydrantRefillMultiplier", "buildingExtinguishPoints", "buildingCollapsePenalty",
+            "hydrantConnectMeters", "hydrantRefillPerSecond", "buildingExtinguishPoints", "buildingCollapsePenalty",
             "waterSourceShowRadiusCells", "buildingBoxHeightLowMeters", "buildingBoxHeightHighMeters", "buildingBoxHeightSuperTallMeters", "buildingRubbleHeightMeters",
             "visualAnimationMaxRate", "citySprayRangeCells", "cityIndirectRangeCells", "buildingStandSpacingCells", "cityHydrantClickRadiusCells", "vehicleAccelSeconds", "vehicleCornerRadiusCells", "vehicleCornerSpeedFraction", "cityLaneOffsetCells",
             // 도시 생성기 v2(도시 다시 짓기 B1 · 2026-12-14)

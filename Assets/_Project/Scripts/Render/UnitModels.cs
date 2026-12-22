@@ -601,6 +601,12 @@ namespace Bushfire.Render
         /// <summary>검사용 — 이번 프레임에 그린 호스의 점(격자 칸 좌표 x · z와 높이 m) 목록. 대주는 일반 소방차 · 사다리차 짝마다 하나.</summary>
         public readonly List<(FireTruck from, LadderTruck to, Vector3[] cells)> LastHoses = new();
 
+        /// <summary>검사용 — 이번 프레임에 그린 소화전 호스(차 · 소화전 칸 · 점 목록).</summary>
+        public readonly List<(FireTruck truck, Vector2Int hydrant, Vector3[] cells)> LastHydrantHoses = new();
+
+        /// <summary>소화전 자리를 알아야 호스를 그린다 — 렌더러가 매 프레임 그 격자의 도시를 넣는다(숲 지도는 null).</summary>
+        public CityLayout City { get; set; }
+
         private static Mesh hoseCylinder;
         private static Mesh HoseCylinder
         {
@@ -622,37 +628,52 @@ namespace Bushfire.Render
         private void DrawSupplyHoses(Camera camera, Transform terrain, float cellSize, System.Func<float, float, float> surfaceHeight)
         {
             LastHoses.Clear();
+            LastHydrantHoses.Clear();
             if (hoseMaterial == null || camera == null) return;
             foreach (var pair in truckFootprints)
             {
-                if (pair.Key is LadderTruck || !pair.Key.IsSupplyingWater || pair.Key.SupplyingTo == null) continue;
-                if (!truckFootprints.TryGetValue(pair.Key.SupplyingTo, out var to)) continue;
-                Vector3 a = EdgeToward(pair.Value, to.local), b = EdgeToward(to, pair.Value.local);
-                var cells = new Vector3[HoseSegments + 1];
-                var world = new Vector3[HoseSegments + 1];
-                const float diameter = HoseDiameterMeters;
-                float r = diameter * .5f;
-                for (int i = 0; i <= HoseSegments; i++)
+                if (pair.Key is not LadderTruck && pair.Key.IsSupplyingWater && pair.Key.SupplyingTo != null &&
+                    truckFootprints.TryGetValue(pair.Key.SupplyingTo, out var to))
                 {
-                    float t = i / (float)HoseSegments;
-                    Vector3 p = Vector3.Lerp(a, b, t);
-                    float ground = surfaceHeight(p.x / cellSize, p.z / cellSize);
-                    float sag = (2f * t - 1f) * (2f * t - 1f);   // 끝 1 · 가운데 0
-                    p.y = ground + r + (HoseOutletMeters - r) * sag;
-                    cells[i] = new Vector3(p.x / cellSize, p.y - ground, p.z / cellSize);
-                    world[i] = terrain != null ? terrain.TransformPoint(p) : p;
+                    Vector3 a = EdgeToward(pair.Value, to.local), b = EdgeToward(to, pair.Value.local);
+                    LastHoses.Add((pair.Key, pair.Key.SupplyingTo, DrawHose(a, b, camera, terrain, cellSize, surfaceHeight)));
                 }
-                for (int i = 0; i < HoseSegments; i++)
-                {
-                    Vector3 d = world[i + 1] - world[i];
-                    float len = d.magnitude;
-                    if (len < 1e-4f) continue;
-                    var m = Matrix4x4.TRS((world[i] + world[i + 1]) * .5f, Quaternion.FromToRotation(Vector3.up, d / len),
-                        new Vector3(diameter, len * .5f + r * .5f, diameter));
-                    Draw(HoseCylinder, hoseMaterial, m, camera);
-                }
-                LastHoses.Add((pair.Key, pair.Key.SupplyingTo, cells));
+                if (pair.Key.HydrantPoint is not { } point || City == null) continue;
+                // 소화전 호스(2026-12-23) — 소화전 모델 자리에서 차체 가장자리까지.
+                Vector2 at = CityStreets.HydrantPosition(City, point.Cell, cellSize, out _);
+                var h = new Vector3(at.x * cellSize, surfaceHeight(at.x, at.y), at.y * cellSize);
+                Vector3 end = EdgeToward(pair.Value, h);
+                LastHydrantHoses.Add((pair.Key, point.Cell, DrawHose(end, h, camera, terrain, cellSize, surfaceHeight)));
             }
+        }
+
+        /// <summary>a → b 호스 한 줄(양 끝 높이 0.8m · 가운데는 땅에 닿게 처짐). 그린 점(칸 좌표 x · z와 높이 m)을 돌려준다.</summary>
+        private Vector3[] DrawHose(Vector3 a, Vector3 b, Camera camera, Transform terrain, float cellSize, System.Func<float, float, float> surfaceHeight)
+        {
+            var cells = new Vector3[HoseSegments + 1];
+            var world = new Vector3[HoseSegments + 1];
+            const float diameter = HoseDiameterMeters;
+            float r = diameter * .5f;
+            for (int i = 0; i <= HoseSegments; i++)
+            {
+                float t = i / (float)HoseSegments;
+                Vector3 p = Vector3.Lerp(a, b, t);
+                float ground = surfaceHeight(p.x / cellSize, p.z / cellSize);
+                float sag = (2f * t - 1f) * (2f * t - 1f);   // 끝 1 · 가운데 0
+                p.y = ground + r + (HoseOutletMeters - r) * sag;
+                cells[i] = new Vector3(p.x / cellSize, p.y - ground, p.z / cellSize);
+                world[i] = terrain != null ? terrain.TransformPoint(p) : p;
+            }
+            for (int i = 0; i < HoseSegments; i++)
+            {
+                Vector3 d = world[i + 1] - world[i];
+                float len = d.magnitude;
+                if (len < 1e-4f) continue;
+                var m = Matrix4x4.TRS((world[i] + world[i + 1]) * .5f, Quaternion.FromToRotation(Vector3.up, d / len),
+                    new Vector3(diameter, len * .5f + r * .5f, diameter));
+                Draw(HoseCylinder, hoseMaterial, m, camera);
+            }
+            return cells;
         }
 
         /// <summary>차체 상자(그린 자리 · 방향 · 반 크기) 가장자리에서 target 쪽으로 나가는 점(지형 좌표 · m) — 0.2m 밖.</summary>

@@ -95,8 +95,10 @@ namespace Bushfire.Sim
         [Range(0f, 1f)] [SerializeField] private float midRiseSuppressionFactor = .5f;
         [Tooltip("헬기 · 항공기 투하가 건물 세기를 한 번에 내리는 양(고층 배율이 곱해진다).")]
         [SerializeField] private float aerialBuildingDropReduction = 25f;
-        [Tooltip("소화전 급수 속도 배율(급수 지점 대비).")]
-        [SerializeField] private float hydrantRefillMultiplier = 1.5f;
+        [Tooltip("정차한 차가 이 거리(m) 안의 비어 있는 소화전에 자동으로 호스를 댄다(2026-12-23 사람 결정).")]
+        [SerializeField] private float hydrantConnectMeters = 30f;
+        [Tooltip("소화전 급수 속도(L / 시뮬 1초). 기지 · 급수 지점은 그대로(2026-12-23 사람 결정 150).")]
+        [SerializeField] private float hydrantRefillPerSecond = 150f;
         [Tooltip("끈 건물 한 채의 점수.")]
         [SerializeField] private float buildingExtinguishPoints = 255f;
         [Tooltip("무너진 건물 한 채의 감점.")]
@@ -522,7 +524,8 @@ namespace Bushfire.Sim
         public float TruckBuildingSuppressionPerGameMinute => Mathf.Max(0f, truckBuildingSuppressionPerGameMinute);
         public float MidRiseSuppressionFactor => Mathf.Clamp01(midRiseSuppressionFactor);
         public float AerialBuildingDropReduction => Mathf.Max(0f, aerialBuildingDropReduction);
-        public float HydrantRefillMultiplier => Mathf.Max(0.1f, hydrantRefillMultiplier);
+        public float HydrantConnectCells => Mathf.Max(0f, hydrantConnectMeters) / Mathf.Max(1f, CellSizeMeters);
+        public float HydrantRefillPerSecond => Mathf.Max(0f, hydrantRefillPerSecond);
         public float BuildingExtinguishPoints => Mathf.Max(0f, buildingExtinguishPoints);
         public float BuildingCollapsePenalty => Mathf.Max(0f, buildingCollapsePenalty);
         public float WaterSourceShowRadiusCells => Mathf.Max(1f, waterSourceShowRadiusCells);

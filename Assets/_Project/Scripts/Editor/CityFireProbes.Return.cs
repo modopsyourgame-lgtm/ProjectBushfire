@@ -47,6 +47,7 @@ namespace Bushfire.EditorTools
             bool ok = true;
             float dt = config.TickInterval;
             SimConfig quiet = QuietCityConfig(config);
+            TurnHydrantsOff(quiet);   // 이 검사는 기지 흐름을 잰다(소화전 흐름은 Probe Hydrant Water)
             try
             {
                 foreach (int seed in new[] { 101, 202, 303 })

@@ -359,7 +359,8 @@ MonoBehaviour:
   truckBuildingSuppressionPerGameMinute: 6
   midRiseSuppressionFactor: 0.5
   aerialBuildingDropReduction: 25
-  hydrantRefillMultiplier: 1.5
+  hydrantConnectMeters: 30
+  hydrantRefillPerSecond: 150
   buildingExtinguishPoints: 255
   buildingCollapsePenalty: 500
   waterSourceShowRadiusCells: 30

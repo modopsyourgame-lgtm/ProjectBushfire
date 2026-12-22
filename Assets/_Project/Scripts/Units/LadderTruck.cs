@@ -93,13 +93,17 @@ namespace Bushfire.Units
             if (Lost || BuildingSprayTicks == sprayTicksAtTickStart) Disconnect();   // 이번 틱에 안 쐈다 — 호스를 뗀다
         }
 
+        /// <summary>대주는 차가 이어져 있으면 소화전을 안 잡는다(그 차가 쓸 수 있게 · 2026-12-23).</summary>
+        protected override bool WantsHydrant => connected.Count == 0;
+
         /// <summary>대주기를 맡은 차(가는 중 포함)에 물이 있다 — 자기 물이 없어도 떠나지 않는다.</summary>
         protected override bool HasWaterSupply
         {
             get
             {
+                if (HydrantPoint != null) return true;
                 foreach (FireTruck q in Roster)
-                    if (q.SupplyLadder == this && q.Water > 0f) return true;
+                    if (q.SupplyLadder == this && (q.Water > 0f || q.HydrantPoint != null)) return true;
                 return false;
             }
         }
@@ -130,7 +134,7 @@ namespace Bushfire.Units
                         got += given;
                         SuppliedLitres += given;
                         if (q.Water > 0f) continue;
-                        q.RememberReturnFire(DeployedOn);   // 대주다 비운 차는 이 불로 돌아온다
+                        if (q.HydrantPoint == null) q.RememberReturnFire(DeployedOn);   // 대주다 비운 차는 이 불로 돌아온다
                         pool.RemoveAt(i);
                     }
                     if (got <= before + 1e-6f) break;
@@ -156,7 +160,7 @@ namespace Bushfire.Units
 
         /// <summary>이어질 수 있는 차 — 대주기를 맡았고 · 물이 있고 · 멈춰 섰고 · 사다리차와 대주기 거리 안.</summary>
         private bool CanSupply(FireTruck q) =>
-            q.SupplyLadder == this && !q.Lost && q.Water > 0f && q.Velocity.sqrMagnitude <= 1e-8f &&
+            q.SupplyLadder == this && !q.Lost && (q.Water > 0f || q.HydrantPoint != null) && q.Velocity.sqrMagnitude <= 1e-8f &&
             q.Activity is not (TruckActivity.Suppressing or TruckActivity.Moving or TruckActivity.Slowing) &&
             Vector2.Distance(q.Position, Position) <= supplyRangeCells + 1e-4f;
 

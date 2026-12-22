@@ -14,13 +14,13 @@ namespace Bushfire.Units
     /// 플레이어는 어디에 세울지만 정한다. 셀 하나씩 지시하는 방식은
     /// 차가 여러 대가 되는 순간 조작이 불가능해진다.
     /// </summary>
-    public class FireTruck : Unit
+    public partial class FireTruck : Unit
     {
         // AutoRefill이 PlayerRefill과 따로 있는 이유: 급수 절차는 같지만 후퇴 판정이
         // 다르다. 플레이어가 직접 보낸 급수는 명령이 우선이라 자동 후퇴에 끼어들지
         // 않지만, 물이 떨어져 스스로 가는 급수는 자동 행동이므로 후퇴가 걸려야 한다.
         // 둘을 한 모드로 묶었더니 소방차 소실 10건이 전부 급수 이동 중에 났다.
-        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating, ReturningToGarage }
+        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating, ReturningToGarage, HydrantRefill }
 
         private readonly IReadOnlyList<WaterPoint> waterPoints;
         private readonly RoadPathfinder pathfinder;
@@ -76,7 +76,8 @@ namespace Bushfire.Units
         public Vector2 Velocity { get; private set; }
 
         /// <summary>이 차가 서 있거나 서려고 가는 점 — 다른 차의 정차 자리를 비켜 가려고 읽는다.</summary>
-        public Vector2 ParkTarget => mode == Mode.PlayerMove ? movePoint : mode == Mode.Auto && hasStand ? standPos : Position;
+        public Vector2 ParkTarget => mode == Mode.PlayerMove ? movePoint : mode == Mode.Auto && hasStand ? standPos
+            : RefillMode && refillPoint is { IsHydrant: true } && hydrantStandFor == refillPoint ? hydrantStand : Position;
 
         // ── 물 대주기(2026-12-21 · 2026-12-23 최대 3대) ───────────────────
         // 사다리차가 사다리를 편 고층 불로 가는 · 쏘는 일반 소방차 가운데 최대 3대를 UnitManager가 대주기에 맡긴다(SupplyLadder).
@@ -142,7 +143,7 @@ namespace Bushfire.Units
         /// <summary>대주기를 새로 맡을 순위 — 0 = 이 불에 쏘는 중 · 1 = 이 불로 가는 중 · 2 = 대주기 거리 안에 할 일 없이 섬 · −1 = 못 맡음.</summary>
         internal int SupplyRank(Building fire, LadderTruck ladder, float range)
         {
-            if (this is LadderTruck || Lost || IsTraining || IsStored || Water <= 0f || mode != Mode.Auto || returningFromRefill) return -1;
+            if (this is LadderTruck || Lost || IsTraining || IsStored || (Water <= 0f && HydrantPoint == null) || mode != Mode.Auto || returningFromRefill) return -1;
             if (Activity is TruckActivity.Refilling or TruckActivity.Returning or TruckActivity.Evacuating) return -1;
             if (hoseRefusedAt == ladder.ParkTarget && hoseRefusedFire == fire.Id) return -1;   // 이 자리에서는 호스를 댈 정차 자리가 없었다
             Building job = BuildingJob ?? engagedBuilding;
@@ -154,7 +155,7 @@ namespace Bushfire.Units
 
         /// <summary>맡은 대주기를 이어 갈 수 있나 — 물이 있고 자동 태세이고 다른 불을 찍지 않았다.</summary>
         internal bool CanKeepSupplying(Building fire) =>
-            !Lost && !IsTraining && !IsStored && Water > 0f && mode == Mode.Auto && !returningFromRefill &&
+            !Lost && !IsTraining && !IsStored && (Water > 0f || HydrantPoint != null) && mode == Mode.Auto && !returningFromRefill &&
             Activity is not (TruckActivity.Refilling or TruckActivity.Returning or TruckActivity.Evacuating) &&
             (focusBuilding is not { IsBurning: true } || focusBuilding == fire);
 
@@ -162,7 +163,7 @@ namespace Bushfire.Units
         private int hoseRefusedFire = -1;
 
         /// <summary>자기 탱크 말고 대주는 물이 있나(사다리차만) — 있으면 빈 탱크로도 기지에 안 간다.</summary>
-        protected virtual bool HasWaterSupply => false;
+        protected virtual bool HasWaterSupply => HydrantPoint != null;
 
         /// <summary>사다리차에 물을 내준다 — 가진 만큼까지. 내준 양.</summary>
         internal float GiveWater(float amount)
@@ -942,6 +943,7 @@ namespace Bushfire.Units
             if (HoldInPlace(dt, grid, config))
             {
                 Velocity = Vector2.zero;
+                UpdateHydrant(dt, grid, config);
                 return;
             }
 
@@ -953,11 +955,13 @@ namespace Bushfire.Units
                 case Mode.PlayerRefill:
                 case Mode.AutoRefill: TickPlayerRefill(dt, grid, config); break;
                 case Mode.PreventiveSpray: TickPreventive(dt, grid, config); break;
+                case Mode.HydrantRefill: TickHydrantRefill(dt, grid, config); break;
                 default: TickAuto(dt, grid, config); break;
             }
 
             Velocity = Position - PreviousPosition;
             if (Velocity.sqrMagnitude > 1e-6f) Heading = Velocity.normalized;
+            UpdateHydrant(dt, grid, config);
         }
 
         /// <summary>
@@ -988,6 +992,7 @@ namespace Bushfire.Units
                 {
                     // 맡던 불을 기억한다(대주다 비웠으면 사다리차가 이미 적어 뒀다).
                     if (returnBuildingId < 0) RememberReturnFire(supportBuilding is { IsBurning: true } ? supportBuilding : BuildingJob);
+                    if (TryHydrantTrip(grid, config)) return;   // 비어 있는 소화전이 기지보다 가까우면 소화전으로
                     EmptyReturnTrips++;
                     BeginReturnToBase(grid, config);
                     return;
@@ -1264,7 +1269,16 @@ namespace Bushfire.Units
         {
             if (refillPoint == null) { mode = Mode.Auto; return; }
 
-            if (Vector2.Distance(Position, refillPoint.Center) > config.WaterPointRadiusCells)
+            if (refillPoint.IsHydrant && grid.CityControls)
+            {
+                if (UnitManager.IsOnFire(grid, refillPoint.Cell)) { refillPoint = null; mode = Mode.Auto; return; }
+                Activity = TruckActivity.Refilling;
+                if (!DriveToHydrant(dt, grid, config)) { Activity = TruckActivity.Refilling; return; }
+                if (refillPoint == null) return;
+                path.Clear();
+                if (Water < WaterCapacity - .5f) return;
+            }
+            else if (Vector2.Distance(Position, refillPoint.Center) > config.WaterPointRadiusCells)
             {
                 Activity = TruckActivity.Refilling;
                 if (!FollowRoute(refillPoint.Center, config.WaterPointRadiusCells, dt, grid, config)) return;
@@ -1279,10 +1293,11 @@ namespace Bushfire.Units
 
             path.Clear();
             Activity = TruckActivity.Refilling;
-            // 소화전(도시 도로)은 급수 지점보다 1.5배 빨리 채운다(임시 · hydrantRefillMultiplier).
-            float refillRate = config.WaterPointRefillPerSecond * (refillPoint.IsHydrant ? config.HydrantRefillMultiplier : 1f);
-            Water = Mathf.Min(WaterCapacity, Water + refillRate * dt);
-            if (Water < WaterCapacity) return;
+            if (!(refillPoint.IsHydrant && grid.CityControls))
+            {
+                Water = Mathf.Min(WaterCapacity, Water + config.WaterPointRefillPerSecond * dt);
+                if (Water < WaterCapacity) return;
+            }
 
             // 자동 급수였다면 떠나기 전 자리로 돌아간다. 플레이어가 직접 보낸 급수는
             // 그 자리에 있으라는 뜻이므로 복귀하지 않는다.
