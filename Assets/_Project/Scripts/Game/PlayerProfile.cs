@@ -326,6 +326,8 @@ namespace Bushfire.Game
 
         /// <summary>보유 불도저 수. 기본 0대 — 사야만 생긴다.</summary>
         public int DozerCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.ExtraDozer));
+        /// <summary>보유 사다리차 대수(2026-12-20). 1대 이상이면 초고층 불이 난다.</summary>
+        public int LadderTruckCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.LadderTruck));
 
         public int LightHeliCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.LightHeli));
 

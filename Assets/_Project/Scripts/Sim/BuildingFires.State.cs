@@ -64,6 +64,9 @@ namespace Bushfire.Sim
         public float intensity;
         public float minutesAtFull;
         public int incident = -1;
+
+        /// <summary>불 난 층(1~). 0 = 옛 저장(형식 9 이하) — 1층으로 읽는다. 2026-12-20 사다리차.</summary>
+        public int fireFloor;
     }
 
     [Serializable]
@@ -113,6 +116,7 @@ namespace Bushfire.Sim
                 state.changed.Add(new BuildingRecord
                 {
                     id = b.Id, state = (int)b.State, intensity = b.Intensity, minutesAtFull = b.MinutesAtFull, incident = b.Incident,
+                    fireFloor = b.IsBurning ? b.FireFloor : 0,
                 });
             }
             var ids = new List<int>(active.Keys);
@@ -172,12 +176,12 @@ namespace Bushfire.Sim
             foreach (BuildingRecord record in state.changed ?? new List<BuildingRecord>())
             {
                 if (record == null || !InRange(record.id) || !seen.Add(record.id) || !Enum.IsDefined(typeof(BuildingState), record.state) ||
-                    record.intensity < 0f || record.intensity > 100f || record.minutesAtFull < 0f)
+                    record.intensity < 0f || record.intensity > 100f || record.minutesAtFull < 0f || record.fireFloor < 0 || record.fireFloor > 200)
                     return "저장한 건물 상태가 비정상이다.";
                 var s = (BuildingState)record.state;
                 if (s == BuildingState.Burning)
                 {
-                    if (!incidentIds.Contains(record.incident) || buildings[record.id].Height == BuildingHeight.SuperTall || buildings[record.id].NoFire)
+                    if (!incidentIds.Contains(record.incident) || buildings[record.id].NoFire)
                         return "타는 건물의 사건이 저장에 없다.";
                     burningIncidents.Add(record.incident);
                 }
@@ -202,6 +206,7 @@ namespace Bushfire.Sim
                 b.Intensity = 0f;
                 b.MinutesAtFull = 0f;
                 b.Incident = -1;
+                b.FireFloor = 1;
                 b.LastLineDropSimTime = float.NegativeInfinity;
                 b.RandomOrigin = false;
             }
@@ -249,6 +254,7 @@ namespace Bushfire.Sim
                 b.Intensity = record.intensity;
                 b.MinutesAtFull = record.minutesAtFull;
                 b.Incident = record.incident;
+                b.FireFloor = b.IsBurning ? Mathf.Max(1, record.fireFloor) : 1;
                 b.RandomOrigin = b.IsBurning && active.TryGetValue(b.Incident, out BuildingIncident owner) && !owner.FromWildfire && owner.Origin == b.Id;
                 if (b.IsBurning) InsertSorted(burning, b.Id);
             }

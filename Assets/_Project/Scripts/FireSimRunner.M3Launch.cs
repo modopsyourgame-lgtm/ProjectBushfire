@@ -24,8 +24,8 @@ namespace Bushfire
             string checkPath = CommandLineValue("-m3launchcheck");
             try
             {
-                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all"))
-                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3, city-tour, city-river, fire-look-all, fire-pace-all, unit-auto-all, osm-city-all, perf-pass-all 중 하나여야 합니다.");
+                if (scenario is not ("tutorial" or "winter" or "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-winter1" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all"))
+                    throw new ArgumentException("실행 모드는 tutorial, winter, summer2, summer6, uicheck, city-fires3, city-heli, city-winter1, city-mixed3, city-tour, city-river, fire-look-all, fire-pace-all, unit-auto-all, osm-city-all, perf-pass-all, ladder-all 중 하나여야 합니다.");
                 if (selfTestMode != null || performanceLabel != null)
                     throw new ArgumentException("플레이 확인 실행기와 자동 검사 모드를 함께 사용할 수 없습니다.");
                 if (string.IsNullOrWhiteSpace(SaveService.DirectoryOverride) ||
@@ -39,13 +39,17 @@ namespace Bushfire
                 UserSettings settings = UserSettings.Current;
                 settings.tutorialFinished = scenario != "tutorial";
                 settings.tutorialStep = settings.tutorialSeed = 0;
-                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all";
+                settings.winterTutorialFinished = scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-heli" or "city-mixed3" or "city-tour" or "city-river" or "fire-look-all" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all";
                 settings.winterTutorialStep = settings.winterTutorialSeed = 0;
                 settings.disableTips = false;
                 settings.seenTipMask = 0;
                 settings.defaultTimeScaleIndex = 0;
 
                 StartNewGame(saveOnStart: false);
+                // 실행기 카메라(2026-12-21) — 준비 단계가 카메라를 맞추면 그 자리를 기억한다. 준비는 Start의 InitShell 안에서 돌고, 그 뒤 Start가
+                // FitCameraToGrid로 지도 전체를 다시 맞추므로 FinishM3Launch 첫 프레임 뒤에 이 자리로 되돌린다(13에서 찾은 원인이 06~12에도 있었다).
+                Vector3 focusBefore = cameraFocus;
+                float zoomBefore = zoomVisibleCells, yawBefore = cameraYaw;
                 if (scenario == "winter") PrepareM3Winter();
                 else if (scenario == "summer2") PrepareM3SecondSummer();
                 else if (scenario == "summer6") PrepareM3SixthSummer();
@@ -61,6 +65,15 @@ namespace Bushfire
                 else if (scenario == "unit-auto-all") PrepareUnitAutoAll();
                 else if (scenario == "osm-city-all") PrepareOsmCityAll();
                 else if (scenario == "perf-pass-all") PreparePerfPassAll();
+                else if (scenario == "ladder-all") PrepareLadderAll();
+                bool cameraSet = (cameraFocus - focusBefore).sqrMagnitude > 1e-4f || !Mathf.Approximately(zoomVisibleCells, zoomBefore) || !Mathf.Approximately(cameraYaw, yawBefore);
+                m3LaunchCameraIntent = cameraSet ? (CameraCenterCell(), zoomVisibleCells, cameraYaw) : null;
+                if (cameraSet)
+                {
+                    Vector3 focus = cameraFocus;
+                    float zoom = zoomVisibleCells, yaw = cameraYaw;
+                    m3LaunchCamera = () => { cameraFocus = focus; zoomVisibleCells = zoom; cameraYaw = yaw; ApplyCamera(); };
+                }
                 paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
@@ -285,7 +298,10 @@ namespace Bushfire
         private IEnumerator FinishM3Launch(string scenario, string checkPath)
         {
             yield return null;
-            if (scenario == "winter") FocusOnGarage(unitManager.Station);
+            m3LaunchCamera?.Invoke();
+            m3LaunchCamera = null;
+            if (scenario == "winter") { FocusOnGarage(unitManager.Station); m3LaunchCameraIntent = (CameraCenterCell(), zoomVisibleCells, cameraYaw); }
+            StartCoroutine(LogM3LaunchCamera(scenario));
             yield return null;
 
             bool guide = GuidanceVisible && !guidanceCollapsed && GuidancePanelRect().height > GuidanceHeaderHeight;
@@ -294,9 +310,9 @@ namespace Bushfire
                 unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
             float autosaveAfter = -1f; int ignitions = 0;
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
-            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" => 4, _ => 1 };
+            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all" or "fire-look-all" => 4, _ => 1 };
             BuildingFires cityFires = session.Buildings;
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all") && (scenario switch
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all" or "fire-look-all") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -318,6 +334,10 @@ namespace Bushfire
                     session.City?.GeneratorVersion >= 4 && session.City.Bounds != null,
                 "perf-pass-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 4 } &&
                     grid.BurningCount > 0 && session.City?.GeneratorVersion >= 4 && zoomVisibleCells >= config.ZoomMaxCellsVisible * .95f,
+                "ladder-all" => LadderAllReady(cityFires),
+                // 08 — 4년 차 여름 · 산불 열림 · 경헬기 1대 · 소방차 3대 · 건물 불 셋 이상 · 숲 산불(PrepareFireLookAll).
+                "fire-look-all" => mission.Season.IsFireSeason && !paused && session.WildfireUnlocked && profile.LightHeliCount == 1 &&
+                    unitManager.Trucks.Count == 3 && cityFires is { BurningCount: >= 3 } && grid.BurningCount > 0,
                 "city-river" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
                     session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,
                 "city-tour" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
@@ -328,7 +348,7 @@ namespace Bushfire
             bool saveReady = saved.Ok && saved.Snapshot.version == GameSnapshot.CurrentVersion &&
                 saved.Snapshot.calendar.year == mission.Season.Year && saved.Snapshot.calendar.phase == (int)mission.Phase &&
                 saved.Snapshot.profile.points == profile.Points;
-            if (scenario is "fire-look-all" or "perf-pass-all" && mission.Phase == MissionPhase.Active) saveReady = true;   // 판 도중 — 시작 저장을 안 했다(위)
+            if (scenario is "fire-look-all" or "perf-pass-all" or "ladder-all" && mission.Phase == MissionPhase.Active) saveReady = true;   // 판 도중 — 시작 저장을 안 했다(위)
             string details = $"year={mission.Season.Year} phase={mission.Phase} paused={paused} speed={CurrentTimeScale} zoom={zoomVisibleCells:F0} " +
                 $"simultaneous={SimConfig.DebugForceSimultaneous?.ToString() ?? "table"} points={profile.Points:F0} " +
                 $"crews={unitManager.Crews.Count} dozers={unitManager.Dozers.Count} trucks={unitManager.Trucks.Count} " +
@@ -337,6 +357,32 @@ namespace Bushfire
                 $"saved={saveReady} savePath={SaveService.SavePath}" +
                 (scenario == "summer6" ? $" firstIgnitions={ignitions} autosaveAfterDouse={autosaveAfter:F2}s saves={autoSaver.SaveCount}" : "");
             ReportM3Launch(scenario, checkPath, ready && saveReady, details);
+        }
+
+        /// <summary>실행기가 의도한 카메라(준비 단계가 맞춘 중심 칸 · 확대 칸 · 방위). 준비가 카메라를 안 건드렸으면 null(지도 전체).</summary>
+        private (Vector2 center, float zoom, float yaw)? m3LaunchCameraIntent;
+
+        /// <summary>실행기 카메라 자리 — Start가 카메라를 지도 전체로 되돌린 뒤 FinishM3Launch가 한 번 부른다(없으면 null).</summary>
+        private Action m3LaunchCamera;
+
+        /// <summary>카메라 초점이 가리키는 격자 칸(x · y).</summary>
+        private Vector2 CameraCenterCell()
+        {
+            Vector3 local = gridRenderer.transform.InverseTransformPoint(cameraFocus);
+            return new Vector2(local.x, local.z) / config.CellSizeMeters;
+        }
+
+        /// <summary>실행기 시작 5초 뒤 카메라 자리를 로그로 남긴다(의도와 맞는지 — 실행기 종료 검사가 이 줄을 모은다).</summary>
+        private IEnumerator LogM3LaunchCamera(string scenario)
+        {
+            yield return new WaitForSecondsRealtime(5f);
+            Vector2 center = CameraCenterCell();
+            var full = (center: new Vector2(config.GridWidth, config.GridHeight) * .5f, zoom: config.ZoomMaxCellsVisible * cameraMargin, yaw: 0f);
+            var want = m3LaunchCameraIntent ?? full;
+            bool match = Vector2.Distance(center, want.center) <= 1.5f && Mathf.Abs(zoomVisibleCells - want.zoom) <= Mathf.Max(1f, want.zoom * .02f) &&
+                         Mathf.Abs(Mathf.DeltaAngle(cameraYaw, want.yaw)) <= 1f;
+            Debug.Log($"[M3 실행기 카메라] {scenario} 5초 뒤 중심 ({center.x:F1},{center.y:F1})칸 · 확대 {zoomVisibleCells:F0}칸 · 방위 {cameraYaw:F0}° · " +
+                      $"의도 {(m3LaunchCameraIntent == null ? "지도 전체" : "준비 단계")} ({want.center.x:F1},{want.center.y:F1})칸 · 확대 {want.zoom:F0}칸 · 방위 {want.yaw:F0}° · {(match ? "MATCH" : "DIFF")}");
         }
 
         private void ReportM3Launch(string scenario, string checkPath, bool passed, string details)

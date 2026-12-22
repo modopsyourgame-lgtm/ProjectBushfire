@@ -382,6 +382,10 @@ namespace Bushfire.Game
                     if (home != null && home.station >= FireStation.LegacyFirstAirStation) home.station += shift;
                 if (snapshot.world.mapKind == (int)MapKind.City && snapshot.world.cityGenerator <= 0) snapshot.world.cityGenerator = 1;
             }
+            // 형식 10(2026-12-20 · 사다리차 · 초고층 불): 옮길 것이 없다 — 옛 저장에는 사다리차 레벨이 없고(0대) 타는 건물의 불 층은
+            // 필드 기본값 0을 불러오기가 1층으로 읽는다(BuildingFires.ImportState).
+            if (snapshot.version < 11) snapshot.returnFires = new();   // 형식 11(2026-12-22 · 돌아갈 불) — 옛 저장에는 없다
+            snapshot.returnFires ??= new();
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

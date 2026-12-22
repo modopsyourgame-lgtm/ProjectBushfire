@@ -147,6 +147,12 @@ namespace Bushfire
                     float spray = config.SprayWaterPerCell / config.SprayDurationSeconds * profile.SprayRateMultiplier;
                     return (water, SpeedKmh(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), spray);
                 }
+                case UpgradeKind.LadderTruck:
+                {
+                    float water = config.LadderWaterCapacity + profile.WaterCapacityBonus;
+                    float spray = config.SprayWaterPerCell / config.SprayDurationSeconds * profile.SprayRateMultiplier;   // 분사량은 일반 소방차와 같다
+                    return (water, SpeedKmh(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), spray);
+                }
                 case UpgradeKind.ExtraCrew: return (0f, SpeedKmh(config.CrewSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), 0f);
                 case UpgradeKind.ExtraDozer: return (0f, SpeedKmh(config.DozerSpeedCellsPerSecond * scale), 0f);
             }
@@ -186,7 +192,7 @@ namespace Bushfire
             if (profile.CurrentYear < item.unlockYear) return $"{item.unlockYear}년 차에 열려요";
             int price = profile.PriceOf(item.kind);
             if (price < 0) return PlayerProfile.IsAircraftItem(item.kind) || item.kind is UpgradeKind.ExtraTruck or UpgradeKind.ExtraCrew
-                or UpgradeKind.ExtraDozer ? "최대 개수예요" : "최대 단계예요";
+                or UpgradeKind.ExtraDozer or UpgradeKind.LadderTruck ? "최대 개수예요" : "최대 단계예요";
             string aircraft = AircraftPurchaseRefusal(item);
             if (aircraft != null) return aircraft;
             return price > profile.Points ? $"{price - profile.Points:N0}점 모자라요" : null;

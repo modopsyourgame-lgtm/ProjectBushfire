@@ -37,7 +37,11 @@ namespace Bushfire.Game
         /// <summary>정산을 반영한 뒤의 누적 포인트.</summary>
         public float LifetimePointsAfter { get; internal set; }
 
-        public BuildingSettlement(BuildingIncident incident, SimConfig config, int year, string seasonName, float endedGameMinute)
+        /// <summary>끈 건물 중 초고층(보상 × <see cref="SimConfig.SuperTallExtinguishMultiplier"/> · 2026-12-20).</summary>
+        public int ExtinguishedSuperTall { get; }
+
+        public BuildingSettlement(BuildingIncident incident, SimConfig config, int year, string seasonName, float endedGameMinute,
+                                  int extinguishedSuperTall = 0)
         {
             Number = incident.Id;
             AreaName = incident.AreaName;
@@ -46,7 +50,8 @@ namespace Bushfire.Game
             Extinguished = incident.Extinguished;
             Protected = incident.Protected;
             Collapsed = incident.Collapsed;
-            Earned = Extinguished * config.BuildingExtinguishPoints;
+            ExtinguishedSuperTall = Mathf.Clamp(extinguishedSuperTall, 0, Extinguished);
+            Earned = (Extinguished - ExtinguishedSuperTall + ExtinguishedSuperTall * config.SuperTallExtinguishMultiplier) * config.BuildingExtinguishPoints;
             Penalty = Collapsed * config.BuildingCollapsePenalty;
             Year = year;
             SeasonName = seasonName;

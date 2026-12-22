@@ -511,6 +511,7 @@ namespace Bushfire
 
         private static string UnitTypeName(Unit unit) => unit switch
         {
+            LadderTruck => "사다리차",
             FireTruck => "소방차",
             Bulldozer => "불도저",
             CrewSquad => "대원",
@@ -583,6 +584,7 @@ namespace Bushfire
         {
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
+            truck.ForgetReturnFire();
             truck.OrderReturnToStation(grid, config);
             return true;
         }

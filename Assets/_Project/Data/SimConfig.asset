@@ -476,3 +476,16 @@ MonoBehaviour:
   cityLaneOffsetCells: 0.25
   grassPrefetchMeters: 600
   grassAttachBudgetMs: 1.5
+  truckWaterReachHeightMeters: 12
+  ladderWaterReachHeightMeters: 30
+  ladderWaterCapacity: 2000
+  ladderDeploySeconds: 10
+  ladderStowSeconds: 6
+  ladderTruckLengthMeters: 11
+  ladderPreferWallMeters: 10
+  superTallFireChance: 0.1
+  superTallFireMinFloor: 5
+  superTallFireMaxFloor: 10
+  buildingFireFloorMeters: 3
+  superTallExtinguishMultiplier: 2
+  ladderSupplyRangeMeters: 30

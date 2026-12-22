@@ -14,7 +14,7 @@ namespace Bushfire
 
         private static EquipmentTab TabFor(UpgradeKind kind) => kind switch
         {
-            UpgradeKind.ExtraTruck or UpgradeKind.ExtraCrew or UpgradeKind.ExtraDozer => EquipmentTab.Ground,
+            UpgradeKind.ExtraTruck or UpgradeKind.ExtraCrew or UpgradeKind.ExtraDozer or UpgradeKind.LadderTruck => EquipmentTab.Ground,
             UpgradeKind.LightHeli or UpgradeKind.MediumHeli or UpgradeKind.Seat or UpgradeKind.Lat or UpgradeKind.Scooper => EquipmentTab.Air,
             UpgradeKind.GarageStation or UpgradeKind.HelipadStation or UpgradeKind.RunwayStation => EquipmentTab.Stations,
             _ => EquipmentTab.Upgrades,
@@ -37,6 +37,7 @@ namespace Bushfire
         {
             CrewSquad => UpgradeKind.ExtraCrew,
             Bulldozer => UpgradeKind.ExtraDozer,
+            LadderTruck => UpgradeKind.LadderTruck,
             Aircraft { Kind: AircraftKind.LightHeli } => UpgradeKind.LightHeli,
             Aircraft { Kind: AircraftKind.MediumHeli } => UpgradeKind.MediumHeli,
             Aircraft { Kind: AircraftKind.Seat } => UpgradeKind.Seat,
@@ -53,6 +54,7 @@ namespace Bushfire
             UpgradeKind.ExtraTruck => $"보유 {profile.TruckCountFor(config):N0}대",
             UpgradeKind.ExtraCrew => $"보유 {profile.CrewSquadCount:N0}분대",
             UpgradeKind.ExtraDozer => $"보유 {profile.DozerCount:N0}대",
+            UpgradeKind.LadderTruck => $"보유 {profile.LadderTruckCount:N0}대",
             UpgradeKind.LightHeli => $"보유 {profile.LightHeliCount:N0}대",
             UpgradeKind.MediumHeli => $"보유 {profile.MediumHeliCount:N0}대",
             UpgradeKind.Seat => $"보유 {profile.SeatCount:N0}대",
@@ -74,6 +76,8 @@ namespace Bushfire
                     $"{Speed(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier)} · 사거리 {(grid != null ? grid.SprayRangeCells(config) : config.SprayRangeCells) * config.CellSizeMeters:N0}m"),
                 UpgradeKind.ExtraCrew => (Speed(config.CrewSpeedCellsPerSecond * profile.MoveSpeedMultiplier), $"방화선 폭 {unitManager.CrewFirebreakWidth}셀"),
                 UpgradeKind.ExtraDozer => (Speed(config.DozerSpeedCellsPerSecond), $"방화선 폭 {config.DozerFirebreakWidthCells}셀"),
+                UpgradeKind.LadderTruck => (Capacity(unit is FireTruck ladder ? ladder.WaterCapacity : config.LadderWaterCapacity + profile.WaterCapacityBonus),
+                    $"사다리 {config.LadderWaterReachHeightMeters:N0}m(약 {Mathf.RoundToInt(config.LadderWaterReachHeightMeters / config.BuildingFireFloorMeters)}층) · 사거리 {(grid != null ? grid.SprayRangeCells(config) : config.SprayRangeCells) * config.CellSizeMeters:N0}m"),
                 UpgradeKind.LightHeli => Air(AircraftKind.LightHeli, config.LightHeliWater),
                 UpgradeKind.MediumHeli => Air(AircraftKind.MediumHeli, config.MediumHeliWater),
                 UpgradeKind.Seat => Air(AircraftKind.Seat, config.SeatRetardant),
@@ -213,7 +217,8 @@ namespace Bushfire
             return false;
         }
 
-        private static bool HeadquartersPanelUnit(Unit unit) => unit is not FireTruck and not Aircraft { HomeStation: not null };
+        // 사다리차(2026-12-20)는 본부 소속이라 본부 카드에 든다(일반 소방차는 번호로 기지 배정 — 위 칸).
+        private static bool HeadquartersPanelUnit(Unit unit) => unit is LadderTruck || unit is not FireTruck and not Aircraft { HomeStation: not null };
 
         private void DrawStationCard(Rect card, int truck, Unit unit, FireStation station)
         {

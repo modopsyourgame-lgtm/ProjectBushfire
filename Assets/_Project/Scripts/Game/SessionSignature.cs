@@ -102,6 +102,7 @@ namespace Bushfire.Game
             d["파생.대원분대"] = s.Units.Crews.Count.ToString();
             d["파생.항공기"] = s.Units.Aircraft.Count.ToString();
             d["파생.불도저"] = s.Units.Dozers.Count.ToString();
+            d["파생.사다리차"] = s.Units.LadderTrucks.Count.ToString();
             d["파생.계획보존초"] = Bits(s.Units.PlanHoldSeconds);
             d["파생.대원방화선폭"] = s.Units.CrewFirebreakWidth.ToString();
             return d;
@@ -137,7 +138,7 @@ namespace Bushfire.Game
 
         /// <summary>구매 직후에는 판 안의 유닛이 아직 구매 전 편성이다(「구매는 다음 화재부터 적용」). 그 넷은 그때 같지 않아도 된다.</summary>
         public static bool IsUnitCount(string key) =>
-            key == "파생.소방차" || key == "파생.대원분대" || key == "파생.항공기" || key == "파생.불도저";
+            key == "파생.소방차" || key == "파생.대원분대" || key == "파생.항공기" || key == "파생.불도저" || key == "파생.사다리차";
 
         /// <summary>두 서명의 항목별 차이. 비어 있으면 같다.</summary>
         public static List<string> Diff(SortedDictionary<string, string> a, SortedDictionary<string, string> b,

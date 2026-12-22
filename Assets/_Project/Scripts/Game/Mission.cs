@@ -569,7 +569,7 @@ namespace Bushfire.Game
         /// <summary>소방차 중 하나라도 실제로 불에 물을 대기 시작했는지.</summary>
         private static bool AnyTruckEngaged(FireGrid grid, UnitManager units)
         {
-            foreach (FireTruck truck in units.Trucks)
+            foreach (FireTruck truck in units.AllGroundTrucks)
                 if (truck.Activity == TruckActivity.Suppressing && !truck.IndirectMode) return true;
             return false;
         }

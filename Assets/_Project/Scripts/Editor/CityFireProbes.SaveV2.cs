@@ -35,7 +35,7 @@ namespace Bushfire.EditorTools
                 using var target = new GameSession(config, catalog, 1, stationStorage: true, airBases: true, cityFires: true);
                 target.Grid.Quiet = true;
                 target.Apply(read.Snapshot, 1);
-                ok &= Expect(report, read.Ok && read.Snapshot.version == GameSnapshot.CurrentVersion && GameSnapshot.CurrentVersion == 9 && read.Snapshot.world.cityGenerator == CityLayout.LatestGenerator &&
+                ok &= Expect(report, read.Ok && read.Snapshot.version == GameSnapshot.CurrentVersion && read.Snapshot.world.cityGenerator == CityLayout.LatestGenerator &&
                     target.Grid.CityGenerator == CityLayout.LatestGenerator && target.Grid.MapSignature() == source.Grid.MapSignature(),
                     $"새 도시 저장 — 형식 {read.Snapshot.version} · 생성기 {read.Snapshot.world.cityGenerator} → 이어 하기도 생성기 {target.Grid.CityGenerator} · 같은 지도");
             }

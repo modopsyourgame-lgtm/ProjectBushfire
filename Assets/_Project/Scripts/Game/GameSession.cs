@@ -491,9 +491,34 @@ namespace Bushfire.Game
                 pendingYear = Mission.LastYearSummary,
                 wildfireUnlocked = WildfireUnlocked,
                 buildings = Buildings?.ExportState() ?? new BuildingFiresState(),
+                returnFires = CaptureReturnFires(),
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
+        }
+
+        private List<ReturnFireRecord> CaptureReturnFires()
+        {
+            var list = new List<ReturnFireRecord>();
+            if (Units == null) return list;
+            for (int i = 0; i < Units.Trucks.Count; i++)
+                if (Units.Trucks[i].ReturnBuildingId >= 0) list.Add(new ReturnFireRecord { index = i, buildingId = Units.Trucks[i].ReturnBuildingId });
+            for (int i = 0; i < Units.LadderTrucks.Count; i++)
+                if (Units.LadderTrucks[i].ReturnBuildingId >= 0) list.Add(new ReturnFireRecord { ladder = true, index = i, buildingId = Units.LadderTrucks[i].ReturnBuildingId });
+            return list;
+        }
+
+        private void RestoreReturnFires(List<ReturnFireRecord> records)
+        {
+            if (records == null || Units == null || Buildings == null) return;
+            foreach (ReturnFireRecord record in records)
+            {
+                if (record == null || record.buildingId < 0 || record.buildingId >= Buildings.All.Count) continue;
+                int count = record.ladder ? Units.LadderTrucks.Count : Units.Trucks.Count;
+                if (record.index < 0 || record.index >= count) continue;
+                FireTruck truck = record.ladder ? Units.LadderTrucks[record.index] : Units.Trucks[record.index];
+                truck.RestoreReturnFire(record.buildingId);
+            }
         }
 
         /// <summary>불러오기 결과. <see cref="Notice"/>가 있으면 화면에 한 줄 알린다(불러오기 자체는 성공이다).</summary>
@@ -580,6 +605,7 @@ namespace Bushfire.Game
             Grid.RestoreCheckpoint(snapshot.grid.simulationSeconds, snapshot.grid.fireScale, snapshot.grid.spotRandom);
             RebuildBuildingFires(newGame: false);
             if (Buildings != null && snapshot.buildings is { present: true }) Buildings.ImportState(snapshot.buildings);
+            RestoreReturnFires(snapshot.returnFires);
             if (UsesAirBases)
             {
                 foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })

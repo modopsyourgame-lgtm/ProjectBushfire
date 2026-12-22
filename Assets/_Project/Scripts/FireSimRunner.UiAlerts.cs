@@ -104,15 +104,20 @@ namespace Bushfire
             else if (!uiSpotDismissed)
                 uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Strip = UiYellow, Cell = lastSpotFireCell,
                     Title = "비화 발생", Description = lastSpotFireMessage });
-            foreach (FireTruck truck in unitManager.Trucks)
+            foreach (FireTruck truck in unitManager.AllGroundTrucks)
                 if (LowWater(truck) && !uiDismissedUnits.Contains(truck))
                     uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
                         Title = $"{truck.Name} 물 부족", Description = $"물 {truck.Water:N0}/{truck.WaterCapacity:N0}L · 누르면 선택" });
             // 도시 안 도로에서 불에 물이 닿지 않아 가장 가까운 도로 칸에 멈춘 소방차(2026-12-14).
-            foreach (FireTruck truck in unitManager.Trucks)
+            foreach (FireTruck truck in unitManager.AllGroundTrucks)
                 if (truck.WaterOutOfReachFromRoad && !truck.Lost && !uiDismissedUnits.Contains(truck))
                     uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
                         Title = "도로에서 물이 닿지 않아요", Description = $"{truck.Name} · 가장 가까운 도로 칸에서 멈췄어요 · 누르면 선택" });
+            // 찍은 건물의 불 자리가 너무 높아 일반 소방차 물이 닿지 않는다(초고층 · 2026-12-20) — 쏘지 않고 서서 기다린다.
+            foreach (FireTruck truck in unitManager.AllGroundTrucks)
+                if (truck.WaterTooHigh && !truck.Lost && !uiDismissedUnits.Contains(truck))
+                    uiAlerts.Add(new UiAlert { Kind = UiAlertKind.Warning, Unit = truck, Strip = UiYellow,
+                        Title = "불이 높아 물이 닿지 않아요", Description = $"{truck.Name} · {truck.FocusBuilding?.FireFloor ?? 0}층 · 사다리차가 필요해요 · 누르면 선택" });
 
             double now = Time.realtimeSinceStartupAsDouble;
             for (int i = incidentReceipts.Count - 1; i >= 0 && incidentReceipts[i].VisibleUntil > now; i--)
