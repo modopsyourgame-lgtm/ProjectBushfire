@@ -59,6 +59,8 @@ namespace Bushfire.Render
             ShareField(palette);
             Vector2[] flow = FlowDirections(grid, wet, w, h);
             EnsureMaterials(palette);
+            waterMaterial.SetFloat("_CalmStart", config.RiverCalmStartMetersPerPixel);
+            waterMaterial.SetFloat("_CalmFull", config.RiverCalmFullMetersPerPixel);
             BuildMeshes(wet, flow, palette, cell, surface, w, h);
             PlaceRocks(cell, surface, roads, w, h);
         }

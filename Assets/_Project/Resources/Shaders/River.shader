@@ -10,6 +10,8 @@ Shader "Bushfire/River"
         _Sky ("Sky", Color) = (0.6, 0.75, 0.9, 1)
         _FlowTime ("Flow time", Float) = 0
         _Reflection ("Reflection", Range(0, 1)) = 1
+        _CalmStart ("Calm start (m per pixel)", Float) = 0.12
+        _CalmFull ("Calm full (m per pixel)", Float) = 0.24
     }
     SubShader
     {
@@ -34,7 +36,7 @@ Shader "Bushfire/River"
             TEXTURE2D(_Waves); SAMPLER(sampler_Waves);
             CBUFFER_START(UnityPerMaterial)
                 half4 _Shallow, _Deep, _Foam, _Sky;
-                float _FlowTime, _Reflection;
+                float _FlowTime, _Reflection, _CalmStart, _CalmFull;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; half4 color : COLOR; float2 flow : TEXCOORD0; };
@@ -67,9 +69,13 @@ Shader "Bushfire/River"
             {
                 float depth = i.color.r;
                 float2 flow = i.flow;
+                // 멀리서(한 픽셀이 덮는 거리가 클 때) 잔잔한 파란 물 — 잔물결 · 거품 잡음 · 반짝임이 몇 픽셀짜리 흰 얼룩이 되지 않게.
+                // 가까이(_CalmStart 아래)는 그대로. 카메라 기울기로 늘어나지 않는 화면 가로 방향으로 잰다.
+                float far = smoothstep(_CalmStart, _CalmFull, length(ddx(i.positionWS.xz)));
+                depth = lerp(depth, saturate(depth * 0.4 + 0.6), far);
                 float4 large = Flowing(i.positionWS.xz, flow, 38.0, 1.4);
                 float4 fine = Flowing(i.positionWS.xz, flow, 11.0, 2.0);
-                float2 slope = (large.rg * 2 - 1) * 0.55 + (fine.rg * 2 - 1) * 0.35;
+                float2 slope = ((large.rg * 2 - 1) * 0.55 + (fine.rg * 2 - 1) * 0.35) * lerp(1.0, 0.25, far);
                 float3 n = normalize(float3(slope.x, 1.6, slope.y));
 
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
@@ -82,12 +88,12 @@ Shader "Bushfire/River"
                 half3 sky = _Sky.rgb * (0.75 + 0.25 * saturate(reflect(-v, n).y));
                 color = lerp(color, sky, saturate(fresnel * 1.6 + 0.08) * _Reflection);
                 float3 h = normalize(light.direction + v);
-                color += light.color * pow(saturate(dot(n, h)), 180.0) * 0.8 * light.shadowAttenuation * _Reflection;
+                color += light.color * pow(saturate(dot(n, h)), 180.0) * 0.8 * light.shadowAttenuation * _Reflection * (1.0 - far);
 
                 // 물가 거품선 — 가장자리(color.g)에 잡음을 섞어 끊긴 흰 줄.
-                float noise = Flowing(i.positionWS.xz, flow, 6.0, 1.0).a;
+                float noise = lerp(Flowing(i.positionWS.xz, flow, 6.0, 1.0).a, 0.5, far);   // 멀면 잡음 없이 가는 띠
                 float foam = smoothstep(0.62, 0.86, i.color.g * 0.75 + noise * 0.45);
-                color = lerp(color, _Foam.rgb * (0.6 + 0.4 * light.shadowAttenuation), foam * 0.85);
+                color = lerp(color, _Foam.rgb * (0.6 + 0.4 * light.shadowAttenuation), foam * lerp(0.85, 0.35, far));
 
                 float alpha = saturate(lerp(0.5, 0.94, smoothstep(0.0, 0.8, depth)) + foam * 0.3);
                 color = MixFog(color, i.fog);

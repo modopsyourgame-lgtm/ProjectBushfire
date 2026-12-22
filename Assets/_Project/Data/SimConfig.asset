@@ -224,6 +224,8 @@ MonoBehaviour:
   roadWidthMin: 1
   roadWidthMax: 2
   generateRiver: 1
+  riverCalmStartMetersPerPixel: 0.12
+  riverCalmFullMetersPerPixel: 0.24
   riverWidth: 3
   riverAmplitudeCells: 18
   riverWaviness: 0.045

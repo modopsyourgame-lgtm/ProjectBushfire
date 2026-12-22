@@ -220,6 +220,9 @@ namespace Bushfire.Render
         // 유닛 몸통. 지상·항공을 통틀어 유닛 전부가 여기서 3D로 그려진다.
         private readonly UnitModels unitModels = new();
 
+        /// <summary>자체 검사용 — 이번 프레임에 그린 호스 등을 읽는다.</summary>
+        public UnitModels UnitModelsForTest => unitModels;
+
         /// <summary>지상 장비 틱 사이 보간 비율(게임 러너가 매 프레임 넣는다 · 음수면 끔). <see cref="UnitModels.InterpolationAlpha"/>.</summary>
         public float UnitInterpolationAlpha { get => unitModels.InterpolationAlpha; set => unitModels.InterpolationAlpha = value; }
 
