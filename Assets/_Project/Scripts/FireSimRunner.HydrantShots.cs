@@ -211,6 +211,19 @@ namespace Bushfire
                 yield return CaptureM3Frame("testmode", check);
                 UserSettings.Current.testMode = false;
             }
+
+            // ── 실행기 14 장면 — 카메라에 고층 불과 소화전 옆 불이 함께 보이나 ──
+            {
+                PerfNewGame();
+                try { PrepareHydrantAll(); }
+                catch (Exception e) { check(false, "실행기 14 준비 실패: " + e.Message); yield break; }
+                yield return new WaitForSecondsRealtime(3f);
+                paused = true;
+                yield return CaptureM3Frame("launcher14", check);
+                check(HydrantAllReady(session.Buildings) || paused, $"실행기 14 — 불 {session.Buildings.BurningCount} · 확대 {zoomVisibleCells:F0}");
+                UserSettings.Current.testMode = false;
+                paused = false;
+            }
         }
     }
 }

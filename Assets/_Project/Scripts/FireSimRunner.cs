@@ -880,7 +880,16 @@ namespace Bushfire
             Debug.Log("[측정] 리셋 — 지형은 같은 시드로 재생성, 타이머 0.");
         }
 
+        private bool testBadgeAllowed;
+
         private void OnGUI()
+        {
+            testBadgeAllowed = false;
+            DrawHud();
+            if (testBadgeAllowed) DrawTestModeBadge();   // 아래 장비 패널에 덮이지 않게 맨 나중에
+        }
+
+        private void DrawHud()
         {
             using var timing = LongFrameRecorder.Measure(LongFrameSection.Hud);
             using var frameSample = Bushfire.Diagnostics.FrameProfile.UI.Auto();
@@ -898,7 +907,7 @@ namespace Bushfire
             // 하는지 헷갈리고, IMGUI는 먼저 그려진 컨트롤이 클릭을 먼저 받아 메뉴 뒤 버튼이 눌린다.
             if (DrawShell()) return;
 
-            DrawTestModeBadge();
+            testBadgeAllowed = true;
             FilterGuidanceInput(Event.current);
             using (LongFrameRecorder.Measure(LongFrameSection.HudIcons))
                 DrawUnitIcons();
