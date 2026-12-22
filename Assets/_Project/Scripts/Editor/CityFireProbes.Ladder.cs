@@ -277,7 +277,7 @@ namespace Bushfire.EditorTools
                     var a = SessionSignature.Of(source);
                     var b = SessionSignature.Of(target);
                     var diffs = SessionSignature.Diff(a, b);
-                    ok &= Expect(report, read.Ok && read.Snapshot.version == 10 && target.Profile.LadderTruckCount == 1 && target.Units.LadderTrucks.Count == 1 &&
+                    ok &= Expect(report, read.Ok && read.Snapshot.version == GameSnapshot.CurrentVersion && target.Profile.LadderTruckCount == 1 && target.Units.LadderTrucks.Count == 1 &&
                                          loaded.IsBurning && loaded.FireFloor == 7 && diffs.Count == 0,
                         $"⑥ 왕복 — 형식 {read.Snapshot.version} · 사다리차 {target.Units.LadderTrucks.Count}대 · 불 층 {loaded.FireFloor} · 서명 차이 {diffs.Count}" +
                         (diffs.Count > 0 ? " (" + string.Join(", ", diffs.Take(4)) + ")" : ""));

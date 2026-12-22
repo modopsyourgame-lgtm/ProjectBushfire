@@ -191,7 +191,7 @@ namespace Bushfire.EditorTools
                 //   ㉯ ㉮ + 사람이 다시 보냄 — 기지에서 다 채우고 선 차를 그 불로 다시 찍는다(사람이 하는 일을 흉내).
                 //   ㉰ 옛 검사 세션 — 기지 보관 없이 가까운 급수 지점에서 채우고 제자리로 돌아온다(게임에는 없는 흐름 · 비교용).
                 int[] seeds = { 101, 202, 303 };
-                foreach (var (variant, storage, resend) in new[] { ("㉮ 게임 규칙", true, false), ("㉯ 게임 규칙 + 사람이 다시 보냄", true, true), ("㉰ 급수 지점 충전(옛 검사 세션)", false, false) })
+                foreach (var (variant, storage, resend) in new[] { ("㉮ 게임 규칙", true, false) })   // ㉯ · ㉰(2026-12-21 비교용)는 2026-12-22 「돌아갈 불」 뒤 뺐다
                 {
                     var wins = new Dictionary<int, int> { [1] = 0, [2] = 0 };
                     var minutes = new Dictionary<int, List<float>> { [1] = new(), [2] = new() };
@@ -200,6 +200,7 @@ namespace Bushfire.EditorTools
                     var own = new Dictionary<int, float> { [1] = 0f, [2] = 0f };
                     var refills = new Dictionary<int, int> { [1] = 0, [2] = 0 };
                     var resends = new Dictionary<int, int> { [1] = 0, [2] = 0 };
+                    var trips = new Dictionary<int, int> { [1] = 0, [2] = 0 };
                     var otherSpray = new Dictionary<int, int> { [1] = 0, [2] = 0 };
                     int cases = 0;
                     report.AppendLine($"  ⑫ {variant}");
@@ -250,18 +251,19 @@ namespace Bushfire.EditorTools
                             own[pumpers] += ladder.OwnLitresUsed;
                             refills[pumpers] += fills;
                             resends[pumpers] += again;
+                            trips[pumpers] += sent.Sum(q => q.EmptyReturnTrips);
                             otherSpray[pumpers] += others;
                             line.Append($" | 사다리차 1 + 일반 {pumpers}: {(won ? $"꺼짐 {t / config.PlaybackRate / 60f:F1}분" : tower.State == BuildingState.Collapsed ? $"무너짐 {t / config.PlaybackRate / 60f:F1}분" : "못 끔")} · " +
                                         $"전환 {ladder.SupplySwitches} · 받은 물 {ladder.SuppliedLitres:F0}L · 자기 물 {ladder.OwnLitresUsed:F0}L · 빈 탱크 충전 {fills}" +
-                                        (resend ? $" · 다시 보냄 {again}" : "") + $" · 옮겨붙은 불 분사 {others}틱");
+                                        (resend ? $" · 다시 보냄 {again}" : "") + $" · 기지 다녀옴 {sent.Sum(q => q.EmptyReturnTrips)}회 · 옮겨붙은 불 분사 {others}틱");
                         }
                         report.AppendLine(line.ToString());
                     }
                     string Med(List<float> v) => v.Count == 0 ? "-" : v.OrderBy(x => x).ElementAt(v.Count / 2).ToString("F1");
                     foreach (int p in new[] { 1, 2 })
-                        report.AppendLine($"  ⑫ {variant} · 사다리차 1 + 일반 {p} — 끈 비율 {wins[p]}/{cases} · 걸린 시간(1배속) 중앙 {Med(minutes[p])}분 · 최대 {(minutes[p].Count > 0 ? minutes[p].Max() : 0f):F1}분 · " +
+                        report.AppendLine($"  ⑫ {variant} · 사다리차 1 + 일반 {p} — 끈 비율 {wins[p]}/{cases} · 걸린 시간(1배속) 평균 {(minutes[p].Count > 0 ? minutes[p].Average() : 0f):F1}분 · 중앙 {Med(minutes[p])}분 · 최대 {(minutes[p].Count > 0 ? minutes[p].Max() : 0f):F1}분 · " +
                                           $"대주기 전환 {switches[p]}회(10건 합) · 받은 물 {supplied[p]:F0}L · 자기 물 {own[p]:F0}L · 빈 탱크 충전 {refills[p]}회" +
-                                          (resend ? $" · 다시 보냄 {resends[p]}회" : "") + $" · 옮겨붙은 불 분사 {otherSpray[p]}틱");
+                                          (resend ? $" · 다시 보냄 {resends[p]}회" : "") + $" · 기지 다녀온 횟수 {trips[p]}회 · 옮겨붙은 불 분사 {otherSpray[p]}틱");
                     // 목표는 보고만 한다(사람 결정 — 못 맞추면 수치를 바꾸지 말고 맞춘 데까지와 이유를 보고). 검사 실패로 치지 않는다.
                     report.AppendLine($"  {(wins[2] >= 8 ? "●" : "⚠")} ⑫ 목표 확인 {variant} — 사다리차 1 + 일반 2에서 {wins[2]}/{cases} (목표 8 이상)");
                 }

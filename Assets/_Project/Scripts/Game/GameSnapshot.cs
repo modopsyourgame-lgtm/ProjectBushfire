@@ -25,7 +25,8 @@ namespace Bushfire.Game
         /// 형식 9(2026-12-18 · 도시 생성기 v4 · OSM 조각) — 필드는 그대로, 새 도시(생성기 4)를 옛 빌드가 「더 새로운 저장」으로 막게 올렸다.
         /// 형식 10(2026-12-20 · 사다리차 · 초고층 불) — 상점 품목 사다리차(kind 15)와 타는 건물의 불 난 층(<c>BuildingRecord.fireFloor</c>).
         /// 옛 저장은 사다리차 0대 · 모든 불이 1층으로 읽힌다(필드 기본값). 사다리차를 산 저장을 옛 빌드가 「더 새로운 저장」으로 막는다.
-        public const int CurrentVersion = 10;
+        /// 형식 11(2026-12-22 · 돌아갈 불) — 물이 떨어져 기지로 간 차가 기억한 불(<see cref="returnFires"/>). 옛 저장은 빈 목록으로 읽힌다.
+        public const int CurrentVersion = 11;
 
         public int version = CurrentVersion;
 
@@ -52,12 +53,24 @@ namespace Bushfire.Game
         /// </summary>
         public BuildingFiresState buildings = new();
 
+        /// <summary>돌아갈 불(형식 11 · 2026-12-22) — 유닛은 저장하지 않고 불러오면 기지에 다시 서므로, 기억만 차 번호로 담는다.</summary>
+        public List<ReturnFireRecord> returnFires = new();
+
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
 
         /// <summary>방화선이 깔린 셀의 인덱스(<c>y × 격자 폭 + x</c>), 오름차순.</summary>
         public int[] firebreaks = Array.Empty<int>();
         public WinterPreparationState winter = new();
+    }
+
+    [Serializable]
+    public sealed class ReturnFireRecord
+    {
+        /// <summary>참이면 <c>UnitManager.LadderTrucks</c>, 거짓이면 <c>Trucks</c>의 순번.</summary>
+        public bool ladder;
+        public int index;
+        public int buildingId;
     }
 
     [Serializable]

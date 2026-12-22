@@ -584,6 +584,7 @@ namespace Bushfire
         {
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
+            truck.ForgetReturnFire();
             truck.OrderReturnToStation(grid, config);
             return true;
         }

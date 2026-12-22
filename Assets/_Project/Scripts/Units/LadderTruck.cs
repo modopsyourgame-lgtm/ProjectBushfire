@@ -91,6 +91,7 @@ namespace Bushfire.Units
                     FireTruck s = PickSupplier();
                     if (s == null) break;
                     float given = s.GiveWater(wanted - got);
+                    if (s.Water <= 0f) s.RememberReturnFire(DeployedOn);   // 대주다 비운 차는 이 불로 돌아온다
                     got += given;
                     SuppliedLitres += given;
                     if (given <= 0f) break;

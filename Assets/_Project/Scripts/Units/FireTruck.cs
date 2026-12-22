@@ -96,6 +96,78 @@ namespace Bushfire.Units
         private Vector2 supplyAnchor;   // 자리를 고를 때의 사다리차 정차 자리(검사 · 디버그용)
         private float supplyStuckSeconds;
 
+        // ── 돌아갈 불(2026-12-22 · 사람 결정) ─────────────────────────────
+        // 물이 0이 되어 기지로 가는 차는 맡던 불(쏘던 불 · 대주던 사다리차의 불)을 기억하고, 기지에서 가득 채우면 거리 제한 없이 그 불로 다시 간다.
+        // 잊는 때: 그 불에 도착 · 불이 꺼짐/건물이 무너짐 · 사람 명령 · 가서 할 일이 없음(일반 소방차: 물이 닿는 불도, 물을 대줄 사다리차도 없음).
+        private int returnBuildingId = -1;
+
+        /// <summary>기억한 돌아갈 불의 건물 번호(-1 = 없음). 저장 대상(<c>GameSnapshot.returnFires</c>).</summary>
+        public int ReturnBuildingId => returnBuildingId;
+
+        /// <summary>계기 — 물이 0이 되어 기지로 돌아간 횟수(검사가 센다).</summary>
+        public int EmptyReturnTrips { get; private set; }
+
+        internal void RememberReturnFire(Building building) { if (building is { IsBurning: true }) returnBuildingId = building.Id; }
+        internal void RestoreReturnFire(int buildingId) => returnBuildingId = buildingId;
+        internal void ForgetReturnFire() => returnBuildingId = -1;
+
+        private Building ReturnFire(FireGrid grid)
+        {
+            if (returnBuildingId < 0 || grid.Buildings == null || returnBuildingId >= grid.Buildings.All.Count) return null;
+            Building b = grid.Buildings.All[returnBuildingId];
+            return b.IsBurning ? b : null;
+        }
+
+        /// <summary>그 건물에서 이미 일하거나 자리를 잡고 가는 중인 사다리차(대주러 갈 곳이 정해졌다) — 없으면 null.</summary>
+        private LadderTruck LadderHeadingTo(Building building)
+        {
+            if (Peers == null) return null;
+            foreach (FireTruck q in Peers)
+            {
+                if (q is not LadderTruck l || l.Lost || l.IsTraining) continue;
+                if (l.DeployedOn == building) return l;
+                if (q.hasStand && !q.standPoint && q.standTarget.Equals(building.Footprint) && q.BuildingJob == building) return l;
+            }
+            return null;
+        }
+
+        /// <summary>그 건물로 돌아올(기지에서 채우는 중 · 막 출발한) 사다리차가 있는가.</summary>
+        private bool LadderStillComing(Building building)
+        {
+            if (Peers == null) return false;
+            foreach (FireTruck q in Peers)
+                if (q is LadderTruck && !q.Lost && !q.IsTraining && (q.returnBuildingId == building.Id || q.BuildingJob == building)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 기지에서 물이 가득 찼고 돌아갈 불이 있다 — 할 일이 있으면 그 불을 맡는다(같은 틱에 평소 자동 태세가 그리로 보낸다).
+        /// 참이면 이번 틱은 기지에서 기다린다(사다리차가 아직 안 나섰다).
+        /// </summary>
+        private bool WaitsAtBaseForReturnFire(FireGrid grid, SimConfig config)
+        {
+            Building b = ReturnFire(grid);
+            if (b == null) { returnBuildingId = -1; return false; }
+            if (!ReachesFireHeight(b, config))
+            {
+                if (this is LadderTruck) { returnBuildingId = -1; return false; }
+                if (LadderHeadingTo(b) == null)
+                {
+                    if (!LadderStillComing(b)) { returnBuildingId = -1; return false; }   // 할 일이 없다 — 지금 규칙대로 대기
+                    Activity = TruckActivity.Idle;
+                    IdleReason = "사다리차 출발 기다림";
+                    path.Clear();
+                    return true;
+                }
+                supportBuilding = b;
+                hasSupplyStand = false;
+            }
+            focusBuilding = null;
+            workedFire = true;
+            workedBuilding = b;
+            return false;
+        }
+
         /// <summary>지금 맡은 타는 건물(찍은 건물 우선) — 없으면 null. 대주기가 「그 건물에 사다리차가 있나」를 볼 때 쓴다.</summary>
         public Building BuildingJob => focusBuilding is { IsBurning: true } ? focusBuilding : workedBuilding is { IsBurning: true } ? workedBuilding : null;
 
@@ -220,6 +292,7 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, standPos) <= .05f)
             {
                 path.Clear();
+                if (supportBuilding != null && supportBuilding.Id == returnBuildingId) returnBuildingId = -1;   // 돌아왔다
                 Activity = TruckActivity.Idle;
                 IdleReason = "사다리차에 물 대주기";
                 return;
@@ -539,6 +612,7 @@ namespace Bushfire.Units
             refillPoint = null;
             mode = Mode.Auto;
             Activity = TruckActivity.Idle;
+            ForgetReturnFire();
         }
 
         internal void RestoreFieldPosition(Vector2 position)
@@ -623,6 +697,7 @@ namespace Bushfire.Units
             returningFromRefill = false;
             workedBuilding = null;
             workedFire = false;    // 플레이어가 세운 자리 — 일한 적이 있어야 기지로 자동 복귀한다(2026-12-17)
+            ForgetReturnFire();
             focusBuilding = null;
             ClearStand();
             targetCell = cell;
@@ -749,6 +824,7 @@ namespace Bushfire.Units
 
             evacTarget = ChooseEscapeTarget(grid, config);
             returningFromRefill = false;
+            ForgetReturnFire();
             focusBuilding = null;
             ClearStand();
             refillPoint = null;
@@ -793,6 +869,7 @@ namespace Bushfire.Units
         /// <summary>명시적 예방 살수. 미착화 셀에 수분을 넣는다.</summary>
         public void OrderPreventiveSpray(Vector2Int cell, IReadOnlyList<Vector2Int> route)
         {
+            ForgetReturnFire();
             focusBuilding = null;
             targetCell = cell;
             refillPoint = null;
@@ -802,6 +879,7 @@ namespace Bushfire.Units
 
         public void OrderRefill(WaterPoint point, IReadOnlyList<Vector2Int> route)
         {
+            ForgetReturnFire();
             focusBuilding = null;
             refillPoint = point;
             targetCell = point.Cell;
@@ -823,6 +901,7 @@ namespace Bushfire.Units
         {
             if (Lost || IsTraining) return;
             tickCounter++;
+            if (returnBuildingId >= 0 && ReturnFire(grid) == null) returnBuildingId = -1;   // 그 불이 꺼졌거나 건물이 무너졌다
             smooth.MarkTickStart();
 
             // 자체 방어 살수. 위험 구역 안이면 물을 써서 위험도 상승을 늦춘다.
@@ -920,9 +999,14 @@ namespace Bushfire.Units
                 // 물이 떨어졌다 — 가까운 급수 지점이 아니라 자기 기지로 돌아가 채운다(2026-12-17).
                 if (Water <= 0f && !(CurrentCell == StorageStation.EntranceCell))
                 {
+                    // 맡던 불을 기억한다(대주다 비웠으면 사다리차가 이미 적어 뒀다).
+                    if (returnBuildingId < 0) RememberReturnFire(supportBuilding is { IsBurning: true } ? supportBuilding : BuildingJob);
+                    EmptyReturnTrips++;
                     BeginReturnToBase(grid, config);
                     return;
                 }
+                if (returnBuildingId >= 0 && CurrentCell == StorageStation.EntranceCell && Water >= WaterCapacity - .5f &&
+                    WaitsAtBaseForReturnFire(grid, config)) return;
             }
             else if (Water <= 0f)
             {
@@ -1014,6 +1098,7 @@ namespace Bushfire.Units
                 if (!drivingToStand && grid.ReachesBuilding(Position, building, sprayRange))
                 {
                     path.Clear();
+                    if (building.Id == returnBuildingId) returnBuildingId = -1;   // 돌아왔다
                     if (!ReadyToSprayBuilding(building, dt, grid, config)) return;   // 사다리차 — 받침다리 · 사다리를 펴는 중
                     Activity = TruckActivity.Suppressing;
                     SprayBuilding(building, dt, grid, config);

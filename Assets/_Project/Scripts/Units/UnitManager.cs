@@ -812,6 +812,7 @@ namespace Bushfire.Units
                 switch (unit)
                 {
                     case FireTruck truck when truck.IsOwnGarage(cell):
+                        truck.ForgetReturnFire();
                         truck.OrderReturnToStation(grid, config);
                         messages.Add($"{truck.Name}: 소방서로 복귀");
                         break;
@@ -1407,7 +1408,11 @@ namespace Bushfire.Units
             void Restore(Unit oldUnit, Unit newUnit)
             {
                 if (oldUnit.Lost) return;
-                if (newUnit is FireTruck truck) truck.RestoreFieldPosition(oldUnit.Position);
+                if (newUnit is FireTruck truck)
+                {
+                    truck.RestoreFieldPosition(oldUnit.Position);
+                    truck.RestoreReturnFire(((FireTruck)oldUnit).ReturnBuildingId);
+                }
                 else newUnit.Position = oldUnit.Position;
                 retainHeading?.Invoke(oldUnit, newUnit);
             }
