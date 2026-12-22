@@ -96,7 +96,8 @@ namespace Bushfire.Render
 
         /// <summary>원본을 못 쓸 때(문턱 아래 · 원본 예산 밖)의 단계 — 임포스터가 있으면 임포스터, 아주 작으면 상자.</summary>
         public static int DemotedLod(MeshyModel model, float pixels) =>
-            model != null && model.impostor && pixels >= ImpostorMinPixels ? 1 : 2;
+            // 임포스터가 있는 차(급수차)는 먼 거리에서 상자 대신 임포스터(2026-12-23) — 차의 원본 문턱 6px가 임포스터 최소 크기보다 작다.
+            model != null && model.impostor && (pixels >= ImpostorMinPixels || model.category == MeshyCategory.Vehicle) ? 1 : 2;
 
         /// <summary>임포스터로 그리는 가장 작은 화면 크기(px · 임시값 2026-12-16) — 이보다 작으면 상자.</summary>
         public const float ImpostorMinPixels = 7f;

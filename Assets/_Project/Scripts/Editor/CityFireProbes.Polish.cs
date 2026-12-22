@@ -138,7 +138,7 @@ namespace Bushfire.EditorTools
             {
                 MeshyModel model = MeshyLibrary.Get(id);
                 if (model == null) { report.AppendLine($"  ✘ {id}: 프리팹 없음"); ok = false; continue; }
-                bool building = model.impostor, tree = model.billboard;
+                bool building = model.category == MeshyCategory.Building, tree = model.billboard;
                 Mesh lod0 = model.Lod(0), box = model.Lod(2);
                 Matrix4x4 m0 = model.MeshToModel(0);
                 Vector3 centre = building ? new Vector3(0f, model.impostorCenterY, 0f) : new Vector3(0f, model.sizeMeters.y * .5f, 0f);
@@ -178,7 +178,7 @@ namespace Bushfire.EditorTools
                 report.AppendLine($"  {mark} {id,-24} {model.category,-8} | {worstHole * 100f,5:F2} | " +
                                   (building ? $"임포스터 {worstMissing1 * 100f,5:F2} / {worstExtra1 * 100f,5:F2}" : "          —          ") + $" | {worstMissing2 * 100f,5:F2}");
             }
-            ok &= Expect(report, bad == 0 && rows == 30, $"Meshy 30개 모델 — 건물은 안쪽 구멍 ≤ 2% · 임포스터 빠짐 · 넘침 ≤ 6% · 상자 빠짐 ≤ 3%, 장비는 상자 빠짐 ≤ 3%(구멍은 ⚠ 보고) (실패 {bad}/{rows})");
+            ok &= Expect(report, bad == 0 && rows == 31, $"Meshy 31개 모델 — 건물은 안쪽 구멍 ≤ 2% · 임포스터 빠짐 · 넘침 ≤ 6% · 상자 빠짐 ≤ 3%, 장비는 상자 빠짐 ≤ 3%(구멍은 ⚠ 보고) (실패 {bad}/{rows})");
 
             // 대조군 — 일부러 찢은 메시(삼각형 한 줄 건너뛰기)가 구멍으로 잡히는지.
             MeshyModel house = MeshyLibrary.Get("house_1storey");

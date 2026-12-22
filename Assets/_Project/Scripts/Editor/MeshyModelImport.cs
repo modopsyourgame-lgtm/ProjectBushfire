@@ -12,7 +12,7 @@ using UnityEngine;
 namespace Bushfire.EditorTools
 {
     /// <summary>
-    /// Meshy 모델 30개 가져오기(도시 다시 짓기 B1 · 2026-12-14 · 도시 다듬기에서 v2 판으로 교체 2026-12-16).
+    /// Meshy 모델 31개 가져오기(도시 다시 짓기 B1 · 2026-12-14 · 도시 다듬기에서 v2 판으로 교체 2026-12-16).
     ///
     ///   원본 glb → <c>Assets/Art/Meshy/Source</c>(<c>D:\Unity\MeshyAssets\v2</c>의 복사본 · glTFast가 가져온다 · <b>더 깎지 않는다</b> —
     ///   나무 둘만 v2가 없어 첫 판 그대로). 면을 줄인 중간 모델(옛 LOD1)은 없앴다.
@@ -39,7 +39,7 @@ namespace Bushfire.EditorTools
         /// <summary>모델의 쓰임. 표에 없는 id는 건물로 본다.</summary>
         public static MeshyCategory CategoryOf(string id) => id switch
         {
-            "fire_engine" or "ladder_truck" or "bulldozer" or "car_sedan" or "city_bus" => MeshyCategory.Vehicle,
+            "fire_engine" or "ladder_truck" or "bulldozer" or "car_sedan" or "city_bus" or "water_tender" => MeshyCategory.Vehicle,
             "firefighting_helicopter" or "seat_plane" or "large_air_tanker" or "scooper_plane" => MeshyCategory.Aircraft,
             "fire_hydrant" => MeshyCategory.Prop,
             "street_tree" or "eucalyptus_tree" => MeshyCategory.Tree,
@@ -133,7 +133,7 @@ namespace Bushfire.EditorTools
             }
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            report = log.ToString() + (ok ? "▶ 통과 — 30개 프리팹" : "▶ 실패 — 위 ✘ 줄");
+            report = log.ToString() + (ok ? "▶ 통과 — 31개 프리팹" : "▶ 실패 — 위 ✘ 줄");
             return ok;
         }
 
@@ -167,7 +167,7 @@ namespace Bushfire.EditorTools
             Material material = SaveMaterial(LitMaterial($"{id}", baseMap), $"{MaterialFolder}/{id}.mat");
             Color average = AverageColor(baseMap);
             Material farMaterial, lod1Material;
-            bool impostor = category == MeshyCategory.Building;
+            bool impostor = category == MeshyCategory.Building || id == "water_tender";   // 급수차는 먼 거리도 임포스터(2026-12-23 · 사람 지시)
             float impostorRadius = 0f, impostorCenterY = 0f;
             if (billboard)
             {
