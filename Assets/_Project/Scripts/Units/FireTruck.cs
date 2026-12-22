@@ -1225,7 +1225,7 @@ namespace Bushfire.Units
 
         private void BeginAutoRefill(FireGrid grid, SimConfig config)
         {
-            refillPoint = NearestWaterPoint();
+            refillPoint = NearestWaterPoint(grid);
             if (refillPoint == null)
             {
                 Activity = TruckActivity.Idle;
@@ -1448,7 +1448,7 @@ namespace Bushfire.Units
         /// <summary>건물에 뿌린 틱 수(검사용 계기).</summary>
         public int BuildingSprayTicks { get; private set; }
 
-        private WaterPoint NearestWaterPoint()
+        private WaterPoint NearestWaterPoint(FireGrid grid)
         {
             WaterPoint best = null;
             float bestDistance = float.MaxValue;
@@ -1456,7 +1456,7 @@ namespace Bushfire.Units
             foreach (WaterPoint point in waterPoints)
             {
                 float distance = Vector2.Distance(Position, point.Center);
-                if (distance >= bestDistance) continue;
+                if (distance >= bestDistance || (grid.CityControls && point.IsHydrant && !HydrantFree(grid, point))) continue;   // 남이 잡은 소화전은 건너뛴다
                 bestDistance = distance;
                 best = point;
             }

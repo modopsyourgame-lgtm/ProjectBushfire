@@ -107,6 +107,30 @@ namespace Bushfire.EditorTools
                             $"시드 {seed} ㉢ 두 대 — 같은 소화전 {shared}틱 · 서로 다른 소화전 두 대 {both - shared}틱 · 한 대만 {one}틱");
                     }
 
+                    // ㉤ 두 대를 함께 같은 소화전에 보낸다(우클릭) — 서로 다른 소화전에서 둘 다 찬다. ㉥ 가득 차면 소화전을 푼다.
+                    {
+                        using GameSession s = NewLadderSession(quiet, catalog, seed, 2, 0, stationStorage: true);
+                        var trucks = s.Units.Trucks.ToList();
+                        Vector2Int hq = s.Units.Station.Cell;
+                        WaterPoint target = s.Units.WaterPoints.Where(p => p.IsHydrant && Vector2.Distance(p.Center, hq) is > 12f and < 40f)
+                            .OrderBy(p => ((uint)(p.Cell.x * 997 + p.Cell.y) * 2654435761u ^ (uint)seed) % 9973).FirstOrDefault();
+                        if (target == null) { ok &= Expect(report, false, $"시드 {seed} ㉤ 소화전 없음"); continue; }
+                        foreach (FireTruck t in trucks) t.SetStateForTest(100f, t.Activity);
+                        s.Units.SelectInBox(u => trucks.Contains(u as FireTruck));
+                        s.Units.CommandAt(s.Grid, target.Cell, useRoads: true);
+                        bool distinct = false;
+                        for (int i = 0; i < 9000 && trucks.Any(t => t.Water < t.WaterCapacity - .5f); i++)
+                        {
+                            s.Advance(dt);
+                            var h = trucks.Select(t => t.HydrantPoint).Where(p => p != null).ToList();
+                            distinct |= h.Count == 2 && h[0] != h[1];
+                        }
+                        for (int i = 0; i < 5; i++) s.Advance(dt);
+                        ok &= Expect(report, trucks.All(t => t.Water >= t.WaterCapacity - .5f),
+                            $"시드 {seed} ㉤ 두 대를 한 소화전에 — 물 {string.Join(" · ", trucks.Select(t => $"{t.Water:F0}L"))} · 서로 다른 소화전에 함께 연결 {distinct} · 상태 {string.Join(" · ", trucks.Select(t => t.StatusText))}");
+                        ok &= Expect(report, trucks.All(t => t.HydrantPoint == null), $"시드 {seed} ㉥ 가득 차면 소화전을 푼다 — 연결 {trucks.Count(t => t.HydrantPoint != null)}대");
+                    }
+
                     // ㉣ 대주는 차가 소화전에 — 사다리차 1 + 일반 1. 대주는 자리가 소화전 30m 안이 되는 고층 건물을 차례로 찾는다.
                     {
                         using GameSession probe = NewLadderSession(quiet, catalog, seed, 1, 1, stationStorage: true);
@@ -130,6 +154,9 @@ namespace Bushfire.EditorTools
                             a.SetStateForTest(4000f, a.Activity);
                             for (int i = 0; i < 20; i++) { s.Buildings.SetIntensityForTest(b, 30f); s.Advance(dt); }
                             if (a.HydrantPoint == null) continue;   // 이 건물의 대주는 자리에는 소화전이 30m 밖
+                            int heldFull = 0;   // ㉦ 가득 찬 채 대주는 중에도 호스를 안 놓는다(여러 대가 나눠 내면 150L/s보다 느려 가득 찬다)
+                            for (int i = 0; i < 50; i++) { s.Buildings.SetIntensityForTest(b, 30f); a.RefillForTest(); s.Advance(dt); if (a.HydrantPoint != null && a.IsSupplyingWater) heldFull++; }
+                            ok &= Expect(report, heldFull == 50, $"시드 {seed} ㉦ 가득 찬 채 대주는 중 — 연결 유지 {heldFull}/50틱");
                             a.SetStateForTest(100f, a.Activity);
                             int both = 0, ticks = 1500;
                             string card = null, warn = null;

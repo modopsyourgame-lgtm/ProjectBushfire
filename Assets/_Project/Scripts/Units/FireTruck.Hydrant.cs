@@ -97,6 +97,8 @@ namespace Bushfire.Units
                 Water += add;
                 HydrantLitres += add;
             }
+            // 가득 차고 쓰지도 않으면 푼다(다음 차가 쓰게) — 쏘거나 대주는 중에는 잡아 둔다(나눠 내면 150L/s보다 느려 틱마다 가득 찬다).
+            if (HydrantPoint != null && stopped && Water >= WaterCapacity - .5f && !WaterFlowThisTick && !IsSupplyingWater) HydrantPoint = null;
         }
 
         /// <summary>at에 선 차에서 소화전까지 호스가 건물 · 다른 차 몸을 안 뚫나.</summary>
@@ -199,7 +201,7 @@ namespace Bushfire.Units
             if (Vector2.Distance(Position, hydrantStand) <= .05f) return true;
             // 자리 앞에서 다른 차에 막혔는데 이미 30m 안이면 거기서 채운다.
             if (near && Velocity.sqrMagnitude <= 1e-8f) hydrantStuckSeconds += dt; else hydrantStuckSeconds = 0f;
-            if (near && hydrantStuckSeconds > 2f) return true;
+            if (near && hydrantStuckSeconds > 2f && HydrantHoseClear(Position, refillPoint, grid, config)) return true;   // 호스가 막혔으면 계속 간다
             if (TraverseGarageExit(dt, grid, config)) return false;
             if (pathIndex >= path.Count || path[path.Count - 1] != hydrantStandCell) SetPath(pathfinder.FindPath(grid, config, RouteStart, hydrantStandCell));
             if (FollowRoute(hydrantStand, .05f, dt, grid, config))

@@ -2859,7 +2859,6 @@ namespace Bushfire
 
                 if (Vector2.Distance(leftDragScreenStart, screen) < dragThresholdPixels)
                 {
-                    if (!leftDragAdditive) TryTestModeClick(screen);   // 테스트 모드 더블클릭 = 불 — 선택은 평소대로 이어진다
                     if (leftDragAdditive)
                     {
                         if (TrySelectUnitAtScreen(screen, additive: true))
@@ -2915,7 +2914,7 @@ namespace Bushfire
                         followTarget = null;
                         return;
                     }
-                    TrySelectUnitAtScreen(screen);
+                    if (!TrySelectUnitAtScreen(screen)) TryTestModeClick(screen);   // 테스트 모드 더블클릭 = 불 — 유닛 · 기지를 누른 클릭은 아니다
                 }
                 else if (!stationCardOrderPending || leftDragAdditive)
                 {

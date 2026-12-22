@@ -69,7 +69,7 @@ namespace Bushfire.EditorTools
             float dt = config.TickInterval;
             float realPerTick = dt / config.PlaybackRate;
             int ticks = Mathf.RoundToInt(600f / realPerTick);
-            report.AppendLine($"  설정: 고층 확률 {config.HighRiseFireChance * 100f:F0}% · 「없었으면 고층」 {config.HighRiseFireMaxGapSeconds:F0}초(1배속) · 층 {config.HighRiseFireMinFloor}~{config.HighRiseFireMaxFloor} · 동시 상한 {config.BuildingFireMaxBurning}(고층 제외)");
+            report.AppendLine($"  설정: 고층 확률 {config.HighRiseFireChance * 100f:F0}% · 「없었으면 고층」 {config.HighRiseFireMaxGapSeconds:F0}초(1배속) · 층 {config.HighRiseFireMinFloor}~{config.HighRiseFireMaxFloor} · 동시 상한 {config.BuildingFireMaxBurning}(고층 1건은 별도 자리 · 둘째부터 셈)");
             foreach (bool putOut in new[] { true, false })
             {
                 foreach (int seed in new[] { 101, 202, 303 })
@@ -84,12 +84,13 @@ namespace Bushfire.EditorTools
                     var incidents = new HashSet<int>();
                     var floors = new List<int>();
                     var at = new List<float>();
-                    int maxNormal = 0, burningAtEnd = 0, maxHigh = 0;
+                    int maxNormal = 0, burningAtEnd = 0, maxHigh = 0, maxRandom = 0;
                     for (int i = 1; i <= ticks; i++)
                     {
                         if (!putOut) foreach (var truck in session.Units.AllGroundTrucks) truck.DrainForTest();
                         session.Advance(dt, publishReceipt: () => { });
                         maxNormal = Mathf.Max(maxNormal, fires.RandomBurningCount);
+                        maxRandom = Mathf.Max(maxRandom, fires.All.Count(b => b.IsBurning && b.RandomOrigin));
                         int high = 0;
                         foreach (Building b in fires.All)
                         {
@@ -107,9 +108,9 @@ namespace Bushfire.EditorTools
                     string When(float t) => $"{(int)t / 60}:{(int)t % 60:00}";
                     report.AppendLine($"    시드 {seed} · {(putOut ? "끄는 정책" : "아무도 안 끔")} — 고층 불 {incidents.Count}건(무작위 {fires.HighRiseIgnitions}) · " +
                                       $"첫 고층 불 {(at.Count > 0 ? When(at[0]) : "-")} · 시각 {string.Join(" ", at.Select(When))} · 층 {string.Join(",", floors)} · " +
-                                      $"무작위 발화 {fires.RandomIgnitions}건 · 동시 무작위(고층 제외) 최대 {maxNormal} · 고층 동시 최대 {maxHigh} · 끝에 타는 건물 {burningAtEnd}");
-                    ok &= Expect(report, incidents.Count >= 2 && maxNormal <= config.BuildingFireMaxBurning,
-                        $"시드 {seed} · {(putOut ? "끄는 정책" : "아무도 안 끔")} — 10분에 고층 불 {incidents.Count}건(2건 이상) · 일반 상한 {config.BuildingFireMaxBurning} 지킴");
+                                      $"무작위 발화 {fires.RandomIgnitions}건 · 동시 무작위 {maxRandom}건(상한에 센 것 {maxNormal}) · 고층 동시 최대 {maxHigh} · 끝에 타는 건물 {burningAtEnd}");
+                    ok &= Expect(report, incidents.Count >= 2 && maxNormal <= config.BuildingFireMaxBurning && maxRandom <= config.BuildingFireMaxBurning + 1,
+                        $"시드 {seed} · {(putOut ? "끄는 정책" : "아무도 안 끔")} — 10분에 고층 불 {incidents.Count}건(2건 이상) · 상한 {config.BuildingFireMaxBurning} + 고층 1 지킴");
                 }
             }
             return ok;

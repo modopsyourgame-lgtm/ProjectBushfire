@@ -819,7 +819,11 @@ namespace Bushfire.Units
                         break;
 
                     case FireTruck truck when point != null:
-                        truck.OrderRefill(point, Route(grid, truck.RouteStart, point.Cell, useRoads));
+                        // 소화전 하나에 차 한 대 — 이미 잡힌 소화전을 찍으면(여러 대를 함께 보낼 때 포함) 거기서 가장 가까운 빈 소화전으로.
+                        WaterPoint goal = point;
+                        if (grid.CityControls && point.IsHydrant && !truck.HydrantFree(grid, point)) goal = truck.NearestFreeHydrant(grid, point.Center);
+                        if (goal == null) { messages.Add($"{truck.Name}: 빈 소화전이 없음"); break; }
+                        truck.OrderRefill(goal, Route(grid, truck.RouteStart, goal.Cell, useRoads));
                         messages.Add(useRoads ? "소방차: 급수하러 이동(도로 우선)" : "소방차: 급수하러 직선 이동");
                         break;
 

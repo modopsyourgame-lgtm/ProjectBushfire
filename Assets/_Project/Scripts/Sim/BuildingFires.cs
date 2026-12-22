@@ -220,11 +220,18 @@ namespace Bushfire.Sim
         {
             get
             {
-                int count = 0;
-                foreach (int id in burning) if (buildings[id].RandomOrigin && !buildings[id].HighRise) count++;   // 고층 불은 상한과 별도 자리
-                return count;
+                int count = 0, high = 0;
+                foreach (int id in burning)
+                    if (buildings[id].RandomOrigin) { if (buildings[id].HighRise) high++; else count++; }
+                return count + Mathf.Max(0, high - 1);   // 고층 불 한 건만 상한과 별도 자리 · 둘째부터는 센다
             }
         }
+        private bool RandomHighRiseBurning()
+        {
+            foreach (int id in burning) if (buildings[id].RandomOrigin && buildings[id].HighRise) return true;
+            return false;
+        }
+
         public int ActiveIncidentCount => active.Count;
         public IEnumerable<BuildingIncident> ActiveIncidents => active.Values;
 
@@ -775,7 +782,7 @@ namespace Bushfire.Sim
                     // 사다리차를 가진 뒤 4분(1배속) 동안 고층 불이 없었으면 이번 새 불은 고층 — 고층은 동시 상한과 별도 자리라 상한이 차 있어도 낸다.
                     bool overdue = HighRiseFiresEnabled &&
                                    ElapsedGameMinutes - lastHighRiseMinutes >= RealSecondsToGameMinutes(config.HighRiseFireMaxGapSeconds);
-                    if (room || overdue)
+                    if (room || (overdue && !RandomHighRiseBurning()))   // 상한을 넘는 별도 자리는 하나뿐
                     {
                         int floor = 1;
                         Building pick = PickHighRise(overdue, ref floor) ?? (room ? PickRandomBuilding() : null);
