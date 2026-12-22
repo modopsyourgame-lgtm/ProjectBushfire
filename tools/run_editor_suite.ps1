@@ -87,6 +87,10 @@ $checks = [ordered]@{
   highrise          = 'Bushfire.EditorTools.CityFireProbes.RunHighRiseBuildings'
   highrise_power    = 'Bushfire.EditorTools.CityFireProbes.RunHighRisePowerTable'
   highrise_spawn    = 'Bushfire.EditorTools.CityFireProbes.RunHighRiseSpawn'
+  # 대주기·분사 클릭 · 사다리차 5배 · 급수차(2026-12-23)
+  supply_click      = 'Bushfire.EditorTools.CityFireProbes.RunSupplyClick'
+  supply_power      = 'Bushfire.EditorTools.CityFireProbes.RunSupplyPower'
+  water_tender      = 'Bushfire.EditorTools.CityFireProbes.RunWaterTender'
   testmode_fire     = 'Bushfire.EditorTools.CityFireProbes.RunTestModeFire'
   auto_clump        = 'Bushfire.EditorTools.CityFireProbes.RunFireClumpingDiagnosis'
   auto_next         = 'Bushfire.EditorTools.CityFireProbes.RunAutoNextFire'
