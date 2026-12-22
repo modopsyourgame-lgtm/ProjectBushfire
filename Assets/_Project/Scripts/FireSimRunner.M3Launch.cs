@@ -310,9 +310,9 @@ namespace Bushfire
                 unitManager.Dozers.Count > 0 && unitManager.Trucks.Count > 0;
             float autosaveAfter = -1f; int ignitions = 0;
             if (scenario == "summer6") yield return DouseFirstFireForAutosave((seconds, count) => { autosaveAfter = seconds; ignitions = count; });
-            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all" => 4, _ => 1 };
+            int expectedYear = scenario switch { "summer2" or "uicheck" => 2, "summer6" => 6, "city-heli" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all" or "fire-look-all" => 4, _ => 1 };
             BuildingFires cityFires = session.Buildings;
-            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all") && (scenario switch
+            bool ready = mission.Season.Year == expectedYear && (guide || scenario is "summer2" or "summer6" or "uicheck" or "city-fires3" or "city-mixed3" or "city-tour" or "city-river" or "fire-pace-all" or "unit-auto-all" or "osm-city-all" or "perf-pass-all" or "ladder-all" or "fire-look-all") && (scenario switch
             {
                 "tutorial" => summer && !paused && tutorialStep == TutorialStep.FireLocation,
                 "winter" => paused && winter && tutorialStep == TutorialStep.None && winterTutorialStep == WinterTutorialStep.Welcome,
@@ -335,6 +335,9 @@ namespace Bushfire
                 "perf-pass-all" => mission.Season.IsFireSeason && !paused && unitManager.Trucks.Count >= 6 && cityFires is { BurningCount: >= 4 } &&
                     grid.BurningCount > 0 && session.City?.GeneratorVersion >= 4 && zoomVisibleCells >= config.ZoomMaxCellsVisible * .95f,
                 "ladder-all" => LadderAllReady(cityFires),
+                // 08 — 4년 차 여름 · 산불 열림 · 경헬기 1대 · 소방차 3대 · 건물 불 셋 이상 · 숲 산불(PrepareFireLookAll).
+                "fire-look-all" => mission.Season.IsFireSeason && !paused && session.WildfireUnlocked && profile.LightHeliCount == 1 &&
+                    unitManager.Trucks.Count == 3 && cityFires is { BurningCount: >= 3 } && grid.BurningCount > 0,
                 "city-river" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&
                     session.City?.GeneratorVersion >= 2 && tutorialStep == TutorialStep.None,
                 "city-tour" => summer && !paused && timeScaleIndex == 0 && cityFires is { BurningCount: 0, RandomFiresEnabled: false, FirstFirePending: false } &&

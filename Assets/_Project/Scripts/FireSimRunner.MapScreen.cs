@@ -73,6 +73,8 @@ namespace Bushfire
 
         private void LayoutStationLabels()
         {
+            // 첫 OnGUI 전(마우스가 창 위에 있으면 Update가 먼저 부른다)에는 글자 크기를 못 잰다(GUI.skin) — 그려진 이름표가 없으니 누를 것도 없다.
+            if (hudLabel == null && Event.current == null) return;
             bool candidates = ManagingStations;
             var state = (openedStation, candidates, messageArchiveOpen, showHudDebug, profile.FleetRevision, unitManager,
                          gridRenderer.UnitVisualRevision);
