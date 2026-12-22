@@ -54,7 +54,8 @@ namespace Bushfire.Render
         private static float Smooth(float t) => t * t * (3f - 2f * t);
 
         /// <summary>
-        /// 회전 축(모델 좌표 → 세계)에서 목표(세계 · 불 난 층의 벽 점)를 겨눌 각과 늘일 길이. 끝은 목표 standoff m 앞에서 멈춘다 — 나머지는 물줄기가 메운다.
+        /// 회전 축(모델 좌표 → 세계)에서 목표(세계 · 불 난 층의 벽 점)를 겨눌 각과 늘일 길이. 끝은 목표에서 standoff m 떨어져 멈춘다 — 나머지는 물줄기가 메운다.
+        /// 바닥 마디만으로도 그보다 가까워지면(목표가 가까우면) 사다리를 겨눈 선보다 더 들어올려 끝이 standoff만큼 떨어지게 한다(2026-12-23).
         /// yaw = 차 앞(+Z) 기준 좌우 각(도) · elevation = 수평에서 위로(도, 0~80) · extra = 바닥 마디 길이를 넘는 늘이기(m, 0~최대).
         /// </summary>
         public static void Aim(LadderTruckParts parts, Matrix4x4 truck, Vector3 targetWorld, float standoff,
@@ -64,9 +65,18 @@ namespace Bushfire.Render
             Vector3 local = truck.inverse.MultiplyVector(targetWorld - pivotWorld);
             float horizontal = new Vector2(local.x, local.z).magnitude;
             yaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
-            elevation = Mathf.Clamp(Mathf.Atan2(local.y, Mathf.Max(.01f, horizontal)) * Mathf.Rad2Deg, 0f, 80f);
-            float reach = Mathf.Max(0f, local.magnitude - standoff);
+            float line = Mathf.Atan2(local.y, Mathf.Max(.01f, horizontal)) * Mathf.Rad2Deg;
+            float distance = local.magnitude;
+            float reach = Mathf.Max(0f, distance - standoff);
             extra = Mathf.Clamp(reach - parts.ladderLength, 0f, MaxLength(parts) - parts.ladderLength);
+            // 바닥 마디가 standoff 안까지 닿으면 — 끝이 목표에서 standoff가 되는 각만큼 위로(코사인 법칙).
+            float length = parts.ladderLength;
+            if (distance - length < standoff && distance > .01f)
+            {
+                float cos = (distance * distance + length * length - standoff * standoff) / (2f * distance * length);
+                if (cos < 1f) line += Mathf.Acos(Mathf.Max(-1f, cos)) * Mathf.Rad2Deg;
+            }
+            elevation = Mathf.Clamp(line, 0f, 80f);
         }
 
         /// <summary>사다리 바닥 마디의 틀(회전 축 원점 · +Z 길이 방향 · +Y 위) — 모델 좌표.</summary>

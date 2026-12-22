@@ -481,6 +481,7 @@ MonoBehaviour:
   ladderDeploySeconds: 10
   ladderStowSeconds: 6
   ladderTruckLengthMeters: 11
+  ladderTipStandoffMeters: 8
   ladderPreferWallMeters: 10
   highRiseFireChance: 0.1
   highRiseFireMaxGapSeconds: 240

@@ -2236,8 +2236,6 @@ namespace Bushfire.Render
             return terrain != null ? terrain.TransformPoint(local) : local;
         }
 
-        /// <summary>사다리 끝이 불 자리 앞 이만큼(m)에서 멈춘다 — 나머지는 물줄기가 메운다.</summary>
-        public const float LadderTipStandoffMeters = 3f;
 
         private bool TryDrawLadderTruck(LadderTruck truck, Matrix4x4 placement, Camera camera, System.Func<Unit, bool> isSelected,
                                         Transform terrain, SimConfig config, FireGrid grid, System.Func<float, float, float> surfaceHeight,
@@ -2270,7 +2268,7 @@ namespace Bushfire.Render
             if (truck.DeployedOn != null && grid != null)
             {
                 Vector3 target = LadderAimPoint(truck, truck.DeployedOn, terrain, config, surfaceHeight);
-                LadderRig.Aim(parts, placement, target, LadderTipStandoffMeters, out float yaw, out float elevation, out float extra);
+                LadderRig.Aim(parts, placement, target, config.LadderTipStandoffMeters, out float yaw, out float elevation, out float extra);
                 ladderAims[truck] = (yaw, elevation, extra);
             }
             ladderAims.TryGetValue(truck, out var aim);

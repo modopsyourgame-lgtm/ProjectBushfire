@@ -148,6 +148,9 @@ namespace Bushfire.Sim
         [SerializeField] private float ladderStowSeconds = 6f;
         [Tooltip("사다리차 몸 길이(m) — 겹침 · 정차 간격(정차 여유 cityTruckParkGapMeters는 같다). 모델 길이 11m. 임시.")]
         [SerializeField] private float ladderTruckLengthMeters = 11f;
+        [Tooltip("사다리 끝이 불 자리에서 이만큼(m) 떨어져 멈춘다 — 나머지는 물줄기가 포물선으로 메운다(2026-12-23 사람 결정 약 8m). 임시.")]
+        [SerializeField] private float ladderTipStandoffMeters = 8f;
+        public float LadderTipStandoffMeters => Mathf.Max(0f, ladderTipStandoffMeters);
         [Tooltip("사다리차는 건물 벽에서 수평 이 거리(m) 안의 정차 자리를 먼저 고른다. 임시.")]
         [SerializeField] private float ladderPreferWallMeters = 10f;
         [Tooltip("사다리차를 1대 이상 보유하면 새 무작위 건물 불 가운데 이 비율이 고층 건물에서 난다. 임시.")]
