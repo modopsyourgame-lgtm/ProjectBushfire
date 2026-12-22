@@ -172,7 +172,7 @@ namespace Bushfire.Render
         [SerializeField] private Color aircraftRotorDisc = new Color(0.72f, 0.75f, 0.78f, 0.22f);
 
         [Tooltip("물 대주기 호스(2026-12-21) — 물을 대주는 일반 소방차와 사다리차를 잇는 땅 위 호스. 어두운 회색.")]
-        [SerializeField] private Color ladderSupplyHose = new Color(0.16f, 0.16f, 0.17f);
+        [SerializeField] private Color ladderSupplyHose = new Color(0.98f, 0.82f, 0.08f);
 
         [SerializeField] private Color blueprintContour = new Color(0.85f, 0.95f, 0.95f);
         [SerializeField] private Color blueprintLinearFeature = new Color(0.30f, 0.85f, 0.85f);

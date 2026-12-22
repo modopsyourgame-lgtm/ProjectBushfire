@@ -594,10 +594,8 @@ namespace Bushfire.Render
         private readonly Dictionary<FireTruck, (Vector3 local, float heading, Vector2 half)> truckFootprints = new();
 
         /// <summary>호스 지름(m) · 차에서 나오는 높이(m) · 마디 수.</summary>
-        public const float HoseDiameterMeters = .1f, HoseOutletMeters = .8f;
+        public const float HoseDiameterMeters = .4f, HoseOutletMeters = .8f;   // 지름 0.4m(2026-12-22 · 임시)
 
-        /// <summary>자체 검사 캡처 전용 — 0보다 크면 호스를 이 지름(m)으로 그린다(0.1m는 가장 가까운 확대에서도 1픽셀이 안 돼 경로를 눈으로 못 본다). 게임은 늘 0.</summary>
-        public static float HoseDiameterOverride;
         private const int HoseSegments = 16;
 
         /// <summary>검사용 — 이번 프레임에 그린 호스의 점(격자 칸 좌표 x · z와 높이 m) 목록. 대주는 일반 소방차 · 사다리차 짝마다 하나.</summary>
@@ -632,7 +630,7 @@ namespace Bushfire.Render
                 Vector3 a = EdgeToward(pair.Value, to.local), b = EdgeToward(to, pair.Value.local);
                 var cells = new Vector3[HoseSegments + 1];
                 var world = new Vector3[HoseSegments + 1];
-                float diameter = HoseDiameterOverride > 0f ? HoseDiameterOverride : HoseDiameterMeters;
+                const float diameter = HoseDiameterMeters;
                 float r = diameter * .5f;
                 for (int i = 0; i <= HoseSegments; i++)
                 {

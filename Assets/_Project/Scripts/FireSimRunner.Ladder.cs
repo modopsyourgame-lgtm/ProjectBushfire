@@ -251,14 +251,9 @@ namespace Bushfire
             paused = true;
             yield return CaptureM3Frame("ladder-7-supply-1", check);
             paused = false;
-            yield return AimHose(9f, 35f);
+            yield return AimHose(48f, 0f);   // 보통 플레이 확대(화면 세로 48칸)
             paused = true;
             yield return CaptureM3Frame("ladder-7-supply-2", check);
-            // 확인용 — 호스를 0.6m로 굵게 그려 경로(두 차를 잇는지 · 건물 · 다른 차를 지나는지)를 눈으로 본다. 게임 값(0.1m)은 그대로.
-            UnitModels.HoseDiameterOverride = .6f;
-            yield return AimHose(6f, 0f);
-            yield return CaptureM3Frame("ladder-7-supply-3-thick-check", check);
-            UnitModels.HoseDiameterOverride = 0f;
             paused = false;
             keep = false;
 
