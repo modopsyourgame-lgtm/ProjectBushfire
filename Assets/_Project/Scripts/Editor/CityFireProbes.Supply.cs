@@ -68,9 +68,8 @@ namespace Bushfire.EditorTools
                     s.Buildings.IgniteForTest(tower, 7);
                     if (!DeployLadderOn(s, ladder, tower, dt)) { ok &= Expect(report, false, $"시드 {seed}: 사다리차를 못 폈다({ladder.StatusText})"); continue; }
 
-                    // 1) 일반 소방차 a를 초고층 불로 보낸다 → 사다리차 30m 안에 서서 대준다 · 사다리차 자기 물은 안 준다.
-                    s.Units.SelectOnly(a);
-                    s.Units.CommandAt(s.Grid, tower.Footprint.position, useRoads: true);
+                    // 1) 일반 소방차 a로 사다리차를 누른다 → 사다리차 30m 안에 서서 대준다 · 사다리차 자기 물은 안 준다.
+                    ClickLadder(s, ladder, a);
                     int supplyTicks = 0, ownDropWhileSupplied = 0, invariantBreaks = 0;
                     float maxDist = 0f;
                     for (int i = 0; i < 6000; i++)
@@ -219,8 +218,9 @@ namespace Bushfire.EditorTools
                             LadderTruck ladder = s.Units.LadderTrucks[0];
                             var sent = new List<FireTruck> { ladder };
                             sent.AddRange(s.Units.Trucks.Take(pumpers));
-                            s.Units.SelectInBox(u => sent.Contains(u as FireTruck));
+                            s.Units.SelectOnly(ladder);
                             s.Units.CommandAt(s.Grid, tower.Footprint.position, useRoads: true);
+                            ClickLadder(s, ladder, s.Units.Trucks.Take(pumpers).ToArray());   // 사다리차를 눌러 대주기
                             float t = 0f;
                             int fills = 0, again = 0, others = 0;
                             var lastWater = sent.ToDictionary(q => q, q => q.Water);

@@ -492,6 +492,7 @@ namespace Bushfire.Game
                 wildfireUnlocked = WildfireUnlocked,
                 buildings = Buildings?.ExportState() ?? new BuildingFiresState(),
                 returnFires = CaptureReturnFires(),
+                supplyOrders = CaptureSupplyOrders(),
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
@@ -506,6 +507,30 @@ namespace Bushfire.Game
             for (int i = 0; i < Units.LadderTrucks.Count; i++)
                 if (Units.LadderTrucks[i].ReturnBuildingId >= 0) list.Add(new ReturnFireRecord { ladder = true, index = i, buildingId = Units.LadderTrucks[i].ReturnBuildingId });
             return list;
+        }
+
+        private List<SupplyOrderRecord> CaptureSupplyOrders()
+        {
+            var list = new List<SupplyOrderRecord>();
+            if (Units == null) return list;
+            for (int i = 0; i < Units.Trucks.Count; i++)
+            {
+                if (Units.Trucks[i].AssignedLadder is not { } ladder) continue;
+                for (int k = 0; k < Units.LadderTrucks.Count; k++)
+                    if (Units.LadderTrucks[k] == ladder) list.Add(new SupplyOrderRecord { index = i, target = k });
+            }
+            return list;
+        }
+
+        private void RestoreSupplyOrders(List<SupplyOrderRecord> records)
+        {
+            if (records == null || Units == null) return;
+            foreach (SupplyOrderRecord record in records)
+            {
+                if (record == null || record.tender || record.toTruck) continue;
+                if (record.index < 0 || record.index >= Units.Trucks.Count || record.target < 0 || record.target >= Units.LadderTrucks.Count) continue;
+                Units.AssignSupply(Units.Trucks[record.index], Units.LadderTrucks[record.target]);
+            }
         }
 
         private void RestoreReturnFires(List<ReturnFireRecord> records)
@@ -606,6 +631,7 @@ namespace Bushfire.Game
             RebuildBuildingFires(newGame: false);
             if (Buildings != null && snapshot.buildings is { present: true }) Buildings.ImportState(snapshot.buildings);
             RestoreReturnFires(snapshot.returnFires);
+            RestoreSupplyOrders(snapshot.supplyOrders);
             if (UsesAirBases)
             {
                 foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })

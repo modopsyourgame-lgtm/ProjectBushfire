@@ -728,10 +728,18 @@ namespace Bushfire.Units
             CommandAt(grid, cell, useRoads, out dispatchedTruck, null);
 
         /// <param name="exact">지도에서 찍은 정확한 점(격자 좌표). 있으면 소방차는 칸 중심이 아니라 그 점으로 간다(불 · 건물을 찍은 때는 빼고 · 2026-12-14).</param>
-        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck, Vector2? exact)
+        /// <param name="supplyTo">화면에서 사다리차(이름표 · 차체)를 찍었다 — 고른 일반 소방차는 그 사다리차에 대주기(2026-12-23).</param>
+        public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck, Vector2? exact,
+                                LadderTruck supplyTo = null)
         {
             dispatchedTruck = false;
             if (selected.Count == 0) return null;
+
+            // 사다리차를 찍었다 — 뒤의 건물 · 땅보다 먼저. 일반 소방차는 대주기로 갈라내고 나머지 유닛만 아래 규칙을 탄다.
+            var supplyMovers = new List<FireTruck>();
+            if (supplyTo != null && !supplyTo.Lost && grid.CityControls)
+                foreach (Unit unit in selected)
+                    if (unit is FireTruck { Lost: false, IsTraining: false } t && t is not LadderTruck) supplyMovers.Add(t);
 
             // 헬기는 우클릭 한 번으로 목표를 받고 알아서 왕복한다. 셀 하나씩 지시하는
             // 방식은 기체가 여러 대가 되는 순간 조작이 불가능해진다.
@@ -791,13 +799,13 @@ namespace Bushfire.Units
 
             // 도시 지도에서 건물을 찍었다(2026-12-14) — 소방차는 그 건물을 대상으로: 그 건물에 물이 닿는 도로 지점에 한 대씩 나눠 선다.
             // 2026-12-17 — 그 건물에 가장 가까운 도로 가장자리(연석) 점에 차 간격(차 길이 + 여유)을 두고 나란히 선다. 도착한 뒤에만 뿌린다.
-            Dictionary<FireTruck, ParkSpot> buildingSpots = clickedBuilding != null
+            Dictionary<FireTruck, ParkSpot> buildingSpots = clickedBuilding != null && supplyMovers.Count == 0
                 ? AllocateParkSpots(grid, SelectedTrucks(), clickedBuilding, default, 0f, grid.SprayRangeCells(config), null) : null;
 
             // 도시 지도에서 땅(건물 아닌 곳)을 찍었다(2026-12-17) — 찍은 점(불이면 15m 안)까지 가서 겹치지 않게 선다. 여러 대면 각자 다른 자리.
             bool groundFire = grid.CityControls && IsOnFire(grid, cell);
             Dictionary<FireTruck, ParkSpot> groundSpots = null;
-            if (grid.CityControls && useRoads && point == null && clickedBuilding == null && !ClickedOtherGarage(cell))
+            if (grid.CityControls && useRoads && point == null && clickedBuilding == null && supplyMovers.Count == 0 && !ClickedOtherGarage(cell))
             {
                 Vector2 aimPoint = groundFire ? new Vector2(cell.x + .5f, cell.y + .5f) : exact ?? new Vector2(cell.x + .5f, cell.y + .5f);
                 groundSpots = AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint,
@@ -807,13 +815,21 @@ namespace Bushfire.Units
             }
 
             var messages = new List<string>();
+            if (supplyMovers.Count > 0)
+            {
+                CommandSupply(grid, supplyTo, new List<FireTruck>(supplyMovers), messages);
+                dispatchedTruck = true;
+            }
 
             foreach (Unit unit in selected)
             {
+                // 대주기로 보낸 차 · 찍힌 사다리차 자신은 건너뛴다.
+                if (supplyMovers.Count > 0 && unit is FireTruck done && (done == supplyTo || supplyMovers.Contains(done))) continue;
                 switch (unit)
                 {
                     case FireTruck truck when truck.IsOwnGarage(cell):
                         truck.ForgetReturnFire();
+                        truck.ReleaseSupplyOrder();
                         truck.OrderReturnToStation(grid, config);
                         messages.Add($"{truck.Name}: 소방서로 복귀");
                         break;

@@ -200,6 +200,7 @@ namespace Bushfire
                 DrawUiBottom();
                 DrawEquipmentShop();
             }
+            if (!shopOpen && !ReceiptWindowOpen) DrawSupplyCursor();
             if (!shopOpen && Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText))
             {
                 Rect toast = HudShellNoticeRect;
@@ -490,7 +491,7 @@ namespace Bushfire
             if (leftDragging && mouse.leftButton.wasReleasedThisFrame)
             {
                 if (hudOrder == HudOrder.Point)
-                    ReportUnitOrder(OrderGroundPoint(ToCell(point), useRoads: true));
+                    ReportUnitOrder(TryOrderSupply(screen, out string supplied) ? supplied : OrderGroundPoint(ToCell(point), useRoads: true));
                 else if (Vector2.Distance(leftDragScreenStart, screen) >= dragThresholdPixels)
                     ReportUnitOrder(OrderFieldLine(hudOrder, leftDragStart, point));
                 hudOrder = HudOrder.None;
@@ -585,6 +586,7 @@ namespace Bushfire
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
             truck.ForgetReturnFire();
+            truck.ReleaseSupplyOrder();
             truck.OrderReturnToStation(grid, config);
             return true;
         }

@@ -27,7 +27,8 @@ namespace Bushfire.Game
         /// 옛 저장은 사다리차 0대 · 모든 불이 1층으로 읽힌다(필드 기본값). 사다리차를 산 저장을 옛 빌드가 「더 새로운 저장」으로 막는다.
         /// 형식 11(2026-12-22 · 돌아갈 불) — 물이 떨어져 기지로 간 차가 기억한 불(<see cref="returnFires"/>). 옛 저장은 빈 목록으로 읽힌다.
         /// 형식 12(2026-12-23 · 고층 규칙) — 마지막 고층 불 시각(<c>lastHighRiseMinutes</c>) · 테스트 불 표시. 옛 저장은 기본값으로 읽힌다.
-        public const int CurrentVersion = 12;
+        /// 형식 13(2026-12-23 · claude/supply-click) — 사람이 정한 대주기 지정(<see cref="supplyOrders"/>). 옛 저장은 빈 목록으로 읽힌다.
+        public const int CurrentVersion = 13;
 
         public int version = CurrentVersion;
 
@@ -57,6 +58,9 @@ namespace Bushfire.Game
         /// <summary>돌아갈 불(형식 11 · 2026-12-22) — 유닛은 저장하지 않고 불러오면 기지에 다시 서므로, 기억만 차 번호로 담는다.</summary>
         public List<ReturnFireRecord> returnFires = new();
 
+        /// <summary>사람이 정한 대주기(형식 13) — 돌아갈 불과 같이 차 번호로 담는다.</summary>
+        public List<SupplyOrderRecord> supplyOrders = new();
+
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
 
@@ -72,6 +76,17 @@ namespace Bushfire.Game
         public bool ladder;
         public int index;
         public int buildingId;
+    }
+
+    [Serializable]
+    public sealed class SupplyOrderRecord
+    {
+        /// <summary>대주는 쪽 — 참이면 급수차(<c>UnitManager</c>의 급수차 순번), 거짓이면 <c>Trucks</c>의 순번.</summary>
+        public bool tender;
+        public int index;
+        /// <summary>받는 쪽 — 참이면 일반 소방차(<c>Trucks</c>), 거짓이면 사다리차(<c>LadderTrucks</c>)의 순번.</summary>
+        public bool toTruck;
+        public int target;
     }
 
     [Serializable]

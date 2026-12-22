@@ -593,6 +593,27 @@ namespace Bushfire.Render
         /// <summary>이번 프레임에 그린 소방차의 바닥 자리(지형 좌표 · m) · 방향 · 차체 반 크기(폭 · 길이, m).</summary>
         private readonly Dictionary<FireTruck, (Vector3 local, float heading, Vector2 half)> truckFootprints = new();
 
+        /// <summary>차체 상자(길이 · 폭 · 높이 4m × 표시 배율)의 화면 사각형. 이번 프레임에 안 그렸으면 거짓.</summary>
+        public bool TryTruckScreenRect(FireTruck truck, Camera camera, Transform terrain, out Rect rect)
+        {
+            rect = default;
+            if (camera == null || !truckFootprints.TryGetValue(truck, out var f)) return false;
+            Quaternion turn = Quaternion.Euler(0f, f.heading, 0f);
+            float height = 4f * DisplayScale;
+            Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 p = f.local + turn * new Vector3((i & 1) == 0 ? -f.half.x : f.half.x, (i & 2) == 0 ? 0f : height,
+                                                         (i & 4) == 0 ? -f.half.y : f.half.y);
+                Vector3 screen = camera.WorldToScreenPoint(terrain != null ? terrain.TransformPoint(p) : p);
+                if (screen.z <= 0f) return false;
+                min = Vector2.Min(min, screen);
+                max = Vector2.Max(max, screen);
+            }
+            rect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            return true;
+        }
+
         /// <summary>호스 지름(m) · 차에서 나오는 높이(m) · 마디 수.</summary>
         public const float HoseDiameterMeters = .4f, HoseOutletMeters = .8f;   // 지름 0.4m(2026-12-22 · 임시)
 

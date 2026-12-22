@@ -40,7 +40,7 @@ namespace Bushfire.EditorTools
                     if (tower == null) { ok &= Expect(report, false, $"시드 {seed} 본부 둘레에 고층이 없다"); continue; }
                     fires.IgniteForTest(tower, Mathf.Min(7, tower.Floors(config)));
                     units.SelectInBox(u => u is FireTruck t && t is not LadderTruck);
-                    units.CommandAt(grid, tower.Footprint.position, useRoads: true);
+                    units.CommandAt(grid, RoadNear(s, tower), useRoads: true);   // 땅을 찍어 보낸다 — 건물을 찍으면 직접 분사만(2026-12-23)
                     float[] levels = { 700f, 1500f, 2000f, 1000f, 1800f };
                     void Hold()
                     {

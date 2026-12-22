@@ -69,8 +69,10 @@ namespace Bushfire
             // 사다리차 + 일반 소방차 1대를 초고층으로 보내 사다리를 다 펴고 대주기가 걸릴 때까지 돌린다(2026-12-21 · 실행기 2판).
             LadderTruck ladder = unitManager.LadderTrucks[0];
             FireTruck supplier = unitManager.Trucks[0];
-            unitManager.SelectInBox(u => u == ladder || u == supplier);
+            unitManager.SelectOnly(ladder);
             unitManager.CommandAt(grid, tower.Footprint.position, useRoads: true);
+            unitManager.SelectOnly(supplier);
+            unitManager.CommandAt(grid, Vector2Int.FloorToInt(ladder.Position), true, out _, null, ladder);   // 사다리차를 눌러 대주기
             unitManager.SelectOnly(null);
             int supplied = 0;
             for (int i = 0; i < 6000 && supplied < 10; i++)
@@ -188,7 +190,7 @@ namespace Bushfire
             FireTruck supplier = unitManager.Trucks[0];
             ladder.RefillForTest();
             unitManager.SelectOnly(supplier);
-            unitManager.CommandAt(grid, tower.Footprint.position, useRoads: true);
+            unitManager.CommandAt(grid, Vector2Int.FloorToInt(ladder.Position), true, out _, null, ladder);   // 사다리차를 눌러 대주기
             unitManager.SelectOnly(null);
             timeScaleIndex = 3;
             deadline = Time.realtimeSinceStartup + 120f;

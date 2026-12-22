@@ -128,8 +128,8 @@ namespace Bushfire
                     paused = false;
                     if (byLadder && floor == 10)
                     {
-                        unitManager.SelectInBox(u => unitManager.Trucks.Contains(u) && u != ladder);   // 소방차 셋을 보내 대주기
-                        unitManager.CommandAt(grid, tower.Footprint.position, useRoads: true);
+                        unitManager.SelectInBox(u => unitManager.Trucks.Contains(u) && u != ladder);   // 소방차 셋이 사다리차를 눌러 대주기
+                        unitManager.CommandAt(grid, Vector2Int.FloorToInt(ladder.Position), true, out _, null, ladder);
                         unitManager.SelectOnly(null);
                         timeScaleIndex = 2;
                         deadline = Time.realtimeSinceStartup + 120f;

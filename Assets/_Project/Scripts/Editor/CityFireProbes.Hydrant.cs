@@ -148,7 +148,7 @@ namespace Bushfire.EditorTools
                             s.Buildings.IgniteForTest(b, Mathf.Min(7, b.Floors(config)));
                             if (!DeployLadderOn(s, ladder, b, dt)) continue;
                             s.Units.SelectOnly(a);
-                            s.Units.CommandAt(s.Grid, b.Footprint.position, useRoads: true);
+                            s.Units.CommandAt(s.Grid, RoadNear(s, b), useRoads: true);   // 땅을 찍어 보낸다 — 자동 대주기
                             for (int i = 0; i < 9000 && !(ladder.Supplier == a); i++) { s.Buildings.SetIntensityForTest(b, 30f); a.RefillForTest(); ladder.RefillForTest(); s.Advance(dt); }
                             if (ladder.Supplier != a) continue;
                             a.SetStateForTest(4000f, a.Activity);
