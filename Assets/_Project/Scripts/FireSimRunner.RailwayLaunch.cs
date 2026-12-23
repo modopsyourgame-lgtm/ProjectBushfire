@@ -101,12 +101,14 @@ namespace Bushfire
 
             bool Settled() => ladder.Ladder == LadderState.Deployed && ladder.BuildingSprayTicks > 10 &&
                               waiting.All(q => !q.IsStored && q.Velocity.sqrMagnitude < 1e-8f && q.Activity == TruckActivity.Idle);
+            fires.RandomFiresEnabled = false;   // 장면을 만드는 동안 다른 불이 안 섞이게(끝나면 다시 켠다)
             for (int i = 0; i < 9000 && !Settled(); i++)
             {
                 if (tower.IsBurning) fires.SetIntensityForTest(tower, 30f);
                 ladder.RefillForTest();
                 TickOnce(config.TickInterval);
             }
+            fires.RandomFiresEnabled = true;
             if (!Settled()) throw new InvalidOperationException($"장면을 못 만들었습니다(사다리차 {ladder.StatusText} · 대기 {waiting.Count(q => q.Activity == TruckActivity.Idle)}/{waiting.Count}).");
             ladder.RefillForTest();
             fires.SetIntensityForTest(tower, 30f);
@@ -144,7 +146,7 @@ namespace Bushfire
         private bool RailwayAllReady(BuildingFires cityFires) =>
             mission.Season.IsFireSeason && UserSettings.Current.testMode && unitManager.Trucks.Count == 5 &&
             unitManager.LadderTrucks.Count == 1 && unitManager.WaterTenders.Count == 2 && session.City?.RailTracks.Count > 0 &&
-            cityFires is { BurningCount: >= 1 } && railwayTower is { IsBurning: true, HighRise: true } &&
+            cityFires is { BurningCount: 2 } && railwayTower is { IsBurning: true, HighRise: true } &&
             unitManager.LadderTrucks[0].Ladder == LadderState.Deployed && railwayRunners.Length == 2 &&
             railwayHouse is { IsBurning: true } && railwayRunners.All(q => BuildingFires.DistanceTo(railwayHouse, q.Position) > 8f);
     }

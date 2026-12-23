@@ -76,12 +76,23 @@ namespace Bushfire
             paused = true;
             yield return new WaitForSecondsRealtime(.5f);
             yield return CaptureM3Frame("labels", check);
-            int hidden = BuildingFireBarRects.Sum(bar => unitLabelBlocks.Count(label => label.Overlaps(bar)));
-            check(Arrived() && BuildingFireBarRects.Any() && hidden == 0 && unitLabelBlocks.Count >= 5,
-                $"불 글씨 {BuildingFireBarRects.Count()}개 · 이름표 {unitLabelBlocks.Count}개 · 겹친 쌍 {hidden}");
-            zoomVisibleCells = 6f;
-            yield return new WaitForSecondsRealtime(1.5f);
-            yield return CaptureM3Frame("labels-close", check);
+            // 여러 확대에서 — 「비켜 가기 전 자리」가 이름표를 덮는 구도를 찾아, 실제 자리는 안 덮는지 본다.
+            var lines = new System.Collections.Generic.List<string>();
+            int hidden = 0, wouldHide = 0;
+            bool shot = false;
+            foreach (float zoom in new[] { 10f, 16f, 22f, 28f, 36f, 48f })
+            {
+                zoomVisibleCells = zoom;
+                CenterCameraOn(Vector2Int.FloorToInt(ladder.Position));
+                yield return new WaitForSecondsRealtime(.8f);
+                int before = BuildingFireBarWantedRects.Sum(bar => unitLabelBlocks.Count(label => label.Overlaps(bar)));
+                int after = BuildingFireBarRects.Sum(bar => unitLabelBlocks.Count(label => label.Overlaps(bar)));
+                wouldHide += before;
+                hidden += after;
+                lines.Add($"{zoom:F0}칸 {before}→{after}(이름표 {unitLabelBlocks.Count})");
+                if (before > 0 && !shot) { shot = true; yield return CaptureM3Frame("labels-dodge", check); }
+            }
+            check(Arrived() && wouldHide > 0 && hidden == 0, $"불 글씨와 이름표 겹친 쌍(비키기 전 → 후) — {string.Join(" · ", lines)}");
             paused = false;
             UserSettings.Current.testMode = false;
         }

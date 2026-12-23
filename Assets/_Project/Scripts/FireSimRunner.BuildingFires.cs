@@ -47,6 +47,8 @@ namespace Bushfire
 
         private readonly List<FireBarDraw> fireBarDraws = new();
         private readonly List<Rect> unitLabelBlocks = new();
+        private readonly List<Rect> fireBarWanted = new();   // 비켜 가기 전 자리(자체 검사용)
+        internal IEnumerable<Rect> BuildingFireBarWantedRects => fireBarWanted;
 
         /// <summary>검사용 — 지금 그린 막대 칸(가상 좌표).</summary>
         internal IEnumerable<Rect> BuildingFireBarRects => fireBarDraws.Select(d => d.Group);
@@ -145,6 +147,8 @@ namespace Bushfire
                 narrowest = Mathf.Min(narrowest, width * scale);
             }
 
+            fireBarWanted.Clear();
+            foreach (FireBarDraw draw in fireBarDraws) fireBarWanted.Add(draw.Group);
             SpreadFireBars(fireBarDraws, HudTopHeight, unitLabelBlocks);
             foreach (FireBarDraw draw in fireBarDraws)
             {
