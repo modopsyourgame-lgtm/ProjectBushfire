@@ -987,6 +987,8 @@ namespace Bushfire.Render
                 float height = kind.heightMeters * sizeJitter * fade;
                 if (height <= 0.01f) continue;
 
+                if (grid.City != null && grid.City.NearRail(new Vector2(x + fx, y + fy), cellSize, config.CityRailTreeClearMeters)) continue;   // 철길 자리(v9)
+
                 float localX = (x + fx) * cellSize;
                 float localZ = (y + fy) * cellSize;
                 float groundY = surfaceHeight != null ? surfaceHeight(x + fx, y + fy) : cell.elevation * verticalExaggeration;

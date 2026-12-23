@@ -447,6 +447,8 @@ namespace Bushfire.Render
         [SerializeField] private Color cityRailSteel = new Color(0.66f, 0.67f, 0.70f);
         [Tooltip("철길 — 선로 끝 차막이 · 건널목 차단봉 빨강.")]
         [SerializeField] private Color cityRailRed = new Color(0.82f, 0.10f, 0.08f);
+        [SerializeField] private Color cityStationRoof = new Color(0.30f, 0.40f, 0.48f);
+        [SerializeField] private Color cityRailSlab = new Color(0.68f, 0.68f, 0.66f);
         [Tooltip("신호등 — 기둥 · 팔 · 머리.")]
         [SerializeField] private Color citySignalPole = new Color(0.22f, 0.23f, 0.24f);
         [Tooltip("신호등 — 빨강(켜짐).")]
@@ -612,6 +614,10 @@ namespace Bushfire.Render
         public Color CityRailSleeperColor => cityRailSleeper;
         public Color CityRailSteelColor => cityRailSteel;
         public Color CityRailRedColor => cityRailRed;
+        /// <summary>화물역 하역장 지붕.</summary>
+        public Color CityStationRoofColor => cityStationRoof;
+        /// <summary>건널목 — 레일 사이 · 옆 콘크리트 판.</summary>
+        public Color CityRailSlabColor => cityRailSlab;
         public Color CitySignalPoleColor => citySignalPole;
         public Color CitySignalRedColor => citySignalRed;
         public Color CitySignalYellowColor => citySignalYellow;

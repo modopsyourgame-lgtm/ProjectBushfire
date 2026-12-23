@@ -96,8 +96,7 @@ namespace Bushfire.Sim
 
                 ClearAreaV4(out float[] riverCenter, out float[] riverHalf);
                 StampWaterV4(tiles[0], riverCenter, riverHalf);
-                StampRailV4(tiles);
-                if (version >= 9) StampRailBedV9(tiles);
+                if (version >= 9) StampRailBedV9(tiles); else StampRailV4(tiles);
                 MarkOsmBuildingsV4(tiles);
                 MarkOsmLandV5(tiles);
                 StampOsmRoadsV4(tiles);
@@ -144,7 +143,7 @@ namespace Bushfire.Sim
                 var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
                 layout.SidewalkMeters = SidewalkMetersV8;   // 거리장을 만드는 곳이 전부 이 값을 읽는다 — 주차장 · 타워 진입로보다 먼저
-                if (version >= 9) layout.SetRail(railTracksV9, config.CityRailGravelWidthMeters * .5f);
+                if (version >= 9) layout.SetRail(routeTracks, routeCounts, config.CityRailGravelWidthMeters * .5f, routeStation);
                 if (version >= 8) layout.Plazas = plazaRings;
                 if (version >= 8) layout.ParkingLots = lotsV8;
                 else if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
@@ -302,27 +301,37 @@ namespace Bushfire.Sim
                 }
             }
 
-            /// <summary>v9 — 선로 중심선(격자 좌표). 자갈길(폭 config)이 닿는 칸은 선로 칸(건물 · 주차장 · 길 채움 금지)으로 더한다.</summary>
-            private List<Vector2[]> railTracksV9;
-
+            /// <summary>
+            /// v9 — 새 선로(본선 · 지선)의 자갈길이 닿는 도시 칸과 승강장 칸은 선로 칸(건물 · 주차장 · 길 채움 금지). 옛 OSM 철길은 더는 칸을 안 차지하고,
+            /// 그 자리(<see cref="oldRailStripV9"/>)는 끊긴 길 잇기의 기준과 길가 채우기에만 쓴다.
+            /// </summary>
             private void StampRailBedV9(IReadOnlyList<OsmTile> tiles)
             {
-                railTracksV9 = new List<Vector2[]>();
+                var old = new List<Vector2[]>();
                 for (int k = 0; k < tiles.Count; k++)
                     foreach (Vector2[] line in tiles[k].Tracks)
                     {
                         var moved = new Vector2[line.Length];
                         for (int i = 0; i < line.Length; i++) moved[i] = line[i] + tileOrigin[k];
-                        railTracksV9.Add(moved);
+                        old.Add(moved);
                     }
-                var index = railIndexV9 = new RailIndex(railTracksV9);
+                railIndexV9 = new RailIndex(old);
+                BuildRailRouteV9(tiles);
+                routeIndexV9 = new RailIndex(routeTracks);
                 float half = config.CityRailGravelWidthMeters * .5f / config.CellSizeMeters;
+                oldRailStripV9 = new HashSet<int>();
                 for (int y = area.yMin; y < area.yMax; y++)
                     for (int x = area.xMin; x < area.xMax; x++)
                     {
                         int i = y * w + x;
-                        if (!g.InBounds(x, y) || Water(i) || !index.CellTouches(x, y, half)) continue;
-                        rail[i] = true; reserved[i] = true;
+                        if (!g.InBounds(x, y) || Water(i)) continue;
+                        if (routeIndexV9.CellTouches(x, y, half) || routeStation.Platform.Overlaps(new Rect(x, y, 1f, 1f)))
+                        {
+                            rail[i] = true; reserved[i] = true;
+                            continue;
+                        }
+                        int t = TileAt(x, y, out int lx, out int ly);
+                        if (railIndexV9.CellTouches(x, y, half) || (t >= 0 && tiles[t].Rail[tiles[t].Index(lx, ly)])) oldRailStripV9.Add(i);
                     }
             }
 

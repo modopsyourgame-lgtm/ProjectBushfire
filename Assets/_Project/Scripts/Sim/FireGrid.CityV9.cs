@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Bushfire.Sim
 {
     /// <summary>
-    /// 생성기 v9(2026-12-23) — 철길 앞에서 끊긴 길 잇기. OSM은 고가철도 밑 길에 tunnel 표시가 있어 가공에서 빠지고,
+    /// 생성기 v9(2026-12-23) — 옛 OSM 철길 앞에서 끊긴 길 잇기(그 철길은 이제 안 그린다 — 새 자리는 FireGrid.CityV9.Route). OSM은 고가철도 밑 길에 tunnel 표시가 있어 가공에서 빠지고,
     /// 남은 두 도막은 칸이 붙어 있어도 다른 도로 줄이라 둥근 막다른 끝 두 개로 그려졌다. 여기서 도로 줄 끝마다 앞(k칸 · 옆 ±1칸)을 보고
     /// 철길을 건너 다른 길이 있으면 이어 한 줄로 만든다(건널목). 짝이 없는 끝이 자갈길 위에 걸치면 물린다.
     /// </summary>
@@ -143,7 +143,7 @@ namespace Bushfire.Sim
                         for (int step = 0; step < 2; step++)
                         {
                             if (!LineEnd(line, head, out Vector2Int end, out Vector2Int dir) || line.Cells.Count < 3 || Continues(line, end, dir)) break;
-                            if (railIndexV9.Distance((Vector2)end + Vector2.one * .5f) > .5f) break;
+                            if (routeIndexV9.Distance((Vector2)end + Vector2.one * .5f) > .5f) break;   // 새 선로 위에 걸친 끝만 물린다
                             line.Cells.RemoveAt(head ? 0 : line.Cells.Count - 1);
                             if (!UsedByAnyLine(end)) { Unstamp(end); stats.RailTrimmed++; }
                         }
@@ -156,7 +156,7 @@ namespace Bushfire.Sim
                 return false;
             }
 
-            /// <summary>철길 옆(중심선 1.5칸 안)에 남은 막다른 끝 수 — 보고용.</summary>
+            /// <summary>옛 철길 자리 옆(중심선 1.5칸 안)에 남은 막다른 끝 수 — 보고용.</summary>
             private int CountRailDeadEndsV9(List<Vector2Int> cells)
             {
                 var ends = new HashSet<Vector2Int>();

@@ -448,6 +448,40 @@ MonoBehaviour:
   cityRailTrackSpacingMeters: 4.4
   cityRailDetailHeightMeters: 450
   cityRailCrossingMaxGapCells: 6
+  cityV9GarageEntrances:
+  - {x: 137, y: 106}
+  - {x: 39, y: 154}
+  - {x: 62, y: 136}
+  - {x: 104, y: 65}
+  - {x: 127, y: 147}
+  - {x: 56, y: 65}
+  - {x: 150, y: 56}
+  - {x: 39, y: 119}
+  cityRailMainLine:
+  - {x: 167, y: 0}
+  - {x: 168.5, y: 15}
+  - {x: 170.5, y: 32}
+  - {x: 171, y: 50}
+  - {x: 171, y: 70}
+  - {x: 170.5, y: 87}
+  - {x: 170, y: 100}
+  - {x: 169.5, y: 120}
+  - {x: 169.5, y: 140}
+  - {x: 169.7, y: 160}
+  - {x: 170.5, y: 180}
+  - {x: 173, y: 200}
+  cityRailJunctionY: 150
+  cityRailBranchCurve:
+  - {x: 169.2, y: 145.5}
+  - {x: 167.6, y: 142.4}
+  - {x: 165, y: 140.6}
+  - {x: 162.5, y: 140.2}
+  cityRailStationEndX: 122.3
+  cityRailPlatformLengthMeters: 60
+  cityRailPlatformWidthMeters: 8
+  cityRailPlatformHeightMeters: 1
+  cityRailBranchGravelWidthMeters: 6
+  cityRailTreeClearMeters: 4
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5
   parkingTowerMinAreaSquareMeters: 3000

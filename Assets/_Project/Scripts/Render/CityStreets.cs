@@ -62,7 +62,7 @@ namespace Bushfire.Render
         private const float DashOn = 3f, DashOff = 5f, LineWidth = .15f;
         private const float DeckThickness = 1.2f, RailHeight = 1.1f, PierEveryCells = 1.5f;
 
-        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Gravel, RailBed, RailSleeper, RailSteel, RailRed, RailFar, Count }
+        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Gravel, RailBed, RailSleeper, RailSteel, RailRed, RailFar, RailSlab, StationRoof, Count }
 
         private readonly Mesh[] meshes = new Mesh[(int)Part.Count];
         private readonly Material[] materials = new Material[(int)Part.Count];
@@ -180,7 +180,7 @@ namespace Bushfire.Render
                 {
                     layer = layer,
                     receiveShadows = true,
-                    shadowCastingMode = (Part)i is Part.Pole or Part.Railing or Part.Concrete or Part.RailRed ? ShadowCastingMode.On : ShadowCastingMode.Off,
+                    shadowCastingMode = (Part)i is Part.Pole or Part.Railing or Part.Concrete or Part.RailRed or Part.StationRoof ? ShadowCastingMode.On : ShadowCastingMode.Off,
                     worldBounds = new Bounds(toWorld.MultiplyPoint3x4(meshes[i].bounds.center), meshes[i].bounds.size + Vector3.one * 10f),
                 };
                 Graphics.RenderMesh(parameters, meshes[i], 0, toWorld);
@@ -330,7 +330,7 @@ namespace Bushfire.Render
             BuildProps(grid, city, surface, cell, junction);
 
             string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole", "Driveway", "Apron",
-                               "Rail Gravel", "Rail Bed", "Rail Sleeper", "Rail Steel", "Rail Red", "Rail Far" };
+                               "Rail Gravel", "Rail Bed", "Rail Sleeper", "Rail Steel", "Rail Red", "Rail Far", "Rail Slab", "Station Roof" };
             Vertices = 0;
             for (int i = 0; i < parts.Length; i++)
             {
@@ -351,6 +351,8 @@ namespace Bushfire.Render
             materials[(int)Part.RailSteel] = Lit("Rail Steel", palette.CityRailSteelColor);
             materials[(int)Part.RailRed] = Lit("Rail Red", palette.CityRailRedColor);
             materials[(int)Part.RailFar] = Lit("Rail Far Band", palette.CityRailBedColor);
+            materials[(int)Part.RailSlab] = Lit("Rail Crossing Slab", palette.CityRailSlabColor);
+            materials[(int)Part.StationRoof] = Lit("Station Roof", palette.CityStationRoofColor);
             // 주차장 진입로(v8) — 몸통은 주차장 판과 같은 색(판과 이음매가 안 보이게), 보도 띠를 건너는 자리는 보도 색 낮춘 경사.
             materials[(int)Part.Driveway] = Lit("Driveway", palette.CityGroundParkingColor);
             materials[(int)Part.Apron] = Lit("Driveway Apron", palette.CitySidewalkColor);
@@ -456,7 +458,7 @@ namespace Bushfire.Render
             {
                 if (CityEntrances.OnAnyRamp(city, at, cell, 1.5f)) return;   // 주차장 진입로 위에는 안 심는다(2026-12-19)
                 if (CityWalkways.NearDoorFront(city, at, cell, CityEntrances.FrontMeters + 2.5f)) return;   // 입구 앞 3m + 수관(2026-12-19 2차 · 입구 가림)
-                if (city.NearRail(at, cell, height * .45f)) return;   // 자갈길 위 · 수관이 걸리는 자리(v9)
+                if (city.NearRail(at, cell, height * .45f) || city.OnRailPlatform(at, cell, height * .45f)) return;   // 자갈길 · 승강장 위 · 수관이 걸리는 자리(v9)
                 if (!treeSpots.TryGetValue(species, out List<Matrix4x4> list)) treeSpots[species] = list = new List<Matrix4x4>();
                 list.Add(Matrix4x4.TRS(new Vector3(at.x * cell, surface(at.x, at.y), at.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * height));
                 Trees++;

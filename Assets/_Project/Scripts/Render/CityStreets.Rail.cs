@@ -36,7 +36,8 @@ namespace Bushfire.Render
             if (city.RailTracks.Count == 0) return;
             railDetailHeight = config.CityRailDetailHeightMeters;
             railCell = cell;
-            float half = city.RailHalfMeters / cell, track = config.CityRailTrackSpacingMeters * .5f / cell;
+            float track = config.CityRailTrackSpacingMeters * .5f / cell;
+            float mainHalf = city.RailHalfMeters / cell, branchHalf = config.CityRailBranchGravelWidthMeters * .5f / cell;
             var sampled = new List<List<Vector2>>();
             foreach (Vector2[] line in city.RailTracks) sampled.Add(Resample(Chaikin(Chaikin(line)), RailSampleMeters / cell));
 
@@ -45,9 +46,11 @@ namespace Bushfire.Render
                 List<Vector2> points = sampled[k];
                 if (points.Count < 2) continue;
                 Vector2[] normal = Normals(points);
-                Strip(parts[(int)Part.Gravel], points, normal, 0f, half, GravelLift, height, cell);
-                Strip(parts[(int)Part.RailFar], points, normal, 0f, Mathf.Min(FarBandMeters * .5f, city.RailHalfMeters) / cell, RailFarLift, height, cell);
-                foreach (float side in new[] { -track, track })
+                bool single = k < city.RailTrackCounts.Count && city.RailTrackCounts[k] == 1;
+                Strip(parts[(int)Part.Gravel], points, normal, 0f, single ? branchHalf : mainHalf, GravelLift, height, cell);
+                Strip(parts[(int)Part.RailFar], points, normal, 0f, (single ? BedMeters + .8f : FarBandMeters) * .5f / cell, RailFarLift, height, cell);
+                float[] sides = single ? new[] { 0f } : new[] { -track, track };
+                foreach (float side in sides)
                 {
                     Strip(parts[(int)Part.RailBed], points, normal, side, BedMeters * .5f / cell, RailBedLift, height, cell);
                     foreach (float rail in new[] { -GaugeMeters * .5f / cell, GaugeMeters * .5f / cell })
@@ -55,15 +58,15 @@ namespace Bushfire.Render
                         RailBar(parts[(int)Part.RailSteel], points, normal, side + rail, height, cell);
                     Sleepers(parts[(int)Part.RailSleeper], points, side, height, cell);
                 }
-                // 선로 끝(강가 · 도시 경계) — 낮은 차막이. 다른 선로에 붙은 끝(갈림)은 뺀다.
+                // 선로가 끝나는 곳은 지도 끝과 화물역뿐 — 화물역 끝에만 낮은 차막이.
                 for (int end = 0; end < 2; end++)
                 {
                     Vector2 at = end == 0 ? points[0] : points[^1];
                     Vector2 from = end == 0 ? points[1] : points[^2];
-                    if (JoinsOther(sampled, k, at)) continue;
+                    if (city.RailFreightStation == null || (at - city.RailFreightStation.End).magnitude > .2f) continue;
                     Vector2 dir = (at - from).normalized, across = new(-dir.y, dir.x);
                     float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-                    foreach (float side in new[] { -track, track })
+                    foreach (float side in sides)
                     {
                         Vector2 p = at - dir * (.6f / cell) + across * side;
                         var center = new Vector3(p.x * cell, height(p), p.y * cell);
@@ -78,7 +81,29 @@ namespace Bushfire.Render
                     RailBuffers++;
                 }
             }
+            BuildStation(city, config, height, cell, parts);
             BuildLevelCrossings(city, paths, sampled, height, cell, parts);
+        }
+
+        /// <summary>화물역 — 선로 옆 낮은 콘크리트 승강장(선로 쪽 흰 안전선)과 지붕만 있는 하역장. 불이 안 나는 장식(시뮬에 없다).</summary>
+        private void BuildStation(CityLayout city, SimConfig config, System.Func<Vector2, float> height, float cell, Builder[] parts)
+        {
+            CityLayout.RailStation station = city.RailFreightStation;
+            if (station == null) return;
+            Rect r = station.Platform;
+            Vector2 middle = r.center;
+            float ground = height(middle), top = ground + config.CityRailPlatformHeightMeters;
+            float length = r.width * cell, width = r.height * cell;
+            parts[(int)Part.Concrete].Box(new Vector3(middle.x * cell, (ground - .5f + top) * .5f, middle.y * cell), new Vector3(length, top - ground + .5f, width), 0f);
+            // 안전선 — 선로(북) 쪽 가장자리.
+            parts[(int)Part.White].Box(new Vector3(middle.x * cell, top + .02f, r.yMax * cell - .5f), new Vector3(length - .4f, .04f, .3f), 0f);
+            // 하역장 지붕 — 승강장의 서쪽 3분의 2(차막이 쪽) 위 · 기둥 여섯.
+            float roofLength = length * .6f, roofX = (r.xMin + .1f) * cell + roofLength * .5f, roofY = top + 4.2f;
+            parts[(int)Part.StationRoof].Box(new Vector3(roofX, roofY, middle.y * cell), new Vector3(roofLength, .3f, width + 1.2f), 0f);
+            for (int i = 0; i < 3; i++)
+                foreach (float edge in new[] { -1f, 1f })
+                    parts[(int)Part.Pole].Box(new Vector3(roofX + (i - 1) * (roofLength * .5f - .5f), (top + roofY) * .5f, middle.y * cell + edge * (width * .5f - .6f)),
+                                              new Vector3(.25f, roofY - top, .25f), 0f);
         }
 
         /// <summary>점이 길 위인가 — 0 = 아스팔트, 1 = 보도 · 연석, −1 = 길 밖. 건널목에서 레일 높이를 정한다.</summary>

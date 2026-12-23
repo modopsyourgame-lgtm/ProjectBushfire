@@ -166,6 +166,8 @@ MonoBehaviour:
   cityRailSleeper: {r: 0.33, g: 0.22, b: 0.14, a: 1}
   cityRailSteel: {r: 0.66, g: 0.67, b: 0.7, a: 1}
   cityRailRed: {r: 0.82, g: 0.1, b: 0.08, a: 1}
+  cityStationRoof: {r: 0.3, g: 0.4, b: 0.48, a: 1}
+  cityRailSlab: {r: 0.68, g: 0.68, b: 0.66, a: 1}
   citySignalPole: {r: 0.22, g: 0.23, b: 0.24, a: 1}
   citySignalRed: {r: 1, g: 0.12, b: 0.08, a: 1}
   citySignalYellow: {r: 1, g: 0.74, b: 0.1, a: 1}
