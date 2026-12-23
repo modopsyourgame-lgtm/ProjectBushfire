@@ -40,6 +40,8 @@ namespace Bushfire.Render
 
         /// <summary>사다리차 끝(세계) — 그리기(UnitModels)가 이번 프레임에 정한 점. 없으면 몸통 위 노즐(2026-12-20).</summary>
         internal Func<FireTruck, (bool ok, Vector3 tip)> LadderTip;
+        /// <summary>내려서 뿌리는 대원의 노즐 두 끝(2026-12-23) — 있으면 물줄기는 차 지붕 대신 여기서.</summary>
+        internal Func<FireTruck, (bool ok, Vector3 a, Vector3 b)> CrewNozzles;
 
         internal void Update(FireLookFrame f, UnitManager units, BuildingFires fires, FireGrid grid, Plane[] frustum,
                              Func<int, float> buildingHeight, Func<int, bool> burningBuilding, Func<int, float> fireHeight = null)
@@ -78,7 +80,13 @@ namespace Bushfire.Render
                 bool hot = toBuilding ? burningBuilding != null && burningBuilding(truck.LastSprayBuildingId)
                                       : grid.GetCell(Mathf.FloorToInt(truck.LastSprayPoint.x), Mathf.FloorToInt(truck.LastSprayPoint.y)).state is CellState.Burning or CellState.Igniting;
                 (bool ok, Vector3 tip) ladder = truck is LadderTruck && LadderTip != null ? LadderTip(truck) : (false, default);
-                EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
+                (bool ok, Vector3 a, Vector3 b) crew = toBuilding && CrewNozzles != null ? CrewNozzles(truck) : (false, default, default);
+                if (crew.ok)
+                {
+                    EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), crew.a);
+                    EmitStream(f, position, target + Vector3.up * .6f, hot, (uint)truck.GetHashCode() + 17u, crew.b);
+                }
+                else EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
                 ActiveStreams++;
             }
 

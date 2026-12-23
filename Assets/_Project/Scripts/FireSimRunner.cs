@@ -660,6 +660,7 @@ namespace Bushfire
             DriveAnimationClock();
             FeedLowWaterTrucks();
             RefreshHoseMode();
+            RefreshCrew();
             UpdateWinterAppearance();
             gridRenderer.Refresh();
         }
@@ -2555,6 +2556,7 @@ namespace Bushfire
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
             if (!shopOpen && !GuidanceLocksInput && keyboard.vKey.wasPressedThisFrame) ToggleSupplyConnect();
+            if (!shopOpen && !GuidanceLocksInput && keyboard.nKey.wasPressedThisFrame && CrewSelection().Count > 0) ToggleCrewEntry();   // 건물 진입
             if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
             // C = 업그레이드 창(2026-12-12). 쓰이는 키(A B D E F G H I J K L M O P Q R S T U W X · 숫자 · F3~F5)와 안 겹치는 글자.
             if (UsesFieldHud && !GuidanceLocksInput && keyboard.cKey.wasPressedThisFrame) ToggleUpgradeWindow();
@@ -2806,9 +2808,14 @@ namespace Bushfire
                 return;
             }
             // 호스 연결 중 우클릭 = 취소(명령 안 함).
-            if (hoseMode != HoseMode.None && mouse.rightButton.wasPressedThisFrame)
+            if (hoseSupplyMode && mouse.rightButton.wasPressedThisFrame)
             {
                 CancelHoseMode();
+                return;
+            }
+            if (crewPickMode && mouse.rightButton.wasPressedThisFrame)
+            {
+                CancelCrewPick();
                 return;
             }
             if (UsesFieldHud && hudOrder != HudOrder.None)
@@ -2888,6 +2895,7 @@ namespace Bushfire
                         return;
                     }
                     ClearStationCardOrders();
+                    if (onGround && TryHandleCrewClick(point)) return;   // 「건물 진입」 뒤 건물 클릭
                     if (pendingTransfer < 0 && TryHandleHoseClick(screen)) return;   // 소화전 · 급수 연결
                     if (UsesFieldHud && TryGetStationMapHit(screen, gui, includeCandidates: pendingTransfer >= 0,
                             out FireStation baseHit, out bool baseByLabel))
@@ -3043,7 +3051,7 @@ namespace Bushfire
                 return "항공기는 소속 항공 기지에만 귀소할 수 있습니다.";
             }
 
-            string message = OrderGroundPoint(ToCell(point), useRoads, point);   // 찍은 정확한 점(2026-12-14)
+            string message = OrderGroundPoint(ToCell(point), useRoads, point, ClickedHydrant(screen));   // 찍은 정확한 점(2026-12-14)
             if (!fromStationCard || !unitManager.HasLineAircraftSelected)
                 return message;
 

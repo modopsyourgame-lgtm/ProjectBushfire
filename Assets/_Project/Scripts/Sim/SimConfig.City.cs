@@ -376,6 +376,14 @@ namespace Bushfire.Sim
         [SerializeField] private float cityRailBranchGravelWidthMeters = 6f;
         [Tooltip("숲 나무를 자갈길 가장자리에서 더 띄우는 거리(m · 수관이 선로를 덮지 않게)")]
         [SerializeField] private float cityRailTreeClearMeters = 4f;
+        [Tooltip("터널(2026-12-23) — 지선 끝에서 터널 입구로 내려가는 내리막 길이(m · 임시). 입구 자리는 cityRailStationEndX.")]
+        [SerializeField] private float cityRailTunnelRampMeters = 60f;
+        [Tooltip("터널 — 내리막이 입구에서 파이는 깊이(m · 임시).")]
+        [SerializeField] private float cityRailTunnelDepthMeters = 6f;
+        [Tooltip("터널 — 입구 폭 = 트렌치 안쪽 폭(m · 임시).")]
+        [SerializeField] private float cityRailTunnelWidthMeters = 8f;
+        [Tooltip("터널 — 입구 높이(m · 임시).")]
+        [SerializeField] private float cityRailTunnelHeightMeters = 5.5f;
         [Tooltip("임시값(2026-12-23) — 화면 세로가 이 칸 이하로 가까우면 아무것도 안 골라도 소화전 점이 보이고 눌린다.")]
         [SerializeField] private float hydrantDotMaxVisibleCells = 30f;
         [Tooltip("주차장 진입로 — 휘어진 구간 · 교차로에서 이 거리(m) 안에는 안 둔다(사람 지시 15)")]
@@ -499,6 +507,45 @@ namespace Bushfire.Sim
         public float CityRailPlatformHeightMeters => Mathf.Clamp(cityRailPlatformHeightMeters, .3f, 2f);
         public float CityRailBranchGravelWidthMeters => Mathf.Clamp(cityRailBranchGravelWidthMeters, 4f, 16f);
         public float CityRailTreeClearMeters => Mathf.Clamp(cityRailTreeClearMeters, 0f, 15f);
+        public float CityRailTunnelRampMeters => Mathf.Clamp(cityRailTunnelRampMeters, 40f, 120f);
+        public float CityRailTunnelDepthMeters => Mathf.Clamp(cityRailTunnelDepthMeters, 3f, 12f);
+        public float CityRailTunnelWidthMeters => Mathf.Clamp(cityRailTunnelWidthMeters, 5f, 8.8f);   // 자갈길 반폭(5m) 안 — 건물 · 길이 못 들어온 자리
+        public float CityRailTunnelHeightMeters => Mathf.Clamp(cityRailTunnelHeightMeters, 3f, 8f);
+
+        [Header("소방차 대원(2026-12-23 · 임시)")]
+        [Tooltip("대원이 뛰는 속도(1배속 실제 m/s).")]
+        [SerializeField] private float crewRunMetersPerSecond = 5f;
+        [Tooltip("차가 떠날 때 대원을 기다리는 최대 시간(1배속 초) — 넘으면 바로 탄 것으로 친다.")]
+        [SerializeField] private float crewBoardMaxSeconds = 3f;
+        [Tooltip("진입 — 입구에서 불까지 걸리는 시간(1배속 초): 낮은 건물.")]
+        [SerializeField] private float crewEnterSecondsLow = 5f;
+        [Tooltip("진입 — 입구에서 불까지 걸리는 시간(1배속 초): 고층.")]
+        [SerializeField] private float crewEnterSecondsHigh = 15f;
+        [Tooltip("이 세기 이하의 불에만 진입할 수 있다.")]
+        [SerializeField] private float crewEntryMaxIntensity = 60f;
+        [Tooltip("세기가 이만큼 되면 대원이 스스로 나온다.")]
+        [SerializeField] private float crewExitIntensity = 80f;
+        [Tooltip("스스로 나올 때 다칠 확률.")]
+        [SerializeField] private float crewInjuryChance = .3f;
+        [Tooltip("다친 팀이 못 내리는 시간(1배속 초).")]
+        [SerializeField] private float crewInjurySeconds = 120f;
+        [Tooltip("한 건물에 들어갈 수 있는 팀 수.")]
+        [SerializeField] private int crewTeamsPerBuilding = 2;
+        [Tooltip("낮은 건물 불 앞에 서는 거리(m) · 소방차에서 최대 거리(m).")]
+        [SerializeField] private float crewStandBeforeFireMeters = 8f;
+        [SerializeField] private float crewMaxFromTruckMeters = 15f;
+
+        public float CrewRunMetersPerSecond => Mathf.Clamp(crewRunMetersPerSecond, 2f, 12f);
+        public float CrewBoardMaxSeconds => Mathf.Clamp(crewBoardMaxSeconds, .5f, 10f);
+        public float CrewEnterSecondsLow => Mathf.Clamp(crewEnterSecondsLow, 0f, 60f);
+        public float CrewEnterSecondsHigh => Mathf.Clamp(crewEnterSecondsHigh, 0f, 120f);
+        public float CrewEntryMaxIntensity => Mathf.Clamp(crewEntryMaxIntensity, 1f, 100f);
+        public float CrewExitIntensity => Mathf.Clamp(crewExitIntensity, 1f, 100f);
+        public float CrewInjuryChance => Mathf.Clamp01(crewInjuryChance);
+        public float CrewInjurySeconds => Mathf.Clamp(crewInjurySeconds, 0f, 600f);
+        public int CrewTeamsPerBuilding => Mathf.Clamp(crewTeamsPerBuilding, 1, 4);
+        public float CrewStandBeforeFireMeters => Mathf.Clamp(crewStandBeforeFireMeters, 3f, 14f);
+        public float CrewMaxFromTruckMeters => Mathf.Clamp(crewMaxFromTruckMeters, 5f, 30f);
         public float HydrantDotMaxVisibleCells => Mathf.Clamp(hydrantDotMaxVisibleCells, 0f, 220f);
         public float ParkingRampClearMeters => Mathf.Clamp(parkingRampClearMeters, 0f, 60f);
         public float ParkingRampAngleDegrees => Mathf.Clamp(parkingRampAngleDegrees, .5f, 30f);

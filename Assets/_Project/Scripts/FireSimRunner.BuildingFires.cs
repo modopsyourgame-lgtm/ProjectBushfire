@@ -135,6 +135,8 @@ namespace Bushfire
                 var back = new Rect(Mathf.Round(at.x - width * .5f) - 1f, Mathf.Round(at.y - height) - 1f, width + 2f, height + 2f);
                 // 고층 불(2026-12-23) — 층 · 세기 · 소방력. 글자색 = 소방력 1 이하 빨강 · 2 노랑 · 3 이상 초록.
                 string text = BuildingFireBarText(building);
+                int inside = unitManager.CrewTeamsInside(building);
+                if (inside > 0) text += $" · 진입 {inside}/{config.CrewTeamsPerBuilding}";
                 float labelWidth = Mathf.Ceil(buildingFireStyle.CalcSize(new GUIContent(text)).x) + 14f;
                 var label = new Rect(back.xMax + 4f, Mathf.Round(back.center.y - BuildingFireLabelHeight * .5f), labelWidth, BuildingFireLabelHeight);
                 fireBarDraws.Add(new FireBarDraw

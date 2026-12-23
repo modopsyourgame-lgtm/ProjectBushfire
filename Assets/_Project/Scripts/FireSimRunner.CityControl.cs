@@ -108,7 +108,7 @@ namespace Bushfire
                 DrawnWaterMarks++;
                 if ((pointer - centre).sqrMagnitude <= WaterMarkNearestDiameterPixels * WaterMarkNearestDiameterPixels)
                 {
-                    hoveredHydrantText = $"소화전 {users}/{config.HydrantTruckLimit} 사용 중 · 클릭: 연결";
+                    hoveredHydrantText = $"소화전 {users}/{config.HydrantTruckLimit} 사용 중{(HydrantSources().Count > 0 ? " · 클릭: 연결" : "")}";
                     hoveredHydrantAt = centre;
                 }
             }

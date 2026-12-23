@@ -63,6 +63,8 @@ namespace Bushfire.Game
         /// <summary>직접 이은 소화전 호스 · 급수차가 직접 끊어 안 붙는 상대(2026-12-23 · 옛 저장은 비어 있다).</summary>
         public List<HydrantHoseRecord> hydrantHoses = new();
         public List<HoseBlockRecord> hoseBlocks = new();
+        /// <summary>소방차 대원(2026-12-23) — 탑승 · 멀쩡한 팀은 안 적는다. 옛 저장은 비어 있다.</summary>
+        public List<CrewRecord> crews = new();
 
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
@@ -94,6 +96,18 @@ namespace Bushfire.Game
         public int target;
         /// <summary>급수차의 둘째 · 셋째 상대(2026-12-23).</summary>
         public bool extra;
+    }
+
+    [Serializable]
+    public sealed class CrewRecord
+    {
+        /// <summary>일반 소방차 순번.</summary>
+        public int truck;
+        public int state;
+        public int building = -1;
+        public bool ordered;
+        public float injured, timer, idle;
+        public UnityEngine.Vector2 a, b, goalA, goalB;
     }
 
     [Serializable]

@@ -100,6 +100,74 @@ namespace Bushfire.Units
             return Span(1, 0) >= Span(0, 1) ? Vector2.right : Vector2.up;
         }
 
+        /// <summary>
+        /// 도로 밖 점에서 가장 가까운 길가 선 위의 점(2026-12-23) — 길가 선 = 도로 띠 가장자리에서 <c>cityCurbInsetCells</c> 안쪽. 교차로 칸은 뺀다.
+        /// </summary>
+        public static bool NearestCurbPoint(FireGrid grid, SimConfig config, Vector2 aim, out Vector2 best)
+        {
+            float inset = config.CityCurbInsetCells;
+            best = aim;
+            float bestDistance = float.MaxValue;
+            var centre = Vector2Int.FloorToInt(aim);
+            for (int ring = 0; ring <= 40 && !(ring - 1 > bestDistance); ring++)
+                for (int y = centre.y - ring; y <= centre.y + ring; y++)
+                    for (int x = centre.x - ring; x <= centre.x + ring; x++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(x - centre.x), Mathf.Abs(y - centre.y)) != ring || !grid.VehicleCanStandAt(x, y)) continue;
+                        var cell = new Vector2Int(x, y);
+                        int horizontal = Span(grid, cell, 1, 0, out int leftOf), vertical = Span(grid, cell, 0, 1, out int below);
+                        if (horizontal >= 3 && vertical >= 3) continue;
+                        bool along = horizontal >= vertical;
+                        float low = along ? y - below + inset : x - leftOf + inset;
+                        float high = along ? y - below + vertical - inset : x - leftOf + horizontal - inset;
+                        foreach (float side in new[] { low, high })
+                        {
+                            var p = along ? new Vector2(Mathf.Clamp(aim.x, x, x + .999f), side) : new Vector2(side, Mathf.Clamp(aim.y, y, y + .999f));
+                            if (Mathf.FloorToInt(p.x) != x || Mathf.FloorToInt(p.y) != y || !CurbSide(grid, cell, p)) continue;
+                            float d = Vector2.Distance(p, aim);
+                            if (d >= bestDistance) continue;
+                            bestDistance = d;
+                            best = p;
+                        }
+                    }
+            return bestDistance < float.MaxValue;
+        }
+
+        /// <summary>그 칸을 지나 (dx, dy) 방향으로 이어진 도로 띠의 칸 수(양쪽 12칸까지) · lo = 뒤쪽 칸 수.</summary>
+        private static int Span(FireGrid grid, Vector2Int cell, int dx, int dy, out int lo)
+        {
+            int forward = 0, back = 0;
+            while (forward < 12 && grid.VehicleCanStandAt(cell.x + dx * (forward + 1), cell.y + dy * (forward + 1))) forward++;
+            while (back < 12 && grid.VehicleCanStandAt(cell.x - dx * (back + 1), cell.y - dy * (back + 1))) back++;
+            lo = back;
+            return forward + back + 1;
+        }
+
+        /// <summary>
+        /// anchor에서 길 방향(axis)을 따라 앞뒤로 훑어 정차 간격이 비는 가장 가까운 점(anchor 자신 먼저 · 같은 거리면 from 쪽).
+        /// 도로가 끊기면 그 방향은 거기까지. 160m까지.
+        /// </summary>
+        public static bool TrySpotAlong(FireGrid grid, Vector2 anchor, Vector2 axis, IList<Vector2> taken, float spacing, Vector2 from, out Vector2 spot)
+        {
+            const float Step = .05f;
+            float toward = Vector2.Dot(from - anchor, axis) >= 0f ? 1f : -1f;
+            bool forwardOpen = true, backOpen = true;
+            for (int k = 0; k <= 160 && (forwardOpen || backOpen); k++)
+                foreach (float sign in new[] { toward, -toward })
+                {
+                    if (k == 0 && sign != toward) continue;
+                    ref bool open = ref (sign > 0f ? ref forwardOpen : ref backOpen);
+                    if (!open) continue;
+                    Vector2 p = anchor + axis * (sign * k * Step);
+                    if (!grid.VehicleCanStandAt(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y))) { open = false; continue; }
+                    if (!IsFree(p, taken, spacing)) continue;
+                    spot = p;
+                    return true;
+                }
+            spot = anchor;
+            return false;
+        }
+
         /// <summary>taken의 어느 점과도 정차 간격 이상 떨어졌나.</summary>
         public static bool IsFree(Vector2 p, IList<Vector2> taken, float spacing)
         {
@@ -145,15 +213,7 @@ namespace Bushfire.Units
         /// </summary>
         public static bool CurbSide(FireGrid grid, Vector2Int cell, Vector2 p)
         {
-            int Span(int dx, int dy, out int lo)
-            {
-                int forward = 0, back = 0;
-                while (forward < 12 && grid.VehicleCanStandAt(cell.x + dx * (forward + 1), cell.y + dy * (forward + 1))) forward++;
-                while (back < 12 && grid.VehicleCanStandAt(cell.x - dx * (back + 1), cell.y - dy * (back + 1))) back++;
-                lo = back;
-                return forward + back + 1;
-            }
-            int horizontalSpan = Span(1, 0, out int leftOf), verticalSpan = Span(0, 1, out int below);
+            int horizontalSpan = Span(grid, cell, 1, 0, out int leftOf), verticalSpan = Span(grid, cell, 0, 1, out int below);
             if (horizontalSpan >= 3 && verticalSpan >= 3) return false;   // 교차로 · 모퉁이
             if (horizontalSpan >= verticalSpan)   // 가로로 뻗은 길 — 띠는 세로로 verticalSpan칸
             {

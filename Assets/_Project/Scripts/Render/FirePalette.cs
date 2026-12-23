@@ -173,6 +173,8 @@ namespace Bushfire.Render
 
         [Tooltip("물 대주기 호스(2026-12-21) — 물을 대주는 일반 소방차와 사다리차를 잇는 땅 위 호스. 어두운 회색.")]
         [SerializeField] private Color ladderSupplyHose = new Color(0.98f, 0.82f, 0.08f);
+        [Tooltip("대원이 든 분사 호스(2026-12-23) — 가늘고 흰색(물 대주기 노란 호스와 헷갈리지 않게).")]
+        [SerializeField] private Color crewHose = new Color(0.95f, 0.96f, 0.98f);
 
         [SerializeField] private Color blueprintContour = new Color(0.85f, 0.95f, 0.95f);
         [SerializeField] private Color blueprintLinearFeature = new Color(0.30f, 0.85f, 0.85f);
@@ -445,14 +447,19 @@ namespace Bushfire.Render
         [SerializeField] private Color cityRailSleeper = new Color(0.33f, 0.22f, 0.14f);
         [Tooltip("철길 — 레일.")]
         [SerializeField] private Color cityRailSteel = new Color(0.86f, 0.88f, 0.92f);
-        [Tooltip("철길 — 선로 끝 차막이 · 건널목 차단봉 빨강.")]
+        [Tooltip("철길 — 건널목 차단봉 · 표지 빨강.")]
         [SerializeField] private Color cityRailRed = new Color(0.82f, 0.10f, 0.08f);
         [SerializeField] private Color cityStationRoof = new Color(0.30f, 0.40f, 0.48f);
         [Header("호스 연결 테두리(2026-12-23)")]
         [SerializeField] private Color hoseOk = new Color(0.35f, 0.88f, 0.38f);
         [SerializeField] private Color hoseNo = new Color(0.62f, 0.62f, 0.66f);
         [SerializeField] private Color hoseLinked = new Color(1.00f, 0.82f, 0.20f);
+        [Tooltip("급수차 30m 원(2026-12-23) — 노랑. 밑에 까는 어두운 테는 tenderRingEdge.")]
+        [SerializeField] private Color tenderRing = new Color(1.00f, 0.86f, 0.12f);
+        [SerializeField] private Color tenderRingEdge = new Color(0.16f, 0.12f, 0.02f);
         [SerializeField] private Color cityRailSlab = new Color(0.68f, 0.68f, 0.66f);
+        [Tooltip("철길 — 터널 안쪽(어둠).")]
+        [SerializeField] private Color cityRailTunnel = new Color(0.035f, 0.035f, 0.045f);
         [Tooltip("신호등 — 기둥 · 팔 · 머리.")]
         [SerializeField] private Color citySignalPole = new Color(0.22f, 0.23f, 0.24f);
         [Tooltip("신호등 — 빨강(켜짐).")]
@@ -623,8 +630,12 @@ namespace Bushfire.Render
         public Color HoseOkColor => hoseOk;
         public Color HoseNoColor => hoseNo;
         public Color HoseLinkedColor => hoseLinked;
+        public Color32 TenderRingColor => tenderRing;
+        public Color32 TenderRingEdgeColor => tenderRingEdge;
         /// <summary>건널목 — 레일 사이 · 옆 콘크리트 판.</summary>
         public Color CityRailSlabColor => cityRailSlab;
+        /// <summary>터널 입구 안쪽.</summary>
+        public Color CityRailTunnelColor => cityRailTunnel;
         public Color CitySignalPoleColor => citySignalPole;
         public Color CitySignalRedColor => citySignalRed;
         public Color CitySignalYellowColor => citySignalYellow;
@@ -710,6 +721,7 @@ namespace Bushfire.Render
 
         /// <summary>물 대주기 호스 색(어두운 회색).</summary>
         public Color LadderSupplyHoseColor => ladderSupplyHose;
+        public Color CrewHoseColor => crewHose;
         public Color32 RetardantColor => retardant;
 
         private Dictionary<FuelType, Color32> debugLookup, naturalLookup;

@@ -75,6 +75,7 @@ MonoBehaviour:
   aircraftRotor: {r: 0.18, g: 0.19, b: 0.21, a: 1}
   aircraftRotorDisc: {r: 0.72, g: 0.75, b: 0.78, a: 0.22}
   ladderSupplyHose: {r: 0.98, g: 0.82, b: 0.08, a: 1}
+  crewHose: {r: 0.95, g: 0.96, b: 0.98, a: 1}
   blueprintContour: {r: 0.85, g: 0.95, b: 0.95, a: 1}
   blueprintLinearFeature: {r: 0.3, g: 0.85, b: 0.85, a: 1}
   analysisFade: 0.45
@@ -107,6 +108,8 @@ MonoBehaviour:
   hoseOk: {r: 0.35, g: 0.88, b: 0.38, a: 1}
   hoseNo: {r: 0.62, g: 0.62, b: 0.66, a: 1}
   hoseLinked: {r: 1, g: 0.82, b: 0.2, a: 1}
+  tenderRing: {r: 1, g: 0.86, b: 0.12, a: 1}
+  tenderRingEdge: {r: 0.16, g: 0.12, b: 0.02, a: 1}
   buildingHouse: {r: 0.9, g: 0.82, b: 0.66, a: 1}
   buildingShop: {r: 0.8, g: 0.8, b: 0.78, a: 1}
   buildingDowntown: {r: 0.56, g: 0.56, b: 0.55, a: 1}
@@ -171,6 +174,7 @@ MonoBehaviour:
   cityRailRed: {r: 0.82, g: 0.1, b: 0.08, a: 1}
   cityStationRoof: {r: 0.3, g: 0.4, b: 0.48, a: 1}
   cityRailSlab: {r: 0.68, g: 0.68, b: 0.66, a: 1}
+  cityRailTunnel: {r: 0.035, g: 0.035, b: 0.045, a: 1}
   citySignalPole: {r: 0.22, g: 0.23, b: 0.24, a: 1}
   citySignalRed: {r: 1, g: 0.12, b: 0.08, a: 1}
   citySignalYellow: {r: 1, g: 0.74, b: 0.1, a: 1}

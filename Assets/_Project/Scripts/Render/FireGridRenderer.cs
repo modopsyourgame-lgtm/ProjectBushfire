@@ -1360,7 +1360,8 @@ namespace Bushfire.Render
             }
 
             bakedExaggeration = Exaggeration;
-            terrainVertices = TerrainMesh.Rebuild(terrainMesh, grid, cellSize, bakedExaggeration);
+            CityLayout.RailStation tunnel = grid.City?.RailFreightStation;
+            terrainVertices = TerrainMesh.Rebuild(terrainMesh, grid, cellSize, bakedExaggeration, tunnel != null ? new[] { tunnel.Trench } : null);
             minSurfaceY = terrainMesh.bounds.min.y;
             maxSurfaceY = terrainMesh.bounds.max.y;
             meshFilter.sharedMesh = terrainMesh;
@@ -1812,11 +1813,13 @@ namespace Bushfire.Render
                 // 경로선의 끝이 곧 목표다.
             }
 
+            DrawOrderSpots();
+
             DrawnSelectionRings = 0;
             foreach (Unit unit in units.Units)
             {
                 if (unit is FireTruck { IsStored: true }) continue;
-                if (unit.HasOrderTarget && !unit.Lost && units.IsSelected(unit))
+                if (unit.HasOrderTarget && !unit.Lost && units.IsSelected(unit) && unit is not FireTruck { ShownOrderSpot: not null })
                 {
                     // 고른 장비만 목적지 표시 · 경로 선(트럭이 아니면 직선)을 보인다 — 이동 파랑 · 출동 주황.
                     Color32 orderColor = OrderPathColor(unit);
@@ -1876,13 +1879,12 @@ namespace Bushfire.Render
                     // 굵기를 애셋에서 <b>받아 쓴다</b> — 0.5배라고 적어 두면
                     // OverlayLineWidthPixels를 바꿔도 비가 유지된다. 1.5px를
                     // 박아 두면 그날 이 자리만 안 따라온다.
-                    if (unit is FireTruck { Lost: false })
+                    // 급수차는 안 쏜다 — 그 차의 30m는 노란 원이 아래에서 따로 그린다(2026-12-23 claude/crew-entry).
+                    if (unit is FireTruck { Lost: false } and not WaterTender)
                     {
                         overlayLines.Width(
                             simConfig.OverlayLineWidthPixels * RangeRingWidthFraction);
-                        // 급수차는 안 쏘므로 호스가 닿는 거리(2026-12-23).
-                        overlayLines.AddRing(palette.RangeRingColor, unit.Position,
-                                             unit is WaterTender ? simConfig.TenderHoseCells : grid.SprayRangeCells(simConfig));
+                        overlayLines.AddRing(palette.RangeRingColor, unit.Position, grid.SprayRangeCells(simConfig));
                         overlayLines.WidthDefault();
                     }
                 }
@@ -1904,15 +1906,67 @@ namespace Bushfire.Render
                     DrawLoadGauge(scooping);
             }
 
-            // 호스 연결 중의 30m 원(2026-12-23).
+            // 고른 차가 소화전 · 급수 상대를 누를 수 있는 30m 원(2026-12-23) — 소화전 점과 같은 물 색 · 가늘게.
             if (HoseRings.Count > 0)
             {
                 overlayLines.Layer(OverlayLines.LayerSelection);
                 overlayLines.Width(simConfig.OverlayLineWidthPixels * RangeRingWidthFraction * 1.5f);
-                foreach ((Vector2 center, float radius) in HoseRings) overlayLines.AddRing(palette.RangeRingColor, center, radius);
+                foreach ((Vector2 center, float radius) in HoseRings) overlayLines.AddRing(palette.WaterPointColor, center, radius);
                 overlayLines.WidthDefault();
             }
+            DrawTenderRings();
 
+        }
+
+        /// <summary>검사용 — 직전 프레임에 노란 원을 그린 급수차.</summary>
+        internal readonly List<FireTruck> LastTenderRings = new();
+
+        /// <summary>검사용 — 이번 프레임에 그린 「설 자리」 표시 수.</summary>
+        internal int DrawnOrderSpots;
+
+        /// <summary>
+        /// 명령으로 가는 소방차마다 설 자리에 작은 원(2026-12-23 claude/crew-entry · 사람 결정) — 도착하면 사라진다.
+        /// 도로 밖을 찍었으면 찍은 점에 작은 ×와 설 자리까지 가는 선.
+        /// </summary>
+        private void DrawOrderSpots()
+        {
+            DrawnOrderSpots = 0;
+            float cell = simConfig.CellSizeMeters;
+            foreach (FireTruck truck in units.AllGroundTrucks)
+            {
+                if (truck.Lost || truck.IsStored || truck.ShownOrderSpot is not { } spot) continue;
+                overlayLines.Layer(OverlayLines.LayerOrder);
+                overlayLines.AddRing(palette.MovePathColor, spot, 2.5f / cell);
+                overlayLines.AddRing(palette.MovePathColor, spot, .5f / cell);
+                DrawnOrderSpots++;
+                if (truck.OrderClicked is not { } clicked || Vector2.Distance(clicked, spot) <= .1f) continue;
+                float arm = 1.5f / cell;
+                overlayLines.AddSegment(palette.MovePathColor, clicked + new Vector2(-arm, -arm), clicked + new Vector2(arm, arm));
+                overlayLines.AddSegment(palette.MovePathColor, clicked + new Vector2(-arm, arm), clicked + new Vector2(arm, -arm));
+                overlayLines.AddSegment(palette.MovePathColor, clicked, spot);
+            }
+        }
+
+        /// <summary>
+        /// 급수차 노란 원(2026-12-23 claude/crew-entry · 사람 결정 · Wargame 보급차 방식) — 멈춰 있고 물이 있는 급수차는 고르지 않아도 항상 30m.
+        /// 가는 노란 선 밑에 어두운 테를 깔아 밝은 땅에서도 멀리서 읽히게 한다(화면 픽셀 굵기라 확대와 무관).
+        /// </summary>
+        private void DrawTenderRings()
+        {
+            LastTenderRings.Clear();
+            if (units == null) return;
+            foreach (WaterTender tender in units.WaterTenders)
+            {
+                if (!tender.TenderRangeShown) continue;
+                LastTenderRings.Add(tender);
+                overlayLines.Layer(OverlayLines.LayerStation);
+                overlayLines.Width(simConfig.OverlayLineWidthPixels * 1.7f);
+                overlayLines.AddRing(palette.TenderRingEdgeColor, tender.Position, simConfig.TenderHoseCells);
+                overlayLines.Layer(OverlayLines.LayerSelection);
+                overlayLines.Width(simConfig.OverlayLineWidthPixels * .8f);
+                overlayLines.AddRing(palette.TenderRingColor, tender.Position, simConfig.TenderHoseCells);
+                overlayLines.WidthDefault();
+            }
         }
 
         /// <summary>

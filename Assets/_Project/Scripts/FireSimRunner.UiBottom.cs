@@ -379,6 +379,9 @@ namespace Bushfire
             else if (live)
                 UiLabel(new Rect(card.x + 6f, card.y + 56f, card.width - 12f, 24f), UnitTypeName(unit), UiMuted, UiCardStateFont);
 
+            if (live && unit is FireTruck { HasCrew: true, Lost: false } crewed)
+                UiLabel(new Rect(card.x + 6f, card.y + 83f, card.width - 12f, 18f), CrewText(crewed), crewed.Crew.Injured > 0f ? UiRed : UiMuted, UiCardWarningFont);
+
             (string text, Color color) status = !live ? ("다음 편성", UiMuted) : UiUnitStatus(unit);
             UiDot(new Rect(card.x + 8f, card.y + UiCardHeight - 26f, 12f, 12f), status.color);
             UiLabel(new Rect(card.x + 24f, card.y + UiCardHeight - 32f, card.width - 28f, 24f), status.text, status.color == UiMuted ? UiText : status.color, UiCardStateFont);
@@ -438,9 +441,11 @@ namespace Bushfire
             {
                 // 2026-12-23 — 일반 소방차 · 급수차는 호스 연결(V), 사다리차만 골랐으면 가까운 소화전으로.
                 if (grid.CityControls && !UiAll(sel, u => u is LadderTruck))
-                    list.Add(new UiCommand("급수", "V · 호스 연결", ToggleSupplyConnect, hoseMode == HoseMode.Supply));
+                    list.Add(new UiCommand("급수", "V · 호스 연결", ToggleSupplyConnect, hoseSupplyMode));
                 else list.Add(new UiCommand("급수", "가까운 소화전", RefillHudSelection));
             }
+            if (CrewButtonState(out string crewKey, out bool crewActive, out bool crewEnabled))
+                list.Add(new UiCommand("건물 진입", crewKey, ToggleCrewEntry, crewActive, crewEnabled));
             if (UiAll(sel, u => u is FireTruck or Aircraft { HomeStation: not null }))
                 list.Add(new UiCommand("귀소", "기지 우클릭", ReturnHudSelection));
             if (UiAll(sel, u => u is CrewSquad))
@@ -525,8 +530,8 @@ namespace Bushfire
                 return;
             }
             List<UiCommand> commands = BuildUiCommands();
-            const int columns = 3;
-            float gap = 4f, width = (gridArea.width - gap * 2f) / 3f;
+            int columns = commands.Count > 9 ? 4 : 3;   // 「건물 진입」이 더해져 10개가 되면 네 줄 대신 넷씩
+            float gap = 4f, width = (gridArea.width - gap * (columns - 1)) / columns;
             // 명령이 여섯 개 이하면 두 줄(버튼 높이 최대 64), 일곱 개 이상이면 세 줄이 칸 안에 들어가게 버튼이 낮아진다.
             int rows = Mathf.Clamp((commands.Count + columns - 1) / columns, 1, 3);
             float buttonHeight = Mathf.Min(UiCommandButtonMax, (gridArea.height - gap * (rows - 1)) / rows);

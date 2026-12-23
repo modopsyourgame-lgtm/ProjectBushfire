@@ -249,8 +249,10 @@ namespace Bushfire.Units
             SampleCrewExposure();
             foreach (Unit unit in units) unit.PreviousPosition = unit.Position;
             UpdateSupplyRosters(grid);   // 사다리차에 대줄 차(최대 3대) — 유닛이 움직이기 전에 정한다
+            CheckCrewDanger(grid);        // 살수 앞 — 80에 닿은 팀은 나온다
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
             UpdateTruckHoses(grid, dt);   // 소방차에 잇는 호스(물은 이번 틱에 쓴 뒤 채운다)
+            UpdateCrews(grid, dt);        // 대원 — 건물 불 틱 앞(진입 효과를 이번 틱 불에 보탠다)
             if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
         }
 
@@ -747,11 +749,14 @@ namespace Bushfire.Units
 
         /// <param name="exact">지도에서 찍은 정확한 점(격자 좌표). 있으면 소방차는 칸 중심이 아니라 그 점으로 간다(불 · 건물을 찍은 때는 빼고 · 2026-12-14).</param>
         /// <param name="supplyTo">화면에서 차(이름표 · 차체)를 찍었다 — 사다리차면 고른 소방차 · 급수차가, 일반 소방차면 고른 급수차가 그 차에 대주기(2026-12-23).</param>
+        /// <param name="clickedHydrant">화면에서 소화전 점 · 모형을 직접 눌렀다. 지도 클릭(<paramref name="exact"/> 있음)은 이때만 소화전 명령이다 —
+        /// 옆 도로를 찍으면 그냥 이동(2026-12-23 claude/crew-entry).</param>
         public string CommandAt(FireGrid grid, Vector2Int cell, bool useRoads, out bool dispatchedTruck, Vector2? exact,
-                                FireTruck supplyTo = null)
+                                FireTruck supplyTo = null, WaterPoint clickedHydrant = null)
         {
             dispatchedTruck = false;
             if (selected.Count == 0) return null;
+            foreach (FireTruck q in SelectedTrucks()) CancelEntry(grid, q);   // 다른 명령 — 진입한 대원은 나와 타고 간다
 
             // 사다리차 · 소방차를 찍었다 — 뒤의 건물 · 땅보다 먼저. 대주러 갈 차만 갈라내고 나머지 유닛은 아래 규칙을 탄다.
             var supplyMovers = new List<FireTruck>();
@@ -799,6 +804,8 @@ namespace Bushfire.Units
             // 우클릭했을 때 소방차가 아무 명령도 못 받고 제자리에 남는다.
             // 드래그로 전부 잡고 한 점을 찍는 것이 기본 조작이라 그게 곧 버그였다.
             WaterPoint point = FindWaterPointNear(grid, cell);
+            if (exact != null && grid.CityControls && point is { IsHydrant: true }) point = null;
+            if (clickedHydrant != null) point = clickedHydrant;
             // 소화전(도시)은 도로를 따라 촘촘해서 불난 건물을 찍어도 반경 안에 걸린다 — 불을 찍었으면 진화가 먼저다(2026-12-12).
             if (point is { IsHydrant: true } && IsOnFire(grid, cell)) point = null;
             // 도시 지도에서 건물을 찍었으면 그 건물이 대상이다(2026-12-14) — 옆 도로의 소화전 급수로 읽지 않는다.
@@ -829,10 +836,11 @@ namespace Bushfire.Units
             if (grid.CityControls && useRoads && point == null && clickedBuilding == null && parkMovers.Count > 0 && !ClickedOtherGarage(cell))
             {
                 Vector2 aimPoint = groundFire ? new Vector2(cell.x + .5f, cell.y + .5f) : exact ?? new Vector2(cell.x + .5f, cell.y + .5f);
-                groundSpots = AllocateParkSpots(grid, parkMovers, null, aimPoint,
-                    groundFire ? config.CityTruckApproachFireCells : 0f,
-                    groundFire ? grid.SprayRangeCells(config) : float.PositiveInfinity,
-                    groundFire ? null : aimPoint);
+                groundSpots = !groundFire && exact != null ? AllocatePointSpots(grid, parkMovers, aimPoint)
+                    : AllocateParkSpots(grid, parkMovers, null, aimPoint,
+                        groundFire ? config.CityTruckApproachFireCells : 0f,
+                        groundFire ? grid.SprayRangeCells(config) : float.PositiveInfinity,
+                        groundFire ? null : aimPoint);
             }
 
             var messages = new List<string>();
@@ -877,6 +885,8 @@ namespace Bushfire.Units
 
                     case FireTruck truck when groundSpots != null && groundSpots.TryGetValue(truck, out ParkSpot groundSpot):
                         messages.Add(OrderTruckToSpot(grid, truck, cell, groundSpot, groundFire));
+                        // 도로 밖을 찍었으면 찍은 점을 기억해 설 자리와 선으로 잇는다.
+                        if (exact is Vector2 clicked && !groundFire && Vector2.Distance(clicked, groundSpot.Point) > .1f) truck.OrderClicked = clicked;
                         dispatchedTruck = true;
                         break;
 

@@ -5,7 +5,7 @@ namespace Bushfire.Sim
 {
     /// <summary>
     /// 생성기 v9 철길 자리(2026-12-23 다시) — 도시 동쪽 바깥의 본선(두 줄 · 지도 남북 끝까지)과, 본선에서 갈라져 ③ 공업 지역의 옛 선로 줄을 따라
-    /// 화물역에서 끝나는 지선(한 줄). 도시 안 OSM 철길(①의 전부 · ③의 나머지)은 없앤다 — 그 자리의 끊긴 길은 보통 도로로 잇고 빈 띠는 길가 대지로 채운다.
+    /// 화물역을 지나 터널로 내려가는 지선(한 줄). 도시 안 OSM 철길(①의 전부 · ③의 나머지)은 없앤다 — 그 자리의 끊긴 길은 보통 도로로 잇고 빈 띠는 길가 대지로 채운다.
     /// 도시 밖은 그림만이다(산불 시뮬 칸은 안 바꾼다).
     /// </summary>
     public sealed partial class FireGrid
@@ -44,20 +44,26 @@ namespace Bushfire.Sim
                 var along = new List<Vector2>();
                 foreach (Vector2 p in industrial) along.Add(p + tileOrigin[2]);
                 along.Sort((a, b) => b.x.CompareTo(a.x));
+                // 지선 끝은 터널(2026-12-23 claude/crew-entry) — 입구 = endX, 그 동쪽이 내리막, 승강장은 내리막 동쪽. 내리막 · 승강장 옆은 곧은 동서 줄.
                 float endX = config.CityRailStationEndX;
+                float rampStart = endX + config.CityRailTunnelRampMeters / cell;
+                float length = config.CityRailPlatformLengthMeters / cell, width = config.CityRailPlatformWidthMeters / cell;
+                float straightX = rampStart + length + 2.5f, yc = YAtX(along, rampStart);
                 foreach (Vector2 p in along)
-                    if (p.x < branch[^1].x - .3f && p.x > endX + .3f) branch.Add(p);
-                branch.Add(new Vector2(endX, YAtX(along, endX)));
+                    if (p.x < branch[^1].x - .3f && p.x > straightX + .3f) branch.Add(p);
+                branch.Add(new Vector2(straightX, yc));
+                branch.Add(new Vector2(rampStart, yc));
+                branch.Add(new Vector2(endX, yc));
 
                 routeTracks = new List<Vector2[]> { main, branch.ToArray() };
                 routeCounts = new List<int> { 2, 1 };
 
-                float length = config.CityRailPlatformLengthMeters / cell, width = config.CityRailPlatformWidthMeters / cell;
-                float from = endX + .5f, north = YAtX(along, from + length * .5f) - side;
                 routeStation = new CityLayout.RailStation
                 {
-                    Platform = new Rect(from, north - width, length, width),
+                    Platform = new Rect(rampStart + .5f, yc - side - width, length, width),
                     End = branch[^1],
+                    RampStartX = rampStart,
+                    TrenchHalfCells = (config.CityRailTunnelWidthMeters * .5f + CityLayout.RailTunnelWallMeters) / cell,
                 };
             }
 

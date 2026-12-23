@@ -85,8 +85,8 @@ namespace Bushfire.EditorTools
                 for (int i = 0; i + 1 < line.Length; i++) meters += (line[i + 1] - line[i]).magnitude * cell;
             report.AppendLine($"  · 건널목 {streets.RailCrossings.Count}곳: " + string.Join(" ", streets.RailCrossings.Select(c => FormattableString.Invariant($"{c.x:0.#},{c.y:0.#}"))));
             report.AppendLine($"  · 선로 {city.RailTracks.Count}줄(" + string.Join(" · ", city.RailTracks.Select((line, k) => $"{(k == 0 ? "본선" : "지선")} {Length(line, cell):0}m × {city.RailTrackCounts[k]}")) +
-                              $") · 합 {meters:0}m · 차막이 {streets.RailBuffers} · 침목 {streets.RailSleepers} · 자갈길 {city.RailHalfMeters * 2f:0.#}m");
-            ok &= Expect(report, city.RailTracks.Count == 2 && streets.RailBuffers == 1, "본선 + 지선 · 차막이는 화물역 끝 하나");
+                              $") · 합 {meters:0}m · 터널 입구 {streets.RailTunnels} · 침목 {streets.RailSleepers} · 자갈길 {city.RailHalfMeters * 2f:0.#}m");
+            ok &= Expect(report, city.RailTracks.Count == 2 && streets.RailTunnels == 1, "본선 + 지선 · 지선 끝은 터널 입구 하나");
 
             // 선로가 끝나는 곳 — 지도 끝 · 화물역 · 본선(지선이 갈라지는 곳)뿐.
             var badEnds = new List<string>();
@@ -113,6 +113,19 @@ namespace Bushfire.EditorTools
                 for (int x = Mathf.FloorToInt(pad.xMin) - 1; x <= Mathf.FloorToInt(pad.xMax) + 1; x++)
                     byRoad |= city.RoadClassAt(x, y) != RoadClass.None;
             ok &= Expect(report, byRoad, $"화물역 승강장 {pad.width * cell:0}×{pad.height * cell:0}m ({pad.xMin:0.#},{pad.yMin:0.#}) · 도로 옆");
+
+            // 터널 내리막 — 땅이 파이는 네모에 길 · 건물 · 물 · 승강장이 없어야 한다.
+            Rect trench = station.Trench;
+            var trenchCells = new List<Vector2Int>();
+            for (int y = Mathf.FloorToInt(trench.yMin); y <= Mathf.FloorToInt(trench.yMax); y++)
+                for (int x = Mathf.FloorToInt(trench.xMin - .1f); x <= Mathf.FloorToInt(trench.xMax); x++) trenchCells.Add(new Vector2Int(x, y));
+            int trenchRoad = trenchCells.Count(c => city.RoadClassAt(c.x, c.y) != RoadClass.None), trenchWater = trenchCells.Count(c => grid.IsWater(c.x, c.y)),
+                trenchBuilt = city.Buildings.Count(plan => plan.AllParts().Any(part => new Rect(part.x, part.y, part.width, part.height).Overlaps(trench)));
+            int roadRails = streets.RailCrossings.Count(c => trench.Contains(c));
+            ok &= Expect(report, trenchRoad == 0 && trenchWater == 0 && trenchBuilt == 0 && roadRails == 0 && !trench.Overlaps(pad) &&
+                                 Mathf.Abs(station.RampStartX - station.End.x - config.CityRailTunnelRampMeters / cell) < .01f,
+                $"터널 내리막 {trench.width * cell:0}×{trench.height * cell:0.#}m ({trench.xMin:0.##},{trench.yMin:0.##}) · 깊이 {config.CityRailTunnelDepthMeters:0.#}m · " +
+                $"길 칸 {trenchRoad} · 건물 {trenchBuilt} · 물 {trenchWater} · 건널목 {roadRails} · 승강장 겹침 {trench.Overlaps(pad)}");
 
             HashSet<Vector2Int> sites = StationSiteCells(grid, config);
             var gravel = new HashSet<Vector2Int>();
