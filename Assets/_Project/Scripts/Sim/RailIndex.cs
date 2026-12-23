@@ -45,6 +45,27 @@ namespace Bushfire.Sim
             return best <= ReachCells ? best : float.PositiveInfinity;
         }
 
+        /// <summary>선분 p–q가 선로 중심선을 45° 넘게 꺾어 건너는가(선로와 거의 나란히 비스듬히 걸치는 것은 건너는 것으로 안 친다).</summary>
+        public bool Crosses(Vector2 p, Vector2 q)
+        {
+            int n = Mathf.Max(1, Mathf.CeilToInt((q - p).magnitude));
+            for (int k = 0; k <= n; k++)
+            {
+                Vector2 at = Vector2.Lerp(p, q, k / (float)n);
+                if (!buckets.TryGetValue(new Vector2Int(Mathf.FloorToInt(at.x), Mathf.FloorToInt(at.y)), out var list)) continue;
+                foreach (var (a, b) in list)
+                {
+                    float d = Cross(q - p, b - a);
+                    if (Mathf.Abs(d) < 1e-9f) continue;
+                    float s = Cross(a - p, b - a) / d, t = Cross(a - p, q - p) / d;
+                    if (s >= 0f && s <= 1f && t >= 0f && t <= 1f && Mathf.Abs(Vector2.Dot((q - p).normalized, (b - a).normalized)) < .7f) return true;
+                }
+            }
+            return false;
+        }
+
+        private static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
         /// <summary>칸 (x, y)의 네모가 선로 중심선에서 <paramref name="half"/>칸(≤ <see cref="ReachCells"/>) 안에 드는가 — 선분과 네모의 거리.</summary>
         public bool CellTouches(int x, int y, float half)
         {

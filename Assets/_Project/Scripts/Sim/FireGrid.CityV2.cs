@@ -794,47 +794,17 @@ namespace Bushfire.Sim
                         if (Frontage(i, out Vector2Int facing)) frontSet.Add((i / w + facing.y) * w + i % w + facing.x);
                 var fronts = new List<int>(frontSet);
                 fronts.Sort();
-                var chosen = new List<Vector2Int>();
-                for (int k = 0; k < config.CityV2GarageCount; k++)
+                // 2026-12-23 — v9는 첫 결과가 50칸 기준을 못 맞추면 출발점을 바꿔 최대 다섯 번 더 고르고 (초과량, 최대 거리)가 가장 작은 것을 쓴다(건널목 도로가 더해져
+                // 욕심쟁이가 다른 봉우리에서 멈췄다). v8 이하는 r = 0 한 번뿐이라 그대로다.
+                List<Vector2Int> picked = null;
+                long pickedExcess = long.MaxValue;
+                int pickedMax = int.MaxValue;
+                for (int r = 0; r < (version >= 9 ? 6 : 1) && (picked == null || pickedExcess > 0); r++)
                 {
-                    int[] covered = CoverDistances(chosen);
-                    int worst = -1, worstDistance = -1;
-                    foreach (int f in fronts)
-                        if (covered[f] != int.MaxValue && covered[f] > worstDistance) { worst = f; worstDistance = covered[f]; }
-                    if (worst < 0) break;
-                    int[] fromWorst = RoadDistances(new List<int> { worst });
-                    int best = -1, bestDistance = int.MaxValue;
-                    for (int c = 0; c < candidates.Count; c++)
-                    {
-                        int d = fromWorst[candidates[c].y * w + candidates[c].x];
-                        if (d >= bestDistance || Overlaps(candidates[c], chosen, -1)) continue;
-                        best = c;
-                        bestDistance = d;
-                    }
-                    if (best < 0) break;
-                    chosen.Add(candidates[best]);
-                }
-                int current = MaxCover(chosen, fronts);
-                // v4(OSM 사각 도시 · 2026-12-18)는 강 · 막다른 길로 도로가 돌아가므로 더 넓게(±30칸) · 더 여러 번(4바퀴) 옮겨 본다(지도 전체로 넓혀도 57칸 그대로 · 생성 5.7초라 안 씀). v2 · v3는 그대로(±12칸 · 두 바퀴).
-                int rounds = version >= 4 ? 4 : 2, window = version >= 4 ? 30 : 12;
-                for (int round = 0; round < rounds; round++)
-                    for (int j = 0; j < chosen.Count; j++)
-                    {
-                        Vector2Int original = chosen[j];
-                        foreach (Vector2Int c in candidates)
-                        {
-                            if (Mathf.Abs(c.x - original.x) > window || Mathf.Abs(c.y - original.y) > window || Overlaps(c, chosen, j)) continue;
-                            Vector2Int keep = chosen[j];
-                            chosen[j] = c;
-                            int m = MaxCover(chosen, fronts);
-                            if (m < current) current = m;
-                            else chosen[j] = keep;
-                        }
-                    }
-                // v4 교환(2026-12-18 결정): 그래도 가장 먼 건물이 기준(CityV2GarageMaxRoadCells · 50칸)을 넘으면, 가장 먼 건물 앞 도로에서 가까운 후보 자리와
-                // 지금 후보 하나를 맞바꿔 가장 먼 거리가 줄면 바꾼다(④ 교외 막다른 길 동네). 후보 수는 그대로라 도시 전체에 고루 퍼진 채다.
-                if (version >= 4)
-                    for (int swap = 0; swap < 24 && current > config.CityV2GarageMaxRoadCells; swap++)
+                    var chosen = new List<Vector2Int>();
+                    // v9 — 다시 시작(r ≥ 1)은 첫 자리를 후보 목록의 r/6 자리로 두고 나머지를 욕심쟁이로 채운다.
+                    if (r > 0 && candidates.Count > 0) chosen.Add(candidates[r * candidates.Count / 6 % candidates.Count]);
+                    for (int k = chosen.Count; k < config.CityV2GarageCount; k++)
                     {
                         int[] covered = CoverDistances(chosen);
                         int worst = -1, worstDistance = -1;
@@ -842,27 +812,75 @@ namespace Bushfire.Sim
                             if (covered[f] != int.MaxValue && covered[f] > worstDistance) { worst = f; worstDistance = covered[f]; }
                         if (worst < 0) break;
                         int[] fromWorst = RoadDistances(new List<int> { worst });
-                        var near = candidates.Where(c => fromWorst[c.y * w + c.x] != int.MaxValue).OrderBy(c => fromWorst[c.y * w + c.x]).ThenBy(c => c.y).ThenBy(c => c.x).Take(100).ToList();
-                        MaxCover(chosen, fronts);
-                        long bestExcess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
-                        int bestMax = current, bestJ = -1;
-                        Vector2Int bestC = default;
-                        foreach (Vector2Int c in near)
-                            for (int j = 0; j < chosen.Count; j++)
+                        int best = -1, bestDistance = int.MaxValue;
+                        for (int c = 0; c < candidates.Count; c++)
+                        {
+                            int d = fromWorst[candidates[c].y * w + candidates[c].x];
+                            if (d >= bestDistance || Overlaps(candidates[c], chosen, -1)) continue;
+                            best = c;
+                            bestDistance = d;
+                        }
+                        if (best < 0) break;
+                        chosen.Add(candidates[best]);
+                    }
+                    int current = MaxCover(chosen, fronts);
+                    // v4(OSM 사각 도시 · 2026-12-18)는 강 · 막다른 길로 도로가 돌아가므로 더 넓게(±30칸) · 더 여러 번(4바퀴) 옮겨 본다(지도 전체로 넓혀도 57칸 그대로 · 생성 5.7초라 안 씀). v2 · v3는 그대로(±12칸 · 두 바퀴).
+                    int rounds = version >= 4 ? 4 : 2, window = version >= 4 ? 30 : 12;
+                    // v9(2026-12-23) — 가장 먼 거리만 보면 평평한 자리에서 멈춰 50칸 기준을 못 맞췄다(건널목 · 철길 칸으로 후보가 달라져서). 기준 초과량 합이 줄면 옮긴다.
+                    long excessNow = 0;
+                    if (version >= 9) { MaxCover(chosen, fronts); excessNow = ExcessCover(fronts, config.CityV2GarageMaxRoadCells); }
+                    for (int round = 0; round < rounds; round++)
+                        for (int j = 0; j < chosen.Count; j++)
+                        {
+                            Vector2Int original = chosen[j];
+                            foreach (Vector2Int c in candidates)
                             {
-                                if (Overlaps(c, chosen, j)) continue;
+                                if (Mathf.Abs(c.x - original.x) > window || Mathf.Abs(c.y - original.y) > window || Overlaps(c, chosen, j)) continue;
                                 Vector2Int keep = chosen[j];
                                 chosen[j] = c;
                                 int m = MaxCover(chosen, fronts);
-                                long excess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
-                                chosen[j] = keep;
-                                if (excess < bestExcess || (excess == bestExcess && m < bestMax)) { bestExcess = excess; bestMax = m; bestJ = j; bestC = c; }
+                                long excess = version >= 9 ? ExcessCover(fronts, config.CityV2GarageMaxRoadCells) : 0;
+                                if (version >= 9 ? excess < excessNow || (excess == excessNow && m < current) : m < current) { current = m; excessNow = excess; }
+                                else chosen[j] = keep;
                             }
-                        if (bestJ < 0) break;
-                        chosen[bestJ] = bestC;
-                        current = bestMax;
-                    }
-                foreach (Vector2Int entrance in chosen)
+                        }
+                    // v4 교환(2026-12-18 결정): 그래도 가장 먼 건물이 기준(CityV2GarageMaxRoadCells · 50칸)을 넘으면, 가장 먼 건물 앞 도로에서 가까운 후보 자리와
+                    // 지금 후보 하나를 맞바꿔 가장 먼 거리가 줄면 바꾼다(④ 교외 막다른 길 동네). 후보 수는 그대로라 도시 전체에 고루 퍼진 채다.
+                    if (version >= 4 && r == 0)   // 다시 시작(v9)은 맞바꾸기 없이(한 번이 5초 안팎 — 옮겨보기만으로 기준을 맞춘다)
+                        for (int swap = 0; swap < 24 && current > config.CityV2GarageMaxRoadCells; swap++)
+                        {
+                            int[] covered = CoverDistances(chosen);
+                            int worst = -1, worstDistance = -1;
+                            foreach (int f in fronts)
+                                if (covered[f] != int.MaxValue && covered[f] > worstDistance) { worst = f; worstDistance = covered[f]; }
+                            if (worst < 0) break;
+                            int[] fromWorst = RoadDistances(new List<int> { worst });
+                            var near = candidates.Where(c => fromWorst[c.y * w + c.x] != int.MaxValue).OrderBy(c => fromWorst[c.y * w + c.x]).ThenBy(c => c.y).ThenBy(c => c.x).Take(100).ToList();
+                            MaxCover(chosen, fronts);
+                            long bestExcess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                            int bestMax = current, bestJ = -1;
+                            Vector2Int bestC = default;
+                            foreach (Vector2Int c in near)
+                                for (int j = 0; j < chosen.Count; j++)
+                                {
+                                    if (Overlaps(c, chosen, j)) continue;
+                                    Vector2Int keep = chosen[j];
+                                    chosen[j] = c;
+                                    int m = MaxCover(chosen, fronts);
+                                    long excess = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                                    chosen[j] = keep;
+                                    if (excess < bestExcess || (excess == bestExcess && m < bestMax)) { bestExcess = excess; bestMax = m; bestJ = j; bestC = c; }
+                                }
+                            if (bestJ < 0) break;
+                            chosen[bestJ] = bestC;
+                            current = bestMax;
+                        }
+                    MaxCover(chosen, fronts);
+                    long score = ExcessCover(fronts, config.CityV2GarageMaxRoadCells);
+                    int max = MaxCover(chosen, fronts);
+                    if (picked == null || score < pickedExcess || (score == pickedExcess && max < pickedMax)) { picked = chosen; pickedExcess = score; pickedMax = max; }
+                }
+                foreach (Vector2Int entrance in picked)
                 {
                     garageEntrances.Add(entrance);
                     foreach (Vector2Int c in new RectInt(entrance.x - 1, entrance.y + 1, 3, 2).allPositionsWithin) reserved[c.y * w + c.x] = true;

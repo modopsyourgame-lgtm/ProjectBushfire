@@ -23,9 +23,13 @@ namespace Bushfire.Render
         private System.Func<float, float, float> railSurface;
         private float railDetailHeight, railCell;
 
-        private void BuildRail(CityLayout city, SimConfig config, System.Func<Vector2, float> height, float cell, Builder[] parts)
+        /// <summary>검사 · 캡처용 — 건널목 자리(격자 좌표 · 길과 선로가 만나는 가운데).</summary>
+        public readonly List<Vector2> RailCrossings = new();
+
+        private void BuildRail(CityLayout city, SimConfig config, List<RoadField.Path> paths, System.Func<Vector2, float> height, float cell, Builder[] parts)
         {
             RailBuffers = RailSleepers = 0;
+            RailCrossings.Clear();
             railSurface = null;
             if (city.RailTracks.Count == 0) return;
             railDetailHeight = config.CityRailDetailHeightMeters;
@@ -44,6 +48,7 @@ namespace Bushfire.Render
                 {
                     Strip(parts[(int)Part.RailBed], points, normal, side, BedMeters * .5f / cell, RailBedLift, height, cell);
                     foreach (float rail in new[] { -GaugeMeters * .5f / cell, GaugeMeters * .5f / cell })
+                        // 건널목 — 레일은 길 높이로 묻히고(윗면만 살짝), 침목은 길 · 보도 위에 안 깐다.
                         RailBar(parts[(int)Part.RailSteel], points, normal, side + rail, height, cell);
                     Sleepers(parts[(int)Part.RailSleeper], points, side, height, cell);
                 }
@@ -68,6 +73,145 @@ namespace Bushfire.Render
                         }
                     }
                     RailBuffers++;
+                }
+            }
+            BuildLevelCrossings(city, paths, sampled, height, cell, parts);
+        }
+
+        /// <summary>점이 길 위인가 — 0 = 아스팔트, 1 = 보도 · 연석, −1 = 길 밖. 건널목에서 레일 높이를 정한다.</summary>
+        private int RoadSurfaceAt(Vector2 p)
+        {
+            field.Sample(p, out float asphalt, out float outer);
+            if (asphalt <= 0f) return 0;
+            return asphalt <= CurbMeters || outer <= 0f ? 1 : -1;
+        }
+
+        // ── 건널목 ─────────────────────────────────────────────
+
+        /// <summary>도로선(부드럽게 편 것)이 선로를 45° 넘게 가로지르는 자리마다 — 정지선 · X자 표지 · 올라가 있는 차단봉(움직이지 않는다).</summary>
+        private void BuildLevelCrossings(CityLayout city, List<RoadField.Path> paths, List<List<Vector2>> tracks, System.Func<Vector2, float> height, float cell, Builder[] parts)
+        {
+            float half = city.RailHalfMeters;
+            var hits = new List<float>();
+            var cumulative = new List<float>();
+            foreach (RoadField.Path path in paths)
+            {
+                IReadOnlyList<Vector2> road = path.Points;
+                if (road.Count < 2) continue;
+                cumulative.Clear();
+                cumulative.Add(0f);
+                for (int i = 1; i < road.Count; i++) cumulative.Add(cumulative[i - 1] + (road[i] - road[i - 1]).magnitude * cell);
+                hits.Clear();
+                var slant = new List<float>();
+                for (int i = 0; i + 1 < road.Count; i++)
+                {
+                    Vector2 p = road[i], q = road[i + 1], r = q - p;
+                    if (r.sqrMagnitude < 1e-8f || city.RailDistanceMeters((p + q) * .5f, cell) > 40f) continue;
+                    foreach (List<Vector2> track in tracks)
+                        for (int k = 0; k + 1 < track.Count; k++)
+                        {
+                            Vector2 a = track[k], s = track[k + 1] - a;
+                            float d = r.x * s.y - r.y * s.x;
+                            if (Mathf.Abs(d) < 1e-9f) continue;
+                            float u = ((a.x - p.x) * s.y - (a.y - p.y) * s.x) / d, v = ((a.x - p.x) * r.y - (a.y - p.y) * r.x) / d;
+                            if (u < 0f || u >= 1f || v < 0f || v >= 1f) continue;
+                            float sin = Mathf.Abs(d) / (r.magnitude * s.magnitude);
+                            if (sin < .5f) continue;   // 선로를 따라가는 길은 건널목이 아니다
+                            float at = cumulative[i] + u * r.magnitude * cell;
+                            hits.Add(at);
+                            slant.Add(Mathf.Min(12f, half / sin));
+                        }
+                }
+                if (hits.Count == 0) continue;
+                var order = new List<int>();
+                for (int i = 0; i < hits.Count; i++) order.Add(i);
+                order.Sort((x, y) => hits[x].CompareTo(hits[y]));
+                float total = cumulative[^1];
+                for (int i = 0; i < order.Count;)
+                {
+                    float from = hits[order[i]] - slant[order[i]], to = hits[order[i]] + slant[order[i]];
+                    int j = i + 1;
+                    for (; j < order.Count && hits[order[j]] - slant[order[j]] <= to + 6f; j++) to = Mathf.Max(to, hits[order[j]] + slant[order[j]]);
+                    i = j;
+                    PointOnPath(road, cumulative, cell, (from + to) * .5f, out Vector2 middle, out _);
+                    bool seen = false;
+                    foreach (Vector2 other in RailCrossings) seen |= (other - middle).magnitude * cell < 15f;
+                    if (seen) continue;
+                    RailCrossings.Add(middle);
+                    CrossingSide(path, road, cumulative, total, from, +1f, height, cell, parts);
+                    CrossingSide(path, road, cumulative, total, to, -1f, height, cell, parts);
+                }
+            }
+        }
+
+        private static void PointOnPath(IReadOnlyList<Vector2> road, List<float> cumulative, float cell, float at, out Vector2 point, out Vector2 dir)
+        {
+            int i = 1;
+            while (i < road.Count - 1 && cumulative[i] < at) i++;
+            float span = cumulative[i] - cumulative[i - 1];
+            point = Vector2.Lerp(road[i - 1], road[i], span > 1e-4f ? Mathf.Clamp01((at - cumulative[i - 1]) / span) : 0f);
+            dir = (road[i] - road[i - 1]).normalized;
+        }
+
+        /// <summary>
+        /// 건널목 한쪽 — edge = 자갈길에 닿는 길 위 거리(m), toward = 건널목 쪽 방향(+1 = 길 진행 방향). 오는 차 기준 오른쪽에
+        /// 차단봉(올라가 있음)과 X자 표지판, 오른쪽 차로에 흰 정지선.
+        /// </summary>
+        private void CrossingSide(in RoadField.Path path, IReadOnlyList<Vector2> road, List<float> cumulative, float total, float edge, float toward,
+                                  System.Func<Vector2, float> height, float cell, Builder[] parts)
+        {
+            float roadHalf = AsphaltMeters(path.Class) * .5f;
+            float stopAt = edge - toward * 2.4f, gateAt = edge - toward * .8f, signAt = edge - toward * 1.6f;
+            if (stopAt < 0f || stopAt > total) return;
+            Vector2 Right(float at, out Vector2 point, out Vector2 coming)
+            {
+                PointOnPath(road, cumulative, cell, at, out point, out Vector2 dir);
+                coming = dir * toward;
+                return new Vector2(coming.y, -coming.x);
+            }
+            Vector3 W(Vector2 p, float rise) => new(p.x * cell, height(p) + rise, p.y * cell);
+
+            // 정지선 — 오는 쪽 차로(오른쪽 반쪽).
+            Vector2 right = Right(stopAt, out Vector2 stop, out Vector2 coming);
+            Vector2 along = coming * (.45f / cell);
+            Vector2 a = stop + right * (.15f / cell), b = stop + right * ((roadHalf - .45f) / cell);
+            if (RoadSurfaceAt(Vector2.Lerp(a, b, .5f)) == 0)
+                parts[(int)Part.White].Quad(W(a, MarkLift + .004f), W(a + along, MarkLift + .004f), W(b + along, MarkLift + .004f), W(b, MarkLift + .004f), Vector3.up);
+
+            // 차단봉 — 연석 바깥 기둥 + 길 위로 살짝 기운 올라간 봉(빨강 · 흰 번갈아).
+            right = Right(gateAt, out Vector2 gate, out coming);
+            Vector2 post = gate + right * ((roadHalf + .7f) / cell);
+            if (field.Asphalt(post) > .2f)
+            {
+                float yaw = Mathf.Atan2(coming.x, coming.y) * Mathf.Rad2Deg;
+                Vector3 baseAt = W(post, CurbHeight - .02f);
+                parts[(int)Part.Pole].Box(baseAt + Vector3.up * .6f, new Vector3(.45f, 1.2f, .45f), yaw);
+                Vector3 pivot = baseAt + Vector3.up * 1.15f;
+                Vector3 toRoad = new Vector3(-right.x, 0f, -right.y).normalized;
+                Vector3 up = (Vector3.up * Mathf.Sin(80f * Mathf.Deg2Rad) + toRoad * Mathf.Cos(80f * Mathf.Deg2Rad)).normalized;
+                Quaternion tilt = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0f, yaw, 0f);
+                float length = Mathf.Clamp(roadHalf + .3f, 3.5f, 7f);
+                int bands = Mathf.RoundToInt(length / .6f);
+                for (int k = 0; k < bands; k++)
+                    parts[k % 2 == 0 ? (int)Part.RailRed : (int)Part.White].Box(pivot + up * ((k + .5f) * length / bands), new Vector3(.16f, length / bands, .16f), tilt);
+                parts[(int)Part.Pole].Box(pivot - up * .35f, new Vector3(.28f, .55f, .28f), tilt);   // 평형추
+            }
+
+            // X자 건널목 표지판 — 흰 판 두 장(빨간 테)을 X로, 오는 차를 보게.
+            right = Right(signAt, out Vector2 signPoint, out coming);
+            Vector2 mast = signPoint + right * ((roadHalf + 1.5f) / cell);
+            if (field.Asphalt(mast) > .2f)
+            {
+                Vector3 baseAt = W(mast, 0f);
+                var face = new Vector3(coming.x, 0f, coming.y);
+                Quaternion look = Quaternion.LookRotation(face);
+                parts[(int)Part.Pole].Box(baseAt + Vector3.up * 1.6f, new Vector3(.14f, 3.2f, .14f), look);
+                Vector3 top = baseAt + Vector3.up * 3.0f - face * .1f;
+                foreach (float roll in new[] { 45f, -45f })
+                {
+                    Quaternion board = look * Quaternion.Euler(0f, 0f, roll);
+                    parts[(int)Part.RailRed].Box(top, new Vector3(1.75f, .40f, .06f), board);
+                    parts[(int)Part.White].Box(top - face * (roll > 0f ? .045f : .055f), new Vector3(1.62f, .27f, .02f), board);
                 }
             }
         }
@@ -138,7 +282,7 @@ namespace Bushfire.Render
         }
 
         /// <summary>레일 하나 — 윗면과 양옆면(높이 RailTopLift).</summary>
-        private static void RailBar(Builder into, List<Vector2> points, Vector2[] normal, float offset, System.Func<Vector2, float> height, float cell)
+        private void RailBar(Builder into, List<Vector2> points, Vector2[] normal, float offset, System.Func<Vector2, float> height, float cell)
         {
             Vector3 P(Vector2 p, float lift) => new(p.x * cell, height(p) + lift, p.y * cell);
             float half = RailWidthMeters * .5f / cell;
@@ -146,6 +290,14 @@ namespace Bushfire.Render
             {
                 Vector2 a = points[i] + normal[i] * offset, b = points[i + 1] + normal[i + 1] * offset;
                 Vector2 al = a - normal[i] * half, ar = a + normal[i] * half, bl = b - normal[i + 1] * half, br = b + normal[i + 1] * half;
+                int surface = RoadSurfaceAt((a + b) * .5f);
+                if (surface >= 0)
+                {
+                    // 길 위 — 묻힌 레일: 바닥 높이 살짝 위의 윗면만.
+                    float flush = (surface == 0 ? AsphaltLift : CurbHeight) + .012f;
+                    into.Quad(P(al, flush), P(bl, flush), P(br, flush), P(ar, flush), Vector3.up);
+                    continue;
+                }
                 into.Quad(P(al, RailTopLift), P(bl, RailTopLift), P(br, RailTopLift), P(ar, RailTopLift), Vector3.up);
                 var side = new Vector3(normal[i].x, 0f, normal[i].y);
                 into.Quad(P(al, SleeperLift), P(bl, SleeperLift), P(bl, RailTopLift), P(al, RailTopLift), -side);
@@ -166,10 +318,11 @@ namespace Bushfire.Render
                 while (next <= walked + length)
                 {
                     Vector2 p = a + d * ((next - walked) / length) + across * offset;
+                    next += SleeperEveryMeters;
+                    if (RoadSurfaceAt(p) >= 0) continue;
                     into.Box(new Vector3(p.x * cell, height(p) + SleeperLift + SleeperThickMeters * .5f, p.y * cell),
                              new Vector3(SleeperLengthMeters, SleeperThickMeters, SleeperWidthMeters), yaw);
                     RailSleepers++;
-                    next += SleeperEveryMeters;
                 }
                 walked += length;
             }

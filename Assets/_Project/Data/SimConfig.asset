@@ -447,6 +447,7 @@ MonoBehaviour:
   cityRailGravelWidthMeters: 10
   cityRailTrackSpacingMeters: 4.4
   cityRailDetailHeightMeters: 450
+  cityRailCrossingMaxGapCells: 6
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5
   parkingTowerMinAreaSquareMeters: 3000

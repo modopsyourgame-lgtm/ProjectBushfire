@@ -241,9 +241,11 @@ namespace Bushfire.Render
             }
 
             /// <summary>상자(가운데 · 크기 · y축 회전) — 위 · 네 옆면(바닥은 안 그린다).</summary>
-            public void Box(Vector3 center, Vector3 size, float yawDegrees)
+            public void Box(Vector3 center, Vector3 size, float yawDegrees) => Box(center, size, Quaternion.Euler(0f, yawDegrees, 0f));
+
+            /// <summary>아무 방향으로 돌린 상자 — 윗면 · 네 옆면(건널목 표지판 · 차단봉).</summary>
+            public void Box(Vector3 center, Vector3 size, Quaternion q)
             {
-                Quaternion q = Quaternion.Euler(0f, yawDegrees, 0f);
                 Vector3 h = size * .5f;
                 Vector3 P(float x, float y, float z) => center + q * new Vector3(x * h.x, y * h.y, z * h.z);
                 Quad(P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1), Vector3.up);
@@ -321,7 +323,7 @@ namespace Bushfire.Render
                 BuildCrossing(i, lines, paths, city, Height, cell, parts);
             if (city.GeneratorVersion >= 7) BuildWalkways(grid, config, city, surface, cell, parts);
             else BuildDriveways(city, surface, cell, parts, junction);
-            BuildRail(city, config, Height, cell, parts);
+            BuildRail(city, config, paths, Height, cell, parts);
             if (city.RailTracks.Count > 0) railSurface = surface;
             BuildProps(grid, city, surface, cell, junction);
 

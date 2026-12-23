@@ -104,6 +104,7 @@ namespace Bushfire.Sim
                 stats.Bridges = CrossRiverSeamV4();
                 stats.SeamLinks = LinkRowSeamV4(area.xMin, seamLeft - 1, seamLeft) + LinkRowSeamV4(seamRight + 1, area.xMax - 1, seamRight);
                 stats.RuralLinks = ContinueRuralRoadsV4();
+                if (version >= 9) JoinRailRoadsV9(stats);
                 ConnectRoadsV4(stats);
                 ReserveHeadquartersV4();
                 AnchorHelipadsV4();
@@ -314,7 +315,7 @@ namespace Bushfire.Sim
                         for (int i = 0; i < line.Length; i++) moved[i] = line[i] + tileOrigin[k];
                         railTracksV9.Add(moved);
                     }
-                var index = new RailIndex(railTracksV9);
+                var index = railIndexV9 = new RailIndex(railTracksV9);
                 float half = config.CityRailGravelWidthMeters * .5f / config.CellSizeMeters;
                 for (int y = area.yMin; y < area.yMax; y++)
                     for (int x = area.xMin; x < area.xMax; x++)
@@ -1074,6 +1075,11 @@ namespace Bushfire.Sim
         public readonly System.Collections.Generic.List<BlockFillInfo> Blocks = new();
         public int OsmBuildings, DroppedCut, DroppedNoLand, DroppedNoRoad, FrontYards, Placed, WithHeight;
         public int Bridges, SeamLinks, RuralLinks, IslandsLinked, IslandsRemoved, IslandCellsRemoved;
+        /// <summary>생성기 v9 — 철길 앞에서 끊긴 길을 이은 수 · 자갈길에서 물린 끝 칸 수 · 철길 옆에 남은 막다른 끝 수.</summary>
+        public int RailCrossingJoins, RailTrimmed, RailDeadEnds;
+        /// <summary>생성기 v9 — 이은 자리(끊긴 끝 칸 → 붙인 칸)와 남은 막다른 끝 칸(검사 · 캡처 자리).</summary>
+        public readonly System.Collections.Generic.List<(UnityEngine.Vector2Int From, UnityEngine.Vector2Int To)> RailJoinCells = new();
+        public readonly System.Collections.Generic.List<UnityEngine.Vector2Int> RailDeadEndCells = new();
         /// <summary>생성기 v8 — 도로로 안 만든 주차장 service 길(조각별 줄 수 · 그 줄들의 칸 수 — 다른 길과 겹치는 칸 포함).</summary>
         public int[] LotRoadLines = System.Array.Empty<int>(), LotRoadCells = System.Array.Empty<int>();
         /// <summary>생성기 v8 — 주차장이 못 된 OSM 주차장(조각 · 번호 · 이유 0 판 못 짬 · 1 차도 없음 · 2 막힘 · 3 직각 아님 · 4 휘어진 구간 · 5 교차로 · 외곽선 넓이 ㎡ · 가운데).</summary>
