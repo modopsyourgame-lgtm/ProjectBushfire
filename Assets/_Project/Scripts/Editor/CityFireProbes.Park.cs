@@ -259,7 +259,7 @@ namespace Bushfire.EditorTools
             for (int i = 0; i < trucks.Count; i++)
                 for (int j = i + 1; j < trucks.Count; j++)
                     if (AtSpot(trucks[i]) && AtSpot(trucks[j])) min = Mathf.Min(min, Vector2.Distance(trucks[i].Position, trucks[j].Position));
-            return min == float.MaxValue ? 99f : min;
+            return min == float.MaxValue ? 0f : min;   // 자리에 선 쌍이 없으면 통과가 아니다(2026-12-24 — 99를 돌려 헛통과했다)
         }
 
         private static Vector2Int FindRoadCell(FireGrid grid, Vector2Int hq, float distance)

@@ -97,8 +97,8 @@ namespace Bushfire.Units
 
         /// <summary>땅(건물 아닌 곳)을 찍은 소방차들의 정차 자리(검사 · 실행기용).</summary>
         public Dictionary<FireTruck, ParkSpot> AssignGroundSpots(FireGrid grid, Vector2 aimPoint, bool onFire) =>
-            AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint, onFire ? config.CityTruckApproachFireCells : 0f,
-                onFire ? grid.SprayRangeCells(config) : float.PositiveInfinity, onFire ? null : aimPoint);
+            onFire ? AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint, config.CityTruckApproachFireCells, grid.SprayRangeCells(config), null)
+                   : AllocatePointSpots(grid, SelectedTrucks(), aimPoint);   // 명령(CommandAt)과 같은 규칙
 
         private List<FireTruck> SelectedTrucks()
         {

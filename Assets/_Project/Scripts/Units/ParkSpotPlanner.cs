@@ -144,13 +144,22 @@ namespace Bushfire.Units
         }
 
         /// <summary>
-        /// anchor에서 길 방향(axis)을 따라 앞뒤로 훑어 정차 간격이 비는 가장 가까운 점(anchor 자신 먼저 · 같은 거리면 from 쪽).
-        /// 도로가 끊기면 그 방향은 거기까지. 160m까지.
+        /// anchor에서 길 방향(axis)을 따라 정차 간격이 비는 점 — anchor 자신 먼저, 그다음 from 쪽으로 정차 간격 다섯 안(뒤에 줄 선다 — 번갈아 두면
+        /// 뒤차가 선 차를 뚫고 건너편으로 간다), 그래도 없으면 앞뒤 가까운 순. 도로가 끊기면 그 방향은 거기까지. 160m까지.
         /// </summary>
         public static bool TrySpotAlong(FireGrid grid, Vector2 anchor, Vector2 axis, IList<Vector2> taken, float spacing, Vector2 from, out Vector2 spot)
         {
             const float Step = .05f;
             float toward = Vector2.Dot(from - anchor, axis) >= 0f ? 1f : -1f;
+            int near = Mathf.CeilToInt(spacing * 5f / Step);
+            for (int k = 0; k <= near; k++)
+            {
+                Vector2 p = anchor + axis * (toward * k * Step);
+                if (!grid.VehicleCanStandAt(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y))) break;
+                if (!IsFree(p, taken, spacing)) continue;
+                spot = p;
+                return true;
+            }
             bool forwardOpen = true, backOpen = true;
             for (int k = 0; k <= 160 && (forwardOpen || backOpen); k++)
                 foreach (float sign in new[] { toward, -toward })
