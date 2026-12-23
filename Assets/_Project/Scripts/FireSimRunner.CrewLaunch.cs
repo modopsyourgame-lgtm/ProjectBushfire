@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Bushfire.Game;
 using Bushfire.Sim;
@@ -63,12 +64,13 @@ namespace Bushfire
             // 낮은 건물 — 두 대가 막 도착하는 중.
             unitManager.SelectInBox(u => u == trucks[0] || u == trucks[1]);
             unitManager.CommandAt(grid, house.Footprint.position, useRoads: true);
-            bool Near(FireTruck q) => q.ShownOrderSpot is not { } spot || Vector2.Distance(q.Position, spot) < 1.2f;
-            for (int i = 0; i < 9000 && !(Near(trucks[0]) && Near(trucks[1])); i++) CrewTick(fires);
+            // 둘 다 설 자리 44m 안에 들면 멈춘다 — 막 도착하는 중(화면에 둘 다 보인다).
+            float Left(FireTruck q) => q.ShownOrderSpot is { } spot ? Vector2.Distance(q.Position, spot) : 0f;
+            for (int i = 0; i < 9000 && Mathf.Max(Left(trucks[0]), Left(trucks[1])) > 2.2f; i++) CrewTick(fires);
             unitManager.SelectOnly(trucks[0]);
             fires.RandomFiresEnabled = true;
 
-            zoomVisibleCells = 7f;
+            zoomVisibleCells = 4f;
             cameraYaw = 0f;
             Vector2 look = trucks[0].ShownOrderSpot ?? trucks[0].Position;
             CenterCameraOn(Vector2Int.FloorToInt(look + new Vector2(0f, -zoomVisibleCells * .1f)));
@@ -88,6 +90,31 @@ namespace Bushfire
             mission.Season.IsFireSeason && !paused && UserSettings.Current.testMode && unitManager.Trucks.Count == 4 &&
             unitManager.WaterTenders.Count == 1 && fires is { BurningCount: >= 2 } && crewTower is { IsBurning: true, HighRise: true } &&
             crewHouse is { IsBurning: true, HighRise: false };
+
+        /// <summary><c>-m1selftest city-crew-perf</c> — 실행기 17 장면 그대로(대원 · 급수차 원 · 불 둘) 1배속 프레임 중앙값.</summary>
+        private IEnumerator VerifyCrewPerf(Action<bool, string> check)
+        {
+            PerfNewGame();
+            try { PrepareCrewAll(); }
+            catch (Exception e) { check(false, "실행기 17 준비 실패: " + e.Message); yield break; }
+            paused = false;
+            timeScaleIndex = 0;
+            BuildingFires fires = session.Buildings;
+            float until = Time.realtimeSinceStartup + 30f;
+            while (Time.realtimeSinceStartup < until && unitManager.Trucks.Count(q => q.Crew.State == CrewState.Spraying) < 2)
+            {
+                fires.SetIntensityForTest(crewHouse, 40f);
+                yield return null;
+            }
+            check(unitManager.Trucks.Count(q => q.Crew.State == CrewState.Spraying) >= 2, $"대원이 분사 중인 차 {unitManager.Trucks.Count(q => q.Crew.State == CrewState.Spraying)}대");
+            yield return new WaitForSecondsRealtime(2f);
+            using var capture = new PerfCapture(gridRenderer.Grass);
+            yield return CaptureFrames(capture, "crew@1x", 600);
+            var one = Summarize(capture.Frames.Where(f => f.Tag == "crew@1x").ToList(), "실행기 17 장면 · 1배속", check);
+            capture.WriteCsv(Path.Combine(SaveService.Directory, "crew-perf.csv"));
+            check(one.median > 0f && one.median <= 20f, $"1배속 중앙 {one.median:F1}ms ≤ 20ms · P95 {one.p95:F1}ms");
+            UserSettings.Current.testMode = false;
+        }
 
         private IEnumerator VerifyCrewShots(Action<bool, string> check)
         {
@@ -125,12 +152,12 @@ namespace Bushfire
             yield return CaptureM3Frame("crew-spray-2", check);
             check(first.Crew.State == CrewState.Spraying, $"대원 2명 분사 — {first.Name} {first.Crew.State} · 그린 대원 {gridRenderer.UnitModels.DrawnCrewMembers}");
 
-            cameraYaw = 0f;
+            cameraYaw = 180f;   // 문은 길 쪽(북) — 길 쪽에서 본다
             paused = false;
             bool ordered = unitManager.OrderEnter(grid, first, crewHouse, out string message);
             until = Time.realtimeSinceStartup + 10f;
             while (first.Crew.State != CrewState.Entering && Time.realtimeSinceStartup < until) yield return null;
-            yield return new WaitForSecondsRealtime(.5f);
+            yield return new WaitForSecondsRealtime(1.5f);
             paused = true;
             zoomVisibleCells = 3.5f;
             CenterCameraOn(Vector2Int.FloorToInt(first.Crew.A));
@@ -142,6 +169,7 @@ namespace Bushfire
             yield return new WaitForSecondsRealtime(3f);
             paused = true;
             zoomVisibleCells = 16f;
+            cameraYaw = 0f;
             CenterCameraOn(Vector2Int.FloorToInt(first.Position));
             yield return new WaitForSecondsRealtime(.8f);
             yield return CaptureM3Frame("crew-normal", check);
@@ -172,12 +200,14 @@ namespace Bushfire
             CenterCameraOn(Vector2Int.FloorToInt(station.End + new Vector2(1.2f, 0f)));
             yield return new WaitForSecondsRealtime(1.2f);
             yield return CaptureM3Frame("tunnel-close", check);
-            zoomVisibleCells = 16f;
-            cameraYaw = 0f;
-            CenterCameraOn(Vector2Int.FloorToInt(new Vector2(station.Platform.center.x - 1f, station.End.y)));
+            zoomVisibleCells = 14f;
+            cameraYaw = 180f;   // 남쪽 고층 건물이 터널을 가리지 않게 북쪽에서
+            CenterCameraOn(Vector2Int.FloorToInt(new Vector2((station.Platform.center.x + station.End.x) * .5f, station.End.y)));
             yield return new WaitForSecondsRealtime(1.2f);
             yield return CaptureM3Frame("tunnel-station", check);
-            zoomVisibleCells = 48f;
+            zoomVisibleCells = 22f;
+            cameraYaw = 0f;
+            CenterCameraOn(Vector2Int.FloorToInt(new Vector2((station.Platform.center.x + station.End.x) * .5f, station.End.y)));
             yield return new WaitForSecondsRealtime(1.2f);
             yield return CaptureM3Frame("tunnel-top", check);
             UserSettings.Current.testMode = false;

@@ -116,6 +116,9 @@ $checks = [ordered]@{
   rail              = 'Bushfire.EditorTools.CityFireProbes.RunRailway'
   # 호스 직접 연결(2026-12-23)
   manual_hoses      = 'Bushfire.EditorTools.CityFireProbes.RunManualHoses'
+  # 도착 위치 · 소방차 대원(2026-12-23 · claude/crew-entry)
+  click_point       = 'Bushfire.EditorTools.CityFireProbes.RunClickPoint'
+  crew_entry        = 'Bushfire.EditorTools.CityFireProbes.RunCrewEntry'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
