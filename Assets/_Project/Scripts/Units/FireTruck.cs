@@ -377,8 +377,8 @@ namespace Bushfire.Units
         // ── 사다리차가 덮어쓰는 자리(2026-12-20) — 일반 소방차는 옛 값 그대로 ─────────────
         /// <summary>고층 불에 보태는 소방력 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.HighRiseLadderPower"/>(5).</summary>
         public virtual float HighRisePower(SimConfig config) => 1f;
-        /// <summary>건물에 뿌리는 물의 배수 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.LadderSprayMultiplier"/>(5).</summary>
-        public virtual float SprayMultiplier(SimConfig config) => 1f;
+        /// <summary>건물에 뿌리는 물의 배수 — 일반 소방차 1 · 사다리차는 고층 불에서 <see cref="SimConfig.LadderSprayMultiplier"/>(2) · 낮은 건물 1.</summary>
+        public virtual float SprayMultiplier(SimConfig config, Building building) => 1f;
         /// <summary>물이 모자라 일부만 뿌리면 소방력도 그 비율만(사다리차 · 2026-12-23).</summary>
         protected virtual bool PowerFollowsWater => false;
         /// <summary>몸 길이(칸) — 겹침 · 앞차 간격.</summary>
@@ -1005,7 +1005,7 @@ namespace Bushfire.Units
                 DefensiveSpraySeconds += dt;
 
                 float burn = sprayedThisTick
-                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier * SprayMultiplier(config)
+                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier * SprayMultiplier(config, null)
                     : drainPerSecond;
                 DefensiveSecondsLeft = Water / Mathf.Max(1f, burn);
             }
@@ -1529,7 +1529,8 @@ namespace Bushfire.Units
         {
             float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier;
             if (InDangerZone) perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
-            perSecond *= TrainingWorkMultiplier * SprayMultiplier(config);
+            float multiplier = SprayMultiplier(config, building);
+            perSecond *= TrainingWorkMultiplier * multiplier;
             float wanted = perSecond * dt;
             float used = DrawSprayWater(wanted);   // 사다리차 — 대주는 차가 있으면 그 차 물(2026-12-21)
             TotalWaterUsed += used;
@@ -1543,7 +1544,7 @@ namespace Bushfire.Units
             {
                 float gameMinutes = dt * config.FireTimeScale / 60f;
                 grid.Buildings.ApplyTruckSpray(building, config.TruckBuildingSuppressionPerGameMinute * gameMinutes *
-                                                          TrainingWorkMultiplier * sprayRateMultiplier * SprayMultiplier(config) * share);
+                                                          TrainingWorkMultiplier * sprayRateMultiplier * multiplier * share);
             }
             BuildingSprayTicks++;
             sprayedThisTick = true;

@@ -150,7 +150,7 @@ namespace Bushfire
                 case UpgradeKind.LadderTruck:
                 {
                     float water = config.LadderWaterCapacity + profile.WaterCapacityBonus;
-                    float spray = config.SprayWaterPerCell / config.SprayDurationSeconds * profile.SprayRateMultiplier * config.LadderSprayMultiplier;   // 사다리차 물 5배(2026-12-23)
+                    float spray = config.SprayWaterPerCell / config.SprayDurationSeconds * profile.SprayRateMultiplier * config.LadderSprayMultiplier;   // 사다리차 물 2배(고층 · 2026-12-23)
                     return (water, SpeedKmh(config.TruckSpeedCellsPerSecond * profile.MoveSpeedMultiplier * scale), spray);
                 }
                 case UpgradeKind.WaterTender:

@@ -154,6 +154,34 @@ namespace Bushfire.EditorTools
                 }
                 foreach (var v in variants) RunVariant(v);
 
+                // ③ 낮은 건물 — 사다리차도 물 · 끄는 양이 소방차 1대분(2026-12-23 claude/railway).
+                report.AppendLine("  ③ 낮은 건물 — 쏘는 1분의 물 · 내린 세기(소방차 1대 대 사다리차 1대)");
+                var low = new List<(float litres, float drop)>();
+                foreach (bool ladder in new[] { false, true })
+                {
+                    using GameSession s = NewLadderSession(quiet, catalog, 101, 1, 1);
+                    Building house = NearBuildings(s.Buildings, s.Units.Station.Cell, 101, 1, x => !x.HighRise &&
+                        Vector2.Distance(x.Center, s.Units.Station.Cell) > config.RedeployRangeCells + 3f).FirstOrDefault();
+                    if (house == null) { ok &= Expect(report, false, "낮은 건물이 없다"); break; }
+                    s.Buildings.IgniteForTest(house, 1);
+                    FireTruck q = ladder ? s.Units.LadderTrucks[0] : s.Units.Trucks[0];
+                    s.Units.SelectInBox(u => u == q);
+                    s.Units.CommandAt(s.Grid, house.Footprint.position, useRoads: true);
+                    for (int i = 0; i < 9000 && !(q.WaterFlowThisTick && q.LastSprayBuildingId == house.Id); i++)
+                    {
+                        s.Buildings.SetIntensityForTest(house, 80f);
+                        q.RefillForTest();
+                        s.Advance(dt);
+                    }
+                    s.Buildings.SetIntensityForTest(house, 80f);
+                    float before = q.TotalWaterUsed;
+                    for (int i = 0; i < minute; i++) { q.RefillForTest(); s.Advance(dt); }
+                    low.Add((q.TotalWaterUsed - before, 80f - house.Intensity));
+                    report.AppendLine($"  {(ladder ? "사다리차" : "소방차")}: 물 {low[^1].litres:F0}L · 세기 −{low[^1].drop:F1}");
+                }
+                ok &= Expect(report, low.Count == 2 && Mathf.Abs(low[1].litres - low[0].litres) <= low[0].litres * .05f &&
+                                     Mathf.Abs(low[1].drop - low[0].drop) <= Mathf.Max(1f, low[0].drop * .15f), "낮은 건물 — 사다리차 = 소방차 1대분(물 · 끄는 양)");
+
                 // ㉮ · ㉯ 목표 8/10 — 못 미치면 소화전 호스 길이만 60m → 100m.
                 // 동그라미 글자는 문화권 비교에서 서로 같게 읽혀 Ordinal로 가른다.
                 foreach (var v in variants.Where(x => x.name.StartsWith("㉮", System.StringComparison.Ordinal) || x.name.StartsWith("㉯", System.StringComparison.Ordinal)))

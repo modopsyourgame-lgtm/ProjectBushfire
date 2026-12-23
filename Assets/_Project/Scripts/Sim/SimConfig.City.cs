@@ -193,8 +193,8 @@ namespace Bushfire.Sim
         [SerializeField] private float highRiseMinMeters = 24f;
         [Tooltip("고층 불에 쏘는 사다리차 1대의 소방력(일반 소방차 1대 = 1 · 2026-12-23 사람 결정 5). 3 이상이면 줄어든다. 물이 모자라면 받은 물 비율만큼. 임시.")]
         [SerializeField] private float highRiseLadderPower = 5f;
-        [Tooltip("사다리차가 건물에 뿌리는 물(L/초)은 일반 소방차의 이 배수(2026-12-23 사람 결정 5). 낮은 건물 불을 내리는 양도 같은 배수. 임시.")]
-        [SerializeField] private float ladderSprayMultiplier = 5f;
+        [Tooltip("사다리차가 고층 건물에 뿌리는 물(L/초)은 일반 소방차의 이 배수(2026-12-23 claude/railway 사람 결정 2 · 전에는 5). 낮은 건물은 물 · 끄는 양 모두 1대분. 임시.")]
+        [SerializeField] private float ladderSprayMultiplier = 2f;
         public float LadderSprayMultiplier => Mathf.Max(1f, ladderSprayMultiplier);
         [Tooltip("소방력이 3(줄어드는 기준)일 때 고층 불 세기가 게임 1분에 줄어드는 양(옛 규칙에서 사다리차 1대가 끄던 속도 = 살수 6 × 고층 0.5 − 자람 2). 더 크면 소방력에 비례. 임시.")]
         [SerializeField] private float highRiseDecayPerGameMinute = 1f;

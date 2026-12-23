@@ -507,5 +507,5 @@ MonoBehaviour:
   ladderHoseClearMeters: 0.5
   highRiseMinMeters: 24
   highRiseLadderPower: 5
-  ladderSprayMultiplier: 5
+  ladderSprayMultiplier: 2
   highRiseDecayPerGameMinute: 1
