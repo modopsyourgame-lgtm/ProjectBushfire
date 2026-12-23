@@ -83,8 +83,9 @@ namespace Bushfire.Render
                 (bool ok, Vector3 a, Vector3 b) crew = toBuilding && CrewNozzles != null ? CrewNozzles(truck) : (false, default, default);
                 if (crew.ok)
                 {
-                    EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), crew.a);
-                    EmitStream(f, position, target + Vector3.up * .6f, hot, (uint)truck.GetHashCode() + 17u, crew.b);
+                    // 대원 두 줄 = 소방차 한 줄만큼 — 가늘게 · 물방울 절반씩 · 끝 물보라와 수증기는 한 번만(2026-12-23 · 두 줄을 다 그리면 GPU가 2배).
+                    EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), crew.a, .5f);
+                    EmitStream(f, position, target + Vector3.up * .6f, hot, (uint)truck.GetHashCode() + 17u, crew.b, .5f, false);
                 }
                 else EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
                 ActiveStreams++;
@@ -123,7 +124,7 @@ namespace Bushfire.Render
                 }
         }
 
-        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase, Vector3? nozzleAt = null)
+        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase, Vector3? nozzleAt = null, float share = 1f, bool splashEnd = true)
         {
             FireLookParticles P = f.Particles;
             Camera cam = f.Camera;
@@ -142,16 +143,17 @@ namespace Bushfire.Render
             for (int k = 1; k <= Segments; k++)
             {
                 Vector3 next = PointAt(k / (float)Segments);
-                P.AddAlongAxis(FireParticleKind.WaterStream, previous, next, Mathf.Lerp(.38f, .7f, k / (float)Segments), cam, C(.85f, .93f, 1f, .62f), seed + k * .07f, 1f);
+                P.AddAlongAxis(FireParticleKind.WaterStream, previous, next, Mathf.Lerp(.38f, .7f, k / (float)Segments) * Mathf.Lerp(.5f, 1f, share), cam, C(.85f, .93f, 1f, .62f), seed + k * .07f, 1f);
                 previous = next;
             }
-            int drops = Mathf.Max(5, Mathf.RoundToInt(15f * f.Tier.Density));
+            int drops = Mathf.Max(3, Mathf.RoundToInt(15f * f.Tier.Density * share));
             for (int i = 0; i < drops; i++)
             {
                 float s = Mathf.Repeat(f.Time * 2.6f + seed + (float)i / drops, 1f);
                 Vector3 p = PointAt(s) + new Vector3(Mathf.Sin(i * 3.1f + seed * 9f), Mathf.Cos(i * 2.3f), Mathf.Cos(i * 1.7f + seed * 5f)) * (.18f + .5f * s);
                 P.AddRound(FireParticleKind.Droplet, p, .15f + .08f * s, cam, C(.8f, .9f, 1f, .75f), seed + i * .1f, 1f);
             }
+            if (!splashEnd) return;
             // 끝 물보라 · 수증기
             int splash = Mathf.Max(4, Mathf.RoundToInt(10f * f.Tier.Density));
             for (int i = 0; i < splash; i++)

@@ -113,6 +113,14 @@ namespace Bushfire
             var one = Summarize(capture.Frames.Where(f => f.Tag == "crew@1x").ToList(), "실행기 17 장면 · 1배속", check);
             capture.WriteCsv(Path.Combine(SaveService.Directory, "crew-perf.csv"));
             check(one.median > 0f && one.median <= 20f, $"1배속 중앙 {one.median:F1}ms ≤ 20ms · P95 {one.p95:F1}ms");
+            // 비교 — 같은 장면에서 대원만 태운다(이번 대원 그림의 몫).
+            unitManager.CrewDeployEnabled = false;
+            foreach (FireTruck q in unitManager.Trucks) q.Recall(grid);
+            yield return new WaitForSecondsRealtime(4f);
+            yield return CaptureFrames(capture, "nocrew@1x", 600);
+            var none = Summarize(capture.Frames.Where(f => f.Tag == "nocrew@1x").ToList(), "실행기 17 장면 · 대원 없음 · 1배속", check);
+            check(true, $"대원 그림 몫 — 중앙 {one.median - none.median:+0.0;-0.0}ms (대원 있음 {one.median:F1} · 없음 {none.median:F1})");
+            unitManager.CrewDeployEnabled = true;
             UserSettings.Current.testMode = false;
         }
 
