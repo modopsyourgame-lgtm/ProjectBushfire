@@ -46,13 +46,14 @@ namespace Bushfire
         }
 
         private readonly List<FireBarDraw> fireBarDraws = new();
+        private readonly List<Rect> unitLabelBlocks = new();
 
         /// <summary>검사용 — 지금 그린 막대 칸(가상 좌표).</summary>
         internal IEnumerable<Rect> BuildingFireBarRects => fireBarDraws.Select(d => d.Group);
 
         /// <summary>
         /// 타는 건물 위 세기 막대(2026-12-14) — 지붕 위에 건물 폭만큼(최소 90px) · 두께 12px · 빨강, 옆에 「불 세기 n」. UI 크기 설정을 따라 커지고
-        /// 늘 카메라를 보고 다른 물체에 안 가린다. 서로 겹치면 위(자리가 없으면 아래)로 비켜 놓는다(2026-12-23).
+        /// 늘 카메라를 보고 다른 물체에 안 가린다. 서로 겹치거나 장비 이름표와 겹치면 위(자리가 없으면 아래)로 비켜 놓는다(2026-12-23) — 이름표는 늘 보인다.
         /// 먼 줌(장비 아이콘이 보이는 줌)에서는 빨간 불 아이콘 하나. 화면 밖 · 카메라 뒤는 건너뛴다.
         /// </summary>
         private void DrawBuildingFireBars()
@@ -79,6 +80,13 @@ namespace Bushfire
                 buildingFireStyle.normal.textColor = Color.white;   // contentColor가 곧 글자색이 되게
             }
             fireBarDraws.Clear();
+            unitLabelBlocks.Clear();
+            foreach (var entry in unitLabels)   // 이름표(화면 px) — 먼저 그려 둔 것. 불 글씨는 그 위를 안 덮는다
+            {
+                Rect r = entry.Value.Rect;
+                Vector2 min = UiFromScreen(new Vector2(r.xMin, r.yMin)), max = UiFromScreen(new Vector2(r.xMax, r.yMax));
+                unitLabelBlocks.Add(Rect.MinMaxRect(min.x - 2f, min.y - 2f, max.x + 2f, max.y + 2f));
+            }
             foreach (Building building in fires.All)
             {
                 if (!building.IsBurning) continue;
@@ -95,6 +103,8 @@ namespace Bushfire
                     var icon = new Rect(Mathf.Round(x - BuildingFireIconSize * .5f), Mathf.Round(y - BuildingFireIconSize),
                         BuildingFireIconSize, BuildingFireIconSize);
                     if (icon.xMax < 0f || icon.xMin > Screen.width || icon.yMax < 0f || icon.yMin > Screen.height) continue;
+                    foreach (var entry in unitLabels)   // 먼 줌의 불 아이콘도 이름표 위로 비킨다(아이콘은 화면 px)
+                        if (icon.Overlaps(entry.Value.Rect)) icon.y = entry.Value.Rect.yMin - icon.height - 2f;
                     Color saved = GUI.color;
                     GUI.color = HudBuildingFireBarFill;
                     GUI.DrawTexture(icon, BuildingFireIcon(), ScaleMode.ScaleToFit, true);
@@ -135,7 +145,7 @@ namespace Bushfire
                 narrowest = Mathf.Min(narrowest, width * scale);
             }
 
-            SpreadFireBars(fireBarDraws, HudTopHeight);
+            SpreadFireBars(fireBarDraws, HudTopHeight, unitLabelBlocks);
             foreach (FireBarDraw draw in fireBarDraws)
             {
                 DrawFlat(draw.Back, HudBuildingFireBarBack);
@@ -153,7 +163,7 @@ namespace Bushfire
         /// <summary>
         /// 겹치는 막대를 위아래로 비켜 놓는다 — 화면 아래쪽 것부터 제자리에 두고, 겹치면 위로 올린다(위 바에 닿으면 아래로 내린다).
         /// </summary>
-        private static void SpreadFireBars(List<FireBarDraw> draws, float top)
+        private static void SpreadFireBars(List<FireBarDraw> draws, float top, List<Rect> blocked)
         {
             draws.Sort((a, b) => a.Group.yMin != b.Group.yMin ? b.Group.yMin.CompareTo(a.Group.yMin) : a.Id.CompareTo(b.Id));
             for (int i = 0; i < draws.Count; i++)
@@ -161,15 +171,17 @@ namespace Bushfire
                 FireBarDraw draw = draws[i];
                 float dy = 0f;
                 bool down = false;
-                for (int guard = 0; guard <= draws.Count * 2; guard++)
+                for (int guard = 0; guard <= (draws.Count + blocked.Count) * 2; guard++)
                 {
                     Rect rect = draw.Group;
                     rect.y += dy;
-                    int hit = -1;
-                    for (int j = 0; j < i && hit < 0; j++)
-                        if (rect.Overlaps(draws[j].Group)) hit = j;
-                    if (hit < 0) break;
-                    dy = down ? draws[hit].Group.yMax + 2f - draw.Group.y : draws[hit].Group.yMin - 2f - rect.height - draw.Group.y;
+                    Rect? hit = null;
+                    for (int j = 0; j < i && hit == null; j++)
+                        if (rect.Overlaps(draws[j].Group)) hit = draws[j].Group;
+                    for (int j = 0; j < blocked.Count && hit == null; j++)
+                        if (rect.Overlaps(blocked[j])) hit = blocked[j];
+                    if (hit is not Rect other) break;
+                    dy = down ? other.yMax + 2f - draw.Group.y : other.yMin - 2f - rect.height - draw.Group.y;
                     if (!down && draw.Group.y + dy < top) { down = true; dy = 0f; }
                 }
                 draw.Back.y += dy;
