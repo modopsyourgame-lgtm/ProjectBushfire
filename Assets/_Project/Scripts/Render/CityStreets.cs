@@ -13,7 +13,7 @@ namespace Bushfire.Render
     /// 톱니로 안 보이게. 메시는 도시가 바뀌거나 지형 과장이 바뀔 때만 다시 만든다(재질마다 메시 하나 · 매 프레임 드로우 몇 번).
     /// 신호등 불빛만 매 프레임 상태(<see cref="CityTraffic.LightFor"/>)에 맞춰 그린다.
     /// </summary>
-    public sealed class CityStreets
+    public sealed partial class CityStreets
     {
         // 폭(m · 임시) — 칸 20m 안에 차로 + 보도. 간선 4차로 · 보조 2차로 · 골목 2차로 · 산지 2차로(보도 없음). 2026-12-17: 소방차(Meshy 모델 폭 3.68m · 길이 9m)가 실제 크기(1.0배)로 차로 안에 들게 차로 폭을 4 ~ 4.5m로 넓혔다(간선 14 → 16 · 보조 8 → 9 · 골목 5.5 → 8 · 산지 7 → 8m).
         /// <summary>도로 칸 h의 소화전 모델이 서는 점(격자 칸 좌표) — 모델 배치와 급수 호스가 같이 쓴다. side = 도로가 아닌 이웃 방향.</summary>
@@ -62,7 +62,7 @@ namespace Bushfire.Render
         private const float DashOn = 3f, DashOff = 5f, LineWidth = .15f;
         private const float DeckThickness = 1.2f, RailHeight = 1.1f, PierEveryCells = 1.5f;
 
-        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Count }
+        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Gravel, RailBed, RailSleeper, RailSteel, RailRed, Count }
 
         private readonly Mesh[] meshes = new Mesh[(int)Part.Count];
         private readonly Material[] materials = new Material[(int)Part.Count];
@@ -169,14 +169,16 @@ namespace Bushfire.Render
             DrawCalls = 0;
             if (boundCity == null || camera == null) return;
             Matrix4x4 toWorld = terrain != null ? terrain.localToWorldMatrix : Matrix4x4.identity;
+            bool railDetail = RailDetailVisible(camera, toWorld);
             for (int i = 0; i < meshes.Length; i++)
             {
                 if (meshes[i] == null || meshes[i].vertexCount == 0) continue;
+                if (!railDetail && (Part)i is Part.RailSleeper or Part.RailSteel) continue;
                 var parameters = new RenderParams(materials[i])
                 {
                     layer = layer,
                     receiveShadows = true,
-                    shadowCastingMode = (Part)i is Part.Pole or Part.Railing or Part.Concrete ? ShadowCastingMode.On : ShadowCastingMode.Off,
+                    shadowCastingMode = (Part)i is Part.Pole or Part.Railing or Part.Concrete or Part.RailRed ? ShadowCastingMode.On : ShadowCastingMode.Off,
                     worldBounds = new Bounds(toWorld.MultiplyPoint3x4(meshes[i].bounds.center), meshes[i].bounds.size + Vector3.one * 10f),
                 };
                 Graphics.RenderMesh(parameters, meshes[i], 0, toWorld);
@@ -319,9 +321,12 @@ namespace Bushfire.Render
                 BuildCrossing(i, lines, paths, city, Height, cell, parts);
             if (city.GeneratorVersion >= 7) BuildWalkways(grid, config, city, surface, cell, parts);
             else BuildDriveways(city, surface, cell, parts, junction);
+            BuildRail(city, config, Height, cell, parts);
+            if (city.RailTracks.Count > 0) railSurface = surface;
             BuildProps(grid, city, surface, cell, junction);
 
-            string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole", "Driveway", "Apron" };
+            string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole", "Driveway", "Apron",
+                               "Rail Gravel", "Rail Bed", "Rail Sleeper", "Rail Steel", "Rail Red" };
             Vertices = 0;
             for (int i = 0; i < parts.Length; i++)
             {
@@ -336,6 +341,11 @@ namespace Bushfire.Render
             materials[(int)Part.Concrete] = Lit("Bridge", palette.CityBridgeColor);
             materials[(int)Part.Railing] = Lit("Railing", palette.CityRailingColor);
             materials[(int)Part.Pole] = Lit("Signal Pole", palette.CitySignalPoleColor);
+            materials[(int)Part.Gravel] = Lit("Rail Gravel", palette.CityRailGravelColor);
+            materials[(int)Part.RailBed] = Lit("Rail Bed", palette.CityRailBedColor);
+            materials[(int)Part.RailSleeper] = Lit("Rail Sleeper", palette.CityRailSleeperColor);
+            materials[(int)Part.RailSteel] = Lit("Rail Steel", palette.CityRailSteelColor);
+            materials[(int)Part.RailRed] = Lit("Rail Red", palette.CityRailRedColor);
             // 주차장 진입로(v8) — 몸통은 주차장 판과 같은 색(판과 이음매가 안 보이게), 보도 띠를 건너는 자리는 보도 색 낮춘 경사.
             materials[(int)Part.Driveway] = Lit("Driveway", palette.CityGroundParkingColor);
             materials[(int)Part.Apron] = Lit("Driveway Apron", palette.CitySidewalkColor);
@@ -441,6 +451,7 @@ namespace Bushfire.Render
             {
                 if (CityEntrances.OnAnyRamp(city, at, cell, 1.5f)) return;   // 주차장 진입로 위에는 안 심는다(2026-12-19)
                 if (CityWalkways.NearDoorFront(city, at, cell, CityEntrances.FrontMeters + 2.5f)) return;   // 입구 앞 3m + 수관(2026-12-19 2차 · 입구 가림)
+                if (city.NearRail(at, cell, height * .45f)) return;   // 자갈길 위 · 수관이 걸리는 자리(v9)
                 if (!treeSpots.TryGetValue(species, out List<Matrix4x4> list)) treeSpots[species] = list = new List<Matrix4x4>();
                 list.Add(Matrix4x4.TRS(new Vector3(at.x * cell, surface(at.x, at.y), at.y * cell), Quaternion.Euler(0f, yaw, 0f), Vector3.one * height));
                 Trees++;

@@ -161,6 +161,11 @@ MonoBehaviour:
   cityCurb: {r: 0.82, g: 0.81, b: 0.78, a: 1}
   cityBridge: {r: 0.63, g: 0.62, b: 0.59, a: 1}
   cityRailing: {r: 0.52, g: 0.54, b: 0.56, a: 1}
+  cityRailGravel: {r: 0.5, g: 0.46, b: 0.41, a: 1}
+  cityRailBed: {r: 0.27, g: 0.23, b: 0.2, a: 1}
+  cityRailSleeper: {r: 0.33, g: 0.22, b: 0.14, a: 1}
+  cityRailSteel: {r: 0.66, g: 0.67, b: 0.7, a: 1}
+  cityRailRed: {r: 0.82, g: 0.1, b: 0.08, a: 1}
   citySignalPole: {r: 0.22, g: 0.23, b: 0.24, a: 1}
   citySignalRed: {r: 1, g: 0.12, b: 0.08, a: 1}
   citySignalYellow: {r: 1, g: 0.74, b: 0.1, a: 1}

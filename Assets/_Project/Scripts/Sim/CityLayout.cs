@@ -330,8 +330,30 @@ namespace Bushfire.Sim
         /// 채우기는 도로에 면한 대지 한 겹 · 주차 타워 — v6 저장은 v6로 그대로.
         /// 8(2026-12-19 3차) = v7 + 보도는 차도 옆 3m 띠만(도로 칸 · 건물 칸 포장은 풀) · 광장(OSM 보행 구역)만 포장 · 주차장에 딸린 service 길은 도로가 아니다 ·
         /// 주차장 외곽선 곧게 + 진입로를 생성기가 정함 · 단독 · 목조주택 보행로 40m · 진입로 못 낸 평지 주차장은 채움 건물 — v7 저장은 v7로 그대로.
+        /// 9(2026-12-23) = v8 + 철길(OSM 선로 중심선 · 자갈길 10m · 풀밭 · 자갈길 위 건물 · 주차장 · 나무 없음) · 끊긴 도로를 건널목으로 잇기 — v8 저장은 v8로 그대로.
         /// </summary>
-        public const int LatestGenerator = 8;
+        public const int LatestGenerator = 9;
+
+        /// <summary>선로 중심선(격자 좌표 · 생성기 v9 · 그리기 · 나무 · 풀 · 검사가 읽는다). v8 이하는 비어 있다.</summary>
+        public IReadOnlyList<Vector2[]> RailTracks => railTracks;
+        /// <summary>자갈길 반폭(m · 생성기 v9).</summary>
+        public float RailHalfMeters { get; private set; }
+        private IReadOnlyList<Vector2[]> railTracks = System.Array.Empty<Vector2[]>();
+        private RailIndex railIndex;
+
+        internal void SetRail(IReadOnlyList<Vector2[]> tracks, float halfMeters)
+        {
+            railTracks = tracks ?? System.Array.Empty<Vector2[]>();
+            railIndex = railTracks.Count > 0 ? new RailIndex(railTracks) : null;
+            RailHalfMeters = halfMeters;
+        }
+
+        /// <summary>격자 점이 자갈길 가장자리에서 <paramref name="extraMeters"/>m 안인가(자갈길 위 포함). 선로가 없으면 거짓.</summary>
+        public bool NearRail(Vector2 p, float cellMeters, float extraMeters) =>
+            railIndex != null && railIndex.Distance(p) * cellMeters <= RailHalfMeters + extraMeters;
+
+        /// <summary>격자 점 → 가장 가까운 선로 중심선(m). 없거나 멀면 +∞.</summary>
+        public float RailDistanceMeters(Vector2 p, float cellMeters) => railIndex == null ? float.PositiveInfinity : railIndex.Distance(p) * cellMeters;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }

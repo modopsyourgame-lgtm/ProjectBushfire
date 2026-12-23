@@ -313,6 +313,7 @@ namespace Bushfire.Render
                  (ramps == null ? CityEntrances.OnAnyRamp(city, p, cellMeters, band ? .3f : 1f) : ramps.Count > 0 && CityEntrances.OnAnyRampIn(ramps, p, cellMeters, band ? .3f : 1f)))) return false;   // 생성기 v6 주차장 판(외곽선대로 · 잔디 칸에도 걸친다)
             if (prof) { long n = Now(); System.Threading.Interlocked.Add(ref PredRamps, n - t); t = n; }
             if (city != null && (walk != null ? walk(p, .3f) : CityWalkways.OnAny(city, p, cellMeters, .3f))) return false;   // 생성기 v7 보행로(현관 → 보도)
+            if (city != null && city.NearRail(p, cellMeters, .3f)) return false;   // 생성기 v9 자갈길
             if (prof) { long n = Now(); System.Threading.Interlocked.Add(ref PredWalk, n - t); t = n; }
             if (road && roads != null)
             {

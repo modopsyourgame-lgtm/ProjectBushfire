@@ -97,6 +97,7 @@ namespace Bushfire.Sim
                 ClearAreaV4(out float[] riverCenter, out float[] riverHalf);
                 StampWaterV4(tiles[0], riverCenter, riverHalf);
                 StampRailV4(tiles);
+                if (version >= 9) StampRailBedV9(tiles);
                 MarkOsmBuildingsV4(tiles);
                 MarkOsmLandV5(tiles);
                 StampOsmRoadsV4(tiles);
@@ -132,7 +133,8 @@ namespace Bushfire.Sim
                 PaintGround();
                 if (version >= 5) PaintGroundV5();
                 for (int i = 0; i < n; i++)
-                    if (rail[i] && !IsCityRoad(i)) ground[i] = (byte)CityGround.IndustrialYard;   // 철도 — 통과 불가(도로 아님)만. 자갈 마당 색으로 그린다
+                    if (rail[i] && !IsCityRoad(i))   // 철도 — 통과 불가(도로 아님)만. v8 이하는 자갈 마당 색 · v9는 풀밭(자갈길 · 선로는 그리기가 얹는다)
+                        ground[i] = (byte)(version >= 9 ? CityGround.Lawn : CityGround.IndustrialYard);
                 if (version >= 8) PaintGroundV8();
                 List<Intersection> intersections = FindIntersections();
                 stats.LotRoadLines = lotRoadLines;
@@ -141,6 +143,7 @@ namespace Bushfire.Sim
                 var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
                 layout.SidewalkMeters = SidewalkMetersV8;   // 거리장을 만드는 곳이 전부 이 값을 읽는다 — 주차장 · 타워 진입로보다 먼저
+                if (version >= 9) layout.SetRail(railTracksV9, config.CityRailGravelWidthMeters * .5f);
                 if (version >= 8) layout.Plazas = plazaRings;
                 if (version >= 8) layout.ParkingLots = lotsV8;
                 else if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
@@ -296,6 +299,30 @@ namespace Bushfire.Sim
                     previous = mid;
                     for (int x = a; x <= b; x++) MakeWater(x, y);
                 }
+            }
+
+            /// <summary>v9 — 선로 중심선(격자 좌표). 자갈길(폭 config)이 닿는 칸은 선로 칸(건물 · 주차장 · 길 채움 금지)으로 더한다.</summary>
+            private List<Vector2[]> railTracksV9;
+
+            private void StampRailBedV9(IReadOnlyList<OsmTile> tiles)
+            {
+                railTracksV9 = new List<Vector2[]>();
+                for (int k = 0; k < tiles.Count; k++)
+                    foreach (Vector2[] line in tiles[k].Tracks)
+                    {
+                        var moved = new Vector2[line.Length];
+                        for (int i = 0; i < line.Length; i++) moved[i] = line[i] + tileOrigin[k];
+                        railTracksV9.Add(moved);
+                    }
+                var index = new RailIndex(railTracksV9);
+                float half = config.CityRailGravelWidthMeters * .5f / config.CellSizeMeters;
+                for (int y = area.yMin; y < area.yMax; y++)
+                    for (int x = area.xMin; x < area.xMax; x++)
+                    {
+                        int i = y * w + x;
+                        if (!g.InBounds(x, y) || Water(i) || !index.CellTouches(x, y, half)) continue;
+                        rail[i] = true; reserved[i] = true;
+                    }
             }
 
             private void StampRailV4(IReadOnlyList<OsmTile> tiles)
