@@ -165,7 +165,7 @@ namespace Bushfire.EditorTools
                 int under = t6.Count(b => b.CoverAfter < b.Threshold - 1e-4f);
                 targets += t6.Count;
                 targetsLeft += under;
-                added += t6.Sum(b => b.Added);
+                added += b6.Sum(b => b.Added);   // 대상 블록 + 옛 철길 띠(v9 — 대상이 아닌 블록에도 짓는다)
                 int noRoad = b6.Count(b => b.Under && !b.Target);
                 foreach (BlockFillInfo b in t6.Where(b => b.CoverAfter < b.Threshold - 1e-4f))
                 {
@@ -180,7 +180,7 @@ namespace Bushfire.EditorTools
                     report.AppendLine($"    {"",-8}   미달 블록 {b.Block}: 칸 {b.Cells} · 채울 수 있는 칸 {b.Fillable} · 건물 칸 {b.BuildingCellsBefore} → {b.BuildingCellsAfter}({b.CoverAfter:P0} < {b.Threshold:P0}) · 성격 {b.Use} · 남은 빈 칸 {b.EmptyLeft}(길가 {b.EmptyRoadSideLeft}){(b.UnderReason != null ? " · " + b.UnderReason : "")}");
             }
             int filledPlans = city.Buildings.Count(p => p.Origin == BuildingOrigin.Filled);
-            ok &= Expect(report, added == filledPlans, $"채운 건물 수 = 생성기가 「채움」으로 표시한 건물 {filledPlans}");
+            ok &= Expect(report, added == filledPlans, $"채운 건물 수 {added} = 생성기가 「채움」으로 표시한 건물 {filledPlans}");
             string threshold = $"주택 {config.OsmFillCoverResidential:P0} · 상업 {config.OsmFillCoverCommercial:P0} · 공업 {config.OsmFillCoverIndustrial:P0}";
             if (!oneLot)
             {

@@ -98,7 +98,7 @@ namespace Bushfire.Sim
             }
 
             /// <summary>옛 철길 자리(이제 빈 띠) 가운데 길에 면한 칸은 기준 비율과 상관없이 길가 대지 한 겹으로 채운다.</summary>
-            private int FillOldRailStripV9(System.Random fillRng, IReadOnlyList<OsmTile> tiles, int[] frontDist)
+            private int FillOldRailStripV9(System.Random fillRng, IReadOnlyList<OsmTile> tiles, int[] frontDist, OsmBuildStats stats)
             {
                 int added = 0;
                 var order = new List<int>(oldRailStripV9);
@@ -113,7 +113,14 @@ namespace Bushfire.Sim
                     if (!placed)
                         foreach (BuildingType fallback in FillFallbacks(use))
                             if (TryPlaceFillV7(i, fallback, tiles, frontDist, useGaps: true)) { placed = true; break; }
-                    if (placed) added++;
+                    if (!placed) continue;
+                    added++;
+                    // 블록 집계에도 넣는다 — 채움 표시 건물 수 = 블록들의 Added 합.
+                    BlockFillInfo info = stats.Blocks.Find(x => x.Block == b);
+                    if (info == null) continue;
+                    info.Added++;
+                    info.BuildingsAfter++;
+                    if (info.Tile >= 0) { stats.Tile[info.Tile].Filled++; stats.Tile[info.Tile].Placed++; }
                 }
                 return added;
             }

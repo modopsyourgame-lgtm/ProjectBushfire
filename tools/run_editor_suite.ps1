@@ -114,6 +114,8 @@ $checks = [ordered]@{
   osm_reach         = 'Bushfire.EditorTools.CityFireProbes.RunOsmWaterReach'
   # 철길 · 건널목(2026-12-23 · 생성기 v9)
   rail              = 'Bushfire.EditorTools.CityFireProbes.RunRailway'
+  # 호스 직접 연결(2026-12-23)
+  manual_hoses      = 'Bushfire.EditorTools.CityFireProbes.RunManualHoses'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
