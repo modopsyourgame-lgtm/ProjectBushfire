@@ -659,6 +659,7 @@ namespace Bushfire
             gridRenderer.CursorPixel = Mouse.current != null && !ShellBlocksGame && !ignoreCursorOcclusion ? Mouse.current.position.ReadValue() : null;
             DriveAnimationClock();
             FeedLowWaterTrucks();
+            RefreshHoseMode();
             UpdateWinterAppearance();
             gridRenderer.Refresh();
         }
@@ -2482,6 +2483,7 @@ namespace Bushfire
                 ? "▶ 예방 살수 조준 — 좌클릭 연속, 우클릭 해제"
                 : "[T] 예방 살수 조준 (Space 중에도 명령 가능)");
             GUILayout.Label("더블 우클릭 직선 이동");
+            GUILayout.Label("[V] 급수(호스 연결) · 소화전 클릭 = 연결");
             // SEAT가 섞이면 살포가 우선이다. 실제 판정 순서와 같은 순서로 보여 준다.
             GUILayout.Label(unitManager.HasLineAircraftSelected
                 ? "우드래그 ▶ 항공 살포 선 (SEAT·대형 공중급수기·스쿠퍼 선택 중)"
@@ -2552,6 +2554,7 @@ namespace Bushfire
             // T = 예방 살수 조준. A는 좌측 패닝과 겹쳐서 조준 중 화면이 흘렀다.
             // 불을 끄는 건 우클릭 진화 임무가 담당하므로, 이 조준은 예방 살수용이다.
             if (!shopOpen && keyboard.tKey.wasPressedThisFrame) ToggleSprayAim();
+            if (!shopOpen && !GuidanceLocksInput && keyboard.vKey.wasPressedThisFrame) ToggleSupplyConnect();
             if (UsesFieldHud && keyboard.pKey.wasPressedThisFrame) BeginPrescribedBurnOrder();
             // C = 업그레이드 창(2026-12-12). 쓰이는 키(A B D E F G H I J K L M O P Q R S T U W X · 숫자 · F3~F5)와 안 겹치는 글자.
             if (UsesFieldHud && !GuidanceLocksInput && keyboard.cKey.wasPressedThisFrame) ToggleUpgradeWindow();
@@ -2802,6 +2805,12 @@ namespace Bushfire
                 HandleVillageFacilityPlacement(mouse, onGround, ToCell(point));
                 return;
             }
+            // 호스 연결 중 우클릭 = 취소(명령 안 함).
+            if (hoseMode != HoseMode.None && mouse.rightButton.wasPressedThisFrame)
+            {
+                CancelHoseMode();
+                return;
+            }
             if (UsesFieldHud && hudOrder != HudOrder.None)
             {
                 if (onGround) ApplyHudOrder(mouse, point, screen);
@@ -2879,6 +2888,7 @@ namespace Bushfire
                         return;
                     }
                     ClearStationCardOrders();
+                    if (pendingTransfer < 0 && TryHandleHoseClick(screen)) return;   // 소화전 · 급수 연결
                     if (UsesFieldHud && TryGetStationMapHit(screen, gui, includeCandidates: pendingTransfer >= 0,
                             out FireStation baseHit, out bool baseByLabel))
                     {

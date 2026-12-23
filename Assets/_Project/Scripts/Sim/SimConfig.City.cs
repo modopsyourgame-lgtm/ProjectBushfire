@@ -376,6 +376,8 @@ namespace Bushfire.Sim
         [SerializeField] private float cityRailBranchGravelWidthMeters = 6f;
         [Tooltip("숲 나무를 자갈길 가장자리에서 더 띄우는 거리(m · 수관이 선로를 덮지 않게)")]
         [SerializeField] private float cityRailTreeClearMeters = 4f;
+        [Tooltip("임시값(2026-12-23) — 화면 세로가 이 칸 이하로 가까우면 아무것도 안 골라도 소화전 점이 보이고 눌린다.")]
+        [SerializeField] private float hydrantDotMaxVisibleCells = 30f;
         [Tooltip("주차장 진입로 — 휘어진 구간 · 교차로에서 이 거리(m) 안에는 안 둔다(사람 지시 15)")]
         [SerializeField] private float parkingRampClearMeters = 15f;
         [Tooltip("주차장 진입로 — 도로와 이루는 각 90 ± 이 값(도 · 사람 지시 5). 곧은 구간 판정(가운데선 방향이 이만큼 안에서만 돈다)도 같은 값")]
@@ -497,6 +499,7 @@ namespace Bushfire.Sim
         public float CityRailPlatformHeightMeters => Mathf.Clamp(cityRailPlatformHeightMeters, .3f, 2f);
         public float CityRailBranchGravelWidthMeters => Mathf.Clamp(cityRailBranchGravelWidthMeters, 4f, 16f);
         public float CityRailTreeClearMeters => Mathf.Clamp(cityRailTreeClearMeters, 0f, 15f);
+        public float HydrantDotMaxVisibleCells => Mathf.Clamp(hydrantDotMaxVisibleCells, 0f, 220f);
         public float ParkingRampClearMeters => Mathf.Clamp(parkingRampClearMeters, 0f, 60f);
         public float ParkingRampAngleDegrees => Mathf.Clamp(parkingRampAngleDegrees, .5f, 30f);
         public float ParkingTowerMinAreaSquareMeters => Mathf.Max(0f, parkingTowerMinAreaSquareMeters);

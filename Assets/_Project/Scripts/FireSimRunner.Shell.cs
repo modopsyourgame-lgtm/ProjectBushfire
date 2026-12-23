@@ -218,6 +218,7 @@ namespace Bushfire
                         ResetMapPointer();
                         return true;
                     }
+                    if (hoseMode != HoseMode.None) { CancelHoseMode(); return true; }
                     if (hudOrder != HudOrder.None) { SetHudOrder(HudOrder.None); return true; }
                     if (pendingTransfer >= 0) { pendingTransfer = -1; return true; }
                     if (openedStation >= 0) { CloseHudStation(); return true; }

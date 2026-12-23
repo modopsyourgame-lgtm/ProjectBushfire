@@ -23,7 +23,7 @@ namespace Bushfire
             "불난 건물을 우클릭하면 소방차가 가서 물을 뿌려요.",
             "건물 위 빨간 막대가 불 세기예요. 0이 되면 꺼져요.",
             "불을 오래 두면 옆 건물로 번지고, 다 타면 무너져요. 여러 대를 보내면 더 빨리 꺼요.",
-            "물이 떨어지면 도로의 소화전(파란 점) 옆에서 채워요. 명령 칸의 '급수'를 누르세요.",
+            "물이 떨어지면 기지에서 채워요. 소화전(파란 점)을 누르고 초록 차를 누르면 호스로 이어져요.",
             "불을 다 끄면 초록 알림이 떠요. 눌러서 영수증을 열어 보세요.",
             "잘했어요. 헬기나 비행기를 사면 도시 밖 숲에서 산불도 나기 시작해요. 산불은 훨씬 어려워요.",
         };
@@ -182,7 +182,7 @@ namespace Bushfire
                 if (tutorialStep == TutorialStep.SelectTruck && unitManager.HasTruckSelected) AdvanceTutorial(TutorialStep.SelectTruck);
                 if (tutorialStep == TutorialStep.Refill)
                     foreach (var truck in unitManager.Trucks)
-                        if (truck.Activity == Bushfire.Units.TruckActivity.Refilling) { AdvanceTutorial(TutorialStep.Refill); break; }
+                        if (truck.Activity == Bushfire.Units.TruckActivity.Refilling || truck.HydrantPoint != null) { AdvanceTutorial(TutorialStep.Refill); break; }
                 // 숲 지도(옛 규칙)에서는 첫 판이 지나면 안내를 접는다 — 도시는 건물 불이 이어지므로 그대로 둔다.
                 if (fires == null && mission.Phase == MissionPhase.Active && mission.MissionIndex != 0) SetTutorialStep(TutorialStep.None);
             }

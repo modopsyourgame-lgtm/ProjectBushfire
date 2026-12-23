@@ -195,7 +195,6 @@ namespace Bushfire.EditorTools
                 foreach (Building b in picked)
                 {
                     fires.IgniteForTest(b);
-                    int trips = units.Trucks[0].HydrantTrips;
                     fires.SetIntensityForTest(b, 30f);
                     FireTruck truck = units.Trucks[0];
                     units.SelectOnly(truck);
@@ -221,7 +220,7 @@ namespace Bushfire.EditorTools
                     if (out_) extinguished++;
                     // 고층(2026-12-23)은 소방차 1대(소방력 1)로 못 끄는 것이 규칙 — 끄기 기준에서 빼고 따로 센다(고층 끄기는 highrise_power)
                     if (b.HighRise) { allHigh++; if (out_) allHighOut++; }
-                    lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}{(b.HighRise ? $" 고층 {b.HeightMeters:F0}m" : "")}{(truck.HydrantTrips > trips ? $" 소화전 {truck.HydrantTrips - trips}회" : "")}");
+                    lines.Add($"{b.Id}(사각형 {b.Parts.Length} · {b.Parts.Sum(r => r.width * r.height)}칸){(started ? $" {startMeters:F1}m" : " 분사 없음")}{(out_ ? "" : " ✘불")}{(b.HighRise ? $" 고층 {b.HeightMeters:F0}m" : "")}");
                     if (b.IsBurning) fires.SetIntensityForTest(b, 0f);
                 }
                 report.AppendLine($"    시드 {seed}: {label} {picked.Count}채 — 정차 {stopped} · 분사 {sprayed} · 진화 {extinguished} · 분사 시작 거리 평균 {(sprayed > 0 ? sum / sprayed : 0f):F1}m · 최대 {max:F1}m");

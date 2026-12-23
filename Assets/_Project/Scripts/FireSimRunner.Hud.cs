@@ -174,6 +174,7 @@ namespace Bushfire
             // 영수증 창은 맨 위(마지막)에 그려지지만 IMGUI는 먼저 그린 컨트롤이 클릭을 먼저 받는다 — 창이 열린 동안 그 아래 바 · 카드 · 버튼은 꺼 둔다.
             var modalScope = new GuiEnabledScope(!ReceiptWindowOpen);
             if (!shopOpen) DrawWaterSourceMarks();   // 물 공급원 작은 점(2026-12-14)
+            if (!shopOpen) DrawHoseOverlay();         // 호스 연결 테두리(2026-12-23)
             if (!shopOpen) DrawBuildingFireBars();   // 지도 위 막대 — 화면 픽셀 그대로, 패널보다 먼저(아래)
             // 패널은 가상 화면(UI 크기)에 그리고, 지도 위 이름표(DrawStoredStations)는 화면 픽셀 그대로 그린다 — 그리는 순서는 옛 그대로다.
             var scale = new UiScaleScope(true);

@@ -58,7 +58,7 @@ namespace Bushfire
             DrawnWaterMarks = 0;
             hoveredHydrantText = null;
             IReadOnlyList<WaterSourceMark> marks = gridRenderer.LastWaterSourceMarks;
-            if (marks == null || marks.Count == 0 || viewCamera == null) return;
+            if (marks == null || viewCamera == null) return;
             markDiscTexture ??= RoundTexture(filled: true);
             FirePalette palette = gridRenderer.Palette;
             Color saved = GUI.color;
@@ -85,7 +85,34 @@ namespace Bushfire
                     hoveredHydrantAt = centre;
                 }
             }
+            DrawNearHydrantDots(marks, pointer, palette);
             GUI.color = saved;
+        }
+
+        /// <summary>가까운 확대(세로 <c>hydrantDotMaxVisibleCells</c>칸 이하) · 「급수」 중에는 아무것도 안 골라도 소화전 점(누를 수 있다).</summary>
+        private void DrawNearHydrantDots(IReadOnlyList<WaterSourceMark> marks, Vector2 pointer, FirePalette palette)
+        {
+            if (!grid.CityControls) return;
+            foreach (WaterPoint point in unitManager.WaterPoints)
+            {
+                if (!point.IsHydrant || !HydrantDotShown(point) || !TryHydrantScreen(point.Center, out Vector2 at)) continue;
+                if (at.x < 0f || at.y < 0f || at.x > Screen.width || at.y > Screen.height) continue;
+                bool marked = false;
+                foreach (WaterSourceMark mark in marks)
+                    if (mark.Hydrant && mark.Cell == point.Cell) { marked = true; break; }
+                if (marked) continue;
+                var centre = new Vector2(at.x, Screen.height - at.y);
+                int users = unitManager.HydrantUsers(point);
+                GUI.color = users >= config.HydrantTruckLimit ? palette.WaterSourceFullColor : palette.WaterPointColor;
+                GUI.DrawTexture(Square(centre, WaterMarkDiameterPixels), markDiscTexture);
+                DrawnWaterMarks++;
+                if ((pointer - centre).sqrMagnitude <= WaterMarkNearestDiameterPixels * WaterMarkNearestDiameterPixels)
+                {
+                    hoveredHydrantText = $"소화전 {users}/{config.HydrantTruckLimit} 사용 중 · 클릭: 연결";
+                    hoveredHydrantAt = centre;
+                }
+            }
+            GUI.color = Color.white;
         }
 
         /// <summary>먼 줌에서 고른 장비 아이콘의 얇은 파란 원(전에는 네모 틀).</summary>

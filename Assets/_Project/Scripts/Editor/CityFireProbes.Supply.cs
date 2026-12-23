@@ -177,11 +177,11 @@ namespace Bushfire.EditorTools
                         s.Buildings.SetIntensityForTest(tower, 30f);
                         if (ladder.Supplier == null) ladder.RefillForTest();
                         s.Advance(dt);
-                        joined |= a.SupportBuilding == tower;
-                        gotSupply |= ladder.Supplier == a || (a.LastSprayBuildingId == tower.Id && a.Activity == TruckActivity.Suppressing);
+                        joined |= a.SupportBuilding == tower || ladder.Supplier == a;
+                        gotSupply |= a.LastSprayBuildingId == tower.Id && a.Activity == TruckActivity.Suppressing;
                     }
-                    ok &= Expect(report, !low.IsBurning && gotSupply,
-                        $"[낮은 불 분사 {a.BuildingSprayTicks}틱 · 끝 상태 {a.Activity}/{a.IdleReason} · 사다리차와 {Vector2.Distance(a.Position, ladder.Position) * 20f:F0}m · 물 {a.Water:F0}] 시드 {seed} ⑪ 낮은 불 #{low.Id}({BuildingFires.DistanceTo(low, tower.Center) * 20f:F0}m)을 끈 일반 소방차 → 초고층 불로 대주러 감 {joined} · 대줌 {gotSupply} · 낮은 불 {(low.IsBurning ? "타는 중" : "꺼짐")}");
+                    ok &= Expect(report, !low.IsBurning && gotSupply && !joined,   // 2026-12-23 — 저절로 대주지 않고 직접 쏜다
+                        $"[낮은 불 분사 {a.BuildingSprayTicks}틱 · 끝 상태 {a.Activity}/{a.IdleReason} · 사다리차와 {Vector2.Distance(a.Position, ladder.Position) * 20f:F0}m · 물 {a.Water:F0}] 시드 {seed} ⑪ 낮은 불 #{low.Id}({BuildingFires.DistanceTo(low, tower.Center) * 20f:F0}m)을 끈 일반 소방차 → 초고층 불에 직접 쏨 {gotSupply} · 저절로 대줌 {joined} · 낮은 불 {(low.IsBurning ? "타는 중" : "꺼짐")}");
                 }
 
                 // ── ⑫ 진압 — 초고층 불 10건 ──────────────────────────

@@ -77,7 +77,7 @@ namespace Bushfire
                     float zoom = zoomVisibleCells, yaw = cameraYaw;
                     m3LaunchCamera = () => { cameraFocus = focus; zoomVisibleCells = zoom; cameraYaw = yaw; ApplyCamera(); };
                 }
-                paused = scenario is "winter" or "railway-all";   // 16 — 세워 둔 두 대가 3초면 닿는다. 사람이 재생을 눌러 본다
+                paused = scenario is "winter";
 
                 if (!UserSettings.Save()) throw new IOException("플레이 확인 설정을 저장하지 못했습니다.");
                 autoSaver.Enabled = true;

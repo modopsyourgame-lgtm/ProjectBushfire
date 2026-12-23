@@ -435,7 +435,12 @@ namespace Bushfire
             if (UiAll(sel, u => u is FireTruck) && !UiAll(sel, u => u is WaterTender))   // 급수차는 안 쏜다
                 list.Add(new UiCommand("예방 살수", "T", ToggleSprayAim, sprayAimMode));
             if (UiAll(sel, u => u is FireTruck))
-                list.Add(new UiCommand("급수", "가까운 소화전", RefillHudSelection));
+            {
+                // 2026-12-23 — 일반 소방차 · 급수차는 호스 연결(V), 사다리차만 골랐으면 가까운 소화전으로.
+                if (grid.CityControls && !UiAll(sel, u => u is LadderTruck))
+                    list.Add(new UiCommand("급수", "V · 호스 연결", ToggleSupplyConnect, hoseMode == HoseMode.Supply));
+                else list.Add(new UiCommand("급수", "가까운 소화전", RefillHudSelection));
+            }
             if (UiAll(sel, u => u is FireTruck or Aircraft { HomeStation: not null }))
                 list.Add(new UiCommand("귀소", "기지 우클릭", ReturnHudSelection));
             if (UiAll(sel, u => u is CrewSquad))

@@ -157,7 +157,7 @@ namespace Bushfire.EditorTools
                         bool wentOff = Until(s, dt, 600, () => !ladder.Suppliers.Contains(drained), keep);
                         bool back = Until(s, dt, 20000, () => ladder.Suppliers.Contains(drained), keep);
                         ok &= Expect(report, wentOff && back && drained.AssignedLadder == ladder,
-                            $"시드 {seed} ⑤ 대주던 차의 물 0 → 빠짐 {wentOff} · 채우고 돌아와 다시 이어짐 {back} · 지정 유지 {drained.AssignedLadder == ladder} · 소화전 {drained.HydrantTrips}회 · 기지 {drained.EmptyReturnTrips}회");
+                            $"시드 {seed} ⑤ 대주던 차의 물 0 → 빠짐 {wentOff} · 채우고 돌아와 다시 이어짐 {back} · 지정 유지 {drained.AssignedLadder == ladder} · 기지 {drained.EmptyReturnTrips}회");
 
                         // ⑦ 저장 · 불러오기.
                         string json = JsonUtility.ToJson(s.Capture());

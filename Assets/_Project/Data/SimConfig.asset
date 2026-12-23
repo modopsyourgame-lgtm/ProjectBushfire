@@ -482,6 +482,7 @@ MonoBehaviour:
   cityRailPlatformHeightMeters: 1
   cityRailBranchGravelWidthMeters: 6
   cityRailTreeClearMeters: 4
+  hydrantDotMaxVisibleCells: 30
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5
   parkingTowerMinAreaSquareMeters: 3000

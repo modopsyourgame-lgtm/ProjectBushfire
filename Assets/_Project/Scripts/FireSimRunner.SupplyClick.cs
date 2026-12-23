@@ -104,7 +104,7 @@ namespace Bushfire
             if (Event.current.type != EventType.Repaint) return;
             using var scale = new UiScaleScope(true);
             if (hoveredHydrantText != null) DrawPointerNote(hoveredHydrantText, UiFromScreen(hoveredHydrantAt), above: true);
-            if (!hasHoveredCell || sprayAimMode || hudOrder is not (HudOrder.None or HudOrder.Point)) return;
+            if (!hasHoveredCell || sprayAimMode || hoseMode != HoseMode.None || hudOrder is not (HudOrder.None or HudOrder.Point)) return;
             string text = SupplyCursorText(hoveredScreenPosition);
             if (text == null) return;
             DrawPointerNote(text, UiFromScreen(new Vector2(hoveredScreenPosition.x, Screen.height - hoveredScreenPosition.y)), above: false);

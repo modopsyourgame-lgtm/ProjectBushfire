@@ -250,7 +250,7 @@ namespace Bushfire.Units
             foreach (Unit unit in units) unit.PreviousPosition = unit.Position;
             UpdateSupplyRosters(grid);   // 사다리차에 대줄 차(최대 3대) — 유닛이 움직이기 전에 정한다
             foreach (Unit unit in units) unit.Tick(dt, grid, config);
-            UpdateTenderHoses(grid, dt);   // 급수차 → 쏘는 소방차(물은 이번 틱에 쓴 뒤 채운다)
+            UpdateTruckHoses(grid, dt);   // 소방차에 잇는 호스(물은 이번 틱에 쓴 뒤 채운다)
             if (selected.Count > 0 || selectedAway.Count > 0) DropReturnedTrucksFromSelection();
         }
 

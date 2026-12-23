@@ -99,9 +99,6 @@ namespace Bushfire.Units
             if (Lost || BuildingSprayTicks == sprayTicksAtTickStart) Disconnect();   // 이번 틱에 안 쐈다 — 호스를 뗀다
         }
 
-        /// <summary>대주는 차가 이어져 있으면 소화전을 안 잡는다(그 차가 쓸 수 있게 · 2026-12-23).</summary>
-        protected override bool WantsHydrant => connected.Count == 0;
-
         /// <summary>대주기를 맡은 차(가는 중 포함)에 물이 있다 — 자기 물이 없어도 떠나지 않는다.</summary>
         protected override bool HasWaterSupply
         {

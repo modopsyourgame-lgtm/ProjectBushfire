@@ -99,7 +99,7 @@ namespace Bushfire.EditorTools
                     var minutes = new List<float>();
                     var dry = new List<float>();
                     var power = new List<float>();
-                    int trips = 0, hydrants = 0;
+                    int trips = 0;
                     var line = new StringBuilder();
                     for (int k = 0; k < 10; k++)
                     {
@@ -144,11 +144,11 @@ namespace Bushfire.EditorTools
                         float dryMinutes = stopped * dt / config.PlaybackRate / 60f;
                         dry.Add(dryMinutes);
                         trips += sent.Sum(q => q.EmptyReturnTrips);
-                        hydrants += sent.Sum(q => q.HydrantTrips);
+                        
                         line.Append($" {k + 1}){(won ? "꺼짐" : tower.State == BuildingState.Collapsed ? "무너짐" : "못 끔")} {real:F1}분{(v.ladder ? $"/멈춤 {dryMinutes:F1}" : "")}");
                     }
                     report.AppendLine($"  {v.name}: 진화 {wins}/{cases} · 걸린 시간(1배속) 평균 {(minutes.Count > 0 ? minutes.Average() : 0f):F1}분 · 최대 {(minutes.Count > 0 ? minutes.Max() : 0f):F1}분 · " +
-                                      $"{(v.ladder ? $"첫 분사 뒤 사다리차 멈춘 시간 평균 {dry.DefaultIfEmpty(0f).Average():F1}분 · 최대 {dry.DefaultIfEmpty(0f).Max():F1}분 · " : "")}평균 소방력 {power.DefaultIfEmpty(0f).Average():F1} · 기지 왕복 {trips} · 소화전 왕복 {hydrants}");
+                                      $"{(v.ladder ? $"첫 분사 뒤 사다리차 멈춘 시간 평균 {dry.DefaultIfEmpty(0f).Average():F1}분 · 최대 {dry.DefaultIfEmpty(0f).Max():F1}분 · " : "")}평균 소방력 {power.DefaultIfEmpty(0f).Average():F1} · 기지 왕복 {trips}");
                     report.AppendLine("    " + line);
                     winsBy[v.name] = wins;
                 }

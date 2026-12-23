@@ -12,16 +12,17 @@ namespace Bushfire.Units
         /// <summary>사람이 「이 소방차에 대줘라」고 정한 일반 소방차(급수차만). 없으면 null.</summary>
         public FireTruck AssignedTruck { get; private set; }
 
-        /// <summary>이번 틱에 이 차에 호스를 이은 급수차(틱마다 정한다 · 저장 안 함). 없으면 null.</summary>
-        public WaterTender TenderSource { get; internal set; }
+        /// <summary>이번 틱에 이 차에 물을 넘기는 차(급수차 · 「급수」로 이은 소방차 — 틱마다 정한다 · 저장 안 함). 없으면 null.</summary>
+        public FireTruck TenderSource { get; internal set; }
 
-        /// <summary>급수차에서 물을 받는다.</summary>
+        /// <summary>다른 차에서 물을 받는다.</summary>
         internal void ReceiveWater(float amount) => Water = Mathf.Min(WaterCapacity, Water + Mathf.Max(0f, amount));
 
-        /// <summary>「이 소방차에 대줘라」 — 급수차만 받는다. 하던 명령을 접고 자동 태세로 그 차를 따라간다.</summary>
+        /// <summary>「이 소방차에 대줘라」 — 급수차 · 일반 소방차(직접 「급수」)가 받는다. 하던 명령을 접고 자동 태세로 그 차를 따라간다.</summary>
         internal bool AssignSupplyTruck(FireTruck target)
         {
-            if (this is not WaterTender || Lost || IsTraining || target == null || target.Lost || target is WaterTender or LadderTruck) return false;
+            if (this is LadderTruck || Lost || IsTraining || target == null || target == this || target.Lost || target is WaterTender or LadderTruck) return false;
+            if (target.AssignedTruck == this || target.ExtraHoses.Contains(this)) target.DisconnectSupply(this);   // 서로 물고 물리지 않게
             EnterSupplyDuty();
             AssignedTruck = target;
             assignedReturnMark = target.BaseReturns;
@@ -52,7 +53,7 @@ namespace Bushfire.Units
 
         /// <summary>자동 대주기 — 급수차가 이 사다리차 명단에 저절로 들 수 있나(멈춰 있고 30m 안).</summary>
         internal bool CanAutoSupply(LadderTruck ladder, Building fire, float range, FireGrid grid) =>
-            this is WaterTender && !(hoseRefusedAt == ladder.ParkTarget && hoseRefusedFire == fire.Id) && !Lost && !IsTraining && !IsStored && AssignedLadder == null && AssignedTruck == null &&
+            this is WaterTender && !HoseBlocked.Contains(ladder) && !(hoseRefusedAt == ladder.ParkTarget && hoseRefusedFire == fire.Id) && !Lost && !IsTraining && !IsStored && AssignedLadder == null && AssignedTruck == null &&
             (Water > 0f || HydrantPoint != null) && AtOwnDuty && Velocity.sqrMagnitude <= 1e-8f &&
             Activity is not (TruckActivity.Moving or TruckActivity.Returning or TruckActivity.Refilling or TruckActivity.Evacuating) &&
             Vector2.Distance(Position, ladder.Position) <= range && grid.SightClear(Position, ladder.Position, null);
