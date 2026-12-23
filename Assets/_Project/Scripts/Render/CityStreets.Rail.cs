@@ -11,7 +11,9 @@ namespace Bushfire.Render
     public sealed partial class CityStreets
     {
         // 그리기 치수(m) — 모양 상수. 폭 · 간격 · 상세 높이는 SimConfig.
-        private const float GravelLift = .09f, RailBedLift = .10f, SleeperLift = .11f, RailTopLift = .26f;
+        private const float GravelLift = .09f, RailBedLift = .10f, RailFarLift = .105f, SleeperLift = .11f, RailTopLift = .26f;
+        /// <summary>멀리서 그리는 어두운 띠 폭(m) — 선로 두 줄(간격 4.4 + 띠 2.7)을 덮는다.</summary>
+        private const float FarBandMeters = 7f;
         private const float BedMeters = 2.7f, SleeperLengthMeters = 2.5f, SleeperWidthMeters = .28f, SleeperThickMeters = .08f, SleeperEveryMeters = .65f;
         private const float GaugeMeters = 1.5f, RailWidthMeters = .14f, RailSampleMeters = 1.5f;
         /// <summary>선로 끝이 다른 선로에서 이보다 멀면 차막이를 둔다(칸).</summary>
@@ -44,6 +46,7 @@ namespace Bushfire.Render
                 if (points.Count < 2) continue;
                 Vector2[] normal = Normals(points);
                 Strip(parts[(int)Part.Gravel], points, normal, 0f, half, GravelLift, height, cell);
+                Strip(parts[(int)Part.RailFar], points, normal, 0f, Mathf.Min(FarBandMeters * .5f, city.RailHalfMeters) / cell, RailFarLift, height, cell);
                 foreach (float side in new[] { -track, track })
                 {
                     Strip(parts[(int)Part.RailBed], points, normal, side, BedMeters * .5f / cell, RailBedLift, height, cell);
@@ -193,7 +196,7 @@ namespace Bushfire.Render
                 float length = Mathf.Clamp(roadHalf + .3f, 3.5f, 7f);
                 int bands = Mathf.RoundToInt(length / .6f);
                 for (int k = 0; k < bands; k++)
-                    parts[k % 2 == 0 ? (int)Part.RailRed : (int)Part.White].Box(pivot + up * ((k + .5f) * length / bands), new Vector3(.16f, length / bands, .16f), tilt);
+                    parts[k % 2 == 0 ? (int)Part.RailRed : (int)Part.White].Box(pivot + up * ((k + .5f) * length / bands), new Vector3(.24f, length / bands, .24f), tilt);
                 parts[(int)Part.Pole].Box(pivot - up * .35f, new Vector3(.28f, .55f, .28f), tilt);   // 평형추
             }
 
@@ -211,7 +214,8 @@ namespace Bushfire.Render
                 {
                     Quaternion board = look * Quaternion.Euler(0f, 0f, roll);
                     parts[(int)Part.RailRed].Box(top, new Vector3(1.75f, .40f, .06f), board);
-                    parts[(int)Part.White].Box(top - face * (roll > 0f ? .045f : .055f), new Vector3(1.62f, .27f, .02f), board);
+                    foreach (float sideFace in new[] { -1f, 1f })   // 앞뒤 모두 흰 판(뒷면이 빨강 덩어리로 안 보이게)
+                        parts[(int)Part.White].Box(top + face * sideFace * (roll > 0f ? .045f : .055f), new Vector3(1.62f, .27f, .02f), board);
                 }
             }
         }

@@ -175,6 +175,14 @@ def rail_tracks(lines, size, roads):
             if o:
                 t = tangent(centred[number], i)
                 line[i] = (p[0] - t[1] * o, p[1] + t[0] * o)
+    # 평탄화 — 갈림 · 붙인 자리의 잔 꺾임(두 줄로 벌려 그리면 매듭처럼 꼬였다). 위치를 ±1.5칸 이동 평균(끝점은 그대로).
+    for number, line in enumerate(centred):
+        smooth = []
+        for i in range(len(line)):
+            r = min(6, i, len(line) - 1 - i)
+            window = line[i - r:i + r + 1]
+            smooth.append((sum(q[0] for q in window) / len(window), sum(q[1] for q in window) / len(window)))
+        centred[number] = smooth
     # 갈라지는 끝을 옮겨진 본선에 다시 붙인다(마지막 2칸은 부드럽게).
     for k, end, host in joins:
         line = centred[k]

@@ -62,7 +62,7 @@ namespace Bushfire.Render
         private const float DashOn = 3f, DashOff = 5f, LineWidth = .15f;
         private const float DeckThickness = 1.2f, RailHeight = 1.1f, PierEveryCells = 1.5f;
 
-        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Gravel, RailBed, RailSleeper, RailSteel, RailRed, Count }
+        private enum Part { Asphalt, White, Yellow, Sidewalk, Curb, Concrete, Railing, Pole, Driveway, Apron, Gravel, RailBed, RailSleeper, RailSteel, RailRed, RailFar, Count }
 
         private readonly Mesh[] meshes = new Mesh[(int)Part.Count];
         private readonly Material[] materials = new Material[(int)Part.Count];
@@ -173,7 +173,9 @@ namespace Bushfire.Render
             for (int i = 0; i < meshes.Length; i++)
             {
                 if (meshes[i] == null || meshes[i].vertexCount == 0) continue;
-                if (!railDetail && (Part)i is Part.RailSleeper or Part.RailSteel) continue;
+                // 철길 — 가까우면 침목 · 레일, 멀면 선로 둘을 덮는 어두운 띠 하나(멀리서 1px 선으로 흩어지지 않게).
+                if ((Part)i is Part.RailSleeper or Part.RailSteel && !railDetail) continue;
+                if ((Part)i == Part.RailFar && railDetail) continue;
                 var parameters = new RenderParams(materials[i])
                 {
                     layer = layer,
@@ -328,7 +330,7 @@ namespace Bushfire.Render
             BuildProps(grid, city, surface, cell, junction);
 
             string[] names = { "Asphalt", "White", "Yellow", "Sidewalk", "Curb", "Concrete", "Railing", "Pole", "Driveway", "Apron",
-                               "Rail Gravel", "Rail Bed", "Rail Sleeper", "Rail Steel", "Rail Red" };
+                               "Rail Gravel", "Rail Bed", "Rail Sleeper", "Rail Steel", "Rail Red", "Rail Far" };
             Vertices = 0;
             for (int i = 0; i < parts.Length; i++)
             {
@@ -348,6 +350,7 @@ namespace Bushfire.Render
             materials[(int)Part.RailSleeper] = Lit("Rail Sleeper", palette.CityRailSleeperColor);
             materials[(int)Part.RailSteel] = Lit("Rail Steel", palette.CityRailSteelColor);
             materials[(int)Part.RailRed] = Lit("Rail Red", palette.CityRailRedColor);
+            materials[(int)Part.RailFar] = Lit("Rail Far Band", palette.CityRailBedColor);
             // 주차장 진입로(v8) — 몸통은 주차장 판과 같은 색(판과 이음매가 안 보이게), 보도 띠를 건너는 자리는 보도 색 낮춘 경사.
             materials[(int)Part.Driveway] = Lit("Driveway", palette.CityGroundParkingColor);
             materials[(int)Part.Apron] = Lit("Driveway Apron", palette.CitySidewalkColor);
