@@ -390,14 +390,23 @@ namespace Bushfire.Render
         {
             EnsureGroundModels();
             if (kind == UpgradeKind.Scooper) EnsureScooperModel();
-            var parts = new List<(Mesh mesh, Material[] materials, Vector3 offset)>();
+            // local = 메시 → 그림 좌표 · albedo = 텍스처로 칠하는 모델(급수차)만. 나머지는 팔레트 단색.
+            var parts = new List<(Mesh mesh, Material[] materials, Matrix4x4 local, Texture albedo)>();
             void AddGround(GroundModel model)
             {
-                if (model?.mesh != null) parts.Add((model.mesh, model.materials, Vector3.zero));
+                if (model?.mesh != null) parts.Add((model.mesh, model.materials, Matrix4x4.identity, null));
             }
             switch (kind)
             {
                 case UpgradeKind.ExtraTruck: AddGround(truckModel); break;
+                case UpgradeKind.WaterTender:
+                {
+                    // 급수차(2026-12-23) — Meshy 모델 그대로 · 텍스처로 칠한다(은색 물탱크가 소방차와 가른다).
+                    MeshyModel tender = UseMeshyModels ? MeshyLibrary.Get("water_tender") : null;
+                    if (tender != null) parts.Add((tender.Lod(0), new[] { tender.Material(0) }, tender.MeshToModel(0), tender.Material(0).GetTexture("_BaseMap")));
+                    else AddGround(truckModel);
+                    break;
+                }
                 case UpgradeKind.ExtraDozer: AddGround(dozerModel); break;
                 case UpgradeKind.ExtraCrew: AddGround(crewModel); break;
                 case UpgradeKind.LadderTruck:
@@ -407,18 +416,18 @@ namespace Bushfire.Render
                     LadderTruckParts ladderParts = LadderTruckParts.Get();
                     if (ladderParts != null && truckModel?.materials is { Length: >= 2 } slots)
                     {
-                        parts.Add((ladderParts.body, new[] { slots[0] }, Vector3.zero));
-                        parts.Add((ladderParts.ladder, new[] { slots[1] }, ladderParts.pivot));
+                        parts.Add((ladderParts.body, new[] { slots[0] }, Matrix4x4.identity, null));
+                        parts.Add((ladderParts.ladder, new[] { slots[1] }, Matrix4x4.Translate(ladderParts.pivot), null));
                     }
                     break;
                 }
                 case UpgradeKind.Scooper: AddGround(scooperModel); break;
                 case UpgradeKind.GarageStation:
-                    if (stationMeshAsset != null) parts.Add((stationMeshAsset, stationMaterials, Vector3.zero));
+                    if (stationMeshAsset != null) parts.Add((stationMeshAsset, stationMaterials, Matrix4x4.identity, null));
                     break;
                 case UpgradeKind.HelipadStation:
                 case UpgradeKind.RunwayStation:
-                    parts.Add((AirFacilityMesh(kind == UpgradeKind.RunwayStation), airFacilityMaterials, Vector3.zero));
+                    parts.Add((AirFacilityMesh(kind == UpgradeKind.RunwayStation), airFacilityMaterials, Matrix4x4.identity, null));
                     break;
                 default:
                     AircraftKind aircraft = kind switch
@@ -430,8 +439,8 @@ namespace Bushfire.Render
                     };
                     if (models.TryGetValue(aircraft, out Model model))
                     {
-                        if (model.body != null) parts.Add((model.body, new[] { bodyMaterial }, Vector3.zero));
-                        if (model.blades != null) parts.Add((model.blades, new[] { rotorMaterial }, model.rotorOffset));
+                        if (model.body != null) parts.Add((model.body, new[] { bodyMaterial }, Matrix4x4.identity, null));
+                        if (model.blades != null) parts.Add((model.blades, new[] { rotorMaterial }, Matrix4x4.Translate(model.rotorOffset), null));
                     }
                     break;
             }
@@ -444,13 +453,8 @@ namespace Bushfire.Render
             var surface = new RenderTexture(192, 144, 24, RenderTextureFormat.ARGB32)
                 { name = $"Equipment thumbnail {kind}", hideFlags = HideFlags.HideAndDontSave };
             surface.Create();
-            Bounds bounds = parts[0].mesh.bounds;
-            foreach (var part in parts)
-            {
-                Bounds local = part.mesh.bounds;
-                local.center += part.offset;
-                bounds.Encapsulate(local);
-            }
+            Bounds bounds = MeshyBatcher.WorldBounds(parts[0].mesh.bounds, parts[0].local);
+            foreach (var part in parts) bounds.Encapsulate(MeshyBatcher.WorldBounds(part.mesh.bounds, part.local));
 
             // 앞쪽 비스듬히 위에서 본 3/4 각도 — 모델은 앞이 +Z, 위가 +Y다. 방위각은 앞(+Z)에서 오른쪽(+X)으로, 고도는 수평에서 위로.
             float azimuth = EquipmentPreviewAzimuthDegrees * Mathf.Deg2Rad, elevation = EquipmentPreviewElevationDegrees * Mathf.Deg2Rad;
@@ -495,12 +499,23 @@ namespace Bushfire.Render
                 foreach (var part in parts)
                 {
                     // 조명 하나(위쪽 · 약간 앞오른쪽) — 평면 음영. 셰이더 없이 삼각형을 밝기 단계별 서브메시로 나눠 단계마다 색을 곱한다.
-                    Mesh shaded = BuildShadedPreviewMesh(part.mesh, out float[] bandShade);
+                    if (part.albedo != null && !part.mesh.isReadable)
+                    {
+                        // 읽을 수 없는 텍스처 모델은 음영 없이 원래 메시를 그대로(텍스처에 명암이 있다).
+                        var flat = new MaterialPropertyBlock();
+                        flat.SetColor("_BaseColor", Color.white);
+                        flat.SetTexture("_BaseMap", part.albedo);
+                        for (int slot = 0; slot < part.mesh.subMeshCount; slot++)
+                            commands.DrawMesh(part.mesh, part.local, thumbnailMaterial, slot, 0, flat);
+                        continue;
+                    }
+                    Mesh shaded = BuildShadedPreviewMesh(part.mesh, part.local, out float[] bandShade);
                     shadedMeshes.Add(shaded);
                     int slots = part.mesh.subMeshCount;
                     for (int slot = 0; slot < slots; slot++)
                     {
-                        Color baseColor = part.materials[Mathf.Min(slot, part.materials.Length - 1)].GetColor("_BaseColor");
+                        Color baseColor = part.albedo != null ? Color.white
+                            : part.materials[Mathf.Min(slot, part.materials.Length - 1)].GetColor("_BaseColor");
                         for (int band = 0; band < EquipmentPreviewBands; band++)
                         {
                             int sub = slot * EquipmentPreviewBands + band;
@@ -508,7 +523,8 @@ namespace Bushfire.Render
                             float level = bandShade[band];
                             var properties = new MaterialPropertyBlock();
                             properties.SetColor("_BaseColor", new Color(baseColor.r * level, baseColor.g * level, baseColor.b * level, baseColor.a));
-                            commands.DrawMesh(shaded, Matrix4x4.Translate(part.offset), thumbnailMaterial, sub, 0, properties);
+                            if (part.albedo != null) properties.SetTexture("_BaseMap", part.albedo);
+                            commands.DrawMesh(shaded, Matrix4x4.identity, thumbnailMaterial, sub, 0, properties);
                         }
                     }
                 }
@@ -537,7 +553,7 @@ namespace Bushfire.Render
         /// 삼각형을 면 법선과 조명의 각도로 <see cref="EquipmentPreviewBands"/>단계 서브메시로 나눈 임시 메시. 서브메시 번호 = 원래 번호 × 단계 수 + 단계.
         /// 읽을 수 없는 메시(Read/Write 꺼짐)면 전부 가장 밝은 단계에 둔다 — 그림이 평평해질 뿐 안 그려지지는 않는다.
         /// </summary>
-        private static Mesh BuildShadedPreviewMesh(Mesh source, out float[] bandShade)
+        private static Mesh BuildShadedPreviewMesh(Mesh source, Matrix4x4 local, out float[] bandShade)
         {
             const float ambient = .45f;
             bandShade = new float[EquipmentPreviewBands];
@@ -552,7 +568,11 @@ namespace Bushfire.Render
                 return mesh;
             }
             Vector3[] vertices = source.vertices, normals = source.normals;
+            for (int i = 0; i < vertices.Length; i++) vertices[i] = local.MultiplyPoint3x4(vertices[i]);
+            for (int i = 0; i < normals.Length; i++) normals[i] = local.MultiplyVector(normals[i]).normalized;
+            mesh.indexFormat = source.indexFormat;
             mesh.vertices = vertices;
+            if (source.uv.Length == vertices.Length) mesh.uv = source.uv;
             for (int slot = 0; slot < slots; slot++)
             {
                 int[] triangles = source.GetTriangles(slot);
@@ -593,13 +613,34 @@ namespace Bushfire.Render
         /// <summary>이번 프레임에 그린 소방차의 바닥 자리(지형 좌표 · m) · 방향 · 차체 반 크기(폭 · 길이, m).</summary>
         private readonly Dictionary<FireTruck, (Vector3 local, float heading, Vector2 half)> truckFootprints = new();
 
+        /// <summary>차체 상자(길이 · 폭 · 높이 4m × 표시 배율)의 화면 사각형. 이번 프레임에 안 그렸으면 거짓.</summary>
+        public bool TryTruckScreenRect(FireTruck truck, Camera camera, Transform terrain, out Rect rect)
+        {
+            rect = default;
+            if (camera == null || !truckFootprints.TryGetValue(truck, out var f)) return false;
+            Quaternion turn = Quaternion.Euler(0f, f.heading, 0f);
+            float height = 4f * DisplayScale;
+            Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 p = f.local + turn * new Vector3((i & 1) == 0 ? -f.half.x : f.half.x, (i & 2) == 0 ? 0f : height,
+                                                         (i & 4) == 0 ? -f.half.y : f.half.y);
+                Vector3 screen = camera.WorldToScreenPoint(terrain != null ? terrain.TransformPoint(p) : p);
+                if (screen.z <= 0f) return false;
+                min = Vector2.Min(min, screen);
+                max = Vector2.Max(max, screen);
+            }
+            rect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            return true;
+        }
+
         /// <summary>호스 지름(m) · 차에서 나오는 높이(m) · 마디 수.</summary>
         public const float HoseDiameterMeters = .4f, HoseOutletMeters = .8f;   // 지름 0.4m(2026-12-22 · 임시)
 
         private const int HoseSegments = 16;
 
-        /// <summary>검사용 — 이번 프레임에 그린 호스의 점(격자 칸 좌표 x · z와 높이 m) 목록. 대주는 일반 소방차 · 사다리차 짝마다 하나.</summary>
-        public readonly List<(FireTruck from, LadderTruck to, Vector3[] cells)> LastHoses = new();
+        /// <summary>검사용 — 이번 프레임에 그린 호스의 점(격자 칸 좌표 x · z와 높이 m) 목록. 대주는 차 · 받는 차 짝마다 하나.</summary>
+        public readonly List<(FireTruck from, FireTruck to, Vector3[] cells)> LastHoses = new();
 
         /// <summary>검사용 — 이번 프레임에 그린 소화전 호스(차 · 소화전 칸 · 점 목록).</summary>
         public readonly List<(FireTruck truck, Vector2Int hydrant, Vector3[] cells)> LastHydrantHoses = new();
@@ -638,6 +679,12 @@ namespace Bushfire.Render
                     Vector3 a = EdgeToward(pair.Value, to.local), b = EdgeToward(to, pair.Value.local);
                     LastHoses.Add((pair.Key, pair.Key.SupplyingTo, DrawHose(a, b, camera, terrain, cellSize, surfaceHeight)));
                 }
+                // 급수차 → 쏘는 소방차(2026-12-23).
+                if (pair.Key is WaterTender tanker)
+                    foreach (FireTruck served in tanker.ServedTrucks)
+                        if (truckFootprints.TryGetValue(served, out var mate))
+                            LastHoses.Add((pair.Key, served, DrawHose(EdgeToward(pair.Value, mate.local), EdgeToward(mate, pair.Value.local),
+                                camera, terrain, cellSize, surfaceHeight)));
                 if (pair.Key.HydrantPoint is not { } point || City == null) continue;
                 // 소화전 호스(2026-12-23) — 소화전 모델 자리에서 차체 가장자리까지.
                 Vector2 at = CityStreets.HydrantPosition(City, point.Cell, cellSize, out _);
@@ -1376,7 +1423,7 @@ namespace Bushfire.Render
                 visual.lastDrawnCell = drawn;
                 if (unit is FireTruck hoseTruck)
                 {
-                    MeshyModel hoseBody = UseMeshyModels ? MeshyLibrary.Get(hoseTruck is LadderTruck ? "ladder_truck" : "fire_engine") : null;
+                    MeshyModel hoseBody = UseMeshyModels ? MeshyLibrary.Get(TruckModelId(hoseTruck)) : null;
                     Vector2 half = hoseBody != null ? new Vector2(hoseBody.sizeMeters.x, hoseBody.sizeMeters.z) * .5f * model.scale
                         : new Vector2(1.25f, hoseTruck.BodyLengthCells(config) * cellSize * .5f) * model.scale;
                     truckFootprints[hoseTruck] = (new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize), visual.heading, half);
@@ -1397,7 +1444,7 @@ namespace Bushfire.Render
                 }
 
                 // Meshy 모델(도시 다시 짓기 B1 · 2026-12-14) — 소방차 · 불도저. 모델 바닥이 0이라 띄우지 않는다.
-                string meshyId = unit is FireTruck ? "fire_engine" : unit is Bulldozer ? "bulldozer" : null;
+                string meshyId = unit is FireTruck body ? TruckModelId(body) : unit is Bulldozer ? "bulldozer" : null;
                 if (meshyId != null)
                 {
                     Vector3 ground = terrain != null ? terrain.TransformPoint(new Vector3(drawn.x * cellSize, groundY, drawn.y * cellSize))
@@ -2217,6 +2264,10 @@ namespace Bushfire.Render
             bodyCenter = center;
             return true;
         }
+
+        /// <summary>소방차 종류별 Meshy 모델 — 급수차 모델이 없으면 소방차 모델.</summary>
+        private static string TruckModelId(FireTruck truck) => truck is LadderTruck ? "ladder_truck"
+            : truck is WaterTender && MeshyLibrary.Get("water_tender") != null ? "water_tender" : "fire_engine";
 
         // ── 사다리차(2026-12-20) ─────────────────────────────────────────
         private readonly Dictionary<LadderTruck, (float yaw, float elevation, float extra)> ladderAims = new();

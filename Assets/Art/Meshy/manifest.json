@@ -345,5 +345,17 @@
   "meshy_preview_task": "01a2739c-9012-7759-875c-ace2aadb0925",
   "meshy_refine_task": "01a2739d-4660-723c-843a-c69782b27554",
   "prompt": "Tall Australian eucalyptus gum tree with pale smooth bark, sparse grey-green foliage in open clumps, about twenty metres tall."
+ },
+ {
+  "id": "water_tender",
+  "real_size": "길이 10m",
+  "doorSide": "none",
+  "doorOffset": 0.0,
+  "doorNote": "건물 아님",
+  "tris_game": 64660,
+  "tris_original": 2586484,
+  "meshy_preview_task": "01a29ef3-6697-7125-bc9a-36e2d27eb785",
+  "meshy_refine_task": "01a29ef4-1683-706d-9961-e39f96c26e08",
+  "prompt": "Red fire department water tender tanker truck, two-door cab, large horizontal oval silver steel water tank covering the whole rear chassis, white stripe along the side, three axles, small rear pump panel with hose connections, emergency light bar on the cab roof."
  }
 ]

@@ -432,7 +432,7 @@ namespace Bushfire
             if (sel.Count == 0) return list;
             if (UiAll(sel, u => !u.Lost && u is FireTruck or CrewSquad or Bulldozer or Aircraft { UsesLine: false }))
                 list.Add(new UiCommand("지점 명령", "우클릭", () => SetHudOrder(HudOrder.Point), hudOrder == HudOrder.Point));
-            if (UiAll(sel, u => u is FireTruck))
+            if (UiAll(sel, u => u is FireTruck) && !UiAll(sel, u => u is WaterTender))   // 급수차는 안 쏜다
                 list.Add(new UiCommand("예방 살수", "T", ToggleSprayAim, sprayAimMode));
             if (UiAll(sel, u => u is FireTruck))
                 list.Add(new UiCommand("급수", "가까운 소화전", RefillHudSelection));

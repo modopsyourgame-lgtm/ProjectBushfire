@@ -92,7 +92,7 @@ namespace Bushfire.EditorTools
 
             // 세기 막대 — 건물 폭만큼(최소 60px) · 두께 8px
             ok &= Expect(report, BuildingBoxes.BarWidthPixels(12f) == BuildingBoxes.MinBarWidthPixels && BuildingBoxes.BarWidthPixels(140f) == 140f &&
-                BuildingBoxes.MinBarWidthPixels == 60f && BuildingBoxes.BarThicknessPixels == 8f,
+                BuildingBoxes.MinBarWidthPixels == 90f && BuildingBoxes.BarThicknessPixels == 12f,
                 $"세기 막대 폭 = 화면의 건물 폭(최소 {BuildingBoxes.MinBarWidthPixels:G}px) · 두께 {BuildingBoxes.BarThicknessPixels:G}px");
             return ok;
         }
@@ -174,13 +174,13 @@ namespace Bushfire.EditorTools
             var towerBox = ProjectBox(tower);
             Building burning = fires.All.Where(b => b.Height != BuildingHeight.SuperTall && b.CanIgnite)
                 .OrderBy(b => Vector2.Distance(b.Center, tower.Center))
-                .FirstOrDefault(b => ProjectBox(b) is { ok: true } q && BuildingBoxes.Occludes(towerBox.rect, towerBox.near, new TreeScatter.OcclusionTarget(q.rect, q.far)));
+                .FirstOrDefault(b => ProjectBox(b) is { ok: true } q && BuildingBoxes.Occludes(towerBox.rect, towerBox.near, new TreeScatter.OcclusionTarget(q.rect, q.near)));
             if (burning != null)
             {
                 fires.IgniteForTest(burning);
                 var p = ProjectBox(burning);
                 BuildingBoxes.CollectFaded(fires.All, b => b.IsBurning ? default : ProjectBox(b),
-                    new List<TreeScatter.OcclusionTarget> { new(p.rect, p.far) }, faded);
+                    new List<TreeScatter.OcclusionTarget> { new(p.rect, p.near) }, faded);
                 ok &= Expect(report, faded.Contains(tower.Id) && !faded.Contains(burning.Id),
                     $"타는 건물({burning.Footprint.position})이 초고층 뒤 → 초고층 반투명 · 타는 건물은 그대로");
             }

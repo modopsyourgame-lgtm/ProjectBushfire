@@ -149,8 +149,16 @@ MonoBehaviour:
     unlockYear: 1
   - kind: 15
     displayName: "사다리차"
-    description: "사다리를 펴서 고층 건물 불에 물을 쏜다. 고층 불에서는 일반 소방차 3대 몫의 소방력을 낸다. 멈춘 뒤 사다리를 펴는 데 10초, 다른 곳으로 가려면 접는 데 6초가 걸린다. 1대 이상 있으면 고층 건물에도 불이 난다. (가격 · 수치 임시)"
+    description: "사다리를 펴서 고층 건물 불에 물을 쏜다. 고층 불에서는 일반 소방차 5대 몫의 소방력을 낸다. 멈춘 뒤 사다리를 펴는 데 10초, 다른 곳으로 가려면 접는 데 6초가 걸린다. 1대 이상 있으면 고층 건물에도 불이 난다. (가격 · 수치 임시)"
     basePrice: 12000
+    priceGrowth: 8.10639286
+    maxLevel: 3
+    effectPerLevel: 1
+    unlockYear: 1
+  - kind: 16
+    displayName: "급수차"
+    description: "물 12,000L를 싣고 다니며 물만 대준다(불에는 안 쏜다). 멈춰 선 급수차 30m 안에서 쏘는 차 3대까지 호스를 잇는다 — 사다리차가 먼저. 도로로만 다닌다. (가격 · 수치 임시)"
+    basePrice: 9000
     priceGrowth: 8.10639286
     maxLevel: 3
     effectPerLevel: 1

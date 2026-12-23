@@ -200,6 +200,7 @@ namespace Bushfire
                 DrawUiBottom();
                 DrawEquipmentShop();
             }
+            if (!shopOpen && !ReceiptWindowOpen) DrawSupplyCursor();
             if (!shopOpen && Time.unscaledTime < toastUntil && !string.IsNullOrEmpty(toastText))
             {
                 Rect toast = HudShellNoticeRect;
@@ -317,7 +318,7 @@ namespace Bushfire
             if (InWinter)
                 tactics.Add(new HudTactic("계획 소각 · P", BeginPrescribedBurnOrder));
             if (HasPointCommand()) tactics.Add(new HudTactic("지점 명령 · 우클릭", () => SetHudOrder(HudOrder.Point)));
-            if (unitManager.HasTruckSelected)
+            if (unitManager.HasSprayTruckSelected)   // 급수차는 안 쏜다
                 tactics.Add(new HudTactic("예방 살수 · T", ToggleSprayAim));
             if (unitManager.HasTruckSelected || HasSelectedStationAircraft())
                 tactics.Add(new HudTactic("귀소 · 기지 우클릭", ReturnHudSelection));
@@ -490,7 +491,7 @@ namespace Bushfire
             if (leftDragging && mouse.leftButton.wasReleasedThisFrame)
             {
                 if (hudOrder == HudOrder.Point)
-                    ReportUnitOrder(OrderGroundPoint(ToCell(point), useRoads: true));
+                    ReportUnitOrder(TryOrderSupply(screen, out string supplied) ? supplied : OrderGroundPoint(ToCell(point), useRoads: true));
                 else if (Vector2.Distance(leftDragScreenStart, screen) >= dragThresholdPixels)
                     ReportUnitOrder(OrderFieldLine(hudOrder, leftDragStart, point));
                 hudOrder = HudOrder.None;
@@ -512,6 +513,7 @@ namespace Bushfire
         private static string UnitTypeName(Unit unit) => unit switch
         {
             LadderTruck => "사다리차",
+            WaterTender => "급수차",
             FireTruck => "소방차",
             Bulldozer => "불도저",
             CrewSquad => "대원",
@@ -585,6 +587,7 @@ namespace Bushfire
             station ??= truck.StorageStation;
             if (truck.Lost || truck.IsStored || truck.IsTraining || station == null || truck.StorageStation != station) return false;
             truck.ForgetReturnFire();
+            truck.ReleaseSupplyOrder();
             truck.OrderReturnToStation(grid, config);
             return true;
         }

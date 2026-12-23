@@ -329,6 +329,9 @@ namespace Bushfire.Game
         /// <summary>보유 사다리차 대수(2026-12-20). 1대 이상이면 초고층 불이 난다.</summary>
         public int LadderTruckCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.LadderTruck));
 
+        /// <summary>보유 급수차 대수(2026-12-23). 기본 0대.</summary>
+        public int WaterTenderCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.WaterTender));
+
         public int LightHeliCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.LightHeli));
 
         public int MediumHeliCount => Mathf.RoundToInt(TotalEffect(UpgradeKind.MediumHeli));
@@ -366,6 +369,8 @@ namespace Bushfire.Game
             UpgradeKind.ExtraTruck => $"소방차 {TruckCountFor(config)}대",
             UpgradeKind.ExtraCrew => $"대원 분대 {CrewSquadCount}개",
             UpgradeKind.ExtraDozer => $"불도저 {DozerCount}대",
+            UpgradeKind.LadderTruck => $"사다리차 {LadderTruckCount}대",
+            UpgradeKind.WaterTender => $"급수차 {WaterTenderCount}대",
             UpgradeKind.LightHeli => $"경헬기 {LightHeliCount}기",
             UpgradeKind.MediumHeli => $"중형 헬기 {MediumHeliCount}기",
             UpgradeKind.Seat => $"SEAT {SeatCount}기",

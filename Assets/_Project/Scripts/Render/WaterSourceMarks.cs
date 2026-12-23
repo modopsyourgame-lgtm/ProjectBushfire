@@ -13,9 +13,14 @@ namespace Bushfire.Render
         public readonly bool Hydrant;
         public readonly bool Scoop;
         public readonly bool Shortage;
+        /// <summary>소화전에 댄(가는 중 포함) 차 수 · 3대가 다 찼는지(2026-12-23). 소화전이 아니면 0 · 거짓.</summary>
+        public readonly int Users;
+        public readonly bool Full;
 
-        public WaterSourceMark(Vector2Int cell, bool nearest, bool hydrant, bool scoop, bool shortage = false)
+        public WaterSourceMark(Vector2Int cell, bool nearest, bool hydrant, bool scoop, bool shortage = false, int users = 0, bool full = false)
         {
+            Users = users;
+            Full = full;
             Cell = cell;
             Nearest = nearest;
             Hydrant = hydrant;
@@ -66,7 +71,9 @@ namespace Bushfire.Render
                     float closest = ClosestSq(point.Center, truckCarriers);
                     if (closest > radiusSq) continue;
                     if (closest < nearestSq) { nearestSq = closest; nearestIndex = output.Count; }
-                    output.Add(new WaterSourceMark(point.Cell, false, point.IsHydrant, false));
+                    int users = point.IsHydrant ? units.HydrantUsers(point) : 0;
+                    output.Add(new WaterSourceMark(point.Cell, false, point.IsHydrant, false, users: users,
+                        full: config != null && users >= config.HydrantTruckLimit));
                 }
 
             if (grid != null)
@@ -93,7 +100,7 @@ namespace Bushfire.Render
             if (nearestIndex >= 0)
             {
                 WaterSourceMark m = output[nearestIndex];
-                output[nearestIndex] = new WaterSourceMark(m.Cell, true, m.Hydrant, m.Scoop);
+                output[nearestIndex] = new WaterSourceMark(m.Cell, true, m.Hydrant, m.Scoop, users: m.Users, full: m.Full);
             }
 
             // 물 부족 — 그 차에서 가장 가까운 물 공급원 하나(거리 제한 없음).
@@ -112,8 +119,11 @@ namespace Bushfire.Render
                 }
                 if (best == null) continue;
                 int existing = output.FindIndex(m => m.Cell == best.Cell && !m.Scoop);
-                if (existing >= 0) output[existing] = new WaterSourceMark(best.Cell, true, best.IsHydrant, false, true);
-                else output.Add(new WaterSourceMark(best.Cell, true, best.IsHydrant, false, true));
+                int count = best.IsHydrant ? units.HydrantUsers(best) : 0;
+                var shortageMark = new WaterSourceMark(best.Cell, true, best.IsHydrant, false, true, count,
+                    config != null && count >= config.HydrantTruckLimit);
+                if (existing >= 0) output[existing] = shortageMark;
+                else output.Add(shortageMark);
             }
         }
 

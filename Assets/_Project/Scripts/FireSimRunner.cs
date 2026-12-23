@@ -3022,6 +3022,9 @@ namespace Bushfire
             if (checkedStationUnits.Count != 0)
                 unitManager.SelectCheckedUnits(checkedStationUnits);
 
+            // 사다리차를 찍었으면 뒤의 기지 · 건물 · 땅보다 먼저 — 물 대주기(2026-12-23).
+            if (TryOrderSupply(screen, out string supplied)) return supplied;
+
             if ((unitManager.HasTruckSelected || HasSelectedStationAircraft()) &&
                 TryGetStationMapHit(screen, gui, includeCandidates: false, out FireStation station))
             {

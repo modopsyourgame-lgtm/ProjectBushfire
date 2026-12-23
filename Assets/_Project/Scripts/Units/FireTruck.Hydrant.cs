@@ -7,7 +7,7 @@ namespace Bushfire.Units
     /// <summary>
     /// 소화전 급수(2026-12-23 · 사람 결정 · 브랜치 claude/hydrant · 일반 소방차 + 사다리차 · 도시 지도).
     ///   · 자동 연결 — 정차한(움직임 0 · 기지 아님) 차의 30m 안에 비어 있는 소화전이 있으면 호스를 대고, 쏘거나 대주는 중에도 초당 600L씩 찬다(설정 hydrantRefillPerSecond).
-    ///     움직이면 끊긴다. 소화전 하나에 차 한 대 · 불타는 칸의 소화전은 못 쓴다.
+    ///     움직이면 끊긴다. 소화전 하나에 3대까지(가는 중 포함 · 2026-12-23 claude/supply-click) · 불타는 칸의 소화전은 못 쓴다.
     ///   · 물이 0이 되면 — 비어 있는 가장 가까운 소화전이 자기 기지보다 도로로 가까우면 그리로 가서 가득 채우고 맡던 불로, 아니면 지금처럼 기지로.
     ///   · 연결은 저장하지 않는다(불러온 뒤 다시 고른다).
     /// </summary>
@@ -33,14 +33,44 @@ namespace Bushfire.Units
         /// <summary>이 차가 잡고 있는 소화전(호스를 댔거나 급수하러 가는 중) — 다른 차는 못 쓴다.</summary>
         internal WaterPoint HydrantClaim => HydrantPoint ?? (RefillMode && refillPoint is { IsHydrant: true } ? refillPoint : null);
 
-        /// <summary>그 소화전이 이 차에게 비어 있나(불타지 않고 다른 차가 안 잡음).</summary>
+        private readonly int hydrantLimit;
+
+        /// <summary>그 소화전에 이 차 자리가 있나(불타지 않고 다른 차가 3대보다 적게 잡음).</summary>
         internal bool HydrantFree(FireGrid grid, WaterPoint point)
         {
             if (point is not { IsHydrant: true } || UnitManager.IsOnFire(grid, point.Cell)) return false;
+            int others = 0;
             if (Peers != null)
                 foreach (FireTruck q in Peers)
-                    if (q != this && !q.Lost && !q.IsTraining && q.HydrantClaim == point) return false;
-            return true;
+                    if (q != this && !q.Lost && !q.IsTraining && q.HydrantClaim == point) others++;
+            return others < hydrantLimit;
+        }
+
+        /// <summary>이 차의 소화전 호스(이어졌거나 그리로 가는 중이면 설 자리 → 소화전). 다른 차가 그 위에 안 선다.</summary>
+        internal bool TryHydrantHose(out Vector2 from, out Vector2 to)
+        {
+            if (HydrantPoint != null) { from = Position; to = HydrantPoint.Center; return true; }
+            if (RefillMode && refillPoint is { IsHydrant: true } && hydrantStandFor == refillPoint) { from = hydrantStand; to = refillPoint.Center; return true; }
+            from = to = default;
+            return false;
+        }
+
+        private List<WaterPoint> HydrantsNear(FireGrid grid, Vector2 at, float radius)
+        {
+            var list = new List<WaterPoint>();
+            if (!grid.CityControls) return list;
+            foreach (WaterPoint p in waterPoints)
+                if (p.IsHydrant && Vector2.Distance(at, p.Center) <= radius) list.Add(p);
+            return list;
+        }
+
+        /// <summary>at에 서면 자리가 남은 소화전에 호스를 댈 수 있나.</summary>
+        private bool ReachesHydrant(Vector2 at, List<WaterPoint> near, FireGrid grid, SimConfig config)
+        {
+            float range = config.HydrantConnectCells;
+            foreach (WaterPoint p in near)
+                if (Vector2.Distance(at, p.Center) <= range && HydrantFree(grid, p) && HydrantHoseClear(at, p, grid, config)) return true;
+            return false;
         }
 
         /// <summary>from에 가장 가까운 비어 있는 소화전(없으면 null).</summary>
@@ -141,6 +171,7 @@ namespace Bushfire.Units
             if (best == null) return false;
             supportBuilding = null;
             SupplyLadder = null;
+            TenderSource = null;
             hasSupplyStand = false;
             workedBuilding = null;
             workedFire = false;
@@ -181,8 +212,12 @@ namespace Bushfire.Units
                     foreach (FireTruck q in Peers)
                         if (q != this && !q.Lost && !q.IsStored && !q.IsTraining) taken.Add(q.ParkTarget);
                 var cands = ParkSpotPlanner.Candidates(grid, config, null, refillPoint.Center, 0f, range * .9f);
+                // 소화전 바로 위에는 안 선다 — 첫 차가 호스 끝을 몸으로 덮으면 2 · 3번째 차가 호스를 못 댄다(2026-12-23 검사에서 찾음).
+                float clear = BodyLengthCells(config) * .5f + SimConfig.CityTruckWidthCells * .5f;
                 for (int i = cands.Count - 1; i >= 0; i--)
-                    if (!cands[i].InRange || !HydrantHoseClear(cands[i].Point, refillPoint, grid, config)) cands.RemoveAt(i);
+                    if (!cands[i].InRange || Vector2.Distance(cands[i].Point, refillPoint.Center) < clear ||
+                        !HydrantHoseClear(cands[i].Point, refillPoint, grid, config) ||
+                        StandsOnHose(cands[i].Point, ParkSpotPlanner.RoadAxis(grid, cands[i].Cell), config)) cands.RemoveAt(i);
                 if (ParkSpotPlanner.TryPick(cands, taken, Position, ParkSpacingCells(config), false, out ParkSpotPlanner.Candidate spot))
                 {
                     hydrantStand = spot.Point;

@@ -168,6 +168,7 @@ namespace Bushfire.EditorTools
             UpgradeKind.Scooper,
             UpgradeKind.FirebreakSpeed,
             UpgradeKind.LadderTruck,   // 2026-12-20 — 벤치(숲 지도)에는 건물 불이 없어 사다리차가 할 일이 없다. 벤치 편성 · 셀 SHA가 전과 같게
+            UpgradeKind.WaterTender,   // 2026-12-23 — 급수차는 도시 지도에서만 일한다
         };
 
         /// <summary>

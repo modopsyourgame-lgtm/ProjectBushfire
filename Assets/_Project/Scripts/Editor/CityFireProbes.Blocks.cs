@@ -385,7 +385,7 @@ namespace Bushfire.EditorTools
             foreach ((string id, _) in MeshyModelImport.ReadManifest())
             {
                 MeshyModel model = MeshyLibrary.Get(id);
-                if (model == null || !model.impostor) continue;
+                if (model == null || !model.impostor || model.category != MeshyCategory.Building) continue;   // 급수차 임포스터는 건물이 아니다
                 buildings++;
                 Material material = model.Material(1);
                 Texture2D atlas = material.GetTexture("_BaseMap") as Texture2D;

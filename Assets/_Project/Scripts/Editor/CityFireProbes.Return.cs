@@ -115,7 +115,7 @@ namespace Bushfire.EditorTools
                         s.Buildings.IgniteForTest(tower, 7);
                         if (!DeployLadderOn(s, ladder, tower, dt)) { ok &= Expect(report, false, $"시드 {seed} ⑬-4 사다리차를 못 폈다"); continue; }
                         s.Units.SelectOnly(a);
-                        s.Units.CommandAt(s.Grid, tower.Footprint.position, useRoads: true);
+                        s.Units.CommandAt(s.Grid, RoadNear(s, tower), useRoads: true);   // 땅을 찍어 보낸다 — 자동 대주기
                         for (int i = 0; i < 9000 && ladder.Supplier != a; i++) { s.Buildings.SetIntensityForTest(tower, 30f); if (ladder.Supplier == null) ladder.RefillForTest(); s.Advance(dt); }
                         if (ladder.Supplier != a) { ok &= Expect(report, false, $"시드 {seed} ⑬-4 대주기 준비 실패({a.StatusText})"); continue; }
                         a.SetStateForTest(10f, a.Activity);

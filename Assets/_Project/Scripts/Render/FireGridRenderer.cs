@@ -319,6 +319,13 @@ namespace Bushfire.Render
         /// <summary>HUD가 색을 참조할 수 있게 팔레트를 노출한다.</summary>
         public FirePalette Palette => palette;
 
+        /// <summary>그린 소방차 차체의 화면 사각형(픽셀 · 아래가 0) — 사다리차를 눌러 고르는 데 쓴다.</summary>
+        internal bool TryTruckScreenRect(Bushfire.Units.FireTruck truck, out Rect rect)
+        {
+            rect = default;
+            return ViewCamera != null && unitModels.TryTruckScreenRect(truck, ViewCamera, transform, out rect);
+        }
+
         internal bool TryBodyWorldCenter(Unit unit, out Vector3 world)
         {
             if (!unitModels.TryBodyWorldCenter(unit, out world)) return false;
@@ -1872,8 +1879,9 @@ namespace Bushfire.Render
                     {
                         overlayLines.Width(
                             simConfig.OverlayLineWidthPixels * RangeRingWidthFraction);
+                        // 급수차는 안 쏘므로 호스가 닿는 거리(2026-12-23).
                         overlayLines.AddRing(palette.RangeRingColor, unit.Position,
-                                             grid.SprayRangeCells(simConfig));
+                                             unit is WaterTender ? simConfig.TenderHoseCells : grid.SprayRangeCells(simConfig));
                         overlayLines.WidthDefault();
                     }
                 }

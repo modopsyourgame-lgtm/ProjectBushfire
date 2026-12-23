@@ -26,6 +26,7 @@ namespace Bushfire.EditorTools
             bool ok = true;
             float dt = config.TickInterval;
             var quiet = QuietCityConfig(config);
+            TurnHydrantsOff(quiet);   // 낸 물을 재려면 대주는 차가 소화전에서 다시 안 차야 한다
             try
             {
                 foreach (int seed in new[] { 101, 202, 303 })
@@ -40,7 +41,7 @@ namespace Bushfire.EditorTools
                     if (tower == null) { ok &= Expect(report, false, $"시드 {seed} 본부 둘레에 고층이 없다"); continue; }
                     fires.IgniteForTest(tower, Mathf.Min(7, tower.Floors(config)));
                     units.SelectInBox(u => u is FireTruck t && t is not LadderTruck);
-                    units.CommandAt(grid, tower.Footprint.position, useRoads: true);
+                    units.CommandAt(grid, RoadNear(s, tower), useRoads: true);   // 땅을 찍어 보낸다 — 건물을 찍으면 직접 분사만(2026-12-23)
                     float[] levels = { 700f, 1500f, 2000f, 1000f, 1800f };
                     void Hold()
                     {
@@ -95,17 +96,17 @@ namespace Bushfire.EditorTools
                     // 세 대가 나눠 내는 물 — 가득 채운 뒤 200틱 동안 준 양.
                     foreach (FireTruck p in pumpers) p.RefillForTest();
                     var before = suppliers.Select(q => q.Water).ToList();
-                    int power5 = 0, ticks = 200;
-                    for (int i = 0; i < ticks; i++) { Hold(); s.Advance(dt); if (Mathf.Approximately(tower.FirePower, 5f)) power5++; }
+                    int power5 = 0, ticks = 40;   // 사다리차 1,000L/초 — 4,000L(세 대 + 자기 탱크 안)
+                    for (int i = 0; i < ticks; i++) { Hold(); s.Advance(dt); if (Mathf.Approximately(tower.FirePower, config.HighRiseLadderPower + 2f)) power5++; }
                     var gave = suppliers.Select((q, i) => before[i] - q.Water).ToList();
                     bool shared = gave.Count == 3 && gave.Min() > 0f && gave.Max() - gave.Min() < 2f;
                     ok &= Expect(report, bySprayingWater,
                         $"시드 {seed} ① 직접 쏘던 {spraying}대 중 물 많은 3대가 대주기 — {string.Join(" · ", chosen.Select(c => $"{c.Name}({levels[pumpers.IndexOf(c)]:F0}L)"))}");
                     ok &= Expect(report, suppliers.Count == 3 && directSpraying == 2 && power5 == ticks && far <= config.LadderSupplyRangeCells + 1e-3f,
-                        $"시드 {seed} ② 이어진 차 {suppliers.Count} · 직접 분사 {directSpraying} · 소방력 5(=사다리차 3 + 직접 2) {power5}/{ticks}틱 · 가장 먼 대주는 차 {far * 20f:F1}m");
+                        $"시드 {seed} ② 이어진 차 {suppliers.Count} · 직접 분사 {directSpraying} · 소방력 {config.HighRiseLadderPower + 2f:0}(=사다리차 {config.HighRiseLadderPower:0} + 직접 2) {power5}/{ticks}틱 · 가장 먼 대주는 차 {far * 20f:F1}m");
                     ok &= Expect(report, pierced.Count == 0 && overlaps == 0,
                         $"시드 {seed} ② 호스가 뚫는 것 {pierced.Count}{(pierced.Count > 0 ? "(" + string.Join(" ", pierced.Take(5)) + ")" : "")} · 겹친 차 쌍 {overlaps}");
-                    ok &= Expect(report, shared, $"시드 {seed} ② 200틱에 세 대가 낸 물 {string.Join(" · ", gave.Select(g => $"{g:F1}L"))}(똑같이)");
+                    ok &= Expect(report, shared, $"시드 {seed} ② {ticks}틱에 세 대가 낸 물 {string.Join(" · ", gave.Select(g => $"{g:F1}L"))}(똑같이)");
 
                     // ③ 하나를 비운다.
                     FireTruck drained = suppliers.FirstOrDefault();

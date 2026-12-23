@@ -99,6 +99,9 @@ namespace Bushfire.Sim
         [SerializeField] private float hydrantConnectMeters = 30f;
         [Tooltip("소화전 급수 속도(L / 시뮬 1초). 기지 · 급수 지점은 그대로. 임시값(2026-12-23 사람 결정 · 처음 150 → 600).")]
         [SerializeField] private float hydrantRefillPerSecond = 600f;
+        [Tooltip("소화전 하나에 동시에 호스를 댈 수 있는 차 수(가는 중 포함 · 2026-12-23 사람 결정 3). 임시.")]
+        [SerializeField] private int hydrantTruckLimit = 3;
+        public int HydrantTruckLimit => Mathf.Max(1, hydrantTruckLimit);
         [Tooltip("끈 건물 한 채의 점수.")]
         [SerializeField] private float buildingExtinguishPoints = 255f;
         [Tooltip("무너진 건물 한 채의 감점.")]
@@ -148,6 +151,16 @@ namespace Bushfire.Sim
         [SerializeField] private float ladderStowSeconds = 6f;
         [Tooltip("사다리차 몸 길이(m) — 겹침 · 정차 간격(정차 여유 cityTruckParkGapMeters는 같다). 모델 길이 11m. 임시.")]
         [SerializeField] private float ladderTruckLengthMeters = 11f;
+
+        // 급수차(2026-12-23 · claude/supply-click) — 불에 안 쏘고 물만 대준다. 전부 임시값.
+        [SerializeField] private float waterTenderCapacity = 12000f;
+        [SerializeField] private float waterTenderLengthMeters = 10f;
+        [Tooltip("멈춘 급수차에서 이 거리(차 중심 · m) 안에서 쏘는 차에 호스를 잇는다.")]
+        [SerializeField] private float tenderHoseMeters = 30f;
+        [Tooltip("급수차 한 대가 한 번에 잇는 차 수(사다리차 포함).")]
+        [SerializeField] private int tenderHoseCount = 3;
+        [Tooltip("급수차가 일반 소방차 한 대에 대주는 최대 속도(L/시뮬초).")]
+        [SerializeField] private float tenderLitresPerSecond = 600f;
         [Tooltip("사다리 끝이 불 자리에서 이만큼(m) 떨어져 멈춘다 — 나머지는 물줄기가 포물선으로 메운다(2026-12-23 사람 결정 약 8m). 임시.")]
         [SerializeField] private float ladderTipStandoffMeters = 8f;
         [Tooltip("설정의 테스트 모드에서 건물을 왼쪽 더블클릭해 낸 불의 세기(2026-12-23 사람 결정 30).")]
@@ -178,9 +191,12 @@ namespace Bushfire.Sim
         [Header("고층 화재 — 소방력 (사람 결정 2026-12-23 · 임시 · M5에서 재조정)")]
         [Tooltip("이 높이(m · 화면에 그려지는 건물 높이) 이상이면 고층 건물 — 불 세기가 「소방력」으로만 변한다. 주차 타워 제외. 임시.")]
         [SerializeField] private float highRiseMinMeters = 24f;
-        [Tooltip("고층 불에 쏘는 사다리차 1대의 소방력(일반 소방차 1대 = 1). 소방력이 이 값이면 줄어들기 시작한다. 임시.")]
-        [SerializeField] private float highRiseLadderPower = 3f;
-        [Tooltip("소방력이 highRiseLadderPower일 때 고층 불 세기가 게임 1분에 줄어드는 양(옛 규칙에서 사다리차 1대가 끄던 속도 = 살수 6 × 고층 0.5 − 자람 2). 더 크면 소방력에 비례. 임시.")]
+        [Tooltip("고층 불에 쏘는 사다리차 1대의 소방력(일반 소방차 1대 = 1 · 2026-12-23 사람 결정 5). 3 이상이면 줄어든다. 물이 모자라면 받은 물 비율만큼. 임시.")]
+        [SerializeField] private float highRiseLadderPower = 5f;
+        [Tooltip("사다리차가 건물에 뿌리는 물(L/초)은 일반 소방차의 이 배수(2026-12-23 사람 결정 5). 낮은 건물 불을 내리는 양도 같은 배수. 임시.")]
+        [SerializeField] private float ladderSprayMultiplier = 5f;
+        public float LadderSprayMultiplier => Mathf.Max(1f, ladderSprayMultiplier);
+        [Tooltip("소방력이 3(줄어드는 기준)일 때 고층 불 세기가 게임 1분에 줄어드는 양(옛 규칙에서 사다리차 1대가 끄던 속도 = 살수 6 × 고층 0.5 − 자람 2). 더 크면 소방력에 비례. 임시.")]
         [SerializeField] private float highRiseDecayPerGameMinute = 1f;
 
         [Header("도시 생성기 v2 (임시값 · 2026-12-14)")]
@@ -570,6 +586,12 @@ namespace Bushfire.Sim
         public float LadderDeploySeconds => Mathf.Max(.1f, ladderDeploySeconds);
         public float LadderStowSeconds => Mathf.Max(.1f, ladderStowSeconds);
         public float LadderTruckLengthCells => Mathf.Max(.05f, ladderTruckLengthMeters / 20f);
+        public float WaterTenderCapacity => Mathf.Max(1f, waterTenderCapacity);
+        public float WaterTenderLengthCells => Mathf.Max(.05f, waterTenderLengthMeters / 20f);
+        public float WaterTenderParkSpacingCells => Mathf.Max(CityTruckParkSpacingCells, (waterTenderLengthMeters + cityTruckParkGapMeters) / 20f);
+        public float TenderHoseCells => Mathf.Max(0f, tenderHoseMeters) / Mathf.Max(1f, CellSizeMeters);
+        public int TenderHoseCount => Mathf.Max(0, tenderHoseCount);
+        public float TenderLitresPerSecond => Mathf.Max(0f, tenderLitresPerSecond);
         /// <summary>사다리차가 낀 정차 간격(칸) = (사다리차 길이 + 여유) ÷ 20m.</summary>
         public float LadderTruckParkSpacingCells => Mathf.Max(CityTruckParkSpacingCells, (ladderTruckLengthMeters + cityTruckParkGapMeters) / 20f);
         public float LadderPreferWallCells => Mathf.Max(0f, ladderPreferWallMeters) / Mathf.Max(1f, CellSizeMeters);

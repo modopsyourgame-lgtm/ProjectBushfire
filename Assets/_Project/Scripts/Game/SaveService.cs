@@ -386,6 +386,8 @@ namespace Bushfire.Game
             // 필드 기본값 0을 불러오기가 1층으로 읽는다(BuildingFires.ImportState).
             if (snapshot.version < 11) snapshot.returnFires = new();   // 형식 11(2026-12-22 · 돌아갈 불) — 옛 저장에는 없다
             snapshot.returnFires ??= new();
+            if (snapshot.version < 13) snapshot.supplyOrders = new();   // 형식 13(2026-12-23 · 대주기 지정) — 옛 저장에는 없다
+            snapshot.supplyOrders ??= new();
             snapshot.version = GameSnapshot.CurrentVersion;
         }
     }

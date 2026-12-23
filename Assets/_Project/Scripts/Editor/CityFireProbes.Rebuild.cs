@@ -58,7 +58,7 @@ namespace Bushfire.EditorTools
                     report.AppendLine($"  ✘ {id}: 「{realSize}」{detail} · 바닥 y {lo.y:F2} · 가운데 ({(lo.x + hi.x) * .5f:F2}, {(lo.z + hi.z) * .5f:F2}) · 단계 {group}");
                 else report.AppendLine($"    {id,-24}{detail}");
             }
-            ok &= Expect(report, found == manifest.Count && manifest.Count == 30, $"manifest 30개 모두 프리팹이 있다({found}/{manifest.Count})");
+            ok &= Expect(report, found == manifest.Count && manifest.Count == 31, $"manifest 31개 모두 프리팹이 있다({found}/{manifest.Count})");
             ok &= Expect(report, sized == manifest.Count, $"그려지는 크기가 real_size와 ±10% 안({sized}/{manifest.Count})");
             ok &= Expect(report, grounded == manifest.Count, $"바닥이 y=0 · 가로 가운데가 원점({grounded}/{manifest.Count})");
             ok &= Expect(report, lodGroups == manifest.Count, $"단계 셋(LODGroup · 단계 1 · 2 메시)이 있다({lodGroups}/{manifest.Count})");
@@ -76,6 +76,10 @@ namespace Bushfire.EditorTools
             MeshyModel sedan = MeshyLibrary.Get("car_sedan"), tree = MeshyLibrary.Get("street_tree");
             ok &= Expect(report, sedan != null && Level(sedan, 500f) == 0 && tree != null && Level(tree, 500f) == 1 && Level(tree, 20f) == 0,
                 $"차는 500m에서도 원본({Level(sedan, 500f)}) · 나무는 500m 빌보드({Level(tree, 500f)}) · 20m 원본({Level(tree, 20f)})");
+
+            MeshyModel tender = MeshyLibrary.Get("water_tender");
+            ok &= Expect(report, tender != null && tender.impostor && Level(tender, 100f) == 0 && Level(tender, 5000f) == 1,
+                $"급수차는 가까이 원본 v2(0) · 아주 멀리 임포스터(1)");
 
             // ⑦ 인스턴싱 묶음 — 같은 모델 · 같은 단계는 1,023개씩 한 번. 집 단계 1 1,500채 + 단계 0 10채 + 다른 모델 3대.
             var batcher = new MeshyBatcher();
