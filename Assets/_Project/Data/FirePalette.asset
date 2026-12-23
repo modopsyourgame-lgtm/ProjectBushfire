@@ -164,7 +164,7 @@ MonoBehaviour:
   cityRailGravel: {r: 0.5, g: 0.46, b: 0.41, a: 1}
   cityRailBed: {r: 0.27, g: 0.23, b: 0.2, a: 1}
   cityRailSleeper: {r: 0.33, g: 0.22, b: 0.14, a: 1}
-  cityRailSteel: {r: 0.66, g: 0.67, b: 0.7, a: 1}
+  cityRailSteel: {r: 0.86, g: 0.88, b: 0.92, a: 1}
   cityRailRed: {r: 0.82, g: 0.1, b: 0.08, a: 1}
   cityStationRoof: {r: 0.3, g: 0.4, b: 0.48, a: 1}
   cityRailSlab: {r: 0.68, g: 0.68, b: 0.66, a: 1}

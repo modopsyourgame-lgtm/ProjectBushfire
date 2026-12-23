@@ -14,8 +14,13 @@ namespace Bushfire.Render
         private const float GravelLift = .09f, RailBedLift = .10f, RailFarLift = .105f, SleeperLift = .11f, RailTopLift = .26f;
         /// <summary>멀리서 그리는 어두운 띠 폭(m) — 선로 두 줄(간격 4.4 + 띠 2.7)을 덮는다.</summary>
         private const float FarBandMeters = 7f;
+        /// <summary>멀리서 그리는 밝은 두 줄(폭 · 지선의 간격) — 보통 확대(1픽셀 ≈ 0.9m)에서도 두 줄로 읽히고, 길 위까지 이어진다.</summary>
+        private const float FarLineLift = .45f, FarLineRoadLift = .1f;   // 카메라가 1km 위라 낮게 두면 띠와 깜빡인다
+        private const float FarLineWidthMeters = 1.15f, FarBranchLineSpacingMeters = 3.2f, FarBranchBandMeters = 4.8f;
         private const float BedMeters = 2.7f, SleeperLengthMeters = 2.5f, SleeperWidthMeters = .28f, SleeperThickMeters = .08f, SleeperEveryMeters = .65f;
         private const float GaugeMeters = 1.5f, RailWidthMeters = .14f, RailSampleMeters = 1.5f;
+        /// <summary>건널목(2026-12-23 다시) — 길에 묻힌 레일 · 안쪽 홈 폭, 콘크리트 판이 레일 바깥으로 나가는 폭, 이음 줄 간격 · 폭. 늘 그린다(보통 확대에서도 두 줄).</summary>
+        private const float RoadRailWidthMeters = .32f, GrooveWidthMeters = .18f, SlabBeyondRailMeters = .5f, SeamEveryMeters = 1.2f, SeamWidthMeters = .07f;
         /// <summary>선로 끝이 다른 선로에서 이보다 멀면 차막이를 둔다(칸).</summary>
         private const float RailJoinCells = .15f;
 
@@ -48,14 +53,17 @@ namespace Bushfire.Render
                 Vector2[] normal = Normals(points);
                 bool single = k < city.RailTrackCounts.Count && city.RailTrackCounts[k] == 1;
                 Strip(parts[(int)Part.Gravel], points, normal, 0f, single ? branchHalf : mainHalf, GravelLift, height, cell);
-                Strip(parts[(int)Part.RailFar], points, normal, 0f, (single ? BedMeters + .8f : FarBandMeters) * .5f / cell, RailFarLift, height, cell);
+                Strip(parts[(int)Part.RailFar], points, normal, 0f, (single ? FarBranchBandMeters : FarBandMeters) * .5f / cell, RailFarLift, height, cell);
+                float farHalf = (single ? FarBranchLineSpacingMeters * .5f : config.CityRailTrackSpacingMeters * .5f) / cell;
+                foreach (float line in new[] { -farHalf, farHalf })
+                    FarLine(parts[(int)Part.RailFarLine], points, normal, line, height, cell);
                 float[] sides = single ? new[] { 0f } : new[] { -track, track };
                 foreach (float side in sides)
                 {
                     Strip(parts[(int)Part.RailBed], points, normal, side, BedMeters * .5f / cell, RailBedLift, height, cell);
                     foreach (float rail in new[] { -GaugeMeters * .5f / cell, GaugeMeters * .5f / cell })
-                        // 건널목 — 레일은 길 높이로 묻히고(윗면만 살짝), 침목은 길 · 보도 위에 안 깐다.
                         RailBar(parts[(int)Part.RailSteel], points, normal, side + rail, height, cell);
+                    CrossingSlab(parts, points, normal, side, height, cell);
                     Sleepers(parts[(int)Part.RailSleeper], points, side, height, cell);
                 }
                 // 선로가 끝나는 곳은 지도 끝과 화물역뿐 — 화물역 끝에만 낮은 차막이.
@@ -206,6 +214,25 @@ namespace Bushfire.Render
             if (RoadSurfaceAt(Vector2.Lerp(a, b, .5f)) == 0)
                 parts[(int)Part.White].Quad(W(a, MarkLift + .004f), W(a + along, MarkLift + .004f), W(b + along, MarkLift + .004f), W(b, MarkLift + .004f), Vector3.up);
 
+            // 바닥의 흰 X — 정지선 앞(건널목에서 먼 쪽) 오는 차로.
+            float crossAt = stopAt - toward * 5.5f;
+            if (crossAt >= 0f && crossAt <= total)
+            {
+                right = Right(crossAt, out Vector2 centre, out coming);
+                Vector2 lane = centre + right * (roadHalf * .5f / cell);
+                if (RoadSurfaceAt(lane) == 0)
+                {
+                    float wide = Mathf.Min(roadHalf - .8f, 3.2f) * .5f / cell, tall = 2.2f / cell, bar = .22f / cell;
+                    foreach (float tilt in new[] { -1f, 1f })
+                    {
+                        Vector2 from = lane - right * wide - coming * (tall * tilt), to = lane + right * wide + coming * (tall * tilt);
+                        Vector2 sideways = new Vector2(-(to - from).y, (to - from).x).normalized * bar;
+                        parts[(int)Part.White].Quad(W(from - sideways, MarkLift + .006f), W(from + sideways, MarkLift + .006f),
+                                                    W(to + sideways, MarkLift + .006f), W(to - sideways, MarkLift + .006f), Vector3.up);
+                    }
+                }
+            }
+
             // 차단봉 — 연석 바깥 기둥 + 길 위로 살짝 기운 올라간 봉(빨강 · 흰 번갈아).
             right = Right(gateAt, out Vector2 gate, out coming);
             Vector2 post = gate + right * ((roadHalf + .7f) / cell);
@@ -310,7 +337,66 @@ namespace Bushfire.Render
             }
         }
 
-        /// <summary>레일 하나 — 윗면과 양옆면(높이 RailTopLift).</summary>
+        /// <summary>멀리서 보는 레일 한 줄 — 자갈 · 어두운 띠 위와 길 · 보도 위를 끊지 않고 잇는다.</summary>
+        private void FarLine(Builder into, List<Vector2> points, Vector2[] normal, float offset, System.Func<Vector2, float> height, float cell)
+        {
+            Vector3 P(Vector2 p, float lift) => new(p.x * cell, height(p) + lift, p.y * cell);
+            float half = FarLineWidthMeters * .5f / cell;
+            for (int i = 0; i + 1 < points.Count; i++)
+            {
+                Vector2 a = points[i] + normal[i] * offset, b = points[i + 1] + normal[i + 1] * offset;
+                int surface = RoadSurfaceAt((a + b) * .5f);
+                float lift = surface < 0 ? FarLineLift : (surface == 0 ? AsphaltLift : CurbHeight) + FarLineRoadLift;
+                into.Quad(P(a - normal[i] * half, lift), P(b - normal[i + 1] * half, lift), P(b + normal[i + 1] * half, lift), P(a + normal[i] * half, lift), Vector3.up);
+            }
+        }
+
+        /// <summary>
+        /// 건널목 — 길 · 보도 위를 지나는 토막은 아스팔트 대신 콘크리트 판(레일 사이 + 양옆 0.5m · 이음 줄)을 깔고, 밝은 쇠 레일을 길 높이로 묻는다
+        /// (레일 안쪽에 어두운 홈). 침목 · 자갈은 길 위에 없다.
+        /// </summary>
+        private void CrossingSlab(Builder[] parts, List<Vector2> points, Vector2[] normal, float offset, System.Func<Vector2, float> height, float cell)
+        {
+            Vector3 P(Vector2 p, float lift) => new(p.x * cell, height(p) + lift, p.y * cell);
+            float gauge = GaugeMeters * .5f / cell, slabHalf = gauge + (RoadRailWidthMeters * .5f + SlabBeyondRailMeters) / cell;
+            float walked = 0f, nextSeam = SeamEveryMeters * .5f;
+            for (int i = 0; i + 1 < points.Count; i++)
+            {
+                float length = (points[i + 1] - points[i]).magnitude * cell;
+                int n = Mathf.Max(1, Mathf.CeilToInt(length / .5f));
+                for (int k = 0; k < n; k++)
+                {
+                    float t0 = k / (float)n, t1 = (k + 1) / (float)n;
+                    Vector2 c0 = Vector2.Lerp(points[i], points[i + 1], t0), c1 = Vector2.Lerp(points[i], points[i + 1], t1);
+                    Vector2 n0 = Vector2.Lerp(normal[i], normal[i + 1], t0).normalized, n1 = Vector2.Lerp(normal[i], normal[i + 1], t1).normalized;
+                    Vector2 a = c0 + n0 * offset, b = c1 + n1 * offset;
+                    int surface = RoadSurfaceAt((a + b) * .5f);
+                    float segment = (t1 - t0) * length;
+                    walked += segment;
+                    if (surface < 0) continue;
+                    float ground = surface == 0 ? AsphaltLift : CurbHeight;
+                    void Band(Builder into, float from, float to, float lift) =>
+                        into.Quad(P(a + n0 * from, lift), P(b + n1 * from, lift), P(b + n1 * to, lift), P(a + n0 * to, lift), Vector3.up);
+                    Band(parts[(int)Part.RailSlab], -slabHalf, slabHalf, ground + .008f);
+                    float railHalf = RoadRailWidthMeters * .5f / cell, groove = GrooveWidthMeters / cell;
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        float at = side * gauge;
+                        Band(parts[(int)Part.RailRoadSteel], at - railHalf, at + railHalf, ground + .022f);
+                        Band(parts[(int)Part.RailGroove], at - side * (railHalf + groove), at - side * railHalf, ground + .012f);
+                    }
+                    if (walked >= nextSeam)
+                    {
+                        nextSeam += SeamEveryMeters;
+                        Vector2 along = (b - a).normalized * (SeamWidthMeters * .5f / cell);
+                        parts[(int)Part.RailGroove].Quad(P(b - along + n1 * -slabHalf, ground + .011f), P(b + along + n1 * -slabHalf, ground + .011f),
+                                                         P(b + along + n1 * slabHalf, ground + .011f), P(b - along + n1 * slabHalf, ground + .011f), Vector3.up);
+                    }
+                }
+            }
+        }
+
+        /// <summary>레일 하나 — 윗면과 양옆면(높이 RailTopLift). 길 위 토막은 <see cref="CrossingSlab"/>이 깐다.</summary>
         private void RailBar(Builder into, List<Vector2> points, Vector2[] normal, float offset, System.Func<Vector2, float> height, float cell)
         {
             Vector3 P(Vector2 p, float lift) => new(p.x * cell, height(p) + lift, p.y * cell);
@@ -319,14 +405,7 @@ namespace Bushfire.Render
             {
                 Vector2 a = points[i] + normal[i] * offset, b = points[i + 1] + normal[i + 1] * offset;
                 Vector2 al = a - normal[i] * half, ar = a + normal[i] * half, bl = b - normal[i + 1] * half, br = b + normal[i + 1] * half;
-                int surface = RoadSurfaceAt((a + b) * .5f);
-                if (surface >= 0)
-                {
-                    // 길 위 — 묻힌 레일: 바닥 높이 살짝 위의 윗면만.
-                    float flush = (surface == 0 ? AsphaltLift : CurbHeight) + .012f;
-                    into.Quad(P(al, flush), P(bl, flush), P(br, flush), P(ar, flush), Vector3.up);
-                    continue;
-                }
+                if (RoadSurfaceAt((a + b) * .5f) >= 0) continue;
                 into.Quad(P(al, RailTopLift), P(bl, RailTopLift), P(br, RailTopLift), P(ar, RailTopLift), Vector3.up);
                 var side = new Vector3(normal[i].x, 0f, normal[i].y);
                 into.Quad(P(al, SleeperLift), P(bl, SleeperLift), P(bl, RailTopLift), P(al, RailTopLift), -side);
