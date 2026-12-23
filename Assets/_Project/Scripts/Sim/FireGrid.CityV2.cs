@@ -794,6 +794,16 @@ namespace Bushfire.Sim
                         if (Frontage(i, out Vector2Int facing)) frontSet.Add((i / w + facing.y) * w + i % w + facing.x);
                 var fronts = new List<int>(frontSet);
                 fronts.Sort();
+                // v9(2026-12-23) — 도시가 늘 같아서 후보 8곳을 설정에 적어 둔다(탐색하면 24초). 자리가 아니거나 50칸을 넘으면 아래 탐색.
+                if (version >= 9 && config.CityV9GarageEntrances.Count == config.CityV2GarageCount)
+                {
+                    var listed = new List<Vector2Int>(config.CityV9GarageEntrances);
+                    if (listed.TrueForAll(candidates.Contains) && MaxCover(listed, fronts) <= config.CityV2GarageMaxRoadCells)
+                    {
+                        Reserve(listed);
+                        return;
+                    }
+                }
                 var chosen = new List<Vector2Int>();
                 for (int k = 0; k < config.CityV2GarageCount; k++)
                 {
@@ -862,11 +872,7 @@ namespace Bushfire.Sim
                         chosen[bestJ] = bestC;
                         current = bestMax;
                     }
-                foreach (Vector2Int entrance in chosen)
-                {
-                    garageEntrances.Add(entrance);
-                    foreach (Vector2Int c in new RectInt(entrance.x - 1, entrance.y + 1, 3, 2).allPositionsWithin) reserved[c.y * w + c.x] = true;
-                }
+                Reserve(chosen);
             }
 
             /// <summary>방금 MaxCover가 채운 거리에서 기준을 넘는 건물 앞 칸의 초과량 합(0이면 모두 기준 안).</summary>
@@ -876,6 +882,15 @@ namespace Bushfire.Sim
                 foreach (int f in fronts)
                     if (coverBuffer[f] != int.MaxValue && coverBuffer[f] > limit) sum += coverBuffer[f] - limit;
                 return sum;
+            }
+
+            private void Reserve(List<Vector2Int> picked)
+            {
+                foreach (Vector2Int entrance in picked)
+                {
+                    garageEntrances.Add(entrance);
+                    foreach (Vector2Int c in new RectInt(entrance.x - 1, entrance.y + 1, 3, 2).allPositionsWithin) reserved[c.y * w + c.x] = true;
+                }
             }
 
             /// <summary>두 차고 자리(입구 북쪽 3×2)가 겹치나 — skip번째는 빼고 본다.</summary>

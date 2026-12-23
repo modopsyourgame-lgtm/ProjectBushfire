@@ -1,15 +1,14 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Bushfire.Sim;
 using UnityEngine;
 
 namespace Bushfire.Units
 {
     /// <summary>
-    /// 소화전 급수(2026-12-23 · 사람 결정 · 브랜치 claude/hydrant · 일반 소방차 + 사다리차 · 도시 지도).
-    ///   · 자동 연결 — 정차한(움직임 0 · 기지 아님) 차의 30m 안에 비어 있는 소화전이 있으면 호스를 대고, 쏘거나 대주는 중에도 초당 600L씩 찬다(설정 hydrantRefillPerSecond).
-    ///     움직이면 끊긴다. 소화전 하나에 3대까지(가는 중 포함 · 2026-12-23 claude/supply-click) · 불타는 칸의 소화전은 못 쓴다.
-    ///   · 물이 0이 되면 — 비어 있는 가장 가까운 소화전이 자기 기지보다 도로로 가까우면 그리로 가서 가득 채우고 맡던 불로, 아니면 지금처럼 기지로.
-    ///   · 연결은 저장하지 않는다(불러온 뒤 다시 고른다).
+    /// 소화전 급수(2026-12-23 · 도시 지도) — 호스를 대면 쏘거나 대주는 중에도 초당 600L씩 찬다(설정 hydrantRefillPerSecond).
+    /// 2026-12-23(claude/railway · 사람 결정) — <b>호스는 직접 잇는다.</b> 플레이어가 소화전이나 「급수」로 잇거나, 소화전을 우클릭해 가서 채운 차만 잇는다(<see cref="ManualHydrant"/>).
+    /// 급수차만 지금처럼 정차하면 30m 안의 빈 소화전에 저절로 붙는다. 움직이면 끊긴다. 소화전 하나에 3대까지 · 불타는 칸은 못 쓴다. 직접 이은 연결은 저장한다.
+    /// 물이 0이 된 차는 소화전을 찾아가지 않고 자기 기지로 돌아간다.
     /// </summary>
     public partial class FireTruck
     {
@@ -19,8 +18,10 @@ namespace Bushfire.Units
         /// <summary>호스를 대고 물이 차는 중인가.</summary>
         public bool IsHydrantFilling => HydrantPoint != null && Water < WaterCapacity - .5f;
 
-        /// <summary>계기 — 물이 0이 되어 소화전으로 간 횟수 · 소화전에서 받은 물(L).</summary>
-        public int HydrantTrips { get; private set; }
+        /// <summary>플레이어가 직접 이은 소화전(없으면 null). 움직이거나 다시 누르면 끊긴다.</summary>
+        public WaterPoint ManualHydrant { get; private set; }
+
+        /// <summary>계기 — 소화전에서 받은 물(L).</summary>
         public float HydrantLitres { get; private set; }
 
         private WaterPoint hydrantStandFor;
@@ -28,10 +29,10 @@ namespace Bushfire.Units
         private Vector2Int hydrantStandCell;
         private float hydrantStuckSeconds;
 
-        private bool RefillMode => mode is Mode.PlayerRefill or Mode.AutoRefill or Mode.HydrantRefill;
+        private bool RefillMode => mode is Mode.PlayerRefill or Mode.AutoRefill;
 
         /// <summary>이 차가 잡고 있는 소화전(호스를 댔거나 급수하러 가는 중) — 다른 차는 못 쓴다.</summary>
-        internal WaterPoint HydrantClaim => HydrantPoint ?? (RefillMode && refillPoint is { IsHydrant: true } ? refillPoint : null);
+        internal WaterPoint HydrantClaim => ManualHydrant ?? HydrantPoint ?? (RefillMode && refillPoint is { IsHydrant: true } ? refillPoint : null);
 
         private readonly int hydrantLimit;
 
@@ -89,47 +90,66 @@ namespace Bushfire.Units
             return best;
         }
 
-        /// <summary>자동으로 소화전에 연결하려 하나 — 사다리차는 대주는 차에게서 물을 받는 동안 소화전을 양보한다(자기 탱크는 안 쓰인다).</summary>
-        protected virtual bool WantsHydrant => true;
-
-        /// <summary>틱 끝 — 연결을 확인 · 새로 연결하고, 연결돼 있으면 물을 채운다(물은 여기서만 찬다).</summary>
+        /// <summary>틱 끝 — 연결을 확인하고, 연결돼 있으면 물을 채운다(물은 여기서만 찬다). 자동 연결은 급수차만.</summary>
         private void UpdateHydrant(float dt, FireGrid grid, SimConfig config)
         {
-            if (!grid.CityControls || !WantsHydrant) { HydrantPoint = null; return; }
+            if (!grid.CityControls) { HydrantPoint = ManualHydrant = null; return; }
             float range = config.HydrantConnectCells;
             bool stopped = Velocity.sqrMagnitude <= 1e-8f;
-            bool atBase = StorageStation != null && CurrentCell == StorageStation.EntranceCell;
-            if (HydrantPoint != null && (!stopped || atBase || Vector2.Distance(Position, HydrantPoint.Center) > range + 1e-3f ||
-                                         UnitManager.IsOnFire(grid, HydrantPoint.Cell) || (RefillMode && refillPoint is { IsHydrant: true } && HydrantPoint != refillPoint)))
-                HydrantPoint = null;
-            if (HydrantPoint == null && stopped && !atBase && Water < WaterCapacity - .5f)
-            {
-                if (RefillMode && refillPoint is { IsHydrant: true } goal)
-                {
-                    if (Vector2.Distance(Position, goal.Center) <= range && HydrantFree(grid, goal) && HydrantHoseClear(Position, goal, grid, config)) HydrantPoint = goal;
-                }
-                else
-                {
-                    float best = float.MaxValue;
-                    foreach (WaterPoint p in waterPoints)
-                    {
-                        if (!p.IsHydrant) continue;
-                        float d = Vector2.Distance(Position, p.Center);
-                        if (d > range || d >= best || !HydrantFree(grid, p) || !HydrantHoseClear(Position, p, grid, config)) continue;
-                        HydrantPoint = p;
-                        best = d;
-                    }
-                }
-            }
+            if (ManualHydrant != null && (!stopped || Vector2.Distance(Position, ManualHydrant.Center) > range + 1e-3f || UnitManager.IsOnFire(grid, ManualHydrant.Cell)))
+                ManualHydrant = HydrantPoint = null;
+            if (ManualHydrant != null) HydrantPoint = ManualHydrant;
+            else UpdateAutoHydrant(grid, config, stopped);
             if (HydrantPoint != null && Water < WaterCapacity)
             {
                 float add = Mathf.Min(WaterCapacity - Water, config.HydrantRefillPerSecond * dt);
                 Water += add;
                 HydrantLitres += add;
             }
-            // 가득 차고 쓰지도 않으면 푼다(다음 차가 쓰게) — 쏘거나 대주는 중에는 잡아 둔다(쓰는 양이 채우는 속도보다 느려 틱마다 가득 찬다).
-            if (HydrantPoint != null && stopped && Water >= WaterCapacity - .5f && !WaterFlowThisTick && !IsSupplyingWater) HydrantPoint = null;
+            // 자동으로 붙은 호스는 가득 차고 쓰지도 않으면 푼다(다음 차가 쓰게).
+            if (ManualHydrant == null && HydrantPoint != null && stopped && Water >= WaterCapacity - .5f && !WaterFlowThisTick && !IsSupplyingWater) HydrantPoint = null;
         }
+
+        /// <summary>급수차의 자동 소화전 연결 — 직접 끊은 소화전에는 다시 움직일 때까지 안 붙는다.</summary>
+        private void UpdateAutoHydrant(FireGrid grid, SimConfig config, bool stopped)
+        {
+            if (this is not WaterTender) { HydrantPoint = null; return; }
+            float range = config.HydrantConnectCells;
+            bool atBase = StorageStation != null && CurrentCell == StorageStation.EntranceCell;
+            if (HydrantPoint != null && (!stopped || atBase || HoseBlocked.Contains(HydrantPoint) || Vector2.Distance(Position, HydrantPoint.Center) > range + 1e-3f ||
+                                         UnitManager.IsOnFire(grid, HydrantPoint.Cell)))
+                HydrantPoint = null;
+            if (HydrantPoint != null || !stopped || atBase || RefillMode || Water >= WaterCapacity - .5f) return;
+            float best = float.MaxValue;
+            foreach (WaterPoint p in waterPoints)
+            {
+                if (!p.IsHydrant || HoseBlocked.Contains(p)) continue;
+                float d = Vector2.Distance(Position, p.Center);
+                if (d > range || d >= best || !HydrantFree(grid, p) || !HydrantHoseClear(Position, p, grid, config)) continue;
+                HydrantPoint = p;
+                best = d;
+            }
+        }
+
+        /// <summary>직접 잇는다(자리 · 거리 검사는 부른 쪽). 급수하러 가던 중이었으면 여기서 그친다.</summary>
+        internal void ConnectHydrant(WaterPoint point)
+        {
+            if (RefillMode) { mode = Mode.Auto; refillPoint = null; path.Clear(); returningFromRefill = false; }
+            HoseBlocked.Remove(point);
+            ManualHydrant = HydrantPoint = point;
+        }
+
+        /// <summary>직접 끊는다. 급수차는 다시 움직이거나 다시 이을 때까지 이 소화전에 저절로 안 붙는다.</summary>
+        internal void DisconnectHydrant(WaterPoint point)
+        {
+            if (this is WaterTender) HoseBlocked.Add(point);
+            if (RefillMode && refillPoint == point) { mode = Mode.Auto; refillPoint = null; path.Clear(); }
+            if (ManualHydrant == point) ManualHydrant = null;
+            if (HydrantPoint == point) HydrantPoint = null;
+        }
+
+        /// <summary>불러오기 — 저장 전에 직접 이었던 소화전을 되살린다.</summary>
+        internal void RestoreHydrant(WaterPoint point) => ManualHydrant = HydrantPoint = point;
 
         /// <summary>at에 선 차에서 소화전까지 호스가 건물 · 다른 차 몸을 안 뚫나.</summary>
         private bool HydrantHoseClear(Vector2 at, WaterPoint point, FireGrid grid, SimConfig config)
@@ -145,60 +165,6 @@ namespace Bushfire.Units
                 if (SegmentDistance(at, point.Center, where - q.Heading * half, where + q.Heading * half) < margin) return false;
             }
             return true;
-        }
-
-        /// <summary>
-        /// 물이 0 — 비어 있는 소화전 중 도로로 가장 가까운 곳이 기지보다 가까우면 그리로 간다(참). 아니면 거짓(지금처럼 기지로).
-        /// </summary>
-        private bool TryHydrantTrip(FireGrid grid, SimConfig config)
-        {
-            if (!grid.CityControls || config.HydrantConnectCells <= 0f) return false;
-            Vector2Int home = (homeGarage ?? StorageStation).EntranceCell;
-            float bestLength = RoadDistance(grid, config, home);
-            var candidates = new List<WaterPoint>();
-            foreach (WaterPoint p in waterPoints)
-                if (p.IsHydrant && Vector2.Distance(Position, p.Center) < bestLength && HydrantFree(grid, p)) candidates.Add(p);
-            candidates.Sort((a, b) => (a.Center - Position).sqrMagnitude.CompareTo((b.Center - Position).sqrMagnitude));
-            WaterPoint best = null;
-            for (int i = 0; i < candidates.Count && i < 12; i++)
-            {
-                if (Vector2.Distance(Position, candidates[i].Center) >= bestLength) break;   // 직선이 이미 더 멀다
-                float length = RoadDistance(grid, config, candidates[i].Cell);
-                if (length >= bestLength) continue;
-                best = candidates[i];
-                bestLength = length;
-            }
-            if (best == null) return false;
-            supportBuilding = null;
-            SupplyLadder = null;
-            TenderSource = null;
-            hasSupplyStand = false;
-            workedBuilding = null;
-            workedFire = false;
-            focusBuilding = null;
-            refillPoint = best;
-            hydrantStandFor = null;
-            mode = Mode.HydrantRefill;
-            Activity = TruckActivity.Refilling;
-            HydrantTrips++;
-            return true;
-        }
-
-        /// <summary>도로 경로 길이(칸). 길이 없으면 무한대.</summary>
-        private float RoadDistance(FireGrid grid, SimConfig config, Vector2Int cell)
-        {
-            if (cell == RouteStart) return Vector2.Distance(Position, CellCenter(cell));
-            var route = pathfinder.FindPath(grid, config, RouteStart, cell);
-            if (route == null || route.Count == 0) return float.PositiveInfinity;
-            float total = 0f;
-            Vector2 last = Position;
-            foreach (Vector2Int c in route)
-            {
-                Vector2 next = CellCenter(c);
-                total += Vector2.Distance(last, next);
-                last = next;
-            }
-            return total;
         }
 
         /// <summary>급수할 소화전 30m 안 연석 자리(호스가 안 뚫리는 곳)로 간다. 거기 섰으면 참.</summary>
@@ -243,29 +209,10 @@ namespace Bushfire.Units
             {
                 path.Clear();
                 // 길이 거기까지만 닿는다 — 30m 밖이면 이 소화전은 못 쓴다.
-                if (!near && Vector2.Distance(Position, refillPoint.Center) > range) { refillPoint = null; mode = Mode.Auto; workedFire = true; }
+                if (!near && Vector2.Distance(Position, refillPoint.Center) > range) { refillPoint = null; mode = Mode.Auto; }
                 return true;
             }
             return false;
-        }
-
-        /// <summary>물이 0이 되어 소화전으로 간 차 — 가득 차면 맡던 불로(없으면 지금 규칙대로: 150m 안 다른 불 · 아니면 기지).</summary>
-        private void TickHydrantRefill(float dt, FireGrid grid, SimConfig config)
-        {
-            if (refillPoint == null || UnitManager.IsOnFire(grid, refillPoint.Cell)) { refillPoint = null; mode = Mode.Auto; workedFire = true; return; }
-            Activity = TruckActivity.Refilling;
-            IdleReason = "소화전 급수 중";
-            if (Water >= WaterCapacity - .5f)
-            {
-                refillPoint = null;
-                mode = Mode.Auto;
-                workedFire = true;
-                if (returnBuildingId >= 0) TakeUpReturnFire(grid);
-                return;
-            }
-            if (!DriveToHydrant(dt, grid, config)) { Activity = TruckActivity.Refilling; return; }
-            path.Clear();
-            Activity = TruckActivity.Refilling;
         }
     }
 }

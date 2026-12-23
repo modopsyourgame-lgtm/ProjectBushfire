@@ -167,6 +167,7 @@ namespace Bushfire
                     {
                         if (house.IsBurning) fires.SetIntensityForTest(house, 30f);
                         if (second.BuildingSprayTicks > 0 && second.Water > 800f) second.SetStateForTest(600f, second.Activity);
+                        if (second.HydrantPoint == null && second.BuildingSprayTicks > 5) ConnectNearestHydrant(second);
                         yield return null;
                     }
                     timeScaleIndex = 0;

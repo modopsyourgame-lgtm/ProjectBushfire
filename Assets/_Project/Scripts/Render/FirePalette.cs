@@ -437,6 +437,22 @@ namespace Bushfire.Render
         [SerializeField] private Color cityBridge = new Color(0.63f, 0.62f, 0.59f);
         [Tooltip("다리 — 난간.")]
         [SerializeField] private Color cityRailing = new Color(0.52f, 0.54f, 0.56f);
+        [Tooltip("철길 — 자갈길(폭 10m).")]
+        [SerializeField] private Color cityRailGravel = new Color(0.50f, 0.46f, 0.41f);
+        [Tooltip("철길 — 선로 밑 어두운 띠(멀리서 선로로 보이게).")]
+        [SerializeField] private Color cityRailBed = new Color(0.27f, 0.23f, 0.20f);
+        [Tooltip("철길 — 침목.")]
+        [SerializeField] private Color cityRailSleeper = new Color(0.33f, 0.22f, 0.14f);
+        [Tooltip("철길 — 레일.")]
+        [SerializeField] private Color cityRailSteel = new Color(0.86f, 0.88f, 0.92f);
+        [Tooltip("철길 — 선로 끝 차막이 · 건널목 차단봉 빨강.")]
+        [SerializeField] private Color cityRailRed = new Color(0.82f, 0.10f, 0.08f);
+        [SerializeField] private Color cityStationRoof = new Color(0.30f, 0.40f, 0.48f);
+        [Header("호스 연결 테두리(2026-12-23)")]
+        [SerializeField] private Color hoseOk = new Color(0.35f, 0.88f, 0.38f);
+        [SerializeField] private Color hoseNo = new Color(0.62f, 0.62f, 0.66f);
+        [SerializeField] private Color hoseLinked = new Color(1.00f, 0.82f, 0.20f);
+        [SerializeField] private Color cityRailSlab = new Color(0.68f, 0.68f, 0.66f);
         [Tooltip("신호등 — 기둥 · 팔 · 머리.")]
         [SerializeField] private Color citySignalPole = new Color(0.22f, 0.23f, 0.24f);
         [Tooltip("신호등 — 빨강(켜짐).")]
@@ -597,6 +613,18 @@ namespace Bushfire.Render
         public Color CityCurbColor => cityCurb;
         public Color CityBridgeColor => cityBridge;
         public Color CityRailingColor => cityRailing;
+        public Color CityRailGravelColor => cityRailGravel;
+        public Color CityRailBedColor => cityRailBed;
+        public Color CityRailSleeperColor => cityRailSleeper;
+        public Color CityRailSteelColor => cityRailSteel;
+        public Color CityRailRedColor => cityRailRed;
+        /// <summary>화물역 하역장 지붕.</summary>
+        public Color CityStationRoofColor => cityStationRoof;
+        public Color HoseOkColor => hoseOk;
+        public Color HoseNoColor => hoseNo;
+        public Color HoseLinkedColor => hoseLinked;
+        /// <summary>건널목 — 레일 사이 · 옆 콘크리트 판.</summary>
+        public Color CityRailSlabColor => cityRailSlab;
         public Color CitySignalPoleColor => citySignalPole;
         public Color CitySignalRedColor => citySignalRed;
         public Color CitySignalYellowColor => citySignalYellow;

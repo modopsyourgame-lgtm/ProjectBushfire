@@ -20,6 +20,9 @@
 **2026-12-19(2차)부터 새 게임은 생성기 v7**(`Sim/FireGrid.CityV7.cs` · 상세 [OSM 도시 12절](docs/OSM_CITY.md)): 「길 있음」 = 그리는 건물마다 문에서 보도까지 곧은 보행로(`Sim/BuildingAccess.cs` · 검사 `Probe OSM Walkways` — 옛 「정면 앞 칸이 도로」 검사는 뒷집을 못 봐서 거짓 통과했다) · 채움은 길가 대지 한 겹 · 진입로는 곧은 구간 직각 · 교차로 15m 밖 · 보도 · 흰 선 끊기 · 차단봉 + P 표지판(`Sim/RampRules.cs` · `Probe OSM Parking Ramps` · 못 내면 풀밭) · 주차 타워(`Render/ParkingTowers.cs` · 안 탄다) · 돌출 건물 문 바닥 = 문 앞 바닥 높이(`Probe OSM Door Audit`). v6 저장은 v6 그대로.
 **2026-12-20부터 새 게임은 생성기 v8**(`Sim/FireGrid.CityV8.cs` · 상세 [OSM 도시 13절](docs/OSM_CITY.md)): 보도 = 차도 옆 3m 띠만(나머지 도로 칸 · 건물 칸 바닥은 풀 · 광장만 포장) · 주차장에 딸린 service 길은 도로로 안 만든다 · 주차장 판은 곧은 변(`ParkingLayout.BuildV8`) + 통로 끝에서 직각 진입로(모서리 3m · 도로 면이 깐다) · 모델 건물의 문은 기록표(`Sim/ModelDoors.cs` · 매니페스트 `doorSide` · `doorOffset`)에서 읽는다 — 「문 = 정면 가운데」로 가정하지 말 것 · 문 없는 모델 · 창 없는 면은 덧붙임 메시(`Render/ModelDecals.cs` · `Resources/Meshy/decals.json` · 고치면 `MeshyDecalBake` → `MeshyImpostorBake.RebakeDecalModels` 순서로 다시 굽는다) · 단독주택 보행로 40m. v7 저장은 v7 그대로. **화면에 보이는 것을 고칠 때는 숫자 검사와 캡처 눈 확인을 둘 다 한다**(`tools/osm_spot_shots.ps1` · 진입로 · 입구는 숫자만 통과하고 두 번 틀렸다).
 
+**2026-12-23부터 새 게임은 생성기 v9**(`Sim/FireGrid.CityV9.cs` · `FireGrid.CityV9.Route.cs` · `Sim/RailIndex.cs` · `Render/CityStreets.Rail.cs` · 상세 [OSM 도시 14절](docs/OSM_CITY.md)): 선로 = 도시 동쪽 바깥 본선(지도 끝~끝) + ③ 공업 지선 → 화물역(도심 선로 없음 · 자리는 `SimConfig.asset`) · 길과 만나면 건널목 · 자갈길 위에는 건물 · 주차장 · 나무 · 풀 없음. v8 저장은 v8 그대로.
+**2026-12-23부터 호스는 직접 잇는다**(`FireSimRunner.HoseConnect.cs` · `Units/UnitManager.Hose.cs` · [사다리차 13절](docs/LADDER_TRUCK.md)): 소화전 클릭 · 「급수」(V) — 자동 연결은 급수차만. 옛 자동 규칙을 전제한 검사를 새로 만들지 말 것.
+
 ## Meshy 모델 — 어디 있고 어떻게 가져오나 (2026-12-14 · 도시 다시 짓기 B1 · 2026-12-16 v2로 교체)
 
 - **원본** `D:\Unity\MeshyAssets\v2`(2026-12-16부터 — 다시 줄인 건물 · 장비 28개 8천~8만 면 · `manifest.json`의 `tris_game` · `README.md`). 나무 둘(`street_tree` · `eucalyptus_tree`)은 v2 대상이 아니라 `D:\Unity\MeshyAssets` 첫 판 그대로. **원본 보관용이다. 고치지 말고 복사해서 쓴다. Meshy v2 모델은 더 깎지 않고, 먼 거리는 임포스터(구운 판)로 그린다.**

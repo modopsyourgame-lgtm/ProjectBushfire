@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Bushfire.Sim
@@ -193,8 +194,8 @@ namespace Bushfire.Sim
         [SerializeField] private float highRiseMinMeters = 24f;
         [Tooltip("고층 불에 쏘는 사다리차 1대의 소방력(일반 소방차 1대 = 1 · 2026-12-23 사람 결정 5). 3 이상이면 줄어든다. 물이 모자라면 받은 물 비율만큼. 임시.")]
         [SerializeField] private float highRiseLadderPower = 5f;
-        [Tooltip("사다리차가 건물에 뿌리는 물(L/초)은 일반 소방차의 이 배수(2026-12-23 사람 결정 5). 낮은 건물 불을 내리는 양도 같은 배수. 임시.")]
-        [SerializeField] private float ladderSprayMultiplier = 5f;
+        [Tooltip("사다리차가 고층 건물에 뿌리는 물(L/초)은 일반 소방차의 이 배수(2026-12-23 claude/railway 사람 결정 2 · 전에는 5). 낮은 건물은 물 · 끄는 양 모두 1대분. 임시.")]
+        [SerializeField] private float ladderSprayMultiplier = 2f;
         public float LadderSprayMultiplier => Mathf.Max(1f, ladderSprayMultiplier);
         [Tooltip("소방력이 3(줄어드는 기준)일 때 고층 불 세기가 게임 1분에 줄어드는 양(옛 규칙에서 사다리차 1대가 끄던 속도 = 살수 6 × 고층 0.5 − 자람 2). 더 크면 소방력에 비례. 임시.")]
         [SerializeField] private float highRiseDecayPerGameMinute = 1f;
@@ -342,6 +343,41 @@ namespace Bushfire.Sim
         [SerializeField] private float cityHouseWalkwayMaxMeters = 40f;
         [Tooltip("주차장 진입로 양옆 모서리 둥글림 반지름(m · 생성기 v8 · 사람 지시 3 — 도로 → 진입로가 부드럽게)")]
         [SerializeField] private float parkingRampFilletMeters = 3f;
+        [Tooltip("철길 자갈길 폭(m · 생성기 v9 · 임시 10) — 이 폭이 닿는 칸에는 건물 · 주차장 · 나무를 안 둔다")]
+        [SerializeField] private float cityRailGravelWidthMeters = 10f;
+        [Tooltip("자갈길 위 선로 두 줄의 가운데 간격(m · 임시 4.4)")]
+        [SerializeField] private float cityRailTrackSpacingMeters = 4.4f;
+        [Tooltip("카메라가 땅에서 이 높이(m) 아래일 때만 침목 · 레일을 그린다. 더 높으면 자갈길과 어두운 띠만(임시 450)")]
+        [SerializeField] private float cityRailDetailHeightMeters = 450f;
+        [Tooltip("철길 앞에서 끊긴 길을 잇는 가장 긴 간격(칸 · 생성기 v9 · 임시 6)")]
+        [SerializeField] private int cityRailCrossingMaxGapCells = 6;
+        [Tooltip("생성기 v9 소방서(차고) 후보 8곳 — 가장 먼 건물까지 도로 50칸. 자리가 안 되면 탐색한다")]
+        [SerializeField] private Vector2Int[] cityV9GarageEntrances =
+        {
+            new(137, 106), new(39, 154), new(62, 136), new(104, 65), new(127, 147), new(56, 65), new(150, 56), new(39, 119)
+        };
+        [Tooltip("본선 — 도시 동쪽 바깥을 남(y 0) → 북(지도 끝)으로 지나는 선로 두 줄의 꺾는 점(격자 칸 · 생성기 v9 · 2026-12-23). 지도 양 끝에서 끝난다. 헬기장 · 활주로 자리를 피한다")]
+        [SerializeField] private Vector2[] cityRailMainLine =
+        {
+            new(167f, 0f), new(168.5f, 15f), new(170.5f, 32f), new(171f, 50f), new(171f, 70f), new(170.5f, 87f),
+            new(170f, 100f), new(169.5f, 120f), new(169.5f, 140f), new(169.7f, 160f), new(170.5f, 180f), new(173f, 200f)
+        };
+        [Tooltip("지선이 본선에서 갈라지는 높이(격자 y)")]
+        [SerializeField] private float cityRailJunctionY = 150f;
+        [Tooltip("지선 — 갈라진 뒤 ③ 공업 지역의 옛 선로 줄로 내려앉는 곡선(격자 칸)")]
+        [SerializeField] private Vector2[] cityRailBranchCurve = { new(169.2f, 145.5f), new(167.6f, 142.4f), new(165f, 140.6f), new(162.5f, 140.2f) };
+        [Tooltip("지선이 끝나는 화물역 쪽 끝(격자 x · 차막이) — 창고 옆 · 도로 칸(x 126)에 닿는 승강장")]
+        [SerializeField] private float cityRailStationEndX = 122.3f;
+        [Tooltip("화물역 승강장 길이 · 폭 · 높이(m · 사람 지시 60 · 8 · 1) — 불 안 나는 장식")]
+        [SerializeField] private float cityRailPlatformLengthMeters = 60f;
+        [SerializeField] private float cityRailPlatformWidthMeters = 8f;
+        [SerializeField] private float cityRailPlatformHeightMeters = 1f;
+        [Tooltip("지선(선로 한 줄) 자갈길 폭(m)")]
+        [SerializeField] private float cityRailBranchGravelWidthMeters = 6f;
+        [Tooltip("숲 나무를 자갈길 가장자리에서 더 띄우는 거리(m · 수관이 선로를 덮지 않게)")]
+        [SerializeField] private float cityRailTreeClearMeters = 4f;
+        [Tooltip("임시값(2026-12-23) — 화면 세로가 이 칸 이하로 가까우면 아무것도 안 골라도 소화전 점이 보이고 눌린다.")]
+        [SerializeField] private float hydrantDotMaxVisibleCells = 30f;
         [Tooltip("주차장 진입로 — 휘어진 구간 · 교차로에서 이 거리(m) 안에는 안 둔다(사람 지시 15)")]
         [SerializeField] private float parkingRampClearMeters = 15f;
         [Tooltip("주차장 진입로 — 도로와 이루는 각 90 ± 이 값(도 · 사람 지시 5). 곧은 구간 판정(가운데선 방향이 이만큼 안에서만 돈다)도 같은 값")]
@@ -449,6 +485,21 @@ namespace Bushfire.Sim
         public float ParkingRampRetryClearMeters => Mathf.Clamp(parkingRampRetryClearMeters, 0f, 30f);
         public float CityHouseWalkwayMaxMeters => Mathf.Clamp(cityHouseWalkwayMaxMeters, 20f, 80f);
         public float ParkingRampFilletMeters => Mathf.Clamp(parkingRampFilletMeters, 0f, 6f);
+        public float CityRailGravelWidthMeters => Mathf.Clamp(cityRailGravelWidthMeters, 6f, 16f);
+        public float CityRailTrackSpacingMeters => Mathf.Clamp(cityRailTrackSpacingMeters, 3f, 8f);
+        public float CityRailDetailHeightMeters => Mathf.Clamp(cityRailDetailHeightMeters, 50f, 5000f);
+        public int CityRailCrossingMaxGapCells => Mathf.Clamp(cityRailCrossingMaxGapCells, 1, 10);
+        public IReadOnlyList<Vector2Int> CityV9GarageEntrances => cityV9GarageEntrances;
+        public IReadOnlyList<Vector2> CityRailMainLine => cityRailMainLine;
+        public float CityRailJunctionY => cityRailJunctionY;
+        public IReadOnlyList<Vector2> CityRailBranchCurve => cityRailBranchCurve;
+        public float CityRailStationEndX => cityRailStationEndX;
+        public float CityRailPlatformLengthMeters => Mathf.Clamp(cityRailPlatformLengthMeters, 20f, 120f);
+        public float CityRailPlatformWidthMeters => Mathf.Clamp(cityRailPlatformWidthMeters, 3f, 16f);
+        public float CityRailPlatformHeightMeters => Mathf.Clamp(cityRailPlatformHeightMeters, .3f, 2f);
+        public float CityRailBranchGravelWidthMeters => Mathf.Clamp(cityRailBranchGravelWidthMeters, 4f, 16f);
+        public float CityRailTreeClearMeters => Mathf.Clamp(cityRailTreeClearMeters, 0f, 15f);
+        public float HydrantDotMaxVisibleCells => Mathf.Clamp(hydrantDotMaxVisibleCells, 0f, 220f);
         public float ParkingRampClearMeters => Mathf.Clamp(parkingRampClearMeters, 0f, 60f);
         public float ParkingRampAngleDegrees => Mathf.Clamp(parkingRampAngleDegrees, .5f, 30f);
         public float ParkingTowerMinAreaSquareMeters => Mathf.Max(0f, parkingTowerMinAreaSquareMeters);

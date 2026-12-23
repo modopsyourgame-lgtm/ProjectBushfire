@@ -51,6 +51,8 @@ namespace Bushfire.Sim
         /// 통로 묶음이 주차장 둘에 걸치면 만나는 점마다 두 주차장에 한 번씩 나온다.
         /// </summary>
         public OsmLotAccess[] LotAccess = Array.Empty<OsmLotAccess>();
+        /// <summary>선로 중심선(생성기 v9 · 2026-12-23) — 조각 칸 좌표 꺾은선. 나란한 OSM railway 선을 가운데 한 묶음으로 합친 것(tools/osm/process.py의 tracks). v8 이하는 안 읽는다.</summary>
+        public Vector2[][] Tracks = Array.Empty<Vector2[]>();
         /// <summary>보행 광장(highway=pedestrian · area=yes) 외곽선 — 조각 칸 좌표 · 바깥 고리 · 닫는 점 없음(<see cref="Lots"/>와 같은 규칙 · 조각 밖으로 나간 점도 그대로).</summary>
         public Vector2[][] Plazas = Array.Empty<Vector2[]>();
 
@@ -109,7 +111,7 @@ namespace Bushfire.Sim
         public const string CopyrightUrl = "https://www.openstreetmap.org/copyright";
 
         [Serializable] private sealed class TileJson { public string id; public int size; public RoadJson[] roads; public int[] rail; public int[] water; public string landuse; public BuildingJson[] buildings; public int[] parking; public int[] green; public LotJson[] lots; public string open;
-                                                     public int[] rk; public int[] rl; public AccessJson[] access; public LotJson[] plaza; }
+                                                     public int[] rk; public int[] rl; public AccessJson[] access; public LotJson[] plaza; public LotJson[] tracks; }
         [Serializable] private sealed class LotJson { public float[] p; }
         [Serializable] private sealed class AccessJson { public int l; public float x, y, dx, dy; public string k; }
         [Serializable] private sealed class RoadJson { public int c; public int[] cells; }
@@ -191,6 +193,18 @@ namespace Bushfire.Sim
                 var plazas = new List<Vector2[]>(j.plaza.Length);
                 foreach (LotJson plaza in j.plaza) { Vector2[] ring = Ring(plaza.p); if (ring != null) plazas.Add(ring); }
                 tile.Plazas = plazas.ToArray();
+            }
+            if (j.tracks != null && j.tracks.Length > 0)
+            {
+                var tracks = new List<Vector2[]>(j.tracks.Length);
+                foreach (LotJson track in j.tracks)
+                {
+                    if (track.p == null || track.p.Length < 4) continue;
+                    var line = new Vector2[track.p.Length / 2];
+                    for (int i = 0; i < line.Length; i++) line[i] = new Vector2(track.p[2 * i], track.p[2 * i + 1]);
+                    tracks.Add(line);
+                }
+                tile.Tracks = tracks.ToArray();
             }
             for (int i = 0; i + 1 < j.water.Length; i += 2) tile.Water[j.water[i + 1] * n + j.water[i]] = true;
             for (int i = 0; i + 1 < j.rail.Length; i += 2) tile.Rail[j.rail[i + 1] * n + j.rail[i]] = true;

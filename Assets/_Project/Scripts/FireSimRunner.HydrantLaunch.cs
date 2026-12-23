@@ -46,6 +46,7 @@ namespace Bushfire
             {
                 if (house.IsBurning) fires.SetIntensityForTest(house, 30f);
                 TickOnce(config.TickInterval);
+                if (beside.HydrantPoint == null && beside.BuildingSprayTicks > 5) ConnectNearestHydrant(beside);   // 2026-12-23 — 직접 잇는다
             }
             if (beside.HydrantPoint == null) throw new InvalidOperationException($"소방차가 소화전에 이어지지 않았습니다({beside.StatusText}).");
             beside.SetStateForTest(1000f, beside.Activity);

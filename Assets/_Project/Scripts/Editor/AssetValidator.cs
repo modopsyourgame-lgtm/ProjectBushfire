@@ -255,7 +255,8 @@ namespace Bushfire.EditorTools
         {
             "cityGroundSidewalk", "cityGroundLot", "cityGroundLawn", "cityGroundPark", "cityGroundIndustrial", "cityAsphalt", "cityMarkingWhite",
             "cityMarkingYellow", "citySidewalk", "cityCurb", "cityBridge", "cityRailing", "citySignalPole", "citySignalRed", "citySignalYellow",
-            "citySignalGreen", "citySignalOff", "cityWalker",
+            "citySignalGreen", "citySignalOff", "cityWalker", "cityRailGravel", "cityRailBed", "cityRailSleeper", "cityRailSteel", "cityRailRed",
+            "cityStationRoof", "cityRailSlab",
         };
 
         /// <summary>도시 화재의 참조 값(연료 · 연료 목록) — 줄이 있는지만 본다.</summary>

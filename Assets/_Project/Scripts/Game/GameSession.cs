@@ -493,6 +493,8 @@ namespace Bushfire.Game
                 buildings = Buildings?.ExportState() ?? new BuildingFiresState(),
                 returnFires = CaptureReturnFires(),
                 supplyOrders = CaptureSupplyOrders(),
+                hydrantHoses = Units?.CaptureHydrantHoses() ?? new List<HydrantHoseRecord>(),
+                hoseBlocks = Units?.CaptureHoseBlocks() ?? new List<HoseBlockRecord>(),
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
             };
@@ -526,6 +528,9 @@ namespace Bushfire.Game
                     list.Add(new SupplyOrderRecord { tender = tender, index = index, target = k });
                 else if (truck.AssignedTruck is { } mate && IndexOf(Units.Trucks, mate) is var m and >= 0)
                     list.Add(new SupplyOrderRecord { tender = tender, index = index, toTruck = true, target = m });
+                foreach (FireTruck extra in truck.ExtraHoseTargets)
+                    if (IndexOf(Units.Trucks, extra) is var x and >= 0)
+                        list.Add(new SupplyOrderRecord { tender = tender, index = index, toTruck = true, target = x, extra = true });
             }
             for (int i = 0; i < Units.Trucks.Count; i++) Add(false, i, Units.Trucks[i]);
             for (int i = 0; i < Units.WaterTenders.Count; i++) Add(true, i, Units.WaterTenders[i]);
@@ -540,7 +545,11 @@ namespace Bushfire.Game
                 if (record == null || record.index < 0 || record.target < 0) continue;
                 if (record.index >= (record.tender ? Units.WaterTenders.Count : Units.Trucks.Count)) continue;
                 FireTruck truck = record.tender ? Units.WaterTenders[record.index] : Units.Trucks[record.index];
-                if (record.toTruck)
+                if (record.extra)
+                {
+                    if (record.target < Units.Trucks.Count) Units.AddExtraHose(truck, Units.Trucks[record.target]);
+                }
+                else if (record.toTruck)
                 {
                     if (record.target < Units.Trucks.Count) Units.AssignSupplyTruck(truck, Units.Trucks[record.target]);
                 }
@@ -647,6 +656,7 @@ namespace Bushfire.Game
             if (Buildings != null && snapshot.buildings is { present: true }) Buildings.ImportState(snapshot.buildings);
             RestoreReturnFires(snapshot.returnFires);
             RestoreSupplyOrders(snapshot.supplyOrders);
+            Units?.RestoreHoses(snapshot.hydrantHoses, snapshot.hoseBlocks);
             if (UsesAirBases)
             {
                 foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })

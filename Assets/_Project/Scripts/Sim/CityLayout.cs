@@ -330,8 +330,53 @@ namespace Bushfire.Sim
         /// 채우기는 도로에 면한 대지 한 겹 · 주차 타워 — v6 저장은 v6로 그대로.
         /// 8(2026-12-19 3차) = v7 + 보도는 차도 옆 3m 띠만(도로 칸 · 건물 칸 포장은 풀) · 광장(OSM 보행 구역)만 포장 · 주차장에 딸린 service 길은 도로가 아니다 ·
         /// 주차장 외곽선 곧게 + 진입로를 생성기가 정함 · 단독 · 목조주택 보행로 40m · 진입로 못 낸 평지 주차장은 채움 건물 — v7 저장은 v7로 그대로.
+        /// 9(2026-12-23) = v8 + 철길(도시 동쪽 바깥 본선 두 줄 + ③ 공업 지선 → 화물역 · 자갈길) · 옛 OSM 철길 자리의 끊긴 도로 잇기 · 새 선로를 건너는 건널목 — v8 저장은 v8로 그대로.
         /// </summary>
-        public const int LatestGenerator = 8;
+        public const int LatestGenerator = 9;
+
+        /// <summary>선로 중심선(격자 좌표 · 생성기 v9 · 그리기 · 나무 · 풀 · 검사가 읽는다). v8 이하는 비어 있다.</summary>
+        public IReadOnlyList<Vector2[]> RailTracks => railTracks;
+        /// <summary>자갈길 반폭(m · 생성기 v9 · 본선).</summary>
+        public float RailHalfMeters { get; private set; }
+        /// <summary>선로 줄마다 선로 수 — 본선 2 · 지선 1(<see cref="RailTracks"/>와 같은 차례).</summary>
+        public IReadOnlyList<int> RailTrackCounts { get; private set; } = System.Array.Empty<int>();
+        /// <summary>화물역 — 지선 끝의 승강장(격자 좌표 · 그리기 전용 · 불 안 남). 선로가 없으면 null.</summary>
+        public RailStation RailFreightStation { get; private set; }
+        private IReadOnlyList<Vector2[]> railTracks = System.Array.Empty<Vector2[]>();
+        private RailIndex railIndex;
+
+        internal void SetRail(IReadOnlyList<Vector2[]> tracks, IReadOnlyList<int> counts, float halfMeters, RailStation station)
+        {
+            railTracks = tracks ?? System.Array.Empty<Vector2[]>();
+            railIndex = railTracks.Count > 0 ? new RailIndex(railTracks) : null;
+            RailTrackCounts = counts ?? System.Array.Empty<int>();
+            RailHalfMeters = halfMeters;
+            RailFreightStation = station;
+        }
+
+        /// <summary>화물역 승강장(격자 좌표의 네모 — x가 선로 방향).</summary>
+        public sealed class RailStation
+        {
+            public Rect Platform;
+            /// <summary>선로가 끝나는 점(차막이).</summary>
+            public Vector2 End;
+        }
+
+        /// <summary>격자 점이 자갈길 가장자리에서 <paramref name="extraMeters"/>m 안인가(자갈길 위 포함). 선로가 없으면 거짓.</summary>
+        public bool NearRail(Vector2 p, float cellMeters, float extraMeters) =>
+            railIndex != null && railIndex.Distance(p) * cellMeters <= RailHalfMeters + extraMeters;
+
+        /// <summary>격자 점이 화물역 승강장(가장자리에서 <paramref name="extraMeters"/>m 안) 위인가.</summary>
+        public bool OnRailPlatform(Vector2 p, float cellMeters, float extraMeters)
+        {
+            if (RailFreightStation == null) return false;
+            Rect r = RailFreightStation.Platform;
+            float e = extraMeters / cellMeters;
+            return p.x >= r.xMin - e && p.x <= r.xMax + e && p.y >= r.yMin - e && p.y <= r.yMax + e;
+        }
+
+        /// <summary>격자 점 → 가장 가까운 선로 중심선(m). 없거나 멀면 +∞.</summary>
+        public float RailDistanceMeters(Vector2 p, float cellMeters) => railIndex == null ? float.PositiveInfinity : railIndex.Distance(p) * cellMeters;
 
         public int GeneratorVersion { get; }
         public Vector2 Center { get; }

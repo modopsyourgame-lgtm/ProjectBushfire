@@ -504,6 +504,7 @@ namespace Bushfire.Render
                                         AnimationDelta, SurfaceHeightAtGrid,
                                         units.IsSelected);
                 unitModels.City = grid.City;
+                unitModels.HoseRangeCells = simConfig.TenderHoseCells;
                 unitModels.DrawGroundUnits(units.Units, ViewCamera, transform, simConfig, grid,
                                            AnimationDelta, SurfaceHeightAtGrid,
                                            units.IsSelected);
@@ -1903,6 +1904,15 @@ namespace Bushfire.Render
                     DrawLoadGauge(scooping);
             }
 
+            // 호스 연결 중의 30m 원(2026-12-23).
+            if (HoseRings.Count > 0)
+            {
+                overlayLines.Layer(OverlayLines.LayerSelection);
+                overlayLines.Width(simConfig.OverlayLineWidthPixels * RangeRingWidthFraction * 1.5f);
+                foreach ((Vector2 center, float radius) in HoseRings) overlayLines.AddRing(palette.RangeRingColor, center, radius);
+                overlayLines.WidthDefault();
+            }
+
         }
 
         /// <summary>
@@ -2048,6 +2058,9 @@ namespace Bushfire.Render
 
         /// <summary>살수 사거리 원의 굵기 — 기본 오버레이 굵기의 몇 배인가.</summary>
         private const float RangeRingWidthFraction = 0.5f;
+
+        /// <summary>호스 연결 중에 그릴 원(중심 · 반지름 칸) — 게임 러너가 매 프레임 채운다.</summary>
+        internal readonly List<(Vector2 center, float radius)> HoseRings = new();
 
         /// <summary>선택 원 굵기 = 선 굵기의 이 비율(임시 · 2026-12-16 · 전에는 1).</summary>
         internal const float SelectionRingWidthFraction = 0.55f;

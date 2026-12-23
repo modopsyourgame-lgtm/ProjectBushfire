@@ -10,10 +10,10 @@ using Bushfire.Units;
 namespace Bushfire.EditorTools
 {
     /// <summary>
-    /// 사다리차 물 대주기 3대(2026-12-23 · 브랜치 claude/hydrant · 3단계).
-    ///   ① 일반 5대가 고층 불에 직접 쏘는 중에 사다리차가 온다 → 물이 많은 3대가 대주기, 2대는 계속 직접.
+    /// 사다리차 물 대주기 3대(2026-12-23 · claude/railway — 연결은 직접).
+    ///   ① 일반 5대가 고층 불에 직접 쏘는 중에 사다리차가 와도 저절로 안 대주고, 3대로 사다리차를 누르면 그 3대가 대주고 2대는 계속 분사.
     ///   ② 세 호스(대주는 차 → 사다리차 직선)가 건물 · 다른 차 몸을 안 뚫고, 차끼리 안 겹친다. 세 대가 비슷하게 나눠 낸다.
-    ///   ③ 대주는 차 하나를 비우면 쏘던 차가 그 자리를 채우고, 빈 차는 물 채우러 간다.
+    ///   ③ 대주는 차 하나를 비우면 쏘던 차가 저절로 안 채우고, 빈 차는 물 채우고 돌아와 다시 대준다.
     /// </summary>
     public static partial class CityFireProbes
     {
@@ -31,7 +31,7 @@ namespace Bushfire.EditorTools
             {
                 foreach (int seed in new[] { 101, 202, 303 })
                 {
-                    using GameSession s = NewLadderSession(quiet, catalog, seed, 5, 1);
+                    using GameSession s = NewLadderSession(quiet, catalog, seed, 5, 1, stationStorage: true);
                     FireGrid grid = s.Grid;
                     BuildingFires fires = s.Buildings;
                     UnitManager units = s.Units;
@@ -56,19 +56,22 @@ namespace Bushfire.EditorTools
                     int spraying = pumpers.Count(p => p.Activity == TruckActivity.Suppressing);
                     units.SelectOnly(ladder);
                     units.CommandAt(grid, tower.Footprint.position, useRoads: true);
-                    for (int i = 0; i < 9000 && ladder.AssignedSuppliers == 0; i++)
+                    int autoMax = 0;
+                    for (int i = 0; i < 9000 && !(ladder.Ladder == LadderState.Deployed && ladder.BuildingSprayTicks > 50); i++)
                     {
                         Hold();
-                        for (int k = 0; k < 5; k++) pumpers[k].SetStateForTest(levels[k], pumpers[k].Activity);
+                        foreach (FireTruck p in pumpers) p.RefillForTest();
+                        ladder.RefillForTest();
                         s.Advance(dt);
+                        autoMax = Mathf.Max(autoMax, ladder.AssignedSuppliers);
                     }
-                    var chosen = pumpers.Where(p => p.SupplyLadder == ladder).ToList();
-                    var expected = Enumerable.Range(0, 5).OrderByDescending(k => levels[k]).Take(3).Select(k => pumpers[k]).ToList();
-                    bool bySprayingWater = spraying == 5 && chosen.Count == 3 && chosen.All(expected.Contains);
+                    ClickLadder(s, ladder, Enumerable.Range(0, 5).OrderByDescending(k => levels[k]).Take(3).Select(k => pumpers[k]).ToArray());   // 물 많은 3대
+                    var chosen = pumpers.Where(p => p.AssignedLadder == ladder).ToList();
+                    bool byClick = spraying == 5 && autoMax == 0 && chosen.Count == 3;
                     for (int i = 0; i < 9000 && ladder.Suppliers.Count < 3; i++) { Hold(); foreach (FireTruck p in pumpers) p.RefillForTest(); ladder.RefillForTest(); s.Advance(dt); }
                     for (int i = 0; i < 100; i++) { Hold(); foreach (FireTruck p in pumpers) p.RefillForTest(); s.Advance(dt); }
                     var suppliers = ladder.Suppliers.ToList();
-                    var direct = pumpers.Where(p => p.SupplyLadder == null).ToList();
+                    var direct = pumpers.Where(p => p.AssignedLadder == null).ToList();
                     int directSpraying = direct.Count(p => p.Activity == TruckActivity.Suppressing);
                     // 호스 — 직선이 건물 · 다른 차 몸을 안 뚫나(차 몸 = 방향 있는 상자 · 끝의 두 차 제외).
                     var pierced = new List<string>();
@@ -100,8 +103,8 @@ namespace Bushfire.EditorTools
                     for (int i = 0; i < ticks; i++) { Hold(); s.Advance(dt); if (Mathf.Approximately(tower.FirePower, config.HighRiseLadderPower + 2f)) power5++; }
                     var gave = suppliers.Select((q, i) => before[i] - q.Water).ToList();
                     bool shared = gave.Count == 3 && gave.Min() > 0f && gave.Max() - gave.Min() < 2f;
-                    ok &= Expect(report, bySprayingWater,
-                        $"시드 {seed} ① 직접 쏘던 {spraying}대 중 물 많은 3대가 대주기 — {string.Join(" · ", chosen.Select(c => $"{c.Name}({levels[pumpers.IndexOf(c)]:F0}L)"))}");
+                    ok &= Expect(report, byClick,
+                        $"시드 {seed} ① 직접 쏘던 {spraying}대 · 사다리차가 와도 저절로 대주는 차 {autoMax} → 누른 뒤 대주기 {chosen.Count} · {string.Join(" · ", chosen.Select(c => c.Name))}");
                     ok &= Expect(report, suppliers.Count == 3 && directSpraying == 2 && power5 == ticks && far <= config.LadderSupplyRangeCells + 1e-3f,
                         $"시드 {seed} ② 이어진 차 {suppliers.Count} · 직접 분사 {directSpraying} · 소방력 {config.HighRiseLadderPower + 2f:0}(=사다리차 {config.HighRiseLadderPower:0} + 직접 2) {power5}/{ticks}틱 · 가장 먼 대주는 차 {far * 20f:F1}m");
                     ok &= Expect(report, pierced.Count == 0 && overlaps == 0,
@@ -112,15 +115,19 @@ namespace Bushfire.EditorTools
                     FireTruck drained = suppliers.FirstOrDefault();
                     if (drained == null) continue;
                     drained.SetStateForTest(1f, drained.Activity);
-                    for (int i = 0; i < 6000 && !(ladder.Suppliers.Count == 3 && !ladder.Suppliers.Contains(drained)); i++)
+                    bool left = false, back = false;
+                    int maxWhileAway = 0;
+                    for (int i = 0; i < 20000 && !back; i++)
                     {
                         Hold();
                         foreach (FireTruck p in pumpers) if (p != drained) p.RefillForTest();
+                        ladder.RefillForTest();
                         s.Advance(dt);
+                        if (!ladder.Suppliers.Contains(drained)) { left = true; maxWhileAway = Mathf.Max(maxWhileAway, ladder.Suppliers.Count); }
+                        else if (left) back = true;
                     }
-                    var replaced = ladder.Suppliers.ToList();
-                    ok &= Expect(report, replaced.Count == 3 && !replaced.Contains(drained) && drained.SupplyLadder == null && drained.Water <= drained.WaterCapacity,
-                        $"시드 {seed} ③ {drained.Name} 비움 → 쏘던 차가 채움 — 이어진 차 {replaced.Count} · 빈 차 상태 {drained.StatusText}");
+                    ok &= Expect(report, left && back && maxWhileAway == 2 && drained.AssignedLadder == ladder,
+                        $"시드 {seed} ③ {drained.Name} 비움 → 그동안 대주는 차 {maxWhileAway}(빈자리를 저절로 안 채움) · 채우고 돌아와 다시 대줌 {back} · {drained.StatusText} {drained.IdleReason}");
                 }
             }
             finally { Object.DestroyImmediate(quiet); }

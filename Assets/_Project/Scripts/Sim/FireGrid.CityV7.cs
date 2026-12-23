@@ -545,6 +545,7 @@ namespace Bushfire.Sim
                             : "남은 길가 칸에 대지가 안 맞는다(폭 · 보행로)";
                     stats.Blocks.Add(info);
                 }
+                if (version >= 9) stats.Placed += FillOldRailStripV9(fillRng, tiles, frontDist, stats);
             }
 
             /// <summary>v7 주차장 판을 깔 수 있는 칸 — v6 규칙 + 보행로 · 진입로 칸 아님.</summary>

@@ -52,6 +52,175 @@ ACCESS_REACH = 0.5      # 진입 방향을 재는 길이(10m) — 첫 꺾임점�
 ACCESS_KIND = {"parking_aisle": "aisle", "driveway": "driveway"}
 
 
+TRACK_STEP = 0.25        # 선로 표본 간격(칸 · 5m)
+TRACK_BUNDLE = 3.0       # 나란한 선으로 보는 거리(칸 · 60m) — 조각 ① 도심의 선 묶음 폭이 4~5칸
+TRACK_PARALLEL = 0.9     # 접선 내적 — 약 25° 안이면 나란하다
+TRACK_MIN = 4.0          # 이보다 짧은 새 토막은 버린다(칸 · 80m — 건넘선 · 짧은 측선)
+TRACK_EDGE = 0.4         # 조각 가장자리에서 이만큼 안에서 끊는다(이음매 길 · 도시 밖으로 안 나가게)
+TRACK_ROAD_CLEAR = 0.6   # 나란한 길 중심선과의 최소 거리(칸 · 12m — 차도 반폭 + 자갈길 반폭 + 여유) · 칸으로 굳히며 선로 위에 올라탄 길 곁에서 선로를 민다
+
+
+def rail_tracks(lines, size, roads):
+    """나란한 선로 선들을 가운데 한 줄로 합친 꺾은선 목록(조각 칸 좌표 · [x0, y0, x1, y1, ...]). roads = 도로 줄의 칸 가운데 꺾은선."""
+    def resample(pts):
+        out = [pts[0]]
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            d = math.dist(a, b)
+            if d <= 0: continue
+            k = max(1, math.ceil(d / TRACK_STEP))
+            out += [(a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k) for j in range(1, k + 1)]
+        return out
+
+    def tangent(line, i):
+        a, b = line[max(0, i - 2)], line[min(len(line) - 1, i + 2)]
+        d = math.dist(a, b)
+        return ((b[0] - a[0]) / d, (b[1] - a[1]) / d) if d > 0 else (1.0, 0.0)
+
+    def nearest(accepted, p, t):
+        """(거리, 선 번호, 표본 번호) — t가 있으면 나란한 표본만."""
+        best = (math.inf, -1, -1)
+        for k, line in enumerate(accepted):
+            for i, q in enumerate(line):
+                d = math.dist(p, q)
+                if d >= best[0]: continue
+                if t is not None:
+                    u = tangent(line, i)
+                    if abs(u[0] * t[0] + u[1] * t[1]) < TRACK_PARALLEL: continue
+                best = (d, k, i)
+        return best
+
+    raw = [resample(l) for l in lines]
+    raw.sort(key=lambda l: (-len(l), l[0]))
+    accepted, joins = [], []   # joins = (선 번호, 끝 0|-1, 붙는 선 번호)
+    for line in raw:
+        covered = [nearest(accepted, p, tangent(line, i))[0] <= TRACK_BUNDLE for i, p in enumerate(line)]
+        i = 0
+        while i < len(line):
+            if covered[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(line) and not covered[j + 1]: j += 1
+            if (j - i) * TRACK_STEP >= TRACK_MIN:
+                piece, ends = line[i:j + 1], []
+                # 갈라지는 곳 — 원래 선을 따라 본선에 닿을 때까지 거슬러 가 붙인다.
+                for end, at, step in ((0, i, -1), (-1, j, 1)):
+                    k, grown, host = at + step, [], -1
+                    while 0 <= k < len(line) and len(grown) * TRACK_STEP < 2 * TRACK_BUNDLE:
+                        d, host_line, host_at = nearest(accepted, line[k], None)
+                        grown.append(line[k])
+                        if d <= TRACK_STEP:
+                            grown[-1], host = accepted[host_line][host_at], host_line
+                            break
+                        k += step
+                    if grown and host < 0:   # 본선과 안 만나면 가장 가까운 점으로
+                        d, host_line, host_at = nearest(accepted, grown[-1], None)
+                        if d <= TRACK_BUNDLE:
+                            grown.append(accepted[host_line][host_at])
+                            host = host_line
+                    if host >= 0:
+                        piece = grown[::-1] + piece if end == 0 else piece + grown
+                        joins.append((len(accepted), end, host))
+                accepted.append(piece)
+            i = j + 1
+
+    # 가운데로 — 원본 표본마다 가장 가까운 토막 하나에만 배정하고(갈라지는 곳에서 이웃 토막을 끌어당기지 않게),
+    # 토막 표본마다 배정된 것들의 양 끝 가운데로(이동 평균 ±2칸).
+    assigned = [{} for _ in accepted]   # 토막 → {표본 번호: [수직 거리]}
+    for other in raw:
+        for j, q in enumerate(other):
+            d, k, i = nearest(accepted, q, tangent(other, j))
+            if d > TRACK_BUNDLE: continue
+            t, p = tangent(accepted[k], i), accepted[k][i]
+            assigned[k].setdefault(i, []).append((q[1] - p[1]) * t[0] - (q[0] - p[0]) * t[1])
+    centred = []
+    for number, line in enumerate(accepted):
+        offsets = []
+        for i in range(len(line)):
+            seen = [0.0]
+            for near in range(i - 1, i + 2): seen += assigned[number].get(near, [])
+            offsets.append((min(seen) + max(seen)) * .5)
+        moved = []
+        for i, p in enumerate(line):
+            window = offsets[max(0, i - 8):i + 9]
+            t = tangent(line, i)
+            o = sum(window) / len(window)
+            moved.append((p[0] - t[1] * o, p[1] + t[0] * o))
+        centred.append(moved)
+    # 나란한 길(접선이 약 30° 안)과 너무 가까우면 길에서 떨어지게 민다 — 밀림은 ±3칸 안에서 가장 큰 값을 고른 뒤 평균해 부드럽게.
+    segments = [(a, b) for road in roads for a, b in zip(road, road[1:])]
+    for number, line in enumerate(centred):
+        push = []
+        for i, p in enumerate(line):
+            t = tangent(line, i)
+            n = (-t[1], t[0])
+            want = 0.0
+            for a, b in segments:
+                if abs(a[0] - p[0]) > 2 or abs(a[1] - p[1]) > 2: continue
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                d = math.hypot(dx, dy)
+                if abs(dx * t[0] + dy * t[1]) < 0.85 * d: continue
+                u = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (d * d)))
+                c = (a[0] + dx * u, a[1] + dy * u)
+                if math.dist(c, p) >= TRACK_ROAD_CLEAR or abs((c[0] - p[0]) * t[0] + (c[1] - p[1]) * t[1]) > TRACK_STEP: continue
+                r = (c[0] - p[0]) * n[0] + (c[1] - p[1]) * n[1]
+                move = r - TRACK_ROAD_CLEAR if r >= 0 else r + TRACK_ROAD_CLEAR
+                if abs(move) > abs(want): want = move
+            push.append(want)
+        peak = [max(push[max(0, i - 12):i + 13], key=abs) for i in range(len(push))]
+        for i, p in enumerate(list(line)):
+            window = peak[max(0, i - 12):i + 13]
+            o = sum(window) / len(window)
+            if o:
+                t = tangent(centred[number], i)
+                line[i] = (p[0] - t[1] * o, p[1] + t[0] * o)
+    # 평탄화 — 갈림 · 붙인 자리의 잔 꺾임(두 줄로 벌려 그리면 매듭처럼 꼬였다). 위치를 ±1.5칸 이동 평균(끝점은 그대로).
+    for number, line in enumerate(centred):
+        smooth = []
+        for i in range(len(line)):
+            r = min(6, i, len(line) - 1 - i)
+            window = line[i - r:i + r + 1]
+            smooth.append((sum(q[0] for q in window) / len(window), sum(q[1] for q in window) / len(window)))
+        centred[number] = smooth
+    # 갈라지는 끝을 옮겨진 본선에 다시 붙인다(마지막 2칸은 부드럽게).
+    for k, end, host in joins:
+        line = centred[k]
+        tip = line[end]
+        target = min(centred[host], key=lambda q: math.dist(q, tip))
+        shift = (target[0] - tip[0], target[1] - tip[1])
+        span = min(len(line) - 1, int(2 / TRACK_STEP))
+        for s in range(span + 1):
+            idx = s if end == 0 else len(line) - 1 - s
+            f = 1 - s / (span + 1)
+            line[idx] = (line[idx][0] + shift[0] * f, line[idx][1] + shift[1] * f)
+
+    def simplify(pts, tol=0.03):
+        if len(pts) < 3: return pts
+        a, b = pts[0], pts[-1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(dx, dy)
+        far, at = 0.0, 0
+        for i in range(1, len(pts) - 1):
+            p = pts[i]
+            e = abs(dx * (p[1] - a[1]) - dy * (p[0] - a[0])) / d if d > 0 else math.dist(p, a)
+            if e > far: far, at = e, i
+        if far <= tol: return [a, b]
+        return simplify(pts[:at + 1], tol)[:-1] + simplify(pts[at:], tol)
+
+    out = []
+    for line in centred:   # 조각 안(가장자리 여유)만 — 나갔다 들어오면 토막
+        run = []
+        for p in line + [None]:
+            if p is not None and TRACK_EDGE <= p[0] <= size - TRACK_EDGE and TRACK_EDGE <= p[1] <= size - TRACK_EDGE:
+                run.append(p)
+                continue
+            if len(run) > 1 and (len(run) - 1) * TRACK_STEP >= TRACK_MIN:
+                out.append([round(v, 3) for q in simplify(run) for v in q])
+            run = []
+    return out
+
+
 def main():
     src, dst, tile_id = sys.argv[1], sys.argv[2], sys.argv[3]
     size = int(sys.argv[4]) if len(sys.argv) > 4 else 65
@@ -536,6 +705,12 @@ def main():
     out["rail"] = [v for c in sorted(rail) for v in c]
     # 새 칸은 맨 뒤에만 붙인다 — 옛 가공본의 바이트가 새 가공본의 앞부분 그대로다(닫는 중괄호만 뺀 것).
     out["rk"], out["rl"], out["access"], out["plaza"] = road_kind, road_lot, access, plazas
+    # 선로 중심선(2026-12-23 · 생성기 v9) — 나란한 선을 가운데 한 묶음으로 합친 꺾은선(조각 칸 좌표).
+    rail_lines = [[to_cell(p) for p in el["geometry"]] for el in els
+                  if el["type"] == "way" and el.get("tags", {}).get("railway") in RAIL and el["tags"].get("tunnel") != "yes"
+                  and el["tags"].get("usage") not in ("tourism",) and len(el.get("geometry") or []) >= 2]
+    street = [[(c[k] + .5, c[k + 1] + .5) for k in range(0, len(c), 2)] for i, c in enumerate(r["cells"] for r in roads) if not road_kind[i] & (RK_INSIDE | RK_ENDS)]
+    out["tracks"] = [{"p": t} for t in rail_tracks(rail_lines, size, street)]
     with open(dst, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{tile_id}: 도로 {len(roads)}줄 · 철도 {len(rail)}칸 · 물 {len(water)}칸 · 건물 {len(buildings)} · 주차장 {len(parking)}칸 · 녹지 {len(green)}칸 · 외곽선 건물 {sum(1 for b in buildings if "p" in b)} · 주차장 외곽선 {len(lots)} · 열린 땅 {sum(1 for row in open_map for ch in row if ch != ".")}칸")

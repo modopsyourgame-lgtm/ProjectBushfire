@@ -96,13 +96,14 @@ namespace Bushfire.Sim
 
                 ClearAreaV4(out float[] riverCenter, out float[] riverHalf);
                 StampWaterV4(tiles[0], riverCenter, riverHalf);
-                StampRailV4(tiles);
+                if (version >= 9) StampRailBedV9(tiles); else StampRailV4(tiles);
                 MarkOsmBuildingsV4(tiles);
                 MarkOsmLandV5(tiles);
                 StampOsmRoadsV4(tiles);
                 stats.Bridges = CrossRiverSeamV4();
                 stats.SeamLinks = LinkRowSeamV4(area.xMin, seamLeft - 1, seamLeft) + LinkRowSeamV4(seamRight + 1, area.xMax - 1, seamRight);
                 stats.RuralLinks = ContinueRuralRoadsV4();
+                if (version >= 9) JoinRailRoadsV9(stats);
                 ConnectRoadsV4(stats);
                 ReserveHeadquartersV4();
                 AnchorHelipadsV4();
@@ -132,7 +133,8 @@ namespace Bushfire.Sim
                 PaintGround();
                 if (version >= 5) PaintGroundV5();
                 for (int i = 0; i < n; i++)
-                    if (rail[i] && !IsCityRoad(i)) ground[i] = (byte)CityGround.IndustrialYard;   // 철도 — 통과 불가(도로 아님)만. 자갈 마당 색으로 그린다
+                    if (rail[i] && !IsCityRoad(i))   // 철도 — 통과 불가(도로 아님)만. v8 이하는 자갈 마당 색 · v9는 풀밭(자갈길 · 선로는 그리기가 얹는다)
+                        ground[i] = (byte)(version >= 9 ? CityGround.Lawn : CityGround.IndustrialYard);
                 if (version >= 8) PaintGroundV8();
                 List<Intersection> intersections = FindIntersections();
                 stats.LotRoadLines = lotRoadLines;
@@ -141,6 +143,7 @@ namespace Bushfire.Sim
                 var layout = new CityLayout(version, area.center, downtown, Mathf.Min(area.width, area.height) * .5f, buildings, hydrants, null, helipadAnchors, w, h,
                     cls, bridge, ground, zone, lines, intersections, headquarters, headquartersLot, garageEntrances, regular, waterBefore, null, area);
                 layout.SidewalkMeters = SidewalkMetersV8;   // 거리장을 만드는 곳이 전부 이 값을 읽는다 — 주차장 · 타워 진입로보다 먼저
+                if (version >= 9) layout.SetRail(routeTracks, routeCounts, config.CityRailGravelWidthMeters * .5f, routeStation);
                 if (version >= 8) layout.Plazas = plazaRings;
                 if (version >= 8) layout.ParkingLots = lotsV8;
                 else if (version >= 6) layout.ParkingLots = BuildParkingV6(tiles, stats);
@@ -296,6 +299,40 @@ namespace Bushfire.Sim
                     previous = mid;
                     for (int x = a; x <= b; x++) MakeWater(x, y);
                 }
+            }
+
+            /// <summary>
+            /// v9 — 새 선로(본선 · 지선)의 자갈길이 닿는 도시 칸과 승강장 칸은 선로 칸(건물 · 주차장 · 길 채움 금지). 옛 OSM 철길은 더는 칸을 안 차지하고,
+            /// 그 자리(<see cref="oldRailStripV9"/>)는 끊긴 길 잇기의 기준과 길가 채우기에만 쓴다.
+            /// </summary>
+            private void StampRailBedV9(IReadOnlyList<OsmTile> tiles)
+            {
+                var old = new List<Vector2[]>();
+                for (int k = 0; k < tiles.Count; k++)
+                    foreach (Vector2[] line in tiles[k].Tracks)
+                    {
+                        var moved = new Vector2[line.Length];
+                        for (int i = 0; i < line.Length; i++) moved[i] = line[i] + tileOrigin[k];
+                        old.Add(moved);
+                    }
+                railIndexV9 = new RailIndex(old);
+                BuildRailRouteV9(tiles);
+                routeIndexV9 = new RailIndex(routeTracks);
+                float half = config.CityRailGravelWidthMeters * .5f / config.CellSizeMeters;
+                oldRailStripV9 = new HashSet<int>();
+                for (int y = area.yMin; y < area.yMax; y++)
+                    for (int x = area.xMin; x < area.xMax; x++)
+                    {
+                        int i = y * w + x;
+                        if (!g.InBounds(x, y) || Water(i)) continue;
+                        if (routeIndexV9.CellTouches(x, y, half) || routeStation.Platform.Overlaps(new Rect(x, y, 1f, 1f)))
+                        {
+                            rail[i] = true; reserved[i] = true;
+                            continue;
+                        }
+                        int t = TileAt(x, y, out int lx, out int ly);
+                        if (railIndexV9.CellTouches(x, y, half) || (t >= 0 && tiles[t].Rail[tiles[t].Index(lx, ly)])) oldRailStripV9.Add(i);
+                    }
             }
 
             private void StampRailV4(IReadOnlyList<OsmTile> tiles)
@@ -1047,6 +1084,11 @@ namespace Bushfire.Sim
         public readonly System.Collections.Generic.List<BlockFillInfo> Blocks = new();
         public int OsmBuildings, DroppedCut, DroppedNoLand, DroppedNoRoad, FrontYards, Placed, WithHeight;
         public int Bridges, SeamLinks, RuralLinks, IslandsLinked, IslandsRemoved, IslandCellsRemoved;
+        /// <summary>생성기 v9 — 철길 앞에서 끊긴 길을 이은 수 · 자갈길에서 물린 끝 칸 수 · 철길 옆에 남은 막다른 끝 수.</summary>
+        public int RailCrossingJoins, RailTrimmed, RailDeadEnds;
+        /// <summary>생성기 v9 — 이은 자리(끊긴 끝 칸 → 붙인 칸)와 남은 막다른 끝 칸(검사 · 캡처 자리).</summary>
+        public readonly System.Collections.Generic.List<(UnityEngine.Vector2Int From, UnityEngine.Vector2Int To)> RailJoinCells = new();
+        public readonly System.Collections.Generic.List<UnityEngine.Vector2Int> RailDeadEndCells = new();
         /// <summary>생성기 v8 — 도로로 안 만든 주차장 service 길(조각별 줄 수 · 그 줄들의 칸 수 — 다른 길과 겹치는 칸 포함).</summary>
         public int[] LotRoadLines = System.Array.Empty<int>(), LotRoadCells = System.Array.Empty<int>();
         /// <summary>생성기 v8 — 주차장이 못 된 OSM 주차장(조각 · 번호 · 이유 0 판 못 짬 · 1 차도 없음 · 2 막힘 · 3 직각 아님 · 4 휘어진 구간 · 5 교차로 · 외곽선 넓이 ㎡ · 가운데).</summary>

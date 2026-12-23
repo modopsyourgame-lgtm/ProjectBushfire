@@ -60,6 +60,9 @@ namespace Bushfire.Game
 
         /// <summary>사람이 정한 대주기(형식 13) — 돌아갈 불과 같이 차 번호로 담는다.</summary>
         public List<SupplyOrderRecord> supplyOrders = new();
+        /// <summary>직접 이은 소화전 호스 · 급수차가 직접 끊어 안 붙는 상대(2026-12-23 · 옛 저장은 비어 있다).</summary>
+        public List<HydrantHoseRecord> hydrantHoses = new();
+        public List<HoseBlockRecord> hoseBlocks = new();
 
         /// <summary>형식 1 호환 불러오기에서만 쓰는 런타임 안내. 파일에는 다시 저장하지 않는다.</summary>
         [NonSerialized] public bool migratedFromVersion1;
@@ -89,6 +92,28 @@ namespace Bushfire.Game
         /// <summary>받는 쪽 — 참이면 일반 소방차(<c>Trucks</c>), 거짓이면 사다리차(<c>LadderTrucks</c>)의 순번.</summary>
         public bool toTruck;
         public int target;
+        /// <summary>급수차의 둘째 · 셋째 상대(2026-12-23).</summary>
+        public bool extra;
+    }
+
+    [Serializable]
+    public sealed class HydrantHoseRecord
+    {
+        /// <summary>0 = 일반 소방차 · 1 = 사다리차 · 2 = 급수차(각 목록의 순번).</summary>
+        public int kind;
+        public int index;
+        public Vector2Int cell;
+    }
+
+    [Serializable]
+    public sealed class HoseBlockRecord
+    {
+        /// <summary>끊은 급수차의 순번.</summary>
+        public int tender;
+        /// <summary>상대 — 0 = 일반 소방차 · 1 = 사다리차 · 3 = 소화전(cell).</summary>
+        public int kind;
+        public int index;
+        public Vector2Int cell;
     }
 
     [Serializable]

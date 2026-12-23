@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using Bushfire.Sim;
 
@@ -20,7 +20,7 @@ namespace Bushfire.Units
         // 다르다. 플레이어가 직접 보낸 급수는 명령이 우선이라 자동 후퇴에 끼어들지
         // 않지만, 물이 떨어져 스스로 가는 급수는 자동 행동이므로 후퇴가 걸려야 한다.
         // 둘을 한 모드로 묶었더니 소방차 소실 10건이 전부 급수 이동 중에 났다.
-        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating, ReturningToGarage, HydrantRefill }
+        private enum Mode { Auto, PlayerMove, PlayerRefill, AutoRefill, PreventiveSpray, Evacuating, ReturningToGarage }
 
         private readonly IReadOnlyList<WaterPoint> waterPoints;
         private readonly RoadPathfinder pathfinder;
@@ -90,7 +90,7 @@ namespace Bushfire.Units
         public LadderTruck SupplyingTo { get; internal set; }
 
         /// <summary>물을 대주는 중인가 — 카드 상태 줄 「물 대주는 중」.</summary>
-        public virtual bool IsSupplyingWater => SupplyingTo != null && SupplyingTo.IsConnected(this);
+        public virtual bool IsSupplyingWater => (SupplyingTo != null && SupplyingTo.IsConnected(this)) || Served.Count > 0;
 
         /// <summary>대주러 간 고층 불 건물. 없으면 null.</summary>
         public Building SupportBuilding => supportBuilding;
@@ -119,6 +119,7 @@ namespace Bushfire.Units
         {
             AssignedLadder = null;
             AssignedTruck = null;
+            ExtraHoses.Clear();
             orderedSpray = null;
         }
 
@@ -192,20 +193,6 @@ namespace Bushfire.Units
         /// <summary>이번 틱 자동 태세가 고른 건물(기지 흐름이 아닌 검사 세션에도 선다). 없으면 null.</summary>
         private Building engagedBuilding;
 
-        /// <summary>대주기를 새로 맡을 순위 — 0 = 이 불에 쏘는 중 · 1 = 이 불로 가는 중 · 2 = 대주기 거리 안에 할 일 없이 섬 · −1 = 못 맡음.</summary>
-        internal int SupplyRank(Building fire, LadderTruck ladder, float range)
-        {
-            if (this is LadderTruck || Lost || IsTraining || IsStored || (Water <= 0f && HydrantPoint == null) || mode != Mode.Auto || returningFromRefill) return -1;
-            if (AssignedLadder != null || orderedSpray is { IsBurning: true }) return -1;   // 사람이 정한 일이 있다
-            if (Activity is TruckActivity.Refilling or TruckActivity.Returning or TruckActivity.Evacuating) return -1;
-            if (hoseRefusedAt == ladder.ParkTarget && hoseRefusedFire == fire.Id) return -1;   // 이 자리에서는 호스를 댈 정차 자리가 없었다
-            Building job = BuildingJob ?? engagedBuilding;
-            if (Activity == TruckActivity.Suppressing && LastSprayBuildingId == fire.Id) return 0;
-            if (job == fire) return 1;
-            if (job == null && Activity == TruckActivity.Idle && Velocity.sqrMagnitude <= 1e-8f && Vector2.Distance(Position, ladder.Position) <= range) return 2;
-            return -1;
-        }
-
         /// <summary>맡은 대주기를 이어 갈 수 있나 — 물이 있고 자동 태세이고 다른 불을 찍지 않았다.</summary>
         internal bool CanKeepSupplying(Building fire) =>
             !Lost && !IsTraining && !IsStored && (Water > 0f || HydrantPoint != null) && mode == Mode.Auto && !returningFromRefill &&
@@ -233,30 +220,6 @@ namespace Bushfire.Units
             float used = Mathf.Min(Water, wanted);
             Water -= used;
             return used;
-        }
-
-        /// <summary>
-        /// 자동 다음 불 — 자기가 닿는 불이 없을 때, origin에서 다음 불 반경(150m) 안에서 사다리차가 일하는 초고층 불이 있으면 그 불로 대주러 간다.
-        /// </summary>
-        private bool TryJoinLadder(Vector2 origin, SimConfig config)
-        {
-            if (this is LadderTruck || Peers == null) return false;
-            Building best = null;
-            float bestDistance = float.MaxValue;
-            foreach (FireTruck q in Peers)
-            {
-                if (q is not LadderTruck l || l.Lost || l.IsTraining) continue;
-                Building b = l.DeployedOn ?? l.BuildingJob;
-                if (b is not { IsBurning: true, HighRise: true }) continue;
-                float d = BuildingFires.DistanceTo(b, origin);
-                if (d > config.CityTruckNextFireRadiusCells || d >= bestDistance) continue;
-                best = b;
-                bestDistance = d;
-            }
-            if (best == null) return false;
-            workedBuilding = best;   // 다음 틱 명단(UpdateSupplyRosters)이 대주기를 맡기거나, 자리가 다 찼으면 직접 쏜다
-            workedFire = true;
-            return true;
         }
 
         /// <summary>
@@ -298,7 +261,7 @@ namespace Bushfire.Units
                 bool newCell;
                 // 30m 안 자리 중 소화전에도 닿는 자리를 먼저, 그다음 이 차에서 가장 가까운 곳 — 사다리차에 가장 가까운 자리를 고르면
                 // 사다리차 몸을 지나가야 해서 막힌다(2026-12-21 검사에서 찾음).
-                var reachable = HydrantsNear(grid, anchor, range + config.HydrantConnectCells);
+                var reachable = this is WaterTender ? HydrantsNear(grid, anchor, range + config.HydrantConnectCells) : new List<WaterPoint>();   // 자동 소화전은 급수차만
                 var cands = ParkSpotPlanner.Candidates(grid, config, null, anchor, 0f, reach);
                 bool anyHydrant = false;
                 for (int c = cands.Count - 1; c >= 0; c--)
@@ -377,8 +340,8 @@ namespace Bushfire.Units
         // ── 사다리차가 덮어쓰는 자리(2026-12-20) — 일반 소방차는 옛 값 그대로 ─────────────
         /// <summary>고층 불에 보태는 소방력 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.HighRiseLadderPower"/>(5).</summary>
         public virtual float HighRisePower(SimConfig config) => 1f;
-        /// <summary>건물에 뿌리는 물의 배수 — 일반 소방차 1 · 사다리차 <see cref="SimConfig.LadderSprayMultiplier"/>(5).</summary>
-        public virtual float SprayMultiplier(SimConfig config) => 1f;
+        /// <summary>건물에 뿌리는 물의 배수 — 일반 소방차 1 · 사다리차는 고층 불에서 <see cref="SimConfig.LadderSprayMultiplier"/>(2) · 낮은 건물 1.</summary>
+        public virtual float SprayMultiplier(SimConfig config, Building building) => 1f;
         /// <summary>물이 모자라 일부만 뿌리면 소방력도 그 비율만(사다리차 · 2026-12-23).</summary>
         protected virtual bool PowerFollowsWater => false;
         /// <summary>몸 길이(칸) — 겹침 · 앞차 간격.</summary>
@@ -1005,7 +968,7 @@ namespace Bushfire.Units
                 DefensiveSpraySeconds += dt;
 
                 float burn = sprayedThisTick
-                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier * SprayMultiplier(config)
+                    ? config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier * SprayMultiplier(config, null)
                     : drainPerSecond;
                 DefensiveSecondsLeft = Water / Mathf.Max(1f, burn);
             }
@@ -1037,12 +1000,12 @@ namespace Bushfire.Units
                 case Mode.PlayerRefill:
                 case Mode.AutoRefill: TickPlayerRefill(dt, grid, config); break;
                 case Mode.PreventiveSpray: TickPreventive(dt, grid, config); break;
-                case Mode.HydrantRefill: TickHydrantRefill(dt, grid, config); break;
                 default: TickAuto(dt, grid, config); break;
             }
 
             Velocity = Position - PreviousPosition;
             if (Velocity.sqrMagnitude > 1e-6f) Heading = Velocity.normalized;
+            if (Velocity.sqrMagnitude > 1e-8f) HoseBlocked.Clear();   // 다시 움직였다 — 직접 끊은 상대에도 저절로 붙을 수 있다
             UpdateHydrant(dt, grid, config);
         }
 
@@ -1074,7 +1037,6 @@ namespace Bushfire.Units
                 {
                     // 맡던 불을 기억한다(대주다 비웠으면 사다리차가 이미 적어 뒀다).
                     if (returnBuildingId < 0) RememberReturnFire(supportBuilding is { IsBurning: true } ? supportBuilding : BuildingJob);
-                    if (TryHydrantTrip(grid, config)) return;   // 비어 있는 소화전이 기지보다 가까우면 소화전으로
                     EmptyReturnTrips++;
                     BeginReturnToBase(grid, config);
                     return;
@@ -1174,7 +1136,6 @@ namespace Bushfire.Units
                     Vector2 origin = new Vector2(gone.Footprint.center.x, gone.Footprint.center.y);
                     if (grid.Buildings.TryFindForTruck(Position, origin, config.CityTruckNextFireRadiusCells, out Building next, out Vector2Int nextAim))
                     { building = next; aim = nextAim; workedBuilding = next; }
-                    else if (TryJoinLadder(origin, config)) return;   // 다음 틱에 대주러 간다(2026-12-21)
                     else if (!(CurrentCell == StorageStation.EntranceCell)) { BeginReturnToBase(grid, config); return; }
                 }
             }
@@ -1231,7 +1192,6 @@ namespace Bushfire.Units
                 // 맡은 불이 다 꺼졌고 150m 안에 다른 불이 없다 — 기지로 돌아간다(일한 적 있는 소방차만 · 플레이어가 세워 둔 차는 그대로 둔다).
                 if (UsesBaseFlow(grid) && workedFire && !(CurrentCell == StorageStation.EntranceCell))
                 {
-                    if (TryJoinLadder(Position, config)) return;   // 사다리차가 일하는 초고층 불이 150m 안이면 대주러(2026-12-21)
                     BeginReturnToBase(grid, config);
                     return;
                 }
@@ -1386,6 +1346,9 @@ namespace Bushfire.Units
                 if (!DriveToHydrant(dt, grid, config)) { Activity = TruckActivity.Refilling; return; }
                 if (refillPoint == null) return;
                 path.Clear();
+                if (Position != PreviousPosition) return;   // 다음 틱에 — 완전히 선 뒤에 호스를 댄다
+                if (ManualHydrant == null && HydrantFree(grid, refillPoint) && HydrantHoseClear(Position, refillPoint, grid, config))
+                    ManualHydrant = refillPoint;   // 우클릭해서 온 것은 직접 이은 호스
                 if (Water < WaterCapacity - .5f) return;
             }
             else if (Vector2.Distance(Position, refillPoint.Center) > config.WaterPointRadiusCells)
@@ -1529,7 +1492,8 @@ namespace Bushfire.Units
         {
             float perSecond = config.SprayWaterPerCell / config.SprayDurationSeconds * sprayRateMultiplier;
             if (InDangerZone) perSecond = config.HoldingSprayLitresPerSecond * sprayRateMultiplier;
-            perSecond *= TrainingWorkMultiplier * SprayMultiplier(config);
+            float multiplier = SprayMultiplier(config, building);
+            perSecond *= TrainingWorkMultiplier * multiplier;
             float wanted = perSecond * dt;
             float used = DrawSprayWater(wanted);   // 사다리차 — 대주는 차가 있으면 그 차 물(2026-12-21)
             TotalWaterUsed += used;
@@ -1543,7 +1507,7 @@ namespace Bushfire.Units
             {
                 float gameMinutes = dt * config.FireTimeScale / 60f;
                 grid.Buildings.ApplyTruckSpray(building, config.TruckBuildingSuppressionPerGameMinute * gameMinutes *
-                                                          TrainingWorkMultiplier * sprayRateMultiplier * SprayMultiplier(config) * share);
+                                                          TrainingWorkMultiplier * sprayRateMultiplier * multiplier * share);
             }
             BuildingSprayTicks++;
             sprayedThisTick = true;

@@ -99,7 +99,7 @@ namespace Bushfire.EditorTools
                     var minutes = new List<float>();
                     var dry = new List<float>();
                     var power = new List<float>();
-                    int trips = 0, hydrants = 0;
+                    int trips = 0;
                     var line = new StringBuilder();
                     for (int k = 0; k < 10; k++)
                     {
@@ -144,15 +144,43 @@ namespace Bushfire.EditorTools
                         float dryMinutes = stopped * dt / config.PlaybackRate / 60f;
                         dry.Add(dryMinutes);
                         trips += sent.Sum(q => q.EmptyReturnTrips);
-                        hydrants += sent.Sum(q => q.HydrantTrips);
+                        
                         line.Append($" {k + 1}){(won ? "꺼짐" : tower.State == BuildingState.Collapsed ? "무너짐" : "못 끔")} {real:F1}분{(v.ladder ? $"/멈춤 {dryMinutes:F1}" : "")}");
                     }
                     report.AppendLine($"  {v.name}: 진화 {wins}/{cases} · 걸린 시간(1배속) 평균 {(minutes.Count > 0 ? minutes.Average() : 0f):F1}분 · 최대 {(minutes.Count > 0 ? minutes.Max() : 0f):F1}분 · " +
-                                      $"{(v.ladder ? $"첫 분사 뒤 사다리차 멈춘 시간 평균 {dry.DefaultIfEmpty(0f).Average():F1}분 · 최대 {dry.DefaultIfEmpty(0f).Max():F1}분 · " : "")}평균 소방력 {power.DefaultIfEmpty(0f).Average():F1} · 기지 왕복 {trips} · 소화전 왕복 {hydrants}");
+                                      $"{(v.ladder ? $"첫 분사 뒤 사다리차 멈춘 시간 평균 {dry.DefaultIfEmpty(0f).Average():F1}분 · 최대 {dry.DefaultIfEmpty(0f).Max():F1}분 · " : "")}평균 소방력 {power.DefaultIfEmpty(0f).Average():F1} · 기지 왕복 {trips}");
                     report.AppendLine("    " + line);
                     winsBy[v.name] = wins;
                 }
                 foreach (var v in variants) RunVariant(v);
+
+                // ③ 낮은 건물 — 사다리차도 물 · 끄는 양이 소방차 1대분(2026-12-23 claude/railway).
+                report.AppendLine("  ③ 낮은 건물 — 쏘는 1분의 물 · 내린 세기(소방차 1대 대 사다리차 1대)");
+                var low = new List<(float litres, float drop)>();
+                foreach (bool ladder in new[] { false, true })
+                {
+                    using GameSession s = NewLadderSession(quiet, catalog, 101, 1, 1);
+                    Building house = NearBuildings(s.Buildings, s.Units.Station.Cell, 101, 1, x => !x.HighRise &&
+                        Vector2.Distance(x.Center, s.Units.Station.Cell) > config.RedeployRangeCells + 3f).FirstOrDefault();
+                    if (house == null) { ok &= Expect(report, false, "낮은 건물이 없다"); break; }
+                    s.Buildings.IgniteForTest(house, 1);
+                    FireTruck q = ladder ? s.Units.LadderTrucks[0] : s.Units.Trucks[0];
+                    s.Units.SelectInBox(u => u == q);
+                    s.Units.CommandAt(s.Grid, house.Footprint.position, useRoads: true);
+                    for (int i = 0; i < 9000 && !(q.WaterFlowThisTick && q.LastSprayBuildingId == house.Id); i++)
+                    {
+                        s.Buildings.SetIntensityForTest(house, 80f);
+                        q.RefillForTest();
+                        s.Advance(dt);
+                    }
+                    s.Buildings.SetIntensityForTest(house, 80f);
+                    float before = q.TotalWaterUsed;
+                    for (int i = 0; i < minute; i++) { q.RefillForTest(); s.Advance(dt); }
+                    low.Add((q.TotalWaterUsed - before, 80f - house.Intensity));
+                    report.AppendLine($"  {(ladder ? "사다리차" : "소방차")}: 물 {low[^1].litres:F0}L · 세기 −{low[^1].drop:F1}");
+                }
+                ok &= Expect(report, low.Count == 2 && Mathf.Abs(low[1].litres - low[0].litres) <= low[0].litres * .05f &&
+                                     Mathf.Abs(low[1].drop - low[0].drop) <= Mathf.Max(1f, low[0].drop * .15f), "낮은 건물 — 사다리차 = 소방차 1대분(물 · 끄는 양)");
 
                 // ㉮ · ㉯ 목표 8/10 — 못 미치면 소화전 호스 길이만 60m → 100m.
                 // 동그라미 글자는 문화권 비교에서 서로 같게 읽혀 Ordinal로 가른다.

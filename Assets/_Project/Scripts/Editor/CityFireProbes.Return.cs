@@ -106,40 +106,23 @@ namespace Bushfire.EditorTools
                             $"시드 {seed} {mode} — 다시 분사 {t.BuildingSprayTicks - spray}틱 · 기지에 있음 {AtBase(s, t)} · 물 {t.Water:F0}L · 기억 {t.ReturnBuildingId}" + (mode.StartsWith("⑬-5") ? $" · 출발했었음 {ok1}" : ""));
                     }
 
-                    // ⑬-4 사다리차 없음 — 높은 불(7층)에 대주던 차가 비었는데 사다리차가 딴 데로 갔다 → 일반 소방차도 돌아간다(2026-12-23 높이 제한 없음)
+                    // ⑬-4 높은 불(7층)에 직접 쏘던 일반 소방차가 비면 채우고 그 불로 돌아간다(2026-12-23 claude/railway — 자동 대주기 없음, 대주던 차의 재연결은 호스 검사 ⑥).
                     {
-                        using GameSession s = NewLadderSession(quiet, catalog, seed, 1, 1, stationStorage: true);
+                        using GameSession s = NewLadderSession(quiet, catalog, seed, 1, 0, stationStorage: true);
                         FireTruck a = s.Units.Trucks[0];
-                        LadderTruck ladder = s.Units.LadderTrucks[0];
                         Building tower = NearestTower(s);
                         s.Buildings.IgniteForTest(tower, 7);
-                        if (!DeployLadderOn(s, ladder, tower, dt)) { ok &= Expect(report, false, $"시드 {seed} ⑬-4 사다리차를 못 폈다"); continue; }
                         s.Units.SelectOnly(a);
-                        s.Units.CommandAt(s.Grid, RoadNear(s, tower), useRoads: true);   // 땅을 찍어 보낸다 — 자동 대주기
-                        for (int i = 0; i < 9000 && ladder.Supplier != a; i++) { s.Buildings.SetIntensityForTest(tower, 30f); if (ladder.Supplier == null) ladder.RefillForTest(); s.Advance(dt); }
-                        if (ladder.Supplier != a) { ok &= Expect(report, false, $"시드 {seed} ⑬-4 대주기 준비 실패({a.StatusText})"); continue; }
+                        s.Units.CommandAt(s.Grid, tower.Footprint.position, useRoads: true);
+                        for (int i = 0; i < 9000 && !(a.WaterFlowThisTick && a.LastSprayBuildingId == tower.Id); i++) { s.Buildings.SetIntensityForTest(tower, 30f); a.RefillForTest(); s.Advance(dt); }
+                        if (!(a.WaterFlowThisTick && a.LastSprayBuildingId == tower.Id)) { ok &= Expect(report, false, $"시드 {seed} ⑬-4 분사 준비 실패({a.StatusText})"); continue; }
                         a.SetStateForTest(10f, a.Activity);
                         for (int i = 0; i < 600 && a.ReturnBuildingId < 0; i++) { s.Buildings.SetIntensityForTest(tower, 30f); s.Advance(dt); }
                         bool remembered = a.ReturnBuildingId == tower.Id;
-                        // 사다리차를 불에서 뺀다 — 그 불에서 400m 넘는 도로로 보낸다(「소방서로 복귀」 명령은 기존 규칙상 충전 뒤 맡던 불로 다시 가므로 안 쓴다).
-                        Vector2Int away = default;
-                        for (int r = 25; r <= 60 && away == default; r += 5)
-                            for (int dx = -r; dx <= r && away == default; dx++)
-                            {
-                                var c = new Vector2Int(Mathf.FloorToInt(tower.Center.x) + dx, Mathf.FloorToInt(tower.Center.y) + r);
-                                if (s.Grid.VehicleCanStandAt(c.x, c.y)) away = c;
-                            }
-                        s.Units.SelectOnly(ladder);
-                        s.Units.CommandAt(s.Grid, away, useRoads: true);
-                        bool wentBack = false;
-                        for (int i = 0; i < 9000; i++)
-                        {
-                            s.Buildings.SetIntensityForTest(tower, 30f);
-                            s.Advance(dt);
-                            wentBack |= a.SupportBuilding == tower || a.BuildingJob == tower;   // 번진 다른 불을 맡는 것은 기존 규칙이라 상관없다
-                        }
-                        ok &= Expect(report, remembered && a.ReturnBuildingId < 0 && wentBack,
-                            $"시드 {seed} ⑬-4 사다리차 없음(7층) — 비운 뒤 기억 {remembered} · 다시 그 불로 감 {wentBack} · 기억 {a.ReturnBuildingId} · 사다리차 {Vector2.Distance(ladder.Position, tower.Center) * 20f:F0}m");
+                        int spray = a.BuildingSprayTicks;
+                        for (int i = 0; i < 9000; i++) { s.Buildings.SetIntensityForTest(tower, 30f); s.Advance(dt); }
+                        ok &= Expect(report, remembered && a.ReturnBuildingId < 0 && a.BuildingSprayTicks > spray,
+                            $"시드 {seed} ⑬-4 7층 불 직접 분사 — 비운 뒤 기억 {remembered} · 돌아가 다시 분사 {a.BuildingSprayTicks - spray}틱 · 기억 {a.ReturnBuildingId}");
                     }
 
                     // ⑬-6 저장 · 불러오기

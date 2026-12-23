@@ -1,17 +1,15 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Bushfire.Sim;
 using UnityEngine;
 
 namespace Bushfire.Units
 {
     /// <summary>
-    /// 사다리차에 물 대주기 명단(2026-12-23 · 사람 결정 — 한 대에서 최대 3대로). 유닛 틱 앞에서 사다리차마다 대줄 일반 소방차를 정한다.
-    ///   · 대상: 사다리를 편(펴는 중 포함) 고층 불. 사다리차가 아직 안 왔으면 대줄 차도 없다(모두 직접 쏜다).
-    ///   · 순서: 그 불에 쏘던 차(물이 많은 순) → 그 불로 가던 차 → 30m 안에 그냥 선 차. 한 번 대주기를 맡은 차는 물이 떨어지거나 다른 일이 생길 때까지 남는다.
-    ///   · 빈 자리는 다음 틱에 위 순서로 채운다. 자동으로 맡긴 것은 저장하지 않는다(불러온 뒤 다시 고른다).
-    ///   · 사람이 사다리차를 우클릭해 정한 차(2026-12-23 · claude/supply-click)는 불이 없어도 · 채우러 가 있어도 명단에 남는다(저장한다).
-    ///   · 급수차도 3자리에 센다. 급수차는 30m 안에 멈춰 서면 저절로 들고, 자리가 찼으면 일반 소방차 한 대가 비우고 직접 쏜다.
-    ///   · 일반 소방차에 대주는 급수차 호스(<see cref="UpdateTenderHoses"/>)는 유닛 틱이 끝난 뒤에 잇는다.
+    /// 사다리차에 물 대주기 명단 · 소방차 호스. 유닛 틱 앞에서 사다리차마다 대줄 차를 정한다.
+    /// 2026-12-23(claude/railway · 사람 결정) — <b>일반 소방차는 직접 이은 것만</b>(<see cref="UnitManager"/>의 <c>ConnectSupply</c> · 사다리차 우클릭).
+    ///   · 직접 이은 차는 불이 없어도 · 채우러 가 있어도 명단에 남는다(저장한다).
+    ///   · 급수차는 30m 안에 멈춰 서면 저절로 든다(빈 자리가 있을 때만 · 직접 끊은 사다리차에는 안 든다).
+    ///   · 사다리차 한 대에 3대까지. 소방차에 대주는 호스(<see cref="UpdateTruckHoses"/>)는 유닛 틱이 끝난 뒤에 잇는다.
     /// </summary>
     public partial class UnitManager
     {
@@ -42,32 +40,10 @@ namespace Bushfire.Units
                 if (fire == null) continue;
                 foreach (WaterTender tender in tenders)
                 {
+                    if (roster.Count >= slots) break;
                     if (tender.SupplyLadder != null || roster.Contains(tender) || !tender.CanKeepSupplying(fire) || !tender.CanAutoSupply(ladder, fire, range, grid)) continue;
-                    if (roster.Count >= slots)
-                    {
-                        if (PickBumpable(ladder, null) is not { } giveUp) continue;
-                        Bump(grid, ladder, giveUp);
-                    }
                     tender.SupplyLadder = ladder;
                     roster.Add(tender);
-                }
-                while (roster.Count < slots)
-                {
-                    FireTruck best = null;
-                    int bestRank = int.MaxValue;
-                    float bestWater = 0f;
-                    foreach (FireTruck q in trucks)
-                    {
-                        if (q.SupplyLadder != null || q.AssignedLadder != null) continue;
-                        int rank = q.SupplyRank(fire, ladder, range);
-                        if (rank < 0 || rank > bestRank || (rank == bestRank && q.Water <= bestWater)) continue;
-                        best = q;
-                        bestRank = rank;
-                        bestWater = q.Water;
-                    }
-                    if (best == null) break;
-                    best.SupplyLadder = ladder;
-                    roster.Add(best);
                 }
             }
         }
@@ -99,54 +75,69 @@ namespace Bushfire.Units
         }
 
         /// <summary>
-        /// 급수차가 일반 소방차에 잇는 호스(2026-12-23) — 유닛 틱 뒤. 멈춘 급수차마다 30m 안에서 쏘는 차(그리고 지정한 차)에 남은 호스만큼 잇고
-        /// 한 대에 초당 600L까지 넘긴다. 사다리차에 이어져 있으면 호스 하나를 거기 쓴다. 소화전에 이어진 차는 건너뛴다.
+        /// 소방차에 잇는 호스 — 유닛 틱 뒤. 급수차는 30m 안에서 쏘는 차(직접 이은 상대 먼저)에 남은 호스만큼, 「급수」로 이은 일반 소방차는 그 상대에게.
+        /// 한 대에 초당 600L까지. 소화전에 이어진 차는 건너뛴다. 한 차는 틱마다 한 곳에서만 받는다.
         /// </summary>
-        private void UpdateTenderHoses(FireGrid grid, float dt)
+        private void UpdateTruckHoses(FireGrid grid, float dt)
         {
-            if (tenders.Count == 0 || !grid.CityControls) return;
-            foreach (FireTruck q in groundTrucks) q.TenderSource = null;
-            float range = config.TenderHoseCells;
-            foreach (WaterTender tender in tenders)
+            if (!grid.CityControls) return;
+            var previous = new Dictionary<FireTruck, List<FireTruck>>();
+            foreach (FireTruck q in groundTrucks)
             {
-                var before = new List<FireTruck>(tender.Served);
-                tender.Served.Clear();
-                if (tender.Lost || tender.IsTraining || tender.IsStored || tender.Water <= 0f || tender.Velocity.sqrMagnitude > 1e-8f ||
-                    tender.Activity is TruckActivity.Moving or TruckActivity.Returning or TruckActivity.Evacuating || !tender.AtOwnDuty) continue;
-                int free = config.TenderHoseCount - (tender.SupplyingTo != null && tender.SupplyingTo.IsConnected(tender) ? 1 : 0);
-                if (free <= 0) continue;
-                var candidates = new List<FireTruck>();
-                foreach (FireTruck q in trucks)
-                {
-                    if (q.Lost || q.IsTraining || q.IsStored || q.TenderSource != null || q.HydrantPoint != null || q.Velocity.sqrMagnitude > 1e-8f) continue;
-                    bool wants = q.Activity == TruckActivity.Suppressing || (q == tender.AssignedTruck && q.Water < q.WaterCapacity - .5f);
-                    if (!wants || Vector2.Distance(q.Position, tender.Position) > range || !grid.SightClear(tender.Position, q.Position, null)) continue;
-                    candidates.Add(q);
-                }
-                candidates.Sort((a, b) =>
-                {
-                    int ra = a == tender.AssignedTruck ? 0 : before.Contains(a) ? 1 : 2, rb = b == tender.AssignedTruck ? 0 : before.Contains(b) ? 1 : 2;
-                    return ra != rb ? ra.CompareTo(rb)
-                        : Vector2.SqrMagnitude(a.Position - tender.Position).CompareTo(Vector2.SqrMagnitude(b.Position - tender.Position));
-                });
-                for (int i = 0; i < candidates.Count && i < free; i++)
-                {
-                    FireTruck q = candidates[i];
-                    q.TenderSource = tender;
-                    tender.Served.Add(q);
-                    float amount = tender.GiveWater(Mathf.Min(config.TenderLitresPerSecond * dt, q.WaterCapacity - q.Water));
-                    q.ReceiveWater(amount);
-                    tender.LitresToTrucks += amount;
-                }
+                q.TenderSource = null;
+                if (q.Served.Count > 0) previous[q] = new List<FireTruck>(q.Served);
+                q.Served.Clear();
+            }
+            foreach (WaterTender tender in tenders) Feed(grid, dt, tender, previous, config.TenderHoseCount);
+            foreach (FireTruck truck in trucks)
+                if (truck.AssignedTruck != null) Feed(grid, dt, truck, previous, 1);
+        }
+
+        private void Feed(FireGrid grid, float dt, FireTruck source, Dictionary<FireTruck, List<FireTruck>> previous, int hoses)
+        {
+            if (source.Lost || source.IsTraining || source.IsStored || source.Water <= 0f || source.Velocity.sqrMagnitude > 1e-8f ||
+                source.Activity is TruckActivity.Moving or TruckActivity.Returning or TruckActivity.Evacuating || !source.AtOwnDuty) return;
+            int free = hoses - (source.SupplyingTo != null && source.SupplyingTo.IsConnected(source) ? 1 : 0);
+            if (free <= 0) return;
+            float range = config.TenderHoseCells;
+            previous.TryGetValue(source, out List<FireTruck> before);
+            var candidates = new List<FireTruck>();
+            foreach (FireTruck q in trucks)
+            {
+                if (q == source || q.Lost || q.IsTraining || q.IsStored || q.TenderSource != null || q.HydrantPoint != null || q.Velocity.sqrMagnitude > 1e-8f) continue;
+                bool chosen = q == source.AssignedTruck || source.ExtraHoses.Contains(q);
+                bool thirsty = q.Water < q.WaterCapacity - .5f;
+                bool wants = chosen ? thirsty || q.Activity == TruckActivity.Suppressing
+                    : source is WaterTender && q.Activity == TruckActivity.Suppressing && !source.HoseBlocked.Contains(q);
+                if (!wants || Vector2.Distance(q.Position, source.Position) > range || !grid.SightClear(source.Position, q.Position, null)) continue;
+                candidates.Add(q);
+            }
+            int Rank(FireTruck q) => q == source.AssignedTruck ? 0 : source.ExtraHoses.Contains(q) ? 1 : before != null && before.Contains(q) ? 2 : 3;
+            candidates.Sort((a, b) =>
+            {
+                int ra = Rank(a), rb = Rank(b);
+                return ra != rb ? ra.CompareTo(rb)
+                    : Vector2.SqrMagnitude(a.Position - source.Position).CompareTo(Vector2.SqrMagnitude(b.Position - source.Position));
+            });
+            for (int i = 0; i < candidates.Count && i < free; i++)
+            {
+                FireTruck q = candidates[i];
+                q.TenderSource = source;
+                source.Served.Add(q);
+                float amount = source.GiveWater(Mathf.Min(config.TenderLitresPerSecond * dt, q.WaterCapacity - q.Water));
+                q.ReceiveWater(amount);
+                source.LitresToTrucks += amount;
             }
         }
 
         /// <summary>그 소화전에 호스를 댔거나 급수하러 가는 차 수(2026-12-23 — 3대까지).</summary>
-        public int HydrantUsers(WaterPoint point)
+        public int HydrantUsers(WaterPoint point) => HydrantUsersExcept(point, null);
+
+        private int HydrantUsersExcept(WaterPoint point, FireTruck except)
         {
             int count = 0;
             foreach (FireTruck truck in groundTrucks)
-                if (!truck.Lost && !truck.IsTraining && truck.HydrantClaim == point) count++;
+                if (truck != except && !truck.Lost && !truck.IsTraining && truck.HydrantClaim == point) count++;
             return count;
         }
 
@@ -164,6 +155,7 @@ namespace Bushfire.Units
         /// <summary>급수차를 그 소방차의 대주기로 정한다(불러오기용).</summary>
         internal bool AssignSupplyTruck(FireTruck tender, FireTruck target)
         {
+            if (target == null || target == tender) return false;
             foreach (LadderTruck other in ladders) other.Roster.Remove(tender);
             return tender.AssignSupplyTruck(target);
         }

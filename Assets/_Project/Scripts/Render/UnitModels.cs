@@ -1,4 +1,4 @@
-using Bushfire.Diagnostics;
+﻿using Bushfire.Diagnostics;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -645,6 +645,10 @@ namespace Bushfire.Render
         /// <summary>검사용 — 이번 프레임에 그린 소화전 호스(차 · 소화전 칸 · 점 목록).</summary>
         public readonly List<(FireTruck truck, Vector2Int hydrant, Vector3[] cells)> LastHydrantHoses = new();
 
+        private readonly List<FireTruck> hoseTargets = new();
+        /// <summary>직접 이은 호스를 그리는 거리(칸 · 30m) — 렌더러가 설정값을 넣는다.</summary>
+        public float HoseRangeCells { get; set; } = 1.5f;
+
         /// <summary>소화전 자리를 알아야 호스를 그린다 — 렌더러가 매 프레임 그 격자의 도시를 넣는다(숲 지도는 null).</summary>
         public CityLayout City { get; set; }
 
@@ -673,18 +677,12 @@ namespace Bushfire.Render
             if (hoseMaterial == null || camera == null) return;
             foreach (var pair in truckFootprints)
             {
-                if (pair.Key is not LadderTruck && pair.Key.IsSupplyingWater && pair.Key.SupplyingTo != null &&
-                    truckFootprints.TryGetValue(pair.Key.SupplyingTo, out var to))
-                {
-                    Vector3 a = EdgeToward(pair.Value, to.local), b = EdgeToward(to, pair.Value.local);
-                    LastHoses.Add((pair.Key, pair.Key.SupplyingTo, DrawHose(a, b, camera, terrain, cellSize, surfaceHeight)));
-                }
-                // 급수차 → 쏘는 소방차(2026-12-23).
-                if (pair.Key is WaterTender tanker)
-                    foreach (FireTruck served in tanker.ServedTrucks)
-                        if (truckFootprints.TryGetValue(served, out var mate))
-                            LastHoses.Add((pair.Key, served, DrawHose(EdgeToward(pair.Value, mate.local), EdgeToward(mate, pair.Value.local),
-                                camera, terrain, cellSize, surfaceHeight)));
+                // 대주는 차 → 받는 차(흐르는 중 · 직접 이어 둔 상대 · 2026-12-23).
+                pair.Key.CollectHoseTargets(hoseTargets, HoseRangeCells);
+                foreach (FireTruck target in hoseTargets)
+                    if (truckFootprints.TryGetValue(target, out var to))
+                        LastHoses.Add((pair.Key, target, DrawHose(EdgeToward(pair.Value, to.local), EdgeToward(to, pair.Value.local),
+                            camera, terrain, cellSize, surfaceHeight)));
                 if (pair.Key.HydrantPoint is not { } point || City == null) continue;
                 // 소화전 호스(2026-12-23) — 소화전 모델 자리에서 차체 가장자리까지.
                 Vector2 at = CityStreets.HydrantPosition(City, point.Cell, cellSize, out _);
