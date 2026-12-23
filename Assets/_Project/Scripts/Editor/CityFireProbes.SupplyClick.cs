@@ -211,11 +211,11 @@ namespace Bushfire.EditorTools
         }
 
         /// <summary>
-        /// 사다리차 5배(2026-12-23) · 소화전 하나에 3대. ⑧ 사다리차 혼자 = 소방력 5 · 물 초당 1,000L · 물 60%면 소방력 3.
+        /// 사다리차 소방력 5 · 물 2배(2026-12-23) · 소화전 하나에 3대. ⑧ 사다리차 혼자 = 소방력 5 · 물 초당 400L(소방차의 2배) · 물 60%면 소방력 3.
         /// ⑨ 소화전 하나에 4대를 보내면 3대만 그 소화전 · 4번째는 다른 소화전 · 호스가 건물 · 차를 안 뚫음 · 지도 점이 「가득」.
         /// </summary>
         [MenuItem("Tools/ProjectBushfire/City Fire/Probe Supply Power And Hydrant")]
-        public static void RunSupplyPower() => Run("사다리차 5배 · 소화전 3대", CheckSupplyPower);
+        public static void RunSupplyPower() => Run("사다리차 물 · 소화전 3대", CheckSupplyPower);
 
         private static bool CheckSupplyPower(StringBuilder report)
         {
@@ -247,7 +247,8 @@ namespace Bushfire.EditorTools
                         s.Buildings.SetIntensityForTest(tower, 30f);
                         s.Advance(dt);
                         float part = tower.FirePower;
-                        ok &= Expect(report, Mathf.Abs(full - 5f) < .01f && Mathf.Abs(perSecond - 1000f) < 1f && Mathf.Abs(part - 3f) < .05f,
+                        ok &= Expect(report, Mathf.Abs(full - 5f) < .01f && Mathf.Abs(perSecond - config.SprayWaterPerCell / config.SprayDurationSeconds * config.LadderSprayMultiplier) < 1f &&
+                                           Mathf.Abs(part - 3f) < .05f,
                             $"시드 {seed} ⑧ 사다리차 혼자 — 소방력 {full:0.##} · 물 {perSecond:F0}L/초 · 물 60%만 받으면 소방력 {part:0.##}");
                     }
 
