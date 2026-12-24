@@ -172,7 +172,7 @@ namespace Bushfire.Render
             /// <summary>도시 위 항공기(2026-12-25) — 지금 그린 바닥 높이(지형 좌표 y · NaN이면 처음) · 자리 · 물가에서 민 양 · 그 계산의 열쇠.</summary>
             public float airY = float.NaN;
             public Vector2 airAt, waterShift, shiftKey = new(float.NaN, 0f), shiftWanted;
-            public (float start, float end) runShift;
+            public float[] runShift;
 
             /// <summary>대원 동작 — 지난 창의 이동 속도(m/s) · 동작 이름 · 동작 시간(초).</summary>
             public Vector2 gaitAt;
@@ -1631,7 +1631,7 @@ namespace Bushfire.Render
                 // 실제 크기 × 장비 표시 배율(헬기와 같은 비) — 대지(12×12칸)에 맞춰 늘리면 H가 헬기의 일곱 배가 됐다(2026-12-14 캡처).
                 // 헬기는 대지 가운데에서 한쪽(-along)에 선다(UnitManager.SpawnStationAircraft) — 그 자리는 옛 평평한 패드 그대로 두고, 건물은 반대쪽에.
                 Vector3 beside = position + turn * Vector3.right * (length * cell * .28f);
-                beside.y = surfaceHeight(center.x, center.y);
+                beside.y = high;   // 바닥판 위 — 땅 높이로 놓으면 비탈 자리에서 건물이 판 속에 묻혔다(2026-12-25)
                 var pad = terrain.localToWorldMatrix * Matrix4x4.TRS(beside, turn * Quaternion.Euler(0f, -90f, 0f), Vector3.one * DisplayScale);
                 TryDrawMeshy("helibase", pad, camera, null, null, null, "헬기장", out _, station);
                 Heights?.NoteFacility(station.AirStationId, new Bounds(beside + Vector3.up * helibase.sizeMeters.y * .5f, Around(helibase.sizeMeters, !station.AirAxisIsHorizontal)));
@@ -2125,8 +2125,21 @@ namespace Bushfire.Render
         }
 
         /// <summary>항공기의 틱 사이 자리(칸 · 겹침 회피 전).</summary>
-        public Vector2 AircraftPosition(Aircraft craft, SimConfig config) =>
-            Heights == null || InterpolationAlpha < 0f ? craft.Position : craft.InterpolatedPosition(Mathf.Clamp01(InterpolationAlpha), config);
+        public Vector2 AircraftPosition(Aircraft craft, SimConfig config)
+        {
+            if (Heights == null || InterpolationAlpha < 0f) return craft.Position;
+            float alpha = Mathf.Clamp01(InterpolationAlpha);
+            Vector2 at = craft.InterpolatedPosition(alpha, config);
+            if (!craft.ScoopsWater || craft.DropSerial == 0) return at;
+            // 헬기는 물을 붓는 동안 그 자리에 떠 있다가 떠난다 — 시뮬은 붓자마자 초속 480m로 강에 가 있어 붓는 모습이 안 보였다.
+            // 그림만 늦게 떠나고, 물을 푸는 동안(1배속 24초) 따라잡는다.
+            float since = (craft.TickSerial - craft.LastDropTick + alpha) * config.TickInterval;
+            float stay = 1f - Mathf.SmoothStep(0f, 1f, (since - DropHoverSimSeconds) / DropCatchUpSimSeconds);
+            return stay > 0f ? Vector2.Lerp(at, craft.LastDropPoint, stay) : at;
+        }
+
+        /// <summary>물을 부은 헬기가 그 자리에 머무는 · 이어서 시뮬 자리를 따라잡는 시간(시뮬 초 — 1배속 실제로는 3배).</summary>
+        private const float DropHoverSimSeconds = .35f, DropCatchUpSimSeconds = 1.2f;
 
         private Vector2 WaterShift(Aircraft craft, Visual visual, Vector2 sim, float half)
         {
@@ -2142,7 +2155,7 @@ namespace Bushfire.Render
             Vector2 along = run.end - run.start;
             Vector2 side = new Vector2(-along.y, along.x).normalized;
             float t = craft.IsSkimming ? Mathf.Clamp01(Vector2.Dot(sim - run.start, along) / Mathf.Max(1e-4f, along.sqrMagnitude)) : 0f;
-            return visual.shiftWanted = side * Mathf.Lerp(visual.runShift.start, visual.runShift.end, t);
+            return visual.shiftWanted = side * AirHeights.ShiftAt(visual.runShift, t);
         }
 
         /// <summary>옛 규칙 — 상태마다 정해진 높이(기지 0 · 물 푸기 8m · 스치기 2m · 나머지 45m), 틱 자리 그대로.</summary>
@@ -2163,12 +2176,14 @@ namespace Bushfire.Render
             return (at, AircraftGround(craft, at, surfaceHeight) + visual.altitude);
         }
 
-        /// <summary>물이 떨어지기 시작하는 곳 — 이번 프레임에 그린 동체 바닥(세계)과 틱 사이 비율.</summary>
-        internal bool TryAircraftBelly(Aircraft craft, out Vector3 belly)
+        /// <summary>물이 떨어지기 시작하는 곳 — 마지막으로 그린 동체 바닥의 높이(세계 y)와 겹침 회피로 옆으로 밀린 양(칸).</summary>
+        internal bool TryAircraftBelly(Aircraft craft, out float bellyY, out Vector2 nudge)
         {
-            belly = default;
+            bellyY = 0f;
+            nudge = default;
             if (!visuals.TryGetValue(craft, out Visual visual) || float.IsNaN(visual.altitude) || visual.lastDraw == Matrix4x4.identity) return false;
-            belly = visual.lastDraw.MultiplyPoint3x4(Vector3.zero);
+            bellyY = visual.lastDraw.m13;
+            nudge = float.IsNaN(visual.airY) ? visual.nudge : visual.lastDrawnCell - visual.airAt;
             return true;
         }
 

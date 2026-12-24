@@ -299,7 +299,7 @@ namespace Bushfire.EditorTools
                     if (!h.TryBottom(craft, out Vector3 bottom, out Vector3 half)) continue;
                     float height = bottom.y - h.Surface(bottom.x / cell, bottom.z / cell);
                     t.MaxHeight = Mathf.Max(t.MaxHeight, height);
-                    if (craft.IsSkimming || craft.ScoopsWater && craft.Activity == AircraftActivity.Scooping && Vector2.Distance(craft.Position, craft.WaterPoint) < .1f && Vector2.Distance(craft.PreviousPosition, craft.WaterPoint) < .1f)
+                    if (craft.IsSkimming || craft.ScoopsWater && craft.Activity == AircraftActivity.Scooping && Vector2.Distance(new Vector2(bottom.x / cell, bottom.z / cell), craft.WaterPoint) < 2.1f && Vector2.Distance(craft.Position, craft.WaterPoint) < .1f)
                     {
                         t.HighestAtWater = Mathf.Max(t.HighestAtWater, height);
                         t.LowestAtWater = Mathf.Min(t.LowestAtWater, height);

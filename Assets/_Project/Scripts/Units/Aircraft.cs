@@ -391,6 +391,8 @@ namespace Bushfire.Units
         /// <summary>지금까지 돈 틱 수 · 최근 투하 기록(오래된 것부터) — 한 틱에 여러 칸을 뿌리는 비행기의 투하를 화면이 하나도 안 빠뜨리게(2026-12-25).</summary>
         public int TickSerial { get; private set; }
         public IEnumerable<DropMark> DropMarks => dropMarks;
+        /// <summary>마지막으로 물을 부은 틱(<see cref="TickSerial"/> 기준).</summary>
+        public int LastDropTick { get; private set; }
 
         private void NoteDrop(Vector2 point, float radiusCells, bool retardant)
         {
@@ -398,6 +400,7 @@ namespace Bushfire.Units
             dropMarks.Enqueue(new DropMark(DropSerial + 1, TickSerial, Mathf.Clamp01(1f - tickLeft / Mathf.Max(1e-5f, tickSeconds)), point, radiusCells, retardant));
             DropSerial++;
             LastDropPoint = point;
+            LastDropTick = TickSerial;
             LastDropRadiusCells = radiusCells;
             LastDropWasRetardant = retardant;
         }

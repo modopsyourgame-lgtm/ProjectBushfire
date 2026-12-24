@@ -1919,7 +1919,8 @@ namespace Bushfire.Render
 
                 // 급수 중인 헬기는 탱크가 차오르는 게 보여야 한다. 왕복이 헬기의
                 // 유일한 제약이라 "언제 다시 뜨나"가 화면에서 읽혀야 한다.
-                if (unit is Aircraft { Activity: AircraftActivity.Scooping } scooping)
+                // 도시에서는 이름표의 물 막대가 그 일을 한다 — 땅에 찍는 게이지는 둔치에 파란 판으로 보였다(2026-12-25).
+                if (grid.City == null && unit is Aircraft { Activity: AircraftActivity.Scooping } scooping)
                     DrawLoadGauge(scooping);
             }
 

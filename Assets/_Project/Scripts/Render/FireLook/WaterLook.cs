@@ -31,8 +31,8 @@ namespace Bushfire.Render
         internal int ActiveStreams { get; private set; }
         internal int ActiveDrops => drops.Count;
         internal IReadOnlyList<Drop> Drops => drops;
-        /// <summary>항공기의 이번 프레임 그림 — 동체 바닥(세계) · 이어 그린 자리(칸) · 틱 사이 비율(음수면 보간 없음).</summary>
-        internal Func<Aircraft, (bool ok, Vector3 belly, Vector2 at, float alpha)> AircraftAt;
+        /// <summary>항공기 그림 — 동체 바닥 높이(세계 y) · 옆으로 밀려 그려진 양(칸) · 틱 사이 비율(음수면 보간 없음).</summary>
+        internal Func<Aircraft, (bool ok, float bellyY, Vector2 nudge, float alpha)> AircraftAt;
         internal int SplashParticles { get; private set; }
 
         internal void Reset() { drops.Clear(); serials.Clear(); wetUntil.Clear(); aims.Clear(); }
@@ -205,7 +205,7 @@ namespace Bushfire.Render
             {
                 if (!serials.TryGetValue(craft, out int known)) { serials[craft] = craft.DropSerial; continue; }
                 if (craft.DropSerial == known) continue;
-                (bool ok, Vector3 belly, Vector2 at, float alpha) shown = AircraftAt != null ? AircraftAt(craft) : (false, default, default, -1f);
+                (bool ok, float bellyY, Vector2 nudge, float alpha) shown = AircraftAt != null ? AircraftAt(craft) : (false, default, default, -1f);
                 foreach (Aircraft.DropMark mark in craft.DropMarks)
                 {
                     if (mark.Serial <= known) continue;
@@ -214,8 +214,8 @@ namespace Bushfire.Render
                     known = mark.Serial;
                     Vector3 center = f.GridToWorld(mark.Point);
                     // 물은 그 칸을 지날 때의 기체 바닥에서 — 겹침 회피로 옆으로 밀린 만큼도 따라간다.
-                    Vector3 from = shown.ok ? shown.belly + (center - f.GridToWorld(shown.at)) : center + Vector3.up * FallReferenceMeters;
-                    if (shown.ok) from.y = shown.belly.y;
+                    Vector3 from = shown.ok ? new Vector3(center.x + shown.nudge.x * f.CellSize, shown.bellyY, center.z + shown.nudge.y * f.CellSize)
+                                            : center + Vector3.up * FallReferenceMeters;
                     bool hot = grid.GetCell(Mathf.FloorToInt(mark.Point.x), Mathf.FloorToInt(mark.Point.y)).state is CellState.Burning or CellState.Igniting;
                     if (drops.Count >= MaxDrops) drops.RemoveAt(0);
                     drops.Add(new Drop

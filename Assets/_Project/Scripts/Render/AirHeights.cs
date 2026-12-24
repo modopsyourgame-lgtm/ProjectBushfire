@@ -217,26 +217,59 @@ namespace Bushfire.Render
             return best;
         }
 
-        /// <summary>급수 구간의 두 끝을 옆으로 얼마나 밀어야(칸) 날개가 물가에 안 걸리나 — 그림만. 강이 좁으면 가장 넓은 가운데.</summary>
-        public (float start, float end) RunShift(Vector2 start, Vector2 end, float needMeters)
+        /// <summary>
+        /// 급수 구간을 따라 1칸마다 옆으로 얼마나 밀어 그릴까(칸 · 왼쪽 +) — 날개가 물가에 안 걸리게 강 가운데로 완만하게 휜다(그림만).
+        /// 자리마다 물가까지의 거리를 벌되 이웃 자리와 4분의 1칸 넘게 안 꺾이는 길 가운데 가장 좋은 것(동적 계획).
+        /// </summary>
+        public float[] RunShift(Vector2 start, Vector2 end, float needMeters)
         {
-            float need = needMeters / cell, bestScore = float.NegativeInfinity;
+            const int Half = 16;   // ±4칸
+            const float Step = .25f;
+            float need = needMeters / cell;
             Vector2 dir = (end - start).normalized, side = new(-dir.y, dir.x);
-            int n = Mathf.CeilToInt((end - start).magnitude);
-            (float, float) best = default;
-            for (int a = -12; a <= 12; a++)
-                for (int b = -12; b <= 12; b++)
+            int n = Mathf.Max(1, Mathf.CeilToInt((end - start).magnitude)), w = Half * 2 + 1;
+            var best = new float[(n + 1) * w];
+            var from = new int[(n + 1) * w];
+            for (int k = 0; k <= n; k++)
+                for (int j = 0; j < w; j++)
                 {
-                    float oa = a * .25f, ob = b * .25f, clear = need;
-                    for (int k = 0; k <= n && clear > 0f; k++)
+                    float o = (j - Half) * Step, clear = Mathf.Min(need, ShoreDistance(Vector2.Lerp(start, end, k / (float)n) + side * o));
+                    float own = clear * clear * 4f + clear * 2f - Mathf.Abs(o) * .05f, top = 0f;
+                    int pick = j;
+                    if (k > 0)
                     {
-                        float t = k / (float)n;
-                        clear = Mathf.Min(clear, ShoreDistance(Vector2.Lerp(start, end, t) + side * Mathf.Lerp(oa, ob, t)));
+                        top = float.NegativeInfinity;
+                        for (int p = Mathf.Max(0, j - 1); p <= Mathf.Min(w - 1, j + 1); p++)
+                        {
+                            float score = best[(k - 1) * w + p] - (p == j ? 0f : .1f);
+                            if (score > top) { top = score; pick = p; }
+                        }
                     }
-                    float score = clear * 4f - (Mathf.Abs(oa) + Mathf.Abs(ob)) * .1f;
-                    if (score > bestScore) { bestScore = score; best = (oa, ob); }
+                    best[k * w + j] = own + top;
+                    from[k * w + j] = pick;
                 }
-            return best;
+            int at = 0;
+            for (int j = 1; j < w; j++) if (best[n * w + j] > best[n * w + at]) at = j;
+            var raw = new float[n + 1];
+            for (int k = n; k >= 0; k--) { raw[k] = (at - Half) * Step; at = from[k * w + at]; }
+            var smooth = new float[n + 1];
+            for (int k = 0; k <= n; k++)
+            {
+                float sum = 0f;
+                int count = 0;
+                for (int d = -2; d <= 2; d++) if (k + d >= 0 && k + d <= n) { sum += raw[k + d]; count++; }
+                smooth[k] = sum / count;
+            }
+            return smooth;
+        }
+
+        /// <summary><see cref="RunShift"/>의 t(0~1) 자리 값.</summary>
+        public static float ShiftAt(float[] shift, float t)
+        {
+            if (shift == null || shift.Length == 0) return 0f;
+            float f = Mathf.Clamp01(t) * (shift.Length - 1);
+            int i = Mathf.Min((int)f, shift.Length - 1), j = Mathf.Min(i + 1, shift.Length - 1);
+            return Mathf.Lerp(shift[i], shift[j], f - i);
         }
     }
 }

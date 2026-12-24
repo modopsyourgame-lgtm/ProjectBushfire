@@ -158,9 +158,10 @@ namespace Bushfire
                 unitManager.SelectOnly(heli);
                 ReportUnitOrder(OrderGroundPoint(airHouse.Footprint.position, useRoads: true));
                 int serial = heli.DropSerial;
-                AirCamera(airHouse.Center, 9f, 20f);
+                AirCamera(airHouse.Center + new Vector2(0f, 2.5f), 14f, 0f);
+                OpenHudStation(heli.HomeStation.AirStationId, focus: false);
                 yield return AirPlay(60f, () => heli.DropSerial > serial);
-                yield return AirPlay(.35f, () => false);
+                yield return AirPlay(.45f, () => false);
                 check(heli.DropSerial > serial, $"{heli.Name} 낮은 건물에 투하");
                 yield return CaptureM3Frame($"aircraft-{(heli == light ? "light" : "medium")}-drop", check);
                 yield return AirPlay(.5f, () => false);
@@ -168,22 +169,25 @@ namespace Bushfire
                 // 강에서 물 푸기
                 yield return AirPlay(60f, () => heli.Activity == AircraftActivity.Scooping && heli.LoadFraction > .3f && heli.LoadFraction < .9f);
                 yield return AirShot($"aircraft-{(heli == light ? "light" : "medium")}-scoop", DrawnCell(heli), 7f, 20f, check);
-                heli.OrderEmergencyRetreat(grid, config);
+                if (heli != light) heli.OrderEmergencyRetreat(grid, config);
             }
+            yield return AirPlay(60f, () => light.LoadFraction > .95f);
 
             // 도심 가장 높은 건물 위로
             Building tallest = fires.All.OrderByDescending(b => gridRenderer.BuildingBoxRenderer.ShapeOf(b, fires, session.City, gridRenderer.SurfaceHeightAtGrid, gridRenderer.transform.localToWorldMatrix).Bounds.size.y).First();
             Vector2 side = (tallest.Center - light.HomePosition).normalized;
-            light.OrderDrop(Vector2Int.FloorToInt(tallest.Center + side * 30f));
+            light.OrderDrop(Vector2Int.FloorToInt(tallest.Center));   // 지나쳐 가면 한 프레임에 몇 칸씩 움직여 화면 밖에서 찍힌다 — 탑 위에서 멈춘다
             light.Position = light.PreviousPosition = tallest.Center - side * 30f;
-            yield return AirPlay(20f, () => Vector2.Distance(DrawnCell(light), tallest.Center) < 6f);
+            yield return AirPlay(20f, () => Vector2.Distance(DrawnCell(light), tallest.Center) < 1f);
+            check(Vector2.Distance(DrawnCell(light), tallest.Center) < 6f && gridRenderer.TryBodyWorldCenter(light, out Vector3 over), "도심 가장 높은 건물 위를 지난다");
             yield return AirShot("aircraft-over-tower", tallest.Center, 16f, 40f, check);
-            yield return AirShot("aircraft-over-tower-low", tallest.Center, 9f, 130f, check);
+            yield return AirShot("aircraft-over-tower-low", tallest.Center + new Vector2(0f, 5f), 14f, 0f, check);
             light.OrderEmergencyRetreat(grid, config);
 
             // 산불에 대형 공중급수기
             List<Vector2Int> line = LineCells(airWild + new Vector2Int(-12, 1), airWild + new Vector2Int(12, 1));
             unitManager.SelectOnly(lat);
+            OpenHudStation(lat.HomeStation.AirStationId, focus: false);
             ReportUnitOrder(unitManager.CommandAerialLine(grid, line, out _));
             AirCamera(airWild, 34f, 0f);
             int from = lat.DropSerial;
