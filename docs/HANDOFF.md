@@ -641,7 +641,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-25 | Claude Code | 물줄기가 건물 겉면의 불 자리에 닿게(건물 겉면 지도 굽기 · 전수 10,649발) · 사다리 끝도 같은 점 · 불 글씨가 알림 카드 피하기 · 실행기 19 · 빌드 `WindowsSprayAim_6000.3.21` | `claude/spray-aim` | 사람 확인(9절) · 머지 | — |
+| 2026-12-25 | Claude Code | 물줄기가 건물 겉면의 불 자리에 닿게(건물 겉면 지도 굽기 · 전수 10,649발) · 사다리 끝도 같은 점 · 불 글씨가 알림 카드 피하기 · 실행기 19 · 빌드 `WindowsSprayAim_6000.3.21` | `b7c6210` · [PR #40](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/40) | 사람 확인(9절) · 머지 | — |
 | 2026-12-24 | Claude Code | 대원 태우는 시간 1초 · 진입 1팀 = 2대분 · 창문 수증기 · 변화 화살표 · 물 채우고 온 팀 자동 재진입 · 실행기 18 · 성능 다시 측정(20ms 안) · 에디터 전체 · Windows 전체 검사 · 빌드 `WindowsCrewTune_6000.3.21` | `claude/crew-tune` | 사람 확인(9절) · 머지 | — |
 | 2026-12-24 | Claude Code | 호스는 차 기준 · 급수차 노란 원 · 철길 터널 · 찍은 자리에 도착 · 소방차 대원 2명 · 「건물 진입」(N) · 한 점에 여러 대 줄 서기 · `pace_park` 헛통과 고침. 에디터 검사 통과 · 셀 SHA main과 같음 · 성능 28.0ms(목표 20 못 맞춤) · 빌드 `WindowsCrewEntry_6000.3.21` | 브랜치 `claude/crew-entry` | 사람 확인 · PR 머지 · 성능 다시 재기 | Roblox 등 실행 중이라 성능 값 흔들림 |
 | 2026-12-23 | Claude Code | 철길 자리 다시(동쪽 본선 · ③ 지선 · 화물역) · 건널목에서 레일 보이기 · 호스 직접 연결(소화전 클릭 · 「급수」 V · 급수차만 자동) · 옛 자동 규칙 검사 갱신 · 실행기 16 · 빌드 `WindowsRailway2_6000.3.21` | 브랜치 `claude/railway` · [#37](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/37) | 사람 확인 · PR 머지 | 없음 |
