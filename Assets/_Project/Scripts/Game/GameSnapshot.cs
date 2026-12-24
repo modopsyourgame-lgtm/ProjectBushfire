@@ -109,6 +109,8 @@ namespace Bushfire.Game
         public float injured, timer, idle;
         /// <summary>타러 오는 팀이 어디서 왔나(0 밖 · 1 낮은 건물 · 2 고층 · 2026-12-24) — 옛 저장은 0.</summary>
         public int boardFrom;
+        /// <summary>물 채우러 간 팀이 다시 들어갈 건물 번호 + 1(0 = 없음 · 2026-12-24).</summary>
+        public int resumePlusOne;
         public UnityEngine.Vector2 a, b, goalA, goalB;
     }
 

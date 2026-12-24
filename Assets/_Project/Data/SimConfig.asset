@@ -491,6 +491,11 @@ MonoBehaviour:
   crewBoardMaxSeconds: 1
   crewExitBoardMaxSecondsLow: 3
   crewExitBoardMaxSecondsHigh: 5
+  crewTeamPowerTrucks: 2
+  buildingTrendSteadyPerGameMinute: 0.3
+  buildingTrendFastPerGameMinute: 8
+  buildingTrendFastHighRisePerGameMinute: 1.5
+  buildingTrendSmoothGameMinutes: 0.15
   crewEnterSecondsLow: 5
   crewEnterSecondsHigh: 15
   crewEntryMaxIntensity: 60

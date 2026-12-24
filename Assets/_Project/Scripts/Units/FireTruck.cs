@@ -177,7 +177,12 @@ namespace Bushfire.Units
         public static bool DebugDisableReturnFire;
         internal void RememberReturnFire(Building building) { if (building is { IsBurning: true } && !DebugDisableReturnFire) returnBuildingId = building.Id; }
         internal void RestoreReturnFire(int buildingId) => returnBuildingId = buildingId;
-        internal void ForgetReturnFire() => returnBuildingId = -1;
+        /// <summary>사람 명령 — 돌아갈 불과 대원이 다시 들어갈 건물을 함께 잊는다.</summary>
+        internal void ForgetReturnFire()
+        {
+            returnBuildingId = -1;
+            Crew.Resume = -1;
+        }
 
         private Building ReturnFire(FireGrid grid)
         {

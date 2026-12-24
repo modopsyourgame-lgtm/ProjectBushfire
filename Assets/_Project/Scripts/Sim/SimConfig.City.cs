@@ -542,6 +542,23 @@ namespace Bushfire.Sim
         [SerializeField] private float crewMaxFromTruckMeters = 15f;
 
         public float CrewRunMetersPerSecond => Mathf.Clamp(crewRunMetersPerSecond, 2f, 12f);
+        [Tooltip("진입한 한 팀의 힘 — 소방차 몇 대분인가(낮은 건물 · 세기 감소 / 고층 · 소방력).")]
+        [SerializeField] private float crewTeamPowerTrucks = 2f;
+        [Header("불 글씨 변화 화살표(2026-12-24 · 임시 · 표시 전용)")]
+        [Tooltip("게임 1분에 세기가 이 안쪽으로만 변하면 「–」.")]
+        [SerializeField] private float buildingTrendSteadyPerGameMinute = .3f;
+        [Tooltip("낮은 · 중층 건물 — 게임 1분에 이만큼 넘게 줄면 「▼▼」.")]
+        [SerializeField] private float buildingTrendFastPerGameMinute = 8f;
+        [Tooltip("고층 — 게임 1분에 이만큼 넘게 줄면 「▼▼」(고층은 줄어드는 속도 자체가 느리다).")]
+        [SerializeField] private float buildingTrendFastHighRisePerGameMinute = 1.5f;
+        [Tooltip("화살표를 매끄럽게 — 게임분 평균 길이.")]
+        [SerializeField] private float buildingTrendSmoothGameMinutes = .15f;
+
+        public float CrewTeamPowerTrucks => Mathf.Clamp(crewTeamPowerTrucks, 0f, 6f);
+        public float BuildingTrendSteadyPerGameMinute => Mathf.Max(.01f, buildingTrendSteadyPerGameMinute);
+        public float BuildingTrendFastPerGameMinute => Mathf.Max(BuildingTrendSteadyPerGameMinute, buildingTrendFastPerGameMinute);
+        public float BuildingTrendFastHighRisePerGameMinute => Mathf.Max(BuildingTrendSteadyPerGameMinute, buildingTrendFastHighRisePerGameMinute);
+        public float BuildingTrendSmoothGameMinutes => Mathf.Max(.001f, buildingTrendSmoothGameMinutes);
         public float CrewReturnRunMetersPerSecond => Mathf.Clamp(crewReturnRunMetersPerSecond, 2f, 20f);
         public float CrewBoardMaxSeconds => Mathf.Clamp(crewBoardMaxSeconds, .5f, 10f);
         public float CrewExitBoardMaxSecondsLow => Mathf.Clamp(crewExitBoardMaxSecondsLow, .5f, 15f);

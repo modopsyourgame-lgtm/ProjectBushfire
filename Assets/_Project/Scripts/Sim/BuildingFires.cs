@@ -58,6 +58,12 @@ namespace Bushfire.Sim
         /// <summary>이번 틱에 소방차 · 사다리차가 보탠 소방력(건물 틱이 쓰고 비운다).</summary>
         internal float PendingFirePower;
 
+        /// <summary>이번 틱에 물 · 대원이 깎은 세기(건물 틱이 쓰고 비운다 · 화살표용).</summary>
+        internal float PendingReduction;
+
+        /// <summary>게임 1분에 변하는 세기(짧게 평균 · 2026-12-24) — 불 글씨 화살표용. 시뮬에 안 쓰고 저장 안 함.</summary>
+        public float TrendPerGameMinute { get; internal set; }
+
         internal void SetHeight(float meters, float highRiseMin)
         {
             HeightMeters = meters;
@@ -558,8 +564,19 @@ namespace Bushfire.Sim
             return true;
         }
 
+        /// <summary>
+        /// 화살표용 변화 속도 — 세기 값이 아니라 원인(자람 · 소방력 · 물)의 합이라 100에서 눌려 있어도 「▲」가 맞다.
+        /// </summary>
+        private void NoteTrend(Building b, float change, float minutes)
+        {
+            if (minutes <= 0f) return;
+            float blend = 1f - Mathf.Exp(-minutes / config.BuildingTrendSmoothGameMinutes);
+            b.TrendPerGameMinute = Mathf.Lerp(b.TrendPerGameMinute, change / minutes, blend);
+        }
+
         private void Reduce(Building building, float amount)
         {
+            building.PendingReduction += amount;
             building.Intensity -= amount;
             if (building.Intensity <= 0f) Extinguish(building);
         }
@@ -667,6 +684,8 @@ namespace Bushfire.Sim
             building.State = BuildingState.Burning;
             building.Intensity = Mathf.Max(building.Intensity, config.BuildingFireStartIntensity);
             building.MinutesAtFull = 0f;
+            building.PendingReduction = 0f;
+            building.TrendPerGameMinute = config.BuildingFireGrowthPerGameMinute;
             building.Incident = incident.Id;
             // 테스트 불(과 그 번짐)은 「고층 불 4분」 계산에 안 넣는다.
             if (building.HighRise && !building.TestFire && !buildings[incident.Origin].TestFire) lastHighRiseMinutes = ElapsedGameMinutes;
@@ -820,15 +839,23 @@ namespace Bushfire.Sim
                 Building b = buildings[id];
                 if (!b.IsBurning) continue;
 
+                float before = b.PendingReduction;
+                b.PendingReduction = 0f;
                 if (b.HighRise)
                 {
                     // 고층 불 — 자람 대신 「소방력」 표(0 = 평소처럼 자람 · 1 = 절반 · 2 = 그대로 · 3 이상 = 줄어듦). 이번 틱에 뿌린 차의 합.
                     b.FirePower = b.PendingFirePower;
                     b.PendingFirePower = 0f;
-                    b.Intensity = Mathf.Min(100f, b.Intensity + config.HighRiseIntensityChangePerGameMinute(b.FirePower) * minutes);
+                    float change = config.HighRiseIntensityChangePerGameMinute(b.FirePower) * minutes;
+                    NoteTrend(b, change - before, minutes);
+                    b.Intensity = Mathf.Min(100f, b.Intensity + change);
                     if (b.Intensity <= 0f) { Extinguish(b); continue; }
                 }
-                else b.Intensity = Mathf.Min(100f, b.Intensity + growth);
+                else
+                {
+                    NoteTrend(b, growth - before, minutes);
+                    b.Intensity = Mathf.Min(100f, b.Intensity + growth);
+                }
                 if (b.Intensity >= 100f)
                 {
                     b.MinutesAtFull += minutes;

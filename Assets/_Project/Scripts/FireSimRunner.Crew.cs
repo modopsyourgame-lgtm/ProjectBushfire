@@ -42,7 +42,7 @@ namespace Bushfire
             active = enabled = false;
             List<FireTruck> trucks = CrewSelection();
             if (trucks.Count == 0) return false;
-            if (trucks.Exists(t => t.Crew.Committed))
+            if (trucks.Exists(t => t.Crew.Committed || t.Crew.Resume >= 0))
             {
                 hotkey = "N · 다시 눌러 나오기";
                 active = enabled = true;
@@ -73,7 +73,7 @@ namespace Bushfire
             List<FireTruck> trucks = CrewSelection();
             if (trucks.Count == 0) { ShowShellToast("일반 소방차를 고르고 누르세요"); return; }
             if (crewPickMode) { crewPickMode = false; return; }
-            if (trucks.Exists(t => t.Crew.Committed))
+            if (trucks.Exists(t => t.Crew.Committed || t.Crew.Resume >= 0))
             {
                 foreach (FireTruck truck in trucks) unitManager.CancelEntry(grid, truck);
                 ShowShellToast("대원이 나옵니다");
@@ -125,6 +125,7 @@ namespace Bushfire
             CrewTeam crew = truck.Crew;
             if (crew.Injured > 0f) return $"부상 {unitManager.InjuryText(crew.Injured)}";
             if (crew.Committed) return "진입 중";
+            if (crew.Resume >= 0) return "재진입 대기";
             return crew.State is CrewState.Deploying or CrewState.Spraying ? "분사 중" : "대원 탑승";
         }
 

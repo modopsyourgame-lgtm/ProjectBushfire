@@ -78,7 +78,7 @@ namespace Bushfire
             EnsureHudStyles();
             if (buildingFireStyle == null)
             {
-                buildingFireStyle = new GUIStyle(UiStyle(BuildingFireFont, TextAnchor.MiddleCenter)) { fontStyle = FontStyle.Bold };
+                buildingFireStyle = new GUIStyle(UiStyle(BuildingFireFont, TextAnchor.MiddleCenter)) { fontStyle = FontStyle.Bold, richText = true };
                 buildingFireStyle.normal.textColor = Color.white;   // contentColor가 곧 글자색이 되게
             }
             fireBarDraws.Clear();
@@ -134,9 +134,12 @@ namespace Bushfire
 
                 var back = new Rect(Mathf.Round(at.x - width * .5f) - 1f, Mathf.Round(at.y - height) - 1f, width + 2f, height + 2f);
                 // 고층 불(2026-12-23) — 층 · 세기 · 소방력. 글자색 = 소방력 1 이하 빨강 · 2 노랑 · 3 이상 초록.
-                string text = BuildingFireBarText(building);
-                int inside = unitManager.CrewTeamsInside(building);
-                if (inside > 0) text += $" · 진입 {inside}/{config.CrewTeamsPerBuilding}";
+                Color textColor = building.HighRise ? FirePowerColor(building.FirePower) : Color.white;
+                string text = Tinted(BuildingFireBarText(building), textColor) + " " + TrendMark(building, config);
+                int working = unitManager.CrewTeamsWorking(building);
+                if (working > 0)
+                    text += Tinted($" · 진입 {working}/{config.CrewTeamsPerBuilding} · 효과 +{working * config.CrewTeamPowerTrucks:0.#}", textColor);
+                else if (unitManager.CrewTeamsInside(building) > 0) text += Tinted(" · 진입 중", textColor);
                 float labelWidth = Mathf.Ceil(buildingFireStyle.CalcSize(new GUIContent(text)).x) + 14f;
                 var label = new Rect(back.xMax + 4f, Mathf.Round(back.center.y - BuildingFireLabelHeight * .5f), labelWidth, BuildingFireLabelHeight);
                 fireBarDraws.Add(new FireBarDraw
@@ -144,7 +147,7 @@ namespace Bushfire
                     Back = back, Label = label, Text = text, Id = building.Id,
                     Group = Rect.MinMaxRect(back.xMin, label.yMin, label.xMax, label.yMax),
                     Fill = Mathf.Clamp01(building.Intensity / 100f) * width, Thickness = height,
-                    TextColor = building.HighRise ? FirePowerColor(building.FirePower) : Color.white,
+                    TextColor = Color.white,   // 글자색은 칸 안의 색 표시가 정한다(화살표가 따로 색을 갖는다)
                 });
                 narrowest = Mathf.Min(narrowest, width * scale);
             }
@@ -201,6 +204,29 @@ namespace Bushfire
         internal static string BuildingFireBarText(Building building) => building.HighRise
             ? $"{building.FireFloor}층 · 불 세기 {building.Intensity:F0} · 소방력 {building.FirePower:0.#}/{SimConfig.HighRiseShrinkPower:0}"
             : building.FireFloor > 1 ? $"{building.FireFloor}층 · 불 세기 {building.Intensity:F0}" : $"불 세기 {building.Intensity:F0}";
+
+        /// <summary>
+        /// 불 세기 변화(2026-12-24) — 2 커지는 중(▲ 빨강 = +1) · 0 그대로(– 노랑) · −1 줄어듦(▼ 초록) · −2 빨리 줄어듦(▼▼ 초록).
+        /// 값은 <see cref="Building.TrendPerGameMinute"/>(원인의 합을 짧게 평균), 문턱은 <see cref="SimConfig"/>.
+        /// </summary>
+        public static int TrendStep(Building building, SimConfig config)
+        {
+            float t = building.TrendPerGameMinute, steady = config.BuildingTrendSteadyPerGameMinute;
+            if (t > steady) return 1;
+            if (t >= -steady) return 0;
+            float fast = building.HighRise ? config.BuildingTrendFastHighRisePerGameMinute : config.BuildingTrendFastPerGameMinute;
+            return t <= -fast ? -2 : -1;
+        }
+
+        private static string TrendMark(Building building, SimConfig config) => TrendStep(building, config) switch
+        {
+            1 => Tinted("▲", HudFireTextRed),
+            0 => Tinted("–", HudFireTextYellow),
+            -1 => Tinted("▼", HudFireTextGreen),
+            _ => Tinted("▼▼", HudFireTextGreen),
+        };
+
+        private static string Tinted(string text, Color color) => $"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{text}</color>";
 
         /// <summary>고층 불 글자색 — 소방력 1 이하 빨강(커짐) · 2 노랑(그대로) · 3 이상 초록(줄어듦).</summary>
         internal static Color FirePowerColor(float power) =>

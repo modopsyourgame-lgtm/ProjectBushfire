@@ -23,6 +23,7 @@ namespace Bushfire.Render
         internal const float SootFullGameMinutes = 40f;                  // 이만큼 타면 전체가 검게
         internal const float CollapseSeconds = 1.5f, DustSeconds = 5.5f, RubbleSmokeSeconds = 80f, SmoulderSeconds = 26f;
         internal const float HeatRise = .55f, HeatFall = 1.1f, SootRate = .35f, WetRise = 1.0f, WetFall = .28f;
+        private const int CrewSteamWindows = 6;
 
         internal sealed class State
         {
@@ -32,6 +33,7 @@ namespace Bushfire.Render
             public float OutAt = -1f, CollapseAt = -1f;
             public int ReachedWalls;
             public int DrawnWalls, DrawnRoofs;
+            public int DrawnCrewWindows;   // 대원 수증기가 뿜어 나온 창 수(검사용)
             public int Stage;   // 0 초기 · 1 중기 · 2 최성기 (마지막 프레임)
             public Vector3 Top, Base;
             public float Height, Width;
@@ -93,7 +95,8 @@ namespace Bushfire.Render
         }
 
         internal void Update(FireLookFrame f, BuildingFires fires, CityLayout city, BuildingBoxes boxes, Transform terrain,
-                             Func<float, float, float> surfaceAt, SimConfig config, Plane[] frustum, Func<int, float> wetOf, Func<int, bool> hiddenOf)
+                             Func<float, float, float> surfaceAt, SimConfig config, Plane[] frustum, Func<int, float> wetOf, Func<int, bool> hiddenOf,
+                             ICollection<int> crewAt)
         {
             lights.Clear();
             far.Clear();
@@ -160,6 +163,8 @@ namespace Bushfire.Render
                 if (burning) BurningDrawn++;
                 st.Stage = StageOf(st.Heat);
                 EmitBuilding(f, b, st, burning, smoulder, rubble, collapsed, cameraDistance, now);
+                st.DrawnCrewWindows = 0;
+                if (burning && crewAt != null && crewAt.Contains(b.Id)) EmitCrewSteam(f, st);
                 if (burning && st.Heat > .25f)
                 {
                     float flicker = .85f + .1f * Mathf.Sin(now * 11f + b.Id) + .05f * Mathf.Sin(now * 23f + b.Id * 3f);
@@ -480,6 +485,32 @@ namespace Bushfire.Render
                         alpha *= f.EquipmentFade(pos, radius);
                         P.AddRound(FireParticleKind.Smoke, pos, radius, cam, ToC(new Color(.2f, .19f, .18f), alpha), seedB + n * .17f, a, 0f, .1f * fade, 0f, n * 2.3f);
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 대원이 불에 닿았다 — 불 난 층 창문(벽 불 자리)에서 흰 수증기가 바깥으로 뿜어 나온다(2026-12-24). 물 맞은 수증기와 같은 입자 · 색.
+        /// </summary>
+        private void EmitCrewSteam(FireLookFrame f, State st)
+        {
+            if (walls.Count == 0) return;
+            float d = f.Tier.Density;
+            bool distant = f.Detail == FireEffects.Detail.Distant;
+            int windows = Mathf.Min(walls.Count, distant ? 3 : CrewSteamWindows);
+            int puffs = Mathf.Max(2, Mathf.RoundToInt((distant ? 3f : 5f) * d));
+            st.DrawnCrewWindows = windows;
+            for (int k = 0; k < windows; k++)
+            {
+                Site s = walls[k];
+                float seed = Unit(Hash(s.Seed ^ 0x57ea4u));
+                for (int i = 0; i < puffs; i++)
+                {
+                    float age = Mathf.Repeat(f.Time * .8f + seed + (float)i / puffs, 1f);
+                    Vector3 pos = s.P + s.N * (.4f + 4.5f * age) + Vector3.up * (age * age * 6f) + f.Wind * (age * age * (2f + f.WindStrength * 5f));
+                    float radius = Mathf.Lerp(.8f, 3.2f, age);
+                    float alpha = Bell(age, .1f, .6f) * .9f * f.EquipmentFade(pos, radius);
+                    f.Particles.AddRound(FireParticleKind.Steam, pos, radius, f.Camera, C(.97f, .98f, 1f, alpha), seed + i * .23f, age, 0f, 0f, 0f, seed * 4f);
                 }
             }
         }

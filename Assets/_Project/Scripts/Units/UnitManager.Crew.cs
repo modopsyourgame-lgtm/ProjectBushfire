@@ -17,6 +17,8 @@ namespace Bushfire.Units
         /// <summary>검사용 — 스스로 나온 팀 수 · 다친 팀 수.</summary>
         public int CrewRetreats { get; private set; }
         public int CrewInjuries { get; private set; }
+        /// <summary>검사용 — 물을 채우고 돌아와 자동으로 다시 들어간 횟수.</summary>
+        public int CrewResumes { get; private set; }
         /// <summary>검사 전용 — 끄면 뿌리는 차에서 안 내린다(4단계 전후 비교).</summary>
         public bool CrewDeployEnabled { get; set; } = true;
 
@@ -31,7 +33,16 @@ namespace Bushfire.Units
             return count;
         }
 
-        /// <summary>지금 그 건물에 들어가는 · 들어간 팀 수(불 글씨 「진입 1/2」).</summary>
+        /// <summary>그 건물 안에서 불까지 닿아 끄고 있는 팀 수(불 글씨 「진입 1/2 · 효과 +2」).</summary>
+        public int CrewTeamsWorking(Building b)
+        {
+            int count = 0;
+            foreach (FireTruck q in trucks)
+                if (!q.Lost && q.Crew.Working && q.Crew.BuildingId == b.Id) count++;
+            return count;
+        }
+
+        /// <summary>지금 그 건물에 들어가는 · 들어간 팀 수.</summary>
         public int CrewTeamsInside(Building b)
         {
             int count = 0;
@@ -87,6 +98,7 @@ namespace Bushfire.Units
             if (truck == null || !truck.HasCrew) return;
             CrewTeam crew = truck.Crew;
             crew.EntryOrdered = false;
+            crew.Resume = -1;
             if (crew.State is CrewState.Entering or CrewState.Inside) truck.Recall(grid);
         }
 
@@ -114,11 +126,14 @@ namespace Bushfire.Units
             foreach (FireTruck truck in trucks)
             {
                 CrewTeam crew = truck.Crew;
-                if (truck.Lost) { crew.Reset(); crew.Injured = 0f; continue; }
+                if (truck.Lost) { crew.Reset(); crew.Resume = -1; crew.Injured = 0f; continue; }
                 if (crew.Injured > 0f) crew.Injured = Mathf.Max(0f, crew.Injured - dt);   // 차고에 들어가도 낫는 시간은 같다
-                if (truck.IsStored || truck.IsTraining) { crew.Reset(); continue; }
+                if (truck.IsTraining) crew.Resume = -1;
+                if (crew.Resume >= 0 && BuildingOf(grid, crew.Resume) is not { IsBurning: true }) crew.Resume = -1;
+                if (truck.IsStored || truck.IsTraining) { crew.Reset(); continue; }   // 차고에서 채우는 중 — Resume은 남는다
                 crew.Moving = false;
                 crew.Working = false;
+                TryResumeEntry(grid, truck);   // BuildingId를 바꿀 수 있다 — 아래 b보다 먼저(타 있던 팀은 b가 비어 「진입 취소」가 났다)
                 Building b = BuildingOf(grid, crew.BuildingId);
 
                 // 「건물 진입」 — 차가 닿으면(또는 그 앞에 서 있으면) 입구로 뛴다.
@@ -176,8 +191,8 @@ namespace Bushfire.Units
                             2 => config.CrewExitBoardMaxSecondsHigh,
                             _ => config.CrewBoardMaxSeconds,
                         });
-                        // 반 틱 여유 — 시뮬 틱(1배속 0.3초) 때문에 최대 시간을 넘기지 않게.
-                        if (Walk(crew, dt, config.CrewReturnRunMetersPerSecond) || crew.Timer >= limit - dt * .5f)
+                        // 한 틱 반 여유 — 시뮬 틱(1배속 0.3초) 뒤 차가 움직이기 시작하는 틱까지 최대 시간 안에 들게.
+                        if (Walk(crew, dt, config.CrewReturnRunMetersPerSecond) || crew.Timer >= limit - dt * 1.5f)
                         {
                             bool ordered = crew.EntryOrdered;
                             int building = crew.BuildingId;
@@ -197,15 +212,35 @@ namespace Bushfire.Units
                         crew.Timer += dt;
                         if (crew.Timer < RealSeconds(b.HighRise ? config.CrewEnterSecondsHigh : config.CrewEnterSecondsLow)) break;
                         crew.Working = true;
-                        if (b.HighRise) grid.Buildings.AddFirePower(b, 1f);
-                        else grid.Buildings.ApplyTruckSpray(b, truck.CrewSuppression(config, b, dt * config.FireTimeScale / 60f));
+                        float power = config.CrewTeamPowerTrucks;
+                        if (b.HighRise) grid.Buildings.AddFirePower(b, power);
+                        else grid.Buildings.ApplyTruckSpray(b, truck.CrewSuppression(config, b, dt * config.FireTimeScale / 60f) * power);
                         break;
                 }
             }
         }
 
+        /// <summary>
+        /// 물을 채우고 돌아온 차 — 그 불에 다시 뿌리기 시작했고 60 이하 · 빈자리가 있으면 「건물 진입」을 사람 대신 다시 건다.
+        /// 60을 넘으면 밖에서 끄다가(내리기 규칙 그대로) 내려갈 때 들어간다.
+        /// </summary>
+        private void TryResumeEntry(FireGrid grid, FireTruck truck)
+        {
+            CrewTeam crew = truck.Crew;
+            if (crew.Resume < 0 || crew.EntryOrdered || crew.Injured > 0f ||
+                crew.State is not (CrewState.Aboard or CrewState.Deploying or CrewState.Spraying) ||
+                !truck.SprayedThisTick || truck.LastSprayBuildingId != crew.Resume || truck.Velocity.sqrMagnitude > 1e-8f) return;
+            Building b = BuildingOf(grid, crew.Resume);
+            if (b is not { IsBurning: true } || b.Intensity > config.CrewEntryMaxIntensity || CrewTeamsIn(b, truck) >= config.CrewTeamsPerBuilding) return;
+            crew.BuildingId = b.Id;
+            crew.EntryOrdered = true;
+            crew.Resume = -1;
+            CrewResumes++;
+        }
+
         private void Retreat(FireGrid grid, FireTruck truck, Building b)
         {
+            truck.Crew.Resume = -1;
             truck.Recall(grid);
             CrewRetreats++;
             CrewMessages.Add("대원 철수 · 불이 너무 셈");
@@ -314,11 +349,11 @@ namespace Bushfire.Units
             for (int i = 0; i < trucks.Count; i++)
             {
                 CrewTeam c = trucks[i].Crew;
-                if (c.State == CrewState.Aboard && !c.EntryOrdered && c.Injured <= 0f) continue;
+                if (c.State == CrewState.Aboard && !c.EntryOrdered && c.Injured <= 0f && c.Resume < 0) continue;
                 list.Add(new Game.CrewRecord
                 {
                     truck = i, state = (int)c.State, building = c.BuildingId, ordered = c.EntryOrdered, injured = c.Injured,
-                    timer = c.Timer, idle = c.IdleTimer, boardFrom = c.BoardFrom, a = c.A, b = c.B, goalA = c.GoalA, goalB = c.GoalB,
+                    timer = c.Timer, idle = c.IdleTimer, boardFrom = c.BoardFrom, resumePlusOne = c.Resume + 1, a = c.A, b = c.B, goalA = c.GoalA, goalB = c.GoalB,
                 });
             }
             return list;
@@ -338,6 +373,7 @@ namespace Bushfire.Units
                 c.Timer = r.timer;
                 c.IdleTimer = r.idle;
                 c.BoardFrom = r.boardFrom;
+                c.Resume = r.resumePlusOne - 1;
                 c.A = r.a;
                 c.B = r.b;
                 c.GoalA = r.goalA;
