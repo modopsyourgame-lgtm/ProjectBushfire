@@ -162,8 +162,24 @@ namespace Bushfire.Render
             }
             fireLook.Water.LadderTip ??= truck => (unitModels.TryLadderTip(truck, out Vector3 tip), tip);   // 사다리차 물줄기는 사다리 끝에서(2026-12-20)
             fireLook.Water.CrewNozzles ??= truck => (unitModels.TryCrewNozzles(truck, out Vector3 a, out Vector3 b), a, b);
+            unitModels.LadderAimOverride ??= truck => fireLook.Water.TryAimOf(truck, out var aim) ? (true, aim.Shown) : (false, default);
             fireLook.Update(grid.Buildings, grid.City, buildingBoxes, transform, SurfaceHeightAtGrid, simConfig, units, grid, null);
             fireLook.Draw(gameObject.layer);
+        }
+
+        /// <summary>검사 · 캡처용 — 이 차 물줄기의 끝 · 가림 · 불 자리 · 겉면에서 떨어진 거리(m).</summary>
+        internal bool TrySprayAim(FireTruck truck, out Vector3 target, out bool clear, out bool onSite, out float offSurface)
+        {
+            target = default;
+            clear = onSite = false;
+            offSurface = float.PositiveInfinity;
+            if (fireLook == null || !fireLook.Water.TryAimOf(truck, out var aim)) return false;
+            target = aim.Shown;
+            clear = aim.Chosen.Clear;
+            onSite = aim.Chosen.OnSite;
+            BuildingShape shape = fireLook.Water.ShapeOf?.Invoke(aim.Building);
+            if (shape != null && shape.Nearest(target, aim.Normal, out SurfacePoint on)) offSurface = Vector3.Distance(on.P, target);
+            return true;
         }
 
         private Vector3 FireCellSurface(Vector2 point)

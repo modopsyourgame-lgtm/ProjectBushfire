@@ -37,6 +37,8 @@ namespace Bushfire.Render
             public int Stage;   // 0 초기 · 1 중기 · 2 최성기 (마지막 프레임)
             public Vector3 Top, Base;
             public float Height, Width;
+            /// <summary>지금 타는 벽 불 자리(세계 · 겉면 위) — 물줄기가 겨눈다(2026-12-25).</summary>
+            public readonly List<SurfacePoint> Sites = new();
             public float FireHeight = -1f;   // 높은 층 불이면 바닥에서 불 난 층 가운데까지(m) · 1층 불은 −1(옛 연출 그대로)
         }
 
@@ -151,6 +153,7 @@ namespace Bushfire.Render
 
                 // 모델 자리 → 벽 · 지붕 자리(월드)
                 if (!ResolveSites(f, b, fires, city, boxes, toWorld, surfaceAt, config, st)) continue;
+                FillSites(burning, st.Heat, st.Sites);
                 float center = Mathf.Max(60f, st.Height * 1.2f + 60f);
                 Vector3 mid = st.Base + Vector3.up * (st.Height * .5f);
                 if (!f.Visible(mid, center + 80f, frustum)) continue;
@@ -178,6 +181,21 @@ namespace Bushfire.Render
         }
 
         // ── 자리 풀이 ─────────────────────────────────────────────────
+
+        private void FillSites(bool burning, float heat, List<SurfacePoint> into)
+        {
+            into.Clear();
+            int active = burning ? ActiveWalls(walls.Count, heat) : 0;
+            for (int k = 0; k < active; k++) into.Add(new SurfacePoint(walls[k].P, walls[k].N));
+        }
+
+        /// <summary>검사용 — 그 세기에서 타는 벽 불 자리.</summary>
+        internal void ActiveSites(Building b, BuildingFires fires, CityLayout city, BuildingBoxes boxes, Matrix4x4 toWorld,
+                                  Func<float, float, float> surfaceAt, SimConfig config, float heat, List<SurfacePoint> into)
+        {
+            if (ResolveSites(null, b, fires, city, boxes, toWorld, surfaceAt, config, new State())) FillSites(true, heat, into);
+            else into.Clear();
+        }
 
         private bool ResolveSites(FireLookFrame f, Building b, BuildingFires fires, CityLayout city, BuildingBoxes boxes, Matrix4x4 toWorld,
                                   Func<float, float, float> surfaceAt, SimConfig config, State st)
@@ -231,7 +249,8 @@ namespace Bushfire.Render
                         roofs.Add(new Site { P = part.World.MultiplyPoint3x4(a.p), N = Vector3.up, Floor = -1, Seed = (uint)(b.Id * 733 + roofs.Count * 197) });
                     }
             st.FireHeight = -1f;
-            if (b.IsBurning && (b.FireFloor > 1 || b.HighRise)) KeepFireFloor(b, config, st);   // 고층은 1층 불도 1층 높이에 그린다
+            if (b.IsBurning && (b.FireFloor > 1 || b.HighRise))   // 고층은 1층 불도 1층 높이에 그린다
+                KeepFireFloor(b, config, st, boxes != null ? boxes.ShapeOf(b, fires, city, surfaceAt, toWorld) : null);
             return true;
         }
 
@@ -239,7 +258,7 @@ namespace Bushfire.Render
         /// 높은 층 불(초고층 · 2026-12-20) — 벽 자리를 불 난 층 높이 띠(층 높이 3m)로 옮기고 같은 자리에 겹친 것은 하나만 남긴다. 지붕 불은 없다.
         /// 큰 연기 기둥은 그 층에서 오른다(<see cref="EmitBuilding"/>가 지붕 자리가 없으면 벽 자리에서 시작).
         /// </summary>
-        private void KeepFireFloor(Building b, SimConfig config, State st)
+        private void KeepFireFloor(Building b, SimConfig config, State st, BuildingShape shape)
         {
             float floorH = config.BuildingFireFloorMeters;
             float center = Mathf.Min(config.FireHeightOfFloor(b.FireFloor), Mathf.Max(floorH * .5f, st.Height - floorH * .5f));
@@ -253,6 +272,8 @@ namespace Bushfire.Render
                 int key = Mathf.RoundToInt(s.P.x / 2.5f) * 73856093 ^ Mathf.RoundToInt(s.P.z / 2.5f) * 19349663;
                 if (!fireFloorSeen.Add(key)) continue;
                 s.P.y = y + (Unit(Hash(s.Seed)) - .5f) * floorH * .5f - floorH * .25f;
+                // 층마다 단면이 다른 모델 — 옮긴 자리를 그 높이의 겉면에 붙인다(불꽃이 허공에 안 뜨게).
+                if (shape != null && shape.Nearest(s.P, s.N, out SurfacePoint on)) { s.P = on.P + on.N * .05f; s.N = on.N; }
                 walls[kept++] = s;
             }
             walls.RemoveRange(kept, walls.Count - kept);

@@ -28,7 +28,84 @@ namespace Bushfire.Render
         internal int ActiveDrops => drops.Count;
         internal int SplashParticles { get; private set; }
 
-        internal void Reset() { drops.Clear(); serials.Clear(); wetUntil.Clear(); }
+        internal void Reset() { drops.Clear(); serials.Clear(); wetUntil.Clear(); aims.Clear(); }
+
+        // ── 겨냥(2026-12-25 claude/spray-aim) — 건물 겉면의 불 자리 ──
+        internal const float RetargetSeconds = .5f;
+        internal Func<int, BuildingShape> ShapeOf;
+        /// <summary>그 건물에서 지금 타는 불 자리(세계 · 겉면 위).</summary>
+        internal Func<int, IReadOnlyList<SurfacePoint>> SitesOf;
+
+        internal struct Aim
+        {
+            public int Building;
+            public int Key;
+            public WaterAim.Result Chosen;
+            public Vector3 From, Shown, FromNormal, Normal;
+            public float Peak, Since, LastSeen;
+        }
+
+        private readonly Dictionary<FireTruck, Aim> aims = new();
+        private readonly Dictionary<int, int> shareOf = new();
+        private readonly List<FireTruck> staleAims = new();
+        private readonly List<BuildingShape> blockers = new();
+        private readonly HashSet<int> blockerSeen = new();
+
+        /// <summary>이 차가 지금 겨누는 점(세계) — 사다리 끝이 같은 점을 본다 · 검사.</summary>
+        internal bool TryAimOf(FireTruck truck, out Aim aim) => aims.TryGetValue(truck, out aim);
+
+        /// <summary>노즐과 건물 사이의 다른 건물(무너진 것은 뺀다).</summary>
+        internal static void CollectBlockers(BuildingFires fires, Building own, Vector2 from, Func<int, BuildingShape> shapeOf,
+                                             HashSet<int> seen, List<BuildingShape> into)
+        {
+            seen.Clear();
+            into.Clear();
+            RectInt r = own.Footprint;
+            int x0 = Mathf.FloorToInt(Mathf.Min(from.x, r.xMin)) - 1, x1 = Mathf.CeilToInt(Mathf.Max(from.x, r.xMax)) + 1;
+            int y0 = Mathf.FloorToInt(Mathf.Min(from.y, r.yMin)) - 1, y1 = Mathf.CeilToInt(Mathf.Max(from.y, r.yMax)) + 1;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    Building other = fires.AtCell(x, y);
+                    if (other == null || other.Id == own.Id || other.State == BuildingState.Collapsed || !seen.Add(other.Id)) continue;
+                    BuildingShape shape = shapeOf(other.Id);
+                    if (shape != null) into.Add(shape);
+                }
+        }
+
+        /// <summary>겨냥을 정하고 0.5초에 걸쳐 옮긴다. 입력(노즐 · 불 자리 · 층 · 순번)이 그대로면 지난 선택을 쓴다.</summary>
+        private Aim Resolve(FireLookFrame f, FireTruck truck, Building b, BuildingFires fires, Vector3 aimFrom, Vector3 nozzle,
+                            float aimY, int share, float now)
+        {
+            IReadOnlyList<SurfacePoint> sites = SitesOf?.Invoke(b.Id);
+            int key = HashCode.Combine(Vector3Int.RoundToInt(aimFrom * 2f), Vector3Int.RoundToInt(nozzle), sites?.Count ?? 0, b.FireFloor, share, b.State);
+            bool known = aims.TryGetValue(truck, out Aim aim) && aim.Building == b.Id;
+            BuildingShape own = ShapeOf(b.Id);
+            if (!known || aim.Key != key)
+            {
+                CollectBlockers(fires, b, truck.Position, ShapeOf, blockerSeen, blockers);
+                WaterAim.Result chosen = WaterAim.Choose(own, sites, aimFrom, aimY, share, blockers);
+                float peak = (nozzle - aimFrom).sqrMagnitude < .25f ? chosen.Peak : WaterAim.PeakFor(own, blockers, nozzle, chosen.Target);
+                if (!known) aim = new Aim { Building = b.Id, From = chosen.Target, Shown = chosen.Target, FromNormal = chosen.Normal, Normal = chosen.Normal, Since = now };
+                else if ((chosen.Target - aim.Chosen.Target).sqrMagnitude > .09f)
+                {
+                    aim.From = aim.Shown;
+                    aim.FromNormal = aim.Normal;
+                    aim.Since = now;
+                }
+                aim.Chosen = chosen;
+                aim.Peak = peak;
+                aim.Key = key;
+            }
+            float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((now - aim.Since) / RetargetSeconds));
+            aim.Shown = Vector3.Lerp(aim.From, aim.Chosen.Target, k);
+            aim.Normal = Vector3.Slerp(aim.FromNormal, aim.Chosen.Normal, k);
+            // 옮기는 중에도 끝은 겉면 위에 둔다(허공 · 건물 속 금지).
+            if (k < 1f && own.Nearest(aim.Shown, aim.Normal, out SurfacePoint on)) aim.Shown = on.P;
+            aim.LastSeen = now;
+            aims[truck] = aim;
+            return aim;
+        }
 
         /// <summary>이 건물이 지금 물을 맞고 있나(0 또는 1) — 건물 불 효과가 천천히 따라간다.</summary>
         internal float WetOfBuilding(int id, float now) => wetUntil.TryGetValue(id, out float until) && until > now ? 1f : 0f;
@@ -55,41 +132,66 @@ namespace Bushfire.Render
             if (units == null || grid == null) return;
 
             // ── 소방차 물줄기 ──
+            shareOf.Clear();
             foreach (FireTruck truck in units.AllGroundTrucks)
             {
-                if (truck.Lost || truck.IsStored || !truck.WaterFlowThisTick) continue;
-                Vector3 target = f.GridToWorld(truck.LastSprayPoint);
-                bool toBuilding = truck.LastSprayBuildingId >= 0;
-                float fireFloorHeight = toBuilding && fireHeight != null ? fireHeight(truck.LastSprayBuildingId) : 0f;
-                if (toBuilding && fires != null && truck.LastSprayBuildingId < fires.All.Count &&
-                    (truck is LadderTruck || fires.All[truck.LastSprayBuildingId].HighRise))
-                {
-                    // 사다리차 · 고층 불 — 불 난 층(벽에서 차에 가장 가까운 점 · 그 층 높이)을 겨눈다(2026-12-20 · 고층은 일반 소방차도 2026-12-23).
-                    target = f.GridToWorld(fires.All[truck.LastSprayBuildingId].NearestPoint(truck.Position)) + Vector3.up * fireFloorHeight;
-                    MarkBuildingWet(truck.LastSprayBuildingId, now + WetHoldSeconds);
-                }
-                else if (toBuilding)
-                {
-                    float h = buildingHeight != null ? buildingHeight(truck.LastSprayBuildingId) : 8f;
-                    target += Vector3.up * Mathf.Max(2f, h * .5f);
-                    MarkBuildingWet(truck.LastSprayBuildingId, now + WetHoldSeconds);
-                }
-                else target += Vector3.up * 1.2f;
+                if (truck.Lost || truck.IsStored) continue;
+                bool flowing = truck.WaterFlowThisTick;
+                // 사다리차는 물이 안 나와도 펴고 있으면 겨눈다 — 사다리 끝이 같은 점을 본다.
+                Building deployed = truck is LadderTruck reach ? reach.DeployedOn : null;
+                if (!flowing && deployed == null) continue;
+                Building b = null;
+                if (deployed != null) b = deployed;
+                else if (truck.LastSprayBuildingId >= 0 && fires != null && truck.LastSprayBuildingId < fires.All.Count) b = fires.All[truck.LastSprayBuildingId];
                 Vector3 position = f.GridToWorld(truck.Position);
-                if (!f.Visible((position + target) * .5f, Vector3.Distance(position, target) * .6f + 8f, frustum)) continue;
-                bool hot = toBuilding ? burningBuilding != null && burningBuilding(truck.LastSprayBuildingId)
-                                      : grid.GetCell(Mathf.FloorToInt(truck.LastSprayPoint.x), Mathf.FloorToInt(truck.LastSprayPoint.y)).state is CellState.Burning or CellState.Igniting;
+                uint seed = (uint)truck.GetHashCode();
                 (bool ok, Vector3 tip) ladder = truck is LadderTruck && LadderTip != null ? LadderTip(truck) : (false, default);
-                (bool ok, Vector3 a, Vector3 b) crew = toBuilding && CrewNozzles != null ? CrewNozzles(truck) : (false, default, default);
+
+                if (b == null || ShapeOf == null)
+                {
+                    if (!flowing) continue;
+                    Vector3 ground = f.GridToWorld(truck.LastSprayPoint) + Vector3.up * 1.2f;
+                    if (!f.Visible((position + ground) * .5f, Vector3.Distance(position, ground) * .6f + 8f, frustum)) continue;
+                    bool burning = grid.GetCell(Mathf.FloorToInt(truck.LastSprayPoint.x), Mathf.FloorToInt(truck.LastSprayPoint.y)).state is CellState.Burning or CellState.Igniting;
+                    Vector3 nozzleG = ladder.ok ? ladder.tip : WaterAim.RoofNozzle(position, ground);
+                    EmitStream(f, nozzleG, ground, WaterAim.BasePeak(nozzleG, ground), Vector3.zero, burning, seed, 1f, true);
+                    ActiveStreams++;
+                    continue;
+                }
+
+                shareOf.TryGetValue(b.Id, out int share);
+                shareOf[b.Id] = share + 1;
+                float fireUp = b.FireFloor > 1 || b.HighRise ? (fireHeight != null ? fireHeight(b.Id) : 0f)
+                                                             : Mathf.Max(1.5f, (buildingHeight != null ? buildingHeight(b.Id) : 8f) * .45f);
+                float aimY = f.GridToWorld(b.Center).y + fireUp;
+                Vector3 toward = f.GridToWorld(b.NearestPoint(truck.Position));
+                (bool ok, Vector3 a, Vector3 b) crew = CrewNozzles != null ? CrewNozzles(truck) : (false, default, default);
+                // 노즐 — 대원이면 손, 사다리차면 불 높이의 차 위(끝이 아직 움직여도 흔들리지 않게), 아니면 지붕.
+                Vector3 aimFrom = crew.ok ? crew.a
+                    : truck is LadderTruck ? new Vector3(position.x, Mathf.Max(position.y + 4f, aimY), position.z)
+                    : WaterAim.RoofNozzle(position, toward, ShapeOf(b.Id));
+                Vector3 nozzle = ladder.ok ? ladder.tip : aimFrom;
+                Aim aim = Resolve(f, truck, b, fires, aimFrom, nozzle, aimY, share, now);
+                if (!flowing) continue;
+                MarkBuildingWet(b.Id, now + WetHoldSeconds);
+                Vector3 target = aim.Shown;
+                if (!f.Visible((position + target) * .5f, Vector3.Distance(position, target) * .6f + 8f, frustum)) continue;
+                bool hot = burningBuilding != null && burningBuilding(b.Id);
                 if (crew.ok)
                 {
                     // 대원 두 줄 = 소방차 한 줄만큼 — 가늘게 · 물방울 절반씩 · 끝 물보라와 수증기는 한 번만(2026-12-23 · 두 줄을 다 그리면 GPU가 2배).
-                    EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), crew.a, .5f);
-                    EmitStream(f, position, target + Vector3.up * .6f, hot, (uint)truck.GetHashCode() + 17u, crew.b, .5f, false);
+                    EmitStream(f, crew.a, target, aim.Peak, aim.Normal, hot, seed, .5f, true);
+                    Vector3 second = target + Vector3.Cross(Vector3.up, aim.Normal).normalized * 1.1f;
+                    BuildingShape shape = ShapeOf(b.Id);
+                    if (shape != null && shape.Nearest(second, aim.Normal, out SurfacePoint side)) second = side.P;
+                    EmitStream(f, crew.b, second, aim.Peak, aim.Normal, hot, seed + 17u, .5f, false);
                 }
-                else EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
+                else EmitStream(f, nozzle, target, aim.Peak, aim.Normal, hot, seed, 1f, true);
                 ActiveStreams++;
             }
+            staleAims.Clear();
+            foreach (var pair in aims) if (pair.Value.LastSeen < now - 1f) staleAims.Add(pair.Key);
+            foreach (FireTruck key in staleAims) aims.Remove(key);
 
             // ── 항공 투하 ──
             foreach (Aircraft craft in units.Aircraft)
@@ -124,21 +226,15 @@ namespace Bushfire.Render
                 }
         }
 
-        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase, Vector3? nozzleAt = null, float share = 1f, bool splashEnd = true)
+        /// <param name="normal">맞는 벽의 바깥 방향 — 0이면 땅(물보라가 사방으로).</param>
+        private void EmitStream(FireLookFrame f, Vector3 nozzle, Vector3 target, float peak, Vector3 normal, bool hot, uint seedBase, float share, bool splashEnd)
         {
             FireLookParticles P = f.Particles;
             Camera cam = f.Camera;
-            Vector3 flat = target - truckPosition;
-            flat.y = 0f;
-            float distance = Mathf.Max(3f, flat.magnitude);
-            Vector3 along = flat / distance;
-            Vector3 nozzle = nozzleAt ?? truckPosition + Vector3.up * 3.1f + along * 2.6f;
-            if (nozzleAt.HasValue) { flat = target - nozzle; flat.y = 0f; distance = Mathf.Max(3f, flat.magnitude); }
-            float peak = Mathf.Clamp(distance * .16f + 1.2f, 1.4f, 9f);
             float seed = Unit(Hash(seedBase));
-            Vector3 PointAt(float s) => Vector3.Lerp(nozzle, target, s) + Vector3.up * (peak * 4f * s * (1f - s));
+            Vector3 PointAt(float s) => WaterAim.PointAt(nozzle, target, peak, s);
 
-            int Segments = Mathf.Clamp(Mathf.RoundToInt(Vector3.Distance(nozzle, target) / 3.5f), 9, 18);
+            int Segments = Mathf.Clamp(Mathf.RoundToInt((Vector3.Distance(nozzle, target) + peak) / 3.5f), 9, 18);
             Vector3 previous = PointAt(0f);
             for (int k = 1; k <= Segments; k++)
             {
@@ -150,27 +246,33 @@ namespace Bushfire.Render
             for (int i = 0; i < drops; i++)
             {
                 float s = Mathf.Repeat(f.Time * 2.6f + seed + (float)i / drops, 1f);
-                Vector3 p = PointAt(s) + new Vector3(Mathf.Sin(i * 3.1f + seed * 9f), Mathf.Cos(i * 2.3f), Mathf.Cos(i * 1.7f + seed * 5f)) * (.18f + .5f * s);
+                float spread = .18f + .5f * s * (1f - .8f * Mathf.SmoothStep(.75f, 1f, s));   // 끝에서는 모인다
+                Vector3 p = PointAt(s) + new Vector3(Mathf.Sin(i * 3.1f + seed * 9f), Mathf.Cos(i * 2.3f), Mathf.Cos(i * 1.7f + seed * 5f)) * spread;
                 P.AddRound(FireParticleKind.Droplet, p, .15f + .08f * s, cam, C(.8f, .9f, 1f, .75f), seed + i * .1f, 1f);
             }
             if (!splashEnd) return;
-            // 끝 물보라 · 수증기
+            // 끝 물보라 · 수증기 — 벽이면 벽에서 바깥으로 튀어 흘러내린다.
+            bool wall = normal.sqrMagnitude > .25f;
+            Vector3 side = wall ? Vector3.Cross(Vector3.up, normal).normalized : Vector3.right;
             int splash = Mathf.Max(4, Mathf.RoundToInt(10f * f.Tier.Density));
             for (int i = 0; i < splash; i++)
             {
                 float age = Mathf.Repeat(f.Time * 1.7f + seed + (float)i / splash, 1f);
                 float angle = i * 2.399f + seed * 6f;
-                Vector3 p = target + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (age * 2.8f) + Vector3.up * (age * (1f - age) * 4.2f);
+                Vector3 p = wall
+                    ? target + normal * (.15f + age * 1.1f) + side * (Mathf.Cos(angle) * age * 2.2f) + Vector3.up * (Mathf.Sin(angle) * age * 1.8f - age * age * 2.6f)
+                    : target + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (age * 2.8f) + Vector3.up * (age * (1f - age) * 4.2f);
                 P.AddRound(FireParticleKind.Droplet, p, .22f + age * .5f, cam, C(.85f, .93f, 1f, Bell(age, .1f, .7f) * .55f), seed + i * .13f, 1f - age);
                 SplashParticles++;
             }
             if (hot)
             {
+                Vector3 root = wall ? target + normal * .7f : target;
                 int steam = Mathf.Max(2, Mathf.RoundToInt(4f * f.Tier.Density));
                 for (int i = 0; i < steam; i++)
                 {
                     float age = Mathf.Repeat(f.Time * .55f + seed + (float)i / steam, 1f);
-                    Vector3 p = target + Vector3.up * (age * 9f) + f.Wind * (age * age * (4f + f.WindStrength * 8f));
+                    Vector3 p = root + Vector3.up * (age * 9f) + f.Wind * (age * age * (4f + f.WindStrength * 8f));
                     float radius = Mathf.Lerp(1.1f, 4.2f, age);
                     P.AddRound(FireParticleKind.Steam, p, radius, cam, C(.97f, .97f, .98f, Bell(age, .15f, .65f) * .75f), seed + i * .17f, age, 0f, 0f, 0f, i * 1.3f);
                 }

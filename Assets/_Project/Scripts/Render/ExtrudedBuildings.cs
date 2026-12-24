@@ -94,6 +94,20 @@ namespace Bushfire.Render
         /// <summary>지형 좌표계 경계 상자.</summary>
         public Bounds BoundsOf(int id) => boundsOf[id];
 
+        /// <summary>돌출 건물의 외곽선 벽(칸 좌표 · 바깥은 (dy, −dx) 쪽) · 지붕 조각 · 벽 바닥 · 지붕 높이(지형 m) — 물줄기 겨냥(2026-12-25).</summary>
+        public bool TryShape(int id, out IReadOnlyList<(Vector2 A, Vector2 B)> walls, out IReadOnlyList<Vector2[]> roofs, out float baseY, out float roofY)
+        {
+            walls = null;
+            roofs = null;
+            baseY = roofY = 0f;
+            if (!IsExtruded(id) || wallsOf[id] == null) return false;
+            walls = wallsOf[id];
+            roofs = roofsOf[id];
+            baseY = baseOf[id];
+            roofY = baseOf[id] + .3f + heightOf[id];
+            return true;
+        }
+
         /// <summary>건물 높이(m · OSM 높이 → 층수 × 3m → 구역 기본값 · 생성기가 정한 값). 0이면 높이 등급 상자 높이.</summary>
         public static float HeightMetersOf(BuildingPlan plan, Building b, SimConfig config) =>
             plan.HeightMeters > 0f ? Mathf.Max(3f, plan.HeightMeters) : config.BuildingBoxHeightMeters(b.Height);
