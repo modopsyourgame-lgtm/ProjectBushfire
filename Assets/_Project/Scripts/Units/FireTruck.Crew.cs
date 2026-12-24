@@ -21,6 +21,13 @@ namespace Bushfire.Units
         public int BuildingId { get; internal set; } = -1;
         /// <summary>「건물 진입」 명령 — 차가 그 앞까지 가는 중.</summary>
         public bool EntryOrdered { get; internal set; }
+        /// <summary>
+        /// 물이 떨어져 진입을 접었다 — 차가 같은 불로 돌아와 다시 뿌리면 자동으로 들어갈 건물(없으면 −1 · 2026-12-24).
+        /// 사람 명령 · 버튼 · 부상 · 80 철수 · 불 꺼짐이면 잊는다. 차고에서 채우는 동안에는 <see cref="Reset"/>해도 남는다.
+        /// </summary>
+        public int Resume { get; internal set; } = -1;
+        /// <summary>타러 오는 팀이 어디서 오나 — 0 밖 · 1 낮은 건물 안 · 2 고층 안(기다리는 최대 시간이 다르다 · 2026-12-24).</summary>
+        internal int BoardFrom;
         /// <summary>안에 들어선 뒤 지난 시간 · 타러 돌아오는 시간 · 마지막으로 그 건물에 뿌린 뒤 지난 시간(시뮬 초).</summary>
         internal float Timer, IdleTimer;
         /// <summary>부상 — 남은 시뮬 초. 그동안 못 내리고 못 들어간다(차에서는 쏜다).</summary>
@@ -31,6 +38,14 @@ namespace Bushfire.Units
         public bool Moving { get; internal set; }
 
         public bool Outside => State is CrewState.Deploying or CrewState.Spraying or CrewState.Returning or CrewState.Entering;
+        /// <summary>진입 중이던 팀이 물 때문에 나간다 — 돌아와 다시 들어가게 적는다.</summary>
+        internal void RememberEntry()
+        {
+            if (!Committed || BuildingId < 0) return;
+            Resume = BuildingId;
+            EntryOrdered = false;
+        }
+
         /// <summary>진입 명령을 받았거나 안에 있는 팀 — 건물당 팀 수를 센다.</summary>
         public bool Committed => EntryOrdered || State is CrewState.Entering or CrewState.Inside;
 
@@ -40,6 +55,7 @@ namespace Bushfire.Units
             BuildingId = -1;
             EntryOrdered = false;
             Timer = IdleTimer = 0f;
+            BoardFrom = 0;
             Working = Moving = false;
         }
     }
@@ -53,10 +69,12 @@ namespace Bushfire.Units
         internal float CrewSuppression(SimConfig config, Building building, float gameMinutes) =>
             config.TruckBuildingSuppressionPerGameMinute * gameMinutes * TrainingWorkMultiplier * sprayRateMultiplier * SprayMultiplier(config, building);
 
-        /// <summary>대원이 밖 · 안에 있는데 차가 떠나려 한다 — 대원을 부르고 탈 때까지(1배속 최대 3초) 서 있는다.</summary>
+        /// <summary>대원이 밖 · 안에 있는데 차가 떠나려 한다 — 대원을 부르고 탈 때까지(1배속 밖 1초 · 낮은 건물 안 3초 · 고층 안 5초) 서 있는다.</summary>
         protected virtual bool HoldInPlace(float dt, FireGrid grid, SimConfig config)
         {
-            if (!HasCrew || Crew.State == CrewState.Aboard) return false;
+            if (!HasCrew) return false;
+            if (Water <= 0f && !HasWaterSupply && mode == Mode.Auto) Crew.RememberEntry();   // 내리기 전에 적는다 — 부르면 「진입 중」이 아니게 된다
+            if (Crew.State == CrewState.Aboard) return false;
             if (mode == Mode.Evacuating) { Crew.Reset(); return false; }   // 대피는 안 기다린다
             if (!CrewWantsToLeave(grid, config)) return false;
             if (Crew.State != CrewState.Returning) Recall(grid);
@@ -77,7 +95,14 @@ namespace Bushfire.Units
         {
             CrewTeam crew = Crew;
             if (crew.State == CrewState.Aboard) return;
-            if (crew.State == CrewState.Inside) { crew.A = crew.GoalA; crew.B = crew.GoalB; }
+            if (crew.State == CrewState.Returning) return;
+            crew.BoardFrom = 0;
+            if (crew.State == CrewState.Inside)
+            {
+                crew.A = crew.GoalA;
+                crew.B = crew.GoalB;
+                crew.BoardFrom = crew.BuildingId >= 0 && grid.Buildings != null && grid.Buildings.All[crew.BuildingId].HighRise ? 2 : 1;
+            }
             crew.State = CrewState.Returning;
             crew.Working = false;
             crew.Timer = 0f;

@@ -10,7 +10,7 @@ using Bushfire.Units;
 namespace Bushfire.EditorTools
 {
     /// <summary>
-    /// 소방차 대원 · 건물 진입(2026-12-23 · claude/crew-entry). 3시드.
+    /// 소방차 대원 · 건물 진입(2026-12-23 · claude/crew-entry) · 고층 10건은 <see cref="CheckCrewHighRise"/>. 3시드.
     ///   ① 4단계 전후(내리기 끔 · 켬) 같은 불을 끄는 시간 ② 60 초과 거절 · 2팀 제한 ③ 80 철수 · 부상 100번 · 2분 회복
     ///   ④ 진입 중 다른 명령 · 물 떨어짐 ⑤ 저장 왕복 ⑥ 낮은 건물 · 고층 비교(실제 물 규칙 · 수치는 보고만).
     /// </summary>
@@ -42,6 +42,17 @@ namespace Bushfire.EditorTools
         {
             if (!s.Units.OrderEnter(s.Grid, truck, b, out _)) return false;
             return Until(s, dt, 6000, () => truck.Crew.Working, () => { s.Buildings.SetIntensityForTest(b, intensity); truck.RefillForTest(); });
+        }
+
+        /// <summary>본부로 보내고 차가 움직이기 시작할 때까지의 틱(세기는 40 유지).</summary>
+        private static int LeaveTicks(GameSession s, FireTruck truck, Building b, float dt)
+        {
+            Vector2 parked = truck.Position;
+            s.Units.SelectOnly(truck);
+            s.Units.CommandAt(s.Grid, s.Units.Station.Cell, useRoads: true);
+            int held = 0;
+            while (Vector2.Distance(truck.Position, parked) < .05f && held < 200) { s.Buildings.SetIntensityForTest(b, 40f); s.Advance(dt); held++; }
+            return held;
         }
 
         private static bool CheckCrewEntry(StringBuilder report)
@@ -144,17 +155,32 @@ namespace Bushfire.EditorTools
                         Building house = CrewHouse(s, seed);
                         s.Buildings.IgniteForTest(house, 1);
                         FireTruck q = s.Units.Trucks[0];
+                        // 밖에서 끄던 팀 — 떠날 때 1초 안(2026-12-24).
+                        SendTo(s, q, house, dt, 40f);
+                        bool outside = Until(s, dt, 600, () => q.Crew.State == CrewState.Spraying, () => { s.Buildings.SetIntensityForTest(house, 40f); q.RefillForTest(); });
+                        float outWait = Real(LeaveTicks(s, q, house, dt));
+                        ok &= Expect(report, outside && q.Crew.State == CrewState.Aboard && outWait <= config.CrewBoardMaxSeconds + .35f,
+                            $"시드 {seed} ④ 밖에서 끄던 대원 — 태우고 출발 · 기다림 1배속 {outWait:F1}초(최대 {config.CrewBoardMaxSeconds:F0})");
+
+                        // 낮은 건물 안에 있던 팀 — 나와 타기까지 3초 안.
                         SendTo(s, q, house, dt, 40f);
                         bool inside = EnterAndWork(s, q, house, dt, 40f);
-                        Vector2 parked = q.Position;
-                        s.Units.SelectOnly(q);
-                        s.Units.CommandAt(s.Grid, s.Units.Station.Cell, useRoads: true);
-                        int held = 0;
-                        while (Vector2.Distance(q.Position, parked) < .05f && held < 200) { s.Buildings.SetIntensityForTest(house, 40f); s.Advance(dt); held++; }
+                        float waited = Real(LeaveTicks(s, q, house, dt));
                         bool boarded = q.Crew.State == CrewState.Aboard;
-                        float waited = Real(held);
-                        ok &= Expect(report, inside && boarded && waited <= config.CrewBoardMaxSeconds + .5f,
-                            $"시드 {seed} ④ 진입 중 다른 명령 — 나와 타고 출발 {boarded} · 기다림 1배속 {waited:F1}초(최대 {config.CrewBoardMaxSeconds:F0})");
+                        ok &= Expect(report, inside && boarded && waited <= config.CrewExitBoardMaxSecondsLow + .35f,
+                            $"시드 {seed} ④ 낮은 건물 안에서 — 나와 타고 출발 {boarded} · 기다림 1배속 {waited:F1}초(최대 {config.CrewExitBoardMaxSecondsLow:F0})");
+
+                        // 고층 안에 있던 팀 — 5초 안.
+                        {
+                            using GameSession h = NewLadderSession(quiet, catalog, seed, 3, 0, stationStorage: true);
+                            Building tower = FarHighRise(h, config, seed, config.HighRiseFireMinFloor);
+                            h.Buildings.IgniteForTest(tower, config.HighRiseFireMinFloor);
+                            FireTruck t = h.Units.Trucks[0];
+                            bool towerInside = SendTo(h, t, tower, dt, 40f) && EnterAndWork(h, t, tower, dt, 40f);
+                            float highWait = Real(LeaveTicks(h, t, tower, dt));
+                            ok &= Expect(report, towerInside && t.Crew.State == CrewState.Aboard && highWait <= config.CrewExitBoardMaxSecondsHigh + .35f,
+                                $"시드 {seed} ④ 고층 안에서 — 나와 타고 출발 · 기다림 1배속 {highWait:F1}초(최대 {config.CrewExitBoardMaxSecondsHigh:F0})");
+                        }
 
                         SendTo(s, q, house, dt, 40f);
                         inside = EnterAndWork(s, q, house, dt, 40f);
@@ -166,7 +192,8 @@ namespace Bushfire.EditorTools
                         ok &= Expect(report, inside && (wet ? q.Crew.State == CrewState.Inside : q.Crew.State == CrewState.Aboard),
                             $"시드 {seed} ④ 물 떨어짐 — {(wet ? "소화전에 이어져 안 나옴" : "대원이 먼저 나온 뒤 급수하러 감")} · 대원 {q.Crew.State}");
 
-                        // ⑤ 저장 왕복 — 진입 중 · 부상 팀.
+                        // ⑤ 저장 왕복 — 진입 중 · 부상 팀. ④에서 물이 떨어진 팀의 재진입 대기는 풀고 시작한다(안 풀면 혼자 들어가 80 철수 때 다칠 수 있다).
+                        s.Units.CancelEntry(s.Grid, q);
                         q.RefillForTest();
                         Until(s, dt, 600, () => q.Crew.State == CrewState.Aboard, () => s.Buildings.SetIntensityForTest(house, 40f));
                         FireTruck r = s.Units.Trucks[1];
@@ -219,15 +246,36 @@ namespace Bushfire.EditorTools
                     }
                 }
 
-                // ⑥ 고층 10건 · 실제 물 규칙.
+            }
+            finally { Object.DestroyImmediate(quiet); }
+            return ok;
+        }
+
+        [MenuItem("Tools/ProjectBushfire/City Fire/Probe Crew High Rise")]
+        public static void RunCrewHighRise() => Run("소방차 대원 · 고층 10건", CheckCrewHighRise);
+
+        /// <summary>
+        /// 고층 10건(시작 세기 40 · 실제 물 규칙 · 2026-12-24). 팀은 처음 쏘기 시작하면 한 번 누르고, 물 채우러 다녀오면 게임이 스스로 다시 넣는다.
+        /// 80 철수 · 부상 뒤에는 사람이 다시 누르듯 다시 들여보낸다(자동 재진입은 물 때문에 나갔을 때만).
+        /// </summary>
+        private static bool CheckCrewHighRise(StringBuilder report)
+        {
+            var (config, catalog) = Assets();
+            SimConfig quiet = QuietCityConfig(config);
+            float dt = config.TickInterval, rate = config.PlaybackRate;
+            float Real(int ticks) => ticks * dt / rate;
+            int bestOfTwoPlusOne = 0;
+            try
+            {
                 report.AppendLine("  · 고층 10건(시작 세기 40 · 실제 물 규칙 · 진입은 도착해 쏘기 시작한 뒤)");
-                foreach (var (name, pumpers, teams, hydrant) in new[] { ("소방차 2대만", 2, 0, false), ("소방차 2대 + 진입 1팀", 2, 1, false), ("소방차 3대만", 3, 0, false),
-                             ("소방차 3대 + 진입 2팀", 3, 2, false), ("(참고) 2대만 · 소화전 연결", 2, 0, true), ("(참고) 2대 + 진입 1팀 · 소화전 연결", 2, 1, true) })
+                foreach (var (name, pumpers, teams) in new[] { ("소방차 2대만", 2, 0), ("소방차 2대 + 진입 1팀", 2, 1), ("소방차 2대 + 진입 2팀", 2, 2),
+                             ("소방차 3대만", 3, 0), ("소방차 3대 + 진입 2팀", 3, 2) })
                 {
-                    int wins = 0, cases = 0, retreats = 0, hurt = 0, orders = 0;
+                    int wins = 0, cases = 0, retreats = 0, hurt = 0, orders = 0, resumes = 0;
                     long workTicks = 0;
                     var notes = new Dictionary<string, int>();
                     var minutes = new List<float>();
+                    var outcomes = new List<string>();
                     for (int k = 0; k < 10; k++)
                     {
                         int seed = new[] { 101, 202, 303 }[k % 3] + 1000 * (k / 3);
@@ -242,38 +290,39 @@ namespace Bushfire.EditorTools
                         s.Units.SelectInBox(u => sent.Contains(u as FireTruck));
                         s.Units.CommandAt(s.Grid, tower.Footprint.position, useRoads: true);
                         int n = 0;
+                        float peak = 40f;
                         while (tower.IsBurning && n < 24000)
                         {
                             s.Advance(dt);
                             n++;
+                            peak = Mathf.Max(peak, tower.Intensity);
                             foreach (FireTruck q in sent) if (q.Crew.Working) workTicks++;
                             foreach (string m in s.Units.CrewMessages) notes[m] = notes.GetValueOrDefault(m) + 1;
                             s.Units.CrewMessages.Clear();
-                            if (hydrant && n % 10 == 0)
-                                foreach (FireTruck q in sent)
-                                {
-                                    if (q.ManualHydrant != null || !(q.WaterFlowThisTick && q.LastSprayBuildingId == tower.Id)) continue;
-                                    WaterPoint p = s.Units.WaterPoints.FirstOrDefault(w => w.IsHydrant && s.Units.CheckHydrantHose(s.Grid, q, w) == HoseReason.Ok);
-                                    if (p != null) s.Units.ToggleHydrantHose(s.Grid, q, p, out _);
-                                }
                             if (teams == 0) continue;
-                            // 팀 수를 유지한다 — 물 채우러 나갔다 돌아온 차는 사람이 다시 누르듯 다시 들여보낸다.
-                            int committed = sent.Count(q => q.Crew.Committed);
+                            int held = sent.Count(q => q.Crew.Committed || q.Crew.Resume >= 0);
                             foreach (FireTruck q in sent)
-                                if (committed < teams && !q.Crew.Committed && q.Crew.State != CrewState.Returning && q.WaterFlowThisTick && q.LastSprayBuildingId == tower.Id &&
-                                    s.Units.OrderEnter(s.Grid, q, tower, out _)) { committed++; orders++; }
+                                if (held < teams && !q.Crew.Committed && q.Crew.Resume < 0 && q.Crew.State != CrewState.Returning &&
+                                    q.WaterFlowThisTick && q.LastSprayBuildingId == tower.Id && s.Units.OrderEnter(s.Grid, q, tower, out _)) { held++; orders++; }
                         }
                         retreats += s.Units.CrewRetreats;
                         hurt += s.Units.CrewInjuries;
-                        if (!tower.IsBurning && tower.State != BuildingState.Collapsed) { wins++; minutes.Add(Real(n) / 60f); }
+                        resumes += s.Units.CrewResumes;
+                        bool won = !tower.IsBurning && tower.State != BuildingState.Collapsed;
+                        if (won) { wins++; minutes.Add(Real(n) / 60f); }
+                        outcomes.Add($"{(won ? "○" : tower.State == BuildingState.Collapsed ? "×" : "△")}{Real(n) / 60f:F0}분/최대 {peak:F0}");
                     }
+                    if (teams == 1 && pumpers == 2) bestOfTwoPlusOne = wins;
                     report.AppendLine($"    {name}: 진화 {wins}/{cases} · 걸린 시간(1배속) 평균 {(minutes.Count > 0 ? minutes.Average() : 0f):F1}분 · " +
                                       $"최대 {(minutes.Count > 0 ? minutes.Max() : 0f):F1}분 · 철수 {retreats} · 부상 {hurt}" +
-                                      (teams > 0 ? $" · 진입 명령 {orders} · 팀이 안에서 일한 시간(1배속) 합 {workTicks * dt / rate:F0}초 · 알림 {string.Join(" / ", notes.Select(p => $"{p.Key}×{p.Value}"))}" : ""));
+                                      (teams > 0 ? $" · 진입 명령 {orders} · 자동 재진입 {resumes} · 팀이 안에서 일한 시간(1배속) 합 {workTicks * dt / rate:F0}초 · 알림 {string.Join(" / ", notes.Select(p => $"{p.Key}×{p.Value}"))}" : ""));
+                    report.AppendLine($"      건별(○ 진화 × 무너짐 △ 시간 초과): {string.Join(" · ", outcomes)}");
                 }
             }
             finally { Object.DestroyImmediate(quiet); }
-            return ok;
+            // 목표(8/10)는 보고만 — 못 미쳐도 다른 수치는 안 바꾼다(지시).
+            report.AppendLine($"  · 목표: 2대 + 진입 1팀 8/10 이상 — 결과 {bestOfTwoPlusOne}/10");
+            return true;
         }
     }
 }

@@ -21,6 +21,8 @@ namespace Bushfire.Render
         internal static int DebugCostMode;
         internal FireLookParticles Particles { get; private set; }
         internal BuildingFireLook Buildings { get; } = new();
+        /// <summary>대원이 안에서 끄는 건물(창문 수증기 · 2026-12-24).</summary>
+        private readonly HashSet<int> crewAt = new();
         internal WildfireLook Wild { get; } = new();
         internal WaterLook Water { get; } = new();
         internal FireLookTier Tier { get; private set; } = FireLookTier.For(1);
@@ -110,7 +112,11 @@ namespace Bushfire.Render
                 id => Buildings.States.TryGetValue(id, out var st) ? Mathf.Max(3f, st.Height) : fires != null && id < fires.All.Count ? BuildingBoxes.HeightMeters(fires.All[id], config) : 8f,
                 id => fires != null && id < fires.All.Count && fires.All[id].IsBurning,
                 id => fires != null && id < fires.All.Count ? fires.All[id].FireHeightMeters(config) : 0f);
-            Buildings.Update(frame, fires, city, boxes, terrain, surfaceAt, config, frustum, wetOf, hiddenBuilding);
+            crewAt.Clear();
+            if (units != null)
+                foreach (FireTruck truck in units.Trucks)
+                    if (!truck.Lost && truck.Crew.Working) crewAt.Add(truck.Crew.BuildingId);
+            Buildings.Update(frame, fires, city, boxes, terrain, surfaceAt, config, frustum, wetOf, hiddenBuilding, crewAt);
             Wild.Emit(frame, grid, frustum, null);
             UpdateLights(now);
         }

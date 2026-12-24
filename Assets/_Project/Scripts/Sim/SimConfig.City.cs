@@ -515,8 +515,14 @@ namespace Bushfire.Sim
         [Header("소방차 대원(2026-12-23 · 임시)")]
         [Tooltip("대원이 뛰는 속도(1배속 실제 m/s).")]
         [SerializeField] private float crewRunMetersPerSecond = 5f;
-        [Tooltip("차가 떠날 때 대원을 기다리는 최대 시간(1배속 초) — 넘으면 바로 탄 것으로 친다.")]
-        [SerializeField] private float crewBoardMaxSeconds = 3f;
+        [Tooltip("타러 돌아올 때 뛰는 속도(1배속 실제 m/s).")]
+        [SerializeField] private float crewReturnRunMetersPerSecond = 9f;
+        [Tooltip("밖에 있던 팀 — 차가 떠날 때 기다리는 최대 시간(1배속 초) · 넘으면 바로 탄 것으로 친다.")]
+        [SerializeField] private float crewBoardMaxSeconds = 1f;
+        [Tooltip("낮은 건물 안에 있던 팀 — 나와서 타기까지 최대 시간(1배속 초).")]
+        [SerializeField] private float crewExitBoardMaxSecondsLow = 3f;
+        [Tooltip("고층 안에 있던 팀 — 나와서 타기까지 최대 시간(1배속 초).")]
+        [SerializeField] private float crewExitBoardMaxSecondsHigh = 5f;
         [Tooltip("진입 — 입구에서 불까지 걸리는 시간(1배속 초): 낮은 건물.")]
         [SerializeField] private float crewEnterSecondsLow = 5f;
         [Tooltip("진입 — 입구에서 불까지 걸리는 시간(1배속 초): 고층.")]
@@ -536,7 +542,27 @@ namespace Bushfire.Sim
         [SerializeField] private float crewMaxFromTruckMeters = 15f;
 
         public float CrewRunMetersPerSecond => Mathf.Clamp(crewRunMetersPerSecond, 2f, 12f);
+        [Tooltip("진입한 한 팀의 힘 — 소방차 몇 대분인가(낮은 건물 · 세기 감소 / 고층 · 소방력).")]
+        [SerializeField] private float crewTeamPowerTrucks = 2f;
+        [Header("불 글씨 변화 화살표(2026-12-24 · 임시 · 표시 전용)")]
+        [Tooltip("게임 1분에 세기가 이 안쪽으로만 변하면 「–」.")]
+        [SerializeField] private float buildingTrendSteadyPerGameMinute = .3f;
+        [Tooltip("낮은 · 중층 건물 — 게임 1분에 이만큼 넘게 줄면 「▼▼」.")]
+        [SerializeField] private float buildingTrendFastPerGameMinute = 8f;
+        [Tooltip("고층 — 게임 1분에 이만큼 넘게 줄면 「▼▼」(고층은 줄어드는 속도 자체가 느리다).")]
+        [SerializeField] private float buildingTrendFastHighRisePerGameMinute = 1.5f;
+        [Tooltip("화살표를 매끄럽게 — 게임분 평균 길이.")]
+        [SerializeField] private float buildingTrendSmoothGameMinutes = .15f;
+
+        public float CrewTeamPowerTrucks => Mathf.Clamp(crewTeamPowerTrucks, 0f, 6f);
+        public float BuildingTrendSteadyPerGameMinute => Mathf.Max(.01f, buildingTrendSteadyPerGameMinute);
+        public float BuildingTrendFastPerGameMinute => Mathf.Max(BuildingTrendSteadyPerGameMinute, buildingTrendFastPerGameMinute);
+        public float BuildingTrendFastHighRisePerGameMinute => Mathf.Max(BuildingTrendSteadyPerGameMinute, buildingTrendFastHighRisePerGameMinute);
+        public float BuildingTrendSmoothGameMinutes => Mathf.Max(.001f, buildingTrendSmoothGameMinutes);
+        public float CrewReturnRunMetersPerSecond => Mathf.Clamp(crewReturnRunMetersPerSecond, 2f, 20f);
         public float CrewBoardMaxSeconds => Mathf.Clamp(crewBoardMaxSeconds, .5f, 10f);
+        public float CrewExitBoardMaxSecondsLow => Mathf.Clamp(crewExitBoardMaxSecondsLow, .5f, 15f);
+        public float CrewExitBoardMaxSecondsHigh => Mathf.Clamp(crewExitBoardMaxSecondsHigh, .5f, 20f);
         public float CrewEnterSecondsLow => Mathf.Clamp(crewEnterSecondsLow, 0f, 60f);
         public float CrewEnterSecondsHigh => Mathf.Clamp(crewEnterSecondsHigh, 0f, 120f);
         public float CrewEntryMaxIntensity => Mathf.Clamp(crewEntryMaxIntensity, 1f, 100f);
