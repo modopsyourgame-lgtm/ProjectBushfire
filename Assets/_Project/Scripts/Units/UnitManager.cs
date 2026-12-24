@@ -770,12 +770,15 @@ namespace Bushfire.Units
             // 헬기도 한 점에 몰지 않는다. 소방차와 같은 규칙으로 흩는다 —
             // 예전에는 이 가지가 cell을 그대로 넘겨 기체가 전부 겹쳤고,
             // 소방차 분산을 만들어 놓고도 헬기는 그 코드를 아예 안 밟았다.
-            Dictionary<Aircraft, Vector2Int> heliSpread = SpreadAircraftTargets(grid, cell);
+            AirRefusal = null;
+            Building airFire = AerialTargetAt(grid, cell, out bool highRiseOnly);
+            Dictionary<Aircraft, Vector2Int> heliSpread = airFire != null ? SpreadOverBuilding(grid, airFire, cell) : SpreadAircraftTargets(grid, cell);
 
             var heliMessages = new List<string>();
             foreach (Unit unit in selected)
             {
                 if (unit is not Aircraft { Lost: false, UsesLine: false } heli) continue;
+                if (highRiseOnly) { AirRefusal = HighRiseAirRefusal; continue; }
 
                 Vector2Int aim = heliSpread.TryGetValue(heli, out Vector2Int spot) ? spot : cell;
 
@@ -787,6 +790,7 @@ namespace Bushfire.Units
                 float carried = heli.Load;
 
                 heli.OrderDrop(aim);
+                if (grid.CityControls && (airFire != null || IsOnFire(grid, cell))) heli.AssignCityFire(airFire);
 
                 heliMessages.Add(waiting
                     ? $"{heli.Name}: ({cell.x},{cell.y}) 예약 — " +
@@ -1364,6 +1368,11 @@ namespace Bushfire.Units
             refusal = null;
             var messages = new List<string>();
             bool scooperRefused = false;
+            if (OnlyHighRiseUnder(grid, cells) && selected.Exists(u => u is Aircraft { Lost: false, UsesLine: true }))
+            {
+                refusal = HighRiseAirRefusal;
+                return null;
+            }
 
             foreach (Unit unit in selected)
             {
@@ -1389,6 +1398,72 @@ namespace Bushfire.Units
             if (scooperRefused) refusal = ScooperRefusal(grid);
 
             return messages.Count > 0 ? string.Join(" / ", messages) : null;
+        }
+
+        // ── 고층 불에는 항공기가 안 간다(2026-12-25 · claude/aircraft-check) ──
+        public const string HighRiseAirRefusal = "고층 불은 항공기로 끌 수 없어요 · 사다리차나 소방차를 보내세요";
+
+        /// <summary>지난 <c>CommandAt</c>이 고른 헬기를 안 보냈으면 그 까닭(화면 안내). 아니면 null.</summary>
+        public string AirRefusal { get; private set; }
+
+        /// <summary>찍은 칸에서 항공기 물이 듣는 타는 건물. 그 칸에 타는 것이 고층뿐이면 highRiseOnly.</summary>
+        private static Building AerialTargetAt(FireGrid grid, Vector2Int cell, out bool highRiseOnly)
+        {
+            highRiseOnly = false;
+            if (!grid.CityControls || grid.Buildings == null || !grid.InBounds(cell.x, cell.y)) return null;
+            Building first = grid.Buildings.AtCell(cell.x, cell.y), second = grid.Buildings.SecondAtCell(cell.x, cell.y);
+            if (first is { IsBurning: true, HighRise: false }) return first;
+            if (second is { IsBurning: true, HighRise: false }) return second;
+            highRiseOnly = first is { IsBurning: true } || second is { IsBurning: true };
+            return null;
+        }
+
+        /// <summary>선 아래에 타는 것이 고층 건물뿐인가 — 낮은 불 · 산불이 하나라도 있거나 타는 것이 없으면(미리 적시기) 거짓.</summary>
+        private bool OnlyHighRiseUnder(FireGrid grid, IReadOnlyList<Vector2Int> cells)
+        {
+            if (!grid.CityControls || grid.Buildings == null) return false;
+            bool high = false;
+            int half = Mathf.Max(0, config.LatLineWidth / 2);
+            foreach (Vector2Int c in cells)
+                for (int y = c.y - half; y <= c.y + half; y++)
+                    for (int x = c.x - half; x <= c.x + half; x++)
+                    {
+                        if (!grid.InBounds(x, y)) continue;
+                        if (AerialTargetAt(grid, new Vector2Int(x, y), out bool only) != null) return false;
+                        if (only) high = true;
+                        else if (grid.GetCell(x, y).state is CellState.Burning or CellState.Igniting or CellState.Smouldering) return false;
+                    }
+            return high;
+        }
+
+        /// <summary>헬기 여러 대가 한 건물 불에 — 물이 그 건물에 닿는(투하 반경 안) 칸 가운데 서로 가장 떨어진 곳을 하나씩. 전에는 4칸씩 흩어 둘째 헬기 물이 빗나갔다.</summary>
+        private Dictionary<Aircraft, Vector2Int> SpreadOverBuilding(FireGrid grid, Building building, Vector2Int cell)
+        {
+            var assignment = new Dictionary<Aircraft, Vector2Int>();
+            var spots = new List<Vector2Int>();
+            float reach = config.AerialDropRadiusCells - .25f;
+            RectInt f = building.Footprint;
+            int margin = Mathf.CeilToInt(config.AerialDropRadiusCells);
+            for (int y = f.yMin - margin; y < f.yMax + margin; y++)
+                for (int x = f.xMin - margin; x < f.xMax + margin; x++)
+                    if (grid.InBounds(x, y) && BuildingFires.DistanceTo(building, CellCentre(new Vector2Int(x, y))) <= reach) spots.Add(new Vector2Int(x, y));
+            var taken = new List<Vector2Int>();
+            foreach (Unit unit in selected)
+            {
+                if (unit is not Aircraft { Lost: false, UsesLine: false } heli) continue;
+                Vector2Int best = cell;
+                float bestGap = -1f;
+                if (taken.Count > 0)
+                    foreach (Vector2Int spot in spots)
+                    {
+                        float gap = float.MaxValue;
+                        foreach (Vector2Int t in taken) gap = Mathf.Min(gap, (spot - t).sqrMagnitude);
+                        if (gap > bestGap) { bestGap = gap; best = spot; }
+                    }
+                taken.Add(best);
+                assignment[heli] = best;
+            }
+            return assignment;
         }
 
         /// <summary>
@@ -1497,8 +1572,11 @@ namespace Bushfire.Units
                 foreach (Aircraft craft in aircraft)
                 {
                     Aircraft old = previous.aircraft.Find(unit => unit.Kind == craft.Kind && unit.FleetOrdinal == craft.FleetOrdinal);
-                    if (old != null && !old.AtBase && old.HomeStation?.AirStationId == craft.HomeStation?.AirStationId)
-                        Restore(old, craft);
+                    if (old != null && !old.Lost && old.HomeStation?.AirStationId == craft.HomeStation?.AirStationId)
+                    {
+                        craft.ContinueFrom(old);
+                        retainHeading?.Invoke(old, craft);
+                    }
                 }
                 return;
             }

@@ -78,6 +78,29 @@ namespace Bushfire.Sim
         [SerializeField] private float cityTruckFollowBrakeCells = 2f;
         [Tooltip("맡은 불이 꺼진 소방차가 다음 불을 찾는 반경(미터 · 자기 위치 기준). 안에 타는 건물이 있으면 가장 가까운 불로 자동 이동하고, 없으면 기지로 복귀한다. 임시 2026-12-17 (150m).")]
         [SerializeField] private float cityTruckNextFireRadiusMeters = 150f;
+        [Header("항공기 (2026-12-25 · claude/aircraft-check)")]
+        [Tooltip("도시 위 항공기는 둘레에서 가장 높은 지붕보다 이만큼(m) 이상 위로 난다. 그림만 — 시뮬은 높이를 모른다. 임시.")]
+        [SerializeField] private float airRoofClearanceMeters = 15f;
+        [Tooltip("위에서 말하는 「둘레」의 반지름(m). 그림만. 임시.")]
+        [SerializeField] private float airRoofLookMeters = 60f;
+        [Tooltip("높은 건물에 다가갈 때 미리 오르는 비탈(높이 ÷ 거리). 작을수록 멀리서부터 천천히 오른다. 그림만. 임시.")]
+        [SerializeField] private float airClimbSlope = .25f;
+        [Tooltip("낮게 날 때(이착륙 · 물 푸기 · 수면 스치기) 건물 · 다리 · 나무 위로 두는 틈(m). 그림만. 임시.")]
+        [SerializeField] private float airObstacleGapMeters = 3f;
+        [Tooltip("맡은 불을 다 끈 헬기가 다음 불(건물 · 산불)을 찾는 반경(m · 끈 불 기준). 임시.")]
+        [SerializeField] private float cityHeliNextFireRadiusMeters = 300f;
+        [Tooltip("다음 불이 없는 헬기가 헬기장으로 돌아가기 전에 떠서 기다리는 시간(초 · 1배속 실제 시간). 임시.")]
+        [SerializeField] private float cityHeliHomeWaitSeconds = 5f;
+        public float AirRoofClearanceMeters => Mathf.Max(0f, airRoofClearanceMeters);
+        public float AirRoofLookMeters => Mathf.Max(0f, airRoofLookMeters);
+        public float AirClimbSlope => Mathf.Clamp(airClimbSlope, .05f, 1f);
+        public float AirObstacleGapMeters => Mathf.Max(0f, airObstacleGapMeters);
+        /// <summary>칸.</summary>
+        public float CityHeliNextFireRadiusCells => Mathf.Max(0f, cityHeliNextFireRadiusMeters) / CellSizeMeters;
+        /// <summary>시뮬 초(1배속 실제 초 × 재생 속도).</summary>
+        public float CityHeliHomeWaitSimSeconds => Mathf.Max(0f, cityHeliHomeWaitSeconds) * PlaybackRate;
+
+        [Header("건물 불 시작")]
         [Tooltip("새 게임의 첫 건물 불이 붙는 게임 분(튜토리얼이 이 불로 시작한다).")]
         [SerializeField] private float firstBuildingFireGameMinutes = 2f;
         [Tooltip("새 게임의 첫 건물 불을 고르는 거리(본부에서 셀) — 가깝고 낮은 건물.")]

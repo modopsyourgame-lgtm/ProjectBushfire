@@ -32,7 +32,7 @@ namespace Bushfire.Units
     ///
     /// 그래서 헬기는 점 목표, 고정익은 선 목표를 받는다.
     /// </summary>
-    public class Aircraft : Unit
+    public partial class Aircraft : Unit
     {
         private readonly AircraftKind kind;
         private readonly Vector2 basePosition;   // 헬리패드·격납고. 고정익은 여기서 채운다.
@@ -46,6 +46,7 @@ namespace Bushfire.Units
         private Vector2 orbitCenter;
         private float orbitRadius;
         private float orbitAngle;
+        private float orbitStep;            // 지난 틱에 돈 각도 — 그리기 보간용(선회에 막 들어온 틱은 0)
 
         // 헬기는 명령을 한 번 받으면 물을 채워 가며 계속 그 자리를 때린다.
         // 플레이어가 새 목표를 주거나 그 일대에 불이 없어질 때까지 유지된다.
@@ -123,6 +124,25 @@ namespace Bushfire.Units
             IsScooper && Activity == AircraftActivity.Scooping && !skimming
                 ? Vector2.Distance(Position, scoopRun.start)
                 : float.MaxValue;
+
+        // ── 그리기가 읽는 값(시뮬은 안 읽는다 · 2026-12-25) ──
+        /// <summary>지금 물을 뜨러 가는(뜨는) 자리(칸 좌표) — 헬기는 물 칸 가운데, 스쿠퍼는 급수 구간 입구.</summary>
+        public Vector2 WaterPoint => IsScooper ? scoopRun.start : CellCenter(waterTarget);
+        /// <summary>스쿠퍼의 지금 급수 구간.</summary>
+        public ScoopRun CurrentScoopRun => scoopRun;
+
+        /// <summary>틱 사이 자리(alpha 0~1). 직전 틱의 자리에서 지금 자리까지 — 선회 중이면 원을 따라. 순간 이동(새 판 · 불러오기)이면 지금 자리.</summary>
+        public Vector2 InterpolatedPosition(float alpha, SimConfig config)
+        {
+            if (Activity == AircraftActivity.Loitering && orbitStep > 0f)
+            {
+                float a = orbitAngle - orbitStep * (1f - alpha);
+                return orbitCenter + orbitRadius * new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            }
+            Vector2 jump = Position - PreviousPosition;
+            float reach = SpeedOf(config) * config.EffectiveUnitSpeedScale * config.TickInterval * 1.05f + .5f;
+            return jump.sqrMagnitude <= reach * reach ? PreviousPosition + jump * alpha : Position;
+        }
 
         public Aircraft(AircraftKind kind, Vector2 basePosition, SimConfig config,
                         string label = null, Game.FireStation home = null, int fleetOrdinal = 0)
@@ -239,6 +259,7 @@ namespace Bushfire.Units
             dropTarget = cell;
             hasTarget = true;
             standingOrder = true;
+            ForgetCityFire();
             if (Activity != AircraftActivity.Loading) Activity = AircraftActivity.Outbound;
         }
 
@@ -282,6 +303,7 @@ namespace Bushfire.Units
             standingOrder = false;
             skimming = false;
             sprayedThisPass = false;
+            ForgetCityFire();
             Activity = AircraftActivity.Returning;
         }
 
@@ -289,11 +311,16 @@ namespace Bushfire.Units
         public override void Tick(float dt, FireGrid grid, SimConfig config)
         {
             if (Lost) return;
+            TickSerial++;
+            orbitStep = 0f;
+            tickSeconds = dt;
 
             // 강풍은 이륙을 막는 것이지 지상 정비를 멈추는 게 아니다.
             // 여기서 통째로 return하면 재적재 상태가 지워져, 바람이 잦아들 때
             // 탱크가 빈 채로 대기 상태가 된다. 그래서 Outbound에서만 붙잡는다.
             WindGrounded = grid.EffectiveWindSpeed > config.AircraftMaxWindSpeed;
+
+            if (ScoopsWater && grid.CityControls) TickCityHeli(dt, grid, config);
 
             switch (Activity)
             {
@@ -309,7 +336,7 @@ namespace Bushfire.Units
                 default:
                     Activity = AircraftActivity.Idle;
                     IdleReason = WindGrounded ? $"강풍 {grid.EffectiveWindSpeed:F0}"
-                                              : hasTarget ? "" : "명령 없음";
+                                              : hasTarget ? "" : IsAwaitingNextFire ? "다음 불 찾는 중" : AtBase ? "명령 없음" : "떠서 기다림";
                     break;
             }
         }
@@ -346,8 +373,29 @@ namespace Bushfire.Units
         public float LastDropRadiusCells { get; private set; }
         public bool LastDropWasRetardant { get; private set; }
 
+        /// <summary>투하 하나(그리기용). Tick · Fraction = 몇 번째 틱의 어느 때(0~1)였나.</summary>
+        public readonly struct DropMark
+        {
+            public readonly int Serial, Tick;
+            public readonly float Fraction, RadiusCells;
+            public readonly Vector2 Point;
+            public readonly bool Retardant;
+            public DropMark(int serial, int tick, float fraction, Vector2 point, float radiusCells, bool retardant)
+            { Serial = serial; Tick = tick; Fraction = fraction; Point = point; RadiusCells = radiusCells; Retardant = retardant; }
+        }
+
+        private const int DropMarkCapacity = 128;
+        private readonly Queue<DropMark> dropMarks = new();
+        private float tickSeconds = 1f, tickLeft;
+
+        /// <summary>지금까지 돈 틱 수 · 최근 투하 기록(오래된 것부터) — 한 틱에 여러 칸을 뿌리는 비행기의 투하를 화면이 하나도 안 빠뜨리게(2026-12-25).</summary>
+        public int TickSerial { get; private set; }
+        public IEnumerable<DropMark> DropMarks => dropMarks;
+
         private void NoteDrop(Vector2 point, float radiusCells, bool retardant)
         {
+            if (dropMarks.Count >= DropMarkCapacity) dropMarks.Dequeue();
+            dropMarks.Enqueue(new DropMark(DropSerial + 1, TickSerial, Mathf.Clamp01(1f - tickLeft / Mathf.Max(1e-5f, tickSeconds)), point, radiusCells, retardant));
             DropSerial++;
             LastDropPoint = point;
             LastDropRadiusCells = radiusCells;
@@ -357,6 +405,7 @@ namespace Bushfire.Units
         private void TickDrop(float dt, FireGrid grid, SimConfig config)
         {
             if (UsesLine) { TickLineSpray(dt, grid, config); return; }
+            tickLeft = dt;   // 헬기는 틱이 시작할 때 붓는다
 
             // 도착했는데 불이 옮겨갔으면 근처를 다시 겨눈다. 예전에는 그대로 부어
             // 탱크만 비우고 돌아왔다 — 나갔다가 그냥 오는 것처럼 보인 원인이다.
@@ -365,6 +414,7 @@ namespace Bushfire.Units
 
             if (wetted == 0)
             {
+                if (grid.CityControls) { CityDropMissed(grid, config); return; }
                 if (grid.TryFindBurningNear(Position, config.AircraftRetargetRadiusCells,
                                             out Vector2Int again))
                 {
@@ -422,6 +472,7 @@ namespace Bushfire.Units
                 Vector2Int cell = plannedLine[planIndex];
                 if (!AdvanceToward(CellCenter(cell), SpeedOf(config), 1f, ref budget, config)) return;
 
+                tickLeft = budget;
                 SprayLineCell(cell, grid, config);
                 if (IsScooper) sprayedThisPass = true;
                 planIndex++;
@@ -447,6 +498,7 @@ namespace Bushfire.Units
             float speed = SpeedOf(config);
             if (!AdvanceToward(OrbitPoint(), speed, 1f, ref budget, config)) return;
 
+            orbitStep = budget >= dt * .999f ? speed * config.EffectiveUnitSpeedScale * budget / orbitRadius : 0f;
             orbitAngle = Mathf.Repeat(orbitAngle + speed * config.EffectiveUnitSpeedScale * budget / orbitRadius,
                                       2f * Mathf.PI);
             Position = OrbitPoint();
@@ -608,6 +660,13 @@ namespace Bushfire.Units
             // The live roster supplies the assigned facility's pad. Bench aircraft still supply the HQ pad.
             if (MoveToward(HomePosition, SpeedOf(config), dt, grid, config, false))
             {
+                if (cityAutoReturn)   // 스스로 돌아온 헬기는 재정비 없이 바로 다음 명령을 받는다(물은 강에서 푼다)
+                {
+                    cityAutoReturn = false;
+                    Activity = AircraftActivity.Idle;
+                    IdleReason = "명령 없음";
+                    return;
+                }
                 Activity = AircraftActivity.Loading;
                 reloadTimer = config.TurnaroundSecondsFor(kind);
             }

@@ -119,14 +119,7 @@ namespace Bushfire
                 case FireTruck truck:
                     return TruckStatus(truck);
                 case Aircraft aircraft:
-                    if (aircraft.AtBase && aircraft.Activity == AircraftActivity.Idle) return ("대기", UiMuted);
-                    return aircraft.Activity switch
-                    {
-                        AircraftActivity.Dropping => ("작업 중", UiBlue),
-                        AircraftActivity.Scooping or AircraftActivity.Loading => ("급수 중", UiBlue),
-                        AircraftActivity.Outbound or AircraftActivity.Returning or AircraftActivity.Loitering => ("이동 중", UiBlue),
-                        _ => ("대기", UiMuted),
-                    };
+                    return AircraftStatus(aircraft);
                 case CrewSquad crew:
                     if (crew.IsAboard) return ("차에 탐", UiMuted);
                     if (crew.IsDigging || crew.HasPrescribedBurnPlan) return ("작업 중", UiBlue);
@@ -135,6 +128,18 @@ namespace Bushfire
                     return unit.HasOrderTarget ? ("이동 중", UiBlue) : ("대기", UiMuted);
             }
         }
+
+        /// <summary>항공기 카드 상태 줄(2026-12-25) — 떠서 기다리는 것과 기지에 선 것, 오가는 까닭을 가른다.</summary>
+        public static (string text, Color color) AircraftStatus(Aircraft craft) => craft.Activity switch
+        {
+            AircraftActivity.Dropping => ("물 뿌리는 중", UiBlue),
+            AircraftActivity.Scooping => ("강에서 급수 중", UiBlue),
+            AircraftActivity.Loading => ("기지에서 재정비", UiBlue),
+            AircraftActivity.Outbound => craft.WindGrounded && craft.AtBase ? ("강풍 · 이륙 못 함", UiYellow) : ("출동 중", UiBlue),
+            AircraftActivity.Returning => ("복귀 중", UiBlue),
+            AircraftActivity.Loitering => ("선회 대기", UiBlue),
+            _ => craft.AtBase ? ("대기", UiMuted) : craft.IsAwaitingNextFire ? ("다음 불 찾는 중", UiBlue) : ("공중 대기", UiYellow),
+        };
 
         /// <summary>
         /// 소방차 카드의 물 상태(2026-12-17) — 물이 20% 이하면 막대가 주황 + 「물 부족」, 0이면 빨강 + 「물 없음」. 할 일(상태 줄)과 따로다.

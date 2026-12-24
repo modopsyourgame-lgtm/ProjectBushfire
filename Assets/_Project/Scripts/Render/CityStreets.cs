@@ -928,7 +928,7 @@ namespace Bushfire.Render
         // ── 다리 높이 ──────────────────────────────────────────────
 
         /// <summary>다리 칸(물 위 도로)의 상판 높이 − 지형 높이. 한 다리(이어진 칸)는 양쪽 뭍 중 높은 쪽 + 0.6m로 평평하다.</summary>
-        private static float[] BridgeLifts(FireGrid grid, CityLayout city, System.Func<float, float, float> surface)
+        public static float[] BridgeLifts(FireGrid grid, CityLayout city, System.Func<float, float, float> surface)
         {
             var lift = new float[grid.Width * grid.Height];
             var seen = new bool[lift.Length];

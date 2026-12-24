@@ -509,6 +509,23 @@ namespace Bushfire.Sim
             return true;
         }
 
+        /// <summary>항공기 물이 듣는 불(고층 제외) 중 from에서 가장 가까운 건물 — 반경(칸) 안. 없으면 null.</summary>
+        public Building NearestForAircraft(Vector2 from, float radiusCells)
+        {
+            Building found = null;
+            float best = radiusCells;
+            foreach (int id in burning)
+            {
+                Building b = buildings[id];
+                if (!AerialReaches(b)) continue;
+                float d = DistanceTo(b, from);
+                if (d > best || found != null && d >= best) continue;
+                best = d;
+                found = b;
+            }
+            return found;
+        }
+
         // ── 진압 ──────────────────────────────────────────────────
 
         /// <summary>

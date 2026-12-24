@@ -158,9 +158,10 @@ namespace Bushfire.Render
                 foreach (FireTruck truck in units.AllGroundTrucks) if (!truck.Lost && !truck.IsStored) fireLook.Frame.Equipment.Add(FireCellSurface(truck.Position) + Vector3.up * 2.5f);
                 foreach (CrewSquad crew in units.Crews) fireLook.Frame.Equipment.Add(FireCellSurface(crew.Position) + Vector3.up * 1.5f);
                 foreach (Bulldozer dozer in units.Dozers) fireLook.Frame.Equipment.Add(FireCellSurface(dozer.Position) + Vector3.up * 2f);
-                foreach (Aircraft craft in units.Aircraft) fireLook.Frame.Equipment.Add(FireCellSurface(craft.Position) + Vector3.up * 40f);
+                foreach (Aircraft craft in units.Aircraft) fireLook.Frame.Equipment.Add(unitModels.TryBodyWorldCenter(craft, out Vector3 body) ? body : FireCellSurface(craft.Position) + Vector3.up * 40f);
             }
             fireLook.Water.LadderTip ??= truck => (unitModels.TryLadderTip(truck, out Vector3 tip), tip);   // 사다리차 물줄기는 사다리 끝에서(2026-12-20)
+            fireLook.Water.AircraftAt ??= craft => (unitModels.TryAircraftBelly(craft, out Vector3 belly), belly, unitModels.AircraftPosition(craft, simConfig), unitModels.InterpolationAlpha);
             fireLook.Water.CrewNozzles ??= truck => (unitModels.TryCrewNozzles(truck, out Vector3 a, out Vector3 b), a, b);
             unitModels.LadderAimOverride ??= truck => fireLook.Water.TryAimOf(truck, out var aim) ? (true, aim.Shown) : (false, default);
             fireLook.Update(grid.Buildings, grid.City, buildingBoxes, transform, SurfaceHeightAtGrid, simConfig, units, grid, null);

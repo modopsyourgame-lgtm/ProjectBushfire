@@ -124,6 +124,9 @@ $checks = [ordered]@{
   crew_highrise     = 'Bushfire.EditorTools.CityFireProbes.RunCrewHighRise'
   # 물줄기가 건물 겉면에 닿는가(2026-12-25 · claude/spray-aim)
   spray_aim         = 'Bushfire.EditorTools.CityFireProbes.RunSprayAim'
+  # 항공기 높이 · 명령(2026-12-25 · claude/aircraft-check) — 출동은 기종마다 300회(AIR_SORTIES로 줄일 수 있다)
+  aircraft_sorties  = 'Bushfire.EditorTools.CityFireProbes.RunAircraftSorties'
+  aircraft_orders   = 'Bushfire.EditorTools.CityFireProbes.RunAircraftOrders'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

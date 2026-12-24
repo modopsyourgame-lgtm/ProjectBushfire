@@ -341,6 +341,22 @@ namespace Bushfire.Render
             return true;
         }
 
+        /// <summary>도시 지도면 항공기 높이 계산기를 붙인다(2026-12-25). 숲 지도 · 옛 도시 없는 격자는 옛 규칙.</summary>
+        private void ConnectAirHeights()
+        {
+            if (grid.City == null || grid.Buildings == null || units.Aircraft.Count == 0) { unitModels.Heights = null; return; }
+            if (unitModels.Heights != null && unitModels.Heights.For(grid)) return;
+            FireGrid own = grid;
+            unitModels.Heights = new AirHeights(own, simConfig, treeLibrary, SurfaceHeightAtGrid, b =>
+            {
+                // 겉면은 세계 좌표 — 지형 좌표로 되돌린다(지형은 돌아가 있지 않다).
+                Bounds world = buildingBoxes.ShapeOf(b, own.Buildings, own.City, SurfaceHeightAtGrid, transform.localToWorldMatrix).Bounds;
+                var local = new Bounds(transform.InverseTransformPoint(world.min), Vector3.zero);
+                local.Encapsulate(transform.InverseTransformPoint(world.max));
+                return local;
+            });
+        }
+
         internal Vector3 TruckMarkerWorldPosition(FireTruck truck)
         {
             Vector2 cell = unitModels.GroundMarkerCell(truck);
@@ -500,6 +516,7 @@ namespace Bushfire.Render
             using (Bushfire.Diagnostics.FrameProfile.Meshes.Auto())
             if (units != null)
             {
+                ConnectAirHeights();
                 unitModels.DrawAircraft(units.Aircraft, ViewCamera, transform, simConfig,
                                         AnimationDelta, SurfaceHeightAtGrid,
                                         units.IsSelected);

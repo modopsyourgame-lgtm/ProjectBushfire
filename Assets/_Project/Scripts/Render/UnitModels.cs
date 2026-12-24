@@ -42,7 +42,7 @@ namespace Bushfire.Render
         public const float DisplayScale = 1f;
 
         /// <summary>비행 중 지표 위 높이(m). 지형 과장과 무관하게 그대로 더한다.</summary>
-        private const float CruiseAltitude = 45f;
+        internal const float CruiseAltitude = 45f;
 
         /// <summary>급수 중 수면 위 높이(m). 호버링이라 낮게 뜬다.</summary>
         private const float HoverAltitude = 8f;
@@ -168,6 +168,11 @@ namespace Bushfire.Render
 
             /// <summary>겹침을 피해 그려질 때 밀려난 양(셀). 그리기 전용이다.</summary>
             public Vector2 nudge;
+
+            /// <summary>도시 위 항공기(2026-12-25) — 지금 그린 바닥 높이(지형 좌표 y · NaN이면 처음) · 자리 · 물가에서 민 양 · 그 계산의 열쇠.</summary>
+            public float airY = float.NaN;
+            public Vector2 airAt, waterShift, shiftKey = new(float.NaN, 0f), shiftWanted;
+            public (float start, float end) runShift;
 
             /// <summary>대원 동작 — 지난 창의 이동 속도(m/s) · 동작 이름 · 동작 시간(초).</summary>
             public Vector2 gaitAt;
@@ -1629,6 +1634,7 @@ namespace Bushfire.Render
                 beside.y = surfaceHeight(center.x, center.y);
                 var pad = terrain.localToWorldMatrix * Matrix4x4.TRS(beside, turn * Quaternion.Euler(0f, -90f, 0f), Vector3.one * DisplayScale);
                 TryDrawMeshy("helibase", pad, camera, null, null, null, "헬기장", out _, station);
+                Heights?.NoteFacility(station.AirStationId, new Bounds(beside + Vector3.up * helibase.sizeMeters.y * .5f, Around(helibase.sizeMeters, !station.AirAxisIsHorizontal)));
             }
             if (UseMeshyModels && station.Kind == StationKind.Runway && MeshyLibrary.Get("hangar") is MeshyModel hangar)
             {
@@ -1637,6 +1643,7 @@ namespace Bushfire.Render
                 at.y = surfaceHeight(center.x, center.y);
                 var shed = terrain.localToWorldMatrix * Matrix4x4.TRS(at, turn * Quaternion.Euler(0f, 180f, 0f), Vector3.one * DisplayScale);
                 TryDrawMeshy("hangar", shed, camera, null, null, null, "격납고", out _, station);
+                Heights?.NoteFacility(station.AirStationId, new Bounds(at + Vector3.up * hangar.sizeMeters.y * .5f, Around(hangar.sizeMeters, station.AirAxisIsHorizontal)));
             }
             for (int slot = 0; slot < airFacilityMaterials.Length; slot++)
             {
@@ -1646,6 +1653,9 @@ namespace Bushfire.Render
                 DrawStationPart(station, mesh, airFacilityMaterials[slot], placement, camera, slot);
             }
         }
+
+        /// <summary>모델 크기(m)를 놓인 방향의 상자 크기로 — alongX면 모델의 가로가 지도 가로다.</summary>
+        private static Vector3 Around(Vector3 size, bool alongX) => alongX ? size : new Vector3(size.z, size.y, size.x);
 
         private void DrawStationPart(FireStation station, Mesh mesh, Material material, Matrix4x4 matrix, Camera camera, int slot)
         {
@@ -1882,7 +1892,7 @@ namespace Bushfire.Render
 
                 if (!models.TryGetValue(craft.Kind, out Model model)) continue;
 
-                Visual visual = VisualFor(craft, deltaTime);
+                Visual visual = VisualFor(craft, deltaTime, config);
 
                 // 기본은 도는 상태다. 헬기는 착륙장에서만 내려앉으므로 그 밖에서는
                 // 늘 로터가 돌고 있다. 예전에는 Idle이면 멈춘 날개를 그렸는데,
@@ -1893,25 +1903,20 @@ namespace Bushfire.Render
                 float spinTarget = ParkedAtPad(craft) ? 0f : 1f;
                 visual.spin = Mathf.MoveTowards(visual.spin, spinTarget, deltaTime * SpinRate);
 
-                float altitude = AltitudeFor(craft.Activity);
-
                 // 기체끼리 겹쳐 보이지 않게 그리는 자리만 살짝 민다.
                 //
                 // 시뮬 좌표는 건드리지 않는다 — 헬기가 어디 있느냐는 물을 어디
                 // 붓느냐를 정하므로 그걸 흔들면 판 결과가 바뀐다. 겹쳐 보이는 것은
                 // 화면 문제라 화면에서 푼다. 미는 양은 1.5셀로 묶어 클릭 지점과
                 // 크게 어긋나지 않게 했다.
-                Vector2 drawPosition = craft.Position +
-                    Separation(craft, aircraft, config.UnitSpacingCells, deltaTime, visual);
-
-                float groundY = AircraftGround(craft, drawPosition, surfaceHeight);
+                (Vector2 drawPosition, float bellyY) = PlaceAircraft(craft, aircraft, config, deltaTime, surfaceHeight, visual, HalfSpan(craft.Kind));
 
                 // 착륙했을 때 동체 바닥이 지표에 닿게 띄운다. 안 띄우면 원점이
                 // 동체 한가운데라 절반이 땅에 묻힌다.
                 float lift = model.groundClearance * DisplayScale;
 
                 var local = new Vector3(drawPosition.x * cellSize,
-                                        groundY + altitude + lift,
+                                        bellyY + lift,
                                         drawPosition.y * cellSize);
 
                 Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
@@ -1919,6 +1924,8 @@ namespace Bushfire.Render
                 Vector3 scale = Vector3.one * DisplayScale;
 
                 Matrix4x4 matrix = Matrix4x4.TRS(world, rotation, scale);
+                visual.lastDraw = matrix;
+                visual.lastDrawnCell = drawPosition;
                 visual.bodyWorldCenter = matrix.MultiplyPoint3x4(model.body.bounds.center);
 
                 string meshyAir = craft.Kind switch
@@ -1999,26 +2006,14 @@ namespace Bushfire.Render
             EnsureScooperModel();
             if (scooperModel == null) return;
 
-            Visual visual = VisualFor(craft, deltaTime);
-
-            bool onGround = craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
-            bool low = craft.IsSkimming || craft.ScoopEntryDistance < DescentLeadCells;
-            float wanted = onGround ? 0f : low ? SkimAltitude : CruiseAltitude;
-
-            visual.altitude = float.IsNaN(visual.altitude)
-                ? wanted
-                : Mathf.MoveTowards(visual.altitude, wanted, deltaTime * ClimbRate);
-
-            Vector2 drawPosition = craft.IsSkimming
-                ? craft.Position
-                : craft.Position + Separation(craft, all, config.UnitSpacingCells, deltaTime, visual);
+            Visual visual = VisualFor(craft, deltaTime, config);
 
             float cellSize = config.CellSizeMeters;
-            float groundY = AircraftGround(craft, drawPosition, surfaceHeight);
+            (Vector2 drawPosition, float bellyY) = PlaceAircraft(craft, all, config, deltaTime, surfaceHeight, visual, HalfSpan(craft.Kind));
             float lift = scooperModel.groundClearance * scooperModel.scale;
 
             var local = new Vector3(drawPosition.x * cellSize,
-                                    groundY + visual.altitude + lift,
+                                    bellyY + lift,
                                     drawPosition.y * cellSize);
 
             Vector3 world = terrain != null ? terrain.TransformPoint(local) : local;
@@ -2064,6 +2059,117 @@ namespace Bushfire.Render
                 airDraws.Add(new DrawRecord(craft, "물보라", splashMesh, splashMaterial, discMatrix));
                 Draw(splashMesh, splashMaterial, discMatrix, camera, SplashOpacity * (1f - t));
             }
+        }
+
+        // ── 항공기를 그릴 자리와 높이 ─────────────────────────────────────
+
+        /// <summary>도시 위 높이 계산기(2026-12-25) — 있으면 건물 · 다리 · 나무를 피해 난다. 없으면(숲 지도 · 옛 검사) 옛 규칙(순항 45m 고정).</summary>
+        public AirHeights Heights { get; set; }
+
+        /// <summary>날개 · 로터 끝까지의 반폭(m) — 부딪침을 볼 때 쓴다.</summary>
+        internal static float HalfSpan(AircraftKind kind) => kind switch
+        {
+            AircraftKind.Lat => 30f,
+            AircraftKind.Scooper => 14f,
+            _ => 9f,
+        };
+
+        /// <summary>한 프레임에 오르내릴 수 있는 높이 — 나아간 거리의 이만큼 + 초당 이만큼(m).</summary>
+        private const float ClimbPerMeter = .45f, ClimbPerSecond = 20f;
+
+        /// <summary>
+        /// 항공기를 그릴 자리(칸)와 바닥 높이(지형 좌표 y). 시뮬 좌표는 안 건드린다.
+        /// 도시에서는 <see cref="AirHeights"/>를 따르고 틱 사이를 이어 그린다(전에는 틱마다 146~400m씩 뛰었다).
+        /// </summary>
+        private (Vector2 at, float bellyY) PlaceAircraft(Aircraft craft, IReadOnlyList<Aircraft> all, SimConfig config, float deltaTime,
+                                                         System.Func<float, float, float> surfaceHeight, Visual visual, float half)
+        {
+            if (Heights == null) return PlaceAircraftFlat(craft, all, config, deltaTime, surfaceHeight, visual);
+            Heights.Refresh();
+            float cell = config.CellSizeMeters;
+            bool parked = craft.AtBase && craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
+            bool scooping = craft.Activity == AircraftActivity.Scooping;
+            bool homing = craft.Activity == AircraftActivity.Returning;
+            Vector2 sim = AircraftPosition(craft, config);
+
+            // 물 푸는 자리가 물가에 붙어 있으면 그림만 강 안쪽으로 — 다가가며 조금씩, 떠나며 조금씩.
+            Vector2 wantedShift = Vector2.zero;
+            if (scooping) wantedShift = WaterShift(craft, visual, sim, half);
+            float moved = float.IsNaN(visual.airY) ? 0f : Vector2.Distance(sim, visual.airAt) * cell;
+            visual.waterShift = Vector2.MoveTowards(visual.waterShift, wantedShift, (moved * .3f + deltaTime * 6f) / cell);
+
+            // 낮은 자리에 가까우면 겹침 회피로 옆으로 안 민다(패드 · 물 위를 정확히).
+            float lowDistance = float.MaxValue, lowY = 0f;
+            if (homing || parked) { lowDistance = Vector2.Distance(sim, craft.HomePosition) * cell; lowY = craft.HomeStation != null ? AirDeckRange(craft.HomeStation, surfaceHeight).high : surfaceHeight(craft.HomePosition.x, craft.HomePosition.y); }
+            else if (scooping)
+            {
+                Vector2 water = craft.WaterPoint + visual.shiftWanted;
+                lowDistance = craft.IsSkimming ? 0f : Mathf.Max(0f, Vector2.Distance(sim + visual.waterShift, water) * cell - 2f);
+                Vector2 under = craft.IsSkimming ? sim + visual.waterShift : water;
+                lowY = Heights.GroundUnder(under, half, true) + (craft.IsScooper ? SkimAltitude : HoverAltitude);
+            }
+            float apart = parked ? 0f : Mathf.Clamp01(lowDistance / 120f);
+            Vector2 at = sim + visual.waterShift + Separation(craft, all, config.UnitSpacingCells, deltaTime, visual) * apart;
+
+            float cruise = Heights.Cruise(at);
+            float wanted = lowDistance < float.MaxValue ? Mathf.Min(cruise, lowY + AirHeights.Glide(lowDistance)) : cruise;
+            float y = float.IsNaN(visual.airY) ? wanted : Mathf.MoveTowards(visual.airY, wanted, moved * ClimbPerMeter + deltaTime * ClimbPerSecond);
+            // 낮게 나는 동안에는 가까운 것들 위로(기지에 서 있을 때는 빼고).
+            if (y < cruise - 1f && Vector2.Distance(sim, craft.HomePosition) >= .5f)
+                y = Mathf.Max(y, Mathf.Min(cruise, Heights.Floor(at, half, craft.HomeStation?.AirFootprint ?? default)));
+
+            visual.airY = y;
+            visual.airAt = sim;
+            visual.altitude = y - surfaceHeight(at.x, at.y);
+            return (at, y);
+        }
+
+        /// <summary>항공기의 틱 사이 자리(칸 · 겹침 회피 전).</summary>
+        public Vector2 AircraftPosition(Aircraft craft, SimConfig config) =>
+            Heights == null || InterpolationAlpha < 0f ? craft.Position : craft.InterpolatedPosition(Mathf.Clamp01(InterpolationAlpha), config);
+
+        private Vector2 WaterShift(Aircraft craft, Visual visual, Vector2 sim, float half)
+        {
+            Vector2 key = craft.WaterPoint;
+            ScoopRun run = craft.CurrentScoopRun;
+            if (visual.shiftKey != key)
+            {
+                visual.shiftKey = key;
+                if (craft.IsScooper) visual.runShift = Heights.RunShift(run.start, run.end, half + 12f);
+                else visual.shiftWanted = Heights.WaterShift(key, half + 12f);
+            }
+            if (!craft.IsScooper) return visual.shiftWanted;
+            Vector2 along = run.end - run.start;
+            Vector2 side = new Vector2(-along.y, along.x).normalized;
+            float t = craft.IsSkimming ? Mathf.Clamp01(Vector2.Dot(sim - run.start, along) / Mathf.Max(1e-4f, along.sqrMagnitude)) : 0f;
+            return visual.shiftWanted = side * Mathf.Lerp(visual.runShift.start, visual.runShift.end, t);
+        }
+
+        /// <summary>옛 규칙 — 상태마다 정해진 높이(기지 0 · 물 푸기 8m · 스치기 2m · 나머지 45m), 틱 자리 그대로.</summary>
+        private (Vector2 at, float bellyY) PlaceAircraftFlat(Aircraft craft, IReadOnlyList<Aircraft> all, SimConfig config, float deltaTime,
+                                                             System.Func<float, float, float> surfaceHeight, Visual visual)
+        {
+            if (craft.IsScooper)
+            {
+                bool onGround = craft.Activity is AircraftActivity.Idle or AircraftActivity.Loading;
+                bool low = craft.IsSkimming || craft.ScoopEntryDistance < DescentLeadCells;
+                float wanted = onGround ? 0f : low ? SkimAltitude : CruiseAltitude;
+                visual.altitude = float.IsNaN(visual.altitude) ? wanted : Mathf.MoveTowards(visual.altitude, wanted, deltaTime * ClimbRate);
+            }
+            else visual.altitude = AltitudeFor(craft.Activity);
+            Vector2 at = craft.IsScooper && craft.IsSkimming
+                ? craft.Position
+                : craft.Position + Separation(craft, all, config.UnitSpacingCells, deltaTime, visual);
+            return (at, AircraftGround(craft, at, surfaceHeight) + visual.altitude);
+        }
+
+        /// <summary>물이 떨어지기 시작하는 곳 — 이번 프레임에 그린 동체 바닥(세계)과 틱 사이 비율.</summary>
+        internal bool TryAircraftBelly(Aircraft craft, out Vector3 belly)
+        {
+            belly = default;
+            if (!visuals.TryGetValue(craft, out Visual visual) || float.IsNaN(visual.altitude) || visual.lastDraw == Matrix4x4.identity) return false;
+            belly = visual.lastDraw.MultiplyPoint3x4(Vector3.zero);
+            return true;
         }
 
         /// <summary>물보라 원반 개수. 선체 아래에서 뒤로 줄지어 번진다.</summary>
@@ -2201,6 +2307,9 @@ namespace Bushfire.Render
         }
 
         private Visual VisualFor(Unit craft, float deltaTime) => VisualFor(craft, deltaTime, craft.Position, 1f);
+
+        /// <summary>항공기는 이어 그린 자리로 기수를 정한다(물가로 민 만큼은 뺀다).</summary>
+        private Visual VisualFor(Aircraft craft, float deltaTime, SimConfig config) => VisualFor(craft, deltaTime, AircraftPosition(craft, config), Heights != null ? 2f : 1f);
 
         private Visual VisualFor(Unit craft, float deltaTime, Vector2 at, float turnRateScale)
         {

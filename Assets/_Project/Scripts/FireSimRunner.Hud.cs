@@ -454,6 +454,7 @@ namespace Bushfire
         {
             string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck, exact, clickedHydrant: hydrant);
             if (dispatchedTruck) AdvanceTutorial(TutorialStep.Dispatch);
+            if (unitManager.AirRefusal != null) ShowShellToast(unitManager.AirRefusal, error: true);
             return message;
         }
 
