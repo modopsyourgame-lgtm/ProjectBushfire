@@ -515,8 +515,14 @@ namespace Bushfire.Sim
         [Header("소방차 대원(2026-12-23 · 임시)")]
         [Tooltip("대원이 뛰는 속도(1배속 실제 m/s).")]
         [SerializeField] private float crewRunMetersPerSecond = 5f;
-        [Tooltip("차가 떠날 때 대원을 기다리는 최대 시간(1배속 초) — 넘으면 바로 탄 것으로 친다.")]
-        [SerializeField] private float crewBoardMaxSeconds = 3f;
+        [Tooltip("타러 돌아올 때 뛰는 속도(1배속 실제 m/s).")]
+        [SerializeField] private float crewReturnRunMetersPerSecond = 9f;
+        [Tooltip("밖에 있던 팀 — 차가 떠날 때 기다리는 최대 시간(1배속 초) · 넘으면 바로 탄 것으로 친다.")]
+        [SerializeField] private float crewBoardMaxSeconds = 1f;
+        [Tooltip("낮은 건물 안에 있던 팀 — 나와서 타기까지 최대 시간(1배속 초).")]
+        [SerializeField] private float crewExitBoardMaxSecondsLow = 3f;
+        [Tooltip("고층 안에 있던 팀 — 나와서 타기까지 최대 시간(1배속 초).")]
+        [SerializeField] private float crewExitBoardMaxSecondsHigh = 5f;
         [Tooltip("진입 — 입구에서 불까지 걸리는 시간(1배속 초): 낮은 건물.")]
         [SerializeField] private float crewEnterSecondsLow = 5f;
         [Tooltip("진입 — 입구에서 불까지 걸리는 시간(1배속 초): 고층.")]
@@ -536,7 +542,10 @@ namespace Bushfire.Sim
         [SerializeField] private float crewMaxFromTruckMeters = 15f;
 
         public float CrewRunMetersPerSecond => Mathf.Clamp(crewRunMetersPerSecond, 2f, 12f);
+        public float CrewReturnRunMetersPerSecond => Mathf.Clamp(crewReturnRunMetersPerSecond, 2f, 20f);
         public float CrewBoardMaxSeconds => Mathf.Clamp(crewBoardMaxSeconds, .5f, 10f);
+        public float CrewExitBoardMaxSecondsLow => Mathf.Clamp(crewExitBoardMaxSecondsLow, .5f, 15f);
+        public float CrewExitBoardMaxSecondsHigh => Mathf.Clamp(crewExitBoardMaxSecondsHigh, .5f, 20f);
         public float CrewEnterSecondsLow => Mathf.Clamp(crewEnterSecondsLow, 0f, 60f);
         public float CrewEnterSecondsHigh => Mathf.Clamp(crewEnterSecondsHigh, 0f, 120f);
         public float CrewEntryMaxIntensity => Mathf.Clamp(crewEntryMaxIntensity, 1f, 100f);

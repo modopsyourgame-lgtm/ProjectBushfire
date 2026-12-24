@@ -44,6 +44,17 @@ namespace Bushfire.EditorTools
             return Until(s, dt, 6000, () => truck.Crew.Working, () => { s.Buildings.SetIntensityForTest(b, intensity); truck.RefillForTest(); });
         }
 
+        /// <summary>본부로 보내고 차가 움직이기 시작할 때까지의 틱(세기는 40 유지).</summary>
+        private static int LeaveTicks(GameSession s, FireTruck truck, Building b, float dt)
+        {
+            Vector2 parked = truck.Position;
+            s.Units.SelectOnly(truck);
+            s.Units.CommandAt(s.Grid, s.Units.Station.Cell, useRoads: true);
+            int held = 0;
+            while (Vector2.Distance(truck.Position, parked) < .05f && held < 200) { s.Buildings.SetIntensityForTest(b, 40f); s.Advance(dt); held++; }
+            return held;
+        }
+
         private static bool CheckCrewEntry(StringBuilder report)
         {
             var (config, catalog) = Assets();
@@ -144,17 +155,32 @@ namespace Bushfire.EditorTools
                         Building house = CrewHouse(s, seed);
                         s.Buildings.IgniteForTest(house, 1);
                         FireTruck q = s.Units.Trucks[0];
+                        // 밖에서 끄던 팀 — 떠날 때 1초 안(2026-12-24).
+                        SendTo(s, q, house, dt, 40f);
+                        bool outside = Until(s, dt, 600, () => q.Crew.State == CrewState.Spraying, () => { s.Buildings.SetIntensityForTest(house, 40f); q.RefillForTest(); });
+                        float outWait = Real(LeaveTicks(s, q, house, dt));
+                        ok &= Expect(report, outside && q.Crew.State == CrewState.Aboard && outWait <= config.CrewBoardMaxSeconds + .35f,
+                            $"시드 {seed} ④ 밖에서 끄던 대원 — 태우고 출발 · 기다림 1배속 {outWait:F1}초(최대 {config.CrewBoardMaxSeconds:F0})");
+
+                        // 낮은 건물 안에 있던 팀 — 나와 타기까지 3초 안.
                         SendTo(s, q, house, dt, 40f);
                         bool inside = EnterAndWork(s, q, house, dt, 40f);
-                        Vector2 parked = q.Position;
-                        s.Units.SelectOnly(q);
-                        s.Units.CommandAt(s.Grid, s.Units.Station.Cell, useRoads: true);
-                        int held = 0;
-                        while (Vector2.Distance(q.Position, parked) < .05f && held < 200) { s.Buildings.SetIntensityForTest(house, 40f); s.Advance(dt); held++; }
+                        float waited = Real(LeaveTicks(s, q, house, dt));
                         bool boarded = q.Crew.State == CrewState.Aboard;
-                        float waited = Real(held);
-                        ok &= Expect(report, inside && boarded && waited <= config.CrewBoardMaxSeconds + .5f,
-                            $"시드 {seed} ④ 진입 중 다른 명령 — 나와 타고 출발 {boarded} · 기다림 1배속 {waited:F1}초(최대 {config.CrewBoardMaxSeconds:F0})");
+                        ok &= Expect(report, inside && boarded && waited <= config.CrewExitBoardMaxSecondsLow + .35f,
+                            $"시드 {seed} ④ 낮은 건물 안에서 — 나와 타고 출발 {boarded} · 기다림 1배속 {waited:F1}초(최대 {config.CrewExitBoardMaxSecondsLow:F0})");
+
+                        // 고층 안에 있던 팀 — 5초 안.
+                        {
+                            using GameSession h = NewLadderSession(quiet, catalog, seed, 3, 0, stationStorage: true);
+                            Building tower = FarHighRise(h, config, seed, config.HighRiseFireMinFloor);
+                            h.Buildings.IgniteForTest(tower, config.HighRiseFireMinFloor);
+                            FireTruck t = h.Units.Trucks[0];
+                            bool towerInside = SendTo(h, t, tower, dt, 40f) && EnterAndWork(h, t, tower, dt, 40f);
+                            float highWait = Real(LeaveTicks(h, t, tower, dt));
+                            ok &= Expect(report, towerInside && t.Crew.State == CrewState.Aboard && highWait <= config.CrewExitBoardMaxSecondsHigh + .35f,
+                                $"시드 {seed} ④ 고층 안에서 — 나와 타고 출발 · 기다림 1배속 {highWait:F1}초(최대 {config.CrewExitBoardMaxSecondsHigh:F0})");
+                        }
 
                         SendTo(s, q, house, dt, 40f);
                         inside = EnterAndWork(s, q, house, dt, 40f);

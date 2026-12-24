@@ -21,6 +21,8 @@ namespace Bushfire.Units
         public int BuildingId { get; internal set; } = -1;
         /// <summary>「건물 진입」 명령 — 차가 그 앞까지 가는 중.</summary>
         public bool EntryOrdered { get; internal set; }
+        /// <summary>타러 오는 팀이 어디서 오나 — 0 밖 · 1 낮은 건물 안 · 2 고층 안(기다리는 최대 시간이 다르다 · 2026-12-24).</summary>
+        internal int BoardFrom;
         /// <summary>안에 들어선 뒤 지난 시간 · 타러 돌아오는 시간 · 마지막으로 그 건물에 뿌린 뒤 지난 시간(시뮬 초).</summary>
         internal float Timer, IdleTimer;
         /// <summary>부상 — 남은 시뮬 초. 그동안 못 내리고 못 들어간다(차에서는 쏜다).</summary>
@@ -40,6 +42,7 @@ namespace Bushfire.Units
             BuildingId = -1;
             EntryOrdered = false;
             Timer = IdleTimer = 0f;
+            BoardFrom = 0;
             Working = Moving = false;
         }
     }
@@ -53,7 +56,7 @@ namespace Bushfire.Units
         internal float CrewSuppression(SimConfig config, Building building, float gameMinutes) =>
             config.TruckBuildingSuppressionPerGameMinute * gameMinutes * TrainingWorkMultiplier * sprayRateMultiplier * SprayMultiplier(config, building);
 
-        /// <summary>대원이 밖 · 안에 있는데 차가 떠나려 한다 — 대원을 부르고 탈 때까지(1배속 최대 3초) 서 있는다.</summary>
+        /// <summary>대원이 밖 · 안에 있는데 차가 떠나려 한다 — 대원을 부르고 탈 때까지(1배속 밖 1초 · 낮은 건물 안 3초 · 고층 안 5초) 서 있는다.</summary>
         protected virtual bool HoldInPlace(float dt, FireGrid grid, SimConfig config)
         {
             if (!HasCrew || Crew.State == CrewState.Aboard) return false;
@@ -77,7 +80,14 @@ namespace Bushfire.Units
         {
             CrewTeam crew = Crew;
             if (crew.State == CrewState.Aboard) return;
-            if (crew.State == CrewState.Inside) { crew.A = crew.GoalA; crew.B = crew.GoalB; }
+            if (crew.State == CrewState.Returning) return;
+            crew.BoardFrom = 0;
+            if (crew.State == CrewState.Inside)
+            {
+                crew.A = crew.GoalA;
+                crew.B = crew.GoalB;
+                crew.BoardFrom = crew.BuildingId >= 0 && grid.Buildings != null && grid.Buildings.All[crew.BuildingId].HighRise ? 2 : 1;
+            }
             crew.State = CrewState.Returning;
             crew.Working = false;
             crew.Timer = 0f;

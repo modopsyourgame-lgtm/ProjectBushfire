@@ -487,7 +487,10 @@ MonoBehaviour:
   cityRailTunnelWidthMeters: 8
   cityRailTunnelHeightMeters: 5.5
   crewRunMetersPerSecond: 5
-  crewBoardMaxSeconds: 3
+  crewReturnRunMetersPerSecond: 9
+  crewBoardMaxSeconds: 1
+  crewExitBoardMaxSecondsLow: 3
+  crewExitBoardMaxSecondsHigh: 5
   crewEnterSecondsLow: 5
   crewEnterSecondsHigh: 15
   crewEntryMaxIntensity: 60

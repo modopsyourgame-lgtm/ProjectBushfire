@@ -170,7 +170,14 @@ namespace Bushfire.Units
                         crew.GoalA = door + Heading(truck) * (.6f / config.CellSizeMeters);
                         crew.GoalB = door - Heading(truck) * (.6f / config.CellSizeMeters);
                         crew.Timer += dt;
-                        if (Walk(crew, dt) || crew.Timer >= RealSeconds(config.CrewBoardMaxSeconds))
+                        float limit = RealSeconds(crew.BoardFrom switch
+                        {
+                            1 => config.CrewExitBoardMaxSecondsLow,
+                            2 => config.CrewExitBoardMaxSecondsHigh,
+                            _ => config.CrewBoardMaxSeconds,
+                        });
+                        // 반 틱 여유 — 시뮬 틱(1배속 0.3초) 때문에 최대 시간을 넘기지 않게.
+                        if (Walk(crew, dt, config.CrewReturnRunMetersPerSecond) || crew.Timer >= limit - dt * .5f)
                         {
                             bool ordered = crew.EntryOrdered;
                             int building = crew.BuildingId;
@@ -219,9 +226,10 @@ namespace Bushfire.Units
         }
 
         /// <summary>두 사람이 가는 곳으로 한 틱 — 둘 다 닿았으면 참.</summary>
-        private bool Walk(CrewTeam crew, float dt)
+        private bool Walk(CrewTeam crew, float dt, float metersPerSecond = 0f)
         {
-            float step = config.CrewRunMetersPerSecond / config.CellSizeMeters / Mathf.Max(1e-3f, config.PlaybackRate) * dt;
+            if (metersPerSecond <= 0f) metersPerSecond = config.CrewRunMetersPerSecond;
+            float step = metersPerSecond / config.CellSizeMeters / Mathf.Max(1e-3f, config.PlaybackRate) * dt;
             Vector2 a = Vector2.MoveTowards(crew.A, crew.GoalA, step), b = Vector2.MoveTowards(crew.B, crew.GoalB, step);
             crew.Moving = (a - crew.A).sqrMagnitude > 1e-10f || (b - crew.B).sqrMagnitude > 1e-10f;
             crew.A = a;
@@ -310,7 +318,7 @@ namespace Bushfire.Units
                 list.Add(new Game.CrewRecord
                 {
                     truck = i, state = (int)c.State, building = c.BuildingId, ordered = c.EntryOrdered, injured = c.Injured,
-                    timer = c.Timer, idle = c.IdleTimer, a = c.A, b = c.B, goalA = c.GoalA, goalB = c.GoalB,
+                    timer = c.Timer, idle = c.IdleTimer, boardFrom = c.BoardFrom, a = c.A, b = c.B, goalA = c.GoalA, goalB = c.GoalB,
                 });
             }
             return list;
@@ -329,6 +337,7 @@ namespace Bushfire.Units
                 c.Injured = Mathf.Max(0f, r.injured);
                 c.Timer = r.timer;
                 c.IdleTimer = r.idle;
+                c.BoardFrom = r.boardFrom;
                 c.A = r.a;
                 c.B = r.b;
                 c.GoalA = r.goalA;
