@@ -161,6 +161,7 @@ namespace Bushfire.Render
                 foreach (Aircraft craft in units.Aircraft) fireLook.Frame.Equipment.Add(FireCellSurface(craft.Position) + Vector3.up * 40f);
             }
             fireLook.Water.LadderTip ??= truck => (unitModels.TryLadderTip(truck, out Vector3 tip), tip);   // 사다리차 물줄기는 사다리 끝에서(2026-12-20)
+            fireLook.Water.CrewNozzles ??= truck => (unitModels.TryCrewNozzles(truck, out Vector3 a, out Vector3 b), a, b);
             fireLook.Update(grid.Buildings, grid.City, buildingBoxes, transform, SurfaceHeightAtGrid, simConfig, units, grid, null);
             fireLook.Draw(gameObject.layer);
         }

@@ -48,10 +48,57 @@ namespace Bushfire.Units
             return result;
         }
 
+        /// <summary>
+        /// 지도에서 찍은 점으로 가는 정차 자리(2026-12-23 claude/crew-entry · 사람 결정 「찍은 위치에 정확히」).
+        /// 도로 위를 찍었으면 그 점, 도로 밖(마당 · 풀밭 · 보도)이면 찍은 점에서 <b>가장 가까운 길가 선 위의 점</b>(정해진 후보점이 아니다).
+        /// 점에 가장 가까운 차가 그 점으로, 나머지는 같은 도로를 따라 그 앞뒤로 정차 간격을 지키며 선다(그 점에 이미 선 차가 있어도 앞뒤 빈 자리).
+        /// </summary>
+        internal Dictionary<FireTruck, ParkSpot> AllocatePointSpots(FireGrid grid, List<FireTruck> movers, Vector2 aim)
+        {
+            var result = new Dictionary<FireTruck, ParkSpot>();
+            if (movers.Count == 0) return result;
+            Vector2 anchor = OnVehicleCell(grid, aim) ? aim
+                : ParkSpotPlanner.NearestCurbPoint(grid, config, aim, out Vector2 curb) ? curb : aim;
+            Vector2 axis = ParkSpotPlanner.RoadAxis(grid, Vector2Int.FloorToInt(anchor));
+
+            var taken = new List<Vector2>();
+            foreach (FireTruck other in AllGroundTrucks)
+                if (!other.Lost && !other.IsStored && !movers.Contains(other)) taken.Add(other.ParkTarget);
+
+            movers.Sort((a, b) => (a.Position - anchor).sqrMagnitude.CompareTo((b.Position - anchor).sqrMagnitude));
+            var rest = new List<FireTruck>();
+            foreach (FireTruck truck in movers)
+            {
+                float spacing = truck.ParkSpacingCells(config);
+                if (OnVehicleCell(grid, anchor) && ParkSpotPlanner.TrySpotAlong(grid, anchor, axis, taken, spacing, truck.Position, out Vector2 spot))
+                {
+                    taken.Add(spot);
+                    result[truck] = new ParkSpot(Vector2Int.FloorToInt(spot), spot, true);
+                }
+                else rest.Add(truck);
+            }
+            // 그 도로에 더 설 자리가 없는 차 — 옛 규칙(가장 가까운 연석 후보).
+            if (rest.Count > 0)
+            {
+                List<ParkSpotPlanner.Candidate> candidates = ParkSpotPlanner.Candidates(grid, config, null, anchor, 0f, float.PositiveInfinity);
+                foreach (FireTruck truck in rest)
+                {
+                    float spacing = truck.ParkSpacingCells(config);
+                    if (!ParkSpotPlanner.TryPick(candidates, taken, truck.Position, spacing, false, out ParkSpotPlanner.Candidate best))
+                        best = new ParkSpotPlanner.Candidate { Cell = Vector2Int.FloorToInt(truck.Position), Point = truck.Position, InRange = false };
+                    taken.Add(best.Point);
+                    result[truck] = new ParkSpot(best.Cell, best.Point, best.InRange);
+                }
+            }
+            return result;
+        }
+
+        private static bool OnVehicleCell(FireGrid grid, Vector2 p) => grid.VehicleCanStandAt(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y));
+
         /// <summary>땅(건물 아닌 곳)을 찍은 소방차들의 정차 자리(검사 · 실행기용).</summary>
         public Dictionary<FireTruck, ParkSpot> AssignGroundSpots(FireGrid grid, Vector2 aimPoint, bool onFire) =>
-            AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint, onFire ? config.CityTruckApproachFireCells : 0f,
-                onFire ? grid.SprayRangeCells(config) : float.PositiveInfinity, onFire ? null : aimPoint);
+            onFire ? AllocateParkSpots(grid, SelectedTrucks(), null, aimPoint, config.CityTruckApproachFireCells, grid.SprayRangeCells(config), null)
+                   : AllocatePointSpots(grid, SelectedTrucks(), aimPoint);   // 명령(CommandAt)과 같은 규칙
 
         private List<FireTruck> SelectedTrucks()
         {

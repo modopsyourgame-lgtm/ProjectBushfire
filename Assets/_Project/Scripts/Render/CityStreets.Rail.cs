@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Bushfire.Render
 {
     /// <summary>
-    /// 철길(생성기 v9 · 2026-12-23) — 자갈길(폭 config) 위 선로 두 줄(침목 + 레일) · 선로 밑 어두운 띠 · 선로 끝 차막이.
+    /// 철길(생성기 v9 · 2026-12-23) — 자갈길(폭 config) 위 선로 두 줄(침목 + 레일) · 선로 밑 어두운 띠 · 화물역 지나 터널(내리막 옹벽 · 입구).
     /// 침목 · 레일은 카메라가 낮을 때만 그린다(<see cref="SimConfig.CityRailDetailHeightMeters"/>) — 높으면 어두운 띠 두 줄로 읽힌다. 기차는 없다.
     /// </summary>
     public sealed partial class CityStreets
@@ -21,11 +21,12 @@ namespace Bushfire.Render
         private const float GaugeMeters = 1.5f, RailWidthMeters = .14f, RailSampleMeters = 1.5f;
         /// <summary>건널목(2026-12-23 다시) — 길에 묻힌 레일 · 안쪽 홈 폭, 콘크리트 판이 레일 바깥으로 나가는 폭, 이음 줄 간격 · 폭. 늘 그린다(보통 확대에서도 두 줄).</summary>
         private const float RoadRailWidthMeters = .32f, GrooveWidthMeters = .18f, SlabBeyondRailMeters = .5f, SeamEveryMeters = 1.2f, SeamWidthMeters = .07f;
-        /// <summary>선로 끝이 다른 선로에서 이보다 멀면 차막이를 둔다(칸).</summary>
         private const float RailJoinCells = .15f;
+        /// <summary>터널 — 옹벽이 땅 위로 올라온 턱 · 난간 높이 · 입구 앞벽이 땅 위로 올라온 높이 · 안쪽 어두운 깊이(m · 모양 상수).</summary>
+        private const float TunnelLipMeters = .25f, TunnelRailingMeters = 1.1f, HeadwallAboveMeters = 1f, TunnelInsideMeters = 3.5f;
 
-        /// <summary>검사용 — 차막이 수 · 침목 수.</summary>
-        public int RailBuffers { get; private set; }
+        /// <summary>검사용 — 터널 입구 수 · 침목 수.</summary>
+        public int RailTunnels { get; private set; }
         public int RailSleepers { get; private set; }
         private System.Func<float, float, float> railSurface;
         private float railDetailHeight, railCell;
@@ -35,7 +36,7 @@ namespace Bushfire.Render
 
         private void BuildRail(CityLayout city, SimConfig config, List<RoadField.Path> paths, System.Func<Vector2, float> height, float cell, Builder[] parts)
         {
-            RailBuffers = RailSleepers = 0;
+            RailTunnels = RailSleepers = 0;
             RailCrossings.Clear();
             railSurface = null;
             if (city.RailTracks.Count == 0) return;
@@ -45,6 +46,10 @@ namespace Bushfire.Render
             float mainHalf = city.RailHalfMeters / cell, branchHalf = config.CityRailBranchGravelWidthMeters * .5f / cell;
             var sampled = new List<List<Vector2>>();
             foreach (Vector2[] line in city.RailTracks) sampled.Add(Resample(Chaikin(Chaikin(line)), RailSampleMeters / cell));
+            // 선로는 터널 내리막을 따라 내려간다(땅 높이 − 파인 깊이).
+            CityLayout.RailStation station = city.RailFreightStation;
+            float depth = config.CityRailTunnelDepthMeters;
+            float Track(Vector2 p) => height(p) - TrenchDepth(station, depth, p);
 
             for (int k = 0; k < sampled.Count; k++)
             {
@@ -52,45 +57,89 @@ namespace Bushfire.Render
                 if (points.Count < 2) continue;
                 Vector2[] normal = Normals(points);
                 bool single = k < city.RailTrackCounts.Count && city.RailTrackCounts[k] == 1;
-                Strip(parts[(int)Part.Gravel], points, normal, 0f, single ? branchHalf : mainHalf, GravelLift, height, cell);
-                Strip(parts[(int)Part.RailFar], points, normal, 0f, (single ? FarBranchBandMeters : FarBandMeters) * .5f / cell, RailFarLift, height, cell);
+                Strip(parts[(int)Part.Gravel], points, normal, 0f, single ? branchHalf : mainHalf, GravelLift, Track, cell);
+                Strip(parts[(int)Part.RailFar], points, normal, 0f, (single ? FarBranchBandMeters : FarBandMeters) * .5f / cell, RailFarLift, Track, cell);
                 float farHalf = (single ? FarBranchLineSpacingMeters * .5f : config.CityRailTrackSpacingMeters * .5f) / cell;
                 foreach (float line in new[] { -farHalf, farHalf })
-                    FarLine(parts[(int)Part.RailFarLine], points, normal, line, height, cell);
+                    FarLine(parts[(int)Part.RailFarLine], points, normal, line, Track, cell);
                 float[] sides = single ? new[] { 0f } : new[] { -track, track };
                 foreach (float side in sides)
                 {
-                    Strip(parts[(int)Part.RailBed], points, normal, side, BedMeters * .5f / cell, RailBedLift, height, cell);
+                    Strip(parts[(int)Part.RailBed], points, normal, side, BedMeters * .5f / cell, RailBedLift, Track, cell);
                     foreach (float rail in new[] { -GaugeMeters * .5f / cell, GaugeMeters * .5f / cell })
-                        RailBar(parts[(int)Part.RailSteel], points, normal, side + rail, height, cell);
-                    CrossingSlab(parts, points, normal, side, height, cell);
-                    Sleepers(parts[(int)Part.RailSleeper], points, side, height, cell);
-                }
-                // 선로가 끝나는 곳은 지도 끝과 화물역뿐 — 화물역 끝에만 낮은 차막이.
-                for (int end = 0; end < 2; end++)
-                {
-                    Vector2 at = end == 0 ? points[0] : points[^1];
-                    Vector2 from = end == 0 ? points[1] : points[^2];
-                    if (city.RailFreightStation == null || (at - city.RailFreightStation.End).magnitude > .2f) continue;
-                    Vector2 dir = (at - from).normalized, across = new(-dir.y, dir.x);
-                    float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-                    foreach (float side in sides)
-                    {
-                        Vector2 p = at - dir * (.6f / cell) + across * side;
-                        var center = new Vector3(p.x * cell, height(p), p.y * cell);
-                        parts[(int)Part.RailRed].Box(center + Vector3.up * .55f, new Vector3(2.4f, .7f, .45f), yaw);
-                        parts[(int)Part.White].Box(center + Vector3.up * .57f, new Vector3(2.42f, .16f, .47f), yaw);
-                        foreach (float leg in new[] { -.8f, .8f })
-                        {
-                            Vector2 l = p + across * (leg / cell);
-                            parts[(int)Part.Pole].Box(new Vector3(l.x * cell, height(l) + .25f, l.y * cell), new Vector3(.18f, .5f, .18f), yaw);
-                        }
-                    }
-                    RailBuffers++;
+                        RailBar(parts[(int)Part.RailSteel], points, normal, side + rail, Track, cell);
+                    CrossingSlab(parts, points, normal, side, Track, cell);
+                    Sleepers(parts[(int)Part.RailSleeper], points, side, Track, cell);
                 }
             }
+            if (station != null) BuildTunnel(station, config, height, cell, parts);
             BuildStation(city, config, height, cell, parts);
             BuildLevelCrossings(city, paths, sampled, height, cell, parts);
+        }
+
+        /// <summary>그 점에서 땅이 얼마나 파였나(m) — 터널 내리막 안에서만 0보다 크다.</summary>
+        private static float TrenchDepth(CityLayout.RailStation station, float depth, Vector2 p)
+        {
+            if (station == null) return 0f;
+            Rect r = station.Trench;
+            if (p.x < r.xMin - .02f || p.x > r.xMax || p.y < r.yMin || p.y > r.yMax) return 0f;
+            return depth * Mathf.Clamp01((r.xMax - p.x) / r.width);
+        }
+
+        /// <summary>
+        /// 터널(2026-12-23 claude/crew-entry) — 내리막 바닥(자갈) · 양옆 콘크리트 옹벽과 낮은 난간 · 서쪽 끝의 콘크리트 입구(폭 · 높이 config)와 어두운 안쪽.
+        /// 지형 구멍은 <see cref="TerrainMesh"/>가 같은 네모(<see cref="CityLayout.RailStation.Trench"/>)로 뚫는다.
+        /// </summary>
+        private void BuildTunnel(CityLayout.RailStation station, SimConfig config, System.Func<Vector2, float> height, float cell, Builder[] parts)
+        {
+            float x0 = station.End.x * cell, x1 = station.RampStartX * cell, zc = station.End.y * cell;
+            float half = config.CityRailTunnelWidthMeters * .5f, wall = CityLayout.RailTunnelWallMeters, outer = half + wall;
+            float depth = config.CityRailTunnelDepthMeters, open = Mathf.Min(config.CityRailTunnelHeightMeters, depth - .2f);
+            float ground = height(new Vector2((station.End.x + station.RampStartX) * .5f, station.End.y)), rim = ground + TunnelLipMeters;
+            float Floor(float x) => ground - depth * Mathf.Clamp01((x1 - x) / (x1 - x0));
+            Builder concrete = parts[(int)Part.Concrete], railing = parts[(int)Part.Railing];
+
+            int segments = Mathf.CeilToInt((x1 - x0) / 3f);
+            for (int i = 0; i < segments; i++)
+            {
+                float a = Mathf.Lerp(x0, x1, i / (float)segments), b = Mathf.Lerp(x0, x1, (i + 1) / (float)segments);
+                float fa = Floor(a) + .02f, fb = Floor(b) + .02f;
+                parts[(int)Part.Gravel].Quad(new Vector3(a, fa, zc - half), new Vector3(b, fb, zc - half), new Vector3(b, fb, zc + half), new Vector3(a, fa, zc + half), Vector3.up);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float zi = zc + side * half, zo = zc + side * outer;
+                    var inward = new Vector3(0f, 0f, -side);
+                    concrete.Quad(new Vector3(a, fa, zi), new Vector3(b, fb, zi), new Vector3(b, rim, zi), new Vector3(a, rim, zi), inward);
+                    concrete.Quad(new Vector3(a, rim, zi), new Vector3(b, rim, zi), new Vector3(b, rim, zo), new Vector3(a, rim, zo), Vector3.up);
+                    concrete.Quad(new Vector3(a, ground, zo), new Vector3(b, ground, zo), new Vector3(b, rim, zo), new Vector3(a, rim, zo), -inward);
+                    float rz = zc + side * (half + wall * .5f);
+                    railing.Box(new Vector3((a + b) * .5f, rim + TunnelRailingMeters - .04f, rz), new Vector3(b - a, .08f, .08f), 0f);
+                }
+            }
+            for (float x = x0 + 1f; x < x1; x += 2f)
+                foreach (float side in new[] { -1f, 1f })
+                    railing.Box(new Vector3(x, rim + TunnelRailingMeters * .5f, zc + side * (half + wall * .5f)), new Vector3(.09f, TunnelRailingMeters, .09f), 0f);
+
+            // 입구 앞벽 — 양옆 기둥 + 윗보. 땅 위로 조금 올라온다(위에서 입구 자리가 보이게).
+            float bottom = ground - depth, top = ground + HeadwallAboveMeters, front = x0 - .35f, thick = .7f;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                float w = wall + .4f, z = zc + side * (half + w * .5f);
+                concrete.Box(new Vector3(front, (bottom + top) * .5f, z), new Vector3(thick, top - bottom, w), 0f);
+            }
+            float lintel = bottom + open;
+            concrete.Box(new Vector3(front, (lintel + top) * .5f, zc), new Vector3(thick, top - lintel, half * 2f), 0f);
+            concrete.Box(new Vector3(front, top + .12f, zc), new Vector3(thick + .2f, .24f, outer * 2f + .9f), 0f);
+
+            // 안쪽 — 입구 너머(땅 밑)를 어둡게: 바닥 · 양옆 · 뒤.
+            Builder dark = parts[(int)Part.TunnelDark];
+            float back = x0 - TunnelInsideMeters, floorIn = bottom + .02f, mouth = x0 - .05f;
+            dark.Quad(new Vector3(back, floorIn + .14f, zc - half), new Vector3(mouth, floorIn + .14f, zc - half), new Vector3(mouth, floorIn + .14f, zc + half), new Vector3(back, floorIn + .14f, zc + half), Vector3.up);
+            dark.Quad(new Vector3(back, floorIn, zc - half), new Vector3(back, floorIn, zc + half), new Vector3(back, lintel, zc + half), new Vector3(back, lintel, zc - half), Vector3.right);
+            foreach (float side in new[] { -1f, 1f })
+                dark.Quad(new Vector3(back, floorIn, zc + side * half), new Vector3(mouth, floorIn, zc + side * half), new Vector3(mouth, lintel, zc + side * half),
+                          new Vector3(back, lintel, zc + side * half), new Vector3(0f, 0f, -side));
+            RailTunnels++;
         }
 
         /// <summary>화물역 — 선로 옆 낮은 콘크리트 승강장(선로 쪽 흰 안전선)과 지붕만 있는 하역장. 불이 안 나는 장식(시뮬에 없다).</summary>
@@ -105,7 +154,7 @@ namespace Bushfire.Render
             parts[(int)Part.Concrete].Box(new Vector3(middle.x * cell, (ground - .5f + top) * .5f, middle.y * cell), new Vector3(length, top - ground + .5f, width), 0f);
             // 안전선 — 선로(북) 쪽 가장자리.
             parts[(int)Part.White].Box(new Vector3(middle.x * cell, top + .02f, r.yMax * cell - .5f), new Vector3(length - .4f, .04f, .3f), 0f);
-            // 하역장 지붕 — 승강장의 서쪽 3분의 2(차막이 쪽) 위 · 기둥 여섯.
+            // 하역장 지붕 — 승강장의 서쪽 3분의 2(터널 쪽) 위 · 기둥 여섯.
             float roofLength = length * .6f, roofX = (r.xMin + .1f) * cell + roofLength * .5f, roofY = top + 4.2f;
             parts[(int)Part.StationRoof].Box(new Vector3(roofX, roofY, middle.y * cell), new Vector3(roofLength, .3f, width + 1.2f), 0f);
             for (int i = 0; i < 3; i++)

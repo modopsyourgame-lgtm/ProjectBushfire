@@ -340,7 +340,7 @@ namespace Bushfire.Sim
         public float RailHalfMeters { get; private set; }
         /// <summary>선로 줄마다 선로 수 — 본선 2 · 지선 1(<see cref="RailTracks"/>와 같은 차례).</summary>
         public IReadOnlyList<int> RailTrackCounts { get; private set; } = System.Array.Empty<int>();
-        /// <summary>화물역 — 지선 끝의 승강장(격자 좌표 · 그리기 전용 · 불 안 남). 선로가 없으면 null.</summary>
+        /// <summary>화물역 — 지선 끝(터널 입구) 동쪽의 승강장(격자 좌표 · 그리기 전용 · 불 안 남). 선로가 없으면 null.</summary>
         public RailStation RailFreightStation { get; private set; }
         private IReadOnlyList<Vector2[]> railTracks = System.Array.Empty<Vector2[]>();
         private RailIndex railIndex;
@@ -358,9 +358,18 @@ namespace Bushfire.Sim
         public sealed class RailStation
         {
             public Rect Platform;
-            /// <summary>선로가 끝나는 점(차막이).</summary>
+            /// <summary>선로가 끝나는 점 = 터널 입구(2026-12-23 claude/crew-entry — 전에는 차막이).</summary>
             public Vector2 End;
+            /// <summary>내리막이 시작하는 x(격자). 지선은 End.x까지 곧게 내려간다.</summary>
+            public float RampStartX;
+            /// <summary>트렌치 바깥 반폭(칸) — 옹벽 바깥까지. 지형 구멍 · 옹벽이 같이 쓴다.</summary>
+            public float TrenchHalfCells;
+            /// <summary>땅이 파이는 네모(격자 좌표).</summary>
+            public Rect Trench => Rect.MinMaxRect(End.x, End.y - TrenchHalfCells, RampStartX, End.y + TrenchHalfCells);
         }
+
+        /// <summary>터널 내리막 옹벽 두께(m) — 모양 상수.</summary>
+        public const float RailTunnelWallMeters = .6f;
 
         /// <summary>격자 점이 자갈길 가장자리에서 <paramref name="extraMeters"/>m 안인가(자갈길 위 포함). 선로가 없으면 거짓.</summary>
         public bool NearRail(Vector2 p, float cellMeters, float extraMeters) =>

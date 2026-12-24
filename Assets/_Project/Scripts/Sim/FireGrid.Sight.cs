@@ -21,12 +21,16 @@ namespace Bushfire.Sim
         /// from에서 to까지 다른 건물이 가로막지 않나(도시 지도만 · 숲 지도는 늘 참). target 건물 자신과 무너진 잔해는 막지 않는다.
         /// 선을 0.2칸 간격으로 짚는다(건물 바닥은 칸 단위라 모서리를 스치는 선도 잡힌다).
         /// </summary>
-        public bool SightClear(Vector2 from, Vector2 to, Building target = null)
+        public bool SightClear(Vector2 from, Vector2 to, Building target = null) => !TryFindSightBlock(from, to, target, out _);
+
+        /// <summary>from → to 선에서 처음 가로막는 건물 안의 점. 막힌 데가 없으면 거짓(호스가 막힌 자리 X 표시 · 2026-12-23).</summary>
+        public bool TryFindSightBlock(Vector2 from, Vector2 to, Building target, out Vector2 hit)
         {
-            if (!CityControls || Buildings == null) return true;
+            hit = default;
+            if (!CityControls || Buildings == null) return false;
             Vector2 delta = to - from;
             float length = delta.magnitude;
-            if (length < 1e-4f) return true;
+            if (length < 1e-4f) return false;
             int steps = Mathf.CeilToInt(length / .2f);
             for (int i = 1; i < steps; i++)
             {
@@ -34,9 +38,9 @@ namespace Bushfire.Sim
                 int px = Mathf.FloorToInt(p.x), py = Mathf.FloorToInt(p.y);
                 if (target != null && target.Covers(px, py)) continue;   // 목표 건물 자신의 칸(한 칸 두 채면 그 칸의 다른 집도 그 자리)
                 Building b = Buildings.AtCell(px, py);
-                if (b != null && b != target && b.State != BuildingState.Collapsed) return false;
+                if (b != null && b != target && b.State != BuildingState.Collapsed) { hit = p; return true; }
             }
-            return true;
+            return false;
         }
 
         /// <summary>건물 바닥에서 point에 가장 가까운 점(물줄기가 겨누는 곳).</summary>

@@ -482,6 +482,21 @@ MonoBehaviour:
   cityRailPlatformHeightMeters: 1
   cityRailBranchGravelWidthMeters: 6
   cityRailTreeClearMeters: 4
+  cityRailTunnelRampMeters: 60
+  cityRailTunnelDepthMeters: 6
+  cityRailTunnelWidthMeters: 8
+  cityRailTunnelHeightMeters: 5.5
+  crewRunMetersPerSecond: 5
+  crewBoardMaxSeconds: 3
+  crewEnterSecondsLow: 5
+  crewEnterSecondsHigh: 15
+  crewEntryMaxIntensity: 60
+  crewExitIntensity: 80
+  crewInjuryChance: 0.3
+  crewInjurySeconds: 120
+  crewTeamsPerBuilding: 2
+  crewStandBeforeFireMeters: 8
+  crewMaxFromTruckMeters: 15
   hydrantDotMaxVisibleCells: 30
   parkingRampClearMeters: 15
   parkingRampAngleDegrees: 5

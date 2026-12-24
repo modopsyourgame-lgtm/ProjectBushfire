@@ -58,6 +58,8 @@ namespace Bushfire.Render
             public List<WalkwayInfo>[] ByCell;
             /// <summary>입구(셔터문 포함 · 통과한 것)마다 문 칸.</summary>
             public List<WalkwayInfo>[] DoorsByCell;
+            /// <summary>건물마다 문 자리(길이 막힌 문 포함 · 대원이 들어가는 곳 · 2026-12-23).</summary>
+            public Dictionary<int, List<Vector2>> DoorsByBuilding;
             public float Cell;
         }
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CityLayout, Cache> Caches = new();
@@ -273,9 +275,33 @@ namespace Bushfire.Render
                     int dx = Mathf.FloorToInt(w.Door.x), dy = Mathf.FloorToInt(w.Door.y);
                     if (dx >= 0 && dy >= 0 && dx < city.Width && dy < city.Height) (cache.DoorsByCell[dy * city.Width + dx] ??= new List<WalkwayInfo>()).Add(w);
                 }
+                cache.DoorsByBuilding = new Dictionary<int, List<Vector2>>();
+                foreach (WalkwayInfo w in all)
+                {
+                    if (w.Kind == WalkKind.NoDoor) continue;
+                    if (!cache.DoorsByBuilding.TryGetValue(w.Building, out List<Vector2> list)) cache.DoorsByBuilding[w.Building] = list = new List<Vector2>();
+                    list.Add(w.Door);
+                }
                 Caches.Remove(city);
                 Caches.Add(city, cache);
                 return ok;
+            }
+        }
+
+        /// <summary>그 건물의 그려진 문 가운데 from에 가장 가까운 것(생성기 v7 이상). 없으면 거짓.</summary>
+        public static bool TryDoor(FireGrid grid, SimConfig config, int building, Vector2 from, Func<float, float, float> surfaceAt, out Vector2 door)
+        {
+            door = default;
+            CityLayout city = grid.City;
+            if (city == null || city.GeneratorVersion < 7) return false;
+            Drawn(grid, config, surfaceAt);
+            lock (Caches)
+            {
+                if (!Caches.TryGetValue(city, out Cache cache) || !cache.DoorsByBuilding.TryGetValue(building, out List<Vector2> list)) return false;
+                float best = float.MaxValue;
+                foreach (Vector2 d in list)
+                    if ((d - from).sqrMagnitude < best) { best = (d - from).sqrMagnitude; door = d; }
+                return true;
             }
         }
 

@@ -25,6 +25,8 @@ namespace Bushfire.Sim
 
         public float elapsedGameMinutes;
         public RandomState random;
+        /// <summary>대원 부상 주사위(2026-12-23 · 도시 쪽 새 흐름). 옛 저장은 없다 — 새로 시작한다.</summary>
+        public RandomState crewRandom;
         public int nextIncidentId = 1;
         public int wildfireIncident = -1;
         public float pendingFirstFireMinutes = -1f;
@@ -102,6 +104,7 @@ namespace Bushfire.Sim
                 hydrants = HydrantIndices(),
                 elapsedGameMinutes = ElapsedGameMinutes,
                 random = rng.ExportState(),
+                crewRandom = crewRng.ExportState(),
                 nextIncidentId = nextIncidentId,
                 wildfireIncident = wildfireIncident,
                 pendingFirstFireMinutes = pendingFirstFireMinutes,
@@ -225,6 +228,7 @@ namespace Bushfire.Sim
 
             ElapsedGameMinutes = state.elapsedGameMinutes;
             rng.ImportState(state.random);
+            if (CheckpointRandom.IsValid(state.crewRandom)) crewRng.ImportState(state.crewRandom);
             nextIncidentId = state.nextIncidentId;
             wildfireIncident = state.wildfireIncident;
             pendingFirstFireMinutes = state.pendingFirstFireMinutes;

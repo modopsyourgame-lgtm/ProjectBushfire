@@ -202,6 +202,11 @@ namespace Bushfire.Sim
         private readonly Vector2Int headquarters;
         private readonly CityLayout city;
         private CheckpointRandom rng;
+        /// <summary>대원 부상 주사위 — 불 흐름과 따로(2026-12-23 · 도시 쪽 새 난수 흐름).</summary>
+        private CheckpointRandom crewRng;
+
+        /// <summary>대원 부상 주사위 한 번.</summary>
+        public bool CrewRoll(float chance) => crewRng.NextDouble() < chance;
         private int nextIncidentId = 1;
         private int wildfireIncident = -1;
         private float pendingFirstFireMinutes = -1f;
@@ -269,6 +274,7 @@ namespace Bushfire.Sim
             this.headquarters = headquarters;
             city = grid.City;
             rng = new CheckpointRandom(seed);
+            crewRng = new CheckpointRandom(seed ^ 0x5C3E11);
             buildingAt = new int[grid.Width * grid.Height];
             Array.Fill(buildingAt, -1);
         }

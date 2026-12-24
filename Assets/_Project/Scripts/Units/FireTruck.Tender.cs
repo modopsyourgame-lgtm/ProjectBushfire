@@ -15,6 +15,12 @@ namespace Bushfire.Units
         /// <summary>이번 틱에 이 차에 물을 넘기는 차(급수차 · 「급수」로 이은 소방차 — 틱마다 정한다 · 저장 안 함). 없으면 null.</summary>
         public FireTruck TenderSource { get; internal set; }
 
+        /// <summary>
+        /// 노란 원(30m)이 보이고 원 안의 차에 저절로 대주는 상태 — 멈춘 급수차에 물이 있다(2026-12-23 claude/crew-entry · 사람 결정).
+        /// 화면(원)과 규칙(자동 연결)이 이 한 곳을 읽는다.
+        /// </summary>
+        public bool TenderRangeShown => this is WaterTender && !Lost && !IsStored && !IsTraining && Water > 0f && !HoseMoving;
+
         /// <summary>다른 차에서 물을 받는다.</summary>
         internal void ReceiveWater(float amount) => Water = Mathf.Min(WaterCapacity, Water + Mathf.Max(0f, amount));
 

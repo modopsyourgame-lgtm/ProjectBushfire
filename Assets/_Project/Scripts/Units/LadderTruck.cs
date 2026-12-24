@@ -104,7 +104,7 @@ namespace Bushfire.Units
         {
             get
             {
-                if (HydrantPoint != null) return true;
+                if (HydrantPoint != null || TenderSource is { Water: > 0f }) return true;   // 급수차가 탱크를 채워 주는 중(2026-12-23)
                 foreach (FireTruck q in Roster)
                     if (q.SupplyLadder == this && (q.Water > 0f || q.HydrantPoint != null)) return true;
                 return false;

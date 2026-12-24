@@ -494,6 +494,7 @@ namespace Bushfire.Game
                 returnFires = CaptureReturnFires(),
                 supplyOrders = CaptureSupplyOrders(),
                 hydrantHoses = Units?.CaptureHydrantHoses() ?? new List<HydrantHoseRecord>(),
+                crews = Units?.CaptureCrews() ?? new List<CrewRecord>(),
                 hoseBlocks = Units?.CaptureHoseBlocks() ?? new List<HoseBlockRecord>(),
                 firebreaks = Grid.ExportFirebreaks(),
                 winter = CaptureWinterPreparation(),
@@ -657,6 +658,7 @@ namespace Bushfire.Game
             RestoreReturnFires(snapshot.returnFires);
             RestoreSupplyOrders(snapshot.supplyOrders);
             Units?.RestoreHoses(snapshot.hydrantHoses, snapshot.hoseBlocks);
+            Units?.RestoreCrews(snapshot.crews);
             if (UsesAirBases)
             {
                 foreach (UpgradeKind facility in new[] { UpgradeKind.HelipadStation, UpgradeKind.RunwayStation })

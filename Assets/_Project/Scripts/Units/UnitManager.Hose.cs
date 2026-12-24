@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Bushfire.Units
 {
     /// <summary>호스를 못 잇는 까닭 — 마우스를 올리면 보인다.</summary>
-    public enum HoseReason { Ok, Moving, TooFar, Blocked, Full, Unavailable }
+    public enum HoseReason { Ok, Moving, TooFar, Blocked, Full, Unavailable, SourceFull }   // 끝 = 급수차 호스 3개를 다 씀(2026-12-23 claude/crew-entry)
 
     /// <summary>
     /// 호스 직접 연결(2026-12-23 · claude/railway) — 소화전 → 차, 차 → 차(급수). 같은 상대를 다시 누르면 끊는다.
@@ -13,12 +13,18 @@ namespace Bushfire.Units
     /// </summary>
     public partial class UnitManager
     {
-        public static string HoseReasonText(HoseReason reason) => reason switch
+        /// <summary>
+        /// 못 잇는 까닭 — 무엇을 하면 되는지까지(2026-12-23 claude/crew-entry · 사람 결정). 화면 글씨 · 검사가 같은 글을 읽는다.
+        /// </summary>
+        /// <param name="targetName">상대 이름(「소화전」 · 「사다리차」 · 「소방차」).</param>
+        /// <param name="distanceCells">그 상대까지 거리(칸) — 「너무 멂」에만 쓴다.</param>
+        public string HoseRefusalText(HoseReason reason, string targetName, float distanceCells, float rangeCells) => reason switch
         {
-            HoseReason.Moving => "움직이는 중",
-            HoseReason.TooFar => "너무 멂",
-            HoseReason.Blocked => "건물에 막힘",
-            HoseReason.Full => "3대 연결됨",
+            HoseReason.Moving => "움직이는 중 · 멈춘 뒤 연결하세요",
+            HoseReason.TooFar => $"{targetName}까지 {Mathf.CeilToInt(distanceCells * config.CellSizeMeters)}m · {Mathf.RoundToInt(rangeCells * config.CellSizeMeters)}m 안에서 멈추세요",
+            HoseReason.Blocked => "건물에 막힘 · 자리를 옮기세요",
+            HoseReason.Full => $"{targetName}에 이미 {(targetName == "소화전" ? config.HydrantTruckLimit : config.LadderSupplierSlots)}대 연결됨",
+            HoseReason.SourceFull => $"급수차 호스 {config.TenderHoseCount}개를 모두 씀 · 하나를 끊으세요",
             _ => "",
         };
 
@@ -110,6 +116,41 @@ namespace Bushfire.Units
         }
 
         // ── 소화전 → 차 ──
+        /// <summary>
+        /// 고른 차 중 소화전에 이을 수 있는 차(일반 · 급수차 · 사다리차) — 2026-12-23 claude/crew-entry 사람 결정 「호스는 차를 기준으로만」.
+        /// </summary>
+        public void SelectedHoseTrucks(List<FireTruck> into)
+        {
+            into.Clear();
+            foreach (Unit unit in Selected)
+                if (unit is FireTruck { Lost: false, IsStored: false, IsTraining: false } truck) into.Add(truck);
+        }
+
+        /// <summary>
+        /// 소화전을 눌렀다 — 고른 차가 없으면 아무 일도 아니다(거짓). 고른 차 중 그 소화전에 이어진 차가 있으면 그 호스를 끊고,
+        /// 없으면 가까운 순서로 모두 잇는다. 하나도 못 이었으면 <paramref name="failed"/>에 첫 까닭.
+        /// </summary>
+        public bool ClickHydrant(FireGrid grid, WaterPoint point, List<string> messages, out HoseReason failed, out FireTruck failedSource)
+        {
+            failed = HoseReason.Ok;
+            failedSource = null;
+            var sources = new List<FireTruck>();
+            SelectedHoseTrucks(sources);
+            if (sources.Count == 0 || point is not { IsHydrant: true }) return false;
+            var connected = sources.FindAll(s => IsHydrantConnected(s, point));
+            if (connected.Count > 0) sources = connected;
+            sources.Sort((a, b) => (a.Position - point.Center).sqrMagnitude.CompareTo((b.Position - point.Center).sqrMagnitude));
+            bool any = false;
+            foreach (FireTruck source in sources)
+            {
+                HoseReason reason = CheckHydrantHose(grid, source, point);
+                if (reason == HoseReason.Ok && ToggleHydrantHose(grid, source, point, out string message)) { messages?.Add(message); any = true; }
+                else if (failedSource == null) { failed = reason; failedSource = source; }
+            }
+            if (any) { failed = HoseReason.Ok; failedSource = null; }
+            return true;
+        }
+
         public bool IsHydrantConnected(FireTruck truck, WaterPoint point) => truck.HydrantPoint == point || truck.ManualHydrant == point;
 
         public HoseReason CheckHydrantHose(FireGrid grid, FireTruck truck, WaterPoint point)
@@ -147,7 +188,7 @@ namespace Bushfire.Units
             source != null && target != null && source != target && source is not LadderTruck && target is not WaterTender;
 
         public bool IsSupplyConnected(FireTruck source, FireTruck target) => target is LadderTruck ladder
-            ? source.AssignedLadder == ladder || source.SupplyLadder == ladder
+            ? source.AssignedLadder == ladder || source.SupplyLadder == ladder || source.Served.Contains(ladder)
             : source.AssignedTruck == target || source.ExtraHoses.Contains(target) || source.Served.Contains(target);
 
         public HoseReason CheckSupplyHose(FireGrid grid, FireTruck source, FireTruck target)
@@ -160,12 +201,12 @@ namespace Bushfire.Units
             if (Vector2.Distance(source.Position, target.Position) > range + 1e-4f) return HoseReason.TooFar;
             if (!grid.SightClear(source.Position, target.Position, null)) return HoseReason.Blocked;
             if (target is LadderTruck ladder) return ladder.Roster.Count >= config.LadderSupplierSlots && !ladder.Roster.Contains(source) ? HoseReason.Full
-                : source is WaterTender && HosesUsed(source) >= config.TenderHoseCount ? HoseReason.Full : HoseReason.Ok;
+                : source is WaterTender && HosesUsed(source) >= config.TenderHoseCount ? HoseReason.SourceFull : HoseReason.Ok;
             int others = 0;
             foreach (FireTruck q in groundTrucks)
                 if (q != source && !q.Lost && (q.AssignedTruck == target || q.ExtraHoses.Contains(target))) others++;
             if (others >= config.LadderSupplierSlots) return HoseReason.Full;
-            return source is WaterTender && HosesUsed(source) >= config.TenderHoseCount ? HoseReason.Full : HoseReason.Ok;
+            return source is WaterTender && HosesUsed(source) >= config.TenderHoseCount ? HoseReason.SourceFull : HoseReason.Ok;
         }
 
         /// <summary>급수차가 직접 이은 호스 수(사다리차 + 소방차).</summary>

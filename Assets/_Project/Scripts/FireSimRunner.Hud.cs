@@ -450,9 +450,9 @@ namespace Bushfire
             if (station == 0) AdvanceWinterTutorial(WinterTutorialStep.Headquarters);
         }
 
-        private string OrderGroundPoint(Vector2Int cell, bool useRoads, Vector2? exact = null)
+        private string OrderGroundPoint(Vector2Int cell, bool useRoads, Vector2? exact = null, WaterPoint hydrant = null)
         {
-            string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck, exact);
+            string message = unitManager.CommandAt(grid, cell, useRoads, out bool dispatchedTruck, exact, clickedHydrant: hydrant);
             if (dispatchedTruck) AdvanceTutorial(TutorialStep.Dispatch);
             return message;
         }
@@ -492,7 +492,8 @@ namespace Bushfire
             if (leftDragging && mouse.leftButton.wasReleasedThisFrame)
             {
                 if (hudOrder == HudOrder.Point)
-                    ReportUnitOrder(TryOrderSupply(screen, out string supplied) ? supplied : OrderGroundPoint(ToCell(point), useRoads: true));
+                    ReportUnitOrder(TryOrderSupply(screen, out string supplied) ? supplied
+                        : OrderGroundPoint(ToCell(point), useRoads: true, point, ClickedHydrant(screen)));
                 else if (Vector2.Distance(leftDragScreenStart, screen) >= dragThresholdPixels)
                     ReportUnitOrder(OrderFieldLine(hudOrder, leftDragStart, point));
                 hudOrder = HudOrder.None;

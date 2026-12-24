@@ -608,6 +608,7 @@ namespace Bushfire.Render
         private Material crewMaterial;
         private Material helmetMaterial;
         private Material hoseMaterial;
+        private Material crewHoseMaterial;
 
         // ── 물 대주기 호스(2026-12-21) ─────────────────────────────────────
         /// <summary>이번 프레임에 그린 소방차의 바닥 자리(지형 좌표 · m) · 방향 · 차체 반 크기(폭 · 길이, m).</summary>
@@ -689,6 +690,101 @@ namespace Bushfire.Render
                 var h = new Vector3(at.x * cellSize, surfaceHeight(at.x, at.y), at.y * cellSize);
                 Vector3 end = EdgeToward(pair.Value, h);
                 LastHydrantHoses.Add((pair.Key, point.Cell, DrawHose(end, h, camera, terrain, cellSize, surfaceHeight)));
+            }
+        }
+
+        // ── 일반 소방차 대원(2026-12-23 claude/crew-entry) ─────────────────
+        private readonly Dictionary<FireTruck, float> crewClock = new();
+        private readonly Dictionary<FireTruck, (Vector3 a, Vector3 b)> crewNozzles = new();
+        /// <summary>검사 · 캡처용 — 이번 프레임에 그린 소방차 대원 수.</summary>
+        internal int DrawnCrewMembers { get; private set; }
+
+        /// <summary>대원이 자리를 잡고 뿌리는 중이면 노즐 두 끝(세계) — 물줄기는 여기서 나간다(WaterLook).</summary>
+        internal bool TryCrewNozzles(FireTruck truck, out Vector3 a, out Vector3 b)
+        {
+            bool found = crewNozzles.TryGetValue(truck, out var tips);
+            (a, b) = tips;
+            return found;
+        }
+
+        /// <summary>대원 2명(사람 모델 firefighter · 서기 · 뛰기) · 손의 노즐 · 소방차에서 잇는 가는 흰 호스.</summary>
+        private void DrawPumperCrews(IReadOnlyList<Unit> units, Camera camera, Transform terrain, SimConfig config, FireGrid grid,
+                                     System.Func<float, float, float> surfaceHeight, float deltaTime)
+        {
+            crewNozzles.Clear();
+            DrawnCrewMembers = 0;
+            if (!UseMeshyModels || grid == null || !grid.CityControls || CrowdModel.Get("firefighter") is not CrowdModel model) return;
+            float cell = config.CellSizeMeters;
+            RoadField roads = grid.City != null ? RoadGeometry.FieldOf(grid.City, cell) : null;
+            float Ground(Vector2 p)
+            {
+                float y = surfaceHeight(p.x, p.y);
+                if (roads == null) return y;
+                roads.Sample(p, out float asphalt, out float outer);   // 보도 위면 연석 높이만큼(발이 묻히지 않게)
+                return asphalt > 0f && outer < 0f ? y + CityStreets.CurbHeight : y;
+            }
+            Vector3 World(Vector3 local) => terrain != null ? terrain.TransformPoint(local) : local;
+
+            foreach (Unit unit in units)
+            {
+                if (unit is not FireTruck { Lost: false, IsStored: false, HasCrew: true } truck) continue;
+                CrewTeam crew = truck.Crew;
+                if (!crew.Outside) continue;
+                crewClock.TryGetValue(truck, out float clock);
+                clock += deltaTime * (crew.Moving ? 1.3f : 1f);
+                crewClock[truck] = clock;
+                Building b = crew.BuildingId >= 0 && grid.Buildings != null ? grid.Buildings.All[crew.BuildingId] : null;
+                bool spraying = crew.State == CrewState.Spraying && b is { HighRise: false };
+                Vector3 first = default, second = default;
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 at = i == 0 ? crew.A : crew.B, goal = i == 0 ? crew.GoalA : crew.GoalB;
+                    Vector2 toward = crew.Moving && (goal - at).sqrMagnitude > 1e-6f ? goal - at
+                        : b != null ? b.NearestPoint(at) - at : at - truck.Position;
+                    if (toward.sqrMagnitude < 1e-8f) toward = Vector2.up;
+                    float heading = Mathf.Atan2(toward.x, toward.y) * Mathf.Rad2Deg;
+                    var local = new Vector3(at.x * cell, Ground(at), at.y * cell);
+                    var matrix = Matrix4x4.TRS(World(local), Quaternion.Euler(0f, heading + model.yawOffset, 0f), Vector3.one);
+                    string gait = crew.Moving && (goal - at).sqrMagnitude > 1e-6f ? "run" : "idle";
+                    crowd.Add(model, model.Frame(gait, clock + i * .37f), matrix);
+                    DrawnCrewMembers++;
+
+                    // 노즐(가슴 앞 1.1m) · 호스는 차 옆(대원 쪽 가장자리) 1m 높이에서.
+                    Vector3 forward = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
+                    Vector3 hand = local + Vector3.up * 1.15f + forward * .3f, tip = hand + forward * .5f + Vector3.up * .05f;
+                    if (spraying)
+                        Draw(HoseCylinder, truckMaterials[2], Matrix4x4.TRS(World((hand + tip) * .5f),
+                            Quaternion.FromToRotation(Vector3.up, (World(tip) - World(hand)).normalized), new Vector3(.12f, (tip - hand).magnitude * .5f, .12f)), camera);
+                    if (i == 0) first = World(tip); else second = World(tip);
+                    if (truckFootprints.TryGetValue(truck, out var foot)) DrawCrewHose(EdgeToward(foot, local), hand, camera, terrain, cell, Ground);
+                }
+                if (spraying) crewNozzles[truck] = (first, second);
+            }
+        }
+
+        /// <summary>가는 흰 호스 — 차체 가장자리 1m에서 나와 땅에 닿게 처졌다가 대원 손으로.</summary>
+        private void DrawCrewHose(Vector3 from, Vector3 hand, Camera camera, Transform terrain, float cell, System.Func<Vector2, float> ground)
+        {
+            const int Segments = 8;
+            const float Diameter = .09f;
+            from.y = ground(new Vector2(from.x / cell, from.z / cell)) + 1f;
+            var points = new Vector3[Segments + 1];
+            for (int i = 0; i <= Segments; i++)
+            {
+                float t = i / (float)Segments;
+                Vector3 p = Vector3.Lerp(from, hand, t);
+                float low = ground(new Vector2(p.x / cell, p.z / cell)) + Diameter * .5f;
+                float sag = (2f * t - 1f) * (2f * t - 1f);
+                p.y = Mathf.Lerp(low, p.y, sag * sag);
+                points[i] = terrain != null ? terrain.TransformPoint(p) : p;
+            }
+            for (int i = 0; i < Segments; i++)
+            {
+                Vector3 d = points[i + 1] - points[i];
+                float len = d.magnitude;
+                if (len < 1e-4f) continue;
+                Draw(HoseCylinder, crewHoseMaterial, Matrix4x4.TRS((points[i] + points[i + 1]) * .5f, Quaternion.FromToRotation(Vector3.up, d / len),
+                    new Vector3(Diameter, len * .5f + Diameter * .5f, Diameter)), camera);
             }
         }
 
@@ -884,7 +980,7 @@ namespace Bushfire.Render
             truckModel = dozerModel = crewModel = scooperModel = null;
             helmetMesh = null;
             splashMesh = null;
-            bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = splashMaterial = null;
+            bodyMaterial = rotorMaterial = discMaterial = dozerMaterial = crewMaterial = helmetMaterial = splashMaterial = crewHoseMaterial = null;
             truckMaterials = null;
             scooperMaterials = null;
             stationMaterials = null;
@@ -1474,6 +1570,7 @@ namespace Bushfire.Render
                 }
             }
 
+            DrawPumperCrews(units, camera, terrain, config, grid, surfaceHeight, deltaTime);
             crowd.Flush(camera, 0);
             DrawCrewHelmets(units, camera, terrain, config, surfaceHeight);
             DrawSupplyHoses(camera, terrain, cellSize, surfaceHeight);
@@ -1710,6 +1807,7 @@ namespace Bushfire.Render
             helmetMaterial = Opaque(lit, "UnitCrewHelmet", palette.CrewHelmetColor);
             rotorMaterial = Opaque(lit, "UnitRotor", palette.AircraftRotorColor);
             hoseMaterial = Opaque(lit, "UnitLadderHose", palette.LadderSupplyHoseColor);
+            crewHoseMaterial = Opaque(lit, "UnitCrewHose", palette.CrewHoseColor);
             discMaterial = Transparent(lit, "UnitRotorDisc", palette.AircraftRotorDiscColor);
         }
 

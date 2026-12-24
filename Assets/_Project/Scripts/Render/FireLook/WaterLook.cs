@@ -40,6 +40,8 @@ namespace Bushfire.Render
 
         /// <summary>사다리차 끝(세계) — 그리기(UnitModels)가 이번 프레임에 정한 점. 없으면 몸통 위 노즐(2026-12-20).</summary>
         internal Func<FireTruck, (bool ok, Vector3 tip)> LadderTip;
+        /// <summary>내려서 뿌리는 대원의 노즐 두 끝(2026-12-23) — 있으면 물줄기는 차 지붕 대신 여기서.</summary>
+        internal Func<FireTruck, (bool ok, Vector3 a, Vector3 b)> CrewNozzles;
 
         internal void Update(FireLookFrame f, UnitManager units, BuildingFires fires, FireGrid grid, Plane[] frustum,
                              Func<int, float> buildingHeight, Func<int, bool> burningBuilding, Func<int, float> fireHeight = null)
@@ -78,7 +80,14 @@ namespace Bushfire.Render
                 bool hot = toBuilding ? burningBuilding != null && burningBuilding(truck.LastSprayBuildingId)
                                       : grid.GetCell(Mathf.FloorToInt(truck.LastSprayPoint.x), Mathf.FloorToInt(truck.LastSprayPoint.y)).state is CellState.Burning or CellState.Igniting;
                 (bool ok, Vector3 tip) ladder = truck is LadderTruck && LadderTip != null ? LadderTip(truck) : (false, default);
-                EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
+                (bool ok, Vector3 a, Vector3 b) crew = toBuilding && CrewNozzles != null ? CrewNozzles(truck) : (false, default, default);
+                if (crew.ok)
+                {
+                    // 대원 두 줄 = 소방차 한 줄만큼 — 가늘게 · 물방울 절반씩 · 끝 물보라와 수증기는 한 번만(2026-12-23 · 두 줄을 다 그리면 GPU가 2배).
+                    EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), crew.a, .5f);
+                    EmitStream(f, position, target + Vector3.up * .6f, hot, (uint)truck.GetHashCode() + 17u, crew.b, .5f, false);
+                }
+                else EmitStream(f, position, target, hot, (uint)truck.GetHashCode(), ladder.ok ? ladder.tip : (Vector3?)null);
                 ActiveStreams++;
             }
 
@@ -115,7 +124,7 @@ namespace Bushfire.Render
                 }
         }
 
-        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase, Vector3? nozzleAt = null)
+        private void EmitStream(FireLookFrame f, Vector3 truckPosition, Vector3 target, bool hot, uint seedBase, Vector3? nozzleAt = null, float share = 1f, bool splashEnd = true)
         {
             FireLookParticles P = f.Particles;
             Camera cam = f.Camera;
@@ -134,16 +143,17 @@ namespace Bushfire.Render
             for (int k = 1; k <= Segments; k++)
             {
                 Vector3 next = PointAt(k / (float)Segments);
-                P.AddAlongAxis(FireParticleKind.WaterStream, previous, next, Mathf.Lerp(.38f, .7f, k / (float)Segments), cam, C(.85f, .93f, 1f, .62f), seed + k * .07f, 1f);
+                P.AddAlongAxis(FireParticleKind.WaterStream, previous, next, Mathf.Lerp(.38f, .7f, k / (float)Segments) * Mathf.Lerp(.5f, 1f, share), cam, C(.85f, .93f, 1f, .62f), seed + k * .07f, 1f);
                 previous = next;
             }
-            int drops = Mathf.Max(5, Mathf.RoundToInt(15f * f.Tier.Density));
+            int drops = Mathf.Max(3, Mathf.RoundToInt(15f * f.Tier.Density * share));
             for (int i = 0; i < drops; i++)
             {
                 float s = Mathf.Repeat(f.Time * 2.6f + seed + (float)i / drops, 1f);
                 Vector3 p = PointAt(s) + new Vector3(Mathf.Sin(i * 3.1f + seed * 9f), Mathf.Cos(i * 2.3f), Mathf.Cos(i * 1.7f + seed * 5f)) * (.18f + .5f * s);
                 P.AddRound(FireParticleKind.Droplet, p, .15f + .08f * s, cam, C(.8f, .9f, 1f, .75f), seed + i * .1f, 1f);
             }
+            if (!splashEnd) return;
             // 끝 물보라 · 수증기
             int splash = Mathf.Max(4, Mathf.RoundToInt(10f * f.Tier.Density));
             for (int i = 0; i < splash; i++)

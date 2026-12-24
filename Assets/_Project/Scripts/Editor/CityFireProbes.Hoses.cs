@@ -105,13 +105,17 @@ namespace Bushfire.EditorTools
                         far = RoadSpots(s, point.Center, hose + .5f, hose + 3f, true);
                         for (int i = 0; i < 4; i++) PlaceTruck(s, trucks[i], near[i], dt);
                         trucks[0].SetStateForTest(1000f, trucks[0].Activity);
-                        bool on = s.Units.ToggleHydrantHose(s.Grid, trucks[0], point, out _);
+                        // 차를 안 고르고 누르면 아무 일도 없다 · 고르고 누르면 연결 · 다시 누르면 끊기.
+                        s.Units.SelectOnly(null);
+                        bool ignored = !s.Units.ClickHydrant(s.Grid, point, null, out _, out _) && s.Units.HoseTrucks.All(q => q.ManualHydrant == null);
+                        s.Units.SelectOnly(trucks[0]);
+                        bool on = s.Units.ClickHydrant(s.Grid, point, null, out _, out _) && trucks[0].ManualHydrant == point;
                         for (int i = 0; i < 20; i++) s.Advance(dt);
                         float after = trucks[0].Water;
-                        bool off = s.Units.ToggleHydrantHose(s.Grid, trucks[0], point, out _);
+                        bool off = s.Units.ClickHydrant(s.Grid, point, null, out _, out _) && trucks[0].ManualHydrant == null;
                         s.Advance(dt);
-                        ok &= Expect(report, on && after > 1000f && off && trucks[0].HydrantPoint == null && trucks[0].ManualHydrant == null,
-                            $"시드 {seed} ② 소화전 연결 {on}(물 1000→{after:F0}L) · 다시 눌러 끊기 {off}");
+                        ok &= Expect(report, ignored && on && after > 1000f && off && trucks[0].HydrantPoint == null && trucks[0].ManualHydrant == null,
+                            $"시드 {seed} ② 차 안 고르고 소화전 클릭 = 변화 없음 {ignored} · 고르고 클릭 연결 {on}(물 1000→{after:F0}L) · 다시 눌러 끊기 {off}");
                         for (int i = 0; i < 3; i++) s.Units.ToggleHydrantHose(s.Grid, trucks[i], point, out _);
                         HoseReason full = s.Units.CheckHydrantHose(s.Grid, trucks[3], point);
                         PlaceTruck(s, trucks[4], hidden[0], dt);
@@ -124,10 +128,14 @@ namespace Bushfire.EditorTools
                         s.Units.CommandAt(s.Grid, Vector2Int.FloorToInt(away[0]), useRoads: true);
                         for (int i = 0; i < 30; i++) s.Advance(dt);
                         HoseReason moving = s.Units.CheckHydrantHose(s.Grid, trucks[0], point);
+                        string Why(HoseReason r) => s.Units.HoseRefusalText(r, "소화전", 2.1f, hose);
                         ok &= Expect(report, full == HoseReason.Full && blocked == HoseReason.Blocked && (far.Count == 0 || tooFar == HoseReason.TooFar) &&
-                                             trucks[0].ManualHydrant == null && moving == HoseReason.Moving,
-                            $"시드 {seed} ④ 거절 — 4번째 「{UnitManager.HoseReasonText(full)}」 · 건물 뒤 「{UnitManager.HoseReasonText(blocked)}」 · 멀리 「{UnitManager.HoseReasonText(tooFar)}」 · " +
-                            $"움직이면 끊기고 「{UnitManager.HoseReasonText(moving)}」({trucks[0].StatusText})");
+                                             trucks[0].ManualHydrant == null && moving == HoseReason.Moving &&
+                                             Why(full) == $"소화전에 이미 {config.HydrantTruckLimit}대 연결됨" && Why(blocked) == "건물에 막힘 · 자리를 옮기세요" &&
+                                             Why(HoseReason.TooFar) == "소화전까지 42m · 30m 안에서 멈추세요" && Why(moving) == "움직이는 중 · 멈춘 뒤 연결하세요" &&
+                                             s.Units.HoseRefusalText(HoseReason.Full, "사다리차", 0f, hose) == $"사다리차에 이미 {config.LadderSupplierSlots}대 연결됨",
+                            $"시드 {seed} ④ 거절 — 4번째 「{Why(full)}」 · 건물 뒤 「{Why(blocked)}」 · 멀리 「{Why(HoseReason.TooFar)}」 · " +
+                            $"움직이면 끊기고 「{Why(moving)}」({trucks[0].StatusText})");
                     }
 
                     // ③ 「급수」 — 소방차 → 사다리차 · 소방차 → 소방차 · ⑥ 채우고 돌아와 다시 · ⑦ 저장.
@@ -217,7 +225,81 @@ namespace Bushfire.EditorTools
                         bool supplyKept = p0.AssignedLadder == target.Units.LadderTrucks[0];
                         bool blockKept = target.Units.WaterTenders[0].AssignedLadder == null && read.Snapshot.hoseBlocks.Count >= 1;
                         ok &= Expect(report, read.Ok && hydrantKept && supplyKept && blockKept,
-                            $"시드 {seed} ⑦ 저장 왕복 — 소화전 {hydrantKept}(이음 {linked} 「{UnitManager.HoseReasonText(before)}」 · 기록 {read.Snapshot.hydrantHoses.Count}) · 대주기 {supplyKept} · 끊은 상대 {read.Snapshot.hoseBlocks.Count}개 {blockKept}");
+                            $"시드 {seed} ⑦ 저장 왕복 — 소화전 {hydrantKept}(이음 {linked} {before} · 기록 {read.Snapshot.hydrantHoses.Count}) · 대주기 {supplyKept} · 끊은 상대 {read.Snapshot.hoseBlocks.Count}개 {blockKept}");
+                    }
+
+                    // ⑧ 급수차 노란 원 — 안 고르고 저절로 · 4대 중 3대(물 적은 순) · 사다리차 먼저 · 직접 끊으면 원 밖에 나갔다 와야 다시.
+                    {
+                        using GameSession s = NewTenderSession(quiet, catalog, seed, 4, 1, 1);
+                        WaterTender tender = s.Units.WaterTenders[0];
+                        LadderTruck ladder = s.Units.LadderTrucks[0];
+                        var pumpers = s.Units.Trucks.ToList();
+                        Vector2 hq = s.Units.Station.Cell;
+                        List<Vector2> spots = null;
+                        foreach (WaterPoint p in s.Units.WaterPoints.Where(p => p.IsHydrant && Vector2.Distance(p.Center, hq) > 14f)
+                                     .OrderBy(p => ((uint)(p.Cell.x * 991 + p.Cell.y) * 2654435761u ^ (uint)seed) % 9973))
+                        {
+                            List<Vector2> mid = RoadSpots(s, p.Center, 0f, 1f, true);
+                            if (mid.Count == 0) continue;
+                            var around = SpreadSpotsFor(RoadSpots(s, mid[0], .55f, config.TenderHoseCells * .95f, true), 5);
+                            if (around.Count < 5) continue;
+                            spots = new List<Vector2> { mid[0] };
+                            spots.AddRange(around);
+                            break;
+                        }
+                        if (spots == null) { ok &= Expect(report, false, $"시드 {seed} ⑧ 급수차 둘레 자리 6곳 없음"); continue; }
+                        s.Units.SelectOnly(null);
+                        float[] water = { 4000f, 1000f, 3000f, 2000f };
+                        // 소방차 넷을 먼저 놓고 급수차를 마지막에 — 이미 잇던 차는 가득 찰 때까지 유지한다(호스가 틱마다 옮겨 다니지 않게).
+                        for (int i = 0; i < 4; i++) { pumpers[i].SetStateForTest(water[i], pumpers[i].Activity); PlaceTruck(s, pumpers[i], spots[i + 1], dt); }
+                        for (int i = 0; i < 4; i++) pumpers[i].SetStateForTest(water[i], pumpers[i].Activity);
+                        PlaceTruck(s, tender, spots[0], dt);
+                        bool ring = tender.TenderRangeShown;
+                        var served = tender.ServedTrucks.ToList();
+                        bool three = served.Count == 3 && served.Contains(pumpers[1]) && served.Contains(pumpers[2]) && served.Contains(pumpers[3]);
+                        float before1 = pumpers[1].Water;
+                        for (int i = 0; i < 20; i++) s.Advance(dt);
+                        bool filling = pumpers[1].Water > before1;
+                        ok &= Expect(report, ring && three && filling,
+                            $"시드 {seed} ⑧ 급수차 원 · 안 고르고 저절로 — 원 {ring} · 4대 중 3대(물 적은 순) {three}({served.Count}대) · 안 쏴도 채움 {before1:F0}→{pumpers[1].Water:F0}L");
+
+                        // 사다리차가 먼저.
+                        PlaceTruck(s, ladder, spots[5], dt);
+                        ladder.SetStateForTest(500f, ladder.Activity);
+                        for (int i = 0; i < 4; i++) pumpers[i].SetStateForTest(water[i], pumpers[i].Activity);
+                        s.Advance(dt);
+                        served = tender.ServedTrucks.ToList();
+                        ok &= Expect(report, served.Count == 3 && served.Contains(ladder),
+                            $"시드 {seed} ⑧ 사다리차 먼저 — 받는 차 {string.Join(" · ", served.Select(q => q.Name))}");
+
+                        // 직접 끊기 → 안 붙음 · 원 밖에 나갔다 오면 붙음.
+                        ladder.RefillForTest();
+                        for (int i = 0; i < 4; i++) pumpers[i].RefillForTest();
+                        pumpers[1].SetStateForTest(1000f, pumpers[1].Activity);
+                        s.Advance(dt);
+                        bool only = tender.ServedTrucks.Count() == 1 && tender.ServedTrucks.Contains(pumpers[1]);
+                        bool cut = s.Units.ToggleSupplyHose(s.Grid, tender, pumpers[1], out _);
+                        int again = 0;
+                        for (int i = 0; i < 50; i++) { pumpers[1].SetStateForTest(1000f, pumpers[1].Activity); s.Advance(dt); if (tender.ServedTrucks.Contains(pumpers[1])) again++; }
+                        PlaceTruck(s, pumpers[1], spots[0] + new Vector2(config.TenderHoseCells + 3f, 0f), dt);
+                        PlaceTruck(s, pumpers[1], spots[2], dt);
+                        pumpers[1].SetStateForTest(1000f, pumpers[1].Activity);
+                        s.Advance(dt);
+                        bool re = tender.ServedTrucks.Contains(pumpers[1]);
+                        ok &= Expect(report, only && cut && again == 0 && re,
+                            $"시드 {seed} ⑧ 가득 찬 차는 놓음 {only} · 직접 끊은 차 다시 붙은 틱 {again}/50 · 원 밖에 나갔다 오면 붙음 {re}");
+
+                        // 움직이거나 물 0이면 원이 없다.
+                        tender.SetStateForTest(0f, tender.Activity);
+                        bool dry = !tender.TenderRangeShown;
+                        tender.RefillForTest();
+                        s.Units.SelectOnly(tender);
+                        List<Vector2> away = RoadSpots(s, spots[0], 10f, 14f, true);
+                        away.AddRange(RoadSpots(s, spots[0], 10f, 14f, false));
+                        s.Units.CommandAt(s.Grid, Vector2Int.FloorToInt(away[0]), useRoads: true);
+                        for (int i = 0; i < 15; i++) s.Advance(dt);
+                        ok &= Expect(report, dry && !tender.TenderRangeShown && !tender.ServedTrucks.Any(),
+                            $"시드 {seed} ⑧ 물 0이면 원 없음 {dry} · 움직이면 원 없음 {!tender.TenderRangeShown}");
                     }
                 }
             }

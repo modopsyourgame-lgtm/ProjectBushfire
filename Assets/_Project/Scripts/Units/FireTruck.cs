@@ -75,6 +75,16 @@ namespace Bushfire.Units
         /// <summary>직전 틱에 움직인 양(칸).</summary>
         public Vector2 Velocity { get; private set; }
 
+        /// <summary>지도에서 도로 밖을 찍어 보냈으면 그 점(2026-12-23 — 설 자리와 선으로 잇는다). 새 명령마다 지운다.</summary>
+        public Vector2? OrderClicked { get; internal set; }
+
+        /// <summary>명령으로 가는 중인 차가 설 자리 — 땅에 작은 표시(2026-12-23 claude/crew-entry). 도착하면 null.</summary>
+        public Vector2? ShownOrderSpot =>
+            mode == Mode.PlayerMove ? movePoint
+            : RefillMode && refillPoint is { IsHydrant: true } && hydrantStandFor == refillPoint && (Position - hydrantStand).sqrMagnitude > .01f ? hydrantStand
+            : Activity == TruckActivity.Moving && hasStand && (AssignedLadder != null || AssignedTruck != null) && (Position - standPos).sqrMagnitude > .01f ? standPos
+            : (Vector2?)null;
+
         /// <summary>이 차가 서 있거나 서려고 가는 점 — 다른 차의 정차 자리를 비켜 가려고 읽는다.</summary>
         public Vector2 ParkTarget => mode == Mode.PlayerMove ? movePoint : mode == Mode.Auto && hasStand ? standPos
             : RefillMode && refillPoint is { IsHydrant: true } && hydrantStandFor == refillPoint ? hydrantStand : Position;
@@ -327,6 +337,8 @@ namespace Bushfire.Units
 
         private Vector2 standPos;
         private float followStuckSeconds, followIgnoreSeconds;
+        /// <summary>서 있는 차의 몸에 걸려 못 간 시간 — 앞차 간격 타이머와 따로 센다(합치면 FollowCap이 매 틱 0으로 되돌려 안전판이 안 열렸다 · 2026-12-23).</summary>
+        private float bodyStuckSeconds;
 
         /// <summary>서 있는 차에 막혀 4초를 기다린 끝에 앞차 간격 규칙을 3초 접고 지나간 횟수(교착 안전판 · 검사가 센다).</summary>
         public int FollowValveUses { get; private set; }
@@ -353,7 +365,6 @@ namespace Bushfire.Units
         /// <summary>건물에 물을 뿌리기 직전 — 거짓이면 이번 틱은 안 뿌린다(사다리차: 다 펴기 전). 활동 표시는 덮어쓴 쪽이 정한다.</summary>
         protected virtual bool ReadyToSprayBuilding(Building building, float dt, FireGrid grid, SimConfig config) => true;
         /// <summary>모드별 행동 전 — 참이면 이번 틱은 그 자리에 선다(사다리차: 접는 중 · 편 채 떠나려 할 때).</summary>
-        protected virtual bool HoldInPlace(float dt, FireGrid grid, SimConfig config) => false;
         /// <summary>자동 태세(사람 명령 · 급수 복귀 없음)인가.</summary>
         protected bool InAutoStance => mode == Mode.Auto && !returningFromRefill;
         private const float FollowLaneCells = .18f;
@@ -729,6 +740,7 @@ namespace Bushfire.Units
             refillPoint = null;
             SetPath(route);
             movePoint = CellCenter(cell);
+            OrderClicked = null;
             mode = Mode.PlayerMove;
         }
 
@@ -1005,7 +1017,8 @@ namespace Bushfire.Units
 
             Velocity = Position - PreviousPosition;
             if (Velocity.sqrMagnitude > 1e-6f) Heading = Velocity.normalized;
-            if (Velocity.sqrMagnitude > 1e-8f) HoseBlocked.Clear();   // 다시 움직였다 — 직접 끊은 상대에도 저절로 붙을 수 있다
+            // 다시 움직였다 — 직접 끊은 소화전에는 저절로 붙을 수 있다. 직접 끊은 차는 원 밖으로 나가야 풀린다(UnitManager.UpdateTruckHoses).
+            if (Velocity.sqrMagnitude > 1e-8f) HoseBlocked.RemoveWhere(o => o is WaterPoint);
             UpdateHydrant(dt, grid, config);
         }
 
@@ -1643,10 +1656,11 @@ namespace Bushfire.Units
                     arrived = false;
                     if (stationary)
                     {
-                        followStuckSeconds += dt;
-                        if (followStuckSeconds > 4f) { followStuckSeconds = 0f; followIgnoreSeconds = 3f; FollowValveUses++; }
+                        bodyStuckSeconds += dt;
+                        if (bodyStuckSeconds > 4f) { bodyStuckSeconds = 0f; followIgnoreSeconds = 3f; FollowValveUses++; }
                     }
                 }
+                else bodyStuckSeconds = 0f;
             }
             Position = position;
 

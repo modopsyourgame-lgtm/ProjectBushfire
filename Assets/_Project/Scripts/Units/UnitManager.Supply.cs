@@ -75,8 +75,10 @@ namespace Bushfire.Units
         }
 
         /// <summary>
-        /// 소방차에 잇는 호스 — 유닛 틱 뒤. 급수차는 30m 안에서 쏘는 차(직접 이은 상대 먼저)에 남은 호스만큼, 「급수」로 이은 일반 소방차는 그 상대에게.
-        /// 한 대에 초당 600L까지. 소화전에 이어진 차는 건너뛴다. 한 차는 틱마다 한 곳에서만 받는다.
+        /// 소방차에 잇는 호스 — 유닛 틱 뒤. 「급수」로 이은 일반 소방차는 그 상대에게. 급수차는 멈춰 있고 물이 있으면(<see cref="FireTruck.TenderRangeShown"/>)
+        /// 30m 안에 멈춘 일반 소방차 · 사다리차에 저절로 잇는다(2026-12-23 claude/crew-entry · 사람 결정): 쏘지 않아도 물이 덜 찼으면 채우고 ·
+        /// 직접 이은 상대 → 사다리차 → 이미 잇던 차 → 물이 적은 차 순 · 동시에 3대(급수 명단의 사다리차 포함) · 가득 차고 안 쏘는 차는 놓는다.
+        /// 직접 끊은 차는 원 밖으로 나갔다 들어오기 전까지 안 붙는다. 한 대에 초당 600L까지 · 소화전에 이어진 차는 건너뛴다 · 한 차는 틱마다 한 곳에서만 받는다.
         /// </summary>
         private void UpdateTruckHoses(FireGrid grid, float dt)
         {
@@ -88,35 +90,45 @@ namespace Bushfire.Units
                 if (q.Served.Count > 0) previous[q] = new List<FireTruck>(q.Served);
                 q.Served.Clear();
             }
-            foreach (WaterTender tender in tenders) Feed(grid, dt, tender, previous, config.TenderHoseCount);
+            foreach (WaterTender tender in tenders)
+            {
+                tender.HoseBlocked.RemoveWhere(o => o is FireTruck q && (q.Lost || Vector2.Distance(q.Position, tender.Position) > config.TenderHoseCells + 1e-4f));
+                Feed(grid, dt, tender, previous, config.TenderHoseCount);
+            }
             foreach (FireTruck truck in trucks)
                 if (truck.AssignedTruck != null) Feed(grid, dt, truck, previous, 1);
         }
 
         private void Feed(FireGrid grid, float dt, FireTruck source, Dictionary<FireTruck, List<FireTruck>> previous, int hoses)
         {
-            if (source.Lost || source.IsTraining || source.IsStored || source.Water <= 0f || source.Velocity.sqrMagnitude > 1e-8f ||
-                source.Activity is TruckActivity.Moving or TruckActivity.Returning or TruckActivity.Evacuating || !source.AtOwnDuty) return;
+            if (source is WaterTender
+                    ? !source.TenderRangeShown
+                    : source.Lost || source.IsTraining || source.IsStored || source.Water <= 0f || source.Velocity.sqrMagnitude > 1e-8f ||
+                      source.Activity is TruckActivity.Moving or TruckActivity.Returning or TruckActivity.Evacuating || !source.AtOwnDuty) return;
             int free = hoses - (source.SupplyingTo != null && source.SupplyingTo.IsConnected(source) ? 1 : 0);
             if (free <= 0) return;
             float range = config.TenderHoseCells;
             previous.TryGetValue(source, out List<FireTruck> before);
             var candidates = new List<FireTruck>();
-            foreach (FireTruck q in trucks)
+            bool tender = source is WaterTender;
+            foreach (FireTruck q in groundTrucks)
             {
-                if (q == source || q.Lost || q.IsTraining || q.IsStored || q.TenderSource != null || q.HydrantPoint != null || q.Velocity.sqrMagnitude > 1e-8f) continue;
-                bool chosen = q == source.AssignedTruck || source.ExtraHoses.Contains(q);
+                if (q == source || q is WaterTender || (!tender && q is LadderTruck) || q.Lost || q.IsTraining || q.IsStored ||
+                    q.TenderSource != null || q.HydrantPoint != null || q.HoseMoving) continue;
+                if (q == source.SupplyingTo) continue;   // 급수 명단의 사다리차 — 이번 틱에 이미 이 급수차 물을 쓴다
+                bool chosen = q == source.AssignedTruck || source.ExtraHoses.Contains(q) || q == source.AssignedLadder;
                 bool thirsty = q.Water < q.WaterCapacity - .5f;
-                bool wants = chosen ? thirsty || q.Activity == TruckActivity.Suppressing
-                    : source is WaterTender && q.Activity == TruckActivity.Suppressing && !source.HoseBlocked.Contains(q);
-                if (!wants || Vector2.Distance(q.Position, source.Position) > range || !grid.SightClear(source.Position, q.Position, null)) continue;
+                bool wants = (thirsty || q.Activity == TruckActivity.Suppressing) && (chosen || (tender && !source.HoseBlocked.Contains(q)));
+                if (!wants || Vector2.Distance(q.Position, source.Position) > range + 1e-4f || !grid.SightClear(source.Position, q.Position, null)) continue;
                 candidates.Add(q);
             }
-            int Rank(FireTruck q) => q == source.AssignedTruck ? 0 : source.ExtraHoses.Contains(q) ? 1 : before != null && before.Contains(q) ? 2 : 3;
+            int Rank(FireTruck q) => q == source.AssignedTruck || q == source.AssignedLadder ? 0 : source.ExtraHoses.Contains(q) ? 1
+                : q is LadderTruck ? 2 : before != null && before.Contains(q) ? 3 : 4;
             candidates.Sort((a, b) =>
             {
                 int ra = Rank(a), rb = Rank(b);
-                return ra != rb ? ra.CompareTo(rb)
+                if (ra != rb) return ra.CompareTo(rb);
+                return a.Water != b.Water ? a.Water.CompareTo(b.Water)
                     : Vector2.SqrMagnitude(a.Position - source.Position).CompareTo(Vector2.SqrMagnitude(b.Position - source.Position));
             });
             for (int i = 0; i < candidates.Count && i < free; i++)
