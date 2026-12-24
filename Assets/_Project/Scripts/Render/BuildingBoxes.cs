@@ -205,6 +205,63 @@ namespace Bushfire.Render
             return true;
         }
 
+        private readonly Dictionary<int, BuildingShape> shapes = new();
+        private Matrix4x4 shapeWorld;
+        private CityLayout shapeCity;
+        private float shapeProbe = float.NaN;
+        private readonly List<(MeshyModel Model, FireAnchorModel Anchors, Matrix4x4 World)> shapeParts = new();
+
+        /// <summary>
+        /// 물줄기가 겨누는 건물 겉면(세계 · 2026-12-25) — 그리는 자리 그대로(모델 · 뒷집 · 돌출). 모델이 없으면 바닥 칸 상자. 도시 · 지형이 바뀌면 다시 만든다.
+        /// </summary>
+        public BuildingShape ShapeOf(Building building, BuildingFires fires, CityLayout city, Func<float, float, float> surfaceAt, Matrix4x4 toWorld)
+        {
+            float probe = city != null ? surfaceAt(city.Center.x, city.Center.y) + 3f * surfaceAt(city.Center.x + city.Radius * .5f, city.Center.y)
+                                       : 0f;
+            if (!ReferenceEquals(city, shapeCity) || probe != shapeProbe || toWorld != shapeWorld)
+            {
+                shapes.Clear();
+                shapeCity = city;
+                shapeProbe = probe;
+                shapeWorld = toWorld;
+            }
+            if (shapes.TryGetValue(building.Id, out BuildingShape shape)) return shape;
+            shape = new BuildingShape();
+            float cell = config.CellSizeMeters;
+            shapeParts.Clear();
+            bool placed = TryFirePlacements(building, fires, city, surfaceAt, toWorld, shapeParts) && shapeParts.Count > 0;
+            if (placed && extrude.TryShape(building.Id, out var walls, out var roofs, out float baseY, out float roofY))
+            {
+                Vector3 W(Vector2 g, float y) => toWorld.MultiplyPoint3x4(new Vector3(g.x * cell, y, g.y * cell));
+                var list = new List<(Vector3, Vector3, Vector3)>(walls.Count);
+                foreach (var (a, b) in walls)
+                {
+                    Vector2 d = (b - a).normalized;
+                    list.Add((W(a, baseY), W(b, baseY), toWorld.MultiplyVector(new Vector3(d.y, 0f, -d.x)).normalized));
+                }
+                var pieces = new List<Vector2[]>(roofs.Count);
+                foreach (Vector2[] r in roofs)
+                {
+                    var piece = new Vector2[r.Length];
+                    for (int i = 0; i < r.Length; i++) { Vector3 w = W(r[i], baseY); piece[i] = new Vector2(w.x, w.z); }
+                    pieces.Add(piece);
+                }
+                shape.SetExtruded(list, pieces, W(building.Center, baseY).y, W(building.Center, roofY).y);
+            }
+            else if (placed)
+                foreach (var (model, _, world) in shapeParts)
+                    shape.AddModel(model != null ? BuildingSurfaces.For(model.id, model.sizeMeters) : SurfaceModel.Box("box", Vector3.one), world);
+            else
+            {
+                Vector2 c = building.Footprint.center;
+                Vector3 size = new(building.Footprint.width * cell * .92f, HeightMeters(building, config), building.Footprint.height * cell * .92f);
+                shape.AddModel(BuildingSurfaces.For("box:" + building.Height, size),
+                    toWorld * Matrix4x4.TRS(new Vector3(c.x * cell, surfaceAt(c.x, c.y), c.y * cell), Quaternion.identity, Vector3.one));
+            }
+            shapes[building.Id] = shape;
+            return shape;
+        }
+
         public void Bind(FirePalette firePalette, SimConfig simConfig)
         {
             Release();

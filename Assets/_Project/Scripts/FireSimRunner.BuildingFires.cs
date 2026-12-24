@@ -47,6 +47,10 @@ namespace Bushfire
 
         private readonly List<FireBarDraw> fireBarDraws = new();
         private readonly List<Rect> unitLabelBlocks = new();
+        private readonly List<Rect> alertCardBlocks = new();
+        /// <summary>검사용 — 이번에 그린 불 글씨 칸 · 알림 카드 칸(화면 가상 좌표).</summary>
+        internal IEnumerable<Rect> BuildingFireLabelRects => fireBarDraws.Select(d => d.Label);
+        internal IReadOnlyList<Rect> FireAlertCardRects => alertCardBlocks;
         private readonly List<Rect> fireBarWanted = new();   // 비켜 가기 전 자리(자체 검사용)
         internal IEnumerable<Rect> BuildingFireBarWantedRects => fireBarWanted;
 
@@ -152,9 +156,15 @@ namespace Bushfire
                 narrowest = Mathf.Min(narrowest, width * scale);
             }
 
+            // 알림 카드 밑이나 화면 오른쪽 끝에 걸리는 글씨는 막대 왼쪽에(2026-12-25). 위아래로 비킨 뒤에 한 번 더 본다.
+            alertCardBlocks.Clear();
+            if (UsesFieldHud)
+                for (int slot = 0, count = RefreshUiAlerts().Count; slot < count; slot++) alertCardBlocks.Add(UiAlertRect(slot));
+            PlaceFireLabels(fireBarDraws, alertCardBlocks, UiW);
             fireBarWanted.Clear();
             foreach (FireBarDraw draw in fireBarDraws) fireBarWanted.Add(draw.Group);
             SpreadFireBars(fireBarDraws, HudTopHeight, unitLabelBlocks);
+            PlaceFireLabels(fireBarDraws, alertCardBlocks, UiW);
             foreach (FireBarDraw draw in fireBarDraws)
             {
                 DrawFlat(draw.Back, HudBuildingFireBarBack);
@@ -167,6 +177,33 @@ namespace Bushfire
                 DrawnBuildingFireBars++;
             }
             if (DrawnBuildingFireBars > 0) NarrowestBuildingFireBar = narrowest;
+        }
+
+        /// <summary>
+        /// 글씨 자리 — 평소에는 막대 오른쪽. 알림 카드와 겹치거나 화면 밖으로 나가면 막대 왼쪽(카드보다 왼쪽), 화면 가장자리에서는 안으로 들인다.
+        /// </summary>
+        private static void PlaceFireLabels(List<FireBarDraw> draws, List<Rect> cards, float screenWidth)
+        {
+            const float Gap = 4f, Edge = 4f;
+            for (int i = 0; i < draws.Count; i++)
+            {
+                FireBarDraw draw = draws[i];
+                Rect label = draw.Label;
+                label.x = draw.Back.xMax + Gap;
+                bool blocked = label.xMax > screenWidth - Edge;
+                foreach (Rect card in cards) blocked |= label.Overlaps(card);
+                if (blocked)
+                {
+                    label.x = draw.Back.xMin - Gap - label.width;
+                    foreach (Rect card in cards)
+                        if (label.Overlaps(card)) label.x = card.xMin - Gap - label.width;
+                }
+                label.x = Mathf.Max(Edge, Mathf.Min(label.x, screenWidth - Edge - label.width));
+                draw.Label = label;
+                draw.Group = Rect.MinMaxRect(Mathf.Min(draw.Back.xMin, label.xMin), draw.Group.yMin,
+                                             Mathf.Max(draw.Back.xMax, label.xMax), draw.Group.yMax);
+                draws[i] = draw;
+            }
         }
 
         /// <summary>

@@ -2370,6 +2370,9 @@ namespace Bushfire.Render
         private readonly Dictionary<FireTruck, Vector3> ladderTips = new();
 
         /// <summary>이번 프레임에 그린 사다리 끝(세계 · 물줄기가 나가는 점). 사다리를 다 펴지 않았거나 그리지 않았으면 거짓.</summary>
+        /// <summary>사다리가 겨눌 점(세계) — 물줄기 겨냥(WaterLook)이 정한다.</summary>
+        internal System.Func<FireTruck, (bool ok, Vector3 point)> LadderAimOverride;
+
         public bool TryLadderTip(FireTruck truck, out Vector3 tip) => ladderTips.TryGetValue(truck, out tip);
 
         /// <summary>사다리가 겨누는 불 자리(세계) — 그 건물에서 차에 가장 가까운 벽 점 · 불 난 층 높이.</summary>
@@ -2414,7 +2417,9 @@ namespace Bushfire.Render
             float progress = Mathf.Lerp(truck.PreviousDeployProgress, truck.DeployProgress, alpha);
             if (truck.DeployedOn != null && grid != null)
             {
-                Vector3 target = LadderAimPoint(truck, truck.DeployedOn, terrain, config, surfaceHeight);
+                // 물줄기가 겨누는 점(건물 겉면의 불 자리)이 있으면 사다리 끝도 그쪽을 본다(2026-12-25).
+                (bool ok, Vector3 point) sprayed = LadderAimOverride != null ? LadderAimOverride(truck) : (false, default);
+                Vector3 target = sprayed.ok ? sprayed.point : LadderAimPoint(truck, truck.DeployedOn, terrain, config, surfaceHeight);
                 LadderRig.Aim(parts, placement, target, config.LadderTipStandoffMeters, out float yaw, out float elevation, out float extra);
                 ladderAims[truck] = (yaw, elevation, extra);
             }

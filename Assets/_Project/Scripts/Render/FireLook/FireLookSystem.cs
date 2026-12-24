@@ -108,6 +108,11 @@ namespace Bushfire.Render
             if (!frameOpen || DebugCostMode == 2) return;
             float now = frame.Time;
             Func<int, float> wetOf = id => Water.WetOfBuilding(id, now);
+            Matrix4x4 toWorld = terrain != null ? terrain.localToWorldMatrix : Matrix4x4.identity;
+            Water.ShapeOf = boxes != null && fires != null
+                ? id => id >= 0 && id < fires.All.Count ? boxes.ShapeOf(fires.All[id], fires, city, surfaceAt, toWorld) : null
+                : null;
+            Water.SitesOf = id => Buildings.States.TryGetValue(id, out var siteState) ? siteState.Sites : null;
             Water.Update(frame, units, fires, grid, frustum,
                 id => Buildings.States.TryGetValue(id, out var st) ? Mathf.Max(3f, st.Height) : fires != null && id < fires.All.Count ? BuildingBoxes.HeightMeters(fires.All[id], config) : 8f,
                 id => fires != null && id < fires.All.Count && fires.All[id].IsBurning,
