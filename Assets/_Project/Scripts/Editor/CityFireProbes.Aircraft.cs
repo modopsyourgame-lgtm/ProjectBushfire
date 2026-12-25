@@ -202,13 +202,15 @@ namespace Bushfire.EditorTools
         {
             int wanted = int.TryParse(Environment.GetEnvironmentVariable("AIR_SORTIES"), out int n) && n > 0 ? n : 300;
             bool ok = true;
+            string only = Environment.GetEnvironmentVariable("AIR_KIND");   // 다시 볼 때 한 기종만(예: LightHeli)
             foreach (AircraftKind kind in SoldAircraft)
             {
+                if (!string.IsNullOrEmpty(only) && kind.ToString() != only) continue;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 SortieTally t = FlySorties(kind, wanted);
                 report.AppendLine($"  {AirName(kind)} — 출동 {t.Sorties} · 투하 {t.Drops} · 그린 프레임 {t.Frames:N0} · 건물 뚫은 출동 {t.PierceSorties}(건물 {t.Pierced.Count}채) · 다리 {t.BridgeSorties} · 나무 {t.TreeSorties} · 땅속 {t.GroundSorties} · " +
                                   $"둘레 60m 지붕 위 여유 최소 {t.MinClearance:F1}m(15m 미만 출동 {t.LowSorties}) · 최고 높이 {t.MaxHeight:F0}m · 물 위 높이 {(t.WaterFrames > 0 ? $"{t.LowestAtWater:F1}~{t.HighestAtWater:F1}m(14m 넘는 프레임 {100f * t.HighWaterFrames / t.WaterFrames:F0}%)" : "-")} · 가장 가파른 오르내림 {t.MaxClimb:F2}(0.6 넘는 프레임 {t.SteepFrames}) · 투하↔불 최대 {t.WorstDropToFire:F0}m · 투하↔기체 최대 {t.WorstDropToCraft:F0}m · {watch.Elapsed.TotalSeconds:F0}초");
-                foreach (string line in t.Examples.Take(12)) report.AppendLine("      · " + line);
+                foreach (string line in t.Examples.OrderBy(e => e.Contains("물 위인데") || e.Contains("가파름")).Take(16)) report.AppendLine("      · " + line);
                 ok &= Expect(report, t.Sorties >= wanted, $"{AirName(kind)} 출동 {t.Sorties}회");
                 ok &= Expect(report, t.PierceSorties == 0, $"{AirName(kind)} 건물을 뚫은 출동 0(지금 {t.PierceSorties})");
                 ok &= Expect(report, t.BridgeSorties == 0, $"{AirName(kind)} 다리를 뚫은 출동 0(지금 {t.BridgeSorties})");
@@ -272,7 +274,7 @@ namespace Bushfire.EditorTools
                 int serial = craft.DropSerial, seen = serial, flights = craft.Sorties;
                 bool fromBase = rng.NextDouble() < .3;   // 끝나고 기지까지 돌아간다(아니면 하던 중에 다음 명령)
                 bool returning = false;
-                int guard = 0;
+                int guard = 0, docked = 0;
                 bool Done()
                 {
                     if (returning) return craft.AtBase && craft.Activity is AircraftActivity.Loading or AircraftActivity.Idle;
@@ -292,7 +294,8 @@ namespace Bushfire.EditorTools
 
                 while (!Done() && guard++ < 12000)
                 {
-                    if (craft.Activity == AircraftActivity.Loading) { for (int k = 0; k < 6000 && craft.Activity == AircraftActivity.Loading; k++) h.Tick(false); }   // 재적재는 건너뛴다
+                    docked = craft.Activity == AircraftActivity.Loading ? docked + 1 : 0;
+                    if (docked > 60) { for (int k = 0; k < 6000 && craft.Activity == AircraftActivity.Loading; k++) h.Tick(false); }   // 재적재는 건너뛴다(마지막 한 틱을 이어 그려 기지에 닿은 뒤에)
                     if (target is { IsBurning: true }) h.Fires.SetIntensityForTest(target, 95f);
                     h.Frame();
                     t.Frames++;
@@ -318,8 +321,9 @@ namespace Bushfire.EditorTools
                             pierced = true; t.Pierced.Add(hit.Building);
                         }
                         if (hit.Bridge && !bridge) { bridge = true; t.Examples.Add($"#{s} 다리 뚫음 · 높이 {height:F1}m · {craft.Activity} · 자리 {hit.At.x / cell:F1},{hit.At.z / cell:F1}"); }
-                        if (hit.Tree && !tree) { tree = true; t.Examples.Add($"#{s} 나무 칸 스침 · 높이 {height:F1}m · {craft.Activity} · 자리 {hit.At.x / cell:F1},{hit.At.z / cell:F1}"); }
-                        if (hit.Ground && !ground) { ground = true; t.Examples.Add($"#{s} 땅에 닿음 · 높이 {height:F1}m · {craft.Activity} · 자리 {hit.At.x / cell:F2},{hit.At.z / cell:F2} · 땅보다 {h.Surface(hit.At.x / cell, hit.At.z / cell) - hit.At.y:F1}m 아래 · 물 {h.Grid.IsWater(Mathf.FloorToInt(hit.At.x / cell), Mathf.FloorToInt(hit.At.z / cell))}"); }
+                        if (hit.Tree && !tree) { tree = true; t.Examples.Add($"#{s} 나무 칸 스침(이번 프레임 {step.magnitude:F0}m) · 높이 {height:F1}m · {craft.Activity} · 자리 {hit.At.x / cell:F1},{hit.At.z / cell:F1}"); }
+                        // 활주로에 선 대형 공중급수기는 날개 폭이 활주로보다 넓어, 감싼 상자의 바닥 모서리가 옆 비탈에 0.6~0.9m 걸린다(실제 날개는 바닥보다 높다) — 자기 기지 60m 밖에서만 본다.
+                        if (hit.Ground && !ground && Vector2.Distance(new Vector2(bottom.x / cell, bottom.z / cell), craft.HomePosition) * cell > 60f) { ground = true; t.Examples.Add($"#{s} 땅에 닿음 · 높이 {height:F1}m · {craft.Activity} · 자리 {hit.At.x / cell:F2},{hit.At.z / cell:F2} · 땅보다 {h.Surface(hit.At.x / cell, hit.At.z / cell) - hit.At.y:F1}m 아래 · 물 {h.Grid.IsWater(Mathf.FloorToInt(hit.At.x / cell), Mathf.FloorToInt(hit.At.z / cell))}"); }
                     }
                     // 순항 — 기지 · 물에서 250m 넘게 떨어져 있을 때 둘레 60m 지붕보다 얼마나 위인가
                     bool cruising = craft.Activity is AircraftActivity.Outbound or AircraftActivity.Dropping or AircraftActivity.Loitering or AircraftActivity.Returning && FarFromLow(h, craft, bottom);
@@ -330,7 +334,7 @@ namespace Bushfire.EditorTools
                         {
                             float clearance = bottom.y - roof;
                             t.MinClearance = Mathf.Min(t.MinClearance, clearance);
-                            if (clearance < 14.9f && !lowPass) { lowPass = true; t.Examples.Add($"#{s} 지붕 위 {clearance:F1}m · 높이 {height:F0}m · {craft.Activity} · 자리 {bottom.x / cell:F1},{bottom.z / cell:F1}"); }
+                            if (clearance < 14.9f && !lowPass) { lowPass = true; t.Examples.Add($"#{s} 지붕 위 {clearance:F1}m(이번 프레임 {step.magnitude:F0}m · 순항 {h.Models.Heights?.Cruise(new Vector2(bottom.x / cell, bottom.z / cell)) - roof:F1}) · 높이 {height:F0}m · {craft.Activity} · 자리 {bottom.x / cell:F1},{bottom.z / cell:F1}"); }
                         }
                     }
                     if (craft.DropSerial != seen)

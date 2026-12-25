@@ -143,8 +143,8 @@ namespace Bushfire.Render
             return Mathf.Lerp(a, b, fy - y);
         }
 
-        /// <summary>낮은 자리(기지 · 물)에서 d미터 떨어졌을 때 그 자리보다 얼마나 높이 있나 — 끝은 눕고 멀수록 0.35 비탈.</summary>
-        public static float Glide(float d) => .35f * d * d / (d + 40f);
+        /// <summary>낮은 자리(기지 · 물)에서 d미터 떨어졌을 때 그 자리보다 얼마나 높이 있나 — 끝은 눕고 멀수록 0.4 비탈(0.35에서는 헬기장으로 돌아올 때 250m 밖 고층 위 여유가 12m였다).</summary>
+        public static float Glide(float d) => .4f * d * d / (d + 40f);
 
         /// <summary>
         /// 이 자리에서 안 부딪치는 가장 낮은 높이(지형 좌표 y). 반지름 half(m) 안에 걸리는 것 위로, 떨어질수록 2 : 1로 낮아진다.
