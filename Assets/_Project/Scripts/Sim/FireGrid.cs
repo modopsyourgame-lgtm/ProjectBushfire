@@ -2139,10 +2139,11 @@ namespace Bushfire.Sim
         /// 지상 살수와 달리 한 번에 끝나고 지속되지 않는다 — 왕복이 곧 제약이다.
         /// </summary>
         /// <returns>물에 맞은 연소 셀 수. 0이면 항공기는 다시 겨눈다.</returns>
-        public int DropWater(Vector2 center, float radiusCells, float litres)
+        public int DropWater(Vector2 center, float radiusCells, float litres, float fireWaterMultiplier = 1f, float buildingReduction = -1f)
         {
-            // 건물 화재 — 반경에 닿은 타는 건물마다 한 번 −25(도시 화재 규칙 세션만). 맞은 건물도 「맞음」으로 센다.
-            int buildingHits = Buildings != null ? Buildings.ApplyAerialDrop(center, radiusCells) : 0;
+            LastAirDrop = default;
+            // 건물 화재 — 반경에 닿은 타는 건물마다 한 번 −25(중형 헬기 −50)(도시 화재 규칙 세션만). 맞은 건물도 「맞음」으로 센다.
+            int buildingHits = Buildings != null ? Buildings.ApplyAerialDrop(center, radiusCells, buildingReduction >= 0f ? buildingReduction : config.AerialBuildingDropReduction) : 0;
             int r = Mathf.CeilToInt(radiusCells);
             float radiusSqr = radiusCells * radiusCells;
 
@@ -2177,7 +2178,7 @@ namespace Bushfire.Sim
             // 불이 없으면 붓지 않고 돌아간다 — 항공기가 다시 겨누게 하는 약속이라 안 적신다.
             if (targets.Count == 0) return buildingHits;
 
-            float perCell = litres / targets.Count;
+            float perCell = litres * fireWaterMultiplier / targets.Count;
             int hitCells = 0;
 
             AerialRecord record = default;
@@ -2189,6 +2190,7 @@ namespace Bushfire.Sim
                 AerialCellProbe before = RecordAerial ? ProbeAerialCell(i) : default;
 
                 if (ApplySuppressionWater(x, y, perCell)) hitCells++;
+                NoteAirHit(i);
 
                 // 투하는 수분도 함께 올린다. 젖은 셀은 열을 덜 받는다.
                 ApplyWater(x, y, config.SprayMoistureGain, config.SprayHeatReduction);
@@ -2211,6 +2213,12 @@ namespace Bushfire.Sim
             return hitCells + buildingHits;
         }
 
+        /// <summary>마지막 항공 투하(<see cref="DropWater"/> · <see cref="DropWaterLineCell"/> 호출 하나)가 물을 준 타는 산불 칸 수와 그중 꺼진 칸 수. 화면 글씨 · 카드가 읽는다.</summary>
+        public (int hit, int extinguished) LastAirDrop { get; private set; }
+
+        private void NoteAirHit(int i) =>
+            LastAirDrop = (LastAirDrop.hit + 1, LastAirDrop.extinguished + (cells[i].state == CellState.Suppressed ? 1 : 0));
+
         /// <summary>안 탄 셀의 수분만 올린다. 작업량 계수(WettedCount)를 안 건드린다.</summary>
         private void WetUnburntCell(int i, float moistureGain)
         {
@@ -2226,11 +2234,12 @@ namespace Bushfire.Sim
         /// 그래서 연소 셀에는 단계 진압의 물을, 미착화 셀에는 수분을 준다.
         /// </summary>
         public void DropWaterLineCell(Vector2Int cell, Vector2 along, int width,
-                                      float litres, float moistureGain, float wetBlockSeconds)
+                                      float litres, float moistureGain, float wetBlockSeconds, float fireWaterMultiplier = 1f)
         {
+            LastAirDrop = default;
             var across = new Vector2(-along.y, along.x);
             int first = -width / 2;
-            float perCell = litres / width;
+            float perCell = litres / width * fireWaterMultiplier;   // 안 탄 칸은 수분만 받아 배율과 무관하다
 
             AerialRecord record = default;
             if (RecordAerial) { record.simTime = SimClock; record.line = true; }
@@ -2250,7 +2259,7 @@ namespace Bushfire.Sim
                                st == CellState.Smouldering;
 
                 AerialCellProbe before = RecordAerial && burning ? ProbeAerialCell(i) : default;
-                if (burning) ApplySuppressionWater(nx, ny, perCell);
+                if (burning) { ApplySuppressionWater(nx, ny, perCell); NoteAirHit(i); }
                 if (RecordAerial && burning) NoteAerialCell(i, perCell, before, ref record);
 
                 if (burning || st == CellState.Unburnt)

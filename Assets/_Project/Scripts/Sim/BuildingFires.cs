@@ -549,8 +549,8 @@ namespace Bushfire.Sim
         /// <summary>항공기 물이 이 불에 닿나 — 고층 건물 불에는 효과가 없다(2026-12-23 사람 결정 「지금처럼」).</summary>
         private static bool AerialReaches(Building b) => !b.HighRise;
 
-        /// <summary>헬기 물 투하 — 반경과 닿은 타는 건물마다 한 번 −25. 맞은 건물 수를 돌려준다(0이면 항공기가 다시 겨눈다).</summary>
-        public int ApplyAerialDrop(Vector2 center, float radiusCells)
+        /// <summary>헬기 물 투하 — 반경과 닿은 타는 건물마다 한 번 reduction만큼(경헬기 25 · 중형 50). 맞은 건물 수를 돌려준다(0이면 항공기가 다시 겨눈다).</summary>
+        public int ApplyAerialDrop(Vector2 center, float radiusCells, float reduction)
         {
             int hits = 0;
             for (int n = burning.Count - 1; n >= 0; n--)
@@ -559,7 +559,7 @@ namespace Bushfire.Sim
                 if (DistanceTo(b, center) > radiusCells) continue;
                 if (!AerialReaches(b)) continue;   // 고층 불은 소방차 · 사다리차만
                 hits++;
-                Reduce(b, config.AerialBuildingDropReduction);
+                Reduce(b, reduction);
             }
             return hits;
         }

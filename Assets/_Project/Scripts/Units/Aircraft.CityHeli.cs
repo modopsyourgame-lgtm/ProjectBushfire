@@ -14,7 +14,6 @@ namespace Bushfire.Units
         private int cityBuilding = -1;   // 맡은 건물. 산불이면 -1
         private Vector2 citySeekFrom;    // 다음 불을 찾는 가운데 = 끈 불의 자리
         private float cityWait;          // 헬기장으로 돌아가기까지 남은 시뮬 초
-        private bool cityAutoReturn;
 
         /// <summary>맡은 불을 다 끄고 다음 불을 찾으며 떠 있나.</summary>
         public bool IsAwaitingNextFire => cityWait > 0f;
@@ -26,7 +25,6 @@ namespace Bushfire.Units
             cityAssigned = false;
             cityBuilding = -1;
             cityWait = 0f;
-            cityAutoReturn = false;
         }
 
         /// <summary>방금 내린 <see cref="OrderDrop"/>이 이 불(건물 또는 산불 칸)을 맡긴 것이다.</summary>
@@ -44,7 +42,6 @@ namespace Bushfire.Units
                 cityWait -= dt;
                 if (cityWait > 0f) return;
                 cityWait = 0f;
-                cityAutoReturn = true;
                 Activity = AircraftActivity.Returning;
                 return;
             }
@@ -100,6 +97,7 @@ namespace Bushfire.Units
         /// </summary>
         internal void ContinueFrom(Aircraft old)
         {
+            // 재정비 중이던 헬기가 남아 있을 일은 없다(도시 헬기는 재정비를 안 한다).
             // 기지에 서 있던 기체는 새 편성의 자기 자리에(기체가 늘면 주기 자리가 바뀐다).
             Position = old.AtBase ? HomePosition : old.Position;
             PreviousPosition = old.AtBase ? HomePosition : old.PreviousPosition;
@@ -125,7 +123,12 @@ namespace Bushfire.Units
             cityBuilding = old.cityBuilding;
             citySeekFrom = old.citySeekFrom;
             cityWait = old.cityWait;
-            cityAutoReturn = old.cityAutoReturn;
+            WildfireCellsOut = old.WildfireCellsOut;
+            wildfireOver = old.wildfireOver;
+            LastAirResult = old.LastAirResult;
+            passHit = old.passHit;
+            passOut = old.passOut;
+            passSum = old.passSum;
         }
     }
 }

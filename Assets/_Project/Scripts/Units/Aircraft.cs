@@ -270,6 +270,7 @@ namespace Bushfire.Units
         public void OrderLine(IReadOnlyList<Vector2Int> cells)
         {
             if (Lost || !UsesLine) return;
+            EndAirPass();
 
             plannedLine.Clear();
             plannedLine.AddRange(cells);
@@ -296,6 +297,7 @@ namespace Bushfire.Units
         public override void OrderEmergencyRetreat(FireGrid grid, SimConfig config)
         {
             if (Lost) return;
+            EndAirPass();
 
             plannedLine.Clear();
             planIndex = 0;
@@ -314,6 +316,7 @@ namespace Bushfire.Units
             TickSerial++;
             orbitStep = 0f;
             tickSeconds = dt;
+            TrackWildfire(grid);
 
             // 강풍은 이륙을 막는 것이지 지상 정비를 멈추는 게 아니다.
             // 여기서 통째로 return하면 재적재 상태가 지워져, 바람이 잦아들 때
@@ -412,7 +415,9 @@ namespace Bushfire.Units
 
             // 도착했는데 불이 옮겨갔으면 근처를 다시 겨눈다. 예전에는 그대로 부어
             // 탱크만 비우고 돌아왔다 — 나갔다가 그냥 오는 것처럼 보인 원인이다.
-            int wetted = grid.DropWater(Position, config.AerialDropRadiusCells, Load);
+            int wetted = grid.DropWater(Position, config.AerialDropRadiusCells, Load, config.AirFireWaterMultiplier(kind), config.AirBuildingDropReduction(kind));
+            NoteAirHits(grid.LastAirDrop, Position);
+            EndAirPass();
             if (wetted > 0) NoteDrop(Position, config.AerialDropRadiusCells, false);
 
             if (wetted == 0)
@@ -459,6 +464,7 @@ namespace Bushfire.Units
             {
                 if (planIndex >= plannedLine.Count || Load <= 0f)
                 {
+                    EndAirPass();
                     // 스쿠퍼는 선을 그대로 두고 물을 다시 퍼 온다.
                     if (IsScooper) { EndScooperPass(grid, config); return; }
 
@@ -551,7 +557,8 @@ namespace Bushfire.Units
             {
                 float litres = Mathf.Min(Load, config.LatLitresPerCell);
                 grid.DropWaterLineCell(cell, PlanDirection(), config.LatLineWidth, litres,
-                                       config.LatMoistureGain, config.LatWetBlockSeconds);
+                                       config.LatMoistureGain, config.LatWetBlockSeconds, config.AirFireWaterMultiplier(kind));
+                NoteAirHits(grid.LastAirDrop, CellCenter(cell));
                 Load -= litres;
             }
         }
@@ -663,9 +670,8 @@ namespace Bushfire.Units
             // The live roster supplies the assigned facility's pad. Bench aircraft still supply the HQ pad.
             if (MoveToward(HomePosition, SpeedOf(config), dt, grid, config, false))
             {
-                if (cityAutoReturn)   // 스스로 돌아온 헬기는 재정비 없이 바로 다음 명령을 받는다(물은 강에서 푼다)
+                if (ScoopsWater && grid.CityControls && grid.TryFindNearestWater(Position, out _))   // 도시 헬기는 사람이 돌려보냈어도 재정비 없이 바로 다음 명령을 받는다(물은 강에서 푼다 · 2026-12-26)
                 {
-                    cityAutoReturn = false;
                     Activity = AircraftActivity.Idle;
                     IdleReason = "명령 없음";
                     return;

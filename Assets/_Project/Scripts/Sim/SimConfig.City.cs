@@ -91,6 +91,28 @@ namespace Bushfire.Sim
         [SerializeField] private float cityHeliNextFireRadiusMeters = 300f;
         [Tooltip("다음 불이 없는 헬기가 헬기장으로 돌아가기 전에 떠서 기다리는 시간(초 · 1배속 실제 시간). 임시.")]
         [SerializeField] private float cityHeliHomeWaitSeconds = 5f;
+        [Tooltip("항공 물 효과 배율(2026-12-26) — 항공기가 타는 산불 칸에 주는 물에만 곱한다(탱크 용량 · 건물 불 · 수분은 그대로). 임시.")]
+        [SerializeField] private float lightHeliFireWaterMultiplier = 6.5f;
+        [SerializeField] private float mediumHeliFireWaterMultiplier = 4f;
+        [SerializeField] private float latFireWaterMultiplier = 14.5f;
+        [SerializeField] private float scooperFireWaterMultiplier = 10f;
+        [Tooltip("중형 헬기 투하 한 번이 낮은 건물 불 세기를 내리는 양(다른 기종은 aerialBuildingDropReduction). 임시.")]
+        [SerializeField] private float mediumHeliBuildingDropReduction = 50f;
+        [Tooltip("산불 투하 글씨(「12칸 꺼짐」)가 떠 있는 시간(실제 초). 임시.")]
+        [SerializeField] private float airDropTextSeconds = 2f;
+        /// <summary>이 기종이 타는 산불 칸에 주는 물에 곱하는 배율. 물을 안 싣는 SEAT는 1.</summary>
+        public float AirFireWaterMultiplier(Units.AircraftKind kind) => Mathf.Max(0f, kind switch
+        {
+            Units.AircraftKind.LightHeli => lightHeliFireWaterMultiplier,
+            Units.AircraftKind.MediumHeli => mediumHeliFireWaterMultiplier,
+            Units.AircraftKind.Lat => latFireWaterMultiplier,
+            Units.AircraftKind.Scooper => scooperFireWaterMultiplier,
+            _ => 1f,
+        });
+        /// <summary>이 기종의 투하 한 번이 낮은 건물 불 세기를 내리는 양.</summary>
+        public float AirBuildingDropReduction(Units.AircraftKind kind) =>
+            kind == Units.AircraftKind.MediumHeli ? Mathf.Max(0f, mediumHeliBuildingDropReduction) : AerialBuildingDropReduction;
+        public float AirDropTextSeconds => Mathf.Max(0f, airDropTextSeconds);
         public float AirRoofClearanceMeters => Mathf.Max(0f, airRoofClearanceMeters);
         public float AirRoofLookMeters => Mathf.Max(0f, airRoofLookMeters);
         public float AirClimbSlope => Mathf.Clamp(airClimbSlope, .05f, 1f);
