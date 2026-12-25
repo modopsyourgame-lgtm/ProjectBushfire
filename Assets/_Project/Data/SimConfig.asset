@@ -62,10 +62,10 @@ MonoBehaviour:
   mediumHeliWater: 3000
   seatRetardant: 3000
   aircraftSpeedCellsPerSecond: 22
-  lightHeliSpeedCellsPerSecond: 73
-  mediumHeliSpeedCellsPerSecond: 70
+  lightHeliSpeedCellsPerSecond: 38
+  mediumHeliSpeedCellsPerSecond: 36
   seatSpeedCellsPerSecond: 100
-  latSpeedCellsPerSecond: 200
+  latSpeedCellsPerSecond: 60
   aerialDropRadiusCells: 2
   aircraftReloadSeconds: 12
   retardantIgnitionMultiplier: 3
@@ -89,7 +89,7 @@ MonoBehaviour:
   fixedWingLoiterMinLoadFraction: 0.5
   fixedWingLoiterRadiusCells: 30
   scooperWater: 6000
-  scooperSpeedCellsPerSecond: 100
+  scooperSpeedCellsPerSecond: 45
   scooperScoopSeconds: 12
   scooperSkimSpeedCellsPerSecond: 1.7
   scooperHireCostPerGameHour: 140
@@ -99,7 +99,7 @@ MonoBehaviour:
   lightHeliTurnaroundGameMinutes: 90
   mediumHeliTurnaroundGameMinutes: 110
   seatTurnaroundGameMinutes: 120
-  latTurnaroundGameMinutes: 170
+  latTurnaroundGameMinutes: 24
   aircraftMaxWindSpeed: 115
   pointsPerSuppressedCell: 3
   containmentRatioExponent: 0.5
@@ -573,3 +573,9 @@ MonoBehaviour:
   airObstacleGapMeters: 3
   cityHeliNextFireRadiusMeters: 300
   cityHeliHomeWaitSeconds: 5
+  lightHeliFireWaterMultiplier: 6.5
+  mediumHeliFireWaterMultiplier: 4
+  latFireWaterMultiplier: 14.5
+  scooperFireWaterMultiplier: 10
+  mediumHeliBuildingDropReduction: 50
+  airDropTextSeconds: 2

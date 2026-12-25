@@ -204,7 +204,7 @@ namespace Bushfire.Game
             {
                 kind = UpgradeKind.LightHeli,
                 displayName = "\uacbd\ud5ec\uae30",
-                description = "물 900L를 한 번에 붓고 가까운 강에서 다시 퍼 온다. 불을 한 번 찍어 주면 꺼질 때까지 되풀이하고, 근처에 다른 불이 있으면 스스로 옮겨 간다. 시간당 임차료가 든다. 고층 건물 불은 못 끈다.",
+                description = "산불 5칸쯤을 한 번에 끈다. 물 900L를 붓고 가까운 강에서 다시 퍼 온다. 5칸은 중간 세기 불 기준이다. 낮은 건물 불은 세기를 25 낮춘다. 한 번 찍어 주면 꺼질 때까지 되풀이하고, 근처의 다른 불로 스스로 옮겨 간다. 시간당 임차료가 든다. 고층 건물 불은 못 끈다.",
                 basePrice = 5000, priceGrowth = 8.10639286f, maxLevel = 3, effectPerLevel = 1f,
                 unlockYear = 4,   // candidate B \uc5f0\ucc284 = \ubbf8\uc1587 \uc0c1\ub2f9 \u2014 \u300c\ubbf8\uc158 7\ubd80\ud130 \ud56d\uacf5\uae30\uac00 \uac12\uc744 \ud55c\ub2e4\u300d \ubb38\ud131
             },
@@ -212,7 +212,7 @@ namespace Bushfire.Game
             {
                 kind = UpgradeKind.MediumHeli,
                 displayName = "\uc911\ud615 \ud5ec\uae30",
-                description = "물 3,000L를 싣는 큰 헬기. 경헬기처럼 강에서 퍼 와 되풀이해 붓는다. 산불에는 한 번에 더 많은 물을 쏟고, 임차료는 경헬기보다 비싸다. 고층 건물 불은 못 끈다.",
+                description = "산불 13칸까지 한 번에 끈다. 물 3,000L를 싣고 경헬기처럼 강에서 퍼 와 되풀이한다. 13칸은 중간 세기 불 기준이고 센 불은 한 단계 낮춘다. 낮은 건물 불은 세기를 50 낮춘다. 임차료는 경헬기보다 비싸다. 고층 건물 불은 못 끈다.",
                 basePrice = 9000, priceGrowth = 36.7000008f, maxLevel = 2, effectPerLevel = 1f,
                 unlockYear = 4,   // candidate B \uc5f0\ucc284 = \ubbf8\uc1587 \uc0c1\ub2f9 \u2014 \uac19\uc740 \ubb38\ud131
             },
@@ -230,14 +230,14 @@ namespace Bushfire.Game
             {
                 kind = UpgradeKind.Lat,
                 displayName = "\ub300\ud615 \uacf5\uc911\uae09\uc218\uae30",
-                description = "물 15,000L를 땅에 그은 선을 따라 쏟는다. 우클릭으로 끌어 선을 긋는다. 물이 절반 넘게 남으면 떠서 다음 선을 기다리고, 아니면 활주로로 돌아가 오래 채운다. 출격할 때마다 비용이 든다. 고층 건물 불은 못 끈다.",
+                description = "선 위의 산불을 한 번에 끈다. 물 15,000L를 우클릭으로 끌어 그은 선에 쏟는다. 중간 이하 불은 다 꺼지고 센 불은 한 단계 약해진다. 물이 절반 넘게 남으면 떠서 다음 선을 기다리고, 아니면 활주로에서 3분쯤 채운다(1배속). 출격할 때마다 비용이 든다. 고층 건물 불은 못 끈다.",
                 basePrice = 15000, priceGrowth = 39.5999985f, maxLevel = 2, effectPerLevel = 1f,
             },
             new ShopItem
             {
                 kind = UpgradeKind.Scooper,
                 displayName = "스쿠퍼 (물 퍼 오는 비행기)",
-                description = "물 6,000L를 그은 선에 쏟고, 강을 낮게 스치며 스스로 다시 퍼 와 같은 선에 되풀이한다. 멈추려면 귀소나 긴급 이탈을 누른다. 곧고 긴 강이 있는 지도에서만 쓸 수 있다. 시간당 임차료가 든다. 고층 건물 불은 못 끈다. (수치는 임시)",
+                description = "선 위에 되풀이해 뿌린다. 물 6,000L를 쏟고 강을 스치며 스스로 다시 퍼 온다. 선 위의 중간 이하 불은 거의 한 번에 꺼진다. 멈추려면 귀소나 긴급 이탈을 누른다. 곧고 긴 강이 있는 지도에서만 쓸 수 있다. 시간당 임차료가 든다. 고층 건물 불은 못 끈다. (수치는 임시)",
                 // ★ 임시 수치 — M5 밸런스에서 다시 본다. 첫 구매 12,000과 최대 2단계, 연차 5 해금은 사용자가 정한 값이다.
                 // 성장률은 M1 플레이테스트 가격표와 같은 방식으로 풀었다: 2단계 품목의 옛 곡선 base × (1 + 1.6)을 14.5배한 총액에
                 // 두 단계 합이 맞도록 g = 14.5 × (1 + 1.6) − 1 = 36.7 (중형 헬기와 같은 값). 2단계 가격 = 12,000 × 36.7 = 440,400.

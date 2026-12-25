@@ -267,17 +267,17 @@ namespace Bushfire.Sim
                  "바탕이라 죽은 필드가 아니다 — 기종별 값을 0으로 두면 이 값이 쓰인다.")]
         [SerializeField] private float aircraftSpeedCellsPerSecond = 22f;
 
-        [Tooltip("경헬기 속도(셀/시뮬초). 0이면 공통 기본값(aircraftSpeedCellsPerSecond). 2026-09-21 기종별로 갈랐다 — 값은 미정.")]
-        [SerializeField] private float lightHeliSpeedCellsPerSecond = 0f;
+        [Tooltip("경헬기 속도(셀/시뮬초). 0이면 공통 기본값(aircraftSpeedCellsPerSecond). 2026-12-25 사람 확인 「너무 빠르다」로 73 → 38(1배속 실제 초속 약 250m). 도로 위 소방차(25칸 · 167m/s)보다는 빠르게.")]
+        [SerializeField] private float lightHeliSpeedCellsPerSecond = 38f;
 
         [Tooltip("중형 헬기 속도(셀/시뮬초). 0이면 공통 기본값.")]
-        [SerializeField] private float mediumHeliSpeedCellsPerSecond = 0f;
+        [SerializeField] private float mediumHeliSpeedCellsPerSecond = 36f;
 
         [Tooltip("SEAT 속도(셀/시뮬초). 0이면 공통 기본값.")]
         [SerializeField] private float seatSpeedCellsPerSecond = 0f;
 
         [Tooltip("LAT 속도(셀/시뮬초). 0이면 공통 기본값.")]
-        [SerializeField] private float latSpeedCellsPerSecond = 0f;
+        [SerializeField] private float latSpeedCellsPerSecond = 60f;
 
         [Tooltip("헬기 물 투하 한 번의 반경(셀). 반경 안 연소 셀에 탱크의 물을 고르게 나눠 붓는다 — 단계 진압 규칙 그대로.\n" +
                  "탱크를 한 번에 비운다 — 왕복 대기가 실제 제약이다.")]
@@ -412,7 +412,7 @@ namespace Bushfire.Sim
 
         [Tooltip("스쿠퍼 순항 속도(셀/시뮬초). 임시 — M5 밸런스에서 다시 본다. 0이면 공통 기본값(aircraftSpeedCellsPerSecond). " +
                  "수면을 스칠 때의 활주 속도는 아래 별도 값이다.")]
-        [SerializeField] private float scooperSpeedCellsPerSecond = 100f;
+        [SerializeField] private float scooperSpeedCellsPerSecond = 45f;
 
         [Tooltip("스쿠퍼가 이동 배율 1에서 수면을 스치며 만재까지 채우는 시간(시뮬초). 임시 — M5 밸런스에서 다시 본다. " +
                  "수면 급수에는 이동 배율이 적용된다(0.5면 두 배). 기지 재적재는 이 값 그대로다.")]
@@ -479,9 +479,9 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float seatTurnaroundGameMinutes = 120f;
 
-        [Tooltip("LAT 재출격 대기(게임 분). 판당 2~3회만 쓰는 결정타여야 한다.")]
+        [Tooltip("대형 공중급수기 재적재(게임 분). 2026-12-25 170 → 24(1배속 약 3분) — 산불에 도움이 안 된다는 사람 확인.")]
         [Min(0f)]
-        [SerializeField] private float latTurnaroundGameMinutes = 170f;
+        [SerializeField] private float latTurnaroundGameMinutes = 24f;
 
         // 강풍 금지는 남기되 가끔 오는 사건이어야 한다.
         // 115면 미션 11에서만, 판의 14%가 묶인다(나머지 미션은 0%).

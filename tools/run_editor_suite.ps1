@@ -127,6 +127,9 @@ $checks = [ordered]@{
   # 항공기 높이 · 명령(2026-12-25 · claude/aircraft-check) — 출동은 기종마다 300회(AIR_SORTIES로 줄일 수 있다)
   aircraft_sorties  = 'Bushfire.EditorTools.CityFireProbes.RunAircraftSorties'
   aircraft_orders   = 'Bushfire.EditorTools.CityFireProbes.RunAircraftOrders'
+  # 항공 물 효과(2026-12-25 · claude/aircraft-power)
+  aircraft_table    = 'Bushfire.EditorTools.CityFireProbes.RunAircraftDropTable'
+  aircraft_compare  = 'Bushfire.EditorTools.CityFireProbes.RunAircraftWildfireCompare'
 }
 $tool = Join-Path $PSScriptRoot 'unity_batch.ps1'
 $names = @($Only -split ',' | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })

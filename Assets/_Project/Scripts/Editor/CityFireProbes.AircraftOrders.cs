@@ -60,6 +60,15 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, h.Units.CommandAerialLine(h.Grid, new List<Vector2Int> { new(20, 20), new(21, 20) }, out string none) != null && none == null, "불 없는 숲에 긋는 선은 받는다");
             Craft(AircraftKind.Lat).OrderEmergencyRetreat(h.Grid, h.Config);
 
+            // 사람이 돌려보낸 헬기도 재정비 없이 바로(2026-12-25)
+            h.Units.SelectOnly(light);
+            h.Units.CommandAt(h.Grid, new Vector2Int(40, 40), true);
+            for (int i = 0; i < 5; i++) h.Tick(false);
+            light.OrderEmergencyRetreat(h.Grid, h.Config);
+            bool reloaded = false;
+            Until(() => { reloaded |= light.Activity == AircraftActivity.Loading; return light.AtBase && light.Activity == AircraftActivity.Idle; }, 600);
+            ok &= Expect(report, light.AtBase && light.Activity == AircraftActivity.Idle && !reloaded, "사람이 돌려보낸 헬기도 재정비 없이 바로 대기");
+
             // ② 헬기 둘 → 한 건물: 둘 다 물이 닿는다
             h.Fires.IgniteForTest(first);
             h.Units.SelectInBox(u => u == light || u == medium);
