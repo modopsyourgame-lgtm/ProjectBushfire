@@ -35,7 +35,7 @@
 
 ## 1. 지금 상태 (2026-12-25 · 갱신하는 칸)
 
-- **항공기 점검과 수정(2026-12-25 · 브랜치 `claude/aircraft-check` · PR_LINK · 머지는 사람).** 상세 [AIRCRAFT_CHECK](AIRCRAFT_CHECK.md).
+- **항공기 점검과 수정(2026-12-25 · 브랜치 `claude/aircraft-check` · [PR #41](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/41) · 머지는 사람).** 상세 [AIRCRAFT_CHECK](AIRCRAFT_CHECK.md).
   고치기 전 네 기종 모두 40번 출동 중 31~36번 건물을 뚫었다 → 둘레 60m의 가장 높은 지붕 + 15m 위로 난다(그림만 · 시뮬 그대로) · 물은 그려진 기체에서 떨어진다 · 고층 불 거절 안내 ·
   헬기는 불을 끄면 300m 안 다음 불로, 없으면 5초 뒤 헬기장 · 상점 설명 네 기종을 실제 동작대로.
   무작위 출동: 네 기종 × 300회에서 건물 · 다리 · 나무 뚫음 **0** · 둘레 60m 지붕 위 여유 최소 **16.0m** · 투하 자리 ↔ 불 0m · 투하 ↔ 그려진 기체 3m 안.
@@ -548,7 +548,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 ## 9. 사람(사용자)이 확인 · 결정 대기 중인 것
 
-- [ ] **항공기 확인(2026-12-25)** · 실행기 `Builds/WindowsAircraft_6000.3.21/20-Aircraft-All.cmd`(테스트 모드 · 여름 5년 차 · 1× · 헬기장 · 활주로 · 네 기종 1대씩 · 낮은 건물 불 2 · 고층 불 1 · 산불 1).
+- [ ] **항공기 확인(2026-12-25)** · 실행기 `Builds/WindowsAircraft_6000.3.21/20-Aircraft-All.cmd`(테스트 모드 · 여름 5년 차 · 1× · 헬기장 · 활주로 · 네 기종 1대씩 · 낮은 건물 불 2 · 고층 불 1 · 산불 1). 머지: `gh pr merge 41 --merge`.
   [ ] 항공기가 건물을 뚫지 않는지 [ ] 헬기: 불에 물 붓기 → 강에서 물 푸기 → 다시 붓기 [ ] 헬기가 불을 다 끄면 다음 불로 가거나 헬기장으로 돌아가는지 [ ] 대형 공중급수기: 우클릭으로 끌어 선 긋고 산불에 뿌리기
   [ ] 스쿠퍼: 선 한 번 긋고 알아서 반복하는지 [ ] 고층 불에 보내면 안내가 나오는지 [ ] 항공기가 산불 끄는 데 도움이 되는 느낌인지 [ ] 조작에서 헷갈리는 것.
 - [ ] **물줄기 · 불 글씨 확인(2026-12-25)** · 실행기 `Builds/WindowsSprayAim_6000.3.21/19-SprayAim-All.cmd`(테스트 모드 · 여름 4년 차 · 1× · 고층 불에 2대 · 낮은 불에 1대 · 다른 고층 불에 사다리차).
@@ -658,7 +658,7 @@ M2~M4 내용은 **사용자 계획**이다(저장소 문서에는 M1 · M5 언�
 
 | 날짜 (KST) | 누가 | 한 것 | 커밋 · PR | 다음 | 막힌 것 |
 |---|---|---|---|---|---|
-| 2026-12-25 | Claude Code | 항공기 네 기종 점검표 · 건물 위로 나는 높이(`AirHeights`) · 틱 사이 이어 그리기 · 투하 연출 · 고층 거절 안내 · 헬기 자동 이동 · 복귀 · 상점 설명 · 검사 `aircraft_sorties` · `aircraft_orders` · 실행기 20 · 빌드 `WindowsAircraft_6000.3.21` | `claude/aircraft-check` · PR_LINK | 사람 확인(9절) · 머지 | — |
+| 2026-12-25 | Claude Code | 항공기 네 기종 점검표 · 건물 위로 나는 높이(`AirHeights`) · 틱 사이 이어 그리기 · 투하 연출 · 고층 거절 안내 · 헬기 자동 이동 · 복귀 · 상점 설명 · 검사 `aircraft_sorties` · `aircraft_orders` · 실행기 20 · 빌드 `WindowsAircraft_6000.3.21` | `claude/aircraft-check` · [PR #41](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/41) | 사람 확인(9절) · 머지 | — |
 | 2026-12-25 | Claude Code | 물줄기가 건물 겉면의 불 자리에 닿게(건물 겉면 지도 굽기 · 전수 10,649발) · 사다리 끝도 같은 점 · 불 글씨가 알림 카드 피하기 · 실행기 19 · 빌드 `WindowsSprayAim_6000.3.21` | `b7c6210` · [PR #40](https://github.com/modopsyourgame-lgtm/ProjectBushfire/pull/40) | 사람 확인(9절) · 머지 | — |
 | 2026-12-24 | Claude Code | 대원 태우는 시간 1초 · 진입 1팀 = 2대분 · 창문 수증기 · 변화 화살표 · 물 채우고 온 팀 자동 재진입 · 실행기 18 · 성능 다시 측정(20ms 안) · 에디터 전체 · Windows 전체 검사 · 빌드 `WindowsCrewTune_6000.3.21` | `claude/crew-tune` | 사람 확인(9절) · 머지 | — |
 | 2026-12-24 | Claude Code | 호스는 차 기준 · 급수차 노란 원 · 철길 터널 · 찍은 자리에 도착 · 소방차 대원 2명 · 「건물 진입」(N) · 한 점에 여러 대 줄 서기 · `pace_park` 헛통과 고침. 에디터 검사 통과 · 셀 SHA main과 같음 · 성능 28.0ms(목표 20 못 맞춤) · 빌드 `WindowsCrewEntry_6000.3.21` | 브랜치 `claude/crew-entry` | 사람 확인 · PR 머지 · 성능 다시 재기 | Roblox 등 실행 중이라 성능 값 흔들림 |
