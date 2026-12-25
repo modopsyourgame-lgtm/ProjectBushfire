@@ -670,7 +670,7 @@ namespace Bushfire.Units
             // The live roster supplies the assigned facility's pad. Bench aircraft still supply the HQ pad.
             if (MoveToward(HomePosition, SpeedOf(config), dt, grid, config, false))
             {
-                if (ScoopsWater && grid.CityControls && grid.TryFindNearestWater(Position, out _))   // 도시 헬기는 사람이 돌려보냈어도 재정비 없이 바로 다음 명령을 받는다(물은 강에서 푼다 · 2026-12-26)
+                if (ScoopsWater && grid.CityControls && grid.TryFindNearestWater(Position, out _))   // 도시 헬기는 사람이 돌려보냈어도 재정비 없이 바로 다음 명령을 받는다(물은 강에서 푼다 · 2026-12-25)
                 {
                     Activity = AircraftActivity.Idle;
                     IdleReason = "명령 없음";

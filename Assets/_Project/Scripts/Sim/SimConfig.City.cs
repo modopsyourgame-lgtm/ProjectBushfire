@@ -91,7 +91,7 @@ namespace Bushfire.Sim
         [SerializeField] private float cityHeliNextFireRadiusMeters = 300f;
         [Tooltip("다음 불이 없는 헬기가 헬기장으로 돌아가기 전에 떠서 기다리는 시간(초 · 1배속 실제 시간). 임시.")]
         [SerializeField] private float cityHeliHomeWaitSeconds = 5f;
-        [Tooltip("항공 물 효과 배율(2026-12-26) — 항공기가 타는 산불 칸에 주는 물에만 곱한다(탱크 용량 · 건물 불 · 수분은 그대로). 임시.")]
+        [Tooltip("항공 물 효과 배율(2026-12-25) — 항공기가 타는 산불 칸에 주는 물에만 곱한다(탱크 용량 · 건물 불 · 수분은 그대로). 임시.")]
         [SerializeField] private float lightHeliFireWaterMultiplier = 6.5f;
         [SerializeField] private float mediumHeliFireWaterMultiplier = 4f;
         [SerializeField] private float latFireWaterMultiplier = 14.5f;

@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Bushfire
 {
     /// <summary>
-    /// 산불 투하 결과 글씨(2026-12-26 · claude/aircraft-power) — 투하 자리에 「12칸 꺼짐」(초록) 또는 「불 약해짐」(노랑)을 <c>airDropTextSeconds</c>(실제 2초) 띄운다.
+    /// 산불 투하 결과 글씨(2026-12-25 · claude/aircraft-power) — 투하 자리에 「12칸 꺼짐」(초록) 또는 「불 약해짐」(노랑)을 <c>airDropTextSeconds</c>(실제 2초) 띄운다.
     /// 헬기는 부을 때마다, 대형 공중급수기 · 스쿠퍼는 선 한 번에 한 번(합계 — <see cref="Aircraft.LastAirResult"/>).
     /// </summary>
     public partial class FireSimRunner

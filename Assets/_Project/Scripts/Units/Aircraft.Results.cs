@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Bushfire.Units
 {
     /// <summary>
-    /// 산불 투하 결과(2026-12-26 · claude/aircraft-power) — 투하 글씨와 장비 카드가 읽는다. 시뮬은 이 값을 읽지 않는다.
+    /// 산불 투하 결과(2026-12-25 · claude/aircraft-power) — 투하 글씨와 장비 카드가 읽는다. 시뮬은 이 값을 읽지 않는다.
     /// 헬기는 한 번 부을 때마다, 선 투하는 그은 한 구간이 끝날 때 한 번 합계로 낸다.
     /// </summary>
     public partial class Aircraft

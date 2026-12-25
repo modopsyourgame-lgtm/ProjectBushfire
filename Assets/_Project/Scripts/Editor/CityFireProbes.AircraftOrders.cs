@@ -60,7 +60,7 @@ namespace Bushfire.EditorTools
             ok &= Expect(report, h.Units.CommandAerialLine(h.Grid, new List<Vector2Int> { new(20, 20), new(21, 20) }, out string none) != null && none == null, "불 없는 숲에 긋는 선은 받는다");
             Craft(AircraftKind.Lat).OrderEmergencyRetreat(h.Grid, h.Config);
 
-            // 사람이 돌려보낸 헬기도 재정비 없이 바로(2026-12-26)
+            // 사람이 돌려보낸 헬기도 재정비 없이 바로(2026-12-25)
             h.Units.SelectOnly(light);
             h.Units.CommandAt(h.Grid, new Vector2Int(40, 40), true);
             for (int i = 0; i < 5; i++) h.Tick(false);

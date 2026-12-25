@@ -11,7 +11,7 @@ namespace Bushfire.EditorTools
 {
     public static partial class CityFireProbes
     {
-        /// <summary>항공 물 효과(2026-12-26 · claude/aircraft-power) — 기종별 1회 투하가 등급마다 끄는 칸 · 낮추는 칸(배율 1 = 전 / 지금 = 후).</summary>
+        /// <summary>항공 물 효과(2026-12-25 · claude/aircraft-power) — 기종별 1회 투하가 등급마다 끄는 칸 · 낮추는 칸(배율 1 = 전 / 지금 = 후).</summary>
         [MenuItem("Tools/ProjectBushfire/City Fire/Probe Aircraft Drop Table")]
         public static void RunAircraftDropTable() => Run("항공기 1회 투하 표", CheckAircraftDropTable);
 

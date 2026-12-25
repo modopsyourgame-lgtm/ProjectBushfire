@@ -10,7 +10,7 @@ using UnityEngine;
 namespace Bushfire
 {
     /// <summary>
-    /// 실행기 21-AircraftPower-All(2026-12-26 · claude/aircraft-power) — 테스트 모드 켬 · 여름 연차 5 · 1×. 네 기종 1대씩과 소방차 3대(게임의 기본 보유라 2대로 못 줄인다)가 기지에서 대기,
+    /// 실행기 21-AircraftPower-All(2026-12-25 · claude/aircraft-power) — 테스트 모드 켬 · 여름 연차 5 · 1×. 네 기종 1대씩과 소방차 3대(게임의 기본 보유라 2대로 못 줄인다)가 기지에서 대기,
     /// 도시 밖 산불 1곳(중간 · 높음 불이 섞임 · 도로 가까이) · 낮은 건물 불 1곳. 카메라는 산불.
     /// 자체 검사 <c>-m1selftest city-aircraftpower-shots</c>가 같은 장면에서 투하 글씨 · 카드 · 선 투하 뒤의 산불을 찍는다.
     /// </summary>

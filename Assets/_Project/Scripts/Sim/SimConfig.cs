@@ -267,7 +267,7 @@ namespace Bushfire.Sim
                  "바탕이라 죽은 필드가 아니다 — 기종별 값을 0으로 두면 이 값이 쓰인다.")]
         [SerializeField] private float aircraftSpeedCellsPerSecond = 22f;
 
-        [Tooltip("경헬기 속도(셀/시뮬초). 0이면 공통 기본값(aircraftSpeedCellsPerSecond). 2026-12-26 사람 확인 「너무 빠르다」로 73 → 38(1배속 실제 초속 약 250m). 도로 위 소방차(25칸 · 167m/s)보다는 빠르게.")]
+        [Tooltip("경헬기 속도(셀/시뮬초). 0이면 공통 기본값(aircraftSpeedCellsPerSecond). 2026-12-25 사람 확인 「너무 빠르다」로 73 → 38(1배속 실제 초속 약 250m). 도로 위 소방차(25칸 · 167m/s)보다는 빠르게.")]
         [SerializeField] private float lightHeliSpeedCellsPerSecond = 38f;
 
         [Tooltip("중형 헬기 속도(셀/시뮬초). 0이면 공통 기본값.")]
@@ -479,7 +479,7 @@ namespace Bushfire.Sim
         [Min(0f)]
         [SerializeField] private float seatTurnaroundGameMinutes = 120f;
 
-        [Tooltip("대형 공중급수기 재적재(게임 분). 2026-12-26 170 → 24(1배속 약 3분) — 산불에 도움이 안 된다는 사람 확인.")]
+        [Tooltip("대형 공중급수기 재적재(게임 분). 2026-12-25 170 → 24(1배속 약 3분) — 산불에 도움이 안 된다는 사람 확인.")]
         [Min(0f)]
         [SerializeField] private float latTurnaroundGameMinutes = 24f;
 
