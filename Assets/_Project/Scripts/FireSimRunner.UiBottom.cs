@@ -388,7 +388,7 @@ namespace Bushfire
                 UiLabel(new Rect(card.x + 6f, card.y + 83f, card.width - 12f, 18f), CrewText(crewed), crewed.Crew.Injured > 0f ? UiRed : UiMuted, UiCardWarningFont);
 
             if (live && unit is Aircraft { WildfireCellsOut: > 0 } flown)
-                UiLabel(new Rect(card.x + 6f, card.y + 83f, card.width - 12f, 18f), $"이번 산불 {flown.WildfireCellsOut:N0}칸 끔", UiGreen, UiCardWarningFont);
+                BrightLabel(new Rect(card.x + 6f, card.y + 83f, card.width - 12f, 18f), $"이번 산불 {flown.WildfireCellsOut:N0}칸 끔", UiGreen, airCardStyle ??= BrightStyle(UiCardWarningFont, TextAnchor.MiddleLeft));
 
             (string text, Color color) status = !live ? ("다음 편성", UiMuted) : UiUnitStatus(unit);
             UiDot(new Rect(card.x + 8f, card.y + UiCardHeight - 26f, 12f, 12f), status.color);

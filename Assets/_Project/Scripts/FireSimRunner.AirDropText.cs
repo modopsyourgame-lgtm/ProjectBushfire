@@ -39,7 +39,8 @@ namespace Bushfire
 
             using var scaled = new UiScaleScope(true);
             EnsureHudStyles();
-            GUIStyle style = UiStyle(AirDropTextFont, TextAnchor.MiddleCenter);
+            airDropStyle ??= BrightStyle(AirDropTextFont, TextAnchor.MiddleCenter);
+            GUIStyle style = airDropStyle;
             airTextRects.Clear();
             for (int i = airDropTexts.Count - 1; i >= 0; i--)   // 새 것이 제자리, 겹치는 옛 것은 위로
             {
@@ -55,9 +56,27 @@ namespace Bushfire
                 if (rect.xMax < 0f || rect.xMin > UiW || rect.yMax < 0f || rect.yMin > UiH) continue;
                 airTextRects.Add(rect);
                 DrawFlat(rect, HudBuildingFireBarBack);
-                UiLabel(rect, drop.Text, drop.Color, AirDropTextFont, TextAnchor.MiddleCenter);
+                BrightLabel(rect, drop.Text, drop.Color, style);
                 DrawnAirDropTexts++;
             }
+        }
+
+        private GUIStyle airDropStyle, airCardStyle;
+
+        /// <summary>글자색을 안 어둡게 하는 굵은 글씨(보통 스타일은 회색이 곱해져 초록이 어둡게 보인다).</summary>
+        private GUIStyle BrightStyle(int size, TextAnchor anchor)
+        {
+            var style = new GUIStyle(UiStyle(size, anchor)) { fontStyle = FontStyle.Bold };
+            style.normal.textColor = Color.white;
+            return style;
+        }
+
+        private void BrightLabel(Rect rect, string text, Color color, GUIStyle style)
+        {
+            Color saved = GUI.contentColor;
+            GUI.contentColor = color;
+            GUI.Label(rect, FitHudText(rect, text, style), style);
+            GUI.contentColor = saved;
         }
 
         private const int AirDropTextFont = 24;

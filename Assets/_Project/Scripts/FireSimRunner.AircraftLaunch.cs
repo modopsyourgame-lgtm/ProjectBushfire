@@ -57,7 +57,7 @@ namespace Bushfire
         }
 
         /// <summary>도시 밖(어느 건물에서도 12칸 넘게) 불이 잘 붙는 숲 — 헬기장에서 가장 가까운 곳.</summary>
-        private Vector2Int AircraftWildfireCell(CityLayout city, Vector2 from)
+        private Vector2Int AircraftWildfireCell(CityLayout city, Vector2 from, bool nearRoad = false)
         {
             Vector2Int best = default;
             float bestDistance = float.MaxValue;
@@ -70,6 +70,12 @@ namespace Bushfire
                     for (int k = -8; k <= 8 && forest; k++)
                         forest = grid.GetCell(x + k, y).fuel is { Flammable: true, FuelAmount: >= 15f } && grid.GetCell(x + k, y).fuel != config.BuildingFuel;
                     if (!forest) continue;
+                    if (nearRoad)   // 소방차 물도 닿게 — 도로에서 5~8칸
+                    {
+                        float road = float.MaxValue;
+                        for (int oy = -8; oy <= 8; oy++) for (int ox = -8; ox <= 8; ox++) if (grid.IsRoad(x + ox, y + oy)) road = Mathf.Min(road, Mathf.Sqrt(ox * ox + oy * oy));
+                        if (road is < 5f or > 8f) continue;
+                    }
                     best = new Vector2Int(x, y);
                     bestDistance = d;
                 }
@@ -79,7 +85,7 @@ namespace Bushfire
 
         private void AirPin(BuildingFires fires)
         {
-            foreach (Building b in new[] { airHouse, airHouseTwo, airTower }) if (b.IsBurning) fires.SetIntensityForTest(b, b == airTower ? 45f : 70f);
+            foreach (Building b in new[] { airHouse, airHouseTwo, airTower }) if (b is { IsBurning: true }) fires.SetIntensityForTest(b, b == airTower ? 45f : 70f);
         }
 
         private bool AircraftAllReady(BuildingFires fires) =>
