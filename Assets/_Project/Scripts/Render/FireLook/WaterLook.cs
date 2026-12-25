@@ -14,10 +14,14 @@ namespace Bushfire.Render
     /// </summary>
     internal sealed class WaterLook
     {
-        internal const float DropSeconds = 3.2f, FallSeconds = .9f, AircraftAltitude = 38f, WetHoldSeconds = 1.6f, DropWetSeconds = 5f;
-        private const int MaxDrops = 24;
+        internal const float DropSeconds = 3.2f, FallSeconds = .9f, WetHoldSeconds = 1.6f, DropWetSeconds = 5f;
+        /// <summary>한꺼번에 보이는 투하 수 — 비행기는 한 번에 60칸까지 긋는다(2026-12-25 · 전에는 24라 앞부분이 지워졌다).</summary>
+        private const int MaxDrops = 128;
+        /// <summary>낙하 시간의 기준 높이(m) — 이 높이에서 <see cref="FallSeconds"/>, 더 높으면 √에 비례해 길게.</summary>
+        private const float FallReferenceMeters = 38f;
 
-        private struct Drop { public Vector3 Center; public float Radius, Born; public bool Retardant, Hot; public uint Seed; }
+        /// <summary>투하 하나. From = 물이 떠난 기체 바닥(세계) — 고정 높이가 아니라 그 순간 그려진 자리(2026-12-25).</summary>
+        internal struct Drop { public Vector3 Center, From; public float Radius, Born, Fall; public bool Retardant, Hot, Line; public uint Seed; }
 
         private readonly List<Drop> drops = new();
         private readonly Dictionary<Aircraft, int> serials = new();
@@ -26,6 +30,9 @@ namespace Bushfire.Render
 
         internal int ActiveStreams { get; private set; }
         internal int ActiveDrops => drops.Count;
+        internal IReadOnlyList<Drop> Drops => drops;
+        /// <summary>항공기 그림 — 동체 바닥 높이(세계 y) · 옆으로 밀려 그려진 양(칸) · 틱 사이 비율(음수면 보간 없음).</summary>
+        internal Func<Aircraft, (bool ok, float bellyY, Vector2 nudge, float alpha)> AircraftAt;
         internal int SplashParticles { get; private set; }
 
         internal void Reset() { drops.Clear(); serials.Clear(); wetUntil.Clear(); aims.Clear(); }
@@ -198,21 +205,37 @@ namespace Bushfire.Render
             {
                 if (!serials.TryGetValue(craft, out int known)) { serials[craft] = craft.DropSerial; continue; }
                 if (craft.DropSerial == known) continue;
-                serials[craft] = craft.DropSerial;
-                Vector3 center = f.GridToWorld(craft.LastDropPoint);
-                float radius = Mathf.Max(8f, craft.LastDropRadiusCells * f.CellSize);
-                bool hot = grid.GetCell(Mathf.FloorToInt(craft.LastDropPoint.x), Mathf.FloorToInt(craft.LastDropPoint.y)).state is CellState.Burning or CellState.Igniting;
-                if (drops.Count >= MaxDrops) drops.RemoveAt(0);
-                drops.Add(new Drop { Center = center, Radius = radius, Born = now, Retardant = craft.LastDropWasRetardant, Hot = hot, Seed = (uint)(craft.DropSerial * 7919 + serials.Count) });
-                if (fires != null && !craft.LastDropWasRetardant) WetBuildingsAround(fires, craft.LastDropPoint, craft.LastDropRadiusCells + 1f, now + DropWetSeconds);
+                (bool ok, float bellyY, Vector2 nudge, float alpha) shown = AircraftAt != null ? AircraftAt(craft) : (false, default, default, -1f);
+                foreach (Aircraft.DropMark mark in craft.DropMarks)
+                {
+                    if (mark.Serial <= known) continue;
+                    // 그림의 비행기가 아직 그 칸에 안 왔으면 다음 프레임에.
+                    if (shown.alpha >= 0f && mark.Tick == craft.TickSerial && mark.Fraction > shown.alpha + .001f) break;
+                    known = mark.Serial;
+                    Vector3 center = f.GridToWorld(mark.Point);
+                    // 물은 그 칸을 지날 때의 기체 바닥에서 — 겹침 회피로 옆으로 밀린 만큼도 따라간다.
+                    Vector3 from = shown.ok ? new Vector3(center.x + shown.nudge.x * f.CellSize, shown.bellyY, center.z + shown.nudge.y * f.CellSize)
+                                            : center + Vector3.up * FallReferenceMeters;
+                    bool hot = grid.GetCell(Mathf.FloorToInt(mark.Point.x), Mathf.FloorToInt(mark.Point.y)).state is CellState.Burning or CellState.Igniting;
+                    if (drops.Count >= MaxDrops) drops.RemoveAt(0);
+                    drops.Add(new Drop
+                    {
+                        Center = center, From = from, Radius = Mathf.Max(8f, mark.RadiusCells * f.CellSize), Born = now, Retardant = mark.Retardant, Hot = hot, Line = craft.UsesLine,
+                        Fall = FallSeconds * Mathf.Sqrt(Mathf.Max(4f, from.y - center.y) / FallReferenceMeters), Seed = (uint)(mark.Serial * 7919 + serials.Count),
+                    });
+                    if (fires != null && !mark.Retardant) WetBuildingsAround(fires, mark.Point, mark.RadiusCells + 1f, now + DropWetSeconds);
+                }
+                serials[craft] = known;
             }
             for (int i = drops.Count - 1; i >= 0; i--)
             {
-                if (now - drops[i].Born > DropSeconds) { drops.RemoveAt(i); continue; }
-                if (!f.Visible(drops[i].Center + Vector3.up * 20f, drops[i].Radius + AircraftAltitude, frustum)) continue;
+                if (now - drops[i].Born > LifeOf(drops[i])) { drops.RemoveAt(i); continue; }
+                if (!f.Visible((drops[i].Center + drops[i].From) * .5f, drops[i].Radius + Vector3.Distance(drops[i].Center, drops[i].From) * .5f + 12f, frustum)) continue;
                 EmitDrop(f, drops[i], now);
             }
         }
+
+        private static float LifeOf(Drop drop) => DropSeconds - FallSeconds + drop.Fall;
 
         private void WetBuildingsAround(BuildingFires fires, Vector2 point, float radiusCells, float until)
         {
@@ -284,8 +307,11 @@ namespace Bushfire.Render
             FireLookParticles P = f.Particles;
             Camera cam = f.Camera;
             float age = now - drop.Born;
-            float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((age - 2.2f) / (DropSeconds - 2.2f)));
-            int columns = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp(drop.Radius * .9f, 6f, 36f) * f.Tier.Density), 4, 48);
+            float life = LifeOf(drop);
+            float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((age - life + 1f) / 1f));
+            // 비행기의 선은 칸마다 하나씩 60개까지 이어지므로 하나하나는 성기게.
+            int columns = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp(drop.Radius * (drop.Line ? .32f : .9f), 5f, 36f) * f.Tier.Density), 4, 48);
+            float mouth = drop.Line ? 4f : 1.5f;   // 기체 바닥에서 물이 나오는 폭(m)
             Color32 tint = drop.Retardant ? C(1f, .45f, .4f, .62f) : C(.86f, .93f, 1f, .62f);
             Color32 mist = drop.Retardant ? C(1f, .62f, .55f, 1f) : C(.9f, .95f, 1f, 1f);
             for (int i = 0; i < columns; i++)
@@ -294,17 +320,19 @@ namespace Bushfire.Render
                 float angle = Unit(h) * 6.2831853f;
                 float radial = Mathf.Sqrt(Unit(Hash(h ^ 0x5bd1e995u))) * drop.Radius;
                 Vector3 ground = drop.Center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radial;
-                float delay = Unit(Hash(h ^ 0x27d4eb2fu)) * .7f;
-                float s = (age - delay) / FallSeconds;
+                float delay = Unit(Hash(h ^ 0x27d4eb2fu)) * (drop.Line ? .25f : .7f);
+                float s = (age - delay) / drop.Fall;
                 if (s > 0f && s < 1f)
                 {
-                    float bottom = AircraftAltitude * (1f - s * s);
-                    float length = 8f + 6f * Unit(Hash(h ^ 3u));
-                    P.AddAlongAxis(FireParticleKind.WaterStream, ground + Vector3.up * bottom, ground + Vector3.up * (bottom + length), 1.6f + .6f * Unit(h), cam, tint, Unit(h), fade);
+                    // 기체 바닥에서 나와 퍼지며 떨어진다 — 옆으로는 고르게, 아래로는 점점 빠르게.
+                    Vector3 origin = drop.From + (ground - drop.Center) * (mouth / Mathf.Max(mouth, drop.Radius));
+                    float before = Mathf.Max(0f, s - (.16f + .1f * Unit(Hash(h ^ 3u))));
+                    Vector3 Fallen(float k) { Vector3 q = Vector3.Lerp(origin, ground, k); q.y = Mathf.Lerp(origin.y, ground.y, k * k); return q; }
+                    P.AddAlongAxis(FireParticleKind.WaterStream, Fallen(s), Fallen(before) + Vector3.up * .5f, 1.6f + .6f * Unit(h), cam, tint, Unit(h), fade);
                 }
                 else if (s >= 1f)
                 {
-                    float t = Mathf.Clamp01((s - 1f) * FallSeconds / (DropSeconds - delay - FallSeconds));
+                    float t = Mathf.Clamp01((s - 1f) * drop.Fall / Mathf.Max(.2f, life - delay - drop.Fall));
                     float radius = 1.4f + t * 3.4f;
                     P.AddRound(FireParticleKind.Droplet, ground + Vector3.up * (1.2f + t * 3f), radius, cam, new Color32(mist.r, mist.g, mist.b, (byte)(Bell(t, .08f, .8f) * 150f * fade)), Unit(h), 1f - t);
                     SplashParticles++;

@@ -207,6 +207,7 @@ namespace Bushfire
             }
         }
 
-        private static Rect HudShellNoticeRect => new(10f, HudBottomRect.yMin - HudLine - 12f, 360f, HudLine + 4f);
+        /// <summary>안내 한 줄 — 긴 글(고층 불 안내 등)은 그만큼 넓힌다(2026-12-25 · 전에는 360 고정이라 뒤가 잘렸다).</summary>
+        private Rect HudShellNoticeRect => new(10f, HudBottomRect.yMin - HudLine - 12f, Mathf.Clamp((toastText?.Length ?? 0) * 16f + 24f, 360f, 760f), HudLine + 4f);
     }
 }

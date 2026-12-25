@@ -69,7 +69,9 @@ foreach ($id in $Launchers) {
     if (-not (Test-Path $logFile)) { $logFile = Get-ChildItem $root -Recurse -Filter 'Player.log' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
     $logErrors = if ($logFile) { @(Select-String -Path $logFile -Pattern $failWords -ErrorAction SilentlyContinue).Count } else { -1 }
     $crash = @(Get-ChildItem $root -Recurse -Include 'crash.dmp', 'error.log', 'Crashes' -ErrorAction SilentlyContinue).Count
-    $errWin = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'WerFault|UnityCrashHandler' -and $_.StartTime -ge $started }).Count
+    # 충돌 처리기는 이 빌드 폴더의 것만 센다 — 검사 도중 다른 프로젝트의 유니티가 켜지면 그 처리기까지 세어 헛 FAIL이 났다(2026-12-23 · 12-25).
+    $errWin = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $started -and ($_.ProcessName -match 'WerFault' -or
+      ($_.ProcessName -match 'UnityCrashHandler' -and (-not $_.Path -or $_.Path -like "$((Resolve-Path $Build).Path)*"))) }).Count
     $events = 0
     try {
       $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started; Level = 2 } -ErrorAction Stop | Where-Object { $_.Message -match 'ProjectBushfire' }).Count

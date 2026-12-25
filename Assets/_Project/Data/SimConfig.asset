@@ -567,3 +567,9 @@ MonoBehaviour:
   highRiseLadderPower: 5
   ladderSprayMultiplier: 2
   highRiseDecayPerGameMinute: 1
+  airRoofClearanceMeters: 15
+  airRoofLookMeters: 60
+  airClimbSlope: 0.25
+  airObstacleGapMeters: 3
+  cityHeliNextFireRadiusMeters: 300
+  cityHeliHomeWaitSeconds: 5
